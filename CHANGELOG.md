@@ -1,3 +1,11 @@
+## Simultaneous edits and helper-aware filesystem review (2026-12-20)
+
+- Check multiple disjoint replacements together with `check --edits-json --multi` and request full revision replies with `--full`.
+- [Check a sequence against a local base](scripts/check_edits/README.md) without rewriting it.
+- Track filesystem dependencies across direct pure scalar helper calls.
+- Explain common foreign function and conditional spellings at their original parser errors.
+- [Compare live renames, edit histories and parser diagnostics with AILANG](docs/AILANG-NINTH-REVIEW.md).
+
 ## Long lazy conditions and exact-base check streams (2026-12-20)
 
 - Parse flat runs of up to 1,024 lazy operands within the existing expression depth limit.

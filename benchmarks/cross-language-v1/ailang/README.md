@@ -45,6 +45,10 @@ The [eighth review](../../../docs/AILANG-EIGHTH-REVIEW.md) extends
 [matched startup checks](startup/README.md) and a
 [client for sequences of edits](edits/README.md).
 
+The [ninth review](../../../docs/AILANG-NINTH-REVIEW.md) compares
+[rename and repair sequences](rename/README.md) with a locally held base
+and [foreign syntax diagnostics](dialect/README.md).
+
 ## Local setup
 
 Use Python 3.11 or later with trusted, explicitly provisioned local tools.

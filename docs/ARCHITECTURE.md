@@ -49,7 +49,9 @@ compare static reachability and explicit per-root policy across two checked
 snapshots. They confer no authority and do not predict runtime branches.
 Module coverage accounts for disconnected ordinary functions separately from
 root reachability. [Filesystem flow review](../scripts/graph_review/FS-FLOW.md)
-traces data and control dependencies inside one function. Its optional denial
+traces data and control dependencies from one selected root through
+nonrecursive pure local scalar helpers. It binds argument dependencies
+per call and checks helper inventories under shared limits. Its optional denial
 policy requires complete live read and write inventories. A comparison relies
 on caller-paired labels across snapshots. Neither route executes host operations.
 [Paired impact](../scripts/graph_review/IMPACT.md)
@@ -96,7 +98,11 @@ frame. Only the full route emits a canonical revision.
 [Interactive byte edits](DIAGNOSTIC-WRITER-V1.md#interactive-byte-edits)
 retain one private source. Each replacement checks the prior raw source digest
 and UTF-8 boundaries, then parses and analyzes the reconstructed buffer.
-No resolved declarations cross frame boundaries. The external
+No resolved declarations cross frame boundaries.
+One edit frame can [replace disjoint ranges](DIAGNOSTIC-WRITER-V1.md#several-replacements-in-one-frame)
+against a single base and request a full batch reply. The
+[local client](../scripts/check_edits/README.md) owns the explicit file
+read and withholds output until the base reread matches. The external
 [condition composer](../scripts/conditions/README.md) consumes that interface.
 `src/cli/editor_buffer/suggest.rs` regenerates checked edits in memory and binds
 preview to both source and candidate digests. It holds no write authority.

@@ -511,13 +511,16 @@ class FlowControls(unittest.TestCase):
             mutate(bad)
             with self.assertRaises(ValueError):
                 inspect(bad, selection)
-        policy = lambda sel: fs_flow.inspect(
-            review.encode(graph),
-            b"source",
-            "sha256:compiler",
-            review.encode(sel),
-            deny_flow="run",
-        )
+
+        def policy(sel):
+            return fs_flow.inspect(
+                review.encode(graph),
+                b"source",
+                "sha256:compiler",
+                review.encode(sel),
+                deny_flow="run",
+            )
+
         self.assertEqual(policy(selection)["decision"], "deny")
         missing = copy.deepcopy(selection)
         missing["sinks"] = {}

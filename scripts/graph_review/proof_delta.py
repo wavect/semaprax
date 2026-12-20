@@ -1,0 +1,256 @@
+"""Read-only comparison of already authenticated full proof reports.
+
+This module does not authenticate inputs, prove equivalence, or authorize edits.
+"""
+
+import json
+
+
+SCHEMAS = {
+    "body": ("semaprax.body-proof.v1", "rows"),
+    "calls": ("semaprax.call-proof.v1", "functions"),
+    "induction": ("semaprax.induction.v1", "functions"),
+    "templates": ("semaprax.template-proof.v1", "templates"),
+}
+STATES = {"proved", "refuted", "incomplete", "blocked", "conditional"}
+EXPRESSION_KINDS = {
+    "bool",
+    "int",
+    "place",
+    "binary",
+    "unary",
+    "if",
+    "block",
+    "call",
+    "call_instance",
+    "float",
+    "string",
+}
+
+
+def _require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def _encode(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def _shape(value, bindings):
+    """Drop expression identities and positions, preserving semantic references."""
+    if isinstance(value, list):
+        return [_shape(x, bindings) for x in value]
+    if isinstance(value, dict):
+        result = {}
+        for key, child in value.items():
+            if key in {"span", "source_span", "location"} or (
+                key == "id" and value.get("kind") in EXPRESSION_KINDS
+            ):
+                continue
+            if key == "root" and isinstance(child, str):
+                child = bindings.get(child, child)
+            result[key] = _shape(child, bindings)
+        return result
+    return value
+
+
+def _bindings(node):
+    result = {}
+    for i, param in enumerate(node.get("params", [])):
+        identity = param.get("id")
+        if identity:
+            _require(identity not in result, "duplicate parameter binding")
+            result[identity] = f"$arg:{i}"
+    identity = node.get("result_id")
+    if identity:
+        _require(identity not in result, "duplicate result binding")
+        result[identity] = "$result"
+    return result
+
+
+def _calls(value):
+    if isinstance(value, dict):
+        if value.get("kind") in {"call", "call_instance"}:
+            yield value
+        for child in value.values():
+            yield from _calls(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _calls(child)
+
+
+def _inventory(profile, report, graph):
+    schema, field = SCHEMAS[profile]
+    _require(
+        isinstance(report, dict) and report.get("schema") == schema,
+        "expected full report",
+    )
+    _require(
+        isinstance(graph, dict) and isinstance(graph.get("nodes"), list),
+        "invalid graph",
+    )
+    _require(isinstance(report.get(field), list), "missing report rows")
+    nodes = {}
+    for node in graph["nodes"]:
+        _require(
+            isinstance(node, dict) and isinstance(node.get("id"), str), "invalid node"
+        )
+        _require(node["id"] not in nodes, "duplicate node")
+        nodes[node["id"]] = node
+    result = {}
+    owners = set()
+    reported_ids = set()
+    for row in report[field]:
+        _require(
+            isinstance(row, dict) and row.get("id") in nodes, "unknown proof owner"
+        )
+        _require(row["id"] not in reported_ids, "duplicate proof owner")
+        reported_ids.add(row["id"])
+        node = nodes[row["id"]]
+        if node.get("kind") == "function_instance":
+            _require(
+                isinstance(node.get("template"), str)
+                and isinstance(node.get("type_arguments"), list),
+                "invalid instance owner",
+            )
+            owner = ("instance", node["template"], _encode(node["type_arguments"]))
+        else:
+            _require(
+                node.get("kind") in {"function", "function_template"}
+                and node.get("persistent") is True,
+                "nonpersistent owner",
+            )
+            owner = ("declaration", row["id"])
+        _require(owner not in owners, "duplicate owner")
+        owners.add(owner)
+        obligations = row.get("obligations")
+        _require(isinstance(obligations, list), "missing obligations")
+        if profile == "templates" and row.get("reason") == "unsupported_template":
+            raise ValueError("unsupported template has no obligation inventory")
+        bindings = _bindings(node)
+        sites = {x.get("id"): x for x in _calls(node.get("body")) if x.get("id")}
+        seen = set()
+        for ob in obligations:
+            _require(isinstance(ob, dict), "invalid obligation")
+            phase, index, state = ob.get("phase"), ob.get("index"), ob.get("status")
+            _require(
+                phase
+                in {"requires", "ensures", "body", "domain", "decrease", "dependency"}
+                and type(index) is int
+                and index >= 0
+                and state in STATES,
+                "invalid obligation",
+            )
+            _require((phase, index) not in seen, "duplicate obligation")
+            seen.add((phase, index))
+            if phase in {"requires", "ensures"}:
+                clauses = node.get(phase + "_graph")
+                _require(
+                    isinstance(clauses, list) and index < len(clauses), "missing clause"
+                )
+                shape = _encode(_shape(clauses[index], bindings))
+            elif phase in {"decrease", "dependency"}:
+                site = sites.get(ob.get("clause"))
+                _require(site is not None, "missing call site")
+                shape = _encode(_shape(site, bindings))
+            else:
+                _require(index == 0, "invalid structural obligation")
+                shape = "structural"
+            key = (owner, phase, shape)
+            result.setdefault(key, []).append((index, ob, row))
+        phases = ("ensures",) if profile == "templates" else ("requires", "ensures")
+        for phase in phases:
+            clauses = node.get(phase + "_graph")
+            _require(isinstance(clauses, list), "missing clause inventory")
+            _require(
+                {i for p, i in seen if p == phase} == set(range(len(clauses))),
+                "partial clause inventory",
+            )
+        if profile != "templates":
+            _require(
+                {("domain", 0), ("body", 0)} <= seen, "partial structural inventory"
+            )
+        if profile == "induction":
+            edges = [
+                o.get("clause")
+                for o in obligations
+                if o.get("phase") in {"decrease", "dependency"}
+            ]
+            _require(
+                len(edges) == len(set(edges)) and set(edges) == set(sites),
+                "partial call inventory",
+            )
+    expected_kinds = (
+        {"function_template"}
+        if profile == "templates"
+        else {"function", "function_instance"}
+        if profile == "calls"
+        else {"function"}
+    )
+    expected = {
+        key for key, node in nodes.items() if node.get("kind") in expected_kinds
+    }
+    _require(reported_ids == expected, "partial owner inventory")
+    return result
+
+
+def _detail(entry):
+    index, ob, row = entry
+    result = {"index": index, "status": ob["status"]}
+    for name in ("reason", "args", "countermodel", "replay", "core", "target"):
+        if name in ob:
+            result[name] = ob[name]
+    if "replay" not in result and "replay" in row:
+        result["replay"] = row["replay"]
+    return result
+
+
+def compare(profile, before_report, before_graph, after_report, after_graph):
+    _require(profile in SCHEMAS, "unknown proof profile")
+    before = _inventory(profile, before_report, before_graph)
+    after = _inventory(profile, after_report, after_graph)
+    counts = dict(
+        lost=0, removed=0, added=0, recovered=0, changed=0, moved=0, unchanged=0
+    )
+    changes = []
+    for key in sorted(before.keys() | after.keys()):
+        old, new = before.get(key, []), after.get(key, [])
+        # Identical duplicate shapes at different indices cannot be matched safely.
+        if len(old) > 1 or len(new) > 1:
+            _require(
+                [x[0] for x in old] == [x[0] for x in new],
+                "ambiguous duplicate obligations",
+            )
+        pairs = [
+            (old[i] if i < len(old) else None, new[i] if i < len(new) else None)
+            for i in range(max(len(old), len(new)))
+        ]
+        for left, right in pairs:
+            a, b = _detail(left) if left else None, _detail(right) if right else None
+            if a is None:
+                kind = "added"
+            elif b is None:
+                kind = "removed"
+            elif a["status"] == "proved" and b["status"] != "proved":
+                kind = "lost"
+            elif a["status"] != "proved" and b["status"] == "proved":
+                kind = "recovered"
+            elif a["index"] != b["index"]:
+                kind = "moved"
+            elif a != b:
+                kind = "changed"
+            else:
+                kind = "unchanged"
+            counts[kind] += 1
+            if kind != "unchanged":
+                changes.append(
+                    dict(kind=kind, owner=list(key[0]), phase=key[1], before=a, after=b)
+                )
+    return dict(
+        schema="semaprax.proof-delta.v1",
+        authority="none",
+        profile=profile,
+        counts=counts,
+        changes=changes,
+    )

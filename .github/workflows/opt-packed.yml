@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [codex/rattle-opt]
-    paths: [.github/workflows/opt-packed.yml]
+    paths: [.github/workflows/opt-packed.yml, proofs/postfix/Packed.lean]
 permissions:
   contents: read
   actions: read
@@ -114,4 +114,4 @@ jobs:
             -p MemoryMax=3200M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=96 \
             --working-directory="$PWD" --setenv=PATH="$PATH" \
             --setenv=LEAN_PATH=".:$dep/x86/lean/$lib:$dep/x86-user/lean/$lib:$dep/x86-demo/$lib" \
-            lean -j1 -o Packed.olean Packed.lean | tee "$RUNNER_TEMP/packed.txt"
+            "$(which lean)" -j1 -o Packed.olean Packed.lean | tee "$RUNNER_TEMP/packed.txt"

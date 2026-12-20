@@ -53,3 +53,27 @@ validated execution warms the executable. Seven later wall-clock samples
 include spawning, loading, computation, printing and waiting. All must
 match. Process startup and linking dominate these tiny tasks. Do not
 interpret this as isolated algorithm throughput or a release-build ranking.
+
+## Reconcile all twenty tasks
+
+`audit_pairs.py` checks the three committed sets of raw results against
+the pinned upstream task and solution objects, local source bytes and
+independent arithmetic and list oracles. Pass `--verify` to compare the
+fresh summary with a trusted copy, including all receipt hashes. This
+checks consistency. A new measurement needs its own review of the tools
+and sources that produced it.
+
+```sh
+python3 -I -B audit_pairs.py --kodo "$KODO" --verify local-audit.json
+python3 -I -B native_prompts.py --kodo "$KODO" --compiler "$SPX"
+KODO="$KODO" python3 -I -B -m unittest discover -s . -p 'test_audit_pairs.py'
+```
+
+`native_prompts.py` verifies the retained audit before using the repository
+fixtures. The executable compiler comes from the explicit absolute argument.
+It builds a fresh executable per observation. For the two sequence tasks
+this means one invocation for the length and one per element. All 54 observed
+integers must match the prompt vectors and the upstream native stdout in
+order. Three sequence lengths must also match. These 57 builds are an
+output comparison only. The separate latency experiment equalizes the
+number of programs and prints on the first ten scalar inputs.

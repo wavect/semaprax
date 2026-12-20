@@ -81,8 +81,8 @@ local machine. It makes no claim about all of AILANG or production backends.
 A separate single-job Rust metadata check of the projections harness was
 stopped by the memory monitor at 45% reported free memory. Swap stayed
 at 0.25 MB. The optional module review compiler, its callback test and
-mapped workspace errors remain unverified. The earlier issues
-[#1515](https://github.com/wavect/semaprax/issues/1515), [#1516](https://github.com/wavect/semaprax/issues/1516), [#1517](https://github.com/wavect/semaprax/issues/1517), [#1518](https://github.com/wavect/semaprax/issues/1518) and [#1519](https://github.com/wavect/semaprax/issues/1519) remain open.
+mapped workspace errors were unverified at capture time. The earlier issues
+[#1515](https://github.com/wavect/semaprax/issues/1515), [#1516](https://github.com/wavect/semaprax/issues/1516), [#1517](https://github.com/wavect/semaprax/issues/1517), [#1518](https://github.com/wavect/semaprax/issues/1518) and [#1519](https://github.com/wavect/semaprax/issues/1519) were resolved in the [compiler follow-up](VERA-REVIEW.md#compiler-follow-up).
 The full quality gate and the changed route were excluded.
 
 ## Branch work

@@ -12,8 +12,7 @@ its output cost fell to 98 or 92 tokens against 679 for the updated source.
 **Evidence boundary.** The current Python adapter ran with the previous
 direct-call compiler. Its SHA-256 matches [review XIV's executable](../benchmarks/cross-language-v1/ailang/modules/local.json).
 Three attempts to compile the new Rust review frame stopped on macOS
-memory warnings. No successful Rust build or live callback result is
-claimed for the new revision. The direct profile remains the editor default.
+memory warnings. The [subsequent build](VERA-REVIEW.md#compiler-follow-up) passed the live callback test. The direct profile remains the editor default.
 
 ## Findings from the upstream review
 
@@ -87,7 +86,7 @@ Review failures can carry up to 16 compiler errors. The mapper translates
 canonical ranges only when it can identify the original slot and token
 endpoints. Group-wide errors stay unlocated. Adapter tests used synthetic
 receipts, including altered identities, spans, peer versions and failed
-checks. End-to-end verification for this profile remains pending.
+checks. The later live test also passed with the rebuilt compiler.
 
 ## Live comparison
 
@@ -143,8 +142,8 @@ receipts. These payload measurements do not measure model success.
 
 | Area | OPT items | Evidence |
 | --- | --- | --- |
-| Compiler review, error mapping, callback identity | [#1515](https://github.com/wavect/semaprax/issues/1515), [#1516](https://github.com/wavect/semaprax/issues/1516), [#1517](https://github.com/wavect/semaprax/issues/1517) | Implemented on branch, build blocked by memory pressure |
-| Function-value navigation and compiler diagnostics | [#1518](https://github.com/wavect/semaprax/issues/1518), [#1519](https://github.com/wavect/semaprax/issues/1519) | Synthetic and adapter checks passed, awaiting live review |
+| Compiler review, error mapping, callback identity | [#1515](https://github.com/wavect/semaprax/issues/1515), [#1516](https://github.com/wavect/semaprax/issues/1516), [#1517](https://github.com/wavect/semaprax/issues/1517) | Subsequent Rust session tests passed |
+| Function-value navigation and compiler diagnostics | [#1518](https://github.com/wavect/semaprax/issues/1518), [#1519](https://github.com/wavect/semaprax/issues/1519) | Synthetic and live adapter checks passed |
 | Provider and alias rename, negotiation, live replay | [#1520](https://github.com/wavect/semaprax/issues/1520), [#1521](https://github.com/wavect/semaprax/issues/1521), [#1522](https://github.com/wavect/semaprax/issues/1522), [#1523](https://github.com/wavect/semaprax/issues/1523) | Direct-call compiler, both position encodings |
 | Token ranges and deltas, folding and selection | [#1524](https://github.com/wavect/semaprax/issues/1524), [#1525](https://github.com/wavect/semaprax/issues/1525), [#1526](https://github.com/wavect/semaprax/issues/1526) | Direct-call live tests and synthetic controls |
 | Comparison, costs, replay and compact CLI | [#1527](https://github.com/wavect/semaprax/issues/1527), [#1528](https://github.com/wavect/semaprax/issues/1528), [#1529](https://github.com/wavect/semaprax/issues/1529), [#1530](https://github.com/wavect/semaprax/issues/1530) | Two captures with exact non-timing agreement |
@@ -153,8 +152,6 @@ receipts. These payload measurements do not measure model success.
 The 107 focused tests comprise 90 editor tests with the prior compiler,
 five refactoring controls and 12 previous module comparison controls.
 The new live review case was excluded from that count. No full gate or
-equivalent sequence ran. Once sufficient memory is available, the focused
-Rust filter is `check_batch_session_editor_review` in the `projections`
-harness, followed by the editor's `test_review_group_callbacks` using
-that newly built compiler. Neither can be replaced by replaying the
-previous executable.
+equivalent sequence ran. The later
+[compiler follow-up](VERA-REVIEW.md#compiler-follow-up) ran the focused
+Rust filter and live editor case independently of these captures.

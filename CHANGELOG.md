@@ -1,3 +1,9 @@
+## Contract changes and imported callbacks (2026-12-20)
+
+- [Compare checked module contracts](scripts/graph_review/AGAINST.md), inspect counterexamples and replay compact findings against a full receipt.
+- [Try wrong bodies](scripts/graph_review/BREAK_BODY.md) against explicit inputs. The [Vera study](docs/VERA-REVIEW.md) shows which checks caught a changed specification and a faulty implementation.
+- Fix `SPX-G173` for immutable outer-body bindings to imported functions. The optional [editor review](docs/EDITOR-CALL-SITES-V1.md#module-review-and-checked-rename) now has live callback and mapped diagnostic coverage.
+
 ## Call assistance for open modules (2026-12-20)
 
 - Show parameter names and the active argument of checked scalar calls in [explicit module groups](scripts/editor_lsp/README.md#call-assistance).
@@ -8,7 +14,7 @@
 
 - Preview versioned changes to a function and its matching imports, or rename a custom alias in one buffer.
 - Request semantic tokens, deltas, folding and selection for explicit direct-call groups.
-- [Compare live refactoring and packed rename costs](docs/AILANG-FIFTEENTH-REVIEW.md). The optional compiler review for function values and mapped errors awaits build verification.
+- [Compare live refactoring and packed rename costs](docs/AILANG-FIFTEENTH-REVIEW.md). The original comparison used the direct-call compiler.
 
 ## Navigation across unsaved modules (2026-12-20)
 

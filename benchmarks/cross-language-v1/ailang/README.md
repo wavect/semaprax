@@ -1,0 +1,40 @@
+# AILANG comparisons
+
+[Review, observations and limits](../../../docs/AILANG-REVIEW.md)
+
+The [calendar](calendar/README.md) runs matched programs, guarded failures
+and contract checks. The [diagnostic trial](diagnostics/README.md) checks
+valid and invalid sources, including response costs for a full multi-error
+module. The [discovery trial](discovery/README.md) records real example
+queries before and after the guide change. Each directory has its own focused
+commands, controls and saved observations.
+
+## Local setup
+
+Use Python 3.11 or later with trusted, explicitly provisioned local tools.
+The two token measurements need `tiktoken==0.12.0` and both recorded
+vocabularies already available in `TIKTOKEN_CACHE_DIR`. Keep `TMPDIR` and
+the private `SSD_TMP` scratch directory on an executable SSD. Use absolute
+paths. On this host the processes ran one at a time with memory and swap
+monitoring. External language trials ran with network access denied, private
+home and scratch directories, and writes restricted to scratch. Reproduce
+these limits using your platform's sandbox before running any outside code.
+The scripts themselves do not establish an OS sandbox.
+
+| Variable | Local input |
+| --- | --- |
+| `SPX` | SEMAPRAX executable compiled from this branch |
+| `AILANG_SOURCE` | [Development checkout](https://github.com/sunholo-data/ailang/tree/9fad89efdb6eb53162d8a55c8551a0a13762613b) with the pinned calendar task |
+| `AILANG` | [v1.1.0 release](https://github.com/sunholo-data/ailang/releases/tag/v1.1.0), commit `154bc3aa5df701f331cfe7da7e44038e5060b26a` |
+| `NODE` | Local Node with Core Wasm support |
+| `Z3` | Local Z3 executable named `z3`. Also include its directory on `PATH` for the diagnostics trial. |
+
+For the observed darwin/arm64 release the archive `darwin.arm64.ailang.tar.gz`
+matched GitHub's published SHA-256
+`c8596325eecbcce7bc874a9e3ab4ac37e88dd763961f3f15135d8cc3b5ddc532`.
+The unpacked executable's SHA-256 appears in each report. Digests identify
+observed bytes. They do not prove build provenance. Nothing here changes
+SEMAPRAX build dependencies, its existing comparison adapter scope or
+the language support matrix. Whole receipts can vary with paths, solver
+witnesses, native artifact bytes and timing fields. Recompute the checked
+outcomes before drawing conclusions on another host.

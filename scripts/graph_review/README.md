@@ -1,5 +1,10 @@
 # Review one function and its transitive dependencies
 
+[Interface comparisons](API_DIFF.md) explain changes across two checked
+revisions. [Periodic model checks](PERIODIC.md) cover a limited class of
+signed predicates. [Standalone verification audits](../verification_audit/README.md)
+separate check acceptance, contract inventory and actual case outcomes.
+
 [Checked mutation trials](MUTATION.md) run explicit assertion roots
 against a baseline and proposed body changes. A complete report identifies
 which changes still pass every supplied assertion.

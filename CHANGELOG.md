@@ -1,3 +1,9 @@
+## Bounded diagnostics and contract coverage (2026-12-20)
+
+- Add `editor-buffer explain` for complete diagnostics under a byte limit. The installed guide includes a bounded recursion example.
+- Audit concrete assertion outcomes, compare checked function interfaces and check a restricted periodic predicate over its entire signed input partition.
+- [Compare AILANG and SEMAPRAX](docs/AILANG-REVIEW.md) on Gregorian contracts, a faulty century rule, diagnostic cost and live example discovery.
+
 ## Call sites and checked mutation trials (2026-12-20)
 
 - Resolve standalone call sites and preview a rename against the exact editor buffer. VS Code supports definition, references and rename on the [admitted subset](docs/EDITOR-CALL-SITES-V1.md).

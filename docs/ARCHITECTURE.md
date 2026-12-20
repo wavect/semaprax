@@ -55,9 +55,20 @@ executables. A proposed repair is a second input with no write authority.
 `src/editor_sites.rs` joins verified direct call identities to lexer spans for
 [standalone call sites](EDITOR-CALL-SITES-V1.md). Rename also requires the
 existing semantic patch preflight. The VS Code client checks the digest and
-live buffer before exposing results.
-The
-[Kōdo comparison](../benchmarks/cross-language-v1/kodo/README.md) reads
+live buffer before exposing results. The [bounded diagnostic projection](CANONICAL-COMMENTS-V1.md#bounded-diagnostic-pages)
+in `src/cli/editor_buffer/explain.rs` preserves the whole input's status.
+
+The [verification audit](../scripts/verification_audit/README.md) joins
+fresh check, graph and optional concrete interpreter observations. The
+[interface diff](../scripts/graph_review/API_DIFF.md) and
+[periodic model](../scripts/graph_review/PERIODIC.md) rely on the selected
+compiler's checked graphs. Only a periodic counterexample invokes the
+interpreter on that route. These reports grant no execution or edit rights.
+[Example search](../scripts/guide_examples/README.md) reads one installed
+guide and rechecks results. The opt-in [AILANG experiments](../benchmarks/cross-language-v1/ailang/README.md)
+execute selected external programs and require separate scratch space.
+
+The [Kōdo comparison](../benchmarks/cross-language-v1/kodo/README.md) reads
 pinned upstream blobs as data for interpreter and source measurements.
 Its explicit [native replay](../benchmarks/cross-language-v1/kodo/NATIVE.md)
 and [property experiments](../benchmarks/cross-language-v1/kodo/property_comparison/README.md)

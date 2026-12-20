@@ -1,0 +1,390 @@
+{
+  "cases": [
+    {
+      "case": "missing",
+      "kodo": "sha256:3fa77f820fa0732a078c7bc1b56af8754a208472b6348e836eba9468144f5918",
+      "outcomes": {
+        "any": {
+          "brief": {
+            "bytes": 305,
+            "cl100k_base": 102,
+            "o200k_base": 102,
+            "sha256": "sha256:00d474caabc1317c9fc19bd34671d2854c83b2cbdfa950e7624d734ec5cd4624"
+          },
+          "exit": 3,
+          "passed": false,
+          "response": {
+            "bytes": 1096,
+            "cl100k_base": 423,
+            "o200k_base": 429,
+            "sha256": "sha256:d799f0d7d691d22e28613b6e578d8ac8670421003fc81ac29a627721af7753c2"
+          },
+          "violations": [
+            "coverage.identity"
+          ]
+        },
+        "ensures": {
+          "brief": {
+            "bytes": 309,
+            "cl100k_base": 102,
+            "o200k_base": 102,
+            "sha256": "sha256:3e603b79856ce05488d3f89ed231d3ec83ec24d4bae148cfaae472a5aca51faa"
+          },
+          "exit": 3,
+          "passed": false,
+          "response": {
+            "bytes": 1100,
+            "cl100k_base": 424,
+            "o200k_base": 430,
+            "sha256": "sha256:e141749f4164906eb6cbec3f9db3e9fe4276fa828bfe6b591958142176ff7a38"
+          },
+          "violations": [
+            "coverage.identity"
+          ]
+        },
+        "kodo": {
+          "exit": 1,
+          "passed": false,
+          "response": {
+            "bytes": 1000,
+            "cl100k_base": 274,
+            "o200k_base": 274,
+            "sha256": "sha256:8252a5ec9b6d6edd4b0e33212df5d8cf1cd0fd241c7cbda63adbdce892a5c65d"
+          },
+          "violations": [
+            "identity"
+          ]
+        },
+        "nonliteral-ensures": {
+          "brief": {
+            "bytes": 320,
+            "cl100k_base": 111,
+            "o200k_base": 111,
+            "sha256": "sha256:d5e8454f236111650e0d26536ab409017a501e7c74ac52b1a66d999fca7f2ed4"
+          },
+          "exit": 3,
+          "passed": false,
+          "response": {
+            "bytes": 1111,
+            "cl100k_base": 427,
+            "o200k_base": 433,
+            "sha256": "sha256:ab8bbd385f368604e7d35516ad088fd0aefc4c0a654207fb7b9c33d4b171b4d1"
+          },
+          "violations": [
+            "coverage.identity"
+          ]
+        }
+      },
+      "semaprax": "sha256:29754ed77f44205897dcbe6e7fcad1c65193ea3147cb6979838729f7b173ff78"
+    },
+    {
+      "case": "requires",
+      "kodo": "sha256:2a1cb5d3913e431ff67465bab85ec97117da5ab78237a8620d4e1e04c35d4640",
+      "outcomes": {
+        "any": {
+          "brief": {
+            "bytes": 252,
+            "cl100k_base": 88,
+            "o200k_base": 90,
+            "sha256": "sha256:cb277b36274cb90092bdf8333b321259857af9ff83e561d096a724b771df415c"
+          },
+          "exit": 0,
+          "passed": true,
+          "response": {
+            "bytes": 1063,
+            "cl100k_base": 423,
+            "o200k_base": 428,
+            "sha256": "sha256:6f91e323b919e304ed7995e88a4aa874dba89108d136ea90eec1cf09b1015315"
+          },
+          "violations": []
+        },
+        "ensures": {
+          "brief": {
+            "bytes": 308,
+            "cl100k_base": 108,
+            "o200k_base": 109,
+            "sha256": "sha256:9df360993bd241f17b93e7e68b6bdb132485b7747ec38e5e2db15c98c0abd9e2"
+          },
+          "exit": 3,
+          "passed": false,
+          "response": {
+            "bytes": 1099,
+            "cl100k_base": 429,
+            "o200k_base": 434,
+            "sha256": "sha256:b181b1f0d226e7627be7e6f8e46a6a4c68257827b062dfe928be32f99754b75c"
+          },
+          "violations": [
+            "coverage.identity"
+          ]
+        },
+        "kodo": {
+          "exit": 0,
+          "passed": true,
+          "response": {
+            "bytes": 811,
+            "cl100k_base": 230,
+            "o200k_base": 230,
+            "sha256": "sha256:9439d7fc63c8e80aa75358384cddb0f510e7371267a868f8e7f8a52c82c86fab"
+          },
+          "violations": []
+        },
+        "nonliteral-ensures": {
+          "brief": {
+            "bytes": 319,
+            "cl100k_base": 104,
+            "o200k_base": 105,
+            "sha256": "sha256:270eecbd502d85e3417711c46b1df612be72a0f890d9410cdbd5c8b0248dad12"
+          },
+          "exit": 3,
+          "passed": false,
+          "response": {
+            "bytes": 1110,
+            "cl100k_base": 432,
+            "o200k_base": 437,
+            "sha256": "sha256:8071294754f0d70a7179a3294bf4ccd23139ddcf9e46708524a11297881aed70"
+          },
+          "violations": [
+            "coverage.identity"
+          ]
+        }
+      },
+      "semaprax": "sha256:eca7ab34716d731041e70dbef90d54888e246aa5646c13d64e81fc30874940f9"
+    },
+    {
+      "case": "literal",
+      "kodo": "sha256:4fd512f9b79c0e934a832f377debeb5ab67bacf50f14081387d8841193e596c0",
+      "outcomes": {
+        "any": {
+          "brief": {
+            "bytes": 252,
+            "cl100k_base": 90,
+            "o200k_base": 90,
+            "sha256": "sha256:9945e9d5b29dd86fa34f9c79498bedbe514e4512f114a3692b5ce29924a287be"
+          },
+          "exit": 0,
+          "passed": true,
+          "response": {
+            "bytes": 1084,
+            "cl100k_base": 429,
+            "o200k_base": 436,
+            "sha256": "sha256:6f8e955f8ac5334181a1220842b02dd8a14acc584d63ef111928851bc5a0d301"
+          },
+          "violations": []
+        },
+        "ensures": {
+          "brief": {
+            "bytes": 256,
+            "cl100k_base": 94,
+            "o200k_base": 95,
+            "sha256": "sha256:2403eee5e6227cec62984f2943584c1a2a89217ba75d805e7025ebb8ad0ee42c"
+          },
+          "exit": 0,
+          "passed": true,
+          "response": {
+            "bytes": 1088,
+            "cl100k_base": 430,
+            "o200k_base": 437,
+            "sha256": "sha256:c531ca46a2240f1e2fe7d0f02b336a51485ddf9a605058e9f21cadf2d14952d2"
+          },
+          "violations": []
+        },
+        "kodo": {
+          "exit": 0,
+          "passed": true,
+          "response": {
+            "bytes": 811,
+            "cl100k_base": 230,
+            "o200k_base": 230,
+            "sha256": "sha256:eb50e30a089c762433a7c28913ac224bed30781d5aa202cc936dd462975d4e79"
+          },
+          "violations": []
+        },
+        "nonliteral-ensures": {
+          "brief": {
+            "bytes": 324,
+            "cl100k_base": 116,
+            "o200k_base": 117,
+            "sha256": "sha256:af3662f0f313d9ff4f30eb59423dc66fc3e4aac1ac0fe93108a216689c08b7f5"
+          },
+          "exit": 3,
+          "passed": false,
+          "response": {
+            "bytes": 1136,
+            "cl100k_base": 439,
+            "o200k_base": 446,
+            "sha256": "sha256:1b09e4f12b905e8ab1d617dc652868742d58fa9c1e74e7e5e3fb1f14ca9e18c6"
+          },
+          "violations": [
+            "coverage.identity"
+          ]
+        }
+      },
+      "semaprax": "sha256:e7410c393a54f7b0cc4c620111304d3918eb2743346b404c0644eaa293f2951c"
+    },
+    {
+      "case": "identity",
+      "kodo": "sha256:ac2d656541823e8fd7130da3b783036bc2cfe3cbb6c68374e3892b370e2192d9",
+      "outcomes": {
+        "any": {
+          "brief": {
+            "bytes": 252,
+            "cl100k_base": 88,
+            "o200k_base": 88,
+            "sha256": "sha256:c6b61ae138b86c8cb713dd64455597d17560b7f178432894107d6c21030b9063"
+          },
+          "exit": 0,
+          "passed": true,
+          "response": {
+            "bytes": 1063,
+            "cl100k_base": 438,
+            "o200k_base": 444,
+            "sha256": "sha256:ee253c44fc74db695e0f4a15d2dbea02ffc1c2554388626593136646ca47551d"
+          },
+          "violations": []
+        },
+        "ensures": {
+          "brief": {
+            "bytes": 256,
+            "cl100k_base": 91,
+            "o200k_base": 91,
+            "sha256": "sha256:dbe74a851bcc54499b03a6966c2394ab5b232d57e3abca1c110ac38b26f562ab"
+          },
+          "exit": 0,
+          "passed": true,
+          "response": {
+            "bytes": 1067,
+            "cl100k_base": 439,
+            "o200k_base": 445,
+            "sha256": "sha256:6e793f4adb547d3708739cb5fbb191272d5d5bb1b24b632aff70ec8e29692991"
+          },
+          "violations": []
+        },
+        "kodo": {
+          "exit": 0,
+          "passed": true,
+          "response": {
+            "bytes": 811,
+            "cl100k_base": 230,
+            "o200k_base": 230,
+            "sha256": "sha256:eb50e30a089c762433a7c28913ac224bed30781d5aa202cc936dd462975d4e79"
+          },
+          "violations": []
+        },
+        "nonliteral-ensures": {
+          "brief": {
+            "bytes": 267,
+            "cl100k_base": 92,
+            "o200k_base": 92,
+            "sha256": "sha256:60ff747c81ceddcc9c4c0267299b0538077f7c318994772596d08e1f2f7337e8"
+          },
+          "exit": 0,
+          "passed": true,
+          "response": {
+            "bytes": 1078,
+            "cl100k_base": 442,
+            "o200k_base": 448,
+            "sha256": "sha256:b15ac9a324982a7d0b96112849339559678b776e2939284a9a26de12919cfc28"
+          },
+          "violations": []
+        }
+      },
+      "semaprax": "sha256:156d5ccbc1fb96d16a52254a56a21e109df685a00b5cd52e9d7d57dba0ef733c"
+    },
+    {
+      "case": "unrelated",
+      "kodo": "sha256:ea0ac4a6f231a30f27fdcd9f6d9871e07ed3df855c02c9def28cef13e2e8a018",
+      "outcomes": {
+        "any": {
+          "brief": {
+            "bytes": 252,
+            "cl100k_base": 90,
+            "o200k_base": 90,
+            "sha256": "sha256:8f7a359a928c913d9d5aebb4bf1691d94ec7b7b7ae03fae97d480d0bc7b3641c"
+          },
+          "exit": 0,
+          "passed": true,
+          "response": {
+            "bytes": 1063,
+            "cl100k_base": 425,
+            "o200k_base": 431,
+            "sha256": "sha256:8765d0acb8ff7922d62b2b96ccdb8342baa5af541905c87aca88a69c194226bf"
+          },
+          "violations": []
+        },
+        "ensures": {
+          "brief": {
+            "bytes": 256,
+            "cl100k_base": 90,
+            "o200k_base": 90,
+            "sha256": "sha256:e1323d4aea1148317684b11e10f157e61959c424ab13b626143775c4badfab2e"
+          },
+          "exit": 0,
+          "passed": true,
+          "response": {
+            "bytes": 1067,
+            "cl100k_base": 426,
+            "o200k_base": 432,
+            "sha256": "sha256:2218a76d712a2741a315206751b640af612dfe8f54bef7982e10e1917ba9cca2"
+          },
+          "violations": []
+        },
+        "kodo": {
+          "exit": 1,
+          "passed": false,
+          "response": {
+            "bytes": 1220,
+            "cl100k_base": 337,
+            "o200k_base": 337,
+            "sha256": "sha256:3fda8ae3124304db82e5af3457d7336de9d0fa41ebf6346a5c789391c3606284"
+          },
+          "violations": [
+            "spare"
+          ]
+        },
+        "nonliteral-ensures": {
+          "brief": {
+            "bytes": 267,
+            "cl100k_base": 96,
+            "o200k_base": 96,
+            "sha256": "sha256:e8b853d89321b581137ed9ca0663d8a98d1fd1fdebee76b8b857f7443295a7e7"
+          },
+          "exit": 0,
+          "passed": true,
+          "response": {
+            "bytes": 1078,
+            "cl100k_base": 429,
+            "o200k_base": 435,
+            "sha256": "sha256:0342db73c578fd2dbc3ace8cca7d478e0fed0cc54bc236ed6ef7aa81a45b3e3a"
+          },
+          "violations": []
+        }
+      },
+      "semaprax": "sha256:83dbe5acc23bb6b393d37831480da44272b67b58a154cabb2c398b354247e1aa"
+    }
+  ],
+  "schema": "semaprax.kodo-contract-policy.v1",
+  "tokenizers": [
+    {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  ],
+  "tools": {
+    "clauses": "sha256:ce5ea4132df739a277f8df1822db869dce544b3933e6520b6434d45f8e2c6cc5",
+    "compiler": "sha256:e93f9758e7f1418834bfb8142a40a84161c7c1be0f1fe41b528beb2cf1b04515",
+    "divisors": "sha256:40c9f7dbbd28f4205279ac1645d54bfed828c4b607375193065a303a14c13acb",
+    "kodoc": "sha256:84aec7773f740908b903bdb26fea6131569d09ebc721d16cce85f6dbe4f0ea4b",
+    "policy": "sha256:fa529a7e411816638dd744e4456e3b2276e3d040f5deb5a4de117bc63549ccdb",
+    "review": "sha256:5fefb1bf3a6cd46f0f6fe966b1b2a19d770b0ed0af7cda4a1056a6bd03f8f903",
+    "z3_library": "sha256:80b90ad4090016b67ada7d64039ea0b76b8f5a6f2747ea0ca96f9a6709841b58"
+  },
+  "upstream": "a39961b478b0b7999ef19307e6844f2fc1f9c81a"
+}

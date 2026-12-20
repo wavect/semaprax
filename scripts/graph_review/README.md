@@ -14,7 +14,8 @@ SPX="$SPX" python3 -I -B -m unittest discover -s scripts/graph_review -v
 `semaprax.graph-review.v1` binds the raw UTF-8 module, executable bytes,
 compiler graph bytes, semantic revision and requested root. It uses a private
 temporary copy under a fixed name. Only compiler-generated module graphs
-v10 and [v15](../../docs/WHILE-LOOPS-V1.md#graph-projection) are supported.
+v10, [v15](../../docs/WHILE-LOOPS-V1.md#graph-projection) and the bounded
+[v81](../../docs/TYPED-VEC-CONSTRUCTORS-V1.md) profile below are supported.
 Missing targets, unsupported schemas, malformed checked facts and source
 changes detected at the end of the read fail the request. The tool assumes a
 stable trusted local executable and filesystem. It does not lock the source,
@@ -70,3 +71,61 @@ unexamined. Use ordinary JSON string decoding. No delimiter splitting is
 needed. The reference decoder in `test_review.py` checks equality with
 the named JSON projection. Verification compares fresh bytes without
 decoding the supplied packet. Use identical flags for a replay.
+
+### Typed vector graphs
+
+For `semaprax.graph.v81` the admitted base schemas are v17 and v23.
+The supported examples use `vec_of<i64>` and the compiler's ordinary
+capacity and push expansion. A full function row keeps all direct `calls`
+and lists its builtin subset in `builtins`. Only reachable module functions
+receive witness rows. The known terminal operations are Vec capacity, push,
+get, set and length, plus the usize to i64 conversion. Unsupported edges
+or expression shapes fail the request. The tool checks the call inventory
+against the traversed body and clauses. It descends constructor statements
+when looking for body divisor sites. The trusted compiler still owns type,
+cleanup and constructor authentication. Scalar v10 and v15 reports keep
+their existing shape.
+
+## Contract coverage
+
+Run from the repository root with a trusted absolute `SPX`. The following
+request intentionally exits 3 because `app.main` has no contract. Its reachable
+sort function has a checked length postcondition.
+
+```sh
+file=benchmarks/cross-language-v1/kodo/collections_spx/v019.spx
+python3 -I -B scripts/graph_review/policy.py "$file" --compiler "$SPX" --root app.main --require ensures > coverage.json
+python3 -I -B scripts/graph_review/policy.py "$file" --compiler "$SPX" --root app.main --require ensures --verify coverage.json --max-bytes 512
+```
+
+Every reachable function, including the root, must have a persistent ID.
+`any` requires a precondition or postcondition. `ensures` requires at least
+one postcondition. `nonliteral-ensures` requires a postcondition whose
+outermost expression is not a Boolean literal. All literal findings remain
+visible in full output. A tautology such as `x == x` can satisfy the last
+rule. None of these syntactic policies checks truth, usefulness or safety.
+
+Add `--before old.spx` to compile both versions independently. The current
+source decides the exit. The comparison lists added and removed reachable
+IDs, coverage changes, new effects and changed shortest paths, calls and
+clause digests. A removed declaration can also indicate lost reachability.
+Hashes cover ordered checked clauses including expression identities.
+A changed digest calls for inspection and establishes no implication
+between the old and new contracts.
+
+| Exit | Result |
+| --- | --- |
+| 0 | All current reachable declarations meet the selected rule |
+| 3 | One or more current violations, with a report |
+| 1 | Refused input, unsupported graph, stale replay or insufficient display budget |
+| 2 | Invalid CLI usage |
+
+`semaprax.contract-coverage.v1` binds each snapshot, the compiler, root and
+policy. The default wire is the full receipt. `--verify` accepts only an
+exact full receipt, including the LF, and recomputes the original decision.
+`--max-bytes` produces `semaprax.contract-coverage-brief.v1` after verification.
+It includes a full receipt digest, totals, omitted count and an ID-ordered
+prefix of failures as `[shortest_path, reason]`. It includes a count of newly
+uncovered IDs when comparing revisions. A small budget can omit every
+detail but cannot hide the violation count or turn a failure into success.
+All paths and options come from the live caller. No report authorizes edits.

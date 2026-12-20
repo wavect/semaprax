@@ -46,8 +46,11 @@ single-module graph outside the compiler. Supplied review packets are opaque
 comparison bytes and cannot select a compiler, source or operation. The
 [Kōdo comparison](../benchmarks/cross-language-v1/kodo/README.md) reads
 pinned upstream blobs as data for interpreter and source measurements.
-Only its explicit [native replay](../benchmarks/cross-language-v1/kodo/NATIVE.md)
-invokes the selected external compiler and generated executables. The
+Its explicit [native replay](../benchmarks/cross-language-v1/kodo/NATIVE.md)
+and [property experiments](../benchmarks/cross-language-v1/kodo/property_comparison/README.md)
+run selected compilers and generated programs. The
+[policy experiment](../benchmarks/cross-language-v1/kodo/policy_comparison/README.md)
+invokes the selected audit and graph tools on generated fixtures. The
 source packet decoder returns named bytes without filesystem operations.
 `examples/diagnostic_sarif.rs` projects one
 checked source snapshot through the existing UTF-16 position index.

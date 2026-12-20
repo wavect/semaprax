@@ -20,6 +20,16 @@ MAX_GRAPH = 16 << 20
 MAX_REPORT = 4 << 20
 MAX_FUNCTIONS = 4096
 MAX_DEPTH = 256
+VECTOR_BUILTINS = frozenset(
+    {
+        "core.vec.with-capacity",
+        "core.vec.push",
+        "core.vec.len",
+        "core.vec.get",
+        "core.vec.set",
+        "core.num.i64_from_usize",
+    }
+)
 RANK = ("impossible-admission", "restrictive-postcondition", "no-op", "unexamined")
 
 
@@ -104,11 +114,18 @@ def names(node, key):
 def inventory(graph, root):
     if (
         not isinstance(graph, dict)
-        or graph.get("schema") not in ("semaprax.graph.v10", "semaprax.graph.v15")
+        or graph.get("schema")
+        not in ("semaprax.graph.v10", "semaprax.graph.v15", "semaprax.graph.v81")
         or graph.get("view") != {"kind": "module"}
         or not isinstance(graph.get("nodes"), list)
     ):
-        raise ValueError("expected a single module graph v10 or v15")
+        raise ValueError("expected a single module graph v10, v15 or v81")
+    vector_profile = graph["schema"] == "semaprax.graph.v81"
+    if vector_profile and graph.get("base_schema") not in (
+        "semaprax.graph.v17",
+        "semaprax.graph.v23",
+    ):
+        raise ValueError("unsupported vector base schema")
     functions = {}
     for node in graph["nodes"]:
         if not isinstance(node, dict):
@@ -118,6 +135,8 @@ def inventory(graph, root):
         key = node.get("id")
         if not isinstance(key, str) or not key or key in functions:
             raise ValueError("invalid or duplicate function id")
+        if vector_profile and key in VECTOR_BUILTINS:
+            raise ValueError("ambiguous builtin identity")
         functions[key] = node
     if len(functions) > MAX_FUNCTIONS:
         raise ValueError("too many functions")
@@ -139,15 +158,19 @@ def inventory(graph, root):
             calls=calls,
             effects=names(node, "effects"),
             clauses=review_clauses(node),
-            divisors=review_divisors(node),
+            divisors=review_divisors(node, vector_profile=vector_profile),
             requires=len(node["requires_graph"]),
             ensures=len(node["ensures_graph"]),
         )
+        if vector_profile:
+            row["builtins"] = [callee for callee in calls if callee in VECTOR_BUILTINS]
         remaining -= len(encode(row))
         if remaining < 0:
             raise ValueError("review exceeds limit")
         rows.append(row)
         for target in calls:
+            if vector_profile and target in VECTOR_BUILTINS:
+                continue
             if target not in functions:
                 raise ValueError("unsupported call target")
             if target not in seen:

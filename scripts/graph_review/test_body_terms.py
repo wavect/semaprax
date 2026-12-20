@@ -1,0 +1,160 @@
+import importlib.util
+import copy
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+if importlib.util.find_spec("z3") is None:
+    raise unittest.SkipTest("optional z3-solver required")
+
+import z3  # noqa: E402
+import body_terms  # noqa: E402
+
+
+def expr(kind, typ, **fields):
+    return dict(kind=kind, type_id=typ, ownership_mode="value", **fields)
+
+
+def integer(n):
+    return expr("int", "i64", value=str(n))
+
+
+def boolean(v):
+    return expr("bool", "bool", value=v)
+
+
+def place(name, typ="i64"):
+    return expr("place", typ, place={"root": name, "projections": []})
+
+
+def binary(op, a, b, typ="i64"):
+    return expr("binary", typ, op=op, left=a, right=b)
+
+
+def function(body):
+    return dict(
+        kind="function",
+        effects=[],
+        params=[dict(id="x", type_id="i64", ownership_mode="value")],
+        result_id="r",
+        result=dict(id="r", type_id="i64", ownership_mode="value"),
+        return_type_id="i64",
+        requires_graph=[],
+        ensures_graph=[],
+        body=body,
+    )
+
+
+def eval_term(term, args, value):
+    return z3.simplify(z3.substitute(term, (args[0], z3.BitVecVal(value, 64))))
+
+
+class BodyTermsTests(unittest.TestCase):
+    def test_checked_arithmetic(self):
+        for op, x, y, safe, result in [
+            ("+", body_terms.HI, 1, False, None),
+            ("-", body_terms.LO, 1, False, None),
+            ("*", body_terms.HI, 2, False, None),
+            ("/", body_terms.LO, -1, False, None),
+            ("%", body_terms.LO, -1, False, None),
+            ("/", -7, 3, True, -2),
+            ("%", -7, 3, True, -1),
+            ("/", 1, 0, False, None),
+        ]:
+            with self.subTest(op=op, x=x, y=y):
+                lowered = body_terms.lower(function(binary(op, place("x"), integer(y))))
+                self.assertEqual(
+                    z3.is_true(eval_term(lowered.body[1], lowered.args, x)), safe
+                )
+                if safe:
+                    self.assertEqual(
+                        eval_term(lowered.body[0], lowered.args, x).as_signed_long(),
+                        result,
+                    )
+
+    def test_zero_dividend_keeps_denominator_safety(self):
+        for op in ("/", "%"):
+            terms = body_terms.lower(function(binary(op, integer(0), place("x"))))
+            self.assertTrue(z3.is_false(eval_term(terms.body[1], terms.args, 0)))
+            self.assertTrue(z3.is_true(eval_term(terms.body[1], terms.args, -1)))
+            self.assertTrue(z3.is_true(z3.simplify(terms.body[0] == 0)))
+            bad = binary("+", integer(body_terms.HI), integer(1))
+            unsafe = body_terms.lower(function(binary(op, integer(0), bad)))
+            self.assertTrue(z3.is_false(z3.simplify(unsafe.body[1])))
+
+    def test_lazy_and_result_binding(self):
+        bad = binary("==", binary("/", integer(1), integer(0)), integer(0), "bool")
+        cond = binary("&&", boolean(False), bad, "bool")
+        body = expr(
+            "if", "i64", condition=cond, **{"then": integer(9), "else": place("x")}
+        )
+        node = function(body)
+        node["ensures_graph"] = [binary("==", place("r"), place("x"), "bool")]
+        lowered = body_terms.lower(node)
+        self.assertTrue(z3.is_true(z3.simplify(lowered.body[1])))
+        self.assertTrue(z3.is_true(z3.simplify(lowered.post[0][0])))
+
+    def test_signed_negation_and_short_circuit_or(self):
+        neg = expr("unary", "i64", op="-", value=place("x"))
+        lowered = body_terms.lower(function(neg))
+        self.assertTrue(
+            z3.is_false(eval_term(lowered.body[1], lowered.args, body_terms.LO))
+        )
+        self.assertTrue(
+            z3.is_true(eval_term(lowered.body[1], lowered.args, body_terms.LO + 1))
+        )
+        fault = binary("==", binary("%", integer(7), integer(0)), integer(1), "bool")
+        for first in (True, False):
+            node = function(integer(0))
+            node["requires_graph"] = [binary("||", boolean(first), fault, "bool")]
+            required = body_terms.lower(node).pre[0]
+            self.assertEqual(z3.is_true(z3.simplify(required[1])), first)
+
+    def test_depth_and_parameter_limits(self):
+        body = integer(0)
+        for _ in range(81):
+            body = expr("unary", "i64", op="-", value=body)
+        with self.assertRaises(ValueError):
+            body_terms.lower(function(body))
+        node = function(integer(1))
+        node["params"] = [
+            dict(id=str(i), type_id="bool", ownership_mode="value") for i in range(5)
+        ]
+        with self.assertRaises(ValueError):
+            body_terms.lower(node)
+
+    def test_let_and_refusals(self):
+        local = dict(id="y", type_id="i64", ownership_mode="value")
+        body = expr(
+            "block",
+            "i64",
+            statements=[
+                dict(
+                    kind="let", binding=local, value=binary("+", place("x"), integer(1))
+                )
+            ],
+            tail=place("y"),
+        )
+        node = function(body)
+        lowered = body_terms.lower(node)
+        self.assertTrue(
+            z3.is_false(eval_term(lowered.body[1], lowered.args, body_terms.HI))
+        )
+        for change in ("effects", "projection", "literal", "duplicate"):
+            bad = copy.deepcopy(node)
+            if change == "effects":
+                bad["effects"] = ["io"]
+            elif change == "projection":
+                bad["body"]["tail"]["place"]["projections"] = ["field"]
+            elif change == "literal":
+                bad["body"]["statements"][0]["value"]["right"]["value"] = "01"
+            else:
+                bad["result"]["id"] = bad["result_id"] = "x"
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                body_terms.lower(bad)
+
+
+if __name__ == "__main__":
+    unittest.main()

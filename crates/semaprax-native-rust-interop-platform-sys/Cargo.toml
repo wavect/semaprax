@@ -29,7 +29,7 @@ semaprax-doctor-capsule = { version = "=0.1.0", path = "../semaprax-doctor-capsu
 [target.'cfg(windows)'.dependencies]
 semaprax-doctor-capsule = { version = "=0.1.0", path = "../semaprax-doctor-capsule" }
 sha2 = "=0.11.1"
-windows-sys = { version = "=0.101.0", features = [
+windows-sys = { version = "=0.61.2", features = [
     "Wdk_Foundation",
     "Wdk_Storage_FileSystem",
     "Win32_Foundation",

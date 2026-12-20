@@ -1,0 +1,88 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Adapts instruction rules from X86Demo.Proofs.Instructions at
+-- 3237c1496bb7566637d2bacf51c67d8c984d4e56 to actual Clang instruction forms.
+import X86Demo.Proofs.Correct
+
+namespace NativeISA
+open X86 X86.User X86.User.Linux WpEnv
+
+-- A portable decoder certificate and an instruction effect for every
+-- incoming register file, including every choice of unspecified flags.
+def Effect (bytes : List X86.Byte) (dst : Gpr) (value : Table Gpr U64 → U64) : Prop :=
+  ∃ insn, (∀ cpu, Decodes cpu bytes insn) ∧ Sets insn dst value
+
+theorem encoded {bytes : List X86.Byte} {dst : Gpr} {value : Table Gpr U64 → U64}
+    (insn : Instr)
+    (raw : encodePortably (Encode.baseline .long64 []) insn = some bytes)
+    (sem : Sets insn dst value) : Effect bytes dst value :=
+  ⟨insn, fun _ _ => encodePortablyDecodes _ _ _ _ (Encode.extends_baseline rfl) raw, sem⟩
+
+def clear (r : Gpr) : Instr :=
+  .arithmetic (.alu .xor .b32 (.inPlace (.reg (.low r) (.reg (.low r)))) .set)
+
+def constant32 (n : Bits 32) : Instr := .move (.mov .b32 (.reg (.low .rsi) (.imm n)))
+
+def timesNine : Instr := .arithmetic (.imulImm .b64 .rax (.reg (.low .rsi)) 9 .set)
+
+theorem clear_sets (g : Gpr) : Sets (clear g) g (fun _ => 0#64) := by
+  have sem : Sets (clear g) g (fun t =>
+      Bits.zext 64 ((Bits.zext 32 (t.get g)) ^^^ (Bits.zext 32 (t.get g)))) := by
+    rintro _ _ _ _ k r _ rfl
+    refine ⟨trivial, fun free _ => ?_⟩
+    cases free
+    · exact ⟨rfl, _, rfl, k _⟩
+    · exact ⟨trivial, fun _ _ => ⟨rfl, _, rfl, k _⟩⟩
+  simpa [Bits.zext] using sem
+
+theorem constant32_sets (n : Bits 32) : Sets (constant32 n) .rsi (fun _ => Bits.zext 64 n) := by
+  rintro _ _ _ _ k r _ rfl
+  exact ⟨rfl, _, rfl, k _⟩
+
+theorem timesNine_sets : Sets timesNine .rax (fun t => t.get .rsi * 9#64) := by
+  rintro _ _ _ _ k r _ rfl
+  refine .bind (.done rfl ?_)
+  refine .bind (.bind (.bind (.bind (.done rfl (.undefine fun _ => ?_)))))
+  simp only [← low_product] at k
+  exact ⟨rfl, _, rfl, k _⟩
+
+theorem clearArg : Effect [49,246] .rsi (fun _ => 0#64) :=
+  encoded (clear .rsi) (by kernel_rfl) (clear_sets _)
+
+theorem clearVarargs : Effect [49,192] .rax (fun _ => 0#64) :=
+  encoded (clear .rax) (by kernel_rfl) (clear_sets _)
+
+theorem add : Effect [72,1,214] .rsi (fun t => t.get .rsi + t.get .rdx) :=
+  encoded (Demo.alu .add .rsi .rdx) (by kernel_rfl) (Sets.alu .add)
+
+theorem negate : Effect [72,247,222] .rsi (fun t => -t.get .rsi) :=
+  encoded (Demo.UnOp.neg.instr .rsi) (by kernel_rfl) Sets.neg
+
+theorem multiply : Effect [72,107,198,9] .rax (fun t => t.get .rsi * 9#64) :=
+  encoded timesNine (by kernel_rfl) timesNine_sets
+
+theorem unsigned {bytes : List X86.Byte} (n : Bits 32)
+    (raw : encodePortably (Encode.baseline .long64 []) (constant32 n) = some bytes) :
+    Effect bytes .rsi (fun _ => Bits.zext 64 n) :=
+  encoded _ raw (constant32_sets n)
+
+theorem signed {bytes : List X86.Byte} (n : U64)
+    (raw : encodePortably (Encode.baseline .long64 []) (Demo.movImm .rsi n) = some bytes) :
+    Effect bytes .rsi (fun _ => n) :=
+  encoded _ raw Sets.movImm
+
+example : Effect [190,5,0,0,0] .rsi (fun _ => 5#64) :=
+  unsigned 5 (by kernel_rfl)
+
+example : Effect [72,199,198,235,255,255,255] .rsi (fun _ => -21#64) :=
+  signed (-21#64) (by kernel_rfl)
+
+#print axioms encoded
+#print axioms clearArg
+#print axioms clearVarargs
+#print axioms add
+#print axioms negate
+#print axioms multiply
+#print axioms unsigned
+#print axioms signed
+end NativeISA

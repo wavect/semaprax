@@ -2,9 +2,7 @@
 
 import re
 import subprocess
-from pathlib import Path
 
-from actions import _resident
 from positions import Index, MAX_SOURCE
 from projection import digest
 from wire import decode
@@ -14,6 +12,8 @@ _LIMIT = 16 << 20
 
 
 def _project(compiler, scratch, source, op, *args):
+    from actions import _resident
+
     rc, raw = _resident.invoke(
         [str(compiler), "editor-buffer", op, *args], source, scratch, _LIMIT
     )
@@ -98,15 +98,61 @@ def _sites(source, index, report):
     return funcs
 
 
+def validate_symbols(source, declarations, receipt):
+    if (
+        type(receipt) is not dict
+        or set(receipt) != {"schema", "operation", "projection", "source_sha256"}
+        or receipt["operation"] != "symbols"
+        or receipt["schema"] != "semaprax.editor-buffer.v1"
+        or receipt["source_sha256"] != digest(source)
+    ):
+        raise ValueError("invalid symbols envelope")
+    report = receipt["projection"]
+    if report is None:
+        return None
+    if type(report) is not dict:
+        raise ValueError("invalid symbols report")
+    checked_functions(source, Index(source), report, declarations)
+    return report
+
+
+def checked_functions(source, index, report, declarations):
+    """Match the direct-call profile to exact outline identities and owner extents."""
+    _sites(source, index, report)
+    if type(declarations) is not list or len(report["functions"]) != len(declarations):
+        raise ValueError("incomplete function inventory")
+    nodes = {}
+    for site, node in zip(report["functions"], declarations, strict=True):
+        if node["kind"] != "function" or site != dict(
+            id=node["id"],
+            name=node["name"],
+            start=node["name_start"],
+            end=node["name_end"],
+        ):
+            raise ValueError("mismatched declaration")
+        nodes[node["id"]] = node
+    for call in report["calls"]:
+        owner = nodes[call["caller"]]
+        a, b = call["start"], call["end"]
+        if not (owner["start"] <= a < b <= owner["end"]):
+            raise ValueError("call outside owner")
+        for adjacent in (source[max(0, a - 1) : a], source[b : b + 1]):
+            if adjacent.isalnum() or adjacent == b"_":
+                raise ValueError("partial identifier")
+    return nodes
+
+
 def answer(
-    compiler: Path,
-    scratch: Path,
+    compiler,
+    scratch,
     source: bytes,
     encoding: str,
     uri: str,
     version: int,
     method: str,
     params: dict,
+    *,
+    cached=None,
 ):
     empty = (
         []
@@ -115,7 +161,16 @@ def answer(
     )
     try:
         return _answer(
-            compiler, scratch, source, encoding, uri, version, method, params, empty
+            compiler,
+            scratch,
+            source,
+            encoding,
+            uri,
+            version,
+            method,
+            params,
+            empty,
+            cached,
         )
     except (
         ValueError,
@@ -130,7 +185,9 @@ def answer(
         return empty
 
 
-def _answer(compiler, scratch, source, encoding, uri, version, method, params, empty):
+def _answer(
+    compiler, scratch, source, encoding, uri, version, method, params, empty, cached
+):
     supported = {
         "textDocument/documentSymbol",
         "textDocument/hover",
@@ -151,12 +208,22 @@ def _answer(compiler, scratch, source, encoding, uri, version, method, params, e
         or len(source) > MAX_SOURCE
     ):
         return empty
-    _resident.regular(compiler)
-    if not scratch.is_absolute() or not scratch.is_dir():
-        return empty
     index = Index(source, encoding)
-    report = _project(compiler, scratch, source, "symbols")
-    funcs = _sites(source, index, report)
+    if cached is not None and method in (
+        "textDocument/hover",
+        "textDocument/definition",
+        "textDocument/references",
+    ):
+        report = cached
+        funcs = {f["id"]: f for f in report["functions"]}
+    else:
+        from actions import _resident
+
+        _resident.regular(compiler)
+        if not scratch.is_absolute() or not scratch.is_dir():
+            return empty
+        report = _project(compiler, scratch, source, "symbols")
+        funcs = _sites(source, index, report)
 
     def location(row):
         return {"uri": uri, "range": index.range(row["start"], row["end"])}

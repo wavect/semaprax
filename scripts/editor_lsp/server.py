@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Read-only, single-client LSP diagnostics for standalone SEMAPRAX buffers."""
 
-from pathlib import Path
+import os
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from worker import Worker  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import launch  # noqa: E402
 
 
 def options(argv):
@@ -27,9 +27,9 @@ def options(argv):
             raise ValueError("unknown or repeated option")
         if not eq:
             value = next(args, "")
-        if not value or not Path(value).is_absolute():
+        if not value or not os.path.isabs(value):
             raise ValueError("compiler and scratch must be absolute existing paths")
-        paths[flag] = Path(value)
+        paths[flag] = value
     if len(paths) != 2:
         raise ValueError("required --compiler and --scratch")
     return paths["--compiler"], paths["--scratch"], prewarm
@@ -38,10 +38,19 @@ def options(argv):
 def main():
     try:
         compiler, scratch, prewarm = options(sys.argv[1:])
-        worker = Worker(compiler, scratch)
+        prepared = launch.spawn(compiler, scratch) if prewarm else None
         try:
-            if prewarm:
-                worker.start()
+            from worker import Worker
+
+            worker = Worker(compiler, scratch)
+            if prepared is not None:
+                worker.start(prepared)
+                prepared = None
+        finally:
+            # Even an import or setup failure must not orphan the checker.
+            if prepared is not None:
+                launch.reap(prepared)
+        try:
             from session import serve
 
             return serve(worker, sys.stdin.buffer, sys.stdout.buffer)

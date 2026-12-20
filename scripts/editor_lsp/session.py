@@ -1,12 +1,16 @@
 """Single-connection editor state. All URIs are opaque client identifiers."""
 
-from positions import changes, MAX_SOURCE
+from positions import changes, MAX_SOURCE, TOKEN_LEGEND
 from projection import publish
 from wire import frame, read, require
 
 
 class Document:
-    def __init__(self, source, version, publication):
+    def __init__(self, source, version, publication, epoch=0, previous_tokens=None):
+        self.epoch = epoch
+        self.previous_tokens = previous_tokens
+        self.tokens = None
+        self.sites = None
         self.source = source
         self.version = version
         self.publication = publication
@@ -16,7 +20,7 @@ class Document:
 
     def block(self):
         self.blocked = True
-        self.outline = None
+        self.outline = self.sites = self.tokens = self.previous_tokens = None
 
 
 OUTLINE_METHODS = {
@@ -24,11 +28,25 @@ OUTLINE_METHODS = {
     "textDocument/foldingRange",
     "textDocument/documentSymbol",
 }
-LIST_METHODS = OUTLINE_METHODS | {
-    "textDocument/references",
-    "textDocument/formatting",
-    "textDocument/codeAction",
+HIERARCHY = {"callHierarchy/incomingCalls", "callHierarchy/outgoingCalls"}
+RELATIONS = HIERARCHY | {
+    "textDocument/prepareCallHierarchy",
+    "textDocument/documentHighlight",
 }
+TOKENS = {
+    "textDocument/semanticTokens/full",
+    "textDocument/semanticTokens/full/delta",
+    "textDocument/semanticTokens/range",
+}
+LIST_METHODS = (
+    OUTLINE_METHODS
+    | RELATIONS
+    | {
+        "textDocument/references",
+        "textDocument/formatting",
+        "textDocument/codeAction",
+    }
+)
 READ_METHODS = {"textDocument/definition", "textDocument/hover"}
 RENAME_METHODS = {"textDocument/prepareRename", "textDocument/rename"}
 
@@ -78,6 +96,7 @@ class Server:
     def __init__(self, worker):
         self.worker = worker
         self.docs = {}
+        self.epoch = 0
         self.phase = "start"
         self.encoding = "utf-16"
         self.fixes = False
@@ -112,6 +131,12 @@ class Server:
                 renameProvider=rename_cap,
                 documentSymbolProvider=True,
                 selectionRangeProvider=True,
+                documentHighlightProvider=True,
+                callHierarchyProvider=True,
+                workspaceSymbolProvider=True,
+                semanticTokensProvider=dict(
+                    legend=TOKEN_LEGEND, range=True, full=dict(delta=True)
+                ),
                 foldingRangeProvider=True,
                 definitionProvider=True,
                 hoverProvider=True,
@@ -125,6 +150,7 @@ class Server:
         identifier = obj(obj(params).get("textDocument"))
         uri = uri_of(identifier)
         doc = self.docs.get(uri)
+        previous_tokens = None
         if method == "textDocument/didClose":
             require(doc is not None)
             del self.docs[uri]
@@ -158,6 +184,7 @@ class Server:
             # a newer complete snapshot or close/open can restore the chain.
             edits = params.get("contentChanges")
             resync = doc.blocked
+            previous_tokens = doc.tokens
             doc.block()
             doc.version = version
             require(type(edits) is list and edits)
@@ -168,7 +195,10 @@ class Server:
         rows = self.worker.check(candidate)
         publication = publish(uri, version, candidate, rows, self.encoding)
         frame(publication)  # Check the serialized limit before committing.
-        self.docs[uri] = Document(candidate, version, publication)
+        self.epoch += 1
+        self.docs[uri] = Document(
+            candidate, version, publication, self.epoch, previous_tokens
+        )
         return publication
 
     def outline_answer(self, doc, uri, method, params):
@@ -208,12 +238,26 @@ class Server:
                     return failure(
                         ident, -32601, "Versioned document edits unavailable"
                     )
+            if method == "workspace/symbol":
+                import relations
+
+                query = obj(params).get("query")
+                require(type(query) is str and len(query.encode()) <= 4096)
+                docs = {key: doc for key, doc in self.docs.items() if not doc.blocked}
+                for doc in docs.values():
+                    if doc.outline is None:
+                        doc.outline = self.worker.outline(doc.source)
+                return reply(ident, relations.search(docs, self.encoding, params))
             if (
                 method in LIST_METHODS
+                or method in TOKENS
                 or method in READ_METHODS
                 or method in RENAME_METHODS
             ):
-                identifier = obj(obj(params).get("textDocument"))
+                if method in HIERARCHY:
+                    identifier = obj(obj(params).get("item"))
+                else:
+                    identifier = obj(obj(params).get("textDocument"))
                 uri = uri_of(identifier)
                 doc = self.docs.get(uri)
                 if (
@@ -225,17 +269,42 @@ class Server:
                     )
                 ):
                     return reply(ident, [] if method in LIST_METHODS else None)
-                if (
-                    method in READ_METHODS or method in OUTLINE_METHODS
-                ) and doc.outline is None:
+                sites_needed = (
+                    method in READ_METHODS
+                    or method in RELATIONS
+                    or method in TOKENS
+                    or method == "textDocument/references"
+                )
+                if (sites_needed or method in OUTLINE_METHODS) and doc.outline is None:
                     doc.outline = self.worker.outline(doc.source)
+                if (
+                    sites_needed
+                    and doc.sites is None
+                    and doc.outline is not None
+                    and all(node["kind"] == "function" for node in doc.outline)
+                ):
+                    doc.sites = self.worker.symbols(doc.source, doc.outline)
+                one_shot = method in RENAME_METHODS or method in (
+                    "textDocument/codeAction",
+                    "textDocument/formatting",
+                )
                 common = (
-                    self.worker.compiler,
-                    self.worker.scratch,
+                    self.worker.compiler if one_shot else None,
+                    self.worker.scratch if one_shot else None,
                     doc.source,
                     self.encoding,
                 )
-                if method == "textDocument/codeAction":
+                if method in RELATIONS:
+                    import relations
+
+                    result = relations.answer(doc, uri, self.encoding, method, params)
+                elif method in TOKENS:
+                    import highlighting
+
+                    result = highlighting.answer(
+                        doc, uri, self.encoding, method, params
+                    )
+                elif method == "textDocument/codeAction":
                     import actions
 
                     result = actions.offer(*common, doc.publication, params)
@@ -244,19 +313,22 @@ class Server:
 
                     result = formatting.answer(*common)
                 elif method in OUTLINE_METHODS or (
-                    method in READ_METHODS
-                    and doc.outline
-                    and any(row["kind"] != "function" for row in doc.outline)
+                    method in READ_METHODS and doc.sites is None
                 ):
                     result = self.outline_answer(doc, uri, method, params)
+                elif method == "textDocument/references" and doc.sites is None:
+                    result = []
                 else:
                     import navigation
 
                     result = navigation.answer(
-                        *common, uri, doc.version, method, params
+                        *common,
+                        uri,
+                        doc.version,
+                        method,
+                        params,
+                        cached=doc.sites if sites_needed else None,
                     )
-                    if method in READ_METHODS and result is None:
-                        result = self.outline_answer(doc, uri, method, params)
                 response = reply(ident, result)
                 frame(response)
                 return response

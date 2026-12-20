@@ -51,6 +51,16 @@ compares its edits to the complete index and reconstructs the candidate hash
 before returning a workspace edit. Revalidate the snapshot before applying
 any preview. A preview has no authority over a later revision.
 
+## Editor session and direct calls
+
+The [optional session mode](DIAGNOSTIC-WRITER-V1.md#standalone-editor-requests)
+accepts `{"symbols":"module demo; ..."}` on a single LF-terminated line.
+Its source limit is 256 KiB and its response limit is 4 MiB including LF.
+The server checks the operation and digest, every function against the
+ordered declaration outline, and every call against the caller's extent and
+target name bytes. A positive inventory belongs to exactly one live document
+snapshot. A rename still obtains its own inventory and patch preflight.
+
 ## Checked declaration outline
 
 `semaprax editor-buffer outline` takes no arguments and reads one standalone

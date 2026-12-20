@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import navigation
+from actions import _resident
 from positions import Index
 from projection import digest
 
@@ -82,7 +83,7 @@ class NavigationTests(unittest.TestCase):
                 "position": Index(SOURCE, "utf-16").position(pos),
             }
         )
-        with patch.object(navigation._resident, "invoke", side_effect=self.invoke):
+        with patch.object(_resident, "invoke", side_effect=self.invoke):
             return navigation.answer(
                 self.compiler,
                 self.root,

@@ -94,12 +94,17 @@ owns private, versioned standalone buffers. `session.py` treats URIs as
 opaque keys. `positions.py` maps negotiated positions to UTF-8 bytes.
 `worker.py` checks each snapshot independently through the bounded compiler
 session and rotates before exceeding the session budgets. A dedicated editor
-mode on that session also handles standalone outline requests. On-demand handlers
+mode on that session also handles standalone outlines and call sites. On-demand handlers
 use compiler editor-buffer projections to derive navigation and checked edits.
 `src/cli/editor_buffer/outline.rs` binds the [declaration outline](EDITOR-CALL-SITES-V1.md)
 to verified source and exact identifier tokens. `scripts/editor_lsp/outline.py`
 validates that projection before `session.py` retains it on one live document
 version. `compact.py` selects exact declaration subtrees from the same projection.
+`launch.py` starts and reaps the private checker. `navigation.py` validates
+the call inventory against the same snapshot's outline before read-only reuse.
+`relations.py` derives highlights, call hierarchy and open-buffer symbol search.
+`highlighting.py` encodes semantic tokens and deltas. `neighborhood.py` selects
+direct edges for one agent request from a complete checked symbol response.
 Only the client may apply edits. No project provider, workspace index or
 publication authority is involved.
 

@@ -30,6 +30,9 @@ The adapter assumes trusted tools and stable paths. It provides no OS sandbox.
 | `selectionRange`, `foldingRange` | Enclosing name and declaration ranges, or multiline declaration folds |
 | `definition`, `hover` | Exact declaration names and checked direct calls, with IDs in hover |
 | `references` | Named direct calls, optionally including their declaration |
+| `documentHighlight` | Ordered declaration and direct uses of a checked function |
+| `prepareCallHierarchy` | Snapshot-bound hierarchy item for a function or its direct call |
+| `semanticTokens/full`, `semanticTokens/full/delta`, `semanticTokens/range` | Declaration names and checked direct calls in negotiated position units |
 | `prepareRename`, `rename` | Checked function rename with a versioned declaration and all direct call edits |
 | `formatting` | Canonical formatter edits, after reconstructing the candidate and checking its digest |
 | `codeAction` | One complete checked quick fix if the selected diagnostic matches current evidence |
@@ -72,6 +75,47 @@ and can return a whole-document edit when a byte boundary inside CRLF is
 unrepresentable. Always discard formatting responses after a buffer change.
 Only the editor can accept or apply an edit.
 
+## Searching and following calls
+
+`workspace/symbol` searches only currently open, unblocked standalone
+buffers. A case-insensitive substring of a name or ID selects matches.
+The empty query lists every eligible declaration up to the 256-result
+limit in URI and source order. The query limit is 4,096 UTF-8 bytes.
+A member carries its immediate container name. No query reads a URI.
+
+At a function or call, prepare a hierarchy and pass the returned item
+intact to `callHierarchy/incomingCalls` or `callHierarchy/outgoingCalls`.
+Results group calls by the other function's stable ID and retain every
+`fromRanges` location in source order. The item includes URI, version,
+snapshot number, ID and source digest. Edit, close or reopen invalidates
+the item. The server never joins calls from unrelated open modules.
+
+Semantic tokens label the declaration identifier and distinguish a direct
+use by the absence of the declaration modifier. A range includes only
+complete tokens inside its half-open span. Positions remain document-relative.
+For a full result, keep `resultId` and the integer vector. A delta names
+the previous result ID. An unchanged vector produces no edits. A changed
+one uses at most one splice in integer units. The server retains only the
+current and immediately preceding accepted snapshot's full results.
+Unknown baselines get a full vector. Block and close erase both.
+There are at most 4,096 declaration and 32,768 call tokens.
+
+An agent needing just one function's callers and callees can run
+
+```sh
+python3 -I -B scripts/editor_lsp/neighborhood.py --compiler "$SPX" \
+  --scratch "$SSD_TMP" --id app.main --max-bytes 4096 < "$SOURCE"
+```
+
+The result is `["semaprax.compact-call-neighborhood.v1",source_sha256,functions,calls]`.
+Function rows hold `[id,name,name_start,name_end]` with the requested
+function first, then its neighbors in source order. Call rows hold
+`[caller_index,target_index,start,end]` in source order. Each recursive
+edge appears once. Indexes are zero-based and all ranges are half-open
+UTF-8 byte offsets. The 256 KiB source cap and 4 MiB maximum response
+budget include all input bytes and the final output LF respectively.
+An unknown ID or insufficient space fails without a partial result.
+
 ## State and limits
 
 - Send `initialize` and `initialized`, then `didOpen` with complete UTF-8
@@ -97,7 +141,7 @@ Only the editor can accept or apply an edit.
   adapter validates the exact request digest and response status, reserves
   a complete 4 MiB reply and rotates at the compiler's frame and byte limits.
   The `--editor-json` mode interleaves verdict arrays with on-demand outline
-  requests. Both count toward the same rotation limits. It stops on compiler
+  and direct-call requests. Both count toward the same rotation limits. It stops on compiler
   failure or a 30-second timeout. Other projections use separate bounded
   compiler calls. Use the matching compiler version for this protocol.
 

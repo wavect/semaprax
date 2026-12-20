@@ -3,6 +3,21 @@
 from bisect import bisect_left, bisect_right
 import re
 
+TOKEN_LEGEND = {
+    "tokenTypes": [
+        "function",
+        "method",
+        "class",
+        "struct",
+        "enum",
+        "enumMember",
+        "property",
+        "interface",
+        "namespace",
+    ],
+    "tokenModifiers": ["declaration"],
+}
+
 MAX_SOURCE = 256 * 1024
 MAX_CHANGES = 128
 MAX_WORK = 8 * 1024 * 1024

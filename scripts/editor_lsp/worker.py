@@ -1,10 +1,11 @@
 """Bounded persistent adapter for standalone compiler diagnostics."""
 
 import os
-from pathlib import Path
 import selectors
 import subprocess
 import time
+
+import launch
 
 SOURCE_LIMIT = 256 << 10
 FRAME_LIMIT = 1 << 20
@@ -96,41 +97,36 @@ def _diagnostics(frame, request, source):
 
 
 class Worker:
-    def __init__(self, compiler: Path, scratch: Path):
-        self.compiler = Path(compiler)
-        self.scratch = Path(scratch)
-        if (
-            not self.compiler.is_absolute()
-            or not self.compiler.is_file()
-            or not self.scratch.is_absolute()
-            or not self.scratch.is_dir()
-        ):
-            raise ValueError("compiler and scratch must be absolute existing paths")
+    def __init__(self, compiler, scratch):
+        self._compiler = os.fspath(compiler)
+        self._scratch = os.fspath(scratch)
+        launch.validate(self._compiler, self._scratch)
         self.proc = None
         self.closed = False
         self.frames = self.sent = self.received = self.status = 0
 
-    def start(self):
+    # Import the host path API only for one-shot projection clients.
+    @property
+    def compiler(self):
+        from pathlib import Path
+
+        return Path(self._compiler)
+
+    @property
+    def scratch(self):
+        from pathlib import Path
+
+        return Path(self._scratch)
+
+    def start(self, prepared=None):
         if self.closed or self.proc is not None:
             raise ValueError("worker already used")
 
-        env = {
-            "PATH": os.defpath,
-            "HOME": str(self.scratch),
-            "TMPDIR": str(self.scratch),
-            "LC_ALL": "C",
-        }
-        self.proc = subprocess.Popen(
-            [str(self.compiler), "check", "--session-json", "--editor-json"],
-            cwd=self.scratch,
-            env=env,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            bufsize=0,
+        self.proc = (
+            launch.spawn(self._compiler, self._scratch)
+            if prepared is None
+            else prepared
         )
-        for pipe in (self.proc.stdin, self.proc.stdout, self.proc.stderr):
-            os.set_blocking(pipe.fileno(), False)
         self.frames = self.sent = self.received = self.status = 0
 
     def _exchange(self, wire):
@@ -176,12 +172,15 @@ class Worker:
                             return bytes(reply)
 
     def check(self, source: bytes) -> list[dict]:
-        return self._request(source, inventory=False)
+        return self._request(source, inventory=None)
 
     def outline(self, source: bytes) -> list[dict] | None:
-        return self._request(source, inventory=True)
+        return self._request(source, inventory="outline")
 
-    def _request(self, source, *, inventory):
+    def symbols(self, source, declarations):
+        return self._request(source, inventory="symbols", declarations=declarations)
+
+    def _request(self, source, *, inventory, declarations=None):
         import json
 
         if self.closed:
@@ -190,8 +189,11 @@ class Worker:
             if type(source) is not bytes or len(source) > SOURCE_LIMIT:
                 raise ValueError("invalid source")
             text = source.decode("utf-8")
+            payload = text if inventory == "outline" else [text]
+            if inventory == "symbols":
+                payload = {"symbols": text}
             request = json.dumps(
-                text if inventory else [text], ensure_ascii=False, separators=(",", ":")
+                payload, ensure_ascii=False, separators=(",", ":")
             ).encode("utf-8")
             if len(request) > FRAME_LIMIT:
                 raise ValueError("request limit")
@@ -206,10 +208,17 @@ class Worker:
                 self.start()
             reply = self._exchange(wire)
             if inventory:
-                from outline import validate
                 from wire import decode
 
-                rows = validate(source, decode(reply[:-1]), allow_refusal=True)
+                receipt = decode(reply[:-1])
+                if inventory == "symbols":
+                    from navigation import validate_symbols
+
+                    rows = validate_symbols(source, declarations, receipt)
+                else:
+                    from outline import validate
+
+                    rows = validate(source, receipt, allow_refusal=True)
                 status = 0
             else:
                 status, rows = _diagnostics(reply[:-1], request, source)
@@ -267,9 +276,4 @@ class Worker:
         self.closed = True
         if self.proc is not None:
             proc, self.proc = self.proc, None
-            if proc.poll() is None:
-                proc.kill()
-            proc.wait()
-            for pipe in (proc.stdin, proc.stdout, proc.stderr):
-                if pipe is not None:
-                    pipe.close()
+            launch.reap(proc)

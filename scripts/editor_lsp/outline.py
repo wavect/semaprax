@@ -1,7 +1,5 @@
 """Validated compiler outline projections for standalone LSP navigation."""
 
-from pathlib import Path
-
 from positions import Index
 from projection import digest
 from wire import decode
@@ -33,7 +31,7 @@ _CHILDREN = {
 _ROOT = set(_KINDS) - {"field", "case", "method", "requirement", "import"}
 
 
-def load(compiler: Path, scratch: Path, source: bytes) -> list:
+def load(compiler, scratch, source: bytes) -> list:
     from actions import _resident
 
     Index(source)

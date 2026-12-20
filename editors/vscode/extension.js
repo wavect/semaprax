@@ -52,9 +52,8 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
   // compiler answered for saved source and its offsets mean nothing else.
   const savedIndex = file => { try { return new SourceIndex(fs.readFileSync(file)); } catch { return null; } };
   const openDocument = file => vscode.workspace.textDocuments.find(doc => doc.uri.scheme === 'file' && doc.uri.fsPath === file);
-  // Whether the editor's copy of `file` still matches the saved source a
-  // compiler run answered for: an unopened file always does, an open one only
-  // while it is clean and at the version it had when the run started.
+  // Project members and overlapping diagnostics use open-document versions.
+  // The standalone subject also gets a saved-byte check around the child run.
   const unchangedSince = (file, versions) => {
     const doc = openDocument(file);
     if (!doc) return true;
@@ -65,7 +64,15 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     .map(doc => [doc.uri.fsPath, doc.version]));
   async function check(subject, binary) {
     running.get(subject)?.kill();
+    running.delete(subject);
     let own;
+    const standalone = path.basename(subject) !== checks.MANIFEST;
+    const snapshot = standalone ? checks.beginStandalone(fs, subject, openDocument(subject)) : null;
+    if (standalone && !snapshot) {
+      const failure = 'Could not capture the clean saved source for this standalone check';
+      output.appendLine(`${subject}: ${failure}`);
+      return { failure, retained: ledger.subjects().includes(subject) };
+    }
     const versions = sourceVersions();
     const result = await checks.runCheck(spawn, binary, subject, { onChild: child => { own = child; running.set(subject, child); } });
     // A binary that cannot start (moved or removed) is surfaced by the status item, never by a prompt per save.
@@ -81,7 +88,21 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
       if (result.stderr) output.appendLine(result.stderr.trimEnd());
       return { ...result, failure: outcome.failure, retained: ledger.subjects().includes(subject) };
     }
-    const records = checks.toDiagnosticRecords(outcome.diagnostics, subject, path.dirname(subject), savedIndex);
+    // For a standalone source, positions are decoded against the bytes read
+    // before launching the compiler. Other subjects can still contribute
+    // their own diagnostics to the same file through the shared ledger.
+    if (standalone && outcome.verified && (!outcome.verified.path || path.resolve(path.dirname(subject), outcome.verified.path) !== path.resolve(subject))) {
+      const failure = 'The verified record did not identify this standalone source';
+      output.appendLine(`${subject}: ${failure}`);
+      return { ...result, failure, retained: ledger.subjects().includes(subject) };
+    }
+    let standaloneIndex;
+    const indexForCheck = file => {
+      if (!standalone || path.resolve(file) !== path.resolve(subject)) return savedIndex(file);
+      standaloneIndex ??= new SourceIndex(snapshot.bytes);
+      return standaloneIndex;
+    };
+    const records = checks.toDiagnosticRecords(outcome.diagnostics, subject, path.dirname(subject), indexForCheck);
     // Byte offsets belong to the source the compiler read. A file the editor
     // has since changed would receive stale positions, so the run is reported
     // as failed and the previous diagnostics are retained instead. Clearing is
@@ -104,6 +125,11 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
       for (const file of versions.keys()) {
         if (file === subject || file.startsWith(root + path.sep)) stalenessCandidates.add(file);
       }
+    }
+    if (standalone && !checks.standaloneUnchanged(fs, subject, snapshot, openDocument(subject))) {
+      const failure = 'The standalone source changed or could not be read while the check ran';
+      output.appendLine(`${subject}: ${failure}`);
+      return { ...result, failure, retained: ledger.subjects().includes(subject) };
     }
     const changed = [...stalenessCandidates].filter(file => !unchangedSince(file, versions)).sort();
     if (changed.length) {

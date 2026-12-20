@@ -93,6 +93,12 @@ See the [installation guide](../../handbook/getting-started/install.md) for prer
 
 ## Saved-source and typed-intent workflows
 
+Standalone checks compare up to 16 MiB of saved source before and after the
+compiler runs. If the file becomes unreadable, its bytes change or the editor
+closes or replaces the document, the previous diagnostics stay visible.
+A change reversed before the second read can go undetected. Project checks
+and diagnostics contributed by other files keep their open-document checks.
+
 The advanced editor workflow is intentionally explicit. A session is bound to saved source, a selected manifest, and a selected host policy. Candidate changes are prepared in memory, tied to exact revisions, and reviewed before any separately-authorized publication step.
 
 A typical flow is:

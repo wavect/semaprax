@@ -17,6 +17,40 @@ const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 const TIMEOUT_MS = 30 * 1000;
 const SEVERITIES = new Set(['error', 'warning']);
 
+// A standalone check must compare the exact saved bytes around the child run.
+// This is a bounded before/after check and does not attest the child's read.
+const MAX_STANDALONE_BYTES = 16 * 1024 * 1024;
+function readStandaloneSnapshot(fs, file) {
+  let fd;
+  try {
+    const flags = (fs.constants?.O_RDONLY || 0) | (fs.constants?.O_NONBLOCK || 0);
+    fd = fs.openSync(file, flags);
+    const info = fs.fstatSync(fd);
+    if (!info.isFile() || !Number.isSafeInteger(info.size) || info.size < 0 || info.size > MAX_STANDALONE_BYTES) return null;
+    const buffer = Buffer.alloc(info.size + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const count = fs.readSync(fd, buffer, offset, buffer.length - offset, null);
+      if (!count) break;
+      offset += count;
+    }
+    if (offset !== info.size || fs.fstatSync(fd).size !== info.size) return null;
+    return buffer.subarray(0, offset);
+  } catch { return null; }
+  finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
+}
+function beginStandalone(fs, file, document) {
+  if (document?.isDirty) return null;
+  const bytes = readStandaloneSnapshot(fs, file);
+  return bytes === null ? null : { bytes, document: document || null, version: document?.version };
+}
+function standaloneUnchanged(fs, file, snapshot, current) {
+  if (!snapshot || (current || null) !== snapshot.document || current?.isDirty ||
+      (current && current.version !== snapshot.version)) return false;
+  const bytes = readStandaloneSnapshot(fs, file);
+  return bytes !== null && bytes.equals(snapshot.bytes);
+}
+
 // Nearest `semaprax.toml` at or above the saved file's directory, or null.
 // `existing` is either a predicate over absolute paths or an iterable of the
 // absolute paths that exist, so the walk never reads the filesystem itself.
@@ -297,5 +331,6 @@ function runCheck(spawnFn, compiler, subject, options = {}) {
 
 module.exports = {
   MANIFEST, MAX_OUTPUT_BYTES, TIMEOUT_MS,
+  MAX_STANDALONE_BYTES, readStandaloneSnapshot, beginStandalone, standaloneUnchanged,
   findManifest, checkSubject, parseDiagnosticLines, parseCheckOutput, checkOutcome, toDiagnosticRecords, DiagnosticLedger, obsoleteSubjects, runCheck, SourceIndex
 };

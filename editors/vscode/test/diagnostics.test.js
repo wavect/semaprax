@@ -527,3 +527,63 @@ test('rejected ambiguous check output does not replace existing subject diagnost
   assert.deepEqual(ledger.subjects(), [subject]);
   assert.deepEqual(ledger.release(subject).clear, [saved.path]);
 });
+
+function memoryFile(initial) {
+  let bytes = Buffer.from(initial), readable = true, closes = 0;
+  return {
+    replace(value) { bytes = Buffer.from(value); },
+    unreadable() { readable = false; },
+    closeCount() { return closes; },
+    openSync() { if (!readable) throw Error('unreadable'); return 3; },
+    fstatSync() { return { size: bytes.length, isFile: () => true }; },
+    readSync(fd, target, offset, length) { const part = bytes.subarray(this.position || 0, (this.position || 0) + length); part.copy(target, offset); this.position = (this.position || 0) + part.length; return part.length; },
+    closeSync() { this.position = 0; closes++; }
+  };
+}
+
+test('standalone checks reject disk drift and preserve old diagnostics', async () => {
+  const checks = require('../diagnostics');
+  const subject = at('lone','main.spx'), fs = memoryFile('module old;');
+  const ledger = new DiagnosticLedger();
+  const old = { path: subject, severity: 'error', code: 'OLD', range: { startLine: 0, startColumn: 0, endLine: 0, endColumn: 1 }, message: 'old' };
+  ledger.apply(subject, [old]);
+  const snapshot = checks.beginStandalone(fs, subject, null);
+  assert.ok(snapshot);
+  const child = new Child();
+  const pending = runCheck(spawnInto([], child), at('bin','semaprax'), subject);
+  fs.replace('module new;');
+  child.stdout.emit('data', Buffer.from(line({ status: 'verified', path: subject, revision: 'sha256:' + 'b'.repeat(64) })));
+  child.emit('close', 0);
+  const result = await pending;
+  assert.equal(checkOutcome(result, 'compiler').status, 'verified');
+  if (checks.standaloneUnchanged(fs, subject, snapshot, null)) ledger.apply(subject, []);
+  assert.deepEqual(ledger.subjects(), [subject]);
+  assert.deepEqual(ledger.release(subject).clear, [subject]);
+  assert.equal(fs.closeCount(), 2);
+});
+
+test('standalone capture rejects unreadable, oversize and changing files and document lifecycle', () => {
+  const checks = require('../diagnostics');
+  const fs = memoryFile('😀x\n');
+  const document = { version: 3, isDirty: false };
+  const snapshot = checks.beginStandalone(fs, 'file', document);
+  assert.ok(checks.standaloneUnchanged(fs, 'file', snapshot, document));
+  assert.equal(checks.standaloneUnchanged(fs, 'file', snapshot, { version: 3, isDirty: false }), false);
+  assert.equal(checks.standaloneUnchanged(fs, 'file', snapshot, null), false);
+  document.version = 4;
+  assert.equal(checks.standaloneUnchanged(fs, 'file', snapshot, document), false);
+  document.version = 3; document.isDirty = true;
+  assert.equal(checks.standaloneUnchanged(fs, 'file', snapshot, document), false);
+  assert.equal(checks.beginStandalone(fs, 'file', document), null);
+  document.isDirty = false;
+  fs.unreadable();
+  assert.equal(checks.standaloneUnchanged(fs, 'file', snapshot, document), false);
+  assert.equal(checks.beginStandalone(fs, 'file', null), null);
+  const huge = memoryFile(''); huge.fstatSync = () => ({ size: checks.MAX_STANDALONE_BYTES + 1, isFile: () => true });
+  assert.equal(checks.beginStandalone(huge, 'file', null), null);
+  assert.equal(huge.closeCount(), 1);
+  const newOpen = memoryFile('abc');
+  const closed = checks.beginStandalone(newOpen, 'file', null);
+  assert.equal(checks.standaloneUnchanged(newOpen, 'file', closed, { version: 1, isDirty: false }), false);
+  assert.equal(checks.standaloneUnchanged(newOpen, 'file', closed, null), true);
+});

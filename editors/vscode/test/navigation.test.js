@@ -620,3 +620,23 @@ test('standalone overlapping lens work is shared only for the same saved bytes',
   assert.equal(lensSnapshotKey('project-query', true, Buffer.from('one')),
     lensSnapshotKey('project-query', true, Buffer.from('two')));
 });
+
+test('Rust hover and candidate inputs bind both saved source and selected index', () => {
+  const f = navigationFixture();
+  try {
+    const index = path.join(f.root, 'rust-index.json');
+    f.fs.writeFileSync(index, '{"items":[]}');
+    const snap = f.navigation.captureRustInputs(f.fs, f.file, f.doc, index);
+    assert.ok(snap);
+    assert.equal(f.navigation.rustInputsUnchanged(f.fs, f.file, snap, f.doc, index), true);
+    assert.equal(f.navigation.rustInputsUnchanged(f.fs, f.file, snap, { ...f.doc }, index), false);
+    assert.equal(f.navigation.rustInputsUnchanged(f.fs, f.file, snap, f.doc, undefined), false);
+    f.fs.writeFileSync(index, '{"items":[1]}');
+    assert.equal(f.navigation.rustInputsUnchanged(f.fs, f.file, snap, f.doc, index), false);
+    f.fs.writeFileSync(index, '{"items":[]}');
+    f.fs.writeFileSync(f.file, f.text.replace('😀', 'xx'));
+    assert.equal(f.navigation.rustInputsUnchanged(f.fs, f.file, snap, f.doc, index), false);
+    f.fs.unlinkSync(index);
+    assert.equal(f.navigation.captureRustInputs(f.fs, f.file, f.doc, index), null);
+  } finally { f.cleanup(); }
+});

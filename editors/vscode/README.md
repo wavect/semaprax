@@ -191,3 +191,17 @@ boundaries. Project destinations are captured after their query, so those
 checks cover later drift and do not authenticate bytes read by the earlier
 compiler process. A transient mutate-and-restore race during any compiler
 read still requires compiler-supplied source-byte provenance.
+
+Format Document supports a clean standalone `.spx` file in a trusted workspace
+when the machine compiler path is configured. The adapter asks the compiler
+for a read-only `fmt --check --edits` preview, reconstructs the complete result
+and checks both source and canonical SHA-256 digests before returning editor
+edits. It rejects dirty, changed, unreadable, malformed and oversized inputs.
+Project and unsaved-buffer formatting remain outside this provider. The
+before/after checks cannot attest a transient mutate-and-restore race during
+the compiler read.
+
+Rust-import hover, definition, completion and quick-fix suggestions compare
+both the saved source and the selected local Rust API index before and after
+the compiler request. Drift returns no suggestion or edit. These comparisons
+likewise detect observed changes and do not authenticate a transient change.

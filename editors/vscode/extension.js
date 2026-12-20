@@ -12,6 +12,7 @@ const { Repairs, validateCandidateHandle } = require('./repairs');
 const { CandidateTestTask, METHODS: TEST_TASK_METHODS } = require('./tasks');
 const checks = require('./diagnostics');
 const navigation = require('./navigation');
+const formatting = require('./format');
 const { SourceIndex } = require('./positions');
 const { openExplorer, stableId } = require('./explorer');
 const { revealCurrentSource } = require('./explorer-reveal');
@@ -210,11 +211,12 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
   async function rustCandidates(doc, prefix) {
     const binary = compiler(), indexFile = selectedRustIndex();
     if (!binary || !indexFile || !vscode.workspace.isTrusted || doc.uri.scheme !== 'file' || !doc.uri.fsPath.endsWith('.spx')) return;
-    const version = doc.version;
+    const snapshot = navigation.captureRustInputs(fs, doc.uri.fsPath, doc, indexFile);
+    if (!snapshot) return;
     let stdout;
     try { stdout = await runNavigation(binary, navigation.rustCandidateArguments(doc.uri.fsPath, prefix, indexFile), doc.uri.fsPath); }
     catch { return; }
-    if (doc.version !== version) return;
+    if (binary !== compiler() || !navigation.rustInputsUnchanged(fs, doc.uri.fsPath, snapshot, openDocument(doc.uri.fsPath), selectedRustIndex())) return;
     return navigation.parseRustCandidates(stdout, prefix);
   }
   async function rustImportHover(doc, position) {
@@ -223,13 +225,15 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     if (!binary) return;
     const match = rustPathAt(doc, position);
     if (!match || match[0].length > 512) return;
-    const rustPath = match[0], version = doc.version;
+    const rustPath = match[0];
     const indexFile = selectedRustIndex();
+    const snapshot = navigation.captureRustInputs(fs, doc.uri.fsPath, doc, indexFile);
+    if (!snapshot) return;
     let stdout;
     try {
       stdout = await runNavigation(binary, navigation.rustImportContextArguments(doc.uri.fsPath, rustPath, indexFile), doc.uri.fsPath);
     } catch { return; }
-    if (doc.isDirty || doc.version !== version) return;
+    if (binary !== compiler() || !navigation.rustInputsUnchanged(fs, doc.uri.fsPath, snapshot, openDocument(doc.uri.fsPath), selectedRustIndex())) return;
     const value = navigation.parseRustImportContext(stdout, rustPath);
     if (!value) return;
     const selected = value.selected_import;
@@ -268,16 +272,18 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
       if (doc.isDirty || !vscode.workspace.isTrusted) return;
       const match = rustPathAt(doc, position);
       if (!match) return;
-      const binary = compiler(), version = doc.version;
+      const binary = compiler(), indexFile = selectedRustIndex();
       if (!binary) return;
+      const snapshot = navigation.captureRustInputs(fs, doc.uri.fsPath, doc, indexFile);
+      if (!snapshot) return;
       let stdout;
-      try { stdout = await runNavigation(binary, navigation.rustImportContextArguments(doc.uri.fsPath, match[0], selectedRustIndex()), doc.uri.fsPath); }
+      try { stdout = await runNavigation(binary, navigation.rustImportContextArguments(doc.uri.fsPath, match[0], indexFile), doc.uri.fsPath); }
       catch { return; }
-      if (doc.isDirty || doc.version !== version) return;
+      if (binary !== compiler() || !navigation.rustInputsUnchanged(fs, doc.uri.fsPath, snapshot, openDocument(doc.uri.fsPath), selectedRustIndex())) return;
       const value = navigation.parseRustImportContext(stdout, match[0]);
       const location = value?.selected_import?.location;
-      const index = savedIndex(doc.uri.fsPath);
-      const mapped = index && location && index.range(location.start, location.end);
+      const index = new SourceIndex(snapshot.source.bytes);
+      const mapped = location && index.range(location.start, location.end);
       if (!mapped) return;
       return new vscode.Location(doc.uri, new vscode.Range(mapped.startLine, mapped.startColumn, mapped.endLine, mapped.endColumn));
     }
@@ -288,9 +294,13 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
       const line = doc.lineAt(range.start.line).text;
       const match = /\bfrom\s+"((?:[A-Za-z_][A-Za-z0-9_]*::)+[A-Za-z_][A-Za-z0-9_]*)"/.exec(line);
       if (!match) return [];
+      const indexFile = selectedRustIndex(), binary = compiler();
+      if (!binary || !indexFile) return [];
+      const snapshot = navigation.captureRustInputs(fs, doc.uri.fsPath, doc, indexFile);
+      if (!snapshot) return [];
       const full = match[1], split = full.lastIndexOf('::');
       const prefix = full.slice(0, split + 2), candidates = await rustCandidates(doc, prefix);
-      if (!candidates) return [];
+      if (!candidates || binary !== compiler() || !navigation.rustInputsUnchanged(fs, doc.uri.fsPath, snapshot, openDocument(doc.uri.fsPath), selectedRustIndex())) return [];
       const start = match.index + match[0].indexOf(full);
       const replace = new vscode.Range(range.start.line, start, range.start.line, start + full.length);
       return candidates.items.filter(item => item.support === 'supported' && item.path !== full).slice(0, 5).map(item => {
@@ -581,7 +591,34 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
       ));
     }
   };
-  const dispose = () => { for (const child of running.values()) child.kill(); running.clear(); lensQueries.dispose(); };
+  // The formatter returns proposed edits only. VS Code decides whether to
+  // apply them, and no compiler writing route is used.
+  const formatRuns = new Map();
+  const formatProvider = {
+    async provideDocumentFormattingEdits(doc, options, token) {
+      if (!vscode.workspace.isTrusted || doc.uri.scheme !== 'file' || !doc.uri.fsPath.endsWith('.spx') || doc.isDirty || token?.isCancellationRequested) return [];
+      const binary = compiler(), file = doc.uri.fsPath;
+      if (!binary || navigationSubject(doc).project) return [];
+      const snapshot = navigation.captureSource(fs, file, doc);
+      if (!snapshot) return [];
+      formatRuns.get(file)?.abort();
+      const controller = new AbortController();
+      formatRuns.set(file, controller);
+      const subscription = token?.onCancellationRequested(() => controller.abort());
+      try {
+        const result = await navigation.runCommand(spawn, binary, ['fmt', file, '--check', '--edits'], path.dirname(file), { signal: controller.signal });
+        if (controller.signal.aborted || token?.isCancellationRequested || formatRuns.get(file) !== controller ||
+            !vscode.workspace.isTrusted || binary !== compiler() || navigationSubject(doc).project ||
+            !navigation.sourceUnchanged(fs, file, snapshot, openDocument(file))) return [];
+        const edits = formatting.replay(result, file, snapshot.bytes);
+        if (!edits) return [];
+        return edits.map(edit => new vscode.TextEdit(new vscode.Range(edit.range.startLine, edit.range.startColumn,
+          edit.range.endLine, edit.range.endColumn), edit.text));
+      } catch { return []; }
+      finally { subscription?.dispose(); if (formatRuns.get(file) === controller) formatRuns.delete(file); }
+    }
+  };
+  const dispose = () => { for (const child of running.values()) child.kill(); running.clear(); for (const controller of formatRuns.values()) controller.abort(); formatRuns.clear(); lensQueries.dispose(); };
   const sourceWatcher = vscode.workspace.createFileSystemWatcher('**/{*.spx,semaprax.toml}');
   for (const event of [sourceWatcher.onDidCreate, sourceWatcher.onDidChange, sourceWatcher.onDidDelete]) context.subscriptions.push(event(uri => { if (relevantSource(uri)) invalidateLenses(); }));
   context.subscriptions.push(collection, output, vscode.workspace.onDidSaveTextDocument(onSave), { dispose }, sourceWatcher,
@@ -590,11 +627,12 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration('semaprax')) invalidateLenses(); }),
     vscode.workspace.onDidGrantWorkspaceTrust(invalidateLenses),
     vscode.languages.registerCodeLensProvider({ language: 'semaprax', scheme: 'file' }, lensProvider),
+    vscode.languages.registerDocumentFormattingEditProvider({ language: 'semaprax', scheme: 'file' }, formatProvider),
     vscode.languages.registerHoverProvider({ language: 'semaprax', scheme: 'file' }, { provideHover: rustImportHover }),
     vscode.languages.registerCompletionItemProvider({ language: 'semaprax', scheme: 'file' }, rustCompletionProvider, ':'),
     vscode.languages.registerDefinitionProvider({ language: 'semaprax', scheme: 'file' }, rustDefinitionProvider),
     vscode.languages.registerCodeActionsProvider({ language: 'semaprax', scheme: 'file' }, rustImportFixProvider));
-  return { checkProject, goToDeclaration, showReferences, showDocumentation, showOwnership, inspectAgent, safeRename, showCleanupPlan, runAgentTranscript, test: testMode ? { check, ledger, collection, lensProvider, lensQueries, invalidateLenses } : undefined };
+  return { checkProject, goToDeclaration, showReferences, showDocumentation, showOwnership, inspectAgent, safeRename, showCleanupPlan, runAgentTranscript, test: testMode ? { check, ledger, collection, lensProvider, lensQueries, invalidateLenses, formatProvider } : undefined };
 }
 function activate(context) {
   let hotReload;

@@ -59,6 +59,22 @@ async function revealSnapshot(vscode, fs, file, range, snapshot) {
   return editor;
 }
 
+// A prepared Rust API index is explicit input to the compiler, so it and the
+// saved source must both remain stable around the child query.
+function captureRustInputs(fs, file, document, indexFile) {
+  const checks = require('./diagnostics');
+  const source = captureSource(fs, file, document);
+  if (!source) return null;
+  const index = indexFile ? checks.beginStandalone(fs, indexFile, null) : null;
+  if (indexFile && !index) return null;
+  return { source, index, indexFile };
+}
+function rustInputsUnchanged(fs, file, snapshot, document, indexFile) {
+  const checks = require('./diagnostics');
+  return Boolean(snapshot && indexFile === snapshot.indexFile && sourceUnchanged(fs, file, snapshot.source, document) &&
+    (!indexFile || checks.standaloneUnchanged(fs, indexFile, snapshot.index, null)));
+}
+
 function lensSnapshotKey(sharedKey, project, bytes) {
   return project ? sharedKey : `${sharedKey}:${require('node:crypto').createHash('sha256').update(bytes).digest('hex')}`;
 }
@@ -507,7 +523,7 @@ function failureReason(result, compiler) {
 
 module.exports = {
   MAX_OUTPUT_BYTES, TIMEOUT_MS, QUERY_SCHEMA, PROJECT_QUERY_SCHEMA,
-  captureSource, sourceUnchanged, revealSnapshot, lensSnapshotKey,
+  captureSource, sourceUnchanged, captureRustInputs, rustInputsUnchanged, revealSnapshot, lensSnapshotKey,
   queryArguments, docArguments, contextArguments, rustImportContextArguments, rustCandidateArguments, parseRustCandidates, parseRustImportContext, RUST_CONTEXT_MAX_BYTES, resolveInRoot, parseProjectQueryResult, agentInspectArguments, parseSchemaDocument, CONTEXT_MAX_BYTES, parseQueryResult,
   SourceIndex, renamePatch, impactArguments, patchArguments, impactSummary, graphArguments, cleanupPlan, agentRunArguments, toRange, header, declarationItems, referenceItems, lensRecords, runCommand, failureReason,
   MAX_SHARED_QUERIES, lensQueryKey, SharedLensQueries,

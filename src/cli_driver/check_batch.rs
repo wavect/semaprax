@@ -3,12 +3,16 @@ use semaprax::diagnostic::Severity;
 use semaprax::{graph, hir, parse};
 use sha2::{Digest, Sha256};
 use std::fmt::{self, Write as _};
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, BufRead as _, Read as _, Write as _};
 
 const REQUEST: usize = 1 << 20;
 const SOURCE: usize = 256 << 10;
 const RESPONSE: usize = 4 << 20;
 const ITEMS: usize = 32;
+const SESSION_FRAMES: usize = 64;
+const SESSION_ITEMS: usize = 128;
+const SESSION_INPUT: usize = 8 << 20;
+const SESSION_OUTPUT: usize = 16 << 20;
 
 // No prefix reaches stdout on a compiler or envelope budget refusal.
 #[derive(Default)]
@@ -24,34 +28,108 @@ impl fmt::Write for Response {
     }
 }
 
-fn render(sources: &[String]) -> Result<(Response, bool), fmt::Error> {
+fn analyze(
+    source: &str,
+) -> (
+    Option<semaprax::ast::Program>,
+    Vec<semaprax::diagnostic::Diagnostic>,
+) {
+    match parse(source, "probe.spx") {
+        Ok(program) => {
+            let diagnostics = hir::analyze(&program).diagnostics;
+            (Some(program), diagnostics)
+        }
+        Err(error) => (None, vec![error]),
+    }
+}
+
+// One-shot clients hold the original source for the lifetime of the response.
+// This projection cannot be replayed as a revision or a batch receipt.
+fn brief() -> Result<(), u8> {
+    let mut source = String::new();
+    io::stdin()
+        .lock()
+        .take(SOURCE as u64 + 1)
+        .read_to_string(&mut source)
+        .map_err(|_| reject("expected a bounded UTF-8 source"))?;
+    if source.len() > SOURCE {
+        return Err(reject("source exceeds 262144 bytes"));
+    }
+    let (program, diagnostics) = analyze(&source);
+    let failed = program.is_none() || diagnostics.iter().any(|d| d.severity.is_error());
     let mut out = Response::default();
-    out.write_str(r#"{"schema":"semaprax.check-batch.v1","items":["#)?;
+    let limit = |_: fmt::Error| reject("response exceeds 4194304 bytes");
+    write!(out, "[{}", u8::from(failed)).map_err(limit)?;
+    for item in diagnostics {
+        let span = item
+            .span
+            .map_or_else(|| "null".to_owned(), |s| format!("[{},{}]", s.start, s.end));
+        write!(
+            out,
+            r#",["{}","{}",{},{}]"#,
+            item.severity.as_str(),
+            item.code,
+            span,
+            semaprax::diagnostic::quote_json(&item.message)
+        )
+        .map_err(limit)?;
+    }
+    out.write_str("]\n").map_err(limit)?;
+    let mut stdout = io::stdout().lock();
+    stdout
+        .write_all(out.0.as_bytes())
+        .and_then(|_| stdout.flush())
+        .map_err(|_| reject("could not write response"))?;
+    if failed {
+        Err(1)
+    } else {
+        Ok(())
+    }
+}
+
+fn render(
+    sources: &[String],
+    verdict_request: Option<&[u8]>,
+) -> Result<(Response, bool), fmt::Error> {
+    let mut out = Response::default();
+    if let Some(request) = verdict_request {
+        let hash = semaprax::digest_hex::LowerHex(Sha256::digest(request));
+        write!(
+            out,
+            r#"{{"schema":"semaprax.check-verdict.v1","request":"sha256:{hash:x}","items":["#
+        )?;
+    } else {
+        out.write_str(r#"{"schema":"semaprax.check-batch.v1","items":["#)?;
+    }
     let mut failed = false;
     for (index, source) in sources.iter().enumerate() {
         if index != 0 {
             out.write_char(',')?;
         }
-        let hash = semaprax::digest_hex::LowerHex(Sha256::digest(source.as_bytes()));
-        write!(
-            out,
-            r#"{{"index":{index},"source":"sha256:{hash:x}","rows":["#
-        )?;
-        let (program, diagnostics) = match parse(source, "probe.spx") {
-            Ok(program) => {
-                let diagnostics = hir::analyze(&program).diagnostics;
-                (Some(program), diagnostics)
-            }
-            Err(error) => (None, vec![error]),
-        };
+        let (program, diagnostics) = analyze(source);
         let rejected = diagnostics.iter().any(|d| d.severity == Severity::Error);
+        let verified = program.as_ref().filter(|_| !rejected);
+        let exit = u8::from(verified.is_none());
+        failed |= exit != 0;
+        if verdict_request.is_some() {
+            write!(out, "[{exit}")?;
+        } else {
+            let hash = semaprax::digest_hex::LowerHex(Sha256::digest(source.as_bytes()));
+            write!(
+                out,
+                r#"{{"index":{index},"source":"sha256:{hash:x}","rows":["#
+            )?;
+        }
         for (i, diagnostic) in diagnostics.iter().enumerate() {
-            if i != 0 {
+            if i != 0 || verdict_request.is_some() {
                 out.write_char(',')?;
             }
             diagnostic.write_json(&mut out)?;
         }
-        let verified = program.as_ref().filter(|_| !rejected);
+        if verdict_request.is_some() {
+            out.write_char(']')?;
+            continue;
+        }
         if let Some(program) = verified {
             if !diagnostics.is_empty() {
                 out.write_char(',')?;
@@ -61,49 +139,106 @@ fn render(sources: &[String]) -> Result<(Response, bool), fmt::Error> {
                 r#"{{"status":"verified","path":"probe.spx","revision":"{}"}}"#,
                 graph::revision(program)
             )?;
-        } else {
-            failed = true;
         }
-        write!(out, r#"],"exit":{}}}"#, u8::from(verified.is_none()))?;
+        write!(out, r#"],"exit":{exit}}}"#)?;
     }
     out.write_str("]}\n")?;
     Ok((out, failed))
 }
 
+pub(super) fn selected(args: &[String]) -> bool {
+    matches!(
+        args.first().map(String::as_str),
+        Some("--batch-json" | "--session-json" | "--verdict-json" | "--brief-json")
+    )
+}
+
+fn reject(message: &str) -> u8 {
+    eprintln!("check {message}");
+    2
+}
+
 pub(super) fn run(args: &[String]) -> Result<(), u8> {
+    let (session, verdict) = match args {
+        [flag] if flag == "--brief-json" => return brief(),
+        [flag] if flag == "--batch-json" => (false, false),
+        [flag] if flag == "--verdict-json" => (false, true),
+        [flag] if flag == "--session-json" => (true, false),
+        [flag, mode] if flag == "--session-json" && mode == "--verdict-json" => (true, true),
+        _ => return Err(reject("invalid check batch or session options")),
+    };
     let invalid = || {
         eprintln!(
-            "check --batch-json expects only a bounded array of 1..32 source strings on stdin"
+            "check {} expects only a bounded array of 1..32 source strings on stdin",
+            args[0]
         );
         2
     };
-    if !args.is_empty() {
-        return Err(invalid());
+    let mut input = io::stdin().lock();
+    let mut output = io::stdout().lock();
+    let mut failed = false;
+    let mut frames = 0;
+    let mut items_left = SESSION_ITEMS;
+    let mut bytes_left = SESSION_INPUT;
+    let mut output_left = SESSION_OUTPUT;
+    loop {
+        let mut request = Vec::new();
+        if session {
+            // Read only to the next LF. Never wait for the next request before
+            // releasing a complete reply for this one.
+            let n = input
+                .by_ref()
+                .take((REQUEST + 2).min(bytes_left + 1) as u64)
+                .read_until(b'\n', &mut request)
+                .map_err(|_| invalid())?;
+            if n == 0 && frames != 0 {
+                break;
+            }
+            if frames == SESSION_FRAMES || n > bytes_left {
+                return Err(reject("session input or frame limit exceeded"));
+            }
+            bytes_left -= n;
+            if request.pop() != Some(b'\n') || request.contains(&b'\r') {
+                return Err(reject("session requires LF-terminated JSON lines"));
+            }
+        } else {
+            input
+                .by_ref()
+                .take(REQUEST as u64 + 1)
+                .read_to_end(&mut request)
+                .map_err(|_| invalid())?;
+        }
+        if request.len() > REQUEST {
+            return Err(invalid());
+        }
+        let sources: Vec<String> = serde_json::from_slice(&request).map_err(|_| invalid())?;
+        if !(1..=ITEMS).contains(&sources.len()) || sources.iter().any(|s| s.len() > SOURCE) {
+            return Err(invalid());
+        }
+        if sources.len() > items_left {
+            return Err(reject("session source count exceeded"));
+        }
+        items_left -= sources.len();
+        let (response, rejected) = render(&sources, verdict.then_some(request.as_slice()))
+            .map_err(|_| {
+                eprintln!("check {} response exceeds {RESPONSE} bytes", args[0]);
+                2
+            })?;
+        let bytes = response.0.as_bytes();
+        if bytes.len() > output_left {
+            return Err(reject("session response limit exceeded"));
+        }
+        output_left -= bytes.len();
+        output
+            .write_all(bytes)
+            .and_then(|_| output.flush())
+            .map_err(|_| reject("could not write response"))?;
+        failed |= rejected;
+        frames += 1;
+        if !session {
+            break;
+        }
     }
-    let mut request = Vec::new();
-    io::stdin()
-        .lock()
-        .take(REQUEST as u64 + 1)
-        .read_to_end(&mut request)
-        .map_err(|_| invalid())?;
-    if request.len() > REQUEST {
-        return Err(invalid());
-    }
-    let sources: Vec<String> = serde_json::from_slice(&request).map_err(|_| invalid())?;
-    if !(1..=ITEMS).contains(&sources.len()) || sources.iter().any(|s| s.len() > SOURCE) {
-        return Err(invalid());
-    }
-    let (response, failed) = render(&sources).map_err(|_| {
-        eprintln!("check --batch-json response exceeds {RESPONSE} bytes");
-        2
-    })?;
-    io::stdout()
-        .lock()
-        .write_all(response.0.as_bytes())
-        .map_err(|_| {
-            eprintln!("check --batch-json could not write response");
-            2
-        })?;
     if failed {
         Err(1)
     } else {

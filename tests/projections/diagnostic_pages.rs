@@ -465,10 +465,15 @@ fn runs_preserve_numbered_names_and_reject_false_progressions() {
 }
 
 fn batch_check(input: &[u8]) -> Output {
+    check_input(&["--batch-json"], input)
+}
+
+fn check_input(options: &[&str], input: &[u8]) -> Output {
     use std::io::Write;
     use std::process::Stdio;
     let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(["check", "--batch-json"])
+        .arg("check")
+        .args(options)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -552,4 +557,252 @@ fn check_batch_response_limit_never_publishes_a_prefix() {
     assert_eq!(result.status.code(), Some(2), "{:?}", result.stdout.len());
     assert!(result.stdout.is_empty());
     assert!(String::from_utf8_lossy(&result.stderr).contains("response exceeds"));
+}
+
+#[test]
+fn check_batch_verdict_exact_request_and_diagnostic_parity() {
+    use sha2::{Digest, Sha256};
+    let good = "module demo;\n@id(\"app.main\") fn main() -> i64 { 0 }\n";
+    let warning =
+        "module demo;\nfn unused() -> i64 { 1 }\n@id(\"app.main\") fn main() -> i64 { 0 }\n";
+    let bad = "module demo;\n@id(\"app.main\") fn main() -> i64 { wrong + missing }\n";
+    let mut request = serde_json::to_vec(&[good, warning, "module ?", bad, good]).unwrap();
+    let full = batch_check(&request);
+    let doc: Value = serde_json::from_slice(&full.stdout).unwrap();
+    let mut prior = Value::Null;
+    for _ in 0..2 {
+        let compact = check_input(&["--verdict-json"], &request);
+        assert!(compact.stderr.is_empty());
+        assert_eq!(compact.status.code(), Some(1));
+        assert!(compact.stdout.len() < full.stdout.len());
+        let reply: Value = serde_json::from_slice(&compact.stdout).unwrap();
+        assert_eq!(reply["schema"], "semaprax.check-verdict.v1");
+        assert_eq!(
+            reply["request"],
+            format!(
+                "sha256:{:x}",
+                semaprax::digest_hex::LowerHex(Sha256::digest(&request))
+            )
+        );
+        assert_ne!(prior, reply["request"]);
+        prior = reply["request"].clone();
+        assert_eq!(reply["items"].as_array().unwrap().len(), 5);
+        for (i, item) in doc["items"].as_array().unwrap().iter().enumerate() {
+            let mut rows = vec![item["exit"].clone()];
+            rows.extend(
+                item["rows"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|row| row["status"] != "verified")
+                    .cloned(),
+            );
+            assert_eq!(reply["items"][i], Value::Array(rows));
+        }
+        request.push(b' ');
+    }
+    for invalid in [b"[]".as_slice(), b"[null]", b"[\"x\"]junk"] {
+        let output = check_input(&["--verdict-json"], invalid);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+    }
+}
+
+#[test]
+fn check_batch_session_flushes_and_isolates_each_request() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let good = r#"["module sample; @id(\"app.main\") fn main() -> i64 { 0 }"]"#;
+    let bad = r#"["module ?"]"#;
+    for verdict in [false, true] {
+        let mut flags = vec!["--session-json"];
+        if verdict {
+            flags.push("--verdict-json");
+        }
+        let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .arg("check")
+            .args(flags)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let (send, recv) = mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                if send.send(line.unwrap()).is_err() {
+                    break;
+                }
+            }
+        });
+        for frame in [good, bad, good] {
+            writeln!(input, "{frame}").unwrap();
+            let line = recv
+                .recv_timeout(Duration::from_secs(30))
+                .unwrap_or_else(|_| {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    panic!("expected reply before sending the next frame")
+                });
+            let baseline = check_input(
+                &[if verdict {
+                    "--verdict-json"
+                } else {
+                    "--batch-json"
+                }],
+                frame.as_bytes(),
+            );
+            assert_eq!(format!("{line}\n").as_bytes(), baseline.stdout);
+        }
+        drop(input);
+        assert_eq!(child.wait().unwrap().code(), Some(1));
+        reader.join().unwrap();
+        assert!(recv.try_recv().is_err());
+    }
+}
+
+#[test]
+fn check_batch_session_rejects_malformed_and_excess_frames_atomically() {
+    let args = ["--session-json", "--verdict-json"];
+    let frame = "[\"module ?\"]\n";
+    let single = check_input(&args, frame.as_bytes());
+    assert_eq!(single.status.code(), Some(1));
+    for malformed in [
+        "",
+        "\n",
+        "[1]\n",
+        "[]\n",
+        "[\"unterminated\"]",
+        "[\"x\"]\r\n",
+    ] {
+        let out = check_input(&args, malformed.as_bytes());
+        assert_eq!(out.status.code(), Some(2), "{malformed}");
+        assert!(out.stdout.is_empty());
+    }
+    let valid = check_input(&args, frame.repeat(64).as_bytes());
+    assert_eq!(valid.stdout, single.stdout.repeat(64));
+    assert_eq!(valid.status.code(), Some(1));
+    for tail in ["junk\n", frame] {
+        let wire = format!("{}{tail}", frame.repeat(64));
+        let out = check_input(&args, wire.as_bytes());
+        assert_eq!(out.status.code(), Some(2));
+        assert_eq!(out.stdout, valid.stdout);
+    }
+    let rejected = check_input(&args, format!("{frame}[]\n{frame}").as_bytes());
+    assert_eq!(rejected.status.code(), Some(2));
+    assert_eq!(rejected.stdout, single.stdout);
+    let multi = serde_json::to_string(&["?"; 32]).unwrap() + "\n";
+    let out = check_input(&args, (multi.repeat(4) + frame).as_bytes());
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(out.stdout.iter().filter(|&&b| b == b'\n').count(), 4);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("source count"));
+    // Exactly 8 MiB including framing, followed by another LF.
+    let mut max = format!(
+        "{}{}\n",
+        frame.trim_end(),
+        " ".repeat((1 << 20) - frame.len())
+    )
+    .repeat(8);
+    max.push('\n');
+    let out = check_input(&args, max.as_bytes());
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(out.stdout.iter().filter(|&&b| b == b'\n').count(), 8);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("input or frame"));
+}
+
+#[test]
+fn check_batch_brief_raw_source_matches_every_diagnostic() {
+    let good = "module demo;\n@id(\"app.main\") fn main() -> i64 { 0 }\n";
+    let args = ["--brief-json"];
+    let result = check_input(&args, good.as_bytes());
+    assert_eq!(result.stdout, b"[0]\n");
+    assert!(result.status.success());
+    for src in [
+        "module demo;\nfn unused() -> i64 { 1 }\n@id(\"app.main\") fn main() -> i64 { 0 }\n",
+        "module demo;\n// é\n@id(\"app.main\") fn main() -> i64 { missing + wrong }\n",
+        "module bad; ?",
+        "",
+    ] {
+        let single = batch_check(&serde_json::to_vec(&[src]).unwrap());
+        let reply = check_input(&args, src.as_bytes());
+        assert_eq!(reply.status.code(), single.status.code());
+        assert!(reply.stderr.is_empty());
+        let full: Value = serde_json::from_slice(&single.stdout).unwrap();
+        let mut expected = vec![full["items"][0]["exit"].clone()];
+        for row in full["items"][0]["rows"].as_array().unwrap() {
+            if row["status"] == "verified" {
+                continue;
+            }
+            let loc = &row["location"];
+            let span = (!loc.is_null()).then(|| serde_json::json!([loc["start"], loc["end"]]));
+            expected.push(serde_json::json!([
+                row["severity"],
+                row["code"],
+                span,
+                row["message"]
+            ]));
+        }
+        assert!(expected.len() > 1);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&reply.stdout).unwrap(),
+            Value::Array(expected)
+        );
+    }
+    let mut exact = good.as_bytes().to_vec();
+    exact.resize(262144, b' ');
+    assert!(check_input(&args, &exact).status.success());
+    exact.push(b' ');
+    for input in [exact, vec![0xff]] {
+        let output = check_input(&args, &input);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+    }
+    let out = cli(&["check", "--brief-json", "probe.spx"], 2);
+    assert!(out.stdout.is_empty());
+}
+
+#[test]
+fn check_batch_session_output_limit_keeps_only_complete_replies() {
+    // Use files for session I/O so the two sides never block on a full pipe.
+    use std::fs::File;
+    use std::io::{BufRead, BufReader, Write};
+    let root = TempDir::new("check-session-output");
+    let source = format!(
+        "module many;\n@id(\"app.main\") fn main() -> i64 {{ {} 0 }}\n",
+        "let _ = missing;\n".repeat(900)
+    );
+    let request = serde_json::to_string(&vec![source; 8]).unwrap();
+    let expected = batch_check(request.as_bytes());
+    assert_eq!(expected.status.code(), Some(1));
+    let fit = (16 << 20) / expected.stdout.len();
+    assert!(
+        (4..16).contains(&fit),
+        "unexpected fixture size {}",
+        expected.stdout.len()
+    );
+    let mut input = File::create(root.join("in")).unwrap();
+    for _ in 0..=fit {
+        writeln!(input, "{request}").unwrap();
+    }
+    drop(input);
+    let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .args(["check", "--session-json"])
+        .stdin(File::open(root.join("in")).unwrap())
+        .stdout(File::create(root.join("out")).unwrap())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("session response limit"));
+    let mut stream = BufReader::new(File::open(root.join("out")).unwrap());
+    let mut line = Vec::new();
+    for _ in 0..fit {
+        line.clear();
+        stream.read_until(b'\n', &mut line).unwrap();
+        assert_eq!(line.len(), expected.stdout.len());
+        assert!(line == expected.stdout);
+    }
+    assert!(stream.fill_buf().unwrap().is_empty());
 }

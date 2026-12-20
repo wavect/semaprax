@@ -167,9 +167,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             print!("{output}");
             Ok(())
         }
-        CommandId::Check if args.get(1).map(String::as_str) == Some("--batch-json") => {
-            check_batch::run(&args[2..])
-        }
+        CommandId::Check if check_batch::selected(&args[1..]) => check_batch::run(&args[1..]),
         CommandId::Check if matrix::selected(&args) => matrix::run(&args, host.is_some()),
         CommandId::Check if diagnostic_pages::selected(&args) => diagnostic_pages::run(&args),
         CommandId::Check => {

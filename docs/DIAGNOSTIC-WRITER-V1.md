@@ -161,3 +161,56 @@ heap use or execution time.
 
 `tests/projections/diagnostic_pages.rs` compares the command with real single
 checks, including parse errors, type errors, warnings and repeated inputs.
+
+## Choose a check reply
+
+These standalone stdin routes use the batch parser and HIR analysis above.
+Each source has the logical path `probe.spx`. None edits source, runs a
+program, or performs project discovery.
+
+| Command after `semaprax check` | Stdin | Clean result | Identity |
+| --- | --- | --- | --- |
+| `--batch-json` | Array of sources | Per-item verified footer | Source digest and semantic revision |
+| `--verdict-json` | Array of sources | `[0]` per item | Exact request digest |
+| `--brief-json` | One raw UTF-8 source | `[0]` | Caller associates the source and reply |
+
+Use `--verdict-json` when a caller wants complete diagnostics but has no
+use for a canonical revision. The LF-terminated `semaprax.check-verdict.v1`
+object contains `request`, the lowercase `sha256:` digest of all stdin bytes,
+and `items` in input order. Each item is `[exit, diagnostic, ...]` with
+unmodified JSON diagnostics in ordinary order. Warnings are retained even on
+exit 0. No success footer is rendered. Changing even insignificant JSON
+whitespace changes the request digest. Request limits and exit codes match
+`--batch-json`.
+
+`--brief-json` reads a single source, at most 256 KiB. It writes one JSON
+array terminated by LF. The first element is 0 for acceptance or 1 for
+rejection. Remaining elements in compiler order are
+`[severity, code, span, message]`. Severity is `error` or `warning`.
+The span is a half-open UTF-8 byte pair or `null` when the diagnostic has no
+location. Use a full reply for help, derived coordinates and reusable
+identity. A brief response is meaningful only to the caller retaining that
+exact input. Never treat a compact outcome as a semantic revision, evidence
+or approval. Non-UTF-8 input or a size refusal returns exit 2 without a
+response. All three commands bound the response to 4 MiB including LF.
+
+## Interactive source checks
+
+`semaprax check --session-json` accepts one source array per LF-terminated
+frame. Append `--verdict-json` to select the compact response for the entire
+session. Each request must be a single line without raw CR. Escape newlines
+and CR inside JSON strings. The framing LF is excluded from a verdict's
+request hash. Every reply equals the corresponding one-shot reply for that
+frame without the framing LF. The compiler flushes it before reading the
+next request. Order is the only association in the full session protocol
+besides each source digest. No cross-request declarations are retained.
+
+Per-frame input and output limits are unchanged. Session limits are 64
+frames, 128 sources, 8 MiB received and 16 MiB returned including framing.
+The client closes stdin to finish. A nonempty session exits with the largest
+item exit. A source error does not terminate the session. An empty session,
+malformed or unterminated frame, forbidden flag combination, or exhausted
+protocol budget stops processing with exit 2. Earlier complete responses
+remain visible. The offending frame contributes no output on a protocol
+refusal. A blocked or broken transport needs caller timeouts and normal I/O
+error handling. No timer changes compiler acceptance.

@@ -83,8 +83,6 @@ mod nested_owned_record_update_frontend_hir;
 mod owned_bounded_box_runtime;
 #[path = "owned_data/owned_bounded_vec_runtime.rs"]
 mod owned_bounded_vec_runtime;
-#[path = "owned_data/vec_result_length.rs"]
-mod vec_result_length;
 #[path = "owned_data/owned_leaf_vec.rs"]
 mod owned_leaf_vec;
 #[path = "owned_data/owned_record_vec_runtime.rs"]
@@ -99,6 +97,8 @@ mod settlement;
 mod useful_data_usize;
 #[path = "owned_data/usize_mul.rs"]
 mod usize_mul;
+#[path = "owned_data/vec_result_length.rs"]
+mod vec_result_length;
 
 #[path = "owned_data/owned_box_bytes_runtime.rs"]
 mod owned_box_bytes_runtime;

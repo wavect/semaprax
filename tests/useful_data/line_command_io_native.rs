@@ -529,10 +529,12 @@ fn hosted_budget_nested_frames_bubble_and_are_fresh_per_call() {
         max_events: 8,
         ..Default::default()
     };
-    let mut helper = semaprax::hosted_interpreter::CommandEffectLimits::default();
-    helper.stdout_write = EffectLimit {
-        minimum: 1,
-        maximum: Some(1),
+    let helper = semaprax::hosted_interpreter::CommandEffectLimits {
+        stdout_write: EffectLimit {
+            minimum: 1,
+            maximum: Some(1),
+        },
+        ..Default::default()
     };
     budget.functions.insert("line.helper".to_owned(), helper);
     budget.invocation.stdout_write.maximum = Some(2);

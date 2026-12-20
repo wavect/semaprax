@@ -98,7 +98,7 @@ warning before verification.
 
 ## Index storage
 
-The [Rust position index](../src/diagnostic/positions.rs) stores no
+The [Rust position index](../src/diagnostic.rs) stores no
 checkpoints on ASCII-only lines. On a long ASCII prefix followed by
 Unicode, the prefix boundary is sufficient. Thereafter the index
 retains a checkpoint every 64 scalars. A short mixed line without

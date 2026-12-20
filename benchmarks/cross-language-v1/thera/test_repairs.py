@@ -24,8 +24,8 @@ class Repairs(unittest.TestCase):
 
     def test_pins(self):
         for name, value in {
-            "repairs": "5cb440a9494751db59e64220717e0c361ae469645205ebd1f47b04b9dd5ea6ff",
-            "fifth": "a954b4aa3328ccf91b8dafca9a46e3c0ec994e026adc8a1d46c1b65a7bf8771c",
+            "repairs": "926f9ae40363d1cbd55b2764a79ab5a08f96a5b2dbc2bb5c4667070bda4903c7",
+            "fifth": "246a9d8de876bd1347ef8d9bba6726951a8dc5d981dad99191227cde3a925787",
         }.items():
             self.assertEqual(
                 c.digest((c.HERE / (name + ".json")).read_bytes()), "sha256:" + value

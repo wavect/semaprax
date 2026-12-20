@@ -325,6 +325,41 @@ fn compare_receivers(source: &str, intentional: bool, member_hint: Option<(&str,
         // The saved pre-799 receiver predates spelling advice. Pin its
         // complete primary diagnostic and the only intentional addition.
         assert!(!intentional);
+        if code == "SPX-M104" {
+            // As in intentional_wrong_field, the recursive oracle also
+            // diagnoses reading the rejected binding. Pin all three paths.
+            let diagnostic = |code: &'static str, message: &str, start: usize, end: usize| {
+                Diagnostic::error(
+                    code,
+                    message,
+                    Span {
+                        start,
+                        end,
+                        line: 1,
+                        column: start + 1,
+                    },
+                )
+                .at_path("iterative-verifier.spx")
+            };
+            let wrong = diagnostic(
+                "SPX-M104",
+                "unknown or duplicate pattern field `widht` in `Choice::Box`",
+                102,
+                110,
+            );
+            let missing = diagnostic(
+                "SPX-M104",
+                "pattern `Choice::Box` is missing payload field `width`",
+                88,
+                112,
+            );
+            let read = diagnostic("SPX-T202", "unknown value `x` in `main`", 116, 117);
+            assert_eq!(iterative_diagnostics, [wrong.clone(), missing.clone()]);
+            let advised = wrong.with_help(help);
+            assert_eq!(live_diagnostics, [advised.clone(), missing.clone()]);
+            assert_eq!(oracle_diagnostics, [advised, missing, read]);
+            return;
+        }
         assert_eq!(live_diagnostics, oracle_diagnostics, "{source}");
         let mut expected = iterative_diagnostics;
         let mut matching = expected.iter_mut().filter(|d| d.code == code);

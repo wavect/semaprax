@@ -3,12 +3,16 @@
   "rows": [
     {
       "source": "crates/semaprax-native-rust-interop-builder/src/implementation/tests/ledger_capacity/source_inventory.rs",
-      "length": 250722,
-      "sha256": "5a6281df7862d28aacc4bb4c32aad4320f98583f98c9b5ff7da9fd5222838dd7",
+      "length": 250650,
+      "sha256": "293e2edab5b6be1387487033dbbf82f589f048ecd39d7f445218dc014300f685",
       "checkpoint_length": 209317,
       "checkpoint_sha256": "3ddaeebfec59463ae0c78e955c06dffca9865357cd347d6036b538dc9e671b28",
       "archive": "e/3ddaeebfec59463ae0c78e955c06dffca9865357cd347d6036b538dc9e671b28",
       "inverse": [
+        [
+          "            include_str!(\"../../../../../src/diagnostic/refusal_tests.rs\"),\n            include_str!(\"../../../../../src/workspace_report.rs\"),\n",
+          "            include_str!(\"../../../../../src/diagnostic/refusal_tests.rs\"),\n            include_str!(\"../../../../../src/diagnostic/positions.rs\"),\n            include_str!(\"../../../../../src/workspace_report.rs\"),\n"
+        ],
         [
           "            include_str!(\"../../../../../src/hir/validation/scope_checkpoint/marks.rs\"),\n            include_str!(\"../../../../../src/hir/validation/scope_checkpoint/marks/before.rs\"),\n            include_str!(\"../../../../../src/hir/validation/scope_checkpoint/marks/tests.rs\"),\n",
           "            include_str!(\"../../../../../src/hir/validation/scope_checkpoint/marks.rs\"),include_str!(\"../../../../../src/hir/validation/scope_checkpoint/marks/before.rs\"),include_str!(\"../../../../../src/hir/validation/scope_checkpoint/marks/tests.rs\"),\n"

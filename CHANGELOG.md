@@ -1,3 +1,9 @@
+## Compiler review and scalar benchmarks (2026-12-20)
+
+- Add replayable call-path reviews with byte budgets and a packed agent format.
+- Export single-file SARIF from a checked snapshot and exercise scalar copies across the interpreter, native O0/O2 and Core Wasm.
+- [Compare ten Kōdo tasks](docs/KODO-FIRST-REVIEW.md) with exact source and review token counts, contract refusals and square-root boundary checks.
+
 ## Brief workspace feedback (2026-12-20)
 
 - Add opt-in short status and edit replies. Recover the latest successful refresh receipt by revision and digest.

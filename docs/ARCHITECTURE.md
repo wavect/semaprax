@@ -41,6 +41,13 @@ is absent without its Cargo feature; observations never enter canonical
 products or acquire authority. `benches/workflow_observer.rs` and the performance
 campaign runner own measurement, exact product comparisons, and host metadata.
 
+[Graph review](../scripts/graph_review/README.md) consumes a freshly compiled
+single-module graph outside the compiler. Supplied review packets are opaque
+comparison bytes and cannot select a compiler, source or operation. The
+[scalar comparison](../benchmarks/cross-language-v1/kodo/README.md) reads
+pinned upstream blobs as data. `examples/diagnostic_sarif.rs` projects one
+checked source snapshot through the existing UTF-16 position index.
+
 `benchmarks/cross-language-v1/supported_scope.py` owns the read-only comparison
 support projection. It reuses v3's no-follow source snapshot and fixed correction
 admission, retains every task/adapter slot, and adds support/exclusion metadata.

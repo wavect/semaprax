@@ -135,6 +135,23 @@ class ContextControls(unittest.TestCase):
                 run=ambiguous,
             )
 
+    def test_guide_rules_match_whole_diagnostic_codes_only(self):
+        guide = b"""## Habits from other languages: diagnostic index
+| one|SPX-P220|first|
+| unrelated|SPX-P2200|never|
+| two|`SPX-P106`, `SPX-P220`|second|
+```
+| code|SPX-P220|never|
+```
+## Outside
+| outside|SPX-P220|never|
+"""
+        self.assertEqual(
+            [r["guidance"] for r in context.related_rules(guide, "SPX-P220")],
+            ["first", "second"],
+        )
+        self.assertEqual(context.related_rules(guide, "SPX-P221"), [])
+
     def test_malformed_and_duplicate_diagnostic_responses_refuse(self):
         valid = search.encode(
             dict(
@@ -151,6 +168,7 @@ class ContextControls(unittest.TestCase):
             b'{"code":"SPX-P220","code":"SPX-P220"}\n',
             valid + search.encode(dict(status="verified")),
             valid + valid,
+            valid.replace(b'"help":null', b'"help":{}'),
             valid.replace(b'"error"', b'"warning"'),
         ):
             with self.subTest(response=response):
@@ -290,6 +308,8 @@ class InstalledContext(unittest.TestCase):
             self.assertTrue(
                 any(row["expected"] == "SPX-P220" for row in lesson["rows"])
             )
+            self.assertTrue(lesson["diagnostics"][0]["message"])
+            self.assertIn("vec_of<T>", lesson["related_rules"][0]["guidance"])
             section = json.loads(
                 context.generate(compiler, scratch, title="Bounded recursion")
             )
@@ -317,6 +337,30 @@ class InstalledContext(unittest.TestCase):
             ok = subprocess.run(command, capture_output=True, timeout=120)
             self.assertEqual(ok.returncode, 0, ok.stderr)
             self.assertEqual(ok.stdout, wire)
+            compact = context.generate(
+                compiler, scratch, title="Bounded recursion", compact=True
+            )
+            small = json.loads(compact)
+            self.assertEqual(small["section"], section["section"])
+            self.assertEqual(
+                small["rows"],
+                [
+                    {k: v for k, v in row.items() if k != "source"}
+                    for row in search.extract(small["section"].encode())
+                ],
+            )
+            self.assertLess(len(compact), len(wire))
+            wrong = subprocess.run(
+                command + ["--compact"], capture_output=True, timeout=120
+            )
+            self.assertNotEqual(wrong.returncode, 0)
+            self.assertEqual(wrong.stdout, b"")
+            receipt.write_bytes(compact)
+            replay = subprocess.run(
+                command + ["--compact"], capture_output=True, timeout=120
+            )
+            self.assertEqual(replay.returncode, 0, replay.stderr)
+            self.assertEqual(replay.stdout, compact)
             receipt.write_bytes(wire + b" ")
             stale = subprocess.run(command, capture_output=True, timeout=120)
             self.assertNotEqual(stale.returncode, 0)

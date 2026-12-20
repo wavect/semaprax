@@ -66,6 +66,29 @@ def read_source(path):
     return data
 
 
+def related_rules(guide, code):
+    """Keep guide alternatives separate from actual compiler advice."""
+    title = "Habits from other languages: diagnostic index"
+    if title.encode() not in guide:
+        return []
+    rules = []
+    fenced = False
+    for line in section(guide, title).decode().splitlines():
+        if line.strip().startswith("```"):
+            fenced = not fenced
+            continue
+        if fenced or not line.startswith("|") or not line.endswith("|"):
+            continue
+        cells = [part.strip() for part in line[1:-1].split("|")]
+        if len(cells) != 3:
+            continue
+        example, codes, fix = cells
+        choices = [item.strip().strip("`") for item in codes.split(",")]
+        if code in choices and example and fix:
+            rules.append({"example": example, "guidance": fix})
+    return rules
+
+
 def diagnostic_codes(status, out, err):
     search.require(
         status == 1 and not err and out.endswith(b"\n"),
@@ -74,7 +97,7 @@ def diagnostic_codes(status, out, err):
     records = [
         json.loads(line, object_pairs_hook=search.unique) for line in out.splitlines()
     ]
-    codes = set()
+    codes = {}
     seen = set()
     for row in records:
         search.require(
@@ -85,19 +108,29 @@ def diagnostic_codes(status, out, err):
             and type(row["code"]) is str
             and CODE.fullmatch(row["code"])
             and type(row["message"]) is str
-            and bool(row["message"]),
+            and bool(row["message"])
+            and (row["help"] is None or type(row["help"]) is str),
             "invalid source diagnostic",
         )
         identity = search.encode(row)
         search.require(identity not in seen, "duplicate source diagnostic")
         seen.add(identity)
         if row["severity"] == "error":
-            codes.add(row["code"])
+            codes.setdefault(row["code"], []).append(
+                {"message": row["message"], "help": row["help"]}
+            )
     return codes
 
 
 def generate(
-    compiler, scratch, *, title=None, source=None, code=None, run=search.invoke
+    compiler,
+    scratch,
+    *,
+    title=None,
+    source=None,
+    code=None,
+    compact=False,
+    run=search.invoke,
 ):
     search.require(
         scratch.is_absolute() and scratch.is_dir(), "absolute scratch required"
@@ -105,6 +138,7 @@ def generate(
     search.require(
         (title is not None) != (source is not None), "choose section or diagnostic"
     )
+    search.require(not compact or title is not None, "compact requires section")
     search.require(
         title is None or (0 < len(title.encode()) <= 256 and "\n" not in title),
         "invalid title",
@@ -126,8 +160,9 @@ def generate(
             status, out, err = run(
                 [str(compiler), "check", "example.spx", "--json"], work, 65536
             )
+            matching = diagnostic_codes(status, out, err)
             search.require(
-                code in diagnostic_codes(status, out, err),
+                code in matching,
                 "requested error not present",
             )
             search.require(target.read_bytes() == held, "source copy drift")
@@ -147,6 +182,8 @@ def generate(
             body = dict(
                 mode="diagnostic",
                 code=code,
+                diagnostics=matching[code],
+                related_rules=related_rules(guide, code),
                 source_sha256=search.digest(held),
                 rows=rows,
             )
@@ -177,6 +214,12 @@ def generate(
         ],
         **body,
     )
+    if compact:
+        doc["schema"] = "semaprax.guide-context-compact.v1"
+        doc["rows"] = [
+            {key: value for key, value in row.items() if key != "source"}
+            for row in rows
+        ]
     wire = search.encode(doc)
     search.require(len(wire) <= search.MAX_OUTPUT, "context exceeds limit")
     return wire
@@ -190,6 +233,7 @@ def main():
     choice.add_argument("--section")
     choice.add_argument("--source", type=Path)
     parser.add_argument("--code")
+    parser.add_argument("--compact", action="store_true")
     parser.add_argument("--verify", type=Path)
     parser.add_argument("--max-bytes", type=int, default=8192)
     args = parser.parse_args()
@@ -204,6 +248,7 @@ def main():
             title=args.section,
             source=args.source,
             code=args.code,
+            compact=args.compact,
         )
         if args.verify:
             search.require(

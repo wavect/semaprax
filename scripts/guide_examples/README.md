@@ -99,3 +99,16 @@ Run the focused controls and optional installed-compiler cases using SSD scratch
 TMPDIR="$SSD_TMP" SEMAPRAX_EDITOR_BUFFER_TMP="$SSD_TMP" SPX="$SPX" \\
   python3 -I -B -m unittest discover -s scripts/guide_examples -p 'test_*.py'
 ```
+
+Diagnostic lessons include the live matching compiler messages and help
+under `diagnostics`. The separate `related_rules` list preserves matching
+rows from the installed diagnostic index, including multiple alternatives
+for a single code. These are possible explanations. Only a fresh check
+can tell whether a particular source edit works.
+
+Use `--section "Bounded recursion" --compact` for
+`semaprax.guide-context-compact.v1`. The entire section and validation
+metadata remain in the receipt. Each example's source occurs in the
+section and is omitted from the corresponding metadata row. Re-extract
+the code blocks in order and compare their digests, or use `--verify`
+with the same options. Full and compact receipts cannot replace each other.

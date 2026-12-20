@@ -1,0 +1,103 @@
+{
+  "ailang": {
+    "active_prompt_version": "v0.16.21",
+    "active_version_sha256": "sha256:27e4e0ba09d348ae70f55f824f491cc75effbb7b99ccafd0e9cc4f26cfa68cf4",
+    "embedded_compact": {
+      "bytes": 3363,
+      "cl100k_base": 1121,
+      "header": "# AILANG v0.16.21 compact syntax sheet\n\nAILANG is pure functional with Hindley-Milner inference and effect types. No loops, classes or mutation: use recursion, `match` and immutable `let`. Output raw code only (no markdown fences); line 1 is `module path/name`. Full reference: `ailang prompt`.",
+      "o200k_base": 1126,
+      "scope": "compact shipped prompt; may use a different prompt version",
+      "sha256": "sha256:9535640469ae3d01c27d873dc4e1f6341e6b8c84f16189b4b6921da7e569f8d4"
+    },
+    "embedded_full": {
+      "bytes": 123359,
+      "cl100k_base": 35666,
+      "header": "# AILANG v0.16.21 - AI Teaching Prompt (with IFC Labels + Output Discipline)\n\nAILANG is a **pure functional language** with Hindley-Milner type inference and algebraic effects. Write code using **recursion** (no loops), **pattern matching**, and **explicit effect declarations**.",
+      "o200k_base": 35942,
+      "scope": "complete shipped prompt",
+      "sha256": "sha256:5a775e3694c12de9516f9e4ca1948c058120e629a30ef7042233400a46e23dd6"
+    },
+    "version_sha256": "sha256:92c41364403177d8f7c3df66405cd8c6d4c7fb4d95ee04190cd7f32844d0510a"
+  },
+  "authority": "none",
+  "nonclaims": [
+    "different_content_and_wire_formats",
+    "no_model_accuracy_or_token_billing_claim",
+    "examples_are_not_source_repairs",
+    "hashes_do_not_prove_build_provenance"
+  ],
+  "schema": "semaprax.ailang-teaching-measurement.v1",
+  "semaprax": {
+    "compact_section_receipt": {
+      "bytes": 6593,
+      "cl100k_base": 2104,
+      "heading": "Habits from other languages: diagnostic examples",
+      "o200k_base": 2093,
+      "scope": "complete checked section context JSON without duplicated example source",
+      "section_sha256": "sha256:43321125cc0c608917275171ef0a1642b2d5956e3900eaadb8ace617c4c29f5a",
+      "sha256": "sha256:00a8648f52063f92c1cce162d32b254a51fe3ce458ffce0ee7e72c20cbe8a879"
+    },
+    "diagnostic_receipt": {
+      "bytes": 1025,
+      "cl100k_base": 337,
+      "code": "SPX-P220",
+      "example_digests": [
+        "sha256:a5fd02940fdcaaffac795659616bc3ee3f1aa040e371cd7ff5f2a9fa6d209f73"
+      ],
+      "o200k_base": 338,
+      "scope": "live-error-bound illustrative lesson JSON",
+      "sha256": "sha256:38949b8180d7a72f7a60418548601997bf2fc7d5eab781b0075375342a82580a",
+      "source_sha256": "sha256:a5fd02940fdcaaffac795659616bc3ee3f1aa040e371cd7ff5f2a9fa6d209f73"
+    },
+    "diagnostic_source": {
+      "bytes": 96,
+      "cl100k_base": 32,
+      "o200k_base": 32,
+      "scope": "held negative source; not a response",
+      "sha256": "sha256:a5fd02940fdcaaffac795659616bc3ee3f1aa040e371cd7ff5f2a9fa6d209f73"
+    },
+    "embedded_guide": {
+      "bytes": 82423,
+      "cl100k_base": 22300,
+      "header": "# Agent quick reference\n\nStatus: public beta reference card. Every `semaprax` code block on this",
+      "o200k_base": 22331,
+      "scope": "complete embedded guide",
+      "sha256": "sha256:aae7f925e723d64913b34d065123c22ba9543353faa239616551c5b823b9daf5"
+    },
+    "section_receipt": {
+      "bytes": 7955,
+      "cl100k_base": 2616,
+      "heading": "Habits from other languages: diagnostic examples",
+      "o200k_base": 2605,
+      "scope": "complete checked section context JSON",
+      "section_sha256": "sha256:43321125cc0c608917275171ef0a1642b2d5956e3900eaadb8ace617c4c29f5a",
+      "sha256": "sha256:458e4e7ae2286c1fca4abe38e864a3874c9131fe2285f7b209393eed05f020b8"
+    }
+  },
+  "tokenizers": [
+    {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  ],
+  "tools": {
+    "ailang": "sha256:ca215ca1896df56e340926269410bff2a3239693c1da23e4026130ab712caf49",
+    "compiler": "sha256:a270216da7620b12633f4540490b1c99452142d4c156cec59b21475053ff9f32",
+    "cost_helper": "sha256:b9d29c8227be5cbeb829f30e68569f771730229c1bbc0f8f0e752e55515a9b59",
+    "guide_context": "sha256:f67b0fded98e6f47798e30674b1a6e7d830c4e746e293af99e9f53caef7c09d6",
+    "guide_search": "sha256:da433b974f3c64f013110d2cc8437bff2b18dd60b8b8d5fd944df81c398f1e76",
+    "hash_helper": "sha256:1f8e387ea34f79f4111eb500e766f7f6149fe6d848c70dbd8ebf8722cbbc9bce",
+    "measurement": "sha256:bf65adebf290e042b116a2d7c0d574631edf484fc71c70d9a4518f6802bd92c5",
+    "token_counter": "sha256:845f2cbb822cf2a2adad58f7863072e2f046b116bb68108aa29ad9c0e02a8ead",
+    "tokenizer_loader": "sha256:c7e6c410ef4e5f15e5def7074e6367dde84f1bf7b04045f704d4a231c041016e"
+  }
+}

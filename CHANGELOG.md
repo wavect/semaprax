@@ -1,3 +1,9 @@
+## Navigation across unsaved modules (2026-12-20)
+
+- Group open buffers explicitly and follow checked function imports through aliases, references and call hierarchy.
+- Request [compact module context](docs/EDITOR-CALL-SITES-V1.md#explicit-module-group-inventory) by stable ID with a byte limit.
+- [Compare live cross-file navigation](docs/AILANG-FOURTEENTH-REVIEW.md) after coordinated edits and fresh starts.
+
 ## Call navigation and semantic highlighting (2026-12-20)
 
 - Follow direct calls in both directions, highlight uses and search open buffers in the [standalone editor](scripts/editor_lsp/README.md).

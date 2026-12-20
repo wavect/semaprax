@@ -66,6 +66,11 @@ compares [navigation after a rename](navigation/README.md) with a clean
 server on identical final bytes. It also measures semantic highlighting,
 compact call context and the cost of starting the editor.
 
+The [fourteenth review](../../../docs/AILANG-FOURTEENTH-REVIEW.md)
+compares navigation across two modules after saved and unsaved edits.
+The [module experiments](modules/README.md) include source bindings, full
+transport charges, compact context costs and a paired startup control.
+
 ## Local setup
 
 Use Python 3.11 or later with trusted, explicitly provisioned local tools.

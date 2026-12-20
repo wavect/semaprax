@@ -1,0 +1,39 @@
+{
+  "checks": [
+    {
+      "consumer": "sha256:dfa2a0df36b12f1405af99132acb5570a77ab40e2078d5d84b502bf69c251c5b",
+      "exit": 0,
+      "provider": "sha256:03b1ddf12d59a3b4c46bfb3683f17e8777c059548fec8948d9a38d9269f57592",
+      "stderr": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout": "sha256:ba5e7e7615146b33350feda3f7ebfd633ca5373e35cea827565c6d84f07a2ff4"
+    },
+    {
+      "consumer": "sha256:dfa2a0df36b12f1405af99132acb5570a77ab40e2078d5d84b502bf69c251c5b",
+      "exit": 1,
+      "provider": null,
+      "stderr": "sha256:ac8fc01bba5406e40858d86c4d962008cd13014280140b01e8ae92ee979dabb1",
+      "stdout": "sha256:d2dce83804321323f032dad175dbce26167d79fb0b0de52e9f8a1c4a49f4efd6"
+    },
+    {
+      "consumer": "sha256:4de94458b4329f936b9cb41989f04586e33cba85fa5ebf35b25d48029457e8da",
+      "exit": 0,
+      "provider": "sha256:6cbfd21cd4bb6f91be236fc8755807a7adcd4baf7fc379f18b294cb7ec79715f",
+      "stderr": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout": "sha256:ba5e7e7615146b33350feda3f7ebfd633ca5373e35cea827565c6d84f07a2ff4"
+    },
+    {
+      "consumer": "sha256:4de94458b4329f936b9cb41989f04586e33cba85fa5ebf35b25d48029457e8da",
+      "exit": 1,
+      "provider": null,
+      "stderr": "sha256:ac8fc01bba5406e40858d86c4d962008cd13014280140b01e8ae92ee979dabb1",
+      "stdout": "sha256:d2dce83804321323f032dad175dbce26167d79fb0b0de52e9f8a1c4a49f4efd6"
+    }
+  ],
+  "schema": "semaprax.module-import-control.v1",
+  "tools": {
+    "ailang": "sha256:ca215ca1896df56e340926269410bff2a3239693c1da23e4026130ab712caf49",
+    "driver": "sha256:5fcf84fc805a6296ea68a1b4491c6114305ce793a520ab844e4956bce2c3d64b",
+    "fixtures": "sha256:eb2fd836651a463fe77058a773fb050a0973c3a49bb81f791c31cb907e542cd6",
+    "reference": "sha256:1d3fa63c64e46f3934a6d7dd77941905e395b77872bed34367dd3c29c71f2422"
+  }
+}

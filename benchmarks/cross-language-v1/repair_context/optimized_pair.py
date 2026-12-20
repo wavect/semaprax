@@ -41,7 +41,7 @@ def make_group():
         "image_bytes": metric(),
         "model_steps": {str(seed): metric() for seed in SEEDS},
         "tokens": {
-            name: {layout: metric() for layout in ("minimal", "spaced")}
+            name: {layout: metric() for layout in ("minimal", "spaced", "executed")}
             for name in PINNED_TOKENIZERS
         },
     }
@@ -175,6 +175,7 @@ def compare(
                 for layout, value, upstream in (
                     ("minimal", minimal, rattle[:-1]),
                     ("spaced", spaced, rattle),
+                    ("executed", source, rattle),
                 ):
                     update(
                         item["tokens"][encoding][layout],

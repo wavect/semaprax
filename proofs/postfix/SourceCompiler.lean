@@ -127,6 +127,25 @@ theorem artifact (opt : Bool) (source : List Nat) (bytes : List X86.Byte)
     subst bytes
     exact ⟨line t, t, h, rfl, prints⟩
 
+-- Both modes share a single parse and a single observable result.
+-- Direct mode has the additional exact upstream file identity.
+theorem paired (source : List Nat) (direct fast : List X86.Byte)
+    (hd : compileSource false source = some direct)
+    (hf : compileSource true source = some fast) :
+    ∃ t, parse source = some t ∧ direct = X86.Demo.executable t.expr ∧
+      PrintsWhenRun (.ofList direct) (line t) ∧ PrintsWhenRun (.ofList fast) (line t) := by
+  cases h : parse source with
+  | none =>
+    rw [(rejected false source).mpr h] at hd
+    contradiction
+  | some t =>
+    have d := accepted false source t h
+    have f := accepted true source t h
+    rw [Option.some.inj (hd.symm.trans d.1), Option.some.inj (hf.symm.trans f.1)]
+    refine ⟨t, rfl, ?_, d.2, f.2⟩
+    simp [emit, Independent.image_eq]
+
+#print axioms paired
 #print axioms step_mass
 #print axioms scan_mass
 #print axioms parsed_bound

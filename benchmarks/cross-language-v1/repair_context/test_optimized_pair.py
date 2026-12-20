@@ -33,5 +33,27 @@ class Metrics(unittest.TestCase):
             model_counts(report, image, runner, expected)
 
 
+class Timing(unittest.TestCase):
+    def test_order_and_statistics(self):
+        from launch_pairs import summarize
+
+        cases = [("a", b"1", 1), ("b", b"2", 2)]
+        rows = [
+            ["a", 9, 3, 3, 9, 3, 9, 9, 3],
+            ["b", 3, 9, 9, 3, 9, 3, 3, 9],
+        ]
+        result = summarize(cases, rows)
+        self.assertEqual(result["wins"], 2)
+        self.assertEqual(result["median_delta_ns"], -6)
+        for malformed in [
+            rows[::-1],
+            rows[:1],
+            [rows[0], rows[1][:-1]],
+            [rows[0], ["b", *[0] * 8]],
+        ]:
+            with self.assertRaises(CheckedFailure):
+                summarize(cases, malformed)
+
+
 if __name__ == "__main__":
     unittest.main()

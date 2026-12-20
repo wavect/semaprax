@@ -95,13 +95,13 @@ jobs:
             -p MemoryMax=3200M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=96 \
             --working-directory="$PWD" --setenv=PATH="$PATH" \
             --setenv=LEAN_PATH=".:$dep/x86/lean/$lib:$dep/x86-user/lean/$lib:$dep/x86-demo/$lib" \
-            /bin/bash -ec 'lean -j1 -o SourceCompiler.olean SourceCompiler.lean && lean -j1 --run SourceDriver.lean' | tee "$RUNNER_TEMP/source.txt"
+            /bin/bash -ec 'lean -j1 -o SourceCompiler.olean SourceCompiler.lean && lean -j1 --run SourceDriver.lean batch' | tee "$RUNNER_TEMP/source.txt"
           cd "$GITHUB_WORKSPACE/benchmarks/cross-language-v1/repair_context"
           python3 -B - "$RUNNER_TEMP/source.txt" <<'PYTHON'
           from pathlib import Path
           import sys
           from process_proof import audit
-          names = ["step_mass", "scan_mass", "parsed_bound", "rejected", "accepted", "correct", "artifact"]
+          names = ["step_mass", "scan_mass", "parsed_bound", "rejected", "accepted", "correct", "artifact", "paired"]
           audit(Path(sys.argv[1]).read_text(), ["SourceCompiler." + name for name in names])
           PYTHON
       - name: Build the unchanged upstream expression CLI in isolation

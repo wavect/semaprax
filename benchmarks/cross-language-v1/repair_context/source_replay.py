@@ -1,6 +1,7 @@
 """Bind executable source compilation to both SEMAPRAX encoders before Linux launch."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -11,6 +12,7 @@ from common import dumps, file_sha256, sha256, strict_json
 from independent_pair import cases
 from independent_proof import build, controls, encode
 from optimized_pair import compare
+from launch_pairs import measure
 from portable_grammar import check_corpus, emit
 from postfix_grammar import corpus
 from process_proof import HERE, UPSTREAM, audit, lean_run, literal, require
@@ -29,6 +31,33 @@ def render(data):
 def execute_definition(lean, root, inputs):
     """Compare exact driver output, including one refusal per invalid source."""
     driver = HERE / "SourceDriver.lean"
+
+    def invoke(*args):
+        return subprocess.run(
+            [str(lean), "-j1", "--run", str(driver), *args],
+            cwd=root,
+            env={"PATH": os.environ["PATH"], "LEAN_PATH": os.environ["LEAN_PATH"]},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=180,
+        )
+
+    path = root / "probe.post"
+    source, pair = inputs[0]
+    for mode, image in zip(("direct", "optimized"), pair, strict=True):
+        path.write_bytes(source)
+        result = invoke(mode, path.name)
+        require(
+            (result.returncode, result.stdout, result.stderr) == (0, image, b""),
+            "raw ELF drift",
+        )
+        path.write_bytes(b"1" + b" " * 128)
+        result = invoke(mode, path.name)
+        require(
+            (result.returncode, result.stdout, result.stderr)
+            == (2, b"", b"invalid expression\n"),
+            "oversized source accepted",
+        )
     receipt = hashlib.sha256()
     for start in range(0, len(inputs), 400):
         args, expected = [], bytearray()
@@ -41,14 +70,7 @@ def execute_definition(lean, root, inputs):
                 if images is None
                 else render(images[0]) + b" " + render(images[1]) + b"\n"
             )
-        result = subprocess.run(
-            [str(lean), "-j1", "--run", str(driver), *args],
-            cwd=root,
-            env={"PATH": os.environ["PATH"], "LEAN_PATH": os.environ["LEAN_PATH"]},
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=180,
-        )
+        result = invoke("batch", *args)
         require(
             result.returncode == 0 and not result.stderr,
             f"driver failed {result.stderr[:256]!r} {result.stdout[:256]!r}",
@@ -77,11 +99,11 @@ def fast{i} : List X86.Byte := {literal(folded)}
 theorem checked{i} :
     compileSource false src{i} = some direct{i} ∧
     compileSource true src{i} = some fast{i} ∧
-    (∃ text, SourceCorrect src{i} direct{i} text) ∧
-    (∃ text, SourceCorrect src{i} fast{i} text) := by
+    (∃ t, parse src{i} = some t ∧ direct{i} = X86.Demo.executable t.expr ∧
+      PrintsWhenRun (.ofList direct{i}) (line t) ∧ PrintsWhenRun (.ofList fast{i}) (line t)) := by
   have d : compileSource false src{i} = some direct{i} := by kernel_rfl
   have f : compileSource true src{i} = some fast{i} := by kernel_rfl
-  exact ⟨d, f, artifact false _ _ d, artifact true _ _ f⟩
+  exact ⟨d, f, SourceCompiler.paired _ _ _ d f⟩
 #print axioms checked{i}
 """
     )
@@ -156,6 +178,11 @@ def replay(spx, lean, exprc, runner, root):
         [item[0] for _, item in inputs],
         [item[1] for _, item in inputs],
         root,
+    )
+    timing = measure(records, inputs, root, result)
+    print(
+        "LAUNCH_TRACE " + json.dumps(timing, sort_keys=True, separators=(",", ":")),
+        file=sys.stderr,
     )
     return {
         "schema": "semaprax.source-compiler.v1",

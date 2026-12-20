@@ -1,3 +1,9 @@
+## Scalar behavior comparison and local replay (2026-12-20)
+
+- [Find different results](scripts/graph_review/BEHAVIOR_PREVIEW.md) even when both implementations satisfy their contracts. Replay the same input through both interpreters.
+- Reuse compatible contract rows in incremental body sessions and bind compiler identity at graph execution.
+- [Send separated edits and reference local full receipts](scripts/graph_review/AGENT_TRANSPORT.md). The [Vera comparison](docs/VERA-BEHAVIOR-REVIEW.md) includes setup and replay costs.
+
 ## Incremental proof review (2026-12-20)
 
 - Reuse proved, independent function results across edits in an opt-in [local session](scripts/graph_review/INCREMENTAL.md).

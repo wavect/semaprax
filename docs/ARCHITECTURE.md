@@ -125,7 +125,13 @@ sends two bounded buffers to a machine-selected local proof driver. With
 `proofReuse` enabled, `proof-worker.js` can keep a single private
 [session](../scripts/graph_review/SESSION.md) for subsequent edits.
 `prove_body.py` controls [function reuse](../scripts/graph_review/INCREMENTAL.md)
-inside the session. A compiler graph is still required for every edit.
+inside the session. `against.py` can reuse complete compatible contract rows
+at the same valuation budget position. It always recomputes the module
+decision. A compiler graph is still required for every edit.
+[Behavior comparison](../scripts/graph_review/BEHAVIOR_PREVIEW.md)
+searches for different results on shared inputs and verifies each witness
+with two ordinary interpreter calls. [Local replay](../scripts/graph_review/LOCAL_REPLAY.md)
+checks an explicitly supplied receipt against its expected digest.
 Explicit receipt replay regenerates both sides. A separate
 [strength preview](../scripts/graph_review/STRENGTH_PREVIEW.md) examines
 the allowed results of every candidate contract. The [effect frontier](../scripts/graph_review/FRONTIER.md)

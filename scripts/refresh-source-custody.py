@@ -5,8 +5,8 @@ Run from a checkout whose edited sources are final:
 
     python3 scripts/refresh-source-custody.py --label <short-change-label>
 
-V24 packing, `--check` and the Python overlay readers use the standard library.
-The legacy V22/V23 packing fallback requires zopfli==0.4.3.
+Ordinary V24 packing, `--check` and the Python readers use the standard library.
+Dense V24 and legacy V22/V23 packing fallbacks require zopfli==0.4.3.
 
 The script never edits the sources you changed.  It rebinds only the custody
 records that authenticate *current* bytes, in this order:
@@ -667,12 +667,35 @@ def partitioned_zopfli(raw, split, iterations):
     return data
 
 
-def encode_overlay_page(overlay, page, schema):
+def try_dense_v24(overlay, page, compress):
+    """Retry V24's exact digest trailer with a denser single DEFLATE stream."""
+    assert page.get('schema') == overlay['V20_SCHEMA']
+    raw = overlay['canonical'](page)
+    assert len(raw) <= overlay['V21_OUTPUT_CAP']
+    trailer = bytearray()
+
+    def digest_slot(match):
+        trailer.extend(base64.urlsafe_b64decode(match[1] + b'='))
+        return bytes([1])
+
+    skeleton = overlay['_V24_DIGEST_LITERAL'].sub(digest_slot, raw)
+    if not trailer:
+        return None
+    packed = compress(skeleton + bytes([0]) + trailer)
+    wire = dict(schema=overlay['V24_SCHEMA'], length=len(raw), sha256=sha(raw),
+                payload=overlay['encode_base92'](packed).decode('ascii'))
+    if len(overlay['canonical'](wire)) > overlay['PAGE_CAP']:
+        return None
+    assert overlay['expand_compressed_page'](wire) == page
+    return wire
+
+
+def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
     if schema not in (overlay['V22_SCHEMA'], overlay['V23_SCHEMA']):
         return overlay['encode_compressed_page'](page, schema)
     from importlib.metadata import PackageNotFoundError, version
 
-    required = ('V22/V23 repacking requires zopfli==0.4.3; run with '
+    required = ('Dense V24 and V22/V23 repacking requires zopfli==0.4.3; run with '
                 'uv run --no-project --with zopfli==0.4.3 python')
     try:
         installed = version('zopfli')
@@ -685,6 +708,10 @@ def encode_overlay_page(overlay, page, schema):
     assert page.get('schema') == overlay['V20_SCHEMA']
     raw = overlay['canonical'](page)
     assert len(raw) <= overlay['V21_OUTPUT_CAP']
+    if retry_v24:
+        dense = try_dense_v24(overlay, page, lambda data: compress(data, numiterations=20))
+        if dense is not None:
+            return dense
     # Retain the established encoding whenever it fits the one-page cap.
     digest = sha(raw)
     encode = base64.b85encode if schema == overlay['V22_SCHEMA'] else overlay['encode_base92']
@@ -872,7 +899,8 @@ def refresh_overlay_v21(repo, guard, before, policy, wire, original, label, admi
     encode_v24 = ov.get('try_encode_v24')
     encoded = encode_v24(v20) if encode_v24 is not None else None
     if encoded is None:
-        encoded = encode_overlay_page(ov, v20, ov['V23_SCHEMA'])
+        encoded = encode_overlay_page(ov, v20, ov['V23_SCHEMA'],
+                                      retry_v24=encode_v24 is not None)
     page = ov['canonical'](encoded)
     policy['page'] = dict(path=PAGE, length=len(page), sha256=sha(page))
     policy_bytes = ov['canonical'](policy)

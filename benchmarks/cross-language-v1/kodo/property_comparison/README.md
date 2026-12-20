@@ -57,3 +57,32 @@ display flags. The negative tests also cover duplicate and omitted cases,
 malformed XML, DTDs and changed field types. Counts include the final LF.
 The [witness guide](../../../../docs/PROPERTY-WITNESS-V1.md#junit-export)
 explains how to interpret failures and inconclusive runs.
+
+## Test scaffolding and executed replay
+
+[Local results](local-regression.json) compare Kōdo `generate-tests --stdout`
+with the [regression tool](../../../../scripts/graph_review/REGRESSION.md).
+Run from the root with the trusted tools and offline tokenizers above.
+
+```sh
+python3 -I -B benchmarks/cross-language-v1/kodo/property_comparison/regression_comparison.py \
+  --witness "$WITNESS" --compiler "$SPX" --kodoc "$KODOC" --z3-library "$Z3_LIBRARY"
+```
+
+The identity implementation subtracts one when `x > 100`. Kōdo generated two
+test blocks with two TODOs and no live identity call or assertion in those
+blocks. The recognizer checks the exact non-comment lines for this fixture.
+It makes no inference about hand-written tests or other Kōdo commands.
+The SEMAPRAX witness found and reduced the failing input to 101. The checked
+interpreter reproduced a postcondition failure and then returned 101 on the
+corrected candidate.
+
+| Response | Bytes | cl100k_base | o200k_base |
+| --- | ---: | ---: | ---: |
+| Generated Kōdo scaffold | 297 | 66 | 66 |
+| Full SEMAPRAX witness | 719 | 234 | 243 |
+| Replay of original | 998 | 429 | 434 |
+| Replay including candidate | 1,499 | 656 | 665 |
+
+The scaffold is cheaper to transmit. A replay includes identities, arguments
+and execution outcomes. These commands produce different kinds of evidence.

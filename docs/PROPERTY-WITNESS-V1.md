@@ -154,3 +154,10 @@ Exact `--verify` regenerates it from the supplied arguments; a receipt never
 controls the search. Targeted receipts cannot use `--brief` or `--junit`.
 In strict mode a truncated product without a counterexample is inconclusive (exit 4).
 The original witness API, sampling stream and receipt remain unchanged.
+
+## Replay against a candidate
+
+The external [regression tool](../scripts/graph_review/REGRESSION.md)
+regenerates one full failing witness before replaying its reduced arguments
+through the checked interpreter. It can compare a separate candidate with
+the same contract and predicate implementations.

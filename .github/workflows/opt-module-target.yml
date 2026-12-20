@@ -50,6 +50,27 @@ jobs:
           gh run download 50552410901 -n upstream-lean-closure -D "$RUNNER_TEMP"
           echo '738fff89ab5dc8e660dd244733e0c8b3b1f6eed340b5d7947973054746bc2cb4  '"$RUNNER_TEMP/closure.tar.zst" | sha256sum -c -
           tar --zstd -C upstream/x86-model -xf "$RUNNER_TEMP/closure.tar.zst"
+      - name: Prove overflow flags and conditional branches
+        run: |
+          set -euo pipefail
+          cd proofs/postfix
+          dep="$GITHUB_WORKSPACE/upstream/x86-model"
+          lib=.lake/build/lib/lean
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=3400M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=96 \
+            --working-directory="$PWD" --setenv=PATH="$PATH" \
+            --setenv=LEAN_PATH=".:$dep/x86/lean/$lib:$dep/x86-user/lean/$lib:$dep/x86-demo/$lib" \
+            /bin/bash -ec 'lean -j1 -o NativeISA.olean NativeISA.lean && lean -j1 -o HelperBranch.olean HelperBranch.lean' | tee "$RUNNER_TEMP/branches.txt"
+          cd "$GITHUB_WORKSPACE/benchmarks/cross-language-v1/repair_context"
+          python3 -B - "$RUNNER_TEMP/branches.txt" <<'PYTHON'
+          from pathlib import Path
+          import sys
+          from native_isa import RULES
+          from process_proof import audit
+          names = ["NativeISA." + n for n in RULES]
+          names += ["HelperBranch." + n for n in ("add", "neg", "mul", "edge")]
+          audit(Path(sys.argv[1]).read_text(), names)
+          PYTHON
       - name: Check encoder and stack bound
         run: |
           set -euo pipefail

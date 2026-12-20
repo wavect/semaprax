@@ -157,6 +157,10 @@ fn one_session_retains_one_generation_and_delegates_exact_query_and_transaction_
             "workspace/compact-projection",
             "workspace/refresh",
             "workspace/refresh-edits",
+            "workspace/refresh-receipt",
+            "workspace/open-brief",
+            "workspace/status-brief",
+            "workspace/refresh-edits-brief",
             "shutdown"
         ])
     );
@@ -921,4 +925,269 @@ fn edit_refresh_count_limit_is_inclusive_and_never_grants_manifest_access() {
     }
     let retry = call(&mut delta, json!(4), method, args);
     assert_eq!(result(&retry)["workspace_revision"], expected);
+}
+
+#[test]
+fn brief_refresh_receipt_is_latest_only_and_lost_reply_is_recoverable() {
+    let fixture = Fixture::new();
+    let before = fixture.0.inventory();
+    let revision = fixture.revision();
+    let mut brief = SemanticWorkspaceStdioSession::open(Arc::clone(&revision)).unwrap();
+    let mut reference = SemanticWorkspaceStdioSession::open(revision).unwrap();
+    let initial = brief
+        .service()
+        .active_generation()
+        .workspace_revision()
+        .to_owned();
+    let sources = fixture.sources();
+    let at = sources[0].source().find("6, 7").unwrap();
+    let selector = |rev: &str, digest: &str| json!({"expected_workspace_revision":rev,"receipt_digest":digest});
+    let edits = |rev: &str, len: usize, text: &str| {
+        json!({
+            "expected_workspace_revision":rev,
+            "edits":[{"path":PATHS[0],"start":at,"end":at+len,"text":text}]
+        })
+    };
+    let status = result(&call(
+        &mut brief,
+        json!(1),
+        "workspace/status-brief",
+        json!({}),
+    ))
+    .clone();
+    assert_eq!(
+        status,
+        json!({"schema":"semaprax.workspace-status-brief.v1","authority":false,
+        "opened":false,"workspace_revision":initial,"last_receipt_digest":null})
+    );
+    assert_eq!(
+        error_code(&call(
+            &mut brief,
+            json!(2),
+            "workspace/refresh-receipt",
+            selector(&initial, "missing")
+        )),
+        "SPX-G548"
+    );
+    assert_eq!(
+        error_code(&call(
+            &mut brief,
+            json!(3),
+            "workspace/refresh-edits-brief",
+            edits(&initial, 1, "66")
+        )),
+        "SPX-G548"
+    );
+    let opened = result(&call(
+        &mut brief,
+        json!(4),
+        "workspace/open-brief",
+        json!({}),
+    ))
+    .clone();
+    assert_eq!(
+        opened,
+        json!({"schema":"semaprax.workspace-status-brief.v1","authority":false,
+        "opened":true,"workspace_revision":initial,"last_receipt_digest":null})
+    );
+    result(&call(&mut reference, json!(4), "workspace/open", json!({})));
+    assert_eq!(
+        error_code(&call(
+            &mut brief,
+            json!(5),
+            "workspace/refresh-receipt",
+            selector(&initial, "missing")
+        )),
+        "SPX-G548"
+    );
+    let notification = json!({"jsonrpc":"2.0","method":"workspace/refresh-edits-brief", "params":edits(&initial, 1, "66")});
+    assert!(brief
+        .handle_frame(notification.to_string().as_bytes())
+        .is_none());
+    assert_eq!(
+        brief.service().active_generation().workspace_revision(),
+        initial
+    );
+
+    let full = result(&call(
+        &mut reference,
+        json!(6),
+        "workspace/refresh-edits",
+        edits(&initial, 1, "66"),
+    ))
+    .clone();
+    let compact = result(&call(
+        &mut brief,
+        json!(6),
+        "workspace/refresh-edits-brief",
+        edits(&initial, 1, "66"),
+    ))
+    .clone();
+    let current = full["workspace_revision"].as_str().unwrap().to_owned();
+    let digest = full["payload"]["receipt_digest"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        compact,
+        json!({"schema":"semaprax.workspace-refresh-brief.v1","authority":false,
+        "workspace_revision":current,"receipt_digest":digest,"generation_reused":false})
+    );
+    // Recover a reply that the caller did not retain, then fetch the exact full result twice.
+    let recovered = result(&call(
+        &mut brief,
+        json!(7),
+        "workspace/status-brief",
+        json!({}),
+    ))
+    .clone();
+    assert_eq!(recovered["workspace_revision"], current);
+    assert_eq!(recovered["last_receipt_digest"], digest);
+    let lookup = selector(&current, &digest);
+    for id in [8, 9] {
+        assert_eq!(
+            result(&call(
+                &mut brief,
+                json!(id),
+                "workspace/refresh-receipt",
+                lookup.clone()
+            )),
+            &full
+        );
+    }
+    let history = SemanticWorkspaceServiceHistoryQuery::new(&current, 0, 64).unwrap();
+    let history_args = json!({"query":history.to_json()});
+    let history_before = result(&call(
+        &mut brief,
+        json!(10),
+        "workspace/history-query",
+        history_args.clone(),
+    ))["payload"]["value"]
+        .clone();
+    let reference_history = call(
+        &mut reference,
+        json!(10),
+        "workspace/history-query",
+        history_args.clone(),
+    );
+    assert_eq!(
+        history_before,
+        result(&reference_history)["payload"]["value"]
+    );
+    assert_eq!(
+        error_code(&call(
+            &mut brief,
+            json!(11),
+            "workspace/refresh-receipt",
+            selector(&current, "wrong")
+        )),
+        "SPX-G548"
+    );
+    assert_eq!(
+        error_code(&call(
+            &mut brief,
+            json!(12),
+            "workspace/refresh-receipt",
+            selector("bad", &digest)
+        )),
+        "SPX-G528"
+    );
+    assert_eq!(
+        error_code(&call(
+            &mut brief,
+            json!(13),
+            "workspace/refresh-receipt",
+            selector(&initial, &digest)
+        )),
+        "SPX-G530"
+    );
+    assert_eq!(
+        error_code(&call(
+            &mut brief,
+            json!(14),
+            "workspace/refresh-receipt",
+            json!({"expected_workspace_revision":current})
+        )),
+        "SPX-G548"
+    );
+    let invalid = call(
+        &mut brief,
+        json!(15),
+        "workspace/refresh-edits-brief",
+        edits(&current, 2, "("),
+    );
+    assert!(error_code(&invalid).starts_with("SPX-P"));
+    assert_eq!(
+        result(&call(
+            &mut brief,
+            json!(16),
+            "workspace/refresh-receipt",
+            lookup.clone()
+        )),
+        &full
+    );
+    let history_after = result(&call(
+        &mut brief,
+        json!(17),
+        "workspace/history-query",
+        history_args,
+    ))["payload"]["value"]
+        .clone();
+    assert_eq!(history_before, history_after);
+
+    // A successful no-op has the same revision but a new latest receipt.
+    let noop = result(&call(
+        &mut brief,
+        json!(18),
+        "workspace/refresh-edits",
+        edits(&current, 2, "66"),
+    ))
+    .clone();
+    assert_eq!(noop["workspace_revision"], current);
+    assert_eq!(noop["payload"]["generation_reused"], true);
+    let next = noop["payload"]["receipt_digest"].as_str().unwrap();
+    assert_ne!(next, digest);
+    assert_eq!(
+        error_code(&call(
+            &mut brief,
+            json!(19),
+            "workspace/refresh-receipt",
+            lookup
+        )),
+        "SPX-G548"
+    );
+    assert_eq!(
+        result(&call(
+            &mut brief,
+            json!(20),
+            "workspace/refresh-receipt",
+            selector(&current, next)
+        )),
+        &noop
+    );
+    let mut full_sources = source_values(&sources);
+    full_sources[0]["source"] = json!(sources[0].source().replace("6, 7", "66, 7"));
+    let refreshed = result(&call(
+        &mut brief,
+        json!(21),
+        "workspace/refresh",
+        json!({
+            "expected_workspace_revision":current,
+            "manifest":fixture.manifest().to_canonical_toml(),
+            "sources":full_sources
+        }),
+    ))
+    .clone();
+    let latest = refreshed["payload"]["receipt_digest"].as_str().unwrap();
+    assert_eq!(refreshed["workspace_revision"], current);
+    assert_eq!(
+        result(&call(
+            &mut brief,
+            json!(22),
+            "workspace/refresh-receipt",
+            selector(&current, latest)
+        )),
+        &refreshed
+    );
+    assert_eq!(fixture.0.inventory(), before);
 }

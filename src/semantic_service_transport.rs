@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 use crate::diagnostic::Diagnostic;
 use crate::project::{
     ProjectFrontendSource, ProjectManifest, ProjectRevision, SemanticWorkspaceService,
-    MAX_SEMANTIC_TRANSACTION_V2_WORKFLOW_STEPS,
+    SemanticWorkspaceServiceRefresh, MAX_SEMANTIC_TRANSACTION_V2_WORKFLOW_STEPS,
     MAX_SEMANTIC_WORKSPACE_SERVICE_PATCH_RECEIPT_COMPARISON_INPUTS, MAX_SOURCES,
 };
 use crate::project_transport::codec::{self, RequestId, RequestKind, RpcRequest};
@@ -30,10 +30,17 @@ const MAX_DIAGNOSTICS: usize = 64;
 
 type Result<T> = std::result::Result<T, Vec<Diagnostic>>;
 
+enum RefreshReply {
+    Full,
+    Brief,
+}
+
 /// Stateful single-client protocol session. All source and manifest bytes are
 /// caller-owned; this type has no filesystem, network, process, or publication API.
 pub struct SemanticWorkspaceStdioSession {
     service: SemanticWorkspaceService,
+    // At most one bounded core receipt. No prior generation or source is pinned.
+    latest_refresh: Option<SemanticWorkspaceServiceRefresh>,
     opened: bool,
     terminal: bool,
 }
@@ -42,6 +49,7 @@ impl SemanticWorkspaceStdioSession {
     pub fn open(revision: Arc<ProjectRevision>) -> Result<Self> {
         Ok(Self {
             service: SemanticWorkspaceService::open(revision)?,
+            latest_refresh: None,
             opened: false,
             terminal: false,
         })
@@ -383,7 +391,20 @@ impl SemanticWorkspaceStdioSession {
                 self.wrap(compact::project(&self.service, request.params)?)
             }
             "workspace/refresh" => self.refresh(request.params),
-            "workspace/refresh-edits" => self.refresh_edits(request.params),
+            "workspace/refresh-edits" => self.refresh_edits(request.params, RefreshReply::Full),
+            "workspace/refresh-receipt" => self.refresh_receipt(request.params),
+            "workspace/open-brief" => {
+                require_no_params(request.params)?;
+                self.opened = true;
+                Ok(self.brief_status())
+            }
+            "workspace/status-brief" => {
+                require_no_params(request.params)?;
+                Ok(self.brief_status())
+            }
+            "workspace/refresh-edits-brief" => {
+                self.refresh_edits(request.params, RefreshReply::Brief)
+            }
             "shutdown" => {
                 require_no_params(request.params)?;
                 self.terminal = true;
@@ -409,17 +430,21 @@ impl SemanticWorkspaceStdioSession {
             return Err(invalid("manifest must be exact canonical TOML"));
         }
         let sources = owned_refresh_input(params.remove("sources"))?;
-        self.adopt_refresh(&manifest, &sources, &expected)
+        self.adopt_refresh(&manifest, &sources, &expected, RefreshReply::Full)
     }
 
-    fn refresh_edits(&mut self, params: Option<Map<String, Value>>) -> Result<Value> {
+    fn refresh_edits(
+        &mut self,
+        params: Option<Map<String, Value>>,
+        reply: RefreshReply,
+    ) -> Result<Value> {
         self.require_open()?;
         let mut params = closed_params(params, &["expected_workspace_revision", "edits"])?;
         let expected = take_string(&mut params, "expected_workspace_revision")?;
         self.service.require_refresh_base(&expected)?;
         let revision = Arc::clone(self.service.active_generation().revision());
         let sources = edits::apply(&revision, params.remove("edits"))?;
-        self.adopt_refresh(revision.manifest(), &sources, &expected)
+        self.adopt_refresh(revision.manifest(), &sources, &expected, reply)
     }
 
     fn adopt_refresh(
@@ -427,11 +452,57 @@ impl SemanticWorkspaceStdioSession {
         manifest: &ProjectManifest,
         sources: &[ProjectFrontendSource],
         expected: &str,
+        reply: RefreshReply,
     ) -> Result<Value> {
+        // The core renders and hashes a complete receipt before it
+        // adopts either cache or generation. Refusals leave this slot alone.
         let receipt = self
             .service
             .refresh_owned_sources(manifest, sources, expected)?;
-        self.wrap(json!({
+        let receipt = self.latest_refresh.insert(receipt);
+        match reply {
+            RefreshReply::Full => {
+                let payload = Self::full_refresh_payload(receipt)?;
+                self.wrap(payload)
+            }
+            RefreshReply::Brief => Ok(json!({
+                "schema": "semaprax.workspace-refresh-brief.v1",
+                "authority": false,
+                "workspace_revision": receipt.workspace_revision(),
+                "receipt_digest": receipt.receipt_digest(),
+                "generation_reused": receipt.generation_reused(),
+            })),
+        }
+    }
+
+    fn brief_status(&self) -> Value {
+        json!({
+            "schema": "semaprax.workspace-status-brief.v1",
+            "authority": false,
+            "opened": self.opened,
+            "workspace_revision": self.service.active_generation().workspace_revision(),
+            "last_receipt_digest": self.latest_refresh.as_ref().map(|r| r.receipt_digest()),
+        })
+    }
+
+    fn refresh_receipt(&self, params: Option<Map<String, Value>>) -> Result<Value> {
+        self.require_open()?;
+        let mut params = closed_params(params, &["expected_workspace_revision", "receipt_digest"])?;
+        let expected = take_string(&mut params, "expected_workspace_revision")?;
+        let digest = take_string(&mut params, "receipt_digest")?;
+        self.service.require_refresh_base(&expected)?;
+        // A no-op can produce new work under the same workspace revision.
+        // Match the exact retained digest too, including its wire spelling.
+        let receipt = self
+            .latest_refresh
+            .as_ref()
+            .filter(|r| r.workspace_revision() == expected && r.receipt_digest() == digest)
+            .ok_or_else(|| invalid("refresh receipt is not the latest in this session"))?;
+        self.wrap(Self::full_refresh_payload(receipt)?)
+    }
+
+    fn full_refresh_payload(receipt: &SemanticWorkspaceServiceRefresh) -> Result<Value> {
+        Ok(json!({
             "generation_reused": receipt.generation_reused(),
             "old_workspace_revision": receipt.old_workspace_revision(),
             "receipt_digest": receipt.receipt_digest(),
@@ -556,7 +627,9 @@ fn protocol() -> Value {
             "workspace/patch-receipt-evidence-summary", "workspace/patch-receipt-evidence-page",
             "workspace/compare-patch-receipts", "workspace/compare-patch-receipt-set",
             "workspace/compact-projection",
-            "workspace/refresh", "workspace/refresh-edits", "shutdown"
+            "workspace/refresh", "workspace/refresh-edits", "workspace/refresh-receipt",
+            "workspace/open-brief", "workspace/status-brief", "workspace/refresh-edits-brief",
+            "shutdown"
         ],
         "nonclaims": [
             "no_filesystem_network_process_or_publication_authority",

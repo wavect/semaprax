@@ -2694,7 +2694,11 @@ JSON-RPC-lines adapter over one retained semantic service. The full refresh rout
 accepts caller-owned manifest and source bytes. The edit route in
 `src/semantic_service_transport/edits.rs` checks half-open byte ranges
 against one retained revision and expands them in manifest order. Both
-routes use the same staged service refresh and complete receipt. `src/cli/service.rs`
+routes use the same staged service refresh and complete receipt. The
+session retains only the latest successful refresh receipt, scoped to
+that active revision and exact receipt digest. Brief acknowledgements
+and read-only receipt recovery use this slot without retaining another
+Project or replaying a refresh. `src/cli/service.rs`
 authenticates one explicitly selected Project at startup and serves that
 session on standard input/output. The transport is single-process and
 single-client; it has no path selection after startup, socket, MCP/LSP,

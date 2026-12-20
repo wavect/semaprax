@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import check
 
@@ -162,6 +163,146 @@ class CalendarLive(unittest.TestCase):
             ["unsupported", "unsupported"],
         )
         self.assertEqual(report["decision"], "incomplete_or_failed")
+
+    def test_reached_contracts_distinguish_skipped_and_failed(self):
+        source = self.work / "reached.spx"
+        roots = self.work / "roots.json"
+        roots.write_text('["test.run"]\n')
+        prefix = """module probe;
+@id("test.helper") fn helper(x: i64) -> i64 requires x > 0 { x }
+@id("test.run") fn run() -> i64 ensures result == 1 { helper(1) }
+@id("app.main") fn main() -> i64 { 0 }
+"""
+        source.write_text(prefix)
+        report, status = check.audit(
+            self.compiler, source, roots, self.scratch, True, reached=True
+        )
+        self.assertEqual(status, 0)
+        self.assertEqual(report["reached"]["status"], "complete")
+        self.assertEqual(report["reached"]["total_obligations"], 2)
+        cli = self.cli(source, roots, "--strict", "--reached")
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        receipt = self.work / "reached.json"
+        receipt.write_bytes(cli.stdout)
+        replay = self.cli(
+            source, roots, "--strict", "--reached", "--verify", str(receipt)
+        )
+        self.assertEqual(replay.returncode, 0, replay.stderr)
+        self.assertEqual(replay.stdout, cli.stdout)
+        value_flag = subprocess.run(
+            [
+                str(self.compiler),
+                "interpret",
+                str(source),
+                "--function",
+                "test.run",
+                "--arg",
+                "--contract-trace",
+            ],
+            capture_output=True,
+            timeout=60,
+        )
+        self.assertNotEqual(value_flag.returncode, 0)
+        self.assertNotIn(b"semaprax.contract-trace.v1", value_flag.stdout)
+        string_route = subprocess.run(
+            [
+                str(self.compiler),
+                "interpret-strings",
+                str(source),
+                "--function",
+                "test.run",
+                "--contract-trace",
+            ],
+            capture_output=True,
+            timeout=60,
+        )
+        limited = subprocess.run(
+            [
+                str(self.compiler),
+                "interpret",
+                str(source),
+                "--function",
+                "test.run",
+                "--contract-trace",
+                "--max-bytes",
+                "2048",
+            ],
+            capture_output=True,
+            timeout=60,
+        )
+        self.assertEqual(limited.returncode, 0, limited.stderr)
+        self.assertLessEqual(len(limited.stdout), 2048)
+        self.assertEqual(json.loads(limited.stdout)["dropped"], 2)
+
+        # The same valid trace is incomplete when the audit's transport
+        # budget cannot retain either clause.
+        run = check.run_command
+
+        def bounded(args, *rest, **kwargs):
+            if "--contract-trace" in args:
+                args = [*args[:-1], "2048"]
+            return run(args, *rest, **kwargs)
+
+        with patch.object(check, "run_command", side_effect=bounded):
+            partial, status = check.audit(
+                self.compiler, source, roots, self.scratch, True, reached=True
+            )
+        self.assertEqual(status, 3)
+        self.assertEqual(partial["reached"]["rows"][0]["status"], "truncated")
+        self.assertEqual(
+            json.loads(check.brief(partial, 4096))["reached"]["event_counts"][
+                "dropped"
+            ],
+            2,
+        )
+        self.assertEqual(string_route.returncode, 2)
+        self.assertEqual(string_route.stdout, b"")
+        long_id = subprocess.run(
+            [
+                str(self.compiler),
+                "interpret",
+                str(source),
+                "--function",
+                "x" * 513,
+                "--contract-trace",
+            ],
+            capture_output=True,
+            timeout=60,
+        )
+        self.assertNotEqual(long_id.returncode, 0)
+        self.assertEqual(long_id.stdout, b"")
+        source.write_text(
+            prefix + '@id("test.unused") fn unused() -> i64 ensures result == 0 { 0 }\n'
+        )
+        report, status = check.audit(
+            self.compiler, source, roots, self.scratch, True, reached=True
+        )
+        self.assertEqual(status, 3)
+        self.assertEqual(report["reached"]["passed_obligations"], 2)
+        self.assertEqual(report["reached"]["total_obligations"], 3)
+        self.assertEqual(
+            [r["function"] for r in report["reached"]["unobserved"]], ["test.unused"]
+        )
+        self.assertEqual(
+            json.loads(check.brief(report, 4096))["reached"]["unobserved_count"], 1
+        )
+        source.write_text(prefix.replace("helper(1)", "helper(0)"))
+        report, status = check.audit(
+            self.compiler, source, roots, self.scratch, True, reached=True
+        )
+        self.assertEqual(status, 3)
+        self.assertEqual(
+            json.loads(check.brief(report, 4096))["reached"]["event_counts"]["failed"],
+            1,
+        )
+        self.assertEqual(
+            [r["function"] for r in report["reached"]["unobserved"]], ["test.run"]
+        )
+        events = report["reached"]["rows"][0]["events"]
+        self.assertEqual(
+            [(e["function"], e["phase"], e["outcome"]) for e in events],
+            [("test.helper", "requires", "failed")],
+        )
 
     def test_zero_argument_return_and_failed_postcondition(self):
         source = self.work / "cases.spx"

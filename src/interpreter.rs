@@ -68,6 +68,7 @@ mod checked_allocation;
 mod closures;
 mod command_state;
 pub(crate) mod construction_fusion;
+pub mod contract_trace;
 mod copy_projection;
 pub mod hosted_budget;
 pub mod partition_source;

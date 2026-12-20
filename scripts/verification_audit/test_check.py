@@ -78,6 +78,108 @@ class Protocol(unittest.TestCase):
             (1, 1, 0),
         )
 
+    def test_function_details_preserve_unknowns_and_clause_counts(self):
+        graph = wire(
+            {
+                "revision": "rev",
+                "nodes": [
+                    {"kind": "function", "id": "demo.a"},
+                    {"kind": "function", "id": "demo.b"},
+                    {"kind": "function_template", "id": "demo.t"},
+                ],
+            }
+        )
+        snapshot = {
+            "complete": False,
+            "total": 2,
+            "unsupported_kinds": {"function_template": 1},
+            "functions": {
+                "demo.a": {"requires": 1, "ensures": 0},
+                "demo.b": {"requires": 0, "ensures": 0},
+            },
+        }
+        with mock.patch.object(check.policy, "snapshot_module", return_value=snapshot):
+            inv, _ = check.inventory(graph, b"", "sha256:x", "rev", True)
+        detail = inv["functions"]
+        self.assertEqual(detail["status"], "incomplete")
+        self.assertEqual(detail["counts"], {"inventoried": 2, "unknown": 1})
+        self.assertEqual(
+            (detail["rows"][0]["requires"], detail["rows"][0]["ensures"]), (1, 0)
+        )
+        self.assertEqual(detail["rows"][2]["reason"], "unsupported_callable_kind")
+        with mock.patch.object(
+            check.policy, "snapshot_module", side_effect=ValueError("unsupported")
+        ):
+            inv, _ = check.inventory(graph, b"", "sha256:x", "rev", True)
+        self.assertEqual(inv["functions"]["counts"], {"unknown": 3})
+        self.assertIsNone(inv["functions"]["rows"][0]["requires"])
+
+    def test_trace_authenticates_clause_and_exact_outcome(self):
+        nodes = {
+            "test.f": {"requires_graph": [{"id": "r"}], "ensures_graph": [{"id": "e"}]}
+        }
+        expected = {"kind": "returned", "type": "i64", "value": "4"}
+        doc = {
+            "schema": "semaprax.contract-trace.v1",
+            "revision": "rev",
+            "source": "src",
+            "function": "test.f",
+            "outcome": {"kind": "returned", "value": 4},
+            "dropped": 0,
+            "events": [
+                {
+                    "function": "test.f",
+                    "phase": "requires",
+                    "clause": "r",
+                    "outcome": "passed",
+                }
+            ],
+        }
+        self.assertEqual(
+            check.coverage.trace(doc, "src", "rev", "test.f", nodes, expected, 0), doc
+        )
+        for change in (
+            {"source": "other"},
+            {"dropped": True},
+            {"outcome": {"kind": "returned", "value": 5}},
+            {
+                "events": [
+                    {
+                        "function": "test.f",
+                        "phase": "requires",
+                        "clause": "e",
+                        "outcome": "passed",
+                    }
+                ]
+            },
+        ):
+            with self.assertRaises((ValueError, KeyError, TypeError)):
+                check.coverage.trace(
+                    {**doc, **change}, "src", "rev", "test.f", nodes, expected, 0
+                )
+
+    def test_brief_preserves_unknown_function_count_when_omitted(self):
+        detail = {
+            "status": "incomplete",
+            "counts": {"inventoried": 1, "unknown": 1},
+            "total": 2,
+            "rows": [{"id": "ok"}, {"id": "unknown"}],
+        }
+        report = {
+            "decision": "incomplete_or_failed",
+            "check": {"status": "accepted", "errors": 0, "warnings": 0},
+            "inventory": {"status": "incomplete", "functions": detail},
+            "contract_evidence": "incomplete",
+            "cases": {"status": "not_requested", "rows": []},
+        }
+        full = json.loads(check.brief(report, 4096))
+        full["functions"].update(rows=[], omitted=2)
+        summary = json.loads(check.brief(report, len(check.review.encode(full))))
+        self.assertEqual(
+            summary["functions"]["counts"], {"inventoried": 1, "unknown": 1}
+        )
+        self.assertEqual(summary["functions"]["omitted"], 2)
+
     def test_rejection_retains_requested_ids(self):
         scratch = os.environ.get("SEMAPRAX_AUDIT_SCRATCH")
         if not scratch:

@@ -2,7 +2,6 @@
     clippy::result_large_err,
     reason = "the CLI preserves structured Diagnostic values across command boundaries"
 )]
-
 use semaprax::diagnostic::{terminal_field, Diagnostic, Severity};
 use semaprax::{
     abi_report, agent_economics, agent_transport, c_header, capability_manifest, codegen, cxx_shim,
@@ -24,6 +23,9 @@ mod context_dispatch;
 mod help_dispatch;
 #[path = "cli_driver/hot_reload.rs"]
 mod hot_reload;
+#[cfg(test)]
+#[path = "cli/native_output_tests.rs"]
+mod native_output_tests;
 #[path = "native_scratch.rs"]
 mod native_scratch;
 #[path = "cli_driver/native_test.rs"]
@@ -40,10 +42,6 @@ mod report_options;
 mod source_execution;
 #[path = "cli_driver/supply_chain.rs"]
 mod supply_chain;
-
-#[cfg(test)]
-#[path = "cli/native_output_tests.rs"]
-mod native_output_tests;
 use help_dispatch::{print_help, print_scoped_help};
 use options::*;
 use report_options::*;
@@ -1283,23 +1281,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             println!("{envelope}");
             Ok(())
         }
-        CommandId::Interpret | CommandId::InterpretStrings => {
-            let path = required_path(&args, 1)?;
-            let (function, arguments, options) = interpret_options(&args)?;
-            let interpret = if args[0] == "interpret-strings" {
-                interpreter::internal_strings::interpret
-            } else {
-                interpreter::interpret
-            };
-            let interpretation = interpret(&path, &function, &arguments, &options)
-                .map_err(|errors| report(&errors, false))?;
-            println!("{}", interpretation.envelope);
-            if interpretation.returned {
-                Ok(())
-            } else {
-                Err(1)
-            }
-        }
+        CommandId::Interpret | CommandId::InterpretStrings => run_interpret(&args),
         CommandId::PluginManifest => {
             let path = required_path(&args, 1)?;
             let options = plugin_manifest_options(&args)?;

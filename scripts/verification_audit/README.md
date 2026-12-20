@@ -13,10 +13,12 @@ bindings, not signatures or locks.
 **A compiler `verified` footer means the compiler check accepted its input.**
 It is not a theorem that its contracts hold. The contract inventory counts functions with preconditions or postconditions,
 and reports each category separately; it does not prove those postconditions or their
-usefulness. The optional cases execute each supplied zero-argument assertion
-once with the checked interpreter. Passing those cases is not exhaustive
-verification, native execution, a proof, or a test-adequacy claim. A reported
-postcondition failure may be in a callee; its frame is not identified.
+usefulness. The default case runner executes each supplied zero-argument
+assertion once. The optional [contract trace](../../docs/INTERPRETER-V1.md#optional-contract-trace)
+runs each eligible root again and identifies the failing function and clause.
+A default case failure identifies only the requested root. These finite
+observations establish no exhaustive verification, native execution or test
+adequacy.
 Unsupported, resource-exhausted and failed cases are reported separately.
 
 Use a trusted absolute compiler path, an absolute source, an existing external
@@ -52,6 +54,24 @@ the omitted count, all stage statuses and the full receipt digest; an
 insufficient budget is refused. The brief is not accepted as a replay receipt.
 No receipt supplies commands, paths or authority.
 
+`--functions` selects the additive v2 receipt with per-function contract
+counts and explicit unknown rows for unsupported callable kinds or an
+unsupported graph. The compact brief keeps counts and the number of omitted
+function rows. These are inventories, not proofs or execution observations.
+
+`--reached` also selects v2 and invokes the separate bounded
+`interpret --contract-trace` route for eligible zero-argument `i64` roots.
+Each completed clause records its function, phase, expression identity and
+passed, failed or aborted outcome. The audit checks those identities against
+the checked graph and compares the independently run interpreter outcome.
+The trace holds at most 4,096 events and reports any dropped events. In
+`--strict --reached`, every inventoried contract clause in the module must
+have a passing observation, at least one obligation must exist, all requested
+roots must be supported, and no trace may be truncated or contain a failed or
+aborted clause. A short-circuited or uncalled clause remains unreached.
+This is finite interpreter evidence only; it is neither a proof nor native or
+Wasm coverage. A trace that exceeds the response limit is refused.
+
 Exit 0 means the configured audit policy observed no failing requested cases;
 3 means the check rejected the source or the policy was not met; 1 means the
 run was refused (including tool errors, malformed replies, timeout, drift or
@@ -59,3 +79,10 @@ stale replay); 2 means invalid CLI syntax. In particular exit 0 does not
 claim proof. All checks are bounded to one MiB of source, 16 MiB graph, 4 MiB
 check output and report, and 60 seconds per compiler child. Test only with
 focused commands; this tool does not invoke a full quality gate.
+
+
+The full `--reached` report lists unobserved clause identities. The brief
+keeps their count and totals for passed, failed, aborted and dropped events.
+Multiple visits to one clause can produce several events. An unobserved
+clause might have executed beyond the captured prefix. For separate live
+native and Core Wasm observations, see [backend comparison](BACKENDS.md).

@@ -95,7 +95,12 @@ in `src/cli/editor_buffer/explain.rs` preserves the whole input's status.
 same validated rows. A group offset refers to the original compiler order.
 
 The [verification audit](../scripts/verification_audit/README.md) joins
-fresh check, graph and optional concrete interpreter observations. The
+fresh check, graph and optional concrete interpreter observations.
+`src/interpreter/call_frame.rs` records actual clause outcomes on the
+opt-in [contract trace](INTERPRETER-V1.md#optional-contract-trace) worker.
+The separate [backend audit](../scripts/verification_audit/BACKENDS.md)
+executes trusted local builds with operator-selected Clang and Node.
+The
 [interface diff](../scripts/graph_review/API_DIFF.md) and
 [periodic model](../scripts/graph_review/PERIODIC.md) rely on the selected
 compiler's checked graphs. Only a periodic counterexample invokes the

@@ -52,7 +52,10 @@ scalar postcondition on each executed root. [Regression replay](../scripts/graph
 uses private temporary snapshots and caller-selected witness and interpreter
 executables. A proposed repair is a second input with no write authority.
 `src/cli/editor_buffer.rs` owns the one-shot [stdin projections](CANONICAL-COMMENTS-V1.md#unsaved-standalone-editor-buffers).
-The VS Code client checks the digest and live buffer before exposing results.
+`src/editor_sites.rs` joins verified direct call identities to lexer spans for
+[standalone call sites](EDITOR-CALL-SITES-V1.md). Rename also requires the
+existing semantic patch preflight. The VS Code client checks the digest and
+live buffer before exposing results.
 The
 [Kōdo comparison](../benchmarks/cross-language-v1/kodo/README.md) reads
 pinned upstream blobs as data for interpreter and source measurements.

@@ -243,6 +243,9 @@ earlier files formatted. Unix metadata checks do not apply on Windows.
 
 ### Unsaved standalone editor buffers
 
+[Checked standalone call sites](EDITOR-CALL-SITES-V1.md) specifies the
+`symbols`, `at` and `rename` projections and their narrower input bounds.
+
 `semaprax editor-buffer format-edits` reads one UTF-8 source snapshot from
 stdin, with a 16 MiB limit. It does not open a source path or write a file.
 Successful responses are `semaprax.editor-buffer.v1` JSON objects carrying

@@ -8,21 +8,32 @@ const MAX_REPORT: usize = 16 * 1024 * 1024;
 const LABEL: &str = "editor.spx";
 
 pub(crate) fn run(args: &[String]) -> Result<(), u8> {
-    let [operation] = args else {
-        eprintln!("editor-buffer requires query, format-edits or check");
+    let Some(operation) = args.first() else {
         return Err(2);
     };
-    if !matches!(operation.as_str(), "query" | "format-edits" | "check") {
-        eprintln!("editor-buffer requires query, format-edits or check");
-        return Err(2);
-    }
+    let tail = &args[1..];
+    let offset = match (operation.as_str(), tail) {
+        ("query" | "format-edits" | "check" | "symbols", []) | ("rename", [_, _]) => None,
+        ("at", [offset]) if !offset.is_empty() && offset.bytes().all(|b| b.is_ascii_digit()) => {
+            Some(offset.parse::<usize>().map_err(|_| 2u8)?)
+        }
+        _ => {
+            eprintln!("invalid editor-buffer operation or arguments");
+            return Err(2);
+        }
+    };
+    let limit = if matches!(operation.as_str(), "symbols" | "at" | "rename") {
+        1024 * 1024
+    } else {
+        MAX_SOURCE
+    };
     let mut bytes = Vec::new();
     std::io::stdin()
         .lock()
-        .take(MAX_SOURCE + 1)
+        .take(limit + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| 1u8)?;
-    if bytes.len() as u64 > MAX_SOURCE {
+    if bytes.len() as u64 > limit {
         eprintln!("editor-buffer source exceeds its bound");
         return Err(1);
     }
@@ -30,10 +41,19 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         eprintln!("editor-buffer source is not UTF-8");
         1u8
     })?;
-    let projection = if operation == "check" {
-        check_projection(source)?
-    } else {
-        source_projection(source, operation)?
+    let unsupported = || {
+        eprintln!("editor-buffer source or request outside checked navigation profile");
+        1u8
+    };
+    let projection = match operation.as_str() {
+        "check" => check_projection(source)?,
+        "symbols" | "at" => {
+            semaprax::editor_sites::symbols(source, offset).ok_or_else(unsupported)?
+        }
+        "rename" => {
+            semaprax::editor_sites::rename(source, &tail[0], &tail[1]).ok_or_else(unsupported)?
+        }
+        _ => source_projection(source, operation)?,
     };
     let source_sha256 = format!(
         "sha256:{:x}",

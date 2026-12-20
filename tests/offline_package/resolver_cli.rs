@@ -148,7 +148,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "semaprax fmt --manifest <semaprax.toml> [--check]\n",
         ),
         ("semaprax fmt <dir>|semaprax.toml --check --batch\n", ""),
-        ("semaprax editor-buffer query|format-edits|check\n", ""),
+        ("semaprax editor-buffer query|format-edits|check|symbols|at <byte>|rename <stable-id> <new-name>\n", ""),
         ("semaprax check <project> --targets [--target <name>]\n", ""),
         (
             "semaprax check <file> --diagnostics <1..128> [--code <SPX-code>] [--after <cursor>]\n",

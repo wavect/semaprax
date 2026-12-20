@@ -6,8 +6,13 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 fn invoke(op: &str, bytes: &[u8]) -> std::process::Output {
+    invoke_args(&[op], bytes)
+}
+
+fn invoke_args(args: &[&str], bytes: &[u8]) -> std::process::Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(["editor-buffer", op])
+        .arg("editor-buffer")
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -167,4 +172,119 @@ fn editor_buffer_check_distinguishes_diagnostics_from_protocol_errors() {
     let invalid = invoke("check", b"\xff");
     assert_eq!(invalid.status.code(), Some(1));
     assert!(invalid.stdout.is_empty());
+}
+
+const SITES: &str = concat!(
+    "module demo;\r\n// 😀 helper in comment\r\n",
+    "@id(\"demo.helper\")\r\nfn helper() -> i64 { 7 }\r\n",
+    "@id(\"demo.other\")\r\nfn other(helper: i64) -> i64 { helper }\r\n",
+    "@id(\"app.main\")\r\nfn main() -> i64 ensures result == helper() + helper() { helper() + helper() }\r\n",
+);
+
+fn site_digest(source: &str) -> String {
+    format!(
+        "sha256:{:x}",
+        semaprax::digest_hex::LowerHex(Sha256::digest(source.as_bytes()))
+    )
+}
+
+fn projection(args: &[&str], source: &str) -> Value {
+    let out = invoke_args(args, source.as_bytes());
+    assert!(out.status.success(), "{out:?}");
+    assert!(out.stderr.is_empty());
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(doc["schema"], "semaprax.editor-buffer.v1");
+    assert_eq!(doc["operation"], args[0]);
+    assert_eq!(doc["source_sha256"], site_digest(source));
+    doc["projection"].clone()
+}
+
+#[test]
+fn editor_buffer_sites_resolve_contracts_repeats_and_cursor_boundaries() {
+    use serde_json::json;
+    let sites = projection(&["symbols"], SITES);
+    let functions = json!([
+        {"id":"demo.helper","name":"helper","start":64,"end":70},
+        {"id":"demo.other","name":"other","start":109,"end":114},
+        {"id":"app.main","name":"main","start":167,"end":171}
+    ]);
+    let calls = [199, 210, 221, 232].map(
+        |start| json!({"caller":"app.main","target":"demo.helper","start":start,"end":start+6}),
+    );
+    assert_eq!(sites, json!({"functions":functions,"calls":calls}));
+    let at = |offset: usize| projection(&["at", &offset.to_string()], SITES)["match"].clone();
+    assert_eq!(
+        at(65),
+        json!({"function":functions[0],"call":null,"uses":4})
+    );
+    assert_eq!(
+        at(237),
+        json!({"function":functions[0],"call":calls[3],"uses":4})
+    );
+    for offset in [
+        SITES.find("helper").unwrap(),
+        SITES.find("helper\"").unwrap(),
+        SITES.find("helper:").unwrap(),
+        SITES.find("{ helper }").unwrap() + 2,
+        70,
+        238,
+        SITES.len(),
+    ] {
+        assert_eq!(at(offset), Value::Null);
+    }
+    let shifted = format!("// drift\n{SITES}");
+    assert_eq!(projection(&["symbols"], &shifted)["calls"][0]["start"], 208);
+}
+
+#[test]
+fn editor_buffer_rename_preserves_raw_non_sites_and_ids() {
+    let preview = projection(&["rename", "demo.helper", "compute"], SITES);
+    let candidate = SITES.replace("helper()", "compute()");
+    let edits =
+        [64, 199, 210, 221, 232].map(|start| serde_json::json!({"start":start,"end":start+6}));
+    assert_eq!(
+        preview,
+        serde_json::json!({"target":"demo.helper","replacement":"compute","name":"helper","candidate_sha256":site_digest(&candidate),"edits":edits})
+    );
+    let updated = projection(&["symbols"], &candidate);
+    assert_eq!(updated["functions"][0]["id"], "demo.helper");
+    assert_eq!(updated["calls"][3]["target"], "demo.helper");
+}
+
+#[test]
+fn editor_buffer_sites_refuse_bad_requests_capture_and_unchecked_source() {
+    let refused = |args: &[&str], source: &str| {
+        let out = invoke_args(args, source.as_bytes());
+        assert_eq!(out.status.code(), Some(1), "{args:?} {out:?}");
+        assert!(out.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("outside checked navigation profile"));
+    };
+    for name in ["main", "other", "helper", "fn", "x y", "1x", "bad\nname"] {
+        refused(&["rename", "demo.helper", name], SITES);
+    }
+    for id in ["app.main", "missing", "demo.helper\nrename"] {
+        refused(&["rename", id, "compute"], SITES);
+    }
+    refused(
+        &["rename", "demo.helper", "compute"],
+        &SITES.replace(
+            "{ helper() + helper() }",
+            "{ let compute = 0; helper() + helper() + compute }",
+        ),
+    );
+    for offset in [SITES.len() + 1, SITES.find('😀').unwrap() + 1] {
+        refused(&["at", &offset.to_string()], SITES);
+    }
+    refused(&["symbols"], &SITES.replace("@id(\"demo.helper\")", ""));
+    refused(&["symbols"], &SITES.replace("helper() +", "absent() +"));
+    assert_eq!(
+        invoke_args(&["at", "-1"], SITES.as_bytes()).status.code(),
+        Some(2)
+    );
+    assert_eq!(
+        invoke("symbols", &vec![b' '; 1024 * 1024 + 1])
+            .status
+            .code(),
+        Some(1)
+    );
 }

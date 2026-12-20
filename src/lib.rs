@@ -158,6 +158,7 @@ pub mod digest_hex;
 pub mod doc;
 pub mod doctor;
 pub mod economic_agent;
+pub mod editor_sites;
 pub mod embedding_api;
 pub(crate) mod environment_ops;
 pub mod environment_snapshot;

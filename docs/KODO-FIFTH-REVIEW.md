@@ -1,5 +1,9 @@
 # Kōdo comparison on contract coverage, test domains and repeated inputs
 
+Status: Comparative review.
+
+Audience: compiler and developer tooling contributors.
+
 20 December 2026 · [Kōdo source](https://github.com/rfunix/kodo/tree/a39961b478b0b7999ef19307e6844f2fc1f9c81a) · [Earlier matched execution](KODO-FOURTH-REVIEW.md) · [Draft PR](https://github.com/wavect/semaprax/pull/1022)
 
 The upstream HEAD remained `a39961b`. Three open discussions covered

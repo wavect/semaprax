@@ -1,5 +1,9 @@
 # AILANG review II | What changes for an existing caller?
 
+Status: Comparative review.
+
+Audience: language designers and benchmark maintainers.
+
 The [first review](AILANG-REVIEW.md) measured verification coverage,
 Gregorian contracts, discovery and diagnostic pages. This pass tests
 changes that can still surprise an agent after an individual check passes.

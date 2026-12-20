@@ -233,6 +233,7 @@ mod editor_grammar {
         assert_eq!(
             manifest["activationEvents"],
             serde_json::json!([
+                "onCommand:semaprax.previewProof",
                 "onCommand:semaprax.configureCompiler",
                 "onCommand:semaprax.start",
                 "onCommand:semaprax.startHotReload",

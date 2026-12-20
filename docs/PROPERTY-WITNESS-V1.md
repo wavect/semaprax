@@ -1,5 +1,9 @@
 # Reproducible property witnesses
 
+Status: API and example guide.
+
+Audience: developers reproducing property test failures.
+
 Use `semaprax::properties::reduce_counterexample` or the read-only example for
 one explicit function ID. The [bulk generator](PROPERTY-TESTS-V1.md) retains
 its original wire, limits and nonclaims. The witness is a separate opt-in

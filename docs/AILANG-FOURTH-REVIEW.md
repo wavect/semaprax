@@ -1,5 +1,9 @@
 # AILANG review IV | Can an agent finish the edit safely?
 
+Status: Comparative review.
+
+Audience: language designers and benchmark maintainers.
+
 20 December 2026 · [Third review](AILANG-THIRD-REVIEW.md) · [Earlier follow-up](OPT-FOLLOW-THROUGH.md) · [Draft PR #1022](https://github.com/wavect/semaprax/pull/1022)
 
 The most useful improvement came from replaying a failure. The earlier

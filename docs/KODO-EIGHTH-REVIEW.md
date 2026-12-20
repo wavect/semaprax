@@ -1,5 +1,9 @@
 # Kōdo review 8 | What can an agent safely infer from one response?
 
+Status: Comparative review.
+
+Audience: compiler and developer tooling contributors.
+
 [Upstream snapshot](https://github.com/rfunix/kodo/tree/a39961b478b0b7999ef19307e6844f2fc1f9c81a) · [Earlier review](KODO-SEVENTH-REVIEW.md) · [Draft PR](https://github.com/wavect/semaprax/pull/1022)
 
 The upstream revision remained `a39961b`. The [open issues](https://github.com/rfunix/kodo/issues)

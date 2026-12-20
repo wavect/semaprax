@@ -1,5 +1,9 @@
 # Reducing repeated work in Project refresh
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 20 December 2026 · [Prior review](RATTLE-EIGHTEENTH-REVIEW.md) · [Service invariants](PERSISTENT-INCREMENTAL-SEMANTIC-SERVICE-V1.md#incremental-refresh-and-adoption)
 
 The previous 100-caller shared edit took 515.715 ms in one smoke sample.

@@ -1,5 +1,9 @@
 # AILANG review VIII | Checking a sequence of edits
 
+Status: Comparative review.
+
+Audience: language designers and benchmark maintainers.
+
 20 December 2026 · [Review VII](AILANG-SEVENTH-REVIEW.md) · [Draft PR #1022](https://github.com/wavect/semaprax/pull/1022) · [#1401](https://github.com/wavect/semaprax/issues/1401)
 
 All twelve paired programs now check and execute in both languages.

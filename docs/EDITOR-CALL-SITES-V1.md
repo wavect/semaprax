@@ -1,5 +1,9 @@
 # Checked standalone call sites
 
+Status: Command reference.
+
+Audience: editor and language server developers.
+
 The [standalone language server](../scripts/editor_lsp/README.md) adapts this
 profile to navigation and versioned rename requests on unsaved buffers.
 

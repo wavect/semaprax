@@ -1,5 +1,9 @@
 # Vera VIII | Can two proved functions disagree?
 
+Status: Comparative review.
+
+Audience: verification and contract tooling contributors.
+
 **Yes.** With `requires x == 1234567` and `ensures result >= 0`, changing
 a function from returning zero to returning one preserves its guarantee.
 The new [behavior comparison](../scripts/graph_review/BEHAVIOR_PREVIEW.md)

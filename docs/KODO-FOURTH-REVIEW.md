@@ -1,5 +1,9 @@
 # Kōdo comparison with shared inputs and checked test outcomes
 
+Status: Comparative review.
+
+Audience: compiler and developer tooling contributors.
+
 20 December 2026 · [Kōdo revision a39961b](https://github.com/rfunix/kodo/tree/a39961b478b0b7999ef19307e6844f2fc1f9c81a) · [Earlier toolchain review](KODO-FIRST-REVIEW.md) · [Native baseline](KODO-SECOND-REVIEW.md) · [Property baseline](KODO-THIRD-REVIEW.md)
 
 **SEMAPRAX used 9.71% fewer cl100k_base tokens and 9.48% fewer

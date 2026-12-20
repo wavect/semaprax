@@ -1,5 +1,9 @@
 # Vera VII | What must a verifier repeat after an edit?
 
+Status: Comparative review.
+
+Audience: verification and contract tooling contributors.
+
 **The largest reduction in proof work came from reusing individual
 function results.** Over five edits to eight independent identity functions,
 the SEMAPRAX body engine reduced solver calls from 264 to 54. It still

@@ -1,5 +1,9 @@
 # Vera II | Does the implementation keep the original promise?
 
+Status: Comparative review.
+
+Audience: verification and contract tooling contributors.
+
 [Continue to Vera III](VERA-CALL-REVIEW.md) for checked call chains,
 concrete instances and contradictory requirements.
 

@@ -1,5 +1,9 @@
 # AILANG review VI | What can an agent safely reuse?
 
+Status: Comparative review.
+
+Audience: language designers and benchmark maintainers.
+
 20 December 2026 · [Review V](AILANG-FIFTH-REVIEW.md) · [Draft PR #1022](https://github.com/wavect/semaprax/pull/1022) · [Review issue #1367](https://github.com/wavect/semaprax/issues/1367)
 
 An agent checking twelve independent edits should be able to reuse compiler

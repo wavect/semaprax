@@ -1,5 +1,9 @@
 # AILANG XIV — navigating unsaved imports
 
+Status: Comparative review.
+
+Audience: language designers and benchmark maintainers.
+
 On the two-module fixture, SEMAPRAX found the provider, import alias and
 both calls after a coordinated rename. AILANG v1.1.0 returned the old call
 ranges until a fresh start. The cost depends heavily on how the client

@@ -1,5 +1,9 @@
 # Editing a retained Project without resending it
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 20 December 2026 · [Previous review](RATTLE-NINETEENTH-REVIEW.md) · [Transport contract](PERSISTENT-SEMANTIC-SERVICE-TRANSPORT-V1.md#refresh-from-byte-edits) · [MCP example](PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md#closed-tool-inventory)
 
 A client changing `left + right` to `right + left` in a helper used by

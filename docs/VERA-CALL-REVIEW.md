@@ -1,5 +1,9 @@
 # Vera III | Which caller depends on a broken promise?
 
+Status: Comparative review.
+
+Audience: verification and contract tooling contributors.
+
 [Continue to Vera IV](VERA-INDUCTION-REVIEW.md) for recursive dependencies,
 termination measures and interpreter depth.
 

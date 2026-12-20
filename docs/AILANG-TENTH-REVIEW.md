@@ -1,5 +1,9 @@
 # AILANG review X | What to send on the first edit
 
+Status: Comparative review.
+
+Audience: language designers and benchmark maintainers.
+
 20 December 2026 · [Review IX](AILANG-NINTH-REVIEW.md) · [Draft PR #1022](https://github.com/wavect/semaprax/pull/1022) · [#1435](https://github.com/wavect/semaprax/issues/1435)
 
 Three choices matter independently. Decide whether the receiver already has

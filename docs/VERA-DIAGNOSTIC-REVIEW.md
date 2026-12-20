@@ -1,5 +1,9 @@
 # Vera IX · Which premise broke the proof?
 
+Status: Comparative review.
+
+Audience: verification and contract tooling contributors.
+
 On a small identity function, Vera correctly detected that no input could
 meet all three requirements. Its diagnostic highlighted the one requirement
 that could be deleted without fixing the contradiction. The new SEMAPRAX

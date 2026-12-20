@@ -1,5 +1,9 @@
 # Machine instructions in the released native compiler’s output
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 20 December 2026 · [Previous experiment](RATTLE-FOURTEENTH-REVIEW.md) · [Lean rules](../proofs/postfix/NativeISA.lean) · [Linux replay](../.github/workflows/opt-native-isa.yml)
 
 The packed expression compiler can emit its own tiny Linux executable.

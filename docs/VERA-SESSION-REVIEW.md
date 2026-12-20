@@ -1,5 +1,9 @@
 # Vera VI | What can an editor reuse safely?
 
+Status: Comparative review.
+
+Audience: verification and contract tooling contributors.
+
 **The most useful result was a disagreement about success.** Replace an
 identity function with a constant zero and its proof fails. Then change
 the postcondition to `true`. The new implementation verifies, yet a caller

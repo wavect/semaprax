@@ -1,5 +1,9 @@
 # Proving the expression compiler from source bytes
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 20 December 2026 · [Prior review](RATTLE-TWELFTH-REVIEW.md) · [Lean source](../proofs/postfix/SourceCompiler.lean) · [Focused replay](../.github/workflows/opt-source-proof.yml)
 
 This review compares two SEMAPRAX expression targets with Anthropic's

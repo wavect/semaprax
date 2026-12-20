@@ -1,5 +1,9 @@
 # Vera V | Which proof did the edit take away?
 
+Status: Comparative review.
+
+Audience: verification and contract tooling contributors.
+
 An agent repairs a broken identity function by returning zero. Changing
 the postcondition to true now makes the implementation verify. Both
 tools show that the old clause disappeared. **SEMAPRAX also shows

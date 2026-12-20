@@ -1,5 +1,9 @@
 # Packed output with a short-write proof
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 20 December 2026 · [Prior review](RATTLE-THIRTEENTH-REVIEW.md) · [Machine proof](../proofs/postfix/Packed.lean) · [Linux replay](../.github/workflows/opt-packed.yml)
 
 The previous expression compiler emitted less code and required fewer

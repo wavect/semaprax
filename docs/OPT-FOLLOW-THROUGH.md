@@ -1,5 +1,9 @@
 # What changed after the AILANG, Kōdo and Rattle reviews
 
+Status: Engineering follow-up.
+
+Audience: compiler contributors tracking review findings.
+
 [Draft PR #1022](https://github.com/wavect/semaprax/pull/1022) · [OPT tracker](https://github.com/wavect/semaprax/issues?q=label%3AOPT)
 
 The [third AILANG comparison](AILANG-THIRD-REVIEW.md) covers #1276–1292.

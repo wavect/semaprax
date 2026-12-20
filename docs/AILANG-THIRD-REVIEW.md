@@ -1,5 +1,9 @@
 # AILANG review III | What happens when an agent acts?
 
+Status: Comparative review.
+
+Audience: language designers and benchmark maintainers.
+
 We inspected [development source](https://github.com/sunholo-data/ailang/tree/9fad89efdb6eb53162d8a55c8551a0a13762613b)
 and ran the [v1.1.0 release](https://github.com/sunholo-data/ailang/releases/tag/v1.1.0)
 at `154bc3aa5df701f331cfe7da7e44038e5060b26a`. The development revision

@@ -1,5 +1,9 @@
 # Vera X · Which proposed change should an agent keep?
 
+Status: Comparative review.
+
+Audience: verification and contract tooling contributors.
+
 When two requirements contradict each other, deleting either can restore
 an input. In the example `x != 0`, `x == 0` with body `1 / x`, only one of
 those changes lets the function run safely. On eight concrete relaxations

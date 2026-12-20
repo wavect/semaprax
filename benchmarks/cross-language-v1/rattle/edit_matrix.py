@@ -6,14 +6,13 @@ import json
 from pathlib import Path
 import platform
 import resource
-import select
 import subprocess
 import sys
 import tempfile
-import time
 import tomllib
 
-from refresh import PROJECT, session, _component_stats
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rattle.refresh import PROJECT, session, _component_stats, compiler_hash
 
 EDITS = ("comment", "unrelated", "shared", "contract", "malformed", "repaired")
 
@@ -60,43 +59,21 @@ def change(original, edit):
     return replacement
 
 
-def request(proc, base, manifest, sources, serial):
-    start = time.monotonic_ns()
-    body = (
-        json.dumps(
-            dict(
-                jsonrpc="2.0",
-                method="workspace/refresh",
-                id=serial,
-                params=dict(expected_workspace_revision=base, manifest=manifest, sources=sources),
-            )
-        ).encode()
-        + b"\n"
-    )
-    encoded = time.monotonic_ns()
-    proc.stdin.write(body)
-    proc.stdin.flush()
-    return serial, start, encoded
+def request(client, base, manifest, sources):
+    return client.send("workspace/refresh", dict(
+        expected_workspace_revision=base, manifest=manifest, sources=sources,
+    ))
 
 
-def receive(proc, ticket):
-    serial, start, encoded = ticket
-    if not select.select([proc.stdout], [], [], 30)[0]:
-        raise TimeoutError(serial)
-    reply = json.loads(proc.stdout.readline(4 << 20))
-    end = time.monotonic_ns()
-    if reply.get("id") != serial:
-        raise ValueError("unmatched reply")
+def receive(client, ticket):
+    reply, times = client.receive(ticket)
     if "error" in reply:
         observed = reply["error"]
     else:
-        result = reply["result"]
-        if result["authority"] is not False:
-            raise ValueError("authority")
         observed = {
-            k: result[k] for k in ("project_revision", "workspace_revision", "image_digest")
+            k: reply["result"][k] for k in ("project_revision", "workspace_revision", "image_digest")
         }
-    return observed, [(encoded - start) // 1000, (end - start) // 1000]
+    return observed, [times["serialize"], times["total"]]
 
 
 def matrix(exe, root, callers, repeats):
@@ -113,16 +90,16 @@ def matrix(exe, root, callers, repeats):
     cold = {}
     for edit, sources in versions.items():
         with session(exe, project) as (proc, base, setup):
-            ref, times = receive(proc, request(proc, base, manifest, sources, 1))
+            ref, times = receive(proc, request(proc, base, manifest, sources))
             if ("workspace_revision" in ref) == (edit == "malformed"):
                 raise ValueError((edit, ref))
             reference[edit] = ref
             cold[edit] = [setup, *times]
     samples = {k: [] for k in EDITS}
     with session(exe, project) as (proc, base, setup):
-        for i in range(repeats + 1):
-            for j, (edit, sources) in enumerate(versions.items()):
-                ticket = request(proc, base, manifest, sources, 10 * i + j)
+        for _ in range(repeats + 1):
+            for edit, sources in versions.items():
+                ticket = request(proc, base, manifest, sources)
                 observed, times = receive(proc, ticket)
                 if observed != reference[edit]:
                     raise ValueError((edit, observed, reference[edit]))
@@ -130,8 +107,8 @@ def matrix(exe, root, callers, repeats):
                 samples[edit].append(times)
         # Both requests use the last valid revision. The first is malformed,
         # so the service must leave that revision intact for the second edit.
-        first = request(proc, base, manifest, versions["malformed"], 998)
-        second = request(proc, base, manifest, versions["shared"], 999)
+        first = request(proc, base, manifest, versions["malformed"])
+        second = request(proc, base, manifest, versions["shared"])
         discarded, _ = receive(proc, first)
         accepted, _ = receive(proc, second)
         if discarded != reference["malformed"] or accepted != reference["shared"]:
@@ -155,7 +132,7 @@ def run(exe, repeats):
         units="microseconds",
         repeats=repeats,
         host=[platform.system(), platform.release(), platform.machine()],
-        compiler=hashlib.sha256(exe.read_bytes()).hexdigest(),
+        compiler=compiler_hash(exe),
         publication_authority=False,
         solver_starts=0,
         cache_hits=None,

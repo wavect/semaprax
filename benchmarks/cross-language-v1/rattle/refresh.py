@@ -5,7 +5,6 @@ import hashlib
 import json
 from pathlib import Path
 import platform
-import select
 import subprocess
 import sys
 import time
@@ -13,25 +12,16 @@ import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from rattle.latency import _component_stats
+from rattle.service_io import Client
 
 PROJECT = Path(__file__).resolve().parents[3] / "examples/calculator-project"
 
 
-def rpc(proc, method, params):
-    start = time.monotonic_ns()
-    body = json.dumps(dict(jsonrpc="2.0", id=1, method=method, params=params)).encode() + b"\n"
-    serialized = time.monotonic_ns()
-    proc.stdin.write(body)
-    proc.stdin.flush()
-    if not select.select([proc.stdout], [], [], 30)[0]:
-        raise TimeoutError(method)
-    raw = proc.stdout.readline(4 << 20)
-    end = time.monotonic_ns()
-    reply = json.loads(raw)
-    if reply.get("id") != 1 or "result" not in reply or reply["result"]["authority"] is not False:
-        raise RuntimeError(reply.get("error", "unexpected service reply"))
-    return reply["result"], {"serialize": (serialized-start)//1000, "roundtrip": (end-serialized)//1000,
-                             "total": (end-start)//1000}
+def rpc(client, method, params):
+    reply, times = client.receive(client.send(method, params))
+    if "error" in reply:
+        raise RuntimeError(reply["error"])
+    return reply["result"], times
 
 
 @contextmanager
@@ -40,14 +30,21 @@ def session(exe, project=PROJECT):
     with subprocess.Popen([exe, "service", project], env={"LC_ALL": "C"},
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) as proc:
         try:
-            opened, _ = rpc(proc, "workspace/open", {})
-            yield proc, opened["workspace_revision"], (time.monotonic_ns()-start)//1000
+            client = Client(proc)
+            opened, _ = rpc(client, "workspace/open", {})
+            yield client, opened["workspace_revision"], (time.monotonic_ns()-start)//1000
             proc.stdin.close()
             if proc.wait(timeout=10):
                 raise RuntimeError("service failed")
+            client.finish()
         finally:
             if proc.poll() is None:
                 proc.kill()
+
+
+def compiler_hash(exe):
+    with exe.open("rb") as binary:
+        return hashlib.file_digest(binary, "sha256").hexdigest()
 
 
 def run(exe):
@@ -79,7 +76,7 @@ def run(exe):
             components[arm+"_"+key] = [r[arm][key] for r in measured]
     return {"schema": "semaprax.refresh-benchmark.v1", "operation": "workspace/refresh shared helper",
             "host": [platform.system(), platform.release(), platform.machine()],
-            "compiler_sha256": hashlib.sha256(exe.read_bytes()).hexdigest(),
+            "compiler_sha256": compiler_hash(exe),
             "units": "microseconds", "retained_setup": setup, "warmup": edits[0], "samples": measured,
             "summary": {k: _component_stats(v, "warm") for k,v in components.items()},
             "publication_authority": False}

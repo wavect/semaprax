@@ -117,6 +117,32 @@ by the host. A warm label alone cannot establish that a cache was populated.
 - Counterfactual measurement such as #1009, and integration with
   `docs/WORKFLOW-PROFILING-V1.md`.
 
+## Workspace response measurement (#1120)
+
+The [checked refresh measurements](local-refresh-checked.json) use a shared
+[client](service_io.py) for `refresh.py` and `edit_matrix.py`. Both count
+serialization, exchange and validation, with project startup measured
+separately. Each request gets a new ID and a 30-second deadline. A 4 MiB
+client limit includes LF. A malformed edit must return the expected parse
+diagnostic. An unrelated transport or workspace refusal aborts the run.
+The client checks the revision fields against the receipt and request.
+It does not independently replay the compiler proof or authenticate a server.
+
+From this directory with an absolute `SPX` path, run each check separately.
+
+```sh
+python3 -I frame_cost.py --compiler "$SPX"
+python3 -I refresh.py --compiler "$SPX"
+python3 -I edit_matrix.py --compiler "$SPX" --smoke
+```
+
+[Frame extraction](local-frame-cost.json) uses the same captured bytes
+for both readers. [Edit smoke data](local-edit-smoke.json) covers all
+three projects. One measured edit per case is insufficient for a p95.
+See the [review](../../../docs/RATTLE-EIGHTEENTH-REVIEW.md) for the timing
+boundaries. The older tables below used a different client. In particular,
+the original `refresh.py` stopped its timer before JSON decoding.
+
 ## Local edit latency experiment (#1021)
 
 With Python 3.11+ and a previously built compiler, run a single local lane

@@ -1,0 +1,435 @@
+{
+  "schema": "semaprax.service-frame-cost.v1",
+  "compiler_sha256": "761dce02c7106b103c1d22cc81325973e94066047d869c3326e9ba02438efe15",
+  "host": [
+    "Darwin",
+    "25.5.0",
+    "arm64",
+    "3.14.2"
+  ],
+  "units": "nanoseconds",
+  "order": "previous first on odd indices, warmup index zero",
+  "scope": "prefilled pipe through LF, excludes JSON decoding and compiler execution",
+  "cases": {
+    "open": {
+      "bytes": 2520,
+      "sha256": "7bff80e684b525219a3b7c3b3f277671f6e1af08c34c2bf7d24e9764eb37e27b",
+      "warmup": {
+        "chunked": 27250,
+        "previous": 614042
+      },
+      "pairs": [
+        {
+          "previous": 589208,
+          "chunked": 4167
+        },
+        {
+          "chunked": 2625,
+          "previous": 598500
+        },
+        {
+          "previous": 592417,
+          "chunked": 2584
+        },
+        {
+          "chunked": 2000,
+          "previous": 589333
+        },
+        {
+          "previous": 595000,
+          "chunked": 2292
+        },
+        {
+          "chunked": 1958,
+          "previous": 596042
+        },
+        {
+          "previous": 593500,
+          "chunked": 2000
+        },
+        {
+          "chunked": 1917,
+          "previous": 593834
+        },
+        {
+          "previous": 598208,
+          "chunked": 2041
+        },
+        {
+          "chunked": 1875,
+          "previous": 595083
+        },
+        {
+          "previous": 595167,
+          "chunked": 1959
+        },
+        {
+          "chunked": 1833,
+          "previous": 606541
+        },
+        {
+          "previous": 605250,
+          "chunked": 2042
+        },
+        {
+          "chunked": 1875,
+          "previous": 594625
+        },
+        {
+          "previous": 604459,
+          "chunked": 2000
+        },
+        {
+          "chunked": 1958,
+          "previous": 592125
+        },
+        {
+          "previous": 596208,
+          "chunked": 1958
+        },
+        {
+          "chunked": 1792,
+          "previous": 593000
+        },
+        {
+          "previous": 594000,
+          "chunked": 1833
+        },
+        {
+          "chunked": 1750,
+          "previous": 590458
+        },
+        {
+          "previous": 597750,
+          "chunked": 1916
+        },
+        {
+          "chunked": 1834,
+          "previous": 595875
+        },
+        {
+          "previous": 593333,
+          "chunked": 1875
+        },
+        {
+          "chunked": 1791,
+          "previous": 592917
+        },
+        {
+          "previous": 596417,
+          "chunked": 1834
+        },
+        {
+          "chunked": 1916,
+          "previous": 589125
+        },
+        {
+          "previous": 591250,
+          "chunked": 1875
+        },
+        {
+          "chunked": 1792,
+          "previous": 595250
+        },
+        {
+          "previous": 595917,
+          "chunked": 1917
+        },
+        {
+          "chunked": 1792,
+          "previous": 588167
+        }
+      ],
+      "summary": {
+        "previous": {
+          "p50_ns": 594625,
+          "p95_ns": 605250
+        },
+        "chunked": {
+          "p50_ns": 1916,
+          "p95_ns": 2625
+        }
+      }
+    },
+    "malformed": {
+      "bytes": 435,
+      "sha256": "9c21199106b051e3ee83af22a7120c669ba05be54bcc6e1cad02b6e29848326e",
+      "warmup": {
+        "chunked": 3584,
+        "previous": 102500
+      },
+      "pairs": [
+        {
+          "previous": 103000,
+          "chunked": 2041
+        },
+        {
+          "chunked": 1709,
+          "previous": 102292
+        },
+        {
+          "previous": 102750,
+          "chunked": 1708
+        },
+        {
+          "chunked": 1667,
+          "previous": 102375
+        },
+        {
+          "previous": 103125,
+          "chunked": 6958
+        },
+        {
+          "chunked": 1834,
+          "previous": 108333
+        },
+        {
+          "previous": 103000,
+          "chunked": 1792
+        },
+        {
+          "chunked": 1667,
+          "previous": 102958
+        },
+        {
+          "previous": 103875,
+          "chunked": 1708
+        },
+        {
+          "chunked": 1625,
+          "previous": 102666
+        },
+        {
+          "previous": 103125,
+          "chunked": 1708
+        },
+        {
+          "chunked": 1625,
+          "previous": 102708
+        },
+        {
+          "previous": 102750,
+          "chunked": 1666
+        },
+        {
+          "chunked": 1667,
+          "previous": 102250
+        },
+        {
+          "previous": 102792,
+          "chunked": 1708
+        },
+        {
+          "chunked": 1625,
+          "previous": 103292
+        },
+        {
+          "previous": 103042,
+          "chunked": 1666
+        },
+        {
+          "chunked": 1625,
+          "previous": 103125
+        },
+        {
+          "previous": 104000,
+          "chunked": 1667
+        },
+        {
+          "chunked": 1791,
+          "previous": 102792
+        },
+        {
+          "previous": 103667,
+          "chunked": 1666
+        },
+        {
+          "chunked": 1667,
+          "previous": 102958
+        },
+        {
+          "previous": 103042,
+          "chunked": 1583
+        },
+        {
+          "chunked": 1625,
+          "previous": 109333
+        },
+        {
+          "previous": 103375,
+          "chunked": 1666
+        },
+        {
+          "chunked": 1667,
+          "previous": 103375
+        },
+        {
+          "previous": 102791,
+          "chunked": 1750
+        },
+        {
+          "chunked": 2042,
+          "previous": 102541
+        },
+        {
+          "previous": 103666,
+          "chunked": 1708
+        },
+        {
+          "chunked": 1625,
+          "previous": 102500
+        }
+      ],
+      "summary": {
+        "previous": {
+          "p50_ns": 103000,
+          "p95_ns": 108333
+        },
+        "chunked": {
+          "p50_ns": 1667,
+          "p95_ns": 2042
+        }
+      }
+    },
+    "shared": {
+      "bytes": 3159,
+      "sha256": "58e1824d914c47688be6ec6e8563cff846440273ab7c657dd1af22dd4c5fcd8e",
+      "warmup": {
+        "chunked": 4000,
+        "previous": 744958
+      },
+      "pairs": [
+        {
+          "previous": 745833,
+          "chunked": 2250
+        },
+        {
+          "chunked": 2125,
+          "previous": 736375
+        },
+        {
+          "previous": 746292,
+          "chunked": 4084
+        },
+        {
+          "chunked": 2083,
+          "previous": 746625
+        },
+        {
+          "previous": 739083,
+          "chunked": 1959
+        },
+        {
+          "chunked": 2000,
+          "previous": 735250
+        },
+        {
+          "previous": 742792,
+          "chunked": 1958
+        },
+        {
+          "chunked": 1917,
+          "previous": 737625
+        },
+        {
+          "previous": 745250,
+          "chunked": 2042
+        },
+        {
+          "chunked": 1917,
+          "previous": 745833
+        },
+        {
+          "previous": 741125,
+          "chunked": 1917
+        },
+        {
+          "chunked": 1959,
+          "previous": 737833
+        },
+        {
+          "previous": 750209,
+          "chunked": 2000
+        },
+        {
+          "chunked": 1958,
+          "previous": 735584
+        },
+        {
+          "previous": 737875,
+          "chunked": 1917
+        },
+        {
+          "chunked": 1917,
+          "previous": 741959
+        },
+        {
+          "previous": 738584,
+          "chunked": 1958
+        },
+        {
+          "chunked": 1958,
+          "previous": 735375
+        },
+        {
+          "previous": 741417,
+          "chunked": 1875
+        },
+        {
+          "chunked": 2000,
+          "previous": 745250
+        },
+        {
+          "previous": 742583,
+          "chunked": 1958
+        },
+        {
+          "chunked": 1958,
+          "previous": 746625
+        },
+        {
+          "previous": 745208,
+          "chunked": 1917
+        },
+        {
+          "chunked": 1916,
+          "previous": 734333
+        },
+        {
+          "previous": 743500,
+          "chunked": 2042
+        },
+        {
+          "chunked": 2000,
+          "previous": 739542
+        },
+        {
+          "previous": 739542,
+          "chunked": 2000
+        },
+        {
+          "chunked": 2000,
+          "previous": 742833
+        },
+        {
+          "previous": 741916,
+          "chunked": 2000
+        },
+        {
+          "chunked": 1959,
+          "previous": 738375
+        }
+      ],
+      "summary": {
+        "previous": {
+          "p50_ns": 741417,
+          "p95_ns": 746625
+        },
+        "chunked": {
+          "p50_ns": 1959,
+          "p95_ns": 2250
+        }
+      }
+    }
+  }
+}

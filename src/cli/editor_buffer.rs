@@ -5,6 +5,8 @@ use std::path::Path;
 
 const MAX_SOURCE: u64 = 16 * 1024 * 1024;
 const MAX_REPORT: usize = 16 * 1024 * 1024;
+mod explain;
+
 const LABEL: &str = "editor.spx";
 
 pub(crate) fn run(args: &[String]) -> Result<(), u8> {
@@ -12,8 +14,20 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         return Err(2);
     };
     let tail = &args[1..];
+    let mut budget = MAX_REPORT;
     let offset = match (operation.as_str(), tail) {
         ("query" | "format-edits" | "check" | "symbols", []) | ("rename", [_, _]) => None,
+        ("explain", [offset, limit])
+            if [offset, limit]
+                .iter()
+                .all(|arg| !arg.is_empty() && arg.bytes().all(|b| b.is_ascii_digit())) =>
+        {
+            budget = limit.parse::<usize>().map_err(|_| 2u8)?;
+            if !(1..=MAX_REPORT).contains(&budget) {
+                return Err(2);
+            }
+            Some(offset.parse::<usize>().map_err(|_| 2u8)?)
+        }
         ("at", [offset]) if !offset.is_empty() && offset.bytes().all(|b| b.is_ascii_digit()) => {
             Some(offset.parse::<usize>().map_err(|_| 2u8)?)
         }
@@ -45,8 +59,13 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         eprintln!("editor-buffer source or request outside checked navigation profile");
         1u8
     };
+    let source_sha256 = format!(
+        "sha256:{:x}",
+        semaprax::digest_hex::LowerHex(Sha256::digest(&bytes))
+    );
     let projection = match operation.as_str() {
-        "check" => check_projection(source)?,
+        "check" => check_projection(source, None)?,
+        "explain" => check_projection(source, Some((offset.ok_or(2u8)?, budget, &source_sha256)))?,
         "symbols" | "at" => {
             semaprax::editor_sites::symbols(source, offset).ok_or_else(unsupported)?
         }
@@ -55,15 +74,10 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         }
         _ => source_projection(source, operation)?,
     };
-    let source_sha256 = format!(
-        "sha256:{:x}",
-        semaprax::digest_hex::LowerHex(Sha256::digest(&bytes))
-    );
-    let report = serde_json::json!({"schema":"semaprax.editor-buffer.v1","operation":operation,
-        "source_sha256":source_sha256,"projection":projection});
+    let report = envelope(operation, &source_sha256, projection);
     let mut output = serde_json::to_vec(&report).map_err(|_| 1u8)?;
     output.push(b'\n');
-    if output.len() > MAX_REPORT {
+    if output.len() > budget {
         eprintln!("editor-buffer report exceeds its bound");
         return Err(1);
     }
@@ -72,6 +86,10 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         .write_all(&output)
         .and_then(|_| stdout.flush())
         .map_err(|_| 1u8)
+}
+
+fn envelope(operation: &str, hash: &str, projection: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({"schema":"semaprax.editor-buffer.v1","operation":operation,"source_sha256":hash,"projection":projection})
 }
 
 fn source_projection(source: &str, operation: &str) -> Result<serde_json::Value, u8> {
@@ -98,7 +116,10 @@ fn source_projection(source: &str, operation: &str) -> Result<serde_json::Value,
 
 // The ordinary checker also enforces the selected-import boundary. On
 // success it returns only the program, so recover its warnings explicitly.
-fn check_projection(source: &str) -> Result<serde_json::Value, u8> {
+fn check_projection(
+    source: &str,
+    page: Option<(usize, usize, &str)>,
+) -> Result<serde_json::Value, u8> {
     let diagnostics = match semaprax::check(source, Path::new(LABEL)) {
         Ok(program) => semaprax::verify::verify(&program),
         Err(errors) => errors,
@@ -120,7 +141,17 @@ fn check_projection(source: &str) -> Result<serde_json::Value, u8> {
             .len()
             .saturating_mul(6)
             .saturating_add(256);
-        budget = budget.checked_sub(cost).ok_or_else(refused)?;
+        let help_cost = if page.is_some() {
+            diagnostic
+                .help
+                .as_ref()
+                .map_or(0, |h| h.len().saturating_mul(6))
+        } else {
+            0
+        };
+        budget = budget
+            .checked_sub(cost.saturating_add(help_cost))
+            .ok_or_else(refused)?;
         let span = diagnostic.span.ok_or_else(refused)?;
         if diagnostic.path.as_deref().is_some_and(|p| p != LABEL)
             || source.get(span.start..span.end).is_none()
@@ -128,11 +159,18 @@ fn check_projection(source: &str) -> Result<serde_json::Value, u8> {
             return Err(refused());
         }
         rejected |= diagnostic.severity.is_error();
-        rows.push(serde_json::json!({
+        let mut row = serde_json::json!({
             "code": diagnostic.code, "severity": diagnostic.severity.as_str(),
             "message": diagnostic.message.as_ref(), "start":span.start, "end":span.end,
-        }));
+        });
+        if page.is_some() {
+            row["help"] = serde_json::json!(diagnostic.help);
+        }
+        rows.push(row);
     }
     let status = if rejected { "rejected" } else { "valid" };
+    if let Some((offset, limit, hash)) = page {
+        return explain::page(source, rows, status, offset, limit, hash).ok_or_else(refused);
+    }
     Ok(serde_json::json!({"status":status,"diagnostics":rows}))
 }

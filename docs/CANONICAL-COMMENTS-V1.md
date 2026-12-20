@@ -277,3 +277,35 @@ No partial list is returned. The limit is 8,192 rows and 16 MiB including
 the envelope, with a conservative preflight allowance for JSON escaping.
 Bad usage exits 2. A consumer must check the operation, source hash, status,
 severity and byte boundaries against the current buffer before publishing.
+
+### Bounded diagnostic pages
+
+`semaprax editor-buffer explain OFFSET MAX_BYTES` accepts the same UTF-8
+stdin snapshot as `check`. Both arguments are unsigned decimal integers.
+`MAX_BYTES` is in 1 through 16,777,216 and includes the entire serialized
+`semaprax.editor-buffer.v1` response and final newline. Start at offset 0.
+The operation is `explain` and the projection contains the following fields.
+
+- `status`, `errors`, `warnings` and `total` describe the complete check.
+  A warning-only page can belong to a rejected source.
+- `offset` is the first diagnostic's zero-based ordinal in compiler order.
+  `next` is the offset to request next, or null when done. Only a source
+  with no diagnostics returns an empty page, at offset 0.
+- `diagnostics` retains the complete `check` fields for each selected row.
+  `help` is the compiler's advice or null. `from` and `to` are pairs
+  `[line, column]` at the two byte boundaries. Lines and UTF-16 columns are
+  zero-based. LF starts a new line. A CR before LF counts as one code unit.
+- `excerpt` contains `start`, `end` and `text`. These are absolute half-open
+  UTF-8 byte offsets and the corresponding slice of the submitted source.
+  It begins up to 48 bytes before the diagnostic start and ends up to 80
+  bytes after that start, adjusted inward to scalar boundaries. Long spans
+  may extend beyond the excerpt. Treat the excerpt as private source data.
+
+The operation rechecks the supplied snapshot on every call. Keep the same
+compiler and compare the raw source hash on each page. Restart if either
+changes. Invalid arguments exit 2. Invalid offsets, unrepresentable
+diagnostics and budgets too small for a complete next row or empty envelope
+exit 1 without a partial response. The `check` limits apply, including
+the conservative escape allowance extended to the help text. As for `check`,
+exit 0 reports successful delivery. Always read `status` before accepting
+the input. This route has no authority to edit a file.

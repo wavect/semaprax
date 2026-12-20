@@ -288,3 +288,106 @@ fn editor_buffer_sites_refuse_bad_requests_capture_and_unchecked_source() {
         Some(1)
     );
 }
+
+#[test]
+fn editor_buffer_explain_preserves_all_rows_and_counts_across_pages() {
+    let source = format!(
+        "module demo;\r\n// {}\r\n{}@id(\"app.main\")\r\nfn main() -> i64 {{ false }}\r\n",
+        "😀".repeat(33),
+        (0..10)
+            .map(|i| format!("fn f{i}() -> i64 {{ {i} }}\r\n"))
+            .collect::<String>()
+    );
+    let check = projection(&["check"], &source);
+    let diagnostics = check["diagnostics"].as_array().unwrap();
+    assert!(diagnostics.len() > 1);
+    let errors = diagnostics
+        .iter()
+        .filter(|d| d["severity"] == "error")
+        .count();
+    assert!(errors > 0);
+    let mut offset = 0;
+    let mut pages = 0;
+    loop {
+        let out = invoke_args(&["explain", &offset.to_string(), "900"], source.as_bytes());
+        assert!(out.status.success(), "{out:?}");
+        assert!(out.stdout.len() <= 900 && out.stdout.ends_with(b"\n"));
+        let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(doc["source_sha256"], site_digest(&source));
+        let page = &doc["projection"];
+        assert_eq!(page["status"], "rejected");
+        assert_eq!(page["total"], diagnostics.len());
+        assert_eq!(page["errors"], errors);
+        assert_eq!(page["warnings"], diagnostics.len() - errors);
+        assert_eq!(page["offset"], offset);
+        let rows = page["diagnostics"].as_array().unwrap();
+        assert!(!rows.is_empty());
+        for row in rows {
+            for key in ["code", "severity", "start", "end", "message"] {
+                assert_eq!(row[key], diagnostics[offset][key]);
+            }
+            assert!(row.get("help").is_some());
+            for (name, key) in [("from", "start"), ("to", "end")] {
+                let prefix = &source[..row[key].as_u64().unwrap() as usize];
+                assert_eq!(
+                    row[name],
+                    serde_json::json!([
+                        prefix.matches('\n').count(),
+                        prefix.rsplit('\n').next().unwrap().encode_utf16().count()
+                    ])
+                );
+            }
+            let excerpt = &row["excerpt"];
+            let (lo, hi) = (
+                excerpt["start"].as_u64().unwrap() as usize,
+                excerpt["end"].as_u64().unwrap() as usize,
+            );
+            assert!(hi - lo <= 128);
+            assert_eq!(excerpt["text"], source[lo..hi]);
+            offset += 1;
+        }
+        pages += 1;
+        if page["next"].is_null() {
+            break;
+        }
+        assert_eq!(page["next"], offset);
+    }
+    assert!(pages > 1);
+    assert_eq!(offset, diagnostics.len());
+}
+
+#[test]
+fn editor_buffer_explain_exact_limit_and_eof() {
+    for s in [
+        "module demo;\n@id(\"app.main\")\nfn main() -> i64 { 1 }\n",
+        "module demo;\r\n// 😀\r\nfn main(",
+    ] {
+        let wire = invoke_args(&["explain", "0", "4096"], s.as_bytes());
+        assert!(wire.status.success(), "{wire:?}");
+        let bytes = wire.stdout.len();
+        assert_eq!(
+            invoke_args(&["explain", "0", &bytes.to_string()], s.as_bytes()).stdout,
+            wire.stdout
+        );
+        let doc: Value = serde_json::from_slice(&wire.stdout).unwrap();
+        assert!(doc["projection"]["next"].is_null());
+        let total = doc["projection"]["total"].as_u64().unwrap();
+        assert_eq!(total, if s.ends_with('(') { 1 } else { 0 });
+        if total == 1 {
+            let row = &doc["projection"]["diagnostics"][0];
+            assert_eq!(row["end"], s.len());
+            assert_eq!(row["excerpt"]["text"], s);
+        }
+        for (start, cap, code) in [
+            ("0", (bytes - 1).to_string(), 1),
+            ("900", "4096".into(), 1),
+            ("-1", "900".into(), 2),
+            ("0", "0".into(), 2),
+            ("0", "16777217".into(), 2),
+        ] {
+            let bad = invoke_args(&["explain", start, &cap], s.as_bytes());
+            assert_eq!(bad.status.code(), Some(code));
+            assert!(bad.stdout.is_empty());
+        }
+    }
+}

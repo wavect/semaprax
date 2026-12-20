@@ -678,3 +678,14 @@ test('declaration query parsers reject duplicate nested identity fields', () => 
   assert.notEqual(duplicated, original);
   assert.equal(parseQueryResult(duplicated), null);
 });
+
+
+test('dirty outline rows retain identity, effect and contract lens data', () => {
+  const { outlineRecords, outlineLensRecords } = require('../navigation');
+  const file = '/tmp/lens.spx', bytes = Buffer.from('😀 main');
+  const rows = outlineRecords({ matches: [{ file, id: 'app.main', name: 'main', kind: 'function', persistent: true,
+    effects: ['io'], signature: 'fn main()\nrequires true\nensures true', location: { start: 5, end: 9 } }] }, file, new SourceIndex(bytes));
+  const lenses = outlineLensRecords(rows);
+  assert.deepEqual(lenses.map(lens => lens.title), ['@id app.main', 'uses { io }', 'requires 1 · ensures 1']);
+  assert.deepEqual(lenses[0].range, { startLine: 0, startColumn: 3, endLine: 0, endColumn: 7 });
+});

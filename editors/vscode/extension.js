@@ -14,6 +14,7 @@ const checks = require('./diagnostics');
 const navigation = require('./navigation');
 const formatting = require('./format');
 const editorBuffer = require('./editor-buffer');
+const liveDiagnostics = require('./live-diagnostics');
 const { SourceIndex } = require('./positions');
 const { openExplorer, stableId } = require('./explorer');
 const { revealCurrentSource } = require('./explorer-reveal');
@@ -47,6 +48,7 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     return typeof value === 'string' && path.isAbsolute(value) && !/[\u0000-\u001f\u007f]/.test(value) ? value : undefined;
   };
   const enabled = () => machineSetting('checkOnSave') !== false;
+  const editingEnabled = () => machineSetting('checkWhileEditing') === true;
   const isSource = doc => doc.uri.scheme === 'file' && (doc.uri.fsPath.endsWith('.spx') || path.basename(doc.uri.fsPath) === checks.MANIFEST);
   const exists = candidate => { try { return fs.statSync(candidate).isFile(); } catch { return false; } };
   // The saved bytes of one file, indexed for byte-offset to UTF-16 position
@@ -391,6 +393,25 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
   }
   async function goToDeclaration(pick) {
     const binary = requireCompiler('navigate by stable identity');
+    const candidate = vscode.window.activeTextEditor?.document;
+    if (candidate?.isDirty) {
+      if (candidate.uri.scheme !== 'file' || !candidate.uri.fsPath.endsWith('.spx') || navigationSubject(candidate).project) throw new Error('Unsaved navigation requires a standalone SEMAPRAX file.');
+      const snapshot = editorBuffer.capture(candidate), file = candidate.uri.fsPath;
+      if (!snapshot) return;
+      const current = () => vscode.workspace.isTrusted && binary === compiler() && vscode.window.activeTextEditor?.document === candidate && !navigationSubject(candidate).project && editorBuffer.unchanged(snapshot, openDocument(file));
+      const rows = await semanticRows(candidate, undefined, 'goto');
+      if (!rows || !current()) return;
+      const items = rows.map(row => ({ label: row.name, description: `${row.kind} · ${row.id}`, detail: navigation.header(row.signature), id: row.id, range: row.range }));
+      if (!items.length) { void vscode.window.showInformationMessage('SEMAPRAX: the module declares nothing'); return; }
+      const chosen = await pick(items, { placeHolder: 'Declaration (name · kind · stable identity)', matchOnDescription: true, matchOnDetail: true });
+      if (!chosen || !items.includes(chosen) || !current()) return items;
+      const editor = await vscode.window.showTextDocument(candidate);
+      if (!current() || editor.document !== candidate) return items;
+      const r = chosen.range, range = new vscode.Range(r.startLine, r.startColumn, r.endLine, r.endColumn);
+      editor.selection = new vscode.Selection(range.start, range.end);
+      editor.revealRange(range);
+      return items;
+    }
     const doc = activeSource();
     const result = await queryDeclarations(binary, doc, {});
     const items = navigation.declarationItems(result, result.sources);
@@ -568,7 +589,21 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
   const lensProvider = {
     async provideCodeLenses(doc, token) {
       const binary = compiler();
-      if (!binary || !lensesEnabled() || !vscode.workspace.isTrusted || doc.uri.scheme !== 'file' || doc.isDirty || !doc.uri.fsPath.endsWith('.spx')) return [];
+      if (!binary || !lensesEnabled() || !vscode.workspace.isTrusted || doc.uri.scheme !== 'file' || !doc.uri.fsPath.endsWith('.spx')) return [];
+      if (doc.isDirty) {
+        const snapshot = editorBuffer.capture(doc), file = doc.uri.fsPath;
+        if (!snapshot || navigationSubject(doc).project || token?.isCancellationRequested) return [];
+        // Multiple visible editors can request the same version. Share only
+        // the in-flight checked result, with independent cancellation and
+        // a separate document identity check for each subscriber.
+        const key = JSON.stringify(['editor-buffer', binary, file, snapshot.version, editorBuffer.hash(snapshot.bytes)]);
+        const rows = await lensQueries.request(key, signal => queryBuffer(binary, file, snapshot.bytes, signal), token);
+        if (!rows || token?.isCancellationRequested || !lensesEnabled() || !vscode.workspace.isTrusted ||
+            binary !== compiler() || navigationSubject(doc).project || !editorBuffer.unchanged(snapshot, openDocument(file))) return [];
+        return navigation.outlineLensRecords(rows).map(lens => new vscode.CodeLens(
+          new vscode.Range(lens.range.startLine, lens.range.startColumn, lens.range.endLine, lens.range.endColumn),
+          { title: lens.title, command: '' }));
+      }
       const version = doc.version, generation = lensGeneration;
       // An importing module would fail every standalone query, so the lenses
       // come from its project when it has one, filtered to this file.
@@ -601,6 +636,13 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     protocol: vscode.SymbolKind.Interface, session_protocol: vscode.SymbolKind.Interface,
     implementation: vscode.SymbolKind.Class, function: vscode.SymbolKind.Function, law: vscode.SymbolKind.Function
   };
+  async function queryBuffer(binary, file, bytes, signal) {
+    const result = await navigation.runCommand(spawn, binary, ['editor-buffer', 'query'], path.dirname(file), { signal, stdin: bytes });
+    if (signal.aborted) return null;
+    const projection = editorBuffer.projection(result, 'query', bytes);
+    const parsed = projection && navigation.parseQueryResult(JSON.stringify(projection));
+    return parsed ? navigation.outlineRecords(parsed, file, new SourceIndex(bytes)) : null;
+  }
   async function semanticRows(doc, token, operation) {
     if (!vscode.workspace.isTrusted || doc.uri.scheme !== 'file' || !doc.uri.fsPath.endsWith('.spx') || token?.isCancellationRequested) return null;
     const binary = compiler(), file = doc.uri.fsPath;
@@ -613,13 +655,11 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     const subscription = token?.onCancellationRequested(() => controller.abort());
     try {
       if (dirtySnapshot) {
-        const result = await navigation.runCommand(spawn, binary, ['editor-buffer', 'query'], path.dirname(file), { signal: controller.signal, stdin: dirtySnapshot.bytes });
+        const rows = await queryBuffer(binary, file, dirtySnapshot.bytes, controller.signal);
         if (controller.signal.aborted || token?.isCancellationRequested || semanticRuns.get(key) !== controller ||
             !vscode.workspace.isTrusted || binary !== compiler() || navigationSubject(doc).project ||
             !editorBuffer.unchanged(dirtySnapshot, openDocument(file))) return null;
-        const projection = editorBuffer.projection(result, 'query', dirtySnapshot.bytes);
-        const parsed = projection && navigation.parseQueryResult(JSON.stringify(projection));
-        return parsed ? navigation.outlineRecords(parsed, file, new SourceIndex(dirtySnapshot.bytes)) : null;
+        return rows;
       }
       const result = await queryDeclarations(binary, doc, {}, controller.signal);
       if (controller.signal.aborted || token?.isCancellationRequested || semanticRuns.get(key) !== controller ||
@@ -629,6 +669,26 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     } catch { return null; }
     finally { subscription?.dispose(); if (semanticRuns.get(key) === controller) semanticRuns.delete(key); }
   }
+  const transient = vscode.languages.createDiagnosticCollection('semaprax-buffer');
+  const live = new liveDiagnostics.Controller({
+    capture: editorBuffer.capture,
+    unchanged: editorBuffer.unchanged,
+    document: openDocument,
+    allowed: doc => Boolean(doc && doc.isDirty && doc.uri.scheme === 'file' && doc.uri.fsPath.endsWith('.spx') &&
+      editingEnabled() && compiler() && vscode.workspace.isTrusted && !navigationSubject(doc).project),
+    run: async (doc, snapshot, signal) => {
+      const binary = compiler();
+      const result = await navigation.runCommand(spawn, binary, ['editor-buffer', 'check'], path.dirname(doc.uri.fsPath), { signal, stdin: snapshot.bytes });
+      if (binary !== compiler()) return null;
+      return liveDiagnostics.records(editorBuffer.projection(result, 'check', snapshot.bytes), snapshot.bytes);
+    },
+    clear: file => transient.delete(vscode.Uri.file(file)),
+    publish: (file, records) => transient.set(vscode.Uri.file(file), records.map(record => {
+      const r = record.range;
+      const diagnostic = new vscode.Diagnostic(new vscode.Range(r.startLine, r.startColumn, r.endLine, r.endColumn), record.message, severity[record.severity]);
+      diagnostic.code = record.code; diagnostic.source = 'SEMAPRAX'; return diagnostic;
+    }))
+  });
   const outlineProvider = {
     async provideDocumentSymbols(doc, token) {
       const rows = await semanticRows(doc, token, 'outline');
@@ -685,14 +745,15 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
       finally { subscription?.dispose(); if (formatRuns.get(file) === controller) formatRuns.delete(file); }
     }
   };
-  const dispose = () => { for (const child of running.values()) child.kill(); running.clear(); for (const controller of formatRuns.values()) controller.abort(); formatRuns.clear(); for (const controller of semanticRuns.values()) controller.abort(); semanticRuns.clear(); lensQueries.dispose(); };
+  const dispose = () => { live.dispose(); for (const child of running.values()) child.kill(); running.clear(); for (const controller of formatRuns.values()) controller.abort(); formatRuns.clear(); for (const controller of semanticRuns.values()) controller.abort(); semanticRuns.clear(); lensQueries.dispose(); };
   const sourceWatcher = vscode.workspace.createFileSystemWatcher('**/{*.spx,semaprax.toml}');
   for (const event of [sourceWatcher.onDidCreate, sourceWatcher.onDidChange, sourceWatcher.onDidDelete]) context.subscriptions.push(event(uri => { if (relevantSource(uri)) invalidateLenses(); }));
-  context.subscriptions.push(collection, output, vscode.workspace.onDidSaveTextDocument(onSave), { dispose }, sourceWatcher,
-    vscode.workspace.onDidChangeTextDocument(event => { if (relevantSource(event.document.uri)) invalidateLenses(); }),
-    vscode.workspace.onDidSaveTextDocument(doc => { if (relevantSource(doc.uri)) invalidateLenses(); }),
-    vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration('semaprax')) invalidateLenses(); }),
-    vscode.workspace.onDidGrantWorkspaceTrust(invalidateLenses),
+  context.subscriptions.push(collection, transient, output, vscode.workspace.onDidSaveTextDocument(onSave), { dispose }, sourceWatcher,
+    vscode.workspace.onDidChangeTextDocument(event => { if (relevantSource(event.document.uri)) { invalidateLenses(); live.schedule(event.document); } }),
+    vscode.workspace.onDidSaveTextDocument(doc => { if (relevantSource(doc.uri)) { invalidateLenses(); live.cancel(doc.uri.fsPath); } }),
+    vscode.workspace.onDidCloseTextDocument(doc => { if (relevantSource(doc.uri)) live.cancel(doc.uri.fsPath); }),
+    vscode.workspace.onDidChangeConfiguration(event => { if (event.affectsConfiguration('semaprax')) { invalidateLenses(); live.reset(); if (editingEnabled()) for (const doc of vscode.workspace.textDocuments) live.schedule(doc); } }),
+    vscode.workspace.onDidGrantWorkspaceTrust(() => { invalidateLenses(); for (const doc of vscode.workspace.textDocuments) live.schedule(doc); }),
     vscode.languages.registerCodeLensProvider({ language: 'semaprax', scheme: 'file' }, lensProvider),
     vscode.languages.registerDocumentFormattingEditProvider({ language: 'semaprax', scheme: 'file' }, formatProvider),
     vscode.languages.registerDocumentSymbolProvider({ language: 'semaprax', scheme: 'file' }, outlineProvider),
@@ -701,7 +762,7 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     vscode.languages.registerCompletionItemProvider({ language: 'semaprax', scheme: 'file' }, rustCompletionProvider, ':'),
     vscode.languages.registerDefinitionProvider({ language: 'semaprax', scheme: 'file' }, rustDefinitionProvider),
     vscode.languages.registerCodeActionsProvider({ language: 'semaprax', scheme: 'file' }, rustImportFixProvider));
-  return { checkProject, goToDeclaration, showReferences, showDocumentation, showOwnership, inspectAgent, safeRename, showCleanupPlan, runAgentTranscript, test: testMode ? { check, ledger, collection, lensProvider, lensQueries, invalidateLenses, formatProvider, outlineProvider, declarationHoverProvider } : undefined };
+  return { checkProject, goToDeclaration, showReferences, showDocumentation, showOwnership, inspectAgent, safeRename, showCleanupPlan, runAgentTranscript, test: testMode ? { check, ledger, collection, goToDeclaration, lensProvider, lensQueries, invalidateLenses, formatProvider, outlineProvider, declarationHoverProvider, live, transient } : undefined };
 }
 function activate(context) {
   let hotReload;

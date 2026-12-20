@@ -386,7 +386,7 @@ function outlineRecords(result, file, index) {
     const range = index.range(start, end);
     if (!range || index.bytes.subarray(start, end).toString('utf8') !== match.name || ids.has(match.id) || spans.has(`${start}:${end}`)) return null;
     ids.add(match.id); spans.add(`${start}:${end}`);
-    rows.push({ id: match.id, name: match.name, kind: match.kind, signature: match.signature, start, end, range });
+    rows.push({ id: match.id, name: match.name, kind: match.kind, signature: match.signature, persistent: match.persistent, effects: match.effects, start, end, range });
   }
   rows.sort((a, b) => a.start - b.start || a.end - b.end);
   for (let i = 1; i < rows.length; i++) if (rows[i].start < rows[i - 1].end) return null;
@@ -417,13 +417,18 @@ function contractCounts(signature) {
 // effects when it uses any, and its contract counts when it declares any.
 function lensRecords(result, sources = null) {
   const indexOf = indexer(sources);
+  return outlineLensRecords(result.matches.slice().sort(byPosition).map(match => ({
+    ...match, range: toRange(match.location, indexOf(match))
+  })));
+}
+
+function outlineLensRecords(rows) {
   const lenses = [];
-  for (const match of result.matches.slice().sort(byPosition)) {
-    const range = toRange(match.location, indexOf(match));
-    lenses.push({ range, title: `${match.persistent ? '@id' : 'auto id'} ${match.id}` });
-    if (match.effects.length) lenses.push({ range, title: `uses { ${match.effects.join(', ')} }` });
-    const { requires, ensures } = contractCounts(match.signature);
-    if (requires || ensures) lenses.push({ range, title: `requires ${requires} · ensures ${ensures}` });
+  for (const row of rows) {
+    lenses.push({ range: row.range, title: `${row.persistent ? '@id' : 'auto id'} ${row.id}` });
+    if (row.effects.length) lenses.push({ range: row.range, title: `uses { ${row.effects.join(', ')} }` });
+    const { requires, ensures } = contractCounts(row.signature);
+    if (requires || ensures) lenses.push({ range: row.range, title: `requires ${requires} · ensures ${ensures}` });
   }
   return lenses;
 }
@@ -565,7 +570,7 @@ function failureReason(result, compiler) {
 
 module.exports = {
   MAX_OUTPUT_BYTES, TIMEOUT_MS, QUERY_SCHEMA, PROJECT_QUERY_SCHEMA,
-  outlineRecords, declarationAt, captureSource, sourceUnchanged, captureRustInputs, rustInputsUnchanged, revealSnapshot, lensSnapshotKey,
+  outlineRecords, outlineLensRecords, declarationAt, captureSource, sourceUnchanged, captureRustInputs, rustInputsUnchanged, revealSnapshot, lensSnapshotKey,
   queryArguments, docArguments, contextArguments, rustImportContextArguments, rustCandidateArguments, parseRustCandidates, parseRustImportContext, RUST_CONTEXT_MAX_BYTES, resolveInRoot, parseProjectQueryResult, agentInspectArguments, parseSchemaDocument, CONTEXT_MAX_BYTES, parseQueryResult,
   SourceIndex, renamePatch, impactArguments, patchArguments, impactSummary, graphArguments, cleanupPlan, agentRunArguments, toRange, header, declarationItems, referenceItems, lensRecords, runCommand, failureReason,
   MAX_SHARED_QUERIES, lensQueryKey, SharedLensQueries,

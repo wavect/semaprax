@@ -151,6 +151,7 @@ Open the VS Code command palette and search for `SEMAPRAX:`. The extension curre
 | --- | --- | --- |
 | `semaprax.compilerPath` | empty | Absolute Semaprax compiler path |
 | `semaprax.checkOnSave` | `true` | Run read-only project/file checks when saved |
+| `semaprax.checkWhileEditing` | `false` | Opt into read-only checks of unsaved standalone buffers |
 | `semaprax.codeLens` | `true` | Show stable identity, effects, and contract metadata above declarations |
 | `semaprax.manifestPath` | empty | Absolute `semaprax.toml` path for saved-source sessions |
 | `semaprax.hostPolicyPath` | empty | Absolute existing host-policy JSON path |
@@ -215,8 +216,14 @@ Project inputs retain the existing query provenance limits. Unsaved Project
 buffers, cancelled requests and sources observed to change produce no symbols
 or hover.
 
-A dirty standalone source can also request Format Document, Outline and
-hover on declaration names. The editor sends the current in-memory UTF-8 bytes
+A dirty standalone source can also request Format Document, Outline, code lenses,
+declaration-name hover and Go to Declaration by Stable ID. Debounced live
+diagnostics appear in a separate transient collection only when the machine
+setting `semaprax.checkWhileEditing` is enabled. It defaults to `false` and
+is independent of `semaprax.checkOnSave`. Turning it off cancels pending
+checks and clears transient results. Changing or closing the buffer clears
+its transient results. The saved-file diagnostic ledger stays separate.
+The editor sends the current in-memory UTF-8 bytes
 through the compiler's explicit bounded `editor-buffer` stdin route. It checks
 the response's exact source digest and the document identity, version and
 bytes before exposing results. Formatting returns proposed editor edits and

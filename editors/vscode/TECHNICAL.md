@@ -48,7 +48,11 @@ positions: the run is reported as failed and the previous diagnostics stay. `SEM
 same check explicitly for the active file's project or the first workspace
 folder, and names the setting to fill when `semaprax.compilerPath` is empty.
 `semaprax.checkOnSave` (default `true`, machine scope) turns the save trigger
-off. With an empty `semaprax.compilerPath` nothing runs. The binary is invoked
+off. Unsaved standalone checks have a separate machine-scoped opt-in,
+`semaprax.checkWhileEditing` (default `false`), independent of the save
+trigger. Enabling it schedules eligible dirty documents. Disabling it aborts
+in-flight checks and clears their transient diagnostics without changing the
+saved-file ledger. With an empty `semaprax.compilerPath` nothing runs. The binary is invoked
 directly, never through a shell, never discovered, and never taken from
 workspace settings; the child's combined output is capped at 4 MiB and its run
 at 30 seconds, after which it is killed and the failure is written to the
@@ -74,7 +78,10 @@ failure, and the byte and time bounds against a scripted child.
 
 With `semaprax.compilerPath` set, three commands and one code-lens provider
 read the saved active `.spx` file through the compiler's read-only `query` and
-`doc` routes; nothing runs on a dirty buffer. The query subject is resolved
+`doc` routes. Dirty standalone documents support lenses, outline, declaration
+hover and stable-ID navigation via `editor-buffer query`. The digest, document
+identity, version and current bytes must match at publication. Unsaved Project
+members are excluded. For saved files the query subject is resolved
 exactly as check-on-save resolves one: the nearest `semaprax.toml` walking up
 from the file, or the file alone. A module with `use` imports has no standalone
 meaning — the compiler answers `SPX-G172` — so a project-owned file is read

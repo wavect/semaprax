@@ -313,3 +313,26 @@ The [focused workflow](../../.github/workflows/opt-packed.yml) checks the
 [Lean process proof](Packed.lean), validates the exact files and runs the
 three-way comparison in isolation. See the [experiment](../../docs/RATTLE-FOURTEENTH-REVIEW.md)
 for the partial-write assumptions, input inventory and timing boundaries.
+
+### Production register proofs and direct benchmark
+
+[NativeISA.lean](NativeISA.lean) checks register effects against the pinned
+x86 processor model. The [manual Linux workflow](../../.github/workflows/opt-native-isa.yml)
+builds that dependency, regenerates the modules, checks new Lean obligations
+against the exact linked instructions, then compares the same release files
+with Rattle. A fresh run must reproduce the deterministic observations.
+Launch times can vary.
+
+With the two pinned tiktoken vocabularies cached locally and tiktoken
+0.12.0 installed, run these focused checks from the repository root.
+
+```sh
+cd benchmarks/cross-language-v1/repair_context
+python3 -B -m unittest test_release_pair
+python3 -B release_report.py
+```
+
+The local recount checks the archived results and their binding to the
+older release and Rattle records. It does not execute the binaries or run
+Lean. See the [experiment](../../docs/RATTLE-FIFTEENTH-REVIEW.md) for the
+distinction between expression notation and full compiler input.

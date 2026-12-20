@@ -63,6 +63,10 @@ SEMAPRAX expression encoders with the Rattle CLI on 363 inputs.
 The [fourteenth review](RATTLE-FOURTEENTH-REVIEW.md) covers #1103 through #1105.
 It proves packed output with partial writes and compares three expression targets.
 
+The [fifteenth review](RATTLE-FIFTEENTH-REVIEW.md) covers #1106 through #1108.
+It checks the release compiler’s arithmetic and argument instructions against
+the x86 model and compares nine native executables directly with Rattle.
+
 ## What to take from Rattle
 
 - [Proof derivation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/proving/derivation/README.md)

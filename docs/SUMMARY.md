@@ -35,6 +35,7 @@ Audience: all documentation readers.
 - [Independent machine code and production translation checks](RATTLE-TWELFTH-REVIEW.md)
 - [Proving the expression compiler from source bytes](RATTLE-THIRTEENTH-REVIEW.md)
 - [Packed output with a short-write proof](RATTLE-FOURTEENTH-REVIEW.md)
+- [Machine instructions in release binaries](RATTLE-FIFTEENTH-REVIEW.md)
 - [Control characters in source](SOURCE-CONTROL-CHARACTERS.md)
 - [Checkout line endings](CHECKOUT-EOL-V1.md)
 - [Windows checkout paths](CHECKOUT-PATHS-V1.md)

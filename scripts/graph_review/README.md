@@ -162,3 +162,10 @@ checked representations; a change is not a proof of behavioral change or
 contract strength. The entry points assume the supplied bytes are freshly
 produced by the trusted compiler: hashes provide consistency, not compiler
 authentication. No report grants authority or establishes program correctness.
+
+## From a source edit to affected assertions
+
+[Compare two checked revisions](IMPACT.md) and supply a list of persistent
+root IDs. The full report records why each root was selected and a bounded
+summary can refer to it. To execute selected assertions, explicitly request
+the separate checked-interpreter command with the live inputs and full report.

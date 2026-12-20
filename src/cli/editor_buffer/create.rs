@@ -256,9 +256,98 @@ fn wire_len(text: &str, batch: bool) -> usize {
         }
 }
 
-// Complete reviews are useful even on failure. Never emit a truncated set
-// of rows, or treat a compiler rejection as a successful validation.
-pub(super) fn review(source: &str, budget: usize, brief: bool) -> Result<(), u8> {
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Review {
+    Full,
+    Brief,
+    Compact,
+    Edits,
+}
+
+// A suggestion is only a candidate. Require a plain call to a misspelled
+// identifier, a matching local declaration and a complete batch recheck.
+// Never interpret arbitrary help text as source or edit a generated name.
+fn replacement(input: &str, problem: &Problem) -> Option<(Range<usize>, String)> {
+    let Problem::Compiler(error, Some(range)) = problem else {
+        return None;
+    };
+    if error.code != "SPX-T203" {
+        return None;
+    }
+    let call = input.get(range.clone())?;
+    let (left, _) = call.split_once('(')?;
+    let old = left.trim_end();
+    if !word(old) || !call.ends_with(')') || error.message != format!("unknown function `{old}`") {
+        return None;
+    }
+    let new = error
+        .help
+        .as_deref()?
+        .strip_prefix("did you mean `")?
+        .strip_suffix("`?")?;
+    if !word(new) || new == old || new == "main" {
+        return None;
+    }
+    let (header, body) = input
+        .trim_end_matches('\n')
+        .rsplit_once('\n')?
+        .0
+        .split_once('\n')?;
+    let module = header.split_once(' ')?.0;
+    let helpers = semaprax::parse(&format!("module {module};\n{body}\n"), super::LABEL).ok()?;
+    if !helpers.functions.iter().any(|f| f.name == new) {
+        return None;
+    }
+    Some((range.start..range.start + old.len(), new.to_owned()))
+}
+
+fn plan(
+    source: &str,
+    edits: &[(usize, Range<usize>, String)],
+    failures: usize,
+) -> Result<Vec<serde_json::Value>, u8> {
+    let refuse = || {
+        eprintln!("editor-buffer sketch-review cannot verify a complete repair");
+        1u8
+    };
+    if edits.len() != failures {
+        return Err(refuse());
+    }
+    let mut candidate = source.to_owned();
+    for (_, range, name) in edits.iter().rev() {
+        candidate.replace_range(range.clone(), name);
+    }
+    if !edits.is_empty()
+        && (candidate.len() > MAX_INPUT as usize || sketches(&candidate, "sketch-check").is_err())
+    {
+        return Err(refuse());
+    }
+    Ok(edits
+        .iter()
+        .map(|(n, range, name)| json!([n, range.start, range.end, name]))
+        .collect())
+}
+
+fn compact(row: &serde_json::Value) -> serde_json::Value {
+    if let Some(reason) = row.get("reason") {
+        return json!([row["member"], reason]);
+    }
+    let advice = row
+        .get("help")
+        .filter(|h| !h.is_null())
+        .unwrap_or(&row["message"]);
+    json!([
+        row["member"],
+        row["range"][0],
+        row["range"][1],
+        row["code"],
+        advice
+    ])
+}
+
+// A report never changes the validation status of the submitted bytes.
+pub(super) fn review(source: &str, budget: usize, mode: Review) -> Result<(), u8> {
+    let mut edits = Vec::new();
     let members = source.split(SEPARATOR).count();
     if members > MAX_MEMBERS {
         eprintln!("editor-buffer sketch-review exceeds member limit");
@@ -276,22 +365,40 @@ pub(super) fn review(source: &str, budget: usize, brief: bool) -> Result<(), u8>
             Err(problem) => Some(problem),
         };
         if let Some(problem) = problem {
+            if mode == Review::Edits {
+                if let Some((r, name)) = replacement(input, &problem) {
+                    edits.push((i + 1, base + r.start..base + r.end, name));
+                }
+            }
             failures.push(problem.row(i + 1, base));
         }
         base += input.len() + SEPARATOR.len();
     }
-    let bytes = if brief {
+    let bytes = if mode == Review::Brief {
         concise(members, &failures).into_bytes()
     } else {
-        let hash = format!(
-            "sha256:{:x}",
+        let hex = format!(
+            "{:x}",
             semaprax::digest_hex::LowerHex(Sha256::digest(source.as_bytes()))
         );
-        let report = super::envelope(
-            "sketch-review",
-            &hash,
-            json!({"members":members,"failures":failures}),
-        );
+        let report = match mode {
+            Review::Full => super::envelope(
+                "sketch-review",
+                &format!("sha256:{hex}"),
+                json!({"members":members,"failures":failures}),
+            ),
+            Review::Compact => json!([
+                "sr1",
+                hex,
+                members,
+                failures.iter().map(compact).collect::<Vec<_>>()
+            ]),
+            Review::Edits => {
+                let rows = plan(source, &edits, failures.len())?;
+                json!(["se1", hex, members, rows])
+            }
+            Review::Brief => unreachable!(),
+        };
         let mut bytes = serde_json::to_vec(&report).map_err(|_| 1u8)?;
         bytes.push(b'\n');
         bytes

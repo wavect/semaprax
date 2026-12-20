@@ -69,15 +69,21 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             });
         let duplicate = !supplied.insert(field.name.as_str());
         if duplicate || (declared.is_none() && declared_fields.is_some()) {
-            self.diagnostics.push(error(
-                self.program,
-                "SPX-T212",
-                format!(
-                    "unknown or duplicate field `{}` in `{type_name}` construction",
-                    field.name
-                ),
-                field.span,
-            ));
+            self.diagnostics
+                .push(crate::source_verify::hints::members::field(
+                    error(
+                        self.program,
+                        "SPX-T212",
+                        format!(
+                            "unknown or duplicate field `{}` in `{type_name}` construction",
+                            field.name
+                        ),
+                        field.span,
+                    ),
+                    &field.name,
+                    declared_fields,
+                    fields.iter().map(|item| item.name.as_str()),
+                ));
         }
         self.frames.push(VerifierFrame::ResumeRecordField {
             expression,
@@ -280,7 +286,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 .find(|candidate| candidate.name == field.name)
         });
         if !supplied.insert(field.name.as_str()) || (case.is_some() && declared.is_none()) {
-            self.diagnostics.push(error(self.program, "SPX-T212", format!("unknown or duplicate payload field `{}` in `{type_name}::{case_name}` construction", field.name), field.span));
+            self.diagnostics.push(crate::source_verify::hints::members::field(error(self.program, "SPX-T212", format!("unknown or duplicate payload field `{}` in `{type_name}::{case_name}` construction", field.name), field.span), &field.name, case.map(|case| case.fields.as_slice()), fields.iter().map(|item| item.name.as_str())));
         }
         self.frames.push(VerifierFrame::ResumeVariantField {
             expression,
@@ -569,15 +575,21 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             .iter()
             .find(|candidate| candidate.name == field.name);
         if !supplied.insert(field.name.as_str()) || declared.is_none() {
-            self.diagnostics.push(error(
-                self.program,
-                "SPX-T212",
-                format!(
-                    "unknown or duplicate field `{}` in `{}` update",
-                    field.name, base_type
-                ),
-                field.span,
-            ));
+            self.diagnostics
+                .push(crate::source_verify::hints::members::field(
+                    error(
+                        self.program,
+                        "SPX-T212",
+                        format!(
+                            "unknown or duplicate field `{}` in `{}` update",
+                            field.name, base_type
+                        ),
+                        field.span,
+                    ),
+                    &field.name,
+                    Some(declared_fields),
+                    fields.iter().map(|item| item.name.as_str()),
+                ));
         }
         self.frames.push(VerifierFrame::ResumeUpdateField {
             expression,

@@ -88,7 +88,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         if !supplied.insert(field.name.as_str())
                             || (case.is_some() && declared.is_none())
                         {
-                            self.diagnostics.push(error(self.program, "SPX-M104", format!("unknown or duplicate pattern field `{}` in `{type_name}::{case_name}`", field.name), field.span));
+                            self.diagnostics.push(crate::source_verify::hints::members::field(error(self.program, "SPX-M104", format!("unknown or duplicate pattern field `{}` in `{type_name}::{case_name}`", field.name), field.span), &field.name, case.map(|case| case.fields.as_slice()), fields.iter().map(|item| item.name.as_str())));
                         }
                         if !source_identifier(&field.binding)
                             || !names.insert(field.binding.as_str())
@@ -216,15 +216,15 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                 .any(|candidate| candidate.name == field.name)
                         })
                     {
-                        self.diagnostics.push(error(
-                            self.program,
-                            "SPX-M104",
-                            format!(
-                                "unknown or duplicate record pattern field `{}.{}`",
-                                name, field.name
+                        self.diagnostics.push(
+                            crate::source_verify::hints::members::record_pattern(
+                                self.program,
+                                name,
+                                field,
+                                declared,
+                                fields,
                             ),
-                            field.span,
-                        ));
+                        );
                     }
                     tasks.push(Task::Fields {
                         name,

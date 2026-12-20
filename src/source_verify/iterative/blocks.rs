@@ -404,15 +404,22 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                             }
                                         }
                                     } else {
-                                        self.diagnostics.push(error(
-                                            self.program,
-                                            "SPX-U108",
-                                            format!(
-                                                "record `{binding_ty}` has no field `{}`",
-                                                field.name
+                                        self.diagnostics.push(
+                                            crate::source_verify::hints::members::field(
+                                                error(
+                                                    self.program,
+                                                    "SPX-U108",
+                                                    format!(
+                                                        "record `{binding_ty}` has no field `{}`",
+                                                        field.name
+                                                    ),
+                                                    field.span,
+                                                ),
+                                                &field.name,
+                                                Some(fields),
+                                                std::iter::empty(),
                                             ),
-                                            field.span,
-                                        ));
+                                        );
                                     }
                                 }
                             }

@@ -286,6 +286,16 @@ uses the existing checked index in `src/editor_sites.rs`. The pager in
 The caller still supplies a complete buffer for each request.
 [Sketch review](EDITOR-SKETCH-V1.md#review-a-batch) projects diagnostics
 through the entry wrapper and inserted IDs in the same creation module.
+[Draft edits](EDITOR-SKETCH-V1.md#compact-json-and-proposed-repairs)
+use that module's original byte ranges and recheck all candidates before
+emitting any proposed local call replacement.
+[Range hints](EDITOR-HINTS-V1.md) in `src/cli/editor_buffer/hints.rs`
+join authored spans with resolved bindings and call targets.
+[Member spelling advice](MEMBER-HINTS.md) lives in
+`src/source_verify/hints/members.rs` and has no effect on resolution.
+[Markdown checks](DOC-EXAMPLES-V1.md) in `src/cli_driver/doc_examples.rs`
+can invoke the in-memory embedding interpreter with fixed fuel only when
+the operator supplies `--run` and a fence declares its expected value.
 [Hierarchy](EDITOR-HIERARCHY-V1.md) in `src/cli/editor_buffer/hierarchy.rs`
 reads the checked static protocol facts and the admitted class declarations.
 The [optional lint](LINT-V1.md) in `src/cli_driver/lint.rs` visits source

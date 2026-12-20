@@ -19,6 +19,8 @@ use crate::ast::{
 };
 use crate::diagnostic::Diagnostic;
 
+pub(super) mod members;
+
 /// A single file of a multi-file project checked on its own. Both diagnostics
 /// are correct and both leave an agent editing one project module without a
 /// next step, so each names the project-level command.

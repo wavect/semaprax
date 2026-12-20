@@ -82,7 +82,7 @@ middle and last members. Run `cargo test --locked -p semaprax --test projections
 
 ## Review a batch
 
-`semaprax editor-buffer sketch-review <max-bytes> [--brief]` accepts
+`semaprax editor-buffer sketch-review <max-bytes> [--brief|--compact|--edits]` accepts
 the same input as `sketch-check` and checks each member independently.
 Use it to fix several drafts in one round trip. For example, the following
 request leaves the first member intact and diagnoses the second.
@@ -128,3 +128,44 @@ arguments exit 2. A write failure exits 1 and can interrupt delivery.
 
 The [review regressions](../tests/projections/editor_buffer/sketch_review.rs)
 exercise both renderings, source coordinates, input limits and refusal.
+
+## Compact JSON and proposed repairs
+
+Use `--compact` to keep a source digest without repeating the envelope
+and field names. Use `--edits` only when a client wants a proposal for a
+specific class of mistake. Both flags retain the input, exit status and
+reply bounds above. Each response is a single JSON array and LF.
+
+| Mode | Array | Rows |
+| --- | --- | --- |
+| `--compact` | `["sr1",hex,count,rows]` | `[member,start,end,code,advice]` or `[member,reason]` |
+| `--edits` | `["se1",hex,count,rows]` | `[member,start,end,newName]` |
+
+The lowercase 64-character `hex` is SHA-256 over the **entire original
+stdin**, including separators and the final LF if supplied. It omits
+the `sha256:` prefix. The count includes valid members. Rows are in
+input order with one-based member numbers. An accepted batch exits 0
+with no rows. A failed batch still exits 1 when a complete proposal is
+available. No stdout means there is no usable report.
+
+In `sr1`, locations follow the default JSON contract. Both coordinates
+are null when no exact mapping is available. Advice is the compiler's
+help text or, if absent, its message. A structural refusal is the
+shorter two-element row. Use the full form to retain both message and
+help.
+
+In `se1`, start and end cover **only the misspelled identifier** in a
+direct call. Each replacement is a plain ASCII identifier naming a
+declared helper in that member. The compiler considers a single local
+`SPX-T203` spelling suggestion per rejected member. Any unsupported
+failure, ambiguous or nonlocal target, oversized candidate, or remaining
+error after rechecking the **entire** corrected batch suppresses the
+whole proposal. For a refusal retry with `--compact` for advice.
+
+Before applying a proposal, verify the digest against the current buffer,
+validate the schema, count and disjoint half-open byte ranges, and inspect
+the suggested targets. Apply replacements in reverse byte order and
+recheck the result. A successfully checked name can still differ from the
+author's intent. The command never writes, executes or publishes source.
+[Regression cases](../tests/projections/editor_buffer/sketch_edits.rs)
+cover nested and length-changing edits, drift, ties and failed rechecks.

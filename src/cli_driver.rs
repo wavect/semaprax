@@ -21,6 +21,8 @@ mod check_batch;
 mod cli;
 #[path = "cli_driver/context_dispatch.rs"]
 mod context_dispatch;
+#[path = "cli_driver/doc_examples.rs"]
+mod doc_examples;
 #[path = "cli_driver/graph_batch.rs"]
 mod graph_batch;
 #[path = "cli_driver/help_dispatch.rs"]
@@ -174,6 +176,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         CommandId::Check if check_batch::selected(&args[1..]) => check_batch::run(&args[1..]),
         CommandId::Check if matrix::selected(&args) => matrix::run(&args, host.is_some()),
         CommandId::Check if diagnostic_pages::selected(&args) => diagnostic_pages::run(&args),
+        CommandId::Check if doc_examples::selected(&args) => doc_examples::run(&args),
         CommandId::Check if lint::selected(&args) => lint::run(&args),
         CommandId::Check => {
             let options = cli::project::parse_check_options(&args[1..])?;

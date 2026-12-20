@@ -1021,3 +1021,159 @@ fn unknown_type_in_generic_scope_retains_parameter_diagnostic() {
         "{found:?}"
     );
 }
+
+// The same spelling can exist on an unrelated owner or in a sibling case.
+// A correction must survive verification, canonical printing, and graph export.
+fn member_source(declarations: &str, body: &str) -> String {
+    format!(
+        "module habit.members;\n{declarations}\n@id(\"app.main\") fn main() -> i64 {{ {body} }}\n"
+    )
+}
+
+fn checked_member(source: &str) {
+    let path = Path::new("habit.spx");
+    let program = parse(source, path).unwrap();
+    let errors = verify::verify(&program);
+    assert!(errors.is_empty(), "{source}\n{errors:?}");
+    let printed = semaprax::format::canonical(&program);
+    let parsed = parse(&printed, path).unwrap();
+    assert_eq!(printed, semaprax::format::canonical(&parsed));
+    let graph = semaprax::graph::to_json(&parsed).unwrap();
+    assert!(graph.contains("app.main"));
+}
+
+fn member_repair(source: &str, code: &str, typo: &str, kind: &str, name: &str) {
+    let diagnostic = only(source, code);
+    let span = diagnostic.span.unwrap();
+    assert!(source[span.start..span.end].contains(typo), "{diagnostic}");
+    assert_eq!(diagnostic.path.as_deref(), Some("habit.spx"));
+    assert_eq!(
+        help(&diagnostic),
+        format!("did you mean the {kind} `{name}`?")
+    );
+    checked_member(&source.replacen(typo, name, 1));
+}
+
+const MEMBER_CLASS: &str = r#"
+@id("base") class Base {
+   @id("base.width") width: i64,
+   @id("base.distance") fn distance(self: Base) -> i64 { self.width }
+   @id("base.height") fn height(self: Base) -> i64 { self.width }
+   @id("base.weight") fn weight(self: Base) -> i64 { self.width }
+}
+@id("child") class Child : Base {
+   @id("child.size") size: i64,
+   @id("child.height") fn height(self: Child) -> i64 { self.size }
+}
+@id("other") class Other {
+   @id("other.length") length: i64,
+   @id("other.balance") fn balance(self: Other) -> i64 { self.length }
+}"#;
+
+#[test]
+fn member_methods_are_receiver_scoped_and_override_aware() {
+    let source = |expr: &str| {
+        member_source(
+            MEMBER_CLASS,
+            &format!("let child = Child {{ width: 3, size: 2 }}; child.{expr}"),
+        )
+    };
+    member_repair(
+        &source("distanec()"),
+        "SPX-T203",
+        "distanec",
+        "method",
+        "distance",
+    );
+    member_repair(&source("heght()"), "SPX-T203", "heght", "method", "height");
+    member_repair(&source("widht"), "SPX-T214", "widht", "field", "width");
+    for method in ["deight()", "balanc()", &format!("{}()", "h".repeat(65))] {
+        let diagnostic = only(&source(method), "SPX-T203");
+        assert!(diagnostic.help.is_none(), "{diagnostic}");
+    }
+}
+
+const MEMBER_RECORD: &str = r#"
+@id("dims") record Dimensions {
+    @id("dims.width") width: i64,
+    @id("dims.height") height: i64,
+    @id("dims.weight") weight: i64,
+}
+@id("other") record Other { @id("other.length") length: i64, }
+"#;
+const MEMBER_LOCAL: &str = "let mut p = Dimensions { width: 1, height: 2, weight: 3 };";
+
+#[test]
+fn member_reads_and_assignments_keep_the_failed_field_span() {
+    for (body, code) in [
+        ("p.widht", "SPX-T214"),
+        ("p.widht = 4; p.width", "SPX-U108"),
+    ] {
+        let source = member_source(MEMBER_RECORD, &format!("{MEMBER_LOCAL} {body}"));
+        member_repair(&source, code, "widht", "field", "width");
+        for wrong in ["deight", "lenght", "wd"] {
+            let diagnostic = only(&source.replace("widht", wrong), code);
+            assert!(diagnostic.help.is_none(), "{diagnostic}");
+        }
+    }
+}
+
+const MEMBER_VARIANT: &str = r#"
+@id("shape") variant Shape {
+    @id("shape.box") Box {
+        @id("box.width") width: i64,
+        @id("box.height") height: i64,
+        @id("box.weight") weight: i64,
+    },
+    @id("shape.line") Line { @id("line.length") length: i64, },
+}
+"#;
+
+#[test]
+fn member_constructors_and_updates_consider_the_whole_written_list() {
+    for (decl, body) in [
+        (
+            MEMBER_RECORD,
+            "let d = Dimensions { widht: 1, height: 2, weight: 3 }; d.width",
+        ),
+        (
+            MEMBER_VARIANT,
+            "let d = Shape::Box { widht: 1, height: 2, weight: 3 }; 0",
+        ),
+    ] {
+        let source = member_source(decl, body);
+        member_repair(&source, "SPX-T212", "widht", "field", "width");
+        for wrong in ["lenght", "height", "widht: 1, width"] {
+            let diagnostic = only(&source.replace("widht", wrong), "SPX-T212");
+            assert!(diagnostic.help.is_none(), "{diagnostic}");
+        }
+        let tied = body.replace("widht: 1, height: 2, weight: 3", "deight: 1, width: 3");
+        assert!(only(&member_source(decl, &tied), "SPX-T212").help.is_none());
+    }
+    // A transposition and a one-character substitution tie. Neither wins.
+    let collision = member_source(
+        r#"@id("pick") record Pick { @id("pick.width") width: i64, @id("pick.wight") wight: i64, }"#,
+        "let d = Pick { widht: 1 }; 0",
+    );
+    assert!(only(&collision, "SPX-T212").help.is_none());
+    let update = member_source(
+        MEMBER_RECORD,
+        &format!("{MEMBER_LOCAL} let q = p with {{ widht: 4 }}; q.width"),
+    );
+    member_repair(&update, "SPX-T212", "widht", "field", "width");
+}
+
+#[test]
+fn member_patterns_select_only_the_matched_payload_and_preserve_binders() {
+    let source = member_source(MEMBER_VARIANT,
+        "let d = Shape::Box { width: 1, height: 2, weight: 3 }; match d { Shape::Box { widht: w, height: h, weight: k } => w + h + k, Shape::Line { length: l } => l, }");
+    member_repair(&source, "SPX-M104", "widht", "field", "width");
+    for wrong in ["lenght", "height", "widht: missing, width"] {
+        let rejected = only(&source.replace("widht", wrong), "SPX-M104");
+        assert!(rejected.help.is_none(), "{rejected}");
+    }
+    let tied = source.replace("widht: w, height: h, weight: k", "deight: w, width: h");
+    assert!(only(&tied, "SPX-M104").help.is_none());
+    let record = member_source(MEMBER_RECORD, &format!("{MEMBER_LOCAL} match p {{ Dimensions {{ widht: w, height: h, weight: k }} => w + h + k, }}"));
+    member_repair(&record, "SPX-M104", "widht", "field", "width");
+}

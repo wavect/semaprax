@@ -716,7 +716,7 @@ pub(super) fn oracle_match(
                     if !supplied.insert(field.name.as_str())
                         || (declared_case.is_some() && declared_field.is_none())
                     {
-                        diagnostics.push(error(
+                        diagnostics.push(crate::source_verify::hints::members::field(error(
                             program,
                             "SPX-M104",
                             format!(
@@ -724,7 +724,7 @@ pub(super) fn oracle_match(
                                 field.name
                             ),
                             field.span,
-                        ));
+                        ), &field.name, declared_case.map(|case| case.fields.as_slice()), fields.iter().map(|item| item.name.as_str())));
                     }
                     if !source_identifier(&field.binding)
                         || !bindings.insert(field.binding.as_str())

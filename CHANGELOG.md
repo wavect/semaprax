@@ -1,3 +1,10 @@
+## Verified draft repairs and documentation examples (2026-12-20)
+
+- [Request compact diagnostics or checked spelling proposals](docs/EDITOR-SKETCH-V1.md#compact-json-and-proposed-repairs) for a batch of drafts.
+- [Inspect inferred local types, arguments and variant identities](docs/EDITOR-HINTS-V1.md) and [diagnose misspelled members](docs/MEMBER-HINTS.md).
+- [Verify Markdown examples and expected values](docs/DOC-EXAMPLES-V1.md) with the installed compiler.
+- [Compare the new routes with Thera](docs/THERA-REPAIRS-REVIEW.md).
+
 ## Draft review, local hierarchy and optional lint (2026-12-20)
 
 - [Review failed sketches](docs/EDITOR-SKETCH-V1.md#review-a-batch) at the original stdin offsets and [navigate checked static implementations and class relationships](docs/EDITOR-HIERARCHY-V1.md).

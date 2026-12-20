@@ -3,8 +3,12 @@
 mod calls;
 #[path = "editor_buffer/hierarchy.rs"]
 mod hierarchy;
+#[path = "editor_buffer/hints.rs"]
+mod hints;
 #[path = "editor_buffer/sketch.rs"]
 mod sketch;
+#[path = "editor_buffer/sketch_edits.rs"]
+mod sketch_edits;
 #[path = "editor_buffer/sketch_review.rs"]
 mod sketch_review;
 

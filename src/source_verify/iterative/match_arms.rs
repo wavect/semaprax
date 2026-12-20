@@ -267,7 +267,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         if !supplied.insert(field.name.as_str())
                             || (declared_case.is_some() && declared_field.is_none())
                         {
-                            self.diagnostics.push(error(self.program, "SPX-M104", format!("unknown or duplicate pattern field `{}` in `{type_name}::{case_name}`", field.name), field.span));
+                            self.diagnostics.push(crate::source_verify::hints::members::field(error(self.program, "SPX-M104", format!("unknown or duplicate pattern field `{}` in `{type_name}::{case_name}`", field.name), field.span), &field.name, declared_case.map(|case| case.fields.as_slice()), fields.iter().map(|item| item.name.as_str())));
                         }
                         if !source_identifier(&field.binding)
                             || !bindings.insert(field.binding.as_str())

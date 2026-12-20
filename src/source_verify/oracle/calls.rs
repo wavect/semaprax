@@ -1178,7 +1178,7 @@ pub(super) fn oracle_method_call(
                 format!("unknown method `{method}` on `{class_name}`"),
                 expr.span,
             ),
-            hints::non_class_method_help(types, class_name),
+            hints::members::method(types, class_name, method),
         ));
         return None;
     };

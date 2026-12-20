@@ -195,6 +195,10 @@ fn diagnostics_key(
 }
 
 fn compare_scalar_receivers(source: &str, intentional: bool) {
+    compare_receivers(source, intentional, None);
+}
+
+fn compare_receivers(source: &str, intentional: bool, member_hint: Option<(&str, &str)>) {
     let program = crate::parse(source, Path::new("iterative-verifier.spx")).unwrap();
     let current = program
         .functions
@@ -317,6 +321,20 @@ fn compare_scalar_receivers(source: &str, intentional: bool) {
         }
     }
     drop(live);
+    if let Some((code, help)) = member_hint {
+        // The saved pre-799 receiver predates spelling advice. Pin its
+        // complete primary diagnostic and the only intentional addition.
+        assert!(!intentional);
+        assert_eq!(live_diagnostics, oracle_diagnostics, "{source}");
+        let mut expected = iterative_diagnostics;
+        let mut matching = expected.iter_mut().filter(|d| d.code == code);
+        let primary = matching.next().expect("expected failed member lookup");
+        assert!(matching.next().is_none());
+        assert_eq!(primary.help, None, "{source}");
+        primary.help = Some(help.to_owned());
+        assert_eq!(live_diagnostics, expected, "{source}");
+        return;
+    }
     assert_eq!(live_diagnostics, iterative_diagnostics);
 
     if intentional {
@@ -1009,4 +1027,21 @@ fn normalized_input_flat_aggregate_join_matches_recursive_oracle() {
     ] {
         compare_scalar_body(source);
     }
+}
+
+#[test]
+fn member_spelling_advice_matches_recursive_oracle() {
+    let field = "did you mean the field `width`?";
+    for (body, code) in [
+        ("p.widht", "SPX-T214"),
+        ("Dimensions { widht: 1, height: 2, weight: 3 }", "SPX-T212"),
+        ("p with { widht: 4 }", "SPX-T212"),
+    ] {
+        compare_receivers(&format!(
+            "module t; record Dimensions {{ width: i64, height: i64, weight: i64, }} fn main(p: Dimensions) -> i64 {{ {body} }}"
+        ),false,Some((code,field)));
+    }
+    compare_scalar_body("module t; record Dimensions { width: i64, height: i64, weight: i64, } fn main(p: Dimensions) -> i64 { p.deight }");
+    compare_receivers("module t; class Size { width: i64, fn distance(self: Size) -> i64 { self.width } } fn main(p: Size) -> i64 { p.distanec() }",false,Some(("SPX-T203","did you mean the method `distance`?")));
+    compare_receivers("module t; variant Choice { Box { width: i64, }, } fn main(c: Choice) -> i64 { match c { Choice::Box { widht: x } => x, } }",false,Some(("SPX-M104",field)));
 }

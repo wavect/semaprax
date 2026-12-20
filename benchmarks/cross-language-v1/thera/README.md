@@ -92,3 +92,5 @@ on the pinned fixtures. They compare the signed i64 result or contract
 phase. They do not prove equivalence of arbitrary programs or identical
 failure frames. Native toolchains, the OS, transitive libraries and
 stable files during each run are trusted.
+
+See the [fifth study](REPAIRS.md) for verified name edits, compact JSON and executable documentation examples.

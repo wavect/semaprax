@@ -11,6 +11,7 @@ mod create;
 mod explain;
 mod explain_context;
 mod hierarchy;
+mod hints;
 mod outline;
 mod suggest;
 mod triage;
@@ -28,8 +29,21 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     if operation == "hierarchy" {
         return hierarchy::run(tail);
     }
-    let brief = operation == "sketch-review" && matches!(tail, [_, flag] if flag=="--brief");
-    let tail = if brief { &tail[..1] } else { tail };
+    if operation == "hints" {
+        return hints::run(tail);
+    }
+    let (review, tail) = match (operation.as_str(), tail) {
+        ("sketch-review", [_, mode]) => {
+            let mode = match mode.as_str() {
+                "--brief" => create::Review::Brief,
+                "--compact" => create::Review::Compact,
+                "--edits" => create::Review::Edits,
+                _ => return Err(2),
+            };
+            (mode, &tail[..1])
+        }
+        _ => (create::Review::Full, tail),
+    };
     let mut budget = MAX_REPORT;
     let offset = match (operation.as_str(), tail) {
         ("sketch" | "sketch-batch" | "sketch-check", []) => None,
@@ -112,7 +126,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         1u8
     })?;
     if operation == "sketch-review" {
-        return create::review(source, budget, brief);
+        return create::review(source, budget, review);
     }
     if matches!(
         operation.as_str(),

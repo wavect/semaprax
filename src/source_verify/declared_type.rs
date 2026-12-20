@@ -1350,14 +1350,12 @@ pub(super) fn check_record_pattern(
                     .iter()
                     .find(|candidate| candidate.name == field.name);
                 if !supplied.insert(field.name.as_str()) || declared.is_none() {
-                    diagnostics.push(error(
+                    diagnostics.push(crate::source_verify::hints::members::record_pattern(
                         program,
-                        "SPX-M104",
-                        format!(
-                            "unknown or duplicate record pattern field `{}.{}`",
-                            pattern_type, field.name
-                        ),
-                        field.span,
+                        pattern_type,
+                        field,
+                        Some(declared_fields),
+                        fields,
                     ));
                     frames.push(Frame::Fields {
                         pattern_type,

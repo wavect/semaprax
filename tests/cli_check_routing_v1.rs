@@ -499,3 +499,202 @@ fn lint_unused_conservatively_skips_ambiguous_scopes_and_projections() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+fn guide_result(root: &Path, guide: &str, run: bool, status: i32) -> serde_json::Value {
+    fs::write(root.join("guide.md"), guide).unwrap();
+    let mut args = vec!["guide.md", "--examples"];
+    if run {
+        args.push("--run");
+    }
+    args.push("--json");
+    let output = cli(root, &args);
+    assert_eq!(output.status.code(), Some(status), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(fs::read_to_string(root.join("guide.md")).unwrap(), guide);
+    assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+    let doc: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(doc["schema"], "semaprax.doc-examples.v1");
+    assert_eq!(doc["run"], run);
+    assert_eq!(
+        doc["guide"],
+        semaprax::audit_capsule::sha256_digest(guide.as_bytes())
+    );
+    doc
+}
+
+#[test]
+fn doc_examples_checked_guide_requires_explicit_runtime_consent() {
+    let root = fixture();
+    let guide = include_str!("../docs/DOC-EXAMPLES-V1.md");
+    let check = guide_result(&root, guide, false, 1);
+    assert_eq!(check["passed"], 2);
+    assert_eq!(check["failed"], 0);
+    assert_eq!(check["deferred"], 1);
+    assert_eq!(check["examples"][2]["result"], "deferred");
+    assert_eq!(
+        check["examples"][2]["actual"],
+        serde_json::json!({"kind":"deferred"})
+    );
+    let report = guide_result(&root, guide, true, 0);
+    assert_eq!(report["total"], 3);
+    assert_eq!(report["passed"], 3);
+    let rows = &report["examples"];
+    let lines = guide
+        .lines()
+        .enumerate()
+        .filter(|(_, s)| *s == "```semaprax");
+    for (index, (line, _)) in lines.enumerate() {
+        assert_eq!(rows[index]["ordinal"], index + 1);
+        assert_eq!(rows[index]["line"], line + 1);
+    }
+    assert_eq!(rows[0]["actual"]["kind"], "checked");
+    assert_eq!(rows[1]["actual"]["codes"][0], "SPX-P220");
+    assert_eq!(rows[2]["expected"]["value"], "42");
+    assert_eq!(rows[2]["actual"]["value"], "42");
+    assert!(rows[2]["actual"]["steps"].as_u64().unwrap() > 0);
+    let args = ["guide.md", "--examples", "--run", "--json"];
+    same_result(&cli(&root, &args), &cli(&root, &args));
+    let human = cli(&root, &args[..3]);
+    assert!(human.status.success() && human.stderr.is_empty());
+    let text = String::from_utf8(human.stdout).unwrap();
+    assert!(text.contains("passed expected returns 42 observed returned 42"));
+    assert!(text.ends_with("3 examples, 3 passed, 0 failed, 0 deferred\n"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn guide_module(source: &str) -> String {
+    let canonical = semaprax::format::canonical(&semaprax::parse(source, "example.spx").unwrap());
+    format!("```semaprax\n{canonical}```\n")
+}
+
+#[test]
+fn doc_examples_reject_stale_claims_and_keep_reporting() {
+    let root = fixture();
+    let good = guide_module(VALID);
+    let guide = format!(
+        "<!-- expect: SPX-P220 -->\n```semaprax\n{INVALID}```\n\
+        <!-- expect: SPX-P104 -->\n{good}\
+        <!-- returns: 41 -->\n{good}\
+        ```semaprax\n{VALID}```\n{good}"
+    );
+    let doc = guide_result(&root, &guide, true, 1);
+    assert_eq!(doc["passed"], 1);
+    assert_eq!(doc["failed"], 4);
+    let rows = &doc["examples"];
+    assert_eq!(rows[0]["actual"]["codes"][0], "SPX-P104");
+    assert_eq!(rows[0]["actual"]["line"], 3);
+    assert_eq!(rows[0]["actual"]["column"], 1);
+    assert_eq!(rows[1]["actual"]["kind"], "unexpected_success");
+    assert_eq!(rows[2]["actual"]["value"], "42");
+    assert_eq!(rows[3]["actual"]["kind"], "noncanonical");
+    assert_eq!(rows[4]["result"], "passed");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn doc_examples_bind_original_bytes_and_ignore_quoted_examples() {
+    let root = fixture();
+    let guide = format!(
+        "````md\n<!-- returns: bad -->\n```semaprax\n{INVALID}```\n````\n\
+        ~~~text\n```semaprax\n{INVALID}```\n~~~\n\
+        <!-- expect: SPX-P104 -->\n\n```semaprax\n{INVALID}```\n{}",
+        guide_module(VALID)
+    );
+    let lf = guide_result(&root, &guide, false, 0);
+    let crlf = guide_result(&root, &guide.replace('\n', "\r\n"), false, 0);
+    assert_ne!(lf["guide"], crlf["guide"]);
+    assert_eq!(lf["passed"], 2);
+    assert_eq!(crlf["passed"], 2);
+    assert_eq!(
+        crlf["examples"][0]["source"],
+        semaprax::audit_capsule::sha256_digest(b"not a module\r\n")
+    );
+    assert_ne!(lf["examples"][1]["source"], crlf["examples"][1]["source"]);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn doc_examples_pure_runtime_is_bounded_and_only_runs_marked_blocks() {
+    let root = fixture();
+    let fail = guide_module(&VALID.replace("42", "1 / 0"));
+    let effects = guide_module(
+        r#"module test.effects;
+permit { clock.read }
+@id("app.main") fn main() -> i64 uses { clock.read } { 42 }"#,
+    );
+    let forever = guide_module(&VALID.replace("42", "while true { 0 } 0"));
+    let returns = "<!-- returns: 0 -->\n";
+    let guide = format!("{fail}{returns}{fail}{returns}{effects}{returns}{forever}");
+    let doc = guide_result(&root, &guide, true, 1);
+    assert_eq!(doc["failed"], 3, "{doc}");
+    let rows = &doc["examples"];
+    assert_eq!(rows[0]["actual"]["kind"], "checked");
+    assert_eq!(rows[1]["actual"]["kind"], "language_failure", "{doc}");
+    assert_eq!(
+        rows[1]["actual"]["status"]["domain_id"],
+        "semaprax.arithmetic.v1"
+    );
+    assert_eq!(rows[2]["actual"]["kind"], "unsupported_effects", "{doc}");
+    assert_eq!(rows[3]["actual"]["kind"], "fuel_exhausted", "{doc}");
+    assert_eq!(rows[3]["actual"]["steps"], 100000);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn doc_examples_malformed_or_oversized_input_never_emits_a_partial_report() {
+    let root = fixture();
+    let args = ["guide.md", "--examples", "--run", "--json"];
+    let refuse = |bytes: &[u8], reason: &str| {
+        fs::write(root.join("guide.md"), bytes).unwrap();
+        let out = cli(&root, &args);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert!(out.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(reason),
+            "{out:?}"
+        );
+    };
+    refuse(b"plain", "no semaprax examples");
+    refuse(&[0xff], "UTF-8");
+    refuse(&vec![b'a'; (1 << 20) + 1], "1 MiB");
+    let good = guide_module(VALID);
+    refuse(good.repeat(65).as_bytes(), "too many examples");
+    refuse(
+        format!("```semaprax\n{}\n```\n", "x".repeat(65536)).as_bytes(),
+        "invalid example size",
+    );
+    for (tail, reason) in [
+        ("```semaprax\n", "unclosed fence"),
+        ("```semaprax\n \n```\n", "invalid example size"),
+        ("```semaprax,ignore\n", "invalid semaprax fence"),
+        ("<!-- returns: 01 -->", "malformed example marker"),
+        ("<!-- returns: +1 -->", "malformed example marker"),
+        ("<!-- returns: -0 -->", "malformed example marker"),
+        (
+            "<!-- returns: 9223372036854775808 -->",
+            "malformed example marker",
+        ),
+        ("<!-- expect: P104 -->", "malformed example marker"),
+        ("<!-- expect: SPX-P104 -->", "unbound example marker"),
+        ("<!-- returns: 1 -->\n```sh\n", "misplaced example marker"),
+        (
+            "<!-- returns: 1 -->\n<!-- expect: SPX-P104 -->",
+            "duplicate example marker",
+        ),
+        ("hello\rthere", "invalid text"),
+        ("hello\0there", "invalid text"),
+    ] {
+        refuse(format!("{good}{tail}").as_bytes(), reason);
+    }
+    for bad in [
+        &["guide.md", "--examples", "--run", "--run"][..],
+        &["guide.md", "--examples", "--json", "--run"],
+        &["guide.md", "--examples", "--bad"],
+        &["guide.spx", "--examples"],
+    ] {
+        let out = cli(&root, bad);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert!(out.stdout.is_empty());
+    }
+    fs::remove_dir_all(root).unwrap();
+}

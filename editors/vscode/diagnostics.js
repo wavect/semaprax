@@ -10,6 +10,7 @@
 const path = require('node:path');
 const { TextDecoder } = require('node:util');
 const { SourceIndex, locationRange } = require('./positions');
+const { parse: parseStrictJson } = require('./protocol');
 
 const MANIFEST = 'semaprax.toml';
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
@@ -42,6 +43,7 @@ function checkSubject(file, existing) {
 // One compiler diagnostic, or null when the value is not one.
 function toDiagnosticRow(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  if (Object.hasOwn(value, 'status') || Object.hasOwn(value, 'revision')) return null;
   if (typeof value.code !== 'string' || typeof value.message !== 'string' || !SEVERITIES.has(value.severity)) return null;
   const location = value.location && typeof value.location === 'object' && !Array.isArray(value.location) ? value.location : null;
   return {
@@ -61,6 +63,8 @@ function toDiagnosticRow(value) {
 // the checked project `name`, always with the revision it verified.
 function toVerifiedRecord(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  if (['code', 'severity', 'message', 'location', 'help'].some(key => Object.hasOwn(value, key))) return null;
+  if (Object.hasOwn(value, 'path') && Object.hasOwn(value, 'name')) return null;
   if (value.status !== 'verified' || typeof value.revision !== 'string' || !value.revision) return null;
   const subject = typeof value.path === 'string' && value.path ? { path: value.path } : typeof value.name === 'string' && value.name ? { name: value.name } : null;
   return subject ? { ...subject, revision: value.revision } : null;
@@ -79,9 +83,9 @@ function parseCheckOutput(text) {
     const trimmed = line.trim();
     if (!trimmed) continue;
     let value;
-    try { value = JSON.parse(trimmed); } catch { malformed++; continue; }
+    try { value = parseStrictJson(trimmed, MAX_OUTPUT_BYTES); } catch { malformed++; continue; }
     const row = toDiagnosticRow(value);
-    if (row) { diagnostics.push(row); continue; }
+    if (row) { if (verified.length) malformed++; else diagnostics.push(row); continue; }
     const record = toVerifiedRecord(value);
     if (record) { verified.push(record); continue; }
     malformed++;

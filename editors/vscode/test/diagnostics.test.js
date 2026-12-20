@@ -495,3 +495,35 @@ test('a standalone-to-project transition retires the obsolete contribution witho
   assert.deepEqual(collection.get(file), ['OTHER']);
   assert.deepEqual(ledger.subjects(), [other]);
 });
+
+test('ambiguous member names, mixed rows and records after verification fail closed', () => {
+  const footer = line(verified);
+  const duplicateRows = [
+    '{"code":"SPX-A","code":"SPX-B","severity":"error","message":"bad"}\n',
+    '{"code":"SPX-A","severity":"error","message":"bad","location":{"line":1,"\\u006cine":2,"column":1}}\n',
+    '{"status":"verified","\\u0073tatus":"verified","path":"x","revision":"r"}\n',
+    '{"status":"verified","path":"x","revision":"r","extra":{"key":1,"key":2}}\n',
+    line({ ...verified, code: 'SPX-A', severity: 'warning', message: 'ambiguous' }),
+    line({ ...verified, name: 'project' }),
+    line({ code: 'SPX-A', severity: 'error', message: 'm', revision: 'r' })
+  ];
+  for (const stdout of duplicateRows) {
+    const result = checkOutcome(run(0, stdout), 'compiler');
+    assert.equal(result.status, 'failed', stdout);
+    assert.deepEqual(result.diagnostics, []);
+  }
+  assert.equal(checkOutcome(run(0, footer + warningLine), 'compiler').status, 'failed');
+  assert.equal(checkOutcome(run(0, warningLine + footer), 'compiler').status, 'verified');
+  assert.equal(checkOutcome(run(1, errorLine), 'compiler').status, 'diagnostics');
+});
+
+test('rejected ambiguous check output does not replace existing subject diagnostics', () => {
+  const subject = at('app', MANIFEST), ledger = new DiagnosticLedger();
+  const saved = { path: at('app', 'a.spx'), severity: 'error', code: 'A', range: { startLine: 0, startColumn: 0, endLine: 0, endColumn: 1 }, message: 'A' };
+  ledger.apply(subject, [saved]);
+  const invalid = '{"status":"verified","path":"x","revision":"r","revision":"other"}\n';
+  const outcome = checkOutcome(run(0, invalid), 'compiler');
+  if (outcome.status !== 'failed') ledger.apply(subject, outcome.diagnostics);
+  assert.deepEqual(ledger.subjects(), [subject]);
+  assert.deepEqual(ledger.release(subject).clear, [saved.path]);
+});

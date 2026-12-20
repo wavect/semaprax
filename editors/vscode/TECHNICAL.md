@@ -289,3 +289,14 @@ must be reported only for the exact clean subject it succeeded on.
 Implementation references: [VS Code workspace trust](https://code.visualstudio.com/api/extension-guides/workspace-trust),
 [virtual documents](https://code.visualstudio.com/api/extension-guides/virtual-documents),
 and [configuration contributions](https://code.visualstudio.com/api/references/contribution-points#contributes.configuration).
+
+### Check stream integrity
+
+Each nonempty check line is parsed with the bounded strict JSON reader shared
+with the editor protocol. Duplicate object members, including escaped spellings
+and members in nested values, cause the check to fail. The reader limits line
+bytes, nesting and value count before parsing. A record cannot combine verified
+footer fields with diagnostic fields or identify both a source path and a
+Project name. Diagnostics after a verified footer also fail the check. The
+controller retains the previous diagnostic ledger on these failures. Ordinary
+warnings before the footer and error-only streams retain their existing behavior.

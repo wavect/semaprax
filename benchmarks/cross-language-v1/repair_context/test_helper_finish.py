@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest.mock import patch
 
@@ -79,15 +80,45 @@ class HelperFinishTests(unittest.TestCase):
             with self.assertRaises(CheckedFailure):
                 finish.checked_extraction("unknown", data)
 
+    def test_receipt_is_only_an_inert_source_of_pinned_bytes(self):
+        symbols = {k: bytes([i]) * 622 for i, k in enumerate(finish.LAYOUTS)}
+        pins = {k: finish.sha256(v)[7:] for k, v in symbols.items()}
+        cases = [dict(case=k, helper_hex=v.hex()) for k, v in symbols.items()]
+
+        def wire(rows):
+            return json.dumps(
+                dict(
+                    schema="semaprax.release-helper-finish-replay.v1",
+                    cases=rows,
+                    checked_modules={"arbitrary verdict": True},
+                )
+            ).encode()
+
+        with patch.dict(finish.EXTRACTED, pins):
+            self.assertEqual(finish.unpack(wire(cases[::-1])), symbols)
+            for rows in (
+                cases[:-1],
+                [cases[0]] * 3,
+                [dict(cases[0], helper_hex=cases[1]["helper_hex"]), *cases[1:]],
+                [dict(cases[0], helper_hex="ab" * 622), *cases[1:]],
+                [dict(cases[0], case="../"), *cases[1:]],
+            ):
+                with self.assertRaises(CheckedFailure):
+                    finish.unpack(wire(rows))
+            with self.assertRaises(CheckedFailure):
+                finish.unpack(b" " * 65537)
+
     def test_generated_lean_uses_actual_slices(self):
         raw = body("depth")
         source = finish.source_for("depth", raw)
         self.assertIn("NativeISA.slice body 340 3", source)
         self.assertIn("HelperMemory.add_bytes", source)
         self.assertIn("theorem wrongStore", source)
-        self.assertIn("import HelperJoined", source)
+        self.assertIn("import HelperPath", source)
         for name in finish.LAYOUTS:
             generated = finish.source_for(name, body(name))
+            self.assertIn("theorem machinePath", generated)
+            self.assertIn("exact HelperPath.path", generated)
             for offset, size, _ in finish.instructions(name):
                 self.assertIn(f"NativeISA.slice body {offset} {size}", generated)
                 self.assertEqual(generated.count(f"#print axioms at{offset}\n"), 1)

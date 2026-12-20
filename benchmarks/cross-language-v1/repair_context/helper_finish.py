@@ -130,6 +130,7 @@ MODULES = (
     "HelperReturn",
     "HelperSuccess",
     "HelperJoined",
+    "HelperPath",
 )
 ARITHMETIC = {
     "depth": "Demo.alu .add .rsi .rdx",
@@ -179,6 +180,43 @@ def compile_modules(lean, root):
     return checked
 
 
+def path_source(name):
+    _, _, _, out, dst, _ = LAYOUTS[name]
+    width = len(LAYOUTS[name][1]) - 6
+    offset = 340 - 13 - width
+    rule, result = {
+        "depth": ("add", "left + right"),
+        "multiplication": ("mul", "left * 9#64"),
+        "token_limit": ("neg", "-left"),
+    }[name]
+    return f"""
+theorem machinePath (s : WpEnv) (a : IntRegs) (x : InstrState) (image : U64)
+    (left right p p0 p1 p2 p3 p4 v0 v1 v2 v3 target : U64) (old : List Byte)
+    (l : a.gpr.get .rsi = left) (r : a.gpr.get .rdx = right)
+    (ok : HelperBranch.{rule}OF left right = false)
+    (address : a.gpr.get {out} = p)
+    (branchLow : (image + 340#64).toNat < 2 ^ 47)
+    (jumpLow : (image + 350#64 + 235#64).toNat < 2 ^ 47)
+    (plain : Plain x.saved.user) (restarts : s.Restarts x)
+    (aligned : p.toNat % 8 = 0) (low : p.toNat < 2 ^ 47)
+    (slot : PointsTo s.space s.footprint x.mem .write p.toNat old) (size : old.length = 8)
+    (rsp : a.gpr.get .rsp + 8#64 = p0)
+    (frame : HelperPath.Frame s {{x with mem := s.space.store x.mem p.toNat ({result}).toBytes}}
+      p0 p1 p2 p3 p4 v0 v1 v2 v3 target) :
+    HelperPath.Prefix s a x image ({ARITHMETIC[name]}) {width} {offset}#64 {out} {dst}
+      (fun b m => m = s.space.store x.mem p.toNat ({result}).toBytes ∧
+        b.rip = image + 350#64 + 235#64 ∧
+        HelperPath.ReturnContinuation s b {{x with mem := m}} image p4 v0 v1 v2 v3 target) := by
+  exact HelperPath.path (s := s) (a := a) (x := x) (base := image)
+    (out := {out}) (width := {width}) (offset := {offset}#64)
+    (value := fun left {"right" if name == "depth" else "_"} => {result})
+    (over := HelperBranch.{rule}OF) (left := left) (right := right)
+    HelperBranch.{rule} l r ok (by decide) (by decide) address (by decide) branchLow jumpLow
+    plain restarts aligned low slot size rsp frame
+#print axioms machinePath
+"""
+
+
 def source_for(name, body):
     _, _, store, base, reg, theorem = LAYOUTS[name]
     cut = "NativeISA.slice body 340 3"
@@ -192,7 +230,7 @@ theorem at{offset} (cpu) : Decodes cpu (NativeISA.slice body {offset} {width}) (
 """
         for offset, width, instr in instructions(name)
     )
-    return f"""import HelperJoined
+    return f"""import HelperPath
 open X86 X86.User X86.User.Linux
 set_option maxHeartbeats 32000000
 set_option maxRecDepth 8192
@@ -217,6 +255,7 @@ theorem wrongStore : NativeISA.slice (body.set 340 0) 340 3 ≠ {literal(store)}
 #print axioms machineStore
 #print axioms wrongStore
 {decoders}
+{path_source(name)}
 """
 
 
@@ -255,11 +294,12 @@ def replay(lean, paths, scratch, extracted=False):
                 fact = inspect_elf(image)
                 require(helper in fact, "helper identity")
                 body = fact[helper][1]
+            body = checked_extraction(name, body)
             layout = check_helper(name, body)
             program = source_for(name, body)
             axioms = audit(
                 lean_run(lean, root, "Finish.lean", program),
-                ["exactStore", "machineStore", "wrongStore"]
+                ["exactStore", "machineStore", "wrongStore", "machinePath"]
                 + [f"at{o}" for o, _, _ in instructions(name)],
             )
             require(path.read_bytes() == image, "ELF drift")
@@ -268,6 +308,7 @@ def replay(lean, paths, scratch, extracted=False):
                     "case": name,
                     "input_sha256": sha256(image),
                     "helper_sha256": sha256(body),
+                    "helper_hex": body.hex(),
                     "lean_source_sha256": sha256(program.encode()),
                     "axioms": axioms,
                     **layout,
@@ -282,10 +323,58 @@ def replay(lean, paths, scratch, extracted=False):
         if extracted
         else "pinned historical ELF",
         "checked_modules": checked,
-        "machine_semantics": "conditional non-overflow path to offset 585, status move and scratch removal, saved registers through return",
+        "machine_semantics": "conditional non-overflow path from arithmetic through return, assuming mapped output and post-store frame",
         "stack_control": "independent abstract word layout. Machine steps assume mapped nonaliasing slots and ordinary user mode.",
         "cases": rows,
     }
+
+
+def unpack(data):
+    """Treat the receipt as an untrusted container. Only exact pinned bytes survive."""
+    require(type(data) is bytes and len(data) <= 65536, "receipt size")
+    document = strict_json(data, "historical helper bytes")
+    require(
+        type(document) is dict
+        and document.get("schema") == "semaprax.release-helper-finish-replay.v1",
+        "receipt schema",
+    )
+    rows = document.get("cases")
+    require(type(rows) is list and len(rows) == len(LAYOUTS), "case inventory")
+    symbols = {}
+    for row in rows:
+        require(type(row) is dict, "helper row")
+        name, raw = row.get("case"), row.get("helper_hex")
+        require(
+            type(name) is str and name in LAYOUTS and name not in symbols,
+            "helper identity",
+        )
+        require(
+            type(raw) is str and re.fullmatch("[0-9a-f]{1244}", raw),
+            "noncanonical symbol",
+        )
+        symbols[name] = checked_extraction(name, bytes.fromhex(raw))
+    return symbols
+
+
+def replay_receipt(lean, scratch, receipt):
+    require(
+        scratch.is_absolute() and scratch.is_dir() and receipt.is_file(),
+        "scratch and receipt",
+    )
+
+    def read():
+        with receipt.open("rb") as source:
+            return source.read(65537)
+
+    original = read()
+    symbols = unpack(original)
+    with tempfile.TemporaryDirectory(dir=scratch) as root:
+        paths = {name: Path(root) / name for name in LAYOUTS}
+        for name, path in paths.items():
+            path.write_bytes(symbols[name])
+        report = replay(lean, paths, scratch, True)
+    require(read() == original, "receipt drift")
+    return report
 
 
 if __name__ == "__main__":
@@ -297,14 +386,17 @@ if __name__ == "__main__":
         action="store_true",
         help="inputs are pinned historical helper symbol bytes",
     )
+    parser.add_argument("--from-receipt", type=Path)
     for name in LAYOUTS:
-        parser.add_argument("--" + name.replace("_", "-"), type=Path, required=True)
+        parser.add_argument("--" + name.replace("_", "-"), type=Path)
     args = parser.parse_args()
     paths = {name: getattr(args, name) for name in LAYOUTS}
-    print(
-        json.dumps(
-            replay(args.lean, paths, args.scratch, args.extracted),
-            indent=2,
-            sort_keys=True,
-        )
-    )
+    if args.from_receipt is not None:
+        if args.extracted or any(paths.values()):
+            parser.error("--from-receipt is exclusive with symbol or ELF inputs")
+        result = replay_receipt(args.lean, args.scratch, args.from_receipt)
+    else:
+        if not all(paths.values()):
+            parser.error("provide all three inputs or --from-receipt")
+        result = replay(args.lean, paths, args.scratch, args.extracted)
+    print(json.dumps(result, indent=2, sort_keys=True))

@@ -369,19 +369,23 @@ python3 -B module_report.py
 
 ### Historical helper success and return replay
 
-`helper_finish.py` checks the exact helper symbol and release ELF hash against
-`native-isa-observations.json`, then asks Lean to check the store instruction
-under mapped, writable, aligned memory assumptions. Its saved-register layout
-control is an independent word-level check, not a proof of machine return. The
-separate [machine lemmas](HelperSuccess.lean) check a chained successful
-arithmetic/JNO/store/clear/jump and, separately, the [complete epilogue](HelperJoined.lean)
-from status transfer and scratch removal through four register pops and the
-actual [return instruction](HelperReturn.lean). The latter
-assumes mapped stack slots, a canonical target, and ordinary user mode including
-disabled CET. It does not establish a shadow-stack return, instruction fetch
-or a complete caller-to-return run. The two chains have not been joined into
-one end-to-end execution theorem.
-These are historical binaries, not a current compiler build.
+[`helper_finish.py`](../../benchmarks/cross-language-v1/repair_context/helper_finish.py)
+checks helper symbol and release ELF hashes against `native-isa-observations.json`.
+The [joined theorem](HelperPath.lean) connects arithmetic, the taken no-overflow
+branch, the exact output store, the zero status and the jump to the
+[epilogue](HelperJoined.lean). It checks the status transfer, scratch removal,
+four saved-register pops and [return](HelperReturn.lean) with explicit
+post-fetch instruction pointers. The generated `machinePath` theorem fixes
+the operation, register pair, instruction width and displacement for each
+observed symbol. Decoder lemmas separately bind these instructions to bytes.
+
+The statement assumes non-overflow, ordinary user mode including disabled
+CET, canonical targets, a mapped writable output and a valid mapped frame
+and restart state after the store. A separate [preservation lemma](HelperMemory.lean)
+covers disjoint mapped regions. The driver checks the stack layout separately.
+These proofs start at the arithmetic instruction and supply post-fetch RIPs.
+They do not model fetch, prove the function prologue, establish that every
+caller provides such a frame or verify the overflow handler.
 
 The [recorded replay](helper-finish-observations.json) checks 12 exact instruction
 forms per symbol and audits the axioms of each proof. The driver rebuilds the
@@ -402,3 +406,20 @@ symbols at those input arguments instead. Their fixed hashes bind them to the
 historical helper bytes; the receipt identifies the input as extracted bytes,
 not an ELF or a fresh production build. The scratch files under `target/` are
 local inputs and are not committed evidence. The script does not execute them.
+
+To reproduce the symbol proof without local copies of the release ELFs,
+use the inert hex strings in the checked observations. The driver admits
+exactly three fixed 622-byte hashes and regenerates all Lean claims. Prior
+verdicts, executable paths and other receipt data cannot select a proof or tool.
+
+```sh
+python3 -B benchmarks/cross-language-v1/repair_context/helper_finish.py \
+  --lean "$LEAN" --scratch "$SSD_SCRATCH" \
+  --from-receipt "$PWD/proofs/postfix/helper-finish-observations.json"
+```
+
+The checked run used Lean 4.33.1 with the x86-model dependencies from
+[the pinned Rattle revision](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/x86-model).
+Use only trusted dependencies on `LEAN_PATH`. The ELF and extracted-symbol
+runs produced identical module audits, per-symbol generated Lean source
+hashes and theorem inventories. Only the input kind and input hashes differ.

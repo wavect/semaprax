@@ -1,0 +1,312 @@
+{
+  "cases": [
+    {
+      "case": "v001",
+      "checked_calls": [
+        {
+          "call": "abs_val(-5)",
+          "value": 5
+        },
+        {
+          "call": "abs_val(7)",
+          "value": 7
+        },
+        {
+          "call": "abs_val(0)",
+          "value": 0
+        },
+        {
+          "call": "abs_val(-9223372036854775807)",
+          "value": 9223372036854775807
+        }
+      ],
+      "ensures": 1,
+      "graph_sha256": "sha256:497d89079951ce830b4d249edc204218da1994952b67c2dd54f912a3befad46f",
+      "kodo_solution_sha256": "sha256:cab14d559fcb5b0667a0de09e99f54bf5db513813c7030124ee3918da2dcd3ff",
+      "prompt_calls": 2,
+      "requires": 1,
+      "source_sha256": "sha256:93f28959bd1f36161708b003ab3240601f425167dddb106300d8ed2a72041af1",
+      "task_sha256": "sha256:f736ef9e1ae8503b8b12b581250b10ad378d0169567f9d727259ac32d90a4567"
+    },
+    {
+      "case": "v002",
+      "checked_calls": [
+        {
+          "call": "clamp(3, 1, 10)",
+          "value": 3
+        },
+        {
+          "call": "clamp(-5, 0, 100)",
+          "value": 0
+        },
+        {
+          "call": "clamp(200, 0, 100)",
+          "value": 100
+        },
+        {
+          "call": "clamp(5, 5, 5)",
+          "value": 5
+        },
+        {
+          "call": "clamp(100, 0, 100)",
+          "value": 100
+        }
+      ],
+      "ensures": 1,
+      "graph_sha256": "sha256:c65bdf7447de8f651ec3157e861b83280a21d80ecb70344f470f7df64dacfe93",
+      "kodo_solution_sha256": "sha256:f81077202fce5c8f0928c8d4bc10cee429e1493b13eba0ce6e31ec79be5840e3",
+      "prompt_calls": 3,
+      "requires": 1,
+      "source_sha256": "sha256:8219a9639ad980c8270b759cd730bbcde6c8a97bdc041d166bf4f0cdaaa7c577",
+      "task_sha256": "sha256:b75f3b62660c8c03fb03bd45c452f183b0b8dd519faa7fea0ec66beacbc804d2"
+    },
+    {
+      "case": "v003",
+      "checked_calls": [
+        {
+          "call": "max_two(3, 7)",
+          "value": 7
+        },
+        {
+          "call": "max_two(10, 4)",
+          "value": 10
+        },
+        {
+          "call": "max_two(-5, -5)",
+          "value": -5
+        },
+        {
+          "call": "max_two(-8, -3)",
+          "value": -3
+        }
+      ],
+      "ensures": 1,
+      "graph_sha256": "sha256:4d002aaec37d181eefc0a1762126feceaa8211d45cab115092879377f9a50b26",
+      "kodo_solution_sha256": "sha256:9e51288780263c6820982ca3b8bad11a31b475a5d157370d7114e908d7cba2ff",
+      "prompt_calls": 2,
+      "requires": 0,
+      "source_sha256": "sha256:5255e2500b56574369e0ea7db73c26547530e228835669eff1a29974f3cebeb6",
+      "task_sha256": "sha256:35de31a8f4bd0e26c4277a1d1873e5f5d49845096e19d4c8502613bc5d89f166"
+    },
+    {
+      "case": "v004",
+      "checked_calls": [
+        {
+          "call": "bounded_add(3, 4)",
+          "value": 7
+        },
+        {
+          "call": "bounded_add(0, 99)",
+          "value": 99
+        },
+        {
+          "call": "bounded_add(0, 0)",
+          "value": 0
+        },
+        {
+          "call": "bounded_add(9223372036854775807, 0)",
+          "value": 9223372036854775807
+        }
+      ],
+      "ensures": 1,
+      "graph_sha256": "sha256:10eba1fa479cbeaddb658ae051ed4a1c340b7d8ffcce3cddbf0163194227a1fa",
+      "kodo_solution_sha256": "sha256:8dd698c759d953d1c3ac7ee68234cb4cc4ffd8c7aa08d206d5f0abd6960c0563",
+      "prompt_calls": 2,
+      "requires": 1,
+      "source_sha256": "sha256:1fcaf6295e2bbeedba99109df6e1ddcc768d4d26c789cfbf14e10294b4558472",
+      "task_sha256": "sha256:81ec4b7360d6bcdd0794ac74223e4e4600c6024da48b185266d443d57e205d1c"
+    },
+    {
+      "case": "v005",
+      "checked_calls": [
+        {
+          "call": "safe_div(20, 4)",
+          "value": 5
+        },
+        {
+          "call": "safe_div(7, 2)",
+          "value": 3
+        },
+        {
+          "call": "safe_div(-7, 2)",
+          "value": -3
+        },
+        {
+          "call": "safe_div(0, -1)",
+          "value": 0
+        }
+      ],
+      "ensures": 1,
+      "graph_sha256": "sha256:ee33e68eab1482817aa3ff5e1fc943c9bdecff40f253d4834f00bf2610ed31ca",
+      "kodo_solution_sha256": "sha256:616f3853a314d732fba810afff340902b2602a688d139979a660717f11bff93e",
+      "prompt_calls": 2,
+      "requires": 1,
+      "source_sha256": "sha256:def544e8839b5ffcc0b8196753008074a9c22faa8e656340570f0c17439a5073",
+      "task_sha256": "sha256:d423f3d8ecbe3650e5c6a60fb51bf6d6970a8c995d734c4008038f78661b1fae"
+    },
+    {
+      "case": "v006",
+      "checked_calls": [
+        {
+          "call": "factorial(0)",
+          "value": 1
+        },
+        {
+          "call": "factorial(5)",
+          "value": 120
+        },
+        {
+          "call": "factorial(10)",
+          "value": 3628800
+        },
+        {
+          "call": "factorial(1)",
+          "value": 1
+        },
+        {
+          "call": "factorial(12)",
+          "value": 479001600
+        }
+      ],
+      "ensures": 1,
+      "graph_sha256": "sha256:de473abbbd8d5c6b155e5da3741e06de77c309c33ad535dec4d0f19717e5bdbb",
+      "kodo_solution_sha256": "sha256:39c95039b49544e766dc15a58cf0e9ded4a7a1bcc75251769e47eb2ab91cff77",
+      "prompt_calls": 3,
+      "requires": 1,
+      "source_sha256": "sha256:64d4edf98e48f8684665f39251818abc55cd39d3ea939de08f7d4aa4a4f8a1bc",
+      "task_sha256": "sha256:506d364e350dcaa8dd3c43ac496e5493e5afc57f3ad4da64562e410af0ab6f4c"
+    },
+    {
+      "case": "v007",
+      "checked_calls": [
+        {
+          "call": "fib(0)",
+          "value": 0
+        },
+        {
+          "call": "fib(1)",
+          "value": 1
+        },
+        {
+          "call": "fib(10)",
+          "value": 55
+        },
+        {
+          "call": "fib(2)",
+          "value": 1
+        },
+        {
+          "call": "fib(92)",
+          "value": 7540113804746346429
+        }
+      ],
+      "ensures": 1,
+      "graph_sha256": "sha256:1e7f19d3507721617ad0ed052ad39ac3fa189643b8fd376dc728418ec20c1c3e",
+      "kodo_solution_sha256": "sha256:f31afa2efd85e943081ceecc4d0226c7b938630107af6f4ce73bc007fb2d2214",
+      "prompt_calls": 3,
+      "requires": 1,
+      "source_sha256": "sha256:63373901309177e9c1fa7a1c92dd51b30989d3be6211ebafaafd60d4e5486c9b",
+      "task_sha256": "sha256:169b052ccf1c42d6f06ace2ea62664c3fada24760a504bd1710391d8309eefaa"
+    },
+    {
+      "case": "v008",
+      "checked_calls": [
+        {
+          "call": "gcd(12, 8)",
+          "value": 4
+        },
+        {
+          "call": "gcd(100, 75)",
+          "value": 25
+        },
+        {
+          "call": "gcd(1, 1)",
+          "value": 1
+        },
+        {
+          "call": "gcd(17, 13)",
+          "value": 1
+        }
+      ],
+      "ensures": 1,
+      "graph_sha256": "sha256:4fabe4a8c4681cd57fcc196f6f7176560611d077672d832ea689d34e3b2b9826",
+      "kodo_solution_sha256": "sha256:e159c3b6b5ce6cfd02f3666cd6e4f5bdc160f7485e41659e21923176d61e9db9",
+      "prompt_calls": 2,
+      "requires": 1,
+      "source_sha256": "sha256:a30ea0c1a756835804b55a7ee52e7e2122ac4438f461155ccfa91f16df3fb5de",
+      "task_sha256": "sha256:413158f3accf4252a14762391dc0c41ae6daac2a547076d25e1908867d50030b"
+    },
+    {
+      "case": "v009",
+      "checked_calls": [
+        {
+          "call": "power(2, 10)",
+          "value": 1024
+        },
+        {
+          "call": "power(3, 4)",
+          "value": 81
+        },
+        {
+          "call": "power(0, 0)",
+          "value": 1
+        },
+        {
+          "call": "power(10, 18)",
+          "value": 1000000000000000000
+        }
+      ],
+      "ensures": 1,
+      "graph_sha256": "sha256:ee82b373715d86b3cd714fec2574562e5630b22acfd2c56e6b16f2cdfd9cbb29",
+      "kodo_solution_sha256": "sha256:1e94d57039474fca49e8225a4bdccf1f53eb89d13e438a17fcbcead2ab9a465f",
+      "prompt_calls": 2,
+      "requires": 1,
+      "source_sha256": "sha256:85641f938085993258c9b4c3f46eaa76e2199b738a9f0bd0eab710cd8d64b27f",
+      "task_sha256": "sha256:4a1eaa71c58c11b492bd9b73f8f44d9d91a89dcff90df5c2b4c3a096d1d31112"
+    },
+    {
+      "case": "v010",
+      "checked_calls": [
+        {
+          "call": "isqrt(0)",
+          "value": 0
+        },
+        {
+          "call": "isqrt(9)",
+          "value": 3
+        },
+        {
+          "call": "isqrt(144)",
+          "value": 12
+        },
+        {
+          "call": "isqrt(1)",
+          "value": 1
+        },
+        {
+          "call": "isqrt(2)",
+          "value": 1
+        },
+        {
+          "call": "isqrt(15)",
+          "value": 3
+        },
+        {
+          "call": "isqrt(1000000)",
+          "value": 1000
+        }
+      ],
+      "ensures": 1,
+      "graph_sha256": "sha256:f7406f887269ea8d3fc5abd4ca42c67bfe359a72086a39045193c927c18dfd6b",
+      "kodo_solution_sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2",
+      "prompt_calls": 3,
+      "requires": 1,
+      "source_sha256": "sha256:956b543515a99b08efd465ae0fd64d72de2f3d2227f6c11b5ec25f54fe0f646c",
+      "task_sha256": "sha256:20362299a9496b565951b8ae93b7b60d2c3d4ffe7b6ac7b74518637050bbbaa6"
+    }
+  ],
+  "cases_sha256": "sha256:31e1a9947590511a06f0f4881448db1fb85dea66c41c079a538f67993012a173",
+  "compiler_sha256": "sha256:5ed34659c99c73b50e72635e94743867ba6cf193d4c6cdff1ffbab54d30422c5",
+  "kodo_commit": "a39961b478b0b7999ef19307e6844f2fc1f9c81a",
+  "schema": "semaprax.kodo-vericoding-check.v1"
+}

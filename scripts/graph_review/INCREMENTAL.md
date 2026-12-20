@@ -30,7 +30,15 @@ binds the source, compiler, graph, revision and proof tools. The session
 checks the baseline and tool identities before and after each request and
 rechecks the candidate bytes. A refutation must still reproduce through the
 interpreter and a fresh trace caller, including a separate graph check.
-Contract comparison and the proof delta run for every edit.
+Each edit recomputes the module verdict and proof delta. A separate cache
+holds up to 128 compatible contract rows and 1 MiB of serialized keys and
+values. It hashes both checked nodes excluding only their bodies, the
+persistent identity, uniqueness mode, work limits and incoming valuation
+budget position. A hit restores the exact ending budget position. A caller
+cannot free budget by reusing the first rows. Module metadata drift bypasses
+this cache. Breaking, inconclusive, added and removed rows are recomputed.
+Both caches live inside the same tool-pinned session and commit together.
+A contract hit never decides whether a changed body proves.
 
 Only a persistent, pure, call-free function with a proved row and every
 obligation proved can enter the cache. Its key hashes the stable ID and
@@ -43,7 +51,7 @@ the module context invalidate reuse even for an unchanged function.
 Missing guarantees, solver uncertainty, unsupported bodies and refutations
 are checked again. A whole baseline snapshot is retained only when proved.
 
-The cache holds at most 128 entries and 1 MiB of serialized keys and rows,
+The function proof cache holds at most 128 entries and 1 MiB of serialized keys and rows,
 excluding Python container overhead. It evicts the least recently used entry
 first and skips oversized rows. It retains no solver state. Failed requests
 discard pending updates. Closing the session discards the cache. There is no
@@ -55,6 +63,7 @@ requests, including responses with a review or refutation decision.
 
 | Field | Meaning |
 | --- | --- |
+| `contract_hits`, `contract_bytes` | Compatible comparisons reused and retained serialized size |
 | `graphs` | Fresh body snapshots, excluding extra trace caller graphs |
 | `proofs` | Calls to the scalar function prover, including unsupported functions |
 | `hits` | Function proofs reused from this session |

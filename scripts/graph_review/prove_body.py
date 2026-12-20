@@ -118,11 +118,14 @@ class _ProofCache:
     """One session's completed, independent scalar proofs. No receipt import."""
 
     def __init__(self):
+        self.contracts = against._RowCache()
         self._rows = OrderedDict()
         self.bytes = self.graphs = self.proofs = self.hits = self.evictions = 0
 
     def stats(self):
         return dict(
+            contract_hits=self.contracts.hits,
+            contract_bytes=self.contracts.bytes,
             graphs=self.graphs,
             proofs=self.proofs,
             hits=self.hits,

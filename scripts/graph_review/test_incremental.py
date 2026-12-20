@@ -184,6 +184,22 @@ class LiveIncremental(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "stale receipt"):
             self.preview(self.old, prior=prior)
 
+    def test_comparison_hits_cannot_mask_failed_body_or_stale_replay(self):
+        self.preview(self.old)
+        stats = self.session.stats
+        broken = self.fixtures["wrong_body"]
+        with self.assertRaisesRegex(ValueError, "response limit"):
+            self.preview(broken, max_bytes=1)
+        self.assertEqual(self.session.stats, stats)
+        code, raw = self.preview(broken)
+        self.assertEqual(code, 3)
+        self.assertEqual(raw, review.encode(self.cold(broken)))
+        self.assertGreater(self.session.stats["contract_hits"], stats["contract_hits"])
+        stats = self.session.stats
+        with self.assertRaisesRegex(ValueError, "stale receipt"):
+            self.preview(self.old, prior=raw)
+        self.assertEqual(self.session.stats, stats)
+
     def test_callers_always_rechecked(self):
         new = self.old.replace(b"    0\n", b"    score(0)\n")
         report = self.assert_matches(new, 1)

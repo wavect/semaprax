@@ -141,7 +141,13 @@ class Session:
                     if baseline is None:
                         baseline = self._snapshot(self.before, self.source, pending)
                     edit = self._snapshot(path, candidate, pending)
-                    report = preview.compare(self.profile, self.ids, baseline, edit)
+                    report = preview.compare(
+                        self.profile,
+                        self.ids,
+                        baseline,
+                        edit,
+                        contracts=pending.contracts if pending is not None else None,
+                    )
                 require(
                     review.read(path, review.MAX_SOURCE) == candidate, "candidate drift"
                 )

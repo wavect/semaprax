@@ -1,6 +1,8 @@
 """Read-only contract review of two complete checked module snapshots."""
 
 import argparse
+from collections import OrderedDict
+import json
 import hashlib
 from pathlib import Path
 import subprocess
@@ -186,14 +188,66 @@ def verdict(breaks, incomplete):
     return "breaking" if breaks else "inconclusive" if incomplete else "compatible"
 
 
-def compare(old, new, other_changed, unique):
+class _RowCache:
+    """Private to one tool-pinned session. Never import rows from receipts."""
+
+    LIMIT = 1 << 20
+    COUNT = 128
+
+    def __init__(self):
+        self.rows = OrderedDict()
+        self.bytes = self.hits = 0
+
+    def evaluate(self, identity, old, new, unique, budget):
+        if old is None or new is None:
+            return row(identity, old, new, unique, budget)
+
+        # Contract and signature assessment reads no implementation body.
+        # Keep *every* other field, including expression and binder IDs.
+        inputs = [{k: v for k, v in node.items() if k != "body"} for node in (old, new)]
+        start = budget.used
+        key = review.digest(
+            review.encode(
+                [
+                    identity,
+                    inputs,
+                    unique,
+                    start,
+                    MAX_WORK,
+                    strength.MAX_WORK,
+                    order.MAX_STEPS,
+                ]
+            )
+        ).encode("ascii")
+        if key in self.rows:
+            self.hits += 1
+            self.rows.move_to_end(key)
+            end, item = json.loads(self.rows[key])
+            budget.used = end
+            return item
+
+        item = row(identity, old, new, unique, budget)
+        if item["status"] == "compatible":
+            wire = review.encode([budget.used, item])
+            size = len(key) + len(wire)
+            if size <= self.LIMIT:
+                while len(self.rows) >= self.COUNT or self.bytes + size > self.LIMIT:
+                    k, v = self.rows.popitem(last=False)
+                    self.bytes -= len(k) + len(v)
+                self.bytes += size
+                self.rows[key] = wire
+        return item
+
+
+def compare(old, new, other_changed, unique, *, cache=None):
+    evaluate = row if cache is None or other_changed else cache.evaluate
     ids = sorted(set(old) | set(new))
     order.require(0 < len(ids) <= MAX_IDS, "module function limit")
     budget = Budget()
     rows = []
     remaining = review.MAX_REPORT
     for identity in ids:
-        item = row(identity, old.get(identity), new.get(identity), unique, budget)
+        item = evaluate(identity, old.get(identity), new.get(identity), unique, budget)
         remaining -= len(review.encode(item))
         order.require(remaining >= 0, "report limit")
         rows.append(item)

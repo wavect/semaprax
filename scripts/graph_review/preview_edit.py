@@ -102,7 +102,7 @@ def generate(compiler, before, after, profile):
     return report
 
 
-def compare(profile, ids, before, after):
+def compare(profile, ids, before, after, *, contracts=None):
     old, left, base = before
     new, right, edit = after
     delta = proof_delta.compare(profile, old, left, new, right)
@@ -110,7 +110,7 @@ def compare(profile, ids, before, after):
     if profile == "body":
         _, a, x = base
         _, b, y = edit
-        relation = against.compare(a, b, x != y, False)
+        relation = against.compare(a, b, x != y, False, cache=contracts)
     return dict(
         schema="semaprax.edit-preview.v1",
         authority="none",

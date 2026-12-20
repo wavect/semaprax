@@ -151,18 +151,24 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         .map_err(|_| 1u8)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Inventory {
+    Outline,
+    Symbols,
+}
+
 /// A null projection represents an unsupported source in the multiplexed
 /// editor session. The source binding is identical to the one-shot route.
-pub(crate) fn session_outline(source: &str) -> serde_json::Value {
+pub(crate) fn session_inventory(source: &str, operation: Inventory) -> serde_json::Value {
     let digest = format!(
         "sha256:{:x}",
         semaprax::digest_hex::LowerHex(Sha256::digest(source.as_bytes()))
     );
-    envelope(
-        "outline",
-        &digest,
-        outline::project(source).unwrap_or(serde_json::Value::Null),
-    )
+    let (name, projection) = match operation {
+        Inventory::Outline => ("outline", outline::project(source)),
+        Inventory::Symbols => ("symbols", semaprax::editor_sites::symbols(source, None)),
+    };
+    envelope(name, &digest, projection.unwrap_or(serde_json::Value::Null))
 }
 
 fn envelope(operation: &str, hash: &str, projection: serde_json::Value) -> serde_json::Value {

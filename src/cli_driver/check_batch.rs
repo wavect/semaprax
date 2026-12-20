@@ -1,4 +1,5 @@
 //! Independent in-memory standalone checks sharing only process initialization.
+use super::cli::editor_buffer::{session_inventory, Inventory};
 use semaprax::diagnostic::Severity;
 use semaprax::{graph, hir, parse};
 use sha2::{Digest, Sha256};
@@ -370,6 +371,12 @@ fn reject(message: &str) -> u8 {
     2
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SymbolsRequest {
+    symbols: String,
+}
+
 pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let editor =
         matches!(args, [flag, mode] if flag == "--session-json" && mode == "--editor-json");
@@ -439,12 +446,22 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         if request.len() > REQUEST {
             return Err(invalid());
         }
-        let outline = editor && request.trim_ascii_start().starts_with(b"\"");
-        let sources: Vec<String> = if outline {
-            vec![serde_json::from_slice(&request).map_err(|_| invalid())?]
-        } else {
-            serde_json::from_slice(&request).map_err(|_| invalid())?
-        };
+        let (inventory, sources): (Option<Inventory>, Vec<String>) =
+            match (editor, request.trim_ascii_start().first()) {
+                (true, Some(b'"')) => (
+                    Some(Inventory::Outline),
+                    vec![serde_json::from_slice(&request).map_err(|_| invalid())?],
+                ),
+                (true, Some(b'{')) => {
+                    let frame: SymbolsRequest =
+                        serde_json::from_slice(&request).map_err(|_| invalid())?;
+                    (Some(Inventory::Symbols), vec![frame.symbols])
+                }
+                _ => (
+                    None,
+                    serde_json::from_slice(&request).map_err(|_| invalid())?,
+                ),
+            };
         if !(1..=ITEMS).contains(&sources.len()) || sources.iter().any(|s| s.len() > SOURCE) {
             return Err(invalid());
         }
@@ -452,11 +469,11 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
             return Err(reject("session source count exceeded"));
         }
         items_left -= sources.len();
-        let (response, rejected) = if outline {
-            let value = super::cli::editor_buffer::session_outline(&sources[0]);
+        let (response, rejected) = if let Some(op) = inventory {
+            let value = session_inventory(&sources[0], op);
             let mut out = Response::default();
             writeln!(out, "{value}")
-                .map_err(|_| reject("editor outline response exceeds limit"))?;
+                .map_err(|_| reject("editor inventory response exceeds limit"))?;
             (out, false)
         } else {
             render(&sources, verdict.then_some(request.as_slice())).map_err(|_| {

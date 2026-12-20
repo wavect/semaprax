@@ -221,17 +221,23 @@ error handling. No timer changes compiler acceptance.
 
 ### Standalone editor requests
 
-`semaprax check --session-json --editor-json` explicitly opts into two
-frame shapes. A JSON array keeps the exact `--verdict-json` response and
-aggregate exit rules. A JSON string requests a fresh
-[declaration outline](EDITOR-CALL-SITES-V1.md) of the decoded source.
-It counts as one frame and one source under the same budgets. Its reply
-equals `editor-buffer outline` on the same UTF-8 bytes when admitted.
-An unsupported or invalid source instead returns the source-bound outline
-envelope with `projection` set to JSON null. This read-only request does
-not contribute a diagnostic exit status. Protocol and budget failures
-still stop the session with exit 2. A string frame remains invalid in
-the original session modes. No request observes another frame's AST.
+`semaprax check --session-json --editor-json` explicitly opts into three
+frame shapes. A JSON array retains the exact `--verdict-json` response and
+aggregate exit rules. Each of the other two forms counts as one frame and
+one source under the same budgets.
+
+| JSON input | Reply on admitted UTF-8 bytes |
+| --- | --- |
+| A source string | `editor-buffer outline` |
+| An object with only `symbols` holding a source string | `editor-buffer symbols` |
+
+Both [inventories](EDITOR-CALL-SITES-V1.md) are computed afresh.
+An unsupported or invalid source returns the operation's source-bound
+envelope with `projection` set to JSON null. Inventory requests do not
+contribute a diagnostic exit status. Protocol and budget failures still
+stop the session with exit 2. Duplicate and unknown keys, non-string
+`symbols` values, extra flags, and string or object requests in the original
+session modes are invalid. No frame observes another frame's AST.
 
 ## Interactive byte edits
 

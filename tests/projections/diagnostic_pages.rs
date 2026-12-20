@@ -1136,3 +1136,59 @@ fn check_batch_session_editor_interleaves_exact_verdicts_and_isolated_outlines()
         assert!(out.stdout.is_empty());
     }
 }
+
+#[test]
+fn check_batch_session_editor_symbols_match_one_shot_and_recover() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let flags = ["--session-json", "--editor-json"];
+    let source = r#"module probe;
+// score(7) is in a comment 🌱
+@id("one") fn score(x:i64)->i64 {x}
+@id("root") fn main()->i64 {score(score(1))}
+"#;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .args(["editor-buffer", "symbols"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(source.as_bytes())
+        .unwrap();
+    let expected = child.wait_with_output().unwrap();
+    assert!(expected.status.success());
+    let request = serde_json::json!({"symbols":source}).to_string();
+    let invalid = serde_json::json!({"symbols":"module ?"});
+    let input = format!("{request}\n{invalid}\n{request}\n");
+    let run = check_input(&flags, input.as_bytes());
+    assert!(run.status.success(), "{run:?}");
+    let rows: Vec<_> = run.stdout.split_inclusive(|&byte| byte == b'\n').collect();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0], expected.stdout);
+    assert_eq!(rows[2], expected.stdout);
+    let rejected: Value = serde_json::from_slice(rows[1]).unwrap();
+    assert_eq!(rejected["operation"], "symbols");
+    assert!(rejected.get("projection").unwrap().is_null());
+    for bad in [
+        r#"{"symbols":null}"#,
+        r#"{"symbols":"" ,"extra":0}"#,
+        r#"{"symbols":"","symbols":"ignored"}"#,
+        r#"{"outline":""}"#,
+    ] {
+        let run = check_input(&flags, format!("{request}\n{bad}\n").as_bytes());
+        assert_eq!(run.status.code(), Some(2));
+        assert_eq!(run.stdout, expected.stdout);
+    }
+    for args in [
+        &["--session-json"][..],
+        &["--session-json", "--verdict-json"][..],
+    ] {
+        let run = check_input(args, input.as_bytes());
+        assert_eq!(run.status.code(), Some(2));
+        assert!(run.stdout.is_empty());
+    }
+}

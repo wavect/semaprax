@@ -485,7 +485,7 @@ fn run() -> bool uses { process.args.read, process.stderr.write, process.stdout.
                 max_stdout_bytes: Some(limit),
                 max_stderr_bytes: Some(4),
                 max_total_bytes: Some(8),
-                ..base.clone()
+                ..base
             },
         )
         .unwrap();
@@ -532,35 +532,35 @@ fn run() -> bool uses { process.args.read, process.stderr.write, process.stdout.
         (
             HostedPublicationPolicy {
                 allow_stdout: false,
-                ..base.clone()
+                ..base
             },
             Failure::StdoutDenied,
         ),
         (
             HostedPublicationPolicy {
                 allow_stderr: false,
-                ..base.clone()
+                ..base
             },
             Failure::StderrDenied,
         ),
         (
             HostedPublicationPolicy {
                 max_stdout_bytes: Some(2),
-                ..base.clone()
+                ..base
             },
             Failure::StdoutLimit,
         ),
         (
             HostedPublicationPolicy {
                 max_stderr_bytes: Some(2),
-                ..base.clone()
+                ..base
             },
             Failure::StderrLimit,
         ),
         (
             HostedPublicationPolicy {
                 max_total_bytes: Some(5),
-                ..base.clone()
+                ..base
             },
             Failure::TotalLimit,
         ),
@@ -693,6 +693,14 @@ fn budgeted_line_compilation_rejects_impossible_limits_and_missing_entry() {
         }
         assert!(codegen::emit_hir_c_with_line_command_budget(&program, target, &limits).is_err());
         assert!(semaprax::wasm::emit_line_command_budget(&program, target, &limits).is_err());
+        let (_, policy, _) = policy_cases().remove(0);
+        assert!(
+            codegen::emit_hir_c_with_line_command_policy(&program, target, &limits, &policy)
+                .is_err()
+        );
+        assert!(
+            semaprax::wasm::emit_line_command_policy(&program, target, &limits, &policy).is_err()
+        );
     }
     let old = codegen::emit_hir_c_with_line_command_io(&program, "line.run").unwrap();
     assert!(!old.contains("spx_line_charge_v1"));
@@ -777,6 +785,312 @@ fn wasm_budgeted_commands_reset_charge_and_discard_on_repeated_calls() {
         assert!(
             result.status.success(),
             "{limits:?} {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"checked\n");
+    }
+}
+
+// Policy statuses follow ordinary budget statuses in the existing marker.
+fn policy_cases() -> Vec<(
+    semaprax::hosted_interpreter::CommandEffectLimits,
+    semaprax::hosted_interpreter::HostedPublicationPolicy,
+    [u8; 2],
+)> {
+    use semaprax::hosted_interpreter::{CommandEffectLimits, HostedPublicationPolicy};
+    let limits = CommandEffectLimits::default();
+    let allowed = HostedPublicationPolicy {
+        allow_stdout: true,
+        allow_stderr: true,
+        max_stdout_bytes: Some(4),
+        max_stderr_bytes: Some(2),
+        max_total_bytes: Some(6),
+    };
+    let mut cases = vec![
+        (limits.clone(), allowed, [0, 0]),
+        (
+            limits.clone(),
+            HostedPublicationPolicy {
+                max_stdout_bytes: Some(1),
+                max_stderr_bytes: Some(1),
+                max_total_bytes: Some(2),
+                ..allowed
+            },
+            [0, 11],
+        ),
+        (
+            limits.clone(),
+            HostedPublicationPolicy {
+                allow_stdout: false,
+                ..allowed
+            },
+            [9, 9],
+        ),
+        (
+            limits.clone(),
+            HostedPublicationPolicy {
+                allow_stderr: false,
+                ..allowed
+            },
+            [10, 10],
+        ),
+        (
+            limits.clone(),
+            HostedPublicationPolicy {
+                max_stdout_bytes: Some(0),
+                ..allowed
+            },
+            [11, 11],
+        ),
+        (
+            limits.clone(),
+            HostedPublicationPolicy {
+                max_stderr_bytes: Some(0),
+                ..allowed
+            },
+            [12, 12],
+        ),
+        (
+            limits.clone(),
+            HostedPublicationPolicy {
+                max_total_bytes: Some(2),
+                ..allowed
+            },
+            [0, 13],
+        ),
+        (
+            limits.clone(),
+            HostedPublicationPolicy {
+                allow_stdout: false,
+                allow_stderr: false,
+                max_stdout_bytes: Some(0),
+                max_stderr_bytes: Some(0),
+                max_total_bytes: Some(0),
+            },
+            [9, 9],
+        ),
+        (
+            limits.clone(),
+            HostedPublicationPolicy {
+                allow_stdout: true,
+                allow_stderr: false,
+                max_stdout_bytes: Some(0),
+                ..allowed
+            },
+            [10, 10],
+        ),
+        (
+            limits.clone(),
+            HostedPublicationPolicy {
+                max_stdout_bytes: Some(usize::MAX),
+                max_stderr_bytes: Some(usize::MAX),
+                max_total_bytes: Some(usize::MAX),
+                ..allowed
+            },
+            [0, 0],
+        ),
+    ];
+    let mut maximum = limits.clone();
+    maximum.stdout_write.maximum = Some(0);
+    cases.push((
+        maximum,
+        HostedPublicationPolicy {
+            allow_stdout: false,
+            ..allowed
+        },
+        [3, 3],
+    ));
+    let mut minimum = limits;
+    minimum.stdout_write.minimum = 2;
+    cases.push((
+        minimum,
+        HostedPublicationPolicy {
+            allow_stdout: false,
+            ..allowed
+        },
+        [7, 9],
+    ));
+    cases
+}
+
+fn assert_hosted_policy_case(
+    program: &hir::ResolvedProgram,
+    limits: &semaprax::hosted_interpreter::CommandEffectLimits,
+    policy: &semaprax::hosted_interpreter::HostedPublicationPolicy,
+    input: &[u8],
+    code: u8,
+) -> semaprax::hosted_interpreter::HostedPolicyCommandResult {
+    use semaprax::hosted_interpreter::{
+        execute_language_command_with_publication_policy, BudgetFailureKind, CommandEffect,
+        HostedCommandBudget, HostedPublicationFailure as Failure,
+    };
+    let result = execute_language_command_with_publication_policy(
+        program,
+        "line.run",
+        &HostedCommandInput {
+            arguments: vec![],
+            stdin: input.to_vec(),
+        },
+        50_000,
+        HostedCommandBudget {
+            invocation: limits.clone(),
+            ..Default::default()
+        },
+        policy,
+    )
+    .unwrap();
+    let expected = match code {
+        9 => Some(Failure::StdoutDenied),
+        10 => Some(Failure::StderrDenied),
+        11 => Some(Failure::StdoutLimit),
+        12 => Some(Failure::StderrLimit),
+        13 => Some(Failure::TotalLimit),
+        _ => None,
+    };
+    assert_eq!(result.publication_failure, expected);
+    if code == 3 || code == 7 {
+        let failure = result.result.budget.failure.as_ref().unwrap();
+        assert_eq!(failure.effect, CommandEffect::StdoutWrite);
+        assert_eq!(
+            failure.kind,
+            if code == 3 {
+                BudgetFailureKind::Maximum
+            } else {
+                BudgetFailureKind::Minimum
+            }
+        );
+    } else {
+        assert!(result.result.budget.failure.is_none());
+    }
+    if code == 0 {
+        assert!(result.result.completed);
+        assert_eq!(
+            result.result.command.evaluation.outcome,
+            CommandEvaluationOutcome::ReturnedBool(true)
+        );
+        assert_eq!(
+            result.result.command.stdout,
+            if input.len() == 1 {
+                input.to_vec()
+            } else {
+                input.repeat(2)
+            }
+        );
+        assert_eq!(result.result.command.stderr, input);
+    } else {
+        assert!(!result.result.completed);
+        assert!(result.result.command.stdout.is_empty());
+        assert!(result.result.command.stderr.is_empty());
+    }
+    result
+}
+
+#[test]
+fn native_policy_transcripts_match_hosted_at_o0_and_o2() {
+    if !crate::backend_tools::command_available("clang") {
+        return;
+    }
+    let program = resolved(BUDGET_SOURCE);
+    for (limits, policy, codes) in policy_cases() {
+        let c =
+            codegen::emit_hir_c_with_line_command_policy(&program, "line.run", &limits, &policy)
+                .unwrap();
+        for opt in ["-O0", "-O2"] {
+            let binary = crate::backend::Binary::program("line_policy", &c, Some(opt));
+            for (input, code) in [b"x".as_slice(), b"yz"].into_iter().zip(codes) {
+                let hosted = assert_hosted_policy_case(&program, &limits, &policy, input, code);
+                let (out, written) = piped_command::run(&mut binary.command(), input);
+                written.unwrap();
+                assert_eq!(
+                    out.status.code(),
+                    Some(if code == 0 { 0 } else { 2 }),
+                    "{opt} {limits:?} {policy:?}"
+                );
+                assert_eq!(out.stdout, hosted.result.command.stdout);
+                if code == 0 {
+                    assert_eq!(out.stderr, hosted.result.command.stderr);
+                } else {
+                    assert_eq!(out.stderr, b"SEMAPRAX language command failed\n");
+                }
+            }
+        }
+    }
+}
+
+// The process adapter intentionally translates every failure to exit 2.
+// Its documented runner hook lets the test inspect the actual semantic result
+// before forwarding it to the unmodified adapter.
+#[test]
+fn native_policy_semantic_status_precedes_the_generic_exit_code() {
+    if !crate::backend_tools::command_available("clang") {
+        return;
+    }
+    let program = resolved(BUDGET_SOURCE);
+    for (limits, policy, [short, long]) in policy_cases() {
+        let c =
+            codegen::emit_hir_c_with_line_command_policy(&program, "line.run", &limits, &policy)
+                .unwrap();
+        let marker = "#ifndef SPX_LANGUAGE_COMMAND_RUN_V1";
+        assert_eq!(c.matches(marker).count(), 1);
+        let hook = format!(
+            r#"
+static int observe_policy(const struct spx_language_command_input_v1 *input,
+                          struct spx_language_command_result_v1 *result) {{
+    int ok = spx_language_command_run_v1(input, result);
+    uint32_t expected = input->stdin_snapshot.len == 1 ? {short}U : {long}U;
+    if (!ok || result->status_code != expected ||
+        result->semantic_success != (expected == 0)) abort();
+    if (expected && (result->stdout_length || result->stderr_length ||
+        memcmp(result->status_domain, "semaprax.command-budget.v1",
+               sizeof("semaprax.command-budget.v1")) != 0)) abort();
+    return ok;
+}}
+#define SPX_LANGUAGE_COMMAND_RUN_V1 observe_policy
+"#
+        );
+        let observed = c.replacen(marker, &(hook + marker), 1);
+        let binary = crate::backend::Binary::program("policy_status", &observed, Some("-O0"));
+        for (input, code) in [b"x".as_slice(), b"yz"].into_iter().zip([short, long]) {
+            let (out, written) = piped_command::run(&mut binary.command(), input);
+            written.unwrap();
+            assert_eq!(
+                out.status.code(),
+                Some(if code == 0 { 0 } else { 2 }),
+                "{policy:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn wasm_policy_transcripts_match_hosted_and_recover_on_repeated_calls() {
+    if !crate::backend_tools::command_available("node") {
+        return;
+    }
+    let program = resolved(BUDGET_SOURCE);
+    let root = crate::temp_dir::TempDir::new("line-policy");
+    let path = root.path().join("app.wasm");
+    for (limits, policy, codes) in policy_cases() {
+        for (input, code) in [b"x".as_slice(), b"yz"].into_iter().zip(codes) {
+            assert_hosted_policy_case(&program, &limits, &policy, input, code);
+        }
+        let wasm = semaprax::wasm::emit_line_command_policy(&program, "line.run", &limits, &policy)
+            .unwrap();
+        std::fs::write(&path, wasm).unwrap();
+        let result = std::process::Command::new("node")
+            .args([
+                "--disable-wasm-trap-handler",
+                "--input-type=module",
+                "-e",
+                include_str!("line_budget.mjs"),
+            ])
+            .arg(&path)
+            .args(codes.map(|n| n.to_string()))
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{limits:?} {policy:?}: {}",
             String::from_utf8_lossy(&result.stderr)
         );
         assert_eq!(result.stdout, b"checked\n");

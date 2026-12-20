@@ -404,6 +404,10 @@ fn emit_hir_c_with_validated_kind(
         process_io::emit_runtime(&mut output, program);
     } else if output_profile == NativeOutputProfile::EnvironmentCommandIo {
         environment_io::emit_runtime(&mut output, program);
+    } else if let NativeOutputProfile::PolicyLine(limits, policy) = output_profile {
+        native_host_output::emit_line_command_runtime(&mut output);
+        native_command_io::emit_budgeted_runtime(&mut output, limits);
+        native_command_io::emit_publication_runtime(&mut output, policy);
     } else if let NativeOutputProfile::BudgetedLine(limits) = output_profile {
         native_host_output::emit_line_command_runtime(&mut output);
         native_command_io::emit_budgeted_runtime(&mut output, limits);
@@ -557,7 +561,9 @@ fn emit_hir_c_with_validated_kind(
                 crate::codegen::native_stdin_stream::emit_process_adapter(&mut output);
             }
         } else if output_profile.is_language_command() {
-            if matches!(output_profile, NativeOutputProfile::BudgetedLine(_)) {
+            if matches!(output_profile, NativeOutputProfile::PolicyLine(..)) {
+                native_command_io::emit_publication_runner(&mut output, symbol);
+            } else if matches!(output_profile, NativeOutputProfile::BudgetedLine(_)) {
                 native_command_io::emit_budgeted_runner(&mut output, symbol);
             } else {
                 native_command_io::emit_runner(&mut output, symbol);

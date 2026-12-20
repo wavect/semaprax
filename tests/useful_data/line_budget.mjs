@@ -41,11 +41,13 @@ const env = {
 };
 const { instance: { exports } } = await WebAssembly.instantiate(fs.readFileSync(file), { env });
 const run = exports['spx_data_' + Buffer.from('line.run').toString('hex')];
+// Reuse one instance across successes and refusals to detect leaked state.
 for (const index of [0, 1, 0, 1]) {
   held = false;
   argsCalls = reads = 0;
   input = inputs[index];
   const code = Number(codes[index]);
+  assert.ok(Number.isInteger(code) && code >= 0 && code <= 13);
   const result = run();
   assert.equal(exports.__spx_command_budget_status_v1.value, code);
   assert.equal(exports.__spx_data_status_v1.value, code ? -1 : 0);

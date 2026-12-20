@@ -16,7 +16,10 @@ use super::super::{backend_error, CEmitter, COutput, CValue, NativeOutputProfile
 // `mod native_emit`; it must never fall back to `std::format!` here.
 impl<'a, O: COutput> CEmitter<'a, O> {
     pub(super) fn emit_line_charge(&mut self, index: u8) -> Result<(), Diagnostic> {
-        if matches!(self.output_profile, NativeOutputProfile::BudgetedLine(_)) {
+        if matches!(
+            self.output_profile,
+            NativeOutputProfile::BudgetedLine(_) | NativeOutputProfile::PolicyLine(..)
+        ) {
             self.line(&format!(
                 "spx_status = spx_line_charge_v1(spx_ctx, UINT32_C({index}));"
             ));

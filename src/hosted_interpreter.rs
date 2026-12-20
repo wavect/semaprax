@@ -99,7 +99,7 @@ pub struct HostedBudgetedCommandResult {
 
 /// Explicit release rules for settled hosted transcripts. Limits count bytes,
 /// and are checked at settlement, not while the interpreter stages output.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HostedPublicationPolicy {
     pub allow_stdout: bool,
     pub allow_stderr: bool,

@@ -1045,6 +1045,27 @@ pub fn emit_line_command_budget(
     aggregate::emit_language_command_io(program, &plan)
 }
 
+/// Emit a budgeted Line v1 command with settlement-time transcript rules.
+/// The host must check both command and budget status before exposing output.
+pub fn emit_line_command_policy(
+    program: &ResolvedProgram,
+    command_id: &str,
+    limits: &crate::hosted_interpreter::CommandEffectLimits,
+    policy: &crate::hosted_interpreter::HostedPublicationPolicy,
+) -> Result<Vec<u8>, Diagnostic> {
+    crate::string_ops::refuse_collections_for_wasm(program)?;
+    let mut plan = command_io::prepare(program, command_id, CommandOperationProfile::LineV1)?;
+    if !limits.valid() {
+        return Err(Diagnostic::io(
+            "SPX-W114",
+            "line command minimum exceeds maximum",
+        ));
+    }
+    plan.limits = Some(limits.as_array());
+    plan.publication_policy = Some(*policy);
+    aggregate::emit_language_command_io(program, &plan)
+}
+
 pub use network_io::emit_language_network_io_v1;
 fn emit_resolved_module_internal(
     program: &ResolvedProgram,

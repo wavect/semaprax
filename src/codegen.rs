@@ -34,6 +34,7 @@ mod native_cleanup;
 mod native_cleanup_emit;
 mod native_command;
 mod native_command_io;
+pub use native_command_io::emit_hir_c_with_line_command_policy;
 #[cfg(test)]
 mod native_conformance;
 #[cfg(test)]

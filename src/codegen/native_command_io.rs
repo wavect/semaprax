@@ -300,6 +300,56 @@ static spx_status_token spx_line_minimum_v1(struct spx_context *ctx) {
 "#);
 }
 
+/// Emit a budgeted line command with explicit post-settlement release rules.
+pub fn emit_hir_c_with_line_command_policy(
+    program: &crate::hir::ResolvedProgram,
+    command_id: &str,
+    limits: &crate::hosted_interpreter::CommandEffectLimits,
+    policy: &crate::hosted_interpreter::HostedPublicationPolicy,
+) -> Result<String, crate::diagnostic::Diagnostic> {
+    if !limits.valid() {
+        return Err(super::backend_error("line command minimum exceeds maximum"));
+    }
+    super::emit_line_profile(
+        program,
+        command_id,
+        super::NativeOutputProfile::PolicyLine(limits.as_array(), *policy),
+    )
+}
+
+pub(super) fn emit_publication_runtime(
+    output: &mut impl COutput,
+    policy: crate::hosted_interpreter::HostedPublicationPolicy,
+) {
+    output.push_str("static spx_status_token spx_line_publication_v1(struct spx_context *ctx) {\n    struct spx_language_command_state_v1 *state = spx_command_state_v1(ctx);\n    (void)state;\n");
+    if !policy.allow_stdout {
+        output.push_str("    if (state->output.stdout_length != UINT64_C(0)) return spx_line_denied_v1(ctx, UINT32_C(9));\n");
+    }
+    if !policy.allow_stderr {
+        output.push_str("    if (state->output.stderr_length != UINT64_C(0)) return spx_line_denied_v1(ctx, UINT32_C(10));\n");
+    }
+    if let Some(max) = policy
+        .max_stdout_bytes
+        .filter(|max| (*max as u128) < u64::MAX as u128)
+    {
+        writeln!(output, "    if (state->output.stdout_length > UINT64_C({max})) return spx_line_denied_v1(ctx, UINT32_C(11));").expect("publication limit");
+    }
+    if let Some(max) = policy
+        .max_stderr_bytes
+        .filter(|max| (*max as u128) < u64::MAX as u128)
+    {
+        writeln!(output, "    if (state->output.stderr_length > UINT64_C({max})) return spx_line_denied_v1(ctx, UINT32_C(12));").expect("publication limit");
+    }
+    if let Some(max) = policy.max_total_bytes {
+        if (max as u128) >= u64::MAX as u128 {
+            output.push_str("    if (state->output.stderr_length > UINT64_MAX - state->output.stdout_length) return spx_line_denied_v1(ctx, UINT32_C(13));\n");
+        } else {
+            writeln!(output, "    if (state->output.stdout_length > UINT64_C({max}) || state->output.stderr_length > UINT64_C({max}) - state->output.stdout_length) return spx_line_denied_v1(ctx, UINT32_C(13));").expect("publication limit");
+        }
+    }
+    output.push_str("    return SPX_STATUS_SUCCESS;\n}\n\n");
+}
+
 fn emit_line_table(output: &mut impl COutput) {
     output.push_str(
         r#"static __attribute__((unused)) void spx_line_command_input_table_v1(void) {
@@ -314,11 +364,15 @@ fn emit_line_table(output: &mut impl COutput) {
 
 // Keep the ordinary entry point shared with the historical receiving oracle.
 pub(super) fn emit_runner(output: &mut impl COutput, command_symbol: &str) {
-    emit_runner_with_policy(output, command_symbol, false);
+    emit_runner_with_policy(output, command_symbol, false, false);
 }
 
 pub(super) fn emit_budgeted_runner(output: &mut impl COutput, command_symbol: &str) {
-    emit_runner_with_policy(output, command_symbol, true);
+    emit_runner_with_policy(output, command_symbol, true, false);
+}
+
+pub(super) fn emit_publication_runner(output: &mut impl COutput, command_symbol: &str) {
+    emit_runner_with_policy(output, command_symbol, true, true);
 }
 
 #[test]
@@ -333,8 +387,15 @@ fn command_runner_budget_is_opt_in() {
     assert_eq!(limited.replacen(minimum, "", 1), ordinary);
 }
 
-fn emit_runner_with_policy(output: &mut impl COutput, command_symbol: &str, budgeted: bool) {
-    let settle = if budgeted {
+fn emit_runner_with_policy(
+    output: &mut impl COutput,
+    command_symbol: &str,
+    budgeted: bool,
+    publication: bool,
+) {
+    let settle = if publication {
+        "\n    if (status == SPX_STATUS_SUCCESS) status = spx_line_minimum_v1(&spx_ctx);\n    if (status == SPX_STATUS_SUCCESS) status = spx_line_publication_v1(&spx_ctx);"
+    } else if budgeted {
         "\n    if (status == SPX_STATUS_SUCCESS) status = spx_line_minimum_v1(&spx_ctx);"
     } else {
         ""

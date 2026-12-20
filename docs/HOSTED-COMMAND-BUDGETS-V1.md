@@ -76,20 +76,18 @@ interpreter observations. They do not establish native or Wasm parity.
 
 The opt-in `execute_language_command_with_publication_policy` accepts the
 ordinary hosted budget and an explicit `HostedPublicationPolicy`. Each output
-channel can be denied independently; optional per-channel and combined byte
+channel can be denied independently. Optional per-channel and combined byte
 ceilings bound the staged transcripts eligible for release. Empty denied
 channels are allowed. Equality with a ceiling succeeds. Both `true` and `false`
 are normal returns. A denial clears both transcripts, marks the command
 incomplete, and returns a content-free `HostedPublicationFailure`. Checks
-are ordered stdout denial, stderr denial, stdout limit, stderr limit, combined
-limit and checked-sum overflow. An earlier command or budget failure takes
+are ordered stdout denial, stderr denial, stdout limit and stderr limit.
+The checked sum must then fit the combined ceiling. An earlier command or budget failure takes
 precedence. The policy runs after evaluation and budget minima, so it does not
-limit staging memory or execution work. It classifies channels, not content or
-information flow, and provides no secret-detection guarantee. Existing APIs,
-compiled routes and default CLI behavior remain unchanged.
-
-The authored focused regression selector is `hosted_publication_policy_` in
-the existing useful-data harness; execution remains to be verified.
+limit staging memory or execution work. It classifies channels. It cannot
+identify secrets or track information flow. Default CLI behavior stays
+unchanged. The focused `hosted_publication_policy_` regression covers both
+Boolean outcomes, an empty argument and the UTF-8 length of a four-byte scalar.
 
 ## Compiled invocation limits
 
@@ -132,3 +130,39 @@ behavior. The native test checks staged output against the hosted API at
 `-O0` and `-O2`. Node invokes each Wasm instance four times and checks
 provider counts, result, failure markers, release of owned input and cleared
 memory on failure. Both Clang and Node are needed to reproduce these runs.
+
+## Compiled publication policy
+
+Pass an additional `&HostedPublicationPolicy` after `&CommandEffectLimits` to
+`codegen::emit_hir_c_with_line_command_policy` or
+`wasm::emit_line_command_policy`. Both encode the explicit policy into the
+artifact. The existing `_budget` routes continue to select operation limits
+alone. The new routes validate the same entry and limits and retain the same
+failure channel, including diagnostic codes 1–8 above.
+
+Publication runs after ordinary success and the minimum checks. The first
+applicable rule wins. Any denial withholds **both** channels. The host can
+distinguish the following reasons.
+
+| Code | Hosted failure | When it applies |
+| ---: | --- | --- |
+| 9 | `StdoutDenied` | Nonempty stdout on a denied channel |
+| 10 | `StderrDenied` | Nonempty stderr on a denied channel |
+| 11 | `StdoutLimit` | Stdout bytes exceed the selected maximum |
+| 12 | `StderrLimit` | Stderr bytes exceed the selected maximum |
+| 13 | `TotalLimit` | Combined bytes exceed the selected maximum |
+
+The existing staging bounds keep the combined size representable. C guards
+the subtraction for the remaining capacity. Core Wasm widens both lengths
+before adding them and compares unsigned values. The native semantic result
+retains the domain and code. Its process adapter exposes only the generic
+failure message and exit 2. A Wasm denial sets the marker and discards the
+staged byte regions. Read status before consuming either length. The
+non-reentrant host is trusted throughout the invocation. A host that reads
+its own linear memory during execution could see intermediate data.
+
+The `line_command_io_native::` integration tests exercise 12 publication
+policies on two inputs, including earlier operation failures and maximum
+unsigned ceilings. They check the ordinary Clang adapter at `-O0` and `-O2`,
+inspect the semantic status through its runner hook, and invoke each Node
+instance four times. No extra capability is granted by a successful release.

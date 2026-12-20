@@ -20,6 +20,7 @@ pub(super) struct CommandPlan {
     operation_profile: crate::command_io_ops::CommandOperationProfile,
     http_post: bool,
     pub(super) limits: Option<super::aggregate::command_budget::Limits>,
+    pub(super) publication_policy: Option<crate::hosted_interpreter::HostedPublicationPolicy>,
 }
 
 pub(super) fn prepare(
@@ -75,6 +76,7 @@ pub(super) fn prepare(
     crate::command_io_ops::validate_operation_profile(program, &function.id, operation_profile)?;
     Ok(CommandPlan {
         limits: None,
+        publication_policy: None,
         function_id: function.id.clone(),
         wasm_export: super::data_exports::raw_symbol(command_id),
         operation_profile,
@@ -220,6 +222,9 @@ pub(super) fn emit_wrapper_body(target_index: u32, plan: &CommandPlan) -> Vec<u8
     write_u32(&mut body, STATUS);
     if let Some(limits) = plan.limits {
         super::aggregate::command_budget::finish(&mut body, limits, STATUS);
+    }
+    if let Some(policy) = &plan.publication_policy {
+        super::aggregate::command_budget::finish_publication(&mut body, policy, STATUS);
     }
     if plan.is_process_command() {
         super::process_io::emit_settle(&mut body, STATUS, RESULT);

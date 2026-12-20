@@ -56,6 +56,45 @@ pub(in crate::wasm) fn finish(out: &mut Vec<u8>, limits: Limits, status: u32) {
     }
 }
 
+// Test each rule in interpreter order. Length globals are unsigned i32, so
+// extend before adding or comparing: even usize::MAX remains representable.
+pub(in crate::wasm) fn finish_publication(
+    out: &mut Vec<u8>,
+    policy: &crate::hosted_interpreter::HostedPublicationPolicy,
+    status: u32,
+) {
+    let stdout = super::super::host_output::COMMAND_STDOUT_GLOBALS.staged_length;
+    let stderr = super::super::host_output::COMMAND_STDERR_GLOBALS.staged_length;
+    let rules = [
+        (!policy.allow_stdout).then_some((stdout, None, 0usize, 9)),
+        (!policy.allow_stderr).then_some((stderr, None, 0usize, 10)),
+        policy.max_stdout_bytes.map(|max| (stdout, None, max, 11)),
+        policy.max_stderr_bytes.map(|max| (stderr, None, max, 12)),
+        policy
+            .max_total_bytes
+            .map(|max| (stdout, Some(stderr), max, 13)),
+    ];
+    for (first, second, maximum, marker) in rules.into_iter().flatten() {
+        out.push(0x20);
+        write_u32(out, status);
+        out.extend([0x45, 0x23]); // status == 0; global.get
+        write_u32(out, first);
+        out.push(0xad); // i64.extend_i32_u
+        if let Some(second) = second {
+            out.push(0x23);
+            write_u32(out, second);
+            out.extend([0xad, 0x7c]); // extend and i64.add
+        }
+        out.push(0x42);
+        write_i64(out, maximum as u64 as i64);
+        out.extend([0x56, 0x71, 0x04, 0x40]); // i64.gt_u, and, if
+        set_marker(out, marker);
+        out.extend([0x41, 0x7f, 0x21]); // -1
+        write_u32(out, status);
+        out.push(0x0b);
+    }
+}
+
 impl Emitter<'_> {
     pub(super) fn charge_command(
         &mut self,

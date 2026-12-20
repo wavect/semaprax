@@ -55,11 +55,25 @@ fn brief() -> Result<(), u8> {
     if source.len() > SOURCE {
         return Err(reject("source exceeds 262144 bytes"));
     }
-    let (program, diagnostics) = analyze(&source);
+    let (out, failed) =
+        render_brief(&source).map_err(|_| reject("response exceeds 4194304 bytes"))?;
+    let mut stdout = io::stdout().lock();
+    stdout
+        .write_all(out.0.as_bytes())
+        .and_then(|_| stdout.flush())
+        .map_err(|_| reject("could not write response"))?;
+    if failed {
+        Err(1)
+    } else {
+        Ok(())
+    }
+}
+
+fn render_brief(source: &str) -> Result<(Response, bool), fmt::Error> {
+    let (program, diagnostics) = analyze(source);
     let failed = program.is_none() || diagnostics.iter().any(|d| d.severity.is_error());
     let mut out = Response::default();
-    let limit = |_: fmt::Error| reject("response exceeds 4194304 bytes");
-    write!(out, "[{}", u8::from(failed)).map_err(limit)?;
+    write!(out, "[{}", u8::from(failed))?;
     for item in diagnostics {
         let span = item
             .span
@@ -71,20 +85,10 @@ fn brief() -> Result<(), u8> {
             item.code,
             span,
             semaprax::diagnostic::quote_json(&item.message)
-        )
-        .map_err(limit)?;
+        )?;
     }
-    out.write_str("]\n").map_err(limit)?;
-    let mut stdout = io::stdout().lock();
-    stdout
-        .write_all(out.0.as_bytes())
-        .and_then(|_| stdout.flush())
-        .map_err(|_| reject("could not write response"))?;
-    if failed {
-        Err(1)
-    } else {
-        Ok(())
-    }
+    out.write_str("]\n")?;
+    Ok((out, failed))
 }
 
 fn render(
@@ -146,10 +150,90 @@ fn render(
     Ok((out, failed))
 }
 
+// Each accepted frame advances only this private in-memory source.
+fn edits() -> Result<(), u8> {
+    let mut input = io::stdin().lock();
+    let mut output = io::stdout().lock();
+    let mut source: Option<String> = None;
+    let (mut frames, mut input_left, mut output_left, mut source_left) =
+        (0, SESSION_INPUT, SESSION_OUTPUT, SESSION_INPUT);
+    let mut failed = false;
+    loop {
+        let mut line = Vec::new();
+        let n = input
+            .by_ref()
+            .take((REQUEST + 2).min(input_left + 1) as u64)
+            .read_until(b'\n', &mut line)
+            .map_err(|_| reject("invalid edit frame"))?;
+        if n == 0 && frames != 0 {
+            break;
+        }
+        if frames == SESSION_FRAMES || n > input_left {
+            return Err(reject("session input or frame limit exceeded"));
+        }
+        input_left -= n;
+        if line.pop() != Some(b'\n') || line.contains(&b'\r') || line.len() > REQUEST {
+            return Err(reject("edits require bounded LF-terminated JSON lines"));
+        }
+        let next = if let Some(previous) = &source {
+            let (base, start, end, replacement): (String, usize, usize, String) =
+                serde_json::from_slice(&line).map_err(|_| reject("invalid edit frame"))?;
+            let digest = semaprax::digest_hex::LowerHex(Sha256::digest(previous.as_bytes()));
+            if base != format!("sha256:{digest:x}") {
+                return Err(reject("stale edit source"));
+            }
+            if start > end
+                || end > previous.len()
+                || !previous.is_char_boundary(start)
+                || !previous.is_char_boundary(end)
+            {
+                return Err(reject("invalid edit span"));
+            }
+            let size = previous.len() - (end - start) + replacement.len();
+            if size > SOURCE || size > source_left {
+                return Err(reject("edit source limit exceeded"));
+            }
+            let mut next = String::with_capacity(size);
+            next.push_str(&previous[..start]);
+            next.push_str(&replacement);
+            next.push_str(&previous[end..]);
+            next
+        } else {
+            let (initial,): (String,) =
+                serde_json::from_slice(&line).map_err(|_| reject("invalid initial edit frame"))?;
+            if initial.len() > SOURCE || initial.len() > source_left {
+                return Err(reject("edit source limit exceeded"));
+            }
+            initial
+        };
+        let (response, rejected) =
+            render_brief(&next).map_err(|_| reject("response exceeds 4194304 bytes"))?;
+        if response.0.len() > output_left {
+            return Err(reject("session response limit exceeded"));
+        }
+        output
+            .write_all(response.0.as_bytes())
+            .and_then(|_| output.flush())
+            .map_err(|_| reject("could not write response"))?;
+        source_left -= next.len();
+        output_left -= response.0.len();
+        source = Some(next);
+        failed |= rejected;
+        frames += 1;
+    }
+    if failed {
+        Err(1)
+    } else {
+        Ok(())
+    }
+}
+
 pub(super) fn selected(args: &[String]) -> bool {
     matches!(
         args.first().map(String::as_str),
-        Some("--batch-json" | "--session-json" | "--verdict-json" | "--brief-json")
+        Some(
+            "--batch-json" | "--session-json" | "--verdict-json" | "--brief-json" | "--edits-json"
+        )
     )
 }
 
@@ -161,6 +245,7 @@ fn reject(message: &str) -> u8 {
 pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let (session, verdict) = match args {
         [flag] if flag == "--brief-json" => return brief(),
+        [flag] if flag == "--edits-json" => return edits(),
         [flag] if flag == "--batch-json" => (false, false),
         [flag] if flag == "--verdict-json" => (false, true),
         [flag] if flag == "--session-json" => (true, false),

@@ -214,3 +214,22 @@ protocol budget stops processing with exit 2. Earlier complete responses
 remain visible. The offending frame contributes no output on a protocol
 refusal. A blocked or broken transport needs caller timeouts and normal I/O
 error handling. No timer changes compiler acceptance.
+
+## Interactive byte edits
+
+`semaprax check --edits-json` accepts LF-delimited JSON frames. The first is
+`["source text"]`; each later frame is `["sha256:<lowercase hex>", start,
+end, "replacement"]`, with the digest of the immediately previous raw UTF-8
+source and a half-open byte span on UTF-8 boundaries. The previous source
+advances even after a source diagnostic. Each accepted frame flushes exactly the
+corresponding `--brief-json` reply before the next frame is read; the caller
+retains source and associates replies by order. The digest is an edit precondition,
+not a semantic revision, evidence, approval, or filesystem authority.
+
+The session limits above apply, with one source per frame and an additional
+8 MiB cumulative limit on reconstructed source bytes, including the initial
+source. Each reconstructed source is limited to 256 KiB. Invalid framing,
+stale digests, malformed edits, invalid UTF-8 boundaries, and exhausted limits
+stop with exit 2 without a reply for the offending frame. Earlier replies remain
+visible. On EOF the exit status is the largest accepted frame status; a
+source diagnostic does not end the stream.

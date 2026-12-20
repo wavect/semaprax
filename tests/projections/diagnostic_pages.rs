@@ -806,3 +806,114 @@ fn check_batch_session_output_limit_keeps_only_complete_replies() {
     }
     assert!(stream.fill_buf().unwrap().is_empty());
 }
+
+#[test]
+fn check_edits_flushes_repairs_and_matches_brief() {
+    use sha2::{Digest, Sha256};
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let bad = "module demo;\n// é\n@id(\"app.main\") fn main() -> i64 { missing }\n";
+    let good = bad.replace("missing", "0");
+    let warning =
+        "module demo;\nfn unused() -> i64 { 1 }\n@id(\"app.main\") fn main() -> i64 { 0 }\n";
+    let hash = |s: &str| {
+        format!(
+            "sha256:{:x}",
+            semaprax::digest_hex::LowerHex(Sha256::digest(s.as_bytes()))
+        )
+    };
+    let at = bad.find("missing").unwrap();
+    let frames = [
+        serde_json::json!([bad]),
+        serde_json::json!([hash(bad), at, at + 7, "0"]),
+        serde_json::json!([hash(&good), 0, good.len(), warning]),
+    ];
+    let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .args(["check", "--edits-json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let (send, recv) = mpsc::channel();
+    let stdout = child.stdout.take().unwrap();
+    let reader = std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines() {
+            if send.send(line.unwrap()).is_err() {
+                break;
+            }
+        }
+    });
+    for (frame, source) in frames.iter().zip([bad, good.as_str(), warning]) {
+        writeln!(input, "{frame}").unwrap();
+        let line = recv
+            .recv_timeout(Duration::from_secs(30))
+            .unwrap_or_else(|_| {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("edit response was not flushed")
+            });
+        assert_eq!(
+            format!("{line}\n").as_bytes(),
+            check_input(&["--brief-json"], source.as_bytes()).stdout
+        );
+    }
+    drop(input);
+    assert_eq!(child.wait().unwrap().code(), Some(1));
+    reader.join().unwrap();
+}
+
+#[test]
+fn check_edits_refuses_invalid_frames_and_limits_without_partial_reply() {
+    use sha2::{Digest, Sha256};
+    let source = "module demo; // é\n";
+    let hash = format!(
+        "sha256:{:x}",
+        semaprax::digest_hex::LowerHex(Sha256::digest(source.as_bytes()))
+    );
+    let first = format!("{}\n", serde_json::json!([source]));
+    let baseline = check_input(&["--edits-json"], first.as_bytes());
+    for frame in [
+        serde_json::json!([hash, 17, 17, "x"]),
+        serde_json::json!(["sha256:bad", 0, 0, ""]),
+        serde_json::json!([hash, 0, 999, ""]),
+        serde_json::json!([hash, -1, 0, ""]),
+        serde_json::json!([hash, 0, 0]),
+        serde_json::json!([hash, 0, 0, 1]),
+    ] {
+        let wire = format!("{first}{frame}\n");
+        let out = check_input(&["--edits-json"], wire.as_bytes());
+        assert_eq!(out.status.code(), Some(2), "{frame}");
+        assert_eq!(out.stdout, baseline.stdout);
+    }
+    for input in ["", "[]\n", "[1]\n", "[\"x\"]", "[\"x\"]\r\n"] {
+        let out = check_input(&["--edits-json"], input.as_bytes());
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+    let edit = serde_json::json!([hash, 0, 0, "x"]);
+    let out = check_input(
+        &["--edits-json"],
+        format!("{first}{edit}\n{edit}\n").as_bytes(),
+    );
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(out.stdout.iter().filter(|&&b| b == b'\n').count(), 2);
+    let large = " ".repeat(256 << 10);
+    let digest = format!(
+        "sha256:{:x}",
+        semaprax::digest_hex::LowerHex(Sha256::digest(large.as_bytes()))
+    );
+    let initial = format!("{}\n", serde_json::json!([large]));
+    let noop = format!("{}\n", serde_json::json!([digest, 0, 0, ""]));
+    let out = check_input(
+        &["--edits-json"],
+        format!("{initial}{}", noop.repeat(32)).as_bytes(),
+    );
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(out.stdout.iter().filter(|&&b| b == b'\n').count(), 32);
+    assert!(cli(&["check", "--edits-json", "probe.spx"], 2)
+        .stdout
+        .is_empty());
+}

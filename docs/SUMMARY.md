@@ -32,6 +32,7 @@ Audience: all documentation readers.
 - [Checking the bytes of an x86-64 executable](RATTLE-NINTH-REVIEW.md)
 - [Tracing stack memory and failed writes](RATTLE-TENTH-REVIEW.md)
 - [A Linux process theorem for decimal expressions](RATTLE-ELEVENTH-REVIEW.md)
+- [Independent machine code and production translation checks](RATTLE-TWELFTH-REVIEW.md)
 - [Control characters in source](SOURCE-CONTROL-CHARACTERS.md)
 - [Checkout line endings](CHECKOUT-EOL-V1.md)
 - [Windows checkout paths](CHECKOUT-PATHS-V1.md)

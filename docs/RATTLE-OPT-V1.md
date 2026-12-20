@@ -51,6 +51,11 @@ The [eleventh review](RATTLE-ELEVENTH-REVIEW.md) covers #1083 through #1087.
 It connects a decimal expression target to the upstream Lean process
 theorem and compares both complete executables under the same output protocol.
 
+The [twelfth review](RATTLE-TWELFTH-REVIEW.md) covers #1089 through #1098.
+It checks two independent SEMAPRAX encoders, validates actual native
+and Core Wasm output from the release compiler and extends the direct
+Rattle comparison across the accepted grammar corpus.
+
 ## What to take from Rattle
 
 - [Proof derivation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/proving/derivation/README.md)

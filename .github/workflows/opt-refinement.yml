@@ -1,9 +1,6 @@
 name: OPT production scalar proofs
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/rattle-opt]
-    paths: [.github/workflows/opt-refinement.yml]
 permissions:
   contents: read
 jobs:

@@ -200,3 +200,73 @@ The second command checks the whole fixed inventory against the previous
 Rattle receipt before executing either side. The final comparison binds
 the freshly generated Lean statements, complete ELF bytes, ordered cases,
 outputs, runner, seeds and proof dependencies to the published records.
+
+## Independent backends
+
+The [twelfth review](../../docs/RATTLE-TWELFTH-REVIEW.md) covers the two
+standalone SEMAPRAX encoders and validation of the released native and
+Core Wasm backends. The encoders accept one relative path containing the
+instruction plan that `portable.spx` prints. Each writes one line of
+lowercase hex. In a fresh private directory containing these three source
+files and `sample.post`, use the absolute path to the released compiler.
+
+```sh
+"$SPX" build portable.spx --target native -o "$PWD/plan"
+"$SPX" build elf.spx --target native -o "$PWD/direct"
+"$SPX" build folded.spx --target native -o "$PWD/folded"
+./plan sample.post > sample.plan
+./direct sample.plan > direct.hex
+./folded sample.plan > folded.hex
+```
+
+Generating the files requires only SEMAPRAX and its native toolchain.
+There is no host assembler step for the generated guest. The
+[focused Linux workflow](../../.github/workflows/opt-independent.yml)
+specifies the separate Lean 4.33.1 proof environment. It builds the
+upstream expression theorem, checks both independent models and runs
+the following programs in order under isolated resource limits.
+
+| Tool under `benchmarks/cross-language-v1/repair_context` | Inputs | Checks |
+| --- | --- | --- |
+| `production_replay.py` | SEMAPRAX, Lean | Canonical source, production native and Wasm instruction proofs and executions |
+| `folded_compare.py` | SEMAPRAX, Lean, exprc, x86-run | Shorter print loop, Linux, two model seeds and write failures |
+| `independent_proof.py` | SEMAPRAX, Lean, exprc | Complete direct images, grammar coverage, boundary cases and both tokenizers |
+| `independent_evidence.py` | The preceding three JSON outputs in order | Published receipts, cross-backend identities and case inventories |
+
+The first three programs take absolute tool paths. They use the
+`LEAN_PATH` in the workflow, which includes the compiled local proof
+modules and the three pinned upstream packages. The third program also
+needs the two pinned token vocabularies in its offline cache. The drivers
+refuse unknown artifacts and proof drift before the comparative launches.
+Do not use the example to run untrusted binaries.
+
+### Checking a new Wasm module
+
+Use a canonical `module compiled` with the header and final return
+spelling emitted by `compiler.spx`. Each of the one to 31 `i64` bindings
+uses a single digit or an operation on earlier temporaries. See the
+[proof boundary](../../docs/RATTLE-TWELFTH-REVIEW.md#general-guarantees-for-the-production-fragment).
+Run the following from the repository root with absolute paths for the
+compiler and Lean 4.33.1. Use a fresh output directory.
+
+```sh
+"$SPX" build test.spx --target wasm -o web
+python3 -B benchmarks/cross-language-v1/repair_context/scalar_wasm_check.py \
+  "$LEAN" test.spx web/app.wasm
+```
+
+The checker reads both files without executing the module. It checks the
+wrapper and imports, reconstructs the operations from the function body
+and asks Lean to verify the exact source projection and encoded bytes.
+Success prints a JSON record of the checked inputs, proof sources and
+axioms. Agreement includes checked arithmetic failure. An unsupported
+encoding or proof failure exits unsuccessfully.
+
+For the general native and Wasm theorems alone, run the following command.
+Adding the verified Linux release compiler as a second argument also
+replays the production examples under the [pinned Linux setup](../../.github/workflows/opt-refinement.yml).
+This check requires no Rattle packages.
+
+```sh
+python3 -B benchmarks/cross-language-v1/repair_context/refinement_replay.py "$LEAN"
+```

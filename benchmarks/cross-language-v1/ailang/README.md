@@ -27,6 +27,11 @@ The [third review](../../../docs/AILANG-THIRD-REVIEW.md) follows the agent throu
 | [Condition controls](conditions/README.md) | Can each execution path distinguish a reached failure from a skipped one? |
 | [Dependency review](../../../scripts/project_dependency_review/README.md) | Can implementation bytes change under a fixed range? |
 
+The [fourth review](../../../docs/AILANG-FOURTH-REVIEW.md) measures [matched repairs](repairs/README.md).
+The [fifth review](../../../docs/AILANG-FIFTH-REVIEW.md) adds paired
+[comment-preserving formatter trials](formatting/README.md) and
+[teaching context measurements](teaching/README.md).
+
 ## Local setup
 
 Use Python 3.11 or later with trusted, explicitly provisioned local tools.

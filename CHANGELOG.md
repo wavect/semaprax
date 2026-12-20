@@ -1,3 +1,11 @@
+## Comment-preserving identity repair and observed contract outcomes (2026-12-20)
+
+- Preserve ordered comments through v3 identity preview, replay and application.
+- Check numeric field repairs and explain selected foreign syntax in editor buffers.
+- Retrieve live error guidance and compact checked guide sections.
+- Inspect interpreter clause outcomes and compare concrete native and Wasm results.
+- [Review the AILANG formatter and teaching measurements](docs/AILANG-FIFTH-REVIEW.md).
+
 ## Checked editor batches and transcript release (2026-12-20)
 
 - Offer up to 128 eligible comment edits in one checked batch and expose it through VS Code Quick Fix.

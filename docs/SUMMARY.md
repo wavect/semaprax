@@ -43,6 +43,7 @@ Audience: all documentation readers.
 - [AILANG on contract coverage, interface changes, discovery and diagnostic costs](AILANG-REVIEW.md)
 - [AILANG on caller compatibility, effect budgets, surviving changes and triage](AILANG-SECOND-REVIEW.md)
 - [AILANG IV on unsaved Quick Fix batches, dependency paths and transcript release](AILANG-FOURTH-REVIEW.md)
+- [AILANG V on comment retention, checked teaching context and runtime contracts](AILANG-FIFTH-REVIEW.md)
 - [Follow-through on AILANG, Kōdo and Rattle findings](OPT-FOLLOW-THROUGH.md)
 - [AILANG on checked repairs, dynamic budgets, package changes and conditions](AILANG-THIRD-REVIEW.md)
 - [Native Kōdo comparison and lossless source transport](KODO-SECOND-REVIEW.md)

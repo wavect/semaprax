@@ -1,0 +1,197 @@
+{
+  "authority": "none",
+  "capability_matrix": [
+    {
+      "case": "good",
+      "check_sha256": "sha256:2af97937e91e1641c139d37cc195c5b53ef833e392fff32529b64c75c9a50f2d",
+      "errors": [],
+      "exit": 0,
+      "permits": [
+        "process.environment.read",
+        "process.args.read"
+      ],
+      "source_sha256": "sha256:9ab7df511be43b3f99b16eaf9bd52276890e0db918fe3db99b3fc466c516826a",
+      "uses": [
+        "process.environment.read",
+        "process.args.read"
+      ]
+    },
+    {
+      "case": "missing_env_permit",
+      "check_sha256": "sha256:1dcb8f34d39edf7ee9e4d4b5a0727169bc3e88864a5f6864cdf05577e451b0e5",
+      "errors": [
+        "SPX-E101"
+      ],
+      "exit": 1,
+      "permits": [
+        "process.args.read"
+      ],
+      "source_sha256": "sha256:19caaf69a645cca702ffa2c3507d3a169e7f8e34afb6e578ccb9747224cffb73",
+      "uses": [
+        "process.environment.read",
+        "process.args.read"
+      ]
+    },
+    {
+      "case": "missing_env_use",
+      "check_sha256": "sha256:f5ab51331599a200a4b1c4d17bc82abedfc7a4a21ddb451843533271d5ce4665",
+      "errors": [
+        "SPX-E102"
+      ],
+      "exit": 1,
+      "permits": [
+        "process.environment.read",
+        "process.args.read"
+      ],
+      "source_sha256": "sha256:00541c537b0ed8fdfd603fc6f966563d16908e7fbb1bd207ec83ad8114752014",
+      "uses": [
+        "process.args.read"
+      ]
+    },
+    {
+      "case": "missing_args_permit",
+      "check_sha256": "sha256:7f7647f7f9d7710155e98dcdbcaada712de6518683b7f9ff87fe0a808bb4ed48",
+      "errors": [
+        "SPX-E101"
+      ],
+      "exit": 1,
+      "permits": [
+        "process.environment.read"
+      ],
+      "source_sha256": "sha256:319a6a2f5fd1013f590307c6eaeb018bea9467d67f8be1aa59495aedcb2c94a4",
+      "uses": [
+        "process.environment.read",
+        "process.args.read"
+      ]
+    },
+    {
+      "case": "missing_args_use",
+      "check_sha256": "sha256:0c1f77c2e6ecd722589d045094540e858e9dc034b6f1e7370070b579f5e11aa8",
+      "errors": [
+        "SPX-E102"
+      ],
+      "exit": 1,
+      "permits": [
+        "process.environment.read",
+        "process.args.read"
+      ],
+      "source_sha256": "sha256:061223e8bfc23fc8d99a0f031a0cca351ac592e6fa12b687f65d19e0a5483804",
+      "uses": [
+        "process.environment.read"
+      ]
+    },
+    {
+      "case": "stdout_good",
+      "check_sha256": "sha256:d9b0ace35a9d656ddff47e85eb459262032d49c3a172e5e6a256db7c87e852af",
+      "errors": [],
+      "exit": 0,
+      "permits": [
+        "process.stdout.write"
+      ],
+      "source_sha256": "sha256:e7576ec7d2f5bb97890d481c1464d88b68c4e674325a5d85824be6bd841fcfed",
+      "uses": [
+        "process.stdout.write"
+      ]
+    },
+    {
+      "case": "stdout_wrong_permit",
+      "check_sha256": "sha256:1f0e9b421164dd122299260eec397a5289f26786e02203c5a464d845763aee39",
+      "errors": [
+        "SPX-E101"
+      ],
+      "exit": 1,
+      "permits": [
+        "process.args.read"
+      ],
+      "source_sha256": "sha256:1d9139ca4065dfdff3f2d593edbdcc3b1b3857d2e8a14950f65d1592e0aba829",
+      "uses": [
+        "process.stdout.write"
+      ]
+    },
+    {
+      "case": "stdout_wrong_use",
+      "check_sha256": "sha256:57b63995cb169195734795d0777c030aa3258bd875a6cf26fb80ce157a996e2b",
+      "errors": [
+        "SPX-E102"
+      ],
+      "exit": 1,
+      "permits": [
+        "process.stdout.write",
+        "process.args.read"
+      ],
+      "source_sha256": "sha256:c06376ded7e7067c0dc2e635b67d5ff48f64c08c2f300087e8293aa1308e5f3d",
+      "uses": [
+        "process.args.read"
+      ]
+    }
+  ],
+  "catalog_declarations": 879,
+  "catalog_sha256": "sha256:3842fa84364bbe8ebfa1970fcc329840dbc998e2be6d6e68fcf798ced7d7eb59",
+  "compiler": "sha256:f90a8245cd5866602f268c3306bbd7d861551765a76bb60ad26853247816275d",
+  "document_sha256": "sha256:5b0aa21f6298149d862ee06610a3e96344fa56df54c2f96c57019ff41538396a",
+  "document_snapshot_sha256": "sha256:5c7ceec7b18cb42fe5d7b6e5e741994790ce1de70f432b355d12ce405f58b103",
+  "document_source_sha256": "sha256:0a5a9c0d676b1c2dc8477cfde4f8cbfaab5d1bc77d32b2448964c917af1f5bf2",
+  "file_read_text_probe": {
+    "checked": {
+      "check_sha256": "sha256:fa4315bc0b7b82890b2339c4322db1fcececef2f7a9d008a694a0354490b5897",
+      "errors": [],
+      "exit": 0,
+      "source_sha256": "sha256:9fdd69e2db7d90bd053062df192937270c167baf1bc283af886605e5fdbd540e"
+    },
+    "kind": "checked_builtin",
+    "manifest_exit": 1,
+    "manifest_stderr_sha256": "sha256:0c525aebe09c8767c1e27eaa72e98675daaeb4c864eb9dc8db260c2aaae9ab7a"
+  },
+  "manifest_vocabulary": [
+    {
+      "capability": "fs.read",
+      "checked": {
+        "check_sha256": "sha256:91933508f4f3f166585762e4b39f3c918a86f64ba964d6f648762bd9857eeba1",
+        "errors": [],
+        "exit": 0,
+        "source_sha256": "sha256:c3e508ea43cc064e2d957ecb2ddfcec734bc741559a90e2eaacf7b1b2ebc2ae5"
+      },
+      "kind": "declaration_only",
+      "manifest_exit": 1,
+      "manifest_stderr_sha256": "sha256:0c525aebe09c8767c1e27eaa72e98675daaeb4c864eb9dc8db260c2aaae9ab7a",
+      "manifest_stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "capability": "filesystem.read",
+      "checked": {
+        "check_sha256": "sha256:2aacf0b9a6561f3ad55f53161b31149d3cc6e3a9ea8240e9f405c483b06b374e",
+        "errors": [],
+        "exit": 0,
+        "source_sha256": "sha256:b9563928b7c75a5763b42fc0e2fa2e1a60409afc44062558baa1b7ee0d1c0c68"
+      },
+      "kind": "declaration_only",
+      "manifest_exit": 0,
+      "manifest_stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "manifest_stdout_sha256": "sha256:6092dae218089ea56b215845bdcd7ad4c714b79b4f9a5a4872efc7cfc3b1bb3b"
+    }
+  ],
+  "schema": "semaprax.live-surface-audit.v1",
+  "script_sha256": "sha256:cef11ac9a4b49fd1973a6edf6f3c38e984bf58f397e6094c45464b5c2601b1d7",
+  "selected_library_lookups": [
+    {
+      "id": "std.int.decimal.digit",
+      "wire_sha256": "sha256:275cf92782c25790a7dce629aa04b0675b43d88ef12904a8d0973c06767019d7"
+    },
+    {
+      "id": "std.int.decimal.digits",
+      "wire_sha256": "sha256:89e3dc92422d2f60784dbdd393315668a4a46e925ade6839111c513273e0dff4"
+    },
+    {
+      "id": "std.int.decimal.valid",
+      "wire_sha256": "sha256:d16b04c16bab4d03d6ecedf7ce63d235a471965e18dc3a68b0111945c9c01956"
+    },
+    {
+      "id": "std.int.decimal.compare",
+      "wire_sha256": "sha256:eac806f2477e822f3244810403f69baa5db5dcfa24dc4e8e1cb9caeddf3dbf47"
+    },
+    {
+      "id": "std.int.decimal.subtract",
+      "wire_sha256": "sha256:1fa2e8c1e728d1dd9afca9d7ea7afac28be8d71a8c53897909f96cf1e3d0f2a9"
+    }
+  ]
+}

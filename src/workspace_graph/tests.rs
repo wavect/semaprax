@@ -158,6 +158,60 @@ fn unselected(value: i64) -> i64 { value + 100 }
         .contains("does not name an authenticated function"));
 }
 #[test]
+fn shared_project_entry_matches_independent_links_and_refusals() {
+    let scalar = r#"@id("app.main") fn main() -> i64 { selected(42) }"#;
+    let generic = r#"
+@id("app.keep") fn keep<T>(value: T) -> T { value }
+@id("app.main") fn main() -> i64 { keep<i64>(42) }
+"#;
+    for body in [scalar, generic] {
+        let app = canonical_source(
+            "app/main.spx",
+            &format!(
+                r#"
+module app.main;
+@id("app.selected") fn selected(x: i64) -> i64 {{ x + 1 }}
+{body}
+"#
+            ),
+        );
+        let build = build_owned(vec![app]).unwrap();
+        let profile = crate::project::ProjectProfile::ScalarV1;
+        let entry = build
+            .linked_project_program("app.main", profile, false)
+            .unwrap();
+        let saved = entry.clone();
+        for roots in [
+            vec![],
+            vec!["app.selected".to_owned()],
+            vec!["app.main".to_owned()],
+            vec!["app.missing".to_owned()],
+        ] {
+            let independent =
+                build.linked_scalar_program_with_roots("app.main", &roots, profile, false);
+            let shared = build.link_web_roots("app.main", &roots, profile, false, Some(&entry));
+            if roots.first().is_some_and(|id| id == "app.missing") {
+                let refused = shared.unwrap_err();
+                assert_eq!(refused[0].code, "SPX-W115");
+                assert_eq!(
+                    refused.iter().map(|d| d.json()).collect::<Vec<_>>(),
+                    independent
+                        .unwrap_err()
+                        .iter()
+                        .map(|d| d.json())
+                        .collect::<Vec<_>>()
+                );
+            } else {
+                let web = shared.unwrap();
+                assert_eq!(web, independent.unwrap());
+                hir::validate(&web).unwrap();
+            }
+            assert_eq!(saved, entry);
+        }
+    }
+}
+
+#[test]
 fn owned_data_roots_retain_exact_private_aggregate_closure_and_authenticated_members() {
     let app = canonical_source(
         "app/main.spx",

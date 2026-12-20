@@ -334,6 +334,101 @@ class FlowControls(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect(graph, selection)
 
+    def test_local_helpers_use_only_referenced_arguments_and_refuse_bad_graphs(self):
+        graph, selection = fixture(control=True, direct=False)
+        root = graph["nodes"][0]
+        cond = root["body"]["tail"]["condition"]
+        helper = dict(
+            kind="function",
+            id="helper",
+            params=[dict(id="arg", type_id="usize", ownership_mode="value")],
+            return_type_id="bool",
+            effects=[],
+            requires_graph=[],
+            ensures_graph=[],
+            calls=[],
+            body=expr(
+                "bool", "constant", value=True, type_id="bool", ownership_mode="value"
+            ),
+        )
+        graph["nodes"].append(helper)
+        root["calls"].append("helper")
+        cond["left"].update(type_id="usize", ownership_mode="value")
+        root["body"]["tail"]["condition"] = expr(
+            "call",
+            "helper-call",
+            callee="helper",
+            args=[cond["left"]],
+            type_id="bool",
+            ownership_mode="value",
+        )
+        self.assertEqual(inspect(graph, selection)["findings"], [])
+        helper["body"] = expr(
+            "binary",
+            "comparison",
+            op="==",
+            left=expr("place", "argument", place=dict(root="arg", projections=[])),
+            right=expr("usize", "zero", value="0"),
+        )
+        helper["body"].update(type_id="bool", ownership_mode="value")
+        self.assertEqual(
+            inspect(graph, selection)["findings"][0]["kind"], "control_site"
+        )
+        recursive = copy.deepcopy(graph)
+        recursive["nodes"][-1].update(
+            body=expr(
+                "call",
+                "rec",
+                callee="helper",
+                args=[
+                    expr(
+                        "usize", "v", value="0", type_id="usize", ownership_mode="value"
+                    )
+                ],
+                type_id="bool",
+                ownership_mode="value",
+            ),
+            calls=["helper"],
+        )
+        with self.assertRaisesRegex(ValueError, "recursive helper"):
+            inspect(recursive, selection)
+        with (
+            patch.object(fs_flow, "MAX_WORK", 4),
+            self.assertRaisesRegex(ValueError, "analysis limit"),
+        ):
+            inspect(graph, selection)
+        for mutate in (
+            lambda h: h.update(effects=["fs.read"]),
+            lambda h: h.update(calls=["missing"]),
+            lambda h: h.update(
+                body=expr(
+                    "call", "rec", callee="helper", args=[expr("usize", "v", value="0")]
+                ),
+                calls=["helper"],
+            ),
+            lambda h: h.update(return_type_id="bytes"),
+            lambda h: h.update(body=expr("unknown", "opaque")),
+        ):
+            bad = copy.deepcopy(graph)
+            mutate(bad["nodes"][-1])
+            with self.assertRaises(ValueError):
+                inspect(bad, selection)
+        bad = copy.deepcopy(graph)
+        bad["nodes"].append(copy.deepcopy(helper))
+        with self.assertRaises(ValueError):
+            inspect(bad, selection)
+        bad = copy.deepcopy(graph)
+        bad["filesystem"]["calls"].append(
+            dict(
+                function="helper",
+                expression="hidden",
+                operation=fs_flow.READ,
+                effect="fs.read",
+            )
+        )
+        with self.assertRaises(ValueError):
+            inspect(bad, selection)
+
     def test_paired_explicit_labels_and_site_changes(self):
         old, selected = fixture(direct=False)
         new, selected2 = fixture(control=True, direct=True)
@@ -362,6 +457,50 @@ permit { fs.read, fs.write }
 
 @unittest.skipUnless(SPX, "set SPX for live graph")
 class RealFlow(unittest.TestCase):
+    def test_live_helper_differential_policy_and_replay(self):
+        helper_source = (
+            CONTROL.replace(
+                "byte_len(bytes_as_slice(data)) == 0usize",
+                "check_len(byte_len(bytes_as_slice(data)))",
+            )
+            + '@id("filesystem.check") fn check_len(n:usize)->bool { empty(n) }\n@id("filesystem.empty") fn empty(n:usize)->bool { BODY }\n'
+        )
+        with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as name:
+            root = Path(name).resolve()
+            sources, selections = [], []
+            for i, body in enumerate(("true", "n == 0usize")):
+                source, selection = root / f"source{i}.spx", root / f"selection{i}.json"
+                source.write_text(helper_source.replace("BODY", body))
+                selection.write_bytes(
+                    fs_flow_select.generate(Path(SPX), source, "filesystem.run", root)
+                )
+                receipt = fs_flow.generate(
+                    Path(SPX), source, selection, root, deny_flow="filesystem.run"
+                )
+                result = json.loads(receipt)
+                self.assertEqual(result["decision"], ("no_witness", "deny")[i])
+                self.assertEqual(
+                    receipt,
+                    fs_flow.generate(
+                        Path(SPX), source, selection, root, deny_flow="filesystem.run"
+                    ),
+                )
+                sources.append(source)
+                selections.append(selection)
+            with self.assertRaises(ValueError):
+                fs_flow.generate(
+                    Path(SPX),
+                    sources[1],
+                    selections[0],
+                    root,
+                    deny_flow="filesystem.run",
+                )
+            delta = fs_flow_delta.generate(Path(SPX), *sources, *selections, root)
+            self.assertEqual(
+                delta, fs_flow_delta.generate(Path(SPX), *sources, *selections, root)
+            )
+            self.assertEqual(json.loads(delta)["added"][0]["kind"], "control_site")
+
     def test_live_policy_reports_distinct_status_and_refusal(self):
         with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as name:
             root = Path(name).resolve()

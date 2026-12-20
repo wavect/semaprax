@@ -13,13 +13,22 @@ operation executes. Absence of a witness is not a noninterference, safety,
 confidentiality or authorization proof. Conditional status/failure and timing
 channels, runtime state and host behavior are not modeled.
 
-The deliberately narrow profile accepts one persistent function in an exact
-Filesystem v1 graph (v41), immutable `let` bindings, blocks, literals, unprojected
+The profile starts at one persistent function in an exact Filesystem v1
+graph (v41). It admits immutable `let` bindings, blocks, literals, unprojected
 places and byte views, equality and ordered comparisons, lazy `&&` and `||`,
-direct `core.bytes.len`, read/write
-operations and structured `if` expressions. Contracts, user function calls,
-loops, mutation, projections, opaque forms
-and unknown host calls refuse. Host expression IDs and direct calls must match
+direct `core.bytes.len` calls, reads, writes and structured `if` expressions.
+
+Direct local helpers may pass and return `bool`, `i64`, `usize` or `u8` by
+value. Each call checks its arguments and binds a fresh parameter environment.
+Dependencies follow actual uses through transitive calls. A helper returning
+a constant can ignore a read-derived argument. The analysis still inspects
+that argument for writes. Helper bodies share the root's work and depth
+budgets. They must be unambiguous, nonrecursive, effect-free and contract-free.
+The analyzer compares direct call inventories per invocation. It refuses
+helper filesystem facts, unsupported expressions, loops, mutation and
+projected places. The selected root alone defines the filesystem inventory.
+
+Host expression IDs and direct calls must match
 compiler-emitted filesystem facts and call inventory. Compiler, graph revision,
 source bytes and exact selection bytes are bound and freshly checked; the
 compiler and stable filesystem are trusted and edit-and-restore races remain.

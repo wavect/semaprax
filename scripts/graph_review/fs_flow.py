@@ -96,8 +96,7 @@ def graph_function(data, source, function, *, expected_revision=None):
         node.get("requires_graph") == [] and node.get("ensures_graph") == [],
         "contracts outside admitted profile",
     )
-    calls = review.names(node, "calls")
-    require(all(c == "core.bytes.len" for c in calls), "unsupported direct call")
+    review.names(node, "calls")
     require(
         not any(
             type(n) is dict and n.get("id") == "core.bytes.len" for n in graph["nodes"]
@@ -156,13 +155,20 @@ def control_values(value):
 
 
 class Analyzer:
-    def __init__(self, selection, facts):
+    def __init__(self, selection, facts, graph):
+        self.graph = graph
+        self.nodes = {}
+        for node in graph["nodes"]:
+            if type(node) is dict and type(node.get("id")) is str:
+                self.nodes.setdefault(node["id"], []).append(node)
+        self.fs_functions = {row["function"] for row in graph["filesystem"]["calls"]}
+        self.stack = []
+        self.call_sets = []
         self.selection = selection
         self.facts = facts
         self.selected = {v: k for k, v in selection["sources"].items()}
         self.sinks = {v: k for k, v in selection["sinks"].items() if v is not None}
         self.seen_sites = {}
-        self.seen_calls = set()
         self.findings = []
         self.steps = 0
 
@@ -244,16 +250,69 @@ class Analyzer:
             implicit = control_values(left) if op in ("&&", "||") else {}
             return append(merge(left, right, implicit), ident)
         if kind == "call":
+            callee, args = node.get("callee"), node.get("args")
+            require(type(callee) is str and type(args) is list, "unsupported call")
+            self.call_sets[-1].add(callee)
+            if callee == "core.bytes.len":
+                require(len(args) == 1, "unsupported call")
+                return append(self.expression(args[0], env, control, depth + 1), ident)
+            matches = self.nodes.get(callee, [])
             require(
-                node.get("callee") == "core.bytes.len"
-                and type(node.get("args")) is list
-                and len(node["args"]) == 1,
-                "unsupported call",
+                len(matches) == 1 and matches[0].get("kind") == "function",
+                "ambiguous helper",
             )
-            self.seen_calls.add(node["callee"])
-            return append(
-                self.expression(node["args"][0], env, control, depth + 1), ident
+            helper = matches[0]
+            scalar = ("bool", "i64", "usize", "u8")
+            params = helper.get("params")
+            require(
+                helper.get("effects") == []
+                and helper.get("requires_graph") == []
+                and helper.get("ensures_graph") == []
+                and helper.get("return_type_id") in scalar
+                and type(params) is list
+                and len(params) == len(args)
+                and all(
+                    type(p) is dict
+                    and type(p.get("id")) is str
+                    and p["id"]
+                    and p.get("type_id") in scalar
+                    and p.get("ownership_mode") == "value"
+                    for p in params
+                )
+                and len({p["id"] for p in params}) == len(params)
+                and callee not in self.fs_functions,
+                "unsupported helper",
             )
+            require(
+                all(
+                    type(arg) is dict
+                    and arg.get("type_id") == param["type_id"]
+                    and arg.get("ownership_mode") == "value"
+                    for arg, param in zip(args, params)
+                )
+                and type(helper.get("body")) is dict
+                and helper["body"].get("type_id") == helper["return_type_id"]
+                and helper["body"].get("ownership_mode") == "value"
+                and node.get("type_id") == helper["return_type_id"]
+                and node.get("ownership_mode") == "value",
+                "helper type mismatch",
+            )
+            require(callee not in self.stack, "recursive helper")
+            values = [self.expression(arg, env, control, depth + 1) for arg in args]
+            self.stack.append(callee)
+            self.call_sets.append(set())
+            result = self.expression(
+                helper.get("body"),
+                dict(zip((p["id"] for p in params), values)),
+                [],
+                depth + 1,
+            )
+            require(
+                self.call_sets.pop() == set(review.names(helper, "calls")),
+                "direct call inventory mismatch",
+            )
+            self.stack.pop()
+            return append(result, ident)
         if kind == "if":
             condition = self.expression(node.get("condition"), env, control, depth + 1)
             branches = []
@@ -274,6 +333,7 @@ class Analyzer:
                 and len(args) == (3 if op == READ else 4),
                 "unsupported host call",
             )
+            require(len(self.stack) == 1, "effectful helper")
             require(ident not in self.seen_sites, "duplicate host expression")
             self.seen_sites[ident] = op
             values = [self.expression(arg, env, control, depth + 1) for arg in args]
@@ -319,7 +379,9 @@ def inspect(graph_bytes, source, binary, inventory_raw, *, deny_flow=None):
             selected = set(selection[key].values())
             actual = {expr for expr, operation in facts.items() if operation == op}
             require(selected == actual, "incomplete policy inventory")
-    analyzer = Analyzer(selection, facts)
+    analyzer = Analyzer(selection, facts, graph)
+    analyzer.stack.append(selection["function"])
+    analyzer.call_sets.append(set())
     env = {}
     for param in node.get("params", []):
         require(
@@ -332,7 +394,7 @@ def inspect(graph_bytes, source, binary, inventory_raw, *, deny_flow=None):
     analyzer.expression(node.get("body"), env, [])
     require(analyzer.seen_sites == facts, "filesystem expression facts mismatch")
     require(
-        analyzer.seen_calls == set(review.names(node, "calls")),
+        analyzer.call_sets.pop() == set(review.names(node, "calls")),
         "direct call inventory mismatch",
     )
     require(

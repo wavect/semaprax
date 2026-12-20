@@ -1,3 +1,11 @@
+## Interactive checks, declaration context and filesystem flow review (2026-12-20)
+
+- Check independent source frames with `check --session-json` and choose digest-bound verdicts or one-shot brief replies.
+- Locate parameter and field declarations while explaining rejected editor buffers.
+- [Inspect filesystem dependencies](scripts/graph_review/FS-FLOW.md) and refuse incomplete policies.
+- Read signed and strided integer fields from borrowed byte views in both byte orders.
+- [Compare runnable source costs, latency and diagnostics with AILANG](docs/AILANG-SEVENTH-REVIEW.md).
+
 ## Bounded checks and compact source views (2026-12-20)
 
 - Accept wide lists of sibling comparisons and count recursive function result types.

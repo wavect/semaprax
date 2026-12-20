@@ -44,6 +44,7 @@ Audience: all documentation readers.
 - [AILANG on caller compatibility, effect budgets, surviving changes and triage](AILANG-SECOND-REVIEW.md)
 - [AILANG IV on unsaved Quick Fix batches, dependency paths and transcript release](AILANG-FOURTH-REVIEW.md)
 - [AILANG VI on parser depth, check batches, filesystem witnesses and compact source](AILANG-SIXTH-REVIEW.md)
+- [AILANG VII on check latency, runnable token costs, declaration errors and flow policies](AILANG-SEVENTH-REVIEW.md)
 - [AILANG V on comment retention, checked teaching context and runtime contracts](AILANG-FIFTH-REVIEW.md)
 - [Follow-through on AILANG, Kōdo and Rattle findings](OPT-FOLLOW-THROUGH.md)
 - [AILANG on checked repairs, dynamic budgets, package changes and conditions](AILANG-THIRD-REVIEW.md)

@@ -48,7 +48,11 @@ comparison bytes and cannot select a compiler, source or operation.
 compare static reachability and explicit per-root policy across two checked
 snapshots. They confer no authority and do not predict runtime branches.
 Module coverage accounts for disconnected ordinary functions separately from
-root reachability. [Paired impact](../scripts/graph_review/IMPACT.md)
+root reachability. [Filesystem flow review](../scripts/graph_review/FS-FLOW.md)
+traces data and control dependencies inside one function. Its optional denial
+policy requires complete live read and write inventories. A comparison relies
+on caller-paired labels across snapshots. Neither route executes host operations.
+[Paired impact](../scripts/graph_review/IMPACT.md)
 compares both checked call graphs against a caller-supplied root inventory.
 Its separate interpreter runner requires full live replay and a checked
 scalar postcondition on each executed root. [Regression replay](../scripts/graph_review/REGRESSION.md)
@@ -86,7 +90,9 @@ Its external report can select neither package content nor an upgrade.
 `src/cli/editor_buffer/compact_source.rs` generates [compact views](CANONICAL-COMMENTS-V1.md#compact-source-views)
 and checks lexical and canonical agreement plus exact byte reconstruction.
 `src/cli_driver/check_batch.rs` owns [independent checks](DIAGNOSTIC-WRITER-V1.md#independent-source-checks-in-one-process)
-with bounded request and response bytes. The external
+with bounded request and response bytes. Its [session loop](DIAGNOSTIC-WRITER-V1.md#interactive-source-checks)
+shares standalone analysis across reply formats and flushes each independent
+frame. Only the full route emits a canonical revision. The external
 [condition composer](../scripts/conditions/README.md) consumes that interface.
 `src/cli/editor_buffer/suggest.rs` regenerates checked edits in memory and binds
 preview to both source and candidate digests. It holds no write authority.
@@ -99,6 +105,9 @@ offering an editor-owned edit.
 existing semantic patch preflight. The VS Code client checks the digest and
 live buffer before exposing results. The [bounded diagnostic projection](CANONICAL-COMMENTS-V1.md#bounded-diagnostic-pages)
 in `src/cli/editor_buffer/explain.rs` preserves the whole input's status.
+`src/cli/editor_buffer/explain_context.rs` uses the read-only
+`Expr::visit_all_nodes` traversal to match unambiguous local declaration
+spans in rejected buffers. This optional context cannot authorize an edit.
 [Grouped diagnostics](CANONICAL-COMMENTS-V1.md#grouped-diagnostics) reuse the
 same validated rows. A group offset refers to the original compiler order.
 

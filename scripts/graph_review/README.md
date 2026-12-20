@@ -181,6 +181,9 @@ the separate checked-interpreter command with the live inputs and full report.
 
 ## Focused follow-up checks
 
+- [Trace filesystem data and control dependencies](FS-FLOW.md), compare two
+  revisions or refuse a modeled flow with a complete site inventory.
+
 - [Trace filesystem sites and compare explicit policies](CAPABILITY-PATHS.md)
   to distinguish a newly reachable operation from a policy-only change.
 - [Compare positional scalar contracts](CONTRACT_ORDER.md) for lost inputs,

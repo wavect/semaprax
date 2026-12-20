@@ -36,6 +36,10 @@ The [sixth review](../../../docs/AILANG-SIXTH-REVIEW.md) measures
 [width, depth and batched checks](nesting/README.md) and
 [raw and reversible source costs](compact-context/README.md).
 
+The [seventh review](../../../docs/AILANG-SEVENTH-REVIEW.md) compares
+[declaration diagnostics](declarations/README.md) and
+[check sessions and runnable source costs](sessions/README.md).
+
 ## Local setup
 
 Use Python 3.11 or later with trusted, explicitly provisioned local tools.

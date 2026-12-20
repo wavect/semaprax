@@ -108,7 +108,7 @@ def document(template, body, rows, expected, module):
     source += f"theorem machine_result : ProductionWasm.machine submitted = some ({expected} : Int) := by decide +kernel\n"
     source += f"theorem checked : ProductionWasm.execute submitted selectedOps = some ({expected} : Int) := by decide +kernel\n"
     source += f"""def moduleBytes : List Nat := {list(module)}
-theorem exactModule : ProductionWasm.render selectedOps = moduleBytes := by kernel_rfl
+theorem exactModule : ProductionWasm.render selectedOps = moduleBytes := by rfl
 theorem projection : ProductionWasm.meaning moduleBytes selectedOps exactModule = some ({expected} : Int) := by decide +kernel
 theorem equivalent : ProductionWasm.machine submitted = ProductionWasm.meaning moduleBytes selectedOps exactModule :=
   machine_result.trans projection.symm

@@ -1,0 +1,624 @@
+{
+  "cases": [
+    {
+      "callers": 1,
+      "calls": {
+        "malformed": {
+          "brief": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-edits-brief\", \"id\": 2, \"params\": {\"expected_workspace_revision\": \"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\", \"edits\": [{\"path\": \"app.spx\", \"start\": 89, \"end\": 95, \"text\": \"\"}]}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32000,\"message\":\"semantic workspace service request failed\",\"data\":{\"authority\":false,\"diagnostics\":[{\"code\":\"SPX-P201\",\"help\":null,\"location\":{\"column\":1,\"end\":91,\"line\":7,\"start\":90},\"message\":\"expected an expression\",\"path\":\"app.spx\",\"severity\":\"error\"}],\"protocol\":\"semaprax.semantic-workspace-service-transport.v1\",\"schema\":\"semaprax.semantic-workspace-service-transport-error.v1\"}}}\n"
+          },
+          "full": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-edits\", \"id\": 2, \"params\": {\"expected_workspace_revision\": \"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\", \"edits\": [{\"path\": \"app.spx\", \"start\": 89, \"end\": 95, \"text\": \"\"}]}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32000,\"message\":\"semantic workspace service request failed\",\"data\":{\"authority\":false,\"diagnostics\":[{\"code\":\"SPX-P201\",\"help\":null,\"location\":{\"column\":1,\"end\":91,\"line\":7,\"start\":90},\"message\":\"expected an expression\",\"path\":\"app.spx\",\"severity\":\"error\"}],\"protocol\":\"semaprax.semantic-workspace-service-transport.v1\",\"schema\":\"semaprax.semantic-workspace-service-transport-error.v1\"}}}\n"
+          }
+        },
+        "open": {
+          "brief": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/open-brief\", \"id\": 1, \"params\": {}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"authority\":false,\"last_receipt_digest\":null,\"opened\":true,\"schema\":\"semaprax.workspace-status-brief.v1\",\"workspace_revision\":\"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\"}}\n"
+          },
+          "full": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/open\", \"id\": 1, \"params\": {}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"authority\":false,\"image_digest\":\"sha256:e8d65dbb9c19f710cd2a039b94d5cf3c79f74abc952180550ce58931996304ab\",\"payload\":{\"receipt_digest\":\"sha256:d493358db45657e31a666aa4e5cf42762d85587d6e8fa4238f6cb1046f29d0e0\",\"value\":{\"authority\":false,\"frontend_work\":{\"compiler\":{\"binary_identity_claimed\":false,\"compatibility\":\"semaprax.project-checked-module-hir.v12\",\"package\":\"semaprax\",\"version\":\"0.11.0\"},\"context_digest\":\"sha256:f8a61b451eaa533135749fca2418afd90356a724627c05cb3512c12b55e79922\",\"invalidated_sources\":[\"app.spx\",\"tests.spx\"],\"limits\":{\"AST_construction_prebound\":134217728,\"checked_monomorphic_functions\":8192,\"modules\":32,\"source_bytes\":16777216},\"manifest_context_reset\":true,\"nonclaims\":[\"function_reuse_requires_exact_monomorphic_environment\",\"no_cross_file_check_or_profile_bypass\",\"no_implicit_persistence_or_ambient_cache\",\"no_untrusted_HIR_deserialization\",\"not_allocator_or_RSS_accounting\",\"no_source_or_execution_authority\"],\"project_revision\":\"sha256:fc28b970dead0da2a58d0ca84ebfe80dea578668a38ba9eb8fc9451996c3b4e9\",\"retained\":{\"AST_construction_prebound\":377275,\"modules\":2,\"source_bytes\":360},\"schema\":\"semaprax.project-semantic-cache-work.v1\",\"work\":{\"cached_AST_clones\":0,\"canonicalizer_calls\":2,\"checked_HIR_reused\":0,\"full_HIR_validation\":true,\"full_cross_file_checks\":true,\"full_link_and_profile_admission\":true,\"full_source_verification\":true,\"modules_parsed\":2,\"modules_resolved\":2,\"modules_reused\":0,\"monomorphic_function_HIR_reused\":0,\"monomorphic_functions_resolved\":5,\"parsed_source_bytes\":360,\"reused_source_bytes\":0,\"selective_function_HIR_resolution\":true}},\"image_digest\":\"sha256:e8d65dbb9c19f710cd2a039b94d5cf3c79f74abc952180550ce58931996304ab\",\"limits\":{\"max_receipt_bytes\":65536},\"nonclaims\":[\"no_filesystem_network_process_or_publication_authority\",\"not_full_incremental_semantic_verification\",\"not_peak_heap_or_latency_accounting\"],\"project_revision\":\"sha256:fc28b970dead0da2a58d0ca84ebfe80dea578668a38ba9eb8fc9451996c3b4e9\",\"restored_work\":null,\"schema\":\"semaprax.semantic-workspace-service-work.v1\",\"workspace_revision\":\"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\"}},\"project_revision\":\"sha256:fc28b970dead0da2a58d0ca84ebfe80dea578668a38ba9eb8fc9451996c3b4e9\",\"protocol\":\"semaprax.semantic-workspace-service-transport.v1\",\"schema\":\"semaprax.semantic-workspace-service-transport-result.v1\",\"workspace_revision\":\"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\"}}\n"
+          }
+        },
+        "recovery": {
+          "brief": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-edits-brief\", \"id\": 5, \"params\": {\"expected_workspace_revision\": \"sha256:627881ee1d9160a1c0ec25b9972d82a5a70a8f7b94262013f1dd21d80f34b4e7\", \"edits\": [{\"path\": \"app.spx\", \"start\": 83, \"end\": 94, \"text\": \"left + righ\"}]}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"authority\":false,\"generation_reused\":false,\"receipt_digest\":\"sha256:98e530b5f73bc5ec237c19759cb0aba23da7dd66e266a4f4f81626eca27d8360\",\"schema\":\"semaprax.workspace-refresh-brief.v1\",\"workspace_revision\":\"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\"}}\n"
+          },
+          "full": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-edits\", \"id\": 5, \"params\": {\"expected_workspace_revision\": \"sha256:627881ee1d9160a1c0ec25b9972d82a5a70a8f7b94262013f1dd21d80f34b4e7\", \"edits\": [{\"path\": \"app.spx\", \"start\": 83, \"end\": 94, \"text\": \"left + righ\"}]}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"authority\":false,\"image_digest\":\"sha256:e8d65dbb9c19f710cd2a039b94d5cf3c79f74abc952180550ce58931996304ab\",\"payload\":{\"generation_reused\":false,\"old_workspace_revision\":\"sha256:627881ee1d9160a1c0ec25b9972d82a5a70a8f7b94262013f1dd21d80f34b4e7\",\"receipt_digest\":\"sha256:98e530b5f73bc5ec237c19759cb0aba23da7dd66e266a4f4f81626eca27d8360\",\"value\":{\"authority\":false,\"changed_sources\":[\"app.spx\"],\"frontend_work\":{\"compiler\":{\"binary_identity_claimed\":false,\"compatibility\":\"semaprax.project-checked-module-hir.v12\",\"package\":\"semaprax\",\"version\":\"0.11.0\"},\"context_digest\":\"sha256:f8a61b451eaa533135749fca2418afd90356a724627c05cb3512c12b55e79922\",\"invalidated_sources\":[\"app.spx\"],\"limits\":{\"AST_construction_prebound\":134217728,\"checked_monomorphic_functions\":8192,\"modules\":32,\"source_bytes\":16777216},\"manifest_context_reset\":false,\"nonclaims\":[\"function_reuse_requires_exact_monomorphic_environment\",\"no_cross_file_check_or_profile_bypass\",\"no_implicit_persistence_or_ambient_cache\",\"no_untrusted_HIR_deserialization\",\"not_allocator_or_RSS_accounting\",\"no_source_or_execution_authority\"],\"project_revision\":\"sha256:fc28b970dead0da2a58d0ca84ebfe80dea578668a38ba9eb8fc9451996c3b4e9\",\"retained\":{\"AST_construction_prebound\":377275,\"modules\":2,\"source_bytes\":360},\"schema\":\"semaprax.project-semantic-cache-work.v1\",\"work\":{\"cached_AST_clones\":1,\"canonicalizer_calls\":1,\"checked_HIR_reused\":1,\"full_HIR_validation\":true,\"full_cross_file_checks\":true,\"full_link_and_profile_admission\":true,\"full_source_verification\":true,\"modules_parsed\":1,\"modules_resolved\":1,\"modules_reused\":1,\"monomorphic_function_HIR_reused\":4,\"monomorphic_functions_resolved\":1,\"parsed_source_bytes\":284,\"reused_source_bytes\":76,\"selective_function_HIR_resolution\":true}},\"generation_arc_reused\":false,\"image_digest\":\"sha256:e8d65dbb9c19f710cd2a039b94d5cf3c79f74abc952180550ce58931996304ab\",\"invalidated_sources\":[\"app.spx\"],\"invalidation_basis\":\"changed_sources_and_union_of_old_new_reverse_module_imports\",\"limits\":{\"max_receipt_bytes\":65536},\"manifest_changed\":false,\"nonclaims\":[\"no_filesystem_freshness_or_publication_authority\",\"not_function_level_incremental_verification\",\"not_peak_heap_or_latency_accounting\"],\"old_image_digest\":\"sha256:a0187e12b313dfdba08baddc90852c1bc58b4b708ee3538aaa72ec8a83ad6daa\",\"old_project_revision\":\"sha256:35613304e945e536aff81824f6a7dfa8dccbd57f852aa0807de702f93192f428\",\"old_workspace_revision\":\"sha256:627881ee1d9160a1c0ec25b9972d82a5a70a8f7b94262013f1dd21d80f34b4e7\",\"project_revision\":\"sha256:fc28b970dead0da2a58d0ca84ebfe80dea578668a38ba9eb8fc9451996c3b4e9\",\"schema\":\"semaprax.semantic-workspace-service-refresh.v1\",\"source_inventory_changed\":false,\"workspace_revision\":\"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\"}},\"project_revision\":\"sha256:fc28b970dead0da2a58d0ca84ebfe80dea578668a38ba9eb8fc9451996c3b4e9\",\"protocol\":\"semaprax.semantic-workspace-service-transport.v1\",\"schema\":\"semaprax.semantic-workspace-service-transport-result.v1\",\"workspace_revision\":\"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\"}}\n"
+          },
+          "lookup": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-receipt\", \"id\": 25, \"params\": {\"expected_workspace_revision\": \"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\", \"receipt_digest\": \"sha256:98e530b5f73bc5ec237c19759cb0aba23da7dd66e266a4f4f81626eca27d8360\"}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":25,\"result\":{\"authority\":false,\"image_digest\":\"sha256:e8d65dbb9c19f710cd2a039b94d5cf3c79f74abc952180550ce58931996304ab\",\"payload\":{\"generation_reused\":false,\"old_workspace_revision\":\"sha256:627881ee1d9160a1c0ec25b9972d82a5a70a8f7b94262013f1dd21d80f34b4e7\",\"receipt_digest\":\"sha256:98e530b5f73bc5ec237c19759cb0aba23da7dd66e266a4f4f81626eca27d8360\",\"value\":{\"authority\":false,\"changed_sources\":[\"app.spx\"],\"frontend_work\":{\"compiler\":{\"binary_identity_claimed\":false,\"compatibility\":\"semaprax.project-checked-module-hir.v12\",\"package\":\"semaprax\",\"version\":\"0.11.0\"},\"context_digest\":\"sha256:f8a61b451eaa533135749fca2418afd90356a724627c05cb3512c12b55e79922\",\"invalidated_sources\":[\"app.spx\"],\"limits\":{\"AST_construction_prebound\":134217728,\"checked_monomorphic_functions\":8192,\"modules\":32,\"source_bytes\":16777216},\"manifest_context_reset\":false,\"nonclaims\":[\"function_reuse_requires_exact_monomorphic_environment\",\"no_cross_file_check_or_profile_bypass\",\"no_implicit_persistence_or_ambient_cache\",\"no_untrusted_HIR_deserialization\",\"not_allocator_or_RSS_accounting\",\"no_source_or_execution_authority\"],\"project_revision\":\"sha256:fc28b970dead0da2a58d0ca84ebfe80dea578668a38ba9eb8fc9451996c3b4e9\",\"retained\":{\"AST_construction_prebound\":377275,\"modules\":2,\"source_bytes\":360},\"schema\":\"semaprax.project-semantic-cache-work.v1\",\"work\":{\"cached_AST_clones\":1,\"canonicalizer_calls\":1,\"checked_HIR_reused\":1,\"full_HIR_validation\":true,\"full_cross_file_checks\":true,\"full_link_and_profile_admission\":true,\"full_source_verification\":true,\"modules_parsed\":1,\"modules_resolved\":1,\"modules_reused\":1,\"monomorphic_function_HIR_reused\":4,\"monomorphic_functions_resolved\":1,\"parsed_source_bytes\":284,\"reused_source_bytes\":76,\"selective_function_HIR_resolution\":true}},\"generation_arc_reused\":false,\"image_digest\":\"sha256:e8d65dbb9c19f710cd2a039b94d5cf3c79f74abc952180550ce58931996304ab\",\"invalidated_sources\":[\"app.spx\"],\"invalidation_basis\":\"changed_sources_and_union_of_old_new_reverse_module_imports\",\"limits\":{\"max_receipt_bytes\":65536},\"manifest_changed\":false,\"nonclaims\":[\"no_filesystem_freshness_or_publication_authority\",\"not_function_level_incremental_verification\",\"not_peak_heap_or_latency_accounting\"],\"old_image_digest\":\"sha256:a0187e12b313dfdba08baddc90852c1bc58b4b708ee3538aaa72ec8a83ad6daa\",\"old_project_revision\":\"sha256:35613304e945e536aff81824f6a7dfa8dccbd57f852aa0807de702f93192f428\",\"old_workspace_revision\":\"sha256:627881ee1d9160a1c0ec25b9972d82a5a70a8f7b94262013f1dd21d80f34b4e7\",\"project_revision\":\"sha256:fc28b970dead0da2a58d0ca84ebfe80dea578668a38ba9eb8fc9451996c3b4e9\",\"schema\":\"semaprax.semantic-workspace-service-refresh.v1\",\"source_inventory_changed\":false,\"workspace_revision\":\"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\"}},\"project_revision\":\"sha256:fc28b970dead0da2a58d0ca84ebfe80dea578668a38ba9eb8fc9451996c3b4e9\",\"protocol\":\"semaprax.semantic-workspace-service-transport.v1\",\"schema\":\"semaprax.semantic-workspace-service-transport-result.v1\",\"workspace_revision\":\"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\"}}\n"
+          },
+          "status": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/status-brief\", \"id\": 15, \"params\": {}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":15,\"result\":{\"authority\":false,\"last_receipt_digest\":\"sha256:98e530b5f73bc5ec237c19759cb0aba23da7dd66e266a4f4f81626eca27d8360\",\"opened\":true,\"schema\":\"semaprax.workspace-status-brief.v1\",\"workspace_revision\":\"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\"}}\n"
+          }
+        },
+        "stale": {
+          "brief": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-edits-brief\", \"id\": 4, \"params\": {\"expected_workspace_revision\": \"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\", \"edits\": [{\"path\": \"app.spx\", \"start\": 95, \"end\": 95, \"text\": \" + 0\"}]}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":4,\"error\":{\"code\":-32000,\"message\":\"semantic workspace service request failed\",\"data\":{\"authority\":false,\"diagnostics\":[{\"code\":\"SPX-G530\",\"help\":null,\"location\":null,\"message\":\"semantic workspace service refresh expected revision is stale\",\"path\":null,\"severity\":\"error\"}],\"protocol\":\"semaprax.semantic-workspace-service-transport.v1\",\"schema\":\"semaprax.semantic-workspace-service-transport-error.v1\"}}}\n"
+          },
+          "full": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-edits\", \"id\": 4, \"params\": {\"expected_workspace_revision\": \"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\", \"edits\": [{\"path\": \"app.spx\", \"start\": 95, \"end\": 95, \"text\": \" + 0\"}]}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":4,\"error\":{\"code\":-32000,\"message\":\"semantic workspace service request failed\",\"data\":{\"authority\":false,\"diagnostics\":[{\"code\":\"SPX-G530\",\"help\":null,\"location\":null,\"message\":\"semantic workspace service refresh expected revision is stale\",\"path\":null,\"severity\":\"error\"}],\"protocol\":\"semaprax.semantic-workspace-service-transport.v1\",\"schema\":\"semaprax.semantic-workspace-service-transport-error.v1\"}}}\n"
+          }
+        },
+        "valid": {
+          "brief": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-edits-brief\", \"id\": 3, \"params\": {\"expected_workspace_revision\": \"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\", \"edits\": [{\"path\": \"app.spx\", \"start\": 83, \"end\": 94, \"text\": \"right + lef\"}]}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"authority\":false,\"generation_reused\":false,\"receipt_digest\":\"sha256:c9c11b0a12fc5aebe002b8f4663bd4309aee37d589b9a122b536652f341610a5\",\"schema\":\"semaprax.workspace-refresh-brief.v1\",\"workspace_revision\":\"sha256:627881ee1d9160a1c0ec25b9972d82a5a70a8f7b94262013f1dd21d80f34b4e7\"}}\n"
+          },
+          "full": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-edits\", \"id\": 3, \"params\": {\"expected_workspace_revision\": \"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\", \"edits\": [{\"path\": \"app.spx\", \"start\": 83, \"end\": 94, \"text\": \"right + lef\"}]}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"authority\":false,\"image_digest\":\"sha256:a0187e12b313dfdba08baddc90852c1bc58b4b708ee3538aaa72ec8a83ad6daa\",\"payload\":{\"generation_reused\":false,\"old_workspace_revision\":\"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\",\"receipt_digest\":\"sha256:c9c11b0a12fc5aebe002b8f4663bd4309aee37d589b9a122b536652f341610a5\",\"value\":{\"authority\":false,\"changed_sources\":[\"app.spx\"],\"frontend_work\":{\"compiler\":{\"binary_identity_claimed\":false,\"compatibility\":\"semaprax.project-checked-module-hir.v12\",\"package\":\"semaprax\",\"version\":\"0.11.0\"},\"context_digest\":\"sha256:f8a61b451eaa533135749fca2418afd90356a724627c05cb3512c12b55e79922\",\"invalidated_sources\":[\"app.spx\"],\"limits\":{\"AST_construction_prebound\":134217728,\"checked_monomorphic_functions\":8192,\"modules\":32,\"source_bytes\":16777216},\"manifest_context_reset\":false,\"nonclaims\":[\"function_reuse_requires_exact_monomorphic_environment\",\"no_cross_file_check_or_profile_bypass\",\"no_implicit_persistence_or_ambient_cache\",\"no_untrusted_HIR_deserialization\",\"not_allocator_or_RSS_accounting\",\"no_source_or_execution_authority\"],\"project_revision\":\"sha256:35613304e945e536aff81824f6a7dfa8dccbd57f852aa0807de702f93192f428\",\"retained\":{\"AST_construction_prebound\":377275,\"modules\":2,\"source_bytes\":360},\"schema\":\"semaprax.project-semantic-cache-work.v1\",\"work\":{\"cached_AST_clones\":1,\"canonicalizer_calls\":1,\"checked_HIR_reused\":1,\"full_HIR_validation\":true,\"full_cross_file_checks\":true,\"full_link_and_profile_admission\":true,\"full_source_verification\":true,\"modules_parsed\":1,\"modules_resolved\":1,\"modules_reused\":1,\"monomorphic_function_HIR_reused\":4,\"monomorphic_functions_resolved\":1,\"parsed_source_bytes\":284,\"reused_source_bytes\":76,\"selective_function_HIR_resolution\":true}},\"generation_arc_reused\":false,\"image_digest\":\"sha256:a0187e12b313dfdba08baddc90852c1bc58b4b708ee3538aaa72ec8a83ad6daa\",\"invalidated_sources\":[\"app.spx\"],\"invalidation_basis\":\"changed_sources_and_union_of_old_new_reverse_module_imports\",\"limits\":{\"max_receipt_bytes\":65536},\"manifest_changed\":false,\"nonclaims\":[\"no_filesystem_freshness_or_publication_authority\",\"not_function_level_incremental_verification\",\"not_peak_heap_or_latency_accounting\"],\"old_image_digest\":\"sha256:e8d65dbb9c19f710cd2a039b94d5cf3c79f74abc952180550ce58931996304ab\",\"old_project_revision\":\"sha256:fc28b970dead0da2a58d0ca84ebfe80dea578668a38ba9eb8fc9451996c3b4e9\",\"old_workspace_revision\":\"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\",\"project_revision\":\"sha256:35613304e945e536aff81824f6a7dfa8dccbd57f852aa0807de702f93192f428\",\"schema\":\"semaprax.semantic-workspace-service-refresh.v1\",\"source_inventory_changed\":false,\"workspace_revision\":\"sha256:627881ee1d9160a1c0ec25b9972d82a5a70a8f7b94262013f1dd21d80f34b4e7\"}},\"project_revision\":\"sha256:35613304e945e536aff81824f6a7dfa8dccbd57f852aa0807de702f93192f428\",\"protocol\":\"semaprax.semantic-workspace-service-transport.v1\",\"schema\":\"semaprax.semantic-workspace-service-transport-result.v1\",\"workspace_revision\":\"sha256:627881ee1d9160a1c0ec25b9972d82a5a70a8f7b94262013f1dd21d80f34b4e7\"}}\n"
+          },
+          "lookup": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-receipt\", \"id\": 23, \"params\": {\"expected_workspace_revision\": \"sha256:627881ee1d9160a1c0ec25b9972d82a5a70a8f7b94262013f1dd21d80f34b4e7\", \"receipt_digest\": \"sha256:c9c11b0a12fc5aebe002b8f4663bd4309aee37d589b9a122b536652f341610a5\"}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":23,\"result\":{\"authority\":false,\"image_digest\":\"sha256:a0187e12b313dfdba08baddc90852c1bc58b4b708ee3538aaa72ec8a83ad6daa\",\"payload\":{\"generation_reused\":false,\"old_workspace_revision\":\"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\",\"receipt_digest\":\"sha256:c9c11b0a12fc5aebe002b8f4663bd4309aee37d589b9a122b536652f341610a5\",\"value\":{\"authority\":false,\"changed_sources\":[\"app.spx\"],\"frontend_work\":{\"compiler\":{\"binary_identity_claimed\":false,\"compatibility\":\"semaprax.project-checked-module-hir.v12\",\"package\":\"semaprax\",\"version\":\"0.11.0\"},\"context_digest\":\"sha256:f8a61b451eaa533135749fca2418afd90356a724627c05cb3512c12b55e79922\",\"invalidated_sources\":[\"app.spx\"],\"limits\":{\"AST_construction_prebound\":134217728,\"checked_monomorphic_functions\":8192,\"modules\":32,\"source_bytes\":16777216},\"manifest_context_reset\":false,\"nonclaims\":[\"function_reuse_requires_exact_monomorphic_environment\",\"no_cross_file_check_or_profile_bypass\",\"no_implicit_persistence_or_ambient_cache\",\"no_untrusted_HIR_deserialization\",\"not_allocator_or_RSS_accounting\",\"no_source_or_execution_authority\"],\"project_revision\":\"sha256:35613304e945e536aff81824f6a7dfa8dccbd57f852aa0807de702f93192f428\",\"retained\":{\"AST_construction_prebound\":377275,\"modules\":2,\"source_bytes\":360},\"schema\":\"semaprax.project-semantic-cache-work.v1\",\"work\":{\"cached_AST_clones\":1,\"canonicalizer_calls\":1,\"checked_HIR_reused\":1,\"full_HIR_validation\":true,\"full_cross_file_checks\":true,\"full_link_and_profile_admission\":true,\"full_source_verification\":true,\"modules_parsed\":1,\"modules_resolved\":1,\"modules_reused\":1,\"monomorphic_function_HIR_reused\":4,\"monomorphic_functions_resolved\":1,\"parsed_source_bytes\":284,\"reused_source_bytes\":76,\"selective_function_HIR_resolution\":true}},\"generation_arc_reused\":false,\"image_digest\":\"sha256:a0187e12b313dfdba08baddc90852c1bc58b4b708ee3538aaa72ec8a83ad6daa\",\"invalidated_sources\":[\"app.spx\"],\"invalidation_basis\":\"changed_sources_and_union_of_old_new_reverse_module_imports\",\"limits\":{\"max_receipt_bytes\":65536},\"manifest_changed\":false,\"nonclaims\":[\"no_filesystem_freshness_or_publication_authority\",\"not_function_level_incremental_verification\",\"not_peak_heap_or_latency_accounting\"],\"old_image_digest\":\"sha256:e8d65dbb9c19f710cd2a039b94d5cf3c79f74abc952180550ce58931996304ab\",\"old_project_revision\":\"sha256:fc28b970dead0da2a58d0ca84ebfe80dea578668a38ba9eb8fc9451996c3b4e9\",\"old_workspace_revision\":\"sha256:e1b1be873036c541bed26859b7fe6d57d499622cdf686bb1e1bd4f1c4277d464\",\"project_revision\":\"sha256:35613304e945e536aff81824f6a7dfa8dccbd57f852aa0807de702f93192f428\",\"schema\":\"semaprax.semantic-workspace-service-refresh.v1\",\"source_inventory_changed\":false,\"workspace_revision\":\"sha256:627881ee1d9160a1c0ec25b9972d82a5a70a8f7b94262013f1dd21d80f34b4e7\"}},\"project_revision\":\"sha256:35613304e945e536aff81824f6a7dfa8dccbd57f852aa0807de702f93192f428\",\"protocol\":\"semaprax.semantic-workspace-service-transport.v1\",\"schema\":\"semaprax.semantic-workspace-service-transport-result.v1\",\"workspace_revision\":\"sha256:627881ee1d9160a1c0ec25b9972d82a5a70a8f7b94262013f1dd21d80f34b4e7\"}}\n"
+          },
+          "status": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/status-brief\", \"id\": 13, \"params\": {}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":13,\"result\":{\"authority\":false,\"last_receipt_digest\":\"sha256:c9c11b0a12fc5aebe002b8f4663bd4309aee37d589b9a122b536652f341610a5\",\"opened\":true,\"schema\":\"semaprax.workspace-status-brief.v1\",\"workspace_revision\":\"sha256:627881ee1d9160a1c0ec25b9972d82a5a70a8f7b94262013f1dd21d80f34b4e7\"}}\n"
+          }
+        }
+      },
+      "costs": {
+        "bytes": {
+          "malformed": {
+            "brief": [
+              257,
+              430
+            ],
+            "full": [
+              251,
+              430
+            ]
+          },
+          "open": {
+            "brief": [
+              76,
+              236
+            ],
+            "full": [
+              70,
+              2493
+            ]
+          },
+          "recovery": {
+            "brief": [
+              268,
+              313
+            ],
+            "full": [
+              262,
+              3109
+            ],
+            "lookup": [
+              279,
+              3110
+            ],
+            "status": [
+              79,
+              306
+            ]
+          },
+          "stale": {
+            "brief": [
+              261,
+              427
+            ],
+            "full": [
+              255,
+              427
+            ]
+          },
+          "valid": {
+            "brief": [
+              268,
+              313
+            ],
+            "full": [
+              262,
+              3109
+            ],
+            "lookup": [
+              279,
+              3110
+            ],
+            "status": [
+              79,
+              306
+            ]
+          }
+        },
+        "cl100k_base": {
+          "malformed": {
+            "brief": [
+              105,
+              112
+            ],
+            "full": [
+              103,
+              112
+            ]
+          },
+          "open": {
+            "brief": [
+              29,
+              82
+            ],
+            "full": [
+              27,
+              781
+            ]
+          },
+          "recovery": {
+            "brief": [
+              117,
+              121
+            ],
+            "full": [
+              115,
+              1007
+            ],
+            "lookup": [
+              118,
+              1007
+            ],
+            "status": [
+              29,
+              120
+            ]
+          },
+          "stale": {
+            "brief": [
+              109,
+              101
+            ],
+            "full": [
+              107,
+              101
+            ]
+          },
+          "valid": {
+            "brief": [
+              110,
+              129
+            ],
+            "full": [
+              108,
+              999
+            ],
+            "lookup": [
+              126,
+              999
+            ],
+            "status": [
+              29,
+              128
+            ]
+          }
+        },
+        "o200k_base": {
+          "malformed": {
+            "brief": [
+              105,
+              114
+            ],
+            "full": [
+              103,
+              114
+            ]
+          },
+          "open": {
+            "brief": [
+              29,
+              84
+            ],
+            "full": [
+              27,
+              791
+            ]
+          },
+          "recovery": {
+            "brief": [
+              117,
+              122
+            ],
+            "full": [
+              115,
+              1019
+            ],
+            "lookup": [
+              120,
+              1019
+            ],
+            "status": [
+              29,
+              122
+            ]
+          },
+          "stale": {
+            "brief": [
+              109,
+              103
+            ],
+            "full": [
+              107,
+              103
+            ]
+          },
+          "valid": {
+            "brief": [
+              109,
+              130
+            ],
+            "full": [
+              107,
+              1011
+            ],
+            "lookup": [
+              128,
+              1011
+            ],
+            "status": [
+              29,
+              130
+            ]
+          }
+        }
+      },
+      "totals": {
+        "bytes": {
+          "break_even_per_100": 82,
+          "brief": 2849,
+          "brief_with_both_lookups": 9627,
+          "brief_with_both_recoveries": 10397,
+          "full": 10668,
+          "valid_lookup": 3389,
+          "valid_saving": 2790
+        },
+        "cl100k_base": {
+          "break_even_per_100": 77,
+          "brief": 1015,
+          "brief_with_both_lookups": 3265,
+          "brief_with_both_recoveries": 3571,
+          "full": 3460,
+          "valid_lookup": 1125,
+          "valid_saving": 868
+        },
+        "o200k_base": {
+          "break_even_per_100": 77,
+          "brief": 1022,
+          "brief_with_both_lookups": 3300,
+          "brief_with_both_recoveries": 3610,
+          "full": 3497,
+          "valid_lookup": 1139,
+          "valid_saving": 879
+        }
+      }
+    },
+    {
+      "callers": 100,
+      "calls": {
+        "malformed": {
+          "brief": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-edits-brief\", \"id\": 2, \"params\": {\"expected_workspace_revision\": \"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\", \"edits\": [{\"path\": \"app.spx\", \"start\": 89, \"end\": 95, \"text\": \"\"}]}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32000,\"message\":\"semantic workspace service request failed\",\"data\":{\"authority\":false,\"diagnostics\":[{\"code\":\"SPX-P201\",\"help\":null,\"location\":{\"column\":1,\"end\":91,\"line\":7,\"start\":90},\"message\":\"expected an expression\",\"path\":\"app.spx\",\"severity\":\"error\"}],\"protocol\":\"semaprax.semantic-workspace-service-transport.v1\",\"schema\":\"semaprax.semantic-workspace-service-transport-error.v1\"}}}\n"
+          },
+          "full": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-edits\", \"id\": 2, \"params\": {\"expected_workspace_revision\": \"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\", \"edits\": [{\"path\": \"app.spx\", \"start\": 89, \"end\": 95, \"text\": \"\"}]}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32000,\"message\":\"semantic workspace service request failed\",\"data\":{\"authority\":false,\"diagnostics\":[{\"code\":\"SPX-P201\",\"help\":null,\"location\":{\"column\":1,\"end\":91,\"line\":7,\"start\":90},\"message\":\"expected an expression\",\"path\":\"app.spx\",\"severity\":\"error\"}],\"protocol\":\"semaprax.semantic-workspace-service-transport.v1\",\"schema\":\"semaprax.semantic-workspace-service-transport-error.v1\"}}}\n"
+          }
+        },
+        "open": {
+          "brief": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/open-brief\", \"id\": 1, \"params\": {}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"authority\":false,\"last_receipt_digest\":null,\"opened\":true,\"schema\":\"semaprax.workspace-status-brief.v1\",\"workspace_revision\":\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\"}}\n"
+          },
+          "full": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/open\", \"id\": 1, \"params\": {}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"authority\":false,\"image_digest\":\"sha256:445e335ba657024b4ee7f695ffb7524490e797ac4fd71fa458f374f01882df2c\",\"payload\":{\"receipt_digest\":\"sha256:d582e0fbcaf3bed474ac80307ff7e05ae851897b88f6a3aba1f582d8051e442b\",\"value\":{\"authority\":false,\"frontend_work\":{\"compiler\":{\"binary_identity_claimed\":false,\"compatibility\":\"semaprax.project-checked-module-hir.v12\",\"package\":\"semaprax\",\"version\":\"0.11.0\"},\"context_digest\":\"sha256:f8a61b451eaa533135749fca2418afd90356a724627c05cb3512c12b55e79922\",\"invalidated_sources\":[\"app.spx\",\"tests.spx\"],\"limits\":{\"AST_construction_prebound\":134217728,\"checked_monomorphic_functions\":8192,\"modules\":32,\"source_bytes\":16777216},\"manifest_context_reset\":true,\"nonclaims\":[\"function_reuse_requires_exact_monomorphic_environment\",\"no_cross_file_check_or_profile_bypass\",\"no_implicit_persistence_or_ambient_cache\",\"no_untrusted_HIR_deserialization\",\"not_allocator_or_RSS_accounting\",\"no_source_or_execution_authority\"],\"project_revision\":\"sha256:e47ffb86aa04eb2cfd44e9863594072429821fb140b43860690d3d525dbc545a\",\"retained\":{\"AST_construction_prebound\":6004660,\"modules\":2,\"source_bytes\":6570},\"schema\":\"semaprax.project-semantic-cache-work.v1\",\"work\":{\"cached_AST_clones\":0,\"canonicalizer_calls\":2,\"checked_HIR_reused\":0,\"full_HIR_validation\":true,\"full_cross_file_checks\":true,\"full_link_and_profile_admission\":true,\"full_source_verification\":true,\"modules_parsed\":2,\"modules_resolved\":2,\"modules_reused\":0,\"monomorphic_function_HIR_reused\":0,\"monomorphic_functions_resolved\":104,\"parsed_source_bytes\":6570,\"reused_source_bytes\":0,\"selective_function_HIR_resolution\":true}},\"image_digest\":\"sha256:445e335ba657024b4ee7f695ffb7524490e797ac4fd71fa458f374f01882df2c\",\"limits\":{\"max_receipt_bytes\":65536},\"nonclaims\":[\"no_filesystem_network_process_or_publication_authority\",\"not_full_incremental_semantic_verification\",\"not_peak_heap_or_latency_accounting\"],\"project_revision\":\"sha256:e47ffb86aa04eb2cfd44e9863594072429821fb140b43860690d3d525dbc545a\",\"restored_work\":null,\"schema\":\"semaprax.semantic-workspace-service-work.v1\",\"workspace_revision\":\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\"}},\"project_revision\":\"sha256:e47ffb86aa04eb2cfd44e9863594072429821fb140b43860690d3d525dbc545a\",\"protocol\":\"semaprax.semantic-workspace-service-transport.v1\",\"schema\":\"semaprax.semantic-workspace-service-transport-result.v1\",\"workspace_revision\":\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\"}}\n"
+          }
+        },
+        "recovery": {
+          "brief": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-edits-brief\", \"id\": 5, \"params\": {\"expected_workspace_revision\": \"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\", \"edits\": [{\"path\": \"app.spx\", \"start\": 83, \"end\": 94, \"text\": \"left + righ\"}]}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"authority\":false,\"generation_reused\":false,\"receipt_digest\":\"sha256:e38a3e8fc71cf23fdf8003f838cc1d46e52997558023e95e4c473ea9cf03a485\",\"schema\":\"semaprax.workspace-refresh-brief.v1\",\"workspace_revision\":\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\"}}\n"
+          },
+          "full": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-edits\", \"id\": 5, \"params\": {\"expected_workspace_revision\": \"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\", \"edits\": [{\"path\": \"app.spx\", \"start\": 83, \"end\": 94, \"text\": \"left + righ\"}]}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"authority\":false,\"image_digest\":\"sha256:445e335ba657024b4ee7f695ffb7524490e797ac4fd71fa458f374f01882df2c\",\"payload\":{\"generation_reused\":false,\"old_workspace_revision\":\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\",\"receipt_digest\":\"sha256:e38a3e8fc71cf23fdf8003f838cc1d46e52997558023e95e4c473ea9cf03a485\",\"value\":{\"authority\":false,\"changed_sources\":[\"app.spx\"],\"frontend_work\":{\"compiler\":{\"binary_identity_claimed\":false,\"compatibility\":\"semaprax.project-checked-module-hir.v12\",\"package\":\"semaprax\",\"version\":\"0.11.0\"},\"context_digest\":\"sha256:f8a61b451eaa533135749fca2418afd90356a724627c05cb3512c12b55e79922\",\"invalidated_sources\":[\"app.spx\"],\"limits\":{\"AST_construction_prebound\":134217728,\"checked_monomorphic_functions\":8192,\"modules\":32,\"source_bytes\":16777216},\"manifest_context_reset\":false,\"nonclaims\":[\"function_reuse_requires_exact_monomorphic_environment\",\"no_cross_file_check_or_profile_bypass\",\"no_implicit_persistence_or_ambient_cache\",\"no_untrusted_HIR_deserialization\",\"not_allocator_or_RSS_accounting\",\"no_source_or_execution_authority\"],\"project_revision\":\"sha256:e47ffb86aa04eb2cfd44e9863594072429821fb140b43860690d3d525dbc545a\",\"retained\":{\"AST_construction_prebound\":6004660,\"modules\":2,\"source_bytes\":6570},\"schema\":\"semaprax.project-semantic-cache-work.v1\",\"work\":{\"cached_AST_clones\":1,\"canonicalizer_calls\":1,\"checked_HIR_reused\":1,\"full_HIR_validation\":true,\"full_cross_file_checks\":true,\"full_link_and_profile_admission\":true,\"full_source_verification\":true,\"modules_parsed\":1,\"modules_resolved\":1,\"modules_reused\":1,\"monomorphic_function_HIR_reused\":103,\"monomorphic_functions_resolved\":1,\"parsed_source_bytes\":6494,\"reused_source_bytes\":76,\"selective_function_HIR_resolution\":true}},\"generation_arc_reused\":false,\"image_digest\":\"sha256:445e335ba657024b4ee7f695ffb7524490e797ac4fd71fa458f374f01882df2c\",\"invalidated_sources\":[\"app.spx\"],\"invalidation_basis\":\"changed_sources_and_union_of_old_new_reverse_module_imports\",\"limits\":{\"max_receipt_bytes\":65536},\"manifest_changed\":false,\"nonclaims\":[\"no_filesystem_freshness_or_publication_authority\",\"not_function_level_incremental_verification\",\"not_peak_heap_or_latency_accounting\"],\"old_image_digest\":\"sha256:d34a97ec0f8a9760b7d201856d45b6c90facf1a9bb6b1475ecc7b672260a0276\",\"old_project_revision\":\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\",\"old_workspace_revision\":\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\",\"project_revision\":\"sha256:e47ffb86aa04eb2cfd44e9863594072429821fb140b43860690d3d525dbc545a\",\"schema\":\"semaprax.semantic-workspace-service-refresh.v1\",\"source_inventory_changed\":false,\"workspace_revision\":\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\"}},\"project_revision\":\"sha256:e47ffb86aa04eb2cfd44e9863594072429821fb140b43860690d3d525dbc545a\",\"protocol\":\"semaprax.semantic-workspace-service-transport.v1\",\"schema\":\"semaprax.semantic-workspace-service-transport-result.v1\",\"workspace_revision\":\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\"}}\n"
+          },
+          "lookup": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-receipt\", \"id\": 25, \"params\": {\"expected_workspace_revision\": \"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\", \"receipt_digest\": \"sha256:e38a3e8fc71cf23fdf8003f838cc1d46e52997558023e95e4c473ea9cf03a485\"}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":25,\"result\":{\"authority\":false,\"image_digest\":\"sha256:445e335ba657024b4ee7f695ffb7524490e797ac4fd71fa458f374f01882df2c\",\"payload\":{\"generation_reused\":false,\"old_workspace_revision\":\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\",\"receipt_digest\":\"sha256:e38a3e8fc71cf23fdf8003f838cc1d46e52997558023e95e4c473ea9cf03a485\",\"value\":{\"authority\":false,\"changed_sources\":[\"app.spx\"],\"frontend_work\":{\"compiler\":{\"binary_identity_claimed\":false,\"compatibility\":\"semaprax.project-checked-module-hir.v12\",\"package\":\"semaprax\",\"version\":\"0.11.0\"},\"context_digest\":\"sha256:f8a61b451eaa533135749fca2418afd90356a724627c05cb3512c12b55e79922\",\"invalidated_sources\":[\"app.spx\"],\"limits\":{\"AST_construction_prebound\":134217728,\"checked_monomorphic_functions\":8192,\"modules\":32,\"source_bytes\":16777216},\"manifest_context_reset\":false,\"nonclaims\":[\"function_reuse_requires_exact_monomorphic_environment\",\"no_cross_file_check_or_profile_bypass\",\"no_implicit_persistence_or_ambient_cache\",\"no_untrusted_HIR_deserialization\",\"not_allocator_or_RSS_accounting\",\"no_source_or_execution_authority\"],\"project_revision\":\"sha256:e47ffb86aa04eb2cfd44e9863594072429821fb140b43860690d3d525dbc545a\",\"retained\":{\"AST_construction_prebound\":6004660,\"modules\":2,\"source_bytes\":6570},\"schema\":\"semaprax.project-semantic-cache-work.v1\",\"work\":{\"cached_AST_clones\":1,\"canonicalizer_calls\":1,\"checked_HIR_reused\":1,\"full_HIR_validation\":true,\"full_cross_file_checks\":true,\"full_link_and_profile_admission\":true,\"full_source_verification\":true,\"modules_parsed\":1,\"modules_resolved\":1,\"modules_reused\":1,\"monomorphic_function_HIR_reused\":103,\"monomorphic_functions_resolved\":1,\"parsed_source_bytes\":6494,\"reused_source_bytes\":76,\"selective_function_HIR_resolution\":true}},\"generation_arc_reused\":false,\"image_digest\":\"sha256:445e335ba657024b4ee7f695ffb7524490e797ac4fd71fa458f374f01882df2c\",\"invalidated_sources\":[\"app.spx\"],\"invalidation_basis\":\"changed_sources_and_union_of_old_new_reverse_module_imports\",\"limits\":{\"max_receipt_bytes\":65536},\"manifest_changed\":false,\"nonclaims\":[\"no_filesystem_freshness_or_publication_authority\",\"not_function_level_incremental_verification\",\"not_peak_heap_or_latency_accounting\"],\"old_image_digest\":\"sha256:d34a97ec0f8a9760b7d201856d45b6c90facf1a9bb6b1475ecc7b672260a0276\",\"old_project_revision\":\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\",\"old_workspace_revision\":\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\",\"project_revision\":\"sha256:e47ffb86aa04eb2cfd44e9863594072429821fb140b43860690d3d525dbc545a\",\"schema\":\"semaprax.semantic-workspace-service-refresh.v1\",\"source_inventory_changed\":false,\"workspace_revision\":\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\"}},\"project_revision\":\"sha256:e47ffb86aa04eb2cfd44e9863594072429821fb140b43860690d3d525dbc545a\",\"protocol\":\"semaprax.semantic-workspace-service-transport.v1\",\"schema\":\"semaprax.semantic-workspace-service-transport-result.v1\",\"workspace_revision\":\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\"}}\n"
+          },
+          "status": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/status-brief\", \"id\": 15, \"params\": {}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":15,\"result\":{\"authority\":false,\"last_receipt_digest\":\"sha256:e38a3e8fc71cf23fdf8003f838cc1d46e52997558023e95e4c473ea9cf03a485\",\"opened\":true,\"schema\":\"semaprax.workspace-status-brief.v1\",\"workspace_revision\":\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\"}}\n"
+          }
+        },
+        "stale": {
+          "brief": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-edits-brief\", \"id\": 4, \"params\": {\"expected_workspace_revision\": \"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\", \"edits\": [{\"path\": \"app.spx\", \"start\": 95, \"end\": 95, \"text\": \" + 0\"}]}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":4,\"error\":{\"code\":-32000,\"message\":\"semantic workspace service request failed\",\"data\":{\"authority\":false,\"diagnostics\":[{\"code\":\"SPX-G530\",\"help\":null,\"location\":null,\"message\":\"semantic workspace service refresh expected revision is stale\",\"path\":null,\"severity\":\"error\"}],\"protocol\":\"semaprax.semantic-workspace-service-transport.v1\",\"schema\":\"semaprax.semantic-workspace-service-transport-error.v1\"}}}\n"
+          },
+          "full": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-edits\", \"id\": 4, \"params\": {\"expected_workspace_revision\": \"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\", \"edits\": [{\"path\": \"app.spx\", \"start\": 95, \"end\": 95, \"text\": \" + 0\"}]}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":4,\"error\":{\"code\":-32000,\"message\":\"semantic workspace service request failed\",\"data\":{\"authority\":false,\"diagnostics\":[{\"code\":\"SPX-G530\",\"help\":null,\"location\":null,\"message\":\"semantic workspace service refresh expected revision is stale\",\"path\":null,\"severity\":\"error\"}],\"protocol\":\"semaprax.semantic-workspace-service-transport.v1\",\"schema\":\"semaprax.semantic-workspace-service-transport-error.v1\"}}}\n"
+          }
+        },
+        "valid": {
+          "brief": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-edits-brief\", \"id\": 3, \"params\": {\"expected_workspace_revision\": \"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\", \"edits\": [{\"path\": \"app.spx\", \"start\": 83, \"end\": 94, \"text\": \"right + lef\"}]}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"authority\":false,\"generation_reused\":false,\"receipt_digest\":\"sha256:35ad7754ba4f6f5d7e4f0a077dec1cb32709f0d3dc97d21185144e4e9f46bba4\",\"schema\":\"semaprax.workspace-refresh-brief.v1\",\"workspace_revision\":\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\"}}\n"
+          },
+          "full": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-edits\", \"id\": 3, \"params\": {\"expected_workspace_revision\": \"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\", \"edits\": [{\"path\": \"app.spx\", \"start\": 83, \"end\": 94, \"text\": \"right + lef\"}]}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"authority\":false,\"image_digest\":\"sha256:d34a97ec0f8a9760b7d201856d45b6c90facf1a9bb6b1475ecc7b672260a0276\",\"payload\":{\"generation_reused\":false,\"old_workspace_revision\":\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\",\"receipt_digest\":\"sha256:35ad7754ba4f6f5d7e4f0a077dec1cb32709f0d3dc97d21185144e4e9f46bba4\",\"value\":{\"authority\":false,\"changed_sources\":[\"app.spx\"],\"frontend_work\":{\"compiler\":{\"binary_identity_claimed\":false,\"compatibility\":\"semaprax.project-checked-module-hir.v12\",\"package\":\"semaprax\",\"version\":\"0.11.0\"},\"context_digest\":\"sha256:f8a61b451eaa533135749fca2418afd90356a724627c05cb3512c12b55e79922\",\"invalidated_sources\":[\"app.spx\"],\"limits\":{\"AST_construction_prebound\":134217728,\"checked_monomorphic_functions\":8192,\"modules\":32,\"source_bytes\":16777216},\"manifest_context_reset\":false,\"nonclaims\":[\"function_reuse_requires_exact_monomorphic_environment\",\"no_cross_file_check_or_profile_bypass\",\"no_implicit_persistence_or_ambient_cache\",\"no_untrusted_HIR_deserialization\",\"not_allocator_or_RSS_accounting\",\"no_source_or_execution_authority\"],\"project_revision\":\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\",\"retained\":{\"AST_construction_prebound\":6004660,\"modules\":2,\"source_bytes\":6570},\"schema\":\"semaprax.project-semantic-cache-work.v1\",\"work\":{\"cached_AST_clones\":1,\"canonicalizer_calls\":1,\"checked_HIR_reused\":1,\"full_HIR_validation\":true,\"full_cross_file_checks\":true,\"full_link_and_profile_admission\":true,\"full_source_verification\":true,\"modules_parsed\":1,\"modules_resolved\":1,\"modules_reused\":1,\"monomorphic_function_HIR_reused\":103,\"monomorphic_functions_resolved\":1,\"parsed_source_bytes\":6494,\"reused_source_bytes\":76,\"selective_function_HIR_resolution\":true}},\"generation_arc_reused\":false,\"image_digest\":\"sha256:d34a97ec0f8a9760b7d201856d45b6c90facf1a9bb6b1475ecc7b672260a0276\",\"invalidated_sources\":[\"app.spx\"],\"invalidation_basis\":\"changed_sources_and_union_of_old_new_reverse_module_imports\",\"limits\":{\"max_receipt_bytes\":65536},\"manifest_changed\":false,\"nonclaims\":[\"no_filesystem_freshness_or_publication_authority\",\"not_function_level_incremental_verification\",\"not_peak_heap_or_latency_accounting\"],\"old_image_digest\":\"sha256:445e335ba657024b4ee7f695ffb7524490e797ac4fd71fa458f374f01882df2c\",\"old_project_revision\":\"sha256:e47ffb86aa04eb2cfd44e9863594072429821fb140b43860690d3d525dbc545a\",\"old_workspace_revision\":\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\",\"project_revision\":\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\",\"schema\":\"semaprax.semantic-workspace-service-refresh.v1\",\"source_inventory_changed\":false,\"workspace_revision\":\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\"}},\"project_revision\":\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\",\"protocol\":\"semaprax.semantic-workspace-service-transport.v1\",\"schema\":\"semaprax.semantic-workspace-service-transport-result.v1\",\"workspace_revision\":\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\"}}\n"
+          },
+          "lookup": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/refresh-receipt\", \"id\": 23, \"params\": {\"expected_workspace_revision\": \"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\", \"receipt_digest\": \"sha256:35ad7754ba4f6f5d7e4f0a077dec1cb32709f0d3dc97d21185144e4e9f46bba4\"}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":23,\"result\":{\"authority\":false,\"image_digest\":\"sha256:d34a97ec0f8a9760b7d201856d45b6c90facf1a9bb6b1475ecc7b672260a0276\",\"payload\":{\"generation_reused\":false,\"old_workspace_revision\":\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\",\"receipt_digest\":\"sha256:35ad7754ba4f6f5d7e4f0a077dec1cb32709f0d3dc97d21185144e4e9f46bba4\",\"value\":{\"authority\":false,\"changed_sources\":[\"app.spx\"],\"frontend_work\":{\"compiler\":{\"binary_identity_claimed\":false,\"compatibility\":\"semaprax.project-checked-module-hir.v12\",\"package\":\"semaprax\",\"version\":\"0.11.0\"},\"context_digest\":\"sha256:f8a61b451eaa533135749fca2418afd90356a724627c05cb3512c12b55e79922\",\"invalidated_sources\":[\"app.spx\"],\"limits\":{\"AST_construction_prebound\":134217728,\"checked_monomorphic_functions\":8192,\"modules\":32,\"source_bytes\":16777216},\"manifest_context_reset\":false,\"nonclaims\":[\"function_reuse_requires_exact_monomorphic_environment\",\"no_cross_file_check_or_profile_bypass\",\"no_implicit_persistence_or_ambient_cache\",\"no_untrusted_HIR_deserialization\",\"not_allocator_or_RSS_accounting\",\"no_source_or_execution_authority\"],\"project_revision\":\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\",\"retained\":{\"AST_construction_prebound\":6004660,\"modules\":2,\"source_bytes\":6570},\"schema\":\"semaprax.project-semantic-cache-work.v1\",\"work\":{\"cached_AST_clones\":1,\"canonicalizer_calls\":1,\"checked_HIR_reused\":1,\"full_HIR_validation\":true,\"full_cross_file_checks\":true,\"full_link_and_profile_admission\":true,\"full_source_verification\":true,\"modules_parsed\":1,\"modules_resolved\":1,\"modules_reused\":1,\"monomorphic_function_HIR_reused\":103,\"monomorphic_functions_resolved\":1,\"parsed_source_bytes\":6494,\"reused_source_bytes\":76,\"selective_function_HIR_resolution\":true}},\"generation_arc_reused\":false,\"image_digest\":\"sha256:d34a97ec0f8a9760b7d201856d45b6c90facf1a9bb6b1475ecc7b672260a0276\",\"invalidated_sources\":[\"app.spx\"],\"invalidation_basis\":\"changed_sources_and_union_of_old_new_reverse_module_imports\",\"limits\":{\"max_receipt_bytes\":65536},\"manifest_changed\":false,\"nonclaims\":[\"no_filesystem_freshness_or_publication_authority\",\"not_function_level_incremental_verification\",\"not_peak_heap_or_latency_accounting\"],\"old_image_digest\":\"sha256:445e335ba657024b4ee7f695ffb7524490e797ac4fd71fa458f374f01882df2c\",\"old_project_revision\":\"sha256:e47ffb86aa04eb2cfd44e9863594072429821fb140b43860690d3d525dbc545a\",\"old_workspace_revision\":\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\",\"project_revision\":\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\",\"schema\":\"semaprax.semantic-workspace-service-refresh.v1\",\"source_inventory_changed\":false,\"workspace_revision\":\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\"}},\"project_revision\":\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\",\"protocol\":\"semaprax.semantic-workspace-service-transport.v1\",\"schema\":\"semaprax.semantic-workspace-service-transport-result.v1\",\"workspace_revision\":\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\"}}\n"
+          },
+          "status": {
+            "request": "{\"jsonrpc\": \"2.0\", \"method\": \"workspace/status-brief\", \"id\": 13, \"params\": {}}\n",
+            "response": "{\"jsonrpc\":\"2.0\",\"id\":13,\"result\":{\"authority\":false,\"last_receipt_digest\":\"sha256:35ad7754ba4f6f5d7e4f0a077dec1cb32709f0d3dc97d21185144e4e9f46bba4\",\"opened\":true,\"schema\":\"semaprax.workspace-status-brief.v1\",\"workspace_revision\":\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\"}}\n"
+          }
+        }
+      },
+      "costs": {
+        "bytes": {
+          "malformed": {
+            "brief": [
+              257,
+              430
+            ],
+            "full": [
+              251,
+              430
+            ]
+          },
+          "open": {
+            "brief": [
+              76,
+              236
+            ],
+            "full": [
+              70,
+              2498
+            ]
+          },
+          "recovery": {
+            "brief": [
+              268,
+              313
+            ],
+            "full": [
+              262,
+              3114
+            ],
+            "lookup": [
+              279,
+              3115
+            ],
+            "status": [
+              79,
+              306
+            ]
+          },
+          "stale": {
+            "brief": [
+              261,
+              427
+            ],
+            "full": [
+              255,
+              427
+            ]
+          },
+          "valid": {
+            "brief": [
+              268,
+              313
+            ],
+            "full": [
+              262,
+              3114
+            ],
+            "lookup": [
+              279,
+              3115
+            ],
+            "status": [
+              79,
+              306
+            ]
+          }
+        },
+        "cl100k_base": {
+          "malformed": {
+            "brief": [
+              109,
+              112
+            ],
+            "full": [
+              107,
+              112
+            ]
+          },
+          "open": {
+            "brief": [
+              29,
+              86
+            ],
+            "full": [
+              27,
+              767
+            ]
+          },
+          "recovery": {
+            "brief": [
+              108,
+              124
+            ],
+            "full": [
+              106,
+              991
+            ],
+            "lookup": [
+              121,
+              991
+            ],
+            "status": [
+              29,
+              123
+            ]
+          },
+          "stale": {
+            "brief": [
+              113,
+              101
+            ],
+            "full": [
+              111,
+              101
+            ]
+          },
+          "valid": {
+            "brief": [
+              114,
+              125
+            ],
+            "full": [
+              112,
+              1027
+            ],
+            "lookup": [
+              122,
+              1027
+            ],
+            "status": [
+              29,
+              124
+            ]
+          }
+        },
+        "o200k_base": {
+          "malformed": {
+            "brief": [
+              109,
+              114
+            ],
+            "full": [
+              107,
+              114
+            ]
+          },
+          "open": {
+            "brief": [
+              29,
+              88
+            ],
+            "full": [
+              27,
+              783
+            ]
+          },
+          "recovery": {
+            "brief": [
+              108,
+              126
+            ],
+            "full": [
+              106,
+              1009
+            ],
+            "lookup": [
+              124,
+              1009
+            ],
+            "status": [
+              29,
+              126
+            ]
+          },
+          "stale": {
+            "brief": [
+              113,
+              103
+            ],
+            "full": [
+              111,
+              103
+            ]
+          },
+          "valid": {
+            "brief": [
+              113,
+              126
+            ],
+            "full": [
+              111,
+              1041
+            ],
+            "lookup": [
+              124,
+              1041
+            ],
+            "status": [
+              29,
+              126
+            ]
+          }
+        }
+      },
+      "totals": {
+        "bytes": {
+          "break_even_per_100": 82,
+          "brief": 2849,
+          "brief_with_both_lookups": 9637,
+          "brief_with_both_recoveries": 10407,
+          "full": 10683,
+          "valid_lookup": 3394,
+          "valid_saving": 2795
+        },
+        "cl100k_base": {
+          "break_even_per_100": 78,
+          "brief": 1021,
+          "brief_with_both_lookups": 3282,
+          "brief_with_both_recoveries": 3587,
+          "full": 3461,
+          "valid_lookup": 1149,
+          "valid_saving": 900
+        },
+        "o200k_base": {
+          "break_even_per_100": 78,
+          "brief": 1029,
+          "brief_with_both_lookups": 3327,
+          "brief_with_both_recoveries": 3637,
+          "full": 3512,
+          "valid_lookup": 1165,
+          "valid_saving": 913
+        }
+      }
+    }
+  ],
+  "compiler_sha256": "5ed34659c99c73b50e72635e94743867ba6cf193d4c6cdff1ffbab54d30422c5",
+  "control_sha256": "4a8da9a041815140edcdd6348fca2569622a8005c6c336ee2a4c597b40f8c7c7",
+  "publication_authority": false,
+  "schema": "semaprax.brief-refresh-cost.v1",
+  "tokenizers": {
+    "cl100k_base": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+    "o200k_base": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab"
+  }
+}

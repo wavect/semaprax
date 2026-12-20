@@ -33,6 +33,8 @@ mod editor_buffer;
 mod fmt_comments;
 #[path = "projections/freestanding_object.rs"]
 mod freestanding_object;
+#[path = "projections/graph_batch.rs"]
+mod graph_batch;
 #[path = "projections/hygienic_gen.rs"]
 mod hygienic_gen;
 #[path = "projections/installed.rs"]
@@ -47,8 +49,6 @@ mod installed_guidance;
 mod node_probe;
 #[path = "projections/openapi_generation.rs"]
 mod openapi_generation;
-#[path = "projections/graph_batch.rs"]
-mod graph_batch;
 #[path = "support/plain_graph.rs"]
 mod plain_graph;
 #[path = "projections/plugin_manifest.rs"]

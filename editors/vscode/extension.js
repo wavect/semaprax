@@ -14,6 +14,7 @@ const checks = require('./diagnostics');
 const navigation = require('./navigation');
 const formatting = require('./format');
 const editorBuffer = require('./editor-buffer');
+const proofPreview = require('./proof-preview');
 const liveDiagnostics = require('./live-diagnostics');
 const semanticSites = require('./semantic-sites');
 const checkedFixes = require('./checked-fixes');
@@ -938,6 +939,10 @@ function activate(context) {
   let watchers = [];
   const testMode = context.extensionMode === vscode.ExtensionMode.Test;
   let compilerSetup;
+  const proof = proofPreview.create(vscode, fs, require('./proof-process').runProof);
+  context.subscriptions.push(...proof.subscriptions, vscode.commands.registerCommand('semaprax.previewProof', async () => {
+    try { return await proof.preview(); } catch (error) { if (testMode) throw error; void vscode.window.showErrorMessage(String(error.message || error).slice(0, 4096)); }
+  }));
   const checking = activateChecks(context, testMode, () => { void compilerSetup?.refresh(); });
   compilerSetup = activateCompilerSetup(vscode, { spawn, fs });
   context.subscriptions.push(compilerSetup.item,

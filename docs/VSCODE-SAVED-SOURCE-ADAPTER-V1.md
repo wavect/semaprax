@@ -76,6 +76,32 @@ complete inner v5 result envelope, including the fixed inner ID `0`, protocol
 versions and revision digest fields. Compiler semantic errors remain errors;
 they cannot become candidate handles or permission to retry publication.
 
+## Unsaved proof preview
+
+`semaprax.previewProof` is an independent, user-invoked read-only command
+for a trusted local POSIX workspace and a dirty standalone `.spx` file.
+The extension accepts absolute machine paths to the compiler, Python,
+`buffer_preview.py` and private scratch. No project, workspace or language
+override selects an executable. The selected tools and their dependencies
+are trusted with both buffers. There is no tool installation or automatic
+proof job. The preview creates no managed image, candidate or edit intent.
+
+The input is ASCII `SPX1`, two big-endian unsigned 32-bit byte lengths,
+then saved and editor UTF-8 bytes in order, followed by EOF. Each input is
+nonempty and at most 1 MiB. The runner bounds elapsed time to 90 seconds
+and stdout to 256 KiB. It accepts one `semaprax.buffer-preview.v1` line
+with `authority` set to `none`, both source hashes and a compact report for
+the requested profile. The exit code must match clear (0), refuted (3) or
+review (4). A refusal, stderr, malformed output or mismatch produces no
+report. On cancellation the runner terminates the POSIX child process group.
+
+Before presenting a result it checks active document identity, version,
+dirty state, editor bytes, disk bytes, configuration, trust and standalone
+scope again. Save, edit, close, switch and supersession invalidate pending
+work. The output channel is a historical snapshot. A later source change
+requires another invocation. Filesystem watches and rereads do not provide
+atomic protection against a hostile filesystem.
+
 ## Opt-in hot reload
 
 `SEMAPRAX: Start Hot Reload` is separate from the saved-source MCP session. It

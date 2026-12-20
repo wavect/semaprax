@@ -72,6 +72,27 @@ Saved-source sessions additionally need the project manifest and host policy, an
 
 These are machine-scoped settings. Workspace and folder overrides are intentionally not trusted for compiler or host-policy selection.
 
+## Preview an unsaved proof change
+
+In a trusted local workspace on POSIX, open a standalone `.spx` file,
+make an edit and run **SEMAPRAX: Preview Unsaved Proof Changes**. Read
+**SEMAPRAX Proof Preview** for the saved and current proof decisions, lost
+or recovered obligations and contract findings. No source is saved or applied.
+Run it again after changing the file. Files belonging to a project are refused.
+
+Set absolute paths in your machine's user settings. Use a trusted compiler
+(`semaprax.compilerPath`), Python with z3-solver (`semaprax.proofPythonPath`),
+a trusted checkout's `scripts/graph_review/buffer_preview.py`
+(`semaprax.proofDriverPath`) and an existing private directory for temporary
+source copies (`semaprax.proofScratchPath`). The driver and its sibling
+modules are external dependencies. The extension installs nothing. These
+tools can see both versions of your source. Keep them outside untrusted projects.
+
+`semaprax.proofProfile` defaults to `body`, which checks contract
+compatibility separately. `calls`, `templates` and `induction` show
+`unchecked` for compatibility. Expect a review decision when compatibility
+is unchecked. Inputs are limited to 1 MiB each and previews to 90 seconds.
+
 ## Quick start
 
 1. Install Semaprax (see the installation guide above).

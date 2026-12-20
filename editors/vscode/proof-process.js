@@ -35,6 +35,7 @@ function endpoint(row) {
   if (row === null) return;
   check(Array.isArray(row) && row.length >= 2 && row.length <= 4 && Number.isSafeInteger(row[0]) && row[0] >= 0);
   check(['proved', 'refuted', 'incomplete', 'blocked', 'conditional'].includes(row[1]));
+  check(row[1] === 'proved' ? row.length === 2 : row.length >= 3);
   check(row[2] == null || printable(row[2]));
   if (row.length === 4) {
     check(Array.isArray(row[3]) && row[3].every(arg => {
@@ -65,11 +66,14 @@ function validate(data, code, request) {
   for (const row of rows) {
     check(Array.isArray(row) && row.length === 5);
     const [kind, owner, phase, old, next] = row;
-    check(KINDS.includes(kind) && kind !== 'unchanged' && printable(phase));
+    check(KINDS.includes(kind) && kind !== 'unchanged' && ['requires','ensures','body','domain','decrease','dependency'].includes(phase));
     check(printable(owner) || (strings(owner) && owner.length === 3 && owner[0] === 'instance'));
     endpoint(old); endpoint(next);
     check((old === null) === (kind === 'added') && (next === null) === (kind === 'removed'));
     if (old && next) {
+      if (kind === 'moved') check(old[0] !== next[0]);
+      // A change can affect replay or core details omitted by both compact endpoints.
+      if (kind === 'changed') check(old[0] === next[0]);
       check((kind === 'lost') === (old[1] === 'proved' && next[1] !== 'proved'));
       check((kind === 'recovered') === (old[1] !== 'proved' && next[1] === 'proved'));
     }
@@ -78,7 +82,11 @@ function validate(data, code, request) {
   const findings = r.findings === undefined ? [] : r.findings;
   check(Array.isArray(findings) && findings.every(f => Array.isArray(f) && f.length === 3 && printable(f[0]) && strings(f[1]) && strings(f[2])));
   check(r.incomplete === undefined || strings(r.incomplete));
-  check(findings.some(f => f[1].length) === (r.contracts === 'breaking'));
+  if (r.profile === 'body') {
+    const breaking = findings.some(f => f[1].length);
+    const pending = r.incomplete?.length || findings.some(f => f[2].length);
+    check(r.contracts === (breaking ? 'breaking' : pending ? 'inconclusive' : 'compatible'));
+  } else check(!findings.length && !r.incomplete?.length);
   const expected = r.proofs[1] === 'refuted' || r.contracts === 'breaking' ? 'refuted' :
     r.proofs[1] !== 'proved' || r.contracts !== 'compatible' || r.counts.lost || r.counts.removed ? 'review' : 'clear';
   check(r.status === expected && STATUS[expected] === code);

@@ -81,3 +81,14 @@ test('live calls, template and induction profiles preserve unchecked compatibili
   }
   assert.deepEqual(await fs.readdir(args.scratch), []);
 });
+test('inconclusive coverage cannot masquerade as a clear decision', () => {
+  const preview = {...envelope.preview, incomplete:['module_metadata_changed']};
+  assert.throws(() => validate(wire({...envelope, preview}), 0, req));
+  Object.assign(preview, {contracts:'inconclusive', status:'review'});
+  assert.equal(validate(wire({...envelope, preview}), 4, req).contracts, 'inconclusive');
+});
+test('a change in full replay evidence can retain identical compact endpoints', () => {
+  const preview = {...envelope.preview, profile:'induction', contracts:'unchecked', status:'review',
+    counts:{lost:0,changed:1}, changes:[['changed','lib.down','domain',[0,'proved'],[0,'proved']]]};
+  assert.equal(validate(wire({...envelope,preview}),4,{...req,profile:'induction'}).counts.changed,1);
+});

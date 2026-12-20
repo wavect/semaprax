@@ -10,6 +10,15 @@ VS Code APIs and Node built-ins. No npm dependencies, bundling, telemetry,
 webviews, language server, automatic process startup, or publication command.
 It is not a packaged or marketplace release. The exact local execution claim is bounded by the evidence contract below.
 
+## Local proof command
+
+`proof-preview.js` captures and rechecks the active document and saved
+file. `proof-process.js` frames the bytes and validates the bounded reply
+from an isolated Python invocation with a private working directory.
+The command uses a fresh proof run on each invocation. It does not start
+the separate reusable session. See the [wire contract](../../docs/VSCODE-SAVED-SOURCE-ADAPTER-V1.md#unsaved-proof-preview)
+and [development host trial](../../benchmarks/cross-language-v1/vera/editor_host.py).
+
 ## Syntax highlighting
 
 Opening a `.spx` file gives SEMAPRAX highlighting, `//` comment toggling,

@@ -1,3 +1,9 @@
+## Workspace feedback and editor reliability (2026-12-20)
+
+- Validate hot reload acknowledgements and bound stalled requests in VS Code.
+- [Measure framing and workspace refresh](docs/RATTLE-EIGHTEENTH-REVIEW.md) separately, enforce warm sample thresholds and include input backpressure in process timeouts.
+- Replay eight compact diagnostic reports offline in the manual OPT workflow.
+
 ## Diagnostics and editor efficiency (2026-12-20)
 
 - Add `check --diagnostics runs` and [measure complete responses on eight fixtures](docs/RATTLE-SEVENTEENTH-REVIEW.md).

@@ -75,6 +75,10 @@ The [seventeenth review](RATTLE-SEVENTEENTH-REVIEW.md) covers #1112 through #111
 It measures lossless diagnostic runs, rejects ambiguous editor check records
 and reduces UTF-16 index storage for ASCII source.
 
+The [eighteenth review](RATTLE-EIGHTEENTH-REVIEW.md) covers #1116 through #1121.
+It separates frame extraction from workspace refresh, validates latency
+evidence and bounds pending hot reload operations.
+
 ## What to take from Rattle
 
 - [Proof derivation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/proving/derivation/README.md)

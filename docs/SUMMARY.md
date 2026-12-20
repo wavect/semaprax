@@ -38,6 +38,7 @@ Audience: all documentation readers.
 - [Machine instructions in release binaries](RATTLE-FIFTEENTH-REVIEW.md)
 - [A verified Linux compiler for closed scalar modules](RATTLE-SIXTEENTH-REVIEW.md)
 - [Lossless diagnostics for agents and editors](RATTLE-SEVENTEENTH-REVIEW.md)
+- [Workspace feedback and editor reliability](RATTLE-EIGHTEENTH-REVIEW.md)
 - [Control characters in source](SOURCE-CONTROL-CHARACTERS.md)
 - [Checkout line endings](CHECKOUT-EOL-V1.md)
 - [Windows checkout paths](CHECKOUT-PATHS-V1.md)

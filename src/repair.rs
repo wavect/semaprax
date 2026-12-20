@@ -1,5 +1,6 @@
 //! Read-only, targeted diagnostic repair discovery and instantiation.
 mod call_closure;
+mod comments;
 mod discard_boundary;
 mod scoped_vec_field;
 use crate::ast::{Expr, ExprKind, ParamMode, Program, Type};
@@ -9,7 +10,7 @@ use crate::hir::{
     self, DeclarationId, ExpressionId, IdentityOrigin, ResolvedBinding, ResolvedExpr,
     ResolvedExprKind, ResolvedFunction, ResolvedStatement, ValueId,
 };
-use crate::{format, graph, parse, patch};
+use crate::{graph, parse, patch};
 use call_closure::{call_graph, has_call_cycle};
 use discard_boundary::rebase_mismatch;
 use sha2::{Digest, Sha256};
@@ -703,17 +704,10 @@ fn validate_one_edit_rebase(
         .expect("eligible target remains in cloned AST");
     expected_target.stable_id = persistent_id.to_owned();
     expected_target.explicit_id = true;
-    let expected_source = format::canonical(&expected);
-
     let mut edited = source.to_owned();
     edited.insert_str(target.span.start, &format!("@id(\"{persistent_id}\")\n"));
-    let edited_candidate = parse(&edited, source_path).map_err(|error| vec![error])?;
-    if format::canonical(&edited_candidate) != expected_source {
-        return Err(vec![repair_delta_error(
-            "assign-function-id did not produce exactly one canonical identity annotation edit",
-        )]);
-    }
-    let candidate = parse(&expected_source, source_path).map_err(|error| vec![error])?;
+    let (candidate, expected_source) =
+        comments::validate_candidate(&edited, source_path, &expected)?;
     let candidate_analysis = hir::analyze(&candidate);
     let candidate_resolved = candidate_analysis
         .resolved

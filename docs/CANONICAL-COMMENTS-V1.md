@@ -64,6 +64,12 @@ tree as before and do not see comments; the evidence source digest binds the
 exact source bytes, which already included the comments. A patched file is
 canonical, so `fmt --check` accepts it.
 
+Diagnostic Repair preview and Semantic Patch v3 use the same projection after
+inserting the explicit identity. They attach comments at the post-insertion
+offsets and check their ordered text again after formatting. The preview
+candidate source digest covers these exact formatted bytes. See
+[Diagnostic Repair v1](DIAGNOSTIC-REPAIR-V1.md#breaking-identity-rebase-proof).
+
 ## Non-claims
 
 Whether workspace-level transactions (`workspace-apply`, candidate and
@@ -300,6 +306,12 @@ The operation is `explain` and the projection contains the following fields.
   It begins up to 48 bytes before the diagnostic start and ends up to 80
   bytes after that start, adjusted inward to scalar boundaries. Long spans
   may extend beyond the excerpt. Treat the excerpt as private source data.
+- An optional `dialect` object identifies a lexically confirmed foreign `data`
+  declaration or `switch`/`case` expression at a matching parser error. Its
+  `start` and `end` are original byte offsets for the foreign token and `help`
+  describes an admitted construct. It is advisory and supplies no edit. The
+  original diagnostic code, message, span, and help remain unchanged. Other
+  shapes, including tokens inside comments or strings, receive no such object.
 
 The operation rechecks the supplied snapshot on every call. Keep the same
 compiler and compare the raw source hash on each page. Restart if either
@@ -359,8 +371,8 @@ The closed rules use the compiler's diagnostics and corresponding source
 spans. They admit whole-line `#` prose with horizontal whitespace and no
 declaration punctuation (`SPX-P001`), an extra `=` before a function body
 (`SPX-P106`), the redundant default `i64` suffix (`SPX-P003`), decimal
-literals at `i32`, `u8` and `usize` typed bindings (`SPX-T232`), and
-two string tokens separated by `+` with whitespace only around the
+literals at `i32`, `u8` and `usize` typed bindings (`SPX-T232`) or
+record and variant fields (`SPX-T215`), and two string tokens separated by `+` with whitespace only around the
 operator (`SPX-T250`). The latter uses `string_concat` and preserves
 the literal spellings. Message guards disambiguate diagnostics with
 several meanings. After a diagnosed whole-line marker, additional matching

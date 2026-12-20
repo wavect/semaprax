@@ -1,0 +1,22 @@
+module calendar;
+
+@id("date.leap")
+fn leap(y: i64) -> bool
+    ensures result == (y % 4 == 0 && y % 100 != 0 || y % 400 == 0)
+{
+    y % 4 == 0
+}
+
+@id("date.days")
+fn days(m: i64, y: i64) -> i64
+    requires m >= 1 && m <= 12
+    ensures result >= 28 && result <= 31
+{
+    if m == 2 { if leap(y) { 29 } else { 28 } } else { if m == 4 || m == 6 || m == 9 || m == 11 { 30 } else { 31 } }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    days(2, 1900)
+}

@@ -1,0 +1,12 @@
+module calendar
+
+export pure func leap(y: int) -> bool
+ensures { result == (((y % 4 == 0) && (y % 100 != 0)) || (y % 400 == 0)) }
+{ (y % 4 == 0) && ((y % 100 != 0) || (y % 400 == 0)) }
+
+export pure func days(m: int, y: int) -> int
+requires { m >= 1, m <= 12 }
+ensures { result >= 28, result <= 31 }
+{ if m == 2 then (if leap(y) then 29 else 28) else if m == 4 || m == 6 || m == 9 || m == 11 then 30 else 31 }
+
+export func main() -> int ! {} { days(2, 1900) }

@@ -1,0 +1,1455 @@
+{
+  "compact": [
+    {
+      "compact": {
+        "bytes": 533,
+        "cl100k_base": 197,
+        "o200k_base": 200,
+        "sha256": "sha256:0f2ce0c7b88849f1490d587e27c0ba839ea417129cc8a7d364505b728e7d85dc"
+      },
+      "compiler": {
+        "bytes": 1180,
+        "cl100k_base": 354,
+        "o200k_base": 358,
+        "sha256": "sha256:a32cfc0f251a5d2417be5c9234ff8d772ee500d5a26f8760d5afc27668768640"
+      },
+      "field": {
+        "bytes": 175,
+        "cl100k_base": 76,
+        "o200k_base": 76,
+        "sha256": "sha256:dec24f66718c010e59fc954bd13530bf22e028c5e5d62b2f2c97dad60d512a0c"
+      },
+      "record": {
+        "bytes": 264,
+        "cl100k_base": 110,
+        "o200k_base": 110,
+        "sha256": "sha256:0c0ca63c4bf97d0177923193fbae510893516c128d1196aee417e7b89e21b159"
+      },
+      "source": {
+        "bytes": 317,
+        "cl100k_base": 101,
+        "o200k_base": 101,
+        "sha256": "sha256:8aad26e4f48164c6f7b67360a0475edaf37632b2b46e3f61c9438d575e60feaa"
+      }
+    },
+    {
+      "compact": {
+        "bytes": 536,
+        "cl100k_base": 196,
+        "o200k_base": 199,
+        "sha256": "sha256:d9c1f8572a176663b6cccade3ac6aba9672d49c3923334620592ec5351142654"
+      },
+      "compiler": {
+        "bytes": 1183,
+        "cl100k_base": 353,
+        "o200k_base": 357,
+        "sha256": "sha256:665126aa7e7f71b68e59db007ab461b5d974e0cec989334fa424e4dc739f5e53"
+      },
+      "field": {
+        "bytes": 175,
+        "cl100k_base": 75,
+        "o200k_base": 75,
+        "sha256": "sha256:acdab86e5219328bc31f401d9df20931e4e76367240833ef657ea96ca593f927"
+      },
+      "record": {
+        "bytes": 264,
+        "cl100k_base": 109,
+        "o200k_base": 109,
+        "sha256": "sha256:74232a92e44e9ea4782d530ff8a0e264a2e52c0703d301b62d926385d1128b84"
+      },
+      "source": {
+        "bytes": 323,
+        "cl100k_base": 101,
+        "o200k_base": 101,
+        "sha256": "sha256:3b7f14cfd0904f756339f1828bdff9e0f02b714d5c4ad5022033f472bbe1a954"
+      }
+    }
+  ],
+  "languages": {
+    "ailang": {
+      "median_ns": [
+        [
+          18863396.0,
+          182563.0
+        ],
+        [
+          10775021.0,
+          175791.5
+        ]
+      ],
+      "observations": [
+        {
+          "selection": {
+            "exact_selections": [
+              "score",
+              "main",
+              "Item",
+              "Choice",
+              "Done"
+            ],
+            "expected": 8,
+            "expected_names": [
+              "Item",
+              "value",
+              "flag",
+              "Choice",
+              "Ready",
+              "Done",
+              "score",
+              "main"
+            ],
+            "hits": [
+              "Item",
+              "Choice",
+              "Ready",
+              "Done",
+              "score",
+              "main"
+            ],
+            "matched": 6,
+            "misplaced": {
+              "Ready": {
+                "actual": {
+                  "end": {
+                    "character": 25,
+                    "line": 2
+                  },
+                  "start": {
+                    "character": 20,
+                    "line": 2
+                  }
+                },
+                "expected": {
+                  "end": {
+                    "character": 19,
+                    "line": 2
+                  },
+                  "start": {
+                    "character": 14,
+                    "line": 2
+                  }
+                }
+              }
+            },
+            "misses": [
+              "value",
+              "flag"
+            ],
+            "observed_names": [
+              "score",
+              "main",
+              "Item",
+              "Choice",
+              "Ready",
+              "Done"
+            ]
+          },
+          "symbols": [
+            {
+              "kind": 12,
+              "name": "score",
+              "range": {
+                "end": {
+                  "character": 15,
+                  "line": 3
+                },
+                "start": {
+                  "character": 10,
+                  "line": 3
+                }
+              },
+              "selectionRange": {
+                "end": {
+                  "character": 15,
+                  "line": 3
+                },
+                "start": {
+                  "character": 10,
+                  "line": 3
+                }
+              }
+            },
+            {
+              "kind": 12,
+              "name": "main",
+              "range": {
+                "end": {
+                  "character": 21,
+                  "line": 4
+                },
+                "start": {
+                  "character": 17,
+                  "line": 4
+                }
+              },
+              "selectionRange": {
+                "end": {
+                  "character": 21,
+                  "line": 4
+                },
+                "start": {
+                  "character": 17,
+                  "line": 4
+                }
+              }
+            },
+            {
+              "kind": 5,
+              "name": "Item",
+              "range": {
+                "end": {
+                  "character": 9,
+                  "line": 1
+                },
+                "start": {
+                  "character": 5,
+                  "line": 1
+                }
+              },
+              "selectionRange": {
+                "end": {
+                  "character": 9,
+                  "line": 1
+                },
+                "start": {
+                  "character": 5,
+                  "line": 1
+                }
+              }
+            },
+            {
+              "children": [
+                {
+                  "kind": 9,
+                  "name": "Ready",
+                  "range": {
+                    "end": {
+                      "character": 25,
+                      "line": 2
+                    },
+                    "start": {
+                      "character": 20,
+                      "line": 2
+                    }
+                  },
+                  "selectionRange": {
+                    "end": {
+                      "character": 25,
+                      "line": 2
+                    },
+                    "start": {
+                      "character": 20,
+                      "line": 2
+                    }
+                  }
+                },
+                {
+                  "kind": 9,
+                  "name": "Done",
+                  "range": {
+                    "end": {
+                      "character": 26,
+                      "line": 2
+                    },
+                    "start": {
+                      "character": 22,
+                      "line": 2
+                    }
+                  },
+                  "selectionRange": {
+                    "end": {
+                      "character": 26,
+                      "line": 2
+                    },
+                    "start": {
+                      "character": 22,
+                      "line": 2
+                    }
+                  }
+                }
+              ],
+              "kind": 5,
+              "name": "Choice",
+              "range": {
+                "end": {
+                  "character": 11,
+                  "line": 2
+                },
+                "start": {
+                  "character": 5,
+                  "line": 2
+                }
+              },
+              "selectionRange": {
+                "end": {
+                  "character": 11,
+                  "line": 2
+                },
+                "start": {
+                  "character": 5,
+                  "line": 2
+                }
+              }
+            }
+          ]
+        },
+        {
+          "selection": {
+            "exact_selections": [
+              "estimate",
+              "main",
+              "Item",
+              "Choice",
+              "Done"
+            ],
+            "expected": 8,
+            "expected_names": [
+              "Item",
+              "value",
+              "flag",
+              "Choice",
+              "Ready",
+              "Done",
+              "estimate",
+              "main"
+            ],
+            "hits": [
+              "Item",
+              "Choice",
+              "Ready",
+              "Done",
+              "estimate",
+              "main"
+            ],
+            "matched": 6,
+            "misplaced": {
+              "Ready": {
+                "actual": {
+                  "end": {
+                    "character": 25,
+                    "line": 2
+                  },
+                  "start": {
+                    "character": 20,
+                    "line": 2
+                  }
+                },
+                "expected": {
+                  "end": {
+                    "character": 19,
+                    "line": 2
+                  },
+                  "start": {
+                    "character": 14,
+                    "line": 2
+                  }
+                }
+              }
+            },
+            "misses": [
+              "value",
+              "flag"
+            ],
+            "observed_names": [
+              "estimate",
+              "main",
+              "Item",
+              "Choice",
+              "Ready",
+              "Done"
+            ]
+          },
+          "symbols": [
+            {
+              "kind": 12,
+              "name": "estimate",
+              "range": {
+                "end": {
+                  "character": 18,
+                  "line": 3
+                },
+                "start": {
+                  "character": 10,
+                  "line": 3
+                }
+              },
+              "selectionRange": {
+                "end": {
+                  "character": 18,
+                  "line": 3
+                },
+                "start": {
+                  "character": 10,
+                  "line": 3
+                }
+              }
+            },
+            {
+              "kind": 12,
+              "name": "main",
+              "range": {
+                "end": {
+                  "character": 21,
+                  "line": 4
+                },
+                "start": {
+                  "character": 17,
+                  "line": 4
+                }
+              },
+              "selectionRange": {
+                "end": {
+                  "character": 21,
+                  "line": 4
+                },
+                "start": {
+                  "character": 17,
+                  "line": 4
+                }
+              }
+            },
+            {
+              "kind": 5,
+              "name": "Item",
+              "range": {
+                "end": {
+                  "character": 9,
+                  "line": 1
+                },
+                "start": {
+                  "character": 5,
+                  "line": 1
+                }
+              },
+              "selectionRange": {
+                "end": {
+                  "character": 9,
+                  "line": 1
+                },
+                "start": {
+                  "character": 5,
+                  "line": 1
+                }
+              }
+            },
+            {
+              "children": [
+                {
+                  "kind": 9,
+                  "name": "Ready",
+                  "range": {
+                    "end": {
+                      "character": 25,
+                      "line": 2
+                    },
+                    "start": {
+                      "character": 20,
+                      "line": 2
+                    }
+                  },
+                  "selectionRange": {
+                    "end": {
+                      "character": 25,
+                      "line": 2
+                    },
+                    "start": {
+                      "character": 20,
+                      "line": 2
+                    }
+                  }
+                },
+                {
+                  "kind": 9,
+                  "name": "Done",
+                  "range": {
+                    "end": {
+                      "character": 26,
+                      "line": 2
+                    },
+                    "start": {
+                      "character": 22,
+                      "line": 2
+                    }
+                  },
+                  "selectionRange": {
+                    "end": {
+                      "character": 26,
+                      "line": 2
+                    },
+                    "start": {
+                      "character": 22,
+                      "line": 2
+                    }
+                  }
+                }
+              ],
+              "kind": 5,
+              "name": "Choice",
+              "range": {
+                "end": {
+                  "character": 11,
+                  "line": 2
+                },
+                "start": {
+                  "character": 5,
+                  "line": 2
+                }
+              },
+              "selectionRange": {
+                "end": {
+                  "character": 11,
+                  "line": 2
+                },
+                "start": {
+                  "character": 5,
+                  "line": 2
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "query_traffic": [
+        {
+          "request": {
+            "bytes": 259,
+            "cl100k_base": 76,
+            "o200k_base": 76,
+            "sha256": "sha256:a58ed3dac08b71982e6dd1403ec58be1ecba014c97ce7e9fb58081dc369d2466"
+          },
+          "request_sha256": "sha256:a58ed3dac08b71982e6dd1403ec58be1ecba014c97ce7e9fb58081dc369d2466",
+          "response": {
+            "bytes": 1189,
+            "cl100k_base": 354,
+            "o200k_base": 357,
+            "sha256": "sha256:46c56b26b7949712be3ffd5e8eb0fed885bf07ec140c62f66dbe027eab796aab"
+          },
+          "response_sha256": "sha256:46c56b26b7949712be3ffd5e8eb0fed885bf07ec140c62f66dbe027eab796aab",
+          "response_wire": "Content-Length: 1165\r\n\r\n{\"jsonrpc\":\"2.0\",\"result\":[{\"name\":\"score\",\"kind\":12,\"range\":{\"start\":{\"line\":3,\"character\":10},\"end\":{\"line\":3,\"character\":15}},\"selectionRange\":{\"start\":{\"line\":3,\"character\":10},\"end\":{\"line\":3,\"character\":15}}},{\"name\":\"main\",\"kind\":12,\"range\":{\"start\":{\"line\":4,\"character\":17},\"end\":{\"line\":4,\"character\":21}},\"selectionRange\":{\"start\":{\"line\":4,\"character\":17},\"end\":{\"line\":4,\"character\":21}}},{\"name\":\"Item\",\"kind\":5,\"range\":{\"start\":{\"line\":1,\"character\":5},\"end\":{\"line\":1,\"character\":9}},\"selectionRange\":{\"start\":{\"line\":1,\"character\":5},\"end\":{\"line\":1,\"character\":9}}},{\"name\":\"Choice\",\"kind\":5,\"range\":{\"start\":{\"line\":2,\"character\":5},\"end\":{\"line\":2,\"character\":11}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":5},\"end\":{\"line\":2,\"character\":11}},\"children\":[{\"name\":\"Ready\",\"kind\":9,\"range\":{\"start\":{\"line\":2,\"character\":20},\"end\":{\"line\":2,\"character\":25}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":20},\"end\":{\"line\":2,\"character\":25}}},{\"name\":\"Done\",\"kind\":9,\"range\":{\"start\":{\"line\":2,\"character\":22},\"end\":{\"line\":2,\"character\":26}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":22},\"end\":{\"line\":2,\"character\":26}}}]}],\"id\":10}"
+        },
+        {
+          "request": {
+            "bytes": 259,
+            "cl100k_base": 76,
+            "o200k_base": 76,
+            "sha256": "sha256:f219169897086a6b1c2c570f1b2d4eb249fa327e8e24578866c53a852aba4335"
+          },
+          "request_sha256": "sha256:f219169897086a6b1c2c570f1b2d4eb249fa327e8e24578866c53a852aba4335",
+          "response": {
+            "bytes": 1189,
+            "cl100k_base": 354,
+            "o200k_base": 357,
+            "sha256": "sha256:eff1c4aa489e11003f9bd559ce2169080f97530fedca77c856938d9a44018b33"
+          },
+          "response_sha256": "sha256:eff1c4aa489e11003f9bd559ce2169080f97530fedca77c856938d9a44018b33",
+          "response_wire": "Content-Length: 1165\r\n\r\n{\"jsonrpc\":\"2.0\",\"result\":[{\"name\":\"score\",\"kind\":12,\"range\":{\"start\":{\"line\":3,\"character\":10},\"end\":{\"line\":3,\"character\":15}},\"selectionRange\":{\"start\":{\"line\":3,\"character\":10},\"end\":{\"line\":3,\"character\":15}}},{\"name\":\"main\",\"kind\":12,\"range\":{\"start\":{\"line\":4,\"character\":17},\"end\":{\"line\":4,\"character\":21}},\"selectionRange\":{\"start\":{\"line\":4,\"character\":17},\"end\":{\"line\":4,\"character\":21}}},{\"name\":\"Item\",\"kind\":5,\"range\":{\"start\":{\"line\":1,\"character\":5},\"end\":{\"line\":1,\"character\":9}},\"selectionRange\":{\"start\":{\"line\":1,\"character\":5},\"end\":{\"line\":1,\"character\":9}}},{\"name\":\"Choice\",\"kind\":5,\"range\":{\"start\":{\"line\":2,\"character\":5},\"end\":{\"line\":2,\"character\":11}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":5},\"end\":{\"line\":2,\"character\":11}},\"children\":[{\"name\":\"Ready\",\"kind\":9,\"range\":{\"start\":{\"line\":2,\"character\":20},\"end\":{\"line\":2,\"character\":25}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":20},\"end\":{\"line\":2,\"character\":25}}},{\"name\":\"Done\",\"kind\":9,\"range\":{\"start\":{\"line\":2,\"character\":22},\"end\":{\"line\":2,\"character\":26}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":22},\"end\":{\"line\":2,\"character\":26}}}]}],\"id\":11}"
+        },
+        {
+          "request": {
+            "bytes": 259,
+            "cl100k_base": 76,
+            "o200k_base": 76,
+            "sha256": "sha256:77ea718ff9de0b748d4724e8ed28604f76759a4f54894c148ac150effae752f7"
+          },
+          "request_sha256": "sha256:77ea718ff9de0b748d4724e8ed28604f76759a4f54894c148ac150effae752f7",
+          "response": {
+            "bytes": 1192,
+            "cl100k_base": 354,
+            "o200k_base": 357,
+            "sha256": "sha256:52c0812ce91ab1e325edac12b86e2a21ca9ec6815e20cdefa85e893680a76275"
+          },
+          "response_sha256": "sha256:52c0812ce91ab1e325edac12b86e2a21ca9ec6815e20cdefa85e893680a76275",
+          "response_wire": "Content-Length: 1168\r\n\r\n{\"jsonrpc\":\"2.0\",\"result\":[{\"name\":\"estimate\",\"kind\":12,\"range\":{\"start\":{\"line\":3,\"character\":10},\"end\":{\"line\":3,\"character\":18}},\"selectionRange\":{\"start\":{\"line\":3,\"character\":10},\"end\":{\"line\":3,\"character\":18}}},{\"name\":\"main\",\"kind\":12,\"range\":{\"start\":{\"line\":4,\"character\":17},\"end\":{\"line\":4,\"character\":21}},\"selectionRange\":{\"start\":{\"line\":4,\"character\":17},\"end\":{\"line\":4,\"character\":21}}},{\"name\":\"Item\",\"kind\":5,\"range\":{\"start\":{\"line\":1,\"character\":5},\"end\":{\"line\":1,\"character\":9}},\"selectionRange\":{\"start\":{\"line\":1,\"character\":5},\"end\":{\"line\":1,\"character\":9}}},{\"name\":\"Choice\",\"kind\":5,\"range\":{\"start\":{\"line\":2,\"character\":5},\"end\":{\"line\":2,\"character\":11}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":5},\"end\":{\"line\":2,\"character\":11}},\"children\":[{\"name\":\"Ready\",\"kind\":9,\"range\":{\"start\":{\"line\":2,\"character\":20},\"end\":{\"line\":2,\"character\":25}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":20},\"end\":{\"line\":2,\"character\":25}}},{\"name\":\"Done\",\"kind\":9,\"range\":{\"start\":{\"line\":2,\"character\":22},\"end\":{\"line\":2,\"character\":26}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":22},\"end\":{\"line\":2,\"character\":26}}}]}],\"id\":12}"
+        },
+        {
+          "request": {
+            "bytes": 259,
+            "cl100k_base": 76,
+            "o200k_base": 76,
+            "sha256": "sha256:3eab2c832f7b94c0f2c44f12b74975baedd902c5509170cd8d5dc4da7863185f"
+          },
+          "request_sha256": "sha256:3eab2c832f7b94c0f2c44f12b74975baedd902c5509170cd8d5dc4da7863185f",
+          "response": {
+            "bytes": 1192,
+            "cl100k_base": 354,
+            "o200k_base": 357,
+            "sha256": "sha256:60b5f4d233fb2a0cb2e409cb7dcace612fbf42c3dbc7e7cdb320f4bcdc740a3e"
+          },
+          "response_sha256": "sha256:60b5f4d233fb2a0cb2e409cb7dcace612fbf42c3dbc7e7cdb320f4bcdc740a3e",
+          "response_wire": "Content-Length: 1168\r\n\r\n{\"jsonrpc\":\"2.0\",\"result\":[{\"name\":\"estimate\",\"kind\":12,\"range\":{\"start\":{\"line\":3,\"character\":10},\"end\":{\"line\":3,\"character\":18}},\"selectionRange\":{\"start\":{\"line\":3,\"character\":10},\"end\":{\"line\":3,\"character\":18}}},{\"name\":\"main\",\"kind\":12,\"range\":{\"start\":{\"line\":4,\"character\":17},\"end\":{\"line\":4,\"character\":21}},\"selectionRange\":{\"start\":{\"line\":4,\"character\":17},\"end\":{\"line\":4,\"character\":21}}},{\"name\":\"Item\",\"kind\":5,\"range\":{\"start\":{\"line\":1,\"character\":5},\"end\":{\"line\":1,\"character\":9}},\"selectionRange\":{\"start\":{\"line\":1,\"character\":5},\"end\":{\"line\":1,\"character\":9}}},{\"name\":\"Choice\",\"kind\":5,\"range\":{\"start\":{\"line\":2,\"character\":5},\"end\":{\"line\":2,\"character\":11}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":5},\"end\":{\"line\":2,\"character\":11}},\"children\":[{\"name\":\"Ready\",\"kind\":9,\"range\":{\"start\":{\"line\":2,\"character\":20},\"end\":{\"line\":2,\"character\":25}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":20},\"end\":{\"line\":2,\"character\":25}}},{\"name\":\"Done\",\"kind\":9,\"range\":{\"start\":{\"line\":2,\"character\":22},\"end\":{\"line\":2,\"character\":26}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":22},\"end\":{\"line\":2,\"character\":26}}}]}],\"id\":13}"
+        }
+      ],
+      "raw": [
+        {
+          "elapsed": 95752542,
+          "timings": [
+            [
+              14708542,
+              226250
+            ],
+            [
+              22993250,
+              146041
+            ]
+          ]
+        },
+        {
+          "elapsed": 75537750,
+          "timings": [
+            [
+              19236625,
+              179167
+            ],
+            [
+              10938125,
+              369708
+            ]
+          ]
+        },
+        {
+          "elapsed": 73941625,
+          "timings": [
+            [
+              18604083,
+              185959
+            ],
+            [
+              7772708,
+              179375
+            ]
+          ]
+        },
+        {
+          "elapsed": 73940333,
+          "timings": [
+            [
+              19122709,
+              176500
+            ],
+            [
+              10611917,
+              172208
+            ]
+          ]
+        }
+      ],
+      "source_sha256": [
+        "sha256:70c324a1c01d8b386064cb13dfd08bccf843ef832c0d6379531cdda0bc66f2cf",
+        "sha256:27b268e3ca809883a2424451f64ef60aecff7c36d7e155c03e628ab2340a91d6"
+      ],
+      "sources": [
+        {
+          "bytes": 158,
+          "cl100k_base": 47,
+          "o200k_base": 47,
+          "sha256": "sha256:70c324a1c01d8b386064cb13dfd08bccf843ef832c0d6379531cdda0bc66f2cf"
+        },
+        {
+          "bytes": 164,
+          "cl100k_base": 47,
+          "o200k_base": 47,
+          "sha256": "sha256:27b268e3ca809883a2424451f64ef60aecff7c36d7e155c03e628ab2340a91d6"
+        }
+      ],
+      "total_traffic": {
+        "received_wire": {
+          "bytes": 5699,
+          "cl100k_base": 1687,
+          "messages": 8,
+          "o200k_base": 1695
+        },
+        "sent_wire": {
+          "bytes": 2886,
+          "cl100k_base": 843,
+          "messages": 11,
+          "o200k_base": 846
+        }
+      },
+      "wire_sha256": {
+        "received_wire": [
+          "sha256:a995f917a6a9f75ce9f7b4e3b0433c2b82c8643c772472e3de2f3d781a295977",
+          "sha256:eaa94d0602f48cf624b942e76bd5545086354ed992d400db1b59d0b20fedf7ca",
+          "sha256:46c56b26b7949712be3ffd5e8eb0fed885bf07ec140c62f66dbe027eab796aab",
+          "sha256:eff1c4aa489e11003f9bd559ce2169080f97530fedca77c856938d9a44018b33",
+          "sha256:eaa94d0602f48cf624b942e76bd5545086354ed992d400db1b59d0b20fedf7ca",
+          "sha256:52c0812ce91ab1e325edac12b86e2a21ca9ec6815e20cdefa85e893680a76275",
+          "sha256:60b5f4d233fb2a0cb2e409cb7dcace612fbf42c3dbc7e7cdb320f4bcdc740a3e",
+          "sha256:266aea20b167c3cd55c8b105cd2c9e10fb7b932a08e34db7f7619336d712196a"
+        ],
+        "sent_wire": [
+          "sha256:7d3943bba22853325b9be6c71e3fc6bb9ea62a069e88593b64f080c77943aa75",
+          "sha256:3323265525f25974ce4cac579cc2fbc1674e11000d02aaa2f88cb5f88bc18f62",
+          "sha256:20039b348f8ffa0bfd3db92ef252f262af48f709ab6795274b39a4e4b3a73b6d",
+          "sha256:a58ed3dac08b71982e6dd1403ec58be1ecba014c97ce7e9fb58081dc369d2466",
+          "sha256:f219169897086a6b1c2c570f1b2d4eb249fa327e8e24578866c53a852aba4335",
+          "sha256:9079f41ab6d331af544a743d390a864ec8eaaa6c17efe012d9dddc5506666bf0",
+          "sha256:b7898e996b26a17d973331cc38ef8e2b22abe499aa15bcfa755c774929b9c723",
+          "sha256:77ea718ff9de0b748d4724e8ed28604f76759a4f54894c148ac150effae752f7",
+          "sha256:3eab2c832f7b94c0f2c44f12b74975baedd902c5509170cd8d5dc4da7863185f",
+          "sha256:4cf727dbc71d8051f4790899bf8e9d2864ed051c2bdf984a8fe396f88d804fcb",
+          "sha256:c0d0238149da22d3e204ee5da1269814a8925b711dc91fa989fad992c67f6c7f"
+        ]
+      }
+    },
+    "semaprax": {
+      "median_ns": [
+        [
+          2733771.0,
+          154874.5
+        ],
+        [
+          1244833.5,
+          129792.0
+        ]
+      ],
+      "observations": [
+        {
+          "selection": {
+            "exact_selections": [
+              "Item",
+              "value",
+              "flag",
+              "Choice",
+              "Ready",
+              "Done",
+              "score",
+              "main"
+            ],
+            "expected": 8,
+            "expected_names": [
+              "Item",
+              "value",
+              "flag",
+              "Choice",
+              "Ready",
+              "Done",
+              "score",
+              "main"
+            ],
+            "hits": [
+              "Item",
+              "value",
+              "flag",
+              "Choice",
+              "Ready",
+              "Done",
+              "score",
+              "main"
+            ],
+            "matched": 8,
+            "misplaced": {},
+            "misses": [],
+            "observed_names": [
+              "Item",
+              "value",
+              "flag",
+              "Choice",
+              "Ready",
+              "Done",
+              "score",
+              "main"
+            ]
+          },
+          "symbols": [
+            {
+              "children": [
+                {
+                  "children": [],
+                  "detail": "probe.item.value",
+                  "kind": 8,
+                  "name": "value",
+                  "range": {
+                    "end": {
+                      "character": 67,
+                      "line": 1
+                    },
+                    "start": {
+                      "character": 56,
+                      "line": 1
+                    }
+                  },
+                  "selectionRange": {
+                    "end": {
+                      "character": 61,
+                      "line": 1
+                    },
+                    "start": {
+                      "character": 56,
+                      "line": 1
+                    }
+                  }
+                },
+                {
+                  "children": [],
+                  "detail": "probe.item.flag",
+                  "kind": 8,
+                  "name": "flag",
+                  "range": {
+                    "end": {
+                      "character": 102,
+                      "line": 1
+                    },
+                    "start": {
+                      "character": 91,
+                      "line": 1
+                    }
+                  },
+                  "selectionRange": {
+                    "end": {
+                      "character": 95,
+                      "line": 1
+                    },
+                    "start": {
+                      "character": 91,
+                      "line": 1
+                    }
+                  }
+                }
+              ],
+              "detail": "probe.item",
+              "kind": 23,
+              "name": "Item",
+              "range": {
+                "end": {
+                  "character": 104,
+                  "line": 1
+                },
+                "start": {
+                  "character": 18,
+                  "line": 1
+                }
+              },
+              "selectionRange": {
+                "end": {
+                  "character": 29,
+                  "line": 1
+                },
+                "start": {
+                  "character": 25,
+                  "line": 1
+                }
+              }
+            },
+            {
+              "children": [
+                {
+                  "children": [],
+                  "detail": "probe.choice.ready",
+                  "kind": 22,
+                  "name": "Ready",
+                  "range": {
+                    "end": {
+                      "character": 69,
+                      "line": 2
+                    },
+                    "start": {
+                      "character": 63,
+                      "line": 2
+                    }
+                  },
+                  "selectionRange": {
+                    "end": {
+                      "character": 68,
+                      "line": 2
+                    },
+                    "start": {
+                      "character": 63,
+                      "line": 2
+                    }
+                  }
+                },
+                {
+                  "children": [],
+                  "detail": "probe.choice.done",
+                  "kind": 22,
+                  "name": "Done",
+                  "range": {
+                    "end": {
+                      "character": 100,
+                      "line": 2
+                    },
+                    "start": {
+                      "character": 95,
+                      "line": 2
+                    }
+                  },
+                  "selectionRange": {
+                    "end": {
+                      "character": 99,
+                      "line": 2
+                    },
+                    "start": {
+                      "character": 95,
+                      "line": 2
+                    }
+                  }
+                }
+              ],
+              "detail": "probe.choice",
+              "kind": 10,
+              "name": "Choice",
+              "range": {
+                "end": {
+                  "character": 102,
+                  "line": 2
+                },
+                "start": {
+                  "character": 20,
+                  "line": 2
+                }
+              },
+              "selectionRange": {
+                "end": {
+                  "character": 34,
+                  "line": 2
+                },
+                "start": {
+                  "character": 28,
+                  "line": 2
+                }
+              }
+            },
+            {
+              "children": [],
+              "detail": "probe.score",
+              "kind": 12,
+              "name": "score",
+              "range": {
+                "end": {
+                  "character": 48,
+                  "line": 3
+                },
+                "start": {
+                  "character": 19,
+                  "line": 3
+                }
+              },
+              "selectionRange": {
+                "end": {
+                  "character": 27,
+                  "line": 3
+                },
+                "start": {
+                  "character": 22,
+                  "line": 3
+                }
+              }
+            },
+            {
+              "children": [],
+              "detail": "app.main",
+              "kind": 12,
+              "name": "main",
+              "range": {
+                "end": {
+                  "character": 45,
+                  "line": 4
+                },
+                "start": {
+                  "character": 16,
+                  "line": 4
+                }
+              },
+              "selectionRange": {
+                "end": {
+                  "character": 23,
+                  "line": 4
+                },
+                "start": {
+                  "character": 19,
+                  "line": 4
+                }
+              }
+            }
+          ]
+        },
+        {
+          "selection": {
+            "exact_selections": [
+              "Item",
+              "value",
+              "flag",
+              "Choice",
+              "Ready",
+              "Done",
+              "estimate",
+              "main"
+            ],
+            "expected": 8,
+            "expected_names": [
+              "Item",
+              "value",
+              "flag",
+              "Choice",
+              "Ready",
+              "Done",
+              "estimate",
+              "main"
+            ],
+            "hits": [
+              "Item",
+              "value",
+              "flag",
+              "Choice",
+              "Ready",
+              "Done",
+              "estimate",
+              "main"
+            ],
+            "matched": 8,
+            "misplaced": {},
+            "misses": [],
+            "observed_names": [
+              "Item",
+              "value",
+              "flag",
+              "Choice",
+              "Ready",
+              "Done",
+              "estimate",
+              "main"
+            ]
+          },
+          "symbols": [
+            {
+              "children": [
+                {
+                  "children": [],
+                  "detail": "probe.item.value",
+                  "kind": 8,
+                  "name": "value",
+                  "range": {
+                    "end": {
+                      "character": 67,
+                      "line": 1
+                    },
+                    "start": {
+                      "character": 56,
+                      "line": 1
+                    }
+                  },
+                  "selectionRange": {
+                    "end": {
+                      "character": 61,
+                      "line": 1
+                    },
+                    "start": {
+                      "character": 56,
+                      "line": 1
+                    }
+                  }
+                },
+                {
+                  "children": [],
+                  "detail": "probe.item.flag",
+                  "kind": 8,
+                  "name": "flag",
+                  "range": {
+                    "end": {
+                      "character": 102,
+                      "line": 1
+                    },
+                    "start": {
+                      "character": 91,
+                      "line": 1
+                    }
+                  },
+                  "selectionRange": {
+                    "end": {
+                      "character": 95,
+                      "line": 1
+                    },
+                    "start": {
+                      "character": 91,
+                      "line": 1
+                    }
+                  }
+                }
+              ],
+              "detail": "probe.item",
+              "kind": 23,
+              "name": "Item",
+              "range": {
+                "end": {
+                  "character": 104,
+                  "line": 1
+                },
+                "start": {
+                  "character": 18,
+                  "line": 1
+                }
+              },
+              "selectionRange": {
+                "end": {
+                  "character": 29,
+                  "line": 1
+                },
+                "start": {
+                  "character": 25,
+                  "line": 1
+                }
+              }
+            },
+            {
+              "children": [
+                {
+                  "children": [],
+                  "detail": "probe.choice.ready",
+                  "kind": 22,
+                  "name": "Ready",
+                  "range": {
+                    "end": {
+                      "character": 69,
+                      "line": 2
+                    },
+                    "start": {
+                      "character": 63,
+                      "line": 2
+                    }
+                  },
+                  "selectionRange": {
+                    "end": {
+                      "character": 68,
+                      "line": 2
+                    },
+                    "start": {
+                      "character": 63,
+                      "line": 2
+                    }
+                  }
+                },
+                {
+                  "children": [],
+                  "detail": "probe.choice.done",
+                  "kind": 22,
+                  "name": "Done",
+                  "range": {
+                    "end": {
+                      "character": 100,
+                      "line": 2
+                    },
+                    "start": {
+                      "character": 95,
+                      "line": 2
+                    }
+                  },
+                  "selectionRange": {
+                    "end": {
+                      "character": 99,
+                      "line": 2
+                    },
+                    "start": {
+                      "character": 95,
+                      "line": 2
+                    }
+                  }
+                }
+              ],
+              "detail": "probe.choice",
+              "kind": 10,
+              "name": "Choice",
+              "range": {
+                "end": {
+                  "character": 102,
+                  "line": 2
+                },
+                "start": {
+                  "character": 20,
+                  "line": 2
+                }
+              },
+              "selectionRange": {
+                "end": {
+                  "character": 34,
+                  "line": 2
+                },
+                "start": {
+                  "character": 28,
+                  "line": 2
+                }
+              }
+            },
+            {
+              "children": [],
+              "detail": "probe.score",
+              "kind": 12,
+              "name": "estimate",
+              "range": {
+                "end": {
+                  "character": 51,
+                  "line": 3
+                },
+                "start": {
+                  "character": 19,
+                  "line": 3
+                }
+              },
+              "selectionRange": {
+                "end": {
+                  "character": 30,
+                  "line": 3
+                },
+                "start": {
+                  "character": 22,
+                  "line": 3
+                }
+              }
+            },
+            {
+              "children": [],
+              "detail": "app.main",
+              "kind": 12,
+              "name": "main",
+              "range": {
+                "end": {
+                  "character": 48,
+                  "line": 4
+                },
+                "start": {
+                  "character": 16,
+                  "line": 4
+                }
+              },
+              "selectionRange": {
+                "end": {
+                  "character": 23,
+                  "line": 4
+                },
+                "start": {
+                  "character": 19,
+                  "line": 4
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "query_traffic": [
+        {
+          "request": {
+            "bytes": 259,
+            "cl100k_base": 76,
+            "o200k_base": 76,
+            "sha256": "sha256:ac2426dc4d05cb1cf17ac75d3dafb0908d1d7a7b06b877fc7eb6c10724261918"
+          },
+          "request_sha256": "sha256:ac2426dc4d05cb1cf17ac75d3dafb0908d1d7a7b06b877fc7eb6c10724261918",
+          "response": {
+            "bytes": 1876,
+            "cl100k_base": 535,
+            "o200k_base": 533,
+            "sha256": "sha256:04885c4d507c598ea39039b571befbf2224e01ba52dc9790f7776b4206c7cce3"
+          },
+          "response_sha256": "sha256:04885c4d507c598ea39039b571befbf2224e01ba52dc9790f7776b4206c7cce3",
+          "response_wire": "Content-Length: 1852\r\n\r\n{\"jsonrpc\":\"2.0\",\"id\":10,\"result\":[{\"name\":\"Item\",\"detail\":\"probe.item\",\"kind\":23,\"range\":{\"start\":{\"line\":1,\"character\":18},\"end\":{\"line\":1,\"character\":104}},\"selectionRange\":{\"start\":{\"line\":1,\"character\":25},\"end\":{\"line\":1,\"character\":29}},\"children\":[{\"name\":\"value\",\"detail\":\"probe.item.value\",\"kind\":8,\"range\":{\"start\":{\"line\":1,\"character\":56},\"end\":{\"line\":1,\"character\":67}},\"selectionRange\":{\"start\":{\"line\":1,\"character\":56},\"end\":{\"line\":1,\"character\":61}},\"children\":[]},{\"name\":\"flag\",\"detail\":\"probe.item.flag\",\"kind\":8,\"range\":{\"start\":{\"line\":1,\"character\":91},\"end\":{\"line\":1,\"character\":102}},\"selectionRange\":{\"start\":{\"line\":1,\"character\":91},\"end\":{\"line\":1,\"character\":95}},\"children\":[]}]},{\"name\":\"Choice\",\"detail\":\"probe.choice\",\"kind\":10,\"range\":{\"start\":{\"line\":2,\"character\":20},\"end\":{\"line\":2,\"character\":102}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":28},\"end\":{\"line\":2,\"character\":34}},\"children\":[{\"name\":\"Ready\",\"detail\":\"probe.choice.ready\",\"kind\":22,\"range\":{\"start\":{\"line\":2,\"character\":63},\"end\":{\"line\":2,\"character\":69}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":63},\"end\":{\"line\":2,\"character\":68}},\"children\":[]},{\"name\":\"Done\",\"detail\":\"probe.choice.done\",\"kind\":22,\"range\":{\"start\":{\"line\":2,\"character\":95},\"end\":{\"line\":2,\"character\":100}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":95},\"end\":{\"line\":2,\"character\":99}},\"children\":[]}]},{\"name\":\"score\",\"detail\":\"probe.score\",\"kind\":12,\"range\":{\"start\":{\"line\":3,\"character\":19},\"end\":{\"line\":3,\"character\":48}},\"selectionRange\":{\"start\":{\"line\":3,\"character\":22},\"end\":{\"line\":3,\"character\":27}},\"children\":[]},{\"name\":\"main\",\"detail\":\"app.main\",\"kind\":12,\"range\":{\"start\":{\"line\":4,\"character\":16},\"end\":{\"line\":4,\"character\":45}},\"selectionRange\":{\"start\":{\"line\":4,\"character\":19},\"end\":{\"line\":4,\"character\":23}},\"children\":[]}]}"
+        },
+        {
+          "request": {
+            "bytes": 259,
+            "cl100k_base": 76,
+            "o200k_base": 76,
+            "sha256": "sha256:e589722f613fcca34b10403433c3f324509f12234ec4ac9bd8b3a01f74a8171c"
+          },
+          "request_sha256": "sha256:e589722f613fcca34b10403433c3f324509f12234ec4ac9bd8b3a01f74a8171c",
+          "response": {
+            "bytes": 1876,
+            "cl100k_base": 535,
+            "o200k_base": 533,
+            "sha256": "sha256:a85f8e3de3599cdfc965eadecc6adbcbd1a0207aa35f8e2afff745777c050954"
+          },
+          "response_sha256": "sha256:a85f8e3de3599cdfc965eadecc6adbcbd1a0207aa35f8e2afff745777c050954",
+          "response_wire": "Content-Length: 1852\r\n\r\n{\"jsonrpc\":\"2.0\",\"id\":11,\"result\":[{\"name\":\"Item\",\"detail\":\"probe.item\",\"kind\":23,\"range\":{\"start\":{\"line\":1,\"character\":18},\"end\":{\"line\":1,\"character\":104}},\"selectionRange\":{\"start\":{\"line\":1,\"character\":25},\"end\":{\"line\":1,\"character\":29}},\"children\":[{\"name\":\"value\",\"detail\":\"probe.item.value\",\"kind\":8,\"range\":{\"start\":{\"line\":1,\"character\":56},\"end\":{\"line\":1,\"character\":67}},\"selectionRange\":{\"start\":{\"line\":1,\"character\":56},\"end\":{\"line\":1,\"character\":61}},\"children\":[]},{\"name\":\"flag\",\"detail\":\"probe.item.flag\",\"kind\":8,\"range\":{\"start\":{\"line\":1,\"character\":91},\"end\":{\"line\":1,\"character\":102}},\"selectionRange\":{\"start\":{\"line\":1,\"character\":91},\"end\":{\"line\":1,\"character\":95}},\"children\":[]}]},{\"name\":\"Choice\",\"detail\":\"probe.choice\",\"kind\":10,\"range\":{\"start\":{\"line\":2,\"character\":20},\"end\":{\"line\":2,\"character\":102}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":28},\"end\":{\"line\":2,\"character\":34}},\"children\":[{\"name\":\"Ready\",\"detail\":\"probe.choice.ready\",\"kind\":22,\"range\":{\"start\":{\"line\":2,\"character\":63},\"end\":{\"line\":2,\"character\":69}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":63},\"end\":{\"line\":2,\"character\":68}},\"children\":[]},{\"name\":\"Done\",\"detail\":\"probe.choice.done\",\"kind\":22,\"range\":{\"start\":{\"line\":2,\"character\":95},\"end\":{\"line\":2,\"character\":100}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":95},\"end\":{\"line\":2,\"character\":99}},\"children\":[]}]},{\"name\":\"score\",\"detail\":\"probe.score\",\"kind\":12,\"range\":{\"start\":{\"line\":3,\"character\":19},\"end\":{\"line\":3,\"character\":48}},\"selectionRange\":{\"start\":{\"line\":3,\"character\":22},\"end\":{\"line\":3,\"character\":27}},\"children\":[]},{\"name\":\"main\",\"detail\":\"app.main\",\"kind\":12,\"range\":{\"start\":{\"line\":4,\"character\":16},\"end\":{\"line\":4,\"character\":45}},\"selectionRange\":{\"start\":{\"line\":4,\"character\":19},\"end\":{\"line\":4,\"character\":23}},\"children\":[]}]}"
+        },
+        {
+          "request": {
+            "bytes": 259,
+            "cl100k_base": 76,
+            "o200k_base": 76,
+            "sha256": "sha256:f581e14a2cdc011f5800536a30fbe991d6093ce369317e0a4dc744235ca3811b"
+          },
+          "request_sha256": "sha256:f581e14a2cdc011f5800536a30fbe991d6093ce369317e0a4dc744235ca3811b",
+          "response": {
+            "bytes": 1879,
+            "cl100k_base": 535,
+            "o200k_base": 533,
+            "sha256": "sha256:db3c2174ca07b51076ae92dfb87796eb8246eab33cb801986e9b9001a43ea5fd"
+          },
+          "response_sha256": "sha256:db3c2174ca07b51076ae92dfb87796eb8246eab33cb801986e9b9001a43ea5fd",
+          "response_wire": "Content-Length: 1855\r\n\r\n{\"jsonrpc\":\"2.0\",\"id\":12,\"result\":[{\"name\":\"Item\",\"detail\":\"probe.item\",\"kind\":23,\"range\":{\"start\":{\"line\":1,\"character\":18},\"end\":{\"line\":1,\"character\":104}},\"selectionRange\":{\"start\":{\"line\":1,\"character\":25},\"end\":{\"line\":1,\"character\":29}},\"children\":[{\"name\":\"value\",\"detail\":\"probe.item.value\",\"kind\":8,\"range\":{\"start\":{\"line\":1,\"character\":56},\"end\":{\"line\":1,\"character\":67}},\"selectionRange\":{\"start\":{\"line\":1,\"character\":56},\"end\":{\"line\":1,\"character\":61}},\"children\":[]},{\"name\":\"flag\",\"detail\":\"probe.item.flag\",\"kind\":8,\"range\":{\"start\":{\"line\":1,\"character\":91},\"end\":{\"line\":1,\"character\":102}},\"selectionRange\":{\"start\":{\"line\":1,\"character\":91},\"end\":{\"line\":1,\"character\":95}},\"children\":[]}]},{\"name\":\"Choice\",\"detail\":\"probe.choice\",\"kind\":10,\"range\":{\"start\":{\"line\":2,\"character\":20},\"end\":{\"line\":2,\"character\":102}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":28},\"end\":{\"line\":2,\"character\":34}},\"children\":[{\"name\":\"Ready\",\"detail\":\"probe.choice.ready\",\"kind\":22,\"range\":{\"start\":{\"line\":2,\"character\":63},\"end\":{\"line\":2,\"character\":69}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":63},\"end\":{\"line\":2,\"character\":68}},\"children\":[]},{\"name\":\"Done\",\"detail\":\"probe.choice.done\",\"kind\":22,\"range\":{\"start\":{\"line\":2,\"character\":95},\"end\":{\"line\":2,\"character\":100}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":95},\"end\":{\"line\":2,\"character\":99}},\"children\":[]}]},{\"name\":\"estimate\",\"detail\":\"probe.score\",\"kind\":12,\"range\":{\"start\":{\"line\":3,\"character\":19},\"end\":{\"line\":3,\"character\":51}},\"selectionRange\":{\"start\":{\"line\":3,\"character\":22},\"end\":{\"line\":3,\"character\":30}},\"children\":[]},{\"name\":\"main\",\"detail\":\"app.main\",\"kind\":12,\"range\":{\"start\":{\"line\":4,\"character\":16},\"end\":{\"line\":4,\"character\":48}},\"selectionRange\":{\"start\":{\"line\":4,\"character\":19},\"end\":{\"line\":4,\"character\":23}},\"children\":[]}]}"
+        },
+        {
+          "request": {
+            "bytes": 259,
+            "cl100k_base": 76,
+            "o200k_base": 76,
+            "sha256": "sha256:e5fda19c2c597e24dc28b5e1a3df6b1d809ed557cc0f011ee98ede8f6bf1627e"
+          },
+          "request_sha256": "sha256:e5fda19c2c597e24dc28b5e1a3df6b1d809ed557cc0f011ee98ede8f6bf1627e",
+          "response": {
+            "bytes": 1879,
+            "cl100k_base": 535,
+            "o200k_base": 533,
+            "sha256": "sha256:b60dd3edfec2c6bbc22cfff48cda929708dbab440ff127ef9173422345aba418"
+          },
+          "response_sha256": "sha256:b60dd3edfec2c6bbc22cfff48cda929708dbab440ff127ef9173422345aba418",
+          "response_wire": "Content-Length: 1855\r\n\r\n{\"jsonrpc\":\"2.0\",\"id\":13,\"result\":[{\"name\":\"Item\",\"detail\":\"probe.item\",\"kind\":23,\"range\":{\"start\":{\"line\":1,\"character\":18},\"end\":{\"line\":1,\"character\":104}},\"selectionRange\":{\"start\":{\"line\":1,\"character\":25},\"end\":{\"line\":1,\"character\":29}},\"children\":[{\"name\":\"value\",\"detail\":\"probe.item.value\",\"kind\":8,\"range\":{\"start\":{\"line\":1,\"character\":56},\"end\":{\"line\":1,\"character\":67}},\"selectionRange\":{\"start\":{\"line\":1,\"character\":56},\"end\":{\"line\":1,\"character\":61}},\"children\":[]},{\"name\":\"flag\",\"detail\":\"probe.item.flag\",\"kind\":8,\"range\":{\"start\":{\"line\":1,\"character\":91},\"end\":{\"line\":1,\"character\":102}},\"selectionRange\":{\"start\":{\"line\":1,\"character\":91},\"end\":{\"line\":1,\"character\":95}},\"children\":[]}]},{\"name\":\"Choice\",\"detail\":\"probe.choice\",\"kind\":10,\"range\":{\"start\":{\"line\":2,\"character\":20},\"end\":{\"line\":2,\"character\":102}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":28},\"end\":{\"line\":2,\"character\":34}},\"children\":[{\"name\":\"Ready\",\"detail\":\"probe.choice.ready\",\"kind\":22,\"range\":{\"start\":{\"line\":2,\"character\":63},\"end\":{\"line\":2,\"character\":69}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":63},\"end\":{\"line\":2,\"character\":68}},\"children\":[]},{\"name\":\"Done\",\"detail\":\"probe.choice.done\",\"kind\":22,\"range\":{\"start\":{\"line\":2,\"character\":95},\"end\":{\"line\":2,\"character\":100}},\"selectionRange\":{\"start\":{\"line\":2,\"character\":95},\"end\":{\"line\":2,\"character\":99}},\"children\":[]}]},{\"name\":\"estimate\",\"detail\":\"probe.score\",\"kind\":12,\"range\":{\"start\":{\"line\":3,\"character\":19},\"end\":{\"line\":3,\"character\":51}},\"selectionRange\":{\"start\":{\"line\":3,\"character\":22},\"end\":{\"line\":3,\"character\":30}},\"children\":[]},{\"name\":\"main\",\"detail\":\"app.main\",\"kind\":12,\"range\":{\"start\":{\"line\":4,\"character\":16},\"end\":{\"line\":4,\"character\":48}},\"selectionRange\":{\"start\":{\"line\":4,\"character\":19},\"end\":{\"line\":4,\"character\":23}},\"children\":[]}]}"
+        }
+      ],
+      "raw": [
+        {
+          "elapsed": 47163917,
+          "timings": [
+            [
+              2905583,
+              164166
+            ],
+            [
+              1273125,
+              138917
+            ]
+          ]
+        },
+        {
+          "elapsed": 46095042,
+          "timings": [
+            [
+              2678459,
+              167625
+            ],
+            [
+              1539625,
+              159333
+            ]
+          ]
+        },
+        {
+          "elapsed": 45869250,
+          "timings": [
+            [
+              2691542,
+              145583
+            ],
+            [
+              1216542,
+              120500
+            ]
+          ]
+        },
+        {
+          "elapsed": 45173416,
+          "timings": [
+            [
+              2776000,
+              143417
+            ],
+            [
+              1197625,
+              120667
+            ]
+          ]
+        }
+      ],
+      "source_sha256": [
+        "sha256:8aad26e4f48164c6f7b67360a0475edaf37632b2b46e3f61c9438d575e60feaa",
+        "sha256:3b7f14cfd0904f756339f1828bdff9e0f02b714d5c4ad5022033f472bbe1a954"
+      ],
+      "sources": [
+        {
+          "bytes": 317,
+          "cl100k_base": 101,
+          "o200k_base": 101,
+          "sha256": "sha256:8aad26e4f48164c6f7b67360a0475edaf37632b2b46e3f61c9438d575e60feaa"
+        },
+        {
+          "bytes": 323,
+          "cl100k_base": 101,
+          "o200k_base": 101,
+          "sha256": "sha256:3b7f14cfd0904f756339f1828bdff9e0f02b714d5c4ad5022033f472bbe1a954"
+        }
+      ],
+      "total_traffic": {
+        "received_wire": {
+          "bytes": 8575,
+          "cl100k_base": 2434,
+          "messages": 8,
+          "o200k_base": 2423
+        },
+        "sent_wire": {
+          "bytes": 2815,
+          "cl100k_base": 828,
+          "messages": 10,
+          "o200k_base": 830
+        }
+      },
+      "wire_sha256": {
+        "received_wire": [
+          "sha256:aca65c74c6895c454c185532f04aedd62c9ee1c9b6b5a02e3fbfd70e33f633f8",
+          "sha256:f054c3ce3ae37ebe6feffe2a4136d100ef1c32f1b615b46adb02ae77f3c0d2ac",
+          "sha256:04885c4d507c598ea39039b571befbf2224e01ba52dc9790f7776b4206c7cce3",
+          "sha256:a85f8e3de3599cdfc965eadecc6adbcbd1a0207aa35f8e2afff745777c050954",
+          "sha256:7c37069aa15f4eb752ab4251fe88fb928cff49acd3ba8767a1db1366b839f4fd",
+          "sha256:db3c2174ca07b51076ae92dfb87796eb8246eab33cb801986e9b9001a43ea5fd",
+          "sha256:b60dd3edfec2c6bbc22cfff48cda929708dbab440ff127ef9173422345aba418",
+          "sha256:f74811f5aa0ee2c9f9102209f92422f8507080977c1a8af1ab8ffd996fdec38b"
+        ],
+        "sent_wire": [
+          "sha256:7d3943bba22853325b9be6c71e3fc6bb9ea62a069e88593b64f080c77943aa75",
+          "sha256:3323265525f25974ce4cac579cc2fbc1674e11000d02aaa2f88cb5f88bc18f62",
+          "sha256:0550074def4bd200e0f408ec2747af69627c91f73c3515e067ab8f3a5ff64c0a",
+          "sha256:ac2426dc4d05cb1cf17ac75d3dafb0908d1d7a7b06b877fc7eb6c10724261918",
+          "sha256:e589722f613fcca34b10403433c3f324509f12234ec4ac9bd8b3a01f74a8171c",
+          "sha256:93b7e5f3f942ef639c2885982e1a5e8bd14c08e7da71212a2032c045a08fe70c",
+          "sha256:f581e14a2cdc011f5800536a30fbe991d6093ce369317e0a4dc744235ca3811b",
+          "sha256:e5fda19c2c597e24dc28b5e1a3df6b1d809ed557cc0f011ee98ede8f6bf1627e",
+          "sha256:4cf727dbc71d8051f4790899bf8e9d2864ed051c2bdf984a8fe396f88d804fcb",
+          "sha256:c0d0238149da22d3e204ee5da1269814a8925b711dc91fa989fad992c67f6c7f"
+        ]
+      }
+    }
+  },
+  "schema": "semaprax.editor-outline.v1",
+  "tokenizers": [
+    {
+      "name": "cl100k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "vocabulary_size": 100277
+    },
+    {
+      "name": "o200k_base",
+      "package_version": "0.12.0",
+      "vocabulary_fingerprint": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab",
+      "vocabulary_size": 200019
+    }
+  ],
+  "tools": {
+    "ailang": "sha256:ca215ca1896df56e340926269410bff2a3239693c1da23e4026130ab712caf49",
+    "client": "sha256:0521c91c7f95aba34a39c3e4ac365034dff0e577da3752b75f45c5182d0a91c0",
+    "compact": "sha256:f74dc1951bf821e1b251c64ac3d7a216eb076267d05ec2051b45c7a365bc4538",
+    "compiler": "sha256:392a94f8be1523b61fb2fdf7a450db03b6ac8699b8fdaba0d564a1d91780b8a7",
+    "counter": "sha256:b9d29c8227be5cbeb829f30e68569f771730229c1bbc0f8f0e752e55515a9b59",
+    "driver": "sha256:474fa0fa1d2e4113b8a37b91112f25c4bf134b79dd28e357f11c8c70defd36cb",
+    "editor": "sha256:6dc9f54044984855ee6ba646ee540057960de644dbc68ede7455e4e7d4fc126c",
+    "edits": "sha256:de735f17afc998fb97693909f23b38d1c27aa3f8e61452a067b9a566b1fb69db",
+    "feedback": "sha256:4ad14c14de2171309794fcd3185717efdefe6c28616331ee1f5d792a19f74335",
+    "ladder": "sha256:ffc7d3cc14e02039c97940074779be080b8973662065388b639456d2e24899cd",
+    "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+    "reference": "sha256:1d3fa63c64e46f3934a6d7dd77941905e395b77872bed34367dd3c29c71f2422",
+    "rename": "sha256:991babacdb3fdebce1992115f545b32d7d4ffebf583166b0bcf4a0b15a9b4888",
+    "resident": "sha256:982b4f920171170d7807c8f611fdcf6d7b4f7b3a9758e82a98becdef5215ab72",
+    "server_actions": "sha256:9a110af839309f4aa854d60e643c5e8bd5421c63aad0ebe51daf6a9312d1794e",
+    "server_compact": "sha256:061eaf66c1cabe34f2dd5eb693b80a66563af3c766928b739afeb2533c7f45fd",
+    "server_formatting": "sha256:733ce22b2597fe2a760b9ee4b33aeacdd69b5c92d5372551403374bb51f7d7e2",
+    "server_navigation": "sha256:106706d3e5178135867c97e6e8660ff16ef392ca9690226f7d2677f429ce5985",
+    "server_outline": "sha256:a3ca3bcf6a31c665d1650bc57010671129d9e43f93d0f3c264c4cd79f3bfaf69",
+    "server_positions": "sha256:74df6c64cd09672b20b56f4c0f478965901a94ac32783f4347adbb7436124e41",
+    "server_projection": "sha256:b037f8795d329982ef8f5ac644569ecd43487e18b67af49ab48de943236f59f9",
+    "server_server": "sha256:fa0293075c9f79061d6e0d63397b910b3ed0f8895c0d23c589bd8912859b69f2",
+    "server_session": "sha256:8b88f72120a2cfe8206986d5b704185b1dd57ea58563f56f21044c46ac9d1239",
+    "server_wire": "sha256:8bf062f7793a4e09ce3cfea3327cb15cc31be18e64f3ae09e0be7cd1bc70a653",
+    "server_worker": "sha256:9819aa3802f59687f95b425606708843bad3c74f2b21ebc56f44174e5a37c930",
+    "session": "sha256:c865bdc6be7e22d350d6ac276b694489af06dea0cb024d2ae6c6070806a02853",
+    "token_reference": "sha256:c6f9f805a8b1c8dc72b0560dcd481b14ba8c6138cbbfa988baa03f9904f038aa",
+    "tokenizer": "sha256:c7e6c410ef4e5f15e5def7074e6367dde84f1bf7b04045f704d4a231c041016e",
+    "tokens": "sha256:845f2cbb822cf2a2adad58f7863072e2f046b116bb68108aa29ad9c0e02a8ead"
+  }
+}

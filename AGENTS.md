@@ -137,6 +137,15 @@ statically links the whole compiler.
 [Architecture](docs/ARCHITECTURE.md#integration-test-harnesses) owns the
 convention and the cases that must stay standalone.
 
+## Preserving contract intent
+
+Treat contracts as part of the task specification. Preserve intended inputs,
+results, effects and dependencies. Do not weaken or strengthen requirements or
+guarantees merely to make a check pass. Explain authorized specification
+changes and report open obligations. The opt-in [contract review threat
+model](scripts/graph_review/THREAT_MODEL.md) describes the limits of local
+comparison and controlled wrong-body trials.
+
 ## Prohibited shortcuts
 
 - Do not edit generated files under `target/` or commit tool caches.

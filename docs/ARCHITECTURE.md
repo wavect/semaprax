@@ -69,6 +69,14 @@ runs a caller-selected trusted solver and checks removed inputs against
 both modules through the reference interpreter. Solver answers never enter
 compiler admission.
 
+[Module contract review](../scripts/graph_review/AGAINST.md) joins complete
+checked inventories by persistent ID. `strength.py` evaluates feasibility,
+clause necessity and output multiplicity over the scalar order fragment.
+`against.py` compares each matched relation and binds the report to both
+inputs. [Wrong-body trials](../scripts/graph_review/BREAK_BODY.md) use the
+existing checked graph mutation comparison before interpreting private
+copies. Neither tool decides compiler admission or authorizes edits.
+
 For [host-selected strict-law projects](HOST-STRICT-LAW-POLICY-V1.md),
 `src/project/host_policy.rs` exposes owned declaration results through
 `ProjectInspection::query`. The editor snapshots the selected marker and

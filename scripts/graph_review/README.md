@@ -1,5 +1,11 @@
 # Review one function and its transitive dependencies
 
+[Review every declared contract](AGAINST.md) across two module revisions.
+Inspect lost inputs, weaker guarantees, duplicate clauses and ambiguous
+results. [Generate wrong-body controls](BREAK_BODY.md) for a checked scalar
+function and compare interpreter outcomes on explicit samples. The
+[threat model](THREAT_MODEL.md) explains what each observation establishes.
+
 [Interface comparisons](API_DIFF.md) explain changes across two checked
 revisions. [Periodic model checks](PERIODIC.md) cover a limited class of
 signed predicates. [Standalone verification audits](../verification_audit/README.md)

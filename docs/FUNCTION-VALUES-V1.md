@@ -117,6 +117,12 @@ cases and four workspace checks passed, including v3 ordinary/mixed callable
 bodies and v4 retained unused generic callback templates. Comment-only edits
 preserve semantic identity while changing the exact-source ProgramRoot.
 
+Each nested function parameter or result type consumes one of the 128
+recursive type edges, including an arrow after its parameter list has
+closed. Generic type arguments share that depth. Descending beyond the
+limit produces `SPX-P207` at the offending type. Independent sibling
+parameters start from the same parent depth.
+
 The flat 65-target source corpus passed without stack overflow; the supplied
 deep source reproductions reject with the documented SPX-P207 nesting bound.
 These counts describe the historical local witness, not the current test

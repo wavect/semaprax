@@ -41,13 +41,9 @@ fn contract_clauses_are_walked_as_nesting_roots() {
 /// generic bracket, exhausted the same 128 budget as real expression nesting,
 /// even though no single function nested anywhere near that deep.
 ///
-/// The fix gives `<`/`>` their own tentative counter that only accumulates
-/// while the run since the last unmatched `<` still looks like a
-/// generic-argument list (an identifier immediately followed by `<`, then
-/// only identifiers/`.`/`,` and further nested `<`/`>` until it closes), and
-/// resets the instant a token appears that a real generic-argument list could
-/// never contain. See `reject_token_nesting`'s doc comment for the full
-/// reasoning and its one remaining known gap.
+/// Only paired angles and uninterrupted tentative chains consume angle
+/// depth. The control_flow integration harness also covers comma-separated
+/// sibling comparisons, mixed qualifiers and recursive function results.
 fn many_shallow_functions_each_with_one_unmatched_less_than(count: usize) -> String {
     let mut source = String::from("module test.many_comparisons;\n\n");
     for i in 0..count {

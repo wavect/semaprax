@@ -1096,12 +1096,17 @@ fixture now have one.
   (`...::many_unmatched_less_than_tokens_no_longer_exhaust_the_token_level_nesting_precheck`,
   the renamed and inverted former regression for the bug —
   legitimate per this repository's rules because it pinned a bug, not a
-  contract). The heuristic is narrower, not perfect: many bare comparisons
-  joined only by commas inside one unclosed bracketed list
-  (`f(a < b, c < d, ...)`) can still over-count, which is documented in
-  `reject_token_nesting`'s own doc comment rather than repeated here.
-  Verified passing on the current tree as part of this issue's (#188) audit;
-  see the "Rung 0 evidence" verification note below the gate ladder.
+  contract). The original #188 audit still recorded a
+  false positive on comma-separated bare comparisons inside one call.
+  Issues #1363–#1365 address that case. A backwards scan marks paired
+  angles in the generic lookahead alphabet. A forward scan indexes each
+  following qualifier using bounded openers and rejects excessive nesting.
+  The parser independently counts recursive type edges, including return
+  types with no open delimiter. The `control_flow::nesting_` integration
+  tests cover flat calls of width 160, mixed generic calls, malformed
+  qualifiers, graph and canonical round trips and the 128/129 type boundary.
+  The qualifier index stores one marker per token. This bounds lookahead
+  work, without bounding all allocations or all parser work.
 - **TCB-table correction:** the row above ("Lexer/parser") previously read
   "`SPX-P207`'s nesting pre-check is correct... it is not, in one specific
   way," describing this ceiling's own bug as still live. That was accurate

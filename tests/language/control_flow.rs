@@ -313,3 +313,84 @@ fn main() -> i64 { 42 }
     assert!(found.iter().any(|item| item.code == "SPX-T211"));
     assert!(found.iter().any(|item| item.code == "SPX-S109"));
 }
+
+#[test]
+fn nesting_width_and_generic_qualifiers_are_independent() {
+    // All unpaired '<' tokens share a comma list and a single enclosing call.
+    for width in [128, 129, 160] {
+        let params = (0..width)
+            .map(|i| format!("v{i}: bool"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let args = vec!["a < b"; width].join(", ");
+        let source = format!(
+            r#"module wide;
+@id("wide.pick") fn pick({params}) -> bool {{ v0 }}
+@id("wide.test") fn test(a: i64, b: i64) -> bool {{ pick({args}) }}
+@id("app.main") fn main() -> i64 {{ if test(1,2) {{ 1 }} else {{ 0 }} }}
+"#
+        );
+        let path = "wide.spx";
+        let checked = semaprax::check(&source, path).unwrap();
+        let (_, canonical) = semaprax::parse_canonical(&source, path).unwrap();
+        assert_eq!(canonical.matches("a < b").count(), width);
+        let round_trip = semaprax::check(&canonical, path).unwrap();
+        assert_eq!(format::canonical(&round_trip), canonical);
+        assert_eq!(
+            graph::to_json(&checked).unwrap(),
+            graph::to_json(&round_trip).unwrap()
+        );
+    }
+    let body = r#"module mixed;
+@id("mixed.id") fn id<T>(v: T) -> T { v }
+@id("app.main") fn main() -> i64 {
+    let a = 1;
+    let b = 2;
+    if a < b && id<bool>(a < b) { 1 } else { 0 }
+}
+"#;
+    let program = semaprax::check(body, "mixed.spx").unwrap();
+    assert!(format::canonical(&program).contains("id<bool>(a < b)"));
+    for malformed in ["id<bool,>", "id<>"] {
+        let diagnostic = parse(&body.replace("id<bool>", malformed), "mixed.spx").unwrap_err();
+        assert_eq!(diagnostic.code, "SPX-P106", "{diagnostic}");
+        assert!(diagnostic.message.contains("generic"), "{diagnostic}");
+    }
+}
+
+#[test]
+fn nesting_type_depth_includes_function_results_and_mixed_types() {
+    std::thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(|| {
+            let source = |ty: String| {
+                format!("module nested;\n@id(\"app.main\") fn main() -> {ty} {{ 0 }}\n")
+            };
+            for prefix in ["T<", "T<A,", "fn() -> "] {
+                let suffix = if prefix == "fn() -> " { "" } else { ">" };
+                let at_limit = source(format!("{}i64{}", prefix.repeat(128), suffix.repeat(128)));
+                parse(&at_limit, "nested.spx").unwrap();
+                let too_deep = source(format!("{}i64{}", prefix.repeat(129), suffix.repeat(129)));
+                let error = parse(&too_deep, "nested.spx").unwrap_err();
+                assert_eq!(error.code, "SPX-P207");
+                assert!(error.span.is_some() && error.help.is_some());
+                let retained = semaprax::parse_with_comments(&too_deep, "nested.spx").unwrap_err();
+                assert_eq!((retained.code, retained.span), (error.code, error.span));
+            }
+            let mixed = source(format!(
+                "{}{}i64{}",
+                "T<".repeat(65),
+                "fn() -> ".repeat(64),
+                ">".repeat(65)
+            ));
+            assert_eq!(parse(&mixed, "nested.spx").unwrap_err().code, "SPX-P207");
+            let unfinished = source(format!("{}i64", "T<A,".repeat(130)));
+            assert_eq!(
+                parse(&unfinished, "nested.spx").unwrap_err().code,
+                "SPX-P207"
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

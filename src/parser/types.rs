@@ -11,6 +11,26 @@ use super::Parser;
 
 impl Parser {
     pub(super) fn ty(&mut self) -> Result<Type, Diagnostic> {
+        // Count edges, so a leaf below exactly 128 constructors is legal.
+        // Function results recurse after the parameter list has closed.
+        let limit = super::depth::MAX_SOURCE_NESTING;
+        if self.type_depth > limit {
+            return Err(self
+                .error_here(
+                    "SPX-P207",
+                    format!("source nesting depth exceeds the admitted maximum ({limit})"),
+                )
+                .with_help(
+                    "split deeply nested function or generic types into simpler declarations",
+                ));
+        }
+        self.type_depth += 1;
+        let result = self.type_inner();
+        self.type_depth -= 1;
+        result
+    }
+
+    fn type_inner(&mut self) -> Result<Type, Diagnostic> {
         if let Some(diagnostic) = self.unit_type() {
             return Err(diagnostic);
         }

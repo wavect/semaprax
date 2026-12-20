@@ -38,6 +38,8 @@ use types::expression_path;
 mod yields;
 pub struct Parser {
     tokens: Vec<Token>,
+    generic_closes: Vec<lookahead::GenericClose>,
+    type_depth: usize,
     cursor: usize,
     path: String,
     /// Names already given to statement-`if` discards in this file.

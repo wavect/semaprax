@@ -75,8 +75,10 @@ authority-free instructions.
 | `workspace__patch_receipt_evidence_summary` | `workspace/patch-receipt-evidence-summary` | `{transaction, candidate_digest}` |
 | `workspace__patch_receipt_evidence_page` | `workspace/patch-receipt-evidence-page` | `{transaction, candidate_digest, evidence_id, handle, cursor, page_size, max_bytes}` |
 | `workspace__compare_patch_receipts` | `workspace/compare-patch-receipts` | `{left_transaction, left_candidate_digest, left_receipt, right_transaction, right_candidate_digest, right_receipt}` |
-| `workspace__compact_projection` | `workspace/compact-projection` | `{expected_workspace_revision: string, profile: closed compact-v1 profile, encoding: text|binary, source_path?: retained source label, root?: string, candidate_capsule?: canonical bytes, agent_id?: string}` |
+| `workspace__compare_patch_receipt_set` | `workspace/compare-patch-receipt-set` | `{receipts: [{transaction, candidate_digest, receipt}, ...]}` with 2 through 16 entries |
+| `workspace__compact_projection` | `workspace/compact-projection` | `{expected_workspace_revision: string, profile: closed compact-v1 profile, encoding: text or binary or model-text, source_path?: retained source label, root?: string, candidate_capsule?: canonical bytes, agent_id?: string}` |
 | `workspace__refresh` | `workspace/refresh` | `{expected_workspace_revision: string, manifest: string, sources: [{path: string, source: string}]}` |
+| `workspace__refresh_edits` | `workspace/refresh-edits` | `{expected_workspace_revision: string, edits: [{path: string, start: integer, end: integer, text: string}, ...]}` |
 
 Each input schema is closed. The query and transaction strings retain their
 existing exact-canonical-JSON requirements. Refresh retains canonical manifest,
@@ -84,6 +86,38 @@ Project source-count, source identity, source-byte, expected-revision, staged
 validation, and atomic generation/cache/index replacement rules. Its `path`
 members are Project-relative source identities interpreted by the core, not
 filesystem selectors exposed to the MCP host.
+
+Incremental refresh accepts 1 through 256 edits over source bytes already
+retained in the active generation. Each path is a retained Project-relative
+identity. Start and end are original-source UTF-8 byte offsets from 0 through
+16,777,216, with half-open intervals on scalar boundaries. Intervals for each
+path have strictly increasing starts and cannot overlap. Entries for different
+paths may be interleaved. The underlying service stages all changes and uses
+the ordinary in-memory refresh validation and adoption. Excessive counts or total source bytes return `SPX-G549`. Invalid edit shapes or ranges fail with
+`SPX-G548` and stale revisions with `SPX-G530`. No MCP edit opens a host path
+or changes on-disk files. The forwarded response retains the ordinary refresh
+result and authority boundary.
+
+Clients should check `tools/list` for this additive method. Its local
+tests are independent of historical hosted evidence. Given the exact
+retained calculator source bytes and the latest successful response's
+workspace revision, these Python expressions build the `tools/call`
+parameters for changing the second argument of `multiply(6, 7)`.
+
+```python
+start = app_bytes.index(b"6, 7") + 3
+params = {
+    "name": "workspace__refresh_edits",
+    "arguments": {
+        "expected_workspace_revision": revision,
+        "edits": [{"path": "src/app.spx", "start": start, "end": start + 1, "text": "8"}],
+    },
+}
+```
+
+Use the [transport rules](PERSISTENT-SEMANTIC-SERVICE-TRANSPORT-V1.md#refresh-from-byte-edits)
+for failure ordering and bounds. After success, use the revision inside
+the returned inner service result for the next edit.
 
 Compact projection forwards unchanged through the same inner service
 dispatcher. It binds the supplied workspace revision before projection work.
@@ -122,7 +156,7 @@ Service Transport v1 method boundary.
 ## Focused evidence
 
 `tests/workspace/persistent_semantic_service_mcp.rs`, registered in the existing
-Workspace harness, covers the lifecycle gate, exact eight-tool catalogue, retained
+Workspace harness, covers the lifecycle gate, exact tool catalogue, retained
 revision across protocol/status/query, unavailable tools, and a real
 `semaprax service <project> --mcp` NDJSON subprocess.
 

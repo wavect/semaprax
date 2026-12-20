@@ -118,6 +118,7 @@ fn lifecycle_catalogue_and_tools_share_the_retained_authority_free_generation() 
             "workspace__compare_patch_receipt_set",
             "workspace__compact_projection",
             "workspace__refresh",
+            "workspace__refresh_edits",
         ]
     );
     assert_eq!(
@@ -343,4 +344,180 @@ fn real_service_mcp_cli_uses_ndjson_and_performs_no_post_startup_path_reads() {
         String::from_utf8_lossy(&completed.stderr)
     );
     assert!(completed.stderr.is_empty());
+}
+
+#[test]
+fn refresh_edits_tool_is_discoverable_and_matches_full_refresh() {
+    let fixture = ProjectFixture::calculator();
+    let revision = with_authenticated_project(&fixture.manifest(), |snapshot| {
+        Ok(snapshot.retain_revision())
+    })
+    .unwrap();
+    let mut incremental =
+        SemanticWorkspaceMcpSession::open(std::sync::Arc::clone(&revision)).unwrap();
+    let mut full = SemanticWorkspaceMcpSession::open(revision).unwrap();
+    initialize(&mut incremental);
+    initialize(&mut full);
+    let catalogue = response(
+        &mut incremental,
+        request(json!(20), "tools/list", json!({})),
+    );
+    let schema = catalogue["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"] == "workspace__refresh_edits")
+        .unwrap();
+    assert_eq!(schema["inputSchema"]["additionalProperties"], false);
+    assert_eq!(schema["inputSchema"]["properties"]["edits"]["minItems"], 1);
+    assert_eq!(
+        schema["inputSchema"]["properties"]["edits"]["maxItems"],
+        256
+    );
+    assert_eq!(
+        schema["inputSchema"]["properties"]["edits"]["items"]["additionalProperties"],
+        false
+    );
+    assert_eq!(
+        schema["inputSchema"]["properties"]["edits"]["items"]["properties"]["start"]["maximum"],
+        16777216
+    );
+    let before = incremental
+        .service()
+        .active_generation()
+        .workspace_revision()
+        .to_owned();
+    let (manifest, sources) = manifest_and_sources(&fixture);
+    let app = sources
+        .iter()
+        .find(|source| source.path() == "src/app.spx")
+        .unwrap()
+        .source();
+    let first = app.find("6, 7").unwrap();
+    let core = sources
+        .iter()
+        .find(|source| source.path() == "src/core.spx")
+        .unwrap()
+        .source();
+    let op = core.find(" + right").unwrap() + 1;
+    let edits = json!([
+        {"path":"src/app.spx","start":first,"end":first+1,"text":"60"},
+        {"path":"src/core.spx","start":op,"end":op+1,"text":"-"},
+        {"path":"src/app.spx","start":first+3,"end":first+4,"text":"8"}
+    ]);
+    let changed = tool(
+        &mut incremental,
+        21,
+        "workspace__refresh_edits",
+        json!({"expected_workspace_revision":before,"edits":edits}),
+    );
+    assert_eq!(changed["result"]["isError"], false, "{changed}");
+    let changed = inner(&changed);
+    let after = changed["result"]["workspace_revision"].as_str().unwrap();
+    assert_ne!(after, before);
+    let full_sources = sources
+        .iter()
+        .map(|source| {
+            let updated = match source.path() {
+                "src/app.spx" => source.source().replace("6, 7", "60, 8"),
+                "src/core.spx" => source.source().replace("left + right", "left - right"),
+                _ => source.source().to_owned(),
+            };
+            json!({"path":source.path(),"source":updated})
+        })
+        .collect::<Vec<_>>();
+    let complete = tool(
+        &mut full,
+        22,
+        "workspace__refresh",
+        json!({"expected_workspace_revision":before,"manifest":manifest.to_canonical_toml(),"sources":full_sources}),
+    );
+    assert_eq!(complete["result"]["isError"], false, "{complete}");
+    let complete = inner(&complete);
+    assert_eq!(changed["result"], complete["result"]);
+    assert_eq!(
+        incremental
+            .service()
+            .active_generation()
+            .workspace_revision(),
+        after
+    );
+    let stale = tool(
+        &mut incremental,
+        23,
+        "workspace__refresh_edits",
+        json!({"expected_workspace_revision":before,"edits":edits}),
+    );
+    assert_eq!(stale["result"]["isError"], true);
+    assert_eq!(
+        inner(&stale)["error"]["data"]["diagnostics"][0]["code"],
+        "SPX-G530"
+    );
+    assert_eq!(
+        incremental
+            .service()
+            .active_generation()
+            .workspace_revision(),
+        after
+    );
+}
+
+#[test]
+fn refresh_edits_tool_refuses_malformed_ranges_without_changing_status() {
+    let fixture = ProjectFixture::calculator();
+    let revision = with_authenticated_project(&fixture.manifest(), |snapshot| {
+        Ok(snapshot.retain_revision())
+    })
+    .unwrap();
+    let mut session = SemanticWorkspaceMcpSession::open(revision).unwrap();
+    initialize(&mut session);
+    let before = session
+        .service()
+        .active_generation()
+        .workspace_revision()
+        .to_owned();
+    let status_before = inner(&tool(&mut session, 40, "workspace__status", json!({})));
+    let invalid = vec![
+        json!([]),
+        json!([{"path":"src/app.spx","start":-1,"end":0,"text":"x"}]),
+        json!([{"path":"src/app.spx","start":0,"end":16777217,"text":"x"}]),
+        json!([{"path":"src/app.spx","start":1.5,"end":2,"text":"x"}]),
+        json!([{"path":"src/app.spx","start":0,"end":0,"text":"x","extra":1}]),
+        json!([{"path":"src/app.spx","start":3,"end":2,"text":"x"}]),
+        json!([{"path":"src/app.spx","start":0,"end":2,"text":"x"},{"path":"src/app.spx","start":1,"end":1,"text":"x"}]),
+        json!([{"path":"src/app.spx","start":0,"end":0,"text":"x"},{"path":"src/app.spx","start":0,"end":0,"text":"x"}]),
+    ];
+    for (index, edits) in invalid.into_iter().enumerate() {
+        let reply = tool(
+            &mut session,
+            41 + index as u64,
+            "workspace__refresh_edits",
+            json!({"expected_workspace_revision":before,"edits":edits}),
+        );
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+        assert_eq!(
+            inner(&reply)["error"]["data"]["diagnostics"][0]["code"],
+            "SPX-G548"
+        );
+        assert_eq!(
+            session.service().active_generation().workspace_revision(),
+            before
+        );
+    }
+    let overflow = tool(
+        &mut session,
+        98,
+        "workspace__refresh_edits",
+        json!({
+            "expected_workspace_revision":before,
+            "edits":vec![json!({"path":"src/app.spx","start":0,"end":0,"text":""}); 257]
+        }),
+    );
+    assert_eq!(overflow["result"]["isError"], true);
+    assert_eq!(
+        inner(&overflow)["error"]["data"]["diagnostics"][0]["code"],
+        "SPX-G549"
+    );
+    let status_after = inner(&tool(&mut session, 99, "workspace__status", json!({})));
+    assert_eq!(status_before["result"], status_after["result"]);
 }

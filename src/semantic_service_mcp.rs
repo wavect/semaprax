@@ -375,6 +375,23 @@ fn tools() -> Vec<Value> {
                 "additionalProperties":false
             }),
         ),
+        tool(
+            "workspace__refresh_edits",
+            "Refresh retained sources using original-byte UTF-8 edits bound to the active workspace revision.",
+            json!({
+                "type":"object",
+                "properties":{
+                    "expected_workspace_revision":{"type":"string"},
+                    "edits":{"type":"array","minItems":1,"maxItems":crate::semantic_service_transport::MAX_EDITS,"items":{
+                        "type":"object",
+                        "properties":{"path":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":crate::project::MAX_TOTAL_SOURCE_BYTES},"end":{"type":"integer","minimum":0,"maximum":crate::project::MAX_TOTAL_SOURCE_BYTES},"text":{"type":"string"}},
+                        "required":["path","start","end","text"],"additionalProperties":false
+                    }}
+                },
+                "required":["expected_workspace_revision","edits"],
+                "additionalProperties":false
+            }),
+        ),
     ]
 }
 
@@ -420,6 +437,7 @@ fn tool_method(name: &str) -> Option<&'static str> {
         "workspace__compare_patch_receipt_set" => Some("workspace/compare-patch-receipt-set"),
         "workspace__compact_projection" => Some("workspace/compact-projection"),
         "workspace__refresh" => Some("workspace/refresh"),
+        "workspace__refresh_edits" => Some("workspace/refresh-edits"),
         _ => None,
     }
 }

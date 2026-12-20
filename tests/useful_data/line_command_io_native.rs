@@ -178,6 +178,196 @@ fn hosted_budget_operation_counts_and_settles_without_publishing_on_denial() {
 }
 
 #[test]
+fn hosted_batch_admission_fuel_and_output_boundaries() {
+    use semaprax::hosted_interpreter::{
+        execute_language_command_batch, execute_language_command_with_publication_policy,
+        HostedBatchItem, HostedBatchLimits, HostedBatchStop, HostedCommandBudget,
+        HostedPublicationPolicy,
+    };
+    let program = resolved(SOURCE);
+    let input = HostedCommandInput {
+        arguments: Vec::new(),
+        stdin: b"abc".to_vec(),
+    };
+    let inputs = vec![input.clone(), input.clone(), input.clone()];
+    let policy = HostedPublicationPolicy {
+        allow_stdout: true,
+        allow_stderr: true,
+        max_stdout_bytes: None,
+        max_stderr_bytes: None,
+        max_total_bytes: None,
+    };
+    let budget = HostedCommandBudget::default();
+    let single = execute_language_command_with_publication_policy(
+        &program,
+        "line.run",
+        &input,
+        50_000,
+        budget.clone(),
+        &policy,
+    )
+    .unwrap();
+    let work = single.result.command.evaluation.steps_used;
+    let limits = HostedBatchLimits {
+        max_steps_per_item: 50_000,
+        max_total_steps: work * 2,
+        max_total_output_bytes: 12,
+    };
+    let run = |items: &[HostedCommandInput], limits| {
+        execute_language_command_batch(&program, "line.run", items, limits, &budget, &policy)
+            .unwrap()
+    };
+    let batch = run(&inputs, limits);
+    assert_eq!(batch.steps_used, work * 2);
+    assert_eq!(batch.output_bytes, 12);
+    assert_eq!(batch.stopped, Some(HostedBatchStop::TotalSteps));
+    for row in &batch.items[..2] {
+        assert!(matches!(row, HostedBatchItem::Executed(value)
+            if value.result.command.stdout == single.result.command.stdout
+            && value.result.command.evaluation.outcome == single.result.command.evaluation.outcome
+            && value.result.command.evaluation.steps_used == work
+            && value.result.budget == single.result.budget));
+    }
+    assert_eq!(
+        batch.items[2],
+        HostedBatchItem::NotRun(HostedBatchStop::TotalSteps)
+    );
+    let short = run(
+        &inputs,
+        HostedBatchLimits {
+            max_total_steps: work * 2 - 1,
+            ..limits
+        },
+    );
+    assert!(matches!(&short.items[1], HostedBatchItem::Executed(row)
+        if matches!(row.result.command.evaluation.outcome, CommandEvaluationOutcome::FuelExhausted)));
+    assert_eq!(
+        short.items[2],
+        HostedBatchItem::NotRun(HostedBatchStop::TotalSteps)
+    );
+    let output = run(
+        &inputs,
+        HostedBatchLimits {
+            max_total_steps: work * 3,
+            max_total_output_bytes: 11,
+            ..limits
+        },
+    );
+    assert!(matches!(&output.items[1], HostedBatchItem::OutputLimit(row)
+        if row.result.command.stdout.is_empty() && row.result.command.stderr.is_empty()));
+    assert_eq!(output.output_bytes, 6);
+    assert_eq!(
+        output.items[2],
+        HostedBatchItem::NotRun(HostedBatchStop::TotalOutputBytes)
+    );
+    let zero = run(
+        &inputs,
+        HostedBatchLimits {
+            max_total_steps: 0,
+            ..limits
+        },
+    );
+    assert_eq!(zero.steps_used, 0);
+    assert!(zero
+        .items
+        .iter()
+        .all(|row| *row == HostedBatchItem::NotRun(HostedBatchStop::TotalSteps)));
+    let zero_output = run(&inputs, HostedBatchLimits { max_total_steps: work * 3, max_total_output_bytes: 0, ..limits });
+    assert!(matches!(&zero_output.items[0], HostedBatchItem::OutputLimit(row)
+        if row.result.command.stdout.is_empty() && row.result.command.stderr.is_empty()));
+    assert_eq!(zero_output.items[1], HostedBatchItem::NotRun(HostedBatchStop::TotalOutputBytes));
+    let empty = run(&[HostedCommandInput::default()], HostedBatchLimits { max_total_steps: 50_000, max_total_output_bytes: 0, ..limits });
+    assert!(matches!(&empty.items[0], HostedBatchItem::Executed(row) if row.result.completed));
+    assert_eq!(empty.output_bytes, 0);
+    let mut invalid = inputs.clone();
+    invalid[2].arguments.push("bad\0arg".to_owned());
+    assert!(execute_language_command_batch(
+        &program, "line.run", &invalid, limits, &budget, &policy
+    )
+    .is_err());
+    assert!(
+        execute_language_command_batch(&program, "missing", &inputs, limits, &budget, &policy)
+            .is_err()
+    );
+    assert!(
+        execute_language_command_batch(&program, "line.run", &[], limits, &budget, &policy)
+            .is_err()
+    );
+    let parameterized = resolved(&SOURCE.replace("@id(\"main\")", "@id(\"line.arg\") fn arg(x: i64) -> bool { x > 0 }\n@id(\"main\")"));
+    assert!(execute_language_command_batch(&parameterized, "line.arg", &inputs, limits, &budget, &policy).is_err());
+}
+
+#[test]
+fn hosted_batch_each_item_has_fresh_state_after_publication_failure() {
+    use semaprax::hosted_interpreter::{
+        execute_language_command_batch, HostedBatchItem, HostedBatchLimits, HostedCommandBudget,
+        HostedPublicationFailure, HostedPublicationPolicy,
+    };
+    let program = resolved(SOURCE);
+    let inputs = vec![
+        HostedCommandInput {
+            arguments: Vec::new(),
+            stdin: b"secret".to_vec(),
+        },
+        HostedCommandInput::default(),
+    ];
+    let policy = HostedPublicationPolicy {
+        allow_stdout: false,
+        allow_stderr: true,
+        max_stdout_bytes: None,
+        max_stderr_bytes: None,
+        max_total_bytes: None,
+    };
+    let result = execute_language_command_batch(
+        &program,
+        "line.run",
+        &inputs,
+        HostedBatchLimits {
+            max_steps_per_item: 50_000,
+            max_total_steps: 100_000,
+            max_total_output_bytes: 0,
+        },
+        &HostedCommandBudget::default(),
+        &policy,
+    )
+    .unwrap();
+    assert!(matches!(&result.items[0], HostedBatchItem::Executed(row)
+        if row.publication_failure == Some(HostedPublicationFailure::StdoutDenied)
+        && row.result.command.stdout.is_empty()));
+    assert!(matches!(&result.items[1], HostedBatchItem::Executed(row)
+        if row.result.completed && row.result.budget.used[2] == 2 && row.result.command.stdout.is_empty()));
+}
+
+#[test]
+fn hosted_batch_passes_distinct_arguments_with_fresh_counters() {
+    use semaprax::hosted_interpreter::{execute_language_command_batch, EffectLimit,
+        HostedBatchItem, HostedBatchLimits, HostedCommandBudget, HostedPublicationPolicy};
+    let source = r#"
+module test.batch_args;
+permit { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+@id("line.run") fn run() -> bool uses { process.args.read, process.stdout.write } {
+    let value = arg_utf8(0usize);
+    let bytes = str_as_bytes(value);
+    stdout_append(bytes) == byte_len(bytes)
+}
+@id("main") fn main() -> i64 { 0 }
+"#;
+    let program = resolved(source);
+    let inputs = ["first", "second"].map(|s| HostedCommandInput { arguments: vec![s.to_owned()], stdin: Vec::new() });
+    let mut budget = HostedCommandBudget::default();
+    budget.invocation.arguments_read = EffectLimit { minimum: 1, maximum: Some(1) };
+    let policy = HostedPublicationPolicy { allow_stdout: true, allow_stderr: true,
+        max_stdout_bytes: None, max_stderr_bytes: None, max_total_bytes: None };
+    let result = execute_language_command_batch(&program, "line.run", &inputs,
+        HostedBatchLimits { max_steps_per_item: 50_000, max_total_steps: 100_000,
+            max_total_output_bytes: 11 }, &budget, &policy).unwrap();
+    for (row, expected) in result.items.iter().zip([b"first".as_slice(), b"second".as_slice()]) {
+        assert!(matches!(row, HostedBatchItem::Executed(value) if value.result.completed
+            && value.result.command.stdout == expected && value.result.budget.used[0] == 1));
+    }
+}
+
+#[test]
 fn hosted_budget_minima_are_independent_and_only_apply_on_normal_return() {
     use semaprax::hosted_interpreter::{
         execute_language_command_budgeted, BudgetFailureKind, CommandEffect, EffectLimit,

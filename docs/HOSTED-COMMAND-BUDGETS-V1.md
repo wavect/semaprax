@@ -89,6 +89,32 @@ identify secrets or track information flow. Default CLI behavior stays
 unchanged. The focused `hosted_publication_policy_` regression covers both
 Boolean outcomes, an empty argument and the UTF-8 length of a four-byte scalar.
 
+## Bounded hosted command batch
+
+The opt-in Rust `execute_language_command_batch` receives one checked program,
+one explicit stable command ID, a nonempty ordered slice of at most 64
+`HostedCommandInput` values, per-item effect limits and publication policy,
+and `HostedBatchLimits`. It validates the program, command and every input
+before executing any item. Each item retains the ordinary argv-plus-stdin
+limit; the combined inputs may occupy at most 1 MiB. The checked admission is
+borrowed only for this batch. Each item receives fresh argument, stdin,
+transcript and operation-meter state; failure of one item does not affect the
+next. Inputs remain caller-supplied and add no ambient authority.
+
+The caller supplies per-item fuel, aggregate semantic steps and aggregate
+released transcript bytes. Total fuel is at most 64 times the ordinary
+per-invocation ceiling; total released bytes are at most 64 times 65,536.
+Before each item, its fuel is the smaller of its per-item limit and remaining
+total. When no total fuel remains, that and all later items are `NotRun`.
+An item which exceeds the aggregate output limit returns `OutputLimit`, with
+both its transcripts cleared; later items are `NotRun`. Equality is admitted.
+An earlier ordinary or per-item publication failure retains its own outcome.
+The result records ordered item outcomes, used steps and released bytes.
+Neither a per-item nor an aggregate limit measures admission, input copying,
+memory, physical time or physical I/O. This is an interpreter-only API, not
+compiled backend batch support. The three `hosted_batch_` regressions cover
+admission, fresh state, publication failures and exact aggregate boundaries.
+
 ## Compiled invocation limits
 
 Two opt-in Rust library routes now compile the four `CommandEffectLimits`

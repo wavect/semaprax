@@ -70,6 +70,7 @@ mod command_state;
 pub(crate) mod construction_fusion;
 pub mod contract_trace;
 mod copy_projection;
+pub(crate) mod hosted_batch;
 pub mod hosted_budget;
 pub mod partition_source;
 use construction_fusion::{BorrowedSliceValue, OwnedBytesValue};
@@ -3066,15 +3067,27 @@ fn evaluate_language_command_inner(
     ),
     Vec<Diagnostic>,
 > {
-    if budget
-        .as_ref()
-        .is_some_and(|budget| !hosted_budget::Meter::validate(budget))
-    {
-        return Err(vec![option_error(
-            "invalid hosted command budget".to_owned(),
-        )]);
-    }
-    hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
+    let prepared = prepare_hosted_command(
+        program,
+        entry_id,
+        arguments,
+        stdin,
+        max_steps,
+        budget.as_ref(),
+    )?;
+    execute_prepared_hosted_command(program, &prepared, arguments, stdin, max_steps, budget)
+}
+
+struct PreparedHostedCommand<'a> {
+    admitted: BTreeMap<&'a str, &'a ResolvedFunction>,
+    entry: &'a ResolvedFunction,
+}
+
+fn validate_hosted_input(
+    arguments: &[String],
+    stdin: &[u8],
+    max_steps: usize,
+) -> Result<(), Vec<Diagnostic>> {
     if !(1..=MAX_STEPS_LIMIT).contains(&max_steps) {
         return Err(vec![option_error(format!(
             "hosted command max_steps must be between 1 and {MAX_STEPS_LIMIT}"
@@ -3105,6 +3118,28 @@ fn evaluate_language_command_inner(
             crate::command_io_ops::MAX_INPUT_BYTES
         ))]);
     }
+
+    Ok(())
+}
+
+fn prepare_hosted_command<'a>(
+    program: &'a hir::ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    stdin: &[u8],
+    max_steps: usize,
+    budget: Option<&hosted_budget::HostedCommandBudget>,
+) -> Result<PreparedHostedCommand<'a>, Vec<Diagnostic>> {
+    if budget
+        .as_ref()
+        .is_some_and(|budget| !hosted_budget::Meter::validate(budget))
+    {
+        return Err(vec![option_error(
+            "invalid hosted command budget".to_owned(),
+        )]);
+    }
+    hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
+    validate_hosted_input(arguments, stdin, max_steps)?;
 
     let required_effects = [
         crate::command_io_ops::ARGS_READ_EFFECT,
@@ -3163,6 +3198,25 @@ fn evaluate_language_command_inner(
         )]);
     }
 
+    Ok(PreparedHostedCommand { admitted, entry })
+}
+
+fn execute_prepared_hosted_command(
+    program: &hir::ResolvedProgram,
+    prepared: &PreparedHostedCommand<'_>,
+    arguments: &[String],
+    stdin: &[u8],
+    max_steps: usize,
+    budget: Option<hosted_budget::HostedCommandBudget>,
+) -> Result<
+    (
+        CommandEvaluation,
+        Vec<u8>,
+        Vec<u8>,
+        Option<hosted_budget::HostedBudgetObservation>,
+    ),
+    Vec<Diagnostic>,
+> {
     let command_input = CommandInputState {
         arguments: arguments
             .iter()
@@ -3177,7 +3231,7 @@ fn evaluate_language_command_inner(
         hosted_budget: budget.map(hosted_budget::Meter::new),
     };
     let mut evaluator = Evaluator {
-        admitted: FunctionLookup::Borrowed(&admitted),
+        admitted: FunctionLookup::Borrowed(&prepared.admitted),
         closure_functions: closures::checked_functions(program).map_err(|error| vec![error])?,
         declarations: &program.declarations,
         steps: 0,
@@ -3204,7 +3258,7 @@ fn evaluate_language_command_inner(
         string_condition_reads: Default::default(),
         checked_allocation: None,
     };
-    let mut evaluated = evaluator.call_frame(entry, Vec::new(), 0);
+    let mut evaluated = evaluator.call_frame(prepared.entry, Vec::new(), 0);
     let budget_report = evaluator
         .command_input
         .as_mut()

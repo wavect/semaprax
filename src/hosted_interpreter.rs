@@ -82,6 +82,10 @@ pub fn execute_language_command(
     })
 }
 
+pub use crate::interpreter::hosted_batch::{
+    execute_language_command_batch, HostedBatchItem, HostedBatchLimits, HostedBatchResult,
+    HostedBatchStop,
+};
 /// Explicit limits and redacted observations for the hosted command lane.
 pub use crate::interpreter::hosted_budget::{
     BudgetEvent, BudgetFailure, BudgetFailureKind, CommandEffect, CommandEffectLimits, EffectLimit,
@@ -135,8 +139,14 @@ pub fn execute_language_command_with_publication_policy(
     budget: HostedCommandBudget,
     policy: &HostedPublicationPolicy,
 ) -> Result<HostedPolicyCommandResult, Vec<Diagnostic>> {
-    let mut result =
-        execute_language_command_budgeted(program, entry_id, input, max_steps, budget)?;
+    let result = execute_language_command_budgeted(program, entry_id, input, max_steps, budget)?;
+    Ok(settle_publication(result, policy))
+}
+
+pub(crate) fn settle_publication(
+    mut result: HostedBudgetedCommandResult,
+    policy: &HostedPublicationPolicy,
+) -> HostedPolicyCommandResult {
     let mut publication_failure = None;
     if result.completed {
         let out = result.command.stdout.len();
@@ -167,10 +177,10 @@ pub fn execute_language_command_with_publication_policy(
                 );
         }
     }
-    Ok(HostedPolicyCommandResult {
+    HostedPolicyCommandResult {
         result,
         publication_failure,
-    })
+    }
 }
 
 /// Execute the same checked command profile with explicitly selected semantic

@@ -337,3 +337,54 @@ base=benchmarks/cross-language-v1/vera
 This is offline response accounting. Tool definitions, prompts, protocol
 instructions and incoming edits are excluded. The process benchmark uses
 the original compact response envelope. It does not send packed frames.
+
+## Behavior, comparison work and replay traffic
+
+[Study](../../../docs/VERA-BEHAVIOR-REVIEW.md) · [Paired trial](behavior-local.json) ·
+[Repeat](behavior-replay.json) · [Reply costs](behavior-costs.json) ·
+[Conversation](behavior-conversation.json)
+
+Use the same pinned environment and absolute paths as for the incremental
+trial above. Run the following separately in private scratch.
+
+```sh
+base=benchmarks/cross-language-v1/vera
+export TMPDIR="$SCRATCH"
+"$PYTHON" -I -B "$base/incremental_trial.py" --compiler "$SPX" --scratch "$SCRATCH" \
+  --lsp-dir "$LSP_DIR" > "$SCRATCH/local.json"
+"$PYTHON" -I -B "$base/incremental_trial.py" --compiler "$SPX" --scratch "$SCRATCH" \
+  --lsp-dir "$LSP_DIR" --verify "$SCRATCH/local.json" > "$SCRATCH/replay.json"
+"$PYTHON" -I -B "$base/incremental_costs.py" "$SCRATCH/local.json" "$SCRATCH/replay.json"
+"$PYTHON" -I -B "$base/conversation_trial.py" > "$SCRATCH/cost.json"
+cmp "$SCRATCH/cost.json" "$base/behavior-conversation.json"
+```
+
+The updated trial distinguishes attempted queries from solver calls and
+counts full contract row evaluations. Both modes use the current prover.
+The archived `incremental-*.json` measurements used the earlier engine.
+Each complete trial measures only its own pinned configuration. Tool digests
+and response costs may change with a different compiler or prover.
+
+The conversation model reuses the [seven-edit capture](edit-local.json).
+It checks the archive pin, source costs, response digests and round trips
+under the pinned tokenizers. It measures setup using either the complete
+guides or the [agent reference](../../../scripts/graph_review/AGENT_TRANSPORT.md).
+It does not run the compiler. The separate [live CLI test](../../../scripts/graph_review/test_local_replay.py)
+checks the two distant insertions, local report verification, packed output,
+budget refusal and stale evidence against an absolute `SPX`.
+
+To audit packed responses on the updated pair, run this from the Vera
+benchmark directory. Use the same Python environment with pinned
+tokenizers. The helper also checks reconstruction of the compact bytes.
+
+```sh
+"$PYTHON" -B - <<'PY'
+from pathlib import Path
+import packed_trial as p
+pair = [Path(f"behavior-{name}.json") for name in ("local", "replay")]
+cost = p.incremental_costs.calculate(pair)
+assert p.edit.wire(cost) == Path("behavior-costs.json").read_bytes()
+result = p.multi_study(p.m.k.TokenCounter(), p.m.decode(pair[0].read_bytes()), cost)
+print(result["totals"], result["excluding_spacing"])
+PY
+```

@@ -1,5 +1,9 @@
 # A verified Linux compiler for closed scalar modules
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 20 December 2026 · [Prior comparison](RATTLE-FIFTEENTH-REVIEW.md) · [Lean compiler](../proofs/postfix/ModuleTarget.lean) · [Reproduction](../proofs/postfix/README.md#standalone-module-compiler)
 
 The previous benchmark found that the native release took longer to

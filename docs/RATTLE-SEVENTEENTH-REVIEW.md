@@ -1,5 +1,9 @@
 # Lossless diagnostics for agents and editors
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 20 December 2026 · [Prior review](RATTLE-SIXTEENTH-REVIEW.md) · [Wire format](DIAGNOSTIC-WRITER-V1.md#single-source-diagnostic-runs) · [Compiler code](../src/cli_driver/source_execution/diagnostic_pages.rs)
 
 Rattle’s default branch still points to its [initial release](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56).

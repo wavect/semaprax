@@ -1,5 +1,9 @@
 # Hosted command operation budgets v1
 
+Status: API reference.
+
+Audience: developers embedding SEMAPRAX commands.
+
 The hosted interpreter accepts per-invocation and per-call operation limits.
 The [compiled entry points](#compiled-invocation-limits) accept invocation
 limits for native and Core Wasm line commands. All three are opt-in Rust

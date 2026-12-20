@@ -1,5 +1,9 @@
 # AILANG review V | What survives a repair?
 
+Status: Comparative review.
+
+Audience: language designers and benchmark maintainers.
+
 20 December 2026 · [Review IV](AILANG-FOURTH-REVIEW.md) · [Draft PR #1022](https://github.com/wavect/semaprax/pull/1022) · [Review issue #1352](https://github.com/wavect/semaprax/issues/1352)
 
 A comment after the last declaration exposed two different problems.

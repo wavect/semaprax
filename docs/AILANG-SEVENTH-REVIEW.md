@@ -1,5 +1,9 @@
 # AILANG review VII | The cost of checking an edit
 
+Status: Comparative review.
+
+Audience: language designers and benchmark maintainers.
+
 20 December 2026 · [Review VI](AILANG-SIXTH-REVIEW.md) · [Draft PR #1022](https://github.com/wavect/semaprax/pull/1022) · [#1383](https://github.com/wavect/semaprax/issues/1383)
 
 On nine small runnable programs, compact AILANG **source** used 111 fewer

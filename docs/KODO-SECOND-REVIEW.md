@@ -1,5 +1,9 @@
 # Native Kōdo comparison and lossless source transport
 
+Status: Comparative review.
+
+Audience: compiler and developer tooling contributors.
+
 20 December 2026 · [First review](KODO-FIRST-REVIEW.md) · [Native replay](../benchmarks/cross-language-v1/kodo/NATIVE.md) · [Source packets](../benchmarks/cross-language-v1/kodo/SOURCE-PACKET.md)
 
 Both native toolchains reproduced the original examples for all 20 tasks.

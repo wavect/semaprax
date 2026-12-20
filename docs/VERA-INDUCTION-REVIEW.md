@@ -1,5 +1,9 @@
 # Vera IV | Can a recursive repair keep its promise and terminate?
 
+Status: Comparative review.
+
+Audience: verification and contract tooling contributors.
+
 The [previous study](VERA-CALL-REVIEW.md) checked acyclic calls. A
 recursive call forces another question. When can a verifier use the
 function's own promise to prove its implementation?

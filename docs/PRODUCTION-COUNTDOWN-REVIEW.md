@@ -1,5 +1,9 @@
 # From generic contracts to linked countdown programs
 
+Status: Compiler review.
+
+Audience: contributors working on recursion and backend equivalence.
+
 [Vera IV](VERA-INDUCTION-REVIEW.md) found a program whose mathematical
 recursion terminates even though the interpreter can run out of frames.
 That boundary makes a useful test of compiler behavior. A backend can

@@ -1,5 +1,9 @@
 # Vera I | Can a repair pass by changing the promise?
 
+Status: Comparative review.
+
+Audience: verification and contract tooling contributors.
+
 Yes. On the released Vera verifier, a constant-zero implementation of
 identity failed with `E500`. It verified after replacing the postcondition
 with true or restricting the input to zero. Each edit changed the

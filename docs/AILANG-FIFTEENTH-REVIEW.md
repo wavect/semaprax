@@ -1,5 +1,9 @@
 # AILANG XV — checked cross-file rename and semantic tokens
 
+Status: Comparative review.
+
+Audience: language designers and benchmark maintainers.
+
 A rename of `score` to `estimate` changed four identifiers across two
 buffers. The SEMAPRAX editor returned versioned edits that reconstructed
 the expected files exactly. The pinned AILANG release reported method

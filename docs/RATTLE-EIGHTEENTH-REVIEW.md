@@ -1,5 +1,9 @@
 # Workspace feedback and editor reliability
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 20 December 2026 · [Previous review](RATTLE-SEVENTEENTH-REVIEW.md) · [Experiment guide](../benchmarks/cross-language-v1/rattle/README.md#workspace-response-measurement-1120)
 
 A 3,159-byte reply took 741 µs to extract with the old Python client and

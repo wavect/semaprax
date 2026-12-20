@@ -1,5 +1,9 @@
 # What an agent can learn from a failed property
 
+Status: Comparative review.
+
+Audience: compiler and developer tooling contributors.
+
 20 December 2026 · [First review](KODO-FIRST-REVIEW.md) · [Native replay](KODO-SECOND-REVIEW.md) · [Upstream snapshot](https://github.com/rfunix/kodo/tree/a39961b478b0b7999ef19307e6844f2fc1f9c81a)
 
 The most useful result of this pass was a failure that looked successful to

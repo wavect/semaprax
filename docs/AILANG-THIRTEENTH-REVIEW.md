@@ -1,5 +1,9 @@
 # AILANG review XIII | Can an editor trust a lookup after a rename?
 
+Status: Comparative review.
+
+Audience: language designers and benchmark maintainers.
+
 20 December 2026 · [Review XII](AILANG-TWELFTH-REVIEW.md) · [Draft PR #1022](https://github.com/wavect/semaprax/pull/1022) · [#1495](https://github.com/wavect/semaprax/issues/1495)
 
 **SEMAPRAX returned the same correct locations on edited and freshly opened

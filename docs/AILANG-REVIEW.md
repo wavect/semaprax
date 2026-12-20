@@ -1,5 +1,9 @@
 # AILANG review | What can an agent trust after one command?
 
+Status: Comparative review.
+
+Audience: language designers and benchmark maintainers.
+
 [Source snapshot](https://github.com/sunholo-data/ailang/tree/9fad89efdb6eb53162d8a55c8551a0a13762613b) · [Tested release](https://github.com/sunholo-data/ailang/releases/tag/v1.1.0) · [Local reproduction](../benchmarks/cross-language-v1/ailang/README.md) · [Draft PR](https://github.com/wavect/semaprax/pull/1022)
 
 We reviewed the development branch at `9fad89e` and ran the separately

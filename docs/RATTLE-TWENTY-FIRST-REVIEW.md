@@ -1,5 +1,9 @@
 # Short edit replies with retrievable evidence
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 20 December 2026 · [Previous review](RATTLE-TWENTIETH-REVIEW.md) · [JSON-RPC contract](PERSISTENT-SEMANTIC-SERVICE-TRANSPORT-V1.md#brief-replies-and-receipt-recovery) · [Edit-only MCP sessions](PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md#edit-only-sessions)
 
 The last review reduced the request for a shared edit to 111 tokens on a

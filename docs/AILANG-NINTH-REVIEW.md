@@ -1,5 +1,9 @@
 # AILANG review IX | The file is already here
 
+Status: Comparative review.
+
+Audience: language designers and benchmark maintainers.
+
 20 December 2026 · [Review VIII](AILANG-EIGHTH-REVIEW.md) · [Draft PR #1022](https://github.com/wavect/semaprax/pull/1022) · [#1419](https://github.com/wavect/semaprax/issues/1419)
 
 On the exact larger edit history from review VIII, SEMAPRAX used 117

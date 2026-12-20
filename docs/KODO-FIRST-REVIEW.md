@@ -1,5 +1,9 @@
 # What SEMAPRAX can learn from Kōdo
 
+Status: Comparative review.
+
+Audience: compiler and developer tooling contributors.
+
 20 December 2026 · [Follow-up native execution](KODO-SECOND-REVIEW.md) · [Source snapshot](https://github.com/rfunix/kodo/tree/a39961b478b0b7999ef19307e6844f2fc1f9c81a) · [Scalar fixtures and replay](../benchmarks/cross-language-v1/kodo/README.md) · [Review tool](../scripts/graph_review/README.md)
 
 Kōdo makes review part of the programming loop. Authors state intent and

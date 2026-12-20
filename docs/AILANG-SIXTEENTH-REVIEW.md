@@ -1,5 +1,9 @@
 # AILANG XVI | Checked help at a call site
 
+Status: Comparative review.
+
+Audience: language designers and benchmark maintainers.
+
 On `compute(1, 2)` the SEMAPRAX editor identified `right` as the active
 parameter, displayed both argument names and offered `compare` as a
 replacement after rechecking the edited group. AILANG v1.1.0 returned

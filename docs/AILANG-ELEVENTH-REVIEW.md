@@ -1,5 +1,9 @@
 # AILANG review XI | Feedback before saving
 
+Status: Comparative review.
+
+Audience: language designers and benchmark maintainers.
+
 20 December 2026 · [Review X](AILANG-TENTH-REVIEW.md) · [Draft PR #1022](https://github.com/wavect/semaprax/pull/1022) · [#1452](https://github.com/wavect/semaprax/issues/1452)
 
 Review X compared a persistent SEMAPRAX process with a fresh AILANG command

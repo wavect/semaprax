@@ -899,409 +899,415 @@
     },
     "docs/WORKSPACE-SEMANTIC-GRAPH-V1.md": {
       "current": {
-        "length": 67492,
-        "sha256": "e0b767e86aa8f7800dc807bd5be43c2954ee151c40e7b1b7b25200a5ca41764d"
+        "length": 68181,
+        "sha256": "465eb713d8b337f576fedf0159b4c41a76ca2e0c221dc0d6f2664c627c4fe5a5"
       },
       "edits": [
         {
-          "start": 5511,
-          "end": 5514,
+          "start": 612,
+          "end": 1301,
+          "after": "## Imported function values\n\nThe independent source check compares imported dependencies with resolved\nexpression identities. It recognizes an imported function alias used as\nthe entire initializer of an immutable let in the outer function body.\nThe identity uses the statement's original ordinal, `body.sN.value`.\nParameters and earlier lets take precedence over imports. A new let only\nshadows its name after the initializer. The reference itself adds no\ndirect call to the published graph. [Editor module review](EDITOR-CALL-SITES-V1.md#module-review-and-checked-rename)\nreports the reference and resolved local invocations separately.\nUnmatched dependencies still produce `SPX-G173`.\n\n",
+          "before": ""
+        },
+        {
+          "start": 6200,
+          "end": 6203,
           "after": "134",
           "before": "67"
         },
         {
-          "start": 5515,
-          "end": 5518,
+          "start": 6204,
+          "end": 6207,
           "after": "217",
           "before": "108"
         },
         {
-          "start": 5519,
-          "end": 5522,
+          "start": 6208,
+          "end": 6211,
           "after": "728",
           "before": "864"
         },
         {
-          "start": 5764,
-          "end": 5767,
+          "start": 6453,
+          "end": 6456,
           "after": "134",
           "before": "67"
         },
         {
-          "start": 5768,
-          "end": 5771,
+          "start": 6457,
+          "end": 6460,
           "after": "217",
           "before": "108"
         },
         {
-          "start": 5772,
-          "end": 5775,
+          "start": 6461,
+          "end": 6464,
           "after": "728",
           "before": "864"
         },
         {
-          "start": 5824,
-          "end": 5910,
+          "start": 6513,
+          "end": 6599,
           "after": " (see \"Builder ceiling and replay scratch\nledger\" below for the raise from 67,108,864)",
           "before": ""
         },
         {
-          "start": 11977,
-          "end": 11980,
+          "start": 12666,
+          "end": 12669,
           "after": "134",
           "before": "67"
         },
         {
-          "start": 11981,
-          "end": 11984,
+          "start": 12670,
+          "end": 12673,
           "after": "217",
           "before": "108"
         },
         {
-          "start": 11985,
-          "end": 11988,
+          "start": 12674,
+          "end": 12677,
           "after": "728",
           "before": "864"
         },
         {
-          "start": 12126,
-          "end": 12135,
+          "start": 12815,
+          "end": 12824,
           "after": "134217728",
           "before": "67108864"
         },
         {
-          "start": 12330,
-          "end": 14910,
+          "start": 13019,
+          "end": 15599,
           "after": "\n### Builder ceiling and replay scratch ledger\n\nIndependent cleanup replay is verification scratch: every carrier it reserves\nis released when the program's replay returns and none is retained by the\nresolved program, graph or artifact. Since the ordinary replay payer was\nseparated from admission, those per-allocation charges were settled\ncumulatively into the builder ledger, so one program's replay of its members\nwas charged as if every member's freed scratch were still live. Replay now\nkeeps the same `ActiveBuilder` payer and every charge, but debits a detached\nper-program ledger of `MAX_REPLAY_SCRATCH_BYTES`\n(`src/cleanup_plan/validate/scratch_ledger.rs`). That ledger is never settled\ninto or refunded to the builder ledger and is independent of the enclosing\nledger's remaining or nested limit; its exhaustion is the existing `SPX-H006`\nreplay refusal. Without an active ledger replay stays unobserved; an already\nrefused builder keeps its route.\n\nReplay charges are cumulative allocation requests, not live bytes: freed\ncarriers inside one member stay debited. Measured whole-program replay debits\nare 53.9 MB for `std/pattern` (128.5 MB in a test build), about 150 MB for\nShiftSim's `shiftsim.schedule.run`, about 322 MB for the nested String-vector\nresponse consumer, and 3,635,613,686 bytes for the unfactored ShiftSim\nschedule, all of which completed with normal process memory. A byte ceiling\non such a counter is not a memory bound; the replay remains bounded by\n`MAX_REPLAY_WORK_UNITS`. `MAX_REPLAY_SCRATCH_BYTES` is therefore 4,294,967,296\non 64-bit hosts, above the largest measured admitted program, and refuses only\na runaway counter. Releasing freed carriers would let it fall to a real\npeak-scratch bound and would also remove the allocation churn.\n\nEven without replay scratch, the cumulative builder debit of the bundled\nstandard-library and application closures exceeds 67,108,864 bytes:\n`std/pattern` 79.1 MB, `catalog-normalizer` 76.0 MB and the Catalog\nscoped-record successor 81.8 MB in their tightest fallback-mode attempts (the\nsuccessor still overflowed every mode at 83,886,080 bytes), and the ShiftSim\ntyped-record application, the `semaprax new` typed starter, refuses at\n100,663,296 bytes and completes at 134,217,728 bytes after a 133,282,152-byte\ndebit, earlier attempts' debit retained across fallback retries.\n`MAX_BUILDER_BYTES` is therefore 134,217,728; the ShiftSim margin is under\n1%, so the next growth in that closure needs its own measurement. The limit is\na cumulative reservation bound, not a retained-memory or RSS forecast.\n",
           "before": ""
         },
         {
-          "start": 15461,
-          "end": 15468,
+          "start": 16150,
+          "end": 16157,
           "after": "builder",
           "before": "64 MiB"
         },
         {
-          "start": 18417,
-          "end": 18424,
+          "start": 19106,
+          "end": 19113,
           "after": "builder",
           "before": "64 MiB"
         },
         {
-          "start": 19143,
-          "end": 19150,
+          "start": 19832,
+          "end": 19839,
           "after": "builder",
           "before": "64 MiB"
         },
         {
-          "start": 29627,
-          "end": 29633,
+          "start": 30316,
+          "end": 30322,
           "after": " saved",
           "before": ""
         },
         {
-          "start": 29663,
-          "end": 29663,
+          "start": 30352,
+          "end": 30352,
           "after": "",
           "before": " still"
         },
         {
-          "start": 29750,
-          "end": 29761,
+          "start": 30439,
+          "end": 30450,
           "after": "independent",
           "before": "actual"
         },
         {
-          "start": 29762,
-          "end": 29771,
+          "start": 30451,
+          "end": 30460,
           "after": "receiving",
           "before": "resolved-core import"
         },
         {
-          "start": 29772,
-          "end": 29782,
+          "start": 30461,
+          "end": 30471,
           "after": "comparison",
           "before": "producer instead"
         },
         {
-          "start": 30453,
-          "end": 30456,
+          "start": 31142,
+          "end": 31145,
           "after": "The",
           "before": "Semantic"
         },
         {
-          "start": 30457,
-          "end": 30477,
+          "start": 31146,
+          "end": 31166,
           "after": "receiving comparison",
           "before": "publication"
         },
         {
-          "start": 31146,
-          "end": 31149,
+          "start": 31835,
+          "end": 31838,
           "after": "The",
           "before": "No"
         },
         {
-          "start": 31150,
-          "end": 31157,
+          "start": 31839,
+          "end": 31846,
           "after": "current",
           "before": "shared"
         },
         {
-          "start": 31158,
-          "end": 31165,
+          "start": 31847,
+          "end": 31854,
           "after": "checked",
           "before": "authored AST"
         },
         {
-          "start": 31172,
-          "end": 31181,
+          "start": 31861,
+          "end": 31870,
           "after": "publishes",
           "before": "or"
         },
         {
-          "start": 31182,
-          "end": 31184,
+          "start": 31871,
+          "end": 31873,
           "after": "an",
           "before": "forecast-based"
         },
         {
-          "start": 31185,
-          "end": 31194,
+          "start": 31874,
+          "end": 31883,
           "after": "immutable",
           "before": "allocation"
         },
         {
-          "start": 31195,
-          "end": 31208,
+          "start": 31884,
+          "end": 31897,
           "after": "parsed-source",
           "before": "credit"
         },
         {
-          "start": 31209,
-          "end": 31214,
+          "start": 31898,
+          "end": 31903,
           "after": "owner",
           "before": "is"
         },
         {
-          "start": 31215,
-          "end": 31701,
+          "start": 31904,
+          "end": 32390,
           "after": "and a\nseparate generated overlay for eligible borrowed keys. The original\nresolved-core ledger pays the source ownership headers, retained ordinal\nstorage and parsed-owner directory before acquisition. The key stays pending\nthrough dependency restoration and binds to the actual current source slot\nbefore publication. The graph uses the maximum of the actual sequential\nbuilder-phase debits. See the [checked cache contract](PROJECT-SEMANTIC-CACHE-V1.md#first-checked-cold-source-view)",
           "before": "created"
         },
         {
-          "start": 31704,
-          "end": 31710,
+          "start": 32393,
+          "end": 32399,
           "after": "Owning",
           "before": "Source-authored"
         },
         {
-          "start": 32064,
-          "end": 32065,
+          "start": 32753,
+          "end": 32754,
           "after": ".",
           "before": ","
         },
         {
-          "start": 32066,
-          "end": 32069,
+          "start": 32755,
+          "end": 32758,
           "after": "The",
           "before": "without"
         },
         {
-          "start": 32070,
-          "end": 32150,
+          "start": 32759,
+          "end": 32839,
           "after": "[source-split receipts](evidence/immutable-cache-source-split/HANDOFF.md)\nrecord",
           "before": "subtracting"
         },
         {
-          "start": 32155,
-          "end": 32161,
+          "start": 32844,
+          "end": 32850,
           "after": "active",
           "before": "ordinary/warm"
         },
         {
-          "start": 32162,
-          "end": 32167,
+          "start": 32851,
+          "end": 32856,
           "after": "cache",
           "before": "spare"
         },
         {
-          "start": 32168,
-          "end": 32174,
+          "start": 32857,
+          "end": 32863,
           "after": "path's",
           "before": "storage."
         },
         {
-          "start": 32175,
-          "end": 32179,
+          "start": 32864,
+          "end": 32868,
           "after": "cold",
           "before": "These\ncontrols"
         },
         {
-          "start": 32180,
-          "end": 32180,
+          "start": 32869,
+          "end": 32869,
           "after": "",
           "before": "require executable qualification; semantic diagnostic materialization\n"
         },
         {
-          "start": 32184,
-          "end": 32188,
+          "start": 32873,
+          "end": 32877,
           "after": "warm",
           "before": "whole"
         },
         {
-          "start": 32189,
-          "end": 32195,
+          "start": 32878,
+          "end": 32884,
           "after": "parity",
           "before": "application"
         },
         {
-          "start": 32196,
-          "end": 32202,
+          "start": 32885,
+          "end": 32891,
           "after": "checks",
           "before": "funding remain separate residuals"
         },
         {
-          "start": 62995,
-          "end": 63002,
+          "start": 63684,
+          "end": 63691,
           "after": "builder",
           "before": "64 MiB"
         },
         {
-          "start": 63177,
-          "end": 63177,
+          "start": 63866,
+          "end": 63866,
           "after": "",
           "before": ","
         },
         {
-          "start": 63181,
-          "end": 63181,
+          "start": 63870,
+          "end": 63870,
           "after": "",
           "before": " every"
         },
         {
-          "start": 63203,
-          "end": 63208,
+          "start": 63892,
+          "end": 63897,
           "after": "peaks",
           "before": "peak"
         },
         {
-          "start": 63209,
-          "end": 63216,
+          "start": 63898,
+          "end": 63905,
           "after": "require",
           "before": "derived from it, must be\nre-derived from"
         },
         {
-          "start": 63233,
-          "end": 63233,
+          "start": 63922,
+          "end": 63922,
           "after": "",
           "before": " before they are re-pinned; this source-only\ntranche asserts neither"
         },
         {
-          "start": 63234,
-          "end": 63234,
+          "start": 63923,
+          "end": 63923,
           "after": "",
           "before": " No retained HIR identity storage is removed and no"
         },
         {
-          "start": 63235,
-          "end": 63237,
+          "start": 63924,
+          "end": 63926,
           "after": "On",
           "before": "application"
         },
         {
-          "start": 63238,
-          "end": 63268,
+          "start": 63927,
+          "end": 63957,
           "after": "macOS aarch64 with Rust 1.97.1",
           "before": "recovery"
         },
         {
-          "start": 63270,
-          "end": 63333,
+          "start": 63959,
+          "end": 64022,
           "after": "the compiler sources at `18142c8d0`\nreported 476 bytes per slot",
           "before": "token"
         },
         {
-          "start": 63335,
-          "end": 63344,
+          "start": 64024,
+          "end": 64033,
           "after": "including",
           "before": "runtime,"
         },
         {
-          "start": 63345,
-          "end": 63348,
+          "start": 64034,
+          "end": 64037,
           "after": "the",
           "before": "memory"
         },
         {
-          "start": 63349,
-          "end": 63356,
+          "start": 64038,
+          "end": 64045,
           "after": "20-byte",
           "before": "or"
         },
         {
-          "start": 63357,
-          "end": 63362,
+          "start": 64046,
+          "end": 64051,
           "after": "node.",
           "before": "RSS"
         },
         {
-          "start": 63363,
-          "end": 63366,
+          "start": 64052,
+          "end": 64055,
           "after": "All",
           "before": "gain"
         },
         {
-          "start": 63367,
-          "end": 63369,
+          "start": 64056,
+          "end": 64058,
           "after": "19",
           "before": "is"
         },
         {
-          "start": 63370,
-          "end": 63374,
+          "start": 64059,
+          "end": 64063,
           "after": "path",
           "before": "claimed;"
         },
         {
-          "start": 63375,
-          "end": 63380,
+          "start": 64064,
+          "end": 64069,
           "after": "arena",
           "before": "Catalog23"
         },
         {
-          "start": 63385,
-          "end": 63393,
+          "start": 64074,
+          "end": 64082,
           "after": "streamed",
           "before": "Shift15/MAX"
         },
         {
-          "start": 63394,
-          "end": 63402,
+          "start": 64083,
+          "end": 64091,
           "after": "identity",
           "before": "evidence"
         },
         {
-          "start": 63403,
-          "end": 63409,
+          "start": 64092,
+          "end": 64098,
           "after": "checks",
           "before": "requires"
         },
         {
-          "start": 63410,
-          "end": 63417,
+          "start": 64099,
+          "end": 64106,
           "after": "passed.",
           "before": "actual"
         },
         {
-          "start": 63418,
-          "end": 63422,
+          "start": 64107,
+          "end": 64111,
           "after": "They",
           "before": "owning"
         },
         {
-          "start": 63423,
-          "end": 64230,
+          "start": 64112,
+          "end": 64919,
           "after": "compare the whole saved text\nreceiver's HIR, ordered loan and cleanup plans, graph and cache bytes,\nforeign and malformed input diagnostics, and exact and short allocation\nfrontiers through Drop.\n\nThe unchanged Catalog and ShiftSim owners and compact Catalog Normalizer\nbuilder passed at the current 128 MiB ceiling. In a separate 64 MiB run of\nthe same Catalog and ShiftSim fixtures before the status replay repair at\n`7268e5fbe`, Catalog's forecast of 64,909,260 bytes fit, then live HIR\nexpression and type lowering requested 144 bytes with 74 remaining. ShiftSim\nrefused its static forecast at `src/response.spx` after 60,265,703 bytes of\nretained output and a further 13,130,193-byte module forecast. These are\ncompiler ledger observations. Qualification of application admission at\n64 MiB remains open",
           "before": "execution"
         }

@@ -1,5 +1,9 @@
 # Kōdo review 7 | Matched native programs and affected tests
 
+Status: Comparative review.
+
+Audience: compiler and developer tooling contributors.
+
 [Upstream snapshot](https://github.com/rfunix/kodo/tree/a39961b478b0b7999ef19307e6844f2fc1f9c81a) · [Earlier review](KODO-SIXTH-REVIEW.md) · [Draft PR](https://github.com/wavect/semaprax/pull/1022)
 
 Two findings changed this branch. First, the name of a modified helper was

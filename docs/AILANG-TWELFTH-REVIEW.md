@@ -1,5 +1,9 @@
 # AILANG review XII | Finding the right declaration
 
+Status: Comparative review.
+
+Audience: language designers and benchmark maintainers.
+
 20 December 2026 · [Review XI](AILANG-ELEVENTH-REVIEW.md) · [Draft PR #1022](https://github.com/wavect/semaprax/pull/1022) · [#1477](https://github.com/wavect/semaprax/issues/1477)
 
 Given a record, a variant and two functions, can an editor find each

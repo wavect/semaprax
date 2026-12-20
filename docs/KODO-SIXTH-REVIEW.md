@@ -1,5 +1,9 @@
 # Kōdo review 6 | Native programs, audit scope and repair evidence
 
+Status: Comparative review.
+
+Audience: compiler and developer tooling contributors.
+
 [Upstream source](https://github.com/rfunix/kodo/tree/a39961b478b0b7999ef19307e6844f2fc1f9c81a) · [Previous review](KODO-FIFTH-REVIEW.md) · [Draft PR](https://github.com/wavect/semaprax/pull/1022)
 
 The upstream revision remained `a39961b`. Discussions about

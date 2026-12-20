@@ -132,3 +132,32 @@ start inside what was previously a longer run.
 
 [The reference reader](../benchmarks/cross-language-v1/repair_context/diagnostic_cost.py)
 checks the expanded sequence against independent `check --json` output.
+
+## Independent source checks in one process
+
+`semaprax check --batch-json` accepts one UTF-8 JSON array of 1–32 standalone
+source strings on standard input. The entire request, including JSON syntax
+and whitespace, must fit in 1 MiB. Each decoded source is limited to 256 KiB.
+The command validates the entire envelope before parsing any program. There
+are no path arguments, manifest discovery, source writes or project imports
+resolved by this route. Each item starts with a fresh parser and HIR analysis.
+The process can reuse initialized compiler tables.
+
+The response is one LF-terminated `semaprax.check-batch.v1` object with
+`items` in input order. Each item has a zero-based `index`, `source` as
+`sha256:` plus the lowercase digest of decoded UTF-8 bytes, numeric `exit`
+and `rows`. Rows are the ordered JSON objects from standalone
+`check probe.spx --json` for that source, including diagnostics and the
+verified footer only on success. `probe.spx` is a fixed logical name. Repeated
+sources remain separate even when their digests match.
+
+A rejected source has exit 1 and later items still run. The process exits
+with the maximum item exit. Invalid options, malformed requests and budget
+refusals exit 2 with a diagnostic on stderr and no stdout. The 4 MiB response
+limit includes the final LF. Bytes are staged until the response is complete.
+An actual transport write error can leave a partial stream and exits 2.
+These bounds cover request and response bytes. They do not measure compiler
+heap use or execution time.
+
+`tests/projections/diagnostic_pages.rs` compares the command with real single
+checks, including parse errors, type errors, warnings and repeated inputs.

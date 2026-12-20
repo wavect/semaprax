@@ -19,6 +19,8 @@ use std::process::{Command, ExitCode};
 mod cli;
 #[path = "cli_driver/context_dispatch.rs"]
 mod context_dispatch;
+#[path = "cli_driver/check_batch.rs"]
+mod check_batch;
 #[path = "cli_driver/help_dispatch.rs"]
 mod help_dispatch;
 #[path = "cli_driver/hot_reload.rs"]
@@ -164,6 +166,9 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             })?;
             print!("{output}");
             Ok(())
+        }
+        CommandId::Check if args.get(1).map(String::as_str) == Some("--batch-json") => {
+            check_batch::run(&args[2..])
         }
         CommandId::Check if matrix::selected(&args) => matrix::run(&args, host.is_some()),
         CommandId::Check if diagnostic_pages::selected(&args) => diagnostic_pages::run(&args),

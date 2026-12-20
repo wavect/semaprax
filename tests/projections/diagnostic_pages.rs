@@ -463,3 +463,93 @@ fn runs_preserve_numbered_names_and_reject_false_progressions() {
         );
     }
 }
+
+fn batch_check(input: &[u8]) -> Output {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .args(["check", "--batch-json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn check_batch_preserves_single_checks_and_repeated_source_identity() {
+    use sha2::{Digest, Sha256};
+    let dir = TempDir::new("batch-check");
+    let good = "module demo;\n@id(\"app.main\") fn main() -> i64 { 0 }\n";
+    let warning =
+        "module demo;\nfn helper() -> i64 { 7 }\n@id(\"app.main\") fn main() -> i64 { 0 }\n";
+    let bad = "module demo;\n@id(\"app.main\") fn main() -> i64 { missing + wrong }\n";
+    let sources = [good, "module ?", warning, bad, good];
+    let result = batch_check(&serde_json::to_vec(&sources).unwrap());
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(result.stderr.is_empty());
+    let doc: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(doc["schema"], "semaprax.check-batch.v1");
+    assert_eq!(doc["items"].as_array().unwrap().len(), sources.len());
+    for (index, source) in sources.iter().enumerate() {
+        std::fs::write(dir.join("probe.spx"), source).unwrap();
+        let single = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .args(["check", "probe.spx", "--json"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        let rows: Vec<Value> = serde_json::Deserializer::from_slice(&single.stdout)
+            .into_iter()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            doc["items"][index],
+            serde_json::json!({
+                "index":index, "exit":single.status.code().unwrap(), "rows":rows,
+                "source":format!("sha256:{:x}", semaprax::digest_hex::LowerHex(Sha256::digest(source.as_bytes())))
+            })
+        );
+    }
+    assert_eq!(doc["items"][2]["rows"][0]["severity"], "warning");
+    assert!(batch_check(&serde_json::to_vec(&[good; 32]).unwrap())
+        .status
+        .success());
+}
+
+#[test]
+fn check_batch_rejects_bad_envelopes_before_publishing_any_item() {
+    for input in [
+        br#"[]"#.to_vec(),
+        br#"["source",false]"#.to_vec(),
+        br#"["x"][]"#.to_vec(),
+        serde_json::to_vec(&vec!["x"; 33]).unwrap(),
+        serde_json::to_vec(&["a".repeat(262145)]).unwrap(),
+        serde_json::to_vec(&vec!["a".repeat(262144); 4]).unwrap(),
+    ] {
+        let result = batch_check(&input);
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("bounded array"));
+    }
+    assert!(cli(&["check", "--batch-json", "--json"], 2)
+        .stdout
+        .is_empty());
+}
+
+#[test]
+fn check_batch_response_limit_never_publishes_a_prefix() {
+    // Many shallow statements produce independent name errors. Keep the
+    // request well inside all input bounds while overflowing the wire.
+    let bad = format!(
+        "module demo;\n@id(\"app.main\") fn main() -> i64 {{ {} 0 }}\n",
+        "let _ = missing;\n".repeat(900)
+    );
+    let payload = serde_json::to_vec(&vec![bad; 32]).unwrap();
+    assert!(payload.len() < 1 << 20);
+    let result = batch_check(&payload);
+    assert_eq!(result.status.code(), Some(2), "{:?}", result.stdout.len());
+    assert!(result.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("response exceeds"));
+}

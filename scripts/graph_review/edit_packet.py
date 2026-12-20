@@ -1,4 +1,4 @@
-"""Encode a single canonical UTF-8 replacement or preview it against a known baseline."""
+"""Encode bounded UTF-8 edits or preview them against a known baseline."""
 
 import argparse
 import base64
@@ -66,8 +66,15 @@ def replay(args):
     require(0 < args.max_bytes <= review.MAX_REPORT, "invalid byte budget")
     original = review.read(args.before, review.MAX_SOURCE)
     packet = review.read(args.packet, LIMIT)
-    new = restore(original, packet)
+    import multi_edit
+
+    new = multi_edit.restore(original, packet)
     prior = review.read(args.verify, review.MAX_REPORT) if args.verify else None
+    if args.expect_full is not None:
+        require(
+            prior is not None and review.digest(prior) == args.expect_full,
+            "local receipt mismatch",
+        )
     with tempfile.TemporaryDirectory(dir=args.scratch) as root:
         left, right = Path(root) / "before.spx", Path(root) / "after.spx"
         left.write_bytes(original)
@@ -76,10 +83,19 @@ def replay(args):
         for side, data in (("before", original), ("after", new)):
             info = report[side] if args.profile == "body" else report[side]["input"]
             require(info["source"] == review.digest(data), "unbound source")
-        output = preview.render(report, args.compact, args.max_bytes, prior)
+        if args.packed:
+            import preview_wire
+
+            output = preview_wire.pack(
+                preview.render(report, True, review.MAX_REPORT, prior)
+            )
+            require(len(output) <= args.max_bytes, "response limit")
+        else:
+            output = preview.render(report, args.compact, args.max_bytes, prior)
     require(
         review.read(args.before, review.MAX_SOURCE) == original
-        and review.read(args.packet, LIMIT) == packet,
+        and review.read(args.packet, LIMIT) == packet
+        and (prior is None or review.read(args.verify, review.MAX_REPORT) == prior),
         "input drift",
     )
     return preview.EXIT[report["status"]], output
@@ -91,11 +107,17 @@ def main():
     encoder = modes.add_parser("pack", allow_abbrev=False)
     encoder.add_argument("--before", type=Path, required=True)
     encoder.add_argument("--after", type=Path, required=True)
+    encoder.add_argument("--multi", action="store_true")
     check = modes.add_parser("preview", allow_abbrev=False)
     for name in ("before", "packet", "compiler", "scratch", "verify"):
         check.add_argument("--" + name, type=Path, required=name != "verify")
     check.add_argument("--profile", choices=sorted(preview.ENGINES), required=True)
-    check.add_argument("--compact", action="store_true")
+    check.add_argument(
+        "--expect-full", help="expected full digest for the explicit --verify file"
+    )
+    output = check.add_mutually_exclusive_group()
+    output.add_argument("--compact", action="store_true")
+    output.add_argument("--packed", action="store_true")
     check.add_argument("--max-bytes", type=int, default=review.MAX_REPORT)
     args = parser.parse_args()
     saved = tempfile.tempdir
@@ -105,7 +127,12 @@ def main():
             left, right = [
                 review.read(p, review.MAX_SOURCE) for p in (args.before, args.after)
             ]
-            data = pack(left, right)
+            if args.multi:
+                import multi_edit
+
+                data = multi_edit.pack(left, right)
+            else:
+                data = pack(left, right)
             require(
                 [review.read(p, review.MAX_SOURCE) for p in (args.before, args.after)]
                 == [left, right],

@@ -367,6 +367,14 @@ published archives recorded above. Its local acceptance results must not be
 relabeled as evidence from the tag commit; changes to either require separate
 evidence.
 
+## 0.10.1 hosted release evidence
+
+The [v0.10.1 release](https://github.com/wavect/semaprax/releases/tag/v0.10.1)
+was published at `2026-11-08T13:43:16Z` from exact commit
+`d3fa1dab70a5e900e6b0c8e69c17ae3a0f51c4cd`.
+The [publication job](https://github.com/wavect/semaprax/actions/runs/42445765814/job/128748360575)
+signed and verified the release provenance before publication.
+
 ## 0.9.0 hosted release evidence
 
 The stable [v0.9.0 release](https://github.com/wavect/semaprax/releases/tag/v0.9.0)

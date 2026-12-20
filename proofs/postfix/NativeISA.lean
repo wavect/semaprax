@@ -86,14 +86,25 @@ def slice (code : List Nat) (offset width : Nat) : List X86.Byte :=
 
 inductive DataPath (text helper : List Nat) : Nat → U64 → Prop
   | argument {n width} :
+      helper = [] →
       Effect (slice text 8 width) .rsi (fun _ => n) →
       DataPath text helper 0 n
-  | seed {n} (off : Nat) (reg : Gpr) :
-      Effect (slice text off 5) reg (fun _ => n) →
-      DataPath text helper 0 n
-  | plus {acc n k} (off : Nat) :
+  | seedAdd :
+      slice helper 7 3 = [72,1,214] →
+      Effect (slice text 143 5) .rdx (fun _ => 9#64) →
+      DataPath text helper 0 9#64
+  | seedTimes :
+      slice helper 7 4 = [72,107,198,9] →
+      Effect (slice text 165 5) .rsi (fun _ => 729#64) →
+      DataPath text helper 0 729#64
+  | seedNeg :
+      slice helper 7 3 = [72,247,222] →
+      Effect (slice text 134 5) .rsi (fun _ => 1#64) →
+      DataPath text helper 0 1#64
+  | plus {acc n k} :
       DataPath text helper k acc →
-      Effect (slice text off 5) .rsi (fun _ => n) →
+      k < 5 →
+      Effect (slice text ([138,185,223,261,299].getD k 0) 5) .rsi (fun _ => n) →
       Effect (slice helper 7 3) .rsi (fun t => t.get .rsi + t.get .rdx) →
       DataPath text helper (k+1) (n + acc)
   | times {acc k} :

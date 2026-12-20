@@ -183,3 +183,11 @@ The repository also contains a real VS Code Extension Host evidence runner for i
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
+
+Standalone semantic navigation and lenses compare a bounded saved-source
+snapshot across the compiler query. Declaration and reference reveals also
+recheck the destination bytes and editor buffer through picker, open and show
+boundaries. Project destinations are captured after their query, so those
+checks cover later drift and do not authenticate bytes read by the earlier
+compiler process. A transient mutate-and-restore race during any compiler
+read still requires compiler-supplied source-byte provenance.

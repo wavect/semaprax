@@ -24,6 +24,45 @@ const QUERY_SCHEMA = 'semaprax.query.v1';
 // normalised into the same match shape the rest of this module consumes.
 const PROJECT_QUERY_SCHEMA = 'semaprax.project-query.v1';
 
+// These guards detect observable disk or editor drift. The query protocol does
+// not attest the bytes its child read between the two observations.
+function captureSource(fs, file, document) {
+  const checks = require('./diagnostics');
+  const snapshot = checks.beginStandalone(fs, file, document);
+  if (!snapshot) return null;
+  try {
+    if (document && (typeof document.getText !== 'function' || !Buffer.from(document.getText(), 'utf8').equals(snapshot.bytes))) return null;
+    return snapshot;
+  } catch { return null; }
+}
+function sourceUnchanged(fs, file, snapshot, document) {
+  const checks = require('./diagnostics');
+  try {
+    return checks.standaloneUnchanged(fs, file, snapshot, document) &&
+      (!document || typeof document.getText === 'function' && Buffer.from(document.getText(), 'utf8').equals(snapshot.bytes));
+  } catch { return false; }
+}
+async function revealSnapshot(vscode, fs, file, range, snapshot) {
+  const find = () => vscode.workspace.textDocuments.find(doc => doc.uri.scheme === 'file' && doc.uri.fsPath === file);
+  if (!sourceUnchanged(fs, file, snapshot, find())) throw new Error('The destination changed while the command was pending');
+  const document = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+  const opened = find();
+  if (!document || opened !== document || document.isDirty || typeof document.getText !== 'function' ||
+      !Buffer.from(document.getText(), 'utf8').equals(snapshot.bytes)) throw new Error('The destination changed while opening');
+  const fresh = captureSource(fs, file, document);
+  if (!fresh || !fresh.bytes.equals(snapshot.bytes) || (snapshot.document && (snapshot.document !== document || snapshot.version !== document.version))) throw new Error('The destination changed while opening');
+  const editor = await vscode.window.showTextDocument(document);
+  if (editor.document !== document || find() !== document || !sourceUnchanged(fs, file, fresh, document)) throw new Error('The destination changed while showing');
+  const target = new vscode.Range(range.startLine, range.startColumn, range.endLine, range.endColumn);
+  editor.selection = new vscode.Selection(target.start, target.end);
+  editor.revealRange(target, vscode.TextEditorRevealType.InCenter);
+  return editor;
+}
+
+function lensSnapshotKey(sharedKey, project, bytes) {
+  return project ? sharedKey : `${sharedKey}:${require('node:crypto').createHash('sha256').update(bytes).digest('hex')}`;
+}
+
 // The exact argument vector for one bounded declaration query. Only the
 // filters navigation needs are exposed; each is a plain string.
 function queryArguments(file, filters = {}) {
@@ -468,6 +507,7 @@ function failureReason(result, compiler) {
 
 module.exports = {
   MAX_OUTPUT_BYTES, TIMEOUT_MS, QUERY_SCHEMA, PROJECT_QUERY_SCHEMA,
+  captureSource, sourceUnchanged, revealSnapshot, lensSnapshotKey,
   queryArguments, docArguments, contextArguments, rustImportContextArguments, rustCandidateArguments, parseRustCandidates, parseRustImportContext, RUST_CONTEXT_MAX_BYTES, resolveInRoot, parseProjectQueryResult, agentInspectArguments, parseSchemaDocument, CONTEXT_MAX_BYTES, parseQueryResult,
   SourceIndex, renamePatch, impactArguments, patchArguments, impactSummary, graphArguments, cleanupPlan, agentRunArguments, toRange, header, declarationItems, referenceItems, lensRecords, runCommand, failureReason,
   MAX_SHARED_QUERIES, lensQueryKey, SharedLensQueries,

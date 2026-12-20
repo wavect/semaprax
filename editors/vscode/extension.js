@@ -322,6 +322,8 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
   // destination buffer.
   async function queryDeclarations(binary, doc, filters) {
     const subject = navigationSubject(doc), version = doc.version;
+    const sourceSnapshot = subject.project ? null : navigation.captureSource(fs, subject.file, doc);
+    if (!subject.project && !sourceSnapshot) throw new Error('Cannot capture the clean saved source for navigation');
     const snapshotVersions = new Map(vscode.workspace.textDocuments
       .filter(d => d.uri.scheme === 'file')
       .map(d => [d.uri.fsPath, d.version]));
@@ -331,6 +333,7 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     // an invalid answer, never an empty one.
     if (!parsed) throw new Error(`The compiler returned an invalid ${subject.project ? 'project ' : ''}query result; nothing is reported from it`);
     if (doc.isDirty || doc.version !== version) throw new Error('The document changed while the compiler ran; save it and repeat the command');
+    if (sourceSnapshot && !navigation.sourceUnchanged(fs, subject.file, sourceSnapshot, openDocument(subject.file))) throw new Error('The saved source changed while the compiler ran');
     // Validate that any destination that was open at query start is still at
     // the same saved snapshot; a dirty or version-changed destination would
     // receive stale byte offsets.
@@ -346,46 +349,34 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
         if (open.isDirty) throw new Error(`The destination ${path.basename(file)} has unsaved changes; save it and repeat the command`);
       }
     }
+    const snapshots = new Map();
+    if (sourceSnapshot) snapshots.set(subject.file, sourceSnapshot);
+    for (const match of parsed.matches || []) {
+      const file = match.file || subject.file;
+      if (!snapshots.has(file)) {
+        const snapshot = navigation.captureSource(fs, file, openDocument(file));
+        if (!snapshot) throw new Error(`Cannot capture the saved destination ${path.basename(file)}`);
+        snapshots.set(file, snapshot);
+      }
+    }
     const indexes = new Map();
     const sources = match => {
-      const file = match.file || subject.file;
-      if (!indexes.has(file)) indexes.set(file, savedIndex(file));
+      const file = match.file || subject.file, snapshot = snapshots.get(file);
+      if (!snapshot) return null;
+      if (!indexes.has(file)) indexes.set(file, new SourceIndex(snapshot.bytes));
       return indexes.get(file);
     };
-    // Carry the snapshot for a second guard after the quick-pick await.
-    return { ...parsed, subject, sources, snapshotVersions };
+    return { ...parsed, subject, sources, snapshotVersions, snapshots };
   }
-  // Reveal one match in the authenticated file it was found in, which for a
-  // project query is not necessarily the active one. The destination's saved
-  // snapshot is revalidated after any user-await boundary and before mapping
-  // byte offsets.
-  async function reveal(file, range, snapshotVersions = null) {
-    if (snapshotVersions) {
-      const open = openDocument(file);
-      if (open) {
-        const snap = snapshotVersions.get(file);
-        if (snap !== undefined && (open.isDirty || open.version !== snap)) {
-          throw new Error(`The destination ${path.basename(file)} changed while the command was pending; save it and repeat the command`);
-        }
-        if (open.isDirty) throw new Error(`The destination ${path.basename(file)} has unsaved changes; save it and repeat the command`);
-      }
-    } else {
-      const open = openDocument(file);
-      if (open && open.isDirty) throw new Error(`The destination ${path.basename(file)} has unsaved changes; save it and repeat the command`);
+  function requireCurrent(result, file) {
+    if (!navigation.sourceUnchanged(fs, file, result.snapshots.get(file), openDocument(file))) {
+      throw new Error(`The destination ${path.basename(file)} changed while the command was pending`);
     }
-    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
-    // Re-check after opening, as the document may have become dirty between the
-    // pick and the open.
-    const opened = openDocument(file);
-    if (opened && opened.isDirty) throw new Error(`The destination ${path.basename(file)} has unsaved changes; save it and repeat the command`);
-    if (snapshotVersions && opened) {
-      const snap = snapshotVersions.get(file);
-      if (snap !== undefined && opened.version !== snap) throw new Error(`The destination ${path.basename(file)} changed while the command was pending; save it and repeat the command`);
-    }
-    const editor = await vscode.window.showTextDocument(doc);
-    const target = new vscode.Range(range.startLine, range.startColumn, range.endLine, range.endColumn);
-    editor.selection = new vscode.Selection(target.start, target.end);
-    editor.revealRange(target, vscode.TextEditorRevealType.InCenter);
+  }
+  async function reveal(file, range, result) {
+    const snapshot = result.snapshots.get(file);
+    if (!snapshot) throw new Error('The destination was not captured');
+    await navigation.revealSnapshot(vscode, fs, file, range, snapshot);
   }
   async function goToDeclaration(pick) {
     const binary = requireCompiler('navigate by stable identity');
@@ -394,7 +385,7 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     const items = navigation.declarationItems(result, result.sources);
     if (!items.length) { void vscode.window.showInformationMessage(`SEMAPRAX: the ${result.subject.project ? 'project' : 'module'} declares nothing`); return; }
     const chosen = await pick(items, { placeHolder: 'Declaration (name · kind · stable identity)', matchOnDescription: true, matchOnDetail: true });
-    if (chosen) await reveal(chosen.file || doc.uri.fsPath, chosen.range, result.snapshotVersions);
+    if (chosen) await reveal(chosen.file || doc.uri.fsPath, chosen.range, result);
     return items;
   }
   async function showReferences(pick) {
@@ -406,11 +397,13 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     if (!callables.length) { void vscode.window.showInformationMessage(`SEMAPRAX: the ${scope} declares no callable`); return; }
     const target = await pick(callables, { placeHolder: 'Callable whose callers to show', matchOnDescription: true });
     if (!target) return;
+    requireCurrent(result, target.file || doc.uri.fsPath);
     const callers = await queryDeclarations(binary, doc, { calls: target.id });
+    requireCurrent(result, target.file || doc.uri.fsPath);
     const items = navigation.referenceItems(callers, target.id, callers.sources);
     if (!items.length) { void vscode.window.showInformationMessage(`SEMAPRAX: nothing in this ${scope} calls ${target.id}`); return items; }
     const chosen = await pick(items, { placeHolder: `Callers of ${target.id}`, matchOnDescription: true });
-    if (chosen) await reveal(chosen.file || doc.uri.fsPath, chosen.range, callers.snapshotVersions);
+    if (chosen) await reveal(chosen.file || doc.uri.fsPath, chosen.range, callers);
     return items;
   }
   async function showDocumentation() {
@@ -438,9 +431,11 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     if (!callables.length) { void vscode.window.showInformationMessage(`SEMAPRAX: the ${project ? 'project' : 'module'} declares no callable`); return; }
     const target = await pick(callables, { placeHolder: 'Callable whose ownership, contracts, and effects to show', matchOnDescription: true });
     if (!target) return;
+    requireCurrent(result, target.file || doc.uri.fsPath);
     // `context` answers for a project as well as a file; the project route
     // resolves across modules and admits no facet filter.
     const context = await runNavigation(binary, navigation.contextArguments(subject, target.id, project), subject);
+    requireCurrent(result, target.file || doc.uri.fsPath);
     if (!navigation.parseSchemaDocument(context, 'semaprax.')) throw new Error('The compiler returned an unexpected context document');
     return openBeside(context, 'json');
   }
@@ -510,12 +505,14 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     if (!callables.length) { void vscode.window.showInformationMessage('SEMAPRAX: this module declares no callable'); return; }
     const target = await pick(callables, { placeHolder: 'Function whose canonical cleanup plan to show', matchOnDescription: true });
     if (!target) return;
+    requireCurrent(result, target.file || doc.uri.fsPath);
     // `graph` is a module route: it renders the cleanup plans of one file. A
     // module with `use` imports has no standalone graph, so that boundary is
     // reported rather than hidden behind the compiler's own diagnostic.
     let graph;
     try { graph = await runNavigation(binary, navigation.graphArguments(doc.uri.fsPath), doc.uri.fsPath); }
     catch (error) { throw new Error(`${error.message}\nCleanup plans are read from the module graph, which a module with \`use\` imports does not have on its own.`); }
+    requireCurrent(result, target.file || doc.uri.fsPath);
     const plan = navigation.cleanupPlan(graph, target.id);
     if (!plan) throw new Error(`The module graph records no cleanup plan for ${target.id}`);
     return openBeside(JSON.stringify(plan, null, 2) + '\n', 'json');
@@ -565,15 +562,20 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
       // An importing module would fail every standalone query, so the lenses
       // come from its project when it has one, filtered to this file.
       const subject = navigationSubject(doc);
+      const snapshot = navigation.captureSource(fs, subject.file, doc);
+      if (!snapshot) return [];
       const args = navigation.queryArguments(subject.subject, {});
-      const key = navigation.lensQueryKey({ binary, subject: subject.subject, project: subject.project, cwd: subject.root, args, generation });
+      const sharedKey = navigation.lensQueryKey({ binary, subject: subject.subject, project: subject.project, cwd: subject.root, args, generation });
+      // A caller whose saved bytes differ cannot safely share an earlier
+      // standalone child even if the filesystem watcher has not fired yet.
+      const key = navigation.lensSnapshotKey(sharedKey, subject.project, snapshot.bytes);
       const parsed = await lensQueries.request(key, signal => runLensQuery(binary, args, subject, signal), token);
       if (!parsed || token?.isCancellationRequested || generation !== lensGeneration) return [];
       const here = { ...parsed, matches: parsed.matches.filter(match => !match.file || match.file === subject.file) };
       // The lens ranges are byte offsets into the saved source the query
       // answered for; a document edited since is left to the next request.
-      if (doc.isDirty || doc.version !== version) return [];
-      return navigation.lensRecords(here, savedIndex(subject.file)).map(lens => new vscode.CodeLens(
+      if (doc.isDirty || doc.version !== version || !navigation.sourceUnchanged(fs, subject.file, snapshot, openDocument(subject.file))) return [];
+      return navigation.lensRecords(here, new SourceIndex(snapshot.bytes)).map(lens => new vscode.CodeLens(
         new vscode.Range(lens.range.startLine, lens.range.startColumn, lens.range.endLine, lens.range.endColumn),
         { title: lens.title, command: '' }
       ));

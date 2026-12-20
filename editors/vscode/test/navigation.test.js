@@ -532,3 +532,91 @@ test('no mutation-bearing route is shared: only the lens query is whitelisted', 
   assert.throws(() => lensQueryKey({ binary: at('bin', 'semaprax'), subject: at('m.spx'), project: false, cwd: root, args: patchArguments(at('m.spx'), at('p.spatch')), generation: 0 }), /only the lens query/);
   assert.throws(() => lensQueryKey({ binary: at('bin', 'semaprax'), subject: at('m.spx'), project: false, cwd: root, args: queryArguments(at('m.spx'), { calls: 'x' }), generation: 0 }), /only the lens query/);
 });
+
+function navigationFixture() {
+  const fs = require('node:fs'), os = require('node:os');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'spx-nav-'));
+  const file = path.join(root, 'main.spx');
+  const text = 'module demo;\n😀x\n';
+  fs.writeFileSync(file, text);
+  const doc = { uri: { scheme: 'file', fsPath: file }, version: 4, isDirty: false, getText: () => text };
+  const navigation = require('../navigation');
+  return { fs, root, file, text, doc, navigation, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
+}
+
+test('navigation source snapshots reject external edits and reopened editor identities', () => {
+  const f = navigationFixture();
+  try {
+    const snapshot = f.navigation.captureSource(f.fs, f.file, f.doc);
+    assert.ok(snapshot);
+    assert.equal(f.navigation.sourceUnchanged(f.fs, f.file, snapshot, f.doc), true);
+    const sameVersion = { ...f.doc };
+    assert.equal(f.navigation.sourceUnchanged(f.fs, f.file, snapshot, sameVersion), false);
+    f.fs.writeFileSync(f.file, f.text.replace('😀', 'xx'));
+    assert.equal(f.navigation.sourceUnchanged(f.fs, f.file, snapshot, f.doc), false);
+    f.fs.unlinkSync(f.file);
+    assert.equal(f.navigation.sourceUnchanged(f.fs, f.file, snapshot, f.doc), false);
+    assert.equal(f.navigation.captureSource(f.fs, f.file, f.doc), null);
+  } finally { f.cleanup(); }
+});
+
+test('navigation reveal refuses source drift at picker, open and show boundaries', async () => {
+  for (const stage of ['picker', 'open', 'show', 'reopen', 'buffer', 'version', 'editor']) {
+    const f = navigationFixture();
+    try {
+      const snapshot = f.navigation.captureSource(f.fs, f.file, f.doc);
+      let selected = false;
+      const docs = [f.doc];
+      const editor = { document: f.doc, set selection(value) { selected = true; }, revealRange() { selected = true; } };
+      const vscode = {
+        workspace: { textDocuments: docs, openTextDocument: async () => {
+          if (stage === 'version') f.doc.version++;
+          if (stage === 'editor') editor.document = { ...f.doc };
+          if (stage === 'open') f.fs.writeFileSync(f.file, 'changed during open');
+          if (stage === 'reopen') docs.splice(0, 1, { ...f.doc });
+          return docs[0];
+        } },
+        window: { showTextDocument: async () => {
+          if (stage === 'show') f.fs.writeFileSync(f.file, 'changed during show');
+          if (stage === 'buffer') f.doc.getText = () => 'different in-memory text';
+          return editor;
+        } },
+        Uri: { file: name => name }, Range: class { constructor(...args) { this.start = args.slice(0, 2); this.end = args.slice(2); } },
+        Selection: class { constructor(start, end) { this.start = start; this.end = end; } },
+        TextEditorRevealType: { InCenter: 0 }
+      };
+      if (stage === 'picker') f.fs.writeFileSync(f.file, 'changed during picker');
+      await assert.rejects(f.navigation.revealSnapshot(vscode, f.fs, f.file,
+        { startLine: 1, startColumn: 0, endLine: 1, endColumn: 2 }, snapshot), /changed/);
+      assert.equal(selected, false, stage);
+    } finally { f.cleanup(); }
+  }
+});
+
+test('navigation reveal opens an unchanged previously closed UTF-8 destination', async () => {
+  const f = navigationFixture();
+  try {
+    const snapshot = f.navigation.captureSource(f.fs, f.file, null);
+    const docs = [];
+    let selected = false;
+    const editor = { document: f.doc, set selection(value) { selected = true; }, revealRange() {} };
+    const vscode = {
+      workspace: { textDocuments: docs, openTextDocument: async () => { docs.push(f.doc); return f.doc; } },
+      window: { showTextDocument: async () => editor }, Uri: { file: name => name },
+      Range: class { constructor(...args) { this.start = args.slice(0, 2); this.end = args.slice(2); } },
+      Selection: class {}, TextEditorRevealType: { InCenter: 0 }
+    };
+    await f.navigation.revealSnapshot(vscode, f.fs, f.file,
+      { startLine: 1, startColumn: 0, endLine: 1, endColumn: 2 }, snapshot);
+    assert.equal(selected, true);
+  } finally { f.cleanup(); }
+});
+
+test('standalone overlapping lens work is shared only for the same saved bytes', () => {
+  const { lensSnapshotKey } = require('../navigation');
+  const first = lensSnapshotKey('query', false, Buffer.from('one'));
+  assert.equal(first, lensSnapshotKey('query', false, Buffer.from('one')));
+  assert.notEqual(first, lensSnapshotKey('query', false, Buffer.from('two')));
+  assert.equal(lensSnapshotKey('project-query', true, Buffer.from('one')),
+    lensSnapshotKey('project-query', true, Buffer.from('two')));
+});

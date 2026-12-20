@@ -1,0 +1,83 @@
+# Incremental scalar body previews
+
+Use the [local session](SESSION.md) with `--profile body --incremental` to
+reuse individually proved scalar functions across edits. The wire protocol,
+version rules, byte budgets and exit codes stay the same. The option is off
+by default. Other profiles continue to use their existing session behavior.
+
+In a trusted Python process with the [body solver](BODY_PROOF.md) installed,
+use absolute `Path` objects for the compiler, saved source and private scratch
+directory. Import from this directory.
+
+```python
+import edit_packet
+from preview_session import Session
+
+session = Session(compiler, before, "body", scratch, incremental=True)
+packet = edit_packet.pack(before.read_bytes(), candidate_bytes)
+code, full = session.preview(packet, 1)
+print(dict(session.stats))
+code, compact = session.preview(packet, 2, compact=True, max_bytes=4096)
+code, verified = session.preview(packet, 3, prior=full)
+```
+
+## What runs for each edit
+
+The compiler receives the restored candidate bytes on every request.
+The proof engine and obligation comparison share one freshly checked graph.
+The engine validates the complete function and obligation inventories and
+binds the source, compiler, graph, revision and proof tools. The session
+checks the baseline and tool identities before and after each request and
+rechecks the candidate bytes. A refutation must still reproduce through the
+interpreter and a fresh trace caller, including a separate graph check.
+Contract comparison and the proof delta run for every edit.
+
+Only a persistent, pure, call-free function with a proved row and every
+obligation proved can enter the cache. Its key hashes the stable ID and
+complete canonical checked node, including expression identities, contracts,
+bindings and body. It also binds the compiler digest, body engine tool digests
+(including Python and Z3) and checked module context. The latter covers
+graph metadata other than the revision and the full set of non-function
+declarations. An unrelated function edit can preserve a hit. Changes to
+the module context invalidate reuse even for an unchanged function.
+Missing guarantees, solver uncertainty, unsupported bodies and refutations
+are checked again. A whole baseline snapshot is retained only when proved.
+
+The cache holds at most 128 entries and 1 MiB of serialized keys and rows,
+excluding Python container overhead. It evicts the least recently used entry
+first and skips oversized rows. It retains no solver state. Failed requests
+discard pending updates. Closing the session discards the cache. There is no
+import or persistence mechanism.
+
+`session.stats` returns a read-only snapshot of local counters. These values
+stay out of receipts. Counts include initialization and successful incremental
+requests, including responses with a review or refutation decision.
+
+| Field | Meaning |
+| --- | --- |
+| `graphs` | Fresh body snapshots, excluding extra trace caller graphs |
+| `proofs` | Calls to the scalar function prover, including unsupported functions |
+| `hits` | Function proofs reused from this session |
+| `evictions` | Rows dropped to meet either cache bound |
+| `entries`, `bytes` | Current retained row count and serialized key plus row bytes |
+
+A non-null `prior` always runs the ordinary cold preview on both sides,
+including the independent second graph checks. It compares every byte of the
+full report and leaves these counters and cache untouched. Keep the same
+trusted toolchain and stable filesystem throughout the session. Solver
+resource limits can still cause inconclusive results on independent runs.
+Local preview evidence grants no edit or publication authority.
+
+## Focused regression
+
+From this directory, set `SPX` to an absolute compiler path and `TMPDIR` to
+private SSD scratch. Use the Python environment described in the body guide.
+
+```sh
+"$PYTHON" -B -m unittest test_incremental
+```
+
+The live cases compare full and compact bytes and decisions against cold
+previews. They count actual graph, function proof and replay calls separately
+from the session counters. Missing compiler or solver prerequisites cause
+skips.

@@ -7,12 +7,13 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import MappingProxyType
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import against
 import edit_packet
 import preview_edit as preview
-import proof_delta
+from preview_edit import proof_delta as proof_delta
+import prove_body
 import regression
 import review
 from regression import require
@@ -24,7 +25,16 @@ WIRE_LIMIT = edit_packet.LIMIT + review.MAX_REPORT + 1024
 class Session:
     """Single-threaded, process-local cache; never authorizes or applies an edit."""
 
-    def __init__(self, compiler, before, profile, scratch, max_requests=MAX_REQUESTS):
+    def __init__(
+        self,
+        compiler,
+        before,
+        profile,
+        scratch,
+        max_requests=MAX_REQUESTS,
+        *,
+        incremental=False,
+    ):
         self.compiler, self.before, self.scratch = map(
             Path, (compiler, before, scratch)
         )
@@ -45,18 +55,38 @@ class Session:
         self.ids = preview.tools(profile)
         self.binary = regression.file_digest(self.compiler)
         self.session_tools = self._session_tools()
-        self.cached = None
+        require(type(incremental) is bool, "invalid incremental mode")
+        self._cache = (
+            prove_body._ProofCache() if incremental and profile == "body" else None
+        )
+        self._cached = None
         saved = tempfile.tempdir
         try:
             tempfile.tempdir = str(self.scratch)
-            baseline = preview.snapshot(
-                profile, self.compiler, self.before, self.source, self.binary, self.ids
-            )
+            baseline = self._snapshot(self.before, self.source, self._cache)
             self._check()
             if baseline[0]["status"] == "proved":
-                self.cached = baseline
+                self._cached = baseline
         finally:
             tempfile.tempdir = saved
+
+    @property
+    def cached(self):
+        return copy.deepcopy(self._cached)
+
+    @property
+    def stats(self):
+        """Committed incremental work, excluding cold verification and replay."""
+        return MappingProxyType((self._cache or prove_body._ProofCache()).stats())
+
+    def _snapshot(self, path, data, cache):
+        if cache is not None:
+            return preview._body_snapshot(
+                self.compiler, path, data, self.binary, self.ids, cache
+            )
+        return preview.snapshot(
+            self.profile, self.compiler, path, data, self.binary, self.ids
+        )
 
     @staticmethod
     def _session_tools():
@@ -105,45 +135,13 @@ class Session:
                         self.compiler, self.before, path, self.profile
                     )
                 else:
-                    old, left, base = (
-                        copy.deepcopy(self.cached)
-                        if self.cached is not None
-                        else preview.snapshot(
-                            self.profile,
-                            self.compiler,
-                            self.before,
-                            self.source,
-                            self.binary,
-                            self.ids,
-                        )
-                    )
-                    new, right, edit = preview.snapshot(
-                        self.profile,
-                        self.compiler,
-                        path,
-                        candidate,
-                        self.binary,
-                        self.ids,
-                    )
-                    delta = proof_delta.compare(self.profile, old, left, new, right)
-                    relation = dict(status="unchecked")
-                    if self.profile == "body":
-                        _, a, x = base
-                        _, b, y = edit
-                        relation = against.compare(a, b, x != y, False)
-                    report = dict(
-                        schema="semaprax.edit-preview.v1",
-                        authority="none",
-                        profile=self.profile,
-                        status=preview.decision(
-                            new["status"], delta["counts"], relation["status"]
-                        ),
-                        tools=self.ids,
-                        before=old,
-                        after=new,
-                        contracts=relation,
-                        delta=delta,
-                    )
+                    # Failed requests must not seed future hits or evict proofs.
+                    pending = copy.deepcopy(self._cache)
+                    baseline = self.cached
+                    if baseline is None:
+                        baseline = self._snapshot(self.before, self.source, pending)
+                    edit = self._snapshot(path, candidate, pending)
+                    report = preview.compare(self.profile, self.ids, baseline, edit)
                 require(
                     review.read(path, review.MAX_SOURCE) == candidate, "candidate drift"
                 )
@@ -151,6 +149,8 @@ class Session:
                 wire = preview.render(report, compact, max_bytes, prior)
         finally:
             tempfile.tempdir = saved
+        if prior is None:
+            self._cache = pending
         self.version = version
         return preview.EXIT[report["status"]], wire
 
@@ -160,9 +160,18 @@ def main():
     for name in ("compiler", "before", "scratch"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--profile", choices=sorted(preview.ENGINES), required=True)
+    parser.add_argument(
+        "--incremental", action="store_true", help="reuse proved scalar body rows"
+    )
     args = parser.parse_args()
     try:
-        session = Session(args.compiler, args.before, args.profile, args.scratch)
+        session = Session(
+            args.compiler,
+            args.before,
+            args.profile,
+            args.scratch,
+            incremental=args.incremental,
+        )
         for _ in range(MAX_REQUESTS):
             line = sys.stdin.buffer.readline(WIRE_LIMIT + 1)
             if not line:

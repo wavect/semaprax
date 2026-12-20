@@ -44,6 +44,18 @@ def snapshot(profile, compiler, path, data, binary, ids):
         else ENGINES[profile].generate(compiler, path)
     )
     raw, tool = review.compile_snapshot(compiler, data)
+    relation = impact.checked(raw, data, tool) if profile == "body" else None
+    return _validate(profile, report, raw, tool, relation, data, binary, ids)
+
+
+def _body_snapshot(compiler, path, data, binary, ids, cache):
+    report, raw, checked = prove_body._generate(compiler, path, None, cache)
+    return _validate(
+        "body", report, raw, report["compiler"], checked, data, binary, ids
+    )
+
+
+def _validate(profile, report, raw, tool, relation, data, binary, ids):
     graph = json.loads(raw)
     info = report if profile == "body" else report["input"]
     require(
@@ -56,7 +68,6 @@ def snapshot(profile, compiler, path, data, binary, ids):
         and info["revision"] == graph["revision"],
         "snapshot mismatch",
     )
-    relation = impact.checked(raw, data, tool) if profile == "body" else None
     return report, graph, relation
 
 
@@ -77,20 +88,27 @@ def generate(compiler, before, after, profile):
     ids = tools(profile)
     binary = regression.file_digest(compiler)
     inputs = [review.read(p, review.MAX_SOURCE) for p in (before, after)]
-    old, left, base = snapshot(profile, compiler, before, inputs[0], binary, ids)
-    new, right, edit = snapshot(profile, compiler, after, inputs[1], binary, ids)
-    delta = proof_delta.compare(profile, old, left, new, right)
-    relation = dict(status="unchecked")
-    if profile == "body":
-        _, a, x = base
-        _, b, y = edit
-        relation = against.compare(a, b, x != y, False)
+    left = snapshot(profile, compiler, before, inputs[0], binary, ids)
+    right = snapshot(profile, compiler, after, inputs[1], binary, ids)
+    report = compare(profile, ids, left, right)
     require(
         regression.file_digest(compiler) == binary
         and tools(profile) == ids
         and [review.read(p, review.MAX_SOURCE) for p in (before, after)] == inputs,
         "input or tool drift",
     )
+    return report
+
+
+def compare(profile, ids, before, after):
+    old, left, base = before
+    new, right, edit = after
+    delta = proof_delta.compare(profile, old, left, new, right)
+    relation = dict(status="unchecked")
+    if profile == "body":
+        _, a, x = base
+        _, b, y = edit
+        relation = against.compare(a, b, x != y, False)
     return dict(
         schema="semaprax.edit-preview.v1",
         authority="none",

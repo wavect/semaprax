@@ -2,6 +2,8 @@
 
 import argparse
 import builtins
+from collections import OrderedDict
+import json
 import importlib.metadata
 from pathlib import Path
 import subprocess
@@ -18,6 +20,8 @@ from regression import require
 
 MAX_FUNCTIONS = 32
 MAX_OBLIGATIONS = 128
+MAX_CACHE_ENTRIES = 128
+MAX_CACHE_BYTES = 1 << 20
 EXIT = {"proved": 0, "refuted": 3, "incomplete": 4}
 
 
@@ -74,6 +78,11 @@ def tool_ids():
 
 
 def snapshot(compiler, data):
+    info, _, (_, nodes, _) = _snapshot(compiler, data)
+    return info, nodes
+
+
+def _snapshot(compiler, data):
     graph, binary = review.compile_snapshot(compiler, data)
     info, nodes, extra = impact.checked(graph, data, binary)
     require(
@@ -88,13 +97,73 @@ def snapshot(compiler, data):
         <= MAX_OBLIGATIONS,
         "too many obligations",
     )
-    return dict(
-        source=review.digest(data),
-        graph=review.digest(graph),
-        compiler=binary,
-        revision=info["revision"],
-        other=extra,
-    ), nodes
+    return (
+        dict(
+            source=review.digest(data),
+            graph=review.digest(graph),
+            compiler=binary,
+            revision=info["revision"],
+            other=extra,
+        ),
+        graph,
+        (info, nodes, extra),
+    )
+
+
+class _ProofCache:
+    """One session's completed, independent scalar proofs. No receipt import."""
+
+    def __init__(self):
+        self._rows = OrderedDict()
+        self.bytes = self.graphs = self.proofs = self.hits = self.evictions = 0
+
+    def stats(self):
+        return dict(
+            graphs=self.graphs,
+            proofs=self.proofs,
+            hits=self.hits,
+            evictions=self.evictions,
+            entries=len(self._rows),
+            bytes=self.bytes,
+        )
+
+    def prove(self, scope, identity, node):
+        import body_proof
+
+        # A checked call-free scalar function depends only on its own tree
+        # and the module context. Never strip binder or expression IDs.
+        independent = (
+            node.get("persistent") is True
+            and node.get("calls") == []
+            and node.get("effects") == []
+        )
+        if independent:
+            key = review.digest(review.encode([scope, identity, node])).encode("ascii")
+            if key in self._rows:
+                self.hits += 1
+                self._rows.move_to_end(key)
+                return json.loads(self._rows[key])
+
+        self.proofs += 1
+        row = body_proof.prove(node)
+        if (
+            independent
+            and row["status"] == "proved"
+            and all(item["status"] == "proved" for item in row["obligations"])
+        ):
+            wire = review.encode(row)
+            size = len(key) + len(wire)
+            if size <= MAX_CACHE_BYTES:
+                while (
+                    len(self._rows) >= MAX_CACHE_ENTRIES
+                    or self.bytes + size > MAX_CACHE_BYTES
+                ):
+                    old, value = self._rows.popitem(last=False)
+                    self.bytes -= len(old) + len(value)
+                    self.evictions += 1
+                self._rows[key] = wire
+                self.bytes += size
+        return row
 
 
 def verdict(rows, comparison):
@@ -108,11 +177,22 @@ def verdict(rows, comparison):
 
 
 def generate(compiler, source, baseline):
+    report, _, _ = _generate(compiler, source, baseline)
+    return report
+
+
+def _generate(compiler, source, baseline, cache=None):
+    """Keep the original graph and its checked inventory for edit alignment."""
     tools = tool_ids()
     import body_proof
 
     data = review.read(source, review.MAX_SOURCE)
-    info, nodes = snapshot(compiler, data)
+    info, raw, checked = _snapshot(compiler, data)
+    _, nodes, _ = checked
+    if cache is not None:
+        require(type(cache) is _ProofCache and baseline is None, "invalid body cache")
+        cache.graphs += 1
+        scope = review.digest(review.encode([tools, info["compiler"], info["other"]]))
     comparison = None
     reference = None
     if baseline:
@@ -125,7 +205,11 @@ def generate(compiler, source, baseline):
     rows = []
     remaining = review.MAX_REPORT
     for identity, node in sorted(nodes.items()):
-        row = body_proof.prove(node)
+        row = (
+            body_proof.prove(node)
+            if cache is None
+            else cache.prove(scope, identity, node)
+        )
         expected = [("requires", i) for i in range(len(node["requires_graph"]))]
         expected += [("domain", 0), ("body", 0)]
         expected += [("ensures", i) for i in range(len(node["ensures_graph"]))]
@@ -151,7 +235,7 @@ def generate(compiler, source, baseline):
         and (not baseline or review.read(baseline, review.MAX_SOURCE) == original),
         "source drift",
     )
-    return dict(
+    report = dict(
         schema="semaprax.body-proof.v1",
         profile="pure-bool-i64.v1",
         authority="none",
@@ -165,6 +249,7 @@ def generate(compiler, source, baseline):
         ),
         **info,
     )
+    return report, raw, checked
 
 
 def render(result, compact, budget, prior=None):

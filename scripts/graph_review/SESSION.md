@@ -2,8 +2,7 @@
 
 `preview_session.py` holds one exact baseline in one process. It caches the
 baseline snapshot only when its proof status is `proved`; incomplete and
-refuted baselines are rechecked for each request. Every candidate is proved
-and compiled independently. Reports have the same bytes and decisions as
+refuted baselines are rechecked for each request. Every candidate is compiled and checked. By default all candidate proofs run again. Reports have the same bytes and decisions as
 `preview_edit.py`; compact responses still identify the full receipt. This is
 local proof evidence, not authority to apply or publish anything.
 
@@ -41,4 +40,4 @@ version, compact=False, max_bytes=..., prior=None)`. It returns `(exit_code,
 report_bytes)`. The optional `max_requests` constructor argument can lower
 the 128-request bound. Sessions are single-threaded; do not share one across
 concurrent calls. Scratch must be private because temporary files contain the
-source. The process does not cache solver state or claim incremental proof.
+source. The process does not share solver state. Opt into [incremental body checks](INCREMENTAL.md) to reuse proved rows. The [editor protocol](../../docs/VSCODE-SAVED-SOURCE-ADAPTER-V1.md#optional-persistent-proof-worker) has its own binary framing.

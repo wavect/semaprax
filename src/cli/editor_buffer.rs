@@ -5,6 +5,7 @@ use std::path::Path;
 
 const MAX_SOURCE: u64 = 16 * 1024 * 1024;
 const MAX_REPORT: usize = 16 * 1024 * 1024;
+mod compact_source;
 mod explain;
 mod suggest;
 mod triage;
@@ -19,16 +20,25 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     let mut budget = MAX_REPORT;
     let offset = match (operation.as_str(), tail) {
         ("query" | "format-edits" | "check" | "symbols", []) | ("rename", [_, _]) => None,
-        ("triage" | "suggest", [limit])
-            if !limit.is_empty() && limit.bytes().all(|b| b.is_ascii_digit()) =>
-        {
+        (
+            "triage"
+            | "suggest"
+            | "compact-source"
+            | "compact-source-reversible"
+            | "compact-source-text",
+            [limit],
+        ) if !limit.is_empty() && limit.bytes().all(|b| b.is_ascii_digit()) => {
             budget = limit.parse::<usize>().map_err(|_| 2u8)?;
             if !(1..=MAX_REPORT).contains(&budget) {
                 return Err(2);
             }
             None
         }
-        ("preview", [before, after]) if suggest::digest(before) && suggest::digest(after) => None,
+        ("preview" | "compact-source-replay", [before, after])
+            if suggest::digest(before) && suggest::digest(after) =>
+        {
+            None
+        }
         ("explain", [offset, limit])
             if [offset, limit]
                 .iter()
@@ -48,7 +58,15 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
             return Err(2);
         }
     };
-    let limit = if matches!(operation.as_str(), "suggest" | "preview") {
+    let limit = if matches!(
+        operation.as_str(),
+        "suggest"
+            | "preview"
+            | "compact-source"
+            | "compact-source-reversible"
+            | "compact-source-replay"
+            | "compact-source-text"
+    ) {
         suggest::MAX_BUFFER as u64
     } else if matches!(operation.as_str(), "symbols" | "at" | "rename") {
         1024 * 1024
@@ -80,6 +98,12 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     let projection = match operation.as_str() {
         "check" => check_projection(source, None)?,
         "suggest" | "preview" => suggest::project(source, &source_sha256, tail)?,
+        "compact-source"
+        | "compact-source-reversible"
+        | "compact-source-replay"
+        | "compact-source-text" => {
+            compact_source::project(source, &source_sha256, operation, tail)?
+        }
         "triage" => triage::group(check_projection(source, None)?, budget, &source_sha256)
             .ok_or_else(|| {
                 eprintln!("editor-buffer triage cannot fit its first diagnostic or envelope");
@@ -94,6 +118,19 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         }
         _ => source_projection(source, operation)?,
     };
+    if operation == "compact-source-text" {
+        let text = projection["source"].as_str().ok_or(1u8)?.as_bytes();
+        if text.len() > budget {
+            eprintln!("editor-buffer report exceeds its bound");
+            return Err(1);
+        }
+        let mut stdout = std::io::stdout().lock();
+        stdout
+            .write_all(text)
+            .and_then(|_| stdout.flush())
+            .map_err(|_| 1u8)?;
+        return Ok(());
+    }
     let report = envelope(operation, &source_sha256, projection);
     let mut output = serde_json::to_vec(&report).map_err(|_| 1u8)?;
     output.push(b'\n');

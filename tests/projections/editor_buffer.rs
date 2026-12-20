@@ -723,3 +723,72 @@ fn editor_buffer_suggest_budget_and_preview_require_exact_bytes() {
     assert_eq!(big.status.code(), Some(1));
     assert!(big.stdout.is_empty());
 }
+
+#[test]
+fn editor_buffer_compact_source_reconstructs_and_replays() {
+    let source = "// header 😀\r\nmodule demo;\r\n@id(\"app.main\") fn main() -> i64 {\r\n    let text = \"// not a comment\"; // keep trailing  \r\n    // keep inner\r\n    let n = 1;\r\n    n + 2\r\n}\r\n";
+    let raw = invoke_args(&["compact-source-text", "65536"], source.as_bytes());
+    assert!(raw.status.success(), "{raw:?}");
+    let compact = std::str::from_utf8(&raw.stdout).unwrap();
+    assert!(compact.len() < source.len());
+    assert!(compact.contains("\"// not a comment\""));
+    assert!(compact.contains("// keep trailing  \r\n"));
+    assert!(compact.contains("// keep inner\r\n"));
+    let wire = projection(&["compact-source-reversible", "65536"], source);
+    assert_eq!(wire["source"], compact);
+    assert_eq!(wire["candidate_sha256"], site_digest(compact));
+    let mut restored = compact.to_owned();
+    for edit in wire["reverse_edits"].as_array().unwrap().iter().rev() {
+        let start = edit[0].as_u64().unwrap() as usize;
+        let end = edit[1].as_u64().unwrap() as usize;
+        restored.replace_range(start..end, edit[2].as_str().unwrap());
+    }
+    assert_eq!(restored, source);
+    let view = projection(&["compact-source", "65536"], source);
+    assert_eq!(view["source"], compact);
+    assert!(view.get("reverse_edits").is_none());
+    let replay = projection(
+        &[
+            "compact-source-replay",
+            &site_digest(source),
+            &site_digest(compact),
+        ],
+        source,
+    );
+    assert_eq!(replay["source"], compact);
+    for (before, after) in [
+        (site_digest("stale"), site_digest(compact)),
+        (site_digest(source), site_digest("stale")),
+    ] {
+        let refused = invoke_args(
+            &["compact-source-replay", &before, &after],
+            source.as_bytes(),
+        );
+        assert!(!refused.status.success());
+        assert!(refused.stdout.is_empty());
+    }
+}
+
+#[test]
+fn editor_buffer_compact_source_refuses_invalid_and_small_budgets() {
+    let invalid = "module demo;\n@id(\"app.main\") fn main() -> i64 { false }\n";
+    for op in [
+        "compact-source",
+        "compact-source-text",
+        "compact-source-reversible",
+    ] {
+        let out = invoke_args(&[op, "65536"], invalid.as_bytes());
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+    }
+    let valid = "module demo;\n@id(\"app.main\") fn main() -> i64 { 0 }\n";
+    for op in [
+        "compact-source",
+        "compact-source-text",
+        "compact-source-reversible",
+    ] {
+        let out = invoke_args(&[op, "1"], valid.as_bytes());
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+    }
+}

@@ -398,3 +398,29 @@ partial stdout. A delivered report exits 0. Review the intended behavior
 and existing tests before adopting a proposal. Neither command modifies
 files, changes [installed fix plans](INSTALLED-FIX-PLAN-V1.md), or proves
 program intent.
+
+### Compact source views
+
+`semaprax editor-buffer compact-source-text MAX_BYTES` returns raw compact UTF-8
+source with no envelope or added newline. `compact-source MAX_BYTES` returns the
+same candidate in the usual digest-bound editor envelope, with `status`,
+`source` and `candidate_sha256`. `compact-source-reversible MAX_BYTES` adds
+`reverse_edits`: arrays `[start, end, original_whitespace]` in compact-source
+UTF-8 byte coordinates. Apply them in reverse order to the exact candidate and
+verify the original envelope `source_sha256` to reconstruct the original bytes.
+These are transport views and never rewrite the canonical source.
+
+All three read one standalone UTF-8 source up to 262,144 bytes, and accept a
+positive decimal output limit through 16 MiB. The limit covers all stdout bytes,
+including the envelope and LF for JSON routes. Invalid or unchecked sources,
+unrepresentable spans, more than 8,192 whitespace edits and insufficient
+output budgets fail without partial stdout. Token lexemes, comment text and
+comment order are retained; the compiler re-lexes and checks the candidate,
+compares canonical syntax, and reconstructs and byte-compares the original
+before returning. Raw text is a view, not a self-contained reversible wire;
+clients must retain the original or use the reversible JSON route.
+
+`compact-source-replay SOURCE_SHA256 CANDIDATE_SHA256` reads the exact original
+buffer, regenerates the JSON view, and refuses either stale digest. It does not
+accept arbitrary reverse edits or write files. All digests use full lowercase
+`sha256:` form. No Project or external source authority is acquired.

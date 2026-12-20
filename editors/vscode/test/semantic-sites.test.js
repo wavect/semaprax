@@ -41,3 +41,29 @@ test('rename admits only all exact semantic sites and a matching candidate diges
   assert.equal(rename({ ...projection, candidate_sha256:hash(bytes) }, sites, bytes, target, 'compute'), null);
   assert.equal(rename({ ...projection, name:'main' }, sites, bytes, target, 'compute'), null);
 });
+
+test('compact cursor lookup binds UTF-16 position, exact names and selected span', () => {
+  const { byteOffset, decodeAt } = require('../semantic-sites');
+  const position = { line: 2, character: 13 };
+  assert.equal(byteOffset(bytes, position), firstByte + 1);
+  assert.equal(byteOffset(bytes, { line: 0, character: 4 }), null, 'half of astral scalar is invalid');
+  assert.equal(byteOffset(bytes, { line: 9, character: 0 }), null);
+  assert.equal(byteOffset(bytes, { line: 1, character: 100 }), null);
+  const value = { match: { function: raw.functions[0], call: raw.calls[0], uses: 2 } };
+  const selected = decodeAt(value, bytes, firstByte + 1);
+  assert.equal(selected.target.id, 'demo.helper');
+  assert.equal(selected.uses, 2);
+  assert.equal(selected.isCall, true);
+  assert.equal(decodeAt({ match: null }, bytes, firstByte), null);
+  for (const bad of [
+    { match: { ...value.match, uses: 0 } },
+    { match: { ...value.match, uses: true } },
+    { match: { ...value.match, call: { ...raw.calls[0], target: 'other' } } },
+    { match: { ...value.match, call: { ...raw.calls[0], start: def, end: def + 6 } } },
+    { match: { ...value.match, function: { ...raw.functions[0], name: 'wrong' } } },
+    { match: { ...value.match, extra: true } }
+  ]) assert.equal(decodeAt(bad, bytes, firstByte), null);
+  assert.equal(decodeAt(value, bytes, secondByte), null, 'reply must cover the selected offset');
+  const declaration = decodeAt({ match: { function: raw.functions[0], call: null, uses: 2 } }, bytes, def);
+  assert.equal(declaration.isCall, false);
+});

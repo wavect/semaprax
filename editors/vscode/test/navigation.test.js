@@ -689,3 +689,25 @@ test('dirty outline rows retain identity, effect and contract lens data', () => 
   assert.deepEqual(lenses.map(lens => lens.title), ['@id app.main', 'uses { io }', 'requires 1 · ensures 1']);
   assert.deepEqual(lenses[0].range, { startLine: 0, startColumn: 3, endLine: 0, endColumn: 7 });
 });
+
+test('only project lenses admit the explicit inspection route and it has an independent key', () => {
+  const subject = at('calculator', 'semaprax.toml');
+  const args = queryArguments(subject, {}, true);
+  assert.deepEqual(args, ['query', subject, '--inspect-project', '--json']);
+  assert.notEqual(lensKey({ args }), lensKey());
+  assert.throws(() => lensKey({ args, project: false }), /only the lens query/);
+  assert.throws(() => lensKey({ args: queryArguments(subject, { calls: 'x' }, true) }), /only the lens query/);
+});
+
+test('project query v2 is reserved for results containing law declarations', () => {
+  const item = JSON.parse(projectText);
+  const parse = () => parseProjectQueryResult(JSON.stringify(item), projectRoot);
+  item.schema = 'semaprax.project-query.v2';
+  assert.equal(parse(), null);
+  item.matches[0].kind = 'law';
+  assert.equal(parse().schema, item.schema);
+  item.schema = 'semaprax.project-query.v1';
+  assert.equal(parse(), null);
+  item.schema = 'semaprax.project-query.v3';
+  assert.equal(parse(), null);
+});

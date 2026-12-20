@@ -31,6 +31,47 @@ function decode(value, bytes) {
   for (let i = 1; i < occupied.length; i++) if (occupied[i].start < occupied[i - 1].end) return null;
   return { functions, calls, byId };
 }
+// Convert one VS Code UTF-16 position to an exact UTF-8 scalar boundary.
+function byteOffset(bytes, position) {
+  if (!Buffer.isBuffer(bytes) || !position || !Number.isSafeInteger(position.line) || !Number.isSafeInteger(position.character) ||
+      position.line < 0 || position.character < 0) return null;
+  const index = new SourceIndex(bytes);
+  if (position.line >= index.lineCount) return null;
+  const start = index.starts[position.line], end = index.contentEnd(position.line);
+  const text = bytes.subarray(start, end).toString('utf8');
+  if (position.character > text.length) return null;
+  const before = text.slice(0, position.character);
+  // Encoding a lone surrogate would silently replace it with U+FFFD.
+  const prefix = Buffer.from(before, 'utf8');
+  if (prefix.toString('utf8') !== before) return null;
+  const offset = start + prefix.length, back = index.position(offset);
+  return back && back.line === position.line && back.character === position.character ? offset : null;
+}
+
+// Validate every field and both spans of the compiler's compact cursor reply.
+function decodeAt(value, bytes, offset) {
+  if (!Buffer.isBuffer(bytes) || bytes.length > 1024 * 1024 || !exact(value, ['match']) ||
+      !Number.isSafeInteger(offset) || offset < 0 || offset > bytes.length) return null;
+  if (value.match === null) return null;
+  const match = value.match;
+  if (!exact(match, ['function', 'call', 'uses']) || !Number.isSafeInteger(match.uses) || match.uses < 0 || match.uses > 32768) return null;
+  const target = match.function, index = new SourceIndex(bytes);
+  if (!exact(target, ['id', 'name', 'start', 'end']) || !id(target.id) || !identifier(target.name)) return null;
+  const targetRange = span(target, bytes, index);
+  if (!targetRange || bytes.subarray(target.start, target.end).toString('utf8') !== target.name) return null;
+  let item = { ...target, range: targetRange };
+  if (match.call !== null) {
+    const call = match.call;
+    if (!exact(call, ['caller', 'target', 'start', 'end']) || !id(call.caller) || call.target !== target.id || match.uses === 0) return null;
+    const range = span(call, bytes, index);
+    if (!range || bytes.subarray(call.start, call.end).toString('utf8') !== target.name ||
+        call.start < target.end && target.start < call.end) return null;
+    item = { ...call, range };
+  }
+  if (offset < item.start || offset >= item.end) return null;
+  return { target: { ...target, range: targetRange }, item, uses: match.uses, isCall: match.call !== null };
+}
+
 function select(sites, position) {
   if (!sites || !position || !Number.isSafeInteger(position.line) || !Number.isSafeInteger(position.character)) return null;
   for (const item of [...sites.functions, ...sites.calls]) {
@@ -60,4 +101,4 @@ function rename(value, sites, bytes, target, replacement) {
   if (candidate.length > 1024 * 1024 || hash(candidate) !== value.candidate_sha256) return null;
   return edits;
 }
-module.exports = { decode, select, rename };
+module.exports = { decode, decodeAt, byteOffset, select, rename };

@@ -57,15 +57,31 @@ exports.run = async function () {
     assert.ok(projectSymbols.length > 0);
     for (const symbol of projectSymbols) assert.equal(coreDoc.getText(symbol.selectionRange), symbol.name);
     assert.ok(projectSymbols.every(symbol => symbol.detail.startsWith('calculator.')));
+    const app = path.join(root, 'src/app.spx'), appBytes = fs.readFileSync(app);
+    const editor = await vscode.window.showTextDocument(coreDoc);
+    const pointBefore = new vscode.Position(0, 0);
+    editor.selection = new vscode.Selection(pointBefore, pointBefore);
+    await assert.rejects(api.checks.goToDeclaration(async items => {
+      fs.appendFileSync(app, '\n// changed while picker was open\n');
+      return items[0];
+    }), /changed/);
+    assert.ok(editor.selection.isEmpty, 'changed Project inputs refuse stale picker reveal');
+    fs.writeFileSync(app, appBytes);
 
     const script = '#!/bin/sh\nset +e\n' + quote(compiler) + ' "$@" > ' + quote(capture) + '\nstatus=$?\n' +
       ': > ' + quote(ready) + '\nwhile [ ! -f ' + quote(release) + ' ]; do sleep 0.05; done\n' +
       'cat ' + quote(capture) + '\nexit "$status"\n';
     fs.writeFileSync(wrapper, script, { mode: 0o700 });
     await settings.update('compilerPath', wrapper, vscode.ConfigurationTarget.Global);
-    const pending = api.checks.outlineProvider.provideDocumentSymbols(coreDoc, new vscode.CancellationTokenSource().token);
+    const pendingOther = api.checks.outlineProvider.provideDocumentSymbols(coreDoc, new vscode.CancellationTokenSource().token);
     await waitFor(ready);
     assert.ok(fs.statSync(capture).size > 0);
+    fs.appendFileSync(app, '\n// another Project input changed\n');
+    fs.writeFileSync(release, 'continue\n');
+    assert.deepEqual(await pendingOther, [], 'another changed Project input suppresses stale symbols');
+    fs.writeFileSync(app, appBytes); fs.unlinkSync(ready); fs.unlinkSync(release);
+    const pending = api.checks.outlineProvider.provideDocumentSymbols(coreDoc, new vscode.CancellationTokenSource().token);
+    await waitFor(ready);
     fs.appendFileSync(core, '\n// changed externally while query was pending\n');
     fs.writeFileSync(release, 'continue\n');
     assert.deepEqual(await pending, [], 'a changed Project document cannot receive stale symbols');

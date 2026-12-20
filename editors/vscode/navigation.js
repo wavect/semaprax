@@ -24,6 +24,7 @@ const QUERY_SCHEMA = 'semaprax.query.v1';
 // `source_revision`, and array-form locations — so it is parsed separately and
 // normalised into the same match shape the rest of this module consumes.
 const PROJECT_QUERY_SCHEMA = 'semaprax.project-query.v1';
+const PROJECT_LAW_SCHEMA = 'semaprax.project-query.v2';
 
 // These guards detect observable disk or editor drift. The query protocol does
 // not attest the bytes its child read between the two observations.
@@ -43,17 +44,17 @@ function sourceUnchanged(fs, file, snapshot, document) {
       (!document || typeof document.getText === 'function' && Buffer.from(document.getText(), 'utf8').equals(snapshot.bytes));
   } catch { return false; }
 }
-async function revealSnapshot(vscode, fs, file, range, snapshot) {
+async function revealSnapshot(vscode, fs, file, range, snapshot, current = () => true) {
   const find = () => vscode.workspace.textDocuments.find(doc => doc.uri.scheme === 'file' && doc.uri.fsPath === file);
-  if (!sourceUnchanged(fs, file, snapshot, find())) throw new Error('The destination changed while the command was pending');
+  if (!current() || !sourceUnchanged(fs, file, snapshot, find())) throw new Error('The destination changed while the command was pending');
   const document = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
   const opened = find();
-  if (!document || opened !== document || document.isDirty || typeof document.getText !== 'function' ||
+  if (!current() || !document || opened !== document || document.isDirty || typeof document.getText !== 'function' ||
       !Buffer.from(document.getText(), 'utf8').equals(snapshot.bytes)) throw new Error('The destination changed while opening');
   const fresh = captureSource(fs, file, document);
   if (!fresh || !fresh.bytes.equals(snapshot.bytes) || (snapshot.document && (snapshot.document !== document || snapshot.version !== document.version))) throw new Error('The destination changed while opening');
   const editor = await vscode.window.showTextDocument(document);
-  if (editor.document !== document || find() !== document || !sourceUnchanged(fs, file, fresh, document)) throw new Error('The destination changed while showing');
+  if (!current() || editor.document !== document || find() !== document || !sourceUnchanged(fs, file, fresh, document)) throw new Error('The destination changed while showing');
   const target = new vscode.Range(range.startLine, range.startColumn, range.endLine, range.endColumn);
   editor.selection = new vscode.Selection(target.start, target.end);
   editor.revealRange(target, vscode.TextEditorRevealType.InCenter);
@@ -82,8 +83,9 @@ function lensSnapshotKey(sharedKey, project, bytes) {
 
 // The exact argument vector for one bounded declaration query. Only the
 // filters navigation needs are exposed; each is a plain string.
-function queryArguments(file, filters = {}) {
+function queryArguments(file, filters = {}, inspectProject = false) {
   const args = ['query', file];
+  if (inspectProject === true) args.push('--inspect-project');
   if (typeof filters.kind === 'string' && filters.kind) args.push('--kind', filters.kind);
   if (typeof filters.calls === 'string' && filters.calls) args.push('--calls', filters.calls);
   if (typeof filters.calledBy === 'string' && filters.calledBy) args.push('--called-by', filters.calledBy);
@@ -296,12 +298,12 @@ function parseProjectQueryResult(text, root) {
   if (typeof text !== 'string') return null;
   let value;
   try { value = parseStrictJson(text.trim(), MAX_OUTPUT_BYTES); } catch { return null; }
-  if (!value || typeof value !== 'object' || Array.isArray(value) || value.schema !== PROJECT_QUERY_SCHEMA) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value) || ![PROJECT_QUERY_SCHEMA, PROJECT_LAW_SCHEMA].includes(value.schema)) return null;
   if (typeof value.project !== 'string' || typeof value.project_revision !== 'string' || typeof value.graph_revision !== 'string' || !Array.isArray(value.matches)) return null;
   const matches = allMatches(value.matches, match => parseProjectMatch(match, root));
-  if (!matches) return null;
+  if (!matches || matches.some(m => m.kind === 'law') !== (value.schema === PROJECT_LAW_SCHEMA)) return null;
   return {
-    schema: PROJECT_QUERY_SCHEMA,
+    schema: value.schema,
     project: value.project,
     projectRevision: value.project_revision,
     graphRevision: value.graph_revision,
@@ -503,7 +505,7 @@ const MAX_SHARED_QUERIES = 16;
 // manifest, compiler, configuration and trust changes; `cwd` names the
 // worktree. Any other argument vector is refused.
 function lensQueryKey({ binary, subject, project, cwd, args, generation }) {
-  const expected = queryArguments(subject, {});
+  const expected = queryArguments(subject, {}, Boolean(project) && args?.[2] === '--inspect-project');
   if (!Array.isArray(args) || args.length !== expected.length || args.some((arg, index) => arg !== expected[index])) throw new Error('Sharing admits only the lens query');
   return JSON.stringify([binary, subject, Boolean(project), cwd, args, generation]);
 }

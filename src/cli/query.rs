@@ -25,6 +25,7 @@ pub(crate) struct QueryOptions {
     pub(crate) input: QueryInput,
     pub(crate) filters: QueryFilters,
     pub(crate) json: bool,
+    pub(crate) inspect_project: bool,
 }
 
 pub(crate) enum QueryCommand {
@@ -47,7 +48,7 @@ enum UniversalOperation {
     AvailableOperations(String),
 }
 
-const LEGACY_USAGE: &str = "query requires exactly <file|project> [--kind <kind>[,<kind>]] [--name <text>] [--id <prefix>] [--effect <effect>] [--calls <stable-id>] [--called-by <stable-id>] [--json]";
+const LEGACY_USAGE: &str = "query requires exactly <file|project> [--inspect-project] [--kind <kind>[,<kind>]] [--name <text>] [--id <prefix>] [--effect <effect>] [--calls <stable-id>] [--called-by <stable-id>] [--json]";
 const UNIVERSAL_USAGE: &str = "semantic query requires <project> <declarations|symbol|context|impact|available-operations> and that operation's exact operands; see --help";
 
 pub(crate) fn parse_command(args: &[String]) -> Result<QueryCommand, u8> {
@@ -70,10 +71,19 @@ pub(crate) fn parse(args: &[String]) -> Result<QueryOptions, u8> {
     let mut input = None;
     let mut filters = QueryFilters::default();
     let mut json = false;
+    let mut inspect_project = false;
     let mut index = 0;
     while index < args.len() {
         let argument = args[index].as_str();
         match argument {
+            "--inspect-project" if !inspect_project => {
+                inspect_project = true;
+                index += 1;
+            }
+            "--inspect-project" => {
+                eprintln!("duplicate query option --inspect-project");
+                return Err(2);
+            }
             "--json" if !json => {
                 json = true;
                 index += 1;
@@ -107,10 +117,15 @@ pub(crate) fn parse(args: &[String]) -> Result<QueryOptions, u8> {
         path if is_project_manifest(&path) => QueryInput::Project(path),
         path => QueryInput::Source(path),
     };
+    if inspect_project && !matches!(input, QueryInput::Project(_)) {
+        eprintln!("--inspect-project requires a Project directory or semaprax.toml");
+        return Err(2);
+    }
     Ok(QueryOptions {
         input,
         filters,
         json,
+        inspect_project,
     })
 }
 
@@ -409,9 +424,15 @@ pub(crate) fn run(options: QueryOptions, report: impl Fn(&[Diagnostic]) -> u8) -
             }
         }
         QueryInput::Project(manifest) => {
-            let result = project::with_authenticated_project(&manifest, |snapshot| {
-                query::run_project(&snapshot.retain_revision(), &options.filters)
-            })
+            let result = if options.inspect_project {
+                project::with_authenticated_project_inspection(&manifest, |inspection| {
+                    inspection.query(&options.filters)
+                })
+            } else {
+                project::with_authenticated_project(&manifest, |snapshot| {
+                    query::run_project(&snapshot.retain_revision(), &options.filters)
+                })
+            }
             .map_err(|errors| report(&errors))?;
             if options.json {
                 query::project_json(&result)
@@ -491,6 +512,7 @@ mod tests {
         assert_eq!(options.filters.calls.as_deref(), Some("a.b"));
         assert_eq!(options.filters.called_by.as_deref(), Some("c.d"));
         assert!(options.json);
+        assert!(!options.inspect_project);
         for malformed in [
             &[][..],
             &["--json"][..],
@@ -499,9 +521,18 @@ mod tests {
             &["m.spx", "--name"][..],
             &["m.spx", "--name", "a", "--name", "b"][..],
             &["m.spx", "--json", "--json"][..],
+            &["m.spx", "--inspect-project"][..],
+            &["semaprax.toml", "--inspect-project", "--inspect-project"][..],
         ] {
             assert!(parse(&strings(malformed)).is_err(), "{malformed:?}");
         }
+    }
+
+    #[test]
+    fn project_inspection_query_is_explicit() {
+        let options = parse(&strings(&["semaprax.toml", "--inspect-project", "--json"])).unwrap();
+        assert!(options.inspect_project);
+        assert!(matches!(options.input, QueryInput::Project(_)));
     }
 
     #[test]

@@ -321,3 +321,21 @@ the deadline. Timeout, unexpected EOF or a pipe error stops the session
 and leaves the active state unknown. The editor never resends an activation.
 It drains stderr without displaying or retaining the bytes. A new session
 cannot consume an acknowledgement or timeout from its predecessor.
+
+Project declaration navigation snapshots the manifest, declared local sources,
+`[dependency-sources]` subject files, and any strict-law selection's exact
+marker and selected revision files before a read-only query. It checks private
+file identities, bounded selected-entry inventory and content-addressed digests,
+then compares the captured inputs and clean document identities after the query
+and at reveal. It never reads unselected revision entries. Lens query sharing
+includes this snapshot fingerprint. These before/after checks are not a
+filesystem lock and do not detect an input changed and restored between reads.
+Rust crate declarations and compiler-bundled packages are selected by the
+manifest; these navigation queries do not fetch or build external Rust dependencies.
+
+For a selected strict-law root, declaration navigation and lenses request
+`query <project> --inspect-project --json`. This restricted read returns
+declarations only. Generic queries still refuse the selection. No solver runs
+and a failed inspection never falls back to generic access. The
+[installed-policy regression](test/strict-law/README.md) exercises the real
+compiler and the adapter together.

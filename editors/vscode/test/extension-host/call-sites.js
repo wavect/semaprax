@@ -36,6 +36,13 @@ exports.run = async function () {
       const definition = await providers.callDefinitionProvider.provideDefinition(doc, at, token);
       assert.equal(doc.getText(definition.range), 'helper');
       assert.equal(definition.range.start.line, 3);
+      const hover = await providers.callSiteHoverProvider.provideHover(doc, at, token);
+      assert.ok(hover);
+      const expected = new vscode.MarkdownString().appendText('Stable identity: demo.helper\nDirect calls: 2');
+      assert.deepEqual(hover.contents.map(item => item.value), [expected.value]);
+      assert.equal(doc.getText(hover.range), 'helper');
+      assert.equal(hover.contents[0].isTrusted, false);
+      assert.equal(await providers.callSiteHoverProvider.provideHover(doc, doc.positionAt(doc.getText().indexOf('helper in comment')), token), undefined);
       const refs = await providers.callReferencesProvider.provideReferences(doc, at, { includeDeclaration: false }, token);
       assert.equal(refs.length, 2); assert.ok(refs.every(ref => doc.getText(ref.range) === 'helper'));
       assert.equal((await providers.callReferencesProvider.provideReferences(doc, at, { includeDeclaration: true }, token)).length, 3);

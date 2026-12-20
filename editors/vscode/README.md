@@ -237,3 +237,29 @@ unsupported call shapes are refused. Rename proposes editor edits after the
 compiler validates the candidate and the extension replays and hashes every
 edit. It does not write the file. The editor must still apply the proposed
 edits; the extension checks the document again before returning them.
+
+For admitted standalone direct calls, call-site hover shows the stable target
+identity and direct-use count. Go to Definition and rename preparation use the
+compiler's compact cursor response; Find References and rename validation still
+use the complete index. These features require the same trusted snapshot and
+refuse unsupported source, invalid UTF-16 positions or stale responses.
+
+Project declaration navigation, outline, hover and lenses capture the canonical
+manifest, every declared local source and each local dependency-subject JSON
+before the compiler query. If a `.semaprax-strict-law` selection exists, they
+also capture its marker and the exact selected revision entry, manifest,
+workspace manifest and declared retained sources. They recheck these inputs and
+open-document state before publishing or revealing a result, including across a
+picker or editor open. Unselected revision-store entries are not read. Bundled
+dependencies and Rust crate declarations remain bound through the manifest. A
+dirty input, invalid selection, symlink, limit overrun or drift refuses the
+result. These are before/after checks, not locks: a transient change restored
+between reads can escape detection. Check-on-save and other project commands
+retain their own existing semantics.
+
+For a selected strict-law root, declaration navigation and lenses request
+`query <project> --inspect-project --json`. This restricted read returns
+declarations only. Generic queries still refuse the selection. No solver runs
+and a failed inspection never falls back to generic access. The
+[installed-policy regression](test/strict-law/README.md) exercises the real
+compiler and the adapter together.

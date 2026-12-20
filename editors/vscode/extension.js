@@ -16,6 +16,7 @@ const formatting = require('./format');
 const editorBuffer = require('./editor-buffer');
 const liveDiagnostics = require('./live-diagnostics');
 const semanticSites = require('./semantic-sites');
+const projectSnapshot = require('./project-snapshot');
 const { SourceIndex } = require('./positions');
 const { openExplorer, stableId } = require('./explorer');
 const { revealCurrentSource } = require('./explorer-reveal');
@@ -336,16 +337,19 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
   // destination buffer.
   async function queryDeclarations(binary, doc, filters, signal) {
     const subject = navigationSubject(doc), version = doc.version;
+    const projectState = subject.project ? projectSnapshot.capture(fs, subject.subject, openDocument) : null;
+    if (subject.project && (!projectState || !projectState.entries.has(subject.file))) throw new Error('Cannot capture the complete saved Project inputs');
     const sourceSnapshot = navigation.captureSource(fs, subject.file, doc);
-    if (!sourceSnapshot) throw new Error('Cannot capture the clean saved source for navigation');
+    if (!sourceSnapshot || (projectState && !projectSnapshot.matches(projectState, subject.file, sourceSnapshot.bytes))) throw new Error('Cannot capture the clean saved source for navigation');
     const snapshotVersions = new Map(vscode.workspace.textDocuments
       .filter(d => d.uri.scheme === 'file')
       .map(d => [d.uri.fsPath, d.version]));
-    const stdout = await runNavigation(binary, navigation.queryArguments(subject.subject, filters), subject.subject, signal);
+    const stdout = await runNavigation(binary, navigation.queryArguments(subject.subject, filters, projectState?.strictSelection.present), subject.subject, signal);
     const parsed = subject.project ? navigation.parseProjectQueryResult(stdout, subject.root) : navigation.parseQueryResult(stdout);
     // A result with any malformed or out-of-root row is rejected whole; it is
     // an invalid answer, never an empty one.
     if (!parsed) throw new Error(`The compiler returned an invalid ${subject.project ? 'project ' : ''}query result; nothing is reported from it`);
+    if (subject.project && !projectSnapshot.unchanged(fs, projectState, openDocument)) throw new Error('Project inputs changed while the compiler ran');
     if (doc.isDirty || doc.version !== version) throw new Error('The document changed while the compiler ran; save it and repeat the command');
     if (!navigation.sourceUnchanged(fs, subject.file, sourceSnapshot, openDocument(subject.file))) throw new Error('The saved source changed while the compiler ran');
     // Validate that any destination that was open at query start is still at
@@ -367,12 +371,14 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     snapshots.set(subject.file, sourceSnapshot);
     for (const match of parsed.matches || []) {
       const file = match.file || subject.file;
+      if (projectState && !projectState.entries.has(file)) throw new Error('Project result refers to an uncaptured source');
       if (!snapshots.has(file)) {
         const snapshot = navigation.captureSource(fs, file, openDocument(file));
-        if (!snapshot) throw new Error(`Cannot capture the saved destination ${path.basename(file)}`);
+        if (!snapshot || (projectState && !projectSnapshot.matches(projectState, file, snapshot.bytes))) throw new Error(`Cannot capture the saved destination ${path.basename(file)}`);
         snapshots.set(file, snapshot);
       }
     }
+    if (projectState && !projectSnapshot.unchanged(fs, projectState, openDocument)) throw new Error('Project inputs changed while capturing destinations');
     const indexes = new Map();
     const sources = match => {
       const file = match.file || subject.file, snapshot = snapshots.get(file);
@@ -380,9 +386,10 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
       if (!indexes.has(file)) indexes.set(file, new SourceIndex(snapshot.bytes));
       return indexes.get(file);
     };
-    return { ...parsed, subject, sources, snapshotVersions, snapshots };
+    return { ...parsed, subject, sources, snapshotVersions, snapshots, projectState };
   }
   function requireCurrent(result, file) {
+    if (result.projectState && !projectSnapshot.unchanged(fs, result.projectState, openDocument)) throw new Error('Project inputs changed while the command was pending');
     if (!navigation.sourceUnchanged(fs, file, result.snapshots.get(file), openDocument(file))) {
       throw new Error(`The destination ${path.basename(file)} changed while the command was pending`);
     }
@@ -390,7 +397,8 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
   async function reveal(file, range, result) {
     const snapshot = result.snapshots.get(file);
     if (!snapshot) throw new Error('The destination was not captured');
-    await navigation.revealSnapshot(vscode, fs, file, range, snapshot);
+    await navigation.revealSnapshot(vscode, fs, file, range, snapshot,
+      () => !result.projectState || projectSnapshot.unchanged(fs, result.projectState, openDocument));
   }
   async function goToDeclaration(pick) {
     const binary = requireCompiler('navigate by stable identity');
@@ -609,15 +617,18 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
       // An importing module would fail every standalone query, so the lenses
       // come from its project when it has one, filtered to this file.
       const subject = navigationSubject(doc);
+      const projectState = subject.project ? projectSnapshot.capture(fs, subject.subject, openDocument) : null;
+      if (subject.project && (!projectState || !projectState.entries.has(subject.file))) return [];
       const snapshot = navigation.captureSource(fs, subject.file, doc);
       if (!snapshot) return [];
-      const args = navigation.queryArguments(subject.subject, {});
+      const args = navigation.queryArguments(subject.subject, {}, projectState?.strictSelection.present);
       const sharedKey = navigation.lensQueryKey({ binary, subject: subject.subject, project: subject.project, cwd: subject.root, args, generation });
       // A caller whose saved bytes differ cannot safely share an earlier
       // standalone child even if the filesystem watcher has not fired yet.
-      const key = navigation.lensSnapshotKey(sharedKey, subject.project, snapshot.bytes);
+      const key = projectState ? `${sharedKey}:${projectState.fingerprint}` : navigation.lensSnapshotKey(sharedKey, false, snapshot.bytes);
       const parsed = await lensQueries.request(key, signal => runLensQuery(binary, args, subject, signal), token);
-      if (!parsed || token?.isCancellationRequested || generation !== lensGeneration) return [];
+      if (!parsed || token?.isCancellationRequested || generation !== lensGeneration ||
+          (projectState && !projectSnapshot.unchanged(fs, projectState, openDocument))) return [];
       const here = { ...parsed, matches: parsed.matches.filter(match => !match.file || match.file === subject.file) };
       // The lens ranges are byte offsets into the saved source the query
       // answered for; a document edited since is left to the next request.
@@ -694,7 +705,7 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
   // Every operation checks cancellation, identity, version, bytes and (for a
   // clean document) the saved source around each child invocation.
   const siteRuns = new Set();
-  async function withSites(doc, token, action) {
+  async function withSiteSnapshot(doc, token, action) {
     const binary = compiler(), file = doc?.uri?.fsPath;
     if (!binary || !vscode.workspace.isTrusted || doc?.uri?.scheme !== 'file' || !file.endsWith('.spx') ||
         token?.isCancellationRequested || navigationSubject(doc).project || siteRuns.size >= 4) return null;
@@ -713,19 +724,35 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
       return current() ? editorBuffer.projection(result, operation, snapshot.bytes) : null;
     };
     try {
-      const sites = semanticSites.decode(await request('symbols'), snapshot.bytes);
-      if (!sites || !current()) return null;
-      const result = await action(sites, request, snapshot.bytes);
+      const result = await action(request, snapshot.bytes);
       return current() ? result : null;
     } catch { return null; }
     finally { subscription?.dispose(); siteRuns.delete(controller); }
   }
+  const withSites = (doc, token, action) => withSiteSnapshot(doc, token, async (request, bytes) => {
+    const sites = semanticSites.decode(await request('symbols'), bytes);
+    return sites ? action(sites, request, bytes) : null;
+  });
+  const withSiteAt = (doc, position, token, action) => withSiteSnapshot(doc, token, async (request, bytes) => {
+    const offset = semanticSites.byteOffset(bytes, position);
+    if (offset === null) return null;
+    const selected = semanticSites.decodeAt(await request('at', [String(offset)]), bytes, offset);
+    return selected ? action(selected) : null;
+  });
   const siteRange = r => new vscode.Range(r.startLine, r.startColumn, r.endLine, r.endColumn);
   const callDefinitionProvider = {
     async provideDefinition(doc, position, token) {
-      return (await withSites(doc, token, sites => {
-        const selected = semanticSites.select(sites, position);
-        return selected ? new vscode.Location(doc.uri, siteRange(selected.target.range)) : null;
+      return (await withSiteAt(doc, position, token, selected =>
+        new vscode.Location(doc.uri, siteRange(selected.target.range)))) || undefined;
+    }
+  };
+  const callSiteHoverProvider = {
+    async provideHover(doc, position, token) {
+      return (await withSiteAt(doc, position, token, selected => {
+        if (!selected.isCall) return null;
+        const content = new vscode.MarkdownString(); content.isTrusted = false;
+        content.appendText(`Stable identity: ${selected.target.id}\nDirect calls: ${selected.uses}`);
+        return new vscode.Hover(content, siteRange(selected.item.range));
       })) || undefined;
     }
   };
@@ -742,9 +769,8 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
   };
   const callRenameProvider = {
     async prepareRename(doc, position, token) {
-      return (await withSites(doc, token, sites => {
-        const selected = semanticSites.select(sites, position);
-        if (!selected || selected.target.name === 'main') return null;
+      return (await withSiteAt(doc, position, token, selected => {
+        if (selected.target.name === 'main') return null;
         return { range: siteRange(selected.item.range), placeholder: selected.target.name };
       })) || undefined;
     },
@@ -833,11 +859,12 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     vscode.languages.registerReferenceProvider({ language: 'semaprax', scheme: 'file' }, callReferencesProvider),
     vscode.languages.registerRenameProvider({ language: 'semaprax', scheme: 'file' }, callRenameProvider),
     vscode.languages.registerHoverProvider({ language: 'semaprax', scheme: 'file' }, declarationHoverProvider),
+    vscode.languages.registerHoverProvider({ language: 'semaprax', scheme: 'file' }, callSiteHoverProvider),
     vscode.languages.registerHoverProvider({ language: 'semaprax', scheme: 'file' }, { provideHover: rustImportHover }),
     vscode.languages.registerCompletionItemProvider({ language: 'semaprax', scheme: 'file' }, rustCompletionProvider, ':'),
     vscode.languages.registerDefinitionProvider({ language: 'semaprax', scheme: 'file' }, rustDefinitionProvider),
     vscode.languages.registerCodeActionsProvider({ language: 'semaprax', scheme: 'file' }, rustImportFixProvider));
-  return { checkProject, goToDeclaration, showReferences, showDocumentation, showOwnership, inspectAgent, safeRename, showCleanupPlan, runAgentTranscript, test: testMode ? { check, ledger, collection, goToDeclaration, lensProvider, lensQueries, invalidateLenses, formatProvider, outlineProvider, declarationHoverProvider, callDefinitionProvider, callReferencesProvider, callRenameProvider, live, transient } : undefined };
+  return { checkProject, goToDeclaration, showReferences, showDocumentation, showOwnership, inspectAgent, safeRename, showCleanupPlan, runAgentTranscript, test: testMode ? { check, ledger, collection, goToDeclaration, lensProvider, lensQueries, invalidateLenses, formatProvider, outlineProvider, declarationHoverProvider, callDefinitionProvider, callReferencesProvider, callRenameProvider, callSiteHoverProvider, live, transient } : undefined };
 }
 function activate(context) {
   let hotReload;

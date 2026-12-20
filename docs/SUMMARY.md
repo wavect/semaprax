@@ -42,6 +42,7 @@ Audience: all documentation readers.
 - [Kōdo comparison, contract review and scalar execution](KODO-FIRST-REVIEW.md)
 - [Native Kōdo comparison and lossless source transport](KODO-SECOND-REVIEW.md)
 - [Kōdo property tests, result contracts and editor races](KODO-THIRD-REVIEW.md)
+- [Kōdo on shared inputs, nested failures and JUnit](KODO-FOURTH-REVIEW.md)
 - [Short edit replies with retrievable evidence](RATTLE-TWENTY-FIRST-REVIEW.md)
 - [Editing a retained Project without resending it](RATTLE-TWENTIETH-REVIEW.md)
 - [Reducing repeated work in Project refresh](RATTLE-NINETEENTH-REVIEW.md)

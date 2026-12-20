@@ -1,3 +1,9 @@
+## Shared collection inputs and property reporting (2026-12-20)
+
+- [Compare both native toolchains](docs/KODO-FOURTH-REVIEW.md) on the same 40 collection inputs and measure complete programs with one requested output.
+- Check nested postconditions during property witness search and reduction. Export strict sampled outcomes as JUnit XML.
+- Offer checked formatting for saved standalone files in VS Code and withhold Rust import suggestions when the selected index or source changes.
+
 ## Reproducible property failures and vector contracts (2026-12-20)
 
 - Add [bounded property reduction](docs/PROPERTY-WITNESS-V1.md), exact receipt replay, strict exit codes and a brief outcome view.

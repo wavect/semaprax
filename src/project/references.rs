@@ -1,0 +1,328 @@
+//! Token navigation for declared Project sources. The retained per-module
+//! HIR includes providers outside the executable entry and test closures.
+//! Source tokens supply positions only. No path in a selector is opened.
+use super::semantic_query::{capacity, invalid};
+use super::{ProjectRevision, ProjectSource};
+use crate::ast::{ModuleUseKind, Span};
+use crate::diagnostic::Diagnostic;
+use crate::hir::{self, ResolvedExprKind};
+use crate::lexer::{Token, TokenKind};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+pub const MAX_BYTES: usize = 1 << 20;
+const SCHEMA: &str = "semaprax.project-references.v1";
+const MAX_ID: usize = 256;
+const MAX_FUNCTIONS: usize = 4096;
+const MAX_SITES: usize = 65_536;
+type Result<T> = std::result::Result<T, Vec<Diagnostic>>;
+
+pub enum Selector {
+    Id(String),
+    At { path: String, offset: usize },
+}
+
+struct Site<'a> {
+    source: &'a ProjectSource,
+    target: String,
+    kind: &'static str,
+    span: Span,
+    call: Option<(String, &'static str)>,
+}
+
+impl Site<'_> {
+    fn row(&self) -> Value {
+        let span = self.span;
+        let mut row = json!({"path":self.source.path(), "source_digest":self.source.source_digest(),
+            "kind":self.kind, "start":span.start, "end":span.end, "line":span.line, "column":span.column,
+            "text":&self.source.source()[span.start..span.end]});
+        if let Some((caller, context)) = &self.call {
+            row["caller"] = json!(caller);
+            row["context"] = json!(context);
+        }
+        row
+    }
+}
+
+fn ident(token: &Token, expected: &str) -> bool {
+    matches!(&token.kind, TokenKind::Ident(name) if name == expected)
+}
+
+fn literal(token: &Token, expected: &str) -> bool {
+    matches!(&token.kind, TokenKind::String(id) if id == expected)
+}
+
+fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
+    let modules = revision.semantic.image_modules();
+    if modules.len() != revision.sources().len()
+        || modules.len() != revision.manifest().sources().len()
+    {
+        return None;
+    }
+    let mut owners = BTreeMap::new();
+    for module in modules {
+        if module.function_templates().len() != 0 || !module.function_instances().is_empty() {
+            return None;
+        }
+        for f in module.functions() {
+            if owners.len() >= MAX_FUNCTIONS
+                || f.id.as_str().is_empty()
+                || f.id.as_str().len() > MAX_ID
+                || f.name.len() > 128
+                || owners
+                    .insert(
+                        f.id.as_str(),
+                        (module.path(), module.module(), f.name.as_str()),
+                    )
+                    .is_some()
+            {
+                return None;
+            }
+        }
+    }
+
+    let mut sites = Vec::new();
+    let mut seen = BTreeSet::new();
+    for source in revision.sources() {
+        let module = modules
+            .iter()
+            .find(|module| module.path() == source.path())?;
+        if module.source_digest() != source.source_digest()
+            || module.source_revision() != source.source_revision()
+            || module.source_graph_schema() != source.source_graph_schema()
+            || !revision
+                .manifest()
+                .sources()
+                .iter()
+                .any(|path| path == source.path())
+        {
+            return None;
+        }
+        let (program, tokens) =
+            crate::parse_with_tokens(source.source(), Path::new(source.path())).ok()?;
+        if program.module != module.module()
+            || program.functions.len() != module.functions().len()
+            || !program.agents.is_empty()
+            || program.types.iter().any(|ty| !ty.invariants().is_empty())
+        {
+            return None;
+        }
+        let mut push = |target: &str,
+                        kind: &'static str,
+                        span: Span,
+                        call: Option<(&str, &'static str)>| {
+            if sites.len() >= MAX_SITES || span.start >= span.end || span.end - span.start > 1024 {
+                return None;
+            }
+            source.source().get(span.start..span.end)?;
+            sites.push(Site {
+                source,
+                target: target.to_owned(),
+                kind,
+                span,
+                call: call.map(|(caller, context)| (caller.to_owned(), context)),
+            });
+            Some(())
+        };
+        for f in &program.functions {
+            let id = f.stable_id.as_str();
+            let &(path, _, name) = owners.get(id)?;
+            if path != source.path()
+                || !f.explicit_id
+                || name != f.name
+                || !seen.insert(f.stable_id.clone())
+            {
+                return None;
+            }
+            let at = tokens
+                .binary_search_by_key(&f.name_span.start, |t| t.span.start)
+                .ok()?;
+            // The parser already admitted @id("...") fn name. Require its
+            // precise literal token, even with comments or escaped contents.
+            let attribute = tokens.get(at.checked_sub(3)?)?;
+            if !literal(attribute, id)
+                || !ident(&tokens[at], name)
+                || tokens[at].span != f.name_span
+            {
+                return None;
+            }
+            push(id, "declaration_id", attribute.span, None)?;
+            push(id, "declaration", f.name_span, None)?;
+        }
+        let mut aliases = BTreeMap::new();
+        for import in &program.module_uses {
+            if import.kind != ModuleUseKind::Function {
+                continue;
+            }
+            let id = import.persistent_id.as_str();
+            let &(provider, owner, _) = owners.get(id)?;
+            if owner != import.target_module
+                || provider == source.path()
+                || aliases.insert(id, import.alias.as_str()).is_some()
+            {
+                return None;
+            }
+            let start = tokens.partition_point(|t| t.span.start < import.span.start);
+            let end = tokens.partition_point(|t| t.span.start < import.span.end);
+            let clause = tokens.get(start..end)?;
+            let id_token = clause.iter().find(|t| literal(t, id))?;
+            let alias = clause
+                .iter()
+                .rev()
+                .find(|t| matches!(t.kind, TokenKind::Ident(_)))?;
+            if !ident(alias, &import.alias) {
+                return None;
+            }
+            push(id, "import_id", id_token.span, None)?;
+            push(id, "alias", alias.span, None)?;
+        }
+        for f in module.functions() {
+            let roots = std::iter::once((&f.body, "body"))
+                .chain(f.requires.iter().map(|e| (e, "requires")))
+                .chain(f.ensures.iter().map(|e| (e, "ensures")));
+            for (root, context) in roots {
+                let mut pending = vec![root];
+                while let Some(expr) = pending.pop() {
+                    match &expr.kind {
+                        ResolvedExprKind::Call { callee, .. } => {
+                            let &(path, _, name) = owners.get(callee.as_str())?;
+                            let spelling = if path == source.path() {
+                                name
+                            } else {
+                                *aliases.get(callee.as_str())?
+                            };
+                            let at = tokens
+                                .binary_search_by_key(&expr.span.start, |t| t.span.start)
+                                .ok()?;
+                            let token = &tokens[at];
+                            if !ident(token, spelling) || token.span.end > expr.span.end {
+                                return None;
+                            }
+                            push(
+                                callee.as_str(),
+                                "call",
+                                token.span,
+                                Some((f.id.as_str(), context)),
+                            )?;
+                        }
+                        ResolvedExprKind::FunctionReference { .. }
+                        | ResolvedExprKind::Invoke { .. }
+                        | ResolvedExprKind::Closure { .. } => return None,
+                        _ => {}
+                    }
+                    hir::push_resolved_expression_children_in_authored_order(expr, &mut pending);
+                }
+            }
+        }
+    }
+    sites.sort_unstable_by_key(|s| (s.source.path(), s.span.start));
+    if seen.len() != owners.len()
+        || sites
+            .windows(2)
+            .any(|p| p[0].source.path() == p[1].source.path() && p[0].span.end > p[1].span.start)
+    {
+        return None;
+    }
+    Some(sites)
+}
+
+fn cursor(revision: &ProjectRevision, selector: &Selector, id: &str, offset: usize) -> String {
+    let selected = match selector {
+        Selector::Id(_) => json!(["id", id]),
+        Selector::At { path, offset } => json!(["at", path, offset]),
+    };
+    let binding = json!([
+        SCHEMA,
+        revision.project_revision(),
+        revision.semantic_graph_digest(),
+        selected,
+        id,
+        offset
+    ]);
+    format!(
+        "{offset}.{}",
+        crate::audit_capsule::sha256_digest(binding.to_string().as_bytes())
+    )
+}
+
+/// Whole-site pages only. A cursor is a public consistency check. The CLI
+/// obtains and rechecks its ordinary authenticated Project on every request.
+pub fn page(
+    revision: &ProjectRevision,
+    selector: &Selector,
+    after: Option<&str>,
+    maximum: usize,
+) -> Result<String> {
+    revision.check()?;
+    if !(1..=MAX_BYTES).contains(&maximum) {
+        return Err(capacity(
+            "project reference byte limit is outside the supported range",
+        ));
+    }
+    let sites = inventory(revision).ok_or_else(||invalid("project references require an exact declared-source inventory of explicit monomorphic functions and direct calls"))?;
+    let id = match selector {
+        Selector::Id(id) => id.as_str(),
+        Selector::At { path, offset } => sites
+            .iter()
+            .find(|site| {
+                site.source.path() == path
+                    && (site.span.start..site.span.end).contains(offset)
+                    && site.source.source().is_char_boundary(*offset)
+            })
+            .map(|site| site.target.as_str())
+            .ok_or_else(|| invalid("position is outside a checked project reference"))?,
+    };
+    let matching = sites
+        .iter()
+        .filter(|site| site.target == id)
+        .collect::<Vec<_>>();
+    if matching.is_empty() {
+        return Err(invalid("project reference identity was not found"));
+    }
+    let total = matching.len();
+    let offset = match after {
+        None => 0,
+        Some(token) => token
+            .split_once('.')
+            .and_then(|(n, _)| n.parse::<usize>().ok())
+            .filter(|&n| n > 0 && n < total && cursor(revision, selector, id, n) == token)
+            .ok_or_else(|| {
+                vec![Diagnostic::io(
+                    "SPX-G533",
+                    "invalid or stale project reference cursor",
+                )]
+            })?,
+    };
+    let mut report = json!({"schema":SCHEMA,"target":id,"project_revision":revision.project_revision(),
+        "graph_digest":revision.semantic_graph_digest(),"offset":offset,"total":total,"next":null,"sites":[]});
+    let mut spent = report.to_string().len() + 1;
+    let mut rows = Vec::new();
+    let mut best = 0;
+    for site in &matching[offset..] {
+        let row = site.row();
+        spent += row.to_string().len() + usize::from(!rows.is_empty());
+        if spent > maximum {
+            break;
+        }
+        rows.push(row);
+        let end = offset + rows.len();
+        // Final null can be shorter than a continuation, so retain every
+        // fitting prefix until even the minimum envelope would overflow.
+        if end == total || spent + cursor(revision, selector, id, end).len() + 2 - 4 <= maximum {
+            best = rows.len();
+        }
+    }
+    if best == 0 {
+        return Err(capacity(
+            "project reference budget cannot fit one complete site and its envelope",
+        ));
+    }
+    rows.truncate(best);
+    if offset + best < total {
+        report["next"] = json!(cursor(revision, selector, id, offset + best));
+    }
+    report["sites"] = Value::Array(rows);
+    super::bounded_json::render(report, maximum, true)
+        .ok_or_else(|| capacity("project reference page exceeds its byte limit"))
+}

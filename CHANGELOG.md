@@ -1,3 +1,10 @@
+## Persistent project checks and editor requests (2026-12-20)
+
+- [Keep project edits in memory](docs/PROJECT-OVERLAY-V1.md) and [find direct references across files](docs/PROJECT-REFERENCES-V1.md) by ID or byte position.
+- [Pull diagnostics](scripts/editor_lsp/README.md#pull-diagnostics) and [complete arguments](docs/EDITOR-COMPLETION-LSP.md) in standalone editor buffers.
+- Preserve literal query filter values that coincide with operation names.
+- [Compare diagnostic traffic and frontend work](docs/THERA-WORKSPACE-REVIEW.md).
+
 ## Unsaved projects, method calls and incremental edits (2026-12-20)
 
 - [Check several project buffers together](docs/PROJECT-OVERLAY-V1.md) and compare their results with a cold build.

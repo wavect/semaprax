@@ -91,6 +91,7 @@ pub(crate) use public_api::replay_public_api_descriptor_validated;
 mod public_utf8_api;
 #[cfg(test)]
 mod publication_tests;
+pub mod references;
 mod rename;
 mod revision;
 mod scaffold;

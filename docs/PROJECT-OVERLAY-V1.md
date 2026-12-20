@@ -126,3 +126,125 @@ The [CLI routing tests](../tests/cli_check_routing_v1.rs) use the
 a direct and transitive import chain, added and removed edges, a rejected
 API change followed by a joint repair, order independence, stale revisions,
 input bounds, source preservation and parity with ordinary on-disk checks.
+
+## Keep a project open
+
+Use the session command when the next edit depends on the previous answer.
+It holds one authenticated on-disk project and one last accepted in-memory
+revision for the lifetime of the process.
+
+```text
+semaprax check <semaprax.toml> --overlay-session [--compare-cold] --json
+```
+
+Read the ordinary on-disk revision with `check <semaprax.toml> --json`.
+Start the session process with stdin and stdout pipes. Send one compact
+JSON object followed by LF and read one flushed reply before sending
+the next request. The following Python example runs from the repository
+root and shows how to edit, recheck and restore one buffer.
+
+```python
+import json
+import subprocess
+from pathlib import Path
+
+root = Path("examples/calculator-project")
+check = ["semaprax", "check", str(root / "semaprax.toml")]
+base = json.loads(subprocess.check_output([*check, "--json"]))["revision"]
+current = base
+path = "src/core.spx"
+source = (root / path).read_text(encoding="utf-8")
+edit = {"path": path, "source": source.replace("left + right", "left - right")}
+with subprocess.Popen(
+    [*check, "--overlay-session", "--compare-cold", "--json"],
+    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+) as process:
+    for replacements, close in [([edit], []), ([], []), ([], [path])]:
+        request = {
+            "schema": "semaprax.project-overlay-session.v1",
+            "base_revision": base,
+            "expected_revision": current,
+            "overlays": replacements,
+            "close": close,
+        }
+        process.stdin.write(json.dumps(request).encode("utf-8") + b"\n")
+        process.stdin.flush()
+        report = json.loads(process.stdout.readline())
+        if report["status"] != "verified":
+            raise RuntimeError(report)
+        current = report["revision"]
+        print(report["frame"], report["active"], report["work"]["modules_parsed"])
+    process.stdin.close()
+    assert process.wait() == 0
+assert current == base
+```
+
+### Delta rules
+
+All five request fields are required. The base revision stays fixed for
+the session. The expected revision must match the last accepted project,
+initially the base. `overlays` contains the complete new text for each
+replaced buffer. `close` contains paths to restore from the authenticated
+base. The arrays may both be empty to check the current revision again.
+At most 16 paths may occur across the two arrays. A repeated path or a
+path occurring in both lists refuses the whole edit as `ambiguous_edit`.
+Only ordinary authored manifest paths qualify.
+
+An omitted path keeps its previously accepted text. Replacing a path with
+its base bytes has the same effect as closing it. Closing an unchanged
+authored path is harmless. No file changes on disk. A successful response
+updates the in-memory revision only after the compiler, optional cold
+comparison, report bounds, authentication and output checks succeed.
+
+### Reading a session response
+
+The response schema is `semaprax.project-overlay-session-report.v1`.
+Each recoverable reply has a one-based `frame` number, fixed
+`base_revision`, `previous_revision`, resulting `revision` and sorted
+`active` paths. Active paths have bytes different from the authenticated
+base. Only the first frame includes `seed_work`.
+
+Verified replies have the same compiler evidence as a one-shot overlay.
+Here `changed` and `dependencies.base` are relative to the **previous
+accepted revision**. The first edit of a provider can affect several
+importers. A following edit of a single caller only compares against the
+already edited provider. An empty replay should parse zero modules when
+all source cache entries are reusable. `work` reports the actual compiler
+counts. Full admission still runs. With `--compare-cold` the separate
+cold check runs for every candidate, including rejected candidates.
+
+A rejected candidate can include diagnostics and attempted `changed` paths.
+`stale_base`, `stale_revision`, `not_authored_source`, `ambiguous_edit`
+and `invalid_request` identify common refusals. On either rejection or
+recoverable refusal, `revision` and `active` still identify the last good
+state. Subsequent requests may retry from that state. Invalid JSON on an
+otherwise complete line produces a recoverable `invalid_request`.
+
+### Authentication, recovery and limits
+
+Each frame is bracketed by the existing held-input checks for the manifest,
+source files, directories, dependencies and applicable host policy.
+A successful session seed must replay the original revision exactly.
+The compiler's `ProjectFrontendCache::staged_build` runs normal admission
+against a private copy of the last accepted cache. The caller receives a
+new cache only with a successful build. A rejected edit, failed comparison
+or stale request leaves the previous cache and revision available. An
+authentication failure terminates the process with a compact refusal
+carrying `authentication_failed` and no candidate revision. This can also
+happen at startup or during the final recheck on EOF. Start a fresh session
+after on-disk changes.
+
+Send 1 through 64 LF-terminated frames. A literal CR in the transport is
+invalid. A JSON escape inside a source string is allowed. Each frame or
+reply including LF is limited to 1 MiB. Cumulative limits are 8 MiB of
+input and 16 MiB of replies. A framing, size or budget error terminates
+the session with exit 2. Earlier complete responses remain valid. The
+session exits 0 at EOF if every request succeeded. It exits 1 after
+any recoverable rejection, even if the final frame succeeded, or on
+authentication or output failure. There is no implicit disk cache.
+
+The [live process regressions](../tests/cli_check_routing_v1/project_overlay_session.rs)
+use the `project_overlay_session` filter. They check independent cold
+agreement, retained cache work after a broken API edit, subsequent joint
+repair, partial and complete restoration, stale revisions, disk drift and
+bounded framing.

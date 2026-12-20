@@ -12,9 +12,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::Path;
 
+#[path = "project_overlay/session.rs"]
+mod session;
+
 const LIMIT: usize = 1 << 20;
 const SCHEMA: &str = "semaprax.project-overlay-report.v1";
-const USAGE: &str = "expected semaprax check <semaprax.toml> --overlay [--compare-cold] --json";
+const USAGE: &str = "expected semaprax check <semaprax.toml> (--overlay | --overlay-session) [--compare-cold] --json";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -211,7 +214,7 @@ fn analyze(
     if !same(&base, seed.revision()) {
         return Ok(refused("base_replay_mismatch"));
     }
-    let seed_work = work(&seed)?;
+    let mut seed_work = work(&seed)?;
     drop(seed);
     let mut changed = Paths::new();
     for item in &mut inputs {
@@ -227,10 +230,24 @@ fn analyze(
     }
     let warm = cache.build(manifest, &inputs);
     drop(cache);
-    let mut cold = Value::Null;
-    if compare {
-        let fresh = ProjectFrontendCache::new().build(manifest, &inputs);
-        cold = match (&warm, &fresh) {
+    let fresh = compare.then(|| ProjectFrontendCache::new().build(manifest, &inputs));
+    drop(inputs);
+    let mut out = evaluate(&base, &changed, warm.as_ref(), fresh)?;
+    if out["status"] == "verified" {
+        out["seed_work"] = seed_work["work"].take();
+    }
+    Ok(out)
+}
+
+// Both transports share exact cold parity, diagnostics and the graph projection.
+fn evaluate(
+    base: &ProjectRevision,
+    changed: &Paths,
+    warm: Result<&ProjectFrontendBuild, &Vec<Diagnostic>>,
+    fresh: Option<Result<ProjectFrontendBuild, Vec<Diagnostic>>>,
+) -> Result<Value, Vec<Diagnostic>> {
+    let cold = if let Some(fresh) = fresh {
+        match (warm, &fresh) {
             (Ok(a), Ok(b)) if same(a.revision(), b.revision()) => {
                 json!({"matched":true,"work":work(b)?["work"]})
             }
@@ -243,12 +260,13 @@ fn analyze(
             }
             _ => return Ok(refused("cold_mismatch")),
         }
-    }
-    drop(inputs);
+    } else {
+        Value::Null
+    };
     let build = match warm {
         Ok(build) => build,
         Err(errors) => {
-            let mut out = diagnostics(&errors);
+            let mut out = diagnostics(errors);
             out["base_revision"] = json!(base.project_revision());
             out["changed"] = json!(changed);
             out["cold"] = cold;
@@ -257,19 +275,19 @@ fn analyze(
     };
     let revision = build.revision();
     revision.check()?;
-    let report = work(&build)?;
-    let dependencies = explain(&base, revision, &changed)?;
+    let report = work(build)?;
+    let dependencies = explain(base, revision, changed)?;
     Ok(
         json!({"schema":SCHEMA,"status":"verified","base_revision":base.project_revision(),
               "revision":revision.project_revision(),"graph":revision.semantic_graph_digest(),
               "changed":changed,"invalidated_sources":report["invalidated_sources"],
-              "seed_work":seed_work["work"],"work":report["work"],
-              "dependencies":dependencies,"cold":cold}),
+              "work":report["work"], "dependencies":dependencies,"cold":cold}),
     )
 }
 
 pub(super) fn selected(args: &[String]) -> bool {
-    args.get(2).is_some_and(|s| s == "--overlay")
+    args.get(2)
+        .is_some_and(|s| s == "--overlay" || s == "--overlay-session")
 }
 
 pub(super) fn run(args: &[String]) -> Result<(), u8> {
@@ -288,6 +306,9 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     {
         eprintln!("{USAGE}");
         return Err(2);
+    }
+    if args[2] == "--overlay-session" {
+        return session::run(manifest, compare);
     }
     let request = request().map_err(|error| {
         eprintln!("overlay refused {error}");

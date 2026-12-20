@@ -185,6 +185,11 @@ opaque keys. `positions.py` maps negotiated positions to UTF-8 bytes.
 session and rotates before exceeding the session budgets. A dedicated editor
 mode on that session also handles standalone outlines and call sites. On-demand handlers
 use compiler editor-buffer projections to derive navigation and checked edits.
+`completion.py` validates [checked arguments](EDITOR-COMPLETION-LSP.md)
+for one cursor. `pull.py` assigns connection-local result IDs to synchronized
+diagnostic publications and uses the ordered group snapshot to invalidate
+dependent results. Refresh replies acknowledge a single outstanding server
+request. Document URIs never grant filesystem access.
 `src/cli/editor_buffer/outline.rs` binds the [declaration outline](EDITOR-CALL-SITES-V1.md)
 to verified source and exact identifier tokens. `scripts/editor_lsp/outline.py`
 validates that projection before `session.py` retains it on one live document
@@ -3439,6 +3444,12 @@ select existing sources in one authenticated snapshot. A local semantic
 cache checks all replacements together. The retained graph supplies the
 import dependencies. The optional independent build compares accepted
 revisions or ordered diagnostics before the loader rechecks the base.
+`project_overlay/session.rs` retains an accepted frontend cache and a private
+revision. Each request forks that cache. Rejected edits cannot change the
+next request's starting point. [Project references](PROJECT-REFERENCES-V1.md)
+in `src/project/references.rs` join authenticated source tokens to direct
+calls in the retained HIR. The CLI serves a complete bounded page only
+after the project loader rechecks its inputs.
 
 `workspace_graph/custody.rs` transfers the restored current invocation's
 parsed programs and source metadata into separate immutable owners. Its actual

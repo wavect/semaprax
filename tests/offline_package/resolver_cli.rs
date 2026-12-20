@@ -139,6 +139,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
     // Authenticate the new usage lines and invert just that extension
     // before comparing every byte with the previous full catalog.
     for (current, previous) in [
+        ("semaprax query <project> references (--id <stable-id>|--at <source-path> <byte-offset>) [--max-bytes N] [--after <cursor>] [--json]\n", ""),
         ("semaprax query <project> --inspect-project [--kind <kind>[,<kind>]] [--name <text>] [--id <prefix>] [--effect <effect>] [--calls <stable-id>] [--called-by <stable-id>] [--json]\n", ""),
         (
             "semaprax fmt <file>|<dir>|semaprax.toml [--check [--json|--edits]]\n",
@@ -152,6 +153,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax doc <file|project> (--id <persistent-id>|--links) [--module <source-path>] [--max-bytes N] [--json]\n", ""),
         ("semaprax check --batch-json\n", ""),
         ("semaprax check <semaprax.toml> --overlay [--compare-cold] --json\n", ""),
+        ("semaprax check <semaprax.toml> --overlay-session [--compare-cold] --json\n", ""),
         ("semaprax check <file> --lint [--json]\n", ""),
         ("semaprax check <file> --lint --fatal-warnings [--json]\n", ""),
         ("semaprax check <file> --lint --fix-plan [--json]\n", ""),

@@ -186,6 +186,19 @@ impl ProjectFrontendCache {
         self.build_indexed_rust(manifest, sources, &[])
     }
 
+    /// Build a complete candidate on a private copy of the retained state.
+    /// Hosts can discard it after a failed comparison or authority recheck.
+    /// This leaves the original cache intact and grants no input authority.
+    pub fn staged_build(
+        &self,
+        manifest: &ProjectManifest,
+        sources: &[ProjectFrontendSource],
+    ) -> Result<(Self, ProjectFrontendBuild)> {
+        let mut candidate = self.fork();
+        let build = candidate.build(manifest, sources)?;
+        Ok((candidate, build))
+    }
+
     /// Bind exact source-bound prepared Rust signatures before ordinary
     /// Project verification. Metadata changes invalidate both AST/HIR caches.
     pub fn build_indexed_rust(

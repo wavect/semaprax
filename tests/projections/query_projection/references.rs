@@ -1,0 +1,251 @@
+//! Cross-file reference navigation over real, authenticated Project inputs.
+use super::{cli, with_authenticated_project};
+use serde_json::{json, Value};
+use std::path::Path;
+
+fn run(root: &Path, args: &[&str]) -> std::process::Output {
+    cli(&[&[root.to_str().unwrap(), "references"][..], args].concat())
+}
+
+fn page(root: &Path, args: &[&str]) -> Value {
+    let output = run(root, args);
+    assert!(output.status.success(), "{args:?} {output:?}");
+    assert!(output.stderr.is_empty());
+    assert!(output.stdout.ends_with(b"\n"));
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["schema"], "semaprax.project-references.v1");
+    value
+}
+
+fn refused(root: &Path, args: &[&str], code: i32) {
+    let output = run(root, args);
+    assert_eq!(output.status.code(), Some(code), "{args:?} {output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+}
+
+#[test]
+fn project_aliases_retain_quoted_identity_exact_spans_and_source_digest() {
+    let root = crate::calculator_project::calculator("symbol-alias");
+    let app = root.join("src/app.spx");
+    let changed = std::fs::read_to_string(&app)
+        .unwrap()
+        .replace("as add;", "as plus;")
+        .replace("add(multiply", "plus(multiply");
+    std::fs::write(&app, &changed).unwrap();
+    let result = page(&root, &["--id", "calculator.add", "--json"]);
+    let revision = with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
+        Ok(snapshot.retain_revision())
+    })
+    .unwrap();
+    assert_eq!(result["project_revision"], revision.project_revision());
+    assert_eq!(result["graph_digest"], revision.semantic_graph_digest());
+    assert_eq!(result["target"], "calculator.add");
+    assert_eq!(result["total"], 8);
+    assert!(result["next"].is_null());
+    let rows = result["sites"].as_array().unwrap();
+    let pairs = rows
+        .iter()
+        .map(|row| json!([row["kind"], row["text"]]))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        json!(pairs),
+        json!([
+            ["import_id", "\"calculator.add\""],
+            ["alias", "plus"],
+            ["call", "plus"],
+            ["declaration_id", "\"calculator.add\""],
+            ["declaration", "add"],
+            ["import_id", "\"calculator.add\""],
+            ["alias", "add"],
+            ["call", "add"]
+        ])
+    );
+    assert_eq!(rows[2]["caller"], "calculator.app.main");
+    assert_eq!(rows[7]["caller"], "calculator.tests.main");
+    for row in rows {
+        let source = revision
+            .sources()
+            .iter()
+            .find(|item| row["path"] == item.path())
+            .unwrap();
+        assert_eq!(row["source_digest"], source.source_digest());
+        let start = row["start"].as_u64().unwrap() as usize;
+        let end = row["end"].as_u64().unwrap() as usize;
+        assert_eq!(row["text"], &source.source()[start..end]);
+        assert_eq!(
+            row["line"],
+            source.source()[..start]
+                .bytes()
+                .filter(|b| *b == b'\n')
+                .count()
+                + 1
+        );
+    }
+    assert_eq!(std::fs::read_to_string(app).unwrap(), changed);
+}
+
+#[test]
+fn unreachable_local_contract_calls_do_not_merge_same_spelled_functions() {
+    let root = crate::calculator_project::calculator("symbol-contract");
+    let manifest = root.join("semaprax.toml");
+    let text = std::fs::read_to_string(&manifest).unwrap().replace(
+        "\"src/tests.spx\"]",
+        "\"src/extra.spx\", \"src/tests.spx\"]",
+    );
+    std::fs::write(&manifest, text).unwrap();
+    let extra = r#"module calculator.extra;
+
+@id("extra.add")
+fn add(left: i64, right: i64) -> i64
+{
+    left + right
+}
+
+@id("extra.double")
+fn double(value: i64) -> i64
+    requires add(value, 0) >= 0
+    ensures result == add(value, value)
+{
+    add(value, value)
+}
+"#;
+    std::fs::write(root.join("src/extra.spx"), extra).unwrap();
+    let result = page(&root, &["--id", "extra.add"]);
+    assert_eq!(result["total"], 5);
+    let rows = result["sites"].as_array().unwrap();
+    for (row, context) in rows[2..].iter().zip(["requires", "ensures", "body"]) {
+        assert_eq!(row["kind"], "call");
+        assert_eq!(row["caller"], "extra.double");
+        assert_eq!(row["context"], context);
+        assert_eq!(row["path"], "src/extra.spx");
+    }
+    assert_eq!(page(&root, &["--id", "calculator.add"])["total"], 8);
+    assert_eq!(page(&root, &["--id", "extra.double"])["total"], 2);
+    refused(&root, &["--id", "add"], 1);
+    refused(&root, &["--id", "extra."], 1);
+}
+
+#[test]
+fn source_position_resolves_only_checked_half_open_identifier_ranges() {
+    let root = crate::calculator_project::calculator("symbol-point");
+    let app = root.join("src/app.spx");
+    let original = std::fs::read_to_string(&app).unwrap();
+    let source = format!("// 😀 add is only prose.\n{original}").replace(
+        "    add(multiply(6, 7)",
+        "    let step = 6;\n    add(multiply(step, 7)",
+    );
+    std::fs::write(&app, &source).unwrap();
+    let result = page(&root, &["--id", "calculator.add"]);
+    for row in result["sites"].as_array().unwrap().iter().take(5) {
+        let path = row["path"].as_str().unwrap();
+        let offset = row["start"].as_u64().unwrap() + 1;
+        assert_eq!(page(&root, &["--at", path, &offset.to_string()]), result);
+    }
+    for offset in [
+        source.find("add").unwrap(),
+        source.find('😀').unwrap() + 1,
+        source.find("step").unwrap(),
+        source.find("add(").unwrap() + 3,
+        source.len(),
+    ] {
+        refused(&root, &["--at", "src/app.spx", &offset.to_string()], 1);
+    }
+    refused(&root, &["--at", "../outside.spx", "0"], 1);
+    refused(&root, &["--at", "src/app.spx", "-1"], 2);
+    refused(
+        &root,
+        &["--at", "src/app.spx", "0", "--id", "calculator.add"],
+        2,
+    );
+}
+
+#[test]
+fn cursor_binds_identity_selector_and_revision_and_pages_are_complete() {
+    let root = crate::calculator_project::calculator("symbol-pages");
+    let full = page(&root, &["--id", "calculator.add"]);
+    let base = ["--id", "calculator.add", "--max-bytes", "850"];
+    let args = base.to_vec();
+    let mut rows = Vec::new();
+    let mut cursor = String::new();
+    let mut first = None;
+    for _ in 0..8 {
+        let mut request = args.clone();
+        if !cursor.is_empty() {
+            request.extend(["--after", cursor.as_str()]);
+        }
+        let output = run(&root, &request);
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stdout.len() <= 850 && output.stdout.ends_with(b"\n"));
+        let part: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(part["offset"], rows.len());
+        assert_eq!(part["total"], full["total"]);
+        let items = part["sites"].as_array().unwrap();
+        assert!(!items.is_empty());
+        rows.extend(items.iter().cloned());
+        let Some(next) = part["next"].as_str() else {
+            break;
+        };
+        first.get_or_insert_with(|| next.to_owned());
+        cursor = next.to_owned();
+    }
+    assert_eq!(json!(rows), full["sites"]);
+    let next = first.expect("the first page needs a continuation");
+    let first_site = &full["sites"][0];
+    refused(
+        &root,
+        &[
+            "--at",
+            "src/app.spx",
+            &first_site["start"].to_string(),
+            "--after",
+            &next,
+        ],
+        1,
+    );
+    refused(&root, &["--id", "calculator.divide", "--after", &next], 1);
+    refused(
+        &root,
+        &["--id", "calculator.add", "--after", &format!("{next}0")],
+        1,
+    );
+    refused(&root, &["--id", "calculator.add", "--max-bytes", "1"], 1);
+    refused(&root, &["--id", "calculator.add", "--max-bytes", "0"], 2);
+    refused(
+        &root,
+        &["--id", "calculator.add", "--max-bytes", "1048577"],
+        2,
+    );
+    let app = root.join("src/app.spx");
+    let original = std::fs::read_to_string(&app).unwrap();
+    std::fs::write(&app, format!("// New revision.\n{original}")).unwrap();
+    assert_ne!(
+        page(&root, &["--id", "calculator.add"])["project_revision"],
+        full["project_revision"]
+    );
+    refused(&root, &["--id", "calculator.add", "--after", &next], 1);
+    std::fs::write(&app, original.replace("calculator.add", "missing.add")).unwrap();
+    refused(&root, &["--id", "calculator.add"], 1);
+}
+
+#[test]
+fn operation_names_remain_literal_filter_values() {
+    let source = super::root().join("examples/effects.spx");
+    let path = source.to_str().unwrap();
+    for flag in ["--name", "--id"] {
+        for value in [
+            "references",
+            "symbol",
+            "impact",
+            "context",
+            "declarations",
+            "available-operations",
+        ] {
+            let positional = cli(&[path, flag, value, "--json"]);
+            let leading = cli(&[flag, value, path, "--json"]);
+            assert!(positional.status.success(), "{positional:?}");
+            assert!(leading.status.success(), "{leading:?}");
+            assert_eq!(leading.stdout, positional.stdout);
+            assert!(leading.stderr.is_empty());
+        }
+    }
+}

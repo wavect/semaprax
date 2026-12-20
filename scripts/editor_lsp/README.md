@@ -20,12 +20,52 @@ execution are part of the server. It treats URIs as opaque document keys.
 The host supplies the compiler and scratch space outside the protocol.
 The adapter assumes trusted tools and stable paths. It provides no OS sandbox.
 
+## Pull diagnostics
+
+Advertise `capabilities.textDocument.diagnostic: {}` during initialization
+to receive `diagnosticProvider` and suppress push notifications. The server
+still checks each update and keeps its exact diagnostic publication. Clients
+without that capability keep the push behavior described below.
+
+For a read-only client, set `initializationOptions.semapraxDiagnosticProfile`
+to `"compact"`. Both document and workspace pulls keep the complete message,
+severity and range. They omit the producer, compiler code and edit metadata.
+This requires pull support and is incompatible with `workspaceEdit.documentChanges`.
+Leave the profile unset or use `"full"` for the normal diagnostic fields
+and evidence needed by quick fixes.
+
+Send `textDocument/diagnostic` with `textDocument.uri` and optionally the
+previous `resultId` as `previousResultId`. A full answer contains `items`.
+An unchanged answer returns only `kind` and `resultId`. IDs belong to one
+connection. Forget them at reconnect. Each accepted replacement or reopen
+gets a new identity, even when the version or diagnostic text repeats.
+An invalid update blocks the document until resynchronization. Pulling that
+document or a stale version yields `-32801`.
+
+Send `workspace/diagnostic` with `previousResultIds`, an array of at most
+16 distinct `{uri,value}` records, initially empty. Reports cover open,
+synchronized buffers in URI order. Previous entries for closed or blocked
+buffers receive an empty full report without a result ID. Drop those entries.
+No workspace discovery or URI reads occur. A `partialResultToken` requests
+one `$/progress` packet per document followed by one empty final report.
+Every packet must fit the 8 MiB frame bound before the first is released.
+Tokens are signed 32-bit integers or strings up to 256 UTF-8 bytes.
+This is a finite snapshot. Pull again after updates.
+
+In a configured module group, changes to any member also invalidate the
+other members' results. `workspace.diagnostics.refreshSupport` enables
+`workspace/diagnostic/refresh` requests for group changes. Reply with null.
+While a request is outstanding further changes coalesce into one follow-up.
+A missing provider leaves an explicit pending diagnostic on its consumers.
+
 ## What an editor can request
 
 | LSP method after `textDocument/` | Supported result |
 | --- | --- |
-| `didOpen`, `didChange` | Complete `publishDiagnostics` for the new version, including an empty list after repair |
+| `didOpen`, `didChange` | By default, complete `publishDiagnostics` for the new version, including an empty list after repair |
 | `didSave`, `didClose` | A save needs no recheck. Closing forgets the buffer and clears diagnostics |
+| `diagnostic` | Negotiated [diagnostic pulls](#pull-diagnostics) with reusable result IDs |
+| `completion`, `signatureHelp` | [Checked standalone arguments](../../docs/EDITOR-COMPLETION-LSP.md) or configured group assistance |
 | `documentSymbol` | Nested declarations and IDs, or flat locations with container names |
 | `selectionRange`, `foldingRange` | Enclosing name and declaration ranges, or multiline declaration folds |
 | `definition`, `hover` | Exact declaration names and checked direct calls, with IDs in hover |

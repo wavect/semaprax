@@ -11,15 +11,18 @@ class Document:
         self.previous_tokens = previous_tokens
         self.tokens = None
         self.sites = None
+        self.completion = None
         self.source = source
         self.version = version
         self.publication = publication
+        self.diagnostic_id = None
         self.blocked = False
         # A document is replaced (never edited in place) on acceptance.
         self.outline = None
 
     def block(self):
         self.blocked = True
+        self.completion = None
         self.outline = self.sites = self.tokens = self.previous_tokens = None
 
 
@@ -104,6 +107,7 @@ class Server:
         self.encoding = "utf-16"
         self.fixes = False
         self.group = None
+        self.pull = None
 
     def initialize(self, params):
         capabilities = obj(obj(params).get("capabilities", {}))
@@ -125,6 +129,12 @@ class Server:
             (e for e in encodings if e in ("utf-16", "utf-8")), "utf-16"
         )
         options = params.get("initializationOptions")
+        compact = False
+        if type(options) is dict and "semapraxDiagnosticProfile" in options:
+            profile = options["semapraxDiagnosticProfile"]
+            require(profile in ("full", "compact") and "diagnostic" in text)
+            compact = profile == "compact"
+            require(not (compact and self.fixes))
         if type(options) is dict and "semapraxModules" in options:
             from group import Group
 
@@ -132,12 +142,25 @@ class Server:
             require(profile in ("direct", "review"))
             self.group = Group(options["semapraxModules"], uri_of, self.encoding)
             self.worker.direct_only = profile == "direct"
-        assistance = {}
+        assistance = dict(
+            signatureHelpProvider=dict(triggerCharacters=["(", ","]),
+            completionProvider=dict(resolveProvider=False),
+        )
         if self.group:
-            assistance = dict(
-                signatureHelpProvider=dict(triggerCharacters=["(", ","]),
-                inlayHintProvider=True,
-                completionProvider=dict(resolveProvider=False),
+            assistance["inlayHintProvider"] = True
+        if "diagnostic" in text:
+            obj(text["diagnostic"])
+            import pull
+
+            self.pull = pull.Diagnostics(
+                obj(capabilities.get("workspace", {}).get("diagnostics", {})).get(
+                    "refreshSupport"
+                )
+                is True,
+                compact,
+            )
+            assistance["diagnosticProvider"] = dict(
+                interFileDependencies=bool(self.group), workspaceDiagnostics=True
             )
         self.phase = "starting"
         return dict(
@@ -274,7 +297,12 @@ class Server:
                     return failure(
                         ident, -32601, "Versioned document edits unavailable"
                     )
-            if method in GROUP_ASSISTANCE and self.group is None:
+            if self.pull and method in (
+                "workspace/diagnostic",
+                "textDocument/diagnostic",
+            ):
+                return self.pull.answer(self, method, ident, obj(params))
+            if method == "textDocument/inlayHint" and self.group is None:
                 return failure(ident, -32601, "Module group unavailable")
             if method == "workspace/symbol":
                 import relations
@@ -337,8 +365,19 @@ class Server:
                     response = reply(ident, result)
                     frame(response)
                     return response
+                if method == "textDocument/inlayHint":
+                    return reply(ident, [])
                 if method in GROUP_ASSISTANCE:
-                    return reply(ident, [] if method in GROUP_LIST else None)
+                    import completion
+
+                    response = reply(
+                        ident,
+                        completion.answer(
+                            self.worker, doc, self.encoding, method, params
+                        ),
+                    )
+                    frame(response)
+                    return response
                 sites_needed = (
                     method in READ_METHODS
                     or method in RELATIONS
@@ -426,11 +465,18 @@ def serve(worker, reader, writer):
     server = Server(worker)
     try:
         while True:
-            message = read(reader)
+            message = read(reader, server.pull.pending if server.pull else None)
             if message is None:
                 return 1
+            if "method" not in message:
+                refresh = server.pull.acknowledge()
+                if refresh:
+                    writer.write(frame(refresh))
+                    writer.flush()
+                continue
             if message["method"] == "exit" and "id" not in message:
                 return 0 if server.phase == "shutdown" else 1
+            snapshot = server.group.snapshot if server.group and server.pull else None
             try:
                 response = server.dispatch(message)
             except ValueError:
@@ -443,6 +489,8 @@ def serve(worker, reader, writer):
                 )
                 if "id" not in message and server.group:
                     response = [response, *server.group.refresh(server.docs, worker)]
+            if server.pull and "id" not in message:
+                response = server.pull.notifications(server, snapshot, response)
             if response is not None:
                 for packet in response if type(response) is list else [response]:
                     writer.write(frame(packet))

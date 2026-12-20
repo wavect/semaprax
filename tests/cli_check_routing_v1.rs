@@ -1173,3 +1173,6 @@ fn project_overlay_wire_contract_is_closed_and_bounded() {
     }
     fs::remove_dir_all(root).unwrap();
 }
+
+#[path = "cli_check_routing_v1/project_overlay_session.rs"]
+mod project_overlay_session;

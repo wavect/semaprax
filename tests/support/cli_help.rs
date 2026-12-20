@@ -17,6 +17,7 @@ const CHECK_LINES: &[&str] = &[
     "semaprax check <project> --targets [--target <name>]\n",
     "semaprax check --batch-json\n",
     "semaprax check <semaprax.toml> --overlay [--compare-cold] --json\n",
+    "semaprax check <semaprax.toml> --overlay-session [--compare-cold] --json\n",
     "semaprax check <file> --lint [--json]\n",
     "semaprax check <file> --lint --fatal-warnings [--json]\n",
     "semaprax check <file> --lint --fix-plan [--json]\n",

@@ -1,0 +1,75 @@
+# Checked graph effect-site review
+
+This standalone, opt-in audit asks the selected compiler for a graph of one
+exact saved module. It reports declared effects on reachable functions,
+individual recognized operation-expression IDs and shortest static call paths.
+Its call graph comes from expression occurrences. It does not count the
+compiler's deduplicated `calls` set as occurrences. An explicitly unreachable
+function is outside the root's inventory. Static sites include dead branches
+and are not observations that the operation was executed.
+
+The separately reported upper bound is for **entries to modeled SEMAPRAX host
+operations**, by declared effect, in the closed graph and expression profile
+implemented by `effects.py`. The profile covers scalar/byte-array operations,
+straight-line code, conditionals and acyclic direct calls, and recognizes only
+the listed stdout/stderr operations. Both operands of a short-circuit expression
+are counted, and each branch is bounded by the maximum of its alternatives.
+Argument expressions and contract expressions participate in the bound.
+Repeated calls to the same helper multiply its bound. These choices may
+conservatively overcount, including for failure or unreachable paths.
+
+Loops, recursion, unsupported graph or expression shapes, unknown operations,
+imports, effectful ownership or cleanup and count-limit overflow yield
+`unknown` or a refusal. Import sites distinguish `required_authority` from
+the declared `effects`. This analysis counts possible operation entries.
+Bytes, syscalls, time, finalizers and runtime traces fall outside the model.
+The review cannot enforce AILANG-style dynamic budgets or grant authority.
+An `above_static_limit` verdict means the conservative bound exceeds the
+policy. A runtime violation may never occur.
+
+The limits file is a nonempty JSON object of effect names to nonnegative
+integer maxima (maximum 256 entries, each at most one million). Missing effect
+names impose no policy. Every requested name receives either
+`within_static_limit`, `above_static_limit`, or `unknown`. Only `process.stdout.write`
+and `process.stderr.write` can receive numeric bounds. Other keys, including
+misspellings, return `unknown`. An absent modeled effect receives zero only
+for a complete analysis. The model/compiler, graph, source, effect limits and analysis tools are
+bound to digests and rechecked. The compiler and filesystem are trusted.
+
+This example models one stdout call using private scratch files.
+
+```sh
+export SPX=/absolute/path/to/semaprax
+export SEMAPRAX_EFFECTS_SCRATCH='/Volumes/Extreme SSD/path/to/existing/scratch'
+cat > "$SEMAPRAX_EFFECTS_SCRATCH/effect-demo.spx" <<'SPX'
+module test.stdout_transcript;
+permit { process.stdout.write }
+@id("app.main")
+fn main() -> i64 uses { process.stdout.write } {
+    let data = [65u8, 0u8, 66u8];
+    let view = array_as_slice(data);
+    let written = stdout_write(view);
+    if written == 3usize { 7 } else { 0 }
+}
+SPX
+printf '%s\n' '{"process.stdout.write":1}' > "$SEMAPRAX_EFFECTS_SCRATCH/effect-limits.json"
+python3 -I -B scripts/graph_effects/effects.py --compiler "$SPX" \
+  --source "$SEMAPRAX_EFFECTS_SCRATCH/effect-demo.spx" --root app.main \
+  --limits "$SEMAPRAX_EFFECTS_SCRATCH/effect-limits.json" \
+  --scratch "$SEMAPRAX_EFFECTS_SCRATCH" > "$SEMAPRAX_EFFECTS_SCRATCH/effect-receipt.json"
+python3 -I -B scripts/graph_effects/effects.py --compiler "$SPX" \
+  --source "$SEMAPRAX_EFFECTS_SCRATCH/effect-demo.spx" --root app.main \
+  --limits "$SEMAPRAX_EFFECTS_SCRATCH/effect-limits.json" \
+  --scratch "$SEMAPRAX_EFFECTS_SCRATCH" --verify "$SEMAPRAX_EFFECTS_SCRATCH/effect-receipt.json" --brief 4096
+SPX="$SPX" SEMAPRAX_EFFECTS_SCRATCH="$SEMAPRAX_EFFECTS_SCRATCH" \
+  python3 -I -B -m unittest discover -s scripts/graph_effects -p 'test_*.py'
+```
+
+The compiler is invoked directly in the requested scratch directory with a
+60-second timeout and bounded stdout/stderr. Only graph generation occurs.
+`--verify` recomputes from live inputs and compares the exact full receipt. Briefs are output projections and never replay inputs. The brief keeps policy,
+all unknown reasons, the full-report digest, and site and omission counts.
+Exit 0 means every requested limit is within the known static bound. Exit 3 means
+at least one above-limit/unknown outcome. Exit 1 means refusal (e.g. unsupported
+graph schema, malformed inputs, compiler failure, timeout, drift or stale
+receipt). Exit 2 means invalid CLI syntax. No output authorizes a gate skip.

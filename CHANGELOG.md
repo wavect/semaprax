@@ -1,5 +1,6 @@
 ## Expression machine code (2026-12-20)
 
+- Add a [verified standalone scalar module compiler and release overflow proofs](docs/RATTLE-SIXTEENTH-REVIEW.md).
 - Check [release instruction semantics and direct Rattle launch costs](docs/RATTLE-FIFTEENTH-REVIEW.md) for nine native binaries.
 - Pack expression output into contiguous stack words and [prove the Linux short-write loop](docs/RATTLE-FOURTEENTH-REVIEW.md).
 - Prove [postfix source-to-Linux compilation](docs/RATTLE-THIRTEENTH-REVIEW.md) and benchmark both output modes against Rattle on 363 inputs.

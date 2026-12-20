@@ -37,6 +37,51 @@ class ModulePair(unittest.TestCase):
         with self.assertRaises(CheckedFailure):
             verify({"schema": "wrong"}, {})
 
+    def test_published_inventory(self):
+        from module_report import published, review
+
+        observed, launches = published()
+        summary = review(observed, launches)
+        self.assertEqual(len(observed["modules"]), 10)
+        self.assertEqual(
+            sum(len(d["axioms"]) for d in observed["branches"].values()), 49
+        )
+        for key in ("rattle", "release"):
+            self.assertEqual(sum(summary[key]["case_rounds"].values()), 81)
+
+    def test_branch_case_required(self):
+        from module_report import published, review
+
+        observed, launches = published()
+        del observed["branches"]["multiplication"]["axioms"]["fallthrough"]
+        with self.assertRaisesRegex(CheckedFailure, "axioms"):
+            review(observed, launches)
+
+    def test_reject_timing_relabel(self):
+        from module_report import published, review
+
+        observed, launches = published()
+        launches["against_rattle"][0]["samples"][0][0] = "wrong"
+        with self.assertRaisesRegex(CheckedFailure, "timed case drift"):
+            review(observed, launches)
+
+    def test_reject_image_replacement(self):
+        from module_report import published, review
+
+        observed, launches = published()
+        row = observed["comparison"]["cases"][0]
+        row["module"] = row["release"]
+        with self.assertRaisesRegex(CheckedFailure, "binding drift"):
+            review(observed, launches)
+
+    def test_reject_swapped_baselines(self):
+        from module_report import published, review
+
+        observed, launches = published()
+        launches["against_rattle"] = launches["against_release"]
+        with self.assertRaisesRegex(CheckedFailure, "timing replay"):
+            review(observed, launches)
+
 
 if __name__ == "__main__":
     unittest.main()

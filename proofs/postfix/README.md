@@ -336,3 +336,33 @@ The local recount checks the archived results and their binding to the
 older release and Rattle records. It does not execute the binaries or run
 Lean. See the [experiment](../../docs/RATTLE-FIFTEENTH-REVIEW.md) for the
 distinction between expression notation and full compiler input.
+
+### Standalone module compiler
+
+With Lean 4.33.1 and `LEAN_PATH` set as in the
+[manual workflow](../../.github/workflows/opt-module-target.yml),
+build the pinned x86 proof dependencies and the local modules through
+`ModuleTarget.olean`. From `proofs/postfix`, use a fresh directory for
+the resulting x86-64 Linux ELF.
+
+```sh
+work=$(mktemp -d)
+lean -j1 --run ModuleDriver.lean sample.spx > "$work/sample.elf"
+```
+
+A successful single-file invocation writes only the executable bytes to
+stdout. Invalid modules produce status 2 and no bytes. The driver never
+runs a submitted module. Batch mode accepts relative paths and writes
+one comma-separated decimal byte list or `none` per input.
+
+The [module theorem](ModuleTarget.lean) starts at exact canonical source
+bytes. See the [experiment](../../docs/RATTLE-SIXTEENTH-REVIEW.md)
+for the grammar limits, the [release branch proofs](HelperBranch.lean)
+and the two independent timing comparisons. With the pinned tiktoken
+cache available, recount the observations from the repository root.
+
+```sh
+cd benchmarks/cross-language-v1/repair_context
+python3 -B -m unittest test_module_pair
+python3 -B module_report.py
+```

@@ -1,12 +1,8 @@
 name: OPT verified module target
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/rattle-opt]
-    paths: [.github/workflows/opt-module-target.yml, proofs/postfix/ModuleTarget.lean, proofs/postfix/ModuleDriver.lean, proofs/postfix/HelperBranch.lean, benchmarks/cross-language-v1/repair_context/module_replay.py]
 permissions:
   contents: read
-  actions: read
 jobs:
   expression:
     runs-on: ubuntu-24.04
@@ -43,13 +39,21 @@ jobs:
           echo '890afd185370f85666025b883914ab4f4b339136f8c96167b69cfb62aecaf235  lean-4.33.1-linux.tar.zst' | sha256sum -c -
           tar --zstd -xf lean-4.33.1-linux.tar.zst
           echo "$RUNNER_TEMP/lean-4.33.1-linux/bin" >> "$GITHUB_PATH"
-      - name: Recover the exact prior proof closure for development replay
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Rebuild the upstream expression proof
         run: |
-          gh run download 50552410901 -n upstream-lean-closure -D "$RUNNER_TEMP"
-          echo '738fff89ab5dc8e660dd244733e0c8b3b1f6eed340b5d7947973054746bc2cb4  '"$RUNNER_TEMP/closure.tar.zst" | sha256sum -c -
-          tar --zstd -C upstream/x86-model -xf "$RUNNER_TEMP/closure.tar.zst"
+          test "$(git -C upstream rev-parse HEAD)" = 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          cd upstream/x86-model/x86-demo
+          set -euo pipefail
+          bounded() {
+            sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+              -p MemoryMax=4608M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=256 \
+              -p CPUQuota=200% --setenv=PATH="$PATH" --setenv=LEAN_NUM_THREADS=2 \
+              --working-directory="$PWD" "$(which lake)" "$@"
+          }
+          bounded build X86Demo.Proofs.Correct:olean
+          printf 'import X86Demo.Proofs.Correct\n#check X86.Demo.compilerCorrect\n#print axioms X86.Demo.compilerCorrect\n' > Probe.lean
+          bounded env lean -j1 Probe.lean | tee "$RUNNER_TEMP/probe.txt"
+          grep -Fx "'X86.Demo.compilerCorrect' depends on axioms: [propext, Classical.choice, Quot.sound]" "$RUNNER_TEMP/probe.txt"
       - name: Prove overflow flags and conditional branches
         run: |
           set -euo pipefail
@@ -190,3 +194,4 @@ jobs:
             --setenv=TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" \
             --setenv=LEAN_PATH="$GITHUB_WORKSPACE/proofs/postfix:$dep/x86/lean/$lib:$dep/x86-user/lean/$lib:$dep/x86-demo/$lib" \
             "$RUNNER_TEMP/tokens/bin/python" -B module_replay.py "$RUNNER_TEMP/verified/semaprax" "$(which lean)" "$RUNNER_TEMP/rattle/out/exprc" | tee "$RUNNER_TEMP/modules.txt"
+          "$RUNNER_TEMP/tokens/bin/python" -B module_report.py "$RUNNER_TEMP/modules.txt"

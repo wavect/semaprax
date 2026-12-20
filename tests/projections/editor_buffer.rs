@@ -573,6 +573,89 @@ fn editor_buffer_suggest_drops_partial_and_ambiguous_repairs() {
 }
 
 #[test]
+fn editor_buffer_suggest_numeric_record_fields() {
+    let source = "module demo;\n@id(\"demo.point\") record Point { @id(\"demo.point.x\") x: u8, }\n@id(\"app.main\") fn main() -> i64 { let p = Point { x: 1 }; 0 }\n";
+    let expected = source.replace("x: 1 }", "x: 1u8 }");
+    let report = assert_checked_suggestion(source, &expected);
+    assert_eq!(report["edits"][0][3], "SPX-T215");
+    let multiple = "module demo;\n@id(\"demo.numbers\") record Numbers { @id(\"demo.a\") a: i32, @id(\"demo.b\") b: usize, }\n@id(\"app.main\") fn main() -> i64 { let p = Numbers { a: 12, b: 3 }; 0 }\n";
+    let fixed = multiple.replace("a: 12, b: 3", "a: 12i32, b: 3usize");
+    let report = assert_checked_suggestion(multiple, &fixed);
+    assert_eq!(report["edits"].as_array().unwrap().len(), 2);
+    let variant = "module demo;\n@id(\"demo.pick\") variant Pick { @id(\"demo.pick.some\") Some { @id(\"demo.pick.some.x\") x: i32, }, }\n@id(\"app.main\") fn main() -> i64 { let p = Pick::Some { x: 1 }; 0 }\n";
+    let fixed = variant.replace("x: 1 }", "x: 1i32 }");
+    assert_checked_suggestion(variant, &fixed);
+    for value in ["256", "true", "1 + 2"] {
+        let invalid = source.replace("x: 1 }", &format!("x: {value} }}"));
+        let report = projection(&["suggest", "65536"], &invalid);
+        assert_eq!(report["edits"], serde_json::json!([]), "{value}: {report}");
+        assert_ne!(report["outcome"], "checked");
+    }
+}
+
+#[test]
+fn editor_buffer_explain_numeric_suffix_hints_respect_ranges() {
+    for (number, expected) in [("255", "255u8"), ("256", "outside the `u8` range")] {
+        let source = format!(
+            "module demo;\n@id(\"app.main\") fn main() -> i64 {{ let x: u8 = {number}; 0 }}\n"
+        );
+        let page = projection(&["explain", "0", "65536"], &source);
+        let row = page["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["code"] == "SPX-T232")
+            .unwrap();
+        assert!(row["help"].as_str().unwrap().contains(expected), "{row}");
+        if number == "256" {
+            assert!(!row["help"].as_str().unwrap().contains("256u8"));
+        }
+    }
+    let source = "module demo;\n@id(\"app.main\") fn main() -> i64 { let x = 1u8; if x == 256 { 1 } else { 0 } }\n";
+    let page = projection(&["explain", "0", "65536"], source);
+    assert!(page["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["help"]
+            .as_str()
+            .is_some_and(|help| help.contains("outside the `u8` range"))));
+}
+
+#[test]
+fn editor_buffer_explain_dialect_guidance_is_source_bound() {
+    for (source, word) in [
+        ("module demo;\ndata Shape = Circle\n", "data"),
+        (
+            "module demo;\n@id(\"app.main\") fn main() -> i64 { switch x { 0 } }\n",
+            "switch",
+        ),
+        (
+            "module demo;\n@id(\"app.main\") fn main() -> i64 { case x { 0 } }\n",
+            "case",
+        ),
+    ] {
+        let page = projection(&["explain", "0", "65536"], source);
+        let row = &page["diagnostics"][0];
+        let context = &row["dialect"];
+        let start = context["start"].as_u64().unwrap() as usize;
+        let end = context["end"].as_u64().unwrap() as usize;
+        assert_eq!(&source[start..end], word);
+        assert!(context["help"].as_str().is_some());
+        let check = projection(&["check"], source);
+        assert_eq!(row["code"], check["diagnostics"][0]["code"]);
+        assert_eq!(row["start"], check["diagnostics"][0]["start"]);
+    }
+    let source = "module demo;\n// data Shape = Circle\n@id(\"app.main\") fn main() -> i64 { let switch = 1; switch }\n";
+    let page = projection(&["explain", "0", "65536"], source);
+    assert!(page["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|row| row.get("dialect").is_none()));
+}
+
+#[test]
 fn editor_buffer_suggest_does_not_batch_markers_inside_strings() {
     let source = "module demo;\n# prose\n@id(\"app.main\") fn main() -> i64 { let x = \"first\n# inside literal\nlast\"; 0 }\n";
     let expected = source.replacen("# prose", "// prose", 1);

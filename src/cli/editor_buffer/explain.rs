@@ -14,6 +14,73 @@ fn excerpt(source: &str, start: usize) -> Value {
     json!({"start":lo,"end":hi,"text":&source[lo..hi]})
 }
 
+// These are diagnostic-bound observations, not edits or grammar rules. The
+// lexer keeps keywords inside comments and strings out of the token stream.
+fn dialect_context(source: &str, rows: &[Value]) -> BTreeMap<usize, Value> {
+    use semaprax::lexer::{lex, TokenKind};
+    let mut contexts = BTreeMap::new();
+    if !rows
+        .iter()
+        .any(|row| matches!(row["code"].as_str(), Some("SPX-P104" | "SPX-P106")))
+    {
+        return contexts;
+    }
+    let Ok(tokens) = lex(source, super::LABEL) else {
+        return contexts;
+    };
+    for row in rows {
+        if !matches!(row["code"].as_str(), Some("SPX-P104" | "SPX-P106")) {
+            continue;
+        }
+        let Some(start) = row["start"].as_u64().map(|n| n as usize) else {
+            continue;
+        };
+        let Some(index) = tokens.iter().position(|token| token.span.start == start) else {
+            continue;
+        };
+        let matched = match (row["code"].as_str(), index) {
+            (Some("SPX-P104"), i)
+                if matches!(&tokens[i].kind, TokenKind::Ident(word) if word == "data")
+                    && matches!(
+                        tokens.get(i + 1).map(|t| &t.kind),
+                        Some(TokenKind::Ident(_))
+                    )
+                    && matches!(tokens.get(i + 2).map(|t| &t.kind), Some(TokenKind::Eq)) =>
+            {
+                Some((
+                    i,
+                    "sum types use `variant` declarations with named cases and stable identities",
+                ))
+            }
+            (Some("SPX-P106"), i)
+                if i >= 2
+                    && row["message"] == "expected `}` after block"
+                    && matches!(&tokens[i - 1].kind, TokenKind::Ident(word) if word == "switch" || word == "case")
+                    && matches!(&tokens[i].kind, TokenKind::Ident(_))
+                    && matches!(tokens.get(i + 1).map(|t| &t.kind), Some(TokenKind::LBrace))
+                    && matches!(
+                        &tokens[i - 2].kind,
+                        TokenKind::LBrace | TokenKind::Eq | TokenKind::FatArrow
+                    ) =>
+            {
+                Some((
+                    i - 1,
+                    "use `match value { pattern => value, }` to select among cases",
+                ))
+            }
+            _ => None,
+        };
+        if let Some((i, help)) = matched {
+            let span = tokens[i].span;
+            contexts.insert(
+                start,
+                json!({"start":span.start, "end":span.end, "help":help}),
+            );
+        }
+    }
+    contexts
+}
+
 // Visit each source byte at most once even for many diagnostics on one line.
 fn positions(source: &str, rows: &[Value]) -> Option<BTreeMap<usize, (usize, usize)>> {
     let mut points = BTreeMap::new();
@@ -62,6 +129,7 @@ pub(super) fn page(
         return (empty <= limit).then_some(projection);
     }
     let points = positions(source, &rows[offset..])?;
+    let mut dialects = dialect_context(source, &rows[offset..]);
     let mut used = empty - 4;
     let mut selected = Vec::new();
     for (i, mut row) in rows.into_iter().enumerate().skip(offset) {
@@ -70,6 +138,9 @@ pub(super) fn page(
         row["from"] = json!(points.get(&start)?);
         row["to"] = json!(points.get(&end)?);
         row["excerpt"] = excerpt(source, start);
+        if let Some(context) = dialects.remove(&start) {
+            row["dialect"] = context;
+        }
         let next = (i + 1 < total).then_some(i + 1);
         used += serde_json::to_vec(&row).ok()?.len() + usize::from(!selected.is_empty());
         if used + serde_json::to_vec(&next).ok()?.len() > limit {

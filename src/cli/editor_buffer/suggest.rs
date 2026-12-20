@@ -111,6 +111,35 @@ fn propose(source: &str, row: &semaprax::diagnostic::Diagnostic) -> Option<Edit>
             start = end;
             suffix.to_owned()
         }
+        "SPX-T215" if decimal => {
+            let (description, payload) = if let Some(text) = message.strip_prefix("field `") {
+                (text, false)
+            } else {
+                (message.strip_prefix("payload `")?, true)
+            };
+            let (field, mismatch) = description.split_once("` expects ")?;
+            let (owner, name) = field.split_once('.')?;
+            let identifier = |s: &str| {
+                !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            };
+            let valid_owner = if payload {
+                let (ty, case) = owner.split_once("::")?;
+                identifier(ty) && identifier(case)
+            } else {
+                identifier(owner)
+            };
+            if !valid_owner || !identifier(name) {
+                return None;
+            }
+            let suffix = match mismatch {
+                "i32, received i64" => "i32",
+                "u8, received i64" => "u8",
+                "usize, received i64" => "usize",
+                _ => return None,
+            };
+            start = end;
+            suffix.to_owned()
+        }
         "SPX-T250" => concatenation(part)?,
         _ => return None,
     };

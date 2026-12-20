@@ -318,6 +318,20 @@ pub(super) fn type_arguments_help(name: &str, expected: usize) -> String {
     }
 }
 
+// Mirror the lexer's suffix ranges, independent of the host pointer width.
+fn suffix_literal_fits(expected: &Type, literal: i64) -> bool {
+    match expected {
+        Type::I32 => i32::try_from(literal).is_ok(),
+        Type::U8 => u8::try_from(literal).is_ok(),
+        Type::Usize => u64::try_from(literal).is_ok(),
+        _ => false,
+    }
+}
+
+fn suffix_range_help(expected: &Type) -> String {
+    format!("the integer literal is outside the `{expected}` range; choose a value and type that fit the intended computation")
+}
+
 /// An unsuffixed integer literal meets a narrower integer operand.
 pub(super) fn literal_suffix_help(expected: &Type, left: &Expr, right: &Expr) -> Option<String> {
     let suffix = match expected {
@@ -332,6 +346,9 @@ pub(super) fn literal_suffix_help(expected: &Type, left: &Expr, right: &Expr) ->
             ExprKind::Int(value) => Some(value),
             _ => None,
         })?;
+    if !suffix_literal_fits(expected, literal) {
+        return Some(suffix_range_help(expected));
+    }
     Some(format!(
         "integer literals are `i64` unless suffixed; write `{literal}{suffix}` to match the `{expected}` operand"
     ))
@@ -638,6 +655,9 @@ pub(super) fn declared_binding_help(declared: &Type, value: &Expr) -> Option<Str
         _ => None,
     };
     if let (Some(suffix), ExprKind::Int(literal)) = (suffix, &value.kind) {
+        if !suffix_literal_fits(declared, *literal) {
+            return Some(suffix_range_help(declared));
+        }
         return Some(format!(
             "integer literals are `i64` unless suffixed; write `{literal}{suffix}`"
         ));

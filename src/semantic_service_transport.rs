@@ -405,23 +405,7 @@ impl SemanticWorkspaceStdioSession {
         if manifest.to_canonical_toml() != manifest_text {
             return Err(invalid("manifest must be exact canonical TOML"));
         }
-        let values = params
-            .remove("sources")
-            .and_then(|value| value.as_array().cloned())
-            .ok_or_else(|| invalid("sources must be an array"))?;
-        if values.len() > MAX_SOURCES {
-            return Err(capacity("sources exceed transport count limit"));
-        }
-        let mut sources = Vec::with_capacity(values.len());
-        for value in values {
-            let Value::Object(object) = value else {
-                return Err(invalid("each source must be an object"));
-            };
-            let mut source = closed_params(Some(object), &["path", "source"])?;
-            let path = take_string(&mut source, "path")?;
-            let text = take_string(&mut source, "source")?;
-            sources.push(ProjectFrontendSource::new(&path, &text)?);
-        }
+        let sources = owned_refresh_input(params.remove("sources"))?;
         let receipt = self
             .service
             .refresh_owned_sources(&manifest, &sources, &expected)?;
@@ -582,6 +566,28 @@ fn closed_params(
     Ok(params)
 }
 
+// Consume the deserialized array and its string allocations. The same
+// closed-object checks and frontend bounds apply before any refresh starts.
+fn owned_refresh_input(value: Option<Value>) -> Result<Vec<ProjectFrontendSource>> {
+    let Some(Value::Array(values)) = value else {
+        return Err(invalid("sources must be an array"));
+    };
+    if values.len() > MAX_SOURCES {
+        return Err(capacity("sources exceed transport count limit"));
+    }
+    let mut sources = Vec::with_capacity(values.len());
+    for value in values {
+        let Value::Object(object) = value else {
+            return Err(invalid("each source must be an object"));
+        };
+        let mut source = closed_params(Some(object), &["path", "source"])?;
+        let path = take_string(&mut source, "path")?;
+        let text = take_string(&mut source, "source")?;
+        sources.push(ProjectFrontendSource::from_owned(path, text)?);
+    }
+    Ok(sources)
+}
+
 fn take_string(params: &mut Map<String, Value>, key: &str) -> Result<String> {
     match params.remove(key) {
         Some(Value::String(value)) if !value.as_bytes().contains(&0) => Ok(value),
@@ -628,4 +634,85 @@ fn invalid(message: &str) -> Vec<Diagnostic> {
 
 fn capacity(message: &str) -> Vec<Diagnostic> {
     vec![Diagnostic::io("SPX-G549", message)]
+}
+
+#[cfg(test)]
+mod owned_refresh_input_tests {
+    use super::*;
+
+    fn error_json(result: Result<Vec<ProjectFrontendSource>>) -> Vec<String> {
+        result
+            .err()
+            .expect("expected refusal")
+            .iter()
+            .map(|d| d.json())
+            .collect()
+    }
+
+    #[test]
+    fn owned_refresh_input_moves_both_string_buffers() {
+        let path = String::from("src/example.spx");
+        let text = String::from("module example;\n");
+        let path_ptr = path.as_ptr();
+        let text_ptr = text.as_ptr();
+        let mut object = Map::new();
+        object.insert("path".into(), Value::String(path));
+        object.insert("source".into(), Value::String(text));
+        let sources = owned_refresh_input(Some(Value::Array(vec![Value::Object(object)]))).unwrap();
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0].path(), "src/example.spx");
+        assert_eq!(sources[0].source(), "module example;\n");
+        assert_eq!(sources[0].path().as_ptr(), path_ptr);
+        assert_eq!(sources[0].source().as_ptr(), text_ptr);
+    }
+
+    #[test]
+    fn owned_refresh_input_shares_exact_frontend_bounds() {
+        use crate::project::{MAX_PATH_BYTES, MAX_TOTAL_SOURCE_BYTES};
+        let compare = |path: &str, text: &str| {
+            let borrowed = ProjectFrontendSource::new(path, text);
+            let owned = ProjectFrontendSource::from_owned(path.to_owned(), text.to_owned());
+            match (borrowed, owned) {
+                (Ok(a), Ok(b)) => assert_eq!((a.path(), a.source()), (b.path(), b.source())),
+                (Err(a), Err(b)) => assert_eq!(
+                    a.iter().map(|d| d.json()).collect::<Vec<_>>(),
+                    b.iter().map(|d| d.json()).collect::<Vec<_>>()
+                ),
+                _ => panic!("frontend constructors disagreed"),
+            }
+        };
+        compare("", "");
+        compare(&"p".repeat(MAX_PATH_BYTES), "");
+        compare(&"p".repeat(MAX_PATH_BYTES + 1), "");
+        let at = "x".repeat(MAX_TOTAL_SOURCE_BYTES);
+        let borrowed = ProjectFrontendSource::new("x", &at).unwrap();
+        assert_eq!(borrowed.source().len(), MAX_TOTAL_SOURCE_BYTES);
+        drop(borrowed);
+        let moved = ProjectFrontendSource::from_owned("x".into(), at).unwrap();
+        assert_eq!(moved.source().len(), MAX_TOTAL_SOURCE_BYTES);
+        drop(moved);
+        // Rejection occurs before copying an oversized body.
+        let over = "x".repeat(MAX_TOTAL_SOURCE_BYTES + 1);
+        assert!(ProjectFrontendSource::new("x", &over).is_err());
+        assert!(ProjectFrontendSource::from_owned("x".into(), over).is_err());
+    }
+
+    #[test]
+    fn owned_refresh_input_preserves_closed_shape_and_type_refusals() {
+        assert_eq!(
+            error_json(owned_refresh_input(None)),
+            error_json(owned_refresh_input(Some(Value::Null)))
+        );
+        assert!(owned_refresh_input(Some(json!([null]))).is_err());
+        assert!(
+            owned_refresh_input(Some(json!([{ "path": "a", "source": "b", "extra": true }])))
+                .is_err()
+        );
+        assert!(owned_refresh_input(Some(json!([{ "path": "a" }]))).is_err());
+        assert!(owned_refresh_input(Some(json!([{ "path": "a\0b", "source": "c" }]))).is_err());
+        assert!(
+            owned_refresh_input(Some(Value::Array(vec![Value::Null; MAX_SOURCES + 1]))).is_err()
+        );
+        assert!(owned_refresh_input(Some(json!([]))).unwrap().is_empty());
+    }
 }

@@ -75,17 +75,29 @@ pub struct ProjectFrontendSource {
     source: String,
 }
 impl ProjectFrontendSource {
-    pub fn new(path: &str, source: &str) -> Result<Self> {
+    fn validate(path: &str, source: &str) -> Result<()> {
         if path.is_empty() || path.len() > MAX_PATH_BYTES || source.len() > MAX_TOTAL_SOURCE_BYTES {
             return Err(capacity(
                 "frontend source exceeds its path or source byte bound",
             ));
         }
+        Ok(())
+    }
+
+    pub fn new(path: &str, source: &str) -> Result<Self> {
+        Self::validate(path, source)?;
         Ok(Self {
             path: path.to_owned(),
             source: source.to_owned(),
         })
     }
+
+    /// Transfer already-owned transport buffers after the same validation.
+    pub(crate) fn from_owned(path: String, source: String) -> Result<Self> {
+        Self::validate(&path, &source)?;
+        Ok(Self { path, source })
+    }
+
     pub fn path(&self) -> &str {
         &self.path
     }

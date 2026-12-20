@@ -110,13 +110,36 @@ def graph_function(data, source, function, *, expected_revision=None):
         and type(fs.get("calls")) is list,
         "missing filesystem facts",
     )
+    # Traverse the declared call slice; expression traversal below independently
+    # checks each declaration's direct calls and host sites against these facts.
+    by_id = {}
+    for item in graph["nodes"]:
+        if type(item) is dict and type(item.get("id")) is str:
+            by_id.setdefault(item["id"], []).append(item)
+    reachable, pending = set(), [function]
+    while pending:
+        current = pending.pop()
+        if current in reachable:
+            continue
+        reachable.add(current)
+        require(len(reachable) <= MAX_WORK, "analysis limit")
+        matches = by_id.get(current, [])
+        require(
+            len(matches) == 1 and matches[0].get("kind") == "function",
+            "ambiguous helper",
+        )
+        pending.extend(
+            name
+            for name in review.names(matches[0], "calls")
+            if name != "core.bytes.len"
+        )
     facts = {}
     for row in fs["calls"]:
         require(
             type(row) is dict and type(row.get("function")) is str,
             "invalid filesystem fact",
         )
-        if row["function"] != function:
+        if row["function"] not in reachable:
             continue
         op, expr, effect = (
             row.get("operation"),
@@ -131,7 +154,8 @@ def graph_function(data, source, function, *, expected_revision=None):
             and effect == ("fs.read" if op == READ else "fs.write"),
             "invalid filesystem fact",
         )
-        facts[expr] = op
+        require(row["function"] == function or op == WRITE, "helper read")
+        facts[expr] = (op, row["function"])
     return graph, node, facts
 
 
@@ -161,9 +185,9 @@ class Analyzer:
         for node in graph["nodes"]:
             if type(node) is dict and type(node.get("id")) is str:
                 self.nodes.setdefault(node["id"], []).append(node)
-        self.fs_functions = {row["function"] for row in graph["filesystem"]["calls"]}
         self.stack = []
         self.call_sets = []
+        self.site_sets = []
         self.selection = selection
         self.facts = facts
         self.selected = {v: k for k, v in selection["sources"].items()}
@@ -265,7 +289,7 @@ class Analyzer:
             scalar = ("bool", "i64", "usize", "u8")
             params = helper.get("params")
             require(
-                helper.get("effects") == []
+                helper.get("effects") in ([], ["fs.write"])
                 and helper.get("requires_graph") == []
                 and helper.get("ensures_graph") == []
                 and helper.get("return_type_id") in scalar
@@ -279,8 +303,7 @@ class Analyzer:
                     and p.get("ownership_mode") == "value"
                     for p in params
                 )
-                and len({p["id"] for p in params}) == len(params)
-                and callee not in self.fs_functions,
+                and len({p["id"] for p in params}) == len(params),
                 "unsupported helper",
             )
             require(
@@ -298,19 +321,27 @@ class Analyzer:
                 "helper type mismatch",
             )
             require(callee not in self.stack, "recursive helper")
-            values = [self.expression(arg, env, control, depth + 1) for arg in args]
+            values = [
+                append(self.expression(arg, env, control, depth + 1), ident)
+                for arg in args
+            ]
             self.stack.append(callee)
             self.call_sets.append(set())
+            self.site_sets.append(set())
             result = self.expression(
                 helper.get("body"),
                 dict(zip((p["id"] for p in params), values)),
-                [],
+                [
+                    (source, branch_id, branch, path + (ident,))
+                    for source, branch_id, branch, path in control
+                ],
                 depth + 1,
             )
             require(
                 self.call_sets.pop() == set(review.names(helper, "calls")),
                 "direct call inventory mismatch",
             )
+            self.site_sets.pop()
             self.stack.pop()
             return append(result, ident)
         if kind == "if":
@@ -333,8 +364,25 @@ class Analyzer:
                 and len(args) == (3 if op == READ else 4),
                 "unsupported host call",
             )
-            require(len(self.stack) == 1, "effectful helper")
-            require(ident not in self.seen_sites, "duplicate host expression")
+            require(len(self.stack) == 1 or op == WRITE, "helper read")
+            require(ident not in self.site_sets[-1], "duplicate host expression")
+            self.site_sets[-1].add(ident)
+            if len(self.stack) > 1:
+                require(
+                    all(
+                        "fs.write" in self.nodes[name][0].get("effects", [])
+                        for name in self.stack[1:]
+                    ),
+                    "helper effect mismatch",
+                )
+            require(
+                self.facts.get(ident) == (op, self.stack[-1]),
+                "filesystem expression facts mismatch",
+            )
+            require(
+                ident not in self.seen_sites or self.seen_sites[ident] == op,
+                "duplicate host expression",
+            )
             self.seen_sites[ident] = op
             values = [self.expression(arg, env, control, depth + 1) for arg in args]
             if op == READ:
@@ -377,11 +425,12 @@ def inspect(graph_bytes, source, binary, inventory_raw, *, deny_flow=None):
         # against live facts before evaluating even an apparently empty report.
         for key, op in (("sources", READ), ("sinks", WRITE)):
             selected = set(selection[key].values())
-            actual = {expr for expr, operation in facts.items() if operation == op}
+            actual = {expr for expr, (operation, _) in facts.items() if operation == op}
             require(selected == actual, "incomplete policy inventory")
     analyzer = Analyzer(selection, facts, graph)
     analyzer.stack.append(selection["function"])
     analyzer.call_sets.append(set())
+    analyzer.site_sets.append(set())
     env = {}
     for param in node.get("params", []):
         require(
@@ -392,7 +441,10 @@ def inspect(graph_bytes, source, binary, inventory_raw, *, deny_flow=None):
         )
         env[param["id"]] = {}
     analyzer.expression(node.get("body"), env, [])
-    require(analyzer.seen_sites == facts, "filesystem expression facts mismatch")
+    require(
+        analyzer.seen_sites == {key: value[0] for key, value in facts.items()},
+        "filesystem expression facts mismatch",
+    )
     require(
         analyzer.call_sets.pop() == set(review.names(node, "calls")),
         "direct call inventory mismatch",

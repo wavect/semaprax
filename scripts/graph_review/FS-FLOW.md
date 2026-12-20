@@ -23,10 +23,14 @@ value. Each call checks its arguments and binds a fresh parameter environment.
 Dependencies follow actual uses through transitive calls. A helper returning
 a constant can ignore a read-derived argument. The analysis still inspects
 that argument for writes. Helper bodies share the root's work and depth
-budgets. They must be unambiguous, nonrecursive, effect-free and contract-free.
-The analyzer compares direct call inventories per invocation. It refuses
-helper filesystem facts, unsupported expressions, loops, mutation and
-projected places. The selected root alone defines the filesystem inventory.
+budgets. They must be unambiguous, nonrecursive and contract-free. Helpers
+may write but cannot read; their parameters and return must use the admitted
+scalar value types. Argument dependencies and caller control flow propagate
+into helper writes, with call expression IDs in witnesses. Repeated calls share
+the write site ID but retain their invocation IDs in witnesses. The analyzer
+compares each function’s direct calls and filesystem facts to the traversed
+expressions and refuses unsupported expressions, loops, mutation and projected
+places. The inventory includes the selected root and its transitive call slice.
 
 Host expression IDs and direct calls must match
 compiler-emitted filesystem facts and call inventory. Compiler, graph revision,
@@ -37,12 +41,13 @@ For lazy operands, `rhs_true` denotes the right operand of `&&`, and
 bounds refuse instead of truncating.
 
 Obtain a starting selection from the same compiler and source. It enumerates all
-read and write sites in the selected function; it is an inventory, not a
+read and write sites in the selected function and its transitive call slice; it is an inventory, not a
 security classification. Edit `sources` and `sinks` to choose sites and assign
 meaningful labels, retaining the exact source digest, revision and function.
 At least one source is required. Set a sink value to `null` to explicitly mark
 it absent in a paired snapshot. Unselected write sites are counted in reports.
-The selector does not itself establish that the analyzer admits the function.
+Selection inventories the declared call slice. Analysis independently checks
+that all expressions and direct calls match that inventory before a decision.
 
 ```sh
 python3 -I -B scripts/graph_review/fs_flow_select.py --compiler "$SPX" --source "$SOURCE" --function filesystem.run --scratch "$SSD_TMP" > "$SSD_TMP/selection.json"
@@ -81,7 +86,7 @@ TMPDIR="$SSD_TMP" SPX="$SPX" python3 -I -B -m unittest discover -s scripts/graph
 
 Use `--deny-flow FUNCTION_ID` with the normal review command to compare
 the selected stable function to a caller-supplied policy root. The tool
-requires every read and write site in that function. It rejects missing,
+requires every read and write site in that function and its transitive call slice. It rejects missing,
 duplicated, null and unknown site IDs, including omissions that could make
 a finding disappear. A fresh compiler graph supplies the site sets. As
 with inspection, at least one read is required.

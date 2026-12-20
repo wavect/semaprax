@@ -429,6 +429,101 @@ class FlowControls(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect(bad, selection)
 
+    def test_write_helper_calls_and_facts_fail_closed(self):
+        graph, selection = fixture(control=True, direct=False)
+        root = graph["nodes"][0]
+        branch = root["body"]["tail"]
+        old_write = branch["then"]
+        arg = expr(
+            "call",
+            "read-length",
+            callee="core.bytes.len",
+            args=[expr("byte_view", "read-view", place=dict(root="d", projections=[]))],
+            type_id="usize",
+            ownership_mode="value",
+        )
+
+        def call(ident, value):
+            return expr(
+                "call",
+                ident,
+                callee="writer",
+                args=[value],
+                type_id="bool",
+                ownership_mode="value",
+            )
+
+        literal = expr(
+            "usize", "literal", value="1", type_id="usize", ownership_mode="value"
+        )
+        branch["then"] = expr(
+            "block",
+            "calls",
+            statements=[
+                dict(kind="let", binding=dict(id="first"), value=call("call-one", arg))
+            ],
+            tail=call("call-two", literal),
+        )
+        root["calls"].append("writer")
+        old_write["args"][1] = expr(
+            "place", "param-use", place=dict(root="n", projections=[])
+        )
+        graph["nodes"].append(
+            dict(
+                kind="function",
+                id="writer",
+                params=[dict(id="n", type_id="usize", ownership_mode="value")],
+                return_type_id="bool",
+                effects=["fs.write"],
+                requires_graph=[],
+                ensures_graph=[],
+                calls=[],
+                body=dict(old_write, type_id="bool", ownership_mode="value"),
+            )
+        )
+        # Helper cannot capture the caller's path binding.
+        graph["nodes"][-1]["body"]["args"][0] = expr("array_u8", "helper-path")
+        graph["nodes"][-1]["body"]["args"][2] = expr("array_u8", "helper-payload")
+        graph["filesystem"]["calls"][1]["function"] = "writer"
+        report = inspect(graph, selection)
+        self.assertTrue(
+            any(
+                "call-one" in f["witness"] and f["role"] == "path_length"
+                for f in report["findings"]
+            )
+        )
+        self.assertTrue(
+            any(
+                "call-two" in f["witness"] and f["kind"] == "control_site"
+                for f in report["findings"]
+            )
+        )
+        for mutate in (
+            lambda g: g["filesystem"]["calls"].pop(),
+            lambda g: g["filesystem"]["calls"][1].update(function="run"),
+            lambda g: g["filesystem"]["calls"][1].update(
+                operation=fs_flow.READ, effect="fs.read"
+            ),
+            lambda g: g["nodes"][-1].update(effects=[]),
+            lambda g: g["nodes"][-1]["params"][0].update(type_id="bytes"),
+        ):
+            bad = copy.deepcopy(graph)
+            mutate(bad)
+            with self.assertRaises(ValueError):
+                inspect(bad, selection)
+        policy = lambda sel: fs_flow.inspect(
+            review.encode(graph),
+            b"source",
+            "sha256:compiler",
+            review.encode(sel),
+            deny_flow="run",
+        )
+        self.assertEqual(policy(selection)["decision"], "deny")
+        missing = copy.deepcopy(selection)
+        missing["sinks"] = {}
+        with self.assertRaises(ValueError):
+            policy(missing)
+
     def test_paired_explicit_labels_and_site_changes(self):
         old, selected = fixture(direct=False)
         new, selected2 = fixture(control=True, direct=True)
@@ -500,6 +595,39 @@ class RealFlow(unittest.TestCase):
                 delta, fs_flow_delta.generate(Path(SPX), *sources, *selections, root)
             )
             self.assertEqual(json.loads(delta)["added"][0]["kind"], "control_site")
+
+    def test_live_write_helper_differential(self):
+        template = CONTROL.replace(
+            "if byte_len(bytes_as_slice(data)) == 0usize {\n        file_write_new(array_as_slice(path),1usize,array_as_slice(path),1usize)==0usize\n    } else { false }",
+            "let first=writer(ARG); writer(ARG)",
+        ) + (
+            '@id("filesystem.writer") fn writer(n:usize)->bool uses { fs.write } { '
+            "let path=[97u8]; file_write_new(array_as_slice(path),n,array_as_slice(path),1usize)==0usize }\n"
+        )
+        with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as name:
+            root = Path(name).resolve()
+            sources, selections = [], []
+            for i, arg in enumerate(("1usize", "byte_len(bytes_as_slice(data))")):
+                source, selection = root / f"write{i}.spx", root / f"write{i}.json"
+                source.write_text(template.replace("ARG", arg))
+                selection.write_bytes(
+                    fs_flow_select.generate(Path(SPX), source, "filesystem.run", root)
+                )
+                result = json.loads(
+                    fs_flow.generate(
+                        Path(SPX), source, selection, root, deny_flow="filesystem.run"
+                    )
+                )
+                self.assertEqual(result["decision"], ("no_witness", "deny")[i])
+                if i:
+                    witnesses = result["report"]["findings"]
+                    self.assertTrue(any(f["role"] == "path_length" for f in witnesses))
+                sources.append(source)
+                selections.append(selection)
+            delta = json.loads(
+                fs_flow_delta.generate(Path(SPX), *sources, *selections, root)
+            )
+            self.assertTrue(any(row["role"] == "path_length" for row in delta["added"]))
 
     def test_live_policy_reports_distinct_status_and_refusal(self):
         with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as name:

@@ -18,8 +18,8 @@ def generate(compiler, source_path, function, scratch):
     source = review.read(source_path, review.MAX_SOURCE)
     graph_wire, binary = fs_flow.snapshot(compiler, source, scratch)
     graph, _, facts = fs_flow.graph_function(graph_wire, source, function)
-    reads = sorted(key for key, op in facts.items() if op == fs_flow.READ)
-    writes = sorted(key for key, op in facts.items() if op == fs_flow.WRITE)
+    reads = sorted(key for key, (op, _) in facts.items() if op == fs_flow.READ)
+    writes = sorted(key for key, (op, _) in facts.items() if op == fs_flow.WRITE)
     fs_flow.require(reads, "no filesystem read sites")
     fs_flow.require(len(reads) <= 64 and len(writes) <= 64, "too many selection sites")
     fs_flow.require(

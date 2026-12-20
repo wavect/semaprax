@@ -228,3 +228,152 @@ fn main() -> i64 ensures result >= 0 { 0 }
             receipt.write_bytes(failure)
             a.write_text(source + "// changed\n")
             self.assertEqual(run(1, "--verify", receipt), b"")
+
+
+class ModuleCoverage(unittest.TestCase):
+    @staticmethod
+    def snapshot(*nodes, rule="ensures"):
+        data = review.encode(graph(*nodes))
+        return policy.snapshot_module(
+            data, b"source", review.digest(b"compiler"), "root", rule
+        )
+
+    @staticmethod
+    def literal(node, value="0"):
+        node["body"] = {
+            "id": "body",
+            "kind": "block",
+            "type_id": "i64",
+            "ownership_mode": "value",
+            "statements": [],
+            "tail": {
+                "id": node["id"] + ".tail",
+                "kind": "int",
+                "type_id": "i64",
+                "ownership_mode": "value",
+                "value": value,
+            },
+        }
+        return node
+
+    def test_disconnected_cycles_are_inspected_without_invented_paths(self):
+        root = function("root", "live")
+        live = function("live")
+        live["ensures_graph"] = [clause(True)]
+        a, b = function("a", "b"), function("b", "a")
+        result = self.snapshot(root, live, a, b)
+        self.assertTrue(result["complete"])
+        self.assertEqual((result["total"], result["reachable"]), (4, 2))
+        self.assertEqual(result["violations"], ["a", "b", "root"])
+        self.assertEqual(result["functions"]["live"]["path"], ["root", "live"])
+        self.assertIsNone(result["functions"]["a"]["path"])
+        self.assertFalse(result["functions"]["a"]["reachable"])
+        self.assertEqual(result["functions"]["a"]["calls"], ["b"])
+        self.assertEqual(result["functions"]["a"]["component"], "a")
+        self.assertTrue(result["functions"]["a"]["cyclic"])
+        self.assertEqual(result["functions"]["b"]["component"], "a")
+        self.assertFalse(result["functions"]["root"]["cyclic"])
+        reordered = self.snapshot(b, live, root, a)
+        self.assertEqual(result["functions"], reordered["functions"])
+
+    def test_module_diff_includes_disconnected_and_literal_body(self):
+        before = self.snapshot(
+            function("root"), self.literal(function("a", "b")), function("b", "a")
+        )
+        node = self.literal(function("a", "b"), "1")
+        node["ensures_graph"] = [clause(True)]
+        after = self.snapshot(
+            function("root"), node, function("b", "a"), function("new")
+        )
+        delta = policy.compare(before, after)
+        self.assertEqual(delta["added"], ["new"])
+        self.assertIn("body_digest", delta["changed"]["a"]["fields"])
+        self.assertIn("literal_body", delta["changed"]["a"]["fields"])
+        self.assertIn("a", delta["newly_covered"])
+        self.assertEqual(after["functions"]["a"]["literal_body"]["value"], "1")
+        self.assertIsNone(after["functions"]["a"]["path"])
+
+    def test_held_out_literal_shapes_and_incomplete_callables(self):
+        constant = self.literal(function("constant"))
+        with_statement = self.literal(function("with_statement"))
+        with_statement["body"]["statements"] = [{"kind": "let"}]
+        # Classification observes no claimed semantics inside a nonempty block.
+        self.assertEqual(policy.literal_body(with_statement)["finding"], "unexamined")
+        self.assertEqual(policy.literal_body(constant)["finding"], "literal-body")
+        absent = function("absent")
+        self.assertEqual(policy.literal_body(absent)["finding"], "unexamined")
+        template = {"kind": "function_template", "id": "template"}
+        instance = {"kind": "function_instance", "id": "instance"}
+        result = self.snapshot(function("root"), constant, template, instance)
+        self.assertFalse(result["complete"])
+        self.assertEqual(
+            result["unsupported_kinds"],
+            {"function_instance": 1, "function_template": 1},
+        )
+
+    def test_bad_disconnected_target_identity_and_literal_refuse(self):
+        with self.assertRaises(ValueError):
+            self.snapshot(function("root"), function("hidden", "missing"))
+        with self.assertRaises(ValueError):
+            self.snapshot(function("root"), dict(function("hidden"), persistent=False))
+        bad = self.literal(function("bad"))
+        bad["body"]["tail"]["value"] = "00"
+        with self.assertRaises(ValueError):
+            self.snapshot(function("root"), bad)
+
+    def test_self_loop_and_reachability_diff(self):
+        before = self.snapshot(function("root"), function("hidden", "hidden"))
+        after = self.snapshot(function("root", "hidden"), function("hidden", "hidden"))
+        self.assertTrue(before["functions"]["hidden"]["cyclic"])
+        self.assertIsNone(before["functions"]["hidden"]["path"])
+        self.assertEqual(after["functions"]["hidden"]["path"], ["root", "hidden"])
+        self.assertIn(
+            "reachable", policy.compare(before, after)["changed"]["hidden"]["fields"]
+        )
+
+    def test_module_generate_and_brief_fail_closed(self):
+        data = review.encode(
+            graph(
+                function("root"),
+                function("hidden"),
+                {"kind": "function_template", "id": "generic"},
+            )
+        )
+        with tempfile.TemporaryDirectory() as work:
+            source = Path(work) / "source.spx"
+            source.write_bytes(b"source")
+            with patch.object(
+                review, "compile_snapshot", return_value=(data, "compiler")
+            ):
+                wire, status = policy.generate(
+                    Path("/compiler"), source, "root", "any", module=True
+                )
+                self.assertEqual(status, 3)
+                document = json.loads(wire)
+                self.assertFalse(document["current"]["complete"])
+                compact = json.loads(policy.brief(wire, 4096))
+                self.assertFalse(compact["complete"])
+                self.assertEqual(compact["findings"][0][0:2], ["hidden", None])
+                wire, status = policy.generate(
+                    Path("/compiler"), source, "root", "any", module=True
+                )
+                self.assertEqual(status, 3)
+                self.assertEqual(document, json.loads(wire))
+
+    def test_incomplete_without_violations_is_distinct(self):
+        root = function("root")
+        root["ensures_graph"] = [clause(True)]
+        data = review.encode(
+            graph(root, {"kind": "function_template", "id": "generic"})
+        )
+        with tempfile.TemporaryDirectory() as work:
+            source = Path(work) / "source.spx"
+            source.write_bytes(b"source")
+            with patch.object(
+                review, "compile_snapshot", return_value=(data, "compiler")
+            ):
+                wire, status = policy.generate(
+                    Path("/compiler"), source, "root", "ensures", module=True
+                )
+            self.assertEqual(status, 4)
+            self.assertFalse(json.loads(wire)["current"]["complete"])

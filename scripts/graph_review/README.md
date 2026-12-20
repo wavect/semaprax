@@ -129,3 +129,36 @@ prefix of failures as `[shortest_path, reason]`. It includes a count of newly
 uncovered IDs when comparing revisions. A small budget can omit every
 detail but cannot hide the violation count or turn a failure into success.
 All paths and options come from the live caller. No report authorizes edits.
+
+## Module-wide policy and change review
+
+Add `--module` to inspect every ordinary function in the compiler's checked
+single-module graph, including declarations disconnected from the chosen root:
+
+```sh
+python3 -I -B scripts/graph_review/policy.py "$file" --compiler "$SPX" --root app.main --require ensures --module
+```
+
+The `semaprax.module-contract-coverage.v1` receipt gives `total`, `reachable`,
+`covered`, `complete` and `unsupported_kinds`. Each function has a persistent
+identity and a row. A disconnected function has `reachable: false` and a null
+`path`; no path is invented. `components` gives deterministic strongly
+connected components of the checked call graph; each row identifies its
+component and whether it is cyclic. These are graph facts, not claims about
+runtime execution. Module-wide policy requires persistent IDs and refuses an
+unresolved call. Function templates and instances are counted in
+`unsupported_kinds` and make `complete` false: `total` and `covered` describe
+only the inspected ordinary functions. If there are no violations but the graph
+is incomplete the exit is 4; violations still exit 3. Other exit codes and
+fresh full-receipt replay are as above. The compact view retains the incomplete
+flag and counts and identifies failures by `[id, path_or_null, reason]`.
+
+With `--before`, the diff includes disconnected functions, body digests,
+component membership, cycles and reachability changes. `literal_body` marks
+only a checked, statement-free block whose tail is an i64 or Boolean literal;
+other shapes are `unexamined`. This is a syntactic observation, not a finding of
+intent, a placeholder, or an error. Ordered body and clause hashes bind exact
+checked representations; a change is not a proof of behavioral change or
+contract strength. The entry points assume the supplied bytes are freshly
+produced by the trusted compiler: hashes provide consistency, not compiler
+authentication. No report grants authority or establishes program correctness.

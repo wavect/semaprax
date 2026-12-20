@@ -1180,14 +1180,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             print!("{output}");
             Ok(())
         }
-        CommandId::Properties => {
-            let path = required_path(&args, 1)?;
-            let options = property_options(&args)?;
-            let report =
-                properties::generate(&path, &options).map_err(|errors| report(&errors, false))?;
-            println!("{report}");
-            Ok(())
-        }
+        CommandId::Properties => run_properties(&args),
         CommandId::HygienicGen => {
             let path = required_path(&args, 1)?;
             let options = hygienic_options(&args)?;

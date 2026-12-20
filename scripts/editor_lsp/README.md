@@ -39,7 +39,9 @@ enable versioned document changes and open each file that needs edits.
 Call hierarchy items bind the disk and candidate revisions, graph and
 open member generations. Incoming ranges belong to the caller, including
 requires and ensures expressions. Hover shows the declared function name
-and persistent identity. Highlights stay within one file. See the
+and persistent identity. Add `--project-contracts` to `--project` for
+[full header hover and structured clauses](../../docs/EDITOR-PROJECT-CONTRACTS.md)
+via `semaprax/contract`. Highlights stay within one file. See the
 [live project tests](test_project_relations.py) for changes to a different
 member that invalidate a previously prepared item.
 

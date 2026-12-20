@@ -6,9 +6,12 @@ from wire import decode, require
 
 
 class ProjectSession(Worker):
-    def __init__(self, compiler, scratch, manifest, wide):
+    def __init__(self, compiler, scratch, manifest, wide, *, contracts=False):
         super().__init__(compiler, scratch)
-        self.args = ["check", str(manifest), "--editor-project", "--session"]
+        self.args = ["check", str(manifest), "--editor-project"]
+        if contracts:
+            self.args.append("--contracts")
+        self.args.append("--session")
         if wide:
             self.args.append("--wide")
         self.args.append("--json")

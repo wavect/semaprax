@@ -985,3 +985,278 @@ fn targeted_witness_product_rejects_wrong_missing_wide_and_overflow_domains() {
     )
     .is_err());
 }
+
+fn guided_source(declaration: &str) -> temp_source::TempSource {
+    temp_source::write_temp(&format!("module probe;\n@id(\"probe.target\")\nfn target{declaration}\n@id(\"app.main\") fn main() -> i64 {{ 0 }}\n"))
+}
+
+fn guided_cli(path: &Path, flags: &[&str], status: i32) -> std::process::Output {
+    let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .arg("properties")
+        .arg(path)
+        .args(["--guided", "probe.target"])
+        .args(flags)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(status), "{output:?}");
+    output
+}
+
+fn guided(path: &Path, cases: usize, status: i32) -> Value {
+    let flags = ["--max-cases", &cases.to_string(), "--strict"];
+    let bytes = guided_cli(path, &flags, status).stdout;
+    assert_eq!(bytes.last(), Some(&b'\n'));
+    let report: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(report["schema"], "semaprax.property-guided.v1");
+    assert_eq!(report["authority"], "none");
+    report
+}
+
+#[test]
+fn guided_intersects_reversed_bounds_and_exclusions_to_find_rare_failure() {
+    let path = guided_source(
+        "(x: i64, flag: bool, enabled: bool) -> i64
+        requires 10000 <= x && 10005 > x
+        requires x >= 500 && x != 10002 && 10002 != x && x != 2
+        requires !flag && enabled
+        ensures result >= 10000
+        ensures result != 10003 { x }",
+    );
+    let v1 = generate_value(&path, &PropertyTestOptions::new(4, 1, 65536, 42).unwrap());
+    assert_eq!(function_entry(&v1, "target")["filtered_cases"], 4);
+    let r = guided(&path, 4, 3);
+    assert_eq!(r["mode"], "product");
+    assert_eq!(r["total"], "4");
+    assert_eq!(r["residual_guards"], 0);
+    assert_eq!(
+        r["domains"][0],
+        serde_json::json!({"parameter":"x","type":"i64","min":"10000","max":"10004","excluded":["10002"],"size":"4"})
+    );
+    assert_eq!(r["domains"][1]["max"], "false");
+    assert_eq!(r["domains"][2]["min"], "true");
+    assert_eq!(r["attempted"], 3);
+    assert_eq!(r["passed"], 2);
+    assert_eq!(r["complete"], false);
+    let o = &r["observation"];
+    assert_eq!(o["ensures_index"], 1);
+    assert_eq!(o["case_index"], 2);
+    assert_eq!(o["original"]["result"], "10003");
+    assert_eq!(o["original"], o["reduced"]);
+}
+
+#[test]
+fn guided_product_keeps_residual_guards_and_reports_exact_coverage() {
+    let path = guided_source(
+        "(x: i64, y: bool) -> i64 requires x >= -2 && x < 2 && x % 2 == 0
+        ensures result == x { x }",
+    );
+    let r = guided(&path, 8, 0);
+    assert_eq!(r["total"], "8");
+    assert_eq!(r["passed"], 4);
+    assert_eq!(r["filtered"], 4);
+    assert_eq!(r["residual_guards"], 1);
+    assert_eq!(r["complete"], true);
+    let path = guided_source(
+        "(x: i64) -> i64 requires x < -9223372036854775807 ensures result == x { x }",
+    );
+    let r = guided(&path, 1, 0);
+    assert_eq!(r["total"], "1");
+    assert_eq!(r["domains"][0]["max"], i64::MIN.to_string());
+}
+
+#[test]
+fn guided_empty_intersections_never_widen_or_claim_a_pass() {
+    for guard in [
+        "x > 9223372036854775807",
+        "x >= 4 && x <= 3",
+        "x >= 7 && x <= 8 && x != 8 && x != 7",
+        "x == 7 && x == 9",
+    ] {
+        let path = guided_source(&format!(
+            "(x: i64) -> i64 requires {guard} ensures result == x {{ x }}"
+        ));
+        let r = guided(&path, 4, 4);
+        assert_eq!(r["mode"], "empty");
+        assert_eq!(r["total"], "0");
+        assert_eq!(r["attempted"], 0);
+        assert_eq!(r["domains"][0]["min"], Value::Null);
+        assert_eq!(r["observation"]["outcome"], "empty_domain");
+    }
+}
+
+#[test]
+fn guided_sampler_visits_neighbors_and_mixed_corners_without_overflow() {
+    let path = guided_source(
+        "(x: i64) -> i64 requires x != 8000 && x != 8001 ensures result != 8002 { x }",
+    );
+    let r = guided(&path, 4, 3);
+    assert_eq!(r["mode"], "sample");
+    assert_eq!(r["total"], "18446744073709551614");
+    assert_eq!(r["observation"]["case_index"], 3);
+    assert_eq!(r["observation"]["original"]["result"], "8002");
+    let path = guided_source("(x: i64, y: i64) -> i64 ensures x <= y { x }");
+    let r = guided(&path, 3, 3);
+    assert_eq!(r["total"], Value::Null);
+    assert_eq!(r["domains"][1]["size"], "18446744073709551616");
+    assert_eq!(r["observation"]["case_index"], 2);
+    assert_eq!(r["observation"]["original"]["result"], i64::MAX.to_string());
+    let path = guided_source(
+        "(x: i64) -> i64 requires x > 10000 && x <= 10100 && x != 10034 ensures result == x { x }",
+    );
+    let r = guided(&path, 64, 4);
+    assert_eq!(r, guided(&path, 64, 4));
+    assert_eq!(r["passed"], 64);
+    assert_eq!(r["filtered"], 0);
+    assert_eq!(r["complete"], false);
+}
+
+#[test]
+fn guided_runtime_nested_failures_and_vacuity_stay_inconclusive() {
+    let path = guided_source("(x: i64) -> i64 requires x == 0 ensures result == 0 { 1 / x }");
+    let r = guided(&path, 1, 4);
+    assert_eq!(r["runtime"], 1);
+    assert_eq!(r["first_runtime"]["reason"], "division_by_zero");
+    let path = temp_source::write_temp(
+        r#"module probe;
+@id("probe.inner") fn inner(x: i64) -> i64 ensures result == 0 { x + 1 }
+@id("probe.target") fn target() -> i64 ensures result == 1 { inner(0) }
+@id("app.main") fn main() -> i64 { 0 }
+"#,
+    );
+    let r = guided(&path, 8, 4);
+    assert_eq!(r["total"], "1");
+    assert_eq!(
+        r["observation"]["first_callee_failure"]["callee_id"],
+        "probe.inner"
+    );
+    assert_eq!(r["first_runtime"]["reason"], "callee_ensures_violated");
+    let path = guided_source("(x: bool) -> bool { x }");
+    assert_eq!(guided(&path, 2, 4)["ensures"], 0);
+    let path =
+        guided_source("(x: i64) -> i64 requires x == 4 && x % 2 == 1 ensures result == x { x }");
+    assert_eq!(guided(&path, 1, 4)["filtered"], 1);
+    let path = guided_source("(x: u8) -> u8 ensures result == x { x }");
+    assert_eq!(guided(&path, 1, 4)["mode"], "deferred");
+}
+
+#[test]
+fn guided_replay_binds_bytes_limits_and_source_before_strict_decision() {
+    let path = guided_source("(x: i64) -> i64 requires x > 1000 ensures result == 0 { x }");
+    let receipt = path.with_file_name("receipt.json");
+    let name = receipt.to_str().unwrap();
+    let output = guided_cli(&path, &["--max-probes", "0"], 0);
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["observation"]["stop"], "probe_budget");
+    std::fs::write(&receipt, &output.stdout).unwrap();
+    let replay = ["--max-probes", "0", "--strict", "--verify", name];
+    assert_eq!(guided_cli(&path, &replay, 3).stdout, output.stdout);
+    assert!(guided_cli(&path, &["--verify", name], 1).stdout.is_empty());
+    assert!(guided_cli(
+        &path,
+        &["--verify", name, "--max-probes", "0", "--seed", "0"],
+        1
+    )
+    .stdout
+    .is_empty());
+    std::fs::write(&receipt, &output.stdout[..output.stdout.len() - 1]).unwrap();
+    assert!(guided_cli(&path, &replay, 1).stdout.is_empty());
+    std::fs::write(&receipt, &output.stdout).unwrap();
+    let changed = format!("{}\n", std::fs::read_to_string(&path).unwrap());
+    std::fs::write(&path, &changed).unwrap();
+    assert!(guided_cli(&path, &replay, 1).stdout.is_empty());
+    assert_eq!(std::fs::read(&receipt).unwrap(), output.stdout);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), changed);
+    std::fs::write(&receipt, vec![0; 65537]).unwrap();
+    assert!(guided_cli(&path, &replay, 2).stdout.is_empty());
+    for flags in [
+        ["--max-cases", "0"],
+        ["--max-probes", "4097"],
+        ["--max-cases", "02"],
+        ["--strict", "--strict"],
+        ["--max-functions", "1"],
+    ] {
+        assert!(guided_cli(&path, &flags, 2).stdout.is_empty());
+    }
+}
+
+#[test]
+fn guided_brief_decisions_expand_only_the_exact_full_receipt() {
+    for (decl, reason, code) in [
+        (
+            "(x: i64) -> i64 requires x == 42 ensures result == 0 { x }",
+            "counterexample",
+            3,
+        ),
+        (
+            "(x: i64) -> i64 requires x == 42 ensures result == 42 { x }",
+            "complete",
+            0,
+        ),
+        (
+            "(x: i64) -> i64 requires x < 42 requires x > 44 ensures result == 0 { x }",
+            "empty_domain",
+            4,
+        ),
+        ("(x: i64) -> i64 ensures result == x { x }", "sampled", 4),
+        (
+            "(x: i64) -> i64 requires x == 0 ensures result == 1 { 1 / x }",
+            "runtime_failure",
+            4,
+        ),
+        (
+            "(x: i64) -> i64 requires x == 0 { x }",
+            "no_postconditions",
+            4,
+        ),
+    ] {
+        let path = guided_source(decl);
+        let full = guided_cli(&path, &["--strict"], code).stdout;
+        let summary = guided_cli(&path, &["--brief", "--strict"], code).stdout;
+        assert!(summary.len() < full.len());
+        let brief: Value = serde_json::from_slice(&summary).unwrap();
+        let digest = semaprax::audit_capsule::sha256_digest(&full);
+        assert_eq!(brief["evidence"], digest);
+        assert_eq!(brief["outcome"], reason);
+        if code == 3 {
+            assert_eq!(brief["clause"], 0);
+            assert_eq!(brief["witness"]["arguments"][0]["value"], "42");
+        }
+        assert_eq!(
+            guided_cli(&path, &["--expand", &digest, "--strict"], code).stdout,
+            full
+        );
+        assert!(guided_cli(&path, &["--expand", &digest, "--seed", "12"], 1)
+            .stdout
+            .is_empty());
+    }
+}
+
+#[test]
+fn guided_brief_never_substitutes_for_full_verification() {
+    let path = guided_source("(x: i64) -> i64 requires x == 42 ensures result == 0 { x }");
+    let full = guided_cli(&path, &[], 0).stdout;
+    let digest = semaprax::audit_capsule::sha256_digest(&full);
+    let summary = guided_cli(&path, &["--brief"], 0).stdout;
+    let receipt = temp_source::write_temp(std::str::from_utf8(&summary).unwrap());
+    assert!(guided_cli(
+        &path,
+        &["--verify", receipt.to_str().unwrap(), "--brief"],
+        1
+    )
+    .stdout
+    .is_empty());
+    assert!(guided_cli(&path, &["--brief", "--expand", &digest], 2)
+        .stdout
+        .is_empty());
+    assert!(guided_cli(&path, &["--expand", "bogus"], 2)
+        .stdout
+        .is_empty());
+    assert!(guided_cli(&path, &["--brief", "--brief"], 2)
+        .stdout
+        .is_empty());
+    let changed = format!("{}\n", std::fs::read_to_string(&path).unwrap());
+    std::fs::write(&path, changed).unwrap();
+    assert!(guided_cli(&path, &["--expand", &digest], 1)
+        .stdout
+        .is_empty());
+}

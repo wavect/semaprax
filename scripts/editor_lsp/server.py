@@ -18,14 +18,17 @@ def options(argv):
         if arg in ("-h", "--help"):
             print(__doc__)
             print(
-                "usage: server.py --compiler PATH --scratch DIR [--project MANIFEST [--project-wide] [--project-session]] [--prewarm]"
+                "usage: server.py --compiler PATH --scratch DIR [--project MANIFEST [--project-contracts] [--project-wide] [--project-session]] [--prewarm]"
             )
             print("--prewarm starts the private checker while loading the protocol")
             raise SystemExit(0)
         if arg == "--prewarm" and not prewarm:
             prewarm = True
             continue
-        if arg in ("--project-wide", "--project-session") and arg not in modes:
+        if (
+            arg in ("--project-wide", "--project-session", "--project-contracts")
+            and arg not in modes
+        ):
             modes.add(arg)
             continue
         flag, eq, value = arg.partition("=")
@@ -55,12 +58,15 @@ def options(argv):
         project,
         "--project-wide" in modes,
         "--project-session" in modes,
+        "--project-contracts" in modes,
     )
 
 
 def main():
     try:
-        compiler, scratch, prewarm, project, wide, resident = options(sys.argv[1:])
+        compiler, scratch, prewarm, project, wide, resident, contracts = options(
+            sys.argv[1:]
+        )
         prepared = launch.spawn(compiler, scratch) if prewarm else None
         try:
             from worker import Worker
@@ -83,6 +89,7 @@ def main():
                 project=project,
                 wide=wide,
                 resident=resident,
+                contracts=contracts,
             )
         finally:
             worker.abort()

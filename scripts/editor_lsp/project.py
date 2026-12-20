@@ -28,7 +28,7 @@ def _path(row):
     return path, source
 
 
-def _projection(sources, report, wide):
+def _projection(sources, report, wide, contracts=False):
     # Reuse the direct module validator for token boundaries, aliases,
     # nonoverlap and checked call owners. The outer receipt binds paths
     # and source bytes, including one-file manifests.
@@ -38,7 +38,11 @@ def _projection(sources, report, wide):
         data = report["projection"]
         require(
             type(data) is dict
-            and set(data) == {"functions", "imports", "calls", "identities"}
+            and set(data)
+            == (
+                {"functions", "imports", "calls", "identities"}
+                | ({"contracts"} if contracts else set())
+            )
         )
         return modules.validate(
             sources,
@@ -143,7 +147,8 @@ def _identities(rows, sources, projection):
 
 
 class Snapshot:
-    def __init__(self, manifest, report, wide=False):
+    def __init__(self, manifest, report, wide=False, contracts=False):
+        self.contracts = None
         self.base_revision = report["base_revision"]
         self.revision = report["project_revision"]
         self.graph_digest = report["graph_digest"]
@@ -169,7 +174,7 @@ class Snapshot:
             sum(map(len, self.sources.values())) <= ((2 << 20) if wide else MAX_SOURCE)
         )
         checked = self.projection = _projection(
-            list(self.sources.values()), report, wide
+            list(self.sources.values()), report, wide, contracts
         )
         if checked is None:
             require(self.status == "rejected")
@@ -177,6 +182,12 @@ class Snapshot:
         self.identities = _identities(
             report["projection"]["identities"], self.sources, checked
         )
+        if contracts:
+            import project_contracts
+
+            self.contracts = project_contracts.validate(
+                self.sources, checked["functions"], report["projection"]["contracts"]
+            )
         uris = list(self.sources)
         for row in checked["functions"]:
             ident = row["id"]
@@ -259,6 +270,13 @@ class Snapshot:
         return results
 
     def answer(self, docs, encoding, uri, method, params):
+        if self.contracts is not None and method in (
+            "textDocument/hover",
+            "semaprax/contract",
+        ):
+            import project_contracts
+
+            return project_contracts.answer(self, docs, encoding, uri, method, params)
         if method not in ("textDocument/definition", "textDocument/references"):
             import project_calls
 
@@ -288,7 +306,9 @@ class Snapshot:
         return [self.location(s, encoding) for s in rows]
 
 
-def _decode(manifest, rc, raw, previous=None, overlay=False, *, wide=False):
+def _decode(
+    manifest, rc, raw, previous=None, overlay=False, *, wide=False, contracts=False
+):
     require(
         type(raw) is bytes
         and len(raw) <= (_LIMIT * 8 if wide else _LIMIT)
@@ -326,7 +346,11 @@ def _decode(manifest, rc, raw, previous=None, overlay=False, *, wide=False):
         if not overlay:
             require(report["base_revision"] == report["project_revision"])
         if status == "unchanged":
-            require(previous is not None and not overlay)
+            require(
+                previous is not None
+                and not overlay
+                and (previous.contracts is not None) == contracts
+            )
             require(
                 report["base_revision"] == previous.revision
                 and report["graph_digest"] == previous.graph_digest
@@ -334,7 +358,7 @@ def _decode(manifest, rc, raw, previous=None, overlay=False, *, wide=False):
             require(report["sources"] == [] and report["projection"] is None)
             return previous
         require(status == "verified" and _DIGEST.fullmatch(report["graph_digest"]))
-    return Snapshot(manifest, report, wide)
+    return Snapshot(manifest, report, wide, contracts)
 
 
 _FAILURES = (
@@ -349,9 +373,10 @@ _FAILURES = (
 
 
 class Project:
-    def __init__(self, manifest, *, wide=False, resident=False):
+    def __init__(self, manifest, *, wide=False, resident=False, contracts=False):
         self.manifest = Path(manifest)
         require(self.manifest.is_absolute())
+        self.contracts = contracts
         self.wide = wide
         self.resident = resident
         self.limit = 8 * _LIMIT if wide else _LIMIT
@@ -373,7 +398,11 @@ class Project:
 
             if self._session is None:
                 self._session = ProjectSession(
-                    compiler, scratch, self.manifest, self.wide
+                    compiler,
+                    scratch,
+                    self.manifest,
+                    self.wide,
+                    contracts=self.contracts,
                 )
             if data:
                 return self._session.request(data)
@@ -393,6 +422,7 @@ class Project:
                 "check",
                 str(self.manifest),
                 "--editor-project",
+                *(["--contracts"] if self.contracts else []),
                 *(["--wide"] if self.wide else []),
                 *args,
                 "--json",
@@ -405,7 +435,9 @@ class Project:
     def _disk(self, server, *, allow_reopen):
         flags = ("--if-revision", self._base.revision) if self._base else ()
         rc, raw = self._invoke(server.worker, *flags, allow_reopen=allow_reopen)
-        return _decode(self.manifest, rc, raw, self._base, wide=self.wide)
+        return _decode(
+            self.manifest, rc, raw, self._base, wide=self.wide, contracts=self.contracts
+        )
 
     def _candidate(self, server, base, expected):
         require(list(expected) == list(base.sources))
@@ -432,7 +464,14 @@ class Project:
             }
         )
         rc, raw = self._invoke(server.worker, "--overlay", data=data)
-        result = _decode(self.manifest, rc, raw, overlay=True, wide=self.wide)
+        result = _decode(
+            self.manifest,
+            rc,
+            raw,
+            overlay=True,
+            wide=self.wide,
+            contracts=self.contracts,
+        )
         require(result.base_revision == base.revision)
         require(list(result.sources) == list(expected) and result.sources == expected)
         return result

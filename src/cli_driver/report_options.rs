@@ -274,6 +274,20 @@ pub(super) fn openapi_number(option: &str, value: &str) -> Result<usize, u8> {
     })
 }
 
+#[path = "report_options/guided.rs"]
+mod guided;
+
+pub(super) fn run_properties(args: &[String]) -> Result<(), u8> {
+    let path = required_path(args, 1)?;
+    if args.get(2).is_some_and(|s| s == "--guided") {
+        return guided::run(&path, &args[3..]);
+    }
+    let options = property_options(args)?;
+    let report = properties::generate(&path, &options).map_err(|errors| report(&errors, false))?;
+    println!("{report}");
+    Ok(())
+}
+
 pub(super) fn property_options(args: &[String]) -> Result<properties::PropertyTestOptions, u8> {
     let mut max_cases = properties::PropertyTestOptions::default().max_cases;
     let mut max_functions = properties::PropertyTestOptions::default().max_functions;

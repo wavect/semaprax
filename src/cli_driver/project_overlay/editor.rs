@@ -50,6 +50,7 @@ fn verified(
     base: &str,
     unchanged: bool,
     wide: bool,
+    contracts: bool,
 ) -> Option<Value> {
     let checked = bounded(
         revision
@@ -63,7 +64,8 @@ fn verified(
         return None;
     }
     // A hit still requires an admissible inventory and reauthentication.
-    let index = project::references::editor_snapshot_index(revision, wide, unchanged)?;
+    let index =
+        project::references::editor_index_with_contracts(revision, wide, unchanged, contracts)?;
     let mut report = json!({"schema":schema(wide),"status":"verified","base_revision":base,
         "project_revision":revision.project_revision(),"graph_digest":revision.semantic_graph_digest(),
         "sources":[],"projection":null,"diagnostics":[]});
@@ -106,6 +108,7 @@ fn analyze(
     overlay: Option<&Request>,
     previous: Option<&str>,
     wide: bool,
+    contracts: bool,
 ) -> Option<Value> {
     let disk = bounded(
         base.sources()
@@ -124,7 +127,14 @@ fn analyze(
     }
     let revision = base.project_revision();
     let Some(req) = overlay else {
-        return verified(base, &disk, revision, previous == Some(revision), wide);
+        return verified(
+            base,
+            &disk,
+            revision,
+            previous == Some(revision),
+            wide,
+            contracts,
+        );
     };
     if wide {
         if req.base_revision != revision {
@@ -142,7 +152,14 @@ fn analyze(
         }
         let candidate = bounded(candidate, true)?;
         if candidate == disk {
-            return verified(base, &disk, revision, previous == Some(revision), true);
+            return verified(
+                base,
+                &disk,
+                revision,
+                previous == Some(revision),
+                true,
+                contracts,
+            );
         }
     }
     let Prepared {
@@ -159,6 +176,7 @@ fn analyze(
             revision,
             previous == Some(build.revision().project_revision()),
             wide,
+            contracts,
         ),
         Err(errors) => rejected(&errors, &sources, revision, wide),
     }
@@ -195,12 +213,14 @@ fn render(report: &Value, wide: bool) -> Option<Vec<u8>> {
 }
 
 pub(super) fn run(manifest: &Path, args: &[String]) -> Result<(), u8> {
+    let contracts = args.first().is_some_and(|flag| flag == "--contracts");
+    let args = &args[usize::from(contracts)..];
     match args {
         [flag, json] if flag == "--session" && json == "--json" => {
-            return session::run(manifest, false)
+            return session::run(manifest, false, contracts)
         }
         [flag, mode, json] if flag == "--session" && mode == "--wide" && json == "--json" => {
-            return session::run(manifest, true)
+            return session::run(manifest, true, contracts)
         }
         _ => {}
     }
@@ -236,6 +256,7 @@ pub(super) fn run(manifest: &Path, args: &[String]) -> Result<(), u8> {
             overlay.as_ref(),
             previous,
             wide,
+            contracts,
         ))
     });
     let Ok(Some(report)) = result else {

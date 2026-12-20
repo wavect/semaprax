@@ -12,6 +12,7 @@ import scale_rename
 
 
 PINS = {
+    "intent": "sha256:d15284ee53f30ec35987e1a57c3554700d2f446d4533bdcfe0dfc72b9a29d407",
     "scale": "sha256:978fd367d5d6a663589b27d962f439eca6379c6f6ee0d7dbcd9c04f1571f3525",
     "tenth": "sha256:caeb9c4897ddb82cd1fad8c82f5de1baea02ab09afa4314bc0cead3879422f75",
     "discovery": "sha256:a0aa86700ffee0dfb6f8c368bd6b5cc3c0d63e1b58a036e4d5b764a4c3164dd3",
@@ -24,6 +25,36 @@ def archive(testcase, name):
     raw = (d.c.HERE / (name + ".json")).read_bytes()
     testcase.assertEqual(d.c.digest(raw), PINS[name], name)
     return json.loads(raw)
+
+
+def check_history(testcase, data, discovery, workspace):
+    raw = (d.c.HERE.parent / "intent" / "intent.json").read_bytes()
+    testcase.assertEqual(d.c.digest(raw), PINS["intent"])
+    history = json.loads(raw)["history"]
+    testcase.assertEqual(set(history), {"schema", "tools", "scale_digest"})
+    testcase.assertEqual(history["schema"], "semaprax.intent.history.v1")
+    tools = history["tools"]
+    testcase.assertEqual(set(tools), set(data["tools"]))
+    testcase.assertEqual(tools["baseline"], data["tools"]["baseline"])
+    inner = d.c.digest(d.encode(workspace | {"tools": tools}))
+    middle = d.c.digest(d.encode(discovery | {"tools": tools, "replay": inner}))
+    expected = data | {"tools": tools, "replay": middle}
+    testcase.assertEqual(history["scale_digest"], d.c.digest(d.encode(expected)))
+    # Keep every tenth-study driver pinned, including project_calls.py.
+    # Only the contract integration and its four direct callers changed.
+    old = data["tools"]["drivers"]
+    current = tools["drivers"]
+    changed = {
+        f"scripts/editor_lsp/{name}.py"
+        for name in ("server", "project", "project_session", "session")
+    }
+    testcase.assertEqual(
+        set(current), set(old) | {"scripts/editor_lsp/project_contracts.py"}
+    )
+    for path in old.keys() - changed:
+        testcase.assertEqual(current[path], old[path], path)
+    for path, digest in current.items():
+        testcase.assertEqual(d.c.digest((d.c.ROOT / path).read_bytes()), digest, path)
 
 
 def check_scale_replay(testcase):
@@ -63,7 +94,8 @@ def check_scale_replay(testcase):
     testcase.assertEqual(set(current), set(old) | added)
     for path in old.keys() - changed:
         testcase.assertEqual(current[path], old[path], path)
-    for drivers in (previous["drivers"], data["drivers"], current):
+    check_history(testcase, data, previous, workspace)
+    for drivers in (previous["drivers"], data["drivers"]):
         for path, sha in drivers.items():
             testcase.assertEqual(d.c.digest((d.c.ROOT / path).read_bytes()), sha, path)
     for module in (scale, scale_rename):

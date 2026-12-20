@@ -90,6 +90,7 @@ fn refusal(reason: &str) -> Reply {
 
 #[derive(Default)]
 struct Retained {
+    contracts: bool,
     full: Option<Rc<Vec<u8>>>,
     unchanged: Option<Rc<Vec<u8>>>,
     cache: Option<ProjectFrontendCache>,
@@ -109,7 +110,7 @@ impl Retained {
                 failed: false,
             });
         }
-        let mut report = analyze(base, None, previous, wide)?;
+        let mut report = analyze(base, None, previous, wide, self.contracts)?;
         let bytes = Rc::new(render(&report, wide)?);
         if hit {
             self.unchanged = Some(Rc::clone(&bytes));
@@ -195,6 +196,7 @@ impl Retained {
                     revision,
                     previous == Some(next.project_revision()),
                     wide,
+                    self.contracts,
                 )?;
                 let bytes = Rc::new(render(&report, wide)?);
                 self.cache = Some(cache);
@@ -227,6 +229,7 @@ impl Retained {
 }
 
 struct Wire {
+    contracts: bool,
     wide: bool,
     input: usize,
     output: usize,
@@ -290,7 +293,10 @@ fn serve(
     mut query: Query,
 ) -> Result<Stop, Vec<Diagnostic>> {
     snapshot.check()?;
-    let mut retained = Retained::default();
+    let mut retained = Retained {
+        contracts: wire.contracts,
+        ..Default::default()
+    };
     loop {
         // A post-operation check is mandatory even for a byte-for-byte hit.
         // On drift the reply is discarded before any write, and all retained
@@ -309,9 +315,10 @@ fn serve(
     }
 }
 
-pub(super) fn run(manifest: &Path, wide: bool) -> Result<(), u8> {
+pub(super) fn run(manifest: &Path, wide: bool, contracts: bool) -> Result<(), u8> {
     let limit = if wide { WIDE_LIMIT } else { LIMIT };
     let mut wire = Wire {
+        contracts,
         wide,
         input: 8 * limit,
         output: 16 * limit,

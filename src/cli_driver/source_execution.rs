@@ -105,6 +105,8 @@ pub(super) mod diagnostic_pages;
 mod fused_profile;
 #[path = "source_execution/matrix.rs"]
 pub(super) mod matrix;
+#[path = "source_execution/project_goals.rs"]
+mod project_goals;
 
 pub(super) fn checked(path: &Path) -> Result<semaprax::ast::Program, u8> {
     checked_for_output(path, false)
@@ -923,6 +925,12 @@ pub(super) fn run_project_assurance(args: &[String]) -> Result<(), u8> {
     use semaprax::assurance_manifest::project as project_assurance;
 
     let manifest = required_path(args, 1)?;
+    if args
+        .get(2)
+        .is_some_and(|s| matches!(s.as_str(), "--goal-catalog" | "--goals"))
+    {
+        return project_goals::run(&manifest, &args[2..]);
+    }
     let options = project_assurance_manifest_options(args)?;
     let envelope = project_assurance::generate(&manifest, &options)
         .map_err(|errors| report(&errors, false))?;

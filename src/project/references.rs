@@ -277,13 +277,24 @@ pub fn editor_snapshot_index(
     wide: bool,
     unchanged: bool,
 ) -> Option<Value> {
+    editor_index_with_contracts(revision, wide, unchanged, false)
+}
+
+/// Optionally include a parallel, compiler-owned contract inventory. Both
+/// profiles charge the clause records against the same index budget.
+pub fn editor_index_with_contracts(
+    revision: &ProjectRevision,
+    wide: bool,
+    unchanged: bool,
+    contracts: bool,
+) -> Option<Value> {
     revision.check().ok()?;
     let mut paths: Vec<_> = revision.sources().iter().map(ProjectSource::path).collect();
     paths.sort_unstable();
     let mut spans = BTreeMap::new();
     for module in revision.semantic.image_modules() {
         for f in module.functions() {
-            if spans.len() >= MAX_FUNCTIONS || spans.insert(f.id.as_str(), f.span).is_some() {
+            if spans.len() >= MAX_FUNCTIONS || spans.insert(f.id.as_str(), f).is_some() {
                 return None;
             }
         }
@@ -296,6 +307,10 @@ pub fn editor_snapshot_index(
     } else {
         MAX_BYTES
     };
+    let mut headers = Vec::new();
+    if contracts && wide {
+        remaining = remaining.checked_sub(r#","contracts":[]"#.len())?;
+    }
     for site in inventory(revision)? {
         let doc = paths.binary_search(&site.source.path()).ok()?;
         let text = site.source.source();
@@ -317,7 +332,44 @@ pub fn editor_snapshot_index(
                 },
             ),
             "declaration" => {
-                let span = spans.remove(target)?;
+                let f = spans.remove(target)?;
+                let span = f.span;
+                if contracts {
+                    let header_end = f.body.span.start;
+                    if header_end < end
+                        || header_end >= span.end
+                        || text.as_bytes().get(header_end) != Some(&b'{')
+                    {
+                        return None;
+                    }
+                    let ranges = |expressions: &[hir::ResolvedExpr]| {
+                        let mut previous = end;
+                        expressions
+                            .iter()
+                            .map(|expr| {
+                                let span = expr.span;
+                                if span.start < previous
+                                    || span.start >= span.end
+                                    || span.end > header_end
+                                {
+                                    return None;
+                                }
+                                text.get(span.start..span.end)?;
+                                previous = span.end;
+                                Some([span.start, span.end])
+                            })
+                            .collect::<Option<Vec<_>>>()
+                    };
+                    let header = json!({"doc":doc,"id":target,"header_end":header_end,
+                        "requires":ranges(&f.requires)?,"ensures":ranges(&f.ensures)?});
+                    if wide && counts[0] != 0 {
+                        remaining = remaining.checked_sub(1)?;
+                    }
+                    remaining -= super::bounded_json::serialized_len(&header, remaining, false)?;
+                    if !unchanged {
+                        headers.push(header);
+                    }
+                }
                 if span.start > start || span.end < end || text.get(span.start..span.end).is_none()
                 {
                     return None;
@@ -380,6 +432,9 @@ pub fn editor_snapshot_index(
     let mut out = json!({});
     for (key, rows) in KEYS.into_iter().zip(arrays) {
         out[key] = Value::Array(rows);
+    }
+    if contracts {
+        out["contracts"] = Value::Array(headers);
     }
     Some(out)
 }

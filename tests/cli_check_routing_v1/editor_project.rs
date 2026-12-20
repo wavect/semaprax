@@ -493,3 +493,106 @@ fn wide_preflight_uses_exact_paths_and_file_bounds_even_on_hits() {
     refused(wide(&root, Some(&req), rev), 2);
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn contracts_are_opt_in_and_track_exact_clause_ranges_on_both_transports() {
+    let root = overlay_project();
+    let path = root.join("src/core.spx");
+    let core = fs::read_to_string(&path).unwrap().replace(
+        "requires right != 0",
+        "requires right != 0\n    requires left != 7\n    ensures result == left / right",
+    );
+    fs::write(&path, &core).unwrap();
+    let plain = report(
+        cli(&root, &["semaprax.toml", "--editor-project", "--json"]),
+        0,
+    );
+    assert!(plain["projection"].get("contracts").is_none());
+    for wide in [false, true] {
+        let run = |session: bool, extra: &[&str], data: &str| {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_semaprax"));
+            cmd.current_dir(&root).args([
+                "check",
+                "semaprax.toml",
+                "--editor-project",
+                "--contracts",
+            ]);
+            if session {
+                cmd.arg("--session");
+            }
+            if wide {
+                cmd.arg("--wide");
+            }
+            let mut child = cmd
+                .args(extra)
+                .arg("--json")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(data.as_bytes())
+                .unwrap();
+            let out = child.wait_with_output().unwrap();
+            assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+            out.stdout
+        };
+        let raw = run(false, &[], "");
+        assert_eq!(raw, run(true, &[], "{\"op\":\"base\"}\n"));
+        let doc: Value = serde_json::from_slice(&raw).unwrap();
+        let projection = &doc["projection"];
+        let headers = projection["contracts"].as_array().unwrap();
+        assert_eq!(
+            headers.len(),
+            projection["functions"].as_array().unwrap().len()
+        );
+        for (i, h) in headers.iter().enumerate() {
+            let f = &projection["functions"][i];
+            assert_eq!(h["doc"], f["doc"]);
+            assert_eq!(h["id"], f["id"]);
+            let text = doc["sources"][h["doc"].as_u64().unwrap() as usize]["source"]
+                .as_str()
+                .unwrap();
+            assert_eq!(
+                text.as_bytes()[h["header_end"].as_u64().unwrap() as usize],
+                b'{'
+            );
+        }
+        let row = headers
+            .iter()
+            .find(|h| h["id"] == "calculator.divide")
+            .unwrap();
+        let expression =
+            |v: &Value| &core[v[0].as_u64().unwrap() as usize..v[1].as_u64().unwrap() as usize];
+        assert_eq!(expression(&row["requires"][0]), "right != 0");
+        assert_eq!(expression(&row["requires"][1]), "left != 7");
+        assert_eq!(expression(&row["ensures"][0]), "result == left / right");
+        let replacement = core.replace("left != 7", "left != 700");
+        let input = json!({"schema":if wide {"semaprax.project-overlay.v2"}else{"semaprax.project-overlay.v1"},
+            "base_revision":doc["base_revision"],"overlays":[{"path":"src/core.spx","source":replacement}]});
+        let line = format!("{input}\n");
+        let edited = run(false, &["--overlay"], &line);
+        assert_eq!(edited, run(true, &[], &line));
+        let next: Value = serde_json::from_slice(&edited).unwrap();
+        assert_ne!(next["projection"]["contracts"], projection["contracts"]);
+        assert_eq!(fs::read_to_string(&path).unwrap(), core);
+    }
+    refused(
+        cli(
+            &root,
+            &[
+                "semaprax.toml",
+                "--editor-project",
+                "--contracts",
+                "--contracts",
+                "--json",
+            ],
+        ),
+        2,
+    );
+    fs::remove_dir_all(root).unwrap();
+}

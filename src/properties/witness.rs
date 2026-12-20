@@ -1,5 +1,6 @@
 //! Replay and reduce a single checked postcondition failure. No target execution.
 use super::*;
+mod guided;
 mod targeted;
 use serde_json::{json, Value as Json};
 pub use targeted::{reduce_targeted, TargetedMode, TargetedOptions, WitnessRange};
@@ -236,6 +237,28 @@ pub fn reduce_counterexample(
     max_cases: usize,
     max_probes: usize,
 ) -> Result<String, Vec<Diagnostic>> {
+    run_witness(path, stable_id, seed, max_cases, max_probes, false)
+}
+
+/// Infer candidate domains from the checked function's own preconditions.
+pub fn reduce_guided(
+    path: &Path,
+    stable_id: &str,
+    seed: u64,
+    max_cases: usize,
+    max_probes: usize,
+) -> Result<String, Vec<Diagnostic>> {
+    run_witness(path, stable_id, seed, max_cases, max_probes, true)
+}
+
+fn run_witness(
+    path: &Path,
+    stable_id: &str,
+    seed: u64,
+    max_cases: usize,
+    max_probes: usize,
+    guided: bool,
+) -> Result<String, Vec<Diagnostic>> {
     let options =
         PropertyTestOptions::new(max_cases, 1, DEFAULT_MAX_BYTES, seed).map_err(|d| vec![d])?;
     if max_probes > MAX_PROBES {
@@ -260,12 +283,25 @@ pub fn reduce_counterexample(
     let revision = graph::revision(&program);
     let mut analyzer = Analyzer::new(&program);
     analyzer.strict_nested = true;
-    let observation = search(&mut analyzer, index, f, &options, max_probes);
-    let report = json!({"schema":"semaprax.property-witness.v1","authority":"none",
+    let (schema, details) = if guided {
+        (
+            "semaprax.property-guided.v1",
+            guided::search(&mut analyzer, index, f, &options, max_probes),
+        )
+    } else {
+        (
+            "semaprax.property-witness.v1",
+            json!({"observation":search(&mut analyzer,index,f,&options,max_probes)}),
+        )
+    };
+    let mut report = json!({"schema":schema,"authority":"none",
         "source_sha256":source_digest(snapshot.source()),"revision":revision,"stable_id":stable_id,
         "seed":seed.to_string(),"max_cases":max_cases,"max_probes":max_probes,
-        "steps":analyzer.steps,"observation":observation})
-    .to_string();
+        "steps":analyzer.steps});
+    for (field, value) in details.as_object().expect("witness fields") {
+        report[field.as_str()] = value.clone();
+    }
+    let report = report.to_string();
     patch::validate_source_unchanged(&canonical, path, &snapshot, &revision)?;
     if report.len() + 1 > DEFAULT_MAX_BYTES {
         return Err(vec![option_error(

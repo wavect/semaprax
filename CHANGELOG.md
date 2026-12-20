@@ -1,3 +1,10 @@
+## Contract coverage, project goals and editor navigation (2026-12-21)
+
+- [Generate guided inputs and replay failures](docs/PROPERTY-GUIDED-V1.md) through the installed compiler.
+- [Link goals to current contract obligations](docs/REQUIREMENT-TRACEABILITY-V1.md#project-goals) and report gaps in both directions.
+- [Inspect a provider's checked contract at its callers](docs/EDITOR-PROJECT-CONTRACTS.md).
+- [Reproduce the Intent comparison](docs/INTENT-REVIEW.md).
+
 ## Resident project navigation and checked rename (2026-12-21)
 
 - [Reuse authenticated editor snapshots](docs/EDITOR-PROJECT-SESSION-V1.md) and opt into [larger projects](docs/EDITOR-PROJECT-LSP.md).

@@ -14,20 +14,41 @@ class Launch(unittest.TestCase):
         args = ["--compiler", "/x", "--scratch=/a b"]
         self.assertEqual(
             server.options(["--prewarm", *args]),
-            ("/x", "/a b", True, None, False, False),
+            ("/x", "/a b", True, None, False, False, False),
         )
         manifest = str(Path(__file__).resolve())
         self.assertEqual(
             server.options([*args, "--project", manifest]),
-            ("/x", "/a b", False, manifest, False, False),
+            ("/x", "/a b", False, manifest, False, False, False),
         )
         self.assertEqual(
             server.options(
                 [*args, "--project", manifest, "--project-session", "--project-wide"]
             ),
-            ("/x", "/a b", False, manifest, True, True),
+            ("/x", "/a b", False, manifest, True, True, False),
+        )
+        self.assertEqual(
+            server.options(
+                [
+                    *args,
+                    "--project",
+                    manifest,
+                    "--project-contracts",
+                    "--project-wide",
+                    "--project-session",
+                ]
+            ),
+            ("/x", "/a b", False, manifest, True, True, True),
         )
         for bad in (
+            [*args, "--project-contracts"],
+            [
+                *args,
+                "--project",
+                manifest,
+                "--project-contracts",
+                "--project-contracts",
+            ],
             [*args, "--project-session"],
             [*args, "--project-wide"],
             [*args, "--project", manifest, "--project-session", "--project-session"],

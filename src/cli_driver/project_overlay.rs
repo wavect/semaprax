@@ -19,7 +19,7 @@ mod session;
 
 const LIMIT: usize = 1 << 20;
 const SCHEMA: &str = "semaprax.project-overlay-report.v1";
-const USAGE: &str = "expected semaprax check <semaprax.toml> (--overlay [--compare-cold] | --overlay-session [--compare-cold] [--brief] | --editor-project [--overlay | --if-revision <revision> | --wide [--overlay] [--if-revision <revision>] | --session [--wide]]) --json";
+const USAGE: &str = "expected semaprax check <semaprax.toml> (--overlay [--compare-cold] | --overlay-session [--compare-cold] [--brief] | --editor-project [--contracts] [--overlay | --if-revision <revision> | --wide [--overlay] [--if-revision <revision>] | --session [--wide]]) --json";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

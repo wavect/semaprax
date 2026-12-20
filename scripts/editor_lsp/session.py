@@ -54,7 +54,7 @@ LIST_METHODS = (
         "textDocument/codeAction",
     }
 )
-READ_METHODS = {"textDocument/definition", "textDocument/hover"}
+READ_METHODS = {"textDocument/definition", "textDocument/hover", "semaprax/contract"}
 RENAME_METHODS = {"textDocument/prepareRename", "textDocument/rename"}
 
 
@@ -100,13 +100,17 @@ def warning():
 
 
 class Server:
-    def __init__(self, worker, *, project=None, wide=False, resident=False):
+    def __init__(
+        self, worker, *, project=None, wide=False, resident=False, contracts=False
+    ):
         self.project_snapshot = None
         self.project = None
         if project is not None:
             from project import Project
 
-            self.project = Project(project, wide=wide, resident=resident)
+            self.project = Project(
+                project, wide=wide, resident=resident, contracts=contracts
+            )
 
         self.worker = worker
         self.docs = {}
@@ -155,6 +159,8 @@ class Server:
             signatureHelpProvider=dict(triggerCharacters=["(", ","]),
             completionProvider=dict(resolveProvider=False),
         )
+        if self.project and self.project.contracts:
+            assistance["experimental"] = {"semapraxContractProvider": True}
         if self.group:
             assistance["inlayHintProvider"] = True
         if "diagnostic" in text:
@@ -320,6 +326,10 @@ class Server:
                 return self.pull.answer(self, method, ident, obj(params))
             if method == "textDocument/inlayHint" and self.group is None:
                 return failure(ident, -32601, "Module group unavailable")
+            if method == "semaprax/contract" and (
+                self.project is None or not self.project.contracts
+            ):
+                return failure(ident, -32601, "Project contracts unavailable")
             if method == "workspace/symbol":
                 import relations
 
@@ -404,10 +414,15 @@ class Server:
                         response = reply(ident, result)
                         frame(response)
                         return response
-                if doc is None or (
-                    doc.project
-                    and (
-                        method in RENAME_METHODS or method == "textDocument/codeAction"
+                if (
+                    method == "semaprax/contract"
+                    or doc is None
+                    or (
+                        doc.project
+                        and (
+                            method in RENAME_METHODS
+                            or method == "textDocument/codeAction"
+                        )
                     )
                 ):
                     return reply(ident, empty)
@@ -530,8 +545,12 @@ class Server:
         return None
 
 
-def serve(worker, reader, writer, *, project=None, wide=False, resident=False):
-    server = Server(worker, project=project, wide=wide, resident=resident)
+def serve(
+    worker, reader, writer, *, project=None, wide=False, resident=False, contracts=False
+):
+    server = Server(
+        worker, project=project, wide=wide, resident=resident, contracts=contracts
+    )
     try:
         while True:
             message = read(reader, server.pull.pending if server.pull else None)

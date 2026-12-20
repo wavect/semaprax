@@ -61,6 +61,8 @@ Hover, document highlights and incoming and outgoing call hierarchy use
 the same checked sites. An incoming edge groups a caller's repeated
 calls and retains their ranges, including calls inside contracts.
 Request a new hierarchy item after edits, reopens or project changes.
+Append `--project-contracts` to [inspect provider signatures and exact
+contract clauses](EDITOR-PROJECT-CONTRACTS.md) at a call or import.
 
 ## Editing and rechecking
 

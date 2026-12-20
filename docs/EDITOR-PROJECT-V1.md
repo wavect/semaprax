@@ -1,5 +1,21 @@
 # Authenticated editor Project snapshots
 
+## Optional contract inventory
+
+Insert `--contracts` immediately after `--editor-project` for the
+[contract-aware editor](EDITOR-PROJECT-CONTRACTS.md). This option also
+works before `--wide` and `--session`. Keep the selected profile fixed
+when comparing revisions. A verified projection adds `contracts`, one
+row per `functions` entry in the same order. Each row repeats `doc` and
+`id`. The UTF-8 byte offset `header_end` points to the opening body brace.
+`requires` and `ensures` are ordered lists of half-open expression
+ranges `[start,end]` in the same member. Rows count against the existing
+index and message limits. An unchanged or rejected response retains its
+ordinary shape. A revision alone cannot turn a cached plain projection
+into a contract inventory.
+
+## Select a manifest
+
 An editor can discover a saved Project, including closed files, through the
 compiler. Supply a trusted `semaprax.toml` path explicitly. The command never
 scans a directory for source files or opens a path supplied in a buffer.

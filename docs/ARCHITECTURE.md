@@ -203,6 +203,13 @@ and a private frontend cache within an authenticated project snapshot.
 `project_rename.py` [plans versioned edits](EDITOR-PROJECT-RENAME.md)
 and compares the predicted identity and call spans with a separately
 checked candidate. Only the editor can apply an edit.
+With [contract navigation](EDITOR-PROJECT-CONTRACTS.md), the compiler
+attaches clause spans from the same checked functions to the editor
+index. `project_contracts.py` validates the provider, ranges and source
+boundaries before answering a hover or structured request. No solver
+runs on this route. The separate [project goal review](REQUIREMENT-TRACEABILITY-V1.md#project-goals)
+in `requirement_traceability/goals.rs` uses the held project's assurance
+inventory and exact revision to resolve each link.
 `src/cli/editor_buffer/outline.rs` binds the [declaration outline](EDITOR-CALL-SITES-V1.md)
 to verified source and exact identifier tokens. `scripts/editor_lsp/outline.py`
 validates that projection before `session.py` retains it on one live document

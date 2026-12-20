@@ -66,7 +66,7 @@ def roots_bytes(data):
     return roots
 
 
-def checked_graph(data, source, binary):
+def checked_graph(data, source, binary, *, allow_plain_place=False):
     require(len(data) <= review.MAX_GRAPH, "graph too large")
     graph = decode(data)
     require(
@@ -133,9 +133,20 @@ def checked_graph(data, source, binary):
             elif type(item) is dict:
                 kind = item.get("kind")
                 require(
-                    kind is None or kind in KINDS,
+                    kind is None
+                    or kind in KINDS
+                    or (allow_plain_place and kind == "place"),
                     "unsupported expression or statement kind",
                 )
+                if kind == "place":
+                    place = item.get("place")
+                    require(
+                        type(place) is dict
+                        and type(place.get("root")) is str
+                        and bool(place["root"])
+                        and place.get("projections") == [],
+                        "unsupported place expression",
+                    )
                 if kind == "call":
                     require(
                         type(item.get("callee")) is str

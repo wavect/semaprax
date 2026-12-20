@@ -77,3 +77,37 @@ integers must match the prompt vectors and the upstream native stdout in
 order. Three sequence lengths must also match. These 57 builds are an
 output comparison only. The separate latency experiment equalizes the
 number of programs and prints on the first ten scalar inputs.
+
+## Shared collection inputs
+
+Use a disposable checkout, the toolchain isolation above and absolute paths.
+Both commands here require the explicit Z3 library. Run them sequentially.
+The second command also needs the pinned tiktoken installation and cache.
+Generate the first receipt locally when the tool digests differ. Save the
+new result only after the first command succeeds.
+
+```sh
+python3 -I -B collection_pairs.py --compiler "$SPX" --kodo "$KODO" \
+  --kodoc "$KODOC" --runtime "$KODO_RUNTIME" --z3-library "$Z3_DYLIB" \
+  > pairs.tmp && mv pairs.tmp local-collection-pairs.json
+python3 -I -B matched_drivers.py --compiler "$SPX" --kodo "$KODO" \
+  --kodoc "$KODOC" --runtime "$KODO_RUNTIME" --z3-library "$Z3_DYLIB"
+python3 -I -B -m unittest discover -s . -p test_collection_pairs.py
+```
+
+[Paired execution](local-collection-pairs.json) replaces only the pinned
+Kōdo entrypoint, preserving all algorithms and contracts. Each Kōdo program
+prints results in case order, including sequence length before elements.
+SEMAPRAX builds one program per observed integer. The oracle checks all
+outputs. Binary search can select another occurrence of a duplicate only
+when the returned index actually names the target. SEMAPRAX must still
+return the first occurrence. Build failures, execution failures, unexpected
+output and incorrect results stop the comparison.
+
+[Matched source cost](local-matched.json) counts a separate program per
+input using the same single observation on each side. The SEMAPRAX source,
+successful status and stdout for this observation must match the preceding
+receipt. The Kōdo side executes fresh single-input programs. Sequence length
+is the only measured observation for sort and merge. The previous replay
+checks all elements. The digest links help detect accidental drift. Use
+trusted tools and generate both receipts locally for independent evidence.

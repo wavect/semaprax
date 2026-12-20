@@ -1,0 +1,1565 @@
+{
+  "commit": "a39961b478b0b7999ef19307e6844f2fc1f9c81a",
+  "schema": "semaprax.kodo-native-collections.v1",
+  "tasks": [
+    {
+      "case": "v011",
+      "fixture_sha256": "sha256:4696a1647914cd0e52d668f3ecfdb76826626b3b008702c6ace4b866434ed28f",
+      "kodo_program": {
+        "binary_sha256": "sha256:33c82c9925c585f087896a16f13ecf6ae7accd0cdea564553137551212e1519f",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:53cce194196793a3b2b778743e3712364cf59a764f879a027fc584122a8ac32a",
+        "stdout_sha256": "sha256:97bf5c8760d9ed49c8f6dd69597f6e1386df71f71fe71bf00c654540f3c826f3"
+      },
+      "solution_sha256": "sha256:5ebe7ace2f5d0c178872c53dafe486f189484d5bb7e41b0b1223a0ac9bb3fae1",
+      "task_sha256": "sha256:b0ff5ef407f74b01f126e6732b1a6844488f5e220e51ec4434cfcc3886d5336b",
+      "vectors": [
+        {
+          "expected": [
+            15
+          ],
+          "input": [
+            [
+              1,
+              2,
+              3,
+              4,
+              5
+            ]
+          ],
+          "kodo": [
+            15
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:1e5f61ce78be6e5c3c29712054899f5b97d8331d5c7a395804bb31f50b639a12",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:4696a1647914cd0e52d668f3ecfdb76826626b3b008702c6ace4b866434ed28f",
+              "stdout_sha256": "sha256:238903180cc104ec2c5d8b3f20c5bc61b389ec0a967df8cc208cdc7cd454174f"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            15
+          ]
+        },
+        {
+          "expected": [
+            60
+          ],
+          "input": [
+            [
+              10,
+              20,
+              30
+            ]
+          ],
+          "kodo": [
+            60
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:f887876f16356fd9506e02cd7cc8da78b28d31646f642cc107c101f483769042",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:98ff0da03f4c5e2e3437fdae51b3b9fdbacd40d0a0769207341db6a3e29f082f",
+              "stdout_sha256": "sha256:95cf32708a31caa478a0e9141103ac567d85e5186e697e7e0c81f75589999e31"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            60
+          ]
+        },
+        {
+          "expected": [
+            0
+          ],
+          "input": [
+            [
+              0
+            ]
+          ],
+          "kodo": [
+            0
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:27cdad4535b524e2d46f6e41b3140a073ce753ac69096932ac25a45801fe12df",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:16ca712d146540bda3a1ccc6bde4c2a16b3f00828ab88d625f13ed0eae9c2f14",
+              "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            0
+          ]
+        },
+        {
+          "expected": [
+            0
+          ],
+          "input": [
+            [
+              -3,
+              3
+            ]
+          ],
+          "kodo": [
+            0
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:331ec0bce6e1e081775eadb20e7f1fe1440f9c458ba9fca74b44090b08b3a43c",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:0bcf5a60fa84d87b841014d0c4707d2b1f47180e8949700d4f9e42937e79f854",
+              "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "case": "v012",
+      "fixture_sha256": "sha256:39d1063998c34c123402d181860414c076091c3ef147fc4845f6748edbc66a70",
+      "kodo_program": {
+        "binary_sha256": "sha256:4f46b80d246e106ec9e57dfaa0f292fa0d9a22177edc0eea2102e5b608235d80",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:f52c09511e44e2597c9328a7b79af5f6f7e3d4d8fb343fadf450c9e36f95158c",
+        "stdout_sha256": "sha256:24d3c2e6a063a3cc512c51c25629a4c48b69a718379c493e5a785bdc5fabff28"
+      },
+      "solution_sha256": "sha256:feccf1dce3eb22087ec91d84dafed7f01447d10cc679bef8f53d2b4373e304e6",
+      "task_sha256": "sha256:cb4d5898ce389f1a5bd8d4127c38dfedf1e44678277a0586a663e450a01c4977",
+      "vectors": [
+        {
+          "expected": [
+            1
+          ],
+          "input": [
+            [
+              5,
+              3,
+              8,
+              1,
+              9
+            ]
+          ],
+          "kodo": [
+            1
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:3a4d5685c7eb30b94e0802df3e976f4e7776c1914e78d1d7c180097e8870cd50",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:39d1063998c34c123402d181860414c076091c3ef147fc4845f6748edbc66a70",
+              "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            1
+          ]
+        },
+        {
+          "expected": [
+            7
+          ],
+          "input": [
+            [
+              42,
+              7,
+              13
+            ]
+          ],
+          "kodo": [
+            7
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:f4d4a610c4f3308408b8a65e980f208f4e08cbff02dfa7914c04a557df7be9f2",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:72289f311d4b2a6846be731ef9d97656aaa09095f605051576a52c4ec130bfd3",
+              "stdout_sha256": "sha256:10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            7
+          ]
+        },
+        {
+          "expected": [
+            -8
+          ],
+          "input": [
+            [
+              -8
+            ]
+          ],
+          "kodo": [
+            -8
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:bcbeabe0cb87c066771979d72832b0e63054fc258d91438db59d1528cac5dcb8",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:51cdb4a9f8461e969418a4f5ea8c9fe5d74c42f63d2c47bf42e4ede8c799284f",
+              "stdout_sha256": "sha256:09e8d43a32ca23eaf5331194b916831487c49c657d2f786a9dd98c2a7b0cd309"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            -8
+          ]
+        },
+        {
+          "expected": [
+            4
+          ],
+          "input": [
+            [
+              4,
+              4
+            ]
+          ],
+          "kodo": [
+            4
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:2def1e4b92fcfd2767fc41e88453977c3d9cd82a3c7e6868644f05dc9b8f4c18",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:582e0a5b49c775b5495fe467156fc77f57849a87f36cc98a0a6119616349652f",
+              "stdout_sha256": "sha256:7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "case": "v013",
+      "fixture_sha256": "sha256:b02d513d3987e1fc0865b48045229b40cecc8bd69d22f714eaece81f4140265f",
+      "kodo_program": {
+        "binary_sha256": "sha256:f47f8865f90c652a26b1248a7eda8eba9005722610caa0c083226075f3068be2",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:6dad0a10c76468472e99d6d06e96d8373531523e494f170447c2797d12f3ab24",
+        "stdout_sha256": "sha256:e3d60c420c68e06cd23aecd20ebf6ade94cedc7e38d39bf1b96a0bc637442c59"
+      },
+      "solution_sha256": "sha256:aeea1f78b24bbf6dcd20ea0a0dcceeab40ec91b130b8e30cb974c15755298427",
+      "task_sha256": "sha256:c1cec81c6b6bddacb979b29a30eff7a8b706a8a90ee34c04fa088dbe9190d284",
+      "vectors": [
+        {
+          "expected": [
+            9
+          ],
+          "input": [
+            [
+              5,
+              3,
+              8,
+              1,
+              9
+            ]
+          ],
+          "kodo": [
+            9
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:fd1886a505202c2acaec321a338744cd9a62507f9dfa3ba002e3753838d5890e",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:b02d513d3987e1fc0865b48045229b40cecc8bd69d22f714eaece81f4140265f",
+              "stdout_sha256": "sha256:2e6d31a5983a91251bfae5aefa1c0a19d8ba3cf601d0e8a706b4cfa9661a6b8a"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            9
+          ]
+        },
+        {
+          "expected": [
+            42
+          ],
+          "input": [
+            [
+              42,
+              7,
+              13
+            ]
+          ],
+          "kodo": [
+            42
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:1ff900969524fddc973caf6a8c3f4646bb0cfad279bbcd9825b2f8b864b50150",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:e78be1728a6075cebaa465d48572ad3ab89296c6a2e942d75750a98853f00f87",
+              "stdout_sha256": "sha256:084c799cd551dd1d8d5c5f9a5d593b2e931f5e36122ee5c793c1d08a19839cc0"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            42
+          ]
+        },
+        {
+          "expected": [
+            -8
+          ],
+          "input": [
+            [
+              -8
+            ]
+          ],
+          "kodo": [
+            -8
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:2f6c1157869f7667b00e4f7682aa9eaeafc0dc89652debd6a3f7bdebbaea750e",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:35bef3b3b3f2ec0dc7a26aacbe1877748bbcdbbe53fb3c75aa861e4f03219eb4",
+              "stdout_sha256": "sha256:09e8d43a32ca23eaf5331194b916831487c49c657d2f786a9dd98c2a7b0cd309"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            -8
+          ]
+        },
+        {
+          "expected": [
+            4
+          ],
+          "input": [
+            [
+              4,
+              4
+            ]
+          ],
+          "kodo": [
+            4
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:625ffe41549b97327fa493bd238c19358e6eba741e248c01a9fd9616cf152faf",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:a7a5fad7ac27636c076d2a692985b641ebf098b8419866da44652764cd389a5b",
+              "stdout_sha256": "sha256:7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "case": "v014",
+      "fixture_sha256": "sha256:7f26d3b9e8ad2d18f19dfdaa2d8ecf88d3521f0e42be884d24c6ca0b0b0cd16f",
+      "kodo_program": {
+        "binary_sha256": "sha256:1f9fce52ef285fb802aaf15f0733a341d0d8f36d562523e3a51324ee7788c191",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:e423c6f14a25178621e7e7fdc96ba45d782703fc00c8b2ccd2cdf54b01e50328",
+        "stdout_sha256": "sha256:45e7cdf3f5a5973b27aa8ae4b12cd51ec0d636d0822596e0c31a74bdc5a8a834"
+      },
+      "solution_sha256": "sha256:32c274d62f4fdfd2322405901a965f0942bb6af63823b1e2004dc039bcea9087",
+      "task_sha256": "sha256:67e3b88c24da7d6d7e8da821ecf0a3eefc43dc7eb96b00d3851b6d9cf008c710",
+      "vectors": [
+        {
+          "expected": [
+            1
+          ],
+          "input": [
+            [
+              3,
+              1,
+              4,
+              1,
+              5
+            ],
+            1
+          ],
+          "kodo": [
+            1
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:4efe5fa16607003cf2042359df1962b93fe6d241665c57e83e71cde5d26831a7",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:7f26d3b9e8ad2d18f19dfdaa2d8ecf88d3521f0e42be884d24c6ca0b0b0cd16f",
+              "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            1
+          ]
+        },
+        {
+          "expected": [
+            -1
+          ],
+          "input": [
+            [
+              1,
+              2,
+              3
+            ],
+            9
+          ],
+          "kodo": [
+            -1
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:fef2f32d8f976bea64273513c8d4ef9cfd25a72da177c3b817efa99cd418a23c",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:9a32c4ca1645c8b807b3ca12df957383b1aac9ca420144addfea446507608563",
+              "stdout_sha256": "sha256:ee3aa64bb94a50845d5024cd4bd20202a4567aed5cd5328c0d97e9920775fc28"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            -1
+          ]
+        },
+        {
+          "expected": [
+            -1
+          ],
+          "input": [
+            [],
+            2
+          ],
+          "kodo": [
+            -1
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:21fb27578922f78193ef1ab3335c815ced0ca5837b35f325c2f8ce2fad7ccab1",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:41bfacd3760af2e6d57596fabff13930b9cb4c0e06dc76184718595c7a286b47",
+              "stdout_sha256": "sha256:ee3aa64bb94a50845d5024cd4bd20202a4567aed5cd5328c0d97e9920775fc28"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            -1
+          ]
+        },
+        {
+          "expected": [
+            0
+          ],
+          "input": [
+            [
+              2,
+              2
+            ],
+            2
+          ],
+          "kodo": [
+            0
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:3b523c2b4255e42c83c084e97c18ae45073b7d940323bb9dceb31763590d1bdc",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:1999ddcc5ade0cd80963ad189c9ad818b8fdf2e93c3a185e4efb188b5e8d8005",
+              "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "case": "v015",
+      "fixture_sha256": "sha256:8c31753ab939b3c7afd61f78f30972f07b2501c59f938301b1f8b8599931bdb0",
+      "kodo_program": {
+        "binary_sha256": "sha256:923d55a4ab37b76be0410b2d955959c5cd4128675622ff3f7aeaa97f00851b27",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:04643f2de04b2fb7a882e1b921f68ee890953a6be3ad370b3c508a925cbf1a9a",
+        "stdout_sha256": "sha256:cad6d1d873042c78588080255a761051fb1e15340ddcd9d20121ca299d009b20"
+      },
+      "solution_sha256": "sha256:3a38a48b554f22ac64874c845c15171aebee27271b53953dd6e4f0db38707034",
+      "task_sha256": "sha256:4e797ec5a1ffa15a1e6e3403d9b0692936364e2348a875906ce7055898af94d2",
+      "vectors": [
+        {
+          "expected": [
+            3
+          ],
+          "input": [
+            [
+              -1,
+              2,
+              -3,
+              4,
+              5
+            ]
+          ],
+          "kodo": [
+            3
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:fed7f543f58152890273be62006b2479d438d05ec2c641f37b413af4a0ee8a88",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:8c31753ab939b3c7afd61f78f30972f07b2501c59f938301b1f8b8599931bdb0",
+              "stdout_sha256": "sha256:1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            3
+          ]
+        },
+        {
+          "expected": [
+            0
+          ],
+          "input": [
+            [
+              -1,
+              -2,
+              -3
+            ]
+          ],
+          "kodo": [
+            0
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:855df927b1c453c518535f8cc8544384508f87e3d3e0a035f52621938cda8377",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:b7490a3e623227449078b9e005bca081069a7d59cb9ed26457952c87b3db0984",
+              "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            0
+          ]
+        },
+        {
+          "expected": [
+            0
+          ],
+          "input": [
+            []
+          ],
+          "kodo": [
+            0
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:c4d04838727c7403a14fda7891be87265e0b00cdc202d481fd20519eafe8b021",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:107987d82b2e703accc450d6bb4bcfbd19808090a1a43e2f5e97eaa3cb8366fb",
+              "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            0
+          ]
+        },
+        {
+          "expected": [
+            1
+          ],
+          "input": [
+            [
+              0,
+              1
+            ]
+          ],
+          "kodo": [
+            1
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:1d8453d9a34947a547dfc5edf643e60895feb01dcda2083c65c0825cb653a2e8",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:c0e57d12c0a42c0505547f891910bb36a986c29a61c78d1d441fa39a733bde8d",
+              "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "case": "v016",
+      "fixture_sha256": "sha256:e80a0f00ae8370bcfb8da870af4984ac89d81c492d00433540ea3750a2f92a88",
+      "kodo_program": {
+        "binary_sha256": "sha256:fbf30e6ffd5a50d2eb5b14e21de926320eb82609911d6aef5ddbcd94fa5f561a",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:ce45d67e53db33c41c885d8fbed1f8db0417b7f241f2948f84387e80afafb8be",
+        "stdout_sha256": "sha256:9db153f7b7f4e25528c60584ee25ebaaa99ebf9be5acd287573a122c615cc5e5"
+      },
+      "solution_sha256": "sha256:2c6263d6e3c1fb4525000dfc7b8a27ddd064c74e2b5e70172bd7a7444cb3d285",
+      "task_sha256": "sha256:203b9cf9eaa12ec4a359db86330a2394d9196cce408d5218df2b8e55454d28d8",
+      "vectors": [
+        {
+          "expected": [
+            5
+          ],
+          "input": [
+            5,
+            3
+          ],
+          "kodo": [
+            5
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:ffaf3cf64243456c0f7ac0a5d8d7745b75a0b992efc3c8d4a0505f2a0d96d1b5",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:e80a0f00ae8370bcfb8da870af4984ac89d81c492d00433540ea3750a2f92a88",
+              "stdout_sha256": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            5
+          ]
+        },
+        {
+          "expected": [
+            10
+          ],
+          "input": [
+            5,
+            10
+          ],
+          "kodo": [
+            10
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:a882e017556e1dc21cdd96f505ada399fcd3fcb471ff17a6db6feda1b5bde9a8",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:842c7c281b4b690733e4550441497ba8c717e3af2b9007983e71d3ac4dc06c59",
+              "stdout_sha256": "sha256:917df3320d778ddbaa5c5c7742bc4046bf803c36ed2b050f30844ed206783469"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            10
+          ]
+        },
+        {
+          "expected": [
+            0
+          ],
+          "input": [
+            0,
+            0
+          ],
+          "kodo": [
+            0
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:98e69736d876bf73052a2d904953829ef34de37e690e5fa4be9d0762ea4354c4",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:34dfb1af7f1f81aa932cbe9d267087eb901db8586a695efb6f81fc48f824f7e6",
+              "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            0
+          ]
+        },
+        {
+          "expected": [
+            -4
+          ],
+          "input": [
+            -9,
+            -4
+          ],
+          "kodo": [
+            -4
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:f1255e6472f8b8ce7a2e99599f52ddd6112c9d43f5b2ea356c9b1a64406eee77",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:9799468af3a041f1c8bd26ac94552a10295aa57c45fe9c254717532203c18362",
+              "stdout_sha256": "sha256:8fbfec21acf8f74313698199401f9eb352920bd889b4865b272e657167808aa0"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            -4
+          ]
+        }
+      ]
+    },
+    {
+      "case": "v017",
+      "fixture_sha256": "sha256:365ee66446b6400373ffd45ef7e987ffbf842976ba8cb0f14bf3c653bacd050b",
+      "kodo_program": {
+        "binary_sha256": "sha256:3a9f30751f595dede5f1701788e8ca31d9ba237597340f6982dee7bba6cccc76",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:568a2a91410748c1600fd1b6dca8a3b51c27d2be15cc17570e26f0b81aab1ebd",
+        "stdout_sha256": "sha256:01fd0a06ecc96550abd3310d679006e03bf68506bdddc66b909fa96c0b9cd600"
+      },
+      "solution_sha256": "sha256:0648a494fb015f1c2d52137d3e56555aa5f7baa127137030ff38f5c85166722f",
+      "task_sha256": "sha256:f209b89fa95737b95f357be3ac0a1d60f2c043bb3dffefbde6072895d5f528d4",
+      "vectors": [
+        {
+          "expected": [
+            10
+          ],
+          "input": [
+            [
+              10,
+              20,
+              30,
+              40
+            ],
+            0
+          ],
+          "kodo": [
+            10
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:95b6e2de950d66554f08931da8cdd19aec739cc8edca6db6fa79f8c62d76b6f9",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:365ee66446b6400373ffd45ef7e987ffbf842976ba8cb0f14bf3c653bacd050b",
+              "stdout_sha256": "sha256:917df3320d778ddbaa5c5c7742bc4046bf803c36ed2b050f30844ed206783469"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            10
+          ]
+        },
+        {
+          "expected": [
+            40
+          ],
+          "input": [
+            [
+              10,
+              20,
+              30,
+              40
+            ],
+            3
+          ],
+          "kodo": [
+            40
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:f99a55cb8256a3ab7a1a1fe318dd79f22a4a94fce27cfe189f0e17d90c7fdccc",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:0e7e6072a942fcf295d9a3d63a34e3e7a248767e11d81604b1b2abfd885498e2",
+              "stdout_sha256": "sha256:673650f936cb3b0a2f93ce09d81be10748b1b203c19e8176b4eefc1964a0cf3a"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            40
+          ]
+        },
+        {
+          "expected": [
+            -5
+          ],
+          "input": [
+            [
+              -5
+            ],
+            0
+          ],
+          "kodo": [
+            -5
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:67913d89ccac58bdfbdee48aaa8d919ab9dc5766f4461a66b3ab0965a7d6135b",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:640649114242482f91874c350f875641e6547e926733bd5904d23c4fae6104a6",
+              "stdout_sha256": "sha256:0b2f06dddfa807ee574a78468d3a05904873b97f44377eb93481e091c257b800"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            -5
+          ]
+        }
+      ]
+    },
+    {
+      "case": "v018",
+      "fixture_sha256": "sha256:215937961cbab0458e5b8ae6ecbeae1a197807b91e5cd63619b4eabb3bc002c9",
+      "kodo_program": {
+        "binary_sha256": "sha256:883fa5b1dba4334540ae1c1c4587284a6baec76525493d9d431ae6c7251c1b74",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:fed70e401f6ed65d4a51a9f3c561f746645b46ebb8b35620cd09fcd6ffb72580",
+        "stdout_sha256": "sha256:8a972254528426a53bea70e70804cbbb29a43a5664e88c49c6164b35d3351d4d"
+      },
+      "solution_sha256": "sha256:e04f5a4e21f8bee0770227fcde2925f43d5c2c502c1b1938f76317ef393cea43",
+      "task_sha256": "sha256:b6237da1327e275180bf30dbc47eb805125d6ff4383f73a2264f904c6cf0e8e9",
+      "vectors": [
+        {
+          "expected": [
+            2
+          ],
+          "input": [
+            [
+              1,
+              3,
+              5,
+              7,
+              9
+            ],
+            5
+          ],
+          "kodo": [
+            2
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:0c9b6e2fe56d43eabf8331feb5ca348d5a9a3ed3c12832490aad1f80e0a5104e",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:215937961cbab0458e5b8ae6ecbeae1a197807b91e5cd63619b4eabb3bc002c9",
+              "stdout_sha256": "sha256:53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            2
+          ]
+        },
+        {
+          "expected": [
+            -1
+          ],
+          "input": [
+            [
+              1,
+              3,
+              5,
+              7,
+              9
+            ],
+            4
+          ],
+          "kodo": [
+            -1
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:3921cb1ec511d3bd2ef301c8e8519956c0c22973de441452225ca6d6e0826481",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:25a63a2694024c68cbcdea0e72016995cf7fc895bd94c61b5f7ea591f3dabbd5",
+              "stdout_sha256": "sha256:ee3aa64bb94a50845d5024cd4bd20202a4567aed5cd5328c0d97e9920775fc28"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            -1
+          ]
+        },
+        {
+          "expected": [
+            -1
+          ],
+          "input": [
+            [],
+            4
+          ],
+          "kodo": [
+            -1
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:3d2e83bcc997e4ed2603d47d1bd90bee7cfe0019fb6b7c80e89c30ecfb13e8c9",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:4c6a069000b4664239374d76e476e7885f7165489c0a5ee3947649d43b49d581",
+              "stdout_sha256": "sha256:ee3aa64bb94a50845d5024cd4bd20202a4567aed5cd5328c0d97e9920775fc28"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            -1
+          ]
+        },
+        {
+          "expected": [
+            0
+          ],
+          "input": [
+            [
+              1,
+              1,
+              1
+            ],
+            1
+          ],
+          "kodo": [
+            1
+          ],
+          "outcome": "other_matching_duplicate",
+          "programs": [
+            {
+              "binary_sha256": "sha256:0ca305abd0624f3d6afb48b570de2fbe7e5ff79553127e56e7a2664ec738c0ad",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:1213d2671f9033a7fb001dc3c6a1d9f666a796114efa0bc34cbda46dd55c8116",
+              "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "case": "v019",
+      "fixture_sha256": "sha256:cccaf6fee0787e4d955083d46d2cb27809b8e0a51a4f116c5a4011188d289d98",
+      "kodo_program": {
+        "binary_sha256": "sha256:08abc8dbbd93e3146576a969ccef4f24efcab937704fdced250c2e0d91155ea9",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:273f991b388e75026e96e6365fe146ae99ece35691368a559a1cb10a1a583994",
+        "stdout_sha256": "sha256:a0e0312db180a16d3ca78fa4ae4dda9f2e624e7b77eeef4e9ac34bf19dd7fd0d"
+      },
+      "solution_sha256": "sha256:9f9d58a04363875efb661742f1d990c35ccafda9d4f53772d6d8bfe9a2c8d6ee",
+      "task_sha256": "sha256:e5a7c5b8c751ce55e7e43d6c18d6b0d0d08a29718a07da937366026c01bfd2be",
+      "vectors": [
+        {
+          "expected": [
+            5,
+            1,
+            3,
+            5,
+            8,
+            9
+          ],
+          "input": [
+            [
+              5,
+              3,
+              8,
+              1,
+              9
+            ]
+          ],
+          "kodo": [
+            5,
+            1,
+            3,
+            5,
+            8,
+            9
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:2da6405bbd61fc45588cadfca8a799961378a0174523a1fb7097ad11c461fc50",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:bdc535919ca3a9acff1ebc02a5db4c47c63ac33a8695e98b625da6ff1021e000",
+              "stdout_sha256": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06"
+            },
+            {
+              "binary_sha256": "sha256:e2ccc3e869b29518b2285264c4b1c8972d3ad6db58c6555247610005754fd604",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:cccaf6fee0787e4d955083d46d2cb27809b8e0a51a4f116c5a4011188d289d98",
+              "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+            },
+            {
+              "binary_sha256": "sha256:b37be989255b187fc77e54f6868564d9a18f978cd15e253224d0bcce341a0afa",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:e00198e784cea47edec5582beaa26839d013534b7d405257e210adda98227cdf",
+              "stdout_sha256": "sha256:1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2"
+            },
+            {
+              "binary_sha256": "sha256:c24a23d912b1c11707dd0e7bc26057cae4709c57ac49818a48549ae9f7b500f6",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:76ca5a7b37863314f1959fd55f979a4d44c21166881c9ae592fea01536442b2a",
+              "stdout_sha256": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06"
+            },
+            {
+              "binary_sha256": "sha256:b795f70ff02c9aff73b33735d67022b9bc8c5419175423e72801f1d30aa374d2",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:49979c57995876d1470512b026dbc334c4e0ecfbd2677ce4d396e549fe273f61",
+              "stdout_sha256": "sha256:aa67a169b0bba217aa0aa88a65346920c84c42447c36ba5f7ea65f422c1fe5d8"
+            },
+            {
+              "binary_sha256": "sha256:47c8f41f81b3cbd0b62c681cebc77f4c0055f10dd3264caf4d9f04de74dd5ede",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:5de0c236a1cc20e8b0c110d0d6222e6aa2c40dba816f3dfda6496d29a58f234b",
+              "stdout_sha256": "sha256:2e6d31a5983a91251bfae5aefa1c0a19d8ba3cf601d0e8a706b4cfa9661a6b8a"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            5,
+            1,
+            3,
+            5,
+            8,
+            9
+          ]
+        },
+        {
+          "expected": [
+            2,
+            1,
+            2
+          ],
+          "input": [
+            [
+              2,
+              1
+            ]
+          ],
+          "kodo": [
+            2,
+            1,
+            2
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:3b05fa20fe238446f659b609e612de0b7d6cf30dcec289542050697d341c068e",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:a557097ec9cd0d967e7a32b6385deb71e3431ec77c0a18ac42593ffbf4fcee2a",
+              "stdout_sha256": "sha256:53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+            },
+            {
+              "binary_sha256": "sha256:82994ff01beef203377708c5b4d6f12c556c7b0f9adf6e91bab8e8ff3e6aba94",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:983f5ddd09b116e866bb1ac435cb96fdb511d0d1ad837f514b1206ffb73c910f",
+              "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+            },
+            {
+              "binary_sha256": "sha256:bcee5e2ec996c6d5a755d80a384699ec0b90c4101da945a52c0bab9f242aff3b",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:022fd5ceb1aa1b12d1d6efc3bb5f79891fc0868e50bd376fb113d7535c28b437",
+              "stdout_sha256": "sha256:53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            2,
+            1,
+            2
+          ]
+        },
+        {
+          "expected": [
+            0
+          ],
+          "input": [
+            []
+          ],
+          "kodo": [
+            0
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:2e7bed20c7108817bc021ea1afad7cf7f6873830adef46f4d9e879e3f3fa1a94",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:06cf3b6f456785d1fd8ece5761d96d8f446f93a08744073df9249691b7a41ad1",
+              "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            0
+          ]
+        },
+        {
+          "expected": [
+            3,
+            -1,
+            3,
+            3
+          ],
+          "input": [
+            [
+              3,
+              -1,
+              3
+            ]
+          ],
+          "kodo": [
+            3,
+            -1,
+            3,
+            3
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:ccdb56accd0a313b0a281812d6d8a8bca3491768ce98cd6dc8b8fc29149fdb53",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:c55516b933d0a33fde531741b868e40a0d4a87550c4ce008c873925c4264e226",
+              "stdout_sha256": "sha256:1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2"
+            },
+            {
+              "binary_sha256": "sha256:31a0297f23dc4174bcb8ca5357568e703ff2b3469fc8b23bede922c8fa0e016c",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:aac8969bd97ca7610a2a0e4c46dda97d2d21eb441e7a2d9b556c206e23c19181",
+              "stdout_sha256": "sha256:ee3aa64bb94a50845d5024cd4bd20202a4567aed5cd5328c0d97e9920775fc28"
+            },
+            {
+              "binary_sha256": "sha256:7a2ee4e0bcb852979623d12ac28b256f04f58e99511f2bdf18f36d987fee22c5",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:cea8590d10e03fce6f519c5580f28580142cd22f0bd36d449d1d4a3a0d07d92f",
+              "stdout_sha256": "sha256:1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2"
+            },
+            {
+              "binary_sha256": "sha256:f80c722cdb2a7b7114bf5fd6d8d27af7e9563fa8fede1cf2e5611b1618abfbea",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:a6fcc36a6e5be9cf05bd19565e6e1b4acc27c1677c37e10f66e3308049e1d969",
+              "stdout_sha256": "sha256:1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            3,
+            -1,
+            3,
+            3
+          ]
+        },
+        {
+          "expected": [
+            1,
+            7
+          ],
+          "input": [
+            [
+              7
+            ]
+          ],
+          "kodo": [
+            1,
+            7
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:5bf0350fc84e1d73357b28ecfde413a8e680ec5ef77458016bc5cb990b4c6f61",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:dea73fd054bf0c17285c5e9e2d4047c9ec8cf401a2c9896ddc3ed27ce6006439",
+              "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+            },
+            {
+              "binary_sha256": "sha256:5718e03456e26643315a64ea32a8014524e806160a3b72027fdc61d390277302",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:9982f59a15388af3d37f16b7a7bc0e8372df6ed5540afbf9ee67aba0dad88828",
+              "stdout_sha256": "sha256:10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            1,
+            7
+          ]
+        }
+      ]
+    },
+    {
+      "case": "v020",
+      "fixture_sha256": "sha256:b20f5a42b6cf1b0e1af2362dd0a767d09c635607509af563a442a6638491b6ac",
+      "kodo_program": {
+        "binary_sha256": "sha256:308bd296be6c8f23136b5a805ffc84c5bb93d6824b8917613d1dfd170c411a5c",
+        "build_status": 0,
+        "run_status": 0,
+        "source_sha256": "sha256:b40c86c77e1b874aea8107dbb40d39ff92118a555a84e9befef880791bb50b9d",
+        "stdout_sha256": "sha256:661a08ce14552d4ea7f6474655c1cfa1576d9e70b257a2eb897e1fa4722f83c8"
+      },
+      "solution_sha256": "sha256:739d869269f9c75f77ac1dd9453ef29feebcbeaee49774da6af6282cf3ac6087",
+      "task_sha256": "sha256:fd1062773405d90d18142ff61cd0f546ee651d914789cad6d26ec79659167d68",
+      "vectors": [
+        {
+          "expected": [
+            6,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "input": [
+            [
+              1,
+              3,
+              5
+            ],
+            [
+              2,
+              4,
+              6
+            ]
+          ],
+          "kodo": [
+            6,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:b0c05417fa90f7a5ead76e281f2cc8627bb049c2df753b4d90db36906e03a3db",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:505dfeadaba404187a990c2dc06ca192303018e6e7715c062e0f624dd599c3a4",
+              "stdout_sha256": "sha256:06e9d52c1720fca412803e3b07c4b228ff113e303f4c7ab94665319d832bbfb7"
+            },
+            {
+              "binary_sha256": "sha256:d3d6b89610149b940944c8e71ef3823ac7b25548f2a7cccd14146a45f5b76561",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:b20f5a42b6cf1b0e1af2362dd0a767d09c635607509af563a442a6638491b6ac",
+              "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+            },
+            {
+              "binary_sha256": "sha256:8fe1edee3ab688425ffe396132fe0eaf498ce92e87d4d0de6f343629e6518a1b",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:e81012c9e4b43111d1508476b760497839c05af777569e1922e7c78485d86ab9",
+              "stdout_sha256": "sha256:53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+            },
+            {
+              "binary_sha256": "sha256:f4bd5792aa41c40f0db37a16ddafa48dea6bdceb3979b8c367d9b43a0222d706",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:6b04d2369dfc651c378c87210e62319e1a2288be981569b9fd8c1ab81af09c86",
+              "stdout_sha256": "sha256:1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2"
+            },
+            {
+              "binary_sha256": "sha256:5bb802b6775db0c18c5c098324471f1da2a5eae178bec8a933d920e21df89255",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:1325ee05a4a469b0c72bde2a2a5920166b350581e610f5b6199b1fa08e2addeb",
+              "stdout_sha256": "sha256:7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d"
+            },
+            {
+              "binary_sha256": "sha256:209ac19127631398963f438bc5590e23434444af89e308793fb626e75a52169f",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:7b485ea83b0e26854fa0d93806062a805d75128752c9adddf0ca55b95e9df250",
+              "stdout_sha256": "sha256:f0b5c2c2211c8d67ed15e75e656c7862d086e9245420892a7de62cd9ec582a06"
+            },
+            {
+              "binary_sha256": "sha256:109003e15ee7b6e836d4ad28d5b628caeb02cf41de4629428ce10f3540e3c8fa",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:4355ae2e88b42cf32125b7bc001978f1adab289ee11bf84d0f4fdf6a49667dc3",
+              "stdout_sha256": "sha256:06e9d52c1720fca412803e3b07c4b228ff113e303f4c7ab94665319d832bbfb7"
+            }
+          ],
+          "prompt": true,
+          "semaprax": [
+            6,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ]
+        },
+        {
+          "expected": [
+            0
+          ],
+          "input": [
+            [],
+            []
+          ],
+          "kodo": [
+            0
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:023d0af0f3f682ea9fe0d4543ca6ab234cfb4f03bad2b13e10124b75c95507e9",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:3a5d51d771590d3afa72873e501edd2d719c86b1143b8a2323ee777357dd9eea",
+              "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            0
+          ]
+        },
+        {
+          "expected": [
+            4,
+            -2,
+            -2,
+            0,
+            1
+          ],
+          "input": [
+            [
+              -2,
+              1
+            ],
+            [
+              -2,
+              0
+            ]
+          ],
+          "kodo": [
+            4,
+            -2,
+            -2,
+            0,
+            1
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:c0791b6ae28ef3edd050c45e7439c06e5a2517050629eb475a7a6518375aa812",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:82fe812fbd52ac7e5ea8b2bb73521ac7c23157ba8b0658e589d8dc34a3d5dc00",
+              "stdout_sha256": "sha256:7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d"
+            },
+            {
+              "binary_sha256": "sha256:e93f6894d98849f8a677822f837cb09159db4ced59d9c752f7507f4e86c4eea0",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:a82542854fed5d797699ca59b651eb5b39d3e811fd90f44e12cbd5d20a44d6ea",
+              "stdout_sha256": "sha256:4b883e04ed1a2af32c21811a12f2ccc766a1d73040b533ae4bcdfad8aca74293"
+            },
+            {
+              "binary_sha256": "sha256:c6ef1e858de2111c45428a79a7b246e5f226bdd1645cc5dd501218e9180e982e",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:a5f026c3997b106a62ae8c6c678cc9b9768e471573d155f27473502816ffba92",
+              "stdout_sha256": "sha256:4b883e04ed1a2af32c21811a12f2ccc766a1d73040b533ae4bcdfad8aca74293"
+            },
+            {
+              "binary_sha256": "sha256:de22f8a0c0c853626dfce1c495a0435d22b778e5d3111a4d02a73d5b897d930a",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:a11a55737567db13f3b0d1499021a889c8122aa4bceab5c4a49b7e5f3ddb22ad",
+              "stdout_sha256": "sha256:9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+            },
+            {
+              "binary_sha256": "sha256:69c032258a163c4d76e95e70b6b44c90eabefc8b86e99be73c5610d9c5cfbff1",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:cdfe84aa0de3dbaa34626b8fae649f5ed4c9494c4fd48283111e43e494564830",
+              "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            4,
+            -2,
+            -2,
+            0,
+            1
+          ]
+        },
+        {
+          "expected": [
+            4,
+            1,
+            2,
+            4,
+            8
+          ],
+          "input": [
+            [
+              1,
+              4,
+              8
+            ],
+            [
+              2
+            ]
+          ],
+          "kodo": [
+            4,
+            1,
+            2,
+            4,
+            8
+          ],
+          "outcome": "equal",
+          "programs": [
+            {
+              "binary_sha256": "sha256:85d36ec0799046836ebcc20f1d956f50cf5c2c3371fcb0c31d8383451f849193",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:48fde90fb6d00093fa11abfd45cf2e3df382ae77fff5d6f4bc5fdbd398c993eb",
+              "stdout_sha256": "sha256:7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d"
+            },
+            {
+              "binary_sha256": "sha256:9208c95b562b2f2a7aa5c8b7655e01ee15a88504849ed51f65e0bd11e6dd0ffa",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:41b3b0f2efd1ea281609f3b574042fbdb4b73c01c386753ffc712e7597670187",
+              "stdout_sha256": "sha256:4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+            },
+            {
+              "binary_sha256": "sha256:8dd8797dd05763d3a3c2a54ce02e4b527dd66e1bec4a0b6223297d5377e73c91",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:6f7279067c6d75457d2d2472880df8291401f98d1e7d687f248c45c5b3b9ae62",
+              "stdout_sha256": "sha256:53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+            },
+            {
+              "binary_sha256": "sha256:e89d84654c3d549fad5881d3fb2a8dd2e7ef80293e39df6f5c582287a777be6c",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:681c35b829d65364dd3515c825783b5bd6f91979c0ef00b6376cf420933b6252",
+              "stdout_sha256": "sha256:7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d"
+            },
+            {
+              "binary_sha256": "sha256:8825c00b5836f51a1a53bd6f5578edef60e5cea4ef86805c24ed43a8713aad08",
+              "build_status": 0,
+              "run_status": 0,
+              "source_sha256": "sha256:79e786ed29508d55171adf15bccf06bc244807ed307b5531203b790c1e913eff",
+              "stdout_sha256": "sha256:aa67a169b0bba217aa0aa88a65346920c84c42447c36ba5f7ea65f422c1fe5d8"
+            }
+          ],
+          "prompt": false,
+          "semaprax": [
+            4,
+            1,
+            2,
+            4,
+            8
+          ]
+        }
+      ]
+    }
+  ],
+  "tools": {
+    "compiler": "sha256:01a9e08c4298e0eeb3f6d5b2d7d2e78ae02709f600c310d133645fc05c07ab54",
+    "kodoc": "sha256:84aec7773f740908b903bdb26fea6131569d09ebc721d16cce85f6dbe4f0ea4b",
+    "runtime": "sha256:889aac0cf9a9949e8073524b61820799216c0ac43a604c89d0a8ef9f7baaeff6",
+    "z3_library": "sha256:80b90ad4090016b67ada7d64039ea0b76b8f5a6f2747ea0ca96f9a6709841b58"
+  }
+}

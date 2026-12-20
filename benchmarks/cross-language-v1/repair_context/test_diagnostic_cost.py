@@ -195,5 +195,67 @@ class Runs(unittest.TestCase):
             read(page)
 
 
+class ArchivedRuns(unittest.TestCase):
+    def setUp(self):
+        from pathlib import Path
+        from common import PINNED_TOKENIZERS, strict_json
+
+        self.archive = strict_json(
+            Path(__file__).with_name("diagnostic-run-cost.json").read_bytes(), "archive"
+        )
+        self.byte_result = deepcopy(self.archive)
+        self.byte_result["tokenizers"] = {}
+        for case in self.byte_result["cases"]:
+            for key in ("json", "page128", "page4", "complete", "selected"):
+                if key in case:
+                    for token in PINNED_TOKENIZERS:
+                        case[key].pop(token)
+
+    def test_archived_bytes_and_full_counts(self):
+        from diagnostic_runs import compare_archive
+
+        self.assertTrue(compare_archive(self.byte_result, self.archive, True))
+        self.assertTrue(compare_archive(self.archive, self.archive))
+        with self.assertRaises(CheckedFailure):
+            compare_archive(self.byte_result, self.archive)
+
+    def test_refuses_missing_stale_or_altered_records(self):
+        from diagnostic_runs import compare_archive
+
+        mutations = []
+        for index, key, value in [
+            (0, "source", "sha256:" + "0" * 64),
+            (1, "diagnostics", 123),
+            (1, "diagnostics", True),
+            (2, "runs", 999),
+            (3, "grouped", 999),
+            (4, "selection_count", 999),
+        ]:
+            altered = deepcopy(self.byte_result)
+            altered["cases"][index][key] = value
+            mutations.append(altered)
+        for field, value in [
+            ("wire", "sha256:" + "0" * 64),
+            ("calls", 0),
+            ("bytes", True),
+        ]:
+            altered = deepcopy(self.byte_result)
+            altered["cases"][5]["complete"][field] = value
+            mutations.append(altered)
+        altered = deepcopy(self.byte_result)
+        altered["cases"].pop()
+        mutations.append(altered)
+        altered = deepcopy(self.byte_result)
+        altered["cases"][7]["selected"]["extra"] = 1
+        mutations.append(altered)
+        for result in mutations:
+            with self.subTest(result=result), self.assertRaises(CheckedFailure):
+                compare_archive(result, self.archive, True)
+        altered = deepcopy(self.archive)
+        altered["cases"][0]["json"]["o200k_base"] += 1
+        with self.assertRaises(CheckedFailure):
+            compare_archive(altered, self.archive)
+
+
 if __name__ == "__main__":
     unittest.main()

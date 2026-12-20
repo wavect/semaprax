@@ -50,15 +50,18 @@ def cost(pages, counter):
         "calls": len(pages),
         "bytes": sum(map(len, pages)),
         "wire": sha256(b"".join(pages)),
-        **{
-            name: sum(counter.count(page, name) for page in pages)
-            for name in PINNED_TOKENIZERS
-        },
+        **(
+            {
+                name: sum(counter.count(page, name) for page in pages)
+                for name in PINNED_TOKENIZERS
+            }
+            if counter is not None
+            else {}
+        ),
     }
 
 
-def measure(argv, root):
-    counter = TokenCounter()
+def measure(argv, root, counter=None):
     data = []
     for name, (source, expected) in fixtures().items():
         path = root / FILE
@@ -118,10 +121,51 @@ def measure(argv, root):
     return data
 
 
+def compare_archive(result, archived, verify_bytes=False):
+    """Check every case and byte receipt, retaining token checks in normal mode."""
+    require(type(result) is dict and type(archived) is dict)
+    require(
+        result.get("schema")
+        == archived.get("schema")
+        == "semaprax.diagnostic-run-cost.v1"
+    )
+    require(archived.get("tokenizers") == PINNED_TOKENIZERS)
+    require(result.get("tokenizers") == ({} if verify_bytes else PINNED_TOKENIZERS))
+    current, old = result.get("cases"), archived.get("cases")
+    expected = fixtures()
+    require(
+        type(current) is list
+        and type(old) is list
+        and len(current) == len(old) == len(expected)
+    )
+    for (name, (source, count)), live, historical in zip(
+        expected.items(), current, old, strict=True
+    ):
+        require(type(live) is dict and type(historical) is dict)
+        require(live.get("case") == name and live.get("source") == sha256(source))
+        require(type(live.get("diagnostics")) is int and live["diagnostics"] == count)
+        # Compare the entire canonical record, removing only the two tokenizer
+        # fields per cost in offline mode. JSON comparison distinguishes 1/true.
+        receipt = historical.copy()
+        for key in ("json", "page128", "complete", "selected") + (
+            ("page4",) if count <= 65 else ()
+        ):
+            require(type(receipt.get(key)) is dict)
+            cost = receipt[key].copy()
+            for tokenizer in PINNED_TOKENIZERS:
+                require(type(cost.get(tokenizer)) is int and cost[tokenizer] >= 0)
+                if verify_bytes:
+                    del cost[tokenizer]
+            receipt[key] = cost
+        require(dumps(live) == dumps(receipt))
+    return True
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--semaprax", type=Path, required=True)
     parser.add_argument("--compare", type=Path)
+    parser.add_argument("--verify-bytes", action="store_true")
     args = parser.parse_args()
     cmd = compiler_argv(args.semaprax)
     with tempfile.TemporaryDirectory() as work:
@@ -129,11 +173,10 @@ if __name__ == "__main__":
         result = {
             "schema": "semaprax.diagnostic-run-cost.v1",
             "compiler": compiler_identity(cmd, root, 30),
-            "tokenizers": PINNED_TOKENIZERS,
-            "cases": measure(cmd, root),
+            "tokenizers": {} if args.verify_bytes else PINNED_TOKENIZERS,
+            "cases": measure(cmd, root, None if args.verify_bytes else TokenCounter()),
         }
         if args.compare:
             archived = strict_json(args.compare.read_bytes(), "historical run")
-            for key in ("schema", "tokenizers", "cases"):
-                require(dumps(result[key]) == dumps(archived[key]))
+            compare_archive(result, archived, args.verify_bytes)
         print(dumps(result).decode(), end="")

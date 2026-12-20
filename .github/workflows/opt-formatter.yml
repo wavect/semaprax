@@ -64,3 +64,8 @@ jobs:
             --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --verify-bytes
       - name: Inspect a native build and Linux linker controls without executing artifacts
         run: python3 scripts/check_elf_isa_linux.py --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax"
+      - name: Replay eight diagnostic run fixtures against archived bytes
+        run: |
+          python3 benchmarks/cross-language-v1/repair_context/diagnostic_runs.py \
+            --semaprax "$GITHUB_WORKSPACE/target/debug/semaprax" --verify-bytes \
+            --compare benchmarks/cross-language-v1/repair_context/diagnostic-run-cost.json

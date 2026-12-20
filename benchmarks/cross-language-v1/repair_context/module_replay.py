@@ -86,13 +86,14 @@ def module_program(source, operations, answer, blob):
 def operations : List ProductionWasm.Op := {operations}
 def imageBytes : List X86.Byte := {literal(blob)}
 theorem produced : ModuleTarget.compile inputBytes operations = some imageBytes := by kernel_rfl
-theorem output : PrintsWhenRun (.ofList imageBytes) "{answer}\\n" :=
-  ModuleTarget.artifact (result := ({answer} : Int)) produced (by kernel_rfl)
+theorem printsModule : PrintsWhenRun (.ofList imageBytes) "{answer}\\n" :=
+  (show s!"{{({answer} : Int)}}\\n" = "{answer}\\n" from by kernel_rfl) ▸
+    ModuleTarget.artifact (result := ({answer} : Int)) produced (by kernel_rfl)
 theorem changed : ModuleTarget.compile inputBytes operations ≠ some (imageBytes.set 0 0) := by
   rw [produced]
   decide +kernel
 #print axioms produced
-#print axioms output
+#print axioms printsModule
 #print axioms changed
 """
     )
@@ -152,14 +153,14 @@ def compile_units(lean, root, modules):
             lean,
             root,
             module_program(module, lean_ops(validate(source, module)), answer, blob),
-            ["produced", "output", "changed"],
+            ["produced", "printsModule", "changed"],
         )
     extra = images[-1]
     proofs["shared"] = check(
         lean,
         root,
         module_program(shared, "[.lit 9, .mul 0 0, .add 1 1]", 162, extra),
-        ["produced", "output", "changed"],
+        ["produced", "printsModule", "changed"],
     )
     exe = root / "shared"
     exe.write_bytes(extra)

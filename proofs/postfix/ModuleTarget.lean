@@ -68,6 +68,52 @@ theorem sticky : compile (render overflow) overflow = none := by
   apply failed rfl
   decide +kernel
 
+def variableIndex (s : String) : Option Nat :=
+  match s.toList with
+  | 'v' :: rest => (String.ofList rest).toNat?
+  | _ => none
+
+def expression (s : String) : Option ProductionWasm.Op := do
+  let chars := s.toList.reverse
+  let ';' :: chars := chars | none
+  let rhs := String.ofList chars.reverse
+  match rhs.splitOn " " with
+  | [digit] => return .lit (← digit.toNat?)
+  | ["0", "-", operand] => return .neg (← variableIndex operand)
+  | [left, "+", right] => return .add (← variableIndex left) (← variableIndex right)
+  | [left, "-", right] => return .sub (← variableIndex left) (← variableIndex right)
+  | [left, "*", right] => return .mul (← variableIndex left) (← variableIndex right)
+  | _ => none
+
+def parseBinding (line : String) : Option ProductionWasm.Op := do
+  match line.splitOn " = " with
+  | [_, rhs] => expression rhs
+  | _ => none
+
+def candidate (source : List Nat) : Option (List ProductionWasm.Op) := do
+  guard (source.length ≤ 8192)
+  let bytes : ByteArray := ⟨(source.map Nat.toUInt8).toArray⟩
+  let text ← String.fromUTF8? bytes
+  let lines := (text.splitOn "\n").filter (·.startsWith "    let ")
+  guard (!lines.isEmpty && lines.length ≤ 31)
+  lines.mapM parseBinding
+
+def fromBytes (source : List Nat) : Option (List X86.Byte) :=
+  match candidate source with
+  | none => none
+  | some ops => compile source ops
+
+-- The CLI supplies only source bytes, without a trusted operation witness.
+theorem sourceCorrect {source bytes} (ok : fromBytes source = some bytes) :
+    ∃ (ops : List Op) (exactSource : render ops = source) (v : Int),
+      meaning source ops exactSource = some v ∧ machine (encode ops) = some v ∧
+      PrintsWhenRun (.ofList bytes) s!"{v}\n" := by
+  unfold fromBytes at ok
+  split at ok
+  next => contradiction
+  next => exact ⟨_, correct ok⟩
+
+#print axioms sourceCorrect
 #print axioms emits
 #print axioms correct
 #print axioms artifact

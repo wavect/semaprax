@@ -203,10 +203,12 @@ def compare(spx, exprc, images: list[bytes], root: Path, *, check_branch):
             "schema": "semaprax.module-pair-timings.v1",
             "binding": evidence["binding"],
             "against_rattle": [
-                measure(CASES, rattle_pairs, work, evidence) for _ in range(9)
+                measure(CASES, rattle_pairs, work, ["against_rattle", evidence])
+                for _ in range(9)
             ],
             "against_release": [
-                measure(CASES, release_pairs, work, evidence) for _ in range(9)
+                measure(CASES, release_pairs, work, ["against_release", evidence])
+                for _ in range(9)
             ],
         }
     verify(evidence, timing)
@@ -301,12 +303,13 @@ def verify(evidence, timing):
         for result in timing[key]:
             require(
                 result["schema"] == "semaprax.postfix-linux-launch.v1"
-                and result["comparison"] == sha256(dumps(evidence))
+                and result["comparison"] == sha256(dumps([key, evidence]))
                 and result["summary"] == summarize(CASES, result["samples"]),
                 "timing replay",
             )
             require(
-                result["clock"] == "perf_counter_ns"
+                result["platform"][::2] == ["Linux", "x86_64"]
+                and result["clock"] == "perf_counter_ns"
                 and result["warmups_per_side"] == 1
                 and result["even_order"] == "ABBA BAAB"
                 and result["odd_order"] == "BAAB ABBA",

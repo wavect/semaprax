@@ -312,7 +312,28 @@ fn emit_line_table(output: &mut impl COutput) {
     );
 }
 
-pub(super) fn emit_runner(output: &mut impl COutput, command_symbol: &str, budgeted: bool) {
+// Keep the ordinary entry point shared with the historical receiving oracle.
+pub(super) fn emit_runner(output: &mut impl COutput, command_symbol: &str) {
+    emit_runner_with_policy(output, command_symbol, false);
+}
+
+pub(super) fn emit_budgeted_runner(output: &mut impl COutput, command_symbol: &str) {
+    emit_runner_with_policy(output, command_symbol, true);
+}
+
+#[test]
+fn command_runner_budget_is_opt_in() {
+    let mut ordinary = String::new();
+    let mut limited = String::new();
+    emit_runner(&mut ordinary, "test_command");
+    emit_budgeted_runner(&mut limited, "test_command");
+    let minimum = "\n    if (status == SPX_STATUS_SUCCESS) status = spx_line_minimum_v1(&spx_ctx);";
+    assert!(!ordinary.contains("spx_line_minimum_v1"));
+    assert_eq!(limited.matches(minimum).count(), 1);
+    assert_eq!(limited.replacen(minimum, "", 1), ordinary);
+}
+
+fn emit_runner_with_policy(output: &mut impl COutput, command_symbol: &str, budgeted: bool) {
     let settle = if budgeted {
         "\n    if (status == SPX_STATUS_SUCCESS) status = spx_line_minimum_v1(&spx_ctx);"
     } else {

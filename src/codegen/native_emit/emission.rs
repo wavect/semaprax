@@ -557,11 +557,11 @@ fn emit_hir_c_with_validated_kind(
                 crate::codegen::native_stdin_stream::emit_process_adapter(&mut output);
             }
         } else if output_profile.is_language_command() {
-            native_command_io::emit_runner(
-                &mut output,
-                symbol,
-                matches!(output_profile, NativeOutputProfile::BudgetedLine(_)),
-            );
+            if matches!(output_profile, NativeOutputProfile::BudgetedLine(_)) {
+                native_command_io::emit_budgeted_runner(&mut output, symbol);
+            } else {
+                native_command_io::emit_runner(&mut output, symbol);
+            }
             native_command_io::emit_process_adapter(&mut output);
         } else {
             native_command::emit_runner(&mut output, symbol);

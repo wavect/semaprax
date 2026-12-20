@@ -1,4 +1,4 @@
-"""Run only the private shared-entry regression on a monitored Linux runner."""
+"""Run exact private linker and emitter regressions on a monitored Linux runner."""
 
 import os
 from pathlib import Path
@@ -8,6 +8,22 @@ import subprocess
 import tempfile
 
 TEST = "workspace_graph::tests::shared_project_entry_matches_independent_links_and_refusals"
+
+
+EMISSION = "codegen::native_emit::emission::validation_reuse_tests::ordinary_route_matches_complete_previous_emission_and_removes_one_validation"
+COMMAND = "codegen::native_command_io::command_runner_budget_is_opt_in"
+MAX_SWAP_GROWTH_KIB = 48 * 1024
+
+
+def pressure():
+    # Linux PSI "some" measures time lost to stalled memory allocations.
+    path = Path("/proc/pressure/memory")
+    if not path.is_file():
+        return False
+    fields = path.read_text().splitlines()[0].split()
+    if fields[0] != "some" or not fields[1].startswith("avg10="):
+        raise RuntimeError("unrecognized memory pressure observation")
+    return float(fields[1].split("=")[1]) >= 1
 
 
 def memory():
@@ -29,14 +45,14 @@ def memory():
     return available, fields["SwapTotal"] - fields["SwapFree"]
 
 
-def check_output(output):
+def check_output(output, test=TEST):
     passed = [
         line
         for line in output.splitlines()
         if line.startswith("test ") and " ... " in line
     ]
     if (
-        passed != [f"test {TEST} ... ok"]
+        passed != [f"test {test} ... ok"]
         or len(
             re.findall(
                 r"^test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured; [0-9]+ filtered out;",
@@ -46,12 +62,12 @@ def check_output(output):
         )
         != 1
     ):
-        raise RuntimeError("expected exactly one passing private linker test")
+        raise RuntimeError("expected exactly one passing focused test")
 
 
-def main():
+def run(test):
     low, baseline = memory()
-    if low < 1024 * 1024:
+    if low < 1024 * 1024 or pressure():
         raise RuntimeError("insufficient initial memory headroom")
     print(f"Initial available {low} KiB, swap used {baseline} KiB", flush=True)
     with tempfile.TemporaryFile() as log:
@@ -65,7 +81,7 @@ def main():
                 "-p",
                 "semaprax",
                 "--lib",
-                TEST,
+                test,
                 "--",
                 "--exact",
                 "--test-threads=1",
@@ -79,7 +95,11 @@ def main():
             while proc.poll() is None:
                 available, swap = memory()
                 low = min(low, available)
-                if available < 768 * 1024 or swap > baseline:
+                if (
+                    available < 768 * 1024
+                    or swap > baseline + MAX_SWAP_GROWTH_KIB
+                    or pressure()
+                ):
                     raise RuntimeError(
                         f"pressure stop, available {available} KiB and swap used {swap} KiB"
                     )
@@ -104,7 +124,12 @@ def main():
             print(output[-4000:])
         if proc.returncode:
             raise SystemExit(proc.returncode)
-        check_output(output)
+        check_output(output, test)
+
+
+def main():
+    for test in (TEST, COMMAND, EMISSION):
+        run(test)
 
 
 if __name__ == "__main__":

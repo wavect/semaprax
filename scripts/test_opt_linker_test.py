@@ -29,6 +29,18 @@ class LinkerGuard(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 replay.check_output(text)
 
+    def test_linux_stalls(self):
+        with (
+            patch.object(replay.Path, "is_file", return_value=True),
+            patch.object(
+                replay.Path,
+                "read_text",
+                side_effect=["some avg10=0.00", "some avg10=1.00"],
+            ),
+        ):
+            self.assertFalse(replay.pressure())
+            self.assertTrue(replay.pressure())
+
     def test_initial_pressure(self):
         with (
             patch.object(replay, "memory", return_value=(1000, 0)),
@@ -38,14 +50,15 @@ class LinkerGuard(unittest.TestCase):
                 replay.main()
             launch.assert_not_called()
 
-    def test_stop_on_pressure_or_new_swap(self):
-        for bad in ((1024, 0), (4096 * 1024, 1)):
+    def test_stop_on_pressure_or_swap_growth(self):
+        for bad in ((1024, 0), (4096 * 1024, replay.MAX_SWAP_GROWTH_KIB + 1)):
             with (
                 patch.object(
                     replay, "memory", side_effect=[(4096 * 1024, 0), bad, bad]
                 ),
                 patch.object(replay.subprocess, "Popen") as launch,
                 patch.object(replay.os, "killpg") as kill,
+                patch.object(replay, "pressure", return_value=False),
             ):
                 proc = launch.return_value
                 proc.poll.return_value = None

@@ -26,5 +26,5 @@ jobs:
           toolchain: 1.97.1
       - name: Fetch locked dependencies
         run: cargo fetch --locked --target x86_64-unknown-linux-gnu
-      - name: Compare shared and independent entry linking
+      - name: Check private linking and native emitter compatibility serially
         run: python3 -I -B scripts/opt_linker_test.py

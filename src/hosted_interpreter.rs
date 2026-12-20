@@ -82,6 +82,56 @@ pub fn execute_language_command(
     })
 }
 
+/// Explicit limits and redacted observations for the hosted command lane.
+pub use crate::interpreter::hosted_budget::{
+    BudgetEvent, BudgetFailure, BudgetFailureKind, CommandEffect, CommandEffectLimits, EffectLimit,
+    HostedBudgetObservation, HostedCommandBudget,
+};
+
+/// The ordinary settled command result plus its invocation-local budget evidence.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HostedBudgetedCommandResult {
+    pub entry_id: String,
+    pub completed: bool,
+    pub command: HostedCommandResult,
+    pub budget: HostedBudgetObservation,
+}
+
+/// Execute the same checked command profile with explicitly selected semantic
+/// operation limits. The budget adds no authority, and denial publishes no
+/// staged transcript. The separate budget observation identifies its failure.
+pub fn execute_language_command_budgeted(
+    program: &ResolvedProgram,
+    entry_id: &str,
+    input: &HostedCommandInput,
+    max_steps: usize,
+    budget: HostedCommandBudget,
+) -> Result<HostedBudgetedCommandResult, Vec<Diagnostic>> {
+    let (evaluation, stdout, stderr, budget) =
+        crate::interpreter::evaluate_resolved_language_command_budgeted(
+            program,
+            entry_id,
+            &input.arguments,
+            &input.stdin,
+            max_steps,
+            budget,
+        )?;
+    let completed = matches!(
+        &evaluation.outcome,
+        crate::interpreter::CommandEvaluationOutcome::ReturnedBool(_)
+    );
+    Ok(HostedBudgetedCommandResult {
+        entry_id: entry_id.to_owned(),
+        completed,
+        command: HostedCommandResult {
+            evaluation,
+            stdout,
+            stderr,
+        },
+        budget,
+    })
+}
+
 /// Execute one Environment I/O v1 command against caller-owned argv, stdin,
 /// and an optional immutable environment snapshot.
 pub fn execute_environment_command(

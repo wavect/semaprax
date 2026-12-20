@@ -191,6 +191,7 @@ impl Evaluator<'_> {
                     if !call.args.is_empty() {
                         return Err(Flow::Guard("invalid args_len arity"));
                     }
+                    self.charge_hosted_effect(hosted_budget::CommandEffect::ArgumentsRead)?;
                     let input = self.command_input.as_ref().ok_or(Flow::Guard(
                         "args_len reached an evaluator without command input",
                     ))?;
@@ -207,6 +208,7 @@ impl Evaluator<'_> {
                         Value::Usize(value) => usize::try_from(value).ok(),
                         _ => return Err(Flow::Guard("ill-typed arg_utf8 index")),
                     };
+                    self.charge_hosted_effect(hosted_budget::CommandEffect::ArgumentsRead)?;
                     let bytes = index
                         .and_then(|index| {
                             self.command_input
@@ -237,6 +239,7 @@ impl Evaluator<'_> {
                     if !call.args.is_empty() {
                         return Err(Flow::Guard("invalid stdin_read arity"));
                     }
+                    self.charge_hosted_effect(hosted_budget::CommandEffect::StdinRead)?;
                     let input = self.command_input.as_ref().ok_or(Flow::Guard(
                         "stdin_read reached an evaluator without command input",
                     ))?;
@@ -295,6 +298,10 @@ impl Evaluator<'_> {
                     let Value::BorrowedSlice(value) = value else {
                         return Err(Flow::Guard("ill-typed command output operand"));
                     };
+                    self.charge_hosted_effect(match call.operation {
+                        Operation::StdoutAppend => hosted_budget::CommandEffect::StdoutWrite,
+                        _ => hosted_budget::CommandEffect::StderrWrite,
+                    })?;
                     let bytes = value.bytes();
                     let stdout_length = self.stdout_transcript.as_ref().map_or(0, Vec::len);
                     let stderr_length = self.stderr_transcript.as_ref().map_or(0, Vec::len);

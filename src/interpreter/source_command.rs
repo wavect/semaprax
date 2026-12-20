@@ -102,6 +102,7 @@ pub(crate) fn evaluate_resolved_source_command(
             .collect(),
         stdin: Arc::from([]),
         stdin_consumed: false,
+        hosted_budget: None,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&admitted),

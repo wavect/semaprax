@@ -9,4 +9,5 @@ pub(super) struct CommandInputState<'a> {
     pub(super) arguments: Vec<Arc<[u8]>>,
     pub(super) stdin: Arc<[u8]>,
     pub(super) stdin_consumed: bool,
+    pub(super) hosted_budget: Option<super::hosted_budget::Meter>,
 }

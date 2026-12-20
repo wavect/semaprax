@@ -52,6 +52,7 @@ Audience: all documentation readers.
 - [AILANG XII on declaration outlines, token costs and editor startup](AILANG-TWELFTH-REVIEW.md)
 - [AILANG XIII on navigation after edits and compact call context](AILANG-THIRTEENTH-REVIEW.md)
 - [AILANG XIV on unsaved module navigation and import aliases](AILANG-FOURTEENTH-REVIEW.md)
+- [AILANG XV on checked cross-file renames and token costs](AILANG-FIFTEENTH-REVIEW.md)
 - [AILANG V on comment retention, checked teaching context and runtime contracts](AILANG-FIFTH-REVIEW.md)
 - [Follow-through on AILANG, Kōdo and Rattle findings](OPT-FOLLOW-THROUGH.md)
 - [AILANG on checked repairs, dynamic budgets, package changes and conditions](AILANG-THIRD-REVIEW.md)

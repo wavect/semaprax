@@ -1,3 +1,9 @@
+## Checked cross-file rename (2026-12-20)
+
+- Preview versioned changes to a function and its matching imports, or rename a custom alias in one buffer.
+- Request semantic tokens, deltas, folding and selection for explicit direct-call groups.
+- [Compare live refactoring and packed rename costs](docs/AILANG-FIFTEENTH-REVIEW.md). The optional compiler review for function values and mapped errors awaits build verification.
+
 ## Navigation across unsaved modules (2026-12-20)
 
 - Group open buffers explicitly and follow checked function imports through aliases, references and call hierarchy.

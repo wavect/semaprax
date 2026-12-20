@@ -71,6 +71,11 @@ compares navigation across two modules after saved and unsaved edits.
 The [module experiments](modules/README.md) include source bindings, full
 transport charges, compact context costs and a paired startup control.
 
+The [fifteenth review](../../../docs/AILANG-FIFTEENTH-REVIEW.md)
+compares prepare-rename, versioned workspace edits and semantic tokens.
+[Refactoring experiments](refactor/README.md) include packed rename plans
+and replay against independently constructed candidates.
+
 ## Local setup
 
 Use Python 3.11 or later with trusted, explicitly provisioned local tools.

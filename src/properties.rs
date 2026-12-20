@@ -1,5 +1,8 @@
 //! Deterministic, read-only Property-Test Generation v1.
 mod scalar_types;
+mod witness;
+use witness::Case;
+pub use witness::{reduce_counterexample, MAX_PROBES};
 
 use crate::ast::{
     BinaryOp, Expr, ExprKind, Function, ParamMode, Program, Statement, Type, UnaryOp,
@@ -986,80 +989,25 @@ impl<'a> Analyzer<'a> {
                 .collect::<Vec<_>>()
                 .budgeted_join(",");
 
-            let mut case_classified = false;
-            for clause in function.requires.iter() {
-                match self.evaluate(clause, &mut environment, 0) {
-                    Outcome::Value(Value::Bool(true)) => {}
-                    Outcome::Value(Value::Bool(false)) => {
-                        filtered_cases += 1;
-                        case_classified = true;
-                        break;
-                    }
-                    Outcome::Value(_) => {
-                        return FunctionOutcome::Deferred(REASON_ILL_TYPED_EXPRESSION)
-                    }
-                    Outcome::Runtime(reason) => {
-                        runtime_failure_cases += 1;
-                        runtime_reasons.insert(reason.text());
-                        case_classified = true;
-                        break;
-                    }
-                    Outcome::Unsupported(reason) => return FunctionOutcome::Deferred(reason),
-                    Outcome::Exhausted => return FunctionOutcome::Exhausted,
+            match self.classify(function, environment) {
+                Case::Filtered => filtered_cases += 1,
+                Case::Passed => discharged_cases += 1,
+                Case::Failed(clause_index, result_value) => {
+                    counterexample = Some(bformat!(
+                        "{{\"index\":{},\"text\":{},\"arguments\":[{}],\"result\":{}}}",
+                        clause_index,
+                        quote_json(&format::expr(&function.ensures[clause_index], 0)),
+                        arguments_json,
+                        quote_json(&result_value.render())
+                    ));
+                    break;
                 }
-            }
-            if case_classified {
-                continue;
-            }
-            match self.evaluate(&function.body, &mut environment, 0) {
-                Outcome::Value(result_value) => {
-                    environment.push(("result".to_owned(), result_value));
-                    let mut ensured = true;
-                    let mut found_counterexample = false;
-                    for (clause_index, clause) in function.ensures.iter().enumerate() {
-                        match self.evaluate(clause, &mut environment, 0) {
-                            Outcome::Value(Value::Bool(true)) => {}
-                            Outcome::Value(Value::Bool(false)) => {
-                                counterexample = Some(bformat!(
-                                    "{{\"index\":{},\"text\":{},\"arguments\":[{}],\"result\":{}}}",
-                                    clause_index,
-                                    quote_json(&format::expr(clause, 0)),
-                                    arguments_json,
-                                    quote_json(&result_value.render())
-                                ));
-                                ensured = false;
-                                found_counterexample = true;
-                                break;
-                            }
-                            Outcome::Value(_) => {
-                                return FunctionOutcome::Deferred(REASON_ILL_TYPED_EXPRESSION)
-                            }
-                            Outcome::Runtime(reason) => {
-                                runtime_failure_cases += 1;
-                                runtime_reasons.insert(reason.text());
-                                ensured = false;
-                                break;
-                            }
-                            Outcome::Unsupported(reason) => {
-                                return FunctionOutcome::Deferred(reason)
-                            }
-                            Outcome::Exhausted => return FunctionOutcome::Exhausted,
-                        }
-                    }
-                    environment.pop();
-                    if found_counterexample {
-                        break;
-                    }
-                    if ensured {
-                        discharged_cases += 1;
-                    }
-                }
-                Outcome::Runtime(reason) => {
+                Case::Runtime(reason) => {
                     runtime_failure_cases += 1;
                     runtime_reasons.insert(reason.text());
                 }
-                Outcome::Unsupported(reason) => return FunctionOutcome::Deferred(reason),
-                Outcome::Exhausted => return FunctionOutcome::Exhausted,
+                Case::Unsupported(reason) => return FunctionOutcome::Deferred(reason),
+                Case::Exhausted => return FunctionOutcome::Exhausted,
             }
         }
 

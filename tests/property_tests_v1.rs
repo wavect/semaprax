@@ -421,3 +421,103 @@ fn cli_rejects_unknown_options_and_missing_paths() {
     let noncanonical = cli(&["properties", "examples/meaning.spx", "--max-cases", "02"]);
     assert_eq!(noncanonical.status.code(), Some(2));
 }
+
+fn witness_fixture(declaration: &str, probes: usize) -> Value {
+    let source = format!("module probe;\n@id(\"probe.target\")\nfn target{declaration}\n@id(\"app.main\") fn main() -> i64 {{ 0 }}\n");
+    let path = temp_source::write_temp(&source);
+    let run = || properties::reduce_counterexample(&path, "probe.target", 42, 16, probes).unwrap();
+    let raw = run();
+    assert_eq!(raw, run());
+    let report: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(report["schema"], "semaprax.property-witness.v1");
+    assert_eq!(report["authority"], "none");
+    let observation = &report["observation"];
+    if observation["outcome"] == "counterexample" {
+        let v1 = generate_value(&path, &PropertyTestOptions::new(16, 1, 65536, 42).unwrap());
+        let target = function_entry(&v1, "target");
+        let bad = &target["counterexample"];
+        assert_eq!(observation["original"]["arguments"], bad["arguments"]);
+        assert_eq!(observation["original"]["result"], bad["result"]);
+        assert_eq!(observation["ensures_index"], bad["index"]);
+    }
+    observation.clone()
+}
+
+#[test]
+fn witness_reduces_boundaries_and_retains_first_failed_clause() {
+    for (declaration, original, reduced) in [
+        (
+            "(x: i64) -> i64 ensures result == x { if x > 100 { x - 1 } else { x } }",
+            "9223372036854775807",
+            "101",
+        ),
+        (
+            "(x: i64) -> i64 requires x < -100 ensures result == 0 { x }",
+            "-9223372036854775808",
+            "-101",
+        ),
+        (
+            "(x: i32) -> i32 requires x > 10i32 ensures result == 0i32 { x }",
+            "2147483647i32",
+            "11i32",
+        ),
+        (
+            "(x: u8) -> u8 requires x > 10u8 ensures result == 0u8 { x }",
+            "255u8",
+            "11u8",
+        ),
+        (
+            "(x: bool) -> bool ensures result != x { x }",
+            "true",
+            "false",
+        ),
+    ] {
+        let obs = witness_fixture(declaration, 256);
+        assert_eq!(obs["original"]["arguments"][0]["value"], original, "{obs}");
+        assert_eq!(obs["reduced"]["arguments"][0]["value"], reduced, "{obs}");
+        assert_eq!(obs["stop"], "pass_complete");
+    }
+    // Smaller values either trap in the body or would fail an earlier clause.
+    let obs = witness_fixture(
+        "(x: i64) -> i64 ensures x != 0 ensures result != 0 { 100 / x }",
+        256,
+    );
+    assert_eq!(obs["ensures_index"], 1);
+    assert_eq!(obs["reduced"]["arguments"][0]["value"], "-101");
+    let obs = witness_fixture(
+        "(x: i64) -> i64 ensures x <= 3 || x > 100 ensures x <= 3 { x }",
+        256,
+    );
+    assert_eq!(obs["ensures_index"], 1);
+    assert_eq!(obs["reduced"]["arguments"][0]["value"], "101");
+}
+
+#[test]
+fn witness_budgets_admission_and_source_binding() {
+    let fixture = "(x: i64) -> i64 requires x > 5 ensures result == 0 { x }";
+    for cap in [0, 1] {
+        let obs = witness_fixture(fixture, cap);
+        assert_eq!(obs["probes"], cap);
+        assert_eq!(obs["stop"], "probe_budget");
+        if cap == 0 {
+            assert_eq!(obs["original"], obs["reduced"]);
+        }
+    }
+    assert_eq!(
+        witness_fixture("(x: usize) -> usize ensures result == x { x }", 1)["outcome"],
+        "deferred"
+    );
+    assert_eq!(
+        witness_fixture("(x: i64) -> i64 ensures result == x { x }", 1)["outcome"],
+        "no_counterexample_observed"
+    );
+    let src = "module probe;\n@id(\"app.main\") fn main() -> i64 { 0 }\n";
+    let path = temp_source::write_temp(src);
+    let run = |id, cap| properties::reduce_counterexample(&path, id, 42, 16, cap);
+    for err in [run("missing", 1), run("app.main", 4097)] {
+        assert_eq!(err.unwrap_err()[0].code, "SPX-P101");
+    }
+    let before = run("app.main", 0).unwrap();
+    std::fs::write(&path, format!("{src}\n")).unwrap();
+    assert_ne!(before, run("app.main", 0).unwrap());
+}

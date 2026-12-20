@@ -1,0 +1,64 @@
+# Reproducible property witnesses
+
+Use `semaprax::properties::reduce_counterexample` or the read-only example for
+one explicit function ID. The [bulk generator](PROPERTY-TESTS-V1.md) retains
+its original wire, limits and nonclaims. The witness is a separate opt-in
+analysis. It never runs a target or writes the source.
+
+```sh
+file=benchmarks/cross-language-v1/kodo/property_comparison/broken.spx
+cargo run --locked -p semaprax --example property_witness -- "$file" probe.identity --seed 42 --max-cases 16 --max-probes 256 > witness.json
+cargo run --locked -p semaprax --example property_witness -- "$file" probe.identity --seed 42 --max-cases 16 --max-probes 256 --verify witness.json
+```
+
+In this example the ninth case returns `9223372036854775806` for
+`9223372036854775807`. Reduction finds `identity(101) = 100`. The valid
+control in the same directory produces `no_counterexample_observed`.
+
+## Search and reduction
+
+The property analyzer checks the live source and uses the selected function's
+original declaration index, parameter names, scalar lattice and seeded streams.
+Only the selected function spends the analyzer's one million steps. Rejected
+preconditions and runtime failures do not count as false postconditions.
+Unsupported shapes or exhaustion before a witness produce `deferred` with
+a reason. A completed search with no witness reports the number of cases
+attempted, including filtered and trapping cases. This cannot prove correctness
+or even the existence of an admissible input.
+
+For the first false postcondition, retain both its zero-based `case_index` and
+the first false `ensures_index`. Visit parameters once in declaration order.
+For i64, i32 and u8, try subtracting each power of two from the current magnitude
+in descending order, starting at 2^63. Skip amounts larger than the magnitude.
+Preserve the sign until zero. Try false for true. Leave char and floating-point
+inputs unchanged. Each probe must satisfy every guard, complete the body, and
+first fail the same clause. Only then replace the tuple and result. This greedy
+pass can miss smaller witnesses, especially for interacting inputs.
+
+Defaults are the v1 seed, 64 cases and 256 probes. The limits are 1–4096 cases,
+0–4096 probes and 64 parameters. Zero probes retains the original failure.
+`stop` records `pass_complete`, `probe_budget`, `step_budget` or `unsupported`.
+`probes` counts attempted alternatives and `accepted` counts retained changes.
+Generation and reduction share fuel.
+
+## Receipt and replay
+
+`semaprax.property-witness.v1` contains `authority` set to `none`, the checked
+revision, stable ID, decimal string seed, case and probe limits, steps and
+`observation`. The `source_sha256` field uses the bulk source digest domain
+`semaprax.property-tests.source.v1`, one NUL byte, little-endian u64 length
+and exact UTF-8 bytes. Both `original` and `reduced` use v1 scalar spellings
+for ordered name/value arguments and result. The API returns compact JSON.
+The example appends one LF and limits the line to 65,536 bytes.
+
+Verification treats a bounded regular receipt file as opaque bytes. The caller
+must supply the source, ID and options independently. Exit 0 prints a freshly
+computed report, including on an observed failure or deferral. Exit 1 indicates
+a byte mismatch and 2 an input or analysis error. Inspect `observation.outcome`
+to distinguish results. A matching receipt authenticates neither the author
+nor any execution authority. Source checks detect persistent drift between
+reads and cannot exclude a transient edit restored before the final read.
+
+Focused regression coverage lives in `tests/property_tests_v1.rs`. The
+[paired fixtures](../benchmarks/cross-language-v1/kodo/property_comparison/)
+also exercise fresh replay.

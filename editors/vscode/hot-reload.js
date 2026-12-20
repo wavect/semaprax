@@ -6,7 +6,11 @@ const EVENTS = { start: new Set(['started', 'rejected']), status: new Set(['stat
 const WATCH_STATES = new Set(['watching', 'stopped', 'failed']);
 const MAX_FRAME = 8192, MAX_HISTORY = 32, MAX_PENDING = 64, STOP_GRACE_MS = 1000;
 class HotReload extends EventEmitter {
-  constructor(spawn, compiler, manifest) { super(); if (!path.isAbsolute(compiler) || !path.isAbsolute(manifest)) throw new Error('Hot reload requires absolute machine paths'); this.spawn = spawn; this.compiler = compiler; this.manifest = manifest; this.child = null; this.id = 0; this.epoch = 0; this.chunks = []; this.frameBytes = 0; this.closed = true; this.terminal = false; this.stopping = false; this.pending = new Map(); this.stopTimer = null; this.state = { lane:'interpreter', active:null, pending:null, dirty:false, sourceChanged:false, event:'stopped', detail:'Not started', history:[] }; }
+  constructor(spawn, compiler, manifest, timeoutMs = 30000) {
+    super();
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 0x7fffffff) throw new Error('Invalid hot reload deadline');
+    this.timeoutMs = timeoutMs;
+    if (!path.isAbsolute(compiler) || !path.isAbsolute(manifest)) throw new Error('Hot reload requires absolute machine paths'); this.spawn = spawn; this.compiler = compiler; this.manifest = manifest; this.child = null; this.id = 0; this.epoch = 0; this.chunks = []; this.frameBytes = 0; this.closed = true; this.terminal = false; this.stopping = false; this.pending = new Map(); this.state = { lane:'interpreter', active:null, pending:null, dirty:false, sourceChanged:false, event:'stopped', detail:'Not started', history:[] }; }
   start() {
     if (!this.closed) throw new Error('Hot reload is already started');
     const child = this.spawn(this.compiler, ['dev', this.manifest, '--jsonl'], { shell: false, windowsHide: true, cwd: require('node:path').dirname(this.manifest), stdio: ['pipe','pipe','pipe'] });
@@ -15,8 +19,13 @@ class HotReload extends EventEmitter {
     // The error consumer is never removed: a late EPIPE after Stop or from a superseded epoch is consumed here.
     child.stdin.on('error', () => this.#writeFailed(epoch));
     child.stdout.on('data', chunk => this.#data(epoch, chunk));
-    child.stdout.on('end', () => { if (this.frameBytes > 0) this.#terminal(epoch, 'response stream ended inside an unterminated frame'); });
-    child.once('exit', () => { if (this.closed) this.#clearStopTimer(); else this.#terminal(epoch, 'process exited without a clean stop'); });
+    child.stdout.on('end', () => this.#terminal(epoch, this.frameBytes
+      ? 'response stream ended inside an unterminated frame'
+      : 'response stream ended without a clean stop'));
+    child.stdout.on('error', () => this.#terminal(epoch, 'response stream failed'));
+    child.stderr.on('error', () => this.#terminal(epoch, 'diagnostic stream failed'));
+    child.stderr.on('data', () => {}); // Drain the pipe without storing or displaying child output.
+    child.once('exit', () => this.#terminal(epoch, 'process exited without a clean stop'));
     child.once('error', () => this.#terminal(epoch, 'process failed'));
     return this.request('start');
   }
@@ -24,15 +33,47 @@ class HotReload extends EventEmitter {
     if (this.closed || this.terminal || !this.child) throw new Error('Hot reload is not started');
     const id = ++this.id; const frame = JSON.stringify({ schema: 'semaprax.hot-reload-control.v1', id, op }) + '\n';
     if (Buffer.byteLength(frame) > MAX_FRAME) throw new Error('Hot reload request exceeds its bound');
-    if (this.pending.size >= MAX_PENDING) throw new Error('Hot reload request queue is full'); this.pending.set(id, { op, epoch: this.epoch });
+    if (this.pending.size >= MAX_PENDING) throw new Error('Hot reload request queue is full');
     const epoch = this.epoch;
+    const timer = setTimeout(() => {
+      if (this.pending.get(id)?.epoch !== epoch) return;
+      this.#terminal(epoch, 'Hot reload request timed out; active state is unknown');
+    }, this.timeoutMs);
+    timer.unref();
+    this.pending.set(id, { op, epoch, timer });
     try { this.child.stdin.write(frame, error => { if (error) this.#writeFailed(epoch); }); } catch { this.#writeFailed(epoch); }
     return id;
   }
   markDirty() { if (!this.closed) { this.state.dirty = true; this.state.detail = 'Editor has unsaved source; active code remains the last checked revision'; this.emit('status', this.detail()); } }
   markSaved() { if (!this.closed) { this.state.dirty = false; this.state.sourceChanged = true; this.state.detail = 'Saved source changed; active code may be older than the saved file'; this.emit('status', this.detail()); } }
   detail() { return { ...this.state, history: [...this.state.history] }; }
-  stop() { if (this.closed) return; const child=this.child, uncertain=this.state.event==='terminal_uncertainty' || this.state.event==='unknown' || [...this.pending.values()].some(row=>row.op==='activate'); this.stopping = true; if (!this.closed && child) { try { this.request('stop'); } catch {} } this.closed=true; this.pending.clear(); this.child=null; this.state={...this.state,event:uncertain?'unknown':'stopped',pending:null,detail:uncertain?'Activation acknowledgement was interrupted; active state is unknown':'Stopped'}; this.emit('status',this.detail()); if(uncertain) { this.emit('terminal',this.state.detail); this.stopTimer=setTimeout(()=>child?.kill(),STOP_GRACE_MS); this.stopTimer.unref?.(); } else child?.kill(); }
+  #clearPending() {
+    for (const request of this.pending.values()) clearTimeout(request.timer);
+    this.pending.clear();
+    this.chunks = [];
+    this.frameBytes = 0;
+  }
+  stop() {
+    if (this.closed) return;
+    const child = this.child;
+    const uncertain = ['terminal_uncertainty', 'unknown'].includes(this.state.event) ||
+      [...this.pending.values()].some(row => row.op === 'activate');
+    this.stopping = true;
+    try { this.request('stop'); } catch {}
+    this.closed = true;
+    this.#clearPending();
+    this.child = null;
+    this.state = { ...this.state, event: uncertain ? 'unknown' : 'stopped', pending: null,
+      detail: uncertain ? 'Activation acknowledgement was interrupted; active state is unknown' : 'Stopped' };
+    if (uncertain) {
+      // The grace period belongs to this process even after a new start.
+      const grace = setTimeout(() => child.kill(), STOP_GRACE_MS);
+      grace.unref();
+      child.once('exit', () => clearTimeout(grace));
+    } else child.kill();
+    this.emit('status', this.detail());
+    if (uncertain) this.emit('terminal', this.state.detail);
+  }
   // Frames are LF-delimited wire bytes. The bound applies to each frame (LF included), never to a read chunk, and
   // decoding is strict UTF-8 on the complete frame so a code point split across reads survives intact.
   #data(epoch, chunk) {
@@ -71,6 +112,7 @@ class HotReload extends EventEmitter {
         return false;
       }
       const migration = rejected && /source-Agent.*migration/i.test(String(value.message || ''));
+      clearTimeout(request.timer);
       this.pending.delete(value.id);
       if (status) this.state.active = value.active_project_revision;
       this.state.pending = candidate || null;
@@ -88,7 +130,15 @@ class HotReload extends EventEmitter {
     this.#terminal(epoch, dispatched ? 'Activation acknowledgement was interrupted; active state is unknown' : 'Hot reload control channel failed');
   }
   #revision(value) { return typeof value === 'string' && /^sha256:[0-9a-f]{64}$/.test(value); }
-  #clearStopTimer() { if(this.stopTimer) { clearTimeout(this.stopTimer); this.stopTimer=null; } }
-  #terminal(epoch,message) { if(this.closed||epoch!==this.epoch)return; this.#clearStopTimer(); this.terminal=true; this.closed=true; this.pending.clear(); this.chunks=[]; this.frameBytes=0; this.child?.kill(); this.state={...this.state,event:'unknown',pending:null,detail:message}; this.emit('status',this.detail()); this.emit('terminal',message); }
+  #terminal(epoch, message) {
+    if (this.closed || epoch !== this.epoch) return;
+    this.terminal = true;
+    this.closed = true;
+    this.#clearPending();
+    this.child?.kill();
+    this.state = { ...this.state, event: 'unknown', pending: null, detail: message };
+    this.emit('status', this.detail());
+    this.emit('terminal', message);
+  }
 }
 module.exports = { HotReload, MAX_HISTORY };

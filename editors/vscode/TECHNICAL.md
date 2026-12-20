@@ -307,3 +307,10 @@ must belong to the pending operation. An uncertainty flag, failed or stopped
 watch state, or terminal event ends the session before a later frame can update
 the active revision. Contradictory activation fields are rejected, leaving the
 last observed revision in place while the state is reported as unknown.
+
+Each hot reload request has a 30-second deadline from dispatch, matching
+the default MCP request timeout. Receiving part of a line does not extend
+the deadline. Timeout, unexpected EOF or a pipe error stops the session
+and leaves the active state unknown. The editor never resends an activation.
+It drains stderr without displaying or retaining the bytes. A new session
+cannot consume an acknowledgement or timeout from its predecessor.

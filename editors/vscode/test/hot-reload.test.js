@@ -209,3 +209,67 @@ test('activation for another revision cannot replace a known candidate', () => {
   assert.equal(reload.detail().event, 'unknown');
   assert.equal(reload.detail().active, 'sha256:' + 'a'.repeat(64));
 });
+
+test('partial activation reply expires once without replaying the operation', async () => {
+  let child;
+  const reload = new HotReload(() => (child = new Child()), '/tool/semaprax', '/project/semaprax.toml', 25);
+  const terminal = [];
+  reload.on('terminal', msg => terminal.push(msg));
+  reload.start();
+  child.send(row(1, 'started'));
+  reload.request('activate');
+  child.stdout.emit('data', Buffer.from('{"id":2'));
+  await new Promise(resolve => setTimeout(resolve, 70));
+  child.stdout.emit('end');
+  child.emit('exit', 0);
+  assert.equal(terminal.length, 1);
+  assert.match(terminal[0], /timed out.*unknown/);
+  assert.equal(child.killed, true);
+  assert.equal(reload.pending.size, 0);
+  assert.equal(reload.frameBytes, 0);
+  assert.equal(child.writes.length, 2);
+  assert.equal(reload.detail().event, 'unknown');
+});
+
+test('settled, stopped and superseded requests cannot time out the new session', async () => {
+  const children = [];
+  const reload = new HotReload(() => { const child = new Child(); children.push(child); return child; },
+    '/tool/semaprax', '/project/semaprax.toml', 20);
+  const terminal = [];
+  reload.on('terminal', msg => terminal.push(msg));
+  reload.start();
+  reload.stop();
+  reload.start();
+  children[1].send(row(3, 'started'));
+  children[0].stdout.emit('end');
+  children[0].stderr.emit('error', new Error('old'));
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.deepEqual(terminal, []);
+  assert.equal(reload.detail().event, 'started');
+  assert.equal(reload.pending.size, 0);
+  reload.stop();
+});
+
+test('closed or failed output channels settle even if the child has not exited', () => {
+  for (const [stream, event] of [['stdout', 'end'], ['stdout', 'error'], ['stderr', 'error']]) {
+    const { reload, child, terminal } = live();
+    child[stream].emit(event, new Error('unexpected stream failure'));
+    assert.equal(child.killed, true);
+    assert.equal(terminal.length, 1);
+    assert.equal(reload.detail().event, 'unknown');
+  }
+});
+
+test('real child can fill stderr before its acknowledgement without leaking text', async () => {
+  const program = "process.stderr.write('private'.repeat(150000), () => console.log(" +
+    JSON.stringify(JSON.stringify(row(1, 'started'))) + ")); setTimeout(()=>{},5000)";
+  const reload = new HotReload((bin, args, options) => spawn(process.execPath, ['-e', program],
+    { ...options, cwd: __dirname }), process.execPath, require('node:path').resolve('/project/semaprax.toml'), 3000);
+  try {
+    const first = new Promise(resolve => reload.once('status', resolve));
+    reload.start();
+    const status = await first;
+    assert.equal(status.event, 'started');
+    assert.doesNotMatch(JSON.stringify(status), /private/);
+  } finally { reload.stop(); }
+});

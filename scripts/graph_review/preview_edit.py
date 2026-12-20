@@ -48,7 +48,7 @@ def snapshot(profile, compiler, path, data, binary, ids):
     return _validate(profile, report, raw, tool, relation, data, binary, ids)
 
 
-def _body_snapshot(compiler, path, data, binary, ids, cache):
+def _body_snapshot(compiler, path, data, binary, ids, cache, *, graphs=None):
     report, raw, checked = prove_body._generate(
         compiler,
         path,
@@ -56,6 +56,7 @@ def _body_snapshot(compiler, path, data, binary, ids, cache):
         cache,
         session_compiler=binary,
         session_tools=ids["engine"],
+        graphs=graphs,
     )
     return _validate(
         "body", report, raw, report["compiler"], checked, data, binary, ids

@@ -11,6 +11,7 @@ from types import MappingProxyType
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import edit_packet
+import graph_batch as batch_graphs
 import preview_edit as preview
 from preview_edit import proof_delta as proof_delta
 import prove_body
@@ -94,7 +95,7 @@ class Session:
     def _session_tools():
         return tuple(
             regression.file_digest(Path(p).resolve())
-            for p in (__file__, edit_packet.__file__)
+            for p in (__file__, edit_packet.__file__, batch_graphs.__file__)
         )
 
     def _check(self, *, compiler=True):
@@ -106,7 +107,9 @@ class Session:
             "input or tool drift",
         )
 
-    def preview_batch(self, edits, *, compact=False, max_bytes=review.MAX_REPORT):
+    def preview_batch(
+        self, edits, *, compact=False, max_bytes=review.MAX_REPORT, graph_batch=False
+    ):
         """Check independent alternatives as one transaction, without receipt replay."""
         require(
             self.profile == "body"
@@ -120,7 +123,7 @@ class Session:
         )
         require(self.requests + len(edits) <= self.limit, "session exhausted")
         self.requests += len(edits)
-        require(type(compact) is bool, "invalid request")
+        require(type(compact) is bool and type(graph_batch) is bool, "invalid request")
         require(
             type(max_bytes) is int and 0 < max_bytes <= review.MAX_REPORT,
             "invalid byte budget",
@@ -153,8 +156,17 @@ class Session:
         try:
             tempfile.tempdir = str(self.scratch)
             with tempfile.TemporaryDirectory(dir=self.scratch) as root:
+                graphs = None
+                if graph_batch:
+                    distinct = list(
+                        dict.fromkeys(c for c in candidates if c != self.source)
+                    )
+                    if distinct:
+                        graphs = batch_graphs.CompiledGraphs(
+                            self.compiler, distinct, self.binary
+                        )
                 replies = self._batch_rows(
-                    Path(root), candidates, pending, compact, max_bytes
+                    Path(root), candidates, pending, compact, max_bytes, graphs
                 )
         finally:
             tempfile.tempdir = saved
@@ -163,7 +175,7 @@ class Session:
         self.version = version
         return replies
 
-    def _batch_rows(self, root, candidates, pending, compact, remaining):
+    def _batch_rows(self, root, candidates, pending, compact, remaining, graphs):
         replies = []
         clear = {}
         staged = []
@@ -177,7 +189,18 @@ class Session:
                     path = root / f"candidate-{index}.spx"
                     path.write_bytes(candidate)
                     staged.append((path, candidate))
-                    edit = self._snapshot(path, candidate, pending)
+                    if graphs is None:
+                        edit = self._snapshot(path, candidate, pending)
+                    else:
+                        edit = preview._body_snapshot(
+                            self.compiler,
+                            path,
+                            candidate,
+                            self.binary,
+                            self.ids,
+                            pending,
+                            graphs=graphs,
+                        )
                 report = preview.compare(
                     self.profile,
                     self.ids,

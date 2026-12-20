@@ -150,3 +150,30 @@ refutation counts as a successful computation. Receipt verification remains
 a separate ordinary `preview(..., prior=full)` call that recomputes both
 sides. Run `"$PYTHON" -B -m unittest test_preview_batch` in the focused test
 environment above.
+
+## One compiler invocation for candidate graphs
+
+Use `session.preview_batch(edits, graph_batch=True)` to submit the distinct
+non-baseline alternatives to one `graph --batch-json` process. The default
+keeps separate compiler invocations. A batch that only repeats the saved
+baseline needs no new graph in either mode.
+
+The process receives a UTF-8 array of source strings, preserving first
+occurrence order. The extra framing limits are 10 MiB for the JSON request,
+16 MiB per graph including its trailing LF, and 32 MiB for the entire
+response. The compiler invocation has a 60-second timeout. The adapter checks
+the compiler digest immediately before launching the process, checks file
+identity and timestamps across execution, validates the exact request
+digest, item count, positions and source hashes, and retains exact graph
+bytes only for this batch. The compiler is trusted to compute the correct
+graph for each source. As in the separate route, the session checks the
+compiler, analysis tools and original file at both ends of the transaction.
+
+Graph reuse applies only to byte-identical sources. A repeated non-clear
+proposal goes through proof and comparison again. Each refuted obligation
+still needs its independent interpreter and trace replay. The `graphs`
+counter tracks body snapshots processed, so it can exceed the number of
+distinct graphs sent to this process. No caller-supplied graph is accepted.
+An invalid response aborts the transaction. To compare the aggregate path
+with separate execution and cold replay, use
+`"$PYTHON" -B -m unittest test_graph_batch` in the focused test environment.

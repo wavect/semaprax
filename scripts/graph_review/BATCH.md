@@ -50,3 +50,20 @@ its envelope must also fit in 4 MiB. `--max-bytes` limits the selected
 output. If the decisions cannot fit, no decision is emitted. All tools assume
 trusted executables and steady local files. Endpoint checks can miss a change
 that is reverted between reads. No editor or workspace protocol is changed.
+
+## Compile distinct alternatives together
+
+With a compiler that supports `graph --batch-json`, use the same
+`check_alternatives` function with `--graph-batch`. For example, save the
+ordinary full output of `check_alternatives --graph-batch` and pass that
+path to `check_alternatives --verify`. The two modes produce the same
+receipt for the same decisions, exact tools, sources and graph bytes.
+Replay always uses the individual cold compiler paths, even when
+`--graph-batch` is present. The default continues to use separate graph
+invocations.
+
+This option shares one verified compiler invocation across distinct new
+candidate graphs. It adds [graph request and response bounds](INCREMENTAL.md#one-compiler-invocation-for-candidate-graphs).
+An unsupported compiler, malformed response or any rejected candidate
+refuses the whole request. No partial result is published and there is no
+silent retry through another path.

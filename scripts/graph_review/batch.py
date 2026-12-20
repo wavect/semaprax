@@ -20,7 +20,7 @@ def identities():
         p.name: file_digest(p)
         for p in (
             Path(m.__file__).resolve()
-            for m in (sys.modules[__name__], ps, edit_packet, preview)
+            for m in (sys.modules[__name__], ps, edit_packet, preview, ps.batch_graphs)
         )
     }
 
@@ -137,10 +137,13 @@ def run(
     verify=None,
     compact=False,
     budget=review.MAX_REPORT,
+    *,
+    graph_batch=False,
 ):
     require(
         scratch.is_absolute() and scratch.is_dir(), "private absolute scratch required"
     )
+    require(type(graph_batch) is bool, "invalid graph batch flag")
     old = tempfile.tempdir
     try:
         tempfile.tempdir = str(scratch)
@@ -153,13 +156,13 @@ def run(
             session.source == baseline and session.cached is not None,
             "expected proved baseline",
         )
-        replies = (
-            session.preview_batch(edits)
-            if prior is None
-            else cold(compiler, before, paths)
-        )
         if prior is not None:
+            replies = cold(compiler, before, paths)
             session._check()
+        elif graph_batch:
+            replies = session.preview_batch(edits, graph_batch=True)
+        else:
+            replies = session.preview_batch(edits)
         doc = assemble(tools, session.binary, baseline, data, replies)
         result = render(doc, compact, budget, prior)
         require(
@@ -180,6 +183,7 @@ def main():
     parser.add_argument("--after", type=Path, action="append", required=True)
     parser.add_argument("--compact", action="store_true")
     parser.add_argument("--max-bytes", type=int, default=review.MAX_REPORT)
+    parser.add_argument("--graph-batch", action="store_true")
     args = parser.parse_args()
     try:
         code, out = run(
@@ -190,6 +194,7 @@ def main():
             args.verify,
             args.compact,
             args.max_bytes,
+            graph_batch=args.graph_batch,
         )
         sys.stdout.buffer.write(out)
         return code

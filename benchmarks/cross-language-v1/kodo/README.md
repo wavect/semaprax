@@ -1,0 +1,32 @@
+# Scalar vericoding comparison
+
+These independently written SEMAPRAX fixtures target the first ten
+[Kōdo tasks](https://github.com/rfunix/kodo/tree/a39961b478b0b7999ef19307e6844f2fc1f9c81a/bench/vericoding/tasks).
+Python 3.11+ reads pinned Git blobs from a local checkout. No upstream
+compiler, runtime or script is loaded. Supply absolute paths to a trusted
+SEMAPRAX binary and a checkout containing the pinned objects.
+
+```sh
+cd benchmarks/cross-language-v1/kodo
+python3 -I -B verify.py --compiler "$SPX" --kodo "$KODO"
+python3 -I -B refusals.py --compiler "$SPX"
+python3 -I -B -m unittest discover -s . -p 'test_*.py'
+```
+
+`verify.py` checks canonical formatting, task identity, prompt calls and
+expected outputs, the required checked clause phases, and the initial
+entrypoint. Each subsequent case changes only the entrypoint expression in
+a temporary copy. SEMAPRAX returns one i64 per invocation. Kōdo includes
+module metadata and prints several examples from one entrypoint. The
+additional vectors come after each task's original calls in `cases.json`.
+`refusals.py` requires exit 1, empty stdout and the exact precondition failure
+for each invalid call. The `local-*.json` files record one local compiler build.
+Binary identity and resulting review digests can differ across builds.
+
+The comparison uses checked i64 arithmetic. Absolute value excludes MIN,
+addition requires a representable sum, division excludes zero and MIN / -1.
+Factorial stays in 0–12 as specified. Fibonacci iterates up to 92. Power
+admits bases 0–10 and exponents 0–18. Square root admits 0–1,000,000.
+These ranges and algorithms are material differences when comparing costs.
+The calls are execution samples. Neither a passing vector nor a nonempty
+clause list proves a function correct for its full input domain.

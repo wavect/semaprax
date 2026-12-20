@@ -30,13 +30,16 @@ class CollectionOracleTests(unittest.TestCase):
     @unittest.skipUnless(os.getenv("SPX"), "set SPX for checked length failures")
     def test_returning_a_vector_with_the_wrong_length_is_refused(self):
         for task, original in [
-            ("v019", "require_length(sorted_values, n)"),
-            ("v020", "require_length(output, n + m)"),
+            ("v019", "ensures vec_len<i64>(result) == n"),
+            (
+                "v020",
+                "ensures vec_len<i64>(result) == vec_len<i64>(left) + vec_len<i64>(right)",
+            ),
         ]:
             with self.subTest(task=task), tempfile.TemporaryDirectory() as work:
                 source = Path(__file__).with_name(task + ".spx").read_text()
                 self.assertEqual(source.count(original), 1)
-                wrong = source.replace(original, original[:-1] + " + 1usize)")
+                wrong = source.replace(original, original + " + 1usize")
                 path = Path(work) / "wrong.spx"
                 path.write_text(wrong)
                 proc = subprocess.run(
@@ -45,7 +48,7 @@ class CollectionOracleTests(unittest.TestCase):
                 self.assertEqual(proc.returncode, 1)
                 self.assertEqual(proc.stdout, b"")
                 self.assertIn(
-                    b"semaprax.status.v1/semaprax.contract.v1/1 ", proc.stderr
+                    b"semaprax.status.v1/semaprax.contract.v1/2 ", proc.stderr
                 )
 
 

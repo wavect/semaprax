@@ -342,7 +342,7 @@
     }
   ],
   "cases_sha256": "sha256:d6f6272efa5a29711df07b343bcdc59759f1328a55c16922c629579525147e30",
-  "compiler_sha256": "sha256:5ed34659c99c73b50e72635e94743867ba6cf193d4c6cdff1ffbab54d30422c5",
+  "compiler_sha256": "sha256:603f5c05076d9ad1878b562bae7ae60b67bca4488ef2ecb320069e626aa3b2f1",
   "kodo_commit": "a39961b478b0b7999ef19307e6844f2fc1f9c81a",
   "schema": "semaprax.kodo-vericoding-check.v1"
 }

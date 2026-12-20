@@ -19,9 +19,16 @@ first matching position. Merge assumes both inputs are sorted. Each
 fixture has a fixed example for standalone use. The harness replaces only
 the main declaration for each observation.
 
-The compiler refuses borrowing the `result` pseudo-variable in this Vec
-postcondition with `SPX-O118`. The two sequence algorithms instead pass
-their completed vector through `require_length` before returning. Its
-precondition checks the named vector against the input length or sum of
-lengths. The helper transfers that same vector to the caller. A negative
-test perturbs each required length and expects a contract failure.
+Sort and merge check `vec_len<i64>(result)` directly in `ensures`.
+Sort receives the original input length as a checked parameter because
+the body consumes the input. Merge retains two borrowed inputs. The
+negative test adds one to each expected length and requires a postcondition
+failure, `semaprax.contract.v1` code 2, with no printed result.
+
+The [previous helper versions](https://github.com/wavect/semaprax/tree/eee046f0521b79798385a8c7108961fbb300d672/benchmarks/cross-language-v1/kodo/collections_spx)
+remain available with their original receipts. From the parent directory,
+`python3 -I -B measure_lengths.py --kodo "$KODO"` reads those exact Git
+blobs, both current fixtures and both pinned Kōdo solutions. It requires
+the prior commit in local history and the two pinned tiktoken 0.12.0
+vocabularies. [Source costs](../local-lengths.json) include complete
+files, including each language's own example entrypoint.

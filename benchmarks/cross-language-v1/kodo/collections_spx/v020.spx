@@ -2,6 +2,7 @@ module kodo.v020;
 
 @id("v020.merge_sorted")
 fn merge_sorted(left: borrow Vec<i64>, right: borrow Vec<i64>) -> Vec<i64>
+    ensures vec_len<i64>(result) == vec_len<i64>(left) + vec_len<i64>(right)
 {
     let n = vec_len<i64>(left);
     let m = vec_len<i64>(right);
@@ -24,14 +25,7 @@ fn merge_sorted(left: borrow Vec<i64>, right: borrow Vec<i64>) -> Vec<i64>
         j = j + 1usize;
         0
     }
-    require_length(output, n + m)
-}
-
-@id("v020.require_length")
-fn require_length(items: own Vec<i64>, expected: usize) -> Vec<i64>
-    requires vec_len<i64>(items) == expected
-{
-    items
+    output
 }
 
 @id("app.main")

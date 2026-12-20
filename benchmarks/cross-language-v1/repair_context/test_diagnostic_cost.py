@@ -3,7 +3,7 @@ import unittest
 from copy import deepcopy
 
 from common import CheckedFailure, Completed
-from diagnostic_cost import SCHEMA, binding, replay
+from diagnostic_cost import RUNS, SCHEMA, binding, decode, replay, unpack
 
 
 def result(doc):
@@ -45,7 +45,12 @@ class Replay(unittest.TestCase):
                 self.assertEqual(cursor, self.page["report"] + ":1")
             i = int(bool(cursor))
             return result(
-                dict(self.page, offset=i, next=None if i else 1, rows=[self.page["rows"][i]])
+                dict(
+                    self.page,
+                    offset=i,
+                    next=None if i else 1,
+                    rows=[self.page["rows"][i]],
+                )
             )
 
         self.assertEqual(len(replay(b"src", self.legacy, None, 1, fetch)), 2)
@@ -84,13 +89,110 @@ class Replay(unittest.TestCase):
             Completed(1, wire, b"err"),
             *(
                 Completed(1, data, b"")
-                for data in [wire[:-1], wire + wire, b" " * 32768 + wire, b'{"total":2,' + wire[1:]]
+                for data in [
+                    wire[:-1],
+                    wire + wire,
+                    b" " * 32768 + wire,
+                    b'{"total":2,' + wire[1:],
+                ]
             ),
         ]:
             with self.assertRaises(CheckedFailure):
                 self.check(response)
         with self.assertRaises(CheckedFailure):
             replay(b"new", self.legacy, None, 2, lambda _: result(self.page))
+
+
+class Runs(unittest.TestCase):
+    def setUp(self):
+        self.row = [0, 0, "error", 1, None, [7, 9, 20, 23], None, 3, [-1, -2, -4, -4]]
+
+    def test_signed_stride_and_identical_locations(self):
+        rows = unpack([self.row])
+        self.assertEqual(rows[2][5], [5, 5, 12, 15])
+        self.assertEqual([row[0] for row in rows], [0, 1, 2])
+        self.row[-1] = [0] * 4
+        self.assertEqual(unpack([self.row])[2][5], [7, 9, 20, 23])
+        self.row[5] = self.row[-1] = None
+        self.assertIsNone(unpack([self.row])[2][5])
+
+    def test_bad_counts_types_and_invalid_locations(self):
+        for slot, bad in [
+            (0, True),
+            (7, 4097),
+            (7, 2),
+            (7, True),
+            (7, 3.0),
+            (8, None),
+            (8, [1]),
+            (8, [False, 0, 0, 0]),
+            (8, [0, 0, -11, 0]),
+            (8, [0, 0, 0, -2]),
+            (8, [-4, 0, 0, 0]),
+            (5, None),
+            (5, [3, 5, 2.0, 9]),
+        ]:
+            with self.subTest(slot=slot, bad=bad), self.assertRaises(CheckedFailure):
+                changed = self.row.copy()
+                changed[slot] = bad
+                unpack([changed])
+        with self.assertRaises(CheckedFailure):
+            unpack([self.row[:7] + [4096, [0] * 4], self.row[:7]])
+
+    def test_numbered_messages(self):
+        self.row[3] = [1, 9, 2]
+        rows = unpack([self.row])
+        strings = ["SPX-X", "unknown π", " value"]
+        actual = list(decode(strings, rows, runs=True))
+        self.assertEqual(
+            [d["message"] for _, d in actual],
+            ["unknown π9 value", "unknown π10 value", "unknown π11 value"],
+        )
+        with self.assertRaises(CheckedFailure):
+            list(decode(strings, rows))
+        for bad in (["SPX-X", "f0", ""], ["SPX-X", "f", "1a"]):
+            with self.assertRaises(CheckedFailure):
+                list(decode(bad, rows, runs=True))
+        with self.assertRaises(CheckedFailure):
+            unpack([self.row[:7]])
+        for msg in ([1, True, 2], [1, -1, 2], [1, 2**32 - 2, 2], [1, 9]):
+            self.row[3] = msg
+            with self.assertRaises(CheckedFailure):
+                unpack([self.row])
+
+    def test_digest_and_expanded_rows_are_both_checked(self):
+        item = {
+            "code": "SPX-X",
+            "message": "π",
+            "severity": "error",
+            "path": None,
+            "help": None,
+            "location": None,
+        }
+        legacy = Completed(1, result(item).stdout * 3, b"")
+        self.row[5] = self.row[-1] = None
+        page = {
+            "schema": RUNS,
+            "report": binding(b"src", None, None, legacy.stdout, RUNS),
+            "revision": None,
+            "total": 3,
+            "counts": {"SPX-X": 3},
+            "matched": 3,
+            "offset": 0,
+            "next": None,
+            "strings": ["SPX-X", "π"],
+            "rows": [self.row],
+        }
+
+        def read(doc):
+            return replay(b"src", legacy, None, 4096, lambda _: result(doc), runs=True)
+
+        self.assertEqual(read(page), [result(page).stdout])
+        with self.assertRaises(CheckedFailure):
+            read(dict(page, report=binding(b"src", None, None, legacy.stdout)))
+        self.row[0] = 1
+        with self.assertRaises(CheckedFailure):
+            read(page)
 
 
 if __name__ == "__main__":

@@ -1,3 +1,9 @@
+## Diagnostics and editor efficiency (2026-12-20)
+
+- Add `check --diagnostics runs` and [measure complete responses on eight fixtures](docs/RATTLE-SEVENTEENTH-REVIEW.md).
+- Preserve prior VS Code diagnostics when check records are ambiguous.
+- Skip redundant UTF-16 checkpoints on ASCII lines and long ASCII prefixes.
+
 ## Expression machine code (2026-12-20)
 
 - Add a [verified standalone scalar module compiler and release overflow proofs](docs/RATTLE-SIXTEENTH-REVIEW.md).

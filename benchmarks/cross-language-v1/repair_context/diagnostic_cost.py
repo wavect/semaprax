@@ -19,17 +19,22 @@ from common import (
 )
 
 SCHEMA = "semaprax.check-page.v1"
+RUNS = "semaprax.check-runs.v1"
 FILE = "many.spx"
 LATE = "SPX-T202"
 
 
 def require(condition):
     if not condition:
-        raise CheckedFailure("diagnostic_replay", "invalid check response or incomplete replay")
+        raise CheckedFailure(
+            "diagnostic_replay", "invalid check response or incomplete replay"
+        )
 
 
 def reference(result):
-    require(result.status in (0, 1) and not result.stderr and result.stdout.endswith(b"\n"))
+    require(
+        result.status in (0, 1) and not result.stderr and result.stdout.endswith(b"\n")
+    )
     lines = result.stdout[:-1].split(b"\n")
     items = [strict_json(line, "legacy") for line in lines]
     revision = None
@@ -50,10 +55,10 @@ def reference(result):
     return revision, items, b"".join(line + b"\n" for line in lines)
 
 
-def binding(source, code, revision, diagnostics):
+def binding(source, code, revision, diagnostics, schema=SCHEMA):
     h = hashlib.sha256()
     for part in (
-        SCHEMA.encode(),
+        schema.encode(),
         FILE.encode(),
         source,
         (code or "").encode(),
@@ -65,7 +70,7 @@ def binding(source, code, revision, diagnostics):
     return h.hexdigest()
 
 
-def decode(strings, rows):
+def decode(strings, rows, *, runs=False):
     require(isinstance(strings, list) and all(isinstance(s, str) for s in strings))
     require(len(set(strings)) == len(strings))
     used = set()
@@ -76,34 +81,86 @@ def decode(strings, rows):
         used.add(index)
         return strings[index]
 
-    result = []
     for row in rows:
         require(isinstance(row, list) and len(row) == 7)
         ordinal, code, severity, msg, path, loc, help_id = row
+        code = text(code)
+        if isinstance(msg, list):
+            require(runs and len(msg) == 3)
+            prefix, n, suffix = msg
+            before, after = text(prefix), text(suffix)
+            require(type(n) is int and 0 <= n < 2**32)
+            require(not any("0" <= c <= "9" for c in before))
+            require(not after or not "0" <= after[0] <= "9")
+            message = before + str(n) + after
+        else:
+            message = text(msg)
         if loc is not None:
             require(isinstance(loc, list) and len(loc) == 4)
             loc = dict(zip(("line", "column", "start", "end"), loc, strict=True))
-        result.append(
-            (
-                ordinal,
-                {
-                    "code": text(code),
-                    "severity": severity,
-                    "message": text(msg),
-                    "path": None if path is None else text(path),
-                    "location": loc,
-                    "help": None if help_id is None else text(help_id),
-                },
-            )
+        yield (
+            ordinal,
+            {
+                "code": code,
+                "severity": severity,
+                "message": message,
+                "path": None if path is None else text(path),
+                "location": loc,
+                "help": None if help_id is None else text(help_id),
+            },
         )
     require(len(used) == len(strings))
-    return result
 
 
-def replay(source, legacy, code, limit, fetch):
+def unpack(rows):
+    """Expand only bounded integer progressions, never text or an unchecked count."""
+    expanded = []
+    for row in rows:
+        require(type(row) is list and len(row) in (7, 9))
+        ordinal, _, _, _, _, loc, _ = row[:7]
+        require(type(ordinal) is int and ordinal >= 0)
+        if loc is not None:
+            require(
+                type(loc) is list and len(loc) == 4 and all(type(n) is int for n in loc)
+            )
+        count, delta = 1, None
+        if len(row) == 9:
+            count, delta = row[7:]
+            require(type(count) is int and count >= 3)
+            if loc is None:
+                require(delta is None)
+            else:
+                require(
+                    type(delta) is list
+                    and len(delta) == 4
+                    and all(type(n) is int for n in delta)
+                )
+        require(len(expanded) + count <= 4096)
+        series = row[3] if type(row[3]) is list else None
+        if series is not None:
+            require(count >= 3 and len(series) == 3)
+            require(type(series[1]) is int and 0 <= series[1] <= 2**32 - count)
+        for k in range(count):
+            item = row[:7]
+            item[0] += k
+            if series is not None:
+                item[3] = [series[0], series[1] + k, series[2]]
+            if delta is not None:
+                item[5] = [n + k * d for n, d in zip(loc, delta, strict=True)]
+            if item[5] is not None:
+                line, column, start, end = item[5]
+                require(line >= 1 and column >= 1 and 0 <= start <= end)
+            expanded.append(item)
+    return expanded
+
+
+def replay(source, legacy, code, limit, fetch, *, runs=False):
     revision, items, diagnostics = reference(legacy)
-    digest = binding(source, code, revision, diagnostics)
-    selected = [(i, d) for i, d in enumerate(items) if code is None or d["code"] == code]
+    schema = RUNS if runs else SCHEMA
+    digest = binding(source, code, revision, diagnostics, schema)
+    selected = [
+        (i, d) for i, d in enumerate(items) if code is None or d["code"] == code
+    ]
     counts = dict(Counter(d["code"] for d in items))
     pages = []
     offset = 0
@@ -116,10 +173,15 @@ def replay(source, legacy, code, limit, fetch):
         require(isinstance(doc, dict))
         rows = doc.pop("rows", None)
         strings = doc.pop("strings", None)
-        require(isinstance(rows, list) and len(rows) <= limit and (rows or not selected))
+        require(
+            isinstance(rows, list) and len(rows) <= limit and (rows or not selected)
+        )
+        if runs:
+            rows = unpack(rows)
         end = offset + len(rows)
+        require(end <= len(selected))
         expected = {
-            "schema": SCHEMA,
+            "schema": schema,
             "report": digest,
             "revision": revision,
             "total": len(items),
@@ -130,7 +192,12 @@ def replay(source, legacy, code, limit, fetch):
         }
         # Canonical JSON distinguishes false, zero and 0.0, unlike Python equality.
         require(dumps(doc) == dumps(expected))
-        require(dumps(decode(strings, rows)) == dumps(selected[offset:end]))
+        # Compare incrementally so a repeated long message cannot amplify
+        # a malformed page into one large reserialized document.
+        for actual, wanted in zip(
+            decode(strings, rows, runs=runs), selected[offset:end], strict=True
+        ):
+            require(dumps(actual) == dumps(wanted))
         pages.append(wire)
         if end == len(selected):
             return pages
@@ -171,7 +238,9 @@ def measure(argv, root, tokens):
         _, items, _ = reference(legacy)
         if name.startswith("repeated_"):
             n = int(name.split("_")[1])
-            require([d["code"] for d in items] == ["SPX-T103"] * n + ([LATE] if n else []))
+            require(
+                [d["code"] for d in items] == ["SPX-T103"] * n + ([LATE] if n else [])
+            )
         else:
             require(legacy.status == 1 and len(items) == 1)
         entry = {
@@ -198,7 +267,8 @@ def measure(argv, root, tokens):
             if items and items[-1]["code"] == LATE:
                 focused = collect(LATE)
                 metrics.update(
-                    selected=cost(focused), discovery_then_selected=cost(pages[:1] + focused)
+                    selected=cost(focused),
+                    discovery_then_selected=cost(pages[:1] + focused),
                 )
                 collect("SPX-T103")  # also verify continuation inside a selection
             else:

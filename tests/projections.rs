@@ -47,6 +47,8 @@ mod installed_guidance;
 mod node_probe;
 #[path = "projections/openapi_generation.rs"]
 mod openapi_generation;
+#[path = "projections/graph_batch.rs"]
+mod graph_batch;
 #[path = "support/plain_graph.rs"]
 mod plain_graph;
 #[path = "projections/plugin_manifest.rs"]

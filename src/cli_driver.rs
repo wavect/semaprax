@@ -21,6 +21,8 @@ mod check_batch;
 mod cli;
 #[path = "cli_driver/context_dispatch.rs"]
 mod context_dispatch;
+#[path = "cli_driver/graph_batch.rs"]
+mod graph_batch;
 #[path = "cli_driver/help_dispatch.rs"]
 mod help_dispatch;
 #[path = "cli_driver/hot_reload.rs"]
@@ -396,6 +398,9 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         CommandId::Explore => {
             let options = cli::explore::parse(&args[1..])?;
             cli::explore::run(options).map_err(|e| report(&e, false))
+        }
+        CommandId::Graph if matches!(&args[1..], [flag] if flag == "--batch-json") => {
+            graph_batch::run()
         }
         CommandId::Graph => {
             let path = cli::graph::parse(&args[1..])?;

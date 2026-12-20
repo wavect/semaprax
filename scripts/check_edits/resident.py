@@ -210,15 +210,21 @@ def full_line(line, source):
 def run(
     compiler: Path, base_path: Path, scratch: Path, raw: bytes, full: bool
 ) -> tuple[int, bytes]:
+    base = read_base(base_path)
+    result = run_supplied(compiler, base, scratch, raw, full)
+    require(read_base(base_path) == base, "base changed")
+    return result
+
+
+def run_supplied(
+    compiler: Path, base: bytes, scratch: Path, raw: bytes, full: bool
+) -> tuple[int, bytes]:
     regular(compiler)
     require(
         scratch.is_absolute() and scratch.is_dir(),
         "absolute scratch directory required",
     )
-    base = read_base(base_path)
     sources, frames = prepare(base, raw)
-    replies = []
-    statuses = []
     argv = [str(compiler), "check", "--edits-json", "--multi"]
     if full:
         argv.append("--full")
@@ -236,7 +242,6 @@ def run(
     )
     require(status == max(statuses), "compiler status mismatch")
     require(sum(map(len, replies)) <= MAX_OUTPUT, "response limit")
-    require(read_base(base_path) == base, "base changed")
     return max(statuses), b"".join(replies)
 
 

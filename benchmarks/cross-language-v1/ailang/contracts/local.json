@@ -1,0 +1,356 @@
+{
+  "comparison": {
+    "after": {
+      "graph": "sha256:5829b1663b3bd38973b1cd91c56b91d69fd0fa65abb0418b9251714759928a01",
+      "revision": "sha256:284c80bb5613aadd9e469c5d6d33145c5ec4613d13acae42861e307a135c84c0",
+      "signature": {
+        "name": "rate",
+        "params": [
+          {
+            "name": "x",
+            "ownership_mode": "value",
+            "type_id": "i64"
+          }
+        ],
+        "return_ownership_mode": "value",
+        "return_type_id": "i64"
+      },
+      "source": "sha256:f8b0c5893a4ad95f5e70988249fe1dfd5ff0b9742417331d1ff1aaa63c3ca28e"
+    },
+    "authority": "none",
+    "before": {
+      "graph": "sha256:a0f5dfc981c11b30c7e011f95b6399b6f711efcdf44275ef6ed2b45a6588e713",
+      "revision": "sha256:f16a5143b9ab65926829a79e51c2f3332600cf18538ee2458f5abf0b45d0efeb",
+      "signature": {
+        "name": "rate",
+        "params": [
+          {
+            "name": "x",
+            "ownership_mode": "value",
+            "type_id": "i64"
+          }
+        ],
+        "return_ownership_mode": "value",
+        "return_type_id": "i64"
+      },
+      "source": "sha256:c16c701147f6f449293d599a020ce4f89e6323d9de5a7432f29dcb232392ddd1"
+    },
+    "breaks": [
+      "removed_input",
+      "added_result"
+    ],
+    "compiler": "sha256:f90a8245cd5866602f268c3306bbd7d861551765a76bb60ad26853247816275d",
+    "constants": [
+      -9223372036854775808,
+      0,
+      1,
+      10,
+      9223372036854775807
+    ],
+    "inputs": "narrower",
+    "permitted_results_on_shared": "wider",
+    "problems": [],
+    "profile": "semaprax.integer-order.v1",
+    "representative_counts": {
+      "inputs": 17,
+      "new": 6,
+      "old": 7,
+      "result_checks": 62,
+      "shared": 6
+    },
+    "schema": "semaprax.contract-order.v1",
+    "scope": "declared_positional_contracts_only",
+    "status": "breaking",
+    "target": "rates.rate",
+    "tools": {
+      "api_diff.py": "sha256:d9a43f3e2aef16910beb3726ba619591eb1733e446fc6dcdd1ae3628841440b1",
+      "clauses.py": "sha256:ce5ea4132df739a277f8df1822db869dce544b3933e6520b6434d45f8e2c6cc5",
+      "contract_order.py": "sha256:aafc467e57f2d88b7d6748f27bf1b4d242f4a9d223f35e9e73c7f85062773457",
+      "divisors.py": "sha256:40c9f7dbbd28f4205279ac1645d54bfed828c4b607375193065a303a14c13acb",
+      "impact.py": "sha256:410bef4f0631c3d8abbc93e47afd0d854290a1dbc9d28076703f6d49302c978f",
+      "policy.py": "sha256:a67019721d5d3b592901e6ae537df35910cdc353f7ade2ea1364db7d611e926c",
+      "review.py": "sha256:5fefb1bf3a6cd46f0f6fe966b1b2a19d770b0ed0af7cda4a1056a6bd03f8f903"
+    },
+    "witnesses": {
+      "added_result": {
+        "args": [
+          1
+        ],
+        "result": 0
+      },
+      "removed_input": {
+        "args": [
+          0
+        ]
+      }
+    },
+    "work_limit": 8000000,
+    "work_upper": 5916
+  },
+  "controls": {
+    "reverse": {
+      "authority": "none",
+      "breaks": [],
+      "full_sha256": "sha256:2dcf3c12c1cb6f0a50a2f92a8e5a4fa2bba97a3d28fc10fbb8260f9063711587",
+      "inputs": "wider",
+      "permitted_results_on_shared": "narrower",
+      "problems": [],
+      "profile": "semaprax.integer-order.v1",
+      "schema": "semaprax.contract-order-brief.v1",
+      "scope": "declared_positional_contracts_only",
+      "status": "compatible",
+      "target": "rates.rate",
+      "witnesses": {
+        "added_input": {
+          "args": [
+            0
+          ]
+        },
+        "removed_result": {
+          "args": [
+            1
+          ],
+          "result": 0
+        }
+      }
+    },
+    "unchanged": {
+      "authority": "none",
+      "breaks": [],
+      "full_sha256": "sha256:a2c742b6f3211f9aabff0ef04bb14707c474bb6b5d39387f3bc5f82932d448f9",
+      "inputs": "equal",
+      "permitted_results_on_shared": "equal",
+      "problems": [],
+      "profile": "semaprax.integer-order.v1",
+      "schema": "semaprax.contract-order-brief.v1",
+      "scope": "declared_positional_contracts_only",
+      "status": "compatible",
+      "target": "rates.rate",
+      "witnesses": {}
+    }
+  },
+  "observations": [
+    {
+      "ailang": {
+        "exit": 0,
+        "source": "sha256:18c9d34085587d1e02b868b80b0fef735a26601caa6fb96381a36a22de01e0f6",
+        "stderr": "",
+        "stdout": "1\n",
+        "strict": {
+          "exit": 0,
+          "numeric_model": {
+            "float_nan": "operations_checked",
+            "float_sort": "Real",
+            "int_overflow": "reported",
+            "int_sort": "Int",
+            "runtime_equivalence": "not_established"
+          },
+          "outcome": "verified",
+          "results": [
+            {
+              "function": "rate",
+              "numeric_model": {
+                "float_nan": "operations_checked",
+                "float_sort": "Real",
+                "int_overflow": "reported",
+                "int_sort": "Int",
+                "runtime_equivalence": "not_established"
+              },
+              "status": "verified"
+            }
+          ]
+        }
+      },
+      "input": 1,
+      "revision": "before",
+      "semaprax": {
+        "graph": "sha256:a0f5dfc981c11b30c7e011f95b6399b6f711efcdf44275ef6ed2b45a6588e713",
+        "interface": "sha256:69caffab498d4f76b6c479260b0c580c22c3ca549cfbb38541bfcf8956f78f28",
+        "interpreter": "sha256:6a2face4612c3a422bfc7a38f43f4806b75def4cb8e2dfa2aca1e8e8184744ca",
+        "outcome": {
+          "kind": "returned",
+          "type": "i64",
+          "value": "1"
+        },
+        "revision": "sha256:f16a5143b9ab65926829a79e51c2f3332600cf18538ee2458f5abf0b45d0efeb",
+        "source": "sha256:c16c701147f6f449293d599a020ce4f89e6323d9de5a7432f29dcb232392ddd1",
+        "source_digest": "sha256:c16c701147f6f449293d599a020ce4f89e6323d9de5a7432f29dcb232392ddd1"
+      }
+    },
+    {
+      "ailang": {
+        "exit": 0,
+        "source": "sha256:f9e9880de69fff971382699573af85e811ce4054cb50bc0c977f52d9b0b557e2",
+        "stderr": "",
+        "stdout": "1\n",
+        "strict": {
+          "exit": 0,
+          "numeric_model": {
+            "float_nan": "operations_checked",
+            "float_sort": "Real",
+            "int_overflow": "reported",
+            "int_sort": "Int",
+            "runtime_equivalence": "not_established"
+          },
+          "outcome": "verified",
+          "results": [
+            {
+              "function": "rate",
+              "numeric_model": {
+                "float_nan": "operations_checked",
+                "float_sort": "Real",
+                "int_overflow": "reported",
+                "int_sort": "Int",
+                "runtime_equivalence": "not_established"
+              },
+              "status": "verified"
+            }
+          ]
+        }
+      },
+      "input": 0,
+      "revision": "before",
+      "semaprax": {
+        "graph": "sha256:a3cffccb89941ee45c5d7dc970fa0216f1f05516d90913c56f3a4c18f2e5ff39",
+        "interface": "sha256:69caffab498d4f76b6c479260b0c580c22c3ca549cfbb38541bfcf8956f78f28",
+        "interpreter": "sha256:d8c61c2a701b02a58d45b886aea71f467ece580b9494844730d19bb51cef6174",
+        "outcome": {
+          "kind": "returned",
+          "type": "i64",
+          "value": "1"
+        },
+        "revision": "sha256:2894b5116ec47c5a2731903e7b51367a18cbb80dbd136b0d7f5a1e1b7970594b",
+        "source": "sha256:6e1298e1c1fc1a42bef1e4e3b960e3ea644531c31b09b6dfc4cd3a0156505ff8",
+        "source_digest": "sha256:6e1298e1c1fc1a42bef1e4e3b960e3ea644531c31b09b6dfc4cd3a0156505ff8"
+      }
+    },
+    {
+      "ailang": {
+        "exit": 0,
+        "source": "sha256:be4017bde9289323fad7e54b33baa2551842b559226273a13241ea976f1bee91",
+        "stderr": "",
+        "stdout": "0\n",
+        "strict": {
+          "exit": 0,
+          "numeric_model": {
+            "float_nan": "operations_checked",
+            "float_sort": "Real",
+            "int_overflow": "reported",
+            "int_sort": "Int",
+            "runtime_equivalence": "not_established"
+          },
+          "outcome": "verified",
+          "results": [
+            {
+              "function": "rate",
+              "numeric_model": {
+                "float_nan": "operations_checked",
+                "float_sort": "Real",
+                "int_overflow": "reported",
+                "int_sort": "Int",
+                "runtime_equivalence": "not_established"
+              },
+              "status": "verified"
+            }
+          ]
+        }
+      },
+      "input": 1,
+      "revision": "after",
+      "semaprax": {
+        "graph": "sha256:5829b1663b3bd38973b1cd91c56b91d69fd0fa65abb0418b9251714759928a01",
+        "interface": "sha256:0013108b31fdbb7c8a43dc1640cd0c085c7e3e736bc8e3c99f7837996d84267b",
+        "interpreter": "sha256:fff659bffa9784404bd54524c67f61af818d5f22cdc0c60c59ae02f257b1fd11",
+        "outcome": {
+          "kind": "returned",
+          "type": "i64",
+          "value": "0"
+        },
+        "revision": "sha256:284c80bb5613aadd9e469c5d6d33145c5ec4613d13acae42861e307a135c84c0",
+        "source": "sha256:f8b0c5893a4ad95f5e70988249fe1dfd5ff0b9742417331d1ff1aaa63c3ca28e",
+        "source_digest": "sha256:f8b0c5893a4ad95f5e70988249fe1dfd5ff0b9742417331d1ff1aaa63c3ca28e"
+      }
+    },
+    {
+      "ailang": {
+        "exit": 1,
+        "source": "sha256:adc1061303b7b5ac0d8148455412acc31299443ffc18bd51ae9e18b44bad3450",
+        "stderr": "Error: execution failed: contract violation: requires failed in rate at rates.ail:3:12: ((x >= 1) && (x <= 10))\n",
+        "stdout": "",
+        "strict": {
+          "exit": 1,
+          "numeric_model": {
+            "float_nan": "operations_checked",
+            "float_sort": "Real",
+            "int_overflow": "reported",
+            "int_sort": "Int",
+            "runtime_equivalence": "not_established"
+          },
+          "outcome": "counterexample",
+          "results": [
+            {
+              "function": "rate",
+              "numeric_model": {
+                "float_nan": "operations_checked",
+                "float_sort": "Real",
+                "int_overflow": "reported",
+                "int_sort": "Int",
+                "runtime_equivalence": "not_established"
+              },
+              "status": "verified"
+            },
+            {
+              "function": "main",
+              "model": [
+                {
+                  "name": "result",
+                  "sort": "Int",
+                  "value": "0"
+                }
+              ],
+              "reason": "a call to rate may break its requires (the function has no ensures; checked under --strict)",
+              "reason_code": "requires_violation",
+              "requires_callees": [
+                "rate"
+              ],
+              "requires_checked": [
+                "rate"
+              ],
+              "status": "counterexample"
+            }
+          ]
+        }
+      },
+      "input": 0,
+      "revision": "after",
+      "semaprax": {
+        "graph": "sha256:1ffe2e944c0f8251b077d2549d8a6277958ec85b709c5895f23a8fba79fc2aaf",
+        "interface": "sha256:0013108b31fdbb7c8a43dc1640cd0c085c7e3e736bc8e3c99f7837996d84267b",
+        "interpreter": "sha256:ac4f7fc93e688d2755a985410c777d6ccf622ac845daa7b8a1c0cf25f9d0a028",
+        "outcome": {
+          "kind": "failed",
+          "status": {
+            "class": "contract",
+            "code": 1,
+            "domain_id": "semaprax.contract.v1",
+            "retryable": false,
+            "schema": "semaprax.status.v1"
+          }
+        },
+        "revision": "sha256:8aa1bd0f5805e6ddb9c4486a5bd28917fdf78e110def32e20c2493b2b428170f",
+        "source": "sha256:277d1401bf6bb51a70e8a126c0a0c67e9c21b7eb9614613e2fa6dab5c3182466",
+        "source_digest": "sha256:277d1401bf6bb51a70e8a126c0a0c67e9c21b7eb9614613e2fa6dab5c3182466"
+      }
+    }
+  ],
+  "schema": "semaprax.ailang-contract-change.v1",
+  "tools": {
+    "ailang": "sha256:ca215ca1896df56e340926269410bff2a3239693c1da23e4026130ab712caf49",
+    "compiler": "sha256:f90a8245cd5866602f268c3306bbd7d861551765a76bb60ad26853247816275d",
+    "interpreter_validator": "sha256:c5f5a6269505cd396882b03d915d99347fc1cb0796956c0e7fb2577d79b488f1",
+    "runner": "sha256:03a4500884254ecad68d8ac23ea9968fa8ac81722c7cd233a6f3b96d99f8f22a",
+    "script": "sha256:f470cd658de064eb648799da022037082624f06d0f52b9d1439d03649a3d626c",
+    "z3": "sha256:bbb24b8fed27552f7fb7cfdf0ed9101e6e24fd0cc0b9cfb945233b3f2ed333c5"
+  },
+  "version": "AILANG v1.1.0\nCommit: 154bc3a\nFull:   154bc3aa5df701f331cfe7da7e44038e5060b26a\nBuilt:  2026-12-19T12:08:46Z\n\nThe AI-First Programming Language\nCopyright (c) 2025-2026\n"
+}

@@ -50,3 +50,6 @@ an authenticity guarantee. The checked graph profile and finite limits match
 bytes before printing. Exit 0 means analysis completed, exit 1 is refusal and
 exit 2 is invalid command syntax. No result authorizes a change, declares a
 consumer safe, or permits skipping a quality gate.
+
+For one stable ID, [compare declared contracts](CONTRACT_ORDER.md) to
+distinguish narrowing and widening in the supported order fragment.

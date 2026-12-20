@@ -178,3 +178,12 @@ authentication. No report grants authority or establishes program correctness.
 root IDs. The full report records why each root was selected and a bounded
 summary can refer to it. To execute selected assertions, explicitly request
 the separate checked-interpreter command with the live inputs and full report.
+
+## Focused follow-up checks
+
+- [Compare positional scalar contracts](CONTRACT_ORDER.md) for lost inputs,
+  weaker guarantees and contradictions.
+- [Find a paired behavioral witness](paired/README.md) and review a proposed
+  assertion for a surviving change.
+- [Inspect static host operation bounds](../graph_effects/README.md) for a
+  caller-selected function and explicit limits.

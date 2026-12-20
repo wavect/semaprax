@@ -155,3 +155,8 @@ probes on each backend. The [follow-up data](../benchmarks/cross-language-v1/kod
 preserve all 186 additional process observations, source costs, boundary
 results and tool hashes. This is a benchmark fixture. Production compiler
 optimizations and backend proofs are unchanged. OPT #1239.
+
+The [later review](OPT-FOLLOW-THROUGH.md#comparing-the-same-work) completed
+all eight disassemblies and ran fixed property inputs in both languages.
+It also [measured response size](OPT-FOLLOW-THROUGH.md#where-an-agent-can-spend-fewer-tokens)
+at the editor definition provider.

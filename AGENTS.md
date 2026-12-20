@@ -84,6 +84,17 @@ maps change areas to their additional required references. The
    changes, the matrix only for status/gate changes, the roadmap only for
    sequencing, and the changelog for history.
 
+## Following up on comparative reviews
+
+For a requested OPT implementation batch, revisit unresolved findings in
+earlier reviews as well as the current comparison. Check existing issues and
+branch evidence before opening duplicates. File actionable gaps under the
+`OPT` label before implementing them. Follow each through a focused regression
+or matched measurement and a pushed commit before closing it. Link that
+evidence in the issue. If a check is blocked, keep its issue open and explain
+what remains unverified. Keep historical results tied to their measured
+revisions and distinguish proof assumptions from implementation defects.
+
 ## Repository navigation
 
 Writing or fixing `.spx` source starts with the compiler-checked

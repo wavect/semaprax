@@ -115,3 +115,7 @@ cargo test --locked --offline -j1 -p semaprax --test useful_data line_command_io
 cargo test --locked --offline -j1 -p semaprax --test projections editor_buffer -- --test-threads=1
 cargo test --locked --offline -j1 -p semaprax --test offline_package help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot -- --test-threads=1
 ```
+
+The [follow-up](OPT-FOLLOW-THROUGH.md#which-checks-can-reject-an-unsafe-assumption)
+extends invocation budgets to native and Core Wasm entry points and tests
+contract changes with replayed, multi-variable counterexamples.

@@ -1,3 +1,10 @@
+## Contract replay, editor inspection and compiled command budgets (2026-12-20)
+
+- Enforce opt-in invocation limits on emitted native and Core Wasm line commands.
+- Inspect host-selected Project declarations in the editor through a restricted read-only route.
+- Replay multi-variable contract regressions with a caller-selected local solver and export targeted property results as brief JSON or JUnit.
+- [Review the cross-language evidence and its limits](docs/OPT-FOLLOW-THROUGH.md).
+
 ## Checked repair previews and command budgets (2026-12-20)
 
 - Suggest complete edits to an unsaved module and regenerate a checked preview from two digests.

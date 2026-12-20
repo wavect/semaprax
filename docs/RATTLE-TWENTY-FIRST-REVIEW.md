@@ -140,7 +140,8 @@ frames. A host may cache schemas, reorganize messages or hide tool output.
 Neither tokenizer estimates Claude billing. These measurements do not
 establish a performance lead over Rattle or extend production machine-code
 proofs. The [earlier 100-caller latency gap](RATTLE-TWENTIETH-REVIEW.md#independent-latency-measurement)
-remains open. A shorter reply still requires complete admission.
+was open at this revision. A [later optimized build](OPT-FOLLOW-THROUGH.md#can-a-100-caller-edit-finish-in-100-ms)
+met that target in all 30 warm trials. A shorter reply still requires complete admission.
 
 See [replay commands](../benchmarks/cross-language-v1/rattle/README.md#brief-feedback-and-mcp-discovery).
 Sixteen focused workspace tests and 27 Python tests passed. Both offline

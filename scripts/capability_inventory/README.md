@@ -3,7 +3,7 @@
 This opt-in host tool projects exact literal tokens from a fresh checked module
 graph. It does not change `semaprax.capability-manifest.v1` or its closed
 vocabulary. In particular, `fs.read` and `filesystem.read` are distinct strings.
-neither aliases nor grants the other. The output grants no authority, enforces
+Neither one implies a grant of the other. The output grants no authority, enforces
 no sandbox and performs no program I/O.
 
 ```sh

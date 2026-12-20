@@ -94,6 +94,11 @@ the store at byte 340, reloads and later control flow. It does not cover
 the complete error handler, the system loader or libc. The standalone
 module compiler has a separate process theorem.
 
+The [later Lean replay](OPT-FOLLOW-THROUGH.md#how-far-does-the-release-proof-reach)
+extends the successful path through the store at byte 340 and the return
+instruction in the same three helpers. The caller, error handlers and
+instruction fetch remain outside that theorem.
+
 ## Executed comparison
 
 The [focused Linux replay](https://github.com/wavect/semaprax/actions/runs/50565722234)

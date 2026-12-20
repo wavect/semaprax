@@ -1,12 +1,12 @@
 # Hosted command operation budgets v1
 
-This opt-in Rust API adds invocation-owned operation limits to the existing
-checked `execute_language_command` reference-interpreter route. It does not
-change SEMAPRAX syntax, compiler contracts, language semantics, generated code,
-native or Wasm backends, the CLI, or the effect-free `semaprax.interpret.v1`
-wire format. It grants no capability. Command inputs and output transcripts
-remain explicitly supplied and the existing profile, admission, fuel, capacity,
-ownership, failure and settlement rules remain in force.
+The hosted interpreter accepts per-invocation and per-call operation limits.
+The [compiled entry points](#compiled-invocation-limits) accept invocation
+limits for native and Core Wasm line commands. All three are opt-in Rust
+APIs. Default CLI and Project wrappers retain their existing behavior.
+A budget grants no capability. Command inputs and output transcripts remain
+explicit, and the existing profile, admission, fuel, capacity, ownership,
+failure and settlement rules remain in force.
 
 Call `hosted_interpreter::execute_language_command_budgeted` with the checked
 `ResolvedProgram`, selected stable entry ID, `HostedCommandInput`, fuel and a

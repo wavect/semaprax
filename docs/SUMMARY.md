@@ -42,6 +42,7 @@ Audience: all documentation readers.
 - [Kōdo comparison, contract review and scalar execution](KODO-FIRST-REVIEW.md)
 - [AILANG on contract coverage, interface changes, discovery and diagnostic costs](AILANG-REVIEW.md)
 - [AILANG on caller compatibility, effect budgets, surviving changes and triage](AILANG-SECOND-REVIEW.md)
+- [Follow-through on AILANG, Kōdo and Rattle findings](OPT-FOLLOW-THROUGH.md)
 - [AILANG on checked repairs, dynamic budgets, package changes and conditions](AILANG-THIRD-REVIEW.md)
 - [Native Kōdo comparison and lossless source transport](KODO-SECOND-REVIEW.md)
 - [Kōdo property tests, result contracts and editor races](KODO-THIRD-REVIEW.md)

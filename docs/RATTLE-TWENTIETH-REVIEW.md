@@ -126,3 +126,7 @@ and focused [transport](../tests/workspace/persistent_semantic_service_transport
 token recount passed. The previous and candidate compilers also agreed
 on exit status and exact output across 20 Project CLI comparisons,
 including refusal controls. No full gate ran.
+
+A [later experiment](OPT-FOLLOW-THROUGH.md#can-a-100-caller-edit-finish-in-100-ms)
+reached the 100 ms target on 30 of 30 warm edits in an opt-in optimized build.
+The timings above remain specific to the earlier profiles.

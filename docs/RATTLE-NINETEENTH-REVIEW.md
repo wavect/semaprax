@@ -140,4 +140,8 @@ The memory guard stopped the library test build when macOS reported
 warning pressure. Five catalogue and input tests passed separately in
 a small Rust harness using the same definitions. The in-crate library
 tests, including the direct comparison of both private linker paths,
-remain unverified. No full gate ran.
+were unverified at this revision. No full gate ran.
+
+The [subsequent Linux replay](OPT-FOLLOW-THROUGH.md#verification-boundary)
+caught a one-module fixture error, then ran the corrected private linker
+comparison in isolation. It preserved the one-module refusal as an assertion.

@@ -51,6 +51,26 @@ Its separate interpreter runner requires full live replay and a checked
 scalar postcondition on each executed root. [Regression replay](../scripts/graph_review/REGRESSION.md)
 uses private temporary snapshots and caller-selected witness and interpreter
 executables. A proposed repair is a second input with no write authority.
+
+[Local review coordination](../scripts/graph_review/COORDINATE.md) schedules
+two snapshots and their interface and impact comparisons. Receipts carry
+no command or write authority. [Bounded SMT comparison](../scripts/graph_review/SMT.md)
+runs a caller-selected trusted solver and checks removed inputs against
+both modules through the reference interpreter. Solver answers never enter
+compiler admission.
+
+For [host-selected strict-law projects](HOST-STRICT-LAW-POLICY-V1.md),
+`src/project/host_policy.rs` exposes owned declaration results through
+`ProjectInspection::query`. The editor snapshots the selected marker and
+retained revision, requests explicit inspection and rejects stale results.
+The compiler holds and authenticates Project inputs. Editor fingerprints
+only detect observable drift and cannot replace that authentication.
+
+[Command budgets](HOSTED-COMMAND-BUDGETS-V1.md) are local to an invocation.
+The hosted interpreter also tracks nested function calls. The C emitter
+places counts in command state. The Wasm emitter resets private counters
+on entry under the existing non-reentrant wrapper contract.
+
 `src/cli/editor_buffer.rs` owns the one-shot [stdin projections](CANONICAL-COMMENTS-V1.md#unsaved-standalone-editor-buffers).
 `src/cli/editor_buffer/suggest.rs` regenerates checked edits in memory and binds
 preview to both source and candidate digests. It holds no write authority.

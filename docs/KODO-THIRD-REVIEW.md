@@ -161,3 +161,7 @@ against the revised compiler. Property runs used the pinned Kōdo tools directly
 These are local focused checks on one Mac. The full quality gate, hosted
 qualification, cross-host replication and production backend proofs remain
 outside this evidence. The two examples are opt-in Cargo tools.
+
+The [follow-up comparison](OPT-FOLLOW-THROUGH.md#comparing-the-same-work)
+holds all eleven inputs fixed while running the original and broken functions
+in both languages. It separates detection on shared inputs from generator coverage.

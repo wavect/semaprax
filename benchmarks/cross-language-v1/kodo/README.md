@@ -26,7 +26,10 @@ Binary identity and resulting review digests can differ across builds.
 The comparison uses checked i64 arithmetic. Absolute value excludes MIN,
 addition requires a representable sum, division excludes zero and MIN / -1.
 Factorial stays in 0–12 as specified. Fibonacci iterates up to 92. Power
-admits bases 0–10 and exponents 0–18. Square root admits 0–1,000,000.
+admits bases 0–10 and exponents 0–18. Square root admits all nonnegative i64 values. After ten Newton steps it
+continues decreasing while the estimate is above the floor. The contract
+checks both floor inequalities by division, avoiding a square that could
+overflow at the upper boundary.
 These ranges and algorithms are material differences when comparing costs.
 The calls are execution samples. Neither a passing vector nor a nonempty
 clause list proves a function correct for its full input domain.

@@ -27,7 +27,7 @@ PROBES = (
     ("v009", "base_above_limit", "power(11, 1)"),
     ("v009", "exponent_above_limit", "power(2, 19)"),
     ("v010", "negative", "isqrt(-1)"),
-    ("v010", "above_limit", "isqrt(1000001)"),
+    ("v010", "large_negative", "isqrt(-9223372036854775807)"),
 )
 
 

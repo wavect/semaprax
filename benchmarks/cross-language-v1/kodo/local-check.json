@@ -294,18 +294,54 @@
         {
           "call": "isqrt(1000000)",
           "value": 1000
+        },
+        {
+          "call": "isqrt(24)",
+          "value": 4
+        },
+        {
+          "call": "isqrt(25)",
+          "value": 5
+        },
+        {
+          "call": "isqrt(26)",
+          "value": 5
+        },
+        {
+          "call": "isqrt(999999)",
+          "value": 999
+        },
+        {
+          "call": "isqrt(1000001)",
+          "value": 1000
+        },
+        {
+          "call": "isqrt(9223372030926249000)",
+          "value": 3037000498
+        },
+        {
+          "call": "isqrt(9223372030926249001)",
+          "value": 3037000499
+        },
+        {
+          "call": "isqrt(9223372030926249002)",
+          "value": 3037000499
+        },
+        {
+          "call": "isqrt(9223372036854775807)",
+          "value": 3037000499
         }
       ],
       "ensures": 1,
-      "graph_sha256": "sha256:f7406f887269ea8d3fc5abd4ca42c67bfe359a72086a39045193c927c18dfd6b",
+      "graph_sha256": "sha256:bd31483bc82edab123066229848b7fba8f22394f73697172c5f0f8cb8a903a2a",
       "kodo_solution_sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2",
       "prompt_calls": 3,
       "requires": 1,
-      "source_sha256": "sha256:956b543515a99b08efd465ae0fd64d72de2f3d2227f6c11b5ec25f54fe0f646c",
+      "source_sha256": "sha256:9b159041fee700c293b80776d4570108adbb14dcbd7cc9e8274e49bf3885f0a1",
       "task_sha256": "sha256:20362299a9496b565951b8ae93b7b60d2c3d4ffe7b6ac7b74518637050bbbaa6"
     }
   ],
-  "cases_sha256": "sha256:31e1a9947590511a06f0f4881448db1fb85dea66c41c079a538f67993012a173",
+  "cases_sha256": "sha256:d6f6272efa5a29711df07b343bcdc59759f1328a55c16922c629579525147e30",
   "compiler_sha256": "sha256:5ed34659c99c73b50e72635e94743867ba6cf193d4c6cdff1ffbab54d30422c5",
   "kodo_commit": "a39961b478b0b7999ef19307e6844f2fc1f9c81a",
   "schema": "semaprax.kodo-vericoding-check.v1"

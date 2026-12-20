@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
@@ -241,6 +242,11 @@ def verify(compiler: Path, kodo: Path, root: Path):
                 require(bool(entries), "required contract missing")
         observations = []
         for expr, expected in checks:
+            if name == "v010":
+                require(
+                    expected == math.isqrt(int(CALL.fullmatch(expr)[2])),
+                    "floor oracle mismatch",
+                )
             path.write_bytes(source_for(source, expr))
             output = call([str(compiler), "run", path.name], work)
             require(

@@ -143,19 +143,19 @@
     {
       "call": "isqrt(-1)",
       "case": "v010",
-      "fixture_sha256": "sha256:956b543515a99b08efd465ae0fd64d72de2f3d2227f6c11b5ec25f54fe0f646c",
+      "fixture_sha256": "sha256:9b159041fee700c293b80776d4570108adbb14dcbd7cc9e8274e49bf3885f0a1",
       "probe": "negative",
-      "source_sha256": "sha256:ea3bf22b549182bc661fee782012f763a5006b599f06f3ddae7712a30a3b23f7",
+      "source_sha256": "sha256:86fe01a9782ed50e133b069a34302b6e2808c3e633e74c1e9f79612d27e73916",
       "status": 1,
       "stderr_sha256": "sha256:00c4f5a23c3114ef11285d4821b125d63f20f35f59fa2a2eb675c8881653de66",
       "stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     {
-      "call": "isqrt(1000001)",
+      "call": "isqrt(-9223372036854775807)",
       "case": "v010",
-      "fixture_sha256": "sha256:956b543515a99b08efd465ae0fd64d72de2f3d2227f6c11b5ec25f54fe0f646c",
-      "probe": "above_limit",
-      "source_sha256": "sha256:2023b016131de3f5ec6eb82ad1c2e7e100afe41780e4c2a121a28bd874b19546",
+      "fixture_sha256": "sha256:9b159041fee700c293b80776d4570108adbb14dcbd7cc9e8274e49bf3885f0a1",
+      "probe": "large_negative",
+      "source_sha256": "sha256:e04522f481541dfe00fb36f20e1dfddac9ac9c75dde311484455fa32264dcdff",
       "status": 1,
       "stderr_sha256": "sha256:00c4f5a23c3114ef11285d4821b125d63f20f35f59fa2a2eb675c8881653de66",
       "stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"

@@ -165,3 +165,28 @@ jobs:
           names += ["ModuleTarget." + n for n in ("emits", "correct", "artifact", "stale", "failed", "sticky")]
           audit(Path(sys.argv[1]).read_text(), names)
           PYTHON
+      - name: Build the unchanged upstream expression CLI in isolation
+        run: |
+          bash proofs/postfix/build-exprc.sh "$RUNNER_TEMP/rattle"
+          echo "624d98b28ebd24f6b16894c1544ae4d16c4d13781a9b8c77098dcc9ec2248e3d  $RUNNER_TEMP/rattle/out/exprc" | sha256sum -c -
+      - name: Provision the pinned vocabularies before isolation
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tokens"
+          "$RUNNER_TEMP/tokens/bin/pip" install --only-binary=:all: tiktoken==0.12.0
+          TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" "$RUNNER_TEMP/tokens/bin/python" -I -c 'import tiktoken; [tiktoken.get_encoding(n) for n in ("cl100k_base", "o200k_base")]'
+      - name: Check exact ELF artifacts, apply branch proofs and time all three targets
+        run: |
+          set -euo pipefail
+          cd benchmarks/cross-language-v1/repair_context
+          dep="$GITHUB_WORKSPACE/upstream/x86-model"
+          lib=.lake/build/lib/lean
+          export TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache"
+          "$RUNNER_TEMP/tokens/bin/python" -B -m unittest test_module_pair
+          sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            -p MemoryMax=3900M -p MemorySwapMax=0 -p PrivateNetwork=yes -p TasksMax=128 \
+            -p NoNewPrivileges=yes -p ProtectSystem=strict -p PrivateTmp=yes -p PrivateDevices=yes \
+            --working-directory="$PWD" --setenv=PATH="/usr/bin:/bin:$PATH" \
+            -p SystemCallFilter=~@network-io -p ProtectProc=invisible -p PrivateIPC=yes \
+            --setenv=TIKTOKEN_CACHE_DIR="$RUNNER_TEMP/cache" \
+            --setenv=LEAN_PATH="$GITHUB_WORKSPACE/proofs/postfix:$dep/x86/lean/$lib:$dep/x86-user/lean/$lib:$dep/x86-demo/$lib" \
+            "$RUNNER_TEMP/tokens/bin/python" -B module_replay.py "$RUNNER_TEMP/verified/semaprax" "$(which lean)" "$RUNNER_TEMP/rattle/out/exprc" | tee "$RUNNER_TEMP/modules.txt"

@@ -44,6 +44,9 @@ campaign runner own measurement, exact product comparisons, and host metadata.
 [Graph review](../scripts/graph_review/README.md) consumes a freshly compiled
 single-module graph outside the compiler. Supplied review packets are opaque
 comparison bytes and cannot select a compiler, source or operation.
+[Filesystem capability paths](../scripts/graph_review/CAPABILITY-PATHS.md)
+compare static reachability and explicit per-root policy across two checked
+snapshots. They confer no authority and do not predict runtime branches.
 Module coverage accounts for disconnected ordinary functions separately from
 root reachability. [Paired impact](../scripts/graph_review/IMPACT.md)
 compares both checked call graphs against a caller-supplied root inventory.
@@ -80,6 +83,11 @@ builds optional v2 impact paths from compiler-checked supplied subjects.
 Its external report can select neither package content nor an upgrade.
 
 `src/cli/editor_buffer.rs` owns the one-shot [stdin projections](CANONICAL-COMMENTS-V1.md#unsaved-standalone-editor-buffers).
+`src/cli/editor_buffer/compact_source.rs` generates [compact views](CANONICAL-COMMENTS-V1.md#compact-source-views)
+and checks lexical and canonical agreement plus exact byte reconstruction.
+`src/cli_driver/check_batch.rs` owns [independent checks](DIAGNOSTIC-WRITER-V1.md#independent-source-checks-in-one-process)
+with bounded request and response bytes. The external
+[condition composer](../scripts/conditions/README.md) consumes that interface.
 `src/cli/editor_buffer/suggest.rs` regenerates checked edits in memory and binds
 preview to both source and candidate digests. It holds no write authority.
 `check_with_diagnostics` returns the checked program and warnings from a
@@ -2052,6 +2060,9 @@ publication authority. See [Target Evidence v1](SEMANTIC-TARGET-EVIDENCE-V1.md).
 
 `src/interpreter.rs` evaluates admitted verified HIR with bounded fuel and
 normalized statuses. `src/hosted_interpreter.rs` adds Project-facing execution.
+`src/interpreter/hosted_batch.rs` admits a bounded list once, runs independent
+interpreter states in order and accounts for aggregate steps and released
+bytes. [Hosted budgets](HOSTED-COMMAND-BUDGETS-V1.md) define stop behavior.
 `src/interpreter/lexical_temporary.rs` retains actual completed String operands
 in precharged frame slots until their exact canonical region or exit finalizers;
 inactive flags distinguish skipped lazy operands from unknown carriers.

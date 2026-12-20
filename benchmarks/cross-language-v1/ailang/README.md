@@ -32,6 +32,10 @@ The [fifth review](../../../docs/AILANG-FIFTH-REVIEW.md) adds paired
 [comment-preserving formatter trials](formatting/README.md) and
 [teaching context measurements](teaching/README.md).
 
+The [sixth review](../../../docs/AILANG-SIXTH-REVIEW.md) measures
+[width, depth and batched checks](nesting/README.md) and
+[raw and reversible source costs](compact-context/README.md).
+
 ## Local setup
 
 Use Python 3.11 or later with trusted, explicitly provisioned local tools.

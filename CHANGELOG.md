@@ -1,3 +1,13 @@
+## Bounded checks and compact source views (2026-12-20)
+
+- Accept wide lists of sibling comparisons and count recursive function result types.
+- [Compose ordered long conditions](scripts/conditions/README.md) with checked short-circuit grouping.
+- Check independent source buffers in one process with `check --batch-json`.
+- Offer checked compact source, exact reconstruction metadata and digest-bound replay.
+- Explain reachable filesystem operations and compare per-root policies.
+- Bound total fuel and released transcripts across isolated hosted interpreter inputs.
+- [Review the AILANG comparisons and their limits](docs/AILANG-SIXTH-REVIEW.md).
+
 ## Comment-preserving identity repair and observed contract outcomes (2026-12-20)
 
 - Preserve ordered comments through v3 identity preview, replay and application.

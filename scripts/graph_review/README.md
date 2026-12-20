@@ -181,6 +181,8 @@ the separate checked-interpreter command with the live inputs and full report.
 
 ## Focused follow-up checks
 
+- [Trace filesystem sites and compare explicit policies](CAPABILITY-PATHS.md)
+  to distinguish a newly reachable operation from a policy-only change.
 - [Compare positional scalar contracts](CONTRACT_ORDER.md) for lost inputs,
   weaker guarantees and contradictions.
 - [Find a paired behavioral witness](paired/README.md) and review a proposed

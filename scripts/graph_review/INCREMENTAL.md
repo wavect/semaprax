@@ -177,3 +177,107 @@ distinct graphs sent to this process. No caller-supplied graph is accepted.
 An invalid response aborts the transaction. To compare the aggregate path
 with separate execution and cold replay, use
 `"$PYTHON" -B -m unittest test_graph_batch` in the focused test environment.
+
+## Recheck tool bytes in a warm batch session
+
+A process that already has an incremental body session with a proved
+baseline can opt into a bounded accelerator. For example, collect work
+counters for a group of already available edit packets.
+
+```python
+with session.accelerated() as reads:
+    replies = session.preview_batch(edits, graph_batch=True)
+print(reads.stats())
+```
+
+The same context supports separate compiler calls with the default
+`graph_batch=False`. Entry recomputes the original tool inventory and
+compares its SHA-256 identities with the session. While reading that
+inventory it keeps immutable byte strings for large files, including the
+compiler and solver when they fit. The minimum size is 1 MiB per file,
+the chunk size is 1 MiB and the total retained payload is at most 256 MiB.
+Smaller or excess files continue through streaming SHA-256.
+
+During a batch every check on a retained tool opens the file again, reads
+each chunk, compares its full contents and checks for trailing bytes. A
+short read or change refuses the batch. The previous SHA-256 identity can
+be returned only on equality. File size helps allocate the byte budget.
+Neither size nor timestamps establish identity. Keep the trusted files
+steady throughout the operation as even complete endpoint reads can miss
+a change restored between checks.
+
+The scope is private to this logical context and this session's batch
+operation. Nesting scopes is refused. A failed batch drops retained bytes
+immediately. Leave the failed scope before retrying. Normal exit also
+drops all retained bytes. The session keeps the existing transactional
+rules for proof rows and versions. Refuted obligations still run the
+interpreter and trace. Individual edits and full receipt replay use the
+ordinary independent file checks.
+
+The `files` and `bytes` counters record how much was pinned at entry.
+`hits` counts successful complete comparisons and `compared_bytes` totals
+their payload. `fallbacks` counts streaming hashes on unpinned tools during
+accelerated checks. Counters survive exit while `reads.active` becomes
+false. None of these counters enters a proof receipt. Use
+`"$PYTHON" -B -m unittest test_accelerated` in the focused test environment
+above to exercise drift, scope cleanup and live witness replay.
+
+## Keep the comparison compiler resident
+
+The experimental Unix comparison executable provides an explicit
+`--preview-worker` protocol. Use that same executable as the session's
+trusted compiler for the baseline, the worker and any cold receipt replay.
+
+```python
+with session.resident() as reads:
+    replies = session.preview_batch(edits)
+print(reads.stats())
+```
+
+This scope includes the tool-byte checks above. Only the owning session's
+fresh batches use the worker. They send one graph request per new
+candidate and retain all required interpreter, wrapper-graph and contract
+trace checks. A receipt replay still uses separate ordinary invocations.
+Combining the worker with `graph_batch=True` is refused. Unsupported
+executables fail at startup. No failed request is retried on another path.
+
+The worker starts with a private temporary directory and a minimal
+environment. Startup requires an exact `ready` line. The synchronous pipe
+protocol accepts up to 4096 requests in increasing sequence starting at one.
+Each LF-terminated JSON request carries `seq`, `op`, `source`, `function`
+and `args`. The client sends only `graph`, `interpret` or `trace`. An
+interpreter call uses a fixed private `probe.spx` copy, rechecked before
+removal. Every response includes the sequence, SHA-256 `request` digest
+over the original frame including LF, exit `code` and exact output `data`.
+Request and response frames have limits of 8 and 32 MiB respectively.
+Existing per-command output limits still apply. Startup and each full
+write/read exchange have separate 60-second deadlines.
+
+Frame errors, worker death, unsolicited output, changed inputs and
+interpreter disagreement abort the batch before session state commits.
+The client closes the pipes and removes temporary storage on exit. Counters
+`worker_graph`, `worker_interpret` and `worker_trace` count accepted replies
+for the respective operations. These measurements cover the private
+comparison executable only. Set `SPX_PREVIEW_WORKER` to its absolute path
+and run `"$PYTHON" -B -m unittest test_resident` for the focused checks.
+
+### Start the worker before checking the baseline
+
+To include the first graph in the same process, use the scoped constructor
+with absolute paths to the comparison compiler, baseline and private scratch
+directory.
+
+```python
+with Session.open_resident(compiler, before, scratch) as (session, reads):
+    replies = session.preview_batch(edits)
+```
+
+This checks the compiler bytes before and after the single launch. The
+ordinary incremental body constructor then proves the baseline through the
+live worker. An unproved baseline refuses entry and releases the worker.
+On entry the graph counter includes one baseline request. Later batches
+use the same process and the same byte inventory. Only the constructor
+and the owning session's fresh batches activate the worker route. Calls
+between batches and independent receipt verification use ordinary file
+reads and compiler invocations. Leaving the scope clears acceleration and
+closes the worker.

@@ -1,3 +1,9 @@
+## Resident previews and linked A64 proofs (2026-12-20)
+
+- [Start a single worker](scripts/graph_review/BATCH.md#run-one-compiler-from-baseline-through-replay-of-a-witness) for baseline checks, graph generation and live witness replay.
+- [Compare seven edits with Vera](docs/VERA-RESIDENT-REVIEW.md) with setup and warm timings measured separately.
+- [Check actual linked words in Lean](proofs/darwin-countdown/README.md#kernel-checked-recursive-transfer-and-return-paths) for the recursive call and three return paths.
+
 ## Bounded trial generation and review reuse (2026-12-20)
 
 - [Compare live Vera and SEMAPRAX input generation](docs/VERA-GENERATION-REVIEW.md) across three value sets.

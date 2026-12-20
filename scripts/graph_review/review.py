@@ -3,6 +3,7 @@
 import argparse
 import base64
 from collections import Counter, deque
+from contextvars import ContextVar
 import hashlib
 import json
 from pathlib import Path
@@ -31,6 +32,20 @@ VECTOR_BUILTINS = frozenset(
     }
 )
 RANK = ("impossible-admission", "restrictive-postcondition", "no-op", "unexamined")
+
+
+# Bound only while one incremental session runs a batch or pins its tools.
+# Ordinary snapshots and independent receipt replay keep streaming SHA-256.
+_tool_reads = ContextVar("preview_tool_reads", default=None)
+_preview_worker = ContextVar("preview_worker", default=None)
+
+
+def _file_digest(path):
+    with path.open("rb") as stream:
+        scope = _tool_reads.get()
+        if scope is not None:
+            return scope.digest(path, stream)
+        return "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def digest(data):
@@ -67,28 +82,33 @@ def compile_snapshot(compiler, source, expected_compiler=None):
     if len(source) > MAX_SOURCE:
         raise ValueError("source exceeds limit")
     original = compiler.stat()
-    with compiler.open("rb") as stream:
-        binary = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+    binary = _file_digest(compiler)
     if expected_compiler is not None and binary != expected_compiler:
         raise ValueError("compiler drift")
-    with (
-        tempfile.TemporaryDirectory(prefix="spx-review-") as work,
-        tempfile.TemporaryFile() as output,
-    ):
-        (Path(work) / "snapshot.spx").write_bytes(source)
-        result = subprocess.run(
-            [compiler, "graph", "snapshot.spx"],
-            cwd=work,
-            env={"LC_ALL": "C"},
-            stdin=subprocess.DEVNULL,
-            stdout=output,
-            stderr=subprocess.DEVNULL,
-            timeout=60,
-        )
-        if result.returncode:
-            raise ValueError("graph refused input; run semaprax check for diagnostics")
-        output.seek(0)
-        data = output.read(MAX_GRAPH + 1)
+    worker = _preview_worker.get()
+    if worker is not None:
+        data = worker.graph(compiler, binary, source)
+    else:
+        with (
+            tempfile.TemporaryDirectory(prefix="spx-review-") as work,
+            tempfile.TemporaryFile() as output,
+        ):
+            (Path(work) / "snapshot.spx").write_bytes(source)
+            result = subprocess.run(
+                [compiler, "graph", "snapshot.spx"],
+                cwd=work,
+                env={"LC_ALL": "C"},
+                stdin=subprocess.DEVNULL,
+                stdout=output,
+                stderr=subprocess.DEVNULL,
+                timeout=60,
+            )
+            if result.returncode:
+                raise ValueError(
+                    "graph refused input; run semaprax check for diagnostics"
+                )
+            output.seek(0)
+            data = output.read(MAX_GRAPH + 1)
     after = compiler.stat()
     if (
         (original.st_dev, original.st_ino, original.st_size)

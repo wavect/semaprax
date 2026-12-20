@@ -67,3 +67,30 @@ candidate graphs. It adds [graph request and response bounds](INCREMENTAL.md#one
 An unsupported compiler, malformed response or any rejected candidate
 refuses the whole request. No partial result is published and there is no
 silent retry through another path.
+
+## Run one compiler from baseline through replay of a witness
+
+The Unix worker is opt-in. Use the same trusted private scratch directory,
+Python, baseline and alternatives as above. The [builder](build_worker.py)
+uses cached dependencies, one Cargo job and a private target under this
+worktree. Choose a new worker output path. Keep the build inventory for
+reproduction.
+
+```sh
+export TMPDIR="$SCRATCH" CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
+SPX="$SCRATCH/preview-worker"
+"$PYTHON" -I -B scripts/graph_review/build_worker.py \
+  --output "$SPX" > "$SCRATCH/build.json"
+check_alternatives --resident > "$SCRATCH/full.json"
+check_alternatives --resident --compact
+check_alternatives --verify "$SCRATCH/full.json"
+```
+
+A fresh resident request checks the baseline and every new proposal in
+one compiler. Full and compact replies use the same schema and budgets
+as the ordinary command. Keep the worker executable as `--compiler`
+for independent cold verification. Combining `--resident` with `--verify`
+or `--graph-batch` refuses the request. In a long-lived Python process
+[keep the same worker across multiple batches](INCREMENTAL.md#start-the-worker-before-checking-the-baseline).
+See the [latency study](../../docs/VERA-RESIDENT-REVIEW.md) for costs
+with and without initialization.

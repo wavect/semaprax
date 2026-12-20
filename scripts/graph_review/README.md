@@ -12,6 +12,8 @@ defaults to a fresh run and supports an opt-in private worker. See [incremental 
 [inspect compact target states and gaps](TRIAL_MAP.md).
 The [Vera comparison](../../docs/VERA-GENERATION-REVIEW.md) records measured coverage and cost.
 
+[Start a resident compiler](BATCH.md#run-one-compiler-from-baseline-through-replay-of-a-witness) for seven-edit previews. The [local study](../../docs/VERA-RESIDENT-REVIEW.md) includes setup and replay costs.
+
 [Compare candidate batches](BATCH.md) and [enumerate competing conflicts](CONFLICT_SETS.md).
 
 [Explain contradictory premises](CONTRADICTION.md), [check a suggested

@@ -18,6 +18,7 @@ import prove_induction
 import regression
 import review
 import macho
+import transfer
 from macho import require
 
 HERE = Path(__file__).resolve().parent
@@ -25,6 +26,11 @@ ROOT = HERE.parents[1]
 SOURCE = ROOT / "benchmarks/cross-language-v1/vera/recursion/good.spx"
 TEMPLATE = "sha256:e55953acea3bb05e0cf707b2107d0debeed1be5b34f165a243643e584df28119"
 THEORY = "sha256:45024536142dc9c57e92591facea1193fa50930d3ee9b089dcd39b7f0358689d"
+LINKED_THEORIES = {
+    "Transfer.lean": "sha256:64ea9af9953fd3163d271aafba944b44eecfee91db6c5633faed749aa6674997",
+    "Return.lean": "sha256:738f5b12e9a6b0b7b84a030dd5fc8a5edd70d4983ee5f8571e83cc891ebffce4",
+    "transfer.py": "sha256:c061ae39a53f0a2d091cb87af77a99dcdd279164b2b454f182f2bdddc4d0ace9",
+}
 STUDY = (1, 3, 17, 254, 255, 300)
 
 
@@ -48,6 +54,9 @@ def tools(args):
         p.name: regression.file_digest(p)
         for p in [
             HERE / "Countdown.lean",
+            HERE / "Transfer.lean",
+            HERE / "Return.lean",
+            HERE / "transfer.py",
             Path(check.__file__),
             *(
                 HERE / (name + ".py")
@@ -57,6 +66,10 @@ def tools(args):
     }
     require(
         result["validation"]["Countdown.lean"] == THEORY, "unchecked theorem source"
+    )
+    require(
+        all(result["validation"][k] == v for k, v in LINKED_THEORIES.items()),
+        "unchecked linked theorem source",
     )
     result["host"] = dict(
         system=platform.system(), machine=platform.machine(), release=platform.release()
@@ -154,6 +167,7 @@ def validate(args, data, work):
     raw = review.read(app, macho.MAX_FILE)
     image = macho.parse(raw)
     result = machine.verify(image, n)
+    linked_transfer = transfer.check(image, args.lean, work)
     require(app.read_bytes() == raw, "linked image drift")
     code, out, err = check.run_command([app], work)
     require(
@@ -181,6 +195,7 @@ def validate(args, data, work):
         entry=image.entry,
         helper=image.symbols[machine.HELPER],
         validation=result,
+        linked_transfer=linked_transfer,
     )
 
 
@@ -208,9 +223,9 @@ def generate(args):
         tools(args) == ids and review.read(source, 4096) == data, "source or tool drift"
     )
     return dict(
-        schema="semaprax.darwin-countdown.v1",
+        schema="semaprax.darwin-countdown.v2",
         authority="none",
-        profile="linked-arm64-countdown.v1",
+        profile="linked-arm64-countdown.v2",
         assumptions=[
             "trusted-source-and-tools",
             "modeled-A64-subset",

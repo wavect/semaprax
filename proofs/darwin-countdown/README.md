@@ -33,7 +33,8 @@ be refused. Exit 0 means the checks completed, including an expected
 depth failure where applicable. Exit 2 means refusal. `--verify` rebuilds
 and recomputes all evidence, comparing every byte. Compiler, solver, host,
 linker output or helper changes can invalidate a prior receipt. The
-[local receipt](study.json) identifies the measured build.
+[v2 receipt](study-v2.json) identifies the measured build and linked Lean checks.
+The [v1 receipt](study.json) preserves the earlier study without those checks.
 
 Only use trusted tools, installed libraries, sources and private directories.
 The driver executes a new compiler output after validation. It accepts no
@@ -122,10 +123,48 @@ fixture=$(mktemp -d "$SCRATCH/controls.XXXXXXXX")
 sed 's/down(3)/down(255)/' "$source_file" > "$fixture/limit.spx"
 "$SPX" build "$source_file" --target native -o "$fixture/ok"
 "$SPX" build "$fixture/limit.spx" --target native -o "$fixture/limit"
-SPX_MACHO="$fixture/ok" SPX_EXHAUSTED="$fixture/limit" \
+LEAN="$LEAN" SPX_MACHO="$fixture/ok" SPX_EXHAUSTED="$fixture/limit" \
   "$PYTHON" -I -B -m unittest discover -s "$proof" -v
 ```
 
 The tests use offsets within the recorded helper and entry and assert the
 original instruction before mutation. A toolchain change may require
 reviewing these offsets. Tests requiring absent fixtures are skipped.
+
+## Kernel-checked recursive transfer and return paths
+
+For each executable, [the driver](transfer.py) extracts the linked helper
+address and instruction words. A generated Lean document checks the address
+range, alignment and exact word lists, then specializes the theorems below.
+The receipt records the words and digests of the theorem source and axiom
+inventory. The verifier pins all three Lean files and the generator.
+It rejects missing proofs, warnings, changed words or an unexpected axiom
+inventory.
+
+- [Transfer](Transfer.lean) executes ten A64 instructions starting at
+  helper offset `0xb4`. For every admitted positive signed argument it
+  proves the incremented depth store, guard outcomes, saved argument,
+  decrement, cleared child result slot, context and output pointers,
+  target of the recursive call and link register.
+- [Return](Return.lean) fetches 17 instructions by helper-relative offset,
+  including the same zero test as the transfer path. A zero input and a
+  successful child restore depth and publish zero. Failure preserves the
+  nonzero status and caller output. All three paths end at `0x84`, just
+  before the shared stack-guard epilogue.
+- `recursive_return` composes both paths with [the frame relation](Countdown.lean).
+  Its child hypothesis supplies the frame postcondition on the actual
+  smaller argument, the restored child depth, and either a zero result
+  slot on success or a nonzero 32-bit status. Caller depth is 1 through 255.
+  `total_outcome` obtains the separate mathematical outcome by induction.
+
+These are conditional proofs on reached states. They assume the indicated
+registers and live, disjoint memory regions, the callee contract, correct
+Mach-O extraction and correspondence of the modeled instruction subset
+to A64. They do not prove reachability from process entry, arbitrary hardware
+memory behavior, the epilogue, loader or source lowering. The wider symbolic
+validator checks additional paths under the assumptions above.
+
+[Negative controls](test_transfer.py) mutate the decrement, call target,
+zero guard, depth restoration, status and result branches and publication
+store as inert words. They also reject a truncated block. The test command
+above sets `LEAN` and `SPX_MACHO` to enable them.

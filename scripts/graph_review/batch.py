@@ -1,6 +1,7 @@
 """Review standalone candidate files together or regenerate all previews cold."""
 
 import argparse
+from contextlib import nullcontext
 import json
 from pathlib import Path
 import subprocess
@@ -177,6 +178,7 @@ def run(
     budget=review.MAX_REPORT,
     *,
     graph_batch=False,
+    resident=False,
 ):
     result, _ = _run(
         compiler,
@@ -188,6 +190,7 @@ def run(
         budget,
         graph_batch=graph_batch,
         retain=False,
+        resident=resident,
     )
     return result
 
@@ -203,7 +206,13 @@ def _run(
     *,
     graph_batch,
     retain,
+    resident=False,
 ):
+    require(
+        type(resident) is bool
+        and not (resident and (graph_batch or retain or verify is not None)),
+        "invalid resident mode",
+    )
     require(
         type(retain) is bool and not (retain and verify is not None),
         "invalid graph retention",
@@ -220,25 +229,34 @@ def _run(
         edits = packets(baseline, data)
         tools = identities()
         retained = _Graphs(compiler, baseline, data) if retain else None
-        session = ps.Session(
-            compiler,
-            before,
-            "body",
-            scratch,
-            incremental=True,
-            _record_graph=retained.record if retain else None,
-        )
-        require(
-            session.source == baseline and session.cached is not None,
-            "expected proved baseline",
-        )
-        if prior is not None:
-            replies = cold(compiler, before, paths)
-            session._check()
-        elif graph_batch:
-            replies = session.preview_batch(edits, graph_batch=True)
+        if resident:
+            scope = ps.Session.open_resident(compiler, before, scratch)
         else:
-            replies = session.preview_batch(edits)
+            scope = nullcontext(
+                (
+                    ps.Session(
+                        compiler,
+                        before,
+                        "body",
+                        scratch,
+                        incremental=True,
+                        _record_graph=retained.record if retain else None,
+                    ),
+                    None,
+                )
+            )
+        with scope as (session, _):
+            require(
+                session.source == baseline and session.cached is not None,
+                "expected proved baseline",
+            )
+            if prior is not None:
+                replies = cold(compiler, before, paths)
+                session._check()
+            elif graph_batch:
+                replies = session.preview_batch(edits, graph_batch=True)
+            else:
+                replies = session.preview_batch(edits)
         doc = assemble(tools, session.binary, baseline, data, replies)
         result = render(doc, compact, budget, prior)
         require(
@@ -260,7 +278,13 @@ def main():
     parser.add_argument("--after", type=Path, action="append", required=True)
     parser.add_argument("--compact", action="store_true")
     parser.add_argument("--max-bytes", type=int, default=review.MAX_REPORT)
-    parser.add_argument("--graph-batch", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--graph-batch", action="store_true")
+    modes.add_argument(
+        "--resident",
+        action="store_true",
+        help="start the private preview worker for a fresh batch",
+    )
     args = parser.parse_args()
     try:
         code, out = run(
@@ -272,6 +296,7 @@ def main():
             args.compact,
             args.max_bytes,
             graph_batch=args.graph_batch,
+            resident=args.resident,
         )
         sys.stdout.buffer.write(out)
         return code

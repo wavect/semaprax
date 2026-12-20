@@ -576,3 +576,122 @@ done
   including setup. It requires the same evidence for ordinary, reused,
   grouped and independently regenerated results. Timings vary. A separate
   run counts processes, hashes, graph calls and proof work.
+
+## Rotating preview sessions
+
+[Fast trial](fast_trial.py) repeats the [seven-proposal study](../../../docs/VERA-ALTERNATIVES-REVIEW.md)
+on the same sources. Use the trusted Python, private absolute scratch and
+LSP package directory from [the setup](#inputs-and-trust). Run one trial
+at a time from the repository root.
+
+```sh
+export TMPDIR="$SCRATCH"
+trial=benchmarks/cross-language-v1/vera/fast_trial.py
+"$PYTHON" -I -B "$trial" --compiler "$SPX" --scratch "$SCRATCH" \
+  --lsp-dir "$LSP_DIR" > "$SCRATCH/fast.json"
+```
+
+By default, the fast path retains a bounded copy of selected tool files
+and compares fresh reads against those bytes. The baseline uses the
+ordinary incremental batch. With a compiler supporting
+[graph batches](../../../docs/GRAPH-BATCH-V1.md), adding `--graph-batch`
+groups the fast path's graph requests. To measure a worker instead, use
+`--resident` and supply the matching library. These flags are exclusive.
+
+### Build and measure the private worker
+
+Run the [offline builder](../../../scripts/graph_review/build_worker.py)
+in a trusted Unix checkout with cached dependencies and a private Cargo
+target under this worktree. It selects the artifacts from one Cargo JSON
+stream, refuses ambiguity, checks their hashes across the link, and
+requires a new destination. Keep the same target until measurement ends.
+
+```sh
+export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
+"$PYTHON" -I -B scripts/graph_review/build_worker.py \
+  --output "$SCRATCH/preview-worker" > "$SCRATCH/build.json"
+LIB=$(jq -er .library "$SCRATCH/build.json")
+"$PYTHON" -I -B "$trial" --compiler "$SCRATCH/preview-worker" \
+  --resident --library "$LIB" --scratch "$SCRATCH" --lsp-dir "$LSP_DIR" \
+  > "$SCRATCH/resident.json"
+```
+
+The [private driver](../../../scripts/graph_review/preview_worker.rs)
+handles both ordinary calls and [resident requests](../../../scripts/graph_review/preview_worker.py).
+Both SEMAPRAX modes and the cold oracle use **the same executable**. The
+worker starts once per fresh fast session. The capture records the
+executable, library, Rust source and client hashes. The library digest
+identifies the supplied input. Reproducing the link step requires the
+corresponding toolchain and dependencies. These timings apply to this
+driver and workload.
+
+### Reading the results
+
+- The [earlier capture](alternatives-batch.json) supplies the order, full
+  source digests and expected decisions. Generate an independent cold
+  SEMAPRAX report at every position, including repeats. Require identical
+  status codes and full serialized bytes. Compare Vera's seven serialized
+  replies against the [adapter](incremental_trial.py) that independently
+  rechecks every edit in a fresh session. All oracle work runs outside
+  the measured intervals.
+- Rotate baseline, fast and Vera across three runs per workload. Each
+  starts a fresh session in a warmed Python process. Initialization includes
+  baseline verification and any acceleration or worker startup. Preview
+  includes packet construction and all seven responses. Vera receives
+  decoded sources and its replies are serialized within this interval.
+  Teardown includes context exit and session release. All durations use
+  nanoseconds. Median total is the median of individual totals.
+- Separate untimed runs check proof, solver, contract, cache and replay
+  counts. `compiler_processes` counts one-shot calls in the preview interval.
+  In resident mode, the expected worker work is four graphs with repeated
+  inputs or seven with distinct inputs, including the witness graph, plus
+  one interpretation and one trace. `compiler_hashes` counts digest calls.
+  The fast path can still read the entire executable when this count is
+  zero. See `acceleration.compared_bytes` for tool comparison traffic.
+- SEMAPRAX also checks compatibility with the original contracts and
+  replays a failure. Vera's `ok` accepts the weakened promise. This trial
+  measures those different workflows on matching edits. It does not model
+  the latency of a single interactive keystroke.
+
+### Use one worker from the baseline onward
+
+With the [private worker build](#build-and-measure-the-private-worker),
+the following command also prepares the saved baseline in that worker.
+Use the same worker binary and matching SEMAPRAX library for both resident
+experiments. Keep the unstripped library path even if the worker has been
+stripped. The recipe above uses the development library with panic abort
+and 512 codegen units, then strips symbols from the driver.
+
+```sh
+"$PYTHON" -I -B "$trial" --compiler "$SCRATCH/preview-worker" \
+  --resident --one-start --library "$LIB" --scratch "$SCRATCH" \
+  --lsp-dir "$LSP_DIR" > "$SCRATCH/one-start.json"
+```
+
+Compare `medians.*.total_ns` for startup-inclusive costs. Every timing
+sample covers one fresh session, all seven proposals and shutdown.
+SEMAPRAX's `counts.*.setup` records a separate instrumented initialization.
+For the ordinary baseline it must observe one compiler launch serving the
+baseline graph. For `--resident` alone it must also observe a second
+launch for the worker. With `--one-start` the fast path must launch exactly
+one worker and request one baseline graph through it. The initial graph
+appears in `counts.fast.setup_cache.worker_graph`. Preview counters exclude
+that first graph and must show no further worker launches. All SEMAPRAX
+modes check the nine baseline functions, including the entry point, and
+must agree on the solver work during setup.
+
+### Check every worker reply with the standard CLI
+
+Set `SPX` to the ordinary SEMAPRAX executable built with the same compiler
+library. This check compares the actual strings and statuses before
+recording their digests. It invokes the standard CLI in fresh directories
+outside the timing run. The two executable identities must differ.
+
+```sh
+"$PYTHON" -I -B benchmarks/cross-language-v1/vera/compare_worker.py \
+  --cli "$SPX" --worker "$SCRATCH/preview-worker" --library "$LIB" \
+  --scratch "$SCRATCH" --lsp-dir "$LSP_DIR" > "$SCRATCH/compared.json"
+```
+
+See the [local timing capture](resident-session.json), [CLI comparison](resident-cli.json)
+and [interpretation](../../../docs/VERA-RESIDENT-REVIEW.md).

@@ -293,7 +293,7 @@ class Analyzer:
         raise ValueError("unsupported expression: " + kind)
 
 
-def inspect(graph_bytes, source, binary, inventory_raw):
+def inspect(graph_bytes, source, binary, inventory_raw, *, deny_flow=None):
     selection = parse_inventory(inventory_raw)
     require(selection["source"] == review.digest(source), "stale source selection")
     graph, node, facts = graph_function(
@@ -302,6 +302,14 @@ def inspect(graph_bytes, source, binary, inventory_raw):
         selection["function"],
         expected_revision=selection["revision"],
     )
+    if deny_flow is not None:
+        require(selection["function"] == deny_flow, "policy function mismatch")
+        # No caller-defined subset or null placeholders in policy mode. Compare
+        # against live facts before evaluating even an apparently empty report.
+        for key, op in (("sources", READ), ("sinks", WRITE)):
+            selected = set(selection[key].values())
+            actual = {expr for expr, operation in facts.items() if operation == op}
+            require(selected == actual, "incomplete policy inventory")
     analyzer = Analyzer(selection, facts)
     env = {}
     for param in node.get("params", []):
@@ -340,7 +348,7 @@ def inspect(graph_bytes, source, binary, inventory_raw):
             x["branch"] or "",
         ),
     )
-    return dict(
+    report = dict(
         schema="semaprax.fs-flow.v1",
         authority="none",
         compiler=binary,
@@ -363,6 +371,15 @@ def inspect(graph_bytes, source, binary, inventory_raw):
         ],
     )
 
+    if deny_flow is None:
+        return report
+    return dict(
+        schema="semaprax.fs-flow-policy.v1",
+        policy="deny-read-to-write",
+        decision="deny" if findings else "no_witness",
+        report=report,
+    )
+
 
 def snapshot(compiler, source, scratch):
     old = tempfile.tempdir
@@ -376,7 +393,7 @@ def snapshot(compiler, source, scratch):
         tempfile.tempdir = old
 
 
-def generate(compiler, source_path, selection_path, scratch):
+def generate(compiler, source_path, selection_path, scratch, *, deny_flow=None):
     require(scratch.is_absolute() and scratch.is_dir(), "absolute scratch required")
     source = review.read(source_path, review.MAX_SOURCE)
     inventory = review.read(selection_path, impact.MAX_INVENTORY)
@@ -385,7 +402,7 @@ def generate(compiler, source_path, selection_path, scratch):
         "stale source selection",
     )
     graph, binary = snapshot(compiler, source, scratch)
-    report = inspect(graph, source, binary, inventory)
+    report = inspect(graph, source, binary, inventory, deny_flow=deny_flow)
     require(
         source == review.read(source_path, review.MAX_SOURCE)
         and inventory == review.read(selection_path, impact.MAX_INVENTORY)
@@ -402,13 +419,21 @@ def main():
     for key in ("compiler", "source", "selection", "scratch"):
         parser.add_argument("--" + key, type=Path, required=True)
     parser.add_argument("--verify", type=Path)
+    parser.add_argument("--deny-flow", metavar="FUNCTION_ID")
     args = parser.parse_args()
     try:
         prior = review.read(args.verify, review.MAX_REPORT) if args.verify else None
-        result = generate(args.compiler, args.source, args.selection, args.scratch)
+        result = generate(
+            args.compiler,
+            args.source,
+            args.selection,
+            args.scratch,
+            deny_flow=args.deny_flow,
+        )
         require(prior is None or prior == result, "stale receipt")
+        denied = args.deny_flow is not None and cap.decode(result)["decision"] == "deny"
         sys.stdout.buffer.write(result)
-        return 0
+        return int(denied)
     except (
         ValueError,
         KeyError,
@@ -418,7 +443,7 @@ def main():
         RecursionError,
     ) as error:
         print(f"filesystem flow refused: {error}", file=sys.stderr)
-        return 1
+        return 2 if args.deny_flow is not None else 1
 
 
 if __name__ == "__main__":

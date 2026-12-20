@@ -64,3 +64,29 @@ live compiler checks, with an SSD scratch directory:
 ```sh
 TMPDIR="$SSD_TMP" SPX="$SPX" python3 -I -B -m unittest discover -s scripts/graph_review -p test_fs_flow.py
 ```
+
+## Refuse a modeled flow in CI
+
+Use `--deny-flow FUNCTION_ID` with the normal review command to compare
+the selected stable function to a caller-supplied policy root. The tool
+requires every read and write site in that function. It rejects missing,
+duplicated, null and unknown site IDs, including omissions that could make
+a finding disappear. A fresh compiler graph supplies the site sets. As
+with inspection, at least one read is required.
+
+```sh
+python3 -I -B scripts/graph_review/fs_flow.py --compiler "$SPX" \
+  --source "$SOURCE" --selection "$SSD_TMP/selection.json" \
+  --scratch "$SSD_TMP" --deny-flow filesystem.run
+```
+
+| Exit | Result |
+| --- | --- |
+| 0 | `no_witness` in the admitted fragment |
+| 1 | `deny` with at least one static witness |
+| 2 | Refusal, including an unsupported graph or stale selection |
+
+Only exit 0 satisfies this narrow policy. Policy replies wrap the complete
+ordinary report in `semaprax.fs-flow-policy.v1`. A verified previous denial
+still exits 1. No policy reply runs code, controls runtime filesystem
+access or certifies confidentiality outside the inspected dependencies.

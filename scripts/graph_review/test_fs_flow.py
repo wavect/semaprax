@@ -106,6 +106,34 @@ def inspect(graph, selection):
 
 
 class FlowControls(unittest.TestCase):
+    def test_deny_policy_requires_all_sites_and_explicit_function(self):
+        def policy(graph, selection, root="run"):
+            return fs_flow.inspect(
+                review.encode(graph),
+                b"source",
+                "sha256:compiler",
+                review.encode(selection),
+                deny_flow=root,
+            )
+
+        for ctrl, data in [(False, False), (False, True), (True, False), (True, True)]:
+            graph, selection = fixture(control=ctrl, direct=data)
+            report = policy(graph, selection)
+            self.assertEqual(
+                report["decision"], "deny" if ctrl or data else "no_witness"
+            )
+            self.assertEqual(report["report"], inspect(graph, selection))
+            for sinks in [{}, {"out": None}, {"out": "write", "omitted": None}]:
+                with self.assertRaisesRegex(ValueError, "incomplete policy inventory"):
+                    policy(graph, dict(selection, sinks=sinks))
+            with self.assertRaisesRegex(ValueError, "policy function mismatch"):
+                policy(graph, selection, "other")
+            graph["filesystem"]["calls"].append(
+                dict(graph["filesystem"]["calls"][0], expression="missing-read")
+            )
+            with self.assertRaisesRegex(ValueError, "incomplete policy inventory"):
+                policy(graph, selection)
+
     def test_direct_data_and_unrelated_literal(self):
         graph, selection = fixture()
         report = inspect(graph, selection)
@@ -267,6 +295,64 @@ permit { fs.read, fs.write }
 
 @unittest.skipUnless(SPX, "set SPX for live graph")
 class RealFlow(unittest.TestCase):
+    def test_live_policy_reports_distinct_status_and_refusal(self):
+        with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as name:
+            root = Path(name).resolve()
+            source, selection, prior = (
+                root / "input.spx",
+                root / "selection.json",
+                root / "receipt.json",
+            )
+            command = [
+                sys.executable,
+                "-I",
+                "-B",
+                str(Path(fs_flow.__file__).resolve()),
+                "--compiler",
+                SPX,
+                "--source",
+                source,
+                "--selection",
+                selection,
+                "--scratch",
+                root,
+                "--deny-flow",
+                "filesystem.run",
+            ]
+
+            def invoke(*args):
+                return subprocess.run(
+                    [*command, *args], capture_output=True, timeout=60
+                )
+
+            for condition, code in [
+                ("true", 0),
+                ("byte_len(bytes_as_slice(data)) == 0usize", 1),
+            ]:
+                source.write_text(
+                    CONTROL.replace(
+                        "byte_len(bytes_as_slice(data)) == 0usize", condition
+                    )
+                )
+                selection.write_bytes(
+                    fs_flow_select.generate(Path(SPX), source, "filesystem.run", root)
+                )
+                result = invoke()
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(
+                    json.loads(result.stdout)["decision"],
+                    "deny" if code else "no_witness",
+                )
+            prior.write_bytes(result.stdout)
+            self.assertEqual(invoke("--verify", prior).returncode, 1)
+            doc = json.loads(selection.read_bytes())
+            doc["sinks"] = {}
+            selection.write_bytes(review.encode(doc))
+            out = invoke()
+            self.assertEqual(out.returncode, 2)
+            self.assertEqual(out.stdout, b"")
+            self.assertIn(b"incomplete policy inventory", out.stderr)
+
     def test_live_direct_control_selectors_and_replay(self):
         scratch = os.getenv("TMPDIR")
         if not scratch:

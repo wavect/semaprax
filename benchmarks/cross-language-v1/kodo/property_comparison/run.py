@@ -296,6 +296,43 @@ def compare(kodoc, runtime, z3, witness, root, tokens=False):
             == (again.returncode, again.stdout, again.stderr),
             "witness replay drift",
         )
+        brief = invoke(
+            [*cmd, "--strict", "--brief", "--verify", receipt.name], root, env
+        )
+        expected_view = (
+            {
+                "id": "probe.identity",
+                "status": "counterexample",
+                "clause": 0,
+                "reduced": report["observation"]["reduced"],
+            }
+            if broken
+            else {
+                "id": "probe.identity",
+                "status": "sampled",
+                "passed": 16,
+                "filtered": 0,
+                "runtime": 0,
+            }
+        )
+        require(
+            brief.returncode == strict.returncode
+            and not brief.stderr
+            and brief.stdout
+            == (
+                json.dumps(expected_view, sort_keys=True, separators=(",", ":")) + "\n"
+            ).encode(),
+            "unexpected brief reply",
+        )
+        short = root / "short.json"
+        short.write_bytes(brief.stdout)
+        refused = invoke(
+            [*cmd, "--brief", "--strict", "--verify", short.name], root, env
+        )
+        require(
+            refused.returncode == 1 and not refused.stdout and not refused.stderr,
+            "brief accepted as evidence",
+        )
         require(
             (root / "case.ko").read_bytes() == source_kodo
             and (root / "case.spx").read_bytes() == source_spx
@@ -321,6 +358,8 @@ def compare(kodoc, runtime, z3, witness, root, tokens=False):
                     "stderr": stream(first.stderr),
                     "verify_exit": again.returncode,
                     "strict_exit": strict.returncode,
+                    "brief_stdout": stream(brief.stdout),
+                    "brief_replay_refusal": refused.returncode,
                 },
             }
         )

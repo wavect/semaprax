@@ -2,7 +2,7 @@
   "artifacts": {
     "kodoc": "sha256:84aec7773f740908b903bdb26fea6131569d09ebc721d16cce85f6dbe4f0ea4b",
     "runtime": "sha256:889aac0cf9a9949e8073524b61820799216c0ac43a604c89d0a8ef9f7baaeff6",
-    "witness": "sha256:8eb97fd610ff8adb8ada14dfd9374029da2d78306655333cd2a7c4eba9ffaf29",
+    "witness": "sha256:adf930b2d3bbeda89cc325cb141e4cd3c065f113fd2fd48e8e739a09e2f1ad8f",
     "z3": "sha256:80b90ad4090016b67ada7d64039ea0b76b8f5a6f2747ea0ca96f9a6709841b58"
   },
   "cases": [
@@ -87,6 +87,13 @@
       },
       "kodo_source": "sha256:1253967c14eb67844bc648d571a0d756ae1dfb9225e943675dbc957d4bba93af",
       "semaprax": {
+        "brief_replay_refusal": 1,
+        "brief_stdout": {
+          "bytes": 129,
+          "cl100k_base": 33,
+          "o200k_base": 36,
+          "sha256": "sha256:8e76cf2947e90f4978e16e5d4b479359292617122ec25690f37524437e64ff84"
+        },
         "exit": 0,
         "observation": {
           "accepted": 59,
@@ -153,6 +160,13 @@
       },
       "kodo_source": "sha256:53f81c89c4a34bf1c2e707abf3e66848837b1d013665db79106609a90bf2d32d",
       "semaprax": {
+        "brief_replay_refusal": 1,
+        "brief_stdout": {
+          "bytes": 80,
+          "cl100k_base": 23,
+          "o200k_base": 23,
+          "sha256": "sha256:60a9f6f36e5202510ce12661974be74d50ded2c6448cf0513c57c74135c22a5e"
+        },
         "exit": 0,
         "observation": {
           "cases": 16,

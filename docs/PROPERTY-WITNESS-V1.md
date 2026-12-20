@@ -71,6 +71,17 @@ clause returns 0. Other filtered inputs are permitted. Probe failures during
 reduction do not supersede an observed counterexample. An exact replay still
 evaluates this policy and stale evidence still takes precedence with exit 1.
 
+## Brief display
+
+Add `--brief` for compact JSON with `id` and `status`. A completed search
+reports `passed`, `filtered` and `runtime`, with status `sampled`,
+`inconclusive` or `no_postcondition`. A function without clauses has zero
+tested postconditions. A counterexample includes the zero-based `clause`
+and `reduced` tuple. A deferral includes its reason.
+`--brief --strict --verify witness.json` compares the complete live receipt,
+decides strict status, then renders this view. A brief response itself will
+fail verification. Keep the default output for later replay.
+
 Focused regression coverage lives in `tests/property_tests_v1.rs`. The
 [paired fixtures](../benchmarks/cross-language-v1/kodo/property_comparison/)
 also exercise fresh replay.

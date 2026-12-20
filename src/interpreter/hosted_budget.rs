@@ -18,7 +18,7 @@ pub struct CommandEffectLimits {
 }
 
 impl CommandEffectLimits {
-    fn as_array(&self) -> [EffectLimit; 4] {
+    pub(crate) fn as_array(&self) -> [EffectLimit; 4] {
         [
             self.arguments_read,
             self.stdin_read,
@@ -26,7 +26,7 @@ impl CommandEffectLimits {
             self.stderr_write,
         ]
     }
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         self.as_array()
             .iter()
             .all(|l| l.maximum.is_none_or(|max| l.minimum <= max))

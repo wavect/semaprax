@@ -451,3 +451,169 @@ fn hosted_budget_rejects_bad_limits_and_unknown_scope_before_execution() {
     };
     assert!(execute_language_command_budgeted(&program, "line.run", &input, 50_000, bad).is_err());
 }
+
+const BUDGET_SOURCE: &str = r#"
+module test.live_budget;
+permit { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+@id("line.run")
+fn run() -> bool uses { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write } {
+    let count = args_len();
+    let owned = stdin_read();
+    let input = bytes_as_slice(owned);
+    let view = byte_range(input, 0usize, byte_len(input));
+    let err = stderr_append(view);
+    let first = stdout_append(view);
+    count == 0usize && first == err && (first == 1usize || stdout_append(view) == first)
+}
+@id("main") fn main() -> i64 { 0 }
+"#;
+
+// Each case is compiled once. The second input reaches one more output site.
+// Status 1..4 denotes denial before the operation and 5..8 an unmet minimum.
+fn budget_cases() -> Vec<(semaprax::hosted_interpreter::CommandEffectLimits, [u8; 2])> {
+    use semaprax::hosted_interpreter::{CommandEffectLimits, EffectLimit};
+    let exact = EffectLimit {
+        minimum: 1,
+        maximum: Some(1),
+    };
+    let zero = EffectLimit {
+        minimum: 0,
+        maximum: Some(0),
+    };
+    let mut cases = vec![];
+    for (min, max, codes) in [
+        (1, None, [0, 0]),
+        (1, Some(1), [0, 3]),
+        (2, None, [7, 0]),
+        (0, Some(0), [3, 3]),
+        (2, Some(2), [7, 0]),
+        (u64::MAX, None, [7, 7]),
+    ] {
+        cases.push((
+            CommandEffectLimits {
+                arguments_read: exact,
+                stdin_read: exact,
+                stdout_write: EffectLimit {
+                    minimum: min,
+                    maximum: max,
+                },
+                stderr_write: exact,
+            },
+            codes,
+        ));
+    }
+    for (i, codes) in [(0, [1, 1]), (1, [2, 2]), (3, [4, 4])] {
+        let mut limits = CommandEffectLimits::default();
+        match i {
+            0 => limits.arguments_read = zero,
+            1 => limits.stdin_read = zero,
+            _ => limits.stderr_write = zero,
+        }
+        cases.push((limits, codes));
+    }
+    cases
+}
+
+#[test]
+fn budgeted_line_compilation_rejects_impossible_limits_and_missing_entry() {
+    use semaprax::hosted_interpreter::{CommandEffectLimits, EffectLimit};
+    let program = resolved(BUDGET_SOURCE);
+    let mut limits = CommandEffectLimits::default();
+    for target in ["line.absent", "line.run"] {
+        if target == "line.run" {
+            limits.stdin_read = EffectLimit {
+                minimum: 2,
+                maximum: Some(1),
+            };
+        }
+        assert!(codegen::emit_hir_c_with_line_command_budget(&program, target, &limits).is_err());
+        assert!(semaprax::wasm::emit_line_command_budget(&program, target, &limits).is_err());
+    }
+    let old = codegen::emit_hir_c_with_line_command_io(&program, "line.run").unwrap();
+    assert!(!old.contains("spx_line_charge_v1"));
+}
+
+#[test]
+fn native_budgeted_commands_match_hosted_charges_and_publication() {
+    use semaprax::hosted_interpreter::{execute_language_command_budgeted, HostedCommandBudget};
+    if !crate::backend_tools::command_available("clang") {
+        return;
+    }
+    let program = resolved(BUDGET_SOURCE);
+    for (limits, codes) in budget_cases() {
+        let c =
+            codegen::emit_hir_c_with_line_command_budget(&program, "line.run", &limits).unwrap();
+        for opt in ["-O0", "-O2"] {
+            let binary = crate::backend::Binary::program("line_budget", &c, Some(opt));
+            for (input, code) in [b"x".as_slice(), b"yz"].into_iter().zip(codes) {
+                let hosted = execute_language_command_budgeted(
+                    &program,
+                    "line.run",
+                    &HostedCommandInput {
+                        arguments: vec![],
+                        stdin: input.to_vec(),
+                    },
+                    50000,
+                    HostedCommandBudget {
+                        invocation: limits.clone(),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+                let (out, written) = piped_command::run(&mut binary.command(), input);
+                written.unwrap();
+                assert_eq!(
+                    out.status.code(),
+                    Some(if code == 0 { 0 } else { 2 }),
+                    "{opt} {limits:?} {code}: {out:?}"
+                );
+                assert_eq!(out.stdout, hosted.command.stdout);
+                if code == 0 {
+                    assert_eq!(out.stderr, input);
+                    assert_eq!(
+                        out.stdout,
+                        if input.len() == 1 {
+                            input.to_vec()
+                        } else {
+                            input.repeat(2)
+                        }
+                    );
+                } else {
+                    assert!(out.stdout.is_empty() && hosted.command.stderr.is_empty());
+                    assert_eq!(out.stderr, b"SEMAPRAX language command failed\n");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn wasm_budgeted_commands_reset_charge_and_discard_on_repeated_calls() {
+    if !crate::backend_tools::command_available("node") {
+        return;
+    }
+    let program = resolved(BUDGET_SOURCE);
+    let root = crate::temp_dir::TempDir::new("line-budget");
+    let path = root.path().join("app.wasm");
+    for (limits, codes) in budget_cases() {
+        let wasm = semaprax::wasm::emit_line_command_budget(&program, "line.run", &limits).unwrap();
+        std::fs::write(&path, wasm).unwrap();
+        let result = std::process::Command::new("node")
+            .args([
+                "--disable-wasm-trap-handler",
+                "--input-type=module",
+                "-e",
+                include_str!("line_budget.mjs"),
+            ])
+            .arg(&path)
+            .args(codes.map(|n| n.to_string()))
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{limits:?} {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"checked\n");
+    }
+}

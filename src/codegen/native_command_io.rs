@@ -9,6 +9,10 @@ use super::COutput;
 pub(super) const RUN_SYMBOL: &str = "spx_language_command_run_v1";
 
 pub(super) fn emit_runtime(output: &mut impl COutput) {
+    emit_input_runtime(output, false);
+}
+
+fn emit_input_runtime(output: &mut impl COutput, budgeted: bool) {
     output.push_str(
         r#"#define SPX_COMMAND_ARGUMENT_LIMIT_V1 UINT32_C(16)
 #define SPX_COMMAND_INPUT_CAPACITY_V1 UINT64_C(65536)
@@ -30,7 +34,13 @@ struct spx_language_command_state_v1 {
     struct spx_command_output_staging_v1 output;
     const struct spx_language_command_input_v1 *input;
     bool stdin_consumed;
-};
+"#,
+    );
+    if budgeted {
+        output.push_str("    uint64_t budget_used[4];\n");
+    }
+    output.push_str(
+        r#"};
 
 _Static_assert(
     offsetof(struct spx_language_command_state_v1, output) == 0,
@@ -246,6 +256,51 @@ static spx_status_token spx_host_stdin_read_v1(
 /// unchanged because only v7 calls this wrapper.
 pub(super) fn emit_line_runtime(output: &mut impl COutput) {
     emit_runtime(output);
+    emit_line_table(output);
+}
+
+pub(super) fn emit_budgeted_runtime(
+    output: &mut impl COutput,
+    limits: [crate::hosted_interpreter::EffectLimit; 4],
+) {
+    emit_input_runtime(output, true);
+    emit_line_table(output);
+    for (name, values) in [
+        ("min", limits.map(|v| v.minimum)),
+        ("max", limits.map(|v| v.maximum.unwrap_or(u64::MAX))),
+    ] {
+        writeln!(output, "static const uint64_t spx_line_{name}_v1[4] = {{UINT64_C({}), UINT64_C({}), UINT64_C({}), UINT64_C({})}};",values[0],values[1],values[2],values[3]).expect("line budget constants");
+    }
+    output.push_str(r#"static spx_status_token spx_line_denied_v1(struct spx_context *ctx, uint32_t code) {
+    spx_status_token token = SPX_STATUS_SUCCESS;
+    if (!spx_status_record_adapter(ctx, "semaprax.command-budget.v1", code,
+        SPX_STATUS_CLASS_ADAPTER, SPX_RETRYABILITY_FALSE, &token)) {
+        spx_runtime_invariant_failure("command budget status could not be recorded");
+    }
+    return token;
+}
+
+static __attribute__((unused)) spx_status_token spx_line_charge_v1(struct spx_context *ctx, uint32_t index) {
+    struct spx_language_command_state_v1 *state = spx_command_state_v1(ctx);
+    if (state->budget_used[index] >= spx_line_max_v1[index])
+        return spx_line_denied_v1(ctx, index + UINT32_C(1));
+    state->budget_used[index]++;
+    return SPX_STATUS_SUCCESS;
+}
+
+static spx_status_token spx_line_minimum_v1(struct spx_context *ctx) {
+    struct spx_language_command_state_v1 *state = spx_command_state_v1(ctx);
+    for (uint32_t i = 0; i < UINT32_C(4); ++i) {
+        if (state->budget_used[i] < spx_line_min_v1[i])
+            return spx_line_denied_v1(ctx, i + UINT32_C(5));
+    }
+    return SPX_STATUS_SUCCESS;
+}
+
+"#);
+}
+
+fn emit_line_table(output: &mut impl COutput) {
     output.push_str(
         r#"static __attribute__((unused)) void spx_line_command_input_table_v1(void) {
     (void)&spx_host_args_len_v1;
@@ -257,7 +312,12 @@ pub(super) fn emit_line_runtime(output: &mut impl COutput) {
     );
 }
 
-pub(super) fn emit_runner(output: &mut impl COutput, command_symbol: &str) {
+pub(super) fn emit_runner(output: &mut impl COutput, command_symbol: &str, budgeted: bool) {
+    let settle = if budgeted {
+        "\n    if (status == SPX_STATUS_SUCCESS) status = spx_line_minimum_v1(&spx_ctx);"
+    } else {
+        ""
+    };
     writeln!(
         output,
         r#"int {RUN_SYMBOL}(
@@ -283,7 +343,7 @@ pub(super) fn emit_runner(output: &mut impl COutput, command_symbol: &str) {
     )) return 0;
 
     bool matched = false;
-    spx_status_token status = {command_symbol}(&spx_ctx, &matched);
+    spx_status_token status = {command_symbol}(&spx_ctx, &matched);{settle}
     if (status != SPX_STATUS_SUCCESS) {{
         const struct spx_normalized_status *failure =
             spx_status_resolve(&spx_ctx, status);

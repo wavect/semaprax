@@ -33,6 +33,7 @@ mod str_equality;
 mod str_helpers;
 mod str_usage;
 use str_usage::program_uses_str_ops;
+pub(super) mod command_budget;
 mod generic_record;
 mod generic_variant;
 mod guarded_variant;
@@ -1359,7 +1360,10 @@ fn emit_byte_exports_profile(
         record_layout.validate(program)?;
     }
 
-    let public_global_count = if process_io {
+    let command_limits = command_io.and_then(|plan| plan.limits);
+    let public_global_count = if command_limits.is_some() {
+        21_u32
+    } else if process_io {
         20_u32
     } else if environment_io {
         17_u32
@@ -1813,6 +1817,9 @@ fn emit_byte_exports_profile(
             super::filesystem_ops::append_globals(&mut globals);
         }
     }
+    if command_limits.is_some() {
+        command_budget::globals(&mut globals);
+    }
     for _ in 0..private_range_global_count {
         globals.extend([I64, 0x01, 0x42, 0x00, 0x0b]);
     }
@@ -1825,7 +1832,9 @@ fn emit_byte_exports_profile(
     let mut exports = Vec::new();
     write_u32(
         &mut exports,
-        (if process_io {
+        (if command_limits.is_some() {
+            13_u32
+        } else if process_io {
             14_u32
         } else if environment_io {
             13_u32
@@ -1860,6 +1869,9 @@ fn emit_byte_exports_profile(
     }
     if host_output {
         super::host_output::append_exports(&mut exports, super::host_output::DATA_GLOBALS, false);
+    }
+    if command_limits.is_some() {
+        command_budget::export(&mut exports);
     }
     filesystem_v2::append_command_exports(
         &mut exports,
@@ -1978,7 +1990,7 @@ fn emit_byte_exports_profile(
         code.extend(contains);
     }
     for (function, _) in &executable_functions {
-        let body = emit_function(
+        let body = emit_function_profile(
             program,
             function,
             &function_indexes,
@@ -1990,6 +2002,9 @@ fn emit_byte_exports_profile(
             has_owned_utf8.then_some(&mut owned_utf8_literals),
             environment_utf8_index,
             None,
+            false,
+            None,
+            command_limits,
         )?;
         write_u32(&mut code, body.len() as u32);
         code.extend(body);
@@ -3012,6 +3027,7 @@ fn emit_function(
         list_heap_global,
         false,
         None,
+        None,
     )
 }
 
@@ -3030,6 +3046,7 @@ fn emit_function_profile(
     list_heap_global: Option<u32>,
     standalone_strings: bool,
     byte_get_import: Option<u32>,
+    command_limits: Option<command_budget::Limits>,
 ) -> Result<Vec<u8>, Diagnostic> {
     if crate::list_ops::resolved_program_uses_list(program) && list_heap_global.is_none() {
         return Err(Diagnostic::io(
@@ -3202,6 +3219,7 @@ fn emit_function_profile(
         environment_utf8_index,
         list_heap_global,
         standalone_strings,
+        command_limits,
         byte_get_import: byte_get_import.unwrap_or(BYTE_GET_IMPORT),
         string_condition_reads: crate::string_ops::conditions::function_reads(function),
         string_owner_moves: None,
@@ -3421,6 +3439,7 @@ struct Emitter<'a> {
     list_heap_global: Option<u32>,
     standalone_strings: bool,
     byte_get_import: u32,
+    command_limits: Option<command_budget::Limits>,
     string_condition_reads: std::collections::BTreeSet<ExpressionId>,
     string_owner_moves: Option<std::collections::BTreeSet<ExpressionId>>,
 }
@@ -5837,6 +5856,13 @@ impl Emitter<'_> {
         channel: super::host_output::Globals,
         other: super::host_output::Globals,
     ) -> Result<(), Diagnostic> {
+        let effect =
+            if channel.staged_length == super::host_output::COMMAND_STDOUT_GLOBALS.staged_length {
+                2
+            } else {
+                3
+            };
+        self.charge_command(expression, effect)?;
         // len > capacity - other.len => sticky bounded-output failure.
         self.output.push(0x20);
         write_u32(self.output, carrier_local);
@@ -5922,6 +5948,13 @@ impl Emitter<'_> {
         channel: super::host_output::Globals,
         other: super::host_output::Globals,
     ) -> Result<(), Diagnostic> {
+        let effect =
+            if channel.staged_length == super::host_output::COMMAND_STDOUT_GLOBALS.staged_length {
+                2
+            } else {
+                3
+            };
+        self.charge_command(expression, effect)?;
         // The two staged channels share one exact cumulative budget. Test the
         // complete call before copying a byte so capacity failure is atomic.
         self.output.push(0x20);

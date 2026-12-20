@@ -39,6 +39,7 @@ pub(crate) enum NativeOutputProfile {
     StdinStreamTextCommandIo,
     StdinStreamDataCommandIo,
     LineCommandIo,
+    BudgetedLine([crate::hosted_interpreter::EffectLimit; 4]),
     /// Bounded Language Network I/O v1: the line-command input/output
     /// machinery plus the closed TCP operation family and its settlement.
     NetworkCommandIo,
@@ -190,6 +191,7 @@ impl NativeOutputProfile {
             Self::UsefulDataCommand
             | Self::LanguageCommandIo
             | Self::LineCommandIo
+            | Self::BudgetedLine(_)
             | Self::NetworkCommandIo
             | Self::HttpsCommandIo
             | Self::FilesystemCommandIo
@@ -247,6 +249,7 @@ impl NativeOutputProfile {
                 | Self::StdinStreamTextCommandIo
                 | Self::StdinStreamDataCommandIo
                 | Self::LineCommandIo
+                | Self::BudgetedLine(_)
                 | Self::NetworkCommandIo
                 | Self::HttpsCommandIo
                 | Self::EnvironmentCommandIo
@@ -266,6 +269,7 @@ impl NativeOutputProfile {
                 | Self::StdinStreamTextCommandIo
                 | Self::StdinStreamDataCommandIo
                 | Self::LineCommandIo
+                | Self::BudgetedLine(_)
                 | Self::NetworkCommandIo
                 | Self::HttpsCommandIo
                 | Self::FilesystemCommandIo
@@ -294,6 +298,7 @@ impl NativeOutputProfile {
                 | Self::StdinStreamTextCommandIo
                 | Self::StdinStreamDataCommandIo
                 | Self::LineCommandIo
+                | Self::BudgetedLine(_)
                 | Self::NetworkCommandIo
                 | Self::HttpsCommandIo
                 | Self::EnvironmentCommandIo

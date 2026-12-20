@@ -71,3 +71,45 @@ allowed/denied boundaries, each counter and minimum, nested frame isolation and
 bubbling, failure precedence, cleared transcripts, explicit truncation and
 redaction, invalid configuration, and legacy behavior. These are local
 interpreter observations. They do not establish native or Wasm parity.
+
+## Compiled invocation limits
+
+Two opt-in Rust library routes now compile the four `CommandEffectLimits`
+into a selected Line Command I/O v1 artifact. Pass a checked resolved
+program, the explicit command ID, and a reference to the limits.
+
+| API | Observable refusal |
+| --- | --- |
+| `codegen::emit_hir_c_with_line_command_budget` | The semantic runner records `semaprax.command-budget.v1` with an adapter status. The process adapter returns 2 with its ordinary fixed error message. |
+| `wasm::emit_line_command_budget` | The raw wrapper sets the ordinary data status to −1 and exports `__spx_command_budget_status_v1`. The host checks status before using results. |
+
+Both retain the existing permit, type, cleanup and command admission
+checks. A minimum above its maximum fails emission. The C runner owns its
+counters in command state. The Wasm wrapper resets four private i64 globals
+and the exported diagnostic marker on every entry. The module requires the
+existing trusted non-reentrant host. All guards execute after argument
+evaluation and before the operation. Zero-length writes count. A failed
+command never publishes its staged transcripts. Only a successful command
+can trigger the minimum checks. Diagnostics use the following stable codes.
+
+| Operation | Maximum reached before another operation | Minimum missed on return |
+| --- | ---: | ---: |
+| Argument access | 1 | 5 |
+| Stdin read | 2 | 6 |
+| Stdout write or append | 3 | 7 |
+| Stderr write or append | 4 | 8 |
+
+These are compiled invocation limits. Per-function policies and the event
+prefix belong to `HostedCommandBudget` and are unavailable on the compiled
+routes. The API accepts only the invocation limit type, so it cannot silently
+ignore a nested policy. Host-side argument construction, OS-level input
+snapshotting, allocation costs and physical writes are outside the counts.
+Neither existing CLI builds nor default Project wrappers opt into this ABI.
+
+The focused `line_command_io_native::` test group compares two input lengths,
+one of which skips a second append. Nine policies exercise all channels,
+minimum-only, combined, denied, unsigned endpoint and fresh invocation
+behavior. The native test checks staged output against the hosted API at
+`-O0` and `-O2`. Node invokes each Wasm instance four times and checks
+provider counts, result, failure markers, release of owned input and cleared
+memory on failure. Both Clang and Node are needed to reproduce these runs.

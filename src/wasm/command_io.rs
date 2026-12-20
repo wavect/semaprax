@@ -19,6 +19,7 @@ pub(super) struct CommandPlan {
     pub(super) wasm_export: String,
     operation_profile: crate::command_io_ops::CommandOperationProfile,
     http_post: bool,
+    pub(super) limits: Option<super::aggregate::command_budget::Limits>,
 }
 
 pub(super) fn prepare(
@@ -73,6 +74,7 @@ pub(super) fn prepare(
     }
     crate::command_io_ops::validate_operation_profile(program, &function.id, operation_profile)?;
     Ok(CommandPlan {
+        limits: None,
         function_id: function.id.clone(),
         wasm_export: super::data_exports::raw_symbol(command_id),
         operation_profile,
@@ -185,6 +187,9 @@ pub(super) fn emit_wrapper_body(target_index: u32, plan: &CommandPlan) -> Vec<u8
     body.extend([0x41, 0x00, 0x24, 0x01]); // public status = success
     body.extend([0x41, 0x00, 0x24]);
     write_u32(&mut body, INPUT_STATUS_GLOBAL);
+    if plan.limits.is_some() {
+        super::aggregate::command_budget::reset(&mut body);
+    }
     if line_command_io || plan.is_environment_command() {
         super::line_command_io::emit_reset(&mut body);
     }
@@ -213,6 +218,9 @@ pub(super) fn emit_wrapper_body(target_index: u32, plan: &CommandPlan) -> Vec<u8
     write_u32(&mut body, target_index);
     body.extend([0x21]);
     write_u32(&mut body, STATUS);
+    if let Some(limits) = plan.limits {
+        super::aggregate::command_budget::finish(&mut body, limits, STATUS);
+    }
     if plan.is_process_command() {
         super::process_io::emit_settle(&mut body, STATUS, RESULT);
     } else if plan.is_network_command() {

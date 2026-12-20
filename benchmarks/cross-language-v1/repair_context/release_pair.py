@@ -179,14 +179,17 @@ def verify(evidence, timing):
             "counts",
         )
         require(
-            row["module"]["sha256"] == old["generated"]
+            row["input"] == other["semaprax_input"]
+            and row["input"]["sha256"] == old["source"]
+            and row["rattle_notation"] == other["rattle_input"]
+            and row["module"]["sha256"] == old["generated"]
             and row["semaprax_elf"]["sha256"] == old["image"]
             and row["rattle_elf"]["sha256"] == other["execution"]["elf_sha256"],
             "artifact identity",
         )
         require(
             type(row["semaprax_elf"]["bytes"]) is int
-            and row["semaprax_elf"]["bytes"] > 0
+            and 64 <= row["semaprax_elf"]["bytes"] <= 1024 * 1024
             and row["rattle_elf"]["bytes"] == other["execution"]["elf_bytes"],
             "artifact lengths",
         )
@@ -207,6 +210,8 @@ def verify(evidence, timing):
     for result in timing["rounds"]:
         require(
             result["schema"] == "semaprax.postfix-linux-launch.v1"
+            and result["platform"][::2] == ["Linux", "x86_64"]
+            and result["available_cpus"] > 0
             and result["comparison"] == sha256(dumps(evidence)),
             "timing binding",
         )

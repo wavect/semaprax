@@ -116,6 +116,35 @@ inductive DataPath (text helper : List Nat) : Nat → U64 → Prop
       Effect (slice helper 7 3) .rsi (fun t => -t.get .rsi) →
       DataPath text helper (k+1) (-acc)
 
+-- These instructions are independent of RIP. Compose their actual Computes
+-- continuations, retaining memory and the argument across the flag change.
+def ClearsAL (bytes : List X86.Byte) : Prop :=
+  ∃ insn, (∀ cpu, Decodes cpu bytes insn) ∧
+    ∀ (s : WpEnv) a x, s.Computes insn a x fun b m =>
+      b.gpr.get .rsi = a.gpr.get .rsi ∧ b.gpr.get .rax = 0#64 ∧ m = x.mem
+
+theorem preserves {bytes} (clear : Effect bytes .rax (fun _ => 0#64)) :
+    ClearsAL bytes := by
+  obtain ⟨i, dec, step⟩ := clear
+  refine ⟨i, dec, fun s a x => step s a x _ fun f => ?_⟩
+  simp [IntRegs.set, Table.get_set']
+
+def Arguments (load zero : List X86.Byte) (v : U64) : Prop :=
+  ∃ i j, (∀ cpu, Decodes cpu load i) ∧ (∀ cpu, Decodes cpu zero j) ∧
+    ∀ (s : WpEnv) a x, s.Computes i a x fun b m =>
+      s.Computes j b { x with mem := m } fun c mem =>
+        c.gpr.get .rsi = v ∧ c.gpr.get .rax = 0#64 ∧ mem = x.mem
+
+theorem adjacent {load zero v} (arg : Effect load .rsi (fun _ => v))
+    (clear : Effect zero .rax (fun _ => 0#64)) : Arguments load zero v := by
+  obtain ⟨i, di, first⟩ := arg
+  obtain ⟨j, dj, second⟩ := clear
+  refine ⟨i, j, di, dj, fun s a x => first s a x _ fun _ => ?_⟩
+  refine second s _ _ _ fun _ => ?_
+  simp [IntRegs.set, Table.get_set']
+
+#print axioms preserves
+#print axioms adjacent
 #print axioms encoded
 #print axioms clearArg
 #print axioms clearVarargs

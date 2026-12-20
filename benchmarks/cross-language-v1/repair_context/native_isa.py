@@ -14,6 +14,8 @@ from production_replay import sources_for
 from release_pair import compare, receipts
 
 RULES = (
+    "preserves",
+    "adjacent",
     "encoded",
     "clearArg",
     "clearVarargs",
@@ -142,13 +144,21 @@ def obligations(facts, source, answer, module, old):
     clear = printf_clear(facts["main"][0], text, facts["printf"])
     effect("varargs", "textBytes", clear, 2, ".rax (fun _ => 0#64)", "clearVarargs")
     off = loads[0][0]
+    zero = f"(NativeISA.slice textBytes {clear} 2)"
+    if helper:
+        call = f"NativeISA.ClearsAL {zero}"
+        final = "NativeISA.preserves varargs"
+    else:
+        require(clear == 8 + loads[0][1], "non-adjacent argument setup")
+        call = f"NativeISA.Arguments (NativeISA.slice textBytes 8 {loads[0][1]}) {zero} (BitVec.ofInt 64 v)"
+        final = "NativeISA.adjacent load0 varargs"
     lines.append(f"""theorem badLoad : check (textBytes.set {off} 0) {facts["printf"]} = none := by decide +kernel
 theorem releaseResult : ∃ v : Int,
     ProductionWasm.meaning moduleBytes selectedOps exactModule = some v ∧
     check textBytes {facts["printf"]} = some v ∧
     {path} {count} (BitVec.ofInt 64 v) ∧
-    NativeISA.Effect (NativeISA.slice textBytes {clear} 2) .rax (fun _ => 0#64) := by
-  refine ⟨{answer}, ?_, ?_, ?_, varargs⟩
+    {call} := by
+  refine ⟨{answer}, ?_, ?_, ?_, {final}⟩
   · rw [projection, sourceValue]
   · rw [argument, sourceValue]
   · exact step{count}

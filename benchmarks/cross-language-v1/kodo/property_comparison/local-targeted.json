@@ -13,10 +13,85 @@
     "source": "sha256:022f9cb29a6d6d330da98b3528b97908d8c07699c67736c877c01349546a97da",
     "total": "4"
   },
+  "case_limit": 16,
   "cases": [
     {
       "case": "broken",
       "exit": 3,
+      "kodo": {
+        "exit": 0,
+        "observation": {
+          "assertions": [
+            [
+              526,
+              527
+            ],
+            [
+              542,
+              543
+            ],
+            [
+              636,
+              637
+            ],
+            [
+              405,
+              406
+            ],
+            [
+              414,
+              415
+            ],
+            [
+              737,
+              738
+            ],
+            [
+              849,
+              850
+            ],
+            [
+              130,
+              131
+            ],
+            [
+              932,
+              933
+            ],
+            [
+              505,
+              506
+            ],
+            [
+              390,
+              391
+            ],
+            [
+              140,
+              141
+            ],
+            [
+              522,
+              523
+            ],
+            [
+              217,
+              218
+            ]
+          ],
+          "failures": 14,
+          "outcome": "counterexample"
+        },
+        "stderr": {
+          "bytes": 756,
+          "sha256": "sha256:8c3082f202652acfb9ce672d9aa225a9ec784165156faa6f1b9af87f201f889d"
+        },
+        "stdout": {
+          "bytes": 94,
+          "sha256": "sha256:a23341bbcc5a09f2faf90aa579839b41f55c75a67a5c402128a2e48f1c8b5064"
+        }
+      },
+      "kodo_source": "sha256:1253967c14eb67844bc648d571a0d756ae1dfb9225e943675dbc957d4bba93af",
       "observation": {
         "accepted": 5,
         "case_index": 1,
@@ -49,6 +124,21 @@
     {
       "case": "valid",
       "exit": 0,
+      "kodo": {
+        "exit": 0,
+        "observation": {
+          "outcome": "no_counterexample_observed"
+        },
+        "stderr": {
+          "bytes": 0,
+          "sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 86,
+          "sha256": "sha256:3482967459d4642904224ae689b88ab34ceacd1c72d37b57fd899646b9d8b07a"
+        }
+      },
+      "kodo_source": "sha256:53f81c89c4a34bf1c2e707abf3e66848837b1d013665db79106609a90bf2d32d",
       "observation": {
         "cases": 16,
         "ensures": 1,
@@ -93,6 +183,11 @@
     "plain_report": "sha256:1af4d08a4d0b20bb96e459d5975cbe822a1d415d1c89f35f117078c770997eb7",
     "source": "sha256:36b3ee112b80c0bd0a27e18194b004a15c19902c1257d2b4cf51f01c96a63d56"
   },
+  "range": [
+    0,
+    1000
+  ],
   "schema": "semaprax.targeted-property-comparison.v1",
+  "seed": 42,
   "wrong_bounds_exit": 1
 }

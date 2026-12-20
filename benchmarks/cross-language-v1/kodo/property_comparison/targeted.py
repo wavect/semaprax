@@ -183,8 +183,14 @@ def compare_targeted(kodoc, runtime, z3, witness, root):
     work = root / "targeted"
     work.mkdir()
     rows = []
-    for name in ("broken", "valid"):
+    for prior in baseline["cases"]:
+        name = prior["case"]
         source = (HERE / (name + ".spx")).read_bytes()
+        require(
+            prior["semaprax_source"] == digest(source)
+            and prior["kodo_source"] == digest((HERE / (name + ".ko")).read_bytes()),
+            "paired fixture drift",
+        )
         report, wire = execute(
             witness,
             work,
@@ -211,6 +217,8 @@ def compare_targeted(kodoc, runtime, z3, witness, root):
         rows.append(
             {
                 "case": name,
+                "kodo_source": prior["kodo_source"],
+                "kodo": prior["kodo"],
                 "exit": 3 if name == "broken" else 0,
                 "source": digest(source),
                 "report": digest(wire),
@@ -325,6 +333,9 @@ def compare_targeted(kodoc, runtime, z3, witness, root):
     return {
         "schema": SCHEMA,
         "artifacts": before,
+        "range": baseline["kodo_range"],
+        "seed": baseline["seed"],
+        "case_limit": baseline["cases_per_language"],
         "baseline_sha256": digest(
             json.dumps(baseline, sort_keys=True, separators=(",", ":")).encode()
         ),

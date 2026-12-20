@@ -82,3 +82,11 @@ retains the direct length contracts with the longer drivers. The current
 interpreter, audit and native prompt receipts use the typed drivers.
 The [property comparison](property_comparison/README.md) includes measured
 JUnit output and replay controls.
+
+## Coverage and repeated inputs
+
+The [fifth review](../../../docs/KODO-FIFTH-REVIEW.md) links the
+[contract policy controls](policy_comparison/README.md),
+[explicit range comparison](property_comparison/TARGETED.md) and
+[lossless driver batches](DRIVER-DELTA.md). The last experiment checks
+reconstructed source against the original native observations.

@@ -1,3 +1,10 @@
+## Contract coverage, property domains and editor outlines (2026-12-20)
+
+- [Compare live audit and property outcomes with Kōdo](docs/KODO-FIFTH-REVIEW.md) and measure the cost of sending repeated programs.
+- Add reachable contract coverage, revision comparison, bounded summaries and typed Vec traversal to graph review.
+- Exercise named integer domains, bounded products and coupled reduction in the property witness example.
+- Show a checked document outline and declaration signatures in VS Code.
+
 ## Shared collection inputs and property reporting (2026-12-20)
 
 - [Compare both native toolchains](docs/KODO-FOURTH-REVIEW.md) on the same 40 collection inputs and measure complete programs with one requested output.

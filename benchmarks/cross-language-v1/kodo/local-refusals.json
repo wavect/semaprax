@@ -1,0 +1,166 @@
+{
+  "cases": [
+    {
+      "call": "abs_val(-9223372036854775807 - 1)",
+      "case": "v001",
+      "fixture_sha256": "sha256:93f28959bd1f36161708b003ab3240601f425167dddb106300d8ed2a72041af1",
+      "probe": "minimum_i64",
+      "source_sha256": "sha256:5f631a07ef154d8144b65c7f8de6059438a3f15d216f49cfe6bad86d0127d7e8",
+      "status": 1,
+      "stderr_sha256": "sha256:00c4f5a23c3114ef11285d4821b125d63f20f35f59fa2a2eb675c8881653de66",
+      "stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "call": "clamp(3, 10, 1)",
+      "case": "v002",
+      "fixture_sha256": "sha256:8219a9639ad980c8270b759cd730bbcde6c8a97bdc041d166bf4f0cdaaa7c577",
+      "probe": "inverted_bounds",
+      "source_sha256": "sha256:4e67a301c2f95d3066b7b7148cab816045bd75d99a4f9c023a88291ec288bd79",
+      "status": 1,
+      "stderr_sha256": "sha256:00c4f5a23c3114ef11285d4821b125d63f20f35f59fa2a2eb675c8881653de66",
+      "stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "call": "bounded_add(-1, 0)",
+      "case": "v004",
+      "fixture_sha256": "sha256:1fcaf6295e2bbeedba99109df6e1ddcc768d4d26c789cfbf14e10294b4558472",
+      "probe": "negative_left",
+      "source_sha256": "sha256:ccf9233f12c91040948554955f44c9dc2faaa26d6c01693a864f399702668350",
+      "status": 1,
+      "stderr_sha256": "sha256:00c4f5a23c3114ef11285d4821b125d63f20f35f59fa2a2eb675c8881653de66",
+      "stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "call": "bounded_add(9223372036854775807, 1)",
+      "case": "v004",
+      "fixture_sha256": "sha256:1fcaf6295e2bbeedba99109df6e1ddcc768d4d26c789cfbf14e10294b4558472",
+      "probe": "overflow",
+      "source_sha256": "sha256:2bd64df8d124c9bd59bc263ce6053b8f8f1c936767c1fac182d6e9eee1256b3f",
+      "status": 1,
+      "stderr_sha256": "sha256:00c4f5a23c3114ef11285d4821b125d63f20f35f59fa2a2eb675c8881653de66",
+      "stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "call": "safe_div(1, 0)",
+      "case": "v005",
+      "fixture_sha256": "sha256:def544e8839b5ffcc0b8196753008074a9c22faa8e656340570f0c17439a5073",
+      "probe": "zero_divisor",
+      "source_sha256": "sha256:ea4dd495687de40fe9f15ea152b4250a2f2d824c76f41785901f1f2c7429dd3f",
+      "status": 1,
+      "stderr_sha256": "sha256:00c4f5a23c3114ef11285d4821b125d63f20f35f59fa2a2eb675c8881653de66",
+      "stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "call": "safe_div(-9223372036854775807 - 1, -1)",
+      "case": "v005",
+      "fixture_sha256": "sha256:def544e8839b5ffcc0b8196753008074a9c22faa8e656340570f0c17439a5073",
+      "probe": "signed_overflow",
+      "source_sha256": "sha256:90d271a5fd95042a7a5b8d89fe0f9fb5ab8d69ab085c9afe8fecdd57ae8f5fb8",
+      "status": 1,
+      "stderr_sha256": "sha256:00c4f5a23c3114ef11285d4821b125d63f20f35f59fa2a2eb675c8881653de66",
+      "stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "call": "factorial(-1)",
+      "case": "v006",
+      "fixture_sha256": "sha256:64d4edf98e48f8684665f39251818abc55cd39d3ea939de08f7d4aa4a4f8a1bc",
+      "probe": "negative",
+      "source_sha256": "sha256:6fe96bb76478b3fa78e9c0dd0a6168bacb552229025d4aadb7594074dba85efd",
+      "status": 1,
+      "stderr_sha256": "sha256:00c4f5a23c3114ef11285d4821b125d63f20f35f59fa2a2eb675c8881653de66",
+      "stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "call": "factorial(13)",
+      "case": "v006",
+      "fixture_sha256": "sha256:64d4edf98e48f8684665f39251818abc55cd39d3ea939de08f7d4aa4a4f8a1bc",
+      "probe": "above_limit",
+      "source_sha256": "sha256:abdc01d329c62d07b4eeadd376869e35e39af1a20bdfa1ec0546393c4b29773c",
+      "status": 1,
+      "stderr_sha256": "sha256:00c4f5a23c3114ef11285d4821b125d63f20f35f59fa2a2eb675c8881653de66",
+      "stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "call": "fib(-1)",
+      "case": "v007",
+      "fixture_sha256": "sha256:63373901309177e9c1fa7a1c92dd51b30989d3be6211ebafaafd60d4e5486c9b",
+      "probe": "negative",
+      "source_sha256": "sha256:1485f4d9c9f4d6c6fe3e2f7bc849f5888ae68a96994a35eb2bad380c8ca8c95e",
+      "status": 1,
+      "stderr_sha256": "sha256:00c4f5a23c3114ef11285d4821b125d63f20f35f59fa2a2eb675c8881653de66",
+      "stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "call": "fib(93)",
+      "case": "v007",
+      "fixture_sha256": "sha256:63373901309177e9c1fa7a1c92dd51b30989d3be6211ebafaafd60d4e5486c9b",
+      "probe": "above_limit",
+      "source_sha256": "sha256:a8b6eb873a916ba42d02bf3a5fdf3be76617744877dba554b24a7aa6ed8d059e",
+      "status": 1,
+      "stderr_sha256": "sha256:00c4f5a23c3114ef11285d4821b125d63f20f35f59fa2a2eb675c8881653de66",
+      "stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "call": "gcd(0, 1)",
+      "case": "v008",
+      "fixture_sha256": "sha256:a30ea0c1a756835804b55a7ee52e7e2122ac4438f461155ccfa91f16df3fb5de",
+      "probe": "zero_operand",
+      "source_sha256": "sha256:cc51b92c50fda419f2202f1f889b02c2f1c4c95ea822663487f03134d3468572",
+      "status": 1,
+      "stderr_sha256": "sha256:00c4f5a23c3114ef11285d4821b125d63f20f35f59fa2a2eb675c8881653de66",
+      "stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "call": "power(2, -1)",
+      "case": "v009",
+      "fixture_sha256": "sha256:85641f938085993258c9b4c3f46eaa76e2199b738a9f0bd0eab710cd8d64b27f",
+      "probe": "negative_exponent",
+      "source_sha256": "sha256:df9daa85d8abcc1fd9cfd368929bed95f7e1cb4e440944cffcb1cd7a2be2756c",
+      "status": 1,
+      "stderr_sha256": "sha256:00c4f5a23c3114ef11285d4821b125d63f20f35f59fa2a2eb675c8881653de66",
+      "stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "call": "power(11, 1)",
+      "case": "v009",
+      "fixture_sha256": "sha256:85641f938085993258c9b4c3f46eaa76e2199b738a9f0bd0eab710cd8d64b27f",
+      "probe": "base_above_limit",
+      "source_sha256": "sha256:e1eb422a51dfe1c4dee1d2676fbffecb58d4b3576d70ed56976f2662ebce845b",
+      "status": 1,
+      "stderr_sha256": "sha256:00c4f5a23c3114ef11285d4821b125d63f20f35f59fa2a2eb675c8881653de66",
+      "stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "call": "power(2, 19)",
+      "case": "v009",
+      "fixture_sha256": "sha256:85641f938085993258c9b4c3f46eaa76e2199b738a9f0bd0eab710cd8d64b27f",
+      "probe": "exponent_above_limit",
+      "source_sha256": "sha256:ed83589b04049eadf88fd6f470dbb4516fc51bee835b9ade8f44032c889ef6bc",
+      "status": 1,
+      "stderr_sha256": "sha256:00c4f5a23c3114ef11285d4821b125d63f20f35f59fa2a2eb675c8881653de66",
+      "stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "call": "isqrt(-1)",
+      "case": "v010",
+      "fixture_sha256": "sha256:956b543515a99b08efd465ae0fd64d72de2f3d2227f6c11b5ec25f54fe0f646c",
+      "probe": "negative",
+      "source_sha256": "sha256:ea3bf22b549182bc661fee782012f763a5006b599f06f3ddae7712a30a3b23f7",
+      "status": 1,
+      "stderr_sha256": "sha256:00c4f5a23c3114ef11285d4821b125d63f20f35f59fa2a2eb675c8881653de66",
+      "stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "call": "isqrt(1000001)",
+      "case": "v010",
+      "fixture_sha256": "sha256:956b543515a99b08efd465ae0fd64d72de2f3d2227f6c11b5ec25f54fe0f646c",
+      "probe": "above_limit",
+      "source_sha256": "sha256:2023b016131de3f5ec6eb82ad1c2e7e100afe41780e4c2a121a28bd874b19546",
+      "status": 1,
+      "stderr_sha256": "sha256:00c4f5a23c3114ef11285d4821b125d63f20f35f59fa2a2eb675c8881653de66",
+      "stdout_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "compiler_sha256": "sha256:5ed34659c99c73b50e72635e94743867ba6cf193d4c6cdff1ffbab54d30422c5",
+  "schema": "semaprax.kodo-contract-refusals.v1"
+}

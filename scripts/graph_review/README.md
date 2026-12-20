@@ -7,6 +7,11 @@ defaults to a fresh run and supports an opt-in private worker. See [incremental 
 
 [Compare behavior under fixed contracts](BEHAVIOR_BATCH.md) or [measure pairwise test coverage](PAIR_TRIALS.md).
 
+[Select distinguishing tests for proposed mutations](MUTANT_SUITE.md),
+[choose integer test values](PALETTE_TRIALS.md) or
+[inspect compact target states and gaps](TRIAL_MAP.md).
+The [Vera comparison](../../docs/VERA-GENERATION-REVIEW.md) records measured coverage and cost.
+
 [Compare candidate batches](BATCH.md) and [enumerate competing conflicts](CONFLICT_SETS.md).
 
 [Explain contradictory premises](CONTRADICTION.md), [check a suggested

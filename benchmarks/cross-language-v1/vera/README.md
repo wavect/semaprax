@@ -539,3 +539,40 @@ SPX="$SCRATCH/graphs" run_comparison grouped --lsp-dir "$LSP_DIR" > "$SCRATCH/gr
 [Cross-checking](compare_graphs.py) must succeed for every ordered graph
 before interpreting timings. It checks these specific inputs only.
 The fixed and pair measurements use the reference CLI directly.
+
+## Trial generation and review reuse
+
+The [study](../../../docs/VERA-GENERATION-REVIEW.md) compares first-16 and
+complete Vera executions, three SEMAPRAX strategies and three integer
+inventories. Use the same trusted Python, private scratch and populated
+tokenizer cache as [above](#inputs-and-trust). Set `SPX` to a trusted CLI
+and `GRAPH_CLI` to a CLI with grouped graph support. The recorded review
+timings use the rebuilt [isolated harness](#isolated-graph-measurements).
+Run each command from the root, one at a time.
+
+```sh
+export TMPDIR="$SCRATCH"
+v=benchmarks/cross-language-v1/vera
+for trial in integer palette
+do
+  "$PYTHON" -I -B "$v/${trial}_trial.py" --compiler "$SPX" \
+    --scratch "$SCRATCH" > "$SCRATCH/$trial.json" || exit 1
+  "$PYTHON" -I -B "$v/${trial}_trial.py" --compiler "$SPX" \
+    --scratch "$SCRATCH" --verify "$SCRATCH/$trial.json" || exit 1
+done
+"$PYTHON" -I -B "$v/reuse_trial.py" --compiler "$GRAPH_CLI" \
+  --scratch "$SCRATCH" > "$SCRATCH/reuse.json"
+```
+
+- [Integer trial](integer_trial.py) intercepts Vera 0.2.11's private
+  `_run_trials` only to record the arguments and outcomes of actual executions.
+  It restores that function after each call. If the private interface,
+  generator bounds or seed values change, recheck the experiment.
+- [Palette trial](palette_trial.py) reruns Vera, supplies the observed seed
+  list to SEMAPRAX and reconstructs every untested pair independently.
+  Both trial drivers can check a fresh run against its saved bytes. Compiler,
+  source, solver and Python tool identities must match.
+- [Reuse trial](reuse_trial.py) times complete four-proposal operations,
+  including setup. It requires the same evidence for ordinary, reused,
+  grouped and independently regenerated results. Timings vary. A separate
+  run counts processes, hashes, graph calls and proof work.

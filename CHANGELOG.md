@@ -1,3 +1,9 @@
+## Bounded trial generation and review reuse (2026-12-20)
+
+- [Compare live Vera and SEMAPRAX input generation](docs/VERA-GENERATION-REVIEW.md) across three value sets.
+- [Reuse checked graphs](scripts/graph_review/BEHAVIOR_BATCH.md), [select distinguishing inputs](scripts/graph_review/MUTANT_SUITE.md) and [encode coverage gaps](scripts/graph_review/TRIAL_MAP.md).
+- [Pack boundary pairs](scripts/graph_review/PAIR_TRIALS.md) and [test caller-selected integers](scripts/graph_review/PALETTE_TRIALS.md).
+
 ## Grouped graph generation and behavior checks (2026-12-20)
 
 - [Compile independent checked graphs](docs/GRAPH-BATCH-V1.md) in one bounded request.

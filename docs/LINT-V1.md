@@ -1,5 +1,9 @@
 # Standalone lint v1
 
+Status: Command reference.
+
+Audience: SEMAPRAX developers and agent tooling authors.
+
 Run an explicit lint pass when reviewing a standalone module.
 
 ```sh

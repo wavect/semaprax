@@ -1,5 +1,9 @@
 # Vera XI · What does a successful edit check establish?
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 A verifier can accept a rewrite that changes the answer. A test generator
 can run many trials without exercising every combination. An editor can
 spend more time starting tools than proving the changed function. This study

@@ -1,5 +1,9 @@
 # Thera IV · Repair costs, warnings and navigation
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 The [previous comparison](THERA-WORKFLOW-REVIEW.md) counted a successful
 validation and tested a single rejected member. This time all six entry
 points contain mistakes at once. How expensive is it to locate every

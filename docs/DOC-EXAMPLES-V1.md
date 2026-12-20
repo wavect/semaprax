@@ -1,5 +1,9 @@
 # Check examples in Markdown
 
+Status: Command reference.
+
+Audience: SEMAPRAX developers and agent tooling authors.
+
 The installed CLI checks complete SEMAPRAX modules in a guide. Run the
 following command on this document to check all three examples.
 

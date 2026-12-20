@@ -1,5 +1,9 @@
 # Vera XIV · Seven edits from startup to shutdown
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 The opt-in SEMAPRAX worker finished first in all six paired sessions on
 this Darwin arm64 host. With seven distinct proposals the smallest lead
 was **5.1 ms**. That is a narrow margin for a local benchmark.

@@ -1,5 +1,9 @@
 # Checked hints for a range of unsaved source
 
+Status: Editor guide.
+
+Audience: editor and language server developers.
+
 Use `semaprax editor-buffer hints <start> <end> <max-bytes>` to inspect
 inferred locals, call arguments and variant constructors in one pass over
 a verified standalone module. Supply the entire UTF-8 module on stdin.

@@ -1,5 +1,9 @@
 # Thera follow-up with the installed compiler
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 The [first comparison](THERA-REVIEW.md) found three obstacles for agents.
 Creating a file with persistent IDs took extra text, library names were
 hard to guess and one checked example could not run in the interpreter.

@@ -1,5 +1,9 @@
 # Thera and SEMAPRAX on small agent tasks
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 Thera used fewer canonical source tokens on all six programs. The new
 SEMAPRAX **creation-only draft** reduced the total from 430 to 354 tokens,
 including the header. Each draft expanded to the same checked source and

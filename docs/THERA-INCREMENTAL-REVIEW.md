@@ -1,5 +1,9 @@
 # Thera VII · What to reuse after an edit
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 [Last time](THERA-SESSION-REVIEW.md) a session avoided sending
 unchanged source, but still checked every draft. Method completion
 stopped at free functions. This study tests three distinct decisions

@@ -1,5 +1,9 @@
 # Rename a project function from an editor
 
+Status: Editor guide.
+
+Audience: editor and language server developers.
+
 Start the [language server with a host-selected manifest](EDITOR-PROJECT-LSP.md).
 Advertise `workspace.workspaceEdit.documentChanges` during initialization
 to receive versioned workspace edits. Clients supporting a preview can

@@ -1,5 +1,9 @@
 # Check unsaved project sources
 
+Status: Project tooling reference.
+
+Audience: compiler and project tooling developers.
+
 An editor can check several open buffers together against a verified project
 without writing them to disk. Use a single request for changes that must land
 together, such as a function signature and all of its callers.

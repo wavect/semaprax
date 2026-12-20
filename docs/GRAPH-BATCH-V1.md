@@ -1,5 +1,9 @@
 # Independent graph batch v1
 
+Status: Command reference.
+
+Audience: SEMAPRAX developers and agent tooling authors.
+
 `semaprax graph --batch-json` reads a single JSON array of 1–16 UTF-8
 standalone source strings from standard input. Each source goes through
 the ordinary parser, verification and semantic graph serializer with the

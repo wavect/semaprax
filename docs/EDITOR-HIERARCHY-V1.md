@@ -1,5 +1,9 @@
 # Checked hierarchy on an unsaved module
 
+Status: Editor guide.
+
+Audience: editor and language server developers.
+
 Use `semaprax editor-buffer hierarchy <stable-id> <max-bytes>` to inspect
 one static protocol, implementation, record, requirement, top-level
 function or class. The CLI reads a standalone UTF-8 module from stdin.

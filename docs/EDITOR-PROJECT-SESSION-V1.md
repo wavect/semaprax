@@ -1,5 +1,9 @@
 # Resident editor project snapshots
 
+Status: Editor guide.
+
+Audience: editor and language server developers.
+
 An editor can keep one SEMAPRAX compiler process open while requesting
 project navigation and diagnostics. Each process accepts one explicit
 manifest path. The default [editor snapshot command](EDITOR-PROJECT-V1.md)

@@ -1,5 +1,9 @@
 # Thera VI · Repair a batch without resending the program
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 The [fifth comparison](THERA-REPAIRS-REVIEW.md) charged both tools for
 a second copy of every program. An editor can keep the files. This
 study asks how much the agent must send to accept a correction and

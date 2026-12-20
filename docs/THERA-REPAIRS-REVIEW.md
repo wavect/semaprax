@@ -1,5 +1,9 @@
 # Thera V · Verified repairs, inline hints and documentation
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 The [fourth comparison](THERA-FEEDBACK-REVIEW.md) exposed a tradeoff.
 SEMAPRAX's shortest diagnostic reply left out the input digest. Preserving
 the full JSON envelope made the same repair cycle more expensive than

@@ -1,5 +1,9 @@
 # Repair field declarations and type names
 
+Status: Diagnostic guide.
+
+Audience: SEMAPRAX developers and editor integrators.
+
 ## Start with the highlighted prefix
 
 For record fields, class fields and variant payload fields, `SPX-P106`

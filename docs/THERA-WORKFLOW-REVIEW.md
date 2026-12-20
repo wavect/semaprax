@@ -1,5 +1,9 @@
 # Thera on complete requests and failure recovery
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 A short program is useful to an agent only if the surrounding commands
 and replies also fit its budget. The [previous comparison](THERA-INTEGRATED-REVIEW.md)
 counted 280 tokens for six compact SEMAPRAX drafts, then 340 with their

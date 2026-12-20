@@ -1,5 +1,9 @@
 # Project References v1
 
+Status: Project tooling reference.
+
+Audience: compiler and project tooling developers.
+
 Use this query to locate a function in a saved Project, including the
 precise import aliases used by callers. For example, compare the entry
 module and the test module that both import `calculator.add`.

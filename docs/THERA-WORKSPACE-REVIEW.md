@@ -1,5 +1,9 @@
 # Thera VIII · What can an editor safely reuse?
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 [The previous study](THERA-INCREMENTAL-REVIEW.md) checked joint edits in
 a new compiler process. Here the editor keeps a project open, changes one
 source, breaks an API and tries to continue. Independently, both real language

@@ -1,5 +1,9 @@
 # Thera IX · What happens to a closed caller?
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 The [eighth study](THERA-WORKSPACE-REVIEW.md) found that SEMAPRAX could
 answer project queries on disk while its editor could see only open buffers.
 The new [editor profile](EDITOR-PROJECT-LSP.md) lets a host point the

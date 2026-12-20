@@ -1,5 +1,9 @@
 # Guided property search v1
 
+Status: Command reference.
+
+Audience: SEMAPRAX developers and agent tooling authors.
+
 Use `--guided` when a narrow precondition filters out the usual scalar lattice.
 This opt-in command checks one explicit function ID. The ordinary
 [property report](PROPERTY-TESTS-V1.md) and [property witness

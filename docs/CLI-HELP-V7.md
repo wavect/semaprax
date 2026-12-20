@@ -1,5 +1,9 @@
 # CLI Help v7 — Find a library API by intent
 
+Status: Command reference.
+
+Audience: SEMAPRAX developers and agent tooling authors.
+
 Run `semaprax help library find` for the installed guide. The search uses
 the [standard library catalog](../std/catalog.json) embedded in that
 compiler. It needs no checkout, project, workspace index or network.

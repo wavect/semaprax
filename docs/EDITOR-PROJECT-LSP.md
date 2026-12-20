@@ -1,5 +1,9 @@
 # Navigate a manifest project from an editor
 
+Status: Editor guide.
+
+Audience: editor and language server developers.
+
 Give the [language server](../scripts/editor_lsp/README.md) an absolute
 `--project` path to include closed sources in symbol search and navigation.
 Use a trusted local compiler and an existing private scratch directory.

@@ -1,5 +1,9 @@
 # Create a checked module from stdin
 
+Status: Editor guide.
+
+Audience: editor and language server developers.
+
 This additive [editor-buffer](CANONICAL-COMMENTS-V1.md) operation creates
 a fresh standalone SEMAPRAX module. It needs no Python package, project,
 existing file, or compiler service. The executable performs the checks

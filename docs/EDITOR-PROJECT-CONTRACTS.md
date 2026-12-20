@@ -1,5 +1,9 @@
 # Inspect checked function contracts from an editor
 
+Status: Editor guide.
+
+Audience: editor and language server developers.
+
 Start the [language server](../scripts/editor_lsp/README.md) with a host-selected
 [manifest](EDITOR-PROJECT-LSP.md) and `--project-contracts`.
 

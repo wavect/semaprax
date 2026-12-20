@@ -1,5 +1,9 @@
 # Vera XIII · Seven previews and the machine instructions behind a recursive call
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 On this Darwin arm64 host, the resident SEMAPRAX compiler completed all
 seven previews in **116 ms with repeats and 167 ms with distinct edits**.
 Vera 0.2.11 took 326 ms and 325 ms respectively. Vera finished first when

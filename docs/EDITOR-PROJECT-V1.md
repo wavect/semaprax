@@ -1,5 +1,9 @@
 # Authenticated editor Project snapshots
 
+Status: Editor guide.
+
+Audience: editor and language server developers.
+
 ## Optional contract inventory
 
 Insert `--contracts` immediately after `--editor-project` for the

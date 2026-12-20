@@ -1,5 +1,9 @@
 # Thera X · How much can an editor safely reuse?
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 Two changes matter when an agent returns to a project repeatedly. It can
 keep the compiler open while checking that its view of disk is current.
 And it can preview a rename against every caller before sending a single

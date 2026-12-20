@@ -1,5 +1,9 @@
 # Signature help and checked argument edits in an unsaved file
 
+Status: Editor guide.
+
+Audience: editor and language server developers.
+
 The [SEMAPRAX language server](../scripts/editor_lsp/README.md) offers
 `textDocument/signatureHelp` and `textDocument/completion` for a missing
 argument in a standalone module. No project configuration is needed.

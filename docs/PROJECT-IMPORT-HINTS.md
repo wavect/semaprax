@@ -1,5 +1,9 @@
 # Reading project import diagnostics
 
+Status: Project tooling reference.
+
+Audience: compiler and project tooling developers.
+
 When `semaprax check . --json` rejects a `use` with `SPX-G172`, the path
 and location still identify the rejected import. The optional `help` field
 also appears in the human diagnostic. Neither route edits project files.

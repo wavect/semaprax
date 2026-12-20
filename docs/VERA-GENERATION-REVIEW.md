@@ -1,5 +1,9 @@
 # Vera XII · What can an agent learn from sixteen executions?
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 In sixteen executions, SEMAPRAX exercised 96 distinct pairs of small
 integers across four arguments. Vera exercised 51 in its first sixteen,
 then reached 102 by running 33 tests. The result depends on the values

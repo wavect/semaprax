@@ -1,5 +1,9 @@
 # Checked completion of a missing argument
 
+Status: Editor guide.
+
+Audience: editor and language server developers.
+
 Use `semaprax editor-buffer complete <offset> <max-bytes>` while editing a
 direct call to a local function or class method. Supply the entire unsaved UTF-8 module
 on stdin. The zero-based byte offset is the insertion point. The compiler

@@ -1,5 +1,9 @@
 # Checked entry expressions and batches
 
+Status: Editor guide.
+
+Audience: editor and language server developers.
+
 Use `semaprax editor-buffer sketch` when creating one new standalone
 program with a short entry expression. A separate editor or tool can
 supply the command. The only program input comes from stdin.

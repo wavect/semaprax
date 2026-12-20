@@ -1,5 +1,9 @@
 # Member spelling hints
 
+Status: Diagnostic guide.
+
+Audience: SEMAPRAX developers and editor integrators.
+
 A rejected member name can carry a short correction in `help`. The existing
 diagnostic code, message, location and rejection still apply. The verifier
 uses the receiver or pattern shape it already resolved.

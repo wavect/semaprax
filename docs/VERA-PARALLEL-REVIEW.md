@@ -1,5 +1,9 @@
 # Vera XV · Faster startup and linked code through the return from main
 
+Status: Comparative review.
+
+Audience: compiler and agent tooling contributors.
+
 On this Darwin arm64 host the opt-in SEMAPRAX worker completed seven
 edits in **204.5 ms with repeats and 243.4 ms with distinct inputs**,
 including setup and shutdown. Vera 0.2.11 took 350.1 and 350.7 ms.

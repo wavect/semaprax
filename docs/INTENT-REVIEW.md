@@ -151,11 +151,32 @@ Intent's proposals for [repair](https://github.com/lhaig/intent/blob/c8933f0a461
 [trust manifests](https://github.com/lhaig/intent/blob/c8933f0a461db854597328f609464dac695ef7d1/docs/decisions/0048-verification-trust-manifest.md)
 and [agent interfaces](https://github.com/lhaig/intent/blob/c8933f0a461db854597328f609464dac695ef7d1/docs/decisions/0049-agent-interface.md)
 describe research directions. We counted only observed behavior in the
-tables. Its accepted [bootstrap design](https://github.com/lhaig/intent/blob/c8933f0a461db854597328f609464dac695ef7d1/docs/decisions/0063-javascript-wasi-bootstrap.md)
-reports byte-stable stages for four tools across Rust, JavaScript and
-WASI. Self-hosting, entity state, old values, the [registry design](https://github.com/lhaig/intent/blob/c8933f0a461db854597328f609464dac695ef7d1/docs/decisions/0062-versioned-http-package-registry.md)
-and bare Wasm embedding need different workloads. These five small cases
-cannot rank entire languages, execution speed or backend correctness.
+tables.
+
+### Reproducibility and deployment
+
+Intent's accepted [bootstrap design](https://github.com/lhaig/intent/blob/c8933f0a461db854597328f609464dac695ef7d1/docs/decisions/0063-javascript-wasi-bootstrap.md)
+compares stage-three formatter, checker, linter and compiler artifacts
+with stage-one builds. Its JavaScript path emits from shared IR. The
+WASI command path goes through Rust and its standard library, while
+the bare Wasm emitter exposes functions and memory with a smaller set
+of supported constructs. Each path has different runtime dependencies.
+A reproducible bootstrap can still reproduce a compiler bug. Our
+two-run check asks whether the same tools return the same observations
+and pins the exact tools separately. It does not rebuild a compiler
+from its own output.
+
+The [Intent registry](https://github.com/lhaig/intent/blob/c8933f0a461db854597328f609464dac695ef7d1/docs/decisions/0062-versioned-http-package-registry.md)
+separates acquiring an archive from checking a cached or vendored tree.
+Its lock records both archive and tree digests. The same separation
+matters for an agent following a project reference. An editor request
+uses only source admitted through the selected project. Missing evidence
+does not authorize fetching a package, installing a solver or executing
+a provider.
+
+Self-hosting, entity state, old values, package distribution and bare
+Wasm embedding need different workloads. These five small cases cannot
+rank entire languages, execution speed or backend correctness.
 
 ## OPT issues
 

@@ -100,6 +100,7 @@ class Server:
         self.phase = "start"
         self.encoding = "utf-16"
         self.fixes = False
+        self.group = None
 
     def initialize(self, params):
         capabilities = obj(obj(params).get("capabilities", {}))
@@ -120,6 +121,11 @@ class Server:
         self.encoding = next(
             (e for e in encodings if e in ("utf-16", "utf-8")), "utf-16"
         )
+        options = params.get("initializationOptions")
+        if type(options) is dict and "semapraxModules" in options:
+            from group import Group
+
+            self.group = Group(options["semapraxModules"], uri_of)
         self.phase = "starting"
         return dict(
             capabilities=dict(
@@ -150,20 +156,30 @@ class Server:
         identifier = obj(obj(params).get("textDocument"))
         uri = uri_of(identifier)
         doc = self.docs.get(uri)
+        member = self.group is not None and uri in self.group.members
         previous_tokens = None
         if method == "textDocument/didClose":
             require(doc is not None)
             del self.docs[uri]
-            return dict(
+            clear = dict(
                 jsonrpc="2.0",
                 method="textDocument/publishDiagnostics",
                 params=dict(uri=uri, diagnostics=[]),
+            )
+            return (
+                [clear, *self.group.refresh(self.docs, self.worker)]
+                if member
+                else clear
             )
         if method == "textDocument/didSave":
             require(doc is not None and not doc.blocked)
             if "text" in params and params["text"] != doc.source.decode():
                 doc.block()
-                return warning()
+                return (
+                    [warning(), *self.group.refresh(self.docs, self.worker)]
+                    if member
+                    else warning()
+                )
             return None
         if method == "textDocument/didOpen":
             require(doc is None and len(self.docs) < 16)
@@ -192,6 +208,10 @@ class Server:
                 require(type(edits[0]) is dict and set(edits[0]) == {"text"})
             candidate = changes(doc.source, edits, self.encoding)
         require(len(candidate) <= MAX_SOURCE)
+        if member:
+            self.epoch += 1
+            self.docs[uri] = Document(candidate, version, None, self.epoch)
+            return self.group.refresh(self.docs, self.worker)
         rows = self.worker.check(candidate)
         publication = publish(uri, version, candidate, rows, self.encoding)
         frame(publication)  # Check the serialized limit before committing.
@@ -243,11 +263,24 @@ class Server:
 
                 query = obj(params).get("query")
                 require(type(query) is str and len(query.encode()) <= 4096)
-                docs = {key: doc for key, doc in self.docs.items() if not doc.blocked}
+                docs = {
+                    key: doc
+                    for key, doc in self.docs.items()
+                    if not doc.blocked
+                    and (self.group is None or key not in self.group.members)
+                }
                 for doc in docs.values():
                     if doc.outline is None:
                         doc.outline = self.worker.outline(doc.source)
-                return reply(ident, relations.search(docs, self.encoding, params))
+                found = (
+                    self.group.answer(self.docs, self.encoding, None, method, params)
+                    if self.group
+                    else []
+                )
+                found.extend(relations.search(docs, self.encoding, params))
+                response = reply(ident, found[: relations.MAX_RESULTS])
+                frame(response)
+                return response
             if (
                 method in LIST_METHODS
                 or method in TOKENS
@@ -269,6 +302,15 @@ class Server:
                     )
                 ):
                     return reply(ident, [] if method in LIST_METHODS else None)
+                if self.group and uri in self.group.members:
+                    result = self.group.answer(
+                        self.docs, self.encoding, uri, method, params, self.hierarchical
+                    )
+                    if result is None and method in LIST_METHODS:
+                        result = []
+                    response = reply(ident, result)
+                    frame(response)
+                    return response
                 sites_needed = (
                     method in READ_METHODS
                     or method in RELATIONS
@@ -364,8 +406,11 @@ def serve(worker, reader, writer):
                     if "id" in message
                     else warning()
                 )
+                if "id" not in message and server.group:
+                    response = [response, *server.group.refresh(server.docs, worker)]
             if response is not None:
-                writer.write(frame(response))
+                for packet in response if type(response) is list else [response]:
+                    writer.write(frame(packet))
                 writer.flush()
     finally:
         worker.abort()

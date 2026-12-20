@@ -90,9 +90,9 @@ builds optional v2 impact paths from compiler-checked supplied subjects.
 Its external report can select neither package content nor an upgrade.
 
 The [external stdio language server](../scripts/editor_lsp/README.md)
-owns private, versioned standalone buffers. `session.py` treats URIs as
+owns private, versioned buffers. `session.py` treats URIs as
 opaque keys. `positions.py` maps negotiated positions to UTF-8 bytes.
-`worker.py` checks each snapshot independently through the bounded compiler
+`worker.py` checks standalone snapshots independently through the bounded compiler
 session and rotates before exceeding the session budgets. A dedicated editor
 mode on that session also handles standalone outlines and call sites. On-demand handlers
 use compiler editor-buffer projections to derive navigation and checked edits.
@@ -105,6 +105,12 @@ the call inventory against the same snapshot's outline before read-only reuse.
 `relations.py` derives highlights, call hierarchy and open-buffer symbol search.
 `highlighting.py` encodes semantic tokens and deltas. `neighborhood.py` selects
 direct edges for one agent request from a complete checked symbol response.
+For an explicit [module group](EDITOR-CALL-SITES-V1.md#explicit-module-group-inventory),
+`group.py` holds one complete snapshot and invalidates it on any member change.
+`src/editor_sites/modules.rs` uses the workspace verifier on in-memory canonical
+projections and maps resolved names back to the original tokens. `modules.py`
+checks the inventory and answers read-only requests. `module_context.py`
+selects a direct neighborhood for a stable identity.
 Only the client may apply edits. No project provider, workspace index or
 publication authority is involved.
 

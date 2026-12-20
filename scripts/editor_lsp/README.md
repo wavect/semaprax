@@ -65,8 +65,8 @@ result including LF return failure without a partial answer. The adapter
 limits input to 256 KiB and compiler and compact responses to 4 MiB each.
 
 Direct call navigation uses the [checked call-site profile](../../docs/EDITOR-CALL-SITES-V1.md).
-It excludes local variables, imports, types, indirect calls and invalid
-modules. Unsupported navigation returns no locations. Rename refuses
+In standalone mode it excludes local variables, imports, types, indirect calls
+and invalid modules. Unsupported navigation returns no locations. Rename refuses
 `main`, unchanged names, capture and collisions. The client must advertise
 `workspace.workspaceEdit.documentChanges` to enable rename and quick fixes.
 A quick fix needs the original diagnostic, including `data`, in the requested
@@ -88,7 +88,7 @@ intact to `callHierarchy/incomingCalls` or `callHierarchy/outgoingCalls`.
 Results group calls by the other function's stable ID and retain every
 `fromRanges` location in source order. The item includes URI, version,
 snapshot number, ID and source digest. Edit, close or reopen invalidates
-the item. The server never joins calls from unrelated open modules.
+the item. The server joins calls only for an explicitly configured module group.
 
 Semantic tokens label the declaration identifier and distinguish a direct
 use by the absence of the declaration modifier. A range includes only
@@ -115,6 +115,46 @@ edge appears once. Indexes are zero-based and all ranges are half-open
 UTF-8 byte offsets. The 256 KiB source cap and 4 MiB maximum response
 budget include all input bytes and the final output LF respectively.
 An unknown ID or insufficient space fails without a partial result.
+
+## Explicit module groups
+
+A client opts in at initialization by sending an ordered list of document URIs.
+
+```json
+{"initializationOptions":{"semapraxModules":["file:///project/helper.spx","file:///project/main.spx"]}}
+```
+
+The list identifies 2–16 open buffers in compiler input order. URIs remain
+opaque keys. The server never reads their paths or discovers other modules.
+Clients that control document identifiers can use short keys like `mem:p` and
+`mem:c` to reduce repeated paths in requests and locations. Keep the keys
+stable across the session. Workspace symbol search returns at most 256 results
+with group members first in configured order.
+The combined UTF-8 source limit is 256 KiB. The checked group profile supports
+explicit function imports and direct calls, including the local import alias.
+Group navigation, call hierarchy, highlights, document symbols and workspace
+symbol search use the current validated group snapshot. Other group commands
+that the profile does not support return `null` or `[]` according to the
+method. Standalone checks remain available on unrelated buffers.
+
+The group is pending until every configured buffer is open and unblocked.
+Opening the provider first publishes a severity 3 `modules-incomplete`
+diagnostic indicating that the provider is pending. Opening the consumer
+allows a group check and publishes two clean diagnostic notifications in
+configuration order when the group is accepted. A subsequent change produces
+one publication for each changed version or diagnostics change. A semantic
+refusal publishes severity 1 `modules-unavailable` for all open group members;
+a blocked or incomplete group publishes severity 3 `modules-incomplete`.
+Closing a member publishes its clear first, then updates the remaining group
+members. Group diagnostics describe adapter state. They omit the underlying
+compiler error details. A new accepted group invalidates prior group-bound
+hierarchy items. Unsupported, missing or blocked snapshots provide no group
+navigation result.
+
+For an agent, the [compact module context CLI](../../docs/EDITOR-CALL-SITES-V1.md#explicit-module-group-inventory)
+accepts the source texts as a JSON `modules` array and returns a request- and
+source-bound neighborhood with direct edges, document indexes and aliases.
+It does not open source files or apply edits.
 
 ## State and limits
 

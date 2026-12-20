@@ -1,0 +1,410 @@
+"""Validated explicit module-group navigation over source-bound compiler reports."""
+
+import hashlib
+import re
+
+from positions import Index
+from projection import digest
+from wire import compact, decode
+
+MAX_SOURCE = 256 << 10
+MAX_RESULTS = 256
+
+
+class Projection(dict):
+    """Ordinary projection mapping with private exact-source bindings."""
+
+    def __init__(self, value, sources):
+        super().__init__(value)
+        self.sources = tuple(digest(s) for s in sources)
+        self.seal = digest(compact(value))
+
+
+def _int(value):
+    return type(value) is int
+
+
+def validate(sources: list[bytes], request: bytes, envelope: dict):
+    """Return a source-bound projection, None for refusal, or raise ValueError."""
+    try:
+        if (
+            type(sources) is not list
+            or not 2 <= len(sources) <= 16
+            or any(type(s) is not bytes for s in sources)
+            or sum(map(len, sources)) > MAX_SOURCE
+            or type(request) is not bytes
+        ):
+            raise ValueError("invalid module group")
+        texts = [s.decode("utf-8") for s in sources]
+        if decode(request) != {"modules": texts}:
+            raise ValueError("request does not match modules")
+        if (
+            type(envelope) is not dict
+            or set(envelope) != {"schema", "request", "projection"}
+            or envelope["schema"] != "semaprax.editor-modules.v1"
+            or envelope["request"] != digest(request)
+        ):
+            raise ValueError("invalid module envelope")
+        report = envelope["projection"]
+        if report is None:
+            return None
+        if type(report) is not dict or set(report) != {"functions", "calls", "imports"}:
+            raise ValueError("invalid projection")
+        indexes = [Index(s, "utf-8") for s in sources]
+        funcs = {}
+        all_spans = [set() for _ in sources]
+
+        def base(row, keys, previous):
+            if (
+                type(row) is not dict
+                or set(row) != keys
+                or not _int(row["doc"])
+                or not 0 <= row["doc"] < len(sources)
+                or not _int(row["start"])
+                or not _int(row["end"])
+            ):
+                raise ValueError("invalid row")
+            d, start, end = row["doc"], row["start"], row["end"]
+            if not (0 <= start < end <= len(sources[d])) or (d, start) <= previous:
+                raise ValueError("invalid ordering or span")
+            indexes[d].range(start, end)
+            return d, start, end
+
+        def token(d, a, b, name):
+            if (
+                type(name) is not str
+                or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name)
+                or len(name.encode("utf-8")) > 128
+                or sources[d][a:b] != name.encode("utf-8")
+                or (a, b) in all_spans[d]
+                or (
+                    a > 0
+                    and (
+                        chr(sources[d][a - 1]).isascii()
+                        and (
+                            chr(sources[d][a - 1]).isalnum() or sources[d][a - 1] == 95
+                        )
+                    )
+                )
+                or (
+                    b < len(sources[d])
+                    and (
+                        chr(sources[d][b]).isascii()
+                        and (chr(sources[d][b]).isalnum() or sources[d][b] == 95)
+                    )
+                )
+            ):
+                raise ValueError("invalid name token")
+            indexes[d].range(a, b)
+            all_spans[d].add((a, b))
+
+        rows = report["functions"]
+        if type(rows) is not list or len(rows) > 4096:
+            raise ValueError("function limit")
+        previous = (-1, -1)
+        ends = [-1] * len(sources)
+        starts = [len(v) for v in sources]
+        names = set()
+        for row in rows:
+            d, a, b = base(
+                row,
+                {"doc", "id", "name", "start", "end", "name_start", "name_end"},
+                previous,
+            )
+            ident, ns, ne = row["id"], row["name_start"], row["name_end"]
+            if (
+                type(ident) is not str
+                or not ident
+                or len(ident.encode()) > 256
+                or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in ident)
+                or (d, row["name"]) in names
+                or ident in funcs
+                or not _int(ns)
+                or not _int(ne)
+                or not (a <= ns < ne <= b)
+                or a < ends[d]
+            ):
+                raise ValueError("invalid function")
+            token(d, ns, ne, row["name"])
+            funcs[ident] = row
+            ends[d] = b
+            starts[d] = min(starts[d], a)
+            names.add((d, row["name"]))
+            previous = (d, a)
+        imports = report["imports"]
+        if type(imports) is not list or len(imports) > 4096:
+            raise ValueError("import limit")
+        aliases = {}
+        previous = (-1, -1)
+        for row in imports:
+            d, a, b = base(row, {"doc", "target", "name", "start", "end"}, previous)
+            target = row["target"]
+            if (
+                type(target) is not str
+                or target not in funcs
+                or funcs[target]["doc"] == d
+                or (d, target) in aliases
+                or (d, row["name"]) in names
+                or b > starts[d]
+            ):
+                raise ValueError("invalid import target")
+            token(d, a, b, row["name"])
+            aliases[(d, target)] = row["name"]
+            names.add((d, row["name"]))
+            previous = (d, a)
+        calls = report["calls"]
+        if type(calls) is not list or len(calls) > 32768:
+            raise ValueError("call limit")
+        previous = (-1, -1)
+        for row in calls:
+            d, a, b = base(
+                row, {"doc", "caller", "target", "name", "start", "end"}, previous
+            )
+            caller, target = row["caller"], row["target"]
+            if (
+                type(caller) is not str
+                or type(target) is not str
+                or caller not in funcs
+                or target not in funcs
+                or funcs[caller]["doc"] != d
+                or not (funcs[caller]["start"] <= a < b <= funcs[caller]["end"])
+            ):
+                raise ValueError("invalid call owner")
+            if funcs[target]["doc"] == d:
+                if row["name"] != funcs[target]["name"]:
+                    raise ValueError("invalid local call")
+            elif aliases.get((d, target)) != row["name"]:
+                raise ValueError("unbound cross-module call")
+            token(d, a, b, row["name"])
+            previous = (d, a)
+        for spans in all_spans:
+            ordered = sorted(spans)
+            if any(ordered[i][1] > ordered[i + 1][0] for i in range(len(ordered) - 1)):
+                raise ValueError("overlapping tokens")
+        return Projection(report, sources)
+    except (KeyError, TypeError, UnicodeError, RecursionError, OverflowError) as exc:
+        raise ValueError("invalid module projection") from exc
+
+
+def _same(a, b):
+    if type(a) is not type(b):
+        return False
+    if type(a) is dict:
+        return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
+    if type(a) is list:
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
+    return a == b
+
+
+def answer(
+    docs: dict, projection, encoding, uri, method, params, *, hierarchical=False
+):
+    """Return LSP results from one validated, current and ordered snapshot group."""
+    empty = (
+        []
+        if method
+        in (
+            "textDocument/references",
+            "textDocument/documentHighlight",
+            "textDocument/documentSymbol",
+            "workspace/symbol",
+            "textDocument/prepareCallHierarchy",
+            "callHierarchy/incomingCalls",
+            "callHierarchy/outgoingCalls",
+        )
+        else None
+    )
+    try:
+        return _answer(
+            docs, projection, encoding, uri, method, params, hierarchical, empty
+        )
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        UnicodeError,
+        RecursionError,
+        OverflowError,
+    ):
+        return empty
+
+
+def _answer(docs, projection, encoding, uri, method, params, hierarchical, empty):
+    if (
+        type(docs) is not dict
+        or not 2 <= len(docs) <= 16
+        or not isinstance(projection, Projection)
+        or type(params) is not dict
+        or type(hierarchical) is not bool
+    ):
+        return empty
+    uris = list(docs)
+    if any(type(u) is not str or not u for u in uris):
+        return empty
+    values = list(docs.values())
+    if (
+        any(
+            type(d.source) is not bytes
+            or type(d.version) is not int
+            or type(d.epoch) is not int
+            for d in values
+        )
+        or tuple(digest(d.source) for d in values) != projection.sources
+        or digest(compact(dict(projection))) != projection.seal
+    ):
+        return empty
+    # Revalidate the inventory, including changes to the mutable projection.
+    wire = compact({"modules": [d.source.decode("utf-8") for d in values]})
+    report = validate(
+        [d.source for d in values],
+        wire,
+        {
+            "schema": "semaprax.editor-modules.v1",
+            "request": digest(wire),
+            "projection": dict(projection),
+        },
+    )
+    indexes = [Index(d.source, encoding) for d in values]
+    funcs = {f["id"]: f for f in report["functions"]}
+    group = hashlib.sha256(
+        compact(
+            [[u, d.version, d.epoch, digest(d.source)] for u, d in zip(uris, values)]
+        )
+    ).hexdigest()
+
+    def loc(row, name=False):
+        a, b = (
+            (row["name_start"], row["name_end"]) if name else (row["start"], row["end"])
+        )
+        return {"uri": uris[row["doc"]], "range": indexes[row["doc"]].range(a, b)}
+
+    def item(f):
+        return {
+            "name": f["name"],
+            "kind": 12,
+            "uri": uris[f["doc"]],
+            "range": loc(f)["range"],
+            "selectionRange": loc(f, True)["range"],
+            "data": {"id": f["id"], "group": group},
+        }
+
+    if method == "workspace/symbol":
+        query = params.get("query")
+        if type(query) is not str or len(query.encode()) > 4096:
+            return empty
+        query = query.casefold()
+        return [
+            {"name": f["name"], "kind": 12, "location": loc(f, True)}
+            for f in report["functions"]
+            if query in f["name"].casefold() or query in f["id"].casefold()
+        ][:MAX_RESULTS]
+    if method in ("callHierarchy/incomingCalls", "callHierarchy/outgoingCalls"):
+        incoming = method == "callHierarchy/incomingCalls"
+        given = params.get("item")
+        if type(given) is not dict or type(given.get("data")) is not dict:
+            return empty
+        ident = given["data"].get("id")
+        if (
+            type(ident) is not str
+            or ident not in funcs
+            or not _same(given, item(funcs[ident]))
+        ):
+            return empty
+        groups = {}
+        for call in report["calls"]:
+            if (call["target"] if incoming else call["caller"]) == ident:
+                other = call["caller"] if incoming else call["target"]
+                groups.setdefault(other, []).append(loc(call)["range"])
+        return [
+            (
+                {"from": item(funcs[k]), "fromRanges": v}
+                if incoming
+                else {"to": item(funcs[k]), "fromRanges": v}
+            )
+            for k, v in groups.items()
+        ]
+    if (
+        type(uri) is not str
+        or uri not in docs
+        or type(params.get("textDocument")) is not dict
+        or params["textDocument"].get("uri") != uri
+    ):
+        return empty
+    d = uris.index(uri)
+    if method == "textDocument/documentSymbol":
+        rows = [f for f in report["functions"] if f["doc"] == d]
+        if hierarchical:
+            return [
+                {
+                    "name": f["name"],
+                    "kind": 12,
+                    "range": loc(f)["range"],
+                    "selectionRange": loc(f, True)["range"],
+                    "children": [],
+                }
+                for f in rows
+            ]
+        return [{"name": f["name"], "kind": 12, "location": loc(f, True)} for f in rows]
+    offset = indexes[d].offset(params["position"])
+    ident = next(
+        (
+            f["id"]
+            for f in report["functions"]
+            if f["doc"] == d and f["name_start"] <= offset < f["name_end"]
+        ),
+        None,
+    )
+    if ident is None:
+        ident = next(
+            (
+                r["target"]
+                for r in report["imports"] + report["calls"]
+                if r["doc"] == d and r["start"] <= offset < r["end"]
+            ),
+            None,
+        )
+    if ident is None:
+        return empty
+    f = funcs[ident]
+    if method == "textDocument/definition":
+        return loc(f, True)
+    if method == "textDocument/hover":
+        count = sum(c["target"] == ident for c in report["calls"])
+        return {
+            "contents": {
+                "kind": "plaintext",
+                "value": f"{f['name']} ({ident})\nDirect uses: {count}",
+            }
+        }
+    if method == "textDocument/prepareCallHierarchy":
+        return [item(f)]
+    if method == "textDocument/references":
+        context = params.get("context")
+        if (
+            type(context) is not dict
+            or type(context.get("includeDeclaration")) is not bool
+        ):
+            return empty
+        refs = [
+            (r["doc"], r["start"], loc(r))
+            for r in report["calls"]
+            if r["target"] == ident
+        ]
+        if context["includeDeclaration"]:
+            refs += [(f["doc"], f["name_start"], loc(f, True))] + [
+                (r["doc"], r["start"], loc(r))
+                for r in report["imports"]
+                if r["target"] == ident
+            ]
+        return [x[2] for x in sorted(refs, key=lambda x: (x[0], x[1]))]
+    if method == "textDocument/documentHighlight":
+        refs = [
+            (r["start"], loc(r)["range"])
+            for r in report["calls"] + report["imports"]
+            if r["doc"] == d and r["target"] == ident
+        ]
+        if f["doc"] == d:
+            refs.append((f["name_start"], loc(f, True)["range"]))
+        return [{"range": x[1], "kind": 1} for x in sorted(refs, key=lambda x: x[0])]
+    return empty

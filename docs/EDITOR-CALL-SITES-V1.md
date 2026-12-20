@@ -161,6 +161,7 @@ selected ID at index zero and other direct neighbors ordered by document and
 source position. Call rows are `[doc,caller_index,target_index,name,start,end]`;
 import rows are `[doc,target_index,name,start,end]`. The request digest binds
 the canonical JSON without LF, and the source digests bind each input in
-order. `--max-bytes` includes the final LF and is capped at 4 MiB. An unknown
+order. The compact array uses unpadded base64url for all 32 bytes of
+each SHA-256 digest. The compiler receipt keeps its prefixed hexadecimal form. `--max-bytes` includes the final LF and is capped at 4 MiB. An unknown
 ID, refused report or insufficient budget fails without partial output.
 Neither the receipt nor the compact result grants write authority.

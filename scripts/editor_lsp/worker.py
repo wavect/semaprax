@@ -103,7 +103,7 @@ class Worker:
         launch.validate(self._compiler, self._scratch)
         self.proc = None
         self.closed = False
-        self.frames = self.sent = self.received = self.status = 0
+        self.items = self.frames = self.sent = self.received = self.status = 0
 
     # Import the host path API only for one-shot projection clients.
     @property
@@ -127,7 +127,7 @@ class Worker:
             if prepared is None
             else prepared
         )
-        self.frames = self.sent = self.received = self.status = 0
+        self.items = self.frames = self.sent = self.received = self.status = 0
 
     def _exchange(self, wire):
         deadline = time.monotonic() + TIMEOUT
@@ -180,26 +180,42 @@ class Worker:
     def symbols(self, source, declarations):
         return self._request(source, inventory="symbols", declarations=declarations)
 
+    def modules(self, sources):
+        return self._request(sources, inventory="modules")
+
     def _request(self, source, *, inventory, declarations=None):
         import json
 
         if self.closed:
             raise ValueError("worker closed")
         try:
-            if type(source) is not bytes or len(source) > SOURCE_LIMIT:
+            sources = source if inventory == "modules" else [source]
+            if (
+                type(sources) is not list
+                or not (2 if inventory == "modules" else 1) <= len(sources) <= 16
+                or any(type(s) is not bytes for s in sources)
+                or sum(map(len, sources)) > SOURCE_LIMIT
+            ):
                 raise ValueError("invalid source")
-            text = source.decode("utf-8")
-            payload = text if inventory == "outline" else [text]
-            if inventory == "symbols":
-                payload = {"symbols": text}
+            texts = [s.decode("utf-8") for s in sources]
+            payload = texts
+            if inventory == "modules":
+                payload = {"modules": texts}
+            elif inventory == "outline":
+                payload = texts[0]
+            elif inventory == "symbols":
+                payload = {"symbols": texts[0]}
             request = json.dumps(
                 payload, ensure_ascii=False, separators=(",", ":")
             ).encode("utf-8")
             if len(request) > FRAME_LIMIT:
+                if inventory == "modules":
+                    return None
                 raise ValueError("request limit")
             wire = request + b"\n"
             if self.proc is not None and (
                 self.frames == 64
+                or self.items + len(sources) > 128
                 or self.sent + len(wire) > SESSION_INPUT
                 or self.received > SESSION_OUTPUT - REPLY_LIMIT
             ):
@@ -211,7 +227,11 @@ class Worker:
                 from wire import decode
 
                 receipt = decode(reply[:-1])
-                if inventory == "symbols":
+                if inventory == "modules":
+                    from modules import validate
+
+                    rows = validate(sources, request, receipt)
+                elif inventory == "symbols":
                     from navigation import validate_symbols
 
                     rows = validate_symbols(source, declarations, receipt)
@@ -223,6 +243,7 @@ class Worker:
             else:
                 status, rows = _diagnostics(reply[:-1], request, source)
             self.frames += 1
+            self.items += len(sources)
             self.sent += len(wire)
             self.received += len(reply)
             self.status = max(self.status, status)

@@ -1,3 +1,11 @@
+## Long lazy conditions and exact-base check streams (2026-12-20)
+
+- Parse flat runs of up to 1,024 lazy operands within the existing expression depth limit.
+- Check consecutive UTF-8 byte edits with `check --edits-json` and [choose a transport](benchmarks/cross-language-v1/ailang/edits/README.md) for known snapshots.
+- Trace lazy right-hand write conditions and ordered comparisons in filesystem review.
+- Reuse independently replayed core translations when assembling the owned handoff.
+- [Compare startup, edit traffic and twelve executable pairs with AILANG](docs/AILANG-EIGHTH-REVIEW.md).
+
 ## Interactive checks, declaration context and filesystem flow review (2026-12-20)
 
 - Check independent source frames with `check --session-json` and choose digest-bound verdicts or one-shot brief replies.

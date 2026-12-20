@@ -40,6 +40,11 @@ The [seventh review](../../../docs/AILANG-SEVENTH-REVIEW.md) compares
 [declaration diagnostics](declarations/README.md) and
 [check sessions and runnable source costs](sessions/README.md).
 
+The [eighth review](../../../docs/AILANG-EIGHTH-REVIEW.md) extends
+[executable comparisons](sessions/README.md) to all twelve cases and adds
+[matched startup checks](startup/README.md) and a
+[client for sequences of edits](edits/README.md).
+
 ## Local setup
 
 Use Python 3.11 or later with trusted, explicitly provisioned local tools.

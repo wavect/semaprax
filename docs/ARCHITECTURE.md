@@ -92,7 +92,11 @@ and checks lexical and canonical agreement plus exact byte reconstruction.
 `src/cli_driver/check_batch.rs` owns [independent checks](DIAGNOSTIC-WRITER-V1.md#independent-source-checks-in-one-process)
 with bounded request and response bytes. Its [session loop](DIAGNOSTIC-WRITER-V1.md#interactive-source-checks)
 shares standalone analysis across reply formats and flushes each independent
-frame. Only the full route emits a canonical revision. The external
+frame. Only the full route emits a canonical revision.
+[Interactive byte edits](DIAGNOSTIC-WRITER-V1.md#interactive-byte-edits)
+retain one private source. Each replacement checks the prior raw source digest
+and UTF-8 boundaries, then parses and analyzes the reconstructed buffer.
+No resolved declarations cross frame boundaries. The external
 [condition composer](../scripts/conditions/README.md) consumes that interface.
 `src/cli/editor_buffer/suggest.rs` regenerates checked edits in memory and binds
 preview to both source and candidate digests. It holds no write authority.
@@ -1278,6 +1282,11 @@ contract](DOCTOR-PROBE-V1.md).
 
 ### Canonical source
 
+`src/parser/lazy_run.rs` collects a contiguous run in a single precedence
+frame. It groups otherwise over-depth long boolean runs before constructing
+a left spine. All downstream stages consume ordinary binary expressions.
+The [language contract](RFC-0001.md) defines the limits and split rule.
+
 `src/lexer.rs`, `src/parser.rs`, and `src/ast.rs` parse human-readable source.
 `ast/drop_frontier.rs` owns the four inline Program-teardown frontiers, preserving
 all original child scheduling and field destruction. Wider frontiers retain
@@ -2137,6 +2146,8 @@ exact-source/core-term/target binding once before publishing the immutable
 production boundary through `OnceLock`; each formatter handoff still executes
 the prepared wrapper and checks settlement plus exact output. The test-only
 explicit-delivery path authenticates supplied binding bytes independently.
+`renderer::replayed_core` shares only exact source and entry matches between
+the handoff term encoder and the renderer after independent replay.
 `rung_two_authority.rs` retains Rust byte authority, bounded-output bypass and
 panic-safe re-entry. This is an ordinary checked ownership boundary around
 unchanged scalar rendering, not an extension of the Kernel-0 theorem.

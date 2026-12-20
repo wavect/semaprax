@@ -192,14 +192,21 @@ class FlowControls(unittest.TestCase):
             function = graph["nodes"][0]
             old = function["body"]["tail"]
             write = old["then"]
-            rhs = expr("binary", "rhs", op="==", left=write,
-                       right=expr("usize", "zero-rhs", value="0"))
+            rhs = expr(
+                "binary",
+                "rhs",
+                op="==",
+                left=write,
+                right=expr("usize", "zero-rhs", value="0"),
+            )
             function["body"]["tail"] = expr(
                 "binary", "lazy", op=op, left=old["condition"], right=rhs
             )
             report = inspect(graph, selection)
-            self.assertEqual([(x["kind"], x["branch"]) for x in report["findings"]],
-                             [("control_site", branch)])
+            self.assertEqual(
+                [(x["kind"], x["branch"]) for x in report["findings"]],
+                [("control_site", branch)],
+            )
             reports.append(report)
         delta = fs_flow_delta.compare(*reports)
         self.assertEqual(delta["removed"][0]["branch"], "rhs_true")
@@ -208,26 +215,42 @@ class FlowControls(unittest.TestCase):
         graph, selection = fixture(control=True, direct=False)
         node = graph["nodes"][0]
         old = node["body"]["tail"]
-        lazy = expr("binary", "lazy", op="&&", left=old["condition"],
-                    right=expr("bool", "rhs", value=True))
+        lazy = expr(
+            "binary",
+            "lazy",
+            op="&&",
+            left=old["condition"],
+            right=expr("bool", "rhs", value=True),
+        )
         old["then"]["args"][3] = expr(
-            "if", "choice", condition=lazy,
-            **{"then": expr("usize", "one", value="1"),
-               "else": expr("usize", "zero", value="0")})
+            "if",
+            "choice",
+            condition=lazy,
+            **{
+                "then": expr("usize", "one", value="1"),
+                "else": expr("usize", "zero", value="0"),
+            },
+        )
         node["body"]["tail"] = old["then"]
-        self.assertIn(("control_value", "payload_length"),
-                      [(x["kind"], x["role"]) for x in inspect(graph, selection)["findings"]])
+        self.assertIn(
+            ("control_value", "payload_length"),
+            [(x["kind"], x["role"]) for x in inspect(graph, selection)["findings"]],
+        )
 
     def test_ordered_comparisons_and_shortest_control_witness(self):
         for op in ("<", "<=", ">", ">="):
             graph, selection = fixture(control=True, direct=False)
             graph["nodes"][0]["body"]["tail"]["condition"]["op"] = op
-            self.assertEqual(inspect(graph, selection)["findings"][0]["kind"], "control_site")
+            self.assertEqual(
+                inspect(graph, selection)["findings"][0]["kind"], "control_site"
+            )
         for value in (
             {("s", "data"): ("short",), ("s", "control_value"): ("long", "path")},
             {("s", "control_value"): ("long", "path"), ("s", "data"): ("short",)},
         ):
-            self.assertEqual(fs_flow.control_values(value), {("s", "control_value"): ("short",)})
+            self.assertEqual(
+                fs_flow.control_values(value), {("s", "control_value"): ("short",)}
+            )
 
     def test_source_and_revision_drift_precede_missing_function(self):
         graph, selection = fixture()
@@ -401,7 +424,11 @@ class RealFlow(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=os.environ["TMPDIR"]) as name:
             root = Path(name).resolve()
             before, after = root / "before.spx", root / "after.spx"
-            oldsel, newsel, receipt = root / "old.json", root / "new.json", root / "receipt.json"
+            oldsel, newsel, receipt = (
+                root / "old.json",
+                root / "new.json",
+                root / "receipt.json",
+            )
             lazy = CONTROL.replace(
                 "if byte_len(bytes_as_slice(data)) == 0usize {\n        file_write_new(array_as_slice(path),1usize,array_as_slice(path),1usize)==0usize\n    } else { false }",
                 "byte_len(bytes_as_slice(data)) > 0usize && (file_write_new(array_as_slice(path),1usize,array_as_slice(path),1usize)==0usize)",
@@ -409,17 +436,42 @@ class RealFlow(unittest.TestCase):
             before.write_text(lazy)
             after.write_text(lazy.replace(" && ", " || "))
             for source, selection in ((before, oldsel), (after, newsel)):
-                selection.write_bytes(fs_flow_select.generate(Path(SPX), source, "filesystem.run", root))
-            delta = json.loads(fs_flow_delta.generate(Path(SPX), before, after, oldsel, newsel, root))
-            self.assertEqual([x["branch"] for x in delta["removed"] if x["kind"] == "control_site"], ["rhs_true"])
-            self.assertEqual([x["branch"] for x in delta["added"] if x["kind"] == "control_site"], ["rhs_false"])
-            command = [sys.executable, "-I", "-B", str(Path(fs_flow.__file__).resolve()),
-                       "--compiler", SPX, "--source", str(before), "--selection", str(oldsel),
-                       "--scratch", str(root), "--deny-flow", "filesystem.run"]
+                selection.write_bytes(
+                    fs_flow_select.generate(Path(SPX), source, "filesystem.run", root)
+                )
+            delta = json.loads(
+                fs_flow_delta.generate(Path(SPX), before, after, oldsel, newsel, root)
+            )
+            self.assertEqual(
+                [x["branch"] for x in delta["removed"] if x["kind"] == "control_site"],
+                ["rhs_true"],
+            )
+            self.assertEqual(
+                [x["branch"] for x in delta["added"] if x["kind"] == "control_site"],
+                ["rhs_false"],
+            )
+            command = [
+                sys.executable,
+                "-I",
+                "-B",
+                str(Path(fs_flow.__file__).resolve()),
+                "--compiler",
+                SPX,
+                "--source",
+                str(before),
+                "--selection",
+                str(oldsel),
+                "--scratch",
+                str(root),
+                "--deny-flow",
+                "filesystem.run",
+            ]
             denied = subprocess.run(command, capture_output=True, timeout=180)
             self.assertEqual(denied.returncode, 1, denied.stderr)
             receipt.write_bytes(denied.stdout)
-            replay = subprocess.run([*command, "--verify", str(receipt)], capture_output=True, timeout=180)
+            replay = subprocess.run(
+                [*command, "--verify", str(receipt)], capture_output=True, timeout=180
+            )
             self.assertEqual(replay.returncode, 1, replay.stderr)
             self.assertEqual(replay.stdout, denied.stdout)
             incomplete = json.loads(oldsel.read_bytes())
@@ -428,11 +480,15 @@ class RealFlow(unittest.TestCase):
             refused = subprocess.run(command, capture_output=True, timeout=180)
             self.assertEqual(refused.returncode, 2)
             self.assertEqual(refused.stdout, b"")
-            oldsel.write_bytes(fs_flow_select.generate(Path(SPX), before, "filesystem.run", root))
+            oldsel.write_bytes(
+                fs_flow_select.generate(Path(SPX), before, "filesystem.run", root)
+            )
             before.write_text(lazy.replace(" > 0usize", " + 0usize > 0usize"))
             with self.assertRaisesRegex(ValueError, "stale source selection"):
                 fs_flow_delta.generate(Path(SPX), before, after, oldsel, newsel, root)
-            oldsel.write_bytes(fs_flow_select.generate(Path(SPX), before, "filesystem.run", root))
+            oldsel.write_bytes(
+                fs_flow_select.generate(Path(SPX), before, "filesystem.run", root)
+            )
             with self.assertRaisesRegex(ValueError, "unsupported binary operation"):
                 fs_flow_delta.generate(Path(SPX), before, after, oldsel, newsel, root)
 

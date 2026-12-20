@@ -366,3 +366,39 @@ cd benchmarks/cross-language-v1/repair_context
 python3 -B -m unittest test_module_pair
 python3 -B module_report.py
 ```
+
+### Historical helper success and return replay
+
+`helper_finish.py` checks the exact helper symbol and release ELF hash against
+`native-isa-observations.json`, then asks Lean to check the store instruction
+under mapped, writable, aligned memory assumptions. Its saved-register layout
+control is an independent word-level check, not a proof of machine return. The
+separate [machine lemmas](HelperSuccess.lean) check a chained successful
+arithmetic/JNO/store/clear/jump and, separately, the [complete epilogue](HelperJoined.lean)
+from status transfer and scratch removal through four register pops and the
+actual [return instruction](HelperReturn.lean). The latter
+assumes mapped stack slots, a canonical target, and ordinary user mode including
+disabled CET. It does not establish a shadow-stack return, instruction fetch
+or a complete caller-to-return run. The two chains have not been joined into
+one end-to-end execution theorem.
+These are historical binaries, not a current compiler build.
+
+The [recorded replay](helper-finish-observations.json) checks 12 exact instruction
+forms per symbol and audits the axioms of each proof. The driver rebuilds the
+local modules in private scratch. With the pinned upstream proof dependencies on
+`LEAN_PATH`, run from the repository root with an absolute Lean executable and
+an existing absolute scratch directory:
+
+```sh
+python3 -B benchmarks/cross-language-v1/repair_context/helper_finish.py \
+  --lean "$LEAN" --scratch "$SSD_SCRATCH" \
+  --depth "$PWD/target/rattle-opt/tmp/r12/native5" \
+  --multiplication "$PWD/target/rattle-opt/tmp/r12/native6" \
+  --token-limit "$PWD/target/rattle-opt/tmp/r12/native7"
+```
+
+The `--extracted` option accepts three independently extracted raw helper
+symbols at those input arguments instead. Their fixed hashes bind them to the
+historical helper bytes; the receipt identifies the input as extracted bytes,
+not an ELF or a fresh production build. The scratch files under `target/` are
+local inputs and are not committed evidence. The script does not execute them.

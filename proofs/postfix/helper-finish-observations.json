@@ -1,0 +1,485 @@
+{
+  "authority": "none",
+  "cases": [
+    {
+      "axioms": {
+        "at10": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at343": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at345": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at585": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at587": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at591": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at592": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at594": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at596": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at597": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at7": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "exactStore": [
+          "Quot.sound",
+          "propext"
+        ],
+        "machineStore": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "wrongStore": []
+      },
+      "case": "depth",
+      "helper_sha256": "sha256:8d9c43a19e836c4e236b29dad257a7262450bd416e579e3000b0e113e5be6fff",
+      "input_sha256": "sha256:d15d0cdbce77da35b0a472d62bb07f516c01fd0eec3c47255c91f863bde275b2",
+      "jump_destination": 585,
+      "lean_source_sha256": "sha256:7277e7b72743ad22170b5e41e5b3f75b4144add0ff021c2efa9d5ae2223feb6f",
+      "return_stack_delta": 48,
+      "saved_word_order": [
+        "scratch",
+        "rbx",
+        "r14",
+        "r15",
+        "rbp",
+        "return_rip"
+      ],
+      "store": [
+        72,
+        137,
+        49
+      ]
+    },
+    {
+      "axioms": {
+        "at11": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at343": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at345": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at585": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at587": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at591": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at592": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at594": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at596": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at597": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at7": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "exactStore": [
+          "Quot.sound",
+          "propext"
+        ],
+        "machineStore": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "wrongStore": []
+      },
+      "case": "multiplication",
+      "helper_sha256": "sha256:e6919bbaecca08733ab715878c17d321b6e5a9fa7e4456501e0b6dec1a0a6e01",
+      "input_sha256": "sha256:0415190e29fbfbf98cb99c57e0b0df09f8205011927655065216851da2bc4235",
+      "jump_destination": 585,
+      "lean_source_sha256": "sha256:2e436bf67326c40997b3e9dc17086f22dcacd0bca529e705a21332ac0792d5bc",
+      "return_stack_delta": 48,
+      "saved_word_order": [
+        "scratch",
+        "rbx",
+        "r14",
+        "r15",
+        "rbp",
+        "return_rip"
+      ],
+      "store": [
+        72,
+        137,
+        2
+      ]
+    },
+    {
+      "axioms": {
+        "at10": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at343": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at345": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at585": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at587": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at591": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at592": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at594": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at596": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at597": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "at7": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "exactStore": [
+          "Quot.sound",
+          "propext"
+        ],
+        "machineStore": [
+          "Classical.choice",
+          "Quot.sound",
+          "propext"
+        ],
+        "wrongStore": []
+      },
+      "case": "token_limit",
+      "helper_sha256": "sha256:f64e0bf3aeb558a5551a859848424103daf1c1eeffd23938d6208620adfae799",
+      "input_sha256": "sha256:9e4495210430fb1c2b98c121bd69efbdde5ad596f4cd390415265dd99198e632",
+      "jump_destination": 585,
+      "lean_source_sha256": "sha256:7248d3bfa6509aad8f3cea906b89738a5c0261ab30e31aaab65a18237f08a7c3",
+      "return_stack_delta": 48,
+      "saved_word_order": [
+        "scratch",
+        "rbx",
+        "r14",
+        "r15",
+        "rbp",
+        "return_rip"
+      ],
+      "store": [
+        72,
+        137,
+        50
+      ]
+    }
+  ],
+  "checked_modules": {
+    "HelperBranch": {
+      "HelperBranch.add": [
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperBranch.edge": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperBranch.mul": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperBranch.neg": [
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    "HelperEpilogue": {
+      "HelperEpilogue.clearStatus": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperEpilogue.fourPops": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperEpilogue.jumpBytes": [
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperEpilogue.noShadowStack": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperEpilogue.popR14Bytes": [
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperEpilogue.popR15Bytes": [
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperEpilogue.popRbpBytes": [
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperEpilogue.popRbxBytes": [
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperEpilogue.popSlot": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperEpilogue.returnBytes": [
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperEpilogue.skipBytes": [
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperEpilogue.skipSets": [
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperEpilogue.statusBytes": [
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperEpilogue.statusSets": [
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    "HelperJoined": {
+      "HelperJoined.epilogue": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperJoined.popsAndReturnZero": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    "HelperMemory": {
+      "HelperMemory.add_bytes": [
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperMemory.mul_bytes": [
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperMemory.neg_bytes": [
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperMemory.preserve_region": [
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperMemory.store_computes": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    "HelperReturn": {
+      "HelperReturn.ret": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    "HelperSuccess": {
+      "HelperSuccess.edgeStoreClearJump": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperSuccess.jump": [
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperSuccess.popsAndReturn": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ],
+      "HelperSuccess.storeClearJump": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ]
+    },
+    "NativeISA": {
+      "NativeISA.add": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ],
+      "NativeISA.adjacent": [
+        "Quot.sound",
+        "propext"
+      ],
+      "NativeISA.clearArg": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ],
+      "NativeISA.clearVarargs": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ],
+      "NativeISA.encoded": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ],
+      "NativeISA.multiply": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ],
+      "NativeISA.negate": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ],
+      "NativeISA.preserves": [
+        "Quot.sound",
+        "propext"
+      ],
+      "NativeISA.signed": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ],
+      "NativeISA.unsigned": [
+        "Classical.choice",
+        "Quot.sound",
+        "propext"
+      ]
+    }
+  },
+  "input_kind": "pinned historical ELF",
+  "inputs": {
+    "driver": "sha256:0b62d7e1722cd07f40e77273b21dc463dc30469b68abb6eb644ea757af8cced3",
+    "inventory": "sha256:18532ec3f49e3b65cef8d0bf01e8ac6400adc75be8c128dd1e4cbe1ede529e54",
+    "lean": "sha256:1b370cfcbf44e80d1b004ab1b1ab9a4c73951f9f7c242140bcff9bc577576554",
+    "modules": {
+      "HelperBranch": "sha256:c62028e8f7b8a1d0316a9b351615af029a3bcba9b9e8ba3e292f1aba8d2af2ab",
+      "HelperEpilogue": "sha256:e930847b0739811e7b90265090411ed02879a5b899a9734e131e6d7a3f17e945",
+      "HelperJoined": "sha256:28f5e05a7a72a73f56dee2b0cd06d50de636b24c723804324ae59e6c171ac3af",
+      "HelperMemory": "sha256:98ef069a090ef617101717df6310e76940d7f80236a604e3620727e217d46795",
+      "HelperReturn": "sha256:12c57532a81135ad6f89220238eb09c6f13c9d542ba752ecc8cbf8a4620b9c7a",
+      "HelperSuccess": "sha256:3f0645db82475159d651059f0b466899d61134f8deaad176be7347e29a56434a",
+      "NativeISA": "sha256:18c51424d441603f3cc82ccbdeed24874ee774e66d7ef0abb61932141a10ad1f"
+    },
+    "upstream": "3237c1496bb7566637d2bacf51c67d8c984d4e56"
+  },
+  "machine_semantics": "conditional non-overflow path to offset 585, status move and scratch removal, saved registers through return",
+  "schema": "semaprax.release-helper-finish-replay.v1",
+  "stack_control": "independent abstract word layout. Machine steps assume mapped nonaliasing slots and ordinary user mode."
+}

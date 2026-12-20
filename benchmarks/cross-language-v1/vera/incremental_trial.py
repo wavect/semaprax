@@ -100,6 +100,7 @@ def vera_run(work, data):
 
 
 def spx_run(work, data, compiler, incremental, expected):
+    import against
     import body_proof
 
     path = work / "before.spx"
@@ -119,13 +120,16 @@ def spx_run(work, data, compiler, incremental, expected):
     def measure(f):
         nonlocal metrics
         metrics = dict(compiler_hash_ns=0, compiler_hashes=0)
-        calls = [graphs, proofs, solves]
+        calls = [graphs, proofs, solves, attempts, comparisons]
         before = [x.call_count for x in calls]
         start = clock()
         result = f()
         metrics["elapsed_ns"] = clock() - start
         for key, x, n in zip(
-            ("graphs", "proofs", "solves"), calls, before, strict=True
+            ("graphs", "proofs", "solves", "attempts", "comparisons"),
+            calls,
+            before,
+            strict=True,
         ):
             metrics[key] = x.call_count - n
         return result, metrics
@@ -139,6 +143,8 @@ def spx_run(work, data, compiler, incremental, expected):
         ) as graphs,
         patch.object(body_proof, "prove", wraps=body_proof.prove) as proofs,
         patch.object(body_proof, "_solve", wraps=body_proof._solve) as solves,
+        patch.object(body_proof, "_check", wraps=body_proof._check) as attempts,
+        patch.object(against, "row", wraps=against.row) as comparisons,
     ):
         session, init = measure(
             lambda: preview_session.Session(
@@ -219,13 +225,31 @@ def run(compiler, scratch, lsp):
             )
         ordinary = spx_run(work, a, compiler, False, expected)
         incremental = spx_run(work, a, compiler, True, expected)
-        for key in ("graphs", "proofs", "solves"):
+        for key in ("graphs", "proofs", "solves", "compiler_hashes", "comparisons"):
             require(
                 sum(r[key] for r in incremental["edits"].values())
                 < sum(r[key] for r in ordinary["edits"].values()),
                 f"no reduction in {key}",
             )
         require(incremental["cache"]["hits"] > 0, "expected cache hits")
+        hits = incremental["cache"]["contract_hits"]
+        require(
+            hits > 0
+            and hits
+            == sum(
+                ordinary["edits"][k]["comparisons"]
+                - incremental["edits"][k]["comparisons"]
+                for k in a
+            ),
+            "contract comparison accounting",
+        )
+        for mode in (ordinary, incremental):
+            calls = [mode["initialization"], *mode["edits"].values()]
+            require(
+                all(r["attempts"] >= r["solves"] for r in calls)
+                and any(r["attempts"] > r["solves"] for r in calls),
+                "missing solver shortcut",
+            )
     require(pins == tools(), "tool drift")
     return dict(
         schema="semaprax.incremental-trial.v1",

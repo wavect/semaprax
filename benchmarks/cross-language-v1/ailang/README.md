@@ -61,6 +61,11 @@ The [twelfth review](../../../docs/AILANG-TWELFTH-REVIEW.md) compares
 [declaration coverage and repeated queries](outline/README.md) and repeats
 the 32-state study alongside the previous SEMAPRAX server.
 
+The [thirteenth review](../../../docs/AILANG-THIRTEENTH-REVIEW.md)
+compares [navigation after a rename](navigation/README.md) with a clean
+server on identical final bytes. It also measures semantic highlighting,
+compact call context and the cost of starting the editor.
+
 ## Local setup
 
 Use Python 3.11 or later with trusted, explicitly provisioned local tools.

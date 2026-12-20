@@ -1,3 +1,9 @@
+## Call navigation and semantic highlighting (2026-12-20)
+
+- Follow direct calls in both directions, highlight uses and search open buffers in the [standalone editor](scripts/editor_lsp/README.md).
+- Reuse verified call inventories, request compact caller and callee information, and update semantic tokens by delta.
+- [Compare live navigation with a fresh process](docs/AILANG-THIRTEENTH-REVIEW.md) after changing a function name.
+
 ## Standalone declaration outlines (2026-12-20)
 
 - Inspect verified declarations with `editor-buffer outline` and select compact subtrees by stable ID.

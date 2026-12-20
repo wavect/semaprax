@@ -24,8 +24,12 @@ def identities():
     }
 
 
-def snapshot(compiler, source, proof, binary):
-    raw, tool = review.compile_snapshot(compiler, source, binary)
+def snapshot(compiler, source, proof, binary, graphs=None):
+    if graphs is None:
+        raw, tool = review.compile_snapshot(compiler, source, binary)
+    else:
+        require(source in graphs, "missing retained graph")
+        raw, tool = graphs[source]
     info, nodes, other = impact.checked(raw, source, tool)
     require(
         proof["authority"] == "none"
@@ -157,7 +161,13 @@ def assess(compiler, sources, report, left, right):
     )
 
 
-def generate(compiler, before, paths, scratch, prior):
+def generate(
+    compiler, before, paths, scratch, prior, *, reuse_graphs=False, graph_batch=False
+):
+    require(
+        type(reuse_graphs) is bool and type(graph_batch) is bool,
+        "invalid graph options",
+    )
     baseline, data = batch.inputs(before, paths)
     tools = identities()
     binary = regression.file_digest(compiler)
@@ -168,7 +178,15 @@ def generate(compiler, before, paths, scratch, prior):
         if prior is not None:
             check = Path(root) / "expected.json"
             check.write_bytes(review.encode(json.loads(prior)["batch"]))
-        _, wire = batch.run(compiler, before, paths, scratch, verify=check)
+        (_, wire), graphs = batch._run(
+            compiler,
+            before,
+            paths,
+            scratch,
+            verify=check,
+            graph_batch=graph_batch,
+            retain=reuse_graphs and prior is None,
+        )
     doc = json.loads(wire)
     require(
         doc["schema"] == "semaprax.batch-preview.v1"
@@ -185,7 +203,7 @@ def generate(compiler, before, paths, scratch, prior):
         old["status"] == "proved" and all(r["status"] == "proved" for r in old["rows"]),
         "unproved baseline",
     )
-    left = snapshot(compiler, baseline, old, binary)
+    left = snapshot(compiler, baseline, old, binary, graphs)
     assessments, decisions, reasons, reason_kinds = [], [], [], []
     seen = []
     remaining = review.MAX_REPORT - len(wire)
@@ -207,7 +225,7 @@ def generate(compiler, before, paths, scratch, prior):
             "candidate preview drift",
         )
         if index == len(seen):
-            right = snapshot(compiler, source, report["after"], binary)
+            right = snapshot(compiler, source, report["after"], binary, graphs)
             assessment = assess(compiler, (baseline, source), report, left, right)
             remaining -= len(review.encode(assessment))
             require(remaining >= 0, "assessment limit")
@@ -274,6 +292,9 @@ def run(
     verify=None,
     compact=False,
     budget=review.MAX_REPORT,
+    *,
+    reuse_graphs=False,
+    graph_batch=False,
 ):
     require(
         scratch.is_absolute() and scratch.is_dir(), "private absolute scratch required"
@@ -285,7 +306,15 @@ def run(
     try:
         tempfile.tempdir = str(scratch)
         prior = review.read(verify, review.MAX_REPORT) if verify is not None else None
-        doc = generate(compiler, before, paths, scratch, prior)
+        doc = generate(
+            compiler,
+            before,
+            paths,
+            scratch,
+            prior,
+            reuse_graphs=reuse_graphs,
+            graph_batch=graph_batch,
+        )
         result = render(doc, compact, budget, prior)
         require(
             verify is None or review.read(verify, review.MAX_REPORT) == prior,
@@ -302,6 +331,8 @@ def main():
         parser.add_argument("--" + name, type=Path, required=name != "verify")
     parser.add_argument("--after", type=Path, action="append", required=True)
     parser.add_argument("--compact", action="store_true")
+    parser.add_argument("--reuse-graphs", action="store_true")
+    parser.add_argument("--graph-batch", action="store_true")
     parser.add_argument("--max-bytes", type=int, default=review.MAX_REPORT)
     args = parser.parse_args()
     try:
@@ -313,6 +344,8 @@ def main():
             args.verify,
             args.compact,
             args.max_bytes,
+            reuse_graphs=args.reuse_graphs,
+            graph_batch=args.graph_batch,
         )
         sys.stdout.buffer.write(wire)
         return code

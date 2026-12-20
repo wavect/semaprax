@@ -70,3 +70,32 @@ solver and tools. Endpoint checks require steady files and cannot detect a
 change restored between reads. It neither judges whether the baseline was
 correct nor proves machine-code behavior. It never writes a proposal or
 authorizes publication.
+
+## Reuse the graphs from this request
+
+The default path recompiles the baseline and each distinct candidate to
+check its graph against the proof. Add `--reuse-graphs` to retain the exact
+bytes produced during the ordinary preview instead. For example, with
+the shell function above, run the following commands.
+
+```sh
+fixed_alternatives --reuse-graphs > "$SCRATCH/reused.json"
+fixed_alternatives --graph-batch --reuse-graphs --compact
+fixed_alternatives --verify "$SCRATCH/reused.json"
+```
+
+The inventory is private to one request. It holds at most 32 MiB of
+distinct graph bytes including the baseline, with the existing 16 MiB
+per graph and sixteen candidate limits. Duplicate source bytes must
+produce identical graphs. Every graph is paired with its exact source
+and compiler identity. The comparison rechecks the digest, revision,
+metadata and complete persistent function inventory against the actual
+proof. A missing, conflicting or oversized graph refuses the entire
+request. The inventory never enters the receipt or survives the call.
+
+`--graph-batch` independently selects [grouped compilation](BATCH.md#compile-distinct-alternatives-together)
+for distinct new candidate graphs during preview. Both options preserve
+runtime replay and the full and compact receipt formats. With `--verify`,
+neither optimization runs. Every pair is regenerated independently and
+all distinct behavior assessments use fresh graphs, including when both
+options were requested.

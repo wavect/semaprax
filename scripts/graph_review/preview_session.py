@@ -37,7 +37,9 @@ class Session:
         max_requests=MAX_REQUESTS,
         *,
         incremental=False,
+        _record_graph=None,
     ):
+        self._record_graph = _record_graph
         self.compiler, self.before, self.scratch = map(
             Path, (compiler, before, scratch)
         )
@@ -85,7 +87,13 @@ class Session:
     def _snapshot(self, path, data, cache):
         if cache is not None:
             return preview._body_snapshot(
-                self.compiler, path, data, self.binary, self.ids, cache
+                self.compiler,
+                path,
+                data,
+                self.binary,
+                self.ids,
+                cache,
+                record=self._record_graph,
             )
         return preview.snapshot(
             self.profile, self.compiler, path, data, self.binary, self.ids
@@ -200,6 +208,7 @@ class Session:
                             self.ids,
                             pending,
                             graphs=graphs,
+                            record=self._record_graph,
                         )
                 report = preview.compare(
                     self.profile,

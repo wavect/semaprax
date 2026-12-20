@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import MappingProxyType
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import edit_packet
@@ -129,6 +130,43 @@ def cold(compiler, before, paths):
     return results
 
 
+MAX_RETAINED = 32 << 20
+
+
+class _Graphs:
+    """One fresh batch, exact graph bytes only. No path for importing a cache."""
+
+    def __init__(self, compiler, baseline, data):
+        self.compiler = compiler
+        self.expected = {baseline, *data}
+        self.remaining = MAX_RETAINED
+        self.items = {}
+
+    def record(self, compiler, binary, source, raw):
+        require(
+            compiler == self.compiler
+            and source in self.expected
+            and type(raw) is bytes
+            and len(raw) <= review.MAX_GRAPH,
+            "unexpected retained graph",
+        )
+        item = raw, binary
+        if source in self.items:
+            require(self.items[source] == item, "retained graph conflict")
+            return
+        require(len(raw) <= self.remaining, "retained graph limit")
+        self.remaining -= len(raw)
+        self.items[source] = item
+
+    def finish(self, binary):
+        require(
+            self.items.keys() == self.expected
+            and all(tool == binary for _, tool in self.items.values()),
+            "retained graph inventory drift",
+        )
+        return MappingProxyType(self.items.copy())
+
+
 def run(
     compiler,
     before,
@@ -140,6 +178,36 @@ def run(
     *,
     graph_batch=False,
 ):
+    result, _ = _run(
+        compiler,
+        before,
+        paths,
+        scratch,
+        verify,
+        compact,
+        budget,
+        graph_batch=graph_batch,
+        retain=False,
+    )
+    return result
+
+
+def _run(
+    compiler,
+    before,
+    paths,
+    scratch,
+    verify=None,
+    compact=False,
+    budget=review.MAX_REPORT,
+    *,
+    graph_batch,
+    retain,
+):
+    require(
+        type(retain) is bool and not (retain and verify is not None),
+        "invalid graph retention",
+    )
     require(
         scratch.is_absolute() and scratch.is_dir(), "private absolute scratch required"
     )
@@ -151,7 +219,15 @@ def run(
         baseline, data = inputs(before, paths)
         edits = packets(baseline, data)
         tools = identities()
-        session = ps.Session(compiler, before, "body", scratch, incremental=True)
+        retained = _Graphs(compiler, baseline, data) if retain else None
+        session = ps.Session(
+            compiler,
+            before,
+            "body",
+            scratch,
+            incremental=True,
+            _record_graph=retained.record if retain else None,
+        )
         require(
             session.source == baseline and session.cached is not None,
             "expected proved baseline",
@@ -171,7 +247,8 @@ def run(
             and (verify is None or review.read(verify, review.MAX_REPORT) == prior),
             "batch drift",
         )
-        return result
+        # No graph can leave the operation before source, tool and reply checks.
+        return result, retained.finish(session.binary) if retain else None
     finally:
         tempfile.tempdir = old
 

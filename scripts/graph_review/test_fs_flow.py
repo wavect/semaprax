@@ -1,0 +1,366 @@
+"""Bounded explicit data and control dependence controls."""
+
+import copy
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import fs_flow
+import fs_flow_delta
+import fs_flow_select
+import review
+from test_capability_paths import SOURCE
+
+SPX = os.getenv("SPX")
+
+
+def expr(kind, ident, **fields):
+    return dict(kind=kind, id=ident, **fields)
+
+
+def fixture(control=False, direct=True):
+    path = expr("byte_view", "path", place=dict(root="p", projections=[]))
+    view = expr("byte_view", "view", place=dict(root="d", projections=[]))
+    literal = expr("usize", "n", value="1")
+    read = expr(
+        "host_command_call",
+        "read",
+        operation=fs_flow.READ,
+        args=[path, literal, literal],
+    )
+    payload = view if direct else path
+    write = expr(
+        "host_command_call",
+        "write",
+        operation=fs_flow.WRITE,
+        args=[path, literal, payload, literal],
+    )
+    body_tail = write
+    if control:
+        count = expr("call", "len", callee="core.bytes.len", args=[view])
+        cond = expr("binary", "cond", op="==", left=count, right=literal)
+        body_tail = expr("if", "if", condition=cond, **{"then": write, "else": literal})
+    body = expr(
+        "block",
+        "body",
+        statements=[
+            dict(kind="let", binding=dict(id="p"), value=expr("array_u8", "array")),
+            dict(kind="let", binding=dict(id="d"), value=read),
+        ],
+        tail=body_tail,
+    )
+    function = dict(
+        kind="function",
+        id="run",
+        persistent=True,
+        params=[],
+        requires_graph=[],
+        ensures_graph=[],
+        calls=["core.bytes.len"] if control else [],
+        body=body,
+    )
+    revision = review.digest(b"revision")
+    graph = dict(
+        schema="semaprax.graph.v41",
+        view=dict(kind="module"),
+        revision=revision,
+        nodes=[function],
+        filesystem=dict(
+            schema="semaprax.filesystem.v1",
+            calls=[
+                dict(
+                    function="run",
+                    expression="read",
+                    operation=fs_flow.READ,
+                    effect="fs.read",
+                ),
+                dict(
+                    function="run",
+                    expression="write",
+                    operation=fs_flow.WRITE,
+                    effect="fs.write",
+                ),
+            ],
+        ),
+    )
+    selection = dict(
+        schema="semaprax.fs-flow-selection.v1",
+        source=review.digest(b"source"),
+        revision=revision,
+        function="run",
+        sources={"private": "read"},
+        sinks={"out": "write"},
+    )
+    return graph, selection
+
+
+def inspect(graph, selection):
+    return fs_flow.inspect(
+        review.encode(graph), b"source", "sha256:compiler", review.encode(selection)
+    )
+
+
+class FlowControls(unittest.TestCase):
+    def test_direct_data_and_unrelated_literal(self):
+        graph, selection = fixture()
+        report = inspect(graph, selection)
+        self.assertEqual(
+            [(r["kind"], r["role"]) for r in report["findings"]], [("data", "payload")]
+        )
+        graph, selection = fixture(direct=False)
+        self.assertEqual(inspect(graph, selection)["findings"], [])
+
+    def test_control_is_separate_from_data(self):
+        graph, selection = fixture(control=True, direct=False)
+        findings = inspect(graph, selection)["findings"]
+        self.assertEqual(
+            [(x["kind"], x["role"], x["branch"]) for x in findings],
+            [("control_site", "execution", "then")],
+        )
+        graph, selection = fixture(control=True, direct=True)
+        self.assertEqual(
+            {x["kind"] for x in inspect(graph, selection)["findings"]},
+            {"data", "control_site"},
+        )
+
+    def test_control_dependent_value_is_not_direct_data(self):
+        graph, selection = fixture(direct=False)
+        node = graph["nodes"][0]
+        write = node["body"]["tail"]
+        view = expr("byte_view", "condition-view", place=dict(root="d", projections=[]))
+        count = expr("call", "condition-count", callee="core.bytes.len", args=[view])
+        condition = expr(
+            "binary",
+            "condition",
+            op="==",
+            left=count,
+            right=expr("usize", "zero", value="0"),
+        )
+        write["args"][3] = expr(
+            "if",
+            "length-choice",
+            condition=condition,
+            **{
+                "then": expr("usize", "one", value="1"),
+                "else": expr("usize", "zero2", value="0"),
+            },
+        )
+        node["calls"] = ["core.bytes.len"]
+        findings = inspect(graph, selection)["findings"]
+        self.assertEqual(
+            [(x["kind"], x["role"]) for x in findings],
+            [("control_value", "payload_length")],
+        )
+
+    def test_source_and_revision_drift_precede_missing_function(self):
+        graph, selection = fixture()
+        graph["nodes"] = []
+        stale_source = copy.deepcopy(selection)
+        stale_source["source"] = review.digest(b"old")
+        with self.assertRaisesRegex(ValueError, "stale source selection"):
+            inspect(graph, stale_source)
+        stale_revision = copy.deepcopy(selection)
+        stale_revision["revision"] = review.digest(b"old")
+        with self.assertRaisesRegex(ValueError, "stale source selection"):
+            inspect(graph, stale_revision)
+        with self.assertRaisesRegex(ValueError, "unknown persistent function"):
+            inspect(graph, selection)
+
+    def test_partial_function_projection_refuses(self):
+        for field in ("params", "body", "requires_graph", "ensures_graph", "calls"):
+            graph, selection = fixture()
+            del graph["nodes"][0][field]
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                inspect(graph, selection)
+
+    def test_stale_source_refuses_before_compiler_snapshot(self):
+        _, selection = fixture()
+        wire = review.encode(selection)
+        with (
+            patch.object(review, "read", side_effect=[b"changed", wire]),
+            patch.object(fs_flow, "snapshot") as snapshot,
+        ):
+            with self.assertRaisesRegex(ValueError, "stale source selection"):
+                fs_flow.generate(
+                    Path("/compiler"), Path("/source"), Path("/selection"), Path("/")
+                )
+            snapshot.assert_not_called()
+        with (
+            patch.object(
+                review, "read", side_effect=[b"source", b"changed", wire, wire]
+            ),
+            patch.object(fs_flow, "snapshot") as snapshot,
+        ):
+            with self.assertRaisesRegex(ValueError, "stale source selection"):
+                fs_flow_delta.generate(
+                    Path("/compiler"),
+                    Path("/before"),
+                    Path("/after"),
+                    Path("/old"),
+                    Path("/new"),
+                    Path("/"),
+                )
+            snapshot.assert_not_called()
+
+    def test_reject_stale_unknown_or_unmodelled(self):
+        for mutation in (
+            "revision",
+            "source",
+            "unknown_source",
+            "unknown_sink",
+            "unknown_expr",
+            "short_circuit",
+            "bad_fact",
+        ):
+            graph, selection = fixture(control=True)
+            if mutation == "revision":
+                selection["revision"] = review.digest(b"old")
+            elif mutation == "source":
+                selection["source"] = review.digest(b"old")
+            elif mutation == "unknown_source":
+                selection["sources"]["private"] = "missing"
+            elif mutation == "unknown_sink":
+                selection["sinks"]["out"] = "missing"
+            elif mutation == "unknown_expr":
+                graph["nodes"][0]["body"]["tail"]["kind"] = "while"
+            elif mutation == "short_circuit":
+                graph["nodes"][0]["body"]["tail"]["condition"]["op"] = "&&"
+            else:
+                graph["filesystem"]["calls"].pop()
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                inspect(graph, selection)
+        graph, selection = fixture()
+        selection["sources"]["second"] = "read"
+        with self.assertRaises(ValueError):
+            inspect(graph, selection)
+
+    def test_paired_explicit_labels_and_site_changes(self):
+        old, selected = fixture(direct=False)
+        new, selected2 = fixture(control=True, direct=True)
+        before, after = inspect(old, selected), inspect(new, selected2)
+        delta = fs_flow_delta.compare(before, after)
+        self.assertEqual({r["kind"] for r in delta["added"]}, {"data", "control_site"})
+        self.assertEqual(delta["removed"], [])
+        altered = copy.deepcopy(after)
+        altered["sources"] = {"another": "read"}
+        with self.assertRaises(ValueError):
+            fs_flow_delta.compare(before, altered)
+
+
+CONTROL = """module filesystem.flow;
+permit { fs.read, fs.write }
+@id("filesystem.main") fn main()->i64 { 0 }
+@id("filesystem.run") fn run()->bool uses { fs.read, fs.write } {
+    let path=[97u8];
+    let data=file_read(array_as_slice(path),1usize,8usize);
+    if byte_len(bytes_as_slice(data)) == 0usize {
+        file_write_new(array_as_slice(path),1usize,array_as_slice(path),1usize)==0usize
+    } else { false }
+}
+"""
+
+
+@unittest.skipUnless(SPX, "set SPX for live graph")
+class RealFlow(unittest.TestCase):
+    def test_live_direct_control_selectors_and_replay(self):
+        scratch = os.getenv("TMPDIR")
+        if not scratch:
+            self.skipTest("set SSD TMPDIR")
+        with tempfile.TemporaryDirectory(dir=scratch) as name:
+            root = Path(name).resolve()
+            source, selector = root / "input.spx", root / "selection.json"
+            source.write_text(SOURCE)
+            selector.write_bytes(
+                fs_flow_select.generate(Path(SPX), source, "filesystem.leaf", root)
+            )
+            direct = fs_flow.generate(Path(SPX), source, selector, root)
+            report = json.loads(direct)
+            self.assertIn(
+                ("data", "payload"),
+                [(r["kind"], r["role"]) for r in report["findings"]],
+            )
+            self.assertEqual(
+                direct, fs_flow.generate(Path(SPX), source, selector, root)
+            )
+            receipt = root / "receipt.json"
+            receipt.write_bytes(direct)
+            command = [
+                sys.executable,
+                "-I",
+                "-B",
+                str(Path(fs_flow.__file__).resolve()),
+                "--compiler",
+                SPX,
+                "--source",
+                str(source),
+                "--selection",
+                str(selector),
+                "--scratch",
+                str(root),
+                "--verify",
+                str(receipt),
+            ]
+            verified = subprocess.run(command, capture_output=True, timeout=180)
+            self.assertEqual(verified.returncode, 0, verified.stderr)
+            self.assertEqual(verified.stdout, direct)
+            receipt.write_bytes(direct + b" ")
+            stale_receipt = subprocess.run(command, capture_output=True, timeout=180)
+            self.assertNotEqual(stale_receipt.returncode, 0)
+            self.assertEqual(stale_receipt.stdout, b"")
+            self.assertIn(b"stale receipt", stale_receipt.stderr)
+            source.write_text(CONTROL)
+            with self.assertRaisesRegex(ValueError, "stale source selection"):
+                fs_flow.generate(Path(SPX), source, selector, root)
+            selector.write_bytes(
+                fs_flow_select.generate(Path(SPX), source, "filesystem.run", root)
+            )
+            controlled = json.loads(fs_flow.generate(Path(SPX), source, selector, root))
+            self.assertIn(
+                ("control_site", "execution"),
+                [(r["kind"], r["role"]) for r in controlled["findings"]],
+            )
+            self.assertNotIn(
+                ("data", "payload"),
+                [(r["kind"], r["role"]) for r in controlled["findings"]],
+            )
+
+    def test_live_pair_reports_new_payload_flow(self):
+        scratch = os.getenv("TMPDIR")
+        if not scratch:
+            self.skipTest("set SSD TMPDIR")
+        with tempfile.TemporaryDirectory(dir=scratch) as name:
+            root = Path(name).resolve()
+            before, after = root / "before.spx", root / "after.spx"
+            oldsel, newsel = root / "old.json", root / "new.json"
+            before.write_text(CONTROL)
+            after.write_text(
+                CONTROL.replace(
+                    "array_as_slice(path),1usize)==0usize",
+                    "bytes_as_slice(data),byte_len(bytes_as_slice(data)))==0usize",
+                )
+            )
+            oldsel.write_bytes(
+                fs_flow_select.generate(Path(SPX), before, "filesystem.run", root)
+            )
+            newsel.write_bytes(
+                fs_flow_select.generate(Path(SPX), after, "filesystem.run", root)
+            )
+            wire = fs_flow_delta.generate(
+                Path(SPX), before, after, oldsel, newsel, root
+            )
+            report = json.loads(wire)
+            self.assertIn(
+                ("data", "payload"), [(r["kind"], r["role"]) for r in report["added"]]
+            )
+            self.assertEqual(
+                wire,
+                fs_flow_delta.generate(Path(SPX), before, after, oldsel, newsel, root),
+            )
+            newsel.write_bytes(oldsel.read_bytes())
+            with self.assertRaisesRegex(ValueError, "stale source selection"):
+                fs_flow_delta.generate(Path(SPX), before, after, oldsel, newsel, root)

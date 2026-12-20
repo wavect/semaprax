@@ -1,0 +1,425 @@
+"""Review bounded, caller-selected filesystem data and control dependencies."""
+
+import argparse
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import capability_paths as cap  # noqa: E402
+import impact  # noqa: E402
+import regression  # noqa: E402
+import review  # noqa: E402
+
+MAX_WORK = 20000
+MAX_DEPTH = 128
+READ = "core.host.file-read"
+WRITE = "core.host.file-write-new"
+ROLES = ("path", "path_length", "payload", "payload_length")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def parse_inventory(raw):
+    require(len(raw) <= impact.MAX_INVENTORY, "inventory exceeds limit")
+    doc = cap.decode(raw)
+    require(
+        type(doc) is dict
+        and set(doc) == {"schema", "source", "revision", "function", "sources", "sinks"}
+        and doc["schema"] == "semaprax.fs-flow-selection.v1"
+        and all(
+            type(doc[k]) is str and doc[k] for k in ("source", "revision", "function")
+        ),
+        "invalid selection",
+    )
+    for key in ("sources", "sinks"):
+        entries = doc[key]
+        require(
+            type(entries) is dict
+            and len(entries) <= 64
+            and all(
+                type(k) is str
+                and k
+                and len(k.encode()) <= 256
+                and (
+                    type(v) is str
+                    and v
+                    and len(v.encode()) <= 4096
+                    or key == "sinks"
+                    and v is None
+                )
+                for k, v in entries.items()
+            ),
+            "invalid selection entries",
+        )
+        ids = [v for v in entries.values() if v is not None]
+        require(len(ids) == len(set(ids)), "duplicate expression selection")
+    require(doc["sources"], "at least one source required")
+    return doc
+
+
+def graph_function(data, source, function, *, expected_revision=None):
+    require(len(data) <= review.MAX_GRAPH, "graph exceeds limit")
+    graph = cap.decode(data)
+    require(
+        type(graph) is dict
+        and graph.get("schema") == "semaprax.graph.v41"
+        and graph.get("view") == {"kind": "module"}
+        and type(graph.get("nodes")) is list
+        and type(graph.get("revision")) is str
+        and __import__("re").fullmatch(r"sha256:[0-9a-f]{64}", graph["revision"]),
+        "unsupported graph",
+    )
+    require(
+        expected_revision is None or expected_revision == graph["revision"],
+        "stale source selection",
+    )
+    nodes = [
+        n
+        for n in graph["nodes"]
+        if type(n) is dict and n.get("kind") == "function" and n.get("id") == function
+    ]
+    require(
+        len(nodes) == 1 and nodes[0].get("persistent") is True,
+        "unknown persistent function",
+    )
+    node = nodes[0]
+    require(
+        type(node.get("params")) is list and type(node.get("body")) is dict,
+        "incomplete function projection",
+    )
+    require(
+        node.get("requires_graph") == [] and node.get("ensures_graph") == [],
+        "contracts outside admitted profile",
+    )
+    calls = review.names(node, "calls")
+    require(all(c == "core.bytes.len" for c in calls), "unsupported direct call")
+    require(
+        not any(
+            type(n) is dict and n.get("id") == "core.bytes.len" for n in graph["nodes"]
+        ),
+        "builtin collision",
+    )
+    fs = graph.get("filesystem")
+    require(
+        type(fs) is dict
+        and fs.get("schema") == "semaprax.filesystem.v1"
+        and type(fs.get("calls")) is list,
+        "missing filesystem facts",
+    )
+    facts = {}
+    for row in fs["calls"]:
+        require(
+            type(row) is dict and type(row.get("function")) is str,
+            "invalid filesystem fact",
+        )
+        if row["function"] != function:
+            continue
+        op, expr, effect = (
+            row.get("operation"),
+            row.get("expression"),
+            row.get("effect"),
+        )
+        require(
+            op in (READ, WRITE)
+            and type(expr) is str
+            and expr
+            and expr not in facts
+            and effect == ("fs.read" if op == READ else "fs.write"),
+            "invalid filesystem fact",
+        )
+        facts[expr] = op
+    return graph, node, facts
+
+
+def merge(*values):
+    out = {}
+    for value in values:
+        for key, path in value.items():
+            if key not in out or (len(path), path) < (len(out[key]), out[key]):
+                out[key] = path
+    return out
+
+
+def append(value, expression):
+    return {key: path + (expression,) for key, path in value.items()}
+
+
+class Analyzer:
+    def __init__(self, selection, facts):
+        self.selection = selection
+        self.facts = facts
+        self.selected = {v: k for k, v in selection["sources"].items()}
+        self.sinks = {v: k for k, v in selection["sinks"].items() if v is not None}
+        self.seen_sites = {}
+        self.seen_calls = set()
+        self.findings = []
+        self.steps = 0
+
+    def emit(self, source, sink, kind, role, path, branch=None):
+        if sink not in self.sinks:
+            return
+        self.findings.append(
+            dict(
+                source=source,
+                sink=self.sinks[sink],
+                kind=kind,
+                role=role,
+                source_expression=self.selection["sources"][source],
+                sink_expression=sink,
+                witness=list(path),
+                branch=branch,
+            )
+        )
+        require(len(self.findings) <= 4096, "too many findings")
+
+    def expression(self, node, env, control, depth=0):
+        self.steps += 1
+        require(self.steps <= MAX_WORK and depth <= MAX_DEPTH, "analysis limit")
+        require(
+            type(node) is dict
+            and type(node.get("kind")) is str
+            and type(node.get("id")) is str
+            and node["id"],
+            "invalid expression",
+        )
+        kind, ident = node["kind"], node["id"]
+        if kind in ("int", "bool", "usize", "array_u8"):
+            return {}
+        if kind in ("place", "byte_view"):
+            place = node.get("place")
+            require(
+                type(place) is dict
+                and type(place.get("root")) is str
+                and place.get("projections") == [],
+                "unsupported place",
+            )
+            require(place["root"] in env, "unbound place")
+            return append(env[place["root"]], ident)
+        if kind == "block":
+            require(
+                type(node.get("statements")) is list and type(node.get("tail")) is dict,
+                "invalid block",
+            )
+            local = dict(env)
+            for stmt in node["statements"]:
+                require(
+                    type(stmt) is dict
+                    and stmt.get("kind") == "let"
+                    and type(stmt.get("binding")) is dict
+                    and type(stmt["binding"].get("id")) is str,
+                    "unsupported statement",
+                )
+                binding = stmt["binding"]["id"]
+                require(binding and binding not in local, "duplicate binding")
+                local[binding] = self.expression(
+                    stmt.get("value"), local, control, depth + 1
+                )
+            return self.expression(node["tail"], local, control, depth + 1)
+        if kind == "binary":
+            require(node.get("op") in ("==", "!="), "unsupported binary operation")
+            left = self.expression(node.get("left"), env, control, depth + 1)
+            right = self.expression(node.get("right"), env, control, depth + 1)
+            return append(merge(left, right), ident)
+        if kind == "call":
+            require(
+                node.get("callee") == "core.bytes.len"
+                and type(node.get("args")) is list
+                and len(node["args"]) == 1,
+                "unsupported call",
+            )
+            self.seen_calls.add(node["callee"])
+            return append(
+                self.expression(node["args"][0], env, control, depth + 1), ident
+            )
+        if kind == "if":
+            condition = self.expression(node.get("condition"), env, control, depth + 1)
+            branches = []
+            for field in ("then", "else"):
+                path_control = list(control)
+                for (source, _), path in sorted(condition.items()):
+                    path_control.append((source, ident, field, path))
+                branches.append(
+                    self.expression(node.get(field), dict(env), path_control, depth + 1)
+                )
+            implicit = {
+                (source, "control_value"): path
+                for (source, _), path in condition.items()
+            }
+            return append(merge(*branches, implicit), ident)
+        if kind == "host_command_call":
+            op, args = node.get("operation"), node.get("args")
+            require(
+                op in (READ, WRITE)
+                and type(args) is list
+                and len(args) == (3 if op == READ else 4),
+                "unsupported host call",
+            )
+            require(ident not in self.seen_sites, "duplicate host expression")
+            self.seen_sites[ident] = op
+            values = [self.expression(arg, env, control, depth + 1) for arg in args]
+            if op == READ:
+                selected = (
+                    {(self.selected[ident], "data"): ()}
+                    if ident in self.selected
+                    else {}
+                )
+                via_path = {
+                    (source, "control_value"): path
+                    for (source, _), path in merge(*values).items()
+                }
+                return append(merge(selected, via_path), ident)
+            for role, value in zip(ROLES, values, strict=True):
+                for (source, kind), path in sorted(value.items()):
+                    self.emit(source, ident, kind, role, path + (ident,))
+            for source, branch_id, branch, path in control:
+                self.emit(
+                    source,
+                    ident,
+                    "control_site",
+                    "execution",
+                    path + (branch_id, ident),
+                    branch,
+                )
+            status = {
+                (source, "control_value"): path
+                for (source, _), path in merge(*values).items()
+            }
+            return append(status, ident)
+        raise ValueError("unsupported expression: " + kind)
+
+
+def inspect(graph_bytes, source, binary, inventory_raw):
+    selection = parse_inventory(inventory_raw)
+    require(selection["source"] == review.digest(source), "stale source selection")
+    graph, node, facts = graph_function(
+        graph_bytes,
+        source,
+        selection["function"],
+        expected_revision=selection["revision"],
+    )
+    analyzer = Analyzer(selection, facts)
+    env = {}
+    for param in node.get("params", []):
+        require(
+            type(param) is dict
+            and type(param.get("id")) is str
+            and param["id"] not in env,
+            "invalid parameter",
+        )
+        env[param["id"]] = {}
+    analyzer.expression(node.get("body"), env, [])
+    require(analyzer.seen_sites == facts, "filesystem expression facts mismatch")
+    require(
+        analyzer.seen_calls == set(review.names(node, "calls")),
+        "direct call inventory mismatch",
+    )
+    require(
+        all(analyzer.seen_sites.get(v) == READ for v in selection["sources"].values()),
+        "unknown source expression",
+    )
+    require(
+        all(
+            v is None or analyzer.seen_sites.get(v) == WRITE
+            for v in selection["sinks"].values()
+        ),
+        "unknown sink expression",
+    )
+    findings = sorted(
+        analyzer.findings,
+        key=lambda x: (
+            x["source"],
+            x["sink"],
+            x["kind"],
+            x["role"],
+            x["witness"],
+            x["branch"] or "",
+        ),
+    )
+    return dict(
+        schema="semaprax.fs-flow.v1",
+        authority="none",
+        compiler=binary,
+        source=review.digest(source),
+        graph=review.digest(graph_bytes),
+        revision=graph["revision"],
+        inventory=review.digest(inventory_raw),
+        function=selection["function"],
+        sources=selection["sources"],
+        sinks=selection["sinks"],
+        findings=findings,
+        unselected_sinks=sum(
+            op == WRITE and ident not in analyzer.sinks
+            for ident, op in analyzer.seen_sites.items()
+        ),
+        nonclaims=[
+            "structural_dependencies_in_admitted_fragment",
+            "no_noninterference_or_safety_proof",
+            "no_grant_or_enforcement",
+        ],
+    )
+
+
+def snapshot(compiler, source, scratch):
+    old = tempfile.tempdir
+    try:
+        tempfile.tempdir = str(scratch)
+        graph, binary = review.compile_snapshot(compiler, source)
+        repeat, binary2 = review.compile_snapshot(compiler, source)
+        require(graph == repeat and binary == binary2, "graph drift")
+        return graph, binary
+    finally:
+        tempfile.tempdir = old
+
+
+def generate(compiler, source_path, selection_path, scratch):
+    require(scratch.is_absolute() and scratch.is_dir(), "absolute scratch required")
+    source = review.read(source_path, review.MAX_SOURCE)
+    inventory = review.read(selection_path, impact.MAX_INVENTORY)
+    require(
+        parse_inventory(inventory)["source"] == review.digest(source),
+        "stale source selection",
+    )
+    graph, binary = snapshot(compiler, source, scratch)
+    report = inspect(graph, source, binary, inventory)
+    require(
+        source == review.read(source_path, review.MAX_SOURCE)
+        and inventory == review.read(selection_path, impact.MAX_INVENTORY)
+        and regression.file_digest(compiler) == binary,
+        "input drift",
+    )
+    wire = review.encode(report)
+    require(len(wire) <= review.MAX_REPORT, "report too large")
+    return wire
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    for key in ("compiler", "source", "selection", "scratch"):
+        parser.add_argument("--" + key, type=Path, required=True)
+    parser.add_argument("--verify", type=Path)
+    args = parser.parse_args()
+    try:
+        prior = review.read(args.verify, review.MAX_REPORT) if args.verify else None
+        result = generate(args.compiler, args.source, args.selection, args.scratch)
+        require(prior is None or prior == result, "stale receipt")
+        sys.stdout.buffer.write(result)
+        return 0
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        OSError,
+        subprocess.TimeoutExpired,
+        RecursionError,
+    ) as error:
+        print(f"filesystem flow refused: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

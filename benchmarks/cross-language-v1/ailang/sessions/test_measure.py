@@ -104,6 +104,45 @@ class Controls(unittest.TestCase):
             with self.assertRaises(ValueError):
                 mod.verify_pair(changed, b"x ", b"x")
 
+    def test_long_chains_admit_only_known_prior_refusals(self):
+        source = b"source"
+        footer = dict(status="verified", path="probe.spx", revision=m.sha(b"r"))
+        item = dict(source=m.sha(source), exit=0, rows=[footer])
+        ref = dict(
+            shape="depth",
+            n=128,
+            checks=dict(
+                compiler=dict(
+                    source=m.sha(source), outcome="SPX-P207", response=m.sha(b"old")
+                )
+            ),
+        )
+        m.check_reference(item, ref, True)
+        with self.assertRaises(ValueError):
+            m.check_reference(item, ref, False)
+        for bad in [dict(ref, shape="width"), dict(ref, n=127)]:
+            with self.assertRaises(ValueError):
+                m.check_reference(item, bad, True)
+        with self.assertRaises(ValueError):
+            m.check_reference(dict(item, exit=1), ref, True)
+        accepted = dict(
+            ref,
+            checks=dict(
+                compiler=dict(
+                    source=m.sha(source),
+                    outcome="accepted",
+                    response=m.sha(m.wire(footer) + b"\n"),
+                )
+            ),
+        )
+        m.check_reference(item, accepted, True)
+        with self.assertRaises(ValueError):
+            m.check_reference(
+                dict(item, rows=[dict(footer, revision=m.sha(b"other"))]),
+                accepted,
+                True,
+            )
+
     def test_controlled_ailang_whitespace(self):
         spec = importlib.util.spec_from_file_location(
             "source_exchange", Path(__file__).with_name("source_exchange.py")

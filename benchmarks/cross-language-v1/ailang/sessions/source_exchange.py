@@ -107,7 +107,7 @@ def execution(compiler, ailang, work, env, ail, spx, expected):
     return checked, answers[0]
 
 
-def run(compiler, ailang, scratch):
+def run(compiler, ailang, scratch, long_chains=False):
     m.require(scratch.is_absolute() and scratch.is_dir(), "absolute scratch required")
     files = dict(
         compiler=compiler,
@@ -137,7 +137,7 @@ def run(compiler, ailang, scratch):
 
     rows = []
     for ref in reference["rows"]:
-        if ref["checks"]["compiler"]["outcome"] != "accepted":
+        if ref["checks"]["compiler"]["outcome"] != "accepted" and not long_chains:
             continue
         shape, size = ref["shape"], ref["n"]
         sources = m.ladder.sources(shape, size)
@@ -176,11 +176,10 @@ def run(compiler, ailang, scratch):
             )
             m.require(rc == 0, "verification failed")
             revision = verify_pair(full, original, view)
-            footer = m.decode(full)["items"][0]["rows"][0]
-            m.require(
-                m.sha(m.wire(footer) + b"\n") == ref["checks"]["compiler"]["response"],
-                "baseline revision drift",
-            )
+            item = m.decode(full)["items"][0]
+            m.check_reference(item, ref, long_chains)
+            if long_chains and ref["checks"]["compiler"]["outcome"] == "SPX-P207":
+                m.current_standalone(compiler, root, env, original, item)
             for src in [original, view]:
                 rc, reply, _ = m.cold(
                     [compiler, "check", "--brief-json"], root, env, src
@@ -245,12 +244,13 @@ def run(compiler, ailang, scratch):
             s + str(n)
             for s in ("width", "depth")
             for n in m.ladder.SIZES
-            if s == "width" or n < 128
+            if long_chains or s == "width" or n < 128
         ],
         "common set drift",
     )
     m.require(pins == {k: m.ladder.file_sha(v) for k, v in files.items()}, "tool drift")
     return dict(
+        **({"mode": "long-chains"} if long_chains else {}),
         schema="semaprax.source-exchange.v1",
         rows=rows,
         tools=pins,
@@ -263,9 +263,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for name in ["compiler", "ailang", "scratch"]:
         parser.add_argument("--" + name, required=True, type=Path)
+    parser.add_argument("--long-chains", action="store_true")
     args = parser.parse_args()
     print(
         json.dumps(
-            run(args.compiler, args.ailang, args.scratch), sort_keys=True, indent=2
+            run(args.compiler, args.ailang, args.scratch, args.long_chains),
+            sort_keys=True,
+            indent=2,
         )
     )

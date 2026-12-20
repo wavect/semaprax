@@ -136,7 +136,42 @@ def exchange(tool, work, env, compact, frames, expected, exit_code):
     return times
 
 
-def measure(spx, ailang, scratch):
+def check_reference(item, ref, long_chains):
+    """Keep old accepted receipts binding; admit only the three known old refusals."""
+    previous = ref["checks"]["compiler"]
+    if long_chains:
+        require(
+            item["source"] == previous["source"] and item["exit"] == 0,
+            "long-chain fixture must succeed with the original source",
+        )
+    if long_chains and previous["outcome"] == "SPX-P207":
+        require(
+            ref["shape"] == "depth" and ref["n"] in (128, 129, 160),
+            "unexpected historical refusal",
+        )
+        return
+    require(
+        item["source"] == previous["source"]
+        and sha(b"".join(wire(r) + b"\n" for r in item["rows"])) == previous["response"]
+        and item["exit"] == int(previous["outcome"] != "accepted"),
+        "standalone drift",
+    )
+
+
+def current_standalone(spx, work, env, source, item):
+    path = Path(work) / "probe.spx"
+    path.write_bytes(source)
+    rc, raw, _ = cold([spx, "check", path.name, "--json"], work, env)
+    require(
+        rc == 0
+        and path.read_bytes() == source
+        and raw == b"".join(wire(row) + b"\n" for row in item["rows"]),
+        "current standalone drift",
+    )
+    path.unlink()
+
+
+def measure(spx, ailang, scratch, long_chains=False):
     require(scratch.is_absolute() and scratch.is_dir(), "absolute scratch required")
     files = dict(
         compiler=spx,
@@ -250,14 +285,12 @@ def measure(spx, ailang, scratch):
                     "status or source",
                 )
                 if i < len(rows):
-                    ref = rows[i]["checks"]["compiler"]
-                    require(
-                        item["source"] == ref["source"]
-                        and sha(b"".join(wire(r) + b"\n" for r in item["rows"]))
-                        == ref["response"]
-                        and item["exit"] == int(ref["outcome"] != "accepted"),
-                        "standalone drift",
-                    )
+                    check_reference(item, rows[i], long_chains)
+                    if (
+                        long_chains
+                        and rows[i]["checks"]["compiler"]["outcome"] == "SPX-P207"
+                    ):
+                        current_standalone(spx, root, env, pair["compiler"], item)
                 elif labels[i] == "warning":
                     require(
                         item["exit"] == 0 and item["rows"][0]["severity"] == "warning",
@@ -300,6 +333,7 @@ def measure(spx, ailang, scratch):
         samples.append(dict(cold=times, session=sessions))
     require(pins == {k: ladder.file_sha(p) for k, p in files.items()}, "tool drift")
     return dict(
+        **({"mode": "long-chains"} if long_chains else {}),
         schema="semaprax.check-sessions.v1",
         tools=pins,
         tokenizers=identities,
@@ -312,9 +346,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for name in ["compiler", "ailang", "scratch"]:
         parser.add_argument("--" + name, required=True, type=Path)
+    parser.add_argument("--long-chains", action="store_true")
     args = parser.parse_args()
     print(
         json.dumps(
-            measure(args.compiler, args.ailang, args.scratch), sort_keys=True, indent=2
+            measure(args.compiler, args.ailang, args.scratch, args.long_chains),
+            sort_keys=True,
+            indent=2,
         )
     )

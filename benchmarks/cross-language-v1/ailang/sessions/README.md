@@ -76,3 +76,21 @@ Local SEMAPRAX preprocessing time includes launching the compressor and
 checking its result internally. It excludes the separate validation calls.
 The fixture renderer for AILANG performs no corresponding compiler work
 itself. The optional reusable SEMAPRAX instruction is counted separately.
+
+## Current long-chain mode
+
+Add `--long-chains` to either driver to require all twelve paired fixtures
+succeed, including depth 128, 129 and 160. The receipt includes
+`"mode": "long-chains"`; the default retains the historical nine-success
+comparison. The original reference remains pinned: its accepted footer and
+AILANG replies are still required. For the three historical refusals, the
+current full reply must succeed and match a fresh standalone check exactly.
+All warning and failure controls and session comparisons remain in force.
+The source exchange executes original and compact forms for all twelve pairs,
+including the inverted controls at size 4. Generate new receipts separately;
+these runs do not update the historical observations.
+
+See [current checks](current.json) and [current executable comparisons](current-exchange.json)
+for the twelve-case run with `--long-chains`. Use the earlier compiler for
+the default historical nine-success trial. The [eighth review](../../../../docs/AILANG-EIGHTH-REVIEW.md)
+discusses the changed denominator.

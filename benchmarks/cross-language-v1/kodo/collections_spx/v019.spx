@@ -1,0 +1,43 @@
+module kodo.v019;
+
+@id("v019.bubble_sort")
+fn bubble_sort(values: own Vec<i64>, n: usize) -> Vec<i64>
+    requires n == vec_len<i64>(values)
+{
+    let mut sorted_values = values;
+    let mut i = 0usize;
+    while i < n {
+        let mut j = 0usize;
+        while j + 1usize < n - i {
+            let a = vec_get<i64>(sorted_values, j);
+            let b = vec_get<i64>(sorted_values, j + 1usize);
+            if a > b { sorted_values = vec_set<i64>(sorted_values, j, b); sorted_values = vec_set<i64>(sorted_values, j + 1usize, a); }
+            j = j + 1usize;
+            0
+        }
+        i = i + 1usize;
+        0
+    }
+    require_length(sorted_values, n)
+}
+
+@id("v019.require_length")
+fn require_length(items: own Vec<i64>, expected: usize) -> Vec<i64>
+    requires vec_len<i64>(items) == expected
+{
+    items
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut values_building = vec_with_capacity<i64>(5usize);
+    values_building = vec_push<i64>(values_building, 5);
+    values_building = vec_push<i64>(values_building, 3);
+    values_building = vec_push<i64>(values_building, 8);
+    values_building = vec_push<i64>(values_building, 1);
+    values_building = vec_push<i64>(values_building, 9);
+    let values = values_building;
+    let sorted_values = bubble_sort(values, 5usize);
+    vec_get<i64>(sorted_values, 0usize)
+}

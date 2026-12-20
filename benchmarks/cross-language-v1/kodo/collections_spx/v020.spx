@@ -1,0 +1,52 @@
+module kodo.v020;
+
+@id("v020.merge_sorted")
+fn merge_sorted(left: borrow Vec<i64>, right: borrow Vec<i64>) -> Vec<i64>
+{
+    let n = vec_len<i64>(left);
+    let m = vec_len<i64>(right);
+    let mut output = vec_with_capacity<i64>(n + m);
+    let mut i = 0usize;
+    let mut j = 0usize;
+    while i < n && j < m {
+        let a = vec_get<i64>(left, i);
+        let b = vec_get<i64>(right, j);
+        if a <= b { output = vec_push<i64>(output, a); i = i + 1usize; } else { output = vec_push<i64>(output, b); j = j + 1usize; }
+        0
+    }
+    while i < n {
+        output = vec_push<i64>(output, vec_get<i64>(left, i));
+        i = i + 1usize;
+        0
+    }
+    while j < m {
+        output = vec_push<i64>(output, vec_get<i64>(right, j));
+        j = j + 1usize;
+        0
+    }
+    require_length(output, n + m)
+}
+
+@id("v020.require_length")
+fn require_length(items: own Vec<i64>, expected: usize) -> Vec<i64>
+    requires vec_len<i64>(items) == expected
+{
+    items
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut values_building = vec_with_capacity<i64>(3usize);
+    values_building = vec_push<i64>(values_building, 1);
+    values_building = vec_push<i64>(values_building, 3);
+    values_building = vec_push<i64>(values_building, 5);
+    let values = values_building;
+    let mut other_building = vec_with_capacity<i64>(3usize);
+    other_building = vec_push<i64>(other_building, 2);
+    other_building = vec_push<i64>(other_building, 4);
+    other_building = vec_push<i64>(other_building, 6);
+    let other = other_building;
+    let sorted_values = merge_sorted(values, other);
+    vec_get<i64>(sorted_values, 0usize)
+}

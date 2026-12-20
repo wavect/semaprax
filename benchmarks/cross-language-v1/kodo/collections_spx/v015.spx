@@ -1,0 +1,29 @@
+module kodo.v015;
+
+@id("v015.count_positive")
+fn count_positive(values: borrow Vec<i64>) -> i64
+    ensures result >= 0
+{
+    let n = vec_len<i64>(values);
+    let mut i = 0usize;
+    let mut count = 0;
+    while i < n {
+        if vec_get<i64>(values, i) > 0 { count = count + 1; }
+        i = i + 1usize;
+        0
+    }
+    count
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut values_building = vec_with_capacity<i64>(5usize);
+    values_building = vec_push<i64>(values_building, -1);
+    values_building = vec_push<i64>(values_building, 2);
+    values_building = vec_push<i64>(values_building, -3);
+    values_building = vec_push<i64>(values_building, 4);
+    values_building = vec_push<i64>(values_building, 5);
+    let values = values_building;
+    count_positive(values)
+}

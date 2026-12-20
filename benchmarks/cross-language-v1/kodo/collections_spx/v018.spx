@@ -1,0 +1,29 @@
+module kodo.v018;
+
+@id("v018.binary_search")
+fn binary_search(values: borrow Vec<i64>, target: i64) -> i64
+    ensures result >= -1
+{
+    let n = vec_len<i64>(values);
+    let mut low = 0usize;
+    let mut high = n;
+    while low < high {
+        let middle = low + (high - low) / 2usize;
+        if vec_get<i64>(values, middle) < target { low = middle + 1usize; } else { high = middle; }
+        0
+    }
+    if low < n && vec_get<i64>(values, low) == target { i64_from_usize(low) } else { -1 }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut values_building = vec_with_capacity<i64>(5usize);
+    values_building = vec_push<i64>(values_building, 1);
+    values_building = vec_push<i64>(values_building, 3);
+    values_building = vec_push<i64>(values_building, 5);
+    values_building = vec_push<i64>(values_building, 7);
+    values_building = vec_push<i64>(values_building, 9);
+    let values = values_building;
+    binary_search(values, 5)
+}

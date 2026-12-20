@@ -1,0 +1,29 @@
+module kodo.v012;
+
+@id("v012.min_list")
+fn min_list(values: borrow Vec<i64>, n: usize) -> i64
+    requires n > 0usize && n == vec_len<i64>(values)
+{
+    let mut best = vec_get<i64>(values, 0usize);
+    let mut i = 1usize;
+    while i < n {
+        let current = vec_get<i64>(values, i);
+        if current < best { best = current; }
+        i = i + 1usize;
+        0
+    }
+    best
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut values_building = vec_with_capacity<i64>(5usize);
+    values_building = vec_push<i64>(values_building, 5);
+    values_building = vec_push<i64>(values_building, 3);
+    values_building = vec_push<i64>(values_building, 8);
+    values_building = vec_push<i64>(values_building, 1);
+    values_building = vec_push<i64>(values_building, 9);
+    let values = values_building;
+    min_list(values, 5usize)
+}

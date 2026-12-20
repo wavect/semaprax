@@ -339,3 +339,31 @@ declarations only. Generic queries still refuse the selection. No solver runs
 and a failed inspection never falls back to generic access. The
 [installed-policy regression](test/strict-law/README.md) exercises the real
 compiler and the adapter together.
+
+## Checked Quick Fix
+
+With live diagnostics enabled, a manual Quick Fix on a matching SEMAPRAX
+diagnostic asks the selected compiler for `editor-buffer suggest 65536`.
+A trusted, dirty standalone buffer up to 256 KiB is required. Automatic
+requests are ignored. The provider stores an offer against the returned
+action object. The initial action carries no command or workspace edit.
+
+On resolution, the extension rechecks the document identity, version, dirty
+state, compiler selection, project status and source bytes. It regenerates
+`editor-buffer preview` using both hashes. [The decoder](checked-fixes.js)
+independently reconstructs the candidate at original UTF-8 byte offsets.
+The extension also reconstructs it with VS Code's UTF-16 offsets. Both must
+agree with the preview. The editor decides whether to apply the entire
+workspace edit. No save, build or source transaction runs. A valid candidate
+can still change behavior. The user-selected compiler must be trusted.
+
+Run `node --test --test-concurrency=1 test/checked-fixes.test.js` from this
+directory. For [the integration test](test/extension-host/checked-fixes.js)
+use an isolated extension host, a fresh user-data directory, an empty
+extensions directory, a disposable workspace, and private scratch on the SSD.
+Set `SPX` to the absolute compiler binary and `SEMAPRAX_EDITOR_BUFFER_TMP`
+to the scratch directory. Pass this directory as `--extensionDevelopmentPath`
+and the absolute test file as `--extensionTestsPath`. The test sets and
+restores the isolated profile's compiler and diagnostic settings. It asks
+VS Code's registered provider for a resolved action before testing direct
+cancellation, stale input and a checked dirty-buffer application.

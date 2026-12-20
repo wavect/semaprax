@@ -16,6 +16,7 @@ const formatting = require('./format');
 const editorBuffer = require('./editor-buffer');
 const liveDiagnostics = require('./live-diagnostics');
 const semanticSites = require('./semantic-sites');
+const checkedFixes = require('./checked-fixes');
 const projectSnapshot = require('./project-snapshot');
 const { SourceIndex } = require('./positions');
 const { openExplorer, stableId } = require('./explorer');
@@ -729,6 +730,63 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     } catch { return null; }
     finally { subscription?.dispose(); siteRuns.delete(controller); }
   }
+  // Resolve only the chosen action. A stale menu item has no edit or command
+  // attached and cannot supply its own replacement bytes to the compiler.
+  const offeredFixes = new WeakMap();
+  const checkedFixProvider = {
+    async provideCodeActions(doc, range, context, token) {
+      if (!doc.isDirty || !editingEnabled() || context.triggerKind !== vscode.CodeActionTriggerKind.Invoke ||
+          (context.only && !context.only.contains(vscode.CodeActionKind.QuickFix))) return [];
+      const diagnostics = context.diagnostics.filter(d => d.source === 'SEMAPRAX' &&
+        checkedFixes.supported(d.code) && d.range.intersection(range));
+      if (!diagnostics.length) return [];
+      const binary = compiler(), version = doc.version;
+      return await withSiteSnapshot(doc, token, async (request, bytes) => {
+        if (bytes.length > checkedFixes.MAX_BUFFER) return null;
+        const batch = checkedFixes.reconstruct(bytes, await request('suggest', ['65536']));
+        if (!batch || !editingEnabled() || compiler() !== binary) return null;
+        const matching = diagnostics.filter(d => batch.edits.some(({ range: r, code }) =>
+          d.code === code && d.range.intersection(new vscode.Range(r.startLine, r.startColumn, r.endLine, r.endColumn))));
+        if (!matching.length) return null;
+        const n = batch.edits.length;
+        const title = `Apply ${n} checked SEMAPRAX ${n === 1 ? 'edit' : 'edits'} to this buffer`;
+        const action = new vscode.CodeAction(title, vscode.CodeActionKind.QuickFix);
+        action.diagnostics = matching;
+        offeredFixes.set(action, { doc, binary, version, source: editorBuffer.hash(bytes), batch });
+        return [action];
+      }) || [];
+    },
+    async resolveCodeAction(action, token) {
+      const offer = offeredFixes.get(action);
+      if (!offer) return undefined;
+      const { doc, binary, version, source, batch } = offer;
+      const eligible = () => editingEnabled() && doc.isDirty && doc.version === version && compiler() === binary;
+      if (!eligible()) return undefined;
+      const edit = await withSiteSnapshot(doc, token, async (request, bytes) => {
+        if (editorBuffer.hash(bytes) !== source) return null;
+        const preview = await request('preview', [source, batch.digest]);
+        if (!checkedFixes.confirmed(batch, preview)) return null;
+        const edit = new vscode.WorkspaceEdit();
+        // Reconstruct via the editor's UTF-16 offsets too. Withhold the
+        // whole action if an offset was clamped or a line ending changed.
+        const original = doc.getText(), pieces = [];
+        let cursor = 0;
+        for (const { range: r, text } of batch.edits) {
+          const range = new vscode.Range(r.startLine, r.startColumn, r.endLine, r.endColumn);
+          const start = doc.offsetAt(range.start), end = doc.offsetAt(range.end);
+          if (start < cursor || end < start) return null;
+          pieces.push(original.slice(cursor, start), text);
+          cursor = end;
+          edit.replace(doc.uri, range, text);
+        }
+        pieces.push(original.slice(cursor));
+        return pieces.join('') === preview.source ? edit : null;
+      });
+      if (!edit || !eligible() || token?.isCancellationRequested) return undefined;
+      action.edit = edit;
+      return action;
+    }
+  };
   const withSites = (doc, token, action) => withSiteSnapshot(doc, token, async (request, bytes) => {
     const sites = semanticSites.decode(await request('symbols'), bytes);
     return sites ? action(sites, request, bytes) : null;
@@ -863,8 +921,10 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     vscode.languages.registerHoverProvider({ language: 'semaprax', scheme: 'file' }, { provideHover: rustImportHover }),
     vscode.languages.registerCompletionItemProvider({ language: 'semaprax', scheme: 'file' }, rustCompletionProvider, ':'),
     vscode.languages.registerDefinitionProvider({ language: 'semaprax', scheme: 'file' }, rustDefinitionProvider),
+    vscode.languages.registerCodeActionsProvider({ language: 'semaprax', scheme: 'file' }, checkedFixProvider,
+      { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
     vscode.languages.registerCodeActionsProvider({ language: 'semaprax', scheme: 'file' }, rustImportFixProvider));
-  return { checkProject, goToDeclaration, showReferences, showDocumentation, showOwnership, inspectAgent, safeRename, showCleanupPlan, runAgentTranscript, test: testMode ? { check, ledger, collection, goToDeclaration, lensProvider, lensQueries, invalidateLenses, formatProvider, outlineProvider, declarationHoverProvider, callDefinitionProvider, callReferencesProvider, callRenameProvider, callSiteHoverProvider, live, transient } : undefined };
+  return { checkProject, goToDeclaration, showReferences, showDocumentation, showOwnership, inspectAgent, safeRename, showCleanupPlan, runAgentTranscript, test: testMode ? { check, ledger, collection, goToDeclaration, lensProvider, lensQueries, invalidateLenses, formatProvider, outlineProvider, declarationHoverProvider, callDefinitionProvider, callReferencesProvider, callRenameProvider, callSiteHoverProvider, checkedFixProvider, live, transient } : undefined };
 }
 function activate(context) {
   let hotReload;

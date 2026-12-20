@@ -223,6 +223,16 @@ setting `semaprax.checkWhileEditing` is enabled. It defaults to `false` and
 is independent of `semaprax.checkOnSave`. Turning it off cancels pending
 checks and clears transient results. Changing or closing the buffer clears
 its transient results. The saved-file diagnostic ledger stays separate.
+
+With live checks enabled, place the cursor on a SEMAPRAX error and invoke
+**Quick Fix**. If the selected compiler can check a complete repair, choose
+**Apply N checked SEMAPRAX edits to this buffer**. The batch covers the
+whole unsaved standalone module. It can correct whole-line comment markers,
+a stray function-body `=`, integer suffixes and simple string concatenations.
+The compiler regenerates the proposed text before VS Code receives an edit.
+A changed buffer, a cancelled request or any remaining unsupported error
+withholds the batch. The extension does not save the file or run tests.
+Review the changes before saving.
 The editor sends the current in-memory UTF-8 bytes
 through the compiler's explicit bounded `editor-buffer` stdin route. It checks
 the response's exact source digest and the document identity, version and

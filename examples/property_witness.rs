@@ -1,5 +1,8 @@
 //! Read-only, deterministic reduction or exact replay of one property witness.
-use semaprax::properties::{reduce_counterexample, DEFAULT_SEED};
+use semaprax::properties::{
+    reduce_counterexample, reduce_targeted, TargetedMode, TargetedOptions, WitnessRange,
+    DEFAULT_SEED,
+};
 use std::io::{Read, Write};
 use std::path::Path;
 
@@ -78,12 +81,22 @@ fn brief(report: &serde_json::Value) -> Vec<u8> {
 
 fn run(args: &[String]) -> Result<i32, String> {
     let [path, id, options @ ..] = args else {
-        return Err("usage: property_witness FILE ID [--seed N] [--max-cases N] [--max-probes N] [--verify FILE] [--strict] [--brief|--junit]".into());
+        return Err("usage: property_witness FILE ID [--seed N] [--max-cases N] [--max-probes N] [--verify FILE] [--strict] [--brief|--junit] [--range NAME=MIN..MAX] [--product] [--coupled]".into());
     };
     let (mut seed, mut cases, mut probes, mut verify) = (None, None, None, None);
     let (mut strict, mut concise, mut xml) = (false, false, false);
+    let (mut product, mut coupled) = (false, false);
+    let mut ranges = Vec::new();
     let mut options = options.iter();
     while let Some(flag) = options.next() {
+        if flag == "--product" && !product {
+            product = true;
+            continue;
+        }
+        if flag == "--coupled" && !coupled {
+            coupled = true;
+            continue;
+        }
         if flag == "--junit" && !xml {
             xml = true;
             continue;
@@ -104,19 +117,54 @@ fn run(args: &[String]) -> Result<i32, String> {
             "--max-cases" if cases.is_none() => cases = Some(number(value)?),
             "--max-probes" if probes.is_none() => probes = Some(number(value)?),
             "--verify" if verify.is_none() => verify = Some(receipt(Path::new(value))?),
+            "--range" => {
+                let (parameter, span) = value.split_once('=').ok_or("expected NAME=MIN..MAX")?;
+                let (min, max) = span.split_once("..").ok_or("expected NAME=MIN..MAX")?;
+                if parameter.is_empty() {
+                    return Err("empty parameter".into());
+                }
+                ranges.push(WitnessRange {
+                    parameter: parameter.to_owned(),
+                    min: min.parse().map_err(|_| "invalid minimum")?,
+                    max: max.parse().map_err(|_| "invalid maximum")?,
+                });
+            }
             _ => return Err("unknown or repeated option".into()),
         }
     }
     if concise && xml {
         return Err("--brief and --junit cannot be combined".into());
     }
-    let mut bytes = reduce_counterexample(
-        Path::new(path),
-        id,
-        seed.unwrap_or(DEFAULT_SEED),
-        cases.unwrap_or(64),
-        probes.unwrap_or(256),
-    )
+    let targeted = product || coupled || !ranges.is_empty();
+    if targeted && (concise || xml) {
+        return Err("targeted mode does not support --brief or --junit".into());
+    }
+    let mut bytes = if targeted {
+        reduce_targeted(
+            Path::new(path),
+            id,
+            TargetedOptions {
+                seed: seed.unwrap_or(DEFAULT_SEED),
+                max_cases: cases.unwrap_or(64),
+                max_probes: probes.unwrap_or(256),
+                ranges: &ranges,
+                mode: if product {
+                    TargetedMode::Product
+                } else {
+                    TargetedMode::Range
+                },
+                coupled,
+            },
+        )
+    } else {
+        reduce_counterexample(
+            Path::new(path),
+            id,
+            seed.unwrap_or(DEFAULT_SEED),
+            cases.unwrap_or(64),
+            probes.unwrap_or(256),
+        )
+    }
     .map_err(|errors| format!("{errors:?}"))?
     .into_bytes();
     bytes.push(b'\n');
@@ -129,6 +177,9 @@ fn run(args: &[String]) -> Result<i32, String> {
             serde_json::from_slice(&bytes).map_err(|_| "invalid witness output")?;
         if strict || xml {
             status = strict_status(&report["observation"]);
+            if targeted && report["truncated"] == true && status == 0 {
+                status = 4;
+            }
         }
         if concise {
             bytes = brief(&report);

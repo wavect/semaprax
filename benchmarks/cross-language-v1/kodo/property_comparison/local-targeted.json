@@ -1,0 +1,98 @@
+{
+  "artifacts": {
+    "kodoc": "sha256:84aec7773f740908b903bdb26fea6131569d09ebc721d16cce85f6dbe4f0ea4b",
+    "runtime": "sha256:889aac0cf9a9949e8073524b61820799216c0ac43a604c89d0a8ef9f7baaeff6",
+    "witness": "sha256:53042f2bc29d5de4dcc85409172e57e59899b3a7cf91d826f5080ef7761d0f4e",
+    "z3": "sha256:80b90ad4090016b67ada7d64039ea0b76b8f5a6f2747ea0ca96f9a6709841b58"
+  },
+  "baseline_sha256": "sha256:5b4f12d5f1ea5df8561cd128a6718eeaf6770470cadcce4c4f1185797dbd909d",
+  "bool_truncated": {
+    "attempted": 3,
+    "exit": 4,
+    "report": "sha256:ce6312758747ab28e603b0d8ac910fff648bad3a4130da64a5a555b8d9c98254",
+    "source": "sha256:022f9cb29a6d6d330da98b3528b97908d8c07699c67736c877c01349546a97da",
+    "total": "4"
+  },
+  "cases": [
+    {
+      "case": "broken",
+      "exit": 3,
+      "observation": {
+        "accepted": 5,
+        "case_index": 1,
+        "ensures_index": 0,
+        "original": {
+          "arguments": [
+            {
+              "name": "x",
+              "value": "1000"
+            }
+          ],
+          "result": "999"
+        },
+        "outcome": "counterexample",
+        "probes": 10,
+        "reduced": {
+          "arguments": [
+            {
+              "name": "x",
+              "value": "101"
+            }
+          ],
+          "result": "100"
+        },
+        "stop": "pass_complete"
+      },
+      "report": "sha256:9f827dd2e2794f4bc38a84c061201af88a4b35b4bbae66f82d3513aa74178d66",
+      "source": "sha256:f6eddfef2c61722d4582c6b708b9c0d11497331ca9aebd63d947600dd76209be"
+    },
+    {
+      "case": "valid",
+      "exit": 0,
+      "observation": {
+        "cases": 16,
+        "ensures": 1,
+        "filtered": 0,
+        "outcome": "no_counterexample_observed",
+        "passed": 16,
+        "runtime": 0
+      },
+      "report": "sha256:db64bb1820b02381fe119dbc1620c03457f250e8bb1c02e40a8733f00cd3abba",
+      "source": "sha256:636178704e8803ab97a42b1009918a6cbfc3711927459fd4a3880634126b92e1"
+    }
+  ],
+  "invalid_ranges": 4,
+  "product": {
+    "coupled_reduced": {
+      "arguments": [
+        {
+          "name": "a",
+          "value": "6"
+        },
+        {
+          "name": "b",
+          "value": "6"
+        }
+      ],
+      "result": "6"
+    },
+    "coupled_report": "sha256:b8aa2bb34c1fcd079a617aa00f9f1211b79ef478969f088b7bb31d267b639dd0",
+    "plain_reduced": {
+      "arguments": [
+        {
+          "name": "a",
+          "value": "10"
+        },
+        {
+          "name": "b",
+          "value": "10"
+        }
+      ],
+      "result": "10"
+    },
+    "plain_report": "sha256:1af4d08a4d0b20bb96e459d5975cbe822a1d415d1c89f35f117078c770997eb7",
+    "source": "sha256:36b3ee112b80c0bd0a27e18194b004a15c19902c1257d2b4cf51f01c96a63d56"
+  },
+  "schema": "semaprax.targeted-property-comparison.v1",
+  "wrong_bounds_exit": 1
+}

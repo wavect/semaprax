@@ -2,7 +2,9 @@
 mod scalar_types;
 mod witness;
 use witness::Case;
-pub use witness::{reduce_counterexample, MAX_PROBES};
+pub use witness::{
+    reduce_counterexample, reduce_targeted, TargetedMode, TargetedOptions, WitnessRange, MAX_PROBES,
+};
 
 use crate::ast::{
     BinaryOp, Expr, ExprKind, Function, ParamMode, Program, Statement, Type, UnaryOp,

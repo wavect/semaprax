@@ -648,3 +648,340 @@ fn witness_nested_probe_does_not_pollute_observed_search_failures() {
     assert_eq!(obs["original"], obs["reduced"]);
     assert!(obs.get("first_callee_failure").is_none());
 }
+
+#[test]
+fn targeted_witness_ranges_and_hostile_domains() {
+    use properties::{reduce_targeted, TargetedMode, TargetedOptions, WitnessRange};
+    let source = "module probe; @id(\"probe.target\") fn target(x: i64) -> i64 ensures result == 0 { x } @id(\"app.main\") fn main() -> i64 { 0 }";
+    let path = temp_source::write_temp(source);
+    let range = WitnessRange {
+        parameter: "x".into(),
+        min: 100,
+        max: 102,
+    };
+    let run = || {
+        reduce_targeted(
+            &path,
+            "probe.target",
+            TargetedOptions {
+                seed: 42,
+                max_cases: 16,
+                max_probes: 256,
+                ranges: std::slice::from_ref(&range),
+                mode: TargetedMode::Range,
+                coupled: false,
+            },
+        )
+        .unwrap()
+    };
+    let raw = run();
+    assert_eq!(raw, run());
+    let report: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(report["schema"], "semaprax.property-witness-targeted.v1");
+    assert_eq!(
+        report["observation"]["original"]["arguments"][0]["value"],
+        "100"
+    );
+    assert_eq!(
+        report["observation"]["reduced"]["arguments"][0]["value"],
+        "100"
+    );
+    assert_eq!(report["attempted"], 1);
+    for invalid in [
+        WitnessRange {
+            parameter: "x".into(),
+            min: 3,
+            max: 2,
+        },
+        WitnessRange {
+            parameter: "missing".into(),
+            min: 0,
+            max: 1,
+        },
+    ] {
+        assert!(reduce_targeted(
+            &path,
+            "probe.target",
+            TargetedOptions {
+                seed: 0,
+                max_cases: 4,
+                max_probes: 4,
+                ranges: &[invalid],
+                mode: TargetedMode::Range,
+                coupled: false
+            }
+        )
+        .is_err());
+    }
+    assert!(reduce_targeted(
+        &path,
+        "probe.target",
+        TargetedOptions {
+            seed: 0,
+            max_cases: 4,
+            max_probes: 4,
+            ranges: &[range.clone(), range],
+            mode: TargetedMode::Product,
+            coupled: false
+        }
+    )
+    .is_err());
+    let extreme = WitnessRange {
+        parameter: "x".into(),
+        min: i64::MIN,
+        max: i64::MAX,
+    };
+    assert!(reduce_targeted(
+        &path,
+        "probe.target",
+        TargetedOptions {
+            seed: 0,
+            max_cases: 4,
+            max_probes: 4,
+            ranges: std::slice::from_ref(&extreme),
+            mode: TargetedMode::Range,
+            coupled: false
+        }
+    )
+    .is_ok());
+    assert!(reduce_targeted(
+        &path,
+        "probe.target",
+        TargetedOptions {
+            seed: 0,
+            max_cases: 4,
+            max_probes: 4,
+            ranges: &[extreme],
+            mode: TargetedMode::Product,
+            coupled: false
+        }
+    )
+    .is_err());
+}
+
+#[test]
+fn targeted_witness_product_and_coupled_shrink() {
+    use properties::{reduce_targeted, TargetedMode, TargetedOptions, WitnessRange};
+    let source = "module probe; @id(\"probe.target\") fn target(a: i64, b: i64) -> i64 requires a == b requires a > 5 ensures result == 0 { a } @id(\"app.main\") fn main() -> i64 { 0 }";
+    let path = temp_source::write_temp(source);
+    let ranges: Vec<_> = ["a", "b"]
+        .iter()
+        .map(|name| WitnessRange {
+            parameter: (*name).into(),
+            min: 6,
+            max: 10,
+        })
+        .collect();
+    let make = |coupled| -> Value {
+        serde_json::from_str(
+            &reduce_targeted(
+                &path,
+                "probe.target",
+                TargetedOptions {
+                    seed: 1,
+                    max_cases: 25,
+                    max_probes: 256,
+                    ranges: &ranges,
+                    mode: TargetedMode::Product,
+                    coupled,
+                },
+            )
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    let plain = make(false);
+    let paired = make(true);
+    assert_eq!(paired["total"], "25");
+    assert_eq!(paired["attempted"], 1);
+    assert_eq!(paired["truncated"], true);
+    assert_eq!(
+        plain["observation"]["reduced"]["arguments"][0]["value"],
+        "10"
+    );
+    assert_eq!(
+        paired["observation"]["reduced"]["arguments"][0]["value"],
+        "6"
+    );
+    assert_eq!(
+        paired["observation"]["reduced"]["arguments"][1]["value"],
+        "6"
+    );
+    assert!(paired["observation"]["probes"].as_u64().unwrap() <= 256);
+}
+
+#[test]
+fn targeted_witness_product_bool_coverage_and_truncation() {
+    use properties::{reduce_targeted, TargetedMode, TargetedOptions};
+    let source = "module probe; @id(\"probe.target\") fn target(a: bool, b: bool) -> bool requires a && !b ensures result == true { true } @id(\"app.main\") fn main() -> i64 { 0 }";
+    let path = temp_source::write_temp(source);
+    let run = |cases| -> Value {
+        serde_json::from_str(
+            &reduce_targeted(
+                &path,
+                "probe.target",
+                TargetedOptions {
+                    seed: 1,
+                    max_cases: cases,
+                    max_probes: 0,
+                    ranges: &[],
+                    mode: TargetedMode::Product,
+                    coupled: false,
+                },
+            )
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    let full = run(4);
+    assert_eq!(full["total"], "4");
+    assert_eq!(full["attempted"], 4);
+    assert_eq!(full["truncated"], false);
+    assert_eq!(full["observation"]["passed"], 1);
+    assert_eq!(full["observation"]["filtered"], 3);
+    assert_eq!(run(3)["observation"]["passed"], 1);
+    assert_eq!(run(3)["observation"]["filtered"], 2);
+    assert_eq!(run(3)["truncated"], true);
+}
+
+#[test]
+fn targeted_witness_singleton_extreme_seed_and_probe_cap() {
+    use properties::{reduce_targeted, TargetedMode, TargetedOptions, WitnessRange};
+    let source = "module probe; @id(\"probe.target\") fn target(x: i64) -> i64 ensures result == 0 { x } @id(\"app.main\") fn main() -> i64 { 0 }";
+    let path = temp_source::write_temp(source);
+    for (min, max, expected) in [(7, 7, "7"), (i64::MIN, i64::MAX, "-9223372036854775808")] {
+        let ranges = [WitnessRange {
+            parameter: "x".into(),
+            min,
+            max,
+        }];
+        let run = || {
+            reduce_targeted(
+                &path,
+                "probe.target",
+                TargetedOptions {
+                    seed: 0,
+                    max_cases: 4,
+                    max_probes: 0,
+                    ranges: &ranges,
+                    mode: TargetedMode::Range,
+                    coupled: true,
+                },
+            )
+            .unwrap()
+        };
+        let raw = run();
+        assert_eq!(raw, run());
+        let report: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(
+            report["observation"]["original"]["arguments"][0]["value"],
+            expected
+        );
+        assert_eq!(
+            report["observation"]["reduced"],
+            report["observation"]["original"]
+        );
+        assert_eq!(report["observation"]["probes"], 0);
+        assert_eq!(report["observation"]["stop"], "probe_budget");
+    }
+}
+
+#[test]
+fn targeted_witness_coupled_rejects_nested_contract_failure() {
+    use properties::{reduce_targeted, TargetedMode, TargetedOptions, WitnessRange};
+    let source = r#"module probe;
+@id("probe.inner") fn inner() -> i64 ensures false { 8 }
+@id("probe.target") fn target(a: i64, b: i64) -> i64 requires a == b requires a > 5 ensures result == 0 {
+    if a == 8 { inner() } else { a }
+}
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let path = temp_source::write_temp(source);
+    let ranges: Vec<_> = ["a", "b"]
+        .iter()
+        .map(|name| WitnessRange {
+            parameter: (*name).into(),
+            min: 6,
+            max: 10,
+        })
+        .collect();
+    let raw = reduce_targeted(
+        &path,
+        "probe.target",
+        TargetedOptions {
+            seed: 0,
+            max_cases: 25,
+            max_probes: 256,
+            ranges: &ranges,
+            mode: TargetedMode::Product,
+            coupled: true,
+        },
+    )
+    .unwrap();
+    let report: Value = serde_json::from_str(&raw).unwrap();
+    let obs = &report["observation"];
+    assert_eq!(obs["outcome"], "counterexample");
+    assert_ne!(obs["reduced"]["arguments"][0]["value"], "8");
+    assert!(obs.get("first_callee_failure").is_none());
+}
+
+#[test]
+fn targeted_witness_product_rejects_wrong_missing_wide_and_overflow_domains() {
+    use properties::{reduce_targeted, TargetedMode, TargetedOptions, WitnessRange};
+    let source = "module probe; @id(\"probe.target\") fn target(x: i64, b: bool) -> i64 ensures result == 0 { x } @id(\"app.main\") fn main() -> i64 { 0 }";
+    let path = temp_source::write_temp(source);
+    let invalid_sets = [
+        vec![],
+        vec![WitnessRange {
+            parameter: "b".into(),
+            min: 0,
+            max: 1,
+        }],
+        vec![WitnessRange {
+            parameter: "x".into(),
+            min: 0,
+            max: 256,
+        }],
+    ];
+    for ranges in &invalid_sets {
+        assert!(reduce_targeted(
+            &path,
+            "probe.target",
+            TargetedOptions {
+                seed: 0,
+                max_cases: 4,
+                max_probes: 4,
+                ranges,
+                mode: TargetedMode::Product,
+                coupled: false
+            }
+        )
+        .is_err());
+    }
+    let params = (0..9)
+        .map(|i| format!("p{i}: i64"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let source = format!("module probe; @id(\"probe.target\") fn target({params}) -> i64 ensures result == 0 {{ 0 }} @id(\"app.main\") fn main() -> i64 {{ 0 }}");
+    let path = temp_source::write_temp(&source);
+    let ranges: Vec<_> = (0..9)
+        .map(|i| WitnessRange {
+            parameter: format!("p{i}"),
+            min: 0,
+            max: 255,
+        })
+        .collect();
+    assert!(reduce_targeted(
+        &path,
+        "probe.target",
+        TargetedOptions {
+            seed: 0,
+            max_cases: 4,
+            max_probes: 4,
+            ranges: &ranges,
+            mode: TargetedMode::Product,
+            coupled: false
+        }
+    )
+    .is_err());
+}

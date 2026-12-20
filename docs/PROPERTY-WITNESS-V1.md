@@ -125,3 +125,32 @@ JSON. A green case reports sampled coverage only. Keep the full JSON for
 and `--junit`, unrepresentable XML, output above 65,536 bytes or failed
 replay yields an error without a suite. A consumer must check the process
 exit even when there is no report.
+
+## Opt-in targeted witnesses
+
+The example accepts `--range NAME=MIN..MAX` for one named `i64` parameter.
+Both endpoints are inclusive. It tries the minimum and maximum first and then
+seeded values within the interval; other parameters use the ordinary scalar
+stream. This is a bounded sampler, not a proof of range coverage. Bounds use
+signed decimal integers, including the full i64 range.
+
+`--product` enumerates bool parameters (`false`, then `true`) and named i64
+ranges in descending order, with the rightmost parameter changing fastest.
+Provide a range for every i64 parameter; each range contains at most 256
+values. Other types and a product whose size exceeds u64 are refused. At most
+`--max-cases` tuples are attempted. The receipt reports the total as a decimal
+string, attempts and whether enumeration stopped before the complete product,
+including when a counterexample or evaluation refusal ends it early.
+
+`--coupled` additionally tries moving pairs of equal i64 arguments towards zero
+together. Every candidate respects the supplied ranges, retains the same
+first false selected clause, and shares the normal probe and evaluation
+budgets. Runtime failures and filtered candidates cannot become reductions.
+Coupled shrinking is available with either targeted mode.
+
+These flags produce the distinct `semaprax.property-witness-targeted.v1`
+receipt, binding the source, seed, mode, ranges, budgets and coupled option.
+Exact `--verify` regenerates it from the supplied arguments; a receipt never
+controls the search. Targeted receipts cannot use `--brief` or `--junit`.
+In strict mode a truncated product without a counterexample is inconclusive (exit 4).
+The original witness API, sampling stream and receipt remain unchanged.

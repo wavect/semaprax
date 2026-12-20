@@ -1,6 +1,8 @@
 //! Replay and reduce a single checked postcondition failure. No target execution.
 use super::*;
+mod targeted;
 use serde_json::{json, Value as Json};
+pub use targeted::{reduce_targeted, TargetedMode, TargetedOptions, WitnessRange};
 
 pub const MAX_PROBES: usize = 4096;
 const MAX_INPUTS: usize = 64;

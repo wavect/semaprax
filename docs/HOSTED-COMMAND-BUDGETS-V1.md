@@ -72,6 +72,25 @@ bubbling, failure precedence, cleared transcripts, explicit truncation and
 redaction, invalid configuration, and legacy behavior. These are local
 interpreter observations. They do not establish native or Wasm parity.
 
+## Hosted transcript publication policy
+
+The opt-in `execute_language_command_with_publication_policy` accepts the
+ordinary hosted budget and an explicit `HostedPublicationPolicy`. Each output
+channel can be denied independently; optional per-channel and combined byte
+ceilings bound the staged transcripts eligible for release. Empty denied
+channels are allowed. Equality with a ceiling succeeds. Both `true` and `false`
+are normal returns. A denial clears both transcripts, marks the command
+incomplete, and returns a content-free `HostedPublicationFailure`. Checks
+are ordered stdout denial, stderr denial, stdout limit, stderr limit, combined
+limit and checked-sum overflow. An earlier command or budget failure takes
+precedence. The policy runs after evaluation and budget minima, so it does not
+limit staging memory or execution work. It classifies channels, not content or
+information flow, and provides no secret-detection guarantee. Existing APIs,
+compiled routes and default CLI behavior remain unchanged.
+
+The authored focused regression selector is `hosted_publication_policy_` in
+the existing useful-data harness; execution remains to be verified.
+
 ## Compiled invocation limits
 
 Two opt-in Rust library routes now compile the four `CommandEffectLimits`

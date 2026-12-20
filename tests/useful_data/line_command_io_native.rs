@@ -426,6 +426,171 @@ fn run() -> bool uses { process.args.read, process.stderr.write, process.stdout.
 }
 
 #[test]
+fn hosted_publication_policy_settles_both_channels_and_preserves_failures() {
+    use semaprax::hosted_interpreter::{
+        execute_language_command_with_publication_policy, EffectLimit, HostedCommandBudget,
+        HostedPublicationFailure as Failure, HostedPublicationPolicy,
+    };
+    let source = r#"
+module test.publication;
+permit { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+@id("line.run")
+fn run() -> bool uses { process.args.read, process.stderr.write, process.stdout.write } {
+    let value = arg_utf8(0usize);
+    let bytes = str_as_bytes(value);
+    let out = stdout_append(bytes);
+    let err = stderr_append(bytes);
+    out == byte_len(bytes) && err == byte_len(bytes) && false
+}
+@id("main") fn main() -> i64 { 0 }
+"#;
+    let program = resolved(source);
+    let input = HostedCommandInput {
+        arguments: vec!["abc".to_owned()],
+        stdin: Vec::new(),
+    };
+    let base = HostedPublicationPolicy {
+        allow_stdout: true,
+        allow_stderr: true,
+        max_stdout_bytes: Some(3),
+        max_stderr_bytes: Some(3),
+        max_total_bytes: Some(6),
+    };
+    let run = |policy: &HostedPublicationPolicy, budget: HostedCommandBudget| {
+        execute_language_command_with_publication_policy(
+            &program, "line.run", &input, 50_000, budget, policy,
+        )
+        .unwrap()
+    };
+    let allowed = run(&base, HostedCommandBudget::default());
+    assert_eq!(
+        allowed.result.command.evaluation.outcome,
+        CommandEvaluationOutcome::ReturnedBool(false)
+    );
+    assert_eq!(allowed.result.command.stdout, b"abc");
+    assert_eq!(allowed.result.command.stderr, b"abc");
+    assert_eq!(allowed.publication_failure, None);
+    let successful = resolved(&source.replace(" && false", ""));
+    for (limit, expected) in [(4, None), (3, Some(Failure::StdoutLimit))] {
+        let checked = execute_language_command_with_publication_policy(
+            &successful,
+            "line.run",
+            &HostedCommandInput {
+                arguments: vec!["🙂".into()],
+                stdin: vec![],
+            },
+            50_000,
+            HostedCommandBudget::default(),
+            &HostedPublicationPolicy {
+                max_stdout_bytes: Some(limit),
+                max_stderr_bytes: Some(4),
+                max_total_bytes: Some(8),
+                ..base.clone()
+            },
+        )
+        .unwrap();
+        assert_eq!(checked.publication_failure, expected);
+        if expected.is_none() {
+            assert_eq!(
+                checked.result.command.evaluation.outcome,
+                CommandEvaluationOutcome::ReturnedBool(true)
+            );
+            assert_eq!(checked.result.command.stdout, "🙂".as_bytes());
+            assert_eq!(checked.result.command.stderr, "🙂".as_bytes());
+        } else {
+            assert!(
+                checked.result.command.stdout.is_empty()
+                    && checked.result.command.stderr.is_empty()
+            );
+            assert!(matches!(
+                checked.result.command.evaluation.outcome,
+                CommandEvaluationOutcome::GuardError(_)
+            ));
+        }
+    }
+    let empty = execute_language_command_with_publication_policy(
+        &program,
+        "line.run",
+        &HostedCommandInput {
+            arguments: vec![String::new()],
+            stdin: Vec::new(),
+        },
+        50_000,
+        HostedCommandBudget::default(),
+        &HostedPublicationPolicy {
+            allow_stdout: false,
+            allow_stderr: false,
+            max_stdout_bytes: Some(0),
+            max_stderr_bytes: Some(0),
+            max_total_bytes: Some(0),
+        },
+    )
+    .unwrap();
+    assert!(empty.result.completed);
+    assert_eq!(empty.publication_failure, None);
+    for (policy, expected) in [
+        (
+            HostedPublicationPolicy {
+                allow_stdout: false,
+                ..base.clone()
+            },
+            Failure::StdoutDenied,
+        ),
+        (
+            HostedPublicationPolicy {
+                allow_stderr: false,
+                ..base.clone()
+            },
+            Failure::StderrDenied,
+        ),
+        (
+            HostedPublicationPolicy {
+                max_stdout_bytes: Some(2),
+                ..base.clone()
+            },
+            Failure::StdoutLimit,
+        ),
+        (
+            HostedPublicationPolicy {
+                max_stderr_bytes: Some(2),
+                ..base.clone()
+            },
+            Failure::StderrLimit,
+        ),
+        (
+            HostedPublicationPolicy {
+                max_total_bytes: Some(5),
+                ..base.clone()
+            },
+            Failure::TotalLimit,
+        ),
+    ] {
+        let denied = run(&policy, HostedCommandBudget::default());
+        assert_eq!(denied.publication_failure, Some(expected));
+        assert!(!denied.result.completed);
+        assert!(denied.result.command.stdout.is_empty());
+        assert!(denied.result.command.stderr.is_empty());
+        assert!(!format!("{:?}", denied.publication_failure).contains("abc"));
+    }
+    let mut budget = HostedCommandBudget::default();
+    budget.invocation.stderr_write = EffectLimit {
+        minimum: 0,
+        maximum: Some(0),
+    };
+    let failed = run(
+        &HostedPublicationPolicy {
+            allow_stdout: false,
+            ..base
+        },
+        budget,
+    );
+    assert!(failed.result.budget.failure.is_some());
+    assert_eq!(failed.publication_failure, None);
+    assert!(failed.result.command.stdout.is_empty());
+    assert!(failed.result.command.stderr.is_empty());
+}
+
+#[test]
 fn hosted_budget_rejects_bad_limits_and_unknown_scope_before_execution() {
     use semaprax::hosted_interpreter::{
         execute_language_command_budgeted, EffectLimit, HostedCommandBudget,

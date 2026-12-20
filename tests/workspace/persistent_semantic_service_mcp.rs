@@ -686,3 +686,89 @@ fn brief_refresh_catalog_and_receipt_recover_full_result() {
         );
     }
 }
+
+#[test]
+fn edit_only_capability_limits_discovery_and_dispatch_for_this_session() {
+    let fixture = ProjectFixture::calculator();
+    let revision = fixture.revision();
+    let mut session = SemanticWorkspaceMcpSession::open(std::sync::Arc::clone(&revision)).unwrap();
+    let initialize_request = |experimental: Value| {
+        request(
+            json!(1),
+            "initialize",
+            json!({
+                "protocolVersion": SEMANTIC_SERVICE_MCP_PROTOCOL_VERSION,
+                "clientInfo":{"name":"editor","version":"1"},
+                "capabilities":{"experimental":experimental}
+            }),
+        )
+    };
+    let ready = br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+    for malformed in [
+        json!({}),
+        json!({"only":1}),
+        json!({"only":false}),
+        json!({"only":true,"extra":false}),
+        json!(null),
+    ] {
+        let reply = response(
+            &mut session,
+            initialize_request(json!({"semaprax.edit-tools.v1":malformed})),
+        );
+        assert_eq!(reply["error"]["code"], -32602);
+    }
+    let selection = json!({"semaprax.edit-tools.v1":{"only":true}});
+    let accepted = response(&mut session, initialize_request(selection.clone()));
+    assert_eq!(
+        accepted["result"]["capabilities"]["experimental"],
+        selection
+    );
+    assert_eq!(
+        tool(&mut session, 2, "workspace__status_brief", json!({}))["error"]["code"],
+        -32000
+    );
+    assert!(session.handle_frame(ready).is_none());
+    let refused = response(&mut session, initialize_request(json!({})));
+    assert_eq!(refused["error"]["code"], -32000);
+    let list = request(json!(3), "tools/list", json!({}));
+    let catalog = response(&mut session, list.clone());
+    let tools = catalog["result"]["tools"].as_array().unwrap();
+    let mut ordinary = SemanticWorkspaceMcpSession::open(revision).unwrap();
+    let other = response(
+        &mut ordinary,
+        initialize_request(json!({"example.other":{"only":true}})),
+    );
+    assert!(other["result"]["capabilities"]
+        .get("experimental")
+        .is_none());
+    assert!(ordinary.handle_frame(ready).is_none());
+    let default = response(&mut ordinary, list);
+    let all = default["result"]["tools"].as_array().unwrap();
+    assert!(all.len() > 3);
+    assert_eq!(tools.as_slice(), &all[all.len() - 3..]);
+    for hidden in &all[..all.len() - 3] {
+        let denied = tool(&mut session, 4, hidden["name"].as_str().unwrap(), json!({}));
+        assert_eq!(denied["error"]["code"], -32602);
+    }
+    let status = inner(&tool(&mut session, 5, "workspace__status_brief", json!({})));
+    let revision = &status["result"]["workspace_revision"];
+    let args = json!({"expected_workspace_revision":revision,"edits":[{"path":"src/app.spx","start":0,"end":0,"text":""}]});
+    let ack = inner(&tool(
+        &mut session,
+        6,
+        "workspace__refresh_edits_brief",
+        args.clone(),
+    ));
+    assert_eq!(ack["result"]["generation_reused"], true);
+    let read = inner(&tool(
+        &mut session,
+        7,
+        "workspace__refresh_receipt",
+        json!({
+            "expected_workspace_revision":revision,"receipt_digest":ack["result"]["receipt_digest"]
+        }),
+    ));
+    let full = inner(&tool(&mut ordinary, 8, "workspace__refresh_edits", args));
+    assert_eq!(read["result"], full["result"]);
+    assert_eq!(read["result"]["authority"], false);
+}

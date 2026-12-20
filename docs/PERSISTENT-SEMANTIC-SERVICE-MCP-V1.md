@@ -54,9 +54,42 @@ newlines, and oversized frames fail closed. Initialization returns MCP version
 `2025-11-25`, a fixed server identity, `tools.listChanged: false`, and explicit
 authority-free instructions.
 
+## Edit-only sessions
+
+A client that only needs the active revision, byte edits and full
+receipt retrieval can request the experimental edit-only profile in
+`initialize`. It uses the [MCP 2025-11-25 experimental capabilities field](https://modelcontextprotocol.io/specification/2025-11-25/schema#clientcapabilities).
+The capability name and tool selection are specific to SEMAPRAX.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{"experimental":{"semaprax.edit-tools.v1":{"only":true}}},"clientInfo":{"name":"editor","version":"1"}}}
+```
+
+Check for the same `semaprax.edit-tools.v1` object under
+`result.capabilities.experimental` before relying on this profile.
+An older server might ignore the request. Complete the ordinary
+`notifications/initialized` handshake. Then `tools/list` returns exactly
+these three tools, in order, with the same schemas as the full catalogue.
+
+1. `workspace__status_brief` reads the revision and latest refresh digest.
+2. `workspace__refresh_edits_brief` submits a checked batch of edits.
+3. `workspace__refresh_receipt` retrieves the complete latest result.
+
+This selection also restricts `tools/call`. Calling another tool by
+name returns the ordinary unknown-tool error (`-32602`). Discovery and
+dispatch remain fixed through EOF. Opening another session starts from
+its own authenticated Project and does not inherit in-memory edits.
+
+The named capability accepts only the exact object `{"only":true}`.
+A malformed selection returns `-32602` without advancing the lifecycle.
+Omitting the capability or using unrelated experimental keys preserves
+the default catalogue. The profile does not grant filesystem access or
+turn a receipt into permission to publish. Its evidence is local to this
+branch and separate from historical hosted results.
+
 ## Closed tool inventory
 
-`tools/list` has one page and returns exactly these tools in this order:
+By default `tools/list` has one page and returns these tools in this order:
 
 | MCP tool | Existing service method | Exact arguments |
 | --- | --- | --- |
@@ -132,7 +165,8 @@ brief edit response uses `semaprax.workspace-refresh-brief.v1` and contains
 If a response is lost, query brief status and use its current revision and
 last receipt digest with `workspace__refresh_receipt` to recover the full
 latest successful refresh result. A receipt is descriptive, grants no write
-authority and cannot recover an older result after a newer refresh. Missing selectors and mismatched receipt digests fail with `SPX-G548`.
+authority and cannot recover an older result after a newer refresh. Missing selectors and
+mismatched receipt digests fail with `SPX-G548`.
 A malformed workspace revision fails with `SPX-G528` and a stale one
 with `SPX-G530`. The receipt lookup is read-only. Even a successful
 no-op may replace the latest digest. Fetch evidence before the next

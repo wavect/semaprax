@@ -2710,6 +2710,8 @@ Workspace Service Transport v1](PERSISTENT-SEMANTIC-SERVICE-TRANSPORT-V1.md).
 `src/semantic_service_mcp.rs` owns the additive MCP stdio facade over that
 retained service session. It admits only MCP initialize/initialized, ping,
 one-page tool discovery, and the closed tools listed in the MCP specification.
+An explicit edit-only initialization restricts both discovery and dispatch to
+brief status, brief edits and latest receipt reads for that session.
 Tool results preserve the complete inner service response as bounded text.
 `src/cli/service.rs` selects this facade only through the exact optional
 `--mcp` suffix after the startup Project. MCP tools cannot select or reopen host

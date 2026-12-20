@@ -72,3 +72,24 @@ same volume.
 python3 -I -B benchmarks/cross-language-v1/kodo/batched_native/quotient.py \
   --compiler "$SPX" --node "$NODE" --scratch "$SSD_SCRATCH" > "$SSD_SCRATCH/quotient.json"
 ```
+
+## Complete native listings
+
+`complete_listings.py` rebuilds all eight arms using the original materializers.
+It runs gcd, iterative Fibonacci and square root at 250,000 iterations and
+recursive Fibonacci at 2,500. Each output must match an independent checksum
+before the local `otool` or `objdump` runs. The scanner hashes each complete
+listing in 32 KiB chunks, counts instruction mnemonics separately from literal
+words and rejects output beyond 256 MiB. Builds and scans run serially.
+
+In the [local replay](local-complete.json), all three Kōdo listings exceeded
+96 MB. Each had 2,179,057 parsed instructions and 15 literal words. The five
+SEMAPRAX listings ranged from 60 to 829 instructions. These whole-binary
+counts include runtime code and cannot establish hot-path cost, executed
+instruction count or whether the optimizer elided work. The separate receipt
+binds sources, binaries, tools, materializer, output, listing and upstream inputs.
+
+```sh
+python3 -I -B -m unittest discover -s benchmarks/cross-language-v1/kodo/batched_native -p 'test_complete_listings.py'
+python3 -I -B benchmarks/cross-language-v1/kodo/batched_native/complete_listings.py --compiler "$SPX" --kodo "$KODO" --kodoc "$KODOC" --runtime "$KODO_RUNTIME" --z3-library "$Z3_DYLIB" --scratch "$SSD_SCRATCH" > "$SSD_SCRATCH/complete-listings.json"
+```

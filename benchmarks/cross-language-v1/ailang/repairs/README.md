@@ -91,3 +91,24 @@ response. Including the preview reduced that saving to 25.5%. At one binding
 the list was larger. Requests, resending source, local computation and
 additional validation are excluded. The comparison measures response size
 only. A successful recheck cannot establish intent or behavioral equivalence.
+
+## Verify a captured matched run
+
+Use the same trusted binaries and tokenizer setup as the captured run. A
+different build must have its own observation. Pass `--receipt` the path to
+the saved JSON. All three executable paths and scratch are supplied by the
+caller. The record never selects a tool.
+
+```sh
+python3 -I -B benchmarks/cross-language-v1/ailang/repairs/verify_matched.py \
+  --receipt "$RECEIPT" --original "$OLD_SPX" --revised "$SPX" \
+  --ailang "$AILANG" --scratch "$SSD_TMP"
+python3 -I -B -m unittest discover -s benchmarks/cross-language-v1/ailang/repairs -p 'test_*matched.py'
+```
+
+The verifier bounds the input and rejects duplicate keys, stale tool hashes
+and changed measurements. It reruns the trial and compares all deterministic
+fields, including the tokenizer fingerprints and response digests. Each
+elapsed-time vector must contain exactly three positive integer observations.
+The values are machine-dependent and excluded from equality. This cannot
+authenticate historical durations or replace trust in the chosen binaries.

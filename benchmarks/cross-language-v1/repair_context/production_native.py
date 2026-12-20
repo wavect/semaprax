@@ -33,7 +33,8 @@ theorem sourceParse : Portable.parse {literal(source)} = some expression := by k
 theorem sourceValue : expression.expr.eval.toInt = ({expected} : Int) := by decide +kernel
 def moduleBytes : Bytes := {literal(module)}
 def selectedOps : List ProductionWasm.Op := {lean_ops(validate(source, module))}
-theorem projection : ProductionWasm.meaning moduleBytes selectedOps = some expression.expr.eval.toInt := by decide +kernel
+theorem exactModule : ProductionWasm.render selectedOps = moduleBytes := by kernel_rfl
+theorem projection : ProductionWasm.meaning moduleBytes selectedOps exactModule = some expression.expr.eval.toInt := by decide +kernel
 def textBytes : Bytes := {literal(text)}
 """
     if names:
@@ -47,7 +48,7 @@ theorem badArithmetic : helper .{OPS[key]} (helperBytes.set 8 0) = false := by d
     else:
         code += f"def check (bs : Bytes) (target : Nat) := folded {entry} {fmt} target bs\n"
     code += f"""theorem argument : check textBytes {printf} = some expression.expr.eval.toInt := by decide +kernel
-theorem equivalent : check textBytes {printf} = ProductionWasm.meaning moduleBytes selectedOps :=
+theorem equivalent : check textBytes {printf} = ProductionWasm.meaning moduleBytes selectedOps exactModule :=
   argument.trans projection.symm
 theorem badCall : check textBytes {printf + 1} = none := by decide +kernel
 theorem badEntry : check (textBytes.set 0 0) {printf} = none := by decide +kernel
@@ -55,6 +56,7 @@ theorem badEntry : check (textBytes.set 0 0) {printf} = none := by decide +kerne
     inventory = [
         "sourceParse",
         "sourceValue",
+        "exactModule",
         "projection",
         "equivalent",
         "argument",

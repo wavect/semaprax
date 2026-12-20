@@ -101,21 +101,29 @@ def valid (i : Nat) : Op → Bool
   | .neg a => a < i
   | .add a b | .sub a b | .mul a b => a < i && b < i
 
-def rhs : Op → String
-  | .lit n => toString n
-  | .neg a => s!"0 - v{a}"
-  | .add a b => s!"v{a} + v{b}"
-  | .sub a b => s!"v{a} - v{b}"
-  | .mul a b => s!"v{a} * v{b}"
+-- Use ASCII directly. Reducing nested UTF-8 string appends in the kernel
+-- makes its memory cost depend heavily on the longest temporary chain.
+def decimal (n : Nat) : List Nat :=
+  if n < 10 then [48+n] else [48+n/10,48+n%10]
 
-def render (ops : List Op) : String :=
-  let lines := ops.zipIdx.map fun (op,i) => s!"    let v{i} = {rhs op};\n"
-  "module compiled;\n\n@id(\"compiled.main\")\nfn main() -> i64\n{\n" ++
-    String.join lines ++ s!"    v{ops.length - 1}\n" ++ "}\n"
+def variableName (n : Nat) : List Nat := 118 :: decimal n
 
-def meaning (source : List Nat) (ops : List Op) : Option Int :=
-  if ops.length > 0 && ops.length ≤ 31 && ops.zipIdx.all (fun (op,i) => valid i op) &&
-      (render ops).toList.map Char.toNat == source then run [] ops
-  else none
+def rhs : Op → List Nat
+  | .lit n => decimal n
+  | .neg a => [48,32,45,32] ++ variableName a
+  | .add a b => variableName a ++ [32,43,32] ++ variableName b
+  | .sub a b => variableName a ++ [32,45,32] ++ variableName b
+  | .mul a b => variableName a ++ [32,42,32] ++ variableName b
 
+def binding (op : Op) (i : Nat) : List Nat :=
+  [32,32,32,32,108,101,116,32] ++ variableName i ++ [32,61,32] ++ rhs op ++ [59,10]
+
+def render (ops : List Op) : List Nat :=
+  let header := "module compiled;\n\n@id(\"compiled.main\")\nfn main() -> i64\n{\n"
+  header.toList.map Char.toNat ++ (ops.zipIdx.flatMap fun (op,i) => binding op i) ++
+    [32,32,32,32] ++ variableName (ops.length-1) ++ [10,125,10]
+
+def meaning (source : List Nat) (ops : List Op) (_exact : render ops = source) : Option Int :=
+  if ops.length > 0 && ops.length ≤ 31 && ops.zipIdx.all (fun (op,i) => valid i op)
+    then run [] ops else none
 end ProductionWasm

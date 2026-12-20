@@ -83,6 +83,7 @@ def verify(prod, folded, direct, *, published=True):
                 "argument",
                 "badCall",
                 "badEntry",
+                "exactModule",
                 "projection",
                 "equivalent",
             ]
@@ -95,6 +96,7 @@ def verify(prod, folded, direct, *, published=True):
                 "source_result",
                 "machine_result",
                 "checked",
+                "exactModule",
                 "projection",
                 "equivalent",
                 "rejected",

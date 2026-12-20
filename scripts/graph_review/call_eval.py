@@ -1,0 +1,284 @@
+"""Bounded concrete execution of scalar graph witnesses; no solver is involved."""
+
+import re
+
+LO, HI = -(1 << 63), (1 << 63) - 1
+
+
+class Fault(Exception):
+    def __init__(self, status, failure):
+        self.status, self.failure = status, failure
+
+
+class Evaluator:
+    def __init__(self, nodes):
+        self.nodes, self.events, self.stack = nodes, [], []
+        self.steps = 0
+        self.phase, self.index = "body", 0
+
+    def tick(self):
+        self.steps += 1
+        if self.steps > 10000:
+            raise ValueError("execution limit")
+
+    def fault(self, category, code):
+        raise Fault(
+            {
+                "schema": "semaprax.status.v1",
+                "domain_id": "semaprax." + category + ".v1",
+                "class": category,
+                "code": code,
+                "retryable": False,
+            },
+            {
+                "function": self.stack[-1],
+                "phase": self.phase,
+                "index": self.index,
+                "stack": list(self.stack),
+            },
+        )
+
+    def call(self, key, args):
+        self.tick()
+        if key in self.stack or len(self.stack) >= 80 or key not in self.nodes:
+            raise ValueError("invalid call graph")
+        node = self.nodes[key]
+        if (
+            node.get("kind") != "function"
+            or node.get("effects") != []
+            or len(node["params"]) != len(args)
+            or len(args) > 4
+        ):
+            raise ValueError("invalid function")
+        self.stack.append(key)
+        old = self.phase, self.index
+        try:
+            env = {}
+            for binding, value in zip(node["params"], args):
+                self.bind(env, binding, value)
+            for phase in ("requires", "body", "ensures"):
+                self.phase = phase
+                if phase == "body":
+                    self.index = 0
+                    result = self.expr(node["body"], env, node["return_type_id"])
+                    binding = node["result"]
+                    if (
+                        binding["id"] != node["result_id"]
+                        or binding["type_id"] != node["return_type_id"]
+                    ):
+                        raise ValueError("invalid result")
+                    self.bind(env, binding, result)
+                    continue
+                clauses = node[phase + "_graph"]
+                if type(clauses) is not list or len(clauses) > 32:
+                    raise ValueError("invalid clauses")
+                for i, clause in enumerate(clauses):
+                    self.index = i
+                    if type(clause.get("id")) is not str or not clause["id"]:
+                        raise ValueError("invalid clause")
+                    try:
+                        value = self.expr(clause, env, "bool")
+                    except Fault:
+                        self.events.append(
+                            {
+                                "function": key,
+                                "clause": clause["id"],
+                                "phase": phase,
+                                "outcome": "aborted",
+                            }
+                        )
+                        raise
+                    self.events.append(
+                        {
+                            "function": key,
+                            "clause": clause["id"],
+                            "phase": phase,
+                            "outcome": "passed" if value else "failed",
+                        }
+                    )
+                    if not value:
+                        self.fault("contract", 1 if phase == "requires" else 2)
+            return result
+        finally:
+            self.stack.pop()
+            self.phase, self.index = old
+
+    def bind(self, env, binding, value):
+        t = binding.get("type_id")
+        if (
+            binding.get("ownership_mode") != "value"
+            or type(binding.get("id")) is not str
+            or not binding["id"]
+            or binding["id"] in env
+            or not self.typed(value, t)
+            or len(env) >= 64
+        ):
+            raise ValueError("invalid binding")
+        env[binding["id"]] = (t, value)
+
+    @staticmethod
+    def typed(value, t):
+        return (t == "bool" and type(value) is bool) or (
+            t == "i64" and type(value) is int and LO <= value <= HI
+        )
+
+    def expr(self, e, env, expected, depth=0):
+        self.tick()
+        if (
+            depth > 80
+            or type(e) is not dict
+            or e.get("type_id") != expected
+            or e.get("ownership_mode") != "value"
+        ):
+            raise ValueError("invalid expression")
+
+        def sub(x, t, scope=env):
+            return self.expr(x, scope, t, depth + 1)
+
+        k = e.get("kind")
+        if k == "int":
+            v = e.get("value")
+            if (
+                expected != "i64"
+                or type(v) is not str
+                or len(v) > 20
+                or not re.fullmatch(r"0|-?[1-9][0-9]*", v)
+            ):
+                raise ValueError("invalid integer")
+            n = int(v)
+            if not LO <= n <= HI:
+                raise ValueError("integer range")
+            return n
+        if k == "bool":
+            if expected != "bool" or type(e.get("value")) is not bool:
+                raise ValueError("invalid boolean")
+            return e["value"]
+        if k == "place":
+            p = e["place"]
+            if (
+                p.get("projections") != []
+                or p.get("root") not in env
+                or env[p["root"]][0] != expected
+            ):
+                raise ValueError("invalid place")
+            return env[p["root"]][1]
+        if k == "call":
+            callee = e["callee"]
+            node = self.nodes[callee]
+            if (
+                node["return_type_id"] != expected
+                or type(e["args"]) is not list
+                or len(e["args"]) != len(node["params"])
+            ):
+                raise ValueError("invalid call")
+            values = [
+                sub(arg, param["type_id"])
+                for arg, param in zip(e["args"], node["params"])
+            ]
+            return self.call(callee, values)
+        if k == "unary":
+            op = e["op"]
+            if (op, expected) not in (("-", "i64"), ("!", "bool")):
+                raise ValueError("invalid unary")
+            a = sub(e["value"], expected)
+            if op == "!":
+                return not a
+            if a == LO:
+                self.fault("arithmetic", 8)
+            return -a
+        if k == "if":
+            return sub(
+                e["then"] if sub(e["condition"], "bool") else e["else"], expected
+            )
+        if k == "block":
+            statements = e["statements"]
+            if type(statements) is not list or len(statements) > 64:
+                raise ValueError("invalid block")
+            scope = dict(env)
+            for stmt in statements:
+                if stmt.get("kind") != "let" or stmt.get("mutable", False) is not False:
+                    raise ValueError("invalid statement")
+                b = stmt["binding"]
+                self.bind(scope, b, sub(stmt["value"], b["type_id"], scope))
+            return sub(e["tail"], expected, scope)
+        if k != "binary":
+            raise ValueError("unsupported expression")
+        op = e["op"]
+        if op in ("+", "-", "*", "/", "%") and expected == "i64":
+            t = "i64"
+        elif op in ("&&", "||") and expected == "bool":
+            t = "bool"
+        elif op in ("<", "<=", ">", ">=", "==", "!=") and expected == "bool":
+            t = e["left"]["type_id"]
+            if t not in ("i64", "bool") or (t == "bool" and op not in ("==", "!=")):
+                raise ValueError("invalid comparison")
+        else:
+            raise ValueError("invalid operator")
+        a = sub(e["left"], t)
+        if op == "&&" and not a:
+            return False
+        if op == "||" and a:
+            return True
+        b = sub(e["right"], t)
+        if op in ("&&", "||"):
+            return b
+        if op in ("+", "-", "*"):
+            n = {"+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b}[op]()
+            if not LO <= n <= HI:
+                self.fault("arithmetic", {"+": 1, "-": 2, "*": 3}[op])
+            return n
+        if op in ("/", "%"):
+            if b == 0:
+                self.fault("arithmetic", 4 if op == "/" else 6)
+            if a == LO and b == -1:
+                self.fault("arithmetic", 5 if op == "/" else 7)
+            q = abs(a) // abs(b) * (-1 if (a < 0) != (b < 0) else 1)
+            return q if op == "/" else a - q * b
+        return {
+            "<": lambda: a < b,
+            "<=": lambda: a <= b,
+            ">": lambda: a > b,
+            ">=": lambda: a >= b,
+            "==": lambda: a == b,
+            "!=": lambda: a != b,
+        }[op]()
+
+
+def evaluate(nodes, root, args):
+    try:
+        if type(nodes) is not dict or type(root) is not str or type(args) is not list:
+            raise ValueError("invalid input")
+        params = nodes[root]["params"]
+        if len(params) != len(args):
+            raise ValueError("invalid arguments")
+        values = []
+        for p, arg in zip(params, args):
+            if type(arg) is not str:
+                raise ValueError("invalid argument")
+            if p["type_id"] == "bool" and arg in ("true", "false"):
+                values.append(arg == "true")
+            elif (
+                p["type_id"] == "i64"
+                and len(arg) <= 20
+                and re.fullmatch(r"0|-?[1-9][0-9]*", arg)
+                and LO <= int(arg) <= HI
+            ):
+                values.append(int(arg))
+            else:
+                raise ValueError("invalid argument")
+        worker = Evaluator(nodes)
+        try:
+            result = worker.call(root, values)
+            return {
+                "events": worker.events,
+                "outcome": {"kind": "returned", "value": result},
+                "failure": None,
+            }
+        except Fault as fault:
+            return {
+                "events": worker.events,
+                "outcome": {"kind": "failed", "status": fault.status},
+                "failure": fault.failure,
+            }
+    except (KeyError, TypeError, RecursionError, AttributeError) as exc:
+        raise ValueError("invalid function graph") from exc

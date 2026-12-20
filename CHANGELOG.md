@@ -1,3 +1,9 @@
+## Checked repair previews and command budgets (2026-12-20)
+
+- Suggest complete edits to an unsaved module and regenerate a checked preview from two digests.
+- Enforce per-call and invocation budgets in the hosted command interpreter and review checked dependency changes offline.
+- [Compare live repairs, budget outcomes and short-circuit controls with AILANG](docs/AILANG-THIRD-REVIEW.md).
+
 ## Caller compatibility and diagnostic triage (2026-12-20)
 
 - Group editor diagnostics by code and severity with `editor-buffer triage` and fetch details by original ordinal.

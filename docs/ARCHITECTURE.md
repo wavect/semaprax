@@ -52,6 +52,8 @@ scalar postcondition on each executed root. [Regression replay](../scripts/graph
 uses private temporary snapshots and caller-selected witness and interpreter
 executables. A proposed repair is a second input with no write authority.
 `src/cli/editor_buffer.rs` owns the one-shot [stdin projections](CANONICAL-COMMENTS-V1.md#unsaved-standalone-editor-buffers).
+`src/cli/editor_buffer/suggest.rs` regenerates checked edits in memory and binds
+preview to both source and candidate digests. It holds no write authority.
 `src/editor_sites.rs` joins verified direct call identities to lexer spans for
 [standalone call sites](EDITOR-CALL-SITES-V1.md). Rename also requires the
 existing semantic patch preflight. The VS Code client checks the digest and
@@ -69,6 +71,10 @@ interpreter on that route. These reports grant no execution or edit rights.
 [Example search](../scripts/guide_examples/README.md) reads one installed
 guide and rechecks results. The opt-in [AILANG experiments](../benchmarks/cross-language-v1/ailang/README.md)
 execute selected external programs and require separate scratch space.
+[Dependency review](../scripts/project_dependency_review/README.md) replays
+two checked locks and binds supplied subject bytes without editing projects.
+`src/interpreter/hosted_budget.rs` meters the [hosted command API](HOSTED-COMMAND-BUDGETS-V1.md)
+inside the reference interpreter. Its observations grant no capabilities.
 
 [Contract comparison](../scripts/graph_review/CONTRACT_ORDER.md) partitions
 checked scalar predicates by relative order. [Static operation bounds](../scripts/graph_effects/README.md)

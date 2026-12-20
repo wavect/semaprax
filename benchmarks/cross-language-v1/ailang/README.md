@@ -18,10 +18,19 @@ The [second review](../../../docs/AILANG-SECOND-REVIEW.md) adds four trials.
 | [Operation budgets](budgets/README.md) | What happens when a minimum stands alone? |
 | [Grouped diagnostics](diagnostics/README.md#repeated-return-mismatches) | When is grouping worth a second request? |
 
+The [third review](../../../docs/AILANG-THIRD-REVIEW.md) follows the agent through a repair or execution.
+
+| Trial | Question |
+| --- | --- |
+| [Checked repairs](repairs/README.md) | What happens if an error remains after several edits? |
+| [Hosted budgets](hosted/README.md) | What gets charged and which output reaches the caller? |
+| [Condition controls](conditions/README.md) | Can each execution path distinguish a reached failure from a skipped one? |
+| [Dependency review](../../../scripts/project_dependency_review/README.md) | Can implementation bytes change under a fixed range? |
+
 ## Local setup
 
 Use Python 3.11 or later with trusted, explicitly provisioned local tools.
-The two token measurements need `tiktoken==0.12.0` and both recorded
+The token measurements need `tiktoken==0.12.0` and both recorded
 vocabularies already available in `TIKTOKEN_CACHE_DIR`. Keep `TMPDIR` and
 the private `SSD_TMP` scratch directory on an executable SSD. Use absolute
 paths. On this host the processes ran one at a time with memory and swap

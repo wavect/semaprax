@@ -150,9 +150,23 @@ Coupled shrinking is available with either targeted mode.
 
 These flags produce the distinct `semaprax.property-witness-targeted.v1`
 receipt, binding the source, seed, mode, ranges, budgets and coupled option.
-Exact `--verify` regenerates it from the supplied arguments; a receipt never
-controls the search. Targeted receipts cannot use `--brief` or `--junit`.
-In strict mode a truncated product without a counterexample is inconclusive (exit 4).
+Exact `--verify` regenerates it from the supplied arguments. The receipt never
+controls the search. Only the complete matching bytes, including the final LF,
+can pass replay. The targeted `--brief` and `--junit` views add `mode`,
+`ranges`, `coupled`, `attempted`, `total`, `truncated` and `receipt_sha256`.
+The digest covers those original full receipt bytes. XML properties encode
+ranges as escaped compact JSON. Range mode carries null total and truncation.
+A truncated product without a counterexample is inconclusive even when
+every attempted case passed. Strict mode and JUnit return 4 in that case.
+A counterexample takes precedence over truncation and returns 3. As in
+ordinary mode, request `--strict` with `--brief` to select strict exits.
+
+```sh
+property_witness "$file" probe.identity --range x=1..3 --product --max-cases 2 > witness.json
+property_witness "$file" probe.identity --range x=1..3 --product --max-cases 2 --verify witness.json --brief --strict
+property_witness "$file" probe.identity --range x=1..3 --product --max-cases 2 --verify witness.json --junit
+```
+
 The original witness API, sampling stream and receipt remain unchanged.
 
 ## Replay against a candidate

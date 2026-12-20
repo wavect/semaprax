@@ -47,18 +47,36 @@ fn strict_status(obs: &serde_json::Value) -> i32 {
     }
 }
 
-// This view intentionally carries no replay identity. Render it only after
-// comparing any supplied receipt against the full, freshly derived bytes.
+const TARGETED: &str = "semaprax.property-witness-targeted.v1";
+const FIELDS: [&str; 7] = [
+    "mode",
+    "ranges",
+    "coupled",
+    "attempted",
+    "total",
+    "truncated",
+    "receipt_sha256",
+];
+
+fn report_status(report: &serde_json::Value) -> i32 {
+    match strict_status(&report["observation"]) {
+        0 if report["schema"] == TARGETED && report["truncated"] == true => 4,
+        status => status,
+    }
+}
+
+// Render only after exact replay. The digest identifies the full bytes and
+// cannot be substituted for those bytes on the verification route.
 fn brief(report: &serde_json::Value) -> Vec<u8> {
     use serde_json::json;
     let id = &report["stable_id"];
     let obs = &report["observation"];
-    let view = match obs["outcome"].as_str() {
+    let mut view = match obs["outcome"].as_str() {
         Some("counterexample") => {
             json!({"id":id,"status":"counterexample","clause":obs["ensures_index"],"reduced":obs["reduced"]})
         }
         Some("no_counterexample_observed") => {
-            let status = if strict_status(obs) == 0 {
+            let status = if report_status(report) == 0 {
                 "sampled"
             } else if obs["ensures"] == 0 {
                 "no_postcondition"
@@ -74,12 +92,21 @@ fn brief(report: &serde_json::Value) -> Vec<u8> {
         }
         _ => json!({"id":id,"status":"deferred","reason":obs["reason"]}),
     };
+    if report["schema"] == TARGETED {
+        for field in FIELDS {
+            view[field] = report[field].clone();
+        }
+    }
     let mut bytes = view.to_string().into_bytes();
     bytes.push(b'\n');
     bytes
 }
 
 fn run(args: &[String]) -> Result<i32, String> {
+    run_to(args, std::io::stdout())
+}
+
+fn run_to(args: &[String], mut out: impl Write) -> Result<i32, String> {
     let [path, id, options @ ..] = args else {
         return Err("usage: property_witness FILE ID [--seed N] [--max-cases N] [--max-probes N] [--verify FILE] [--strict] [--brief|--junit] [--range NAME=MIN..MAX] [--product] [--coupled]".into());
     };
@@ -136,9 +163,6 @@ fn run(args: &[String]) -> Result<i32, String> {
         return Err("--brief and --junit cannot be combined".into());
     }
     let targeted = product || coupled || !ranges.is_empty();
-    if targeted && (concise || xml) {
-        return Err("targeted mode does not support --brief or --junit".into());
-    }
     let mut bytes = if targeted {
         reduce_targeted(
             Path::new(path),
@@ -173,13 +197,13 @@ fn run(args: &[String]) -> Result<i32, String> {
     }
     let mut status = 0;
     if concise || strict || xml {
-        let report: serde_json::Value =
+        let mut report: serde_json::Value =
             serde_json::from_slice(&bytes).map_err(|_| "invalid witness output")?;
+        if targeted && (xml || concise) {
+            report["receipt_sha256"] = semaprax::audit_capsule::sha256_digest(&bytes).into();
+        }
         if strict || xml {
-            status = strict_status(&report["observation"]);
-            if targeted && report["truncated"] == true && status == 0 {
-                status = 4;
-            }
+            status = report_status(&report);
         }
         if concise {
             bytes = brief(&report);
@@ -188,10 +212,7 @@ fn run(args: &[String]) -> Result<i32, String> {
             bytes = junit::render(&report)?;
         }
     }
-    std::io::stdout()
-        .lock()
-        .write_all(&bytes)
-        .map_err(|_| "output failed")?;
+    out.write_all(&bytes).map_err(|_| "output failed")?;
     Ok(status)
 }
 
@@ -252,5 +273,81 @@ mod tests {
             assert_eq!(view["status"] == "counterexample", status == 3);
             assert_eq!(strict_status(&full["observation"]), status, "{report}");
         }
+    }
+
+    #[test]
+    fn targeted_views_replay_and_refuse_changed_searches() {
+        let root = temp_dir::TempDir::new("targeted-projections");
+        let path = root.join("probe.spx");
+        let receipt = root.join("witness.json");
+        let source = r#"module probe;
+@id("probe.id") fn identity(x:i64) -> i64 ensures result == x { x }
+@id("app.main") fn main()->i64 { 0 }
+"#;
+        std::fs::write(&path, source).unwrap();
+        let base = [
+            path.to_str().unwrap(),
+            "probe.id",
+            "--range",
+            "x=1..3",
+            "--max-cases",
+            "2",
+            "--seed",
+            "42",
+            "--max-probes",
+            "12",
+            "--coupled",
+        ];
+        let invoke = |options: &[&str]| {
+            let mut out = Vec::new();
+            let status = run_to(
+                &options.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+                &mut out,
+            )
+            .unwrap();
+            (status, out)
+        };
+        let product = [&base[..], &["--product"]].concat();
+        for (args, status, expected) in
+            [(&base[..], 0, "sampled"), (&product[..], 4, "inconclusive")]
+        {
+            let (code, full) = invoke(args);
+            assert_eq!(code, 0);
+            let digest = semaprax::audit_capsule::sha256_digest(&full);
+            std::fs::write(&receipt, &full).unwrap();
+            let replay = [args, &["--verify", receipt.to_str().unwrap()]].concat();
+            let brief_args = [&replay[..], &["--brief", "--strict"]].concat();
+            let xml_args = [&replay[..], &["--junit"]].concat();
+            let (code, brief) = invoke(&brief_args);
+            assert_eq!(code, status);
+            let view: serde_json::Value = serde_json::from_slice(&brief).unwrap();
+            assert_eq!(view["receipt_sha256"], digest);
+            assert_eq!(view["status"], expected);
+            assert_eq!(view["attempted"], 2);
+            assert_eq!(view["coupled"], true);
+            assert_eq!(view["truncated"] == true, status == 4);
+            let (code, xml) = invoke(&xml_args);
+            assert_eq!(code, status);
+            let text = std::str::from_utf8(&xml).unwrap();
+            assert!(text.contains(&digest) && text.contains(expected));
+            assert_eq!(text.contains("<error "), status == 4);
+            for (index, change) in [(3, "x=0..2"), (5, "3"), (7, "43"), (9, "11")] {
+                let mut drift = brief_args.clone();
+                drift[index] = change;
+                assert_eq!(invoke(&drift), (1, vec![]));
+            }
+            std::fs::write(&path, format!("{source}\n")).unwrap();
+            assert_eq!(invoke(&xml_args), (1, vec![]));
+            std::fs::write(&path, source).unwrap();
+            for forged in [brief, xml] {
+                std::fs::write(&receipt, forged).unwrap();
+                assert_eq!(invoke(&brief_args), (1, vec![]));
+                assert_eq!(invoke(&xml_args), (1, vec![]));
+            }
+        }
+        std::fs::write(&path, source.replace("== x", "!= x")).unwrap();
+        let (code, out) = invoke(&[&product[..], &["--junit"]].concat());
+        assert_eq!(code, 3);
+        assert!(std::str::from_utf8(&out).unwrap().contains("<failure "));
     }
 }

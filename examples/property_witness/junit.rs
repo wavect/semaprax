@@ -38,7 +38,9 @@ pub(super) fn render(report: &Value) -> Result<Vec<u8>, String> {
             .ok_or_else(|| format!("invalid witness {key}"))
     };
     let schema = string("schema")?;
-    if schema != "semaprax.property-witness.v1" || string("authority")? != "none" {
+    if !matches!(schema, "semaprax.property-witness.v1" | super::TARGETED)
+        || string("authority")? != "none"
+    {
         return Err("invalid witness schema or authority".into());
     }
     let id = string("stable_id")?;
@@ -61,7 +63,7 @@ pub(super) fn render(report: &Value) -> Result<Vec<u8>, String> {
         .get("observation")
         .filter(|v| v.is_object())
         .ok_or("invalid observation")?;
-    let status = super::strict_status(observation);
+    let status = super::report_status(report);
     let (label, failures, errors, skipped, element) = match status {
         0 => ("sampled", 0, 0, 0, "system-out"),
         3 => ("counterexample", 1, 0, 0, "failure"),
@@ -87,6 +89,21 @@ pub(super) fn render(report: &Value) -> Result<Vec<u8>, String> {
             escape(value)?
         )
         .map_err(|_| "xml format")?;
+    }
+    if schema == super::TARGETED {
+        for name in super::FIELDS {
+            let field = report.get(name).ok_or("missing targeted property")?;
+            let value = match field {
+                Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            write!(
+                out,
+                "<property name=\"{name}\" value=\"{}\"/>",
+                escape(&value)?
+            )
+            .map_err(|_| "xml format")?;
+        }
     }
     let message = if status == 0 {
         String::new()

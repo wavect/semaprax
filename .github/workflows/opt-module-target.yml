@@ -162,6 +162,6 @@ jobs:
           import sys
           from process_proof import audit
           names = ["ProductionWasm." + n for n in ("stickyFailure", "badReference", "one", "sequence", "encoded", "translated")]
-          names += ["ModuleTarget." + n for n in ("emits", "correct", "stale", "failed", "sticky")]
+          names += ["ModuleTarget." + n for n in ("emits", "correct", "artifact", "stale", "failed", "sticky")]
           audit(Path(sys.argv[1]).read_text(), names)
           PYTHON

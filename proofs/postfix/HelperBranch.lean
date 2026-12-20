@@ -29,17 +29,24 @@ theorem neg : SetsOF (Demo.UnOp.neg.instr .rsi) .rsi (fun a _ => -a) negOF := by
   rintro _ _ _ _ k r _ rfl
   exact ⟨rfl, _, rfl, k _ rfl⟩
 
+-- Only PF, AF, ZF and SF are unspecified. In either processor mode
+-- their choices leave the defined overflow bit intact.
+theorem productFlagsKeepOF {s : WpEnv} {r : Regs} {x : InstrState} {u n operands Q}
+    (k : ∀ f : Flags, f.of = r.flags.of → Q () { r with flags := f } x) :
+    s.Runs (Sem.undefine u (n := n) operands [.pf, .af, .zf, .sf]) r x Q := by
+  refine .bind ⟨trivial, fun free _ => ?_⟩
+  cases free
+  · refine .bind (.done rfl (.bind (.done rfl ?_)))
+    exact k _ rfl
+  · exact ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => ⟨trivial, fun _ _ =>
+      ⟨trivial, fun _ _ => k _ rfl⟩⟩⟩⟩
+
 theorem mul : SetsOF NativeISA.timesNine .rax (fun a _ => a * 9#64) mulOF := by
   rintro _ _ _ _ k r _ rfl
   refine .bind (.done rfl ?_)
-  refine .bind (.done rfl (.bind (.bind (.bind (.done rfl ?_)))))
+  refine .bind (.done rfl (.bind (.bind (.bind (.done rfl (productFlagsKeepOF fun f keep => ?_))))))
   simp only [← low_product] at k
-  refine .bind (.bind ⟨trivial, fun free _ => ?_⟩)
-  cases free
-  · refine .bind (.done rfl (.bind (.done rfl ?_)))
-    exact ⟨rfl, _, rfl, k _ rfl⟩
-  · exact ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => ⟨trivial, fun _ _ =>
-      ⟨trivial, fun _ _ => ⟨rfl, _, rfl, k _ rfl⟩⟩⟩⟩⟩
+  exact ⟨rfl, _, rfl, k _ keep⟩
 
 -- The two computations use the post-fetch RIP of each instruction.
 -- Offsets are relative to the helper's load address. Fallthrough enters

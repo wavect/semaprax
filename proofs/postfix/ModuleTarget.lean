@@ -50,6 +50,13 @@ theorem correct {source ops bytes} (ok : compile source ops = some bytes) :
     next => contradiction
   next => contradiction
 
+theorem artifact {source ops bytes result}
+    (ok : compile source ops = some bytes) (answer : machine (encode ops) = some result) :
+    PrintsWhenRun (.ofList bytes) s!"{result}\n" := by
+  obtain ⟨_, v, _, value, prints⟩ := correct ok
+  cases Option.some.inj (value.symm.trans answer)
+  exact prints
+
 theorem stale {source ops} (h : render ops ≠ source) : compile source ops = none := by
   simp [compile, h]
 
@@ -63,6 +70,7 @@ theorem sticky : compile (render overflow) overflow = none := by
 
 #print axioms emits
 #print axioms correct
+#print axioms artifact
 #print axioms stale
 #print axioms failed
 #print axioms sticky

@@ -240,3 +240,21 @@ no cross-file commit, lock against concurrent changes, crash-durability
 guarantee for the parent directory, or preservation contract for ACLs,
 extended attributes or timestamps. Later I/O or metadata failures can leave
 earlier files formatted. Unix metadata checks do not apply on Windows.
+
+### Unsaved standalone editor buffers
+
+`semaprax editor-buffer format-edits` reads one UTF-8 source snapshot from
+stdin, with a 16 MiB limit. It does not open a source path or write a file.
+Successful responses are `semaprax.editor-buffer.v1` JSON objects carrying
+`operation`, the raw-byte `source_sha256`, and a `projection` with the
+ordinary `semaprax.fmt-edits.v1` fields. The projection uses the inert path
+`editor.spx`. Both clean and noncanonical successful projections exit zero.
+Malformed, non-UTF-8, oversized or unparseable input exits nonzero without a
+partial projection. An invalid operation exits two. Project inputs and
+implicit dependency acquisition are outside this route.
+
+`semaprax editor-buffer query` uses the same envelope and byte binding. Its
+`projection` is an ordinary `semaprax.query.v1` result after source verification.
+The inert label is never opened, and the digest binds bytes rather than a
+filesystem path. It does not interpret a Project manifest or accept imports
+from an ambient checkout.

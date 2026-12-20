@@ -101,6 +101,20 @@ fn multi(file: &Formatted) -> Value {
     }
 }
 
+pub(super) fn buffer(source: &str, canonical: &str) -> Value {
+    let file = Formatted {
+        path: std::path::PathBuf::from("editor.spx"),
+        source: source.to_owned(),
+        canonical: canonical.to_owned(),
+    };
+    let changes = if source == canonical {
+        Vec::new()
+    } else {
+        vec![multi(&file)]
+    };
+    json!({"schema":"semaprax.fmt-edits.v1","checked":1,"canonical":changes.is_empty(),"max_replacement_bytes":MAX_EDIT,"max_edits":MAX_EDITS,"changes":changes})
+}
+
 pub(super) fn check(files: &[Formatted], output: Output) -> Result<(), u8> {
     let changes = files
         .iter()

@@ -196,8 +196,8 @@ Format Document supports a clean standalone `.spx` file in a trusted workspace
 when the machine compiler path is configured. The adapter asks the compiler
 for a read-only `fmt --check --edits` preview, reconstructs the complete result
 and checks both source and canonical SHA-256 digests before returning editor
-edits. It rejects dirty, changed, unreadable, malformed and oversized inputs.
-Project and unsaved-buffer formatting remain outside this provider. The
+edits. It rejects changed, unreadable, malformed and oversized inputs.
+Project formatting remains outside this provider. The
 before/after checks cannot attest a transient mutate-and-restore race during
 the compiler read.
 
@@ -211,5 +211,14 @@ clean saved source. They show stable identities and compiler signatures for
 name-token spans, with UTF-16 editor coordinates. They do not infer call-site
 references or full declaration bodies. Project views select declarations from
 the current document. They check that document around the query, while other
-Project inputs retain the existing query provenance limits. Unsaved buffers,
-cancelled requests and sources observed to change produce no symbols or hover.
+Project inputs retain the existing query provenance limits. Unsaved Project
+buffers, cancelled requests and sources observed to change produce no symbols
+or hover.
+
+A dirty standalone source can also request Format Document, Outline and
+hover on declaration names. The editor sends the current in-memory UTF-8 bytes
+through the compiler's explicit bounded `editor-buffer` stdin route. It checks
+the response's exact source digest and the document identity, version and
+bytes before exposing results. Formatting returns proposed editor edits and
+does not save the file. Unsaved Project members remain unsupported because a
+single buffer does not capture their full dependency closure.

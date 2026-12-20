@@ -27,6 +27,8 @@ mod cxx_shim_projection;
 mod diagnostic_pages;
 #[path = "projections/doc_projection.rs"]
 mod doc_projection;
+#[path = "projections/editor_buffer.rs"]
+mod editor_buffer;
 #[path = "projections/fmt_comments.rs"]
 mod fmt_comments;
 #[path = "projections/freestanding_object.rs"]

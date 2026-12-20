@@ -13,6 +13,7 @@ const { CandidateTestTask, METHODS: TEST_TASK_METHODS } = require('./tasks');
 const checks = require('./diagnostics');
 const navigation = require('./navigation');
 const formatting = require('./format');
+const editorBuffer = require('./editor-buffer');
 const { SourceIndex } = require('./positions');
 const { openExplorer, stableId } = require('./explorer');
 const { revealCurrentSource } = require('./explorer-reveal');
@@ -601,14 +602,25 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     implementation: vscode.SymbolKind.Class, function: vscode.SymbolKind.Function, law: vscode.SymbolKind.Function
   };
   async function semanticRows(doc, token, operation) {
-    if (!vscode.workspace.isTrusted || doc.uri.scheme !== 'file' || !doc.uri.fsPath.endsWith('.spx') || doc.isDirty || token?.isCancellationRequested) return null;
+    if (!vscode.workspace.isTrusted || doc.uri.scheme !== 'file' || !doc.uri.fsPath.endsWith('.spx') || token?.isCancellationRequested) return null;
     const binary = compiler(), file = doc.uri.fsPath;
     if (!binary) return null;
+    const dirtySnapshot = doc.isDirty ? editorBuffer.capture(doc) : null;
+    if (doc.isDirty && (!dirtySnapshot || navigationSubject(doc).project)) return null;
     const key = `${operation}:${file}`;
     semanticRuns.get(key)?.abort();
     const controller = new AbortController(); semanticRuns.set(key, controller);
     const subscription = token?.onCancellationRequested(() => controller.abort());
     try {
+      if (dirtySnapshot) {
+        const result = await navigation.runCommand(spawn, binary, ['editor-buffer', 'query'], path.dirname(file), { signal: controller.signal, stdin: dirtySnapshot.bytes });
+        if (controller.signal.aborted || token?.isCancellationRequested || semanticRuns.get(key) !== controller ||
+            !vscode.workspace.isTrusted || binary !== compiler() || navigationSubject(doc).project ||
+            !editorBuffer.unchanged(dirtySnapshot, openDocument(file))) return null;
+        const projection = editorBuffer.projection(result, 'query', dirtySnapshot.bytes);
+        const parsed = projection && navigation.parseQueryResult(JSON.stringify(projection));
+        return parsed ? navigation.outlineRecords(parsed, file, new SourceIndex(dirtySnapshot.bytes)) : null;
+      }
       const result = await queryDeclarations(binary, doc, {}, controller.signal);
       if (controller.signal.aborted || token?.isCancellationRequested || semanticRuns.get(key) !== controller ||
           !vscode.workspace.isTrusted || binary !== compiler() || navigationSubject(doc).subject !== result.subject.subject ||
@@ -645,21 +657,27 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
   const formatRuns = new Map();
   const formatProvider = {
     async provideDocumentFormattingEdits(doc, options, token) {
-      if (!vscode.workspace.isTrusted || doc.uri.scheme !== 'file' || !doc.uri.fsPath.endsWith('.spx') || doc.isDirty || token?.isCancellationRequested) return [];
+      if (!vscode.workspace.isTrusted || doc.uri.scheme !== 'file' || !doc.uri.fsPath.endsWith('.spx') || token?.isCancellationRequested) return [];
       const binary = compiler(), file = doc.uri.fsPath;
       if (!binary || navigationSubject(doc).project) return [];
-      const snapshot = navigation.captureSource(fs, file, doc);
+      const dirty = doc.isDirty;
+      const snapshot = dirty ? editorBuffer.capture(doc) : navigation.captureSource(fs, file, doc);
       if (!snapshot) return [];
       formatRuns.get(file)?.abort();
       const controller = new AbortController();
       formatRuns.set(file, controller);
       const subscription = token?.onCancellationRequested(() => controller.abort());
       try {
-        const result = await navigation.runCommand(spawn, binary, ['fmt', file, '--check', '--edits'], path.dirname(file), { signal: controller.signal });
+        const result = dirty
+          ? await navigation.runCommand(spawn, binary, ['editor-buffer', 'format-edits'], path.dirname(file), { signal: controller.signal, stdin: snapshot.bytes })
+          : await navigation.runCommand(spawn, binary, ['fmt', file, '--check', '--edits'], path.dirname(file), { signal: controller.signal });
         if (controller.signal.aborted || token?.isCancellationRequested || formatRuns.get(file) !== controller ||
             !vscode.workspace.isTrusted || binary !== compiler() || navigationSubject(doc).project ||
-            !navigation.sourceUnchanged(fs, file, snapshot, openDocument(file))) return [];
-        const edits = formatting.replay(result, file, snapshot.bytes);
+            !(dirty ? editorBuffer.unchanged(snapshot, openDocument(file)) : navigation.sourceUnchanged(fs, file, snapshot, openDocument(file)))) return [];
+        const projected = dirty ? editorBuffer.projection(result, 'format-edits', snapshot.bytes) : null;
+        if (dirty && !projected) return [];
+        const formattedResult = dirty ? { code: projected.canonical ? 0 : 1, stderr: '', stdout: JSON.stringify(projected) + '\n' } : result;
+        const edits = formatting.replay(formattedResult, dirty ? 'editor.spx' : file, snapshot.bytes);
         if (!edits) return [];
         return edits.map(edit => new vscode.TextEdit(new vscode.Range(edit.range.startLine, edit.range.startColumn,
           edit.range.endLine, edit.range.endColumn), edit.text));

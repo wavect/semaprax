@@ -122,6 +122,10 @@ struct Formatted {
     canonical: String,
 }
 
+pub(crate) fn editor_preview(source: &str, canonical: &str) -> serde_json::Value {
+    preview::buffer(source, canonical)
+}
+
 /// Format or check every selected file. Diagnostics are reported through
 /// `report`, which returns the exit status for a failed run.
 pub(crate) fn run(

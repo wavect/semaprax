@@ -438,9 +438,11 @@ function runCommand(spawnFn, compiler, args, cwd, options = {}) {
   const maxBytes = options.maxBytes ?? MAX_OUTPUT_BYTES, timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
   const signal = options.signal;
   return new Promise(resolve => {
-    let stdout = [], stderr = [], bytes = 0, settled = false, timedOut = false, truncated = false, cancelled = false;
+    let stdout = [], stderr = [], bytes = 0, settled = false, timedOut = false, truncated = false, cancelled = false, inputFailed = false;
+    const input = options.stdin;
+    if (input !== undefined && (!Buffer.isBuffer(input) || input.length > 16 * 1024 * 1024)) { resolve({ stdout: '', stderr: '', code: null, inputFailed: true }); return; }
     if (signal?.aborted) { resolve({ stdout: '', stderr: '', code: null, timedOut, truncated, cancelled: true }); return; }
-    const child = spawnFn(compiler, args, { shell: false, windowsHide: true, cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawnFn(compiler, args, { shell: false, windowsHide: true, cwd, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
     let killTimer = null;
     const clearKillEscalation = () => { if (killTimer !== null) { clearTimeout(killTimer); killTimer = null; } };
     const escalateKill = () => {
@@ -456,6 +458,7 @@ function runCommand(spawnFn, compiler, args, cwd, options = {}) {
       settled = true; clearTimeout(timer); clearKillEscalation();
       signal?.removeEventListener('abort', onAbort);
       if (cancelled) result = { ...result, code: null, cancelled: true };
+      if (inputFailed) result = { ...result, code: null, inputFailed: true };
       // Stdout is protocol data: it is admitted only as strict UTF-8, never
       // replacement-decoded. Stderr stays lossy human text and is never parsed.
       const text = strictUtf8(Buffer.concat(stdout));
@@ -475,6 +478,11 @@ function runCommand(spawnFn, compiler, args, cwd, options = {}) {
     // A cancelled run is terminated through the same owned SIGTERM-then-SIGKILL
     // path and still resolves only once the child is observed to exit.
     signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+    if (input !== undefined) {
+      const failed = () => { if (!settled) { inputFailed = true; requestKill(); } };
+      try { child.stdin.on('error', failed); child.stdin.end(input, error => { if (error) failed(); }); } catch { failed(); }
+    }
     if (typeof options.onChild === 'function') options.onChild(child);
   });
 }
@@ -550,6 +558,7 @@ function failureReason(result, compiler) {
   if (result.truncated) return `command output exceeded ${MAX_OUTPUT_BYTES} bytes`;
   if (result.cancelled) return 'command was cancelled';
   if (result.invalidUtf8) return 'command output is not valid UTF-8';
+  if (result.inputFailed) return 'command input could not be delivered';
   if (result.code !== 0) return `command exited with status ${result.code}`;
   return null;
 }

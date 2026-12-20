@@ -16,7 +16,6 @@ use semaprax::{
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
-
 #[path = "cli/mod.rs"]
 mod cli;
 #[path = "cli_driver/context_dispatch.rs"]
@@ -145,6 +144,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
     use cli::help::CommandId;
     match command_id {
         CommandId::Dev => hot_reload::run(&args[1..], host.and_then(|host| host.source_agent_dev)),
+        CommandId::EditorBuffer => cli::editor_buffer::run(&args[1..]),
         CommandId::SourceLive => {
             let host = require_private_host(host, "source-live")?;
             let output = (host.source_live)(&args[1..]).map_err(|(error, code)| {

@@ -26,13 +26,42 @@ The adapter assumes trusted tools and stable paths. It provides no OS sandbox.
 | --- | --- |
 | `didOpen`, `didChange` | Complete `publishDiagnostics` for the new version, including an empty list after repair |
 | `didSave`, `didClose` | A save needs no recheck. Closing forgets the buffer and clears diagnostics |
-| `documentSymbol`, `hover` | Function locations, stable IDs and direct use counts |
-| `definition`, `references` | Exact declaration or named direct calls, optionally including the declaration |
+| `documentSymbol` | Nested declarations and IDs, or flat locations with container names |
+| `selectionRange`, `foldingRange` | Enclosing name and declaration ranges, or multiline declaration folds |
+| `definition`, `hover` | Exact declaration names and checked direct calls, with IDs in hover |
+| `references` | Named direct calls, optionally including their declaration |
 | `prepareRename`, `rename` | Checked function rename with a versioned declaration and all direct call edits |
 | `formatting` | Canonical formatter edits, after reconstructing the candidate and checking its digest |
 | `codeAction` | One complete checked quick fix if the selected diagnostic matches current evidence |
 
-Navigation uses the [checked call-site profile](../../docs/EDITOR-CALL-SITES-V1.md).
+The [compiler outline](../../docs/EDITOR-CALL-SITES-V1.md) includes functions,
+records, variants, classes, resources, interfaces and protocols with explicit
+IDs. Ask for `hierarchicalDocumentSymbolSupport` to retain the declaration
+range and ID in addition to the name range. Hover on a field declaration
+shows its owner. No name matching is attempted at unrelated field uses.
+Selection accepts up to 256 points and gives a caret outside declarations.
+Line folds respect `rangeLimit` up to 4,096. A validated outline is reused
+only on the same live document version. A blocked update or mismatched save
+discards it. Replacements, close and reopen start with no outline. Edits and
+rename are checked independently.
+
+For a compact agent response on stdin use
+
+```sh
+python3 -I -B scripts/editor_lsp/compact.py --compiler "$SPX" \
+  --scratch "$SSD_TMP" --max-bytes 4096 --id app.main < "$SOURCE"
+```
+
+Omit `--id` for all declarations. The UTF-8 JSON line contains
+`["semaprax.compact-outline.v1",source_sha256,owner_id_or_null,rows]`.
+Rows in preorder hold `[parent_index,kind,id,name,start,end,name_start,name_end]`.
+Offsets are half-open UTF-8 byte ranges. The parent is a zero-based row
+index or −1 for a projected root. The header preserves the direct owner
+ID of a selected child. Missing IDs and budgets too small for the entire
+result including LF return failure without a partial answer. The adapter
+limits input to 256 KiB and compiler and compact responses to 4 MiB each.
+
+Direct call navigation uses the [checked call-site profile](../../docs/EDITOR-CALL-SITES-V1.md).
 It excludes local variables, imports, types, indirect calls and invalid
 modules. Unsupported navigation returns no locations. Rename refuses
 `main`, unchanged names, capture and collisions. The client must advertise
@@ -67,8 +96,10 @@ Only the editor can accept or apply an edit.
   reanalyzes each snapshot independently, including invalid source. The
   adapter validates the exact request digest and response status, reserves
   a complete 4 MiB reply and rotates at the compiler's frame and byte limits.
-  It stops on compiler failure or a 30-second diagnostic timeout. On-demand
-  projections use separate bounded compiler calls.
+  The `--editor-json` mode interleaves verdict arrays with on-demand outline
+  requests. Both count toward the same rotation limits. It stops on compiler
+  failure or a 30-second timeout. Other projections use separate bounded
+  compiler calls. Use the matching compiler version for this protocol.
 
 ## A compact client-side result
 

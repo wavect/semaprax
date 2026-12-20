@@ -371,7 +371,10 @@ fn reject(message: &str) -> u8 {
 }
 
 pub(super) fn run(args: &[String]) -> Result<(), u8> {
+    let editor =
+        matches!(args, [flag, mode] if flag == "--session-json" && mode == "--editor-json");
     let (session, verdict) = match args {
+        _ if editor => (true, true),
         [flag] if flag == "--brief-json" => return brief(),
         [flag] if flag == "--fs-readonly-json" => return fs_readonly(),
         [flag, options @ ..] if flag == "--edits-json" => {
@@ -390,6 +393,9 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         _ => return Err(reject("invalid check batch or session options")),
     };
     let invalid = || {
+        if editor {
+            return reject("invalid editor session frame");
+        }
         eprintln!(
             "check {} expects only a bounded array of 1..32 source strings on stdin",
             args[0]
@@ -433,7 +439,12 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         if request.len() > REQUEST {
             return Err(invalid());
         }
-        let sources: Vec<String> = serde_json::from_slice(&request).map_err(|_| invalid())?;
+        let outline = editor && request.trim_ascii_start().starts_with(b"\"");
+        let sources: Vec<String> = if outline {
+            vec![serde_json::from_slice(&request).map_err(|_| invalid())?]
+        } else {
+            serde_json::from_slice(&request).map_err(|_| invalid())?
+        };
         if !(1..=ITEMS).contains(&sources.len()) || sources.iter().any(|s| s.len() > SOURCE) {
             return Err(invalid());
         }
@@ -441,11 +452,18 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
             return Err(reject("session source count exceeded"));
         }
         items_left -= sources.len();
-        let (response, rejected) = render(&sources, verdict.then_some(request.as_slice()))
-            .map_err(|_| {
+        let (response, rejected) = if outline {
+            let value = super::cli::editor_buffer::session_outline(&sources[0]);
+            let mut out = Response::default();
+            writeln!(out, "{value}")
+                .map_err(|_| reject("editor outline response exceeds limit"))?;
+            (out, false)
+        } else {
+            render(&sources, verdict.then_some(request.as_slice())).map_err(|_| {
                 eprintln!("check {} response exceeds {RESPONSE} bytes", args[0]);
                 2
-            })?;
+            })?
+        };
         let bytes = response.0.as_bytes();
         if bytes.len() > output_left {
             return Err(reject("session response limit exceeded"));

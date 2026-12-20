@@ -120,6 +120,36 @@ class WorkerTests(unittest.TestCase):
             _diagnostics(json.dumps(doc).encode(), request, source)
 
     @unittest.skipUnless(os.environ.get("SPX"), "SPX compiler path not set")
+    def test_interleaved_outlines_are_bound_and_share_worker(self):
+        import outline
+
+        w = Worker(Path(os.environ["SPX"]), self.root)
+        valid = b'module sample; @id("main") fn main() -> i64 { 0 }'
+        try:
+            self.assertEqual(w.check(valid), [])
+            proc = w.proc
+            self.assertEqual(
+                w.outline(valid), outline.load(w.compiler, self.root, valid)
+            )
+            self.assertIsNone(w.outline(b"module ?"))
+            self.assertEqual(w.check(valid), [])
+            self.assertIs(w.proc, proc)
+            self.assertEqual(w.frames, 4)
+            w.frames = 64
+            self.assertEqual(w.outline(valid)[0]["id"], "main")
+            self.assertIsNot(w.proc, proc)
+            self.assertEqual(w.frames, 1)
+        finally:
+            w.close()
+
+    def test_malformed_outline_aborts_worker(self):
+        w = Worker(self.compiler, self.root)
+        with self.assertRaises(ValueError):
+            w.outline(b"bad")
+        self.assertIsNone(w.proc)
+        self.assertTrue(w.closed)
+
+    @unittest.skipUnless(os.environ.get("SPX"), "SPX compiler path not set")
     def test_real_compiler_66_checks(self):
         w = Worker(Path(os.environ["SPX"]), self.root)
         valid = b'module sample;\n@id("main") fn main() -> i64 { 0 }\n'

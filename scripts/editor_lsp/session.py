@@ -11,10 +11,20 @@ class Document:
         self.version = version
         self.publication = publication
         self.blocked = False
+        # A document is replaced (never edited in place) on acceptance.
+        self.outline = None
+
+    def block(self):
+        self.blocked = True
+        self.outline = None
 
 
-LIST_METHODS = {
+OUTLINE_METHODS = {
+    "textDocument/selectionRange",
+    "textDocument/foldingRange",
     "textDocument/documentSymbol",
+}
+LIST_METHODS = OUTLINE_METHODS | {
     "textDocument/references",
     "textDocument/formatting",
     "textDocument/codeAction",
@@ -77,7 +87,13 @@ class Server:
         encodings = obj(capabilities.get("general", {})).get("positionEncodings", [])
         require(type(encodings) is list and all(type(e) is str for e in encodings))
         edit = obj(obj(capabilities.get("workspace", {})).get("workspaceEdit", {}))
-        rename = obj(obj(capabilities.get("textDocument", {})).get("rename", {}))
+        text = obj(capabilities.get("textDocument", {}))
+        rename = obj(text.get("rename", {}))
+        symbols = obj(text.get("documentSymbol", {}))
+        self.hierarchical = symbols.get("hierarchicalDocumentSymbolSupport") is True
+        limit = obj(text.get("foldingRange", {})).get("rangeLimit", 4096)
+        require(type(limit) is int and limit >= 0)
+        self.fold_limit = min(limit, 4096)
         self.fixes = edit.get("documentChanges") is True
         rename_cap = self.fixes
         if self.fixes and rename.get("prepareSupport") is True:
@@ -95,6 +111,8 @@ class Server:
                 codeActionProvider=self.fixes,
                 renameProvider=rename_cap,
                 documentSymbolProvider=True,
+                selectionRangeProvider=True,
+                foldingRangeProvider=True,
                 definitionProvider=True,
                 hoverProvider=True,
                 documentFormattingProvider=True,
@@ -118,7 +136,7 @@ class Server:
         if method == "textDocument/didSave":
             require(doc is not None and not doc.blocked)
             if "text" in params and params["text"] != doc.source.decode():
-                doc.blocked = True
+                doc.block()
                 return warning()
             return None
         if method == "textDocument/didOpen":
@@ -132,7 +150,7 @@ class Server:
             try:
                 version = version_of(identifier)
             except ValueError:
-                doc.blocked = True
+                doc.block()
                 raise
             if version <= doc.version:
                 return None
@@ -140,7 +158,7 @@ class Server:
             # a newer complete snapshot or close/open can restore the chain.
             edits = params.get("contentChanges")
             resync = doc.blocked
-            doc.blocked = True
+            doc.block()
             doc.version = version
             require(type(edits) is list and edits)
             if resync:
@@ -152,6 +170,22 @@ class Server:
         frame(publication)  # Check the serialized limit before committing.
         self.docs[uri] = Document(candidate, version, publication)
         return publication
+
+    def outline_answer(self, doc, uri, method, params):
+        import outline
+
+        if doc.outline is None:
+            return [] if method in LIST_METHODS else None
+        return outline.answer(
+            doc.outline,
+            doc.source,
+            self.encoding,
+            uri,
+            method,
+            params,
+            hierarchical=self.hierarchical,
+            fold_limit=self.fold_limit,
+        )
 
     def dispatch(self, message):
         method = message["method"]
@@ -191,6 +225,10 @@ class Server:
                     )
                 ):
                     return reply(ident, [] if method in LIST_METHODS else None)
+                if (
+                    method in READ_METHODS or method in OUTLINE_METHODS
+                ) and doc.outline is None:
+                    doc.outline = self.worker.outline(doc.source)
                 common = (
                     self.worker.compiler,
                     self.worker.scratch,
@@ -205,12 +243,20 @@ class Server:
                     import formatting
 
                     result = formatting.answer(*common)
+                elif method in OUTLINE_METHODS or (
+                    method in READ_METHODS
+                    and doc.outline
+                    and any(row["kind"] != "function" for row in doc.outline)
+                ):
+                    result = self.outline_answer(doc, uri, method, params)
                 else:
                     import navigation
 
                     result = navigation.answer(
                         *common, uri, doc.version, method, params
                     )
+                    if method in READ_METHODS and result is None:
+                        result = self.outline_answer(doc, uri, method, params)
                 response = reply(ident, result)
                 frame(response)
                 return response

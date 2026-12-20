@@ -93,8 +93,13 @@ The [external stdio language server](../scripts/editor_lsp/README.md)
 owns private, versioned standalone buffers. `session.py` treats URIs as
 opaque keys. `positions.py` maps negotiated positions to UTF-8 bytes.
 `worker.py` checks each snapshot independently through the bounded compiler
-session and rotates before exceeding the session budgets. On-demand handlers
+session and rotates before exceeding the session budgets. A dedicated editor
+mode on that session also handles standalone outline requests. On-demand handlers
 use compiler editor-buffer projections to derive navigation and checked edits.
+`src/cli/editor_buffer/outline.rs` binds the [declaration outline](EDITOR-CALL-SITES-V1.md)
+to verified source and exact identifier tokens. `scripts/editor_lsp/outline.py`
+validates that projection before `session.py` retains it on one live document
+version. `compact.py` selects exact declaration subtrees from the same projection.
 Only the client may apply edits. No project provider, workspace index or
 publication authority is involved.
 

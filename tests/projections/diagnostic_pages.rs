@@ -1102,3 +1102,37 @@ fn fs_readonly_policy_is_bounded_and_checks_the_whole_module() {
         Some(2)
     );
 }
+
+#[test]
+fn check_batch_session_editor_interleaves_exact_verdicts_and_isolated_outlines() {
+    let editor = ["--session-json", "--editor-json"];
+    let verdict = ["--session-json", "--verdict-json"];
+    let source = r#"module probe; @id("probe.main") fn main() -> i64 { 0 }"#;
+    let single = serde_json::to_string(source).unwrap();
+    let array = format!("[{single}]\n");
+    let expected = check_input(&verdict, array.as_bytes());
+    assert!(expected.status.success());
+    let stream = format!("{array}{single}\n\"module ?\"\n{single}\n{array}");
+    let out = check_input(&editor, stream.as_bytes());
+    assert!(out.status.success(), "{out:?}");
+    let lines: Vec<_> = out.stdout.split_inclusive(|&byte| byte == b'\n').collect();
+    assert_eq!(lines.len(), 5);
+    assert_eq!(lines[0], expected.stdout);
+    assert_eq!(lines[4], lines[0]);
+    assert_eq!(lines[3], lines[1]);
+    let valid: Value = serde_json::from_slice(lines[1]).unwrap();
+    let invalid: Value = serde_json::from_slice(lines[2]).unwrap();
+    assert_eq!(valid["projection"]["declarations"][0]["id"], "probe.main");
+    assert!(invalid.get("projection").unwrap().is_null());
+    assert_ne!(valid["source_sha256"], invalid["source_sha256"]);
+    for flags in [&verdict[..], &["--session-json"][..]] {
+        let out = check_input(flags, format!("{single}\n").as_bytes());
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+    for bad in ["{}\n", "true\n", "[]\n", "\"unterminated\""] {
+        let out = check_input(&editor, bad.as_bytes());
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+}

@@ -121,7 +121,7 @@ class Worker:
             "LC_ALL": "C",
         }
         self.proc = subprocess.Popen(
-            [str(self.compiler), "check", "--session-json", "--verdict-json"],
+            [str(self.compiler), "check", "--session-json", "--editor-json"],
             cwd=self.scratch,
             env=env,
             stdin=subprocess.PIPE,
@@ -176,6 +176,12 @@ class Worker:
                             return bytes(reply)
 
     def check(self, source: bytes) -> list[dict]:
+        return self._request(source, inventory=False)
+
+    def outline(self, source: bytes) -> list[dict] | None:
+        return self._request(source, inventory=True)
+
+    def _request(self, source, *, inventory):
         import json
 
         if self.closed:
@@ -185,7 +191,7 @@ class Worker:
                 raise ValueError("invalid source")
             text = source.decode("utf-8")
             request = json.dumps(
-                [text], ensure_ascii=False, separators=(",", ":")
+                text if inventory else [text], ensure_ascii=False, separators=(",", ":")
             ).encode("utf-8")
             if len(request) > FRAME_LIMIT:
                 raise ValueError("request limit")
@@ -199,7 +205,14 @@ class Worker:
             if self.proc is None:
                 self.start()
             reply = self._exchange(wire)
-            status, rows = _diagnostics(reply[:-1], request, source)
+            if inventory:
+                from outline import validate
+                from wire import decode
+
+                rows = validate(source, decode(reply[:-1]), allow_refusal=True)
+                status = 0
+            else:
+                status, rows = _diagnostics(reply[:-1], request, source)
             self.frames += 1
             self.sent += len(wire)
             self.received += len(reply)

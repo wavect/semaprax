@@ -102,7 +102,7 @@ def document(template, body, rows, expected, module):
     )
     source += f"def selectedOps : List ProductionWasm.Op := {lean_ops(rows)}\n"
     source += (
-        f"theorem encoding : submitted = ProductionWasm.encode selectedOps := by decide +kernel\n"
+        "theorem encoding : submitted = ProductionWasm.encode selectedOps := by decide +kernel\n"
     )
     source += f"theorem source_result : ProductionWasm.run [] selectedOps = some ({expected} : Int) := by decide +kernel\n"
     source += f"theorem machine_result : ProductionWasm.machine submitted = some ({expected} : Int) := by decide +kernel\n"

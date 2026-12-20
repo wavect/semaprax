@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from common import PINNED_TOKENIZERS, REPO_ROOT, TokenCounter, file_sha256, sha256, strict_json
+from common import PINNED_TOKENIZERS, REPO_ROOT, TokenCounter, file_sha256, strict_json
 from exprc_pair import CASES, layouts, limits, notation, require, run_fixed
 from portable_grammar import emit
 from postfix_grammar import CORPUS_COUNT, CORPUS_SHA256, corpus, corpus_digest

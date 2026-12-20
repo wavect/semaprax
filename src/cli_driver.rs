@@ -15,12 +15,12 @@ use semaprax::{
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+#[path = "cli_driver/check_batch.rs"]
+mod check_batch;
 #[path = "cli/mod.rs"]
 mod cli;
 #[path = "cli_driver/context_dispatch.rs"]
 mod context_dispatch;
-#[path = "cli_driver/check_batch.rs"]
-mod check_batch;
 #[path = "cli_driver/help_dispatch.rs"]
 mod help_dispatch;
 #[path = "cli_driver/hot_reload.rs"]

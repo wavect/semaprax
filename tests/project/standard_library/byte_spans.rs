@@ -76,6 +76,49 @@ fn main() -> i64
 }
 
 #[test]
+fn byte_strided_layout_rejects_overflow_and_accepts_empty_end() {
+    FIXTURE.returns(
+        r#"
+@id("app.main")
+fn main() -> i64
+{
+    let data = [1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8, 8u8];
+    let view = array_as_slice(data);
+    let max = 18446744073709551615usize;
+    let valid = strided_layout(view, 8usize, 1usize, 0usize, 8usize) && strided_layout(view, 0usize, 4usize, 2usize, 4usize);
+    let denied = !strided_layout(view, max, 1usize, 1usize, 4usize) && !strided_layout(view, 0usize, max, 2usize, 4usize) && !strided_layout(view, 0usize, 1usize, max, 4usize) && !strided_layout(view, 0usize, 0usize, 0usize, 4usize) && !strided_layout(view, 0usize, 1usize, 1usize, 0usize);
+    if valid && denied { 0 } else { 1 }
+}
+"#,
+        "0",
+    );
+}
+
+#[test]
+fn byte_signed_and_strided_reject_invalid_reads() {
+    for expression in [
+        "read_i64_le(view, 1usize)",
+        "read_i64_be(view, 18446744073709551615usize)",
+        "read_strided_u32_le(view, 0usize, 4usize, 2usize, 2usize)",
+        "read_strided_i64_be(view, 0usize, 0usize, 1usize, 0usize)",
+        "read_strided_i64_le(view, 0usize, 8usize, 2usize, 0usize)",
+    ] {
+        let main = format!(
+            r#"
+@id("app.main")
+fn main() -> i64
+{{
+    let data = [0u8; 8];
+    let view = array_as_slice(data);
+    {expression}
+}}
+"#
+        );
+        FIXTURE.fails_contract(&main);
+    }
+}
+
+#[test]
 fn byte_span_graph_keeps_borrowed_views_out_of_every_owned_inventory() {
     let canonical = FIXTURE.canonical(
         r#"
@@ -99,6 +142,13 @@ fn main() -> i64
         "std.bytes.field_end",
         "std.bytes.field_start",
         "std.bytes.field_count",
+        "std.bytes.read_i64_le",
+        "std.bytes.read_i64_be",
+        "std.bytes.strided_layout",
+        "std.bytes.read_strided_u32_le",
+        "std.bytes.read_strided_u32_be",
+        "std.bytes.read_strided_i64_le",
+        "std.bytes.read_strided_i64_be",
     ] {
         let node = document["nodes"]
             .as_array()

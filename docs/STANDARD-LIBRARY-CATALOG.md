@@ -964,6 +964,60 @@ fn read_u32_be(view: borrow Slice<u8>, offset: usize) -> i64
     ensures result >= 0 && result <= 4294967295
 ```
 
+### `std.bytes.read_i64_le`
+
+Reconstruct signed two's-complement values without an overflowing unsigned
+intermediate. The two 32-bit halves are already representable as i64.
+
+```semaprax
+fn read_i64_le(view: borrow Slice<u8>, offset: usize) -> i64
+    requires offset <= byte_len(view) && 8usize <= byte_len(view) - offset
+```
+
+### `std.bytes.read_i64_be`
+
+```semaprax
+fn read_i64_be(view: borrow Slice<u8>, offset: usize) -> i64
+    requires offset <= byte_len(view) && 8usize <= byte_len(view) - offset
+```
+
+### `std.bytes.strided_layout`
+
+A count of zero selects no elements but still requires an in-range origin.
+Division bounds the final offset without multiplying untrusted inputs.
+
+```semaprax
+fn strided_layout(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, width: usize) -> bool
+```
+
+### `std.bytes.read_strided_u32_le`
+
+```semaprax
+fn read_strided_u32_le(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64
+    requires strided_layout(view, offset, stride, count, 4usize) && index < count
+```
+
+### `std.bytes.read_strided_u32_be`
+
+```semaprax
+fn read_strided_u32_be(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64
+    requires strided_layout(view, offset, stride, count, 4usize) && index < count
+```
+
+### `std.bytes.read_strided_i64_le`
+
+```semaprax
+fn read_strided_i64_le(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64
+    requires strided_layout(view, offset, stride, count, 8usize) && index < count
+```
+
+### `std.bytes.read_strided_i64_be`
+
+```semaprax
+fn read_strided_i64_be(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64
+    requires strided_layout(view, offset, stride, count, 8usize) && index < count
+```
+
 ### `std.bytes.is_space`
 
 ASCII whitespace: space, horizontal tab, carriage return, line feed.  No

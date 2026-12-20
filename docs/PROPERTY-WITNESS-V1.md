@@ -85,3 +85,19 @@ fail verification. Keep the default output for later replay.
 Focused regression coverage lives in `tests/property_tests_v1.rs`. The
 [paired fixtures](../benchmarks/cross-language-v1/kodo/property_comparison/)
 also exercise fresh replay.
+
+## Nested call postconditions
+
+Witness evaluation checks an admitted callee's postconditions after its body
+and before returning its value. A false callee postcondition is a runtime
+failure of the sampled call. Only a false clause on the selected function
+counts as its counterexample. Reduction rejects nested failures. The original bulk
+property-test v1 report keeps its documented behavior and bytes.
+
+When search encounters at least one such failure, the observation includes
+`first_callee_failure` with the callee's stable ID, zero-based
+`ensures_index` and zero-based `case_index`. It records the first failure
+encountered during the original search. Later search cases and reduction
+probes do not replace it. The field is absent if none was observed. It does
+not include source text, imply a complete execution trace, or authorize a
+change. Step and call-depth limits still apply to callee contracts.

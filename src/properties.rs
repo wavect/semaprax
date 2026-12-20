@@ -481,6 +481,7 @@ enum RuntimeReason {
     NegationOverflow,
     CallDepthExceeded,
     CalleeRequiresViolated,
+    CalleeEnsuresViolated,
 }
 
 impl RuntimeReason {
@@ -492,6 +493,7 @@ impl RuntimeReason {
             RuntimeReason::NegationOverflow => RUNTIME_NEGATION_OVERFLOW,
             RuntimeReason::CallDepthExceeded => RUNTIME_CALL_DEPTH_EXCEEDED,
             RuntimeReason::CalleeRequiresViolated => RUNTIME_CALLEE_REQUIRES_VIOLATED,
+            RuntimeReason::CalleeEnsuresViolated => "callee_ensures_violated",
         }
     }
 }
@@ -532,6 +534,8 @@ struct Analyzer<'a> {
     admitted: BTreeMap<&'a str, &'a Function>,
     names: BTreeSet<&'a str>,
     steps: usize,
+    strict_nested: bool,
+    nested_failure: Option<(&'a str, usize)>,
 }
 
 impl<'a> Analyzer<'a> {
@@ -546,6 +550,8 @@ impl<'a> Analyzer<'a> {
             admitted,
             names,
             steps: 0,
+            strict_nested: false,
+            nested_failure: None,
         }
     }
 
@@ -786,7 +792,7 @@ impl<'a> Analyzer<'a> {
                         other => return other,
                     }
                 }
-                self.evaluate(&callee.body, &mut frame, depth + 1)
+                self.finish_callee(callee, &mut frame, depth + 1)
             }
             ExprKind::Block { statements, tail } => {
                 let base = environment.len();

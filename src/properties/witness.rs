@@ -14,7 +14,37 @@ pub(super) enum Case {
     Exhausted,
 }
 
-impl Analyzer<'_> {
+impl<'a> Analyzer<'a> {
+    pub(super) fn finish_callee(
+        &mut self,
+        callee: &'a Function,
+        frame: &mut Environment,
+        depth: usize,
+    ) -> Outcome {
+        let result = self.evaluate(&callee.body, frame, depth);
+        if !self.strict_nested {
+            return result;
+        }
+        let Outcome::Value(value) = result else {
+            return result;
+        };
+        frame.push(("result".to_owned(), value));
+        for (index, clause) in callee.ensures.iter().enumerate() {
+            match self.evaluate(clause, frame, depth) {
+                Outcome::Value(Value::Bool(true)) => {}
+                Outcome::Value(Value::Bool(false)) => {
+                    if self.nested_failure.is_none() {
+                        self.nested_failure = Some((&callee.stable_id, index));
+                    }
+                    return Outcome::Runtime(RuntimeReason::CalleeEnsuresViolated);
+                }
+                Outcome::Value(_) => return Outcome::Unsupported(REASON_ILL_TYPED_EXPRESSION),
+                other => return other,
+            }
+        }
+        Outcome::Value(value)
+    }
+
     /// The generator and reducer must agree even when an earlier predicate
     /// traps, a guard filters the input, or another clause fails first.
     pub(super) fn classify(&mut self, f: &Function, mut env: Environment) -> Case {
@@ -128,6 +158,7 @@ fn search<'a>(
         .map(|p| parameter_stream_seed(options.seed, index, p))
         .collect();
     let (mut passed, mut filtered, mut runtime) = (0usize, 0usize, 0usize);
+    let mut first_nested: Option<Json> = None;
     for i in 0..options.max_cases {
         let env: Environment = f
             .params
@@ -140,7 +171,14 @@ fn search<'a>(
                 )
             })
             .collect();
-        match a.classify(f, env.clone()) {
+        a.nested_failure = None;
+        let case = a.classify(f, env.clone());
+        if first_nested.is_none() {
+            if let Some((id, clause)) = a.nested_failure {
+                first_nested = Some(json!({"callee_id":id,"ensures_index":clause,"case_index":i}));
+            }
+        }
+        match case {
             Case::Failed(ordinal, result) => {
                 let mut failure = Failure {
                     original: tuple(&env, result),
@@ -151,19 +189,39 @@ fn search<'a>(
                     accepted: 0,
                 };
                 let stop = failure.reduce(a, f, cap);
-                return json!({"outcome":"counterexample","case_index":i,"ensures_index":ordinal,
+                return with_nested(
+                    json!({"outcome":"counterexample","case_index":i,"ensures_index":ordinal,
                     "original":failure.original,"reduced":tuple(&failure.arguments,failure.result),
-                    "probes":failure.probes,"accepted":failure.accepted,"stop":stop});
+                    "probes":failure.probes,"accepted":failure.accepted,"stop":stop}),
+                    &first_nested,
+                );
             }
-            Case::Exhausted => return json!({"outcome":"deferred","reason":"step_budget"}),
-            Case::Unsupported(reason) => return json!({"outcome":"deferred","reason":reason}),
+            Case::Exhausted => {
+                return with_nested(
+                    json!({"outcome":"deferred","reason":"step_budget"}),
+                    &first_nested,
+                )
+            }
+            Case::Unsupported(reason) => {
+                return with_nested(json!({"outcome":"deferred","reason":reason}), &first_nested)
+            }
             Case::Passed => passed += 1,
             Case::Filtered => filtered += 1,
             Case::Runtime(_) => runtime += 1,
         }
     }
-    json!({"outcome":"no_counterexample_observed","cases":options.max_cases,
-        "passed":passed,"filtered":filtered,"runtime":runtime,"ensures":f.ensures.len()})
+    with_nested(
+        json!({"outcome":"no_counterexample_observed","cases":options.max_cases,
+        "passed":passed,"filtered":filtered,"runtime":runtime,"ensures":f.ensures.len()}),
+        &first_nested,
+    )
+}
+
+fn with_nested(mut observation: Json, detail: &Option<Json>) -> Json {
+    if let Some(detail) = detail {
+        observation["first_callee_failure"] = detail.clone();
+    }
+    observation
 }
 
 /// Select by explicit ID in the live checked module. Sampling uses v1's
@@ -199,6 +257,7 @@ pub fn reduce_counterexample(
     }
     let revision = graph::revision(&program);
     let mut analyzer = Analyzer::new(&program);
+    analyzer.strict_nested = true;
     let observation = search(&mut analyzer, index, f, &options, max_probes);
     let report = json!({"schema":"semaprax.property-witness.v1","authority":"none",
         "source_sha256":source_digest(snapshot.source()),"revision":revision,"stable_id":stable_id,

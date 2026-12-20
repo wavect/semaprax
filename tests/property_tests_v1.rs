@@ -521,3 +521,130 @@ fn witness_budgets_admission_and_source_binding() {
     std::fs::write(&path, format!("{src}\n")).unwrap();
     assert_ne!(before, run("app.main", 0).unwrap());
 }
+
+#[test]
+fn witness_nested_callee_ensures_matches_interpreter_and_preserves_legacy() {
+    let source = r#"module probe;
+@id("probe.inner") fn inner(x: i64) -> i64 ensures result == 0 { x + 1 }
+@id("probe.target") fn target() -> i64 ensures result == 1 { inner(0) }
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let path = temp_source::write_temp(source);
+    let old = generate_value(&path, &PropertyTestOptions::new(3, 10, 65536, 42).unwrap());
+    let target = function_entry(&old, "target");
+    assert_eq!(target["discharged_cases"], 3);
+    assert_eq!(target["runtime_failures"], 0);
+    let raw = properties::reduce_counterexample(&path, "probe.target", 42, 3, 32).unwrap();
+    assert_eq!(
+        raw,
+        properties::reduce_counterexample(&path, "probe.target", 42, 3, 32).unwrap()
+    );
+    let report: Value = serde_json::from_str(&raw).unwrap();
+    let observation = &report["observation"];
+    assert_eq!(observation["outcome"], "no_counterexample_observed");
+    assert_eq!(observation["runtime"], 3);
+    assert_eq!(observation["passed"], 0);
+    assert_eq!(
+        observation["first_callee_failure"],
+        serde_json::json!({
+            "callee_id":"probe.inner", "ensures_index":0, "case_index":0
+        })
+    );
+    let runtime = semaprax::interpreter::interpret(
+        &path,
+        "probe.target",
+        &[],
+        &semaprax::interpreter::InterpreterOptions::default(),
+    )
+    .unwrap();
+    let envelope: Value = serde_json::from_str(&runtime.envelope).unwrap();
+    assert!(!runtime.returned);
+    assert_eq!(
+        envelope["payload"]["outcome"]["status"]["domain_id"],
+        "semaprax.contract.v1"
+    );
+    assert_eq!(envelope["payload"]["outcome"]["status"]["code"], 2);
+}
+
+#[test]
+fn witness_nested_failure_is_sticky_and_never_accepted_as_reduction() {
+    let source = r#"module probe;
+@id("probe.inner") fn inner() -> i64 ensures false ensures false { 1 }
+@id("probe.target") fn target(x: i64) -> i64 requires x >= 0 ensures result == 0 {
+    if x == 1 { inner() } else { x }
+}
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let path = temp_source::write_temp(source);
+    let raw = properties::reduce_counterexample(&path, "probe.target", 42, 8, 128).unwrap();
+    let report: Value = serde_json::from_str(&raw).unwrap();
+    let obs = &report["observation"];
+    assert_eq!(obs["outcome"], "counterexample");
+    assert_eq!(obs["case_index"], 3);
+    assert_eq!(
+        obs["first_callee_failure"],
+        serde_json::json!({
+            "callee_id":"probe.inner", "ensures_index":0, "case_index":1
+        })
+    );
+    assert_eq!(obs["reduced"]["arguments"][0]["value"], "2");
+}
+
+#[test]
+fn witness_nested_short_circuit_does_not_invent_failure() {
+    let source = r#"module probe;
+@id("probe.inner") fn inner() -> bool ensures false { true }
+@id("probe.target") fn target() -> bool ensures result == true { true || inner() }
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let path = temp_source::write_temp(source);
+    let raw = properties::reduce_counterexample(&path, "probe.target", 42, 2, 0).unwrap();
+    let report: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(report["observation"]["passed"], 2);
+    assert!(report["observation"].get("first_callee_failure").is_none());
+}
+
+#[test]
+fn witness_nested_guards_and_call_limits_do_not_manufacture_a_clause() {
+    for inner in [
+        "requires false ensures false { 1 }",
+        "ensures false { 9223372036854775807 + x }",
+        "ensures (result + 9223372036854775807) == 0 ensures false { x }",
+        "ensures inner(x) == result { x }",
+    ] {
+        let path = temp_source::write_temp(&format!(
+            r#"module probe;
+@id("probe.inner") fn inner(x:i64)->i64 {inner}
+@id("probe.target") fn target()->i64 ensures false {{ inner(1) }}
+@id("app.main") fn main()->i64 {{ 0 }}
+"#
+        ));
+        let raw = properties::reduce_counterexample(&path, "probe.target", 42, 1, 1).unwrap();
+        let report: Value = serde_json::from_str(&raw).unwrap();
+        let observation = &report["observation"];
+        assert_eq!(observation["runtime"], 1, "{inner}: {observation}");
+        assert_eq!(observation["passed"], 0);
+        assert!(observation.get("first_callee_failure").is_none());
+    }
+}
+
+#[test]
+fn witness_nested_probe_does_not_pollute_observed_search_failures() {
+    // The first generated boolean is true. Only the attempted reduction
+    // executes the failing callee, so this is not a search runtime failure.
+    let path = temp_source::write_temp(
+        r#"module probe;
+@id("probe.inner") fn inner()->i64 ensures false { 1 }
+@id("probe.target") fn target(x:bool)->i64 ensures result == 0 { if x { 1 } else { inner() } }
+@id("app.main") fn main()->i64 { 0 }
+"#,
+    );
+    let raw = properties::reduce_counterexample(&path, "probe.target", 42, 1, 1).unwrap();
+    let report: Value = serde_json::from_str(&raw).unwrap();
+    let obs = &report["observation"];
+    assert_eq!(obs["outcome"], "counterexample");
+    assert_eq!(obs["probes"], 1);
+    assert_eq!(obs["accepted"], 0);
+    assert_eq!(obs["original"], obs["reduced"]);
+    assert!(obs.get("first_callee_failure").is_none());
+}

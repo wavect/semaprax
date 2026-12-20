@@ -363,8 +363,12 @@ literals at `i32`, `u8` and `usize` typed bindings (`SPX-T232`), and
 two string tokens separated by `+` with whitespace only around the
 operator (`SPX-T250`). The latter uses `string_concat` and preserves
 the literal spellings. Message guards disambiguate diagnostics with
-several meanings. An unknown shape fails closed. Candidate checking
-includes literal ranges and all later diagnostics. The search admits
+several meanings. After a diagnosed whole-line marker, additional matching
+markers may be batched only when the lexer confirms every replacement is an
+own-line comment. If that confirmation fails, discovery falls back to the
+diagnosed marker. An unknown shape fails closed. Candidate checking
+includes literal ranges and all later diagnostics; successful checks retain
+warnings from the same verifier pass. The search admits
 at most 12 edit rounds, 128 edits total and 4,096 bytes per diagnosed
 span. Each round uses the `check` limits. A later proposal touching
 previously generated text is refused.

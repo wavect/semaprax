@@ -1,6 +1,6 @@
 //! Closed, read-only repair suggestions. No edits leave the process before
 //! the entire candidate passes the same check as the original buffer.
-use semaprax::lexer::{lex, TokenKind};
+use semaprax::lexer::{lex, lex_with_comments, TokenKind};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -51,11 +51,33 @@ fn concatenation(fragment: &str) -> Option<String> {
     ))
 }
 
-fn propose(source: &str, row: &Value) -> Option<Edit> {
-    let code = row["code"].as_str()?;
-    let message = row["message"].as_str()?;
-    let mut start = row["start"].as_u64()? as usize;
-    let mut end = row["end"].as_u64()? as usize;
+fn comment_marker(source: &str, start: usize, end: usize) -> Option<Edit> {
+    if source.get(start..end)? != "#" {
+        return None;
+    }
+    let prefix = source[..start].rsplit('\n').next()?;
+    let line = source[end..].split('\n').next()?;
+    if !prefix.trim_matches([' ', '\t']).is_empty()
+        || !line.starts_with([' ', '\t'])
+        || line.trim().is_empty()
+        || line.contains(['{', '}', ';', '@', '"', '='])
+    {
+        return None;
+    }
+    Some(Edit {
+        start,
+        end,
+        text: "//".to_owned(),
+        code: "SPX-P001".into(),
+    })
+}
+
+fn propose(source: &str, row: &semaprax::diagnostic::Diagnostic) -> Option<Edit> {
+    let code = row.code;
+    let message = row.message.as_ref();
+    let span = row.span?;
+    let mut start = span.start;
+    let mut end = span.end;
     let part = source.get(start..end)?;
     if part.is_empty() || part.len() > 4096 {
         return None;
@@ -63,19 +85,7 @@ fn propose(source: &str, row: &Value) -> Option<Edit> {
     let rest = &source[end..];
     let decimal = part.bytes().all(|b| b.is_ascii_digit());
     let text = match code {
-        "SPX-P001" if part == "#" => {
-            // Whole-line prose only. Do not mask an inline token or a declaration.
-            let prefix = source[..start].rsplit('\n').next()?;
-            let line = rest.split('\n').next()?;
-            if !prefix.trim_matches([' ', '\t']).is_empty()
-                || !line.starts_with([' ', '\t'])
-                || line.trim().is_empty()
-                || line.contains(['{', '}', ';', '@', '"', '='])
-            {
-                return None;
-            }
-            "//".to_owned()
-        }
+        "SPX-P001" => return comment_marker(source, start, end),
         "SPX-P106"
             if message == "expected `{` before function body"
                 && part == "="
@@ -110,6 +120,55 @@ fn propose(source: &str, row: &Value) -> Option<Edit> {
         text,
         code: code.into(),
     })
+}
+
+// Speculatively replace only shapes already admitted by the diagnostic rule.
+// The lexer must confirm that each replacement is an actual own-line comment;
+// otherwise fall back to the original single diagnosed edit.
+fn comment_batch(source: &str, first: &Edit) -> Option<Vec<Edit>> {
+    let mut candidates = Vec::new();
+    let mut offset = 0;
+    for line in source.split_inclusive('\n') {
+        let prefix = line.len() - line.trim_start_matches([' ', '\t']).len();
+        let start = offset + prefix;
+        if line.as_bytes().get(prefix) == Some(&b'#') {
+            if let Some(edit) = comment_marker(source, start, start + 1) {
+                candidates.push(edit);
+                if candidates.len() > MAX_EDITS + 1 {
+                    return None;
+                }
+            }
+        }
+        offset += line.len();
+    }
+    if candidates.len() <= 1 || !candidates.iter().any(|e| e.start == first.start) {
+        return None;
+    }
+    let mut replaced = String::with_capacity(source.len() + candidates.len());
+    let mut cursor = 0;
+    for edit in &candidates {
+        replaced.push_str(&source[cursor..edit.start]);
+        replaced.push_str(&edit.text);
+        cursor = edit.end;
+    }
+    replaced.push_str(&source[cursor..]);
+    let (_, comments) = lex_with_comments(&replaced, super::LABEL).ok()?;
+    let mut shift = 0;
+    let mut comments = comments.items.iter().peekable();
+    for edit in &candidates {
+        let at = edit.start + shift;
+        while comments.peek().is_some_and(|comment| comment.offset < at) {
+            comments.next();
+        }
+        if !comments
+            .next()
+            .is_some_and(|comment| comment.offset == at && comment.own_line)
+        {
+            return None;
+        }
+        shift += edit.text.len() - (edit.end - edit.start);
+    }
+    Some(candidates)
 }
 
 // A later diagnostic refers to the current working copy. Translate an
@@ -172,9 +231,8 @@ pub(super) fn project(source: &str, hash: &str, args: &[String]) -> Result<Value
     let mut edits = Vec::new();
     let mut working = source.to_owned();
     for round in 0..=MAX_ROUNDS {
-        let checked = super::check_projection(&working, None)?;
-        let rows = checked["diagnostics"].as_array().ok_or(1u8)?;
-        if checked["status"] == "valid" {
+        let rows = super::checked_diagnostics(&working, false)?;
+        if !rows.iter().any(|r| r.severity.is_error()) {
             if edits.is_empty() {
                 return if preview.is_some() {
                     Err(1)
@@ -209,13 +267,29 @@ pub(super) fn project(source: &str, hash: &str, args: &[String]) -> Result<Value
             return blocked("limit");
         }
         let mut batch = Vec::new();
-        for row in rows.iter().filter(|r| r["severity"] == "error") {
+        for row in rows.iter().filter(|r| r.severity.is_error()) {
             if edits.len() + batch.len() >= MAX_EDITS {
                 return blocked("limit");
             }
             let Some(edit) = propose(&working, row).and_then(|e| original(e, &edits)) else {
                 return blocked("unsupported");
             };
+            if row.code == "SPX-P001" && batch.is_empty() && edits.is_empty() {
+                if let Some(extra) = comment_batch(&working, &edit) {
+                    if edits.len() + extra.len() > MAX_EDITS {
+                        return blocked("limit");
+                    }
+                    let Some(mapped) = extra
+                        .into_iter()
+                        .map(|e| original(e, &edits))
+                        .collect::<Option<Vec<_>>>()
+                    else {
+                        return blocked("unrepresentable");
+                    };
+                    batch.extend(mapped);
+                    continue;
+                }
+            }
             batch.push(edit);
         }
         if batch.is_empty() {

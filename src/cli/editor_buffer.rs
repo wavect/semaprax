@@ -134,14 +134,13 @@ fn source_projection(source: &str, operation: &str) -> Result<serde_json::Value,
     })
 }
 
-// The ordinary checker also enforces the selected-import boundary. On
-// success it returns only the program, so recover its warnings explicitly.
-fn check_projection(
+// The ordinary checker also enforces the selected-import boundary.
+fn checked_diagnostics(
     source: &str,
-    page: Option<(usize, usize, &str)>,
-) -> Result<serde_json::Value, u8> {
-    let diagnostics = match semaprax::check(source, Path::new(LABEL)) {
-        Ok(program) => semaprax::verify::verify(&program),
+    include_help: bool,
+) -> Result<Vec<semaprax::diagnostic::Diagnostic>, u8> {
+    let diagnostics = match semaprax::check_with_diagnostics(source, Path::new(LABEL)) {
+        Ok((_, warnings)) => warnings,
         Err(errors) => errors,
     };
     let refused = || {
@@ -152,16 +151,13 @@ fn check_projection(
         return Err(refused());
     }
     let mut budget = MAX_REPORT;
-    let mut rows = Vec::with_capacity(diagnostics.len());
-    let mut rejected = false;
-    for diagnostic in diagnostics {
-        // Bound worst-case JSON escaping before retaining copied messages.
+    for diagnostic in &diagnostics {
         let cost = diagnostic
             .message
             .len()
             .saturating_mul(6)
             .saturating_add(256);
-        let help_cost = if page.is_some() {
+        let help_cost = if include_help {
             diagnostic
                 .help
                 .as_ref()
@@ -178,7 +174,19 @@ fn check_projection(
         {
             return Err(refused());
         }
-        rejected |= diagnostic.severity.is_error();
+    }
+    Ok(diagnostics)
+}
+
+fn check_projection(
+    source: &str,
+    page: Option<(usize, usize, &str)>,
+) -> Result<serde_json::Value, u8> {
+    let diagnostics = checked_diagnostics(source, page.is_some())?;
+    let rejected = diagnostics.iter().any(|d| d.severity.is_error());
+    let mut rows = Vec::with_capacity(diagnostics.len());
+    for diagnostic in diagnostics {
+        let span = diagnostic.span.expect("validated diagnostic span");
         let mut row = serde_json::json!({
             "code": diagnostic.code, "severity": diagnostic.severity.as_str(),
             "message": diagnostic.message.as_ref(), "start":span.start, "end":span.end,
@@ -190,7 +198,10 @@ fn check_projection(
     }
     let status = if rejected { "rejected" } else { "valid" };
     if let Some((offset, limit, hash)) = page {
-        return explain::page(source, rows, status, offset, limit, hash).ok_or_else(refused);
+        return explain::page(source, rows, status, offset, limit, hash).ok_or_else(|| {
+            eprintln!("editor-buffer diagnostics cannot be represented");
+            1u8
+        });
     }
     Ok(serde_json::json!({"status":status,"diagnostics":rows}))
 }

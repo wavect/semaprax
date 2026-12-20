@@ -554,13 +554,60 @@ fn editor_buffer_suggest_drops_partial_and_ambiguous_repairs() {
         assert_eq!(p["edits"], serde_json::json!([]));
         assert!(p.get("candidate_sha256").is_none());
     }
+    for count in [13, 128] {
+        let many = format!(
+            "module demo;\n{}@id(\"app.main\") fn main() -> i64 {{ 0 }}\n",
+            "# comment\n".repeat(count)
+        );
+        let expected = many.replace("# comment", "// comment");
+        let p = assert_checked_suggestion(&many, &expected);
+        assert_eq!(p["edits"].as_array().unwrap().len(), count);
+    }
     let many = format!(
         "module demo;\n{}@id(\"app.main\") fn main() -> i64 {{ 0 }}\n",
-        "# comment\n".repeat(13)
+        "# comment\n".repeat(129)
     );
-    let p = projection(&["suggest", "4096"], &many);
+    let p = projection(&["suggest", "65536"], &many);
     assert_eq!(p["outcome"], "limit");
     assert_eq!(p["edits"], serde_json::json!([]));
+}
+
+#[test]
+fn editor_buffer_suggest_does_not_batch_markers_inside_strings() {
+    let source = "module demo;\n# prose\n@id(\"app.main\") fn main() -> i64 { let x = \"first\n# inside literal\nlast\"; 0 }\n";
+    let expected = source.replacen("# prose", "// prose", 1);
+    let report = assert_checked_suggestion(source, &expected);
+    assert_eq!(report["edits"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn editor_buffer_checked_diagnostics_preserve_warnings_and_import_refusal() {
+    let source =
+        "module demo;\nfn helper() -> i64 { 7 }\n@id(\"app.main\") fn main() -> i64 { 0 }\n";
+    let (_, warnings) = semaprax::check_with_diagnostics(source, "editor.spx").unwrap();
+    let rows = projection(&["check"], source);
+    assert!(!warnings.is_empty());
+    assert_eq!(
+        warnings.len(),
+        rows["diagnostics"].as_array().unwrap().len()
+    );
+    for (warning, row) in warnings.iter().zip(rows["diagnostics"].as_array().unwrap()) {
+        assert_eq!(warning.code, row["code"]);
+        assert_eq!(warning.message.as_ref(), row["message"]);
+    }
+    let selected = r#"module result.fixture;
+@id("result.host") interface Host permits {  } {
+    @id("result.divide") import rust selected fn divide from "fixture::divide"
+        effects {  } failure status "result.bridge";
+}
+@id("result.main") fn main() -> i64 { 0 }
+"#;
+    let errors = semaprax::check_with_diagnostics(selected, "editor.spx").unwrap_err();
+    assert_eq!(errors[0].code, "SPX-B147");
+    assert_eq!(
+        semaprax::check(selected, "editor.spx").unwrap_err()[0].code,
+        "SPX-B147"
+    );
 }
 
 #[test]

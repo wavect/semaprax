@@ -1,0 +1,485 @@
+{
+  "cases": [
+    {
+      "call": "isqrt(0)",
+      "case": "v010",
+      "fixture_sha256": "sha256:9b159041fee700c293b80776d4570108adbb14dcbd7cc9e8274e49bf3885f0a1",
+      "kodo": {
+        "binary_bytes": 22924264,
+        "binary_sha256": "sha256:1709e6e0e00d1efff74e4535a79913cf5472df649df5adcbd4671acb8c124fa4",
+        "build_ns": 668130166,
+        "build_status": 0,
+        "expected": "0\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:2e81273b1436dcee44456047ee291ab58e794dfa3b2e2bd39d42c533f804a6bc",
+        "stderr": "",
+        "stdout": "0\n"
+      },
+      "oracle": 0,
+      "order": [
+        "kodo",
+        "semaprax"
+      ],
+      "semaprax": {
+        "binary_bytes": 33432,
+        "binary_sha256": "sha256:98e69736d876bf73052a2d904953829ef34de37e690e5fa4be9d0762ea4354c4",
+        "build_ns": 464292708,
+        "build_status": 0,
+        "expected": "0\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:9b159041fee700c293b80776d4570108adbb14dcbd7cc9e8274e49bf3885f0a1",
+        "stderr": "",
+        "stdout": "0\n"
+      },
+      "solution_sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2",
+      "task_sha256": "sha256:20362299a9496b565951b8ae93b7b60d2c3d4ffe7b6ac7b74518637050bbbaa6"
+    },
+    {
+      "call": "isqrt(1)",
+      "case": "v010",
+      "fixture_sha256": "sha256:9b159041fee700c293b80776d4570108adbb14dcbd7cc9e8274e49bf3885f0a1",
+      "kodo": {
+        "binary_bytes": 22924264,
+        "binary_sha256": "sha256:ebcda57db418cafb04429687d10fa6f3525ce5303b37387c36620eef71d01171",
+        "build_ns": 724037084,
+        "build_status": 0,
+        "expected": "1\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:183ee9c25b28c19080e37108a5c5db69f28664f57f4d8e63fe1aee81e162efdc",
+        "stderr": "",
+        "stdout": "1\n"
+      },
+      "oracle": 1,
+      "order": [
+        "semaprax",
+        "kodo"
+      ],
+      "semaprax": {
+        "binary_bytes": 34696,
+        "binary_sha256": "sha256:c89cff67807dec69e088176f8829f1b3ad26e9a73a4b04d6f9e151418f433c2d",
+        "build_ns": 479947917,
+        "build_status": 0,
+        "expected": "1\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:e56a129cf6c71cbf1abca545f456e3b1f26767bb52fce424705902714bf8d831",
+        "stderr": "",
+        "stdout": "1\n"
+      },
+      "solution_sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2",
+      "task_sha256": "sha256:20362299a9496b565951b8ae93b7b60d2c3d4ffe7b6ac7b74518637050bbbaa6"
+    },
+    {
+      "call": "isqrt(2)",
+      "case": "v010",
+      "fixture_sha256": "sha256:9b159041fee700c293b80776d4570108adbb14dcbd7cc9e8274e49bf3885f0a1",
+      "kodo": {
+        "binary_bytes": 22924264,
+        "binary_sha256": "sha256:058d697aa8426b02e539b3c80858f047c9800c01f788722565642bf08ae52c74",
+        "build_ns": 772204500,
+        "build_status": 0,
+        "expected": "1\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:715ad5774f0b44b26493360344e14ffc02d3fecb85d18be663b765a8dd68c1f4",
+        "stderr": "",
+        "stdout": "1\n"
+      },
+      "oracle": 1,
+      "order": [
+        "kodo",
+        "semaprax"
+      ],
+      "semaprax": {
+        "binary_bytes": 34696,
+        "binary_sha256": "sha256:5a5459b4c1871b633b7adbdf97b8369c1bbbf82a7673be027a18ac924c642aa2",
+        "build_ns": 472849375,
+        "build_status": 0,
+        "expected": "1\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:ee7ba68fc1d7798b6d6fba5132badcc49bd3004239b20e860ed33305285cba32",
+        "stderr": "",
+        "stdout": "1\n"
+      },
+      "solution_sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2",
+      "task_sha256": "sha256:20362299a9496b565951b8ae93b7b60d2c3d4ffe7b6ac7b74518637050bbbaa6"
+    },
+    {
+      "call": "isqrt(9)",
+      "case": "v010",
+      "fixture_sha256": "sha256:9b159041fee700c293b80776d4570108adbb14dcbd7cc9e8274e49bf3885f0a1",
+      "kodo": {
+        "binary_bytes": 22924264,
+        "binary_sha256": "sha256:282eb1bcf0badc7a6f4266ac067322adb5c9b485d311f14cb40d33b1c0f7f867",
+        "build_ns": 702478750,
+        "build_status": 0,
+        "expected": "3\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:22e21cb55743854ea4bfac559c225456282c8c47fba2870be6570703be23da23",
+        "stderr": "",
+        "stdout": "3\n"
+      },
+      "oracle": 3,
+      "order": [
+        "semaprax",
+        "kodo"
+      ],
+      "semaprax": {
+        "binary_bytes": 34696,
+        "binary_sha256": "sha256:9edf8406c9033e92e5280de7f233557708e7795bdda0d13b1166ed72a2e8233d",
+        "build_ns": 476332000,
+        "build_status": 0,
+        "expected": "3\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:3c703b00e57cca0fe3886dd62c55e387f62e6a534031d65185085a63c58983ce",
+        "stderr": "",
+        "stdout": "3\n"
+      },
+      "solution_sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2",
+      "task_sha256": "sha256:20362299a9496b565951b8ae93b7b60d2c3d4ffe7b6ac7b74518637050bbbaa6"
+    },
+    {
+      "call": "isqrt(15)",
+      "case": "v010",
+      "fixture_sha256": "sha256:9b159041fee700c293b80776d4570108adbb14dcbd7cc9e8274e49bf3885f0a1",
+      "kodo": {
+        "binary_bytes": 22924264,
+        "binary_sha256": "sha256:be6313cb69eabeaebac980d80a8c37784bdab857c1bb5a515c3e126108158613",
+        "build_ns": 747171917,
+        "build_status": 0,
+        "expected": "3\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:beec7c86118bcd2b2771e8c1b523f266bc5980358d9dcfc84c3e5f3754e3aac0",
+        "stderr": "",
+        "stdout": "3\n"
+      },
+      "oracle": 3,
+      "order": [
+        "kodo",
+        "semaprax"
+      ],
+      "semaprax": {
+        "binary_bytes": 34696,
+        "binary_sha256": "sha256:835af2f731eb3937f1f647fe6715e255f941387467cfb92f188bff1f8c29732f",
+        "build_ns": 472857583,
+        "build_status": 0,
+        "expected": "3\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:5ce332c0bf13db93bbf82c60ce0d8f9f3226b3ffdd66788ab08a51238b4b10dc",
+        "stderr": "",
+        "stdout": "3\n"
+      },
+      "solution_sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2",
+      "task_sha256": "sha256:20362299a9496b565951b8ae93b7b60d2c3d4ffe7b6ac7b74518637050bbbaa6"
+    },
+    {
+      "call": "isqrt(24)",
+      "case": "v010",
+      "fixture_sha256": "sha256:9b159041fee700c293b80776d4570108adbb14dcbd7cc9e8274e49bf3885f0a1",
+      "kodo": {
+        "binary_bytes": 22924264,
+        "binary_sha256": "sha256:9ab3ed793cf763a69485cdc569eb706159f58d2811eba17e134341f9714cff46",
+        "build_ns": 701421208,
+        "build_status": 0,
+        "expected": "4\n",
+        "outcome": "mismatch",
+        "run_status": 0,
+        "source_sha256": "sha256:ed5d511a7593070b6ee3914fc7be968a14413b5ac31d3a23d54c2416648ace5c",
+        "stderr": "",
+        "stdout": "5\n"
+      },
+      "oracle": 4,
+      "order": [
+        "semaprax",
+        "kodo"
+      ],
+      "semaprax": {
+        "binary_bytes": 34696,
+        "binary_sha256": "sha256:6de943839fa90d44f37b02fe589f5a7f51bbe7ee5c84149659102f15610d1ba3",
+        "build_ns": 481560875,
+        "build_status": 0,
+        "expected": "4\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:6943696adab273dcba35c8d41de338de40d5a3959b51aeab34f8378bef7b4171",
+        "stderr": "",
+        "stdout": "4\n"
+      },
+      "solution_sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2",
+      "task_sha256": "sha256:20362299a9496b565951b8ae93b7b60d2c3d4ffe7b6ac7b74518637050bbbaa6"
+    },
+    {
+      "call": "isqrt(25)",
+      "case": "v010",
+      "fixture_sha256": "sha256:9b159041fee700c293b80776d4570108adbb14dcbd7cc9e8274e49bf3885f0a1",
+      "kodo": {
+        "binary_bytes": 22924264,
+        "binary_sha256": "sha256:0b5cf8ab954f573fdff2b546bfb0300d5bfd6ba9ba721e04ec97851ccf667a3e",
+        "build_ns": 732262459,
+        "build_status": 0,
+        "expected": "5\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:e74f861c2c652b32355ce7ca2d032a1e6d128d0715e9141073098607d936f57a",
+        "stderr": "",
+        "stdout": "5\n"
+      },
+      "oracle": 5,
+      "order": [
+        "kodo",
+        "semaprax"
+      ],
+      "semaprax": {
+        "binary_bytes": 34696,
+        "binary_sha256": "sha256:d80b7b96f01c9d64aa1055cdbf95d6053fbde43d05a75b7829fb07f982328108",
+        "build_ns": 470366375,
+        "build_status": 0,
+        "expected": "5\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:8ee8c57da5f29b095aeb0f1751a5027f6dff631892e431602a6ad71138e328b2",
+        "stderr": "",
+        "stdout": "5\n"
+      },
+      "solution_sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2",
+      "task_sha256": "sha256:20362299a9496b565951b8ae93b7b60d2c3d4ffe7b6ac7b74518637050bbbaa6"
+    },
+    {
+      "call": "isqrt(26)",
+      "case": "v010",
+      "fixture_sha256": "sha256:9b159041fee700c293b80776d4570108adbb14dcbd7cc9e8274e49bf3885f0a1",
+      "kodo": {
+        "binary_bytes": 22924264,
+        "binary_sha256": "sha256:3ada42cea7579a0f4701396deffff27ad15a171ad305efe0dfb181e952c79cba",
+        "build_ns": 706607583,
+        "build_status": 0,
+        "expected": "5\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:fa2bc4c2d20d3204012e276a9814b4cd053e9ec2f5d33a99c45a7c7a4287abcc",
+        "stderr": "",
+        "stdout": "5\n"
+      },
+      "oracle": 5,
+      "order": [
+        "semaprax",
+        "kodo"
+      ],
+      "semaprax": {
+        "binary_bytes": 34696,
+        "binary_sha256": "sha256:0a1c9cb08b642115a614d044a98808947867b68a4ae81b1f35077637e080e427",
+        "build_ns": 486295750,
+        "build_status": 0,
+        "expected": "5\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:1d4ccb617ee505570a750f23011ed3c5dc29f3d02940fceb5769e51b52127c3e",
+        "stderr": "",
+        "stdout": "5\n"
+      },
+      "solution_sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2",
+      "task_sha256": "sha256:20362299a9496b565951b8ae93b7b60d2c3d4ffe7b6ac7b74518637050bbbaa6"
+    },
+    {
+      "call": "isqrt(144)",
+      "case": "v010",
+      "fixture_sha256": "sha256:9b159041fee700c293b80776d4570108adbb14dcbd7cc9e8274e49bf3885f0a1",
+      "kodo": {
+        "binary_bytes": 22924264,
+        "binary_sha256": "sha256:2bd5019542d4f3eed0caef29eeecaf2b2ef3cd7ada1b0111053281e09a6c1f48",
+        "build_ns": 730888958,
+        "build_status": 0,
+        "expected": "12\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:3a039e53772701400518e6d42d01bdc18283c7b5db62d6ae88c6e1aaaf7cf979",
+        "stderr": "",
+        "stdout": "12\n"
+      },
+      "oracle": 12,
+      "order": [
+        "kodo",
+        "semaprax"
+      ],
+      "semaprax": {
+        "binary_bytes": 34696,
+        "binary_sha256": "sha256:3cbd363e8313ee7369a4890622fdf73292cff82d695e9891e9e99a6e796c3d71",
+        "build_ns": 469951083,
+        "build_status": 0,
+        "expected": "12\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:1e225f83fe4741d760c699a237d07596186255473b5167022f9c5a6e18df52a8",
+        "stderr": "",
+        "stdout": "12\n"
+      },
+      "solution_sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2",
+      "task_sha256": "sha256:20362299a9496b565951b8ae93b7b60d2c3d4ffe7b6ac7b74518637050bbbaa6"
+    },
+    {
+      "call": "isqrt(999999)",
+      "case": "v010",
+      "fixture_sha256": "sha256:9b159041fee700c293b80776d4570108adbb14dcbd7cc9e8274e49bf3885f0a1",
+      "kodo": {
+        "binary_bytes": 22924264,
+        "binary_sha256": "sha256:6a453cf42c0321c1f05aabc3d6cd96c007912d113738601af383eb1c25bf6e38",
+        "build_ns": 700493375,
+        "build_status": 0,
+        "expected": "999\n",
+        "outcome": "mismatch",
+        "run_status": 0,
+        "source_sha256": "sha256:28e33520234c7eea52e711a21dabf452e594d706b6c102a05d4fede4392d719a",
+        "stderr": "",
+        "stdout": "1033\n"
+      },
+      "oracle": 999,
+      "order": [
+        "semaprax",
+        "kodo"
+      ],
+      "semaprax": {
+        "binary_bytes": 34696,
+        "binary_sha256": "sha256:a6b3f14bc60764503b1a73b84cdae864e56ae4e439e176935e94f7cebc1e7cdc",
+        "build_ns": 480315750,
+        "build_status": 0,
+        "expected": "999\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:d58d3e79301397fa00fce916c835d52dac90e608cd97b9dac772f7031b08dfc5",
+        "stderr": "",
+        "stdout": "999\n"
+      },
+      "solution_sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2",
+      "task_sha256": "sha256:20362299a9496b565951b8ae93b7b60d2c3d4ffe7b6ac7b74518637050bbbaa6"
+    },
+    {
+      "call": "isqrt(1000000)",
+      "case": "v010",
+      "fixture_sha256": "sha256:9b159041fee700c293b80776d4570108adbb14dcbd7cc9e8274e49bf3885f0a1",
+      "kodo": {
+        "binary_bytes": 22924264,
+        "binary_sha256": "sha256:ecfa88d70841d290f0a9b4ff2ae8d84544d7bbde93e6016596d507e9fe9db851",
+        "build_ns": 741568875,
+        "build_status": 0,
+        "expected": "1000\n",
+        "outcome": "mismatch",
+        "run_status": 0,
+        "source_sha256": "sha256:cc54325e5f5f49f00ed653d9d5c3199b578cd98927f7c5eded3c5ad23a2fc9e4",
+        "stderr": "",
+        "stdout": "1033\n"
+      },
+      "oracle": 1000,
+      "order": [
+        "kodo",
+        "semaprax"
+      ],
+      "semaprax": {
+        "binary_bytes": 34696,
+        "binary_sha256": "sha256:5a5b47e51eabfbe06d5a94ed704831069ad33989aab9087c836616f1eb5eae15",
+        "build_ns": 466817792,
+        "build_status": 0,
+        "expected": "1000\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:eec717ea62b1298e80676de513c250646fc69dffb7667a767aad156c9165bb64",
+        "stderr": "",
+        "stdout": "1000\n"
+      },
+      "solution_sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2",
+      "task_sha256": "sha256:20362299a9496b565951b8ae93b7b60d2c3d4ffe7b6ac7b74518637050bbbaa6"
+    },
+    {
+      "call": "isqrt(1000001)",
+      "case": "v010",
+      "fixture_sha256": "sha256:9b159041fee700c293b80776d4570108adbb14dcbd7cc9e8274e49bf3885f0a1",
+      "kodo": {
+        "binary_bytes": 22924264,
+        "binary_sha256": "sha256:33f1cc86c38b092a08f71cc374ace843822fef0a89ddd204f8f40b6134e088fc",
+        "build_ns": 693136583,
+        "build_status": 0,
+        "expected": "1000\n",
+        "outcome": "mismatch",
+        "run_status": 0,
+        "source_sha256": "sha256:e1cccdc774bb3d4c6fea201deae3878d27cb576911d257e43ee3b27eeb09146c",
+        "stderr": "",
+        "stdout": "1033\n"
+      },
+      "oracle": 1000,
+      "order": [
+        "semaprax",
+        "kodo"
+      ],
+      "semaprax": {
+        "binary_bytes": 34696,
+        "binary_sha256": "sha256:55154e2f8e2e12492ee39aa97e91e3c813fd7b518b10b2f81ff9dd14d6bdf867",
+        "build_ns": 475265458,
+        "build_status": 0,
+        "expected": "1000\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:d8de545e3ee5ad834c92aaa4a060092070f0f1a7efaa842961fc9187b7803d80",
+        "stderr": "",
+        "stdout": "1000\n"
+      },
+      "solution_sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2",
+      "task_sha256": "sha256:20362299a9496b565951b8ae93b7b60d2c3d4ffe7b6ac7b74518637050bbbaa6"
+    },
+    {
+      "call": "isqrt(9223372036854775807)",
+      "case": "v010",
+      "fixture_sha256": "sha256:9b159041fee700c293b80776d4570108adbb14dcbd7cc9e8274e49bf3885f0a1",
+      "kodo": {
+        "binary_bytes": 22924264,
+        "binary_sha256": "sha256:b86a2ca2f644e62063565852cea3d1fbdb49392835b2ceb6ff73bc5cad66c7d9",
+        "build_ns": 698042334,
+        "build_status": 0,
+        "expected": "3037000499\n",
+        "outcome": "mismatch",
+        "run_status": 0,
+        "source_sha256": "sha256:7e052fe3d2dc2b835d7c4990a8d8f6badd3d2b67d914e0ec2f83cbb51cadc4a2",
+        "stderr": "",
+        "stdout": "4503599627371177\n"
+      },
+      "oracle": 3037000499,
+      "order": [
+        "kodo",
+        "semaprax"
+      ],
+      "semaprax": {
+        "binary_bytes": 34696,
+        "binary_sha256": "sha256:669994060f0aeaf1afc855173e80ec34b5387ab9a745f14324f1db19907767f6",
+        "build_ns": 467094666,
+        "build_status": 0,
+        "expected": "3037000499\n",
+        "outcome": "matched",
+        "run_status": 0,
+        "source_sha256": "sha256:be94ef0697bee08195e47a35e1ff302dc532bfcd0d122f4a726a5b8b5642208e",
+        "stderr": "",
+        "stdout": "3037000499\n"
+      },
+      "solution_sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2",
+      "task_sha256": "sha256:20362299a9496b565951b8ae93b7b60d2c3d4ffe7b6ac7b74518637050bbbaa6"
+    }
+  ],
+  "host": {
+    "machine": "arm64",
+    "release": "25.5.0",
+    "system": "Darwin"
+  },
+  "kodo_commit": "a39961b478b0b7999ef19307e6844f2fc1f9c81a",
+  "schema": "semaprax.kodo-native-floor.v1",
+  "tools": {
+    "kodo_runtime": "sha256:889aac0cf9a9949e8073524b61820799216c0ac43a604c89d0a8ef9f7baaeff6",
+    "kodoc": "sha256:84aec7773f740908b903bdb26fea6131569d09ebc721d16cce85f6dbe4f0ea4b",
+    "semaprax": "sha256:5ed34659c99c73b50e72635e94743867ba6cf193d4c6cdff1ffbab54d30422c5",
+    "z3": "sha256:80b90ad4090016b67ada7d64039ea0b76b8f5a6f2747ea0ca96f9a6709841b58"
+  }
+}

@@ -300,3 +300,10 @@ footer fields with diagnostic fields or identify both a source path and a
 Project name. Diagnostics after a verified footer also fail the check. The
 controller retains the previous diagnostic ledger on these failures. Ordinary
 warnings before the footer and error-only streams retain their existing behavior.
+
+Hot reload acknowledgements use the editor's bounded strict JSON parser,
+including duplicate-member detection in nested objects. Each response event
+must belong to the pending operation. An uncertainty flag, failed or stopped
+watch state, or terminal event ends the session before a later frame can update
+the active revision. Contradictory activation fields are rejected, leaving the
+last observed revision in place while the state is reported as unknown.

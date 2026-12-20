@@ -126,3 +126,86 @@ test('a failure after a dispatched activation stays non-replayable under framing
   const { reload, child, terminal } = started(1); child.stdout.emit('data', Buffer.from(JSON.stringify(row(1, 'started')) + '\n')); const writes = child.writes.length; reload.request('activate'); child.stdout.emit('data', Buffer.alloc(9000, 0x61));
   assert.equal(terminal.length, 1); assert.equal(reload.detail().event, 'unknown'); assert.equal(child.writes.length, writes + 1); assert.throws(() => reload.request('status'), /not started/);
 });
+
+test('closed event vocabulary rejects mismatched and unknown acknowledgements', () => {
+  for (const [op, event] of [['start','activated'], ['status','activated'], ['plan','invoked'], ['activate','candidate_admitted'], ['invoke','activated'], ['stop','started'], ['status','invented']]) {
+    let child; const reload = new HotReload(() => (child = new Child()), '/tool/semaprax', '/project/semaprax.toml');
+    reload.start();
+    const id = op === 'start' ? 1 : (child.send(row(1,'started')), reload.request(op));
+    child.send(row(id,event));
+    assert.equal(reload.detail().event, 'unknown', `${op}/${event}`);
+    assert.equal(child.killed, true);
+  }
+});
+
+test('duplicate and escaped duplicate members in nested acknowledgements are terminal', () => {
+  for (const json of [
+    '{"schema":"semaprax.hot-reload-control.v1","id":1,"event":"started","event":"activated"}',
+    '{"schema":"semaprax.hot-reload-control.v1","id":1,"\\u0069d":1,"event":"started"}',
+    '{"schema":"semaprax.hot-reload-control.v1","id":1,"event":"started","generation":0,"active_project_revision":"sha256:' + 'a'.repeat(64) + '","plan":{"x":1,"x":2}}'
+  ]) {
+    const { reload, child } = started(1);
+    child.stdout.emit('data', Buffer.from(json + '\n'));
+    assert.equal(reload.detail().event, 'unknown');
+    assert.equal(child.killed, true);
+  }
+});
+
+test('terminal signals prevent later success in the same chunk', () => {
+  for (const terminalRow of [
+    { ...row(2,'status'), terminal_uncertainty: true, watch_state: 'failed' },
+    { ...row(2,'status'), terminal_uncertainty: false, watch_state: 'failed' },
+    { ...row(2,'status'), terminal_uncertainty: false, watch_state: 'stopped' }
+  ]) {
+    const { reload, child, terminal } = live();
+    reload.request('status'); reload.request('activate');
+    const later = { ...row(3,'activated'), active_project_revision: 'sha256:' + 'b'.repeat(64), terminal_uncertainty: false, watch_state: 'watching' };
+    child.stdout.emit('data', Buffer.from(JSON.stringify(terminalRow) + '\n' + JSON.stringify(later) + '\n'));
+    assert.equal(reload.detail().event, 'unknown');
+    assert.equal(reload.detail().active, 'sha256:' + 'a'.repeat(64));
+    assert.equal(terminal.length, 1);
+    assert.equal(child.killed, true);
+  }
+});
+
+test('contradictory terminal and activation fields cannot publish the new revision', () => {
+  for (const extra of [{ terminal_uncertainty: true }, { watch_state: 'failed' }, { watch_state: 'stopped' }]) {
+    const { reload, child } = live(); reload.request('activate');
+    child.send({ ...row(2,'activated'), active_project_revision: 'sha256:' + 'b'.repeat(64), ...extra });
+    assert.equal(reload.detail().event, 'unknown');
+    assert.equal(reload.detail().active, 'sha256:' + 'a'.repeat(64));
+  }
+});
+
+test('serial replies cannot overtake prior requests or omit activation certainty', () => {
+  for (const extra of [{ watch_state: 'watching' }, { terminal_uncertainty: false }]) {
+    const { reload, child } = live();
+    child.send({ ...row(reload.request('activate'), 'activated'), ...extra });
+    assert.equal(reload.detail().event, 'unknown');
+  }
+  const { reload, child } = live();
+  reload.request('status');
+  child.send({ ...row(reload.request('activate'), 'activated'), watch_state: 'watching', terminal_uncertainty: false });
+  assert.equal(reload.detail().event, 'unknown');
+});
+
+test('a confirmed activation publishes the admitted revision', () => {
+  const { reload, child } = live();
+  const next = 'sha256:' + 'b'.repeat(64);
+  child.send({ ...row(reload.request('plan'), 'candidate_admitted'), plan: { candidate_project_revision: next } });
+  assert.equal(reload.detail().pending, next);
+  child.send({ ...row(reload.request('activate'), 'activated'), generation: 1,
+    active_project_revision: next, watch_state: 'watching', terminal_uncertainty: false });
+  assert.equal(reload.detail().event, 'activated');
+  assert.equal(reload.detail().active, next);
+  assert.equal(reload.detail().pending, null);
+});
+
+test('activation for another revision cannot replace a known candidate', () => {
+  const { reload, child } = live();
+  child.send({ ...row(reload.request('plan'), 'candidate_admitted'), plan: { candidate_project_revision: 'sha256:' + 'b'.repeat(64) } });
+  child.send({ ...row(reload.request('activate'), 'activated'), generation: 1,
+    active_project_revision: 'sha256:' + 'c'.repeat(64), watch_state: 'watching', terminal_uncertainty: false });
+  assert.equal(reload.detail().event, 'unknown');
+  assert.equal(reload.detail().active, 'sha256:' + 'a'.repeat(64));
+});

@@ -1,6 +1,9 @@
 'use strict';
 const { EventEmitter } = require('node:events');
 const path = require('node:path');
+const { parse: parseStrictJson } = require('./protocol');
+const EVENTS = { start: new Set(['started', 'rejected']), status: new Set(['status', 'rejected']), plan: new Set(['candidate_admitted', 'candidate_rejected', 'unchanged', 'waiting_safe_point', 'stopped', 'rejected']), activate: new Set(['activated', 'activation_rejected', 'terminal_uncertainty', 'rejected']), invoke: new Set(['invoked', 'runtime_terminal_failure', 'rejected']), stop: new Set(['stopped', 'rejected']) };
+const WATCH_STATES = new Set(['watching', 'stopped', 'failed']);
 const MAX_FRAME = 8192, MAX_HISTORY = 32, MAX_PENDING = 64, STOP_GRACE_MS = 1000;
 class HotReload extends EventEmitter {
   constructor(spawn, compiler, manifest) { super(); if (!path.isAbsolute(compiler) || !path.isAbsolute(manifest)) throw new Error('Hot reload requires absolute machine paths'); this.spawn = spawn; this.compiler = compiler; this.manifest = manifest; this.child = null; this.id = 0; this.epoch = 0; this.chunks = []; this.frameBytes = 0; this.closed = true; this.terminal = false; this.stopping = false; this.pending = new Map(); this.stopTimer = null; this.state = { lane:'interpreter', active:null, pending:null, dirty:false, sourceChanged:false, event:'stopped', detail:'Not started', history:[] }; }
@@ -45,7 +48,40 @@ class HotReload extends EventEmitter {
     }
   }
   #frame(epoch, line) {
-    try { const value = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(line)), request=this.pending.get(value?.id), rejected=value?.event==='rejected', terminalStop=value?.event==='stopped' && request?.op==='stop', status=!rejected && !terminalStop, candidate=value?.plan?.candidate_project_revision, migration=rejected && /source-Agent.*migration/i.test(String(value?.message || '')); if (!value || value.schema !== 'semaprax.hot-reload-control.v1' || !Number.isSafeInteger(value.id) || typeof value.event !== 'string' || !request || request.epoch !== epoch || (status && (!Number.isSafeInteger(value.generation) || value.generation < 0 || !this.#revision(value.active_project_revision) || (value.terminal_uncertainty !== undefined && typeof value.terminal_uncertainty !== 'boolean'))) || (candidate !== undefined && !this.#revision(candidate))) throw Error(); this.pending.delete(value.id); if(status) this.state.active=value.active_project_revision; this.state.pending=candidate||null; this.state.event=migration?'migration_required':value.event; this.state.detail=value.event==='candidate_rejected'?'Candidate rejected; previous active code remains available':value.event==='candidate_admitted'?'Checked candidate pending explicit activation':value.event==='waiting_safe_point'?'Waiting for a safe activation boundary':value.event==='activated'?'Active new checked code':value.event==='terminal_uncertainty'?'Activation state is unknown':migration?'Source-Agent migration required; editor supports interpreter sessions only':value.event==='rejected'?String(value.message || 'Request rejected'):value.event; this.state.history.push({event:this.state.event,active:this.state.active}); if(this.state.history.length>MAX_HISTORY)this.state.history.shift(); if(value.event==='terminal_uncertainty')this.terminal=true; this.emit('status',this.detail()); } catch { this.#terminal(epoch,'malformed, stale, or unsolicited hot reload response'); return false; } return true; }
+    try {
+      const value = parseStrictJson(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(line), MAX_FRAME);
+      if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error();
+      const request = this.pending.get(value.id);
+      if (value.schema !== 'semaprax.hot-reload-control.v1' || !Number.isSafeInteger(value.id) ||
+          value.id !== this.pending.keys().next().value || !request || request.epoch !== epoch || !EVENTS[request.op]?.has(value.event)) throw Error();
+      const rejected = value.event === 'rejected';
+      const terminalStop = value.event === 'stopped' && request.op === 'stop';
+      const status = !rejected && !terminalStop;
+      if (value.terminal_uncertainty !== undefined && typeof value.terminal_uncertainty !== 'boolean') throw Error();
+      if (value.watch_state !== undefined && !WATCH_STATES.has(value.watch_state)) throw Error();
+      if (value.event === 'terminal_uncertainty' && value.terminal_uncertainty === false) throw Error();
+      if (value.event === 'activated' && (value.terminal_uncertainty !== false || value.watch_state !== 'watching' ||
+          (this.state.pending && this.state.pending !== value.active_project_revision))) throw Error();
+      if (status && (!Number.isSafeInteger(value.generation) || value.generation < 0 || !this.#revision(value.active_project_revision))) throw Error();
+      const candidate = value.plan?.candidate_project_revision;
+      if (candidate !== undefined && !this.#revision(candidate)) throw Error();
+      if (value.terminal_uncertainty === true || value.watch_state === 'failed' || value.watch_state === 'stopped' ||
+          value.event === 'terminal_uncertainty' || value.event === 'runtime_terminal_failure' || (value.event === 'stopped' && request.op === 'plan')) {
+        this.#terminal(epoch, 'Hot reload session ended or reported uncertainty; active state is unknown');
+        return false;
+      }
+      const migration = rejected && /source-Agent.*migration/i.test(String(value.message || ''));
+      this.pending.delete(value.id);
+      if (status) this.state.active = value.active_project_revision;
+      this.state.pending = candidate || null;
+      this.state.event = migration ? 'migration_required' : value.event;
+      this.state.detail = value.event === 'candidate_rejected' ? 'Candidate rejected; previous active code remains available' : value.event === 'candidate_admitted' ? 'Checked candidate pending explicit activation' : value.event === 'waiting_safe_point' ? 'Waiting for a safe activation boundary' : value.event === 'activated' ? 'Active new checked code' : migration ? 'Source-Agent migration required; editor supports interpreter sessions only' : rejected ? String(value.message || 'Request rejected') : value.event;
+      this.state.history.push({ event: this.state.event, active: this.state.active });
+      if (this.state.history.length > MAX_HISTORY) this.state.history.shift();
+      this.emit('status', this.detail());
+    } catch { this.#terminal(epoch, 'malformed, stale, or unsolicited hot reload response'); return false; }
+    return true;
+  }
   #writeFailed(epoch) {
     if (this.closed || this.stopping || epoch !== this.epoch) return;
     const dispatched = [...this.pending.values()].some(row => row.op === 'activate');

@@ -3,7 +3,7 @@
 [Reuse a proved baseline](SESSION.md) for a stream of edit packets or
 [trace proposed effects](FRONTIER.md) back through checked callers.
 The [VS Code command](../../editors/vscode/README.md#preview-an-unsaved-proof-change)
-uses a fresh private proof run for each explicit preview.
+defaults to a fresh run and supports an opt-in private worker. See [incremental checks](INCREMENTAL.md) for the cache rules and [strength review](STRENGTH_PREVIEW.md) for checking ambiguous results even on a compatible edit.
 
 [Preview an edit](PREVIEW.md) to find lost or recovered proofs and changes
 to the declared contract. [Exercise checked inputs](TRIALS.md) in the

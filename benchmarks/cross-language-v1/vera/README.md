@@ -263,3 +263,77 @@ From the repository root, run `node --test --test-concurrency=1` with
 `"$PYTHON" -I -B -m unittest discover -s scripts/graph_review -p test_preview_session.py`.
 Select `test_buffer_preview.py` and `test_effect_frontier.py` separately.
 Export `SPX` and a private `TMPDIR` to enable the live cases.
+
+## Incremental verification and the private worker
+
+[Analysis](../../../docs/VERA-INCREMENTAL-REVIEW.md) ·
+[Incremental capture](incremental-local.json) · [Replay](incremental-replay.json) ·
+[Token costs](incremental-costs.json) · [Worker capture](worker-local.json) ·
+[Worker replay](worker-replay.json) · [Editor comparison](worker-host.json)
+
+Use the pinned Python dependencies, trusted absolute compiler path, offline
+tokenizer cache and private scratch directory described above. Set `TMPDIR`
+to private scratch before starting the process. Use a short private path
+for `SHORT_SCRATCH` on macOS. Run each command separately from the repository
+root. Set `LSP_DIR` to the extra trusted LSP dependency directory, or omit
+that option if those dependencies are installed in the environment.
+
+```sh
+base=benchmarks/cross-language-v1/vera
+export TMPDIR="$SCRATCH"
+"$PYTHON" -I -B "$base/incremental_trial.py" --compiler "$SPX" --scratch "$SCRATCH" \
+  --lsp-dir "$LSP_DIR" > "$SCRATCH/incremental.json"
+"$PYTHON" -I -B "$base/incremental_trial.py" --compiler "$SPX" --scratch "$SCRATCH" \
+  --lsp-dir "$LSP_DIR" --verify "$SCRATCH/incremental.json" > "$SCRATCH/repeat.json"
+"$PYTHON" -I -B "$base/incremental_costs.py" "$SCRATCH/incremental.json" "$SCRATCH/repeat.json"
+"$PYTHON" -I -B "$base/worker_trial.py" --compiler "$SPX" --scratch "$SCRATCH" > "$SCRATCH/worker.json"
+"$PYTHON" -I -B "$base/worker_trial.py" --compiler "$SPX" --scratch "$SCRATCH" \
+  --verify "$SCRATCH/worker.json" > "$SCRATCH/worker-repeat.json"
+"$PYTHON" -I -B "$base/editor_host.py" --compare-reuse --code "$CODE" \
+  --compiler "$SPX" --python "$PYTHON" --scratch "$SHORT_SCRATCH"
+```
+
+`incremental_trial.py` verifies each edit against an independently initialized
+oracle in each language. Within SEMAPRAX, it compares baseline-only and
+incremental previews using the same body engine and identical artifacts.
+Counters include initialization. Graph calls include interpreter replay
+wrappers. The scoped compiler hash timer measures Python `file_digest` time
+on the selected executable. The measurements include instrumentation cost.
+`incremental_costs.py` counts the two serialized reply shapes after checking
+the captures agree apart from timing. `--verify` on this cost script expects
+an exact cost capture with the same input file digests.
+
+`worker_trial.py` times separate Python processes versus one worker from
+launch through shutdown. It requires the same inner response bytes for
+every edit. Its binary frame lengths and response byte counts measure
+transport. The two trial drivers ignore nanosecond timing fields during
+replay and compare the remaining fields exactly.
+
+The development host comparison runs two disposable VS Code profiles
+sequentially and checks the hashes of the displayed reports, request and
+worker counts, disk state, dirty buffers and scratch cleanup. The focused
+worker test uses `SPX`, `SPX_PYTHON` and `TMPDIR` with
+`node --test --test-concurrency=1 editors/vscode/test/proof-worker.test.js`.
+
+Proof reports bind tool source hashes. To reproduce an older capture with
+its original hashes, use its original revision. The [preceding study](../../../docs/VERA-SESSION-REVIEW.md)
+was recorded at [232bf3b1c](https://github.com/wavect/semaprax/commit/232bf3b1c).
+Do not replace an older capture's tool bindings with those from a new checkout.
+
+### Compare the packed replies
+
+[Packed costs](packed-local.json) cover the five multi-function edits above
+and the earlier seven single-function edits. The trial uses the saved
+captures and pinned tokenizers. It checks every compact reply survives
+[packing and unpacking](../../../scripts/graph_review/PREVIEW.md#pack-a-compact-reply-for-an-agent)
+byte for byte and also reports totals excluding the blank-line case.
+
+```sh
+base=benchmarks/cross-language-v1/vera
+"$PYTHON" -I -B "$base/packed_trial.py" > "$SCRATCH/packed.json"
+"$PYTHON" -I -B "$base/packed_trial.py" --verify "$SCRATCH/packed.json"
+```
+
+This is offline response accounting. Tool definitions, prompts, protocol
+instructions and incoming edits are excluded. The process benchmark uses
+the original compact response envelope. It does not send packed frames.

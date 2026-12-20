@@ -121,10 +121,14 @@ compares reachable edges and operation counts without executing the program.
 These local tools have no workspace write or publication authority.
 
 The explicit [VS Code preview](VSCODE-SAVED-SOURCE-ADAPTER-V1.md#unsaved-proof-preview)
-sends two bounded buffers to a machine-selected local proof driver. The
-extension discards stale results. A separate [session](../scripts/graph_review/SESSION.md)
-can reuse one proved baseline across requests. Explicit receipt replay
-always regenerates both sides. The [effect frontier](../scripts/graph_review/FRONTIER.md)
+sends two bounded buffers to a machine-selected local proof driver. With
+`proofReuse` enabled, `proof-worker.js` can keep a single private
+[session](../scripts/graph_review/SESSION.md) for subsequent edits.
+`prove_body.py` controls [function reuse](../scripts/graph_review/INCREMENTAL.md)
+inside the session. A compiler graph is still required for every edit.
+Explicit receipt replay regenerates both sides. A separate
+[strength preview](../scripts/graph_review/STRENGTH_PREVIEW.md) examines
+the allowed results of every candidate contract. The [effect frontier](../scripts/graph_review/FRONTIER.md)
 walks checked local callers and stops at matching declarations. None of these
 reports can authorize an edit, effect or publication.
 

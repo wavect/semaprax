@@ -1,3 +1,9 @@
+## Incremental proof review (2026-12-20)
+
+- Reuse proved, independent function results across edits in an opt-in [local session](scripts/graph_review/INCREMENTAL.md).
+- Enable `semaprax.proofReuse` in VS Code to retain a private worker for an active standalone file.
+- [Check result uniqueness](scripts/graph_review/STRENGTH_PREVIEW.md) even when the previous and proposed contracts agree. See the [Vera comparison](docs/VERA-INCREMENTAL-REVIEW.md).
+
 ## Editor proof preview and caller analysis (2026-12-20)
 
 - Preview unsaved proof losses separately from contract changes in VS Code.

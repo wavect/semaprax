@@ -57,6 +57,7 @@ Audience: all documentation readers.
 - [Vera I on contract changes and wrong-body trials](VERA-REVIEW.md)
 - [Vera II on static body verification and witness replay](VERA-BODY-REVIEW.md)
 - [Vera III on call boundaries and concrete generic instances](VERA-CALL-REVIEW.md)
+- [Vera VII on incremental verification, reusable workers and weak contracts](VERA-INCREMENTAL-REVIEW.md)
 - [Vera VI on editor previews, session reuse and effect declarations](VERA-SESSION-REVIEW.md)
 - [Vera V on proof changes, generated trials and filesystem effects](VERA-EDIT-REVIEW.md)
 - [Parametric coverage and production countdown validation](PRODUCTION-COUNTDOWN-REVIEW.md)

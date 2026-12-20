@@ -1,5 +1,10 @@
 # Kōdo vericoding comparison
 
+The [eighth review](../../../docs/KODO-EIGHTH-REVIEW.md) covers
+[batched native runs](batched_native/README.md),
+[matched mutation trials](mutation_comparison/README.md) and
+[SEMAPRAX cursor response costs](site_cost/README.md).
+
 The [native replay](NATIVE.md) executes both toolchains. See the [second review](../../../docs/KODO-SECOND-REVIEW.md) for all 20 tasks, [collection fixtures](collections_spx/README.md) for v011–020 and the [source packet](SOURCE-PACKET.md) for exact transport.
 
 See the [third review](../../../docs/KODO-THIRD-REVIEW.md) for

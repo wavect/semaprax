@@ -57,3 +57,18 @@ must contain the pinned Kōdo objects. The Kōdo binary may require the local
 python3 -I -B -m unittest discover -s benchmarks/cross-language-v1/kodo/batched_native -p 'test_bench.py'
 python3 -I -B benchmarks/cross-language-v1/kodo/batched_native/bench.py --compiler "$SPX" --kodo "$KODO" --kodoc "$KODOC" --runtime "$KODO_RUNTIME" --z3-library "$Z3_DYLIB" --scratch "$SSD_SCRATCH" > "$SSD_SCRATCH/local.json"
 ```
+
+## Carrying the quotient
+
+[This follow-up](quotient.spx) reuses the condition's quotient in the
+Newton update. The [separate run](local-quotient.json) includes a no-work
+control and the 250,000-input workload. All six possible orders of the
+three variants occur five times apiece after warmup. The boundary runner
+uses a local Node executable with Core Wasm support. Both token vocabularies
+must be available locally to tiktoken 0.12.0. Use a private `TMPDIR` on the
+same volume.
+
+```sh
+python3 -I -B benchmarks/cross-language-v1/kodo/batched_native/quotient.py \
+  --compiler "$SPX" --node "$NODE" --scratch "$SSD_SCRATCH" > "$SSD_SCRATCH/quotient.json"
+```

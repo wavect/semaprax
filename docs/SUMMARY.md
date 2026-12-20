@@ -46,6 +46,8 @@ Audience: all documentation readers.
 - [Kōdo contract coverage, targeted tests and repeated inputs](KODO-FIFTH-REVIEW.md)
 - [Kōdo native rematch, module audits and regression replay](KODO-SIXTH-REVIEW.md)
 - [Kōdo on 80 native pairs, affected tests and live diagnostics](KODO-SEVENTH-REVIEW.md)
+- [Kōdo on exact call sites, mutation tests and native work per process](KODO-EIGHTH-REVIEW.md)
+- [Checked standalone call sites and rename](EDITOR-CALL-SITES-V1.md)
 - [Short edit replies with retrievable evidence](RATTLE-TWENTY-FIRST-REVIEW.md)
 - [Editing a retained Project without resending it](RATTLE-TWENTIETH-REVIEW.md)
 - [Reducing repeated work in Project refresh](RATTLE-NINETEENTH-REVIEW.md)

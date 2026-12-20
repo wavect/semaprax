@@ -1,3 +1,9 @@
+## Call sites and checked mutation trials (2026-12-20)
+
+- Resolve standalone call sites and preview a rename against the exact editor buffer. VS Code supports definition, references and rename on the [admitted subset](docs/EDITOR-CALL-SITES-V1.md).
+- [Review assertion strength](scripts/graph_review/MUTATION.md) with caller-supplied body changes and replayable interpreter outcomes.
+- [Compare Kōdo and SEMAPRAX](docs/KODO-EIGHTH-REVIEW.md) on matched branch assertions and repeated native calculations. Check response token costs and a square-root example that carries the quotient across the loop.
+
 ## Affected assertions and opt-in editor checks (2026-12-20)
 
 - [Compare both native toolchains](docs/KODO-SEVENTH-REVIEW.md) on 80 matched inputs and check 62 SEMAPRAX boundary cases across three backends.

@@ -5,7 +5,7 @@ publish a filesystem operation. The caller labels selected filesystem read and
 write expression IDs in a revision-bound inventory. A read is not automatically
 classified as secret. Selected writes may have `data` witnesses to a `path`,
 `path_length`, `payload`, or `payload_length` argument. `control_site` means a
-write is nested under a source-dependent `if` branch; `control_value` means an
+write is nested under a source-dependent `if` branch or lazy boolean right operand; `control_value` means an
 argument depends on source-influenced selection or host-operation results.
 Witnesses carry expression and binding-related IDs, not runtime bytes. They are
 static potential dependencies, can include dead branches and do not prove an
@@ -15,14 +15,17 @@ channels, runtime state and host behavior are not modeled.
 
 The deliberately narrow profile accepts one persistent function in an exact
 Filesystem v1 graph (v41), immutable `let` bindings, blocks, literals, unprojected
-places and byte views, equality/inequality, direct `core.bytes.len`, read/write
+places and byte views, equality and ordered comparisons, lazy `&&` and `||`,
+direct `core.bytes.len`, read/write
 operations and structured `if` expressions. Contracts, user function calls,
-loops, mutation, short-circuit boolean operations, projections, opaque forms
+loops, mutation, projections, opaque forms
 and unknown host calls refuse. Host expression IDs and direct calls must match
 compiler-emitted filesystem facts and call inventory. Compiler, graph revision,
 source bytes and exact selection bytes are bound and freshly checked; the
 compiler and stable filesystem are trusted and edit-and-restore races remain.
-Size, depth, work and output bounds refuse instead of truncating.
+For lazy operands, `rhs_true` denotes the right operand of `&&`, and
+`rhs_false` denotes the right operand of `||`. Size, depth, work and output
+bounds refuse instead of truncating.
 
 Obtain a starting selection from the same compiler and source. It enumerates all
 read and write sites in the selected function; it is an inventory, not a

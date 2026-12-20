@@ -149,6 +149,12 @@ def append(value, expression):
     return {key: path + (expression,) for key, path in value.items()}
 
 
+def control_values(value):
+    return merge(
+        *({(source, "control_value"): path} for (source, _), path in value.items())
+    )
+
+
 class Analyzer:
     def __init__(self, selection, facts):
         self.selection = selection
@@ -221,10 +227,22 @@ class Analyzer:
                 )
             return self.expression(node["tail"], local, control, depth + 1)
         if kind == "binary":
-            require(node.get("op") in ("==", "!="), "unsupported binary operation")
+            op = node.get("op")
+            require(
+                op in ("==", "!=", "<", "<=", ">", ">=", "&&", "||"),
+                "unsupported binary operation",
+            )
             left = self.expression(node.get("left"), env, control, depth + 1)
-            right = self.expression(node.get("right"), env, control, depth + 1)
-            return append(merge(left, right), ident)
+            rhs_control = list(control)
+            if op in ("&&", "||"):
+                branch = "rhs_true" if op == "&&" else "rhs_false"
+                rhs_control.extend(
+                    (source, ident, branch, path)
+                    for (source, _), path in sorted(control_values(left).items())
+                )
+            right = self.expression(node.get("right"), env, rhs_control, depth + 1)
+            implicit = control_values(left) if op in ("&&", "||") else {}
+            return append(merge(left, right, implicit), ident)
         if kind == "call":
             require(
                 node.get("callee") == "core.bytes.len"
@@ -241,15 +259,12 @@ class Analyzer:
             branches = []
             for field in ("then", "else"):
                 path_control = list(control)
-                for (source, _), path in sorted(condition.items()):
+                for (source, _), path in sorted(control_values(condition).items()):
                     path_control.append((source, ident, field, path))
                 branches.append(
                     self.expression(node.get(field), dict(env), path_control, depth + 1)
                 )
-            implicit = {
-                (source, "control_value"): path
-                for (source, _), path in condition.items()
-            }
+            implicit = control_values(condition)
             return append(merge(*branches, implicit), ident)
         if kind == "host_command_call":
             op, args = node.get("operation"), node.get("args")
@@ -268,10 +283,7 @@ class Analyzer:
                     if ident in self.selected
                     else {}
                 )
-                via_path = {
-                    (source, "control_value"): path
-                    for (source, _), path in merge(*values).items()
-                }
+                via_path = control_values(merge(*values))
                 return append(merge(selected, via_path), ident)
             for role, value in zip(ROLES, values, strict=True):
                 for (source, kind), path in sorted(value.items()):
@@ -285,10 +297,7 @@ class Analyzer:
                     path + (branch_id, ident),
                     branch,
                 )
-            status = {
-                (source, "control_value"): path
-                for (source, _), path in merge(*values).items()
-            }
+            status = control_values(merge(*values))
             return append(status, ident)
         raise ValueError("unsupported expression: " + kind)
 

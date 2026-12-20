@@ -119,6 +119,9 @@ fn lifecycle_catalogue_and_tools_share_the_retained_authority_free_generation() 
             "workspace__compact_projection",
             "workspace__refresh",
             "workspace__refresh_edits",
+            "workspace__status_brief",
+            "workspace__refresh_edits_brief",
+            "workspace__refresh_receipt",
         ]
     );
     assert_eq!(
@@ -520,4 +523,166 @@ fn refresh_edits_tool_refuses_malformed_ranges_without_changing_status() {
     );
     let status_after = inner(&tool(&mut session, 99, "workspace__status", json!({})));
     assert_eq!(status_before["result"], status_after["result"]);
+}
+
+#[test]
+fn brief_refresh_catalog_and_receipt_recover_full_result() {
+    let fixture = ProjectFixture::calculator();
+    let revision = with_authenticated_project(&fixture.manifest(), |snapshot| {
+        Ok(snapshot.retain_revision())
+    })
+    .unwrap();
+    let mut brief = SemanticWorkspaceMcpSession::open(std::sync::Arc::clone(&revision)).unwrap();
+    let mut ordinary = SemanticWorkspaceMcpSession::open(revision).unwrap();
+    initialize(&mut brief);
+    initialize(&mut ordinary);
+    let catalogue = response(&mut brief, request(json!(300), "tools/list", json!({})));
+    let tools = catalogue["result"]["tools"].as_array().unwrap();
+    let schema =
+        |name: &str| tools.iter().find(|item| item["name"] == name).unwrap()["inputSchema"].clone();
+    assert_eq!(
+        schema("workspace__refresh_edits"),
+        schema("workspace__refresh_edits_brief")
+    );
+    assert_eq!(
+        schema("workspace__status_brief")["additionalProperties"],
+        false
+    );
+    assert_eq!(
+        schema("workspace__refresh_receipt")["required"],
+        json!(["expected_workspace_revision", "receipt_digest"])
+    );
+    let before = brief
+        .service()
+        .active_generation()
+        .workspace_revision()
+        .to_owned();
+    let initial_reply = tool(&mut brief, 301, "workspace__status_brief", json!({}));
+    assert_eq!(initial_reply["result"]["isError"], false, "{initial_reply}");
+    assert_eq!(
+        inner(&initial_reply)["result"],
+        json!({
+            "schema":"semaprax.workspace-status-brief.v1", "authority":false,
+            "opened":true, "workspace_revision":before, "last_receipt_digest":null
+        })
+    );
+    let missing = tool(
+        &mut brief,
+        302,
+        "workspace__refresh_receipt",
+        json!({"expected_workspace_revision":before,"receipt_digest":format!("sha256:{}", "a".repeat(64))}),
+    );
+    assert_eq!(missing["result"]["isError"], true);
+    assert_eq!(
+        inner(&missing)["error"]["data"]["diagnostics"][0]["code"],
+        "SPX-G548"
+    );
+    let noop = json!({"expected_workspace_revision":before,"edits":[{"path":"src/app.spx","start":0,"end":0,"text":""}]});
+    let no_change = tool(
+        &mut brief,
+        303,
+        "workspace__refresh_edits_brief",
+        noop.clone(),
+    );
+    assert_eq!(no_change["result"]["isError"], false, "{no_change}");
+    let no_change = inner(&no_change)["result"].clone();
+    assert_eq!(no_change["schema"], "semaprax.workspace-refresh-brief.v1");
+    assert_eq!(no_change["authority"], false);
+    assert_eq!(no_change["workspace_revision"], before);
+    assert_eq!(no_change["generation_reused"], true);
+    assert!(no_change["receipt_digest"]
+        .as_str()
+        .unwrap()
+        .starts_with("sha256:"));
+    let ordinary_noop = tool(&mut ordinary, 304, "workspace__refresh_edits", noop);
+    assert_eq!(ordinary_noop["result"]["isError"], false, "{ordinary_noop}");
+    let recovered_noop = tool(
+        &mut brief,
+        305,
+        "workspace__refresh_receipt",
+        json!({"expected_workspace_revision":before,"receipt_digest":no_change["receipt_digest"]}),
+    );
+    assert_eq!(
+        recovered_noop["result"]["isError"], false,
+        "{recovered_noop}"
+    );
+    assert_eq!(
+        inner(&recovered_noop)["result"],
+        inner(&ordinary_noop)["result"]
+    );
+    let (_, sources) = manifest_and_sources(&fixture);
+    let app = sources
+        .iter()
+        .find(|source| source.path() == "src/app.spx")
+        .unwrap()
+        .source();
+    let at = app.find("multiply(6, 7)").unwrap() + "multiply(6, ".len();
+    let edit = json!({"expected_workspace_revision":before,"edits":[{"path":"src/app.spx","start":at,"end":at+1,"text":"8"}]});
+    let concise = tool(
+        &mut brief,
+        306,
+        "workspace__refresh_edits_brief",
+        edit.clone(),
+    );
+    assert_eq!(concise["result"]["isError"], false, "{concise}");
+    let concise = inner(&concise)["result"].clone();
+    assert_eq!(concise["schema"], "semaprax.workspace-refresh-brief.v1");
+    assert_eq!(concise["authority"], false);
+    assert_eq!(concise["generation_reused"], false);
+    let after = concise["workspace_revision"].as_str().unwrap();
+    assert_ne!(after, before);
+    let full = tool(&mut ordinary, 307, "workspace__refresh_edits", edit);
+    assert_eq!(full["result"]["isError"], false, "{full}");
+    let receipt = tool(
+        &mut brief,
+        308,
+        "workspace__refresh_receipt",
+        json!({"expected_workspace_revision":after,"receipt_digest":concise["receipt_digest"]}),
+    );
+    assert_eq!(receipt["result"]["isError"], false, "{receipt}");
+    assert_eq!(inner(&receipt)["result"], inner(&full)["result"]);
+    let status = inner(&tool(&mut brief, 309, "workspace__status_brief", json!({})));
+    assert_eq!(status["result"]["workspace_revision"], after);
+    assert_eq!(
+        status["result"]["last_receipt_digest"],
+        concise["receipt_digest"]
+    );
+    for (id, selector, expected) in [
+        (
+            310,
+            json!({"expected_workspace_revision":before,"receipt_digest":concise["receipt_digest"]}),
+            "SPX-G530",
+        ),
+        (
+            311,
+            json!({"expected_workspace_revision":after,"receipt_digest":"bad"}),
+            "SPX-G548",
+        ),
+        (
+            312,
+            json!({"expected_workspace_revision":after,"receipt_digest":format!("sha256:{}", "f".repeat(64))}),
+            "SPX-G548",
+        ),
+        (
+            313,
+            json!({"expected_workspace_revision":after,"receipt_digest":no_change["receipt_digest"]}),
+            "SPX-G548",
+        ),
+        (
+            314,
+            json!({"expected_workspace_revision":after}),
+            "SPX-G548",
+        ),
+    ] {
+        let failed = tool(&mut brief, id, "workspace__refresh_receipt", selector);
+        assert_eq!(failed["result"]["isError"], true, "{failed}");
+        assert_eq!(
+            inner(&failed)["error"]["data"]["diagnostics"][0]["code"],
+            expected
+        );
+        assert_eq!(
+            brief.service().active_generation().workspace_revision(),
+            after
+        );
+    }
 }

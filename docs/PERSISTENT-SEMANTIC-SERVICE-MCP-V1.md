@@ -79,6 +79,9 @@ authority-free instructions.
 | `workspace__compact_projection` | `workspace/compact-projection` | `{expected_workspace_revision: string, profile: closed compact-v1 profile, encoding: text or binary or model-text, source_path?: retained source label, root?: string, candidate_capsule?: canonical bytes, agent_id?: string}` |
 | `workspace__refresh` | `workspace/refresh` | `{expected_workspace_revision: string, manifest: string, sources: [{path: string, source: string}]}` |
 | `workspace__refresh_edits` | `workspace/refresh-edits` | `{expected_workspace_revision: string, edits: [{path: string, start: integer, end: integer, text: string}, ...]}` |
+| `workspace__status_brief` | `workspace/status-brief` | `{}` |
+| `workspace__refresh_edits_brief` | `workspace/refresh-edits-brief` | Same closed arguments and bounds as `workspace__refresh_edits` |
+| `workspace__refresh_receipt` | `workspace/refresh-receipt` | `{expected_workspace_revision: string, receipt_digest: string}` |
 
 Each input schema is closed. The query and transaction strings retain their
 existing exact-canonical-JSON requirements. Refresh retains canonical manifest,
@@ -118,6 +121,23 @@ params = {
 Use the [transport rules](PERSISTENT-SEMANTIC-SERVICE-TRANSPORT-V1.md#refresh-from-byte-edits)
 for failure ordering and bounds. After success, use the revision inside
 the returned inner service result for the next edit.
+
+The brief status result uses `semaprax.workspace-status-brief.v1` and
+contains `authority`, `opened`, `workspace_revision` and
+`last_receipt_digest`. The latter is null before a successful refresh. A
+brief edit response uses `semaprax.workspace-refresh-brief.v1` and contains
+`authority`, `workspace_revision`, `receipt_digest` and
+`generation_reused`. Both results are authority-free.
+
+If a response is lost, query brief status and use its current revision and
+last receipt digest with `workspace__refresh_receipt` to recover the full
+latest successful refresh result. A receipt is descriptive, grants no write
+authority and cannot recover an older result after a newer refresh. Missing selectors and mismatched receipt digests fail with `SPX-G548`.
+A malformed workspace revision fails with `SPX-G528` and a stale one
+with `SPX-G530`. The receipt lookup is read-only. Even a successful
+no-op may replace the latest digest. Fetch evidence before the next
+refresh. See the [recovery rules](PERSISTENT-SEMANTIC-SERVICE-TRANSPORT-V1.md#brief-replies-and-receipt-recovery)
+for session lifetime and ambiguous retries.
 
 Compact projection forwards unchanged through the same inner service
 dispatcher. It binds the supplied workspace revision before projection work.

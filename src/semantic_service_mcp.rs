@@ -378,21 +378,40 @@ fn tools() -> Vec<Value> {
         tool(
             "workspace__refresh_edits",
             "Refresh retained sources using original-byte UTF-8 edits bound to the active workspace revision.",
-            json!({
-                "type":"object",
-                "properties":{
-                    "expected_workspace_revision":{"type":"string"},
-                    "edits":{"type":"array","minItems":1,"maxItems":crate::semantic_service_transport::MAX_EDITS,"items":{
-                        "type":"object",
-                        "properties":{"path":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":crate::project::MAX_TOTAL_SOURCE_BYTES},"end":{"type":"integer","minimum":0,"maximum":crate::project::MAX_TOTAL_SOURCE_BYTES},"text":{"type":"string"}},
-                        "required":["path","start","end","text"],"additionalProperties":false
-                    }}
-                },
-                "required":["expected_workspace_revision","edits"],
-                "additionalProperties":false
-            }),
+            refresh_edits_schema(),
+        ),
+        tool(
+            "workspace__status_brief",
+            "Read the active revision and latest refresh receipt digest without returning a full snapshot.",
+            json!({"type":"object","properties":{},"required":[],"additionalProperties":false}),
+        ),
+        tool(
+            "workspace__refresh_edits_brief",
+            "Apply retained-source edits and return the new revision, reuse flag and receipt digest.",
+            refresh_edits_schema(),
+        ),
+        tool(
+            "workspace__refresh_receipt",
+            "Recover the full latest refresh result by its exact revision and receipt digest.",
+            json!({"type":"object","properties":{"expected_workspace_revision":{"type":"string"},"receipt_digest":{"type":"string"}},"required":["expected_workspace_revision","receipt_digest"],"additionalProperties":false}),
         ),
     ]
+}
+
+fn refresh_edits_schema() -> Value {
+    json!({
+        "type":"object",
+        "properties":{
+            "expected_workspace_revision":{"type":"string"},
+            "edits":{"type":"array","minItems":1,"maxItems":crate::semantic_service_transport::MAX_EDITS,"items":{
+                "type":"object",
+                "properties":{"path":{"type":"string"},"start":{"type":"integer","minimum":0,"maximum":crate::project::MAX_TOTAL_SOURCE_BYTES},"end":{"type":"integer","minimum":0,"maximum":crate::project::MAX_TOTAL_SOURCE_BYTES},"text":{"type":"string"}},
+                "required":["path","start","end","text"],"additionalProperties":false
+            }}
+        },
+        "required":["expected_workspace_revision","edits"],
+        "additionalProperties":false
+    })
 }
 
 fn tool(name: &str, description: &str, input_schema: Value) -> Value {
@@ -438,6 +457,9 @@ fn tool_method(name: &str) -> Option<&'static str> {
         "workspace__compact_projection" => Some("workspace/compact-projection"),
         "workspace__refresh" => Some("workspace/refresh"),
         "workspace__refresh_edits" => Some("workspace/refresh-edits"),
+        "workspace__status_brief" => Some("workspace/status-brief"),
+        "workspace__refresh_edits_brief" => Some("workspace/refresh-edits-brief"),
+        "workspace__refresh_receipt" => Some("workspace/refresh-receipt"),
         _ => None,
     }
 }

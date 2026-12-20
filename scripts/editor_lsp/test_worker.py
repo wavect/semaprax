@@ -61,6 +61,28 @@ class WorkerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 w.check(b"good")
 
+    def test_empty_prewarm_and_wrong_aggregate_exit(self):
+        w = Worker(self.compiler, self.root)
+        w.start()
+        w.close()
+        self.assertIsNone(w.proc)
+        self.compiler.write_text(FAKE.replace("sys.exit(status)", "sys.exit(1-status)"))
+        w = Worker(self.compiler, self.root)
+        self.assertEqual(w.check(b"good"), [])
+        with self.assertRaises(ValueError):
+            w.close()
+        self.assertIsNone(w.proc)
+
+    def test_input_and_output_rollover_before_next_frame(self):
+        w = Worker(self.compiler, self.root)
+        w.check(b"good")
+        w.sent = worker.SESSION_INPUT - 1
+        self.assertEqual(w.check(b"good"), [])
+        w.received = worker.SESSION_OUTPUT - worker.REPLY_LIMIT + 1
+        self.assertEqual(w.check(b"good"), [])
+        w.close()
+        self.assertEqual((self.root / "starts").read_text(), "xxx")
+
     def test_timeout_reaps(self):
         old = worker.TIMEOUT
         worker.TIMEOUT = 0.1

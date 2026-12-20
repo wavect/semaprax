@@ -1,7 +1,5 @@
 """Bounded persistent adapter for standalone compiler diagnostics."""
 
-import hashlib
-import json
 import os
 from pathlib import Path
 import selectors
@@ -26,6 +24,9 @@ def _unique(pairs):
 
 
 def _diagnostics(frame, request, source):
+    import hashlib
+    import json
+
     def fail():
         raise ValueError("invalid compiler verdict")
 
@@ -109,7 +110,10 @@ class Worker:
         self.closed = False
         self.frames = self.sent = self.received = self.status = 0
 
-    def _start(self):
+    def start(self):
+        if self.closed or self.proc is not None:
+            raise ValueError("worker already used")
+
         env = {
             "PATH": os.defpath,
             "HOME": str(self.scratch),
@@ -172,6 +176,8 @@ class Worker:
                             return bytes(reply)
 
     def check(self, source: bytes) -> list[dict]:
+        import json
+
         if self.closed:
             raise ValueError("worker closed")
         try:
@@ -191,7 +197,7 @@ class Worker:
             ):
                 self._finish()
             if self.proc is None:
-                self._start()
+                self.start()
             reply = self._exchange(wire)
             status, rows = _diagnostics(reply[:-1], request, source)
             self.frames += 1
@@ -230,6 +236,11 @@ class Worker:
         self.proc = None
 
     def close(self):
+        # The compiler disallows empty sessions. A prewarmed worker with
+        # no requests has no verdicts or aggregate exit status to validate.
+        if self.proc is not None and not self.frames:
+            self.abort()
+            return
         if self.closed:
             return
         try:

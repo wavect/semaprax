@@ -49,6 +49,10 @@ The [ninth review](../../../docs/AILANG-NINTH-REVIEW.md) compares
 [rename and repair sequences](rename/README.md) with a locally held base
 and [foreign syntax diagnostics](dialect/README.md).
 
+The [tenth review](../../../docs/AILANG-TENTH-REVIEW.md) compares
+[initial transfers](transfer/README.md), [interactive response times](feedback/README.md)
+and [filesystem declarations](fs_policy/README.md).
+
 ## Local setup
 
 Use Python 3.11 or later with trusted, explicitly provisioned local tools.

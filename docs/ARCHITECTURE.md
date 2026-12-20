@@ -50,7 +50,8 @@ snapshots. They confer no authority and do not predict runtime branches.
 Module coverage accounts for disconnected ordinary functions separately from
 root reachability. [Filesystem flow review](../scripts/graph_review/FS-FLOW.md)
 traces data and control dependencies from one selected root through
-nonrecursive pure local scalar helpers. It binds argument dependencies
+nonrecursive local scalar helpers, including helpers with filesystem writes.
+It binds argument dependencies
 per call and checks helper inventories under shared limits. Its optional denial
 policy requires complete live read and write inventories. A comparison relies
 on caller-paired labels across snapshots. Neither route executes host operations.
@@ -102,8 +103,14 @@ No resolved declarations cross frame boundaries.
 One edit frame can [replace disjoint ranges](DIAGNOSTIC-WRITER-V1.md#several-replacements-in-one-frame)
 against a single base and request a full batch reply. The
 [local client](../scripts/check_edits/README.md) owns the explicit file
-read and withholds output until the base reread matches. The external
-[condition composer](../scripts/conditions/README.md) consumes that interface.
+read and withholds output until the base reread matches. The
+[in-band client](../scripts/source_lines/README.md) validates and reconstructs
+a supplied base before calling the same plan and response checks.
+The [read-only checker](FILESYSTEM-IO-V1.md#standalone-read-only-policy-check)
+in `src/cli_driver/check_batch.rs` inspects module declarations after successful
+standalone analysis. None of these routes acquires a filesystem provider.
+The external [condition composer](../scripts/conditions/README.md) uses the
+local edit interface.
 `src/cli/editor_buffer/suggest.rs` regenerates checked edits in memory and binds
 preview to both source and candidate digests. It holds no write authority.
 `check_with_diagnostics` returns the checked program and warnings from a

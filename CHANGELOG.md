@@ -1,3 +1,9 @@
+## Initial source transfer and filesystem policies (2026-12-20)
+
+- Check a standalone module with `check --fs-readonly-json` and trace read dependencies into local write helpers.
+- [Send a complete initial source and edit plan](scripts/source_lines/README.md) with a raw fallback.
+- [Replay AILANG comparisons](docs/AILANG-TENTH-REVIEW.md) on the previous rename histories, six permission cases and 32 interactive responses.
+
 ## Simultaneous edits and helper-aware filesystem review (2026-12-20)
 
 - Check multiple disjoint replacements together with `check --edits-json --multi` and request full revision replies with `--full`.

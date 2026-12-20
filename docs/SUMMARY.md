@@ -47,6 +47,7 @@ Audience: all documentation readers.
 - [AILANG VII on check latency, runnable token costs, declaration errors and flow policies](AILANG-SEVENTH-REVIEW.md)
 - [AILANG VIII on long conditions, revision startup and the cost of checking edits](AILANG-EIGHTH-REVIEW.md)
 - [AILANG IX on multi-range renames, parser cascades and filesystem helpers](AILANG-NINTH-REVIEW.md)
+- [AILANG X on initial source transfer, interactive latency and write policies](AILANG-TENTH-REVIEW.md)
 - [AILANG V on comment retention, checked teaching context and runtime contracts](AILANG-FIFTH-REVIEW.md)
 - [Follow-through on AILANG, Kōdo and Rattle findings](OPT-FOLLOW-THROUGH.md)
 - [AILANG on checked repairs, dynamic budgets, package changes and conditions](AILANG-THIRD-REVIEW.md)

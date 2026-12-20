@@ -388,3 +388,40 @@ result = p.multi_study(p.m.k.TokenCounter(), p.m.decode(pair[0].read_bytes()), c
 print(result["totals"], result["excluding_spacing"])
 PY
 ```
+
+## Diagnostic and module trials
+
+[Findings and scope](../../../docs/VERA-DIAGNOSTIC-REVIEW.md) ·
+[Premises](diagnostic-premise.json) · [Repairs](diagnostic-repair.json) ·
+[Structure](diagnostic-shape.json) · [Session work](diagnostic-session.json)
+
+Use the Python environment, offline token cache and LSP dependencies above.
+Run from the repository root with `PYTHON` and `SPX` pointing at trusted
+absolute executables. Use a fresh private absolute `SCRATCH` on the project
+volume, set `TMPDIR` to that directory, and set `LSP_DIR` to the directory of
+extra LSP dependencies. The comparison executes Python from both revisions.
+Inspect both before using the benchmark. Run one command at a time.
+
+```sh
+bench=benchmarks/cross-language-v1/vera
+export TMPDIR="$SCRATCH"
+"$PYTHON" -I -B scripts/graph_review/repair_census.py --compiler "$SPX" > "$SCRATCH/repair.json"
+"$PYTHON" -I -B scripts/graph_review/repair_census.py --compiler "$SPX" --verify "$SCRATCH/repair.json"
+"$PYTHON" -I -B "$bench/premise_trial.py" --compiler "$SPX" --scratch "$SCRATCH" > "$SCRATCH/premise.json"
+"$PYTHON" -I -B "$bench/premise_trial.py" --compiler "$SPX" --scratch "$SCRATCH" --verify "$SCRATCH/premise.json"
+"$PYTHON" -I -B "$bench/shape_trial.py" --compiler "$SPX" --scratch "$SCRATCH" > "$SCRATCH/shape.json"
+"$PYTHON" -I -B "$bench/shape_trial.py" --compiler "$SPX" --scratch "$SCRATCH" --verify "$SCRATCH/shape.json"
+mkdir "$SCRATCH/prior"
+git archive 62320f3eebadf5b9cf11b2a0ea83284a67cc5213 scripts/graph_review | tar -x -C "$SCRATCH/prior"
+"$PYTHON" -I -B "$bench/session_work.py" --compiler "$SPX" --scratch "$SCRATCH" \
+  --prior-dir "$SCRATCH/prior/scripts/graph_review" --lsp-dir "$LSP_DIR" \
+  --repeat 2 > "$SCRATCH/session.json"
+```
+
+The first three trials replay complete local captures. Different tool
+bytes, including a different compiler build, can change the output.
+The session trial times two uninstrumented runs per revision and uses a
+separate instrumented pass. Check `pins` before comparing two runs.
+Wall times vary. It verifies against cold outputs on each revision and
+compares across revisions after substituting the four changed tool hashes
+within tool identities. The LSP reference uses the released Vera package.

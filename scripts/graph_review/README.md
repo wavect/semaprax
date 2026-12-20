@@ -5,6 +5,9 @@
 The [VS Code command](../../editors/vscode/README.md#preview-an-unsaved-proof-change)
 defaults to a fresh run and supports an opt-in private worker. See [incremental checks](INCREMENTAL.md) for the cache rules and [strength review](STRENGTH_PREVIEW.md) for checking ambiguous results even on a compatible edit.
 
+[Explain contradictory premises](CONTRADICTION.md), [check a suggested
+repair](REPAIR_CHECK.md) or [compare module structure](MODULE_SHAPE.md).
+
 [Find a behavioral difference](BEHAVIOR_PREVIEW.md) between two proved
 bodies. The [agent reference](AGENT_TRANSPORT.md) shows how to send
 [separated edits](MULTI_EDIT.md) and [verify local receipts](LOCAL_REPLAY.md).

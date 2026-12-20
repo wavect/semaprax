@@ -138,6 +138,13 @@ the allowed results of every candidate contract. The [effect frontier](../script
 walks checked local callers and stops at matching declarations. None of these
 reports can authorize an edit, effect or publication.
 
+[Module shape](../scripts/graph_review/MODULE_SHAPE.md) reuses the checked
+module policy inventory and strongly connected components. It compares
+structural observations by persistent identity. [Premise explanations](../scripts/graph_review/CONTRADICTION.md)
+recheck the ordered safety of a scalar contradiction and its single deletions.
+[Repair checks](../scripts/graph_review/REPAIR_CHECK.md) send explicitly
+supplied buffers to the compiler. They grant no edit authority.
+
 For [host-selected strict-law projects](HOST-STRICT-LAW-POLICY-V1.md),
 `src/project/host_policy.rs` exposes owned declaration results through
 `ProjectInspection::query`. The editor snapshots the selected marker and

@@ -1,3 +1,9 @@
+## Premise explanations and repair checks (2026-12-20)
+
+- [Explain contradictory scalar preconditions](scripts/graph_review/CONTRADICTION.md) with one witness per necessary clause.
+- [Check proposed repairs](scripts/graph_review/REPAIR_CHECK.md) and compare [module structure](scripts/graph_review/MODULE_SHAPE.md) under a byte budget.
+- Reduce tool reads and copying in local proof sessions. See the [Vera study](docs/VERA-DIAGNOSTIC-REVIEW.md) for measurements and limits.
+
 ## Scalar behavior comparison and local replay (2026-12-20)
 
 - [Find different results](scripts/graph_review/BEHAVIOR_PREVIEW.md) even when both implementations satisfy their contracts. Replay the same input through both interpreters.

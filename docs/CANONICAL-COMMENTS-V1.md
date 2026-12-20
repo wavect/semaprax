@@ -258,3 +258,19 @@ implicit dependency acquisition are outside this route.
 The inert label is never opened, and the digest binds bytes rather than a
 filesystem path. It does not interpret a Project manifest or accept imports
 from an ambient checkout.
+
+`semaprax editor-buffer check` shares the same stdin and digest envelope.
+Its `projection` has `status` (`valid` or `rejected`) and `diagnostics`.
+Each diagnostic has a stable `code`, `severity` (`error` or `warning`),
+`message` and zero-based half-open UTF-8 byte offsets `start` and `end`.
+The checker includes warnings. A source is rejected exactly when at least
+one diagnostic is an error. Syntax errors also produce a rejected report.
+The command uses the standalone checker with no index or Project authority.
+
+Exit 0 means the entire report was delivered, including for rejected text.
+An invalid UTF-8 input, invalid source span, foreign diagnostic path,
+unlocated diagnostic or oversized report is a protocol failure (exit 1).
+No partial list is returned. The limit is 8,192 rows and 16 MiB including
+the envelope, with a conservative preflight allowance for JSON escaping.
+Bad usage exits 2. A consumer must check the operation, source hash, status,
+severity and byte boundaries against the current buffer before publishing.

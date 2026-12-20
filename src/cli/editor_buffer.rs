@@ -9,11 +9,11 @@ const LABEL: &str = "editor.spx";
 
 pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     let [operation] = args else {
-        eprintln!("editor-buffer requires query or format-edits");
+        eprintln!("editor-buffer requires query, format-edits or check");
         return Err(2);
     };
-    if !matches!(operation.as_str(), "query" | "format-edits") {
-        eprintln!("editor-buffer requires query or format-edits");
+    if !matches!(operation.as_str(), "query" | "format-edits" | "check") {
+        eprintln!("editor-buffer requires query, format-edits or check");
         return Err(2);
     }
     let mut bytes = Vec::new();
@@ -30,24 +30,10 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         eprintln!("editor-buffer source is not UTF-8");
         1u8
     })?;
-    let (program, comments) =
-        semaprax::parse_with_comments(source, Path::new(LABEL)).map_err(|_| {
-            eprintln!("editor-buffer source could not be parsed");
-            1u8
-        })?;
-    let projection = if operation == "query" {
-        let diagnostics = semaprax::verify::verify(&program);
-        if diagnostics.iter().any(|d| d.severity.is_error()) {
-            eprintln!("editor-buffer source did not verify");
-            return Err(1);
-        }
-        let result =
-            semaprax::query::run(&program, &comments, &Default::default()).map_err(|_| 1u8)?;
-        serde_json::from_str::<serde_json::Value>(&semaprax::query::json(&result))
-            .map_err(|_| 1u8)?
+    let projection = if operation == "check" {
+        check_projection(source)?
     } else {
-        let canonical = semaprax::format::comments::canonical_with_comments(&program, &comments);
-        super::fmt::editor_preview(source, &canonical)
+        source_projection(source, operation)?
     };
     let source_sha256 = format!(
         "sha256:{:x}",
@@ -66,4 +52,67 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         .write_all(&output)
         .and_then(|_| stdout.flush())
         .map_err(|_| 1u8)
+}
+
+fn source_projection(source: &str, operation: &str) -> Result<serde_json::Value, u8> {
+    let (program, comments) =
+        semaprax::parse_with_comments(source, Path::new(LABEL)).map_err(|_| {
+            eprintln!("editor-buffer source could not be parsed");
+            1u8
+        })?;
+    Ok(if operation == "query" {
+        let diagnostics = semaprax::verify::verify(&program);
+        if diagnostics.iter().any(|d| d.severity.is_error()) {
+            eprintln!("editor-buffer source did not verify");
+            return Err(1);
+        }
+        let result =
+            semaprax::query::run(&program, &comments, &Default::default()).map_err(|_| 1u8)?;
+        serde_json::from_str::<serde_json::Value>(&semaprax::query::json(&result))
+            .map_err(|_| 1u8)?
+    } else {
+        let canonical = semaprax::format::comments::canonical_with_comments(&program, &comments);
+        super::fmt::editor_preview(source, &canonical)
+    })
+}
+
+// The ordinary checker also enforces the selected-import boundary. On
+// success it returns only the program, so recover its warnings explicitly.
+fn check_projection(source: &str) -> Result<serde_json::Value, u8> {
+    let diagnostics = match semaprax::check(source, Path::new(LABEL)) {
+        Ok(program) => semaprax::verify::verify(&program),
+        Err(errors) => errors,
+    };
+    let refused = || {
+        eprintln!("editor-buffer diagnostics cannot be represented");
+        1u8
+    };
+    if diagnostics.len() > 8192 {
+        return Err(refused());
+    }
+    let mut budget = MAX_REPORT;
+    let mut rows = Vec::with_capacity(diagnostics.len());
+    let mut rejected = false;
+    for diagnostic in diagnostics {
+        // Bound worst-case JSON escaping before retaining copied messages.
+        let cost = diagnostic
+            .message
+            .len()
+            .saturating_mul(6)
+            .saturating_add(256);
+        budget = budget.checked_sub(cost).ok_or_else(refused)?;
+        let span = diagnostic.span.ok_or_else(refused)?;
+        if diagnostic.path.as_deref().is_some_and(|p| p != LABEL)
+            || source.get(span.start..span.end).is_none()
+        {
+            return Err(refused());
+        }
+        rejected |= diagnostic.severity.is_error();
+        rows.push(serde_json::json!({
+            "code": diagnostic.code, "severity": diagnostic.severity.as_str(),
+            "message": diagnostic.message.as_ref(), "start":span.start, "end":span.end,
+        }));
+    }
+    let status = if rejected { "rejected" } else { "valid" };
+    Ok(serde_json::json!({"status":status,"diagnostics":rows}))
 }

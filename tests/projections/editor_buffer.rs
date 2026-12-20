@@ -108,3 +108,63 @@ fn editor_buffer_matches_file_query_and_formatter_with_crlf() {
     assert_eq!(invoke("query", rejected).status.code(), Some(1));
     assert!(invoke("format-edits", rejected).status.success());
 }
+
+#[test]
+fn editor_buffer_check_distinguishes_diagnostics_from_protocol_errors() {
+    let source = "module demo;\r\n// 🍎\r\n@id(\"app.main\")\r\nfn main() -> i64 { true }\r\n";
+    for (text, expected) in [
+        (source.to_owned(), "rejected"),
+        (source.replace("true", "42"), "valid"),
+        (source.replace("true }", "42"), "rejected"),
+        (
+            source.replace("true", "42").replace(
+                "@id(\"app.main\")",
+                "fn helper() -> i64 { 1 }\n@id(\"app.main\")",
+            ),
+            "valid",
+        ),
+    ] {
+        let out = invoke("check", text.as_bytes());
+        assert!(out.status.success(), "{out:?}");
+        assert!(out.stderr.is_empty());
+        let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(doc["schema"], "semaprax.editor-buffer.v1");
+        assert_eq!(doc["operation"], "check");
+        assert_eq!(
+            doc["source_sha256"],
+            format!(
+                "sha256:{:x}",
+                semaprax::digest_hex::LowerHex(Sha256::digest(text.as_bytes()))
+            )
+        );
+        let report = &doc["projection"];
+        assert_eq!(report["status"], expected);
+        let rows = report["diagnostics"].as_array().unwrap();
+        let original = match semaprax::check(&text, "editor.spx") {
+            Ok(p) => semaprax::verify::verify(&p),
+            Err(d) => d,
+        };
+        assert_eq!(rows.len(), original.len());
+        for (row, d) in rows.iter().zip(original) {
+            let span = d.span.unwrap();
+            assert!(text.get(span.start..span.end).is_some());
+            assert_eq!(
+                row,
+                &serde_json::json!({"code":d.code,"severity":d.severity.as_str(),
+                "message":d.message.as_ref(),"start":span.start,"end":span.end})
+            );
+        }
+        if text.contains("helper") {
+            assert!(rows
+                .iter()
+                .any(|r| r["code"] == "SPX-S103" && r["severity"] == "warning"));
+        } else if expected == "rejected" {
+            assert!(rows.iter().any(|r| r["severity"] == "error"));
+        } else {
+            assert!(rows.is_empty());
+        }
+    }
+    let invalid = invoke("check", b"\xff");
+    assert_eq!(invalid.status.code(), Some(1));
+    assert!(invalid.stdout.is_empty());
+}

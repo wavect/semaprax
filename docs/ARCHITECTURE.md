@@ -2690,11 +2690,11 @@ snapshot structure, task/proposal authority, or automatic retry.
 and revision-bound queries over successful validation and refresh outcomes;
 failed attempts append nothing, and ordering means only mutex-serialized
 observed-call order. `src/semantic_service_transport.rs` owns the bounded
-JSON-RPC-lines adapter over one retained semantic service. It admits a closed
-nine-method lifecycle, wraps exact universal query, retained-index query,
-history query, transaction, work, and
-refresh artifacts, and accepts only caller-owned canonical manifest/source
-bytes for refresh. `src/cli/service.rs`
+JSON-RPC-lines adapter over one retained semantic service. The full refresh route
+accepts caller-owned manifest and source bytes. The edit route in
+`src/semantic_service_transport/edits.rs` checks half-open byte ranges
+against one retained revision and expands them in manifest order. Both
+routes use the same staged service refresh and complete receipt. `src/cli/service.rs`
 authenticates one explicitly selected Project at startup and serves that
 session on standard input/output. The transport is single-process and
 single-client; it has no path selection after startup, socket, MCP/LSP,
@@ -2705,9 +2705,7 @@ Workspace Service Transport v1](PERSISTENT-SEMANTIC-SERVICE-TRANSPORT-V1.md).
 
 `src/semantic_service_mcp.rs` owns the additive MCP stdio facade over that
 retained service session. It admits only MCP initialize/initialized, ping,
-one-page tool discovery, and seven closed tools for protocol, status, universal
-query, retained-index query, history query, transaction validation, and
-caller-owned refresh.
+one-page tool discovery, and the closed tools listed in the MCP specification.
 Tool results preserve the complete inner service response as bounded text.
 `src/cli/service.rs` selects this facade only through the exact optional
 `--mcp` suffix after the startup Project. MCP tools cannot select or reopen host

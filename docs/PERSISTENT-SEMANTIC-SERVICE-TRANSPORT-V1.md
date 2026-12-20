@@ -69,8 +69,10 @@ workspace/verify-patch-receipt-refusal
 workspace/patch-receipt-evidence-summary
 workspace/patch-receipt-evidence-page
 workspace/compare-patch-receipts
+workspace/compare-patch-receipt-set
 workspace/compact-projection
 workspace/refresh
+workspace/refresh-edits
 shutdown
 ```
 
@@ -155,6 +157,46 @@ rendering. The response returns the exact refresh receipt, receipt digest, old
 revision, and generation-reuse flag. Stale or invalid refresh leaves the
 complete active generation/cache unchanged.
 
+## Refresh from byte edits
+
+Check `service/protocol` for `workspace/refresh-edits`. This additive
+method is local to this branch and has separate evidence from the original
+v1 baseline. Its only parameters are `expected_workspace_revision` and
+`edits`. A client with the current exact source can send a small change
+without resending the manifest, unchanged files or surrounding text.
+
+Each of the 1 through 256 edit objects has exactly four fields.
+
+| Field | Meaning |
+| --- | --- |
+| `path` | Exact existing label in the retained manifest's source list. Bundled dependencies and host paths cannot be selected. |
+| `start` | Inclusive unsigned byte offset in the original UTF-8 source. |
+| `end` | Exclusive unsigned byte offset in that same source, at least `start`. |
+| `text` | Replacement string without NUL. Empty text deletes the selected interval. |
+
+Both ends must fall on UTF-8 scalar boundaries. Equal ends insert at
+that position. Within any one path, starts must increase strictly and
+intervals must be disjoint. Adjacent ranges are allowed. Different paths
+can be interleaved. Offsets never shift to account for earlier edits.
+The transport rejects ambiguous batches without sorting or repairing them.
+
+After checking the open session, parameter names and revision string,
+the service checks its ordinary refresh preconditions before resolving
+any offsets. A stale base returns `SPX-G530` even if the request refers
+to a range that has disappeared. Invalid paths, intervals or shapes use
+`SPX-G548`. More than 256 edits or more than 16 MiB across all proposed
+authored sources use `SPX-G549`. The adapter checks final sizes before
+allocating replacement source buffers. The ordinary frontend still
+charges and checks the complete dependency closure.
+
+The adapter reconstructs sources in manifest order and calls the same
+staged refresh with the held manifest. A successful response includes the
+complete ordinary receipt. A refused batch adopts nothing, adds no history
+entry and leaves the previous generation available for repair. Request
+`workspace/refresh` for manifest or inventory changes. After an ambiguous
+transport interruption, check the active revision before resending edits.
+For a runnable example see the [MCP tool](PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md#closed-tool-inventory).
+
 ## Bounds and failure behavior
 
 A request frame is at most 64 MiB and a response at most 128 MiB. Manifests are
@@ -168,7 +210,7 @@ schema with `authority: false` and bounded existing Diagnostic JSON:
 
 - `SPX-G548` owns invalid lifecycle, parameters, method, embedded core value,
   and transport service failure;
-- `SPX-G549` owns transport manifest/source/document capacity; and
+- `SPX-G549` owns transport manifest/source/document and edit batch capacity; and
 - `SPX-G528` through `SPX-G533`, query, transaction, Project, parser,
   verifier, and other core diagnostics retain their existing ownership and
   precedence.

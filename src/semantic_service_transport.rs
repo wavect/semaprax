@@ -1,6 +1,8 @@
 //! Bounded authority-free JSON-lines adapter for one persistent semantic service.
 
 mod compact;
+mod edits;
+pub(crate) use edits::MAX_EDITS;
 
 use std::io::{self, BufRead, Write};
 use std::sync::Arc;
@@ -381,6 +383,7 @@ impl SemanticWorkspaceStdioSession {
                 self.wrap(compact::project(&self.service, request.params)?)
             }
             "workspace/refresh" => self.refresh(request.params),
+            "workspace/refresh-edits" => self.refresh_edits(request.params),
             "shutdown" => {
                 require_no_params(request.params)?;
                 self.terminal = true;
@@ -406,9 +409,28 @@ impl SemanticWorkspaceStdioSession {
             return Err(invalid("manifest must be exact canonical TOML"));
         }
         let sources = owned_refresh_input(params.remove("sources"))?;
+        self.adopt_refresh(&manifest, &sources, &expected)
+    }
+
+    fn refresh_edits(&mut self, params: Option<Map<String, Value>>) -> Result<Value> {
+        self.require_open()?;
+        let mut params = closed_params(params, &["expected_workspace_revision", "edits"])?;
+        let expected = take_string(&mut params, "expected_workspace_revision")?;
+        self.service.require_refresh_base(&expected)?;
+        let revision = Arc::clone(self.service.active_generation().revision());
+        let sources = edits::apply(&revision, params.remove("edits"))?;
+        self.adopt_refresh(revision.manifest(), &sources, &expected)
+    }
+
+    fn adopt_refresh(
+        &mut self,
+        manifest: &ProjectManifest,
+        sources: &[ProjectFrontendSource],
+        expected: &str,
+    ) -> Result<Value> {
         let receipt = self
             .service
-            .refresh_owned_sources(&manifest, &sources, &expected)?;
+            .refresh_owned_sources(manifest, sources, expected)?;
         self.wrap(json!({
             "generation_reused": receipt.generation_reused(),
             "old_workspace_revision": receipt.old_workspace_revision(),
@@ -534,7 +556,7 @@ fn protocol() -> Value {
             "workspace/patch-receipt-evidence-summary", "workspace/patch-receipt-evidence-page",
             "workspace/compare-patch-receipts", "workspace/compare-patch-receipt-set",
             "workspace/compact-projection",
-            "workspace/refresh", "shutdown"
+            "workspace/refresh", "workspace/refresh-edits", "shutdown"
         ],
         "nonclaims": [
             "no_filesystem_network_process_or_publication_authority",

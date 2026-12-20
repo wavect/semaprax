@@ -1,0 +1,58 @@
+{
+  "comparison": "sha256:cea5cca100e9cba2feb5ba6b27761bc5a80767f89e5c8e19ab0d98cceae5ba7b",
+  "counts": {
+    "cl100k_base": {
+      "executed": {
+        "loss": 2,
+        "rattle": 2332,
+        "semaprax": 1070,
+        "tie": 2,
+        "win": 371
+      },
+      "minimal": {
+        "loss": 0,
+        "rattle": 1957,
+        "semaprax": 1058,
+        "tie": 14,
+        "win": 361
+      },
+      "spaced": {
+        "loss": 0,
+        "rattle": 2332,
+        "semaprax": 1989,
+        "tie": 32,
+        "win": 343
+      }
+    },
+    "o200k_base": {
+      "executed": {
+        "loss": 2,
+        "rattle": 2332,
+        "semaprax": 1068,
+        "tie": 2,
+        "win": 371
+      },
+      "minimal": {
+        "loss": 0,
+        "rattle": 1957,
+        "semaprax": 1056,
+        "tie": 14,
+        "win": 361
+      },
+      "spaced": {
+        "loss": 0,
+        "rattle": 2332,
+        "semaprax": 1989,
+        "tie": 32,
+        "win": 343
+      }
+    }
+  },
+  "inputs": "sha256:0f5025f972967c30c1a91edbdfdfda4edb75e4cfc7f305b057dfcce4a4d0f866",
+  "pairs": 375,
+  "schema": "semaprax.packed-input-cost.v1",
+  "tokenizers": {
+    "cl100k_base": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+    "o200k_base": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab"
+  }
+}

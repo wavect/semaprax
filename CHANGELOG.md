@@ -1,5 +1,6 @@
 ## Expression machine code (2026-12-20)
 
+- Pack expression output into contiguous stack words and [prove the Linux short-write loop](docs/RATTLE-FOURTEENTH-REVIEW.md).
 - Prove [postfix source-to-Linux compilation](docs/RATTLE-THIRTEENTH-REVIEW.md) and benchmark both output modes against Rattle on 363 inputs.
 - Add [two independent ELF encoders and production artifact checks](docs/RATTLE-TWELFTH-REVIEW.md) for the postfix expression example.
 - Prove [decimal expression executables](docs/RATTLE-ELEVENTH-REVIEW.md) against the upstream x86 Linux process model and compare nine complete files with Rattle `exprc`.

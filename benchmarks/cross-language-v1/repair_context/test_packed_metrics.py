@@ -48,5 +48,41 @@ class Metrics(unittest.TestCase):
             run.assert_not_called()
 
 
+class Receipts(unittest.TestCase):
+    def test_refuse_mutated_observations(self):
+        from copy import deepcopy
+        from packed_evidence import load, verify
+
+        original = load()
+        verify(*original)
+        for key in ("source", "name", "value"):
+            result, direct, folded = deepcopy(original)
+            result["metrics"]["cases"][0][key] = "changed"
+            with self.subTest(key=key), self.assertRaises(CheckedFailure):
+                verify(result, direct, folded)
+        result, direct, folded = deepcopy(original)
+        direct["samples"][0][1] = -1
+        with self.assertRaises(CheckedFailure):
+            verify(result, direct, folded)
+        result, direct, folded = deepcopy(original)
+        result["sources"]["Packed.lean"] = "changed"
+        with self.assertRaises(CheckedFailure):
+            verify(result, direct, folded)
+
+    def test_transport_refuses_missing_or_duplicated_chunk(self):
+        from packed_evidence import unpack
+
+        record = b"PACKED_RESULT 0 {}\nPACKED_DIRECT 0 {}\nPACKED_FOLDED 0 {}\n"
+        self.assertEqual(unpack(record), ({}, {}, {}))
+        for bad in (
+            record + record,
+            record.replace(b"DIRECT 0", b"DIRECT 2"),
+            record.split(b"PACKED_FOLDED")[0],
+            record + b"extra\n",
+        ):
+            with self.subTest(data=bad), self.assertRaises(CheckedFailure):
+                unpack(bad)
+
+
 if __name__ == "__main__":
     unittest.main()

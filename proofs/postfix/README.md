@@ -296,3 +296,20 @@ checks both transports, proves the source-to-file equalities and then
 runs the approved programs under isolation. See the [proof and benchmark
 boundaries](../../docs/RATTLE-THIRTEENTH-REVIEW.md) before interpreting
 any measurement.
+
+### Packed decimal output
+
+The [packed target](packed.spx) consumes the same `sample.plan` as the
+[direct and folded targets](#independent-backends). In the same private
+directory with the additional encoder source, use the following commands.
+
+```sh
+"$SPX" build packed.spx --target native -o "$PWD/packed"
+./packed sample.plan > packed.hex
+```
+
+The result is a hexadecimal Linux ELF file with a trailing line feed.
+The [focused workflow](../../.github/workflows/opt-packed.yml) checks the
+[Lean process proof](Packed.lean), validates the exact files and runs the
+three-way comparison in isolation. See the [experiment](../../docs/RATTLE-FOURTEENTH-REVIEW.md)
+for the partial-write assumptions, input inventory and timing boundaries.

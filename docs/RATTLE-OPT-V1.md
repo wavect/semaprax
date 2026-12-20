@@ -60,6 +60,9 @@ The [thirteenth review](RATTLE-THIRTEENTH-REVIEW.md) covers #1099 through #1102.
 It derives the machine proof from raw input bytes and compares both
 SEMAPRAX expression encoders with the Rattle CLI on 363 inputs.
 
+The [fourteenth review](RATTLE-FOURTEENTH-REVIEW.md) covers #1103 through #1105.
+It proves packed output with partial writes and compares three expression targets.
+
 ## What to take from Rattle
 
 - [Proof derivation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/proving/derivation/README.md)

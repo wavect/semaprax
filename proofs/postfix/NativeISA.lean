@@ -21,7 +21,7 @@ theorem encoded {bytes : List X86.Byte} {dst : Gpr} {value : Table Gpr U64 → U
 def clear (r : Gpr) : Instr :=
   .arithmetic (.alu .xor .b32 (.inPlace (.reg (.low r) (.reg (.low r)))) .set)
 
-def constant32 (n : Bits 32) : Instr := .move (.mov .b32 (.reg (.low .rsi) (.imm n)))
+def constant32 (dst : Gpr) (n : Bits 32) : Instr := .move (.mov .b32 (.reg (.low dst) (.imm n)))
 
 def timesNine : Instr := .arithmetic (.imulImm .b64 .rax (.reg (.low .rsi)) 9 .set)
 
@@ -35,14 +35,14 @@ theorem clear_sets (g : Gpr) : Sets (clear g) g (fun _ => 0#64) := by
     · exact ⟨trivial, fun _ _ => ⟨rfl, _, rfl, k _⟩⟩
   simpa [Bits.zext] using sem
 
-theorem constant32_sets (n : Bits 32) : Sets (constant32 n) .rsi (fun _ => Bits.zext 64 n) := by
+theorem constant32_sets (dst : Gpr) (n : Bits 32) : Sets (constant32 dst n) dst (fun _ => Bits.zext 64 n) := by
   rintro _ _ _ _ k r _ rfl
   exact ⟨rfl, _, rfl, k _⟩
 
 theorem timesNine_sets : Sets timesNine .rax (fun t => t.get .rsi * 9#64) := by
   rintro _ _ _ _ k r _ rfl
   refine .bind (.done rfl ?_)
-  refine .bind (.bind (.bind (.bind (.done rfl (.undefine fun _ => ?_)))))
+  refine .bind (.done rfl (.bind (.bind (.bind (.done rfl (.undefine fun _ => ?_))))))
   simp only [← low_product] at k
   exact ⟨rfl, _, rfl, k _⟩
 
@@ -61,10 +61,10 @@ theorem negate : Effect [72,247,222] .rsi (fun t => -t.get .rsi) :=
 theorem multiply : Effect [72,107,198,9] .rax (fun t => t.get .rsi * 9#64) :=
   encoded timesNine (by kernel_rfl) timesNine_sets
 
-theorem unsigned {bytes : List X86.Byte} (n : Bits 32)
-    (raw : encodePortably (Encode.baseline .long64 []) (constant32 n) = some bytes) :
-    Effect bytes .rsi (fun _ => Bits.zext 64 n) :=
-  encoded _ raw (constant32_sets n)
+theorem unsigned {bytes : List X86.Byte} (dst : Gpr) (n : Bits 32)
+    (raw : encodePortably (Encode.baseline .long64 []) (constant32 dst n) = some bytes) :
+    Effect bytes dst (fun _ => Bits.zext 64 n) :=
+  encoded _ raw (constant32_sets dst n)
 
 theorem signed {bytes : List X86.Byte} (n : U64)
     (raw : encodePortably (Encode.baseline .long64 []) (Demo.movImm .rsi n) = some bytes) :
@@ -72,10 +72,38 @@ theorem signed {bytes : List X86.Byte} (n : U64)
   encoded _ raw Sets.movImm
 
 example : Effect [190,5,0,0,0] .rsi (fun _ => 5#64) :=
-  unsigned 5 (by kernel_rfl)
+  unsigned .rsi 5 (by kernel_rfl)
 
 example : Effect [72,199,198,235,255,255,255] .rsi (fun _ => -21#64) :=
   signed (-21#64) (by kernel_rfl)
+
+-- Keep the exact main and helper bytes in the proposition. This relation
+-- composes the arithmetic effects at the specified register interfaces.
+-- The surrounding calls, stores and reloads are separate obligations of
+-- ProductionNative.chain, outside the instruction effects proved here.
+def slice (code : List Nat) (offset width : Nat) : List X86.Byte :=
+  ((code.drop offset).take width).map (BitVec.ofNat 8)
+
+inductive DataPath (text helper : List Nat) : Nat → U64 → Prop
+  | argument {n width} :
+      Effect (slice text 8 width) .rsi (fun _ => n) →
+      DataPath text helper 0 n
+  | seed {n} (off : Nat) (reg : Gpr) :
+      Effect (slice text off 5) reg (fun _ => n) →
+      DataPath text helper 0 n
+  | plus {acc n k} (off : Nat) :
+      DataPath text helper k acc →
+      Effect (slice text off 5) .rsi (fun _ => n) →
+      Effect (slice helper 7 3) .rsi (fun t => t.get .rsi + t.get .rdx) →
+      DataPath text helper (k+1) (n + acc)
+  | times {acc k} :
+      DataPath text helper k acc →
+      Effect (slice helper 7 4) .rax (fun t => t.get .rsi * 9#64) →
+      DataPath text helper (k+1) (acc * 9#64)
+  | neg {acc k} :
+      DataPath text helper k acc →
+      Effect (slice helper 7 3) .rsi (fun t => -t.get .rsi) →
+      DataPath text helper (k+1) (-acc)
 
 #print axioms encoded
 #print axioms clearArg

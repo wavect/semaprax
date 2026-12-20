@@ -1,6 +1,7 @@
 """Recheck module binaries and actual release branch instructions before timing."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -112,20 +113,32 @@ def compile_units(lean, root, modules):
         path = f"unit{i}.spx"
         (root / path).write_bytes(source)
         paths.append(path)
-    lines = run_ok([*args, "batch", *paths], root, timeout=90).splitlines()
+
+    def invoke(*inputs):
+        return subprocess.run(
+            [*args, *inputs],
+            cwd=root,
+            env={"PATH": os.environ["PATH"], "LEAN_PATH": os.environ["LEAN_PATH"]},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=90,
+        )
+
+    batch = invoke("batch", *paths)
+    require(
+        batch.returncode == 0 and not batch.stderr, (batch.stdout + batch.stderr)[:500]
+    )
+    lines = batch.stdout.splitlines()
     require(
         len(lines) == len(paths) and lines[-len(checks) :] == [b"none"] * len(checks),
         "refusal inventory",
     )
     images = [bytes(map(int, line.split(b","))) for line in lines[: -len(checks)]]
-    require(run_ok([*args, paths[0]], root, timeout=30) == images[0], "binary driver")
-    invalid = subprocess.run(
-        [*args, paths[-3]],
-        cwd=root,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        timeout=30,
+    raw = invoke(paths[0])
+    require(
+        (raw.returncode, raw.stdout, raw.stderr) == (0, images[0], b""), "binary driver"
     )
+    invalid = invoke(paths[len(modules) + 1 + list(checks).index("overflow")])
     require(
         (invalid.returncode, invalid.stdout, invalid.stderr)
         == (2, b"", b"invalid module\n"),

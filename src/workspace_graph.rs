@@ -1550,7 +1550,18 @@ impl WorkspaceGraphBuild {
             }
         }
         .map_err(|error| vec![error])?;
-        self.attach_project_agents(&mut linked)?;
+        if profile == crate::project::ProjectProfile::ScalarV1 {
+            // Both scalar linker variants returned a validated program. Still
+            // perform the paid selection, then reuse that validation only if
+            // attaching the selected inventory cannot change the program.
+            let selected = retained_vectors::project_agents(&self.hir.modules, &linked)?;
+            if !linked.agents.is_empty() || !selected.is_empty() {
+                linked.agents = selected;
+                hir::validate(&linked).map_err(|error| vec![error])?;
+            }
+        } else {
+            self.attach_project_agents(&mut linked)?;
+        }
         Ok(linked)
     }
     fn attach_project_agents(

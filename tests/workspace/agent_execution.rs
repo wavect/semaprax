@@ -287,3 +287,28 @@ fn unreachable_agent_duplicate_identity_is_checked_before_selection() {
         "{errors:?}"
     );
 }
+
+#[test]
+fn scalar_entry_reuses_checked_empty_inventory_and_retains_source_agents() {
+    let plain = "module fixture.app; @id(\"fixture.main\") fn main()->i64 {0} @id(\"fixture.public\") fn published()->i64 {0}";
+    for (source, expected) in [
+        (plain.to_owned(), 0),
+        (fixture::workspace_source(true, true), 1),
+    ] {
+        let workspace = agent_project(&source, None);
+        let first = workspace.revision();
+        let second = workspace.revision();
+        let entry = first.entry_program();
+        assert_eq!(entry.agents.len(), expected);
+        assert!(semaprax::hir::validate(entry).is_ok());
+        assert_eq!(first.semantic_graph(), second.semantic_graph());
+        if expected == 1 {
+            assert_eq!(entry.agents[0].stable_id.as_str(), "fixture.agent");
+            // Replaying the existing validator still catches malformed agent
+            // inventories. The source-bearing route must retain that check.
+            let mut duplicate = entry.clone();
+            duplicate.agents.push(duplicate.agents[0].clone());
+            assert!(semaprax::hir::validate(&duplicate).is_err());
+        }
+    }
+}

@@ -128,6 +128,10 @@ sends two bounded buffers to a machine-selected local proof driver. With
 inside the session. `against.py` can reuse complete compatible contract rows
 at the same valuation budget position. It always recomputes the module
 decision. The editor still requests a compiler graph for every edit.
+The [standalone graph batch](GRAPH-BATCH-V1.md) uses `cli_driver/graph_batch.rs`
+to parse and verify each input independently. It stages the complete reply
+before writing. The optional local adapter checks the executable, request,
+order and source identities before passing graphs to the ordinary proof path.
 A separate local [batch command](../scripts/graph_review/BATCH.md) reuses the
 proved baseline on exact byte identity and can share clear results within a
 bounded set of alternatives. Full receipt replay checks every pair cold.

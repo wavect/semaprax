@@ -463,3 +463,79 @@ keeps the unchanged input once and replaces the final three repeats with
 different whitespace changes. These are tiny alternatives to one baseline,
 not seven cumulative edits. See the [study](../../../docs/VERA-ALTERNATIVES-REVIEW.md)
 for workload-specific comparisons and evidence limits.
+
+## Compiler reuse, behavior checks and trial coverage
+
+Use the trusted Python, compiler, extra LSP packages, private absolute scratch
+directory and prepopulated tokenizer caches described [above](#inputs-and-trust).
+The compiler must include [graph batch v1](../../../docs/GRAPH-BATCH-V1.md).
+Run from the root, with one command at a time.
+
+```sh
+export TMPDIR="$SCRATCH"
+run_comparison() {
+  driver="benchmarks/cross-language-v1/vera/${1}_trial.py"
+  shift
+  "$PYTHON" -I -B "$driver" --compiler "$SPX" --scratch "$SCRATCH" "$@"
+}
+run_comparison grouped --lsp-dir "$LSP_DIR" > "$SCRATCH/grouped.json"
+run_comparison fixed > "$SCRATCH/fixed.json"
+run_comparison fixed --verify "$SCRATCH/fixed.json"
+run_comparison pair > "$SCRATCH/pair.json"
+run_comparison pair --verify "$SCRATCH/pair.json"
+```
+
+- [Grouped graph execution](grouped_trial.py) repeats the previous two
+  seven-proposal workloads. Each mode uses a new incremental session per run.
+  Time the two modes in alternating order and instrument them separately.
+  Each result must match independently regenerated proof bytes. The Vera
+  reference checks its own answers against fresh verification sessions.
+  Wall times vary and are excluded from exact replay requirements.
+- [Fixed contracts](fixed_trial.py) compares an equivalent rewrite, a
+  change under a weak guarantee and a deliberately weakened guarantee.
+  The SEMAPRAX commands regenerate the full receipts before returning
+  compact answers. The comparison records hashes and token counts on the
+  pinned encodings. The Vera projection excludes variable timing.
+- [Pair coverage](pair_trial.py) records arguments and outcomes from the
+  installed Vera Wasm trial runner with distrust mode enabled. Only this
+  experiment wraps the private runner. Changes to Vera's private API can
+  require updating the driver. SEMAPRAX independently checks the finite
+  Boolean target set and compares the recorded interpreter inputs to each
+  target. Repeat receipts require exact tool and source identities.
+
+See the [study](../../../docs/VERA-COVERAGE-REVIEW.md) for results and
+limitations of each comparison.
+
+### Isolated graph measurements
+
+The [recorded grouped run](coverage-grouped.json) used a smaller Unix
+[comparison harness](isolated_graph.rs). The full CLI build stopped under
+memory pressure. The harness compiles the new graph module directly, uses
+the same cached library for ordinary and grouped graphs, and executes the
+previously built interpreter for runtime checks. The version here uses
+a relative module path and Rust formatting. Its file hash will differ
+from a scratch build. The interpreter and library are trusted local inputs.
+The [identity record](coverage-isolation.json) includes the three binary
+digests and the new module's digest. The library digest identifies the
+file selected for the trial. A digest alone cannot prove the link step.
+
+To repeat this profile, set `DEPS` to the private build's dependency
+directory and `LIB`, `SERDE`, `JSON` and `SHA` to absolute paths of the
+matching SEMAPRAX, serde, serde_json and sha2 rlibs. Set `SPX` to the
+trusted reference CLI with contract trace support. Use matching rustc
+and dependency versions. The harness embeds this interpreter path.
+
+```sh
+v=benchmarks/cross-language-v1/vera
+SPX="$SPX" rustc --edition=2021 -Cdebuginfo=0 -L "dependency=$DEPS" \
+  --extern "semaprax=$LIB" --extern "serde=$SERDE" \
+  --extern "serde_json=$JSON" --extern "sha2=$SHA" \
+  "$v/isolated_graph.rs" -o "$SCRATCH/graphs"
+"$PYTHON" -I -B "$v/compare_graphs.py" --runtime "$SPX" \
+  --graph-adapter "$SCRATCH/graphs" --library "$LIB" > "$SCRATCH/isolation.json"
+SPX="$SCRATCH/graphs" run_comparison grouped --lsp-dir "$LSP_DIR" > "$SCRATCH/grouped.json"
+```
+
+[Cross-checking](compare_graphs.py) must succeed for every ordered graph
+before interpreting timings. It checks these specific inputs only.
+The fixed and pair measurements use the reference CLI directly.

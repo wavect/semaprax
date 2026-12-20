@@ -5,6 +5,8 @@
 The [VS Code command](../../editors/vscode/README.md#preview-an-unsaved-proof-change)
 defaults to a fresh run and supports an opt-in private worker. See [incremental checks](INCREMENTAL.md) for the cache rules and [strength review](STRENGTH_PREVIEW.md) for checking ambiguous results even on a compatible edit.
 
+[Compare behavior under fixed contracts](BEHAVIOR_BATCH.md) or [measure pairwise test coverage](PAIR_TRIALS.md).
+
 [Compare candidate batches](BATCH.md) and [enumerate competing conflicts](CONFLICT_SETS.md).
 
 [Explain contradictory premises](CONTRADICTION.md), [check a suggested

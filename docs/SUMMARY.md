@@ -57,6 +57,8 @@ Audience: all documentation readers.
 - [Vera I on contract changes and wrong-body trials](VERA-REVIEW.md)
 - [Vera II on static body verification and witness replay](VERA-BODY-REVIEW.md)
 - [Vera III on call boundaries and concrete generic instances](VERA-CALL-REVIEW.md)
+- [Independent graph batch protocol](GRAPH-BATCH-V1.md)
+- [Vera XI on compiler reuse, fixed contracts and generated inputs](VERA-COVERAGE-REVIEW.md)
 - [Vera X on batch previews, competing repairs and overflow](VERA-ALTERNATIVES-REVIEW.md)
 - [Vera IX on premise attribution, compiler-checked repairs and module structure](VERA-DIAGNOSTIC-REVIEW.md)
 - [Vera VIII on behavioral differences, contract reuse and full replay costs](VERA-BEHAVIOR-REVIEW.md)

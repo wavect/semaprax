@@ -1,3 +1,9 @@
+## Grouped graph generation and behavior checks (2026-12-20)
+
+- [Compile independent checked graphs](docs/GRAPH-BATCH-V1.md) in one bounded request.
+- [Check all changed scalar bodies](scripts/graph_review/BEHAVIOR_BATCH.md) under a fixed specification and [measure boundary pair coverage](scripts/graph_review/PAIR_TRIALS.md).
+- [Compare the workflows with Vera](docs/VERA-COVERAGE-REVIEW.md) on local inputs.
+
 ## Compare alternative edits (2026-12-20)
 
 - [Review a batch of alternatives](scripts/graph_review/BATCH.md) against one saved baseline with independent replay.

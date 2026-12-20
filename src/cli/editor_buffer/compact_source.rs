@@ -165,10 +165,10 @@ pub(super) fn project(
         return Err(refused());
     }
     let digest = sha(&compact);
-    if operation == "compact-source-replay" {
-        if args.len() != 2 || args[0] != hash || args[1] != digest {
-            return Err(refused());
-        }
+    if operation == "compact-source-replay"
+        && (args.len() != 2 || args[0] != hash || args[1] != digest)
+    {
+        return Err(refused());
     }
     let mut projection = json!({"status":"valid", "source":compact, "candidate_sha256":digest});
     if operation == "compact-source-reversible" {

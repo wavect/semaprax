@@ -394,3 +394,106 @@ fn nesting_type_depth_includes_function_results_and_mixed_types() {
         .join()
         .unwrap();
 }
+
+fn lazy_chain(op: &str, leaves: &[&str]) -> String {
+    leaves.join(&format!(" {op} "))
+}
+
+fn lazy_module(condition: &str) -> String {
+    format!(
+        "module lazy; @id(\"app.main\") fn main() -> i64 {{ if {condition} {{ 42 }} else {{ 42 }} }}"
+    )
+}
+
+#[test]
+fn long_flat_lazy_chains_round_trip_and_keep_the_depth_bound() {
+    for op in ["&&", "||"] {
+        for count in [128, 129, 160, 1024] {
+            let source = lazy_module(&lazy_chain(op, &vec!["true"; count]));
+            let program = semaprax::check(&source, "lazy.spx").unwrap();
+            let canonical = format::canonical(&program);
+            let round = semaprax::check(&canonical, "lazy.spx").unwrap();
+            assert_eq!(format::canonical(&round), canonical);
+            assert_eq!(
+                graph::to_json(&program).unwrap(),
+                graph::to_json(&round).unwrap()
+            );
+        }
+        let source = lazy_module(&lazy_chain(op, &vec!["true"; 1025]));
+        let error = parse(&source, "lazy.spx").unwrap_err();
+        assert_eq!(error.code, "SPX-P207");
+        assert!(error.span.is_some());
+    }
+}
+
+#[test]
+fn admitted_lazy_trees_keep_their_association_and_mixed_grouping() {
+    // A contract root can contain 128 terms without exceeding the old limit.
+    let chain = lazy_chain("&&", &vec!["true"; 128]);
+    let source =
+        format!("module lazy; @id(\"app.main\") fn main() -> i64 requires {chain} {{ 42 }}");
+    let program = parse(&source, "lazy.spx").unwrap();
+    assert!(format::canonical(&program).contains(&chain));
+    let mixed = lazy_module("true || false && (false || true)");
+    let program = semaprax::check(&mixed, "lazy.spx").unwrap();
+    let canonical = format::canonical(&program);
+    assert!(canonical.contains("true || false && (false || true)"));
+    let round = semaprax::check(&canonical, "lazy.spx").unwrap();
+    assert_eq!(
+        graph::to_json(&program).unwrap(),
+        graph::to_json(&round).unwrap()
+    );
+}
+
+#[test]
+fn long_lazy_chains_preserve_short_circuit_failure_across_backends() {
+    for (op, neutral, decisive) in [("&&", "true", "false"), ("||", "false", "true")] {
+        for skip in [true, false] {
+            let mut leaves = vec![neutral; 160];
+            if skip {
+                leaves[79] = decisive;
+            }
+            leaves[80] = "1 / 0 == 0";
+            let source = lazy_module(&lazy_chain(op, &leaves));
+            let program = semaprax::check(&source, "lazy.spx").unwrap();
+            let dir = crate::temp_dir::TempDir::new("long-lazy");
+            let path = dir.join("lazy.spx");
+            std::fs::write(&path, &source).unwrap();
+            let interpreted = semaprax::interpreter::interpret(
+                &path,
+                "app.main",
+                &[],
+                &semaprax::interpreter::InterpreterOptions::default(),
+            )
+            .unwrap();
+            let envelope: serde_json::Value = serde_json::from_str(&interpreted.envelope).unwrap();
+            let outcome = &envelope["payload"]["outcome"];
+            if skip {
+                assert_eq!(outcome["kind"], "returned");
+                assert_eq!(outcome["value"], "42");
+            } else {
+                assert_eq!(outcome["status"]["domain_id"], "semaprax.arithmetic.v1");
+                assert_eq!(outcome["status"]["code"], 4);
+            }
+            if command_available("clang") {
+                let result = crate::probes::run_native(&program);
+                assert_eq!(result.status.success(), skip);
+                if skip {
+                    assert_eq!(String::from_utf8_lossy(&result.stdout).trim(), "42");
+                } else {
+                    assert!(String::from_utf8_lossy(&result.stderr).contains("invalid division"));
+                }
+            }
+            if command_available("node") {
+                let expected = if skip { "42" } else { "error:invalid division" };
+                let result = crate::probes::verify_web(&program, &[expected]);
+                assert!(
+                    result.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&result.stderr)
+                );
+                assert_eq!(String::from_utf8_lossy(&result.stdout).trim(), expected);
+            }
+        }
+    }
+}

@@ -23,6 +23,7 @@ mod expression_statement;
 mod for_loop;
 mod hints;
 mod interface;
+mod lazy_run;
 mod lexical_exit;
 mod lookahead;
 mod patterns;
@@ -40,6 +41,7 @@ pub struct Parser {
     tokens: Vec<Token>,
     generic_closes: Vec<lookahead::GenericClose>,
     type_depth: usize,
+    in_function_body: bool,
     cursor: usize,
     path: String,
     /// Names already given to statement-`if` discards in this file.
@@ -792,7 +794,9 @@ impl Parser {
                 break;
             }
         }
+        self.in_function_body = true;
         let body = self.function_return_body()?;
+        self.in_function_body = false;
         let end = body.span;
         let function = Function {
             stable_id,
@@ -842,14 +846,10 @@ impl Parser {
             self.bump();
             let right =
                 self.expression_with_record_literals(precedence + 1, allow_record_literals)?;
-            let span = left.span.merge(right.span);
-            left = Expr {
-                kind: ExprKind::Binary {
-                    op,
-                    left: Box::new(left),
-                    right: Box::new(right),
-                },
-                span,
+            left = if matches!(op, BinaryOp::And | BinaryOp::Or) && self.binary_op() == Some(op) {
+                self.lazy_run(left, op, right, allow_record_literals)?
+            } else {
+                lazy_run::pair(left, op, right)
             };
         }
         Ok(left)

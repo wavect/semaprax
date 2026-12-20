@@ -24,6 +24,7 @@ impl Parser {
             tokens,
             generic_closes,
             type_depth: 0,
+            in_function_body: false,
             cursor: 0,
             path,
             discards: Default::default(),

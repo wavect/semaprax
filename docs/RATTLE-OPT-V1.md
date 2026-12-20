@@ -87,6 +87,10 @@ The [twentieth review](RATTLE-TWENTIETH-REVIEW.md) covers #1126 through #1130.
 It adds revision-bound UTF-8 edits to JSON-RPC and MCP, measures both
 directions of the exchange and checks redundant scalar validation.
 
+The [twenty-first review](RATTLE-TWENTY-FIRST-REVIEW.md) covers #1131 through #1137.
+It measures brief feedback, recovery and MCP discovery, verifies receipt
+identities independently and introduces opt-in edit-only sessions.
+
 ## What to take from Rattle
 
 - [Proof derivation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/proving/derivation/README.md)

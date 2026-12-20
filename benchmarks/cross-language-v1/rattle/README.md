@@ -117,6 +117,44 @@ by the host. A warm label alone cannot establish that a cache was populated.
 - Counterfactual measurement such as #1009, and integration with
   `docs/WORKFLOW-PROFILING-V1.md`.
 
+## Brief feedback and MCP discovery
+
+The [twenty-first review](../../../docs/RATTLE-TWENTY-FIRST-REVIEW.md)
+covers the [JSON-RPC capture](local-brief-refresh.json) and
+[MCP capture](local-mcp-refresh.json). Run these commands from
+`benchmarks/cross-language-v1`. Token recount uses the locally cached
+pinned `o200k_base` and `cl100k_base` vocabularies with tiktoken 0.12.0.
+
+```sh
+python3 -B -m unittest rattle.tests.test_receipt_identity rattle.tests.test_brief_refresh rattle.tests.test_mcp_refresh
+python3 -I -B rattle/brief_refresh.py --recount rattle/local-brief-refresh.json
+python3 -I -B rattle/mcp_refresh.py --recount rattle/local-mcp-refresh.json
+```
+
+The second recount also verifies the referenced JSON-RPC archive. Both
+drivers check the previous batch's full edit frames and recompute receipt
+digests from the inner JSON. The lightweight unit tests check corruption
+and byte counts without requiring the vocabulary cache.
+
+For fresh measurements set `OLD_SPX` to an absolute path for the twentieth
+review binary with edit support and the previous tool catalogue. Set
+`SPX` to the candidate with brief replies and the edit-only profile.
+Use the same compiler version and fixtures as the control records.
+The drivers deliberately fail if ordinary replies or old tool definitions
+drift. Both print new records to stdout and leave the archives untouched.
+
+```sh
+python3 -I -B rattle/brief_refresh.py --compiler "$SPX"
+python3 -I -B rattle/mcp_refresh.py --baseline "$OLD_SPX" --candidate "$SPX"
+```
+
+Each cost pair contains request and response counts in that order. The
+MCP start cost includes initialization, the initialized notification,
+discovery and initial status. The lookup charge is separate. The JSON-RPC
+break-even count uses integer division for the valid edit only. The archived
+calls include extra status reads to test recovery after a lost reply. They
+are counted in the separate recovery total.
+
 ## Retained edit experiments
 
 The [twentieth review](../../../docs/RATTLE-TWENTIETH-REVIEW.md)

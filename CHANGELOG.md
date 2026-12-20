@@ -1,3 +1,9 @@
+## Brief workspace feedback (2026-12-20)
+
+- Add opt-in short status and edit replies. Recover the latest successful refresh receipt by revision and digest.
+- Negotiate edit-only MCP sessions with matching discovery and dispatch.
+- [Measure both protocols](docs/RATTLE-TWENTY-FIRST-REVIEW.md) including discovery, refusals and receipt recovery with two pinned tokenizers.
+
 ## Retained source edits (2026-12-20)
 
 - Add `workspace/refresh-edits` and `workspace__refresh_edits` for revision-bound UTF-8 changes to existing Project sources. Preserve complete refresh receipts.

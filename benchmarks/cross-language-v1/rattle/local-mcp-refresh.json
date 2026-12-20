@@ -1,0 +1,487 @@
+{
+  "calls": {
+    "brief": {
+      "edit": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"tools/call\", \"id\": 4, \"params\": {\"name\": \"workspace__refresh_edits_brief\", \"arguments\": {\"expected_workspace_revision\": \"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\", \"edits\": [{\"path\": \"app.spx\", \"start\": 83, \"end\": 94, \"text\": \"right + lef\"}]}}}\n",
+        "response": "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":0,\\\"result\\\":{\\\"authority\\\":false,\\\"generation_reused\\\":false,\\\"receipt_digest\\\":\\\"sha256:35ad7754ba4f6f5d7e4f0a077dec1cb32709f0d3dc97d21185144e4e9f46bba4\\\",\\\"schema\\\":\\\"semaprax.workspace-refresh-brief.v1\\\",\\\"workspace_revision\\\":\\\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\\\"}}\"}],\"isError\":false}}\n"
+      },
+      "initialize": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"initialize\", \"id\": 1, \"params\": {\"protocolVersion\": \"2025-11-25\", \"capabilities\": {}, \"clientInfo\": {\"name\": \"cost\", \"version\": \"1\"}}}\n",
+        "response": "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"tools\":{\"listChanged\":false}},\"instructions\":\"Protocol schema: semaprax.semantic-workspace-service-mcp.v1. Authority-free single-client semantic service. Startup reads exactly one Project; tools have no filesystem, process, network, commit, publication, or path-selection authority.\",\"protocolVersion\":\"2025-11-25\",\"serverInfo\":{\"name\":\"semaprax-semantic-service\",\"version\":\"0.11.0\"}}}\n"
+      },
+      "initialized": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"notifications/initialized\"}\n",
+        "response": ""
+      },
+      "list": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"tools/list\", \"id\": 2, \"params\": {}}\n",
+        "response": "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"tools\":[{\"description\":\"Report the closed semantic service protocol, limits, and nonclaims.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{},\"type\":\"object\"},\"name\":\"service__protocol\"},{\"description\":\"Report the retained active generation without acquiring authority.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{},\"type\":\"object\"},\"name\":\"workspace__status\"},{\"description\":\"Run one canonical Universal Semantic Query v1 string against the retained generation.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"],\"type\":\"object\"},\"name\":\"workspace__query\"},{\"description\":\"Run one canonical retained semantic index query string against the retained generation.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"],\"type\":\"object\"},\"name\":\"workspace__index_query\"},{\"description\":\"Run one canonical revision-bound query over successful transaction-validation and refresh outcomes.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"],\"type\":\"object\"},\"name\":\"workspace__history_query\"},{\"description\":\"Validate one canonical Universal Semantic Transaction v1 string without adopting its candidate.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\"],\"type\":\"object\"},\"name\":\"workspace__validate_transaction\"},{\"description\":\"Validate one canonical Universal Semantic Transaction v2 ReplaceExpression string without adopting its candidate.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\"],\"type\":\"object\"},\"name\":\"workspace__validate_transaction_v2\"},{\"description\":\"Validate an ordered sequence of canonical Universal Semantic Transaction v2 ReplaceExpression strings as one multi-file workflow, each step reselected against the revision its predecessor produced, without adopting its candidate.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"steps\":{\"items\":{\"type\":\"string\"},\"maxItems\":8,\"minItems\":1,\"type\":\"array\"}},\"required\":[\"steps\"],\"type\":\"object\"},\"name\":\"workspace__validate_transaction_v2_workflow\"},{\"description\":\"Render one compact compiler-owned patch receipt from a canonical v1 transaction and exact candidate selector.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"candidate_digest\":{\"type\":\"string\"},\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\",\"candidate_digest\"],\"type\":\"object\"},\"name\":\"workspace__patch_receipt\"},{\"description\":\"Independently replay a canonical v1 transaction before exact patch-receipt verification.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"candidate_digest\":{\"type\":\"string\"},\"receipt\":{\"type\":\"string\"},\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\",\"candidate_digest\",\"receipt\"],\"type\":\"object\"},\"name\":\"workspace__verify_patch_receipt\"},{\"description\":\"Render the compiler-owned refusal receipt for a stale candidate selector.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"requested_candidate_digest\":{\"type\":\"string\"},\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\",\"requested_candidate_digest\"],\"type\":\"object\"},\"name\":\"workspace__patch_receipt_refusal\"},{\"description\":\"Independently recompute a stale-selector refusal receipt.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"receipt\":{\"type\":\"string\"},\"requested_candidate_digest\":{\"type\":\"string\"},\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\",\"requested_candidate_digest\",\"receipt\"],\"type\":\"object\"},\"name\":\"workspace__verify_patch_receipt_refusal\"},{\"description\":\"List closed retained compiler evidence families for one exact candidate; it accepts no paths or evidence documents.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"candidate_digest\":{\"type\":\"string\"},\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\",\"candidate_digest\"],\"type\":\"object\"},\"name\":\"workspace__patch_receipt_evidence_summary\"},{\"description\":\"Page one compiler-owned retained evidence family using its exact handle and cursor.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"candidate_digest\":{\"type\":\"string\"},\"cursor\":{\"maxLength\":128,\"type\":[\"string\",\"null\"]},\"evidence_id\":{\"enum\":[\"candidate\",\"declaration_catalog\",\"contract_delta\",\"ownership_delta\"],\"type\":\"string\"},\"handle\":{\"type\":\"string\"},\"max_bytes\":{\"maximum\":1048576,\"minimum\":1024,\"type\":\"integer\"},\"page_size\":{\"maximum\":128,\"minimum\":1,\"type\":\"integer\"},\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\",\"candidate_digest\",\"evidence_id\",\"handle\",\"cursor\",\"page_size\",\"max_bytes\"],\"type\":\"object\"},\"name\":\"workspace__patch_receipt_evidence_page\"},{\"description\":\"Independently replay and verify two compact receipts before rendering a descriptive comparison.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"left_candidate_digest\":{\"type\":\"string\"},\"left_receipt\":{\"type\":\"string\"},\"left_transaction\":{\"type\":\"string\"},\"right_candidate_digest\":{\"type\":\"string\"},\"right_receipt\":{\"type\":\"string\"},\"right_transaction\":{\"type\":\"string\"}},\"required\":[\"left_transaction\",\"left_candidate_digest\",\"left_receipt\",\"right_transaction\",\"right_candidate_digest\",\"right_receipt\"],\"type\":\"object\"},\"name\":\"workspace__compare_patch_receipts\"},{\"description\":\"Independently replay and verify an ordered set of 2 through 16 compact receipts before rendering a descriptive comparison.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"receipts\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"candidate_digest\":{\"maxLength\":4096,\"type\":\"string\"},\"receipt\":{\"maxLength\":8192,\"type\":\"string\"},\"transaction\":{\"maxLength\":65536,\"type\":\"string\"}},\"required\":[\"transaction\",\"candidate_digest\",\"receipt\"],\"type\":\"object\"},\"maxItems\":16,\"minItems\":2,\"type\":\"array\"}},\"required\":[\"receipts\"],\"type\":\"object\"},\"name\":\"workspace__compare_patch_receipt_set\"},{\"description\":\"Compact one existing authoritative projection selected from the exact retained workspace generation. Source labels select retained Project bytes only; they are not host paths.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"agent_id\":{\"maxLength\":4096,\"type\":\"string\"},\"candidate_capsule\":{\"maxLength\":67108864,\"type\":\"string\"},\"encoding\":{\"enum\":[\"text\",\"binary\",\"model-text\"],\"type\":\"string\"},\"expected_workspace_revision\":{\"maxLength\":4096,\"type\":\"string\"},\"profile\":{\"enum\":[\"full-graph\",\"agent-context-v2\",\"task-context-v1\",\"api-surface-v8-owned-data\",\"candidate-semantic-delta-catalog\",\"agent-definition-graph\"],\"maxLength\":4096,\"type\":\"string\"},\"root\":{\"maxLength\":4096,\"type\":\"string\"},\"source_path\":{\"maxLength\":4096,\"type\":\"string\"}},\"required\":[\"expected_workspace_revision\",\"profile\",\"encoding\"],\"type\":\"object\"},\"name\":\"workspace__compact_projection\"},{\"description\":\"Refresh from caller-owned canonical manifest and source bytes. Source paths are Project-relative identities, never host path selectors.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"expected_workspace_revision\":{\"type\":\"string\"},\"manifest\":{\"maxLength\":65536,\"type\":\"string\"},\"sources\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"required\":[\"path\",\"source\"],\"type\":\"object\"},\"maxItems\":16,\"type\":\"array\"}},\"required\":[\"expected_workspace_revision\",\"manifest\",\"sources\"],\"type\":\"object\"},\"name\":\"workspace__refresh\"},{\"description\":\"Refresh retained sources using original-byte UTF-8 edits bound to the active workspace revision.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"edits\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"end\":{\"maximum\":16777216,\"minimum\":0,\"type\":\"integer\"},\"path\":{\"type\":\"string\"},\"start\":{\"maximum\":16777216,\"minimum\":0,\"type\":\"integer\"},\"text\":{\"type\":\"string\"}},\"required\":[\"path\",\"start\",\"end\",\"text\"],\"type\":\"object\"},\"maxItems\":256,\"minItems\":1,\"type\":\"array\"},\"expected_workspace_revision\":{\"type\":\"string\"}},\"required\":[\"expected_workspace_revision\",\"edits\"],\"type\":\"object\"},\"name\":\"workspace__refresh_edits\"},{\"description\":\"Read the active revision and latest refresh receipt digest without returning a full snapshot.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{},\"required\":[],\"type\":\"object\"},\"name\":\"workspace__status_brief\"},{\"description\":\"Apply retained-source edits and return the new revision, reuse flag and receipt digest.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"edits\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"end\":{\"maximum\":16777216,\"minimum\":0,\"type\":\"integer\"},\"path\":{\"type\":\"string\"},\"start\":{\"maximum\":16777216,\"minimum\":0,\"type\":\"integer\"},\"text\":{\"type\":\"string\"}},\"required\":[\"path\",\"start\",\"end\",\"text\"],\"type\":\"object\"},\"maxItems\":256,\"minItems\":1,\"type\":\"array\"},\"expected_workspace_revision\":{\"type\":\"string\"}},\"required\":[\"expected_workspace_revision\",\"edits\"],\"type\":\"object\"},\"name\":\"workspace__refresh_edits_brief\"},{\"description\":\"Recover the full latest refresh result by its exact revision and receipt digest.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"expected_workspace_revision\":{\"type\":\"string\"},\"receipt_digest\":{\"type\":\"string\"}},\"required\":[\"expected_workspace_revision\",\"receipt_digest\"],\"type\":\"object\"},\"name\":\"workspace__refresh_receipt\"}]}}\n"
+      },
+      "lookup": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"tools/call\", \"id\": 5, \"params\": {\"name\": \"workspace__refresh_receipt\", \"arguments\": {\"expected_workspace_revision\": \"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\", \"receipt_digest\": \"sha256:35ad7754ba4f6f5d7e4f0a077dec1cb32709f0d3dc97d21185144e4e9f46bba4\"}}}\n",
+        "response": "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":0,\\\"result\\\":{\\\"authority\\\":false,\\\"image_digest\\\":\\\"sha256:d34a97ec0f8a9760b7d201856d45b6c90facf1a9bb6b1475ecc7b672260a0276\\\",\\\"payload\\\":{\\\"generation_reused\\\":false,\\\"old_workspace_revision\\\":\\\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\\\",\\\"receipt_digest\\\":\\\"sha256:35ad7754ba4f6f5d7e4f0a077dec1cb32709f0d3dc97d21185144e4e9f46bba4\\\",\\\"value\\\":{\\\"authority\\\":false,\\\"changed_sources\\\":[\\\"app.spx\\\"],\\\"frontend_work\\\":{\\\"compiler\\\":{\\\"binary_identity_claimed\\\":false,\\\"compatibility\\\":\\\"semaprax.project-checked-module-hir.v12\\\",\\\"package\\\":\\\"semaprax\\\",\\\"version\\\":\\\"0.11.0\\\"},\\\"context_digest\\\":\\\"sha256:f8a61b451eaa533135749fca2418afd90356a724627c05cb3512c12b55e79922\\\",\\\"invalidated_sources\\\":[\\\"app.spx\\\"],\\\"limits\\\":{\\\"AST_construction_prebound\\\":134217728,\\\"checked_monomorphic_functions\\\":8192,\\\"modules\\\":32,\\\"source_bytes\\\":16777216},\\\"manifest_context_reset\\\":false,\\\"nonclaims\\\":[\\\"function_reuse_requires_exact_monomorphic_environment\\\",\\\"no_cross_file_check_or_profile_bypass\\\",\\\"no_implicit_persistence_or_ambient_cache\\\",\\\"no_untrusted_HIR_deserialization\\\",\\\"not_allocator_or_RSS_accounting\\\",\\\"no_source_or_execution_authority\\\"],\\\"project_revision\\\":\\\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\\\",\\\"retained\\\":{\\\"AST_construction_prebound\\\":6004660,\\\"modules\\\":2,\\\"source_bytes\\\":6570},\\\"schema\\\":\\\"semaprax.project-semantic-cache-work.v1\\\",\\\"work\\\":{\\\"cached_AST_clones\\\":1,\\\"canonicalizer_calls\\\":1,\\\"checked_HIR_reused\\\":1,\\\"full_HIR_validation\\\":true,\\\"full_cross_file_checks\\\":true,\\\"full_link_and_profile_admission\\\":true,\\\"full_source_verification\\\":true,\\\"modules_parsed\\\":1,\\\"modules_resolved\\\":1,\\\"modules_reused\\\":1,\\\"monomorphic_function_HIR_reused\\\":103,\\\"monomorphic_functions_resolved\\\":1,\\\"parsed_source_bytes\\\":6494,\\\"reused_source_bytes\\\":76,\\\"selective_function_HIR_resolution\\\":true}},\\\"generation_arc_reused\\\":false,\\\"image_digest\\\":\\\"sha256:d34a97ec0f8a9760b7d201856d45b6c90facf1a9bb6b1475ecc7b672260a0276\\\",\\\"invalidated_sources\\\":[\\\"app.spx\\\"],\\\"invalidation_basis\\\":\\\"changed_sources_and_union_of_old_new_reverse_module_imports\\\",\\\"limits\\\":{\\\"max_receipt_bytes\\\":65536},\\\"manifest_changed\\\":false,\\\"nonclaims\\\":[\\\"no_filesystem_freshness_or_publication_authority\\\",\\\"not_function_level_incremental_verification\\\",\\\"not_peak_heap_or_latency_accounting\\\"],\\\"old_image_digest\\\":\\\"sha256:445e335ba657024b4ee7f695ffb7524490e797ac4fd71fa458f374f01882df2c\\\",\\\"old_project_revision\\\":\\\"sha256:e47ffb86aa04eb2cfd44e9863594072429821fb140b43860690d3d525dbc545a\\\",\\\"old_workspace_revision\\\":\\\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\\\",\\\"project_revision\\\":\\\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\\\",\\\"schema\\\":\\\"semaprax.semantic-workspace-service-refresh.v1\\\",\\\"source_inventory_changed\\\":false,\\\"workspace_revision\\\":\\\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\\\"}},\\\"project_revision\\\":\\\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\\\",\\\"protocol\\\":\\\"semaprax.semantic-workspace-service-transport.v1\\\",\\\"schema\\\":\\\"semaprax.semantic-workspace-service-transport-result.v1\\\",\\\"workspace_revision\\\":\\\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\\\"}}\"}],\"isError\":false}}\n"
+      },
+      "status": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"tools/call\", \"id\": 3, \"params\": {\"name\": \"workspace__status_brief\", \"arguments\": {}}}\n",
+        "response": "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":0,\\\"result\\\":{\\\"authority\\\":false,\\\"last_receipt_digest\\\":null,\\\"opened\\\":true,\\\"schema\\\":\\\"semaprax.workspace-status-brief.v1\\\",\\\"workspace_revision\\\":\\\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\\\"}}\"}],\"isError\":false}}\n"
+      }
+    },
+    "full": {
+      "edit": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"tools/call\", \"id\": 4, \"params\": {\"name\": \"workspace__refresh_edits\", \"arguments\": {\"expected_workspace_revision\": \"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\", \"edits\": [{\"path\": \"app.spx\", \"start\": 83, \"end\": 94, \"text\": \"right + lef\"}]}}}\n",
+        "response": "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":0,\\\"result\\\":{\\\"authority\\\":false,\\\"image_digest\\\":\\\"sha256:d34a97ec0f8a9760b7d201856d45b6c90facf1a9bb6b1475ecc7b672260a0276\\\",\\\"payload\\\":{\\\"generation_reused\\\":false,\\\"old_workspace_revision\\\":\\\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\\\",\\\"receipt_digest\\\":\\\"sha256:35ad7754ba4f6f5d7e4f0a077dec1cb32709f0d3dc97d21185144e4e9f46bba4\\\",\\\"value\\\":{\\\"authority\\\":false,\\\"changed_sources\\\":[\\\"app.spx\\\"],\\\"frontend_work\\\":{\\\"compiler\\\":{\\\"binary_identity_claimed\\\":false,\\\"compatibility\\\":\\\"semaprax.project-checked-module-hir.v12\\\",\\\"package\\\":\\\"semaprax\\\",\\\"version\\\":\\\"0.11.0\\\"},\\\"context_digest\\\":\\\"sha256:f8a61b451eaa533135749fca2418afd90356a724627c05cb3512c12b55e79922\\\",\\\"invalidated_sources\\\":[\\\"app.spx\\\"],\\\"limits\\\":{\\\"AST_construction_prebound\\\":134217728,\\\"checked_monomorphic_functions\\\":8192,\\\"modules\\\":32,\\\"source_bytes\\\":16777216},\\\"manifest_context_reset\\\":false,\\\"nonclaims\\\":[\\\"function_reuse_requires_exact_monomorphic_environment\\\",\\\"no_cross_file_check_or_profile_bypass\\\",\\\"no_implicit_persistence_or_ambient_cache\\\",\\\"no_untrusted_HIR_deserialization\\\",\\\"not_allocator_or_RSS_accounting\\\",\\\"no_source_or_execution_authority\\\"],\\\"project_revision\\\":\\\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\\\",\\\"retained\\\":{\\\"AST_construction_prebound\\\":6004660,\\\"modules\\\":2,\\\"source_bytes\\\":6570},\\\"schema\\\":\\\"semaprax.project-semantic-cache-work.v1\\\",\\\"work\\\":{\\\"cached_AST_clones\\\":1,\\\"canonicalizer_calls\\\":1,\\\"checked_HIR_reused\\\":1,\\\"full_HIR_validation\\\":true,\\\"full_cross_file_checks\\\":true,\\\"full_link_and_profile_admission\\\":true,\\\"full_source_verification\\\":true,\\\"modules_parsed\\\":1,\\\"modules_resolved\\\":1,\\\"modules_reused\\\":1,\\\"monomorphic_function_HIR_reused\\\":103,\\\"monomorphic_functions_resolved\\\":1,\\\"parsed_source_bytes\\\":6494,\\\"reused_source_bytes\\\":76,\\\"selective_function_HIR_resolution\\\":true}},\\\"generation_arc_reused\\\":false,\\\"image_digest\\\":\\\"sha256:d34a97ec0f8a9760b7d201856d45b6c90facf1a9bb6b1475ecc7b672260a0276\\\",\\\"invalidated_sources\\\":[\\\"app.spx\\\"],\\\"invalidation_basis\\\":\\\"changed_sources_and_union_of_old_new_reverse_module_imports\\\",\\\"limits\\\":{\\\"max_receipt_bytes\\\":65536},\\\"manifest_changed\\\":false,\\\"nonclaims\\\":[\\\"no_filesystem_freshness_or_publication_authority\\\",\\\"not_function_level_incremental_verification\\\",\\\"not_peak_heap_or_latency_accounting\\\"],\\\"old_image_digest\\\":\\\"sha256:445e335ba657024b4ee7f695ffb7524490e797ac4fd71fa458f374f01882df2c\\\",\\\"old_project_revision\\\":\\\"sha256:e47ffb86aa04eb2cfd44e9863594072429821fb140b43860690d3d525dbc545a\\\",\\\"old_workspace_revision\\\":\\\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\\\",\\\"project_revision\\\":\\\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\\\",\\\"schema\\\":\\\"semaprax.semantic-workspace-service-refresh.v1\\\",\\\"source_inventory_changed\\\":false,\\\"workspace_revision\\\":\\\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\\\"}},\\\"project_revision\\\":\\\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\\\",\\\"protocol\\\":\\\"semaprax.semantic-workspace-service-transport.v1\\\",\\\"schema\\\":\\\"semaprax.semantic-workspace-service-transport-result.v1\\\",\\\"workspace_revision\\\":\\\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\\\"}}\"}],\"isError\":false}}\n"
+      },
+      "initialize": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"initialize\", \"id\": 1, \"params\": {\"protocolVersion\": \"2025-11-25\", \"capabilities\": {}, \"clientInfo\": {\"name\": \"cost\", \"version\": \"1\"}}}\n",
+        "response": "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"tools\":{\"listChanged\":false}},\"instructions\":\"Protocol schema: semaprax.semantic-workspace-service-mcp.v1. Authority-free single-client semantic service. Startup reads exactly one Project; tools have no filesystem, process, network, commit, publication, or path-selection authority.\",\"protocolVersion\":\"2025-11-25\",\"serverInfo\":{\"name\":\"semaprax-semantic-service\",\"version\":\"0.11.0\"}}}\n"
+      },
+      "initialized": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"notifications/initialized\"}\n",
+        "response": ""
+      },
+      "list": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"tools/list\", \"id\": 2, \"params\": {}}\n",
+        "response": "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"tools\":[{\"description\":\"Report the closed semantic service protocol, limits, and nonclaims.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{},\"type\":\"object\"},\"name\":\"service__protocol\"},{\"description\":\"Report the retained active generation without acquiring authority.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{},\"type\":\"object\"},\"name\":\"workspace__status\"},{\"description\":\"Run one canonical Universal Semantic Query v1 string against the retained generation.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"],\"type\":\"object\"},\"name\":\"workspace__query\"},{\"description\":\"Run one canonical retained semantic index query string against the retained generation.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"],\"type\":\"object\"},\"name\":\"workspace__index_query\"},{\"description\":\"Run one canonical revision-bound query over successful transaction-validation and refresh outcomes.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"],\"type\":\"object\"},\"name\":\"workspace__history_query\"},{\"description\":\"Validate one canonical Universal Semantic Transaction v1 string without adopting its candidate.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\"],\"type\":\"object\"},\"name\":\"workspace__validate_transaction\"},{\"description\":\"Validate one canonical Universal Semantic Transaction v2 ReplaceExpression string without adopting its candidate.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\"],\"type\":\"object\"},\"name\":\"workspace__validate_transaction_v2\"},{\"description\":\"Validate an ordered sequence of canonical Universal Semantic Transaction v2 ReplaceExpression strings as one multi-file workflow, each step reselected against the revision its predecessor produced, without adopting its candidate.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"steps\":{\"items\":{\"type\":\"string\"},\"maxItems\":8,\"minItems\":1,\"type\":\"array\"}},\"required\":[\"steps\"],\"type\":\"object\"},\"name\":\"workspace__validate_transaction_v2_workflow\"},{\"description\":\"Render one compact compiler-owned patch receipt from a canonical v1 transaction and exact candidate selector.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"candidate_digest\":{\"type\":\"string\"},\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\",\"candidate_digest\"],\"type\":\"object\"},\"name\":\"workspace__patch_receipt\"},{\"description\":\"Independently replay a canonical v1 transaction before exact patch-receipt verification.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"candidate_digest\":{\"type\":\"string\"},\"receipt\":{\"type\":\"string\"},\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\",\"candidate_digest\",\"receipt\"],\"type\":\"object\"},\"name\":\"workspace__verify_patch_receipt\"},{\"description\":\"Render the compiler-owned refusal receipt for a stale candidate selector.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"requested_candidate_digest\":{\"type\":\"string\"},\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\",\"requested_candidate_digest\"],\"type\":\"object\"},\"name\":\"workspace__patch_receipt_refusal\"},{\"description\":\"Independently recompute a stale-selector refusal receipt.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"receipt\":{\"type\":\"string\"},\"requested_candidate_digest\":{\"type\":\"string\"},\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\",\"requested_candidate_digest\",\"receipt\"],\"type\":\"object\"},\"name\":\"workspace__verify_patch_receipt_refusal\"},{\"description\":\"List closed retained compiler evidence families for one exact candidate; it accepts no paths or evidence documents.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"candidate_digest\":{\"type\":\"string\"},\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\",\"candidate_digest\"],\"type\":\"object\"},\"name\":\"workspace__patch_receipt_evidence_summary\"},{\"description\":\"Page one compiler-owned retained evidence family using its exact handle and cursor.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"candidate_digest\":{\"type\":\"string\"},\"cursor\":{\"maxLength\":128,\"type\":[\"string\",\"null\"]},\"evidence_id\":{\"enum\":[\"candidate\",\"declaration_catalog\",\"contract_delta\",\"ownership_delta\"],\"type\":\"string\"},\"handle\":{\"type\":\"string\"},\"max_bytes\":{\"maximum\":1048576,\"minimum\":1024,\"type\":\"integer\"},\"page_size\":{\"maximum\":128,\"minimum\":1,\"type\":\"integer\"},\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\",\"candidate_digest\",\"evidence_id\",\"handle\",\"cursor\",\"page_size\",\"max_bytes\"],\"type\":\"object\"},\"name\":\"workspace__patch_receipt_evidence_page\"},{\"description\":\"Independently replay and verify two compact receipts before rendering a descriptive comparison.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"left_candidate_digest\":{\"type\":\"string\"},\"left_receipt\":{\"type\":\"string\"},\"left_transaction\":{\"type\":\"string\"},\"right_candidate_digest\":{\"type\":\"string\"},\"right_receipt\":{\"type\":\"string\"},\"right_transaction\":{\"type\":\"string\"}},\"required\":[\"left_transaction\",\"left_candidate_digest\",\"left_receipt\",\"right_transaction\",\"right_candidate_digest\",\"right_receipt\"],\"type\":\"object\"},\"name\":\"workspace__compare_patch_receipts\"},{\"description\":\"Independently replay and verify an ordered set of 2 through 16 compact receipts before rendering a descriptive comparison.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"receipts\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"candidate_digest\":{\"maxLength\":4096,\"type\":\"string\"},\"receipt\":{\"maxLength\":8192,\"type\":\"string\"},\"transaction\":{\"maxLength\":65536,\"type\":\"string\"}},\"required\":[\"transaction\",\"candidate_digest\",\"receipt\"],\"type\":\"object\"},\"maxItems\":16,\"minItems\":2,\"type\":\"array\"}},\"required\":[\"receipts\"],\"type\":\"object\"},\"name\":\"workspace__compare_patch_receipt_set\"},{\"description\":\"Compact one existing authoritative projection selected from the exact retained workspace generation. Source labels select retained Project bytes only; they are not host paths.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"agent_id\":{\"maxLength\":4096,\"type\":\"string\"},\"candidate_capsule\":{\"maxLength\":67108864,\"type\":\"string\"},\"encoding\":{\"enum\":[\"text\",\"binary\",\"model-text\"],\"type\":\"string\"},\"expected_workspace_revision\":{\"maxLength\":4096,\"type\":\"string\"},\"profile\":{\"enum\":[\"full-graph\",\"agent-context-v2\",\"task-context-v1\",\"api-surface-v8-owned-data\",\"candidate-semantic-delta-catalog\",\"agent-definition-graph\"],\"maxLength\":4096,\"type\":\"string\"},\"root\":{\"maxLength\":4096,\"type\":\"string\"},\"source_path\":{\"maxLength\":4096,\"type\":\"string\"}},\"required\":[\"expected_workspace_revision\",\"profile\",\"encoding\"],\"type\":\"object\"},\"name\":\"workspace__compact_projection\"},{\"description\":\"Refresh from caller-owned canonical manifest and source bytes. Source paths are Project-relative identities, never host path selectors.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"expected_workspace_revision\":{\"type\":\"string\"},\"manifest\":{\"maxLength\":65536,\"type\":\"string\"},\"sources\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"required\":[\"path\",\"source\"],\"type\":\"object\"},\"maxItems\":16,\"type\":\"array\"}},\"required\":[\"expected_workspace_revision\",\"manifest\",\"sources\"],\"type\":\"object\"},\"name\":\"workspace__refresh\"},{\"description\":\"Refresh retained sources using original-byte UTF-8 edits bound to the active workspace revision.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"edits\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"end\":{\"maximum\":16777216,\"minimum\":0,\"type\":\"integer\"},\"path\":{\"type\":\"string\"},\"start\":{\"maximum\":16777216,\"minimum\":0,\"type\":\"integer\"},\"text\":{\"type\":\"string\"}},\"required\":[\"path\",\"start\",\"end\",\"text\"],\"type\":\"object\"},\"maxItems\":256,\"minItems\":1,\"type\":\"array\"},\"expected_workspace_revision\":{\"type\":\"string\"}},\"required\":[\"expected_workspace_revision\",\"edits\"],\"type\":\"object\"},\"name\":\"workspace__refresh_edits\"},{\"description\":\"Read the active revision and latest refresh receipt digest without returning a full snapshot.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{},\"required\":[],\"type\":\"object\"},\"name\":\"workspace__status_brief\"},{\"description\":\"Apply retained-source edits and return the new revision, reuse flag and receipt digest.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"edits\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"end\":{\"maximum\":16777216,\"minimum\":0,\"type\":\"integer\"},\"path\":{\"type\":\"string\"},\"start\":{\"maximum\":16777216,\"minimum\":0,\"type\":\"integer\"},\"text\":{\"type\":\"string\"}},\"required\":[\"path\",\"start\",\"end\",\"text\"],\"type\":\"object\"},\"maxItems\":256,\"minItems\":1,\"type\":\"array\"},\"expected_workspace_revision\":{\"type\":\"string\"}},\"required\":[\"expected_workspace_revision\",\"edits\"],\"type\":\"object\"},\"name\":\"workspace__refresh_edits_brief\"},{\"description\":\"Recover the full latest refresh result by its exact revision and receipt digest.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"expected_workspace_revision\":{\"type\":\"string\"},\"receipt_digest\":{\"type\":\"string\"}},\"required\":[\"expected_workspace_revision\",\"receipt_digest\"],\"type\":\"object\"},\"name\":\"workspace__refresh_receipt\"}]}}\n"
+      },
+      "status": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"tools/call\", \"id\": 3, \"params\": {\"name\": \"workspace__status\", \"arguments\": {}}}\n",
+        "response": "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":0,\\\"result\\\":{\\\"authority\\\":false,\\\"image_digest\\\":\\\"sha256:445e335ba657024b4ee7f695ffb7524490e797ac4fd71fa458f374f01882df2c\\\",\\\"payload\\\":{\\\"opened\\\":true,\\\"state\\\":\\\"ready\\\"},\\\"project_revision\\\":\\\"sha256:e47ffb86aa04eb2cfd44e9863594072429821fb140b43860690d3d525dbc545a\\\",\\\"protocol\\\":\\\"semaprax.semantic-workspace-service-transport.v1\\\",\\\"schema\\\":\\\"semaprax.semantic-workspace-service-transport-result.v1\\\",\\\"workspace_revision\\\":\\\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\\\"}}\"}],\"isError\":false}}\n"
+      }
+    },
+    "previous": {
+      "edit": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"tools/call\", \"id\": 4, \"params\": {\"name\": \"workspace__refresh_edits\", \"arguments\": {\"expected_workspace_revision\": \"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\", \"edits\": [{\"path\": \"app.spx\", \"start\": 83, \"end\": 94, \"text\": \"right + lef\"}]}}}\n",
+        "response": "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":0,\\\"result\\\":{\\\"authority\\\":false,\\\"image_digest\\\":\\\"sha256:d34a97ec0f8a9760b7d201856d45b6c90facf1a9bb6b1475ecc7b672260a0276\\\",\\\"payload\\\":{\\\"generation_reused\\\":false,\\\"old_workspace_revision\\\":\\\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\\\",\\\"receipt_digest\\\":\\\"sha256:35ad7754ba4f6f5d7e4f0a077dec1cb32709f0d3dc97d21185144e4e9f46bba4\\\",\\\"value\\\":{\\\"authority\\\":false,\\\"changed_sources\\\":[\\\"app.spx\\\"],\\\"frontend_work\\\":{\\\"compiler\\\":{\\\"binary_identity_claimed\\\":false,\\\"compatibility\\\":\\\"semaprax.project-checked-module-hir.v12\\\",\\\"package\\\":\\\"semaprax\\\",\\\"version\\\":\\\"0.11.0\\\"},\\\"context_digest\\\":\\\"sha256:f8a61b451eaa533135749fca2418afd90356a724627c05cb3512c12b55e79922\\\",\\\"invalidated_sources\\\":[\\\"app.spx\\\"],\\\"limits\\\":{\\\"AST_construction_prebound\\\":134217728,\\\"checked_monomorphic_functions\\\":8192,\\\"modules\\\":32,\\\"source_bytes\\\":16777216},\\\"manifest_context_reset\\\":false,\\\"nonclaims\\\":[\\\"function_reuse_requires_exact_monomorphic_environment\\\",\\\"no_cross_file_check_or_profile_bypass\\\",\\\"no_implicit_persistence_or_ambient_cache\\\",\\\"no_untrusted_HIR_deserialization\\\",\\\"not_allocator_or_RSS_accounting\\\",\\\"no_source_or_execution_authority\\\"],\\\"project_revision\\\":\\\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\\\",\\\"retained\\\":{\\\"AST_construction_prebound\\\":6004660,\\\"modules\\\":2,\\\"source_bytes\\\":6570},\\\"schema\\\":\\\"semaprax.project-semantic-cache-work.v1\\\",\\\"work\\\":{\\\"cached_AST_clones\\\":1,\\\"canonicalizer_calls\\\":1,\\\"checked_HIR_reused\\\":1,\\\"full_HIR_validation\\\":true,\\\"full_cross_file_checks\\\":true,\\\"full_link_and_profile_admission\\\":true,\\\"full_source_verification\\\":true,\\\"modules_parsed\\\":1,\\\"modules_resolved\\\":1,\\\"modules_reused\\\":1,\\\"monomorphic_function_HIR_reused\\\":103,\\\"monomorphic_functions_resolved\\\":1,\\\"parsed_source_bytes\\\":6494,\\\"reused_source_bytes\\\":76,\\\"selective_function_HIR_resolution\\\":true}},\\\"generation_arc_reused\\\":false,\\\"image_digest\\\":\\\"sha256:d34a97ec0f8a9760b7d201856d45b6c90facf1a9bb6b1475ecc7b672260a0276\\\",\\\"invalidated_sources\\\":[\\\"app.spx\\\"],\\\"invalidation_basis\\\":\\\"changed_sources_and_union_of_old_new_reverse_module_imports\\\",\\\"limits\\\":{\\\"max_receipt_bytes\\\":65536},\\\"manifest_changed\\\":false,\\\"nonclaims\\\":[\\\"no_filesystem_freshness_or_publication_authority\\\",\\\"not_function_level_incremental_verification\\\",\\\"not_peak_heap_or_latency_accounting\\\"],\\\"old_image_digest\\\":\\\"sha256:445e335ba657024b4ee7f695ffb7524490e797ac4fd71fa458f374f01882df2c\\\",\\\"old_project_revision\\\":\\\"sha256:e47ffb86aa04eb2cfd44e9863594072429821fb140b43860690d3d525dbc545a\\\",\\\"old_workspace_revision\\\":\\\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\\\",\\\"project_revision\\\":\\\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\\\",\\\"schema\\\":\\\"semaprax.semantic-workspace-service-refresh.v1\\\",\\\"source_inventory_changed\\\":false,\\\"workspace_revision\\\":\\\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\\\"}},\\\"project_revision\\\":\\\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\\\",\\\"protocol\\\":\\\"semaprax.semantic-workspace-service-transport.v1\\\",\\\"schema\\\":\\\"semaprax.semantic-workspace-service-transport-result.v1\\\",\\\"workspace_revision\\\":\\\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\\\"}}\"}],\"isError\":false}}\n"
+      },
+      "initialize": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"initialize\", \"id\": 1, \"params\": {\"protocolVersion\": \"2025-11-25\", \"capabilities\": {}, \"clientInfo\": {\"name\": \"cost\", \"version\": \"1\"}}}\n",
+        "response": "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"tools\":{\"listChanged\":false}},\"instructions\":\"Protocol schema: semaprax.semantic-workspace-service-mcp.v1. Authority-free single-client semantic service. Startup reads exactly one Project; tools have no filesystem, process, network, commit, publication, or path-selection authority.\",\"protocolVersion\":\"2025-11-25\",\"serverInfo\":{\"name\":\"semaprax-semantic-service\",\"version\":\"0.11.0\"}}}\n"
+      },
+      "initialized": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"notifications/initialized\"}\n",
+        "response": ""
+      },
+      "list": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"tools/list\", \"id\": 2, \"params\": {}}\n",
+        "response": "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"tools\":[{\"description\":\"Report the closed semantic service protocol, limits, and nonclaims.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{},\"type\":\"object\"},\"name\":\"service__protocol\"},{\"description\":\"Report the retained active generation without acquiring authority.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{},\"type\":\"object\"},\"name\":\"workspace__status\"},{\"description\":\"Run one canonical Universal Semantic Query v1 string against the retained generation.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"],\"type\":\"object\"},\"name\":\"workspace__query\"},{\"description\":\"Run one canonical retained semantic index query string against the retained generation.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"],\"type\":\"object\"},\"name\":\"workspace__index_query\"},{\"description\":\"Run one canonical revision-bound query over successful transaction-validation and refresh outcomes.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"],\"type\":\"object\"},\"name\":\"workspace__history_query\"},{\"description\":\"Validate one canonical Universal Semantic Transaction v1 string without adopting its candidate.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\"],\"type\":\"object\"},\"name\":\"workspace__validate_transaction\"},{\"description\":\"Validate one canonical Universal Semantic Transaction v2 ReplaceExpression string without adopting its candidate.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\"],\"type\":\"object\"},\"name\":\"workspace__validate_transaction_v2\"},{\"description\":\"Validate an ordered sequence of canonical Universal Semantic Transaction v2 ReplaceExpression strings as one multi-file workflow, each step reselected against the revision its predecessor produced, without adopting its candidate.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"steps\":{\"items\":{\"type\":\"string\"},\"maxItems\":8,\"minItems\":1,\"type\":\"array\"}},\"required\":[\"steps\"],\"type\":\"object\"},\"name\":\"workspace__validate_transaction_v2_workflow\"},{\"description\":\"Render one compact compiler-owned patch receipt from a canonical v1 transaction and exact candidate selector.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"candidate_digest\":{\"type\":\"string\"},\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\",\"candidate_digest\"],\"type\":\"object\"},\"name\":\"workspace__patch_receipt\"},{\"description\":\"Independently replay a canonical v1 transaction before exact patch-receipt verification.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"candidate_digest\":{\"type\":\"string\"},\"receipt\":{\"type\":\"string\"},\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\",\"candidate_digest\",\"receipt\"],\"type\":\"object\"},\"name\":\"workspace__verify_patch_receipt\"},{\"description\":\"Render the compiler-owned refusal receipt for a stale candidate selector.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"requested_candidate_digest\":{\"type\":\"string\"},\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\",\"requested_candidate_digest\"],\"type\":\"object\"},\"name\":\"workspace__patch_receipt_refusal\"},{\"description\":\"Independently recompute a stale-selector refusal receipt.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"receipt\":{\"type\":\"string\"},\"requested_candidate_digest\":{\"type\":\"string\"},\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\",\"requested_candidate_digest\",\"receipt\"],\"type\":\"object\"},\"name\":\"workspace__verify_patch_receipt_refusal\"},{\"description\":\"List closed retained compiler evidence families for one exact candidate; it accepts no paths or evidence documents.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"candidate_digest\":{\"type\":\"string\"},\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\",\"candidate_digest\"],\"type\":\"object\"},\"name\":\"workspace__patch_receipt_evidence_summary\"},{\"description\":\"Page one compiler-owned retained evidence family using its exact handle and cursor.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"candidate_digest\":{\"type\":\"string\"},\"cursor\":{\"maxLength\":128,\"type\":[\"string\",\"null\"]},\"evidence_id\":{\"enum\":[\"candidate\",\"declaration_catalog\",\"contract_delta\",\"ownership_delta\"],\"type\":\"string\"},\"handle\":{\"type\":\"string\"},\"max_bytes\":{\"maximum\":1048576,\"minimum\":1024,\"type\":\"integer\"},\"page_size\":{\"maximum\":128,\"minimum\":1,\"type\":\"integer\"},\"transaction\":{\"type\":\"string\"}},\"required\":[\"transaction\",\"candidate_digest\",\"evidence_id\",\"handle\",\"cursor\",\"page_size\",\"max_bytes\"],\"type\":\"object\"},\"name\":\"workspace__patch_receipt_evidence_page\"},{\"description\":\"Independently replay and verify two compact receipts before rendering a descriptive comparison.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"left_candidate_digest\":{\"type\":\"string\"},\"left_receipt\":{\"type\":\"string\"},\"left_transaction\":{\"type\":\"string\"},\"right_candidate_digest\":{\"type\":\"string\"},\"right_receipt\":{\"type\":\"string\"},\"right_transaction\":{\"type\":\"string\"}},\"required\":[\"left_transaction\",\"left_candidate_digest\",\"left_receipt\",\"right_transaction\",\"right_candidate_digest\",\"right_receipt\"],\"type\":\"object\"},\"name\":\"workspace__compare_patch_receipts\"},{\"description\":\"Independently replay and verify an ordered set of 2 through 16 compact receipts before rendering a descriptive comparison.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"receipts\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"candidate_digest\":{\"maxLength\":4096,\"type\":\"string\"},\"receipt\":{\"maxLength\":8192,\"type\":\"string\"},\"transaction\":{\"maxLength\":65536,\"type\":\"string\"}},\"required\":[\"transaction\",\"candidate_digest\",\"receipt\"],\"type\":\"object\"},\"maxItems\":16,\"minItems\":2,\"type\":\"array\"}},\"required\":[\"receipts\"],\"type\":\"object\"},\"name\":\"workspace__compare_patch_receipt_set\"},{\"description\":\"Compact one existing authoritative projection selected from the exact retained workspace generation. Source labels select retained Project bytes only; they are not host paths.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"agent_id\":{\"maxLength\":4096,\"type\":\"string\"},\"candidate_capsule\":{\"maxLength\":67108864,\"type\":\"string\"},\"encoding\":{\"enum\":[\"text\",\"binary\",\"model-text\"],\"type\":\"string\"},\"expected_workspace_revision\":{\"maxLength\":4096,\"type\":\"string\"},\"profile\":{\"enum\":[\"full-graph\",\"agent-context-v2\",\"task-context-v1\",\"api-surface-v8-owned-data\",\"candidate-semantic-delta-catalog\",\"agent-definition-graph\"],\"maxLength\":4096,\"type\":\"string\"},\"root\":{\"maxLength\":4096,\"type\":\"string\"},\"source_path\":{\"maxLength\":4096,\"type\":\"string\"}},\"required\":[\"expected_workspace_revision\",\"profile\",\"encoding\"],\"type\":\"object\"},\"name\":\"workspace__compact_projection\"},{\"description\":\"Refresh from caller-owned canonical manifest and source bytes. Source paths are Project-relative identities, never host path selectors.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"expected_workspace_revision\":{\"type\":\"string\"},\"manifest\":{\"maxLength\":65536,\"type\":\"string\"},\"sources\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"path\":{\"type\":\"string\"},\"source\":{\"type\":\"string\"}},\"required\":[\"path\",\"source\"],\"type\":\"object\"},\"maxItems\":16,\"type\":\"array\"}},\"required\":[\"expected_workspace_revision\",\"manifest\",\"sources\"],\"type\":\"object\"},\"name\":\"workspace__refresh\"},{\"description\":\"Refresh retained sources using original-byte UTF-8 edits bound to the active workspace revision.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"edits\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"end\":{\"maximum\":16777216,\"minimum\":0,\"type\":\"integer\"},\"path\":{\"type\":\"string\"},\"start\":{\"maximum\":16777216,\"minimum\":0,\"type\":\"integer\"},\"text\":{\"type\":\"string\"}},\"required\":[\"path\",\"start\",\"end\",\"text\"],\"type\":\"object\"},\"maxItems\":256,\"minItems\":1,\"type\":\"array\"},\"expected_workspace_revision\":{\"type\":\"string\"}},\"required\":[\"expected_workspace_revision\",\"edits\"],\"type\":\"object\"},\"name\":\"workspace__refresh_edits\"}]}}\n"
+      },
+      "status": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"tools/call\", \"id\": 3, \"params\": {\"name\": \"workspace__status\", \"arguments\": {}}}\n",
+        "response": "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":0,\\\"result\\\":{\\\"authority\\\":false,\\\"image_digest\\\":\\\"sha256:445e335ba657024b4ee7f695ffb7524490e797ac4fd71fa458f374f01882df2c\\\",\\\"payload\\\":{\\\"opened\\\":true,\\\"state\\\":\\\"ready\\\"},\\\"project_revision\\\":\\\"sha256:e47ffb86aa04eb2cfd44e9863594072429821fb140b43860690d3d525dbc545a\\\",\\\"protocol\\\":\\\"semaprax.semantic-workspace-service-transport.v1\\\",\\\"schema\\\":\\\"semaprax.semantic-workspace-service-transport-result.v1\\\",\\\"workspace_revision\\\":\\\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\\\"}}\"}],\"isError\":false}}\n"
+      }
+    },
+    "scoped": {
+      "edit": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"tools/call\", \"id\": 4, \"params\": {\"name\": \"workspace__refresh_edits_brief\", \"arguments\": {\"expected_workspace_revision\": \"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\", \"edits\": [{\"path\": \"app.spx\", \"start\": 83, \"end\": 94, \"text\": \"right + lef\"}]}}}\n",
+        "response": "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":0,\\\"result\\\":{\\\"authority\\\":false,\\\"generation_reused\\\":false,\\\"receipt_digest\\\":\\\"sha256:35ad7754ba4f6f5d7e4f0a077dec1cb32709f0d3dc97d21185144e4e9f46bba4\\\",\\\"schema\\\":\\\"semaprax.workspace-refresh-brief.v1\\\",\\\"workspace_revision\\\":\\\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\\\"}}\"}],\"isError\":false}}\n"
+      },
+      "initialize": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"initialize\", \"id\": 1, \"params\": {\"protocolVersion\": \"2025-11-25\", \"capabilities\": {\"experimental\": {\"semaprax.edit-tools.v1\": {\"only\": true}}}, \"clientInfo\": {\"name\": \"cost\", \"version\": \"1\"}}}\n",
+        "response": "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"experimental\":{\"semaprax.edit-tools.v1\":{\"only\":true}},\"tools\":{\"listChanged\":false}},\"instructions\":\"Protocol schema: semaprax.semantic-workspace-service-mcp.v1. Authority-free single-client semantic service. Startup reads exactly one Project; tools have no filesystem, process, network, commit, publication, or path-selection authority.\",\"protocolVersion\":\"2025-11-25\",\"serverInfo\":{\"name\":\"semaprax-semantic-service\",\"version\":\"0.11.0\"}}}\n"
+      },
+      "initialized": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"notifications/initialized\"}\n",
+        "response": ""
+      },
+      "list": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"tools/list\", \"id\": 2, \"params\": {}}\n",
+        "response": "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"tools\":[{\"description\":\"Read the active revision and latest refresh receipt digest without returning a full snapshot.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{},\"required\":[],\"type\":\"object\"},\"name\":\"workspace__status_brief\"},{\"description\":\"Apply retained-source edits and return the new revision, reuse flag and receipt digest.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"edits\":{\"items\":{\"additionalProperties\":false,\"properties\":{\"end\":{\"maximum\":16777216,\"minimum\":0,\"type\":\"integer\"},\"path\":{\"type\":\"string\"},\"start\":{\"maximum\":16777216,\"minimum\":0,\"type\":\"integer\"},\"text\":{\"type\":\"string\"}},\"required\":[\"path\",\"start\",\"end\",\"text\"],\"type\":\"object\"},\"maxItems\":256,\"minItems\":1,\"type\":\"array\"},\"expected_workspace_revision\":{\"type\":\"string\"}},\"required\":[\"expected_workspace_revision\",\"edits\"],\"type\":\"object\"},\"name\":\"workspace__refresh_edits_brief\"},{\"description\":\"Recover the full latest refresh result by its exact revision and receipt digest.\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"expected_workspace_revision\":{\"type\":\"string\"},\"receipt_digest\":{\"type\":\"string\"}},\"required\":[\"expected_workspace_revision\",\"receipt_digest\"],\"type\":\"object\"},\"name\":\"workspace__refresh_receipt\"}]}}\n"
+      },
+      "lookup": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"tools/call\", \"id\": 5, \"params\": {\"name\": \"workspace__refresh_receipt\", \"arguments\": {\"expected_workspace_revision\": \"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\", \"receipt_digest\": \"sha256:35ad7754ba4f6f5d7e4f0a077dec1cb32709f0d3dc97d21185144e4e9f46bba4\"}}}\n",
+        "response": "{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":0,\\\"result\\\":{\\\"authority\\\":false,\\\"image_digest\\\":\\\"sha256:d34a97ec0f8a9760b7d201856d45b6c90facf1a9bb6b1475ecc7b672260a0276\\\",\\\"payload\\\":{\\\"generation_reused\\\":false,\\\"old_workspace_revision\\\":\\\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\\\",\\\"receipt_digest\\\":\\\"sha256:35ad7754ba4f6f5d7e4f0a077dec1cb32709f0d3dc97d21185144e4e9f46bba4\\\",\\\"value\\\":{\\\"authority\\\":false,\\\"changed_sources\\\":[\\\"app.spx\\\"],\\\"frontend_work\\\":{\\\"compiler\\\":{\\\"binary_identity_claimed\\\":false,\\\"compatibility\\\":\\\"semaprax.project-checked-module-hir.v12\\\",\\\"package\\\":\\\"semaprax\\\",\\\"version\\\":\\\"0.11.0\\\"},\\\"context_digest\\\":\\\"sha256:f8a61b451eaa533135749fca2418afd90356a724627c05cb3512c12b55e79922\\\",\\\"invalidated_sources\\\":[\\\"app.spx\\\"],\\\"limits\\\":{\\\"AST_construction_prebound\\\":134217728,\\\"checked_monomorphic_functions\\\":8192,\\\"modules\\\":32,\\\"source_bytes\\\":16777216},\\\"manifest_context_reset\\\":false,\\\"nonclaims\\\":[\\\"function_reuse_requires_exact_monomorphic_environment\\\",\\\"no_cross_file_check_or_profile_bypass\\\",\\\"no_implicit_persistence_or_ambient_cache\\\",\\\"no_untrusted_HIR_deserialization\\\",\\\"not_allocator_or_RSS_accounting\\\",\\\"no_source_or_execution_authority\\\"],\\\"project_revision\\\":\\\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\\\",\\\"retained\\\":{\\\"AST_construction_prebound\\\":6004660,\\\"modules\\\":2,\\\"source_bytes\\\":6570},\\\"schema\\\":\\\"semaprax.project-semantic-cache-work.v1\\\",\\\"work\\\":{\\\"cached_AST_clones\\\":1,\\\"canonicalizer_calls\\\":1,\\\"checked_HIR_reused\\\":1,\\\"full_HIR_validation\\\":true,\\\"full_cross_file_checks\\\":true,\\\"full_link_and_profile_admission\\\":true,\\\"full_source_verification\\\":true,\\\"modules_parsed\\\":1,\\\"modules_resolved\\\":1,\\\"modules_reused\\\":1,\\\"monomorphic_function_HIR_reused\\\":103,\\\"monomorphic_functions_resolved\\\":1,\\\"parsed_source_bytes\\\":6494,\\\"reused_source_bytes\\\":76,\\\"selective_function_HIR_resolution\\\":true}},\\\"generation_arc_reused\\\":false,\\\"image_digest\\\":\\\"sha256:d34a97ec0f8a9760b7d201856d45b6c90facf1a9bb6b1475ecc7b672260a0276\\\",\\\"invalidated_sources\\\":[\\\"app.spx\\\"],\\\"invalidation_basis\\\":\\\"changed_sources_and_union_of_old_new_reverse_module_imports\\\",\\\"limits\\\":{\\\"max_receipt_bytes\\\":65536},\\\"manifest_changed\\\":false,\\\"nonclaims\\\":[\\\"no_filesystem_freshness_or_publication_authority\\\",\\\"not_function_level_incremental_verification\\\",\\\"not_peak_heap_or_latency_accounting\\\"],\\\"old_image_digest\\\":\\\"sha256:445e335ba657024b4ee7f695ffb7524490e797ac4fd71fa458f374f01882df2c\\\",\\\"old_project_revision\\\":\\\"sha256:e47ffb86aa04eb2cfd44e9863594072429821fb140b43860690d3d525dbc545a\\\",\\\"old_workspace_revision\\\":\\\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\\\",\\\"project_revision\\\":\\\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\\\",\\\"schema\\\":\\\"semaprax.semantic-workspace-service-refresh.v1\\\",\\\"source_inventory_changed\\\":false,\\\"workspace_revision\\\":\\\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\\\"}},\\\"project_revision\\\":\\\"sha256:bab3975e48b4a3b5bf35b5e3e9259a1ca343388b061e23999eae0c7d8bc6a209\\\",\\\"protocol\\\":\\\"semaprax.semantic-workspace-service-transport.v1\\\",\\\"schema\\\":\\\"semaprax.semantic-workspace-service-transport-result.v1\\\",\\\"workspace_revision\\\":\\\"sha256:a750243b9e77feed16fab59fc0b83a851030a6a45610118bbb4a357115d6b47a\\\"}}\"}],\"isError\":false}}\n"
+      },
+      "status": {
+        "request": "{\"jsonrpc\": \"2.0\", \"method\": \"tools/call\", \"id\": 3, \"params\": {\"name\": \"workspace__status_brief\", \"arguments\": {}}}\n",
+        "response": "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":0,\\\"result\\\":{\\\"authority\\\":false,\\\"last_receipt_digest\\\":null,\\\"opened\\\":true,\\\"schema\\\":\\\"semaprax.workspace-status-brief.v1\\\",\\\"workspace_revision\\\":\\\"sha256:65b3d7b0481bbd8f8cf275c85c267ef0a751f8d63884933e60c55785e2f10630\\\"}}\"}],\"isError\":false}}\n"
+      }
+    }
+  },
+  "compiler_sha256": {
+    "candidate": "5ed34659c99c73b50e72635e94743867ba6cf193d4c6cdff1ffbab54d30422c5",
+    "previous": "1d69ecba0e74aa3127af55db7d75178f7dd81de83f9779987cd1bb139ee51f29"
+  },
+  "costs": {
+    "bytes": {
+      "brief": {
+        "edit": [
+          306,
+          426
+        ],
+        "initialize": [
+          165,
+          437
+        ],
+        "initialized": [
+          58,
+          0
+        ],
+        "list": [
+          66,
+          9424
+        ],
+        "lookup": [
+          316,
+          3407
+        ],
+        "status": [
+          116,
+          347
+        ]
+      },
+      "full": {
+        "edit": [
+          300,
+          3407
+        ],
+        "initialize": [
+          165,
+          437
+        ],
+        "initialized": [
+          58,
+          0
+        ],
+        "list": [
+          66,
+          9424
+        ],
+        "status": [
+          110,
+          629
+        ]
+      },
+      "previous": {
+        "edit": [
+          300,
+          3407
+        ],
+        "initialize": [
+          165,
+          437
+        ],
+        "initialized": [
+          58,
+          0
+        ],
+        "list": [
+          66,
+          8185
+        ],
+        "status": [
+          110,
+          629
+        ]
+      },
+      "scoped": {
+        "edit": [
+          306,
+          426
+        ],
+        "initialize": [
+          223,
+          493
+        ],
+        "initialized": [
+          58,
+          0
+        ],
+        "list": [
+          66,
+          1285
+        ],
+        "lookup": [
+          316,
+          3407
+        ],
+        "status": [
+          116,
+          347
+        ]
+      }
+    },
+    "cl100k_base": {
+      "brief": {
+        "edit": [
+          126,
+          155
+        ],
+        "initialize": [
+          57,
+          103
+        ],
+        "initialized": [
+          17,
+          0
+        ],
+        "list": [
+          27,
+          1820
+        ],
+        "lookup": [
+          133,
+          1083
+        ],
+        "status": [
+          42,
+          116
+        ]
+      },
+      "full": {
+        "edit": [
+          124,
+          1083
+        ],
+        "initialize": [
+          57,
+          103
+        ],
+        "initialized": [
+          17,
+          0
+        ],
+        "list": [
+          27,
+          1820
+        ],
+        "status": [
+          40,
+          211
+        ]
+      },
+      "previous": {
+        "edit": [
+          124,
+          1083
+        ],
+        "initialize": [
+          57,
+          103
+        ],
+        "initialized": [
+          17,
+          0
+        ],
+        "list": [
+          27,
+          1568
+        ],
+        "status": [
+          40,
+          211
+        ]
+      },
+      "scoped": {
+        "edit": [
+          126,
+          155
+        ],
+        "initialize": [
+          74,
+          118
+        ],
+        "initialized": [
+          17,
+          0
+        ],
+        "list": [
+          27,
+          270
+        ],
+        "lookup": [
+          133,
+          1083
+        ],
+        "status": [
+          42,
+          116
+        ]
+      }
+    },
+    "o200k_base": {
+      "brief": {
+        "edit": [
+          125,
+          156
+        ],
+        "initialize": [
+          58,
+          104
+        ],
+        "initialized": [
+          17,
+          0
+        ],
+        "list": [
+          27,
+          1942
+        ],
+        "lookup": [
+          134,
+          1091
+        ],
+        "status": [
+          42,
+          118
+        ]
+      },
+      "full": {
+        "edit": [
+          123,
+          1091
+        ],
+        "initialize": [
+          58,
+          104
+        ],
+        "initialized": [
+          17,
+          0
+        ],
+        "list": [
+          27,
+          1942
+        ],
+        "status": [
+          40,
+          214
+        ]
+      },
+      "previous": {
+        "edit": [
+          123,
+          1091
+        ],
+        "initialize": [
+          58,
+          104
+        ],
+        "initialized": [
+          17,
+          0
+        ],
+        "list": [
+          27,
+          1678
+        ],
+        "status": [
+          40,
+          214
+        ]
+      },
+      "scoped": {
+        "edit": [
+          125,
+          156
+        ],
+        "initialize": [
+          75,
+          119
+        ],
+        "initialized": [
+          17,
+          0
+        ],
+        "list": [
+          27,
+          283
+        ],
+        "lookup": [
+          134,
+          1091
+        ],
+        "status": [
+          42,
+          118
+        ]
+      }
+    }
+  },
+  "publication_authority": false,
+  "reference_sha256": "2afb8285a623966a025d1f972ececea60080bf39aeb26fa35572eba69e6cb643",
+  "schema": "semaprax.mcp-refresh-cost.v1",
+  "tokenizers": {
+    "cl100k_base": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+    "o200k_base": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab"
+  },
+  "totals": {
+    "bytes": {
+      "brief": {
+        "discovery": 9490,
+        "edit": 732,
+        "lookup": 3723,
+        "start": 10613
+      },
+      "full": {
+        "discovery": 9490,
+        "edit": 3707,
+        "lookup": 0,
+        "start": 10889
+      },
+      "previous": {
+        "discovery": 8251,
+        "edit": 3707,
+        "lookup": 0,
+        "start": 9650
+      },
+      "scoped": {
+        "discovery": 1351,
+        "edit": 732,
+        "lookup": 3723,
+        "start": 2588
+      }
+    },
+    "cl100k_base": {
+      "brief": {
+        "discovery": 1847,
+        "edit": 281,
+        "lookup": 1216,
+        "start": 2182
+      },
+      "full": {
+        "discovery": 1847,
+        "edit": 1207,
+        "lookup": 0,
+        "start": 2275
+      },
+      "previous": {
+        "discovery": 1595,
+        "edit": 1207,
+        "lookup": 0,
+        "start": 2023
+      },
+      "scoped": {
+        "discovery": 297,
+        "edit": 281,
+        "lookup": 1216,
+        "start": 664
+      }
+    },
+    "o200k_base": {
+      "brief": {
+        "discovery": 1969,
+        "edit": 281,
+        "lookup": 1225,
+        "start": 2308
+      },
+      "full": {
+        "discovery": 1969,
+        "edit": 1214,
+        "lookup": 0,
+        "start": 2402
+      },
+      "previous": {
+        "discovery": 1705,
+        "edit": 1214,
+        "lookup": 0,
+        "start": 2138
+      },
+      "scoped": {
+        "discovery": 310,
+        "edit": 281,
+        "lookup": 1225,
+        "start": 681
+      }
+    }
+  }
+}

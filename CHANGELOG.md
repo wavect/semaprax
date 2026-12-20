@@ -1,3 +1,9 @@
+## Standalone editor feedback (2026-12-20)
+
+- Check unsaved changes over [LSP stdio](scripts/editor_lsp/README.md) with UTF-16 or UTF-8 positions and versioned diagnostics.
+- Navigate direct calls, request checked rename and repair edits, and preview canonical formatting.
+- [Compare resident AILANG and SEMAPRAX servers](docs/AILANG-ELEVENTH-REVIEW.md) on the same histories as the earlier CLI comparison.
+
 ## Initial source transfer and filesystem policies (2026-12-20)
 
 - Check a standalone module with `check --fs-readonly-json` and trace read dependencies into local write helpers.

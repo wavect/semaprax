@@ -53,6 +53,10 @@ The [tenth review](../../../docs/AILANG-TENTH-REVIEW.md) compares
 [initial transfers](transfer/README.md), [interactive response times](feedback/README.md)
 and [filesystem declarations](fs_policy/README.md).
 
+The [eleventh review](../../../docs/AILANG-ELEVENTH-REVIEW.md) measures
+[complete warm editor sessions](editor/README.md), including two AILANG
+save variants, full SEMAPRAX replacements and ranged changes.
+
 ## Local setup
 
 Use Python 3.11 or later with trusted, explicitly provisioned local tools.

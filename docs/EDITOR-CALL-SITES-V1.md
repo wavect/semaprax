@@ -1,5 +1,8 @@
 # Checked standalone call sites
 
+The [standalone language server](../scripts/editor_lsp/README.md) adapts this
+profile to navigation and versioned rename requests on unsaved buffers.
+
 These one-shot `semaprax editor-buffer` operations read the exact UTF-8 bytes
 from stdin. Each successful line of JSON has `schema` equal to
 `semaprax.editor-buffer.v1`, `operation`, `source_sha256` (the `sha256:`

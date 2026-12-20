@@ -89,6 +89,15 @@ The [dependency review](../scripts/project_dependency_review/README.md)
 builds optional v2 impact paths from compiler-checked supplied subjects.
 Its external report can select neither package content nor an upgrade.
 
+The [external stdio language server](../scripts/editor_lsp/README.md)
+owns private, versioned standalone buffers. `session.py` treats URIs as
+opaque keys. `positions.py` maps negotiated positions to UTF-8 bytes.
+`worker.py` checks each snapshot independently through the bounded compiler
+session and rotates before exceeding the session budgets. On-demand handlers
+use compiler editor-buffer projections to derive navigation and checked edits.
+Only the client may apply edits. No project provider, workspace index or
+publication authority is involved.
+
 `src/cli/editor_buffer.rs` owns the one-shot [stdin projections](CANONICAL-COMMENTS-V1.md#unsaved-standalone-editor-buffers).
 `src/cli/editor_buffer/compact_source.rs` generates [compact views](CANONICAL-COMMENTS-V1.md#compact-source-views)
 and checks lexical and canonical agreement plus exact byte reconstruction.

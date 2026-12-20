@@ -50,6 +50,7 @@ class CallTrialTests(unittest.TestCase):
                             ob["replay"]["clause"],
                             "semaprax.contract.v1",
                             1,
+                            ["declaration:8:app.main:expression:9:body.tail"],
                         ]
                     )
                 obs.append(record)
@@ -92,6 +93,36 @@ class CallTrialTests(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 trial.report(full, compact, 3, 3, "bad_argument")
+
+    def test_repeated_site_and_event_order(self):
+        for field in ("sites", "events"):
+            doc = copy.deepcopy(self.rows["repeated"])
+            replay = doc["functions"][0]["obligations"][1]["replay"]
+            if field == "sites":
+                replay["failure"]["sites"] = [
+                    "declaration:8:app.main:expression:14:body.tail.left"
+                ]
+            else:
+                replay["events"] = self.rows["bad_argument"]["functions"][0][
+                    "obligations"
+                ][1]["replay"]["events"]
+            with self.assertRaises(ValueError):
+                self.validate("repeated", doc)
+
+    def test_vera_repeated_positions(self):
+        reported = self.data["observations"]["vera"]["repeated"]
+        doc = copy.deepcopy(reported)
+        sites = doc.pop("call_locations")
+        calls = [row for row in doc["obligations"] if row["kind"] == "call_pre"]
+        for row, site in zip(calls, sites, strict=True):
+            row["location"] = site
+        doc["diagnostics"][0]["location"] = sites[-1]
+        self.assertEqual(
+            trial.vera_result(wire(doc), 1, "repeated")["call_locations"], sites
+        )
+        calls[1]["location"] = sites[0]
+        with self.assertRaisesRegex(ValueError, "site drift"):
+            trial.vera_result(wire(doc), 1, "repeated")
 
     def test_wrong_specialization_and_wrong_mode(self):
         doc = self.rows["generic_bad"]

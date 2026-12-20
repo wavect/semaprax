@@ -12,7 +12,7 @@ spec = importlib.util.spec_from_file_location("vera_measure", HERE / "measure.py
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 ROOT = m.ROOT
-MATCHED = ("good", "bad_argument", "bad_result")
+MATCHED = ("good", "bad_argument", "bad_result", "repeated")
 SEMAPRAX = (*MATCHED, "generic_good", "generic_bad", "empty")
 
 
@@ -32,7 +32,7 @@ def report(full, compact, status, compact_status, case):
         "incomplete"
         if case == "empty"
         else "refuted"
-        if case in ("bad_argument", "bad_result", "generic_bad")
+        if case in ("bad_argument", "bad_result", "generic_bad", "repeated")
         else "proved"
     )
     m.require(
@@ -170,6 +170,7 @@ def verify_projection(a, b):
                         evidence["clause"],
                         evidence["status"]["domain_id"],
                         evidence["status"]["code"],
+                        fail["sites"],
                     ]
                 )
             m.require(
@@ -222,7 +223,7 @@ def coverage(doc, case, source, compiler):
             "missing obligations",
         )
         faulty = case in ("bad_result", "generic_bad") or (
-            name == "app.main" and case == "bad_argument"
+            name == "app.main" and case in ("bad_argument", "repeated")
         )
         expected = (
             "refuted" if faulty else "incomplete" if name == "lib.empty" else "proved"
@@ -239,7 +240,37 @@ def coverage(doc, case, source, compiler):
                 if name == "app.main"
                 else name
             )
-            phase = "requires" if case == "bad_argument" else "ensures"
+            if case == "repeated":
+                events = [
+                    dict(
+                        function="lib.keep",
+                        phase=phase,
+                        clause=rows["lib.keep"]["obligations"][index]["clause"],
+                        outcome=outcome,
+                    )
+                    for phase, index, outcome in [
+                        ("requires", 0, "passed"),
+                        ("ensures", -1, "passed"),
+                        ("requires", 0, "failed"),
+                    ]
+                ]
+                stream = (
+                    json.dumps(events, sort_keys=True, separators=(",", ":")) + "\n"
+                ).encode()
+                m.require(
+                    evidence["events"] == m.k.sha256(stream),
+                    "repeated event order drift",
+                )
+            expected_site = {
+                "generic_bad": "19:body.tail.condition",
+                "repeated": "15:body.tail.right",
+            }.get(case, "9:body.tail")
+            sites = (
+                ["declaration:8:app.main:expression:" + expected_site]
+                if name != target
+                else []
+            )
+            phase = "requires" if case in ("bad_argument", "repeated") else "ensures"
             m.require(
                 item["status"] == "refuted"
                 and evidence["failure"]
@@ -248,6 +279,7 @@ def coverage(doc, case, source, compiler):
                     phase=phase,
                     index=0,
                     stack=[name, target] if name != target else [name],
+                    sites=sites,
                 )
                 and evidence["mode"]
                 == ("interpreter_wrapper" if "template" in r else "interpreter_trace")
@@ -293,6 +325,23 @@ def vera_result(raw, status, case):
                 ("int_overflow", "verified"),
             ],
         ),
+        "repeated": (
+            False,
+            ["E501"],
+            ["E522"],
+            5,
+            2,
+            [
+                ("requires", "verified"),
+                ("ensures", "verified"),
+                ("requires", "verified"),
+                ("ensures", "tier3"),
+                ("int_overflow", "tier3"),
+                ("call_pre", "verified"),
+                ("call_pre", "violated"),
+                ("int_overflow", "verified"),
+            ],
+        ),
         "bad_result": (
             False,
             ["E500"],
@@ -321,6 +370,17 @@ def vera_result(raw, status, case):
         and [(o["kind"], o["status"]) for o in result["obligations"]] == obligations,
         "Vera call verification drift",
     )
+    if case == "repeated":
+        document = m.decode(raw)
+        sites = [
+            o["location"] for o in document["obligations"] if o["kind"] == "call_pre"
+        ]
+        m.require(
+            sites == [dict(file="probe.vera", line=i, column=3) for i in [14, 15]]
+            and document["diagnostics"][0]["location"] == sites[-1],
+            "Vera call site drift",
+        )
+        result["call_locations"] = sites
     return result
 
 

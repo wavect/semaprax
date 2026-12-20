@@ -20,7 +20,7 @@ def binary(op, a, b, t="i64", **kwargs):
 
 
 def call(key, t="i64"):
-    return expr("call", t, callee=key, args=[])
+    return expr("call", t, callee=key, args=[], id="call." + key)
 
 
 def function(body, pre=None, post=None):
@@ -49,9 +49,28 @@ class ConcreteTests(unittest.TestCase):
         )
         self.assertEqual(
             result["failure"],
-            dict(function="inner", phase="requires", index=0, stack=["outer", "inner"]),
+            dict(
+                function="inner",
+                phase="requires",
+                index=0,
+                stack=["outer", "inner"],
+                sites=["call.inner"],
+            ),
         )
         self.assertEqual(result["outcome"]["status"]["code"], 1)
+
+    def test_argument_failure_does_not_enter_outer_call(self):
+        inner = function(integer(0), [boolean(False, "no")])
+        outer = function(integer(1))
+        outer["params"] = [dict(id="p", type_id="i64", ownership_mode="value")]
+        entry = function(dict(call("outer"), args=[call("inner")]))
+        nodes = {"root": entry, "inner": inner, "outer": outer}
+        fail = evaluate(nodes, "root", [])["failure"]
+        self.assertEqual(fail["stack"], ["root", "inner"])
+        self.assertEqual(fail["sites"], ["call.inner"])
+        del entry["body"]["args"][0]["id"]
+        with self.assertRaisesRegex(ValueError, "missing call identity"):
+            evaluate(nodes, "root", [])
 
     def test_order_and_lazy(self):
         fault = binary("/", integer(1), integer(0))

@@ -34,6 +34,9 @@
                     "function": "lib.keep",
                     "index": 0,
                     "phase": "requires",
+                    "sites": [
+                      "declaration:8:app.main:expression:9:body.tail"
+                    ],
                     "stack": [
                       "app.main",
                       "lib.keep"
@@ -140,7 +143,7 @@
             "impact.py": "sha256:410bef4f0631c3d8abbc93e47afd0d854290a1dbc9d28076703f6d49302c978f",
             "policy.py": "sha256:a67019721d5d3b592901e6ae537df35910cdc353f7ade2ea1364db7d611e926c",
             "prove_body.py": "sha256:246188a7d38b87b0fdccbde384e24a379622e1abc3a2c5e0bcebb9d6a9bab0a5",
-            "prove_calls.py": "sha256:b4a6b9b01e3928f415cdcb34410c41f3dc1eebf3173a046d3f9f66963a83520d",
+            "prove_calls.py": "sha256:36de1a82030f45fbd89f48a6d42e50c835395b629b11003c439da8a223f9039a",
             "regression.py": "sha256:c5f5a6269505cd396882b03d915d99347fc1cb0796956c0e7fb2577d79b488f1",
             "review.py": "sha256:5fefb1bf3a6cd46f0f6fe966b1b2a19d770b0ed0af7cda4a1056a6bd03f8f903",
             "strength.py": "sha256:c8b3259aa370e2380c5a716c4b6952690b7a9be9bb3052235fe80a8fe5347608"
@@ -183,6 +186,9 @@
                     "function": "lib.keep",
                     "index": 0,
                     "phase": "ensures",
+                    "sites": [
+                      "declaration:8:app.main:expression:9:body.tail"
+                    ],
                     "stack": [
                       "app.main",
                       "lib.keep"
@@ -259,6 +265,7 @@
                     "function": "lib.keep",
                     "index": 0,
                     "phase": "ensures",
+                    "sites": [],
                     "stack": [
                       "lib.keep"
                     ]
@@ -315,7 +322,7 @@
             "impact.py": "sha256:410bef4f0631c3d8abbc93e47afd0d854290a1dbc9d28076703f6d49302c978f",
             "policy.py": "sha256:a67019721d5d3b592901e6ae537df35910cdc353f7ade2ea1364db7d611e926c",
             "prove_body.py": "sha256:246188a7d38b87b0fdccbde384e24a379622e1abc3a2c5e0bcebb9d6a9bab0a5",
-            "prove_calls.py": "sha256:b4a6b9b01e3928f415cdcb34410c41f3dc1eebf3173a046d3f9f66963a83520d",
+            "prove_calls.py": "sha256:36de1a82030f45fbd89f48a6d42e50c835395b629b11003c439da8a223f9039a",
             "regression.py": "sha256:c5f5a6269505cd396882b03d915d99347fc1cb0796956c0e7fb2577d79b488f1",
             "review.py": "sha256:5fefb1bf3a6cd46f0f6fe966b1b2a19d770b0ed0af7cda4a1056a6bd03f8f903",
             "strength.py": "sha256:c8b3259aa370e2380c5a716c4b6952690b7a9be9bb3052235fe80a8fe5347608"
@@ -461,7 +468,7 @@
             "impact.py": "sha256:410bef4f0631c3d8abbc93e47afd0d854290a1dbc9d28076703f6d49302c978f",
             "policy.py": "sha256:a67019721d5d3b592901e6ae537df35910cdc353f7ade2ea1364db7d611e926c",
             "prove_body.py": "sha256:246188a7d38b87b0fdccbde384e24a379622e1abc3a2c5e0bcebb9d6a9bab0a5",
-            "prove_calls.py": "sha256:b4a6b9b01e3928f415cdcb34410c41f3dc1eebf3173a046d3f9f66963a83520d",
+            "prove_calls.py": "sha256:36de1a82030f45fbd89f48a6d42e50c835395b629b11003c439da8a223f9039a",
             "regression.py": "sha256:c5f5a6269505cd396882b03d915d99347fc1cb0796956c0e7fb2577d79b488f1",
             "review.py": "sha256:5fefb1bf3a6cd46f0f6fe966b1b2a19d770b0ed0af7cda4a1056a6bd03f8f903",
             "strength.py": "sha256:c8b3259aa370e2380c5a716c4b6952690b7a9be9bb3052235fe80a8fe5347608"
@@ -505,6 +512,9 @@
                     "function": "semaprax.function-execution.v1:generic:49:semaprax.function-instance.v1:8:lib.keep:1:4:bool",
                     "index": 0,
                     "phase": "ensures",
+                    "sites": [
+                      "declaration:8:app.main:expression:19:body.tail.condition"
+                    ],
                     "stack": [
                       "app.main",
                       "semaprax.function-execution.v1:generic:49:semaprax.function-instance.v1:8:lib.keep:1:4:bool"
@@ -576,6 +586,7 @@
                     "function": "semaprax.function-execution.v1:generic:48:semaprax.function-instance.v1:8:lib.keep:1:3:i64",
                     "index": 0,
                     "phase": "ensures",
+                    "sites": [],
                     "stack": [
                       "semaprax.function-execution.v1:generic:48:semaprax.function-instance.v1:8:lib.keep:1:3:i64"
                     ]
@@ -641,6 +652,7 @@
                     "function": "semaprax.function-execution.v1:generic:49:semaprax.function-instance.v1:8:lib.keep:1:4:bool",
                     "index": 0,
                     "phase": "ensures",
+                    "sites": [],
                     "stack": [
                       "semaprax.function-execution.v1:generic:49:semaprax.function-instance.v1:8:lib.keep:1:4:bool"
                     ]
@@ -709,7 +721,7 @@
             "impact.py": "sha256:410bef4f0631c3d8abbc93e47afd0d854290a1dbc9d28076703f6d49302c978f",
             "policy.py": "sha256:a67019721d5d3b592901e6ae537df35910cdc353f7ade2ea1364db7d611e926c",
             "prove_body.py": "sha256:246188a7d38b87b0fdccbde384e24a379622e1abc3a2c5e0bcebb9d6a9bab0a5",
-            "prove_calls.py": "sha256:b4a6b9b01e3928f415cdcb34410c41f3dc1eebf3173a046d3f9f66963a83520d",
+            "prove_calls.py": "sha256:36de1a82030f45fbd89f48a6d42e50c835395b629b11003c439da8a223f9039a",
             "regression.py": "sha256:c5f5a6269505cd396882b03d915d99347fc1cb0796956c0e7fb2577d79b488f1",
             "review.py": "sha256:5fefb1bf3a6cd46f0f6fe966b1b2a19d770b0ed0af7cda4a1056a6bd03f8f903",
             "strength.py": "sha256:c8b3259aa370e2380c5a716c4b6952690b7a9be9bb3052235fe80a8fe5347608"
@@ -880,7 +892,7 @@
             "impact.py": "sha256:410bef4f0631c3d8abbc93e47afd0d854290a1dbc9d28076703f6d49302c978f",
             "policy.py": "sha256:a67019721d5d3b592901e6ae537df35910cdc353f7ade2ea1364db7d611e926c",
             "prove_body.py": "sha256:246188a7d38b87b0fdccbde384e24a379622e1abc3a2c5e0bcebb9d6a9bab0a5",
-            "prove_calls.py": "sha256:b4a6b9b01e3928f415cdcb34410c41f3dc1eebf3173a046d3f9f66963a83520d",
+            "prove_calls.py": "sha256:36de1a82030f45fbd89f48a6d42e50c835395b629b11003c439da8a223f9039a",
             "regression.py": "sha256:c5f5a6269505cd396882b03d915d99347fc1cb0796956c0e7fb2577d79b488f1",
             "review.py": "sha256:5fefb1bf3a6cd46f0f6fe966b1b2a19d770b0ed0af7cda4a1056a6bd03f8f903",
             "strength.py": "sha256:c8b3259aa370e2380c5a716c4b6952690b7a9be9bb3052235fe80a8fe5347608"
@@ -1004,7 +1016,159 @@
             "impact.py": "sha256:410bef4f0631c3d8abbc93e47afd0d854290a1dbc9d28076703f6d49302c978f",
             "policy.py": "sha256:a67019721d5d3b592901e6ae537df35910cdc353f7ade2ea1364db7d611e926c",
             "prove_body.py": "sha256:246188a7d38b87b0fdccbde384e24a379622e1abc3a2c5e0bcebb9d6a9bab0a5",
-            "prove_calls.py": "sha256:b4a6b9b01e3928f415cdcb34410c41f3dc1eebf3173a046d3f9f66963a83520d",
+            "prove_calls.py": "sha256:36de1a82030f45fbd89f48a6d42e50c835395b629b11003c439da8a223f9039a",
+            "regression.py": "sha256:c5f5a6269505cd396882b03d915d99347fc1cb0796956c0e7fb2577d79b488f1",
+            "review.py": "sha256:5fefb1bf3a6cd46f0f6fe966b1b2a19d770b0ed0af7cda4a1056a6bd03f8f903",
+            "strength.py": "sha256:c8b3259aa370e2380c5a716c4b6952690b7a9be9bb3052235fe80a8fe5347608"
+          },
+          "solver": {
+            "bindings": "sha256:66ba5c89872d5cc03f5de7af0c019d76012b26bf9977b4be8c0ba4dc6852c34d",
+            "library": "sha256:bdf43dca68775ce44a684209ae9e591eb4d82e2237770a6557adc65e01d512f0",
+            "package": "5.5.0.0",
+            "version": "5.5.0.0 a73b5d76aeb833b3e5a7cc4be0d5d4a300994b6c a73b5d7"
+          }
+        }
+      },
+      "repeated": {
+        "authority": "none",
+        "functions": [
+          {
+            "dependencies": [
+              "lib.keep"
+            ],
+            "id": "app.main",
+            "obligations": [
+              {
+                "args": [],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": [],
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "execution failure",
+                "replay": {
+                  "clause": "declaration:8:lib.keep:expression:10:requires.0",
+                  "events": "sha256:aacf5f57f5352e21969db48e62aa096ec605838a0108d6b9fe434c79b2d917f2",
+                  "failure": {
+                    "function": "lib.keep",
+                    "index": 0,
+                    "phase": "requires",
+                    "sites": [
+                      "declaration:8:app.main:expression:15:body.tail.right"
+                    ],
+                    "stack": [
+                      "app.main",
+                      "lib.keep"
+                    ]
+                  },
+                  "interpreter": "sha256:b61637ddc0277cb2cf7b183bb892d250475d8213ce0e20516ea9d253c58ebf02",
+                  "mode": "interpreter_trace",
+                  "outcome": "sha256:d55fa16a7852d9857a2805a13d94673978ad4212e83a86aef3cd67271c7ede55",
+                  "status": {
+                    "class": "contract",
+                    "code": 1,
+                    "domain_id": "semaprax.contract.v1",
+                    "retryable": false,
+                    "schema": "semaprax.status.v1"
+                  },
+                  "trace": "sha256:ca0a6dfe52190fe0541aa7b3d90618626275528597f066cd2ab5bc87e5cb1cbe",
+                  "wrapper": "sha256:bd6f45abf590999770bedee0bfa3c7432dfe792bd9c79e475958d9c6724a1bb1"
+                },
+                "status": "refuted"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:app.main:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "earlier obligation",
+                "status": "blocked"
+              }
+            ],
+            "status": "refuted"
+          },
+          {
+            "dependencies": [],
+            "id": "lib.keep",
+            "obligations": [
+              {
+                "args": null,
+                "clause": "declaration:8:lib.keep:expression:10:requires.0",
+                "index": 0,
+                "phase": "requires",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": [
+                  "0"
+                ],
+                "clause": null,
+                "index": 0,
+                "phase": "domain",
+                "reason": "satisfiable",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": null,
+                "index": 0,
+                "phase": "body",
+                "reason": "safe",
+                "status": "proved"
+              },
+              {
+                "args": null,
+                "clause": "declaration:8:lib.keep:expression:9:ensures.0",
+                "index": 0,
+                "phase": "ensures",
+                "reason": "holds",
+                "status": "proved"
+              }
+            ],
+            "status": "proved"
+          }
+        ],
+        "input": {
+          "compiler": "sha256:53f2e8bc89a438f031a3f33becc97ed77e715b371fbfd3e12a4b09092c6ddd7f",
+          "graph": "sha256:02f73b829908ca3bf338894a1fc40f35a66d9b5e1bd68ef1d5fbf5c83636989e",
+          "revision": "sha256:d6ff8013f138fe07ff2cf21994f8f1e5d40e54db20f63728f46bf50e307b2f88",
+          "schema": "semaprax.graph.v10",
+          "source": "sha256:6a42fafcecd7ce83710fe1bb0d13e74cfb3aa7109bbf45e02fcc40b38859718a"
+        },
+        "profile": "pure-bool-i64-concrete.v1",
+        "schema": "semaprax.call-proof.v1",
+        "solver_limits": {
+          "rlimit": 100000,
+          "timeout_ms": 1000
+        },
+        "status": "refuted",
+        "templates": [],
+        "tools": {
+          "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
+          "review": {
+            "against.py": "sha256:5363f3c46303480e1f35d74a31c03d01015f8c5e042ac95c174ce0cc37f7f003",
+            "api_diff.py": "sha256:d9a43f3e2aef16910beb3726ba619591eb1733e446fc6dcdd1ae3628841440b1",
+            "body_proof.py": "sha256:20495cb2eabbac8807ceb14fabfddf60549de34816f09a46cd4101757f797146",
+            "body_replay.py": "sha256:73935bf3a3e28798130cee57b737764440cea51cd0fb7ae7ed936d70eb192347",
+            "body_terms.py": "sha256:74054341a79d67197f8363995b9fa4b7f77ebd53f37e2bdf0936f642b1e4bc2e",
+            "call_inventory.py": "sha256:a9005afa8a4078c413191ce28058e825631d1793fdf1d1e48e4b8df1afea4bd0",
+            "call_proof.py": "sha256:280ad87efc7423f2e5965eae6f32ce11a0c30773cbc9b841ec543f71970656d9",
+            "call_replay.py": "sha256:14ee27d329f0a82907f46d889c2a93e173c07d50a6c821fc4eeac115e4d06865",
+            "call_terms.py": "sha256:714f0d4893aac78df98132025fa0673fe0e771fa05b1ef8f223035f64663812a",
+            "clauses.py": "sha256:ce5ea4132df739a277f8df1822db869dce544b3933e6520b6434d45f8e2c6cc5",
+            "contract_order.py": "sha256:e8d98b1f87450007bb556502966d4261e6d9cc12e1573836f7ece8c0f5640c91",
+            "divisors.py": "sha256:40c9f7dbbd28f4205279ac1645d54bfed828c4b607375193065a303a14c13acb",
+            "impact.py": "sha256:410bef4f0631c3d8abbc93e47afd0d854290a1dbc9d28076703f6d49302c978f",
+            "policy.py": "sha256:a67019721d5d3b592901e6ae537df35910cdc353f7ade2ea1364db7d611e926c",
+            "prove_body.py": "sha256:246188a7d38b87b0fdccbde384e24a379622e1abc3a2c5e0bcebb9d6a9bab0a5",
+            "prove_calls.py": "sha256:36de1a82030f45fbd89f48a6d42e50c835395b629b11003c439da8a223f9039a",
             "regression.py": "sha256:c5f5a6269505cd396882b03d915d99347fc1cb0796956c0e7fb2577d79b488f1",
             "review.py": "sha256:5fefb1bf3a6cd46f0f6fe966b1b2a19d770b0ed0af7cda4a1056a6bd03f8f903",
             "strength.py": "sha256:c8b3259aa370e2380c5a716c4b6952690b7a9be9bb3052235fe80a8fe5347608"
@@ -1158,6 +1322,83 @@
           "total": 5
         },
         "warnings": []
+      },
+      "repeated": {
+        "call_locations": [
+          {
+            "column": 3,
+            "file": "probe.vera",
+            "line": 14
+          },
+          {
+            "column": 3,
+            "file": "probe.vera",
+            "line": 15
+          }
+        ],
+        "diagnostics": [
+          {
+            "error_code": "E501",
+            "severity": "error"
+          }
+        ],
+        "exit": 1,
+        "obligations": [
+          {
+            "error_code": null,
+            "kind": "requires",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "ensures",
+            "status": "verified"
+          },
+          {
+            "error_code": null,
+            "kind": "requires",
+            "status": "verified"
+          },
+          {
+            "error_code": "E522",
+            "kind": "ensures",
+            "status": "tier3"
+          },
+          {
+            "error_code": null,
+            "kind": "int_overflow",
+            "status": "tier3"
+          },
+          {
+            "error_code": null,
+            "kind": "call_pre",
+            "status": "verified"
+          },
+          {
+            "error_code": "E501",
+            "kind": "call_pre",
+            "status": "violated"
+          },
+          {
+            "error_code": null,
+            "kind": "int_overflow",
+            "status": "verified"
+          }
+        ],
+        "ok": false,
+        "verification": {
+          "assumptions": 0,
+          "tier1_verified": 5,
+          "tier3_runtime": 2,
+          "timeout_ms": 10000,
+          "total": 7
+        },
+        "warnings": [
+          {
+            "error_code": "E522",
+            "severity": "warning"
+          }
+        ]
       }
     }
   },
@@ -1165,86 +1406,100 @@
     "semaprax": {
       "bad_argument": {
         "compact": {
-          "bytes": 634,
-          "cl100k_base": 211,
-          "o200k_base": 212,
-          "sha256": "sha256:8cda1216cab89eaa77b6183b626e5185f3575f0f92ebd4114ff64d53ec31ab81"
+          "bytes": 684,
+          "cl100k_base": 230,
+          "o200k_base": 232,
+          "sha256": "sha256:7aa85936dbef98b28457251ac13de0ad73ff5767dc434263556fd8a8935a2d88"
         },
         "full": {
-          "bytes": 4319,
-          "cl100k_base": 1811,
-          "o200k_base": 1841,
-          "sha256": "sha256:1b55ac4a8ae0be8c937f988518ad2b136007818cb9f455d9349912bbc015af6e"
+          "bytes": 4377,
+          "cl100k_base": 1825,
+          "o200k_base": 1856,
+          "sha256": "sha256:5b5c33003de3f5813603d9606d0d19a048dae59fceb1abd36f7ee7fe54f17fa1"
         }
       },
       "bad_result": {
         "compact": {
-          "bytes": 775,
-          "cl100k_base": 258,
-          "o200k_base": 262,
-          "sha256": "sha256:5d856229ebbf4db7952142dbffef759b2b866eccabcbb119833b0f7d874e968f"
+          "bytes": 828,
+          "cl100k_base": 278,
+          "o200k_base": 283,
+          "sha256": "sha256:de23788e5cee85e640ee528a104feadb5f779a11569f81d7711996e58c3f1a4c"
         },
         "full": {
-          "bytes": 5070,
-          "cl100k_base": 2110,
-          "o200k_base": 2150,
-          "sha256": "sha256:7f56a187d120ac06ae3480cd5a9312632389540d92e37747f2251903f603c0bd"
+          "bytes": 5139,
+          "cl100k_base": 2127,
+          "o200k_base": 2168,
+          "sha256": "sha256:2ff12e30e833c4ba24c5804325e2af83a59f4f445252357405a4d9960729590f"
         }
       },
       "empty": {
         "compact": {
           "bytes": 749,
           "cl100k_base": 237,
-          "o200k_base": 240,
-          "sha256": "sha256:0483ce0f1e1eab65dba9ced290eff56288f70349cabbf7812cfd46737e30b0ac"
+          "o200k_base": 239,
+          "sha256": "sha256:4ec59743b6ef03bb7a7f18c0db3c7cc59864178425bad1613b0feca1eba991aa"
         },
         "full": {
           "bytes": 4017,
-          "cl100k_base": 1642,
-          "o200k_base": 1674,
-          "sha256": "sha256:d8ec31829ecb186adc0ba8ab38d9c8a663e81129f955940af204f74270243904"
+          "cl100k_base": 1640,
+          "o200k_base": 1671,
+          "sha256": "sha256:5c27dd31018898d9ec916e263da0fbfbafe9bac5241f46589957ef68833182db"
         }
       },
       "generic_bad": {
         "compact": {
-          "bytes": 1492,
-          "cl100k_base": 504,
-          "o200k_base": 509,
-          "sha256": "sha256:b4cae517e75bdd7ec22887704d3d7a05bb0f7af38aab76eaac667405a1f4073f"
+          "bytes": 1559,
+          "cl100k_base": 519,
+          "o200k_base": 525,
+          "sha256": "sha256:9da7322c78c6fac1f9e900640e4e637c2b570cab99c3125ef4f7a6c73cb2276f"
         },
         "full": {
-          "bytes": 7647,
-          "cl100k_base": 2969,
-          "o200k_base": 3021,
-          "sha256": "sha256:38762c2e28a474c7b63a010218c2e471c4bcc4f82bf6afef5730fc62ec41282f"
+          "bytes": 7738,
+          "cl100k_base": 2990,
+          "o200k_base": 3043,
+          "sha256": "sha256:73214dc8608a1ad34533517ec741ffc105968234a9d86909e0abb724e666b8bc"
         }
       },
       "generic_good": {
         "compact": {
           "bytes": 806,
-          "cl100k_base": 280,
-          "o200k_base": 280,
-          "sha256": "sha256:53065ae9e7b084054a03eb07f3bd581e7d639d7f927f5d6ea19a1f3882ba35c2"
+          "cl100k_base": 281,
+          "o200k_base": 282,
+          "sha256": "sha256:88119a5dc2fd3d68b3be78c9889fe32078d165a8057a251eb4ba1491a48f8e28"
         },
         "full": {
           "bytes": 4802,
-          "cl100k_base": 1902,
-          "o200k_base": 1932,
-          "sha256": "sha256:c5f99e560ed140e374c4461f84c2426792f2043609f4e02bcb0e7747ac244903"
+          "cl100k_base": 1900,
+          "o200k_base": 1929,
+          "sha256": "sha256:ec11d7058abb670f432cefdfd8c3948e3e9131d5ab0eb3b23eb00ff321f219e1"
         }
       },
       "good": {
         "compact": {
           "bytes": 490,
-          "cl100k_base": 168,
-          "o200k_base": 167,
-          "sha256": "sha256:3e6b0cefb11e2efe71fcb02eb1d7b4c99bca5d510adb473d4776e2b2f81e7b60"
+          "cl100k_base": 173,
+          "o200k_base": 173,
+          "sha256": "sha256:287857c791d4b758b1662a3dde7b8d0a3f25536337f8ab7265762cb54323193e"
         },
         "full": {
           "bytes": 3556,
-          "cl100k_base": 1505,
-          "o200k_base": 1531,
-          "sha256": "sha256:396d62fb50dc29a61deeaac9cb04a096b4bc9149bd4bbe062767a149bf73bc37"
+          "cl100k_base": 1503,
+          "o200k_base": 1528,
+          "sha256": "sha256:880286b6a19354277dd1a2f5c189ff66536826a27bff821e9c9f8b07f1eca8e9"
+        }
+      },
+      "repeated": {
+        "compact": {
+          "bytes": 691,
+          "cl100k_base": 228,
+          "o200k_base": 230,
+          "sha256": "sha256:e5957d746a1ddcbbaa97bc566ffab2d099569950eccae85ceb3c4d35d990cc5c"
+        },
+        "full": {
+          "bytes": 4384,
+          "cl100k_base": 1828,
+          "o200k_base": 1861,
+          "sha256": "sha256:2bdef234886acfb3a1bc855ce39c20e538b144b9ed3299b29e965c79ba31cdde"
         }
       }
     },
@@ -1266,6 +1521,12 @@
         "cl100k_base": 460,
         "o200k_base": 460,
         "sha256": "sha256:e1d0fae22fff3f6113a49287657e17b2e74dd163429fb9b6fc3a0e98353558b7"
+      },
+      "repeated": {
+        "bytes": 3780,
+        "cl100k_base": 1106,
+        "o200k_base": 1118,
+        "sha256": "sha256:f79322b6a903176d96f78c0188ef6877ce4a41bfbb078cd24006282374ccb49e"
       }
     }
   },
@@ -1307,6 +1568,12 @@
         "cl100k_base": 65,
         "o200k_base": 65,
         "sha256": "sha256:229bf93fb65a606d7fe0fe31a795f9cbf8fddc0711198036030bda69898a8991"
+      },
+      "repeated": {
+        "bytes": 197,
+        "cl100k_base": 71,
+        "o200k_base": 71,
+        "sha256": "sha256:6a42fafcecd7ce83710fe1bb0d13e74cfb3aa7109bbf45e02fcc40b38859718a"
       }
     },
     "vera": {
@@ -1327,6 +1594,12 @@
         "cl100k_base": 76,
         "o200k_base": 76,
         "sha256": "sha256:d2698ee83f182eb8296ddea3302b730b571dabbe0c0e73c1125ab1805d310b7c"
+      },
+      "repeated": {
+        "bytes": 232,
+        "cl100k_base": 85,
+        "o200k_base": 85,
+        "sha256": "sha256:9d252c4f4082e0860737418a7a24c27b0095cbdf9e7ac7e17863ec54861642cf"
       }
     }
   },
@@ -1348,10 +1621,10 @@
     "common": "sha256:845f2cbb822cf2a2adad58f7863072e2f046b116bb68108aa29ad9c0e02a8ead",
     "compiler": "sha256:53f2e8bc89a438f031a3f33becc97ed77e715b371fbfd3e12a4b09092c6ddd7f",
     "counter": "sha256:b9d29c8227be5cbeb829f30e68569f771730229c1bbc0f8f0e752e55515a9b59",
-    "driver": "sha256:87bc9ee104a9358027be6f8765c1e9fda00c17e8e60757d69339f608855c01c9",
+    "driver": "sha256:e1bfa127d4ca642c42b7e1b564ec23cba75e13554f2c882e81c383217210a59f",
     "measure": "sha256:950d2724edd3b2365efb15346bb0cafbdae27b806cf6bff45cd1464e4712118f",
     "packet": "sha256:de9b780cf84fa3a71693763dfaff43630ef0292a511b85baa2e7d846ebd9a70b",
-    "prove_calls": "sha256:b4a6b9b01e3928f415cdcb34410c41f3dc1eebf3173a046d3f9f66963a83520d",
+    "prove_calls": "sha256:36de1a82030f45fbd89f48a6d42e50c835395b629b11003c439da8a223f9039a",
     "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e",
     "tokenizer_reference": "sha256:c6f9f805a8b1c8dc72b0560dcd481b14ba8c6138cbbfa988baa03f9904f038aa"
   },

@@ -154,6 +154,7 @@ def packed(result, digest):
                     evidence["clause"],
                     evidence["status"]["domain_id"],
                     evidence["status"]["code"],
+                    site["sites"],
                 ]
             )
         return record

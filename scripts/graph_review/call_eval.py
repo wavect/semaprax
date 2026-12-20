@@ -14,6 +14,7 @@ class Evaluator:
     def __init__(self, nodes):
         self.nodes, self.events, self.stack = nodes, [], []
         self.steps = 0
+        self.sites = []
         self.phase, self.index = "body", 0
 
     def tick(self):
@@ -35,6 +36,7 @@ class Evaluator:
                 "phase": self.phase,
                 "index": self.index,
                 "stack": list(self.stack),
+                "sites": list(self.sites),
             },
         )
 
@@ -175,7 +177,14 @@ class Evaluator:
                 sub(arg, param["type_id"])
                 for arg, param in zip(e["args"], node["params"])
             ]
-            return self.call(callee, values)
+            # An argument fault happens before this edge is entered.
+            if type(e.get("id")) is not str or not e["id"]:
+                raise ValueError("missing call identity")
+            self.sites.append(e["id"])
+            try:
+                return self.call(callee, values)
+            finally:
+                self.sites.pop()
         if k == "unary":
             op = e["op"]
             if (op, expected) not in (("-", "i64"), ("!", "bool")):

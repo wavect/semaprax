@@ -136,6 +136,8 @@ class LiveTests(unittest.TestCase):
             failure["failure"]["stack"], ["app.main", "lib.twice", "lib.id"]
         )
         self.assertEqual(failure["failure"]["phase"], "requires")
+        self.assertEqual(len(failure["failure"]["sites"]), 2)
+        self.assertTrue(failure["failure"]["sites"][1].endswith(".arg.0"))
         receipt = self.work / "saved"
         receipt.write_bytes(raw)
         packed = self.run_cli(3, "--verify", receipt, "--compact")

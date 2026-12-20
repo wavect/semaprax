@@ -93,6 +93,19 @@ compatibility separately. `calls`, `templates` and `induction` show
 `unchecked` for compatibility. Expect a review decision when compatibility
 is unchecked. Inputs are limited to 1 MiB each and previews to 90 seconds.
 
+### Reuse one private verifier
+
+Set `semaprax.proofReuse` to `true` in user settings to keep a local
+worker between explicit previews. The default is `false`. The first
+request sends saved and unsaved bytes. Later requests send the complete
+new buffer. The `body` profile can reuse proved results for unchanged
+independent functions. Other profiles can reuse the saved baseline.
+The worker holds private source and evidence until retired. It expires
+after 60 idle seconds or 128 requests. Saving, closing, switching files,
+losing trust or changing relevant settings retires it. Editing while a
+check is running cancels that check. Invoke the command again for the
+new version. No background proof job runs when you type.
+
 ## Quick start
 
 1. Install Semaprax (see the installation guide above).

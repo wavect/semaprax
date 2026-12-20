@@ -2,6 +2,7 @@
 const path = require('node:path');
 const editorBuffer = require('./editor-buffer');
 const checks = require('./diagnostics');
+const { createWorker } = require('./proof-worker');
 const LIMIT = 1024 * 1024;
 const profiles = new Set(['body', 'calls', 'induction', 'templates']);
 
@@ -17,6 +18,9 @@ function settings(vscode, uri) {
     const value = result[key];
     if (typeof value !== 'string' || !path.isAbsolute(value) || /[\u0000-\u001f\u007f]/.test(value)) throw new Error(`Configure an absolute trusted ${key} path for proof preview`);
   }
+  result.reuse = read('proofReuse');
+  if (result.reuse === undefined) result.reuse = false;
+  if (typeof result.reuse !== 'boolean') throw new Error('Invalid proof reuse setting');
   if (!profiles.has(result.profile)) throw new Error('Invalid proof preview profile');
   return result;
 }
@@ -42,22 +46,35 @@ function render(report) {
   if (Buffer.byteLength(text) > 1024 * 1024) throw new Error('Proof preview report exceeds the display limit');
   return text;
 }
-function create(vscode, fs, runProof) {
-  let current;
+function create(vscode, fs, runProof, worker = createWorker({ trusted: () => vscode.workspace.isTrusted })) {
+  let current, owner;
   const output = vscode.window.createOutputChannel('SEMAPRAX Proof Preview');
-  const cancel = () => { if (current) { current.controller.abort(); current = undefined; } };
-  const cancelDocument = doc => { if (current?.doc === doc) cancel(); };
+  function retire() {
+    owner = undefined;
+    return worker.retire();
+  }
+  function dispose() {
+    current?.controller.abort();
+    current = undefined;
+    return retire();
+  }
+  const close = doc => { if (doc === owner || doc === current?.doc) dispose(); };
   const subscriptions = [output,
-    vscode.workspace.onDidChangeTextDocument(event => cancelDocument(event.document)),
-    vscode.workspace.onDidSaveTextDocument(cancelDocument),
-    vscode.workspace.onDidCloseTextDocument(cancelDocument),
-    vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration('semaprax')) cancel(); }),
-    vscode.window.onDidChangeActiveTextEditor(editor => { if (current && editor?.document !== current.doc) cancel(); }),
-    { dispose: cancel }];
+    vscode.workspace.onDidChangeTextDocument(({document}) => {
+      if (!vscode.workspace.isTrusted || current?.doc === document) dispose();
+    }),
+    vscode.workspace.onDidSaveTextDocument(close),
+    vscode.workspace.onDidCloseTextDocument(close),
+    vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration('semaprax')) dispose(); }),
+    vscode.window.onDidChangeActiveTextEditor(editor => {
+      if (!vscode.workspace.isTrusted || editor?.document !== (current?.doc || owner)) dispose();
+    }),
+    { dispose }];
+  if (vscode.workspace.onDidGrantWorkspaceTrust) subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(dispose));
   async function read(file) {
     const handle = await fs.promises.open(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
     try {
-      const stat = await handle.stat();
+      const stat = await handle.stat({bigint:true});
       if (!stat.isFile() || stat.size > LIMIT) throw new Error('Saved source exceeds the preview limit or is not a regular file');
       const chunks = []; let size = 0;
       for (;;) {
@@ -68,13 +85,26 @@ function create(vscode, fs, runProof) {
         if (size > LIMIT) throw new Error('Saved source exceeds the preview limit');
         chunks.push(chunk.subarray(0, bytesRead));
       }
-      return Buffer.concat(chunks, size);
+      const id = s => [s.dev, s.ino, s.size, s.ctimeNs, s.mtimeNs].join('/');
+      if (id(stat) !== id(await handle.stat({bigint:true}))) throw new Error('Saved source changed during preview');
+      return { bytes:Buffer.concat(chunks, size), disk:id(stat) };
     } finally { await handle.close(); }
   }
   async function preview() {
-    cancel();
-    const controller = new AbortController();
     const doc = vscode.window.activeTextEditor?.document;
+    if (current || owner !== doc) dispose();
+    const controller = new AbortController();
+    current = { controller, doc };
+    try {
+      const result = await execute(doc, controller);
+      if (!result && current?.controller === controller) retire();
+      return result;
+    } catch (error) {
+      if (current?.controller === controller) retire();
+      throw error;
+    } finally { if (current?.controller === controller) current = undefined; }
+  }
+  async function execute(doc, controller) {
     const config = settings(vscode, doc?.uri);
     if (!vscode.workspace.isTrusted || !doc || doc.uri.scheme !== 'file' || !doc.uri.fsPath.endsWith('.spx') || !doc.isDirty) throw new Error('Proof preview requires a trusted workspace and an active unsaved local .spx file');
     const file = doc.uri.fsPath;
@@ -82,7 +112,7 @@ function create(vscode, fs, runProof) {
     if (!standalone()) throw new Error('Proof preview requires a standalone .spx file');
     const snapshot = editorBuffer.capture(doc);
     if (!snapshot || snapshot.bytes.length > LIMIT) throw new Error('Editor source exceeds the preview limit or is not valid UTF-8');
-    current = { controller, doc };
+    if (!config.reuse && owner) retire();
     const valid = () => {
       try { return current?.controller === controller && !controller.signal.aborted && vscode.workspace.isTrusted && vscode.window.activeTextEditor?.document === doc && editorBuffer.unchanged(snapshot, doc) && standalone() && JSON.stringify(settings(vscode, doc.uri)) === JSON.stringify(config); }
       catch { return false; }
@@ -91,20 +121,24 @@ function create(vscode, fs, runProof) {
     try {
       watcher = fs.watch(file, () => controller.abort());
       watcher.on("error", () => controller.abort());
-      const before = await read(file);
+      const { bytes:before, disk } = await read(file);
       if (!valid()) return;
-      const report = await runProof({ ...config, before, after: snapshot.bytes, signal: controller.signal });
+      const request = { ...config, before, after:snapshot.bytes, signal:controller.signal };
+      if (config.reuse) owner = doc;
+      const report = config.reuse
+        ? await worker.run({ ...request, doc, disk, valid })
+        : await runProof(request);
       if (!valid()) return;
       const latest = await read(file);
-      if (!valid() || !before.equals(latest)) return;
+      if (!valid() || disk !== latest.disk || !before.equals(latest.bytes)) return;
       const text = render(report);
       output.clear(); output.append(text); output.show(true);
       return text;
     } catch (error) {
       if (!valid()) return;
       throw error;
-    } finally { watcher?.close(); if (current?.controller === controller) current = undefined; }
+    } finally { watcher?.close(); }
   }
-  return { preview, subscriptions };
+  return { preview, subscriptions, dispose, stats:worker.stats };
 }
 module.exports = { create, settings, render, LIMIT };

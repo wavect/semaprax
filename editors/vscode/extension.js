@@ -988,7 +988,7 @@ function activate(context) {
     for (const watcher of watchers) watcher.dispose(); watchers = [];
     clear('stopped'); documents.clear(); scratch.clear(); if (old) old.stop();
   };
-  stopActive = stop;
+  stopActive = () => { stop(); return proof.dispose(); };
   const discardError = message => { const error = new Error(message); error.discardOnly = true; return error; };
   function saved() {
     if (!vscode.workspace.isTrusted) throw new Error('A trusted workspace is required');
@@ -1632,6 +1632,7 @@ function activate(context) {
     try { await command(); } catch (error) { void vscode.window.showErrorMessage(String(error.message || error).slice(0, 4096)); } finally { busy = false; }
   }));
   if (testMode) return Object.freeze({
+    proofWorkerStats: proof.stats,
     enqueueInput(value) { testInputs.push(value); },
     enqueuePick(label) { testPicks.push(label); },
     enqueueReport(uri) { testReports.push(uri); },
@@ -1660,5 +1661,5 @@ function activate(context) {
     compilerSetup
   });
 }
-function deactivate() { stopActive(); }
+function deactivate() { return stopActive(); }
 module.exports = { activate, deactivate };

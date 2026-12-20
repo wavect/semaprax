@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { create, render } = require('../proof-preview');
-function fixture(run) {
+function fixture(run, worker) {
   const listeners = {};
   const event = name => fn => { listeners[name] = fn; return { dispose() {} }; };
   const values = { compilerPath:'/compiler', proofPythonPath:'/python', proofDriverPath:'/driver', proofScratchPath:'/scratch', proofProfile:'body' };
@@ -12,7 +12,7 @@ function fixture(run) {
     onDidChangeTextDocument:event('change'), onDidSaveTextDocument:event('save'), onDidCloseTextDocument:event('close'), onDidChangeConfiguration:event('config') },
     window:{ activeTextEditor:{ document:doc }, onDidChangeActiveTextEditor:event('active'), createOutputChannel:() => ({ clear() { shown = ''; }, append(s) { shown += s; }, show() {}, dispose() {} }) } };
   const fs = { constants:{ O_RDONLY:0, O_NONBLOCK:4 }, existsSync:() => false, watch:() => ({ on() {}, close() {} }), promises:{ open:async () => { let offset = 0; return { stat:async () => ({ isFile:() => true, size:disk.length }), read:async (buffer, start, length) => { const count = Math.min(length, disk.length - offset); disk.copy(buffer, start, offset, offset + count); offset += count; return { bytesRead:count }; }, close:async () => {} }; } } };
-  const instance = create(vscode, fs, run);
+  const instance = create(vscode, fs, run, worker);
   return { ...instance, vscode, values, doc, listeners, setDisk(bytes) { disk = Buffer.from(bytes); }, shown:() => shown };
 }
 const report = { schema:'semaprax.compact-edit-preview.v1', profile:'body', status:'review', proofs:['proved','unknown'], contracts:'unchecked', counts:{lost:0} };
@@ -76,7 +76,8 @@ test('manifest opts into a single explicit command and machine settings', () => 
   const manifest = require('../package.json');
   assert.equal(manifest.contributes.commands.filter(c => c.command === 'semaprax.previewProof').length, 1);
   assert.ok(manifest.activationEvents.includes('onCommand:semaprax.previewProof'));
-  for (const key of ['compilerPath','proofPythonPath','proofDriverPath','proofScratchPath','proofProfile']) {
+  assert.equal(manifest.contributes.configuration.properties['semaprax.proofReuse'].default, false);
+  for (const key of ['compilerPath','proofPythonPath','proofDriverPath','proofScratchPath','proofProfile','proofReuse']) {
     assert.equal(manifest.contributes.configuration.properties['semaprax.'+key].scope, 'machine');
   }
 });
@@ -104,4 +105,53 @@ test('render separates recovered and blocked obligations and escapes direction c
   assert.match(text, /blocked/);
   assert.match(text, /unexamined_contract/);
   assert.ok(!text.includes('\u202e'));
+});
+
+test('only explicit machine opt-in reuses idle work across same-document edits', async () => {
+  for (const event of ['save','close','active','config','trust','dispose']) {
+    let calls = 0, active = false;
+    const f = fixture(async () => report, {
+      run:async () => { ++calls; active = true; return report; },
+      retire() { active = false; }
+    });
+    await f.preview();
+    assert.equal(calls, 0);
+    f.values.proofReuse = 'true';
+    await assert.rejects(f.preview(), /reuse setting/);
+    f.values.proofReuse = true;
+    await f.preview();
+    f.doc.version++;
+    f.listeners.change({document:f.doc});
+    assert.equal(active, true);
+    assert.equal(calls, 1);
+    await f.preview();
+    assert.equal(calls, 2);
+    if (event === 'dispose') f.dispose();
+    else if (event === 'trust') {
+      f.vscode.workspace.isTrusted = false;
+      await assert.rejects(f.preview(), /trusted workspace/);
+    } else f.listeners[event](event === 'config' ? {affectsConfiguration:() => true} : f.doc);
+    assert.equal(active, false, event);
+  }
+});
+
+test('superseding an active session aborts it and stale completions cannot retire the new one', async () => {
+  let active;
+  const calls = [];
+  const f = fixture(assert.fail, {
+    run:request => new Promise(resolve => { active = request; calls.push({request, resolve}); }),
+    retire() { active = undefined; }
+  });
+  f.values.proofReuse = true;
+  const first = f.preview(); await new Promise(resolve => setImmediate(resolve));
+  const next = f.preview(); await new Promise(resolve => setImmediate(resolve));
+  assert.ok(calls[0].request.signal.aborted);
+  calls[0].resolve(report);
+  assert.equal(await first, undefined);
+  assert.equal(active, calls[1].request);
+  f.setDisk('replaced');
+  calls[1].resolve(report);
+  assert.equal(await next, undefined);
+  assert.equal(active, undefined);
+  assert.equal(f.shown(), '');
 });

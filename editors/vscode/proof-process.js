@@ -20,12 +20,16 @@ function printable(s) {
 }
 function strings(row) { return Array.isArray(row) && row.every(printable); }
 
+function checkSource(buf) {
+  check(Buffer.isBuffer(buf) && buf.length > 0 && buf.length <= MAX_INPUT);
+  new TextDecoder('utf-8', { fatal: true }).decode(buf);
+}
+
 function frame(before, after) {
   const header = Buffer.alloc(12);
   header.write('SPX1');
   for (const [i, buf] of [before, after].entries()) {
-    check(Buffer.isBuffer(buf) && buf.length > 0 && buf.length <= MAX_INPUT);
-    new TextDecoder('utf-8', { fatal: true }).decode(buf);
+    checkSource(buf);
     header.writeUInt32BE(buf.length, 4 + 4 * i);
   }
   return Buffer.concat([header, before, after]);
@@ -46,10 +50,17 @@ function endpoint(row) {
   }
 }
 
-function validate(data, code, request) {
+function parseLine(data) {
   const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data);
   check(text.endsWith('\n') && text.indexOf('\n') === text.length - 1);
-  const envelope = parse(text, MAX_OUTPUT, true);
+  return parse(text, MAX_OUTPUT, true);
+}
+
+function validate(data, code, request) {
+  return validateEnvelope(parseLine(data), code, request);
+}
+
+function validateEnvelope(envelope, code, request) {
   exact(envelope, ['schema', 'authority', 'before', 'after', 'preview']);
   check(envelope.schema === 'semaprax.buffer-preview.v1' && envelope.authority === 'none' &&
     envelope.before === hash(request.before) && envelope.after === hash(request.after));
@@ -93,22 +104,31 @@ function validate(data, code, request) {
   return r;
 }
 
+function launch({ python, driver, compiler, profile }, directory, session = false) {
+  const args = ['-I', '-B', driver, '--compiler', compiler, '--scratch', directory, '--profile', profile];
+  if (session) args.push('--session');
+  return spawn(python, args, {
+    detached: true, shell: false, cwd: directory, stdio: ['pipe', 'pipe', 'pipe'],
+    env: { LC_ALL: 'C', PATH: '/usr/bin:/bin', TMPDIR: directory, HOME: directory }
+  });
+}
+
+function killGroup(child) {
+  if (!child.pid) return;
+  try { process.kill(-child.pid, 'SIGKILL'); }
+  catch { child.kill('SIGKILL'); }
+}
+
 function execute(request, directory, input, timeout) {
-  const { python, driver, compiler, profile, signal } = request;
+  const { signal } = request;
   return new Promise((resolve, reject) => {
-    const child = spawn(python, ['-I', '-B', driver, '--compiler', compiler, '--scratch', directory, '--profile', profile], {
-      detached: true, shell: false, cwd: directory, stdio: ['pipe', 'pipe', 'pipe'],
-      env: { LC_ALL: 'C', PATH: '/usr/bin:/bin', TMPDIR: directory, HOME: directory }
-    });
+    const child = launch(request, directory);
     let failure, size = 0;
     const chunks = [];
     function stop(why) {
       if (failure) return;
       failure = new Error(why);
-      if (child.pid) {
-        try { process.kill(-child.pid, 'SIGKILL'); }
-        catch { child.kill('SIGKILL'); }
-      }
+      killGroup(child);
     }
     const cancel = () => stop('Proof preview cancelled');
     const timer = setTimeout(() => stop('Proof preview timed out'), timeout);
@@ -134,10 +154,14 @@ function execute(request, directory, input, timeout) {
   });
 }
 
-async function runProof(request, timeout = 90000) {
+function checkSettings({ scratch, compiler, python, driver, profile }) {
   if (process.platform === 'win32') throw new Error('Proof preview needs POSIX process groups');
-  const { before, after, scratch, compiler, python, driver, profile, signal } = request;
   check([scratch, compiler, python, driver].every(p => typeof p === 'string' && path.isAbsolute(p)) && PROFILES.includes(profile));
+}
+
+async function runProof(request, timeout = 90000) {
+  checkSettings(request);
+  const { before, after, scratch, signal } = request;
   const input = frame(before, after);
   const directory = await fs.mkdtemp(path.join(scratch, 'semaprax-preview-'));
   try {
@@ -145,4 +169,5 @@ async function runProof(request, timeout = 90000) {
     return await execute(request, directory, input, timeout);
   } finally { await fs.rm(directory, { recursive: true, force: true }); }
 }
-module.exports = { runProof, validate, frame };
+module.exports = { runProof, validate, frame, checkSource, checkSettings, launch, killGroup,
+  MAX_OUTPUT, parseLine, validateEnvelope };

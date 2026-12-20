@@ -15,8 +15,10 @@ It is not a packaged or marketplace release. The exact local execution claim is 
 `proof-preview.js` captures and rechecks the active document and saved
 file. `proof-process.js` frames the bytes and validates the bounded reply
 from an isolated Python invocation with a private working directory.
-The command uses a fresh proof run on each invocation. It does not start
-the separate reusable session. See the [wire contract](../../docs/VSCODE-SAVED-SOURCE-ADAPTER-V1.md#unsaved-proof-preview)
+The command runs fresh by default. With machine-scoped `proofReuse`
+enabled, `proof-worker.js` serializes requests on a private channel,
+checks input writes, reply bounds and versions, and retires the process
+group when document ownership changes. See the [wire contract](../../docs/VSCODE-SAVED-SOURCE-ADAPTER-V1.md#unsaved-proof-preview)
 and [development host trial](../../benchmarks/cross-language-v1/vera/editor_host.py).
 
 ## Syntax highlighting

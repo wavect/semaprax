@@ -312,6 +312,14 @@ The operation is `explain` and the projection contains the following fields.
   describes an admitted construct. It is advisory and supplies no edit. The
   original diagnostic code, message, span, and help remain unchanged. Other
   shapes, including tokens inside comments or strings, receive no such object.
+- An optional `context` identifies an unambiguous standalone local call or
+  record field associated with an argument type (`SPX-T205`), arity
+  (`SPX-T204`), or record-field type (`SPX-T215`) diagnostic. Spans are
+  original UTF-8 byte ranges; argument ordinals start at one. Arity context
+  lists parameter spans, missing ordinals and excess argument spans, never
+  guessed values. Field context names explicit declaration identities. It is
+  omitted for imports, generic or ambiguous targets, shadowed names, unsupported
+  syntax or resource bounds; absence is not evidence that no declaration exists.
 
 The operation rechecks the supplied snapshot on every call. Keep the same
 compiler and compare the raw source hash on each page. Restart if either

@@ -792,3 +792,186 @@ fn editor_buffer_compact_source_refuses_invalid_and_small_budgets() {
         assert!(out.stdout.is_empty());
     }
 }
+
+#[test]
+fn editor_buffer_explain_local_call_context_is_source_bound() {
+    let source = "module demo;\n// 😀\n@id(\"demo.add\") fn add(first: i64, second: bool) -> i64 { first }\n@id(\"app.main\") fn main() -> i64 { add(1, 7) }\n";
+    let page = projection(&["explain", "0", "65536"], source);
+    let row = page["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["code"] == "SPX-T205")
+        .unwrap();
+    let context = &row["context"];
+    assert_eq!(context["kind"], "argument");
+    assert_eq!(context["function_id"], "demo.add");
+    assert_eq!(context["ordinal"], 2);
+    assert_eq!(context["parameter_name"], "second");
+    let start = context["parameter"][0].as_u64().unwrap() as usize;
+    let end = context["parameter"][1].as_u64().unwrap() as usize;
+    assert_eq!(&source[start..end], "second");
+    let check = projection(&["check"], source);
+    let original = check["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["code"] == "SPX-T205")
+        .unwrap();
+    for key in ["code", "message", "severity", "start", "end"] {
+        assert_eq!(row[key], original[key]);
+    }
+}
+
+#[test]
+fn editor_buffer_explain_local_arity_context() {
+    for (arguments, missing, extra) in [
+        ("1", vec![2], 0),
+        ("1, true, 3", vec![], 1),
+        ("", vec![1, 2], 0),
+    ] {
+        let source = format!("module demo;\n@id(\"demo.add\") fn add(first: i64, second: bool) -> i64 {{ first }}\n@id(\"app.main\") fn main() -> i64 {{ add({arguments}) }}\n");
+        let page = projection(&["explain", "0", "65536"], &source);
+        let row = page["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["code"] == "SPX-T204")
+            .unwrap();
+        let context = &row["context"];
+        assert_eq!(context["kind"], "arity");
+        assert_eq!(context["missing_ordinals"], serde_json::json!(missing));
+        assert_eq!(context["extra_arguments"].as_array().unwrap().len(), extra);
+        assert_eq!(context["parameters"].as_array().unwrap().len(), 2);
+    }
+}
+
+#[test]
+fn editor_buffer_explain_local_record_field_context() {
+    let source = "module demo;\n@id(\"demo.point\") record Point { @id(\"demo.point.name\") name: bool, }\n@id(\"app.main\") fn main() -> i64 { let p = Point { name: 1 }; 0 }\n";
+    let page = projection(&["explain", "0", "65536"], source);
+    let row = page["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["code"] == "SPX-T215")
+        .unwrap();
+    let context = &row["context"];
+    assert_eq!(context["kind"], "field");
+    assert_eq!(context["record_id"], "demo.point");
+    assert_eq!(context["field_id"], "demo.point.name");
+    let start = context["declaration"][0].as_u64().unwrap() as usize;
+    let end = context["declaration"][1].as_u64().unwrap() as usize;
+    assert!(source[start..end].contains("name: bool"));
+}
+
+#[test]
+fn editor_buffer_explain_local_context_refuses_shadowing() {
+    let source = "module demo;\n@id(\"demo.call\") fn call(a: i64) -> i64 { a }\n@id(\"app.main\") fn main() -> i64 { let call = 1; call(false) }\n";
+    let page = projection(&["explain", "0", "65536"], source);
+    assert!(page["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|row| row.get("context").is_none()));
+}
+
+#[test]
+fn editor_buffer_explain_local_nested_calls_use_inner_argument() {
+    let source = "module demo;\n@id(\"demo.inner\") fn inner(value: bool) -> i64 { 1 }\n@id(\"demo.outer\") fn outer(value: i64) -> i64 { value }\n@id(\"app.main\") fn main() -> i64 { outer(inner(7)) }\n";
+    let page = projection(&["explain", "0", "65536"], source);
+    let row = page["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["code"] == "SPX-T205")
+        .unwrap();
+    let context = &row["context"];
+    assert_eq!(context["function_id"], "demo.inner");
+    assert_eq!(context["ordinal"], 1);
+    let a = context["call"][0].as_u64().unwrap() as usize;
+    let b = context["call"][1].as_u64().unwrap() as usize;
+    assert_eq!(&source[a..b], "inner(7)");
+    let a = row["start"].as_u64().unwrap() as usize;
+    let b = row["end"].as_u64().unwrap() as usize;
+    assert_eq!(&source[a..b], "7");
+}
+
+#[test]
+fn editor_buffer_explain_local_nested_record_field_identity() {
+    let source = "module demo;\n@id(\"demo.inner\") record Inner { @id(\"demo.inner.value\") value: bool, }\n@id(\"demo.outer\") record Outer { @id(\"demo.outer.inner\") inner: Inner, @id(\"demo.outer.value\") value: bool, }\n@id(\"app.main\") fn main() -> i64 { let p = Outer { inner: Inner { value: 7 }, value: true }; 0 }\n";
+    let page = projection(&["explain", "0", "65536"], source);
+    let row = page["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["code"] == "SPX-T215")
+        .unwrap();
+    assert_eq!(row["context"]["record_id"], "demo.inner");
+    assert_eq!(row["context"]["field_id"], "demo.inner.value");
+    let a = row["start"].as_u64().unwrap() as usize;
+    let b = row["end"].as_u64().unwrap() as usize;
+    assert_eq!(&source[a..b], "7");
+}
+
+#[test]
+fn editor_buffer_explain_local_budget_omits_context_not_base_diagnostic() {
+    let source = "module demo;\n@id(\"demo.add\") fn add(first: i64, second: bool) -> i64 { first }\n@id(\"app.main\") fn main() -> i64 { add(1, 7) }\n";
+    let full = invoke_args(&["explain", "0", "65536"], source.as_bytes());
+    assert!(full.status.success());
+    let full_doc: Value = serde_json::from_slice(&full.stdout).unwrap();
+    let full_row = &full_doc["projection"]["diagnostics"][0];
+    assert!(full_row.get("context").is_some());
+    let (mut lo, mut hi) = (1, full.stdout.len());
+    while lo < hi {
+        let middle = lo + (hi - lo) / 2;
+        let out = invoke_args(&["explain", "0", &middle.to_string()], source.as_bytes());
+        if out.status.success() {
+            hi = middle;
+        } else {
+            assert!(out.stdout.is_empty());
+            lo = middle + 1;
+        }
+    }
+    let limited = invoke_args(&["explain", "0", &lo.to_string()], source.as_bytes());
+    assert!(limited.status.success());
+    let limited_doc: Value = serde_json::from_slice(&limited.stdout).unwrap();
+    let limited_row = &limited_doc["projection"]["diagnostics"][0];
+    assert!(limited_row.get("context").is_none());
+    assert_eq!(limited_doc["source_sha256"], full_doc["source_sha256"]);
+    for key in [
+        "code", "message", "severity", "start", "end", "help", "from", "to", "excerpt",
+    ] {
+        assert_eq!(limited_row[key], full_row[key], "{key}");
+    }
+}
+
+#[test]
+fn editor_buffer_explain_local_ambiguity_and_source_drift() {
+    let ambiguous = "module demo;\n@id(\"demo.a\") fn choose(value: bool) -> i64 { 0 }\n@id(\"demo.b\") fn choose(value: bool) -> i64 { 1 }\n@id(\"app.main\") fn main() -> i64 { choose(7) }\n";
+    let page = projection(&["explain", "0", "65536"], ambiguous);
+    assert_eq!(page["status"], "rejected");
+    assert!(page["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|row| row.get("context").is_none()));
+
+    let source = "module demo;\n@id(\"demo.one\") fn one(value: bool) -> i64 { 0 }\n@id(\"app.main\") fn main() -> i64 { one(7) }\n";
+    let changed = format!("// new line\n{source}");
+    let original = invoke_args(&["explain", "0", "65536"], source.as_bytes());
+    let modified = invoke_args(&["explain", "0", "65536"], changed.as_bytes());
+    assert!(original.status.success() && modified.status.success());
+    let before: Value = serde_json::from_slice(&original.stdout).unwrap();
+    let after: Value = serde_json::from_slice(&modified.stdout).unwrap();
+    assert_eq!(before["source_sha256"], site_digest(source));
+    assert_eq!(after["source_sha256"], site_digest(&changed));
+    assert_ne!(before["source_sha256"], after["source_sha256"]);
+    let a = before["projection"]["diagnostics"][0]["context"]["call"][0]
+        .as_u64()
+        .unwrap();
+    let b = after["projection"]["diagnostics"][0]["context"]["call"][0]
+        .as_u64()
+        .unwrap();
+    assert_eq!(b - a, "// new line\n".len() as u64);
+}

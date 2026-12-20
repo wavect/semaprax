@@ -7,6 +7,7 @@ const MAX_SOURCE: u64 = 16 * 1024 * 1024;
 const MAX_REPORT: usize = 16 * 1024 * 1024;
 mod compact_source;
 mod explain;
+mod explain_context;
 mod suggest;
 mod triage;
 

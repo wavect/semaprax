@@ -1456,7 +1456,7 @@ impl Expr {
     /// full-tree walk is derived from the one traversal this file already
     /// maintains rather than a second hand-written `ExprKind` match that
     /// could silently drift from it.
-    pub(crate) fn visit_all_nodes(&self, visit: &mut impl FnMut(&Expr)) {
+    pub fn visit_all_nodes(&self, visit: &mut impl FnMut(&Expr)) {
         self.visit_call_nodes(&mut |expression| visit(expression));
     }
 }

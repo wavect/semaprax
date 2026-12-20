@@ -130,6 +130,7 @@ pub(super) fn page(
     }
     let points = positions(source, &rows[offset..])?;
     let mut dialects = dialect_context(source, &rows[offset..]);
+    let mut contexts = super::explain_context::contexts(source, &rows);
     let mut used = empty - 4;
     let mut selected = Vec::new();
     for (i, mut row) in rows.into_iter().enumerate().skip(offset) {
@@ -138,14 +139,25 @@ pub(super) fn page(
         row["from"] = json!(points.get(&start)?);
         row["to"] = json!(points.get(&end)?);
         row["excerpt"] = excerpt(source, start);
+        if let Some(context) = contexts.remove(&(start, end)) {
+            row["context"] = context;
+        }
         if let Some(context) = dialects.remove(&start) {
             row["dialect"] = context;
         }
         let next = (i + 1 < total).then_some(i + 1);
-        used += serde_json::to_vec(&row).ok()?.len() + usize::from(!selected.is_empty());
-        if used + serde_json::to_vec(&next).ok()?.len() > limit {
+        let remaining = limit.saturating_sub(
+            used + usize::from(!selected.is_empty()) + serde_json::to_vec(&next).ok()?.len(),
+        );
+        let mut cost = serde_json::to_vec(&row).ok()?.len();
+        if cost > remaining && row.get("context").is_some() {
+            row.as_object_mut()?.remove("context");
+            cost = serde_json::to_vec(&row).ok()?.len();
+        }
+        if cost > remaining {
             break;
         }
+        used += cost + usize::from(!selected.is_empty());
         projection["next"] = json!(next);
         selected.push(row);
     }

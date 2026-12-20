@@ -20,6 +20,23 @@ execution are part of the server. It treats URIs as opaque document keys.
 The host supplies the compiler and scratch space outside the protocol.
 The adapter assumes trusted tools and stable paths. It provides no OS sandbox.
 
+## Discover a project
+
+Add `--project "/absolute/path/to/semaprax.toml"` to the server command
+to [navigate declared project files](../../docs/EDITOR-PROJECT-LSP.md),
+including closed callers. Only the host can select this manifest. The
+compiler authenticates it on each project request and checks open replacements
+together. The adapter does not follow client paths. A failure to authenticate
+withdraws the previous project results. Choose either this mode or a client
+module group for one connection.
+
+Call hierarchy items bind the disk and candidate revisions, graph and
+open member generations. Incoming ranges belong to the caller, including
+requires and ensures expressions. Hover shows the declared function name
+and persistent identity. Highlights stay within one file. See the
+[live project tests](test_project_relations.py) for changes to a different
+member that invalidate a previously prepared item.
+
 ## Pull diagnostics
 
 Advertise `capabilities.textDocument.diagnostic: {}` during initialization
@@ -43,10 +60,14 @@ An invalid update blocks the document until resynchronization. Pulling that
 document or a stale version yields `-32801`.
 
 Send `workspace/diagnostic` with `previousResultIds`, an array of at most
-16 distinct `{uri,value}` records, initially empty. Reports cover open,
-synchronized buffers in URI order. Previous entries for closed or blocked
-buffers receive an empty full report without a result ID. Drop those entries.
-No workspace discovery or URI reads occur. A `partialResultToken` requests
+16 distinct `{uri,value}` records, initially empty. With `--project` the
+limit is 32 to accommodate up to 16 closed project sources alongside
+16 unrelated open documents. Reports cover synchronized buffers and
+authenticated members in URI order. Closed project members have a null
+version. A rejected overlay supplies compiler diagnostics for affected
+sources and marks peers unavailable. For a blocked buffer or previous
+URI outside the current set, drop the entry on an empty full report
+without a result ID. URI strings never trigger filesystem reads. A `partialResultToken` requests
 one `$/progress` packet per document followed by one empty final report.
 Every packet must fit the 8 MiB frame bound before the first is released.
 Tokens are signed 32-bit integers or strings up to 256 UTF-8 bytes.
@@ -126,7 +147,7 @@ Only the editor can accept or apply an edit.
 
 ## Searching and following calls
 
-`workspace/symbol` searches only currently open, unblocked standalone
+Outside project mode, `workspace/symbol` searches only currently open, unblocked standalone
 buffers. A case-insensitive substring of a name or ID selects matches.
 The empty query lists every eligible declaration up to the 256-result
 limit in URI and source order. The query limit is 4,096 UTF-8 bytes.
@@ -137,7 +158,7 @@ intact to `callHierarchy/incomingCalls` or `callHierarchy/outgoingCalls`.
 Results group calls by the other function's stable ID and retain every
 `fromRanges` location in source order. The item includes URI, version,
 snapshot number, ID and source digest. Edit, close or reopen invalidates
-the item. The server joins calls only for an explicitly configured module group.
+the item. The server joins calls for an explicitly configured group or authenticated project.
 
 Semantic tokens label the declaration identifier and distinguish a direct
 use by the absence of the declaration modifier. A range includes only

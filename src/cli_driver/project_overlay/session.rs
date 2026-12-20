@@ -11,6 +11,11 @@ use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 use std::sync::Arc;
 
+#[path = "session/brief.rs"]
+mod brief;
+#[path = "session/patches.rs"]
+mod patches;
+
 const FRAMES: usize = 64;
 const INPUT: usize = 8 * LIMIT;
 const OUTPUT: usize = 16 * LIMIT;
@@ -22,8 +27,12 @@ struct Delta {
     schema: String,
     base_revision: String,
     expected_revision: String,
+    #[serde(default)]
     overlays: Vec<Buffer>,
+    #[serde(default)]
     close: Vec<String>,
+    #[serde(default)]
+    patches: Vec<patches::Patch>,
 }
 
 struct State {
@@ -71,17 +80,30 @@ fn seed(snapshot: &ProjectSnapshot) -> Result<(State, Value), Vec<Diagnostic>> {
 
 fn parse(line: &[u8]) -> Result<Delta, &'static str> {
     let delta: Delta = serde_json::from_slice(line).map_err(|_| "invalid_request")?;
-    if delta.schema != "semaprax.project-overlay-session.v1"
-        || delta.overlays.len() + delta.close.len() > project::MAX_SOURCES
-    {
+    if delta.overlays.len() + delta.close.len() + delta.patches.len() > project::MAX_SOURCES {
         return Err("invalid_request");
     }
     let shape: Value = serde_json::from_slice(line).map_err(|_| "invalid_request")?;
-    if !shape["overlays"]
-        .as_array()
-        .is_some_and(|rows| rows.iter().all(Value::is_object))
-    {
+    if !shape.is_object() {
         return Err("invalid_request");
+    }
+    match delta.schema.as_str() {
+        "semaprax.project-overlay-session.v1"
+            if shape.get("overlays").is_some()
+                && shape.get("close").is_some()
+                && shape.get("patches").is_none() => {}
+        "semaprax.project-overlay-session.v2" => {}
+        _ => return Err("invalid_request"),
+    }
+    for key in ["overlays", "patches"] {
+        if let Some(rows) = shape.get(key) {
+            if !rows
+                .as_array()
+                .is_some_and(|items| items.iter().all(Value::is_object))
+            {
+                return Err("invalid_request");
+            }
+        }
     }
     Ok(delta)
 }
@@ -93,7 +115,7 @@ fn propose(
     compare: bool,
 ) -> Result<Pending, Vec<Diagnostic>> {
     let reject = |reason: &str| Ok(Pending::unchanged(refused(reason)));
-    let delta = match parse(line) {
+    let mut delta = match parse(line) {
         Ok(delta) => delta,
         Err(reason) => return reject(reason),
     };
@@ -102,6 +124,9 @@ fn propose(
     }
     if delta.expected_revision != state.revision.project_revision() {
         return reject("stale_revision");
+    }
+    if let Err(reason) = patches::expand(base, state, &mut delta) {
+        return reject(reason);
     }
     let manifest = base.manifest();
     let mut edits = BTreeMap::new();
@@ -172,7 +197,7 @@ fn response(
     base: &str,
     frame: usize,
     seed_work: &Value,
-) -> (String, Option<State>) {
+) -> (Value, Option<State>) {
     let accepted = pending.next.as_ref().unwrap_or(state);
     let report = &mut pending.report;
     report["schema"] = json!(SCHEMA);
@@ -184,7 +209,7 @@ fn response(
     if frame == 1 {
         report["seed_work"] = seed_work.clone();
     }
-    (report.to_string(), pending.next)
+    (pending.report, pending.next)
 }
 
 fn transport(reason: &str) -> Result<(), u8> {
@@ -192,14 +217,20 @@ fn transport(reason: &str) -> Result<(), u8> {
     Err(2)
 }
 
-fn serve(snapshot: &mut ProjectSnapshot, compare: bool) -> Result<Result<(), u8>, Vec<Diagnostic>> {
+fn serve(
+    snapshot: &mut ProjectSnapshot,
+    compare: bool,
+    brief: bool,
+) -> Result<Result<(), u8>, Vec<Diagnostic>> {
     let (mut state, seed_work) = snapshot.with_authenticated_request(seed)?;
     let mut stdin = io::stdin().lock();
     let mut stdout = io::stdout().lock();
     let mut input = INPUT;
     let mut output = OUTPUT;
     let mut failed = false;
-    for frame in 1..=FRAMES + 1 {
+    let mut frame = 0;
+    let mut evidence = None;
+    for turn in 1..=FRAMES + 1 {
         let mut line = Vec::new();
         let Ok(n) = stdin
             .by_ref()
@@ -209,37 +240,46 @@ fn serve(snapshot: &mut ProjectSnapshot, compare: bool) -> Result<Result<(), u8>
             return Ok(transport("input_error"));
         };
         if n == 0 {
-            if frame == 1 {
+            if turn == 1 {
                 return Ok(transport("missing_frame"));
             }
             return Ok(if failed { Err(1) } else { Ok(()) });
         }
-        if frame > FRAMES || n > LIMIT || n > input {
+        if turn > FRAMES || n > LIMIT || n > input {
             return Ok(transport("input_limit"));
         }
         input -= n;
         if line.pop() != Some(b'\n') || line.contains(&b'\r') {
             return Ok(transport("expected_lf"));
         }
-        // Compiler errors are recoverable data. Only authentication failure
-        // aborts this operation and suppresses the buffered candidate.
-        let (rendered, next) = snapshot.with_authenticated_request(|base| {
+        // A readback consumes a transport turn but never advances the edit
+        // frame or touches the compiler cache. Recheck authority either way.
+        let (rendered, next, saved, ok) = snapshot.with_authenticated_request(|base| {
+            if brief {
+                if let Some((raw, ok)) = brief::readback(&line, evidence.as_ref()) {
+                    return Ok((raw, None, None, ok));
+                }
+            }
+            frame += 1;
             let pending = propose(base, &state, &line, compare)
                 .unwrap_or_else(|errors| Pending::unchanged(diagnostics(&errors)));
-            Ok(response(
-                pending,
-                &state,
-                base.project_revision(),
-                frame,
-                &seed_work,
-            ))
+            let (report, next) =
+                response(pending, &state, base.project_revision(), frame, &seed_work);
+            let accepted = next.is_some();
+            if brief {
+                let (raw, full) = brief::summarize(&report, frame);
+                Ok((raw, next, Some(full), accepted))
+            } else {
+                Ok((format!("{report}\n"), next, None, accepted))
+            }
         })?;
-        let size = rendered.len() + 1;
-        if size > LIMIT || size > output {
+        let size = rendered.len();
+        if size > LIMIT || size > output || saved.as_ref().is_some_and(|s| s.len() > LIMIT) {
             return Ok(transport("output_limit"));
         }
         output -= size;
-        if writeln!(stdout, "{rendered}")
+        if stdout
+            .write_all(rendered.as_bytes())
             .and_then(|_| stdout.flush())
             .is_err()
         {
@@ -247,15 +287,18 @@ fn serve(snapshot: &mut ProjectSnapshot, compare: bool) -> Result<Result<(), u8>
         }
         if let Some(next) = next {
             state = next;
-        } else {
-            failed = true;
         }
+        if saved.is_some() {
+            evidence = saved;
+        }
+        failed |= !ok;
     }
     Ok(transport("input_limit"))
 }
 
-pub(super) fn run(manifest: &Path, compare: bool) -> Result<(), u8> {
-    match project::with_authenticated_project(manifest, |snapshot| serve(snapshot, compare)) {
+pub(super) fn run(manifest: &Path, compare: bool, brief: bool) -> Result<(), u8> {
+    match project::with_authenticated_project(manifest, |snapshot| serve(snapshot, compare, brief))
+    {
         Ok(result) => result,
         Err(errors) => {
             // The outer loader also performs a final recheck on exit. Never

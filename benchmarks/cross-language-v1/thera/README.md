@@ -8,6 +8,7 @@ The [fifth study](REPAIRS.md) exercises spelling proposals and example values.
 The [sixth study](SESSIONS.md) holds a batch open and rechecks lint previews.
 The [seventh study](INCREMENTAL.md) runs Thera's language server and compares incremental editor behavior.
 The [eighth study](WORKSPACE.md) compares diagnostic pulls, retained project work and reference pages.
+The [ninth study](DISCOVERY.md) exercises closed callers and compares byte edits, compact reports and evidence retrieval.
 This directory is an opt-in experiment outside the official adapter matrix.
 Use a trusted checkout, tools, fixtures and private SSD scratch on Darwin
 arm64. The commands run local programs with the operator's permissions.

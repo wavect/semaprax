@@ -15,6 +15,7 @@ class Document:
         self.source = source
         self.version = version
         self.publication = publication
+        self.project = False
         self.diagnostic_id = None
         self.blocked = False
         # A document is replaced (never edited in place) on acceptance.
@@ -99,7 +100,14 @@ def warning():
 
 
 class Server:
-    def __init__(self, worker):
+    def __init__(self, worker, *, project=None):
+        self.project_snapshot = None
+        self.project = None
+        if project is not None:
+            from project import Project
+
+            self.project = Project(project)
+
         self.worker = worker
         self.docs = {}
         self.epoch = 0
@@ -136,6 +144,7 @@ class Server:
             compact = profile == "compact"
             require(not (compact and self.fixes))
         if type(options) is dict and "semapraxModules" in options:
+            require(self.project is None)
             from group import Group
 
             profile = options.get("semapraxModuleProfile", "direct")
@@ -160,7 +169,8 @@ class Server:
                 compact,
             )
             assistance["diagnosticProvider"] = dict(
-                interFileDependencies=bool(self.group), workspaceDiagnostics=True
+                interFileDependencies=bool(self.group or self.project),
+                workspaceDiagnostics=True,
             )
         self.phase = "starting"
         return dict(
@@ -203,6 +213,8 @@ class Server:
                 method="textDocument/publishDiagnostics",
                 params=dict(uri=uri, diagnostics=[]),
             )
+            if self.project:
+                return [clear, *self.project.refresh(self)]
             return (
                 [clear, *self.group.refresh(self.docs, self.worker)]
                 if member
@@ -212,12 +224,14 @@ class Server:
             require(doc is not None and not doc.blocked)
             if "text" in params and params["text"] != doc.source.decode():
                 doc.block()
+                if self.project:
+                    return [warning(), *self.project.refresh(self)]
                 return (
                     [warning(), *self.group.refresh(self.docs, self.worker)]
                     if member
                     else warning()
                 )
-            return None
+            return self.project.refresh(self) if self.project else None
         if method == "textDocument/didOpen":
             require(doc is None and len(self.docs) < 16)
             version = version_of(identifier)
@@ -245,11 +259,13 @@ class Server:
                 require(type(edits[0]) is dict and set(edits[0]) == {"text"})
             candidate = changes(doc.source, edits, self.encoding)
         require(len(candidate) <= MAX_SOURCE)
-        if member:
+        if member or self.project:
             self.epoch += 1
             self.docs[uri] = Document(
                 candidate, version, None, self.epoch, previous_tokens
             )
+            if self.project:
+                return self.project.refresh(self)
             return self.group.refresh(self.docs, self.worker)
         rows = self.worker.check(candidate)
         publication = publish(uri, version, candidate, rows, self.encoding)
@@ -309,10 +325,14 @@ class Server:
 
                 query = obj(params).get("query")
                 require(type(query) is str and len(query.encode()) <= 4096)
+                snapshot = self.project.read(self) if self.project else None
+                if self.project and snapshot is None:
+                    return reply(ident, [])
                 docs = {
                     key: doc
                     for key, doc in self.docs.items()
                     if not doc.blocked
+                    and (snapshot is None or key not in snapshot.sources)
                     and (self.group is None or key not in self.group.members)
                 }
                 for doc in docs.values():
@@ -323,6 +343,12 @@ class Server:
                     if self.group
                     else []
                 )
+                if (
+                    snapshot
+                    and snapshot.agrees(self.docs)
+                    and snapshot.status == "verified"
+                ):
+                    found.extend(snapshot.search(query, self.encoding))
                 found.extend(relations.search(docs, self.encoding, params))
                 response = reply(ident, found[: relations.MAX_RESULTS])
                 frame(response)
@@ -340,15 +366,38 @@ class Server:
                     identifier = obj(obj(params).get("textDocument"))
                 uri = uri_of(identifier)
                 doc = self.docs.get(uri)
-                if (
-                    doc is None
-                    or doc.blocked
-                    or (
-                        "version" in identifier
-                        and version_of(identifier) != doc.version
+                empty = [] if method in LIST_METHODS else None
+                if (doc and doc.blocked) or (
+                    "version" in identifier
+                    and (doc is None or version_of(identifier) != doc.version)
+                ):
+                    return reply(ident, empty)
+                if self.project and (
+                    method in READ_METHODS
+                    or method in RELATIONS
+                    or method == "textDocument/references"
+                ):
+                    snapshot = self.project.read(self)
+                    if snapshot is None:
+                        return reply(ident, empty)
+                    if uri in snapshot.sources:
+                        if snapshot.status != "verified" or not snapshot.agrees(
+                            self.docs
+                        ):
+                            return reply(ident, empty)
+                        result = snapshot.answer(
+                            self.docs, self.encoding, uri, method, params
+                        )
+                        response = reply(ident, result)
+                        frame(response)
+                        return response
+                if doc is None or (
+                    doc.project
+                    and (
+                        method in RENAME_METHODS or method == "textDocument/codeAction"
                     )
                 ):
-                    return reply(ident, [] if method in LIST_METHODS else None)
+                    return reply(ident, empty)
                 if self.group and uri in self.group.members:
                     result = self.group.answer(
                         self.docs,
@@ -451,6 +500,13 @@ class Server:
             return failure(ident, -32601, "Method not found")
         if method == "initialized" and self.phase == "starting":
             self.phase = "ready"
+        elif (
+            self.phase == "ready"
+            and self.project
+            and method == "workspace/didChangeWatchedFiles"
+        ):
+            # Advisory wake-up only. Never resolve a path from client events.
+            return self.project.refresh(self)
         elif self.phase == "ready" and method in (
             "textDocument/didOpen",
             "textDocument/didChange",
@@ -461,8 +517,8 @@ class Server:
         return None
 
 
-def serve(worker, reader, writer):
-    server = Server(worker)
+def serve(worker, reader, writer, *, project=None):
+    server = Server(worker, project=project)
     try:
         while True:
             message = read(reader, server.pull.pending if server.pull else None)
@@ -476,7 +532,13 @@ def serve(worker, reader, writer):
                 continue
             if message["method"] == "exit" and "id" not in message:
                 return 0 if server.phase == "shutdown" else 1
-            snapshot = server.group.snapshot if server.group and server.pull else None
+            snapshot = (
+                server.project_snapshot
+                if server.project
+                else server.group.snapshot
+                if server.group and server.pull
+                else None
+            )
             try:
                 response = server.dispatch(message)
             except ValueError:
@@ -489,6 +551,8 @@ def serve(worker, reader, writer):
                 )
                 if "id" not in message and server.group:
                     response = [response, *server.group.refresh(server.docs, worker)]
+                if "id" not in message and server.project:
+                    response = [response, *server.project.refresh(server)]
             if server.pull and "id" not in message:
                 response = server.pull.notifications(server, snapshot, response)
             if response is not None:

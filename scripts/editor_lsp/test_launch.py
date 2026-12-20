@@ -12,8 +12,19 @@ import server
 class Launch(unittest.TestCase):
     def test_strict_options(self):
         args = ["--compiler", "/x", "--scratch=/a b"]
-        self.assertEqual(server.options(["--prewarm", *args]), ("/x", "/a b", True))
+        self.assertEqual(
+            server.options(["--prewarm", *args]), ("/x", "/a b", True, None)
+        )
+        manifest = str(Path(__file__).resolve())
+        self.assertEqual(
+            server.options([*args, "--project", manifest]),
+            ("/x", "/a b", False, manifest),
+        )
         for bad in (
+            [*args, "--project"],
+            [*args, "--project=relative"],
+            [*args, "--project=/"],
+            [*args, "--project", manifest, "--project", manifest],
             [],
             ["--compiler"],
             ["--scratch", "relative", "--compiler", "/x"],

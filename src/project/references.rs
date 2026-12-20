@@ -227,6 +227,79 @@ fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
     Some(sites)
 }
 
+/// Direct-function editor projection in lexical Project source path order.
+/// Use the same identity and token checks as paged reference queries, including
+/// contract calls and declarations outside the runnable entry closure.
+pub fn editor_index(revision: &ProjectRevision) -> Option<Value> {
+    revision.check().ok()?;
+    let mut paths: Vec<_> = revision.sources().iter().map(ProjectSource::path).collect();
+    paths.sort_unstable();
+    let mut spans = BTreeMap::new();
+    for module in revision.semantic.image_modules() {
+        for f in module.functions() {
+            if spans.len() >= MAX_FUNCTIONS || spans.insert(f.id.as_str(), f.span).is_some() {
+                return None;
+            }
+        }
+    }
+    let mut functions = Vec::new();
+    let mut calls = Vec::new();
+    let mut imports = Vec::new();
+    let mut identities = Vec::new();
+    let mut remaining = MAX_BYTES;
+    for site in inventory(revision)? {
+        let doc = paths.binary_search(&site.source.path()).ok()?;
+        let text = site.source.source();
+        let (start, end) = (site.span.start, site.span.end);
+        let name = text.get(start..end)?;
+        let target = &site.target;
+        if target.chars().any(char::is_control) {
+            return None;
+        }
+        let (rows, row) = match site.kind {
+            "declaration_id" | "import_id" => (
+                &mut identities,
+                json!({"doc":doc,"kind":site.kind,"target":target,"start":start,"end":end}),
+            ),
+            "declaration" => {
+                let span = spans.remove(target.as_str())?;
+                if span.start > start || span.end < end || text.get(span.start..span.end).is_none()
+                {
+                    return None;
+                }
+                (
+                    &mut functions,
+                    json!({"doc":doc,"id":target,"name":name,
+                    "start":span.start,"end":span.end,"name_start":start,"name_end":end}),
+                )
+            }
+            "alias" if imports.len() < 4096 && name.len() <= 128 => (
+                &mut imports,
+                json!({"doc":doc,"target":target,"name":name,"start":start,"end":end}),
+            ),
+            "call" if calls.len() < 32768 && name.len() <= 128 => {
+                let (caller, _) = site.call?;
+                (
+                    &mut calls,
+                    json!({"doc":doc,"target":target,"caller":caller,"name":name,"start":start,"end":end}),
+                )
+            }
+            _ => return None,
+        };
+        remaining = remaining.checked_sub(row.to_string().len())?;
+        rows.push(row);
+    }
+    if !spans.is_empty() {
+        return None;
+    }
+    let mut out = json!({});
+    out["functions"] = Value::Array(functions);
+    out["imports"] = Value::Array(imports);
+    out["identities"] = Value::Array(identities);
+    out["calls"] = Value::Array(calls);
+    Some(out)
+}
+
 fn cursor(revision: &ProjectRevision, selector: &Selector, id: &str, offset: usize) -> String {
     let selected = match selector {
         Selector::Id(_) => json!(["id", id]),

@@ -190,6 +190,12 @@ for one cursor. `pull.py` assigns connection-local result IDs to synchronized
 diagnostic publications and uses the ordered group snapshot to invalidate
 dependent results. Refresh replies acknowledge a single outstanding server
 request. Document URIs never grant filesystem access.
+With a [host-supplied project](EDITOR-PROJECT-LSP.md), `project.py`
+requests a [compiler snapshot](EDITOR-PROJECT-V1.md) and validates the
+paths, digests, membership and spans. `project_calls.py` serves direct
+calls, hover and highlights. `project_reports.py` publishes diagnostics
+and invalidates pull IDs when the disk revision, overlay or open member
+generations change. A watcher event is only a refresh hint.
 `src/cli/editor_buffer/outline.rs` binds the [declaration outline](EDITOR-CALL-SITES-V1.md)
 to verified source and exact identifier tokens. `scripts/editor_lsp/outline.py`
 validates that projection before `session.py` retains it on one live document
@@ -3450,6 +3456,10 @@ next request's starting point. [Project references](PROJECT-REFERENCES-V1.md)
 in `src/project/references.rs` join authenticated source tokens to direct
 calls in the retained HIR. The CLI serves a complete bounded page only
 after the project loader rechecks its inputs.
+`project_overlay/editor.rs` binds the entire direct-function index to
+declared source bytes for editor discovery. `session/patches.rs` verifies
+original byte preimages before staging a joint revision. `session/brief.rs`
+retains a single exact response for authenticated evidence retrieval.
 
 `workspace_graph/custody.rs` transfers the restored current invocation's
 parsed programs and source metadata into separate immutable owners. Its actual

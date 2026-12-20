@@ -1,3 +1,9 @@
+## Project-aware editor navigation and smaller edits (2026-12-21)
+
+- Discover declared files through a [trusted manifest](docs/EDITOR-PROJECT-V1.md) and [navigate calls and diagnostics](docs/EDITOR-PROJECT-LSP.md) in unopened project members.
+- [Edit exact ranges and retrieve full evidence](docs/PROJECT-OVERLAY-V1.md) on a resident project connection.
+- [Compare both editors and replay range edits](docs/THERA-DISCOVERY-REVIEW.md).
+
 ## Persistent project checks and editor requests (2026-12-20)
 
 - [Keep project edits in memory](docs/PROJECT-OVERLAY-V1.md) and [find direct references across files](docs/PROJECT-REFERENCES-V1.md) by ID or byte position.

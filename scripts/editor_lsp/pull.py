@@ -1,4 +1,4 @@
-"""LSP 3.17 diagnostic reads over synchronized in-memory publications only."""
+"""LSP 3.17 diagnostic reads over synchronized buffers and explicit projects."""
 
 from session import failure, obj, reply, uri_of, version_of
 from wire import compact, frame, require, MAX_BODY
@@ -11,6 +11,12 @@ def result_id(value):
 
 def report(server, uri, previous):
     doc = server.docs.get(uri)
+    state = server.project_snapshot
+    if state and uri in state.reports and not (doc and doc.blocked):
+        if uri not in state.ids:
+            server.pull.counter += 1
+            state.ids[uri] = str(server.pull.counter)
+        return projection(server, state.ids[uri], previous, state.reports[uri])
     if doc is None or doc.blocked or doc.publication is None:
         return dict(kind="full", items=[])
     group = server.group
@@ -22,10 +28,12 @@ def report(server, uri, previous):
     if doc.diagnostic_id is None or doc.diagnostic_id[0] != snapshot:
         server.pull.counter += 1
         doc.diagnostic_id = (snapshot, str(server.pull.counter))
-    current = doc.diagnostic_id[1]
+    return projection(server, doc.diagnostic_id[1], previous, data["diagnostics"])
+
+
+def projection(server, current, previous, items):
     if current == previous:
         return dict(kind="unchanged", resultId=current)
-    items = data["diagnostics"]
     if server.pull.compact:
         items = [{k: row[k] for k in ("range", "severity", "message")} for row in items]
     return dict(kind="full", resultId=current, items=items)
@@ -60,7 +68,10 @@ class Diagnostics:
             for p in packets
             if p and p.get("method") != "textDocument/publishDiagnostics"
         ]
-        if self.refresh and server.group and snapshot != server.group.snapshot:
+        changed = (server.group and snapshot != server.group.snapshot) or (
+            server.project and snapshot is not server.project_snapshot
+        )
+        if self.refresh and changed:
             if self.pending is None:
                 kept.append(self.request())
             else:
@@ -69,6 +80,8 @@ class Diagnostics:
 
     def answer(self, server, method, ident, params):
         require("identifier" not in params)
+        if server.project:
+            server.project.refresh(server)
         if method == "textDocument/diagnostic":
             key = obj(params.get("textDocument"))
             uri = uri_of(key)
@@ -87,7 +100,7 @@ class Diagnostics:
             return packet
 
         rows = params.get("previousResultIds")
-        require(type(rows) is list and len(rows) <= 16)
+        require(type(rows) is list and len(rows) <= (32 if server.project else 16))
         previous = {}
         for row in rows:
             uri = uri_of(obj(row))
@@ -101,6 +114,10 @@ class Diagnostics:
                 or (type(token) is str and len(token.encode()) <= 256)
             )
         live = {k for k, d in server.docs.items() if not d.blocked}
+        if server.project_snapshot:
+            live.update(
+                uri for uri in server.project_snapshot.reports if uri not in server.docs
+            )
         items = []
         packets = []
         size = 0

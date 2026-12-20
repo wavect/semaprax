@@ -24,12 +24,12 @@ def _int(value):
     return type(value) is int
 
 
-def validate(sources: list[bytes], request: bytes, envelope: dict):
+def validate(sources: list[bytes], request: bytes, envelope: dict, *, _project=False):
     """Return a source-bound projection, None for refusal, or raise ValueError."""
     try:
         if (
             type(sources) is not list
-            or not 2 <= len(sources) <= 16
+            or not (1 if _project else 2) <= len(sources) <= 16
             or any(type(s) is not bytes for s in sources)
             or sum(map(len, sources)) > MAX_SOURCE
             or type(request) is not bytes
@@ -186,12 +186,14 @@ def validate(sources: list[bytes], request: bytes, envelope: dict):
         raise ValueError("invalid module projection") from exc
 
 
-def validate_review(sources: list[bytes], request: bytes, envelope: dict):
+def validate_review(
+    sources: list[bytes], request: bytes, envelope: dict, *, _project=False
+):
     """Validate the review receipt and retain its exact group binding."""
     try:
         if (
             type(sources) is not list
-            or not 2 <= len(sources) <= 16
+            or not (1 if _project else 2) <= len(sources) <= 16
             or any(type(s) is not bytes for s in sources)
             or sum(map(len, sources)) > MAX_SOURCE
             or type(request) is not bytes

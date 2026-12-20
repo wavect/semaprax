@@ -6,7 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from workspace import c, w, live, resident, unpack
+from workspace import c, w, live, resident, unpack, encode
 
 
 def archive(name):
@@ -35,7 +35,29 @@ class Workspace(unittest.TestCase):
         )
         for key in ["compiler", "runtime", "sdk", "frontend"]:
             self.assertEqual(tools[key], self.paired["tools"][key])
+        # The ninth run repeats this entire study with a newer adapter.
+        # Keep the original receipt pinned above and verify all non-tool
+        # observations byte-for-byte against the new live replay digest.
+        replay = archive("discovery")
+        self.assertEqual(
+            c.digest((c.HERE / "discovery.json").read_bytes()),
+            "sha256:a0aa86700ffee0dfb6f8c368bd6b5cc3c0d63e1b58a036e4d5b764a4c3164dd3",
+        )
+        self.assertEqual(
+            replay["baseline"], c.digest((c.HERE / "workspace.json").read_bytes())
+        )
+        self.assertEqual(
+            c.digest(encode(self.data | {"tools": replay["tools"]})), replay["replay"]
+        )
+        current = replay["tools"]["drivers"]
+        self.assertTrue(tools["drivers"].keys() <= current.keys())
         for path, digest in tools["drivers"].items():
+            if path not in {
+                "scripts/editor_lsp/" + name
+                for name in ("server.py", "session.py", "modules.py", "pull.py")
+            }:
+                self.assertEqual(current[path], digest, path)
+        for path, digest in current.items():
             self.assertEqual(c.digest((c.ROOT / path).read_bytes()), digest, path)
         self.assertEqual(self.paired["tools"]["drivers"], live.local_pins())
 

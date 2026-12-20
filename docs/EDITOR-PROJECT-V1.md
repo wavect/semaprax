@@ -1,0 +1,97 @@
+# Authenticated editor Project snapshots
+
+An editor can discover a saved Project, including closed files, through the
+compiler. Supply a trusted `semaprax.toml` path explicitly. The command never
+scans a directory for source files or opens a path supplied in a buffer.
+
+```text
+semaprax check <semaprax.toml> --editor-project --json
+semaprax check <semaprax.toml> --editor-project --if-revision <revision> --json
+semaprax check <semaprax.toml> --editor-project --overlay --json
+```
+
+For example, discover the calculator's sources and display the direct calls
+made by its main function.
+
+```sh
+semaprax check examples/calculator-project/semaprax.toml --editor-project --json |
+  jq '.projection.calls[] | select(.caller == "calculator.app.main")'
+```
+
+## Refresh, overlay and invalidate
+
+1. Request the saved snapshot. A `verified` reply includes the exact UTF-8
+   sources and checked projections. Treat its contents as source code and
+   avoid logging the full response.
+2. On refresh, pass the saved `base_revision` to `--if-revision`. A matching
+   disk revision yields `unchanged`. Reuse an existing verified disk snapshot
+   only if the manifest, revision and graph digest still match. A different
+   revision produces a fresh `verified` snapshot. Every invocation loads and
+   reauthenticates the held inputs, including cache hits.
+3. For unsaved work, send the complete set of modified buffers as a single
+   [Project overlay request](PROJECT-OVERLAY-V1.md) on stdin, then close the
+   stream. Use the disk `base_revision` even after a successful overlay.
+   Each request begins with the saved snapshot. Omitted sources keep their
+   disk bytes. The compiler checks replacements together after verifying
+   that frontend replay reproduces the saved revision.
+4. Invalidate candidate navigation on rejection, refusal or any buffer drift.
+   Refresh disk discovery on a stale base. The command never publishes
+   changes, writes project files or grants rename authority.
+
+## Wire contract
+
+The result is one UTF-8 JSON object and LF. Every object contains `schema`
+equal to `semaprax.editor-project.v1`, `status`, `base_revision`,
+`project_revision`, `graph_digest`, `sources`, `projection` and `diagnostics`.
+Revision and digest strings use `sha256:` followed by 64 lowercase hex
+digits. The base always identifies the authenticated disk revision.
+
+| Status | Exit | Revision and graph digest | Sources | Projection | Diagnostics |
+| --- | --- | --- | --- | --- | --- |
+| `verified` | 0 | Checked snapshot | Complete checked bytes | Checked index | Empty |
+| `unchanged` | 0 | Saved snapshot | Empty | Null | Empty |
+| `rejected` | 1 | Both null | Complete attempted bytes | Null | First 16 errors at most |
+
+Sources are ordered lexically by manifest-relative `path`. Each row has
+`path`, exact `source` text and `sha256` computed over those UTF-8 bytes
+alone. The [Project reference query](PROJECT-REFERENCES-V1.md) uses a separate
+domain-specific `source_digest`. Validate open buffer bytes before using any
+locations. All rows use zero-based `doc` slots in this source array and
+half-open UTF-8 byte ranges `start` through `end` in the indicated file.
+
+The checked index contains four arrays, each ordered by slot and start.
+
+| Array | Additional fields | Selected range |
+| --- | --- | --- |
+| `functions` | `id`, `name`, `name_start`, `name_end` | Function declaration with a separate name range |
+| `identities` | `kind`, `target` | Quoted ID token of a `declaration_id` or `import_id` |
+| `imports` | `target`, `name` | Local alias in a function import |
+| `calls` | `caller`, `target`, `name` | Callee token of a direct call |
+
+Target and caller values are resolved persistent function IDs. The index
+includes checked providers outside entry and test closures, and calls in
+contracts as well as bodies. It uses the same direct-function inventory and
+scope restrictions as [Project references](PROJECT-REFERENCES-V1.md).
+
+Each rejected diagnostic contains `doc`, `code`, `message`, `start` and `end`.
+The compiler binds a diagnostic only to an exact attempted source path and
+uses null for unknown slots. Unknown or invalid ranges have two null bounds.
+Messages retain up to 512 UTF-8 bytes at a character boundary, with control
+characters replaced by spaces. The diagnostic list can be incomplete.
+
+## Admission and limits
+
+The disk Project must already verify. Both disk and attempted snapshots are
+limited to 1 through 16 ordinary declared files, 240 bytes per path and
+262144 UTF-8 source bytes combined. Law sources and additional dependency
+sources fail admission. The index admits up to 4096 explicit monomorphic
+functions, 4096 function imports and 32768 direct calls. Name tokens are
+limited to 128 bytes and IDs to 256 bytes. Overlay stdin and the complete
+response including LF each have a 1048576 byte limit.
+
+Malformed options and requests exit 2 with empty stdout. Failed disk checks,
+held-input drift, stale bases, undeclared overlay selectors, unsupported
+inventories and oversized reports exit 1 with empty stdout. Never reuse
+navigation on a failed or incomplete response. The
+[CLI tests](../tests/cli_check_routing_v1/editor_project.rs) use filter
+`editor_project::` in `cli_check_routing_v1`.

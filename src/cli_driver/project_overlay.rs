@@ -12,12 +12,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::Path;
 
+#[path = "project_overlay/editor.rs"]
+mod editor;
 #[path = "project_overlay/session.rs"]
 mod session;
 
 const LIMIT: usize = 1 << 20;
 const SCHEMA: &str = "semaprax.project-overlay-report.v1";
-const USAGE: &str = "expected semaprax check <semaprax.toml> (--overlay | --overlay-session) [--compare-cold] --json";
+const USAGE: &str = "expected semaprax check <semaprax.toml> (--overlay [--compare-cold] | --overlay-session [--compare-cold] [--brief] | --editor-project [--overlay | --if-revision <revision>]) --json";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -34,6 +36,14 @@ struct Buffer {
     source: String,
 }
 
+fn digest(value: &str) -> bool {
+    value.strip_prefix("sha256:").is_some_and(|s| {
+        s.len() == 64
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
+}
+
 fn request() -> Result<Request, &'static str> {
     let mut bytes = Vec::new();
     std::io::stdin()
@@ -46,11 +56,7 @@ fn request() -> Result<Request, &'static str> {
     }
     let req: Request = serde_json::from_slice(&bytes).map_err(|_| "invalid_request")?;
     if req.schema != "semaprax.project-overlay.v1"
-        || !req.base_revision.strip_prefix("sha256:").is_some_and(|s| {
-            s.len() == 64
-                && s.bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        })
+        || !digest(&req.base_revision)
         || !(1..=project::MAX_SOURCES).contains(&req.overlays.len())
     {
         return Err("invalid_request");
@@ -186,21 +192,27 @@ fn explain(
     )
 }
 
-fn analyze(
-    snapshot: &mut ProjectSnapshot,
+struct Prepared {
+    inputs: Vec<ProjectFrontendSource>,
+    cache: ProjectFrontendCache,
+    changed: Paths,
+    seed_work: Value,
+}
+
+// Keep selector refusals separate from compiler diagnostics. The standalone
+// route reports the reason, while an editor must invalidate its inventory.
+fn prepare(
+    base: &ProjectRevision,
     req: &Request,
-    compare: bool,
-) -> Result<Value, Vec<Diagnostic>> {
-    snapshot.check()?;
-    if snapshot.project_revision() != req.base_revision {
-        return Ok(refused("stale_base"));
+) -> Result<Result<Prepared, &'static str>, Vec<Diagnostic>> {
+    if base.project_revision() != req.base_revision {
+        return Ok(Err("stale_base"));
     }
-    let base = snapshot.retain_revision();
     let manifest = base.manifest();
     let mut replacements = BTreeMap::new();
     for row in &req.overlays {
         if !manifest.sources().contains(&row.path) || manifest.law_sources().contains(&row.path) {
-            return Ok(refused("not_authored_source"));
+            return Ok(Err("not_authored_source"));
         }
         replacements.insert(row.path.as_str(), row.source.as_str());
     }
@@ -211,10 +223,10 @@ fn analyze(
         .collect::<Result<Vec<_>, _>>()?;
     let mut cache = ProjectFrontendCache::new_with_semantic_cache();
     let seed = cache.build(manifest, &inputs)?;
-    if !same(&base, seed.revision()) {
-        return Ok(refused("base_replay_mismatch"));
+    if !same(base, seed.revision()) {
+        return Ok(Err("base_replay_mismatch"));
     }
-    let mut seed_work = work(&seed)?;
+    let seed_work = work(&seed)?["work"].take();
     drop(seed);
     let mut changed = Paths::new();
     for item in &mut inputs {
@@ -226,15 +238,40 @@ fn analyze(
         }
     }
     if !replacements.is_empty() {
-        return Ok(refused("missing_authored_source"));
+        return Ok(Err("missing_authored_source"));
     }
+    Ok(Ok(Prepared {
+        inputs,
+        cache,
+        changed,
+        seed_work,
+    }))
+}
+
+fn analyze(
+    snapshot: &mut ProjectSnapshot,
+    req: &Request,
+    compare: bool,
+) -> Result<Value, Vec<Diagnostic>> {
+    snapshot.check()?;
+    let base = snapshot.retain_revision();
+    let manifest = base.manifest();
+    let Prepared {
+        inputs,
+        mut cache,
+        changed,
+        seed_work,
+    } = match prepare(&base, req)? {
+        Ok(prepared) => prepared,
+        Err(reason) => return Ok(refused(reason)),
+    };
     let warm = cache.build(manifest, &inputs);
     drop(cache);
     let fresh = compare.then(|| ProjectFrontendCache::new().build(manifest, &inputs));
     drop(inputs);
     let mut out = evaluate(&base, &changed, warm.as_ref(), fresh)?;
     if out["status"] == "verified" {
-        out["seed_work"] = seed_work["work"].take();
+        out["seed_work"] = seed_work;
     }
     Ok(out)
 }
@@ -286,20 +323,16 @@ fn evaluate(
 }
 
 pub(super) fn selected(args: &[String]) -> bool {
-    args.get(2)
-        .is_some_and(|s| s == "--overlay" || s == "--overlay-session")
+    args.get(2).is_some_and(|s| {
+        matches!(
+            s.as_str(),
+            "--overlay" | "--overlay-session" | "--editor-project"
+        )
+    })
 }
 
 pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let manifest = Path::new(&args[1]);
-    let compare = match &args[3..] {
-        [json] if json == "--json" => false,
-        [cold, json] if cold == "--compare-cold" && json == "--json" => true,
-        _ => {
-            eprintln!("{USAGE}");
-            return Err(2);
-        }
-    };
     if args[1].starts_with('-')
         || args[1].len() > 1024
         || !cli::project::is_project_manifest(manifest)
@@ -307,8 +340,26 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         eprintln!("{USAGE}");
         return Err(2);
     }
-    if args[2] == "--overlay-session" {
-        return session::run(manifest, compare);
+    if args[2] == "--editor-project" {
+        return editor::run(manifest, &args[3..]);
+    }
+    let session = args[2] == "--overlay-session";
+    let (compare, brief) = match &args[3..] {
+        [json] if json == "--json" => (false, false),
+        [cold, json] if cold == "--compare-cold" && json == "--json" => (true, false),
+        [brief, json] if session && brief == "--brief" && json == "--json" => (false, true),
+        [cold, brief, json]
+            if session && cold == "--compare-cold" && brief == "--brief" && json == "--json" =>
+        {
+            (true, true)
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            return Err(2);
+        }
+    };
+    if session {
+        return session::run(manifest, compare, brief);
     }
     let request = request().map_err(|error| {
         eprintln!("overlay refused {error}");

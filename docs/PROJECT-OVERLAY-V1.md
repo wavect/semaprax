@@ -134,7 +134,7 @@ It holds one authenticated on-disk project and one last accepted in-memory
 revision for the lifetime of the process.
 
 ```text
-semaprax check <semaprax.toml> --overlay-session [--compare-cold] --json
+semaprax check <semaprax.toml> --overlay-session [--compare-cold] [--brief] --json
 ```
 
 Read the ordinary on-disk revision with `check <semaprax.toml> --json`.
@@ -181,7 +181,7 @@ assert current == base
 
 ### Delta rules
 
-All five request fields are required. The base revision stays fixed for
+All five request fields are required in v1. The base revision stays fixed for
 the session. The expected revision must match the last accepted project,
 initially the base. `overlays` contains the complete new text for each
 replaced buffer. `close` contains paths to restore from the authenticated
@@ -198,7 +198,7 @@ comparison, report bounds, authentication and output checks succeed.
 
 ### Reading a session response
 
-The response schema is `semaprax.project-overlay-session-report.v1`.
+The default response schema is `semaprax.project-overlay-session-report.v1`.
 Each recoverable reply has a one-based `frame` number, fixed
 `base_revision`, `previous_revision`, resulting `revision` and sorted
 `active` paths. Active paths have bytes different from the authenticated
@@ -234,7 +234,7 @@ carrying `authentication_failed` and no candidate revision. This can also
 happen at startup or during the final recheck on EOF. Start a fresh session
 after on-disk changes.
 
-Send 1 through 64 LF-terminated frames. A literal CR in the transport is
+Send 1 through 64 LF-terminated messages, including evidence requests. A literal CR in the transport is
 invalid. A JSON escape inside a source string is allowed. Each frame or
 reply including LF is limited to 1 MiB. Cumulative limits are 8 MiB of
 input and 16 MiB of replies. A framing, size or budget error terminates
@@ -248,3 +248,103 @@ use the `project_overlay_session` filter. They check independent cold
 agreement, retained cache work after a broken API edit, subsequent joint
 repair, partial and complete restoration, stale revisions, disk drift and
 bounded framing.
+
+## Send exact range edits
+
+Use `semaprax.project-overlay-session.v2` to replace short spans without
+resending the surrounding module. Both request versions work over the same
+session. The v2 request requires `schema`, `base_revision` and
+`expected_revision`. The arrays `patches`, `overlays` and `close` default
+to empty. Omitting all three requests a replay. V1 retains its original
+five fields and rejects `patches`.
+
+For example, the following Python fragment constructs a v2 edit for the
+calculator session above. It assumes `current` identifies the unedited
+base. Use the same pipe framing as in the previous example.
+
+```python
+raw = source.encode("utf-8")
+offset = raw.index(b"left + right") + len(b"left ")
+request = {
+    "schema": "semaprax.project-overlay-session.v2",
+    "base_revision": base,
+    "expected_revision": current,
+    "patches": [{"path": path, "edits": [[offset, "+", "-"]]}],
+}
+```
+
+An edit is `[start, old, new]`. The zero-based byte range begins at
+`start` and ends immediately after the UTF-8 bytes of `old`. Both
+positions must be UTF-8 character boundaries in the previously accepted
+buffer. The selected bytes must equal `old`. Use an empty `old` for an
+insertion or an empty `new` for a deletion. Every start is measured in
+the original buffer, including when a preceding edit changes its length.
+Never pass UTF-16 editor columns directly.
+
+Each patch has one `path` and a nonempty `edits` list in strictly
+increasing start order. Adjacent ranges are allowed. Intersections and
+two insertions at the same offset refuse as `ambiguous_range`.
+Out-of-bounds positions, arithmetic overflow and split characters
+produce `invalid_range`. A stale selection produces `preimage_mismatch`.
+The entire request may carry at most 64 edits and 16 distinct authored
+paths across all three arrays. A path appearing twice is ambiguous even
+if the two operations would happen to agree.
+
+The session expands patches against the last accepted revision in memory.
+It checks all resulting replacements and closes together through the
+same staged compiler and optional cold comparison as v1. A bad range,
+failed compiler check or failed comparison cannot partially install other
+edits in the request. A range edit still has to produce canonical project
+source. After a successful edit the next request must use the returned
+revision and new byte positions.
+
+## Compact replies and full evidence
+
+Pass `--brief` immediately before `--json` to receive a
+`semaprax.project-overlay-brief.v1` object for each edit or replay.
+This flag is specific to `--overlay-session`. With both options, use
+`--overlay-session --compare-cold --brief --json`.
+
+A compact reply includes `frame`, `status`, the resulting `revision`,
+`active` paths and `digest`. Where available it also carries `changed`,
+the refusal `reason`, diagnostic summaries and `total`, and a boolean
+`cold` for comparison agreement. The `work` and first-frame `seed_work`
+projections retain the four counters `modules_parsed`, `modules_reused`,
+`modules_resolved` and `checked_HIR_reused`. The digest covers the exact
+default JSON response bytes **including the final LF**. Verification and
+the full reply size bound still apply.
+
+Read the last full response on demand by sending one additional line
+constructed from the compact reply. The response is the original full
+line with the original frame number. This Python example validates the
+raw bytes before decoding any fields.
+
+```python
+import hashlib
+
+fetch = {
+    "schema": "semaprax.project-overlay-evidence.v1",
+    "frame": report["frame"],
+    "digest": report["digest"],
+}
+process.stdin.write(json.dumps(fetch).encode("utf-8") + b"\n")
+process.stdin.flush()
+detail = process.stdout.readline()
+assert "sha256:" + hashlib.sha256(detail).hexdigest() == report["digest"]
+```
+
+Request evidence while the session is open and before sending the next
+edit or replay. Every ordinary reply replaces the retained evidence,
+including compiler rejections and stale edit refusals. An evidence query
+does not advance the edit frame, replace evidence or change the accepted
+revision. It consumes one message and counts toward the input and output
+limits. Missing or mismatched evidence returns `evidence_mismatch` and
+makes the final exit code 1. A correctly bound retry is still allowed.
+All evidence requests run under the same held-file rechecks. Drift ends
+the session without releasing the retained report.
+
+The [range benchmark](../benchmarks/cross-language-v1/thera/patches.py)
+measures the complete request and reply traffic for the same seven edits
+with whole sources, exact ranges, compact reports and selective or complete
+evidence retrieval. Each returned full line must match the pinned original
+session byte for byte.

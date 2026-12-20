@@ -1,0 +1,106 @@
+# Navigate a manifest project from an editor
+
+Give the [language server](../scripts/editor_lsp/README.md) an absolute
+`--project` path to include closed sources in symbol search and navigation.
+Use a trusted local compiler and an existing private scratch directory.
+
+```sh
+python3 -I -S -B "$REPO/scripts/editor_lsp/server.py" \
+  --compiler "$SPX" --scratch "$SSD_TMP" \
+  --project "$REPO/examples/calculator-project/semaprax.toml"
+```
+
+The host selects one manifest at launch. Use the standard LSP stdio
+handshake. No project initialization option is needed. A configured
+`semapraxModules` group requires a separate connection. Omitting
+`--project` preserves the open-buffer mode.
+
+The compiler reads the authenticated manifest and declared sources.
+The server derives file URIs from those relative paths and the manifest's
+parent directory. It never walks folders or opens a URI received over
+JSON-RPC. A client cannot add sources through `rootUri`,
+`workspaceFolders`, initialization options or watcher event paths.
+Use the exact file URIs returned by the server, including percent escapes.
+Alternate spellings are distinct document keys.
+
+## Explore the calculator without opening files
+
+After `initialize` and `initialized`, send `workspace/symbol` with these
+parameters.
+
+```json
+{"query":"calculator.add"}
+```
+
+The result names `add`, carries `calculator.add` in `containerName` and
+points to the name in `src/core.spx`. Search matches a case-insensitive
+substring of either the function name or its persistent ID. An empty
+query lists declarations. The server lists project functions in URI and
+source order, then matching symbols in other open standalone buffers,
+up to 256 total. It emits a project declaration once even if its file
+is also open.
+
+Use the returned `location.uri` and `location.range.start` as
+`textDocument.uri` and `position` in a `textDocument/references` request.
+Set `context.includeDeclaration` to `false` to find the two calls in
+`src/app.spx` and `src/tests.spx`. Set it to `true` to also receive the
+provider declaration and both local import aliases. The server returns
+all matching locations in URI and source order or an empty list above
+1,024 locations. Closed documents have no editor version. Omit
+`textDocument.version` when querying them.
+
+`textDocument/definition` selects the provider from a declaration, import
+alias or direct call. Selecting the quoted persistent ID in a declaration
+or import resolves to the same target. Literal selectors do not add
+duplicate references or workspace symbols. Owners and targets come
+from checked compiler identities. Two functions named `add` can have
+different callers. Ranges cover the exact identifier in the negotiated
+UTF-8 or UTF-16 position encoding.
+
+Hover, document highlights and incoming and outgoing call hierarchy use
+the same checked sites. An incoming edge groups a caller's repeated
+calls and retains their ranges, including calls inside contracts.
+Request a new hierarchy item after edits, reopens or project changes.
+
+## Editing and rechecking
+
+Every project lookup reauthenticates disk state through the local
+compiler. `--if-revision` can confirm that a previously checked base is
+still current. Failed authentication discards the cache. A new base
+invalidates both the old disk result and the last edited result.
+
+Open a member and change an import alias and its uses together. The
+server submits the complete changed member bytes with the other unsaved
+members in a single [revision-bound overlay](PROJECT-OVERLAY-V1.md).
+The compiler must return exactly the expected ordered source set and
+digests. A response can be reused for identical bytes on the same
+reauthenticated base. Closing a buffer drops its overlay. No request
+writes back to source or executes the selected program.
+
+A rejected edit can produce project diagnostics. It has no navigation
+graph. An out-of-sync member blocks project navigation until the editor
+sends a newer full snapshot or closes it. A save or
+`workspace/didChangeWatchedFiles` notification triggers a fresh check
+of the configured manifest. The server ignores the event paths.
+Pull clients can request diagnostics for closed members. Push clients
+receive diagnostics for open buffers. Closed-file workspace edits,
+project rename and project quick fixes are outside this read-only route.
+
+## Bounds and verification
+
+The project profile admits one to 16 ordinary source files totaling
+at most 256 KiB. Each compiler request or reply is limited to 1 MiB.
+Navigation covers eligible local functions, imports and direct calls.
+A project outside the compiler's supported inventory produces no
+partial project result. In particular, a failed check never falls back
+to the last successful set of references.
+
+The [adapter](../scripts/editor_lsp/project.py) checks source digests,
+ordered relative paths, name tokens, quoted identities, aliases, call
+ownership and nonoverlapping byte spans before exposing locations.
+[Boundary tests](../scripts/editor_lsp/test_project.py) exercise forged
+receipts and stale reuse. [Live navigation tests](../scripts/editor_lsp/test_project_live.py)
+cover an unopened project, an unsaved alias, blocked synchronization,
+disk changes and both position encodings.
+[Hierarchy and diagnostics tests](../scripts/editor_lsp/test_project_relations.py)
+cover contract calls, stale items and changes to closed providers.

@@ -1443,6 +1443,13 @@ shared by field uniqueness and scalar updates. Each operation supplies its own
 prefix, rederives its descriptor from current declarations, and checks all
 three borrowed parts before it returns a field position or identity.
 
+`source_verify/arguments.rs` admits a direct `vec_len<T>(result)` in a
+Copy-scalar Vec postcondition. `hir/validation/vec_intrinsic.rs` independently
+compares provisional result references with direct length-call arguments in
+functions and concrete instances. Ordinary scope, type and loan validation
+still applies. The interpreter, C and Wasm emitters use their existing
+provisional result and failure cleanup paths.
+
 `vec_ops/field_unique.rs` owns the distinct borrowed `core.vec.unique-by.v1`
 descriptor, reusing only the sort-key layout derivation. Source admission is
 `source_verify/field_unique.rs`; the resolver shares the literal-metadata route
@@ -1757,6 +1764,11 @@ replay must agree before any execution. The canonical workspace's
 in SemanticProgram v2, which the existing ProgramRoot segment authenticates. `src/call_index.rs`, `src/impact.rs`, `src/review.rs`,
 `src/properties.rs`, and `src/hygienic.rs` build bounded read-only views over
 verified representations.
+
+`src/properties/witness.rs` classifies scalar cases for both property
+reports and [single-function reduction](PROPERTY-WITNESS-V1.md). The
+`property_witness` and `brace_preview` examples read caller-selected paths
+and compare opaque receipts to fresh output. Neither applies edits.
 
 Scoped Vec field reads add a feature-conditional Graph v75 projection in
 `src/graph/scoped_vec_field.rs`; it preserves prior graph bytes when the feature

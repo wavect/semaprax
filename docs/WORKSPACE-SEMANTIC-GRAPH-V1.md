@@ -11,6 +11,18 @@ providers, reached only through explicit direct `use function` and `use type`
 edges. Reverse consumers, disconnected modules, implicit imports, reexports,
 stubs, and synthetic main declarations are excluded.
 
+## Imported function values
+
+The independent source check compares imported dependencies with resolved
+expression identities. It recognizes an imported function alias used as
+the entire initializer of an immutable let in the outer function body.
+The identity uses the statement's original ordinal, `body.sN.value`.
+Parameters and earlier lets take precedence over imports. A new let only
+shadows its name after the initializer. The reference itself adds no
+direct call to the published graph. [Editor module review](EDITOR-CALL-SITES-V1.md#module-review-and-checked-rename)
+reports the reference and resolved local invocations separately.
+Unmatched dependencies still produce `SPX-G173`.
+
 ## Public API and command
 
 ```rust

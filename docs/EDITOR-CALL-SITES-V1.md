@@ -184,6 +184,9 @@ Each list is ordered by document and source position.
 
 This review admits an indirect invocation only when its target is established
 from an immutable local initialized directly by a checked function reference.
+For imported functions the supported binding is a let in the outer body
+block. The [workspace cross-check](WORKSPACE-SEMANTIC-GRAPH-V1.md#imported-function-values)
+tracks the initializer separately from direct calls and local invocations.
 Closures and unresolved or other indirect shapes are refused. Functions and
 imports remain capped at 4,096 each, and call and value-site inventory is
 bounded by the compiler's 32,768-site limit. Names and IDs retain the 128- and

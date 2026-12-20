@@ -134,9 +134,11 @@ The combined UTF-8 source limit is 256 KiB. The default `direct` profile
 uses the existing `modules` compiler request. To include function values
 and compiler diagnostics, set `semapraxModuleProfile` to `"review"` next
 to `semapraxModules` in `initializationOptions`. This requires a compiler
-supporting `moduleReview`. The selected profile stays fixed for the session. An indirect call is admitted when an
-immutable local is initialized directly from a checked function reference. All
-other indirect or closure shapes fail closed. Local alias spelling is retained.
+supporting `moduleReview`. The selected profile stays fixed for the session.
+An indirect call needs an immutable local initialized directly from a
+checked function reference. For imported functions, put this binding in
+the outer function body. Other indirect or closure shapes fail closed.
+Local alias spelling is retained.
 Group navigation, call hierarchy, highlights, document and workspace symbols,
 semantic tokens, selection and folding ranges, and checked rename use the
 current validated group snapshot. Unsupported group commands return `null` or

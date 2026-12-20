@@ -1420,3 +1420,43 @@ fn check_batch_session_editor_review_error_locations_recover() {
     assert_eq!(diagnostic["start"], bad.find('?').unwrap());
     assert_eq!(diagnostic["end"], bad.len());
 }
+
+#[test]
+fn check_batch_session_editor_review_import_shadow_and_ordinal() {
+    let helper = r#"module helper;
+@id("lib.score") fn score(x:i64)->i64 {x}
+"#;
+    let request = |body: &str| {
+        let probe = format!(
+            r#"module probe;
+use function @id("lib.score") from helper as compute;
+@id("entry") fn main()->i64 {{ {body} }}
+"#
+        );
+        serde_json::json!({"moduleReview":[helper,probe]})
+    };
+    let active = request("let n = 2; let cb = compute; cb(n)");
+    let local = request("let compute = compute(2); let local = compute; local");
+    let run = check_input(
+        &["--session-json", "--editor-json"],
+        format!("{active}\n{local}\n").as_bytes(),
+    );
+    assert!(run.status.success(), "{run:?}");
+    let rows: Vec<Value> = String::from_utf8(run.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(rows.len(), 2);
+    for row in &rows {
+        assert_eq!(row["diagnostics"], serde_json::json!([]), "{row}");
+    }
+    let p = &rows[0]["projection"];
+    assert_eq!(p["calls"], serde_json::json!([]));
+    assert_eq!(p["references"][0]["target"], "lib.score");
+    assert_eq!(p["indirect"][0]["target"], "lib.score");
+    let p = &rows[1]["projection"];
+    assert_eq!(p["calls"][0]["target"], "lib.score");
+    assert_eq!(p["references"], serde_json::json!([]));
+    assert_eq!(p["indirect"], serde_json::json!([]));
+}

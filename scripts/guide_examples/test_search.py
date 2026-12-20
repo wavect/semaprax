@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import search
 
 
@@ -25,6 +26,63 @@ invalid
 
 
 class Extraction(unittest.TestCase):
+    def test_supplement_drift_refuses_receipt(self):
+        scratch = os.environ.get("SEMAPRAX_EDITOR_BUFFER_TMP") or os.environ.get(
+            "TMPDIR"
+        )
+        if not scratch:
+            self.skipTest("set SSD scratch directory")
+        with tempfile.TemporaryDirectory(dir=scratch) as name:
+            root = Path(name)
+            compiler = root / "compiler"
+            compiler.write_bytes(b"trusted fixture")
+            (root / "sample.spx").write_bytes(b"module x;\n")
+            source = root / "other.spx"
+            source.write_bytes(b"module y;\n")
+            calls = 0
+
+            def fake(argv, work, limit=search.MAX_GUIDE):
+                nonlocal calls
+                if argv[1:4] == ["help", "language", "all"]:
+                    calls += 1
+                    if calls == 2:
+                        source.write_bytes(b"module changed;\n")
+                    return 0, GUIDE, b""
+                if argv[1] == "check":
+                    return (
+                        0,
+                        search.encode(
+                            dict(
+                                status="verified",
+                                path="example.spx",
+                                revision="sha256:" + "a" * 64,
+                            )
+                        ),
+                        b"",
+                    )
+                return 0, b"", b""
+
+            with (
+                patch.object(search, "CATALOG_DIR", root),
+                patch.object(
+                    search,
+                    "CATALOG",
+                    (
+                        ("unique supplemental topic", "sample.spx"),
+                        ("other topic", "other.spx"),
+                    ),
+                ),
+            ):
+                with self.assertRaisesRegex(ValueError, "catalog drift"):
+                    search.generate(
+                        compiler,
+                        "supplemental topic",
+                        "positive",
+                        root,
+                        run=fake,
+                        catalog=True,
+                    )
+
     def test_diagnostic_needs_a_structured_error(self):
         row = {
             "severity": "error",
@@ -106,6 +164,35 @@ class Extraction(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("SPX"), "set SPX for live guide checks")
 class InstalledGuide(unittest.TestCase):
+    def test_runnable_supplement(self):
+        compiler = Path(os.environ["SPX"])
+        scratch = os.environ.get("SEMAPRAX_EDITOR_BUFFER_TMP") or os.environ.get(
+            "TMPDIR"
+        )
+        if not scratch:
+            self.skipTest("set SSD scratch directory")
+        with tempfile.TemporaryDirectory(dir=scratch) as name:
+            folder = Path(name)
+            for term, filename, expected in (
+                ("Floating-point records and precision", "floating-point.spx", b"7\n"),
+                ("Unsigned usize arithmetic", "usize-arithmetic.spx", b"0\n"),
+                ("Iterator map filter and fold", "iterator-transform.spx", b"10\n"),
+            ):
+                wire = search.generate(compiler, term, "positive", folder, catalog=True)
+                doc = json.loads(wire)
+                self.assertEqual(len(doc["rows"]), 1)
+                source = (search.CATALOG_DIR / filename).read_bytes()
+                self.assertEqual(doc["rows"][0]["source"].encode(), source)
+                self.assertEqual(doc["rows"][0]["source_sha256"], search.digest(source))
+                self.assertEqual(
+                    json.loads(search.page(wire, None, 8192))["catalog"], doc["catalog"]
+                )
+                (folder / "example.spx").write_bytes(source)
+                self.assertEqual(
+                    search.invoke([str(compiler), "run", "example.spx"], folder),
+                    (0, expected, b""),
+                )
+
     def test_recursion_and_intentional_error(self):
         compiler = Path(os.environ["SPX"])
         with tempfile.TemporaryDirectory() as name:

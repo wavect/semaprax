@@ -15,6 +15,12 @@ MAX_MATCHES = 32
 MAX_SOURCE = 128 * 1024
 MARKER = re.compile(r"<!-- expect: (SPX-[A-Z][0-9]{3}) -->\Z")
 CURSOR = re.compile(r"(sha256:[0-9a-f]{64}):(0|[1-9][0-9]*)\Z")
+CATALOG = (
+    ("Floating-point records and precision", "floating-point.spx"),
+    ("Unsigned usize arithmetic", "usize-arithmetic.spx"),
+    ("Iterator map filter and fold", "iterator-transform.spx"),
+)
+CATALOG_DIR = Path(__file__).resolve().parent / "examples"
 
 
 def require(value, message):
@@ -160,7 +166,32 @@ def checked_example(status, out, err, expected):
     )
 
 
-def generate(compiler, query, mode, scratch, *, run=invoke):
+def catalog_rows():
+    rows = []
+    for heading, name in CATALOG:
+        path = CATALOG_DIR / name
+        require(not path.is_symlink() and path.is_file(), "invalid catalog source")
+        with path.open("rb") as source_file:
+            data = source_file.read(MAX_SOURCE + 1)
+        require(
+            0 < len(data) <= MAX_SOURCE
+            and b"\r" not in data
+            and b"\0" not in data
+            and data.endswith(b"\n"),
+            "invalid catalog source",
+        )
+        rows.append(
+            dict(
+                heading=heading,
+                source=data.decode("utf-8"),
+                source_sha256=digest(data),
+                expected=None,
+            )
+        )
+    return rows
+
+
+def generate(compiler, query, mode, scratch, *, run=invoke, catalog=False):
     require(
         type(query) is str
         and 0 < len(query.encode()) <= 128
@@ -178,9 +209,14 @@ def generate(compiler, query, mode, scratch, *, run=invoke):
         work = Path(name)
         status, guide, err = run([str(compiler), "help", "language", "all"], work)
         require(status == 0 and not err, "compiler guide unavailable")
+        rows = extract(guide)
+        supplement = catalog_rows() if catalog else []
+        for row in supplement:
+            rows.append(dict(ordinal=len(rows), **row))
+        catalog_hash = digest(encode(supplement)) if catalog else None
         selected = [
             row
-            for row in extract(guide)
+            for row in rows
             if (row["expected"] is None) == (mode == "positive")
             and query.casefold() in (row["heading"] + "\n" + row["source"]).casefold()
         ]
@@ -209,8 +245,9 @@ def generate(compiler, query, mode, scratch, *, run=invoke):
             second == 0
             and not repeat_err
             and repeat == guide
-            and file_digest(compiler) == binary,
-            "compiler or guide drift",
+            and file_digest(compiler) == binary
+            and (not catalog or digest(encode(catalog_rows())) == catalog_hash),
+            "compiler, guide or catalog drift",
         )
     doc = dict(
         schema="semaprax.guide-examples.v1",
@@ -222,6 +259,8 @@ def generate(compiler, query, mode, scratch, *, run=invoke):
         total=len(selected),
         rows=selected,
     )
+    if catalog:
+        doc["catalog"] = catalog_hash
     wire = encode(doc)
     require(len(wire) <= MAX_OUTPUT, "example report exceeds limit")
     return wire
@@ -243,21 +282,22 @@ def page(full, after, budget):
     require((after is None or 0 < offset < len(rows)), "continuation outside results")
 
     def render(end):
-        return encode(
-            dict(
-                schema="semaprax.guide-example-page.v1",
-                authority="none",
-                receipt=identity,
-                compiler=document["compiler"],
-                guide=document["guide"],
-                query=document["query"],
-                mode=document["mode"],
-                total=len(rows),
-                offset=offset,
-                next=(identity + ":" + str(end)) if end < len(rows) else None,
-                rows=rows[offset:end],
-            )
+        result = dict(
+            schema="semaprax.guide-example-page.v1",
+            authority="none",
+            receipt=identity,
+            compiler=document["compiler"],
+            guide=document["guide"],
+            query=document["query"],
+            mode=document["mode"],
+            total=len(rows),
+            offset=offset,
+            next=(identity + ":" + str(end)) if end < len(rows) else None,
+            rows=rows[offset:end],
         )
+        if "catalog" in document:
+            result["catalog"] = document["catalog"]
+        return encode(result)
 
     end = offset
     require(len(render(end)) <= budget, "budget cannot hold page header")
@@ -278,6 +318,11 @@ def main():
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--query", required=True)
     parser.add_argument(
+        "--catalog",
+        action="store_true",
+        help="include the trusted local runnable supplement",
+    )
+    parser.add_argument(
         "--mode", choices=("positive", "diagnostic"), default="positive"
     )
     parser.add_argument("--full", action="store_true")
@@ -297,7 +342,9 @@ def main():
             prior = args.verify.read_bytes()
         else:
             prior = None
-        full = generate(args.compiler, args.query, args.mode, args.scratch)
+        full = generate(
+            args.compiler, args.query, args.mode, args.scratch, catalog=args.catalog
+        )
         require(prior is None or prior == full, "stale or different receipt")
         sys.stdout.buffer.write(
             full if args.full else page(full, args.after, args.max_bytes)

@@ -1,0 +1,16 @@
+module guide.buffer;
+
+@id("buffer.next")
+fn next_slot(index: usize, capacity: usize) -> usize
+    requires capacity > 0usize
+    requires index < capacity
+    ensures result < capacity
+{
+    (index + 1usize) % capacity
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    i64_from_usize(next_slot(4usize, 5usize))
+}

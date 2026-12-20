@@ -25,3 +25,28 @@ either output form. No receipt supplies a path or command. Exit 0 means the
 read-only discovery completed, 1 means refusal, and 2 means invalid CLI use.
 The compiler and filesystem are trusted; no example is executed and no
 capability, build, modification or deployment authority is granted.
+
+## Runnable local supplement
+
+`--catalog` opts in to three locally maintained canonical examples in
+`examples/`: floating-point records and precision, unsigned `usize`
+arithmetic with a bounded ring-buffer index, and consuming iterator
+map/filter/fold to sum doubled positive readings. These adapt patterns from
+`examples/floats.spx`, `examples/useful_data_usize_v1.spx` and
+`examples/iterator-operations.spx` into independent runnable lessons. They supplement the
+compiler-embedded guide; the default guide-only interface is unchanged.
+
+```sh
+python3 -I -B scripts/guide_examples/search.py --compiler "$SPX" --scratch "$SSD_TMP" --catalog --query 'Floating-point records and precision' --max-bytes 8192
+SEMAPRAX_EDITOR_BUFFER_TMP="$SSD_TMP" SPX="$SPX" python3 -I -B -m unittest discover -s scripts/guide_examples -p test_search.py
+```
+
+The opt-in receipt and each page bind a digest over the full fixed supplement,
+including headings and source bytes. Each selected example is freshly checked
+and formatting-checked with the selected compiler; the entire supplement is
+read again before publication to detect drift. Receipt verification rejects a
+changed supplement, including a change in a row outside the current query.
+The focused live test independently runs each exact catalog source and checks
+its expected output (`7`, `0`, and `10` respectively); search itself never
+executes examples. This is local source evidence, not a compiler-embedded
+catalog or a claim about other backends.

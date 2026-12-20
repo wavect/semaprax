@@ -32,6 +32,51 @@ edits to review. These deliverables have different costs and authority.
 The last two SEMAPRAX responses contain zero edits. They count as refusals.
 The 12-round limit matters here because parsing exposes one such comment
 at a time. AILANG gives the shorter success acknowledgment on small cases.
+Replay the historical driver with a compiler from before marker batching.
+The later review uses the separate matched driver below.
+
+## Matched marker-batching measurement
+
+`compare_matched.py` runs the original and revised compiler binaries side by
+side with AILANG v1.1.0, using disposable files and the same inputs. Provide
+absolute paths to separately built binaries and SSD scratch storage.
+
+```sh
+python3 -I -B -m unittest discover -s benchmarks/cross-language-v1/ailang/repairs -p 'test_compare*.py'
+python3 -I -B benchmarks/cross-language-v1/ailang/repairs/compare_matched.py \
+  --original "$SPX_ORIGINAL" --revised "$SPX_REVISED" \
+  --ailang "$AILANG" --scratch "$SSD_TMP" > "$SSD_TMP/repairs-matched.json"
+```
+
+The receipt pins binaries, scripts, tokenizer identities and exact response
+hashes. It records bytes and both token counts. It includes 12, 13, 128 and
+129 comment markers, a separate type failure, and 128 typed bindings. It
+requires identical check bytes and, when both compilers produce a candidate,
+identical preview bytes and suggestion fields apart from rounds. Refusals
+must contain no partial edits. Three alternating-order subprocess observations
+are recorded in nanoseconds for suggestion or AILANG fix. They include process launch
+and wrapper overhead. AILANG's fix
+rewrites a fresh disposable file each time. The [matched observations](matched-local.json)
+pin the pre-batching compiler separately from the historical trial above.
+
+| Comment markers | Earlier rounds | Revised rounds | Revised edits | Suggest tokens | Preview tokens | AILANG edits | AILANG fix tokens |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 12 | 12 | 1 | 12 | 271 | 193 | 4 | 909 |
+| 13 | limit | 1 | 13 | 285 | 200 | 4 | 998 |
+| 128 | limit | 1 | 128 | 1,720 | 774 | 4 | 11,233 |
+| 129 | limit | limit | 0 | 78 | unavailable | 4 | 11,322 |
+
+Each column counts one complete response in `o200k_base`. The two tools
+perform different work. For 128 markers the AILANG response describes
+remaining errors after writing four changes. The SEMAPRAX responses
+describe a checked batch and its regenerated source. The small response
+at 129 markers represents a refusal. On a separate input with two markers
+and a type error, AILANG changed two lines while SEMAPRAX offered no edits.
+The revised compiler preserved the prior check bytes in all six cases.
+The 12-marker and 128-binding previews also matched the original bytes.
+On 12 markers the medians were 13.53 and 13.63 ms for the earlier and
+revised SEMAPRAX binaries. Fewer rounds did not yield a measured speedup
+on that case.
 
 ## Typed bindings in SEMAPRAX
 

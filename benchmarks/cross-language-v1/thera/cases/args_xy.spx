@@ -1,0 +1,14 @@
+module probe;
+
+@id("app.pair")
+fn pair(x: i64, y: i64) -> i64
+{
+    x * 100 + y
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut n = 0;
+    pair({ n = n * 10 + 1; n }, { n = n * 10 + 2; n })
+}

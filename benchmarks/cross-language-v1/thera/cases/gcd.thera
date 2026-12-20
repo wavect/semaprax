@@ -1,0 +1,6 @@
+fn gcd(a: Int, b: Int) -> Int { if b == 0 { return a; } return gcd(b, a % b); }
+fn main() -> Int {
+    let answer = gcd(84, 36);
+    println('${answer}');
+    return 0;
+}

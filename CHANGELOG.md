@@ -1,3 +1,9 @@
+## Thera comparison and agent workflows (2026-12-20)
+
+- [Reproduce the Thera comparison](docs/THERA-REVIEW.md) with six paired programs, six literal edits and eight additional evaluation-order cases.
+- [Create checked modules](scripts/graph_review/NEW_MODULE.md), [search library operations](scripts/surface_audit/LIBRARY_SEARCH.md) and [track repairs](scripts/graph_review/REPAIR_CHAIN.md) from bounded inputs.
+- [Plan filesystem tests](scripts/graph_review/FS-TEST-PLAN.md) under explicit effect allowances and [check embedded example values](scripts/guide_examples/ORACLE.md) against nonempty selections.
+
 ## Parallel preview startup and linked native outcomes (2026-12-20)
 
 - [Compare the private worker with Vera](docs/VERA-PARALLEL-REVIEW.md) over fresh seven-edit sessions and isolate formatter startup in ten alternating pairs.

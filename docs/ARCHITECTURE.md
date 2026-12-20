@@ -262,6 +262,19 @@ The
 [periodic model](../scripts/graph_review/PERIODIC.md) rely on the selected
 compiler's checked graphs. Only a periodic counterexample invokes the
 interpreter on that route. These reports grant no execution or edit rights.
+The [Thera study](THERA-REVIEW.md) uses local opt-in tools.
+[Draft expansion](../scripts/graph_review/NEW_MODULE.md) checks fresh
+function identities and emits canonical source on stdout.
+[Repair history](../scripts/graph_review/REPAIR_CHAIN.md) rechecks
+standalone snapshots and reconstructed edits.
+[Filesystem test planning](../scripts/graph_review/FS-TEST-PLAN.md)
+ranks permitted roots by static reachability without executing them.
+[Intent search](../scripts/surface_audit/LIBRARY_SEARCH.md) reads catalog
+facts. The [example oracle](../scripts/guide_examples/ORACLE.md) runs only
+selected pinned guide blocks through the interpreter. The separate
+[comparison runner](../benchmarks/cross-language-v1/thera/README.md)
+executes trusted local Thera and SEMAPRAX fixtures with operator permissions.
+
 [Example search](../scripts/guide_examples/README.md) reads one installed
 guide and rechecks results. The opt-in [AILANG experiments](../benchmarks/cross-language-v1/ailang/README.md)
 execute selected external programs and require separate scratch space.

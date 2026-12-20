@@ -1,0 +1,6 @@
+fn guarded(x: Int, y: Int) -> Int { if y != 0 && x / y > 3 { return 1; } return 0; }
+fn main() -> Int {
+    let answer = guarded(40, 0);
+    println('${answer}');
+    return 0;
+}

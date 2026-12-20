@@ -1,0 +1,17 @@
+module probe;
+
+@id("app.pair")
+record Pair {
+    @id("app.x")
+    x: i64,
+    @id("app.y")
+    y: i64,
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut n = 0;
+    let p = Pair { y: { n = n * 10 + 2; n }, x: { n = n * 10 + 1; n } };
+    p.x * 100 + p.y
+}

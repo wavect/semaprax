@@ -172,8 +172,8 @@ theorem pushAll (ws : List U64) (rsp : g.get .rsp = pointer stack)
   induction ws generalizing g stack with
   | nil => simpa [pushes] using k g rsp
   | cons w ws ih =>
-    simp only [pushes, List.flatMap_cons, List.append_assoc, List.cons_append, List.nil_append]
-    refine .movImm <| .push rfl rsp (by simp at room; omega) ?_
+    simp only [pushes, List.flatMap_cons, List.cons_append, List.nil_append]
+    refine .movImm <| Ends.push (w := w) rfl rsp (by simp at room; omega) ?_
     refine ih rfl (by simp at room ⊢; omega) ?_
     intro g next
     simpa [List.reverse_cons, List.append_assoc] using k g
@@ -276,5 +276,24 @@ theorem correct (source : List Nat) :
 #print axioms runProgram
 #print axioms certified
 #print axioms correct
+
+
+theorem triple (source : List Nat) (direct folded packed : List X86.Byte)
+    (hd : SourceCompiler.compileSource false source = some direct)
+    (hf : SourceCompiler.compileSource true source = some folded)
+    (hp : compileSource source = some packed) :
+    ∃ t, Portable.parse source = some t ∧ direct = X86.Demo.executable t.expr ∧
+      PrintsWhenRun (.ofList direct) (SourceCompiler.line t) ∧
+      PrintsWhenRun (.ofList folded) (SourceCompiler.line t) ∧
+      PrintsWhenRun (.ofList packed) (SourceCompiler.line t) := by
+  obtain ⟨t, parsed, same, d, f⟩ := SourceCompiler.paired _ _ _ hd hf
+  have proof := correct source
+  rw [parsed] at proof
+  have result : compileSource source = some (select t) ∧
+      PrintsWhenRun (.ofList (select t)) (SourceCompiler.line t) := proof
+  rw [Option.some.inj (hp.symm.trans result.1)]
+  exact ⟨t, parsed, same, d, f, result.2⟩
+
+#print axioms triple
 
 end Packed

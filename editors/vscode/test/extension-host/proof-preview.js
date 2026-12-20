@@ -11,7 +11,12 @@ exports.run = async () => {
   assert.equal(extension.extensionPath, path.resolve(__dirname, '../..'));
   const progress = stage => fs.appendFile(path.join(root, '..', 'stages'), stage+'\n');
   await progress('activate');
-  await extension.activate();
+  const api = await extension.activate();
+  const reuse = process.env.SPX_PROOF_REUSE === '1';
+  const stats = () => api.proofWorkerStats();
+  const replies = [];
+  let worker;
+  assert.equal(stats().active, false);
   await progress('open');
   const file = path.join(root, 'probe.spx');
   const saved = await fs.readFile(file, 'utf8');
@@ -42,6 +47,7 @@ exports.run = async () => {
     assert.equal(doc.getText(), next);
     assert.equal(await fs.readFile(file, 'utf8'), saved);
     assert.deepEqual(await fs.readdir(root), ['probe.spx']);
+    replies.push(require('node:crypto').createHash('sha256').update(result).digest('hex'));
     return result;
   }
   try {
@@ -52,6 +58,10 @@ exports.run = async () => {
     assert.match(second, /"lost": 0/);
     assert.match(second, /"contracts": "breaking"/);
     assert.match(second, /"added_result"/);
+    worker = stats();
+    assert.equal(worker.active, reuse);
+    assert.equal(worker.starts, reuse ? 1 : 0);
+    assert.equal(worker.requests, reuse ? 2 : 0);
   } finally {
     await progress('revert');
     assert.equal(vscode.window.activeTextEditor.document, doc);
@@ -59,7 +69,15 @@ exports.run = async () => {
   }
   await progress('done');
   assert.equal(doc.getText(), saved);
+  await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+  const scratch = vscode.workspace.getConfiguration('semaprax').get('proofScratchPath');
+  for (let i=0; i<100 && (stats().active || (await fs.readdir(scratch)).length); i++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(stats().active, false);
+  assert.deepEqual(await fs.readdir(scratch), []);
   await fs.writeFile(path.join(root, '..', 'result.json'), JSON.stringify({
+    reuse, worker, replies, cleaned:true,
     vscode:vscode.version, command:'semaprax.previewProof', unchanged_disk:true, preserved_edits:2,
     body_loss:1, weakened_postcondition:'added_result', authority:'none'
   }), {flag:'wx'});

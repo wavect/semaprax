@@ -16,6 +16,7 @@ def main():
     parser = argparse.ArgumentParser(allow_abbrev=False)
     for name in ("code", "compiler", "python", "scratch"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--compare-reuse", action="store_true")
     args = parser.parse_args()
     for path in (args.code, args.compiler, args.python):
         m.require(
@@ -26,6 +27,26 @@ def main():
         args.scratch.is_absolute() and args.scratch.is_dir(),
         "scratch directory required",
     )
+    cold = launch(args, False)
+    if not args.compare_reuse:
+        print(json.dumps(cold, sort_keys=True))
+        return
+    warm = launch(args, True)
+    m.require(
+        cold["replies"] == warm["replies"]
+        and cold["files"] == warm["files"]
+        and cold["compiler"] == warm["compiler"]
+        and cold["vscode"] == warm["vscode"],
+        "editor drift",
+    )
+    print(
+        json.dumps(
+            dict(schema="semaprax.worker-host.v1", cold=cold, warm=warm), sort_keys=True
+        )
+    )
+
+
+def launch(args, reuse):
     ext = m.ROOT / "editors/vscode"
     driver = m.ROOT / "scripts/graph_review/buffer_preview.py"
     host = ext / "test/extension-host/proof-preview.js"
@@ -57,6 +78,7 @@ def main():
             "semaprax.proofDriverPath": str(driver),
             "semaprax.proofScratchPath": str(scratch),
             "semaprax.proofProfile": "body",
+            "semaprax.proofReuse": reuse,
             "telemetry.telemetryLevel": "off",
         }
         (user / "User/settings.json").write_text(json.dumps(settings))
@@ -69,6 +91,7 @@ def main():
             HOME=str(root / "home"),
             TMPDIR=str(root / "t"),
             SPX_PREVIEW_FIXTURE=str(workspace),
+            SPX_PROOF_REUSE="1" if reuse else "0",
         )
         command = [
             str(args.code),
@@ -126,6 +149,7 @@ def main():
                         for name in (
                             "proof-preview.js",
                             "proof-process.js",
+                            "proof-worker.js",
                             "extension.js",
                             "package.json",
                         )
@@ -133,7 +157,7 @@ def main():
                 ]
             },
         )
-        print(json.dumps(result, sort_keys=True))
+        return result
 
 
 if __name__ == "__main__":

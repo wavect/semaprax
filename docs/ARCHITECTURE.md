@@ -113,6 +113,13 @@ selected frames under explicit runtime and loader contracts. Lean checks
 the mathematical recurrence separately. Neither route grants publication
 authority or changes compiler admission.
 
+[Edit preview](../scripts/graph_review/PREVIEW.md) regenerates both proofs
+and graphs before `proof_delta.py` aligns the obligations. Body previews
+also compare the declared relations. [Generated trials](../scripts/graph_review/TRIALS.md)
+supply solver-selected inputs to the interpreter. [Filesystem topology](../scripts/graph_review/TOPOLOGY.md)
+compares reachable edges and operation counts without executing the program.
+These local tools have no workspace write or publication authority.
+
 For [host-selected strict-law projects](HOST-STRICT-LAW-POLICY-V1.md),
 `src/project/host_policy.rs` exposes owned declaration results through
 `ProjectInspection::query`. The editor snapshots the selected marker and

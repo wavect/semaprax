@@ -1,3 +1,8 @@
+## Proof changes during repairs (2026-12-20)
+
+- [Preview proof changes](scripts/graph_review/PREVIEW.md) with separate contract compatibility and obligation results.
+- [Exercise generated inputs](scripts/graph_review/TRIALS.md) and [compare reachable filesystem call edges](scripts/graph_review/TOPOLOGY.md) without modifying source.
+
 ## Parametric and linked countdown verification (2026-12-20)
 
 - [Check generic equality contracts](scripts/graph_review/TEMPLATES.md) before instantiation and report abstract counterexamples.

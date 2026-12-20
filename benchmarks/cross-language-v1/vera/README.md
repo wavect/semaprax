@@ -174,3 +174,43 @@ using the same Python environment.
 ```sh
 SPX="$SPX" "$PYTHON" -I -B -m unittest discover -s scripts/graph_review -p test_recursive_repair.py -v
 ```
+
+## Speculative edits and generated trials
+
+[Analysis](../../../docs/VERA-EDIT-REVIEW.md) · [Local capture](edit-local.json)
+
+Use the trusted private Python 3.13 environment and token cache above.
+The comparison additionally uses `lsprotocol==2025.0.0` and its installed
+dependencies. A separate trusted directory containing those packages can
+be passed with `--lsp-dir`. Set `SCRATCH` to a private absolute directory.
+From the repository root, run the following separately.
+
+```sh
+study=benchmarks/cross-language-v1/vera/edit_trial.py
+"$PYTHON" -I -B "$study" --compiler "$SPX" --scratch "$SCRATCH" > "$SCRATCH/edits.json"
+"$PYTHON" -I -B "$study" --compiler "$SPX" --scratch "$SCRATCH" \
+  --verify "$SCRATCH/edits.json" > "$SCRATCH/edits-again.json"
+cmp "$SCRATCH/edits.json" "$SCRATCH/edits-again.json"
+```
+
+The driver calls the release's `speculative_edit` function in a fresh
+verification session for each pair. The baseline uses the same path as
+the edited buffer. Each SEMAPRAX compact response comes from a second
+invocation with full receipt verification. The driver also runs
+`vera test --json --distrust --trials 6` and `proof_trials.py` for the
+four original source variants. The requested count is a generator setting.
+Read actual trial counts in the result. The programs are compiler and
+interpreter inputs. Use only a trusted checkout and dependencies.
+This driver adds no installation, network lookup or sandbox of its own.
+
+### Compare source transport
+
+[Transport evidence](edit-transport.json) uses the captured toolchain
+and [single replacement format](../../../scripts/graph_review/PREVIEW.md#preview-a-replacement-against-a-cached-baseline).
+Run `edit_transport.py --compiler "$SPX" --scratch "$SCRATCH"` in the same
+Python environment. Supply `--verify` with the first output to check a
+second run. The adapter verifies its reconstructed source for both
+languages. For SEMAPRAX it runs a fresh packet preview and checks
+the exact original compact response. Vera costs reuse the response
+to the identical full candidate. This models a transport outside Vera.
+The Vera server does not have to understand the packet.

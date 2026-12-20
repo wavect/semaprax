@@ -1,5 +1,10 @@
 # Review one function and its transitive dependencies
 
+[Preview an edit](PREVIEW.md) to find lost or recovered proofs and changes
+to the declared contract. [Exercise checked inputs](TRIALS.md) in the
+interpreter. [Compare filesystem call edges](TOPOLOGY.md) when reachable
+permissions stay the same but a call route changes.
+
 [Check unspecialized generic contracts](TEMPLATES.md) using equality partitions.
 [Validate linked countdown programs](../../proofs/darwin-countdown/README.md)
 against the native depth limit on Darwin arm64.

@@ -1,6 +1,8 @@
 """Run exact private linker and emitter regressions on a monitored Linux runner."""
 
+import hashlib
 import os
+import sys
 from pathlib import Path
 import re
 import signal
@@ -65,7 +67,7 @@ def check_output(output, test=TEST):
         raise RuntimeError("expected exactly one passing focused test")
 
 
-def run(test):
+def run(test, root):
     low, baseline = memory()
     if low < 1024 * 1024 or pressure():
         raise RuntimeError("insufficient initial memory headroom")
@@ -80,13 +82,15 @@ def run(test):
                 "-j1",
                 "-p",
                 "semaprax",
-                "--lib",
+                "--example",
+                "opt_private_fixture",
                 test,
                 "--",
                 "--exact",
                 "--test-threads=1",
                 "--format=pretty",
             ],
+            cwd=root,
             stdout=log,
             stderr=subprocess.STDOUT,
             start_new_session=True,
@@ -127,10 +131,143 @@ def run(test):
         check_output(output, test)
 
 
-def main():
-    for test in (TEST, COMMAND, EMISSION):
-        run(test)
+def replace_once(text, before, after):
+    if text.count(before) != 1:
+        raise ValueError(f"expected exactly one {before!r}")
+    return text.replace(before, after, 1)
+
+
+def selected(text, name):
+    """Preserve the exact body, changing only registration and visibility."""
+    start = "#[test]\nfn " + name + "() {"
+    if text.count(start) != 1:
+        raise ValueError(f"test not unique: {name}")
+    a = text.index(start)
+    b = text.index("\n}\n", a) + 3
+    original = text[a:b]
+    if "#[test]" in original[len(start) :] or "assert" not in original:
+        raise ValueError("unexpected test shape")
+    print(
+        f"source test {name} sha256={hashlib.sha256(original.encode()).hexdigest()}",
+        flush=True,
+    )
+    return replace_once(original, "#[test]\nfn ", "pub fn ")
+
+
+def materialize(root):
+    # This is a private copy. No hooks, registrations or artifacts are added
+    # to the checkout or distributed library.
+    src = root / "src"
+    ws = src / "workspace_graph.rs"
+    c = src / "codegen"
+    emission = c / "native_emit" / "emission.rs"
+    mapper = c / "native_emit" / "mod.rs"
+    command = c / "native_command_io.rs"
+    resource = c / "native_resource.rs"
+    names = [s.split("::")[-1] for s in (TEST, COMMAND, EMISSION)]
+
+    def read(path):
+        return path.read_bytes().decode("utf-8")
+
+    def write(path, data):
+        path.write_bytes(data.encode("utf-8"))
+
+    scalar = "    pub(crate) fn linked_scalar_program_with_roots("
+    graph = replace_once(read(ws), "    #[cfg(test)]\n" + scalar, scalar)
+    helper, _ = read(src / "workspace_graph/tests/record_traversal.rs").split(
+        "\nfn sources()", 1
+    )
+    if (
+        not helper.startswith("use super::*;")
+        or helper.count("fn canonical_source(") != 1
+    ):
+        raise ValueError("canonical source helper drift")
+    linker = selected(read(src / "workspace_graph/tests.rs"), names[0])
+    write(
+        ws,
+        graph
+        + "\nmod opt_probe {\n"
+        + helper
+        + "\n"
+        + linker
+        + "}\npub use opt_probe::"
+        + names[0]
+        + ";\n",
+    )
+    # Keep the original module and function. Only the test registration is
+    # turned into a public entry inside this ephemeral library.
+    command_src = read(command)
+    command_fn = selected(command_src, names[1])
+    original = "#[test]\n" + command_fn.removeprefix("pub ")
+    write(command, replace_once(command_src, original, command_fn))
+    # The unchanged historical emitter uses the ordinary validation counter.
+    res = read(resource)
+    for indent in ("    ", "        "):
+        call = "record_ordinary_validation();"
+        res = replace_once(
+            res, "\n" + indent + "#[cfg(test)]\n" + indent + call, "\n" + indent + call
+        )
+    for item in (
+        "thread_local! {\n    static ORDINARY_VALIDATIONS:",
+        "pub(super) fn record_ordinary_validation()",
+        "pub(super) fn take_ordinary_validation_count()",
+    ):
+        res = replace_once(res, "#[cfg(test)]\n" + item, item)
+    write(resource, res)
+    before = '#[path = "emission_before.rs"]\nmod before;'
+    current = replace_once(read(emission), "#[cfg(test)]\n" + before, before)
+    tests = read(c / "native_emit/validation_reuse_tests.rs")
+    definitions = tests.split("#[test]\n", 1)[0]
+    prior = selected(tests, names[2])
+    write(
+        emission,
+        current
+        + "\nmod opt_probe {\n"
+        + definitions
+        + prior
+        + "}\npub use opt_probe::"
+        + names[2]
+        + ";\n",
+    )
+    write(mapper, read(mapper) + "\npub use emission::" + names[2] + ";\n")
+    owner = src / "codegen.rs"
+    write(
+        owner,
+        read(owner)
+        + "\npub use native_command_io::"
+        + names[1]
+        + ";\npub use native_emit::"
+        + names[2]
+        + ";\n",
+    )
+    # Use the normal library profile plus one small libtest example. Every
+    # wrapper calls the original assertions, never a handwritten equivalent.
+    with (root / "examples" / "opt_private_fixture.rs").open(
+        "x", encoding="utf-8"
+    ) as out:
+        out.write("fn main() {}\n")
+        for index, name in enumerate(names):
+            module = "workspace_graph" if index == 0 else "codegen"
+            out.write(f"#[test]\nfn {name}() {{ semaprax::{module}::{name}(); }}\n")
+
+
+def focused_copy():
+    with tempfile.TemporaryDirectory(prefix="opt-private-") as directory:
+        root = Path(directory) / "source"
+        subprocess.run(
+            ["git", "clone", "--quiet", "--local", "--no-checkout", ".", str(root)],
+            check=True,
+        )
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        subprocess.run(
+            ["git", "checkout", "--quiet", "--detach", head], cwd=root, check=True
+        )
+        materialize(root)
+        for test in (TEST, COMMAND, EMISSION):
+            run(test.split("::")[-1], root)
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] != ["--focused-copy"]:
+        raise SystemExit("usage: opt_linker_test.py --focused-copy")
+    focused_copy()

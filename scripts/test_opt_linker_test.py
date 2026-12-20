@@ -1,7 +1,9 @@
 """Offline checks for the one-test hosted replay guard."""
 
 from pathlib import Path
+import shutil
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -15,6 +17,60 @@ SUCCESS = (
 
 
 class LinkerGuard(unittest.TestCase):
+    def test_disposable_harness(self):
+        src = Path(__file__).resolve().parents[1] / "src"
+        sources = {
+            replay.TEST: ("workspace_graph/tests.rs", "workspace_graph.rs"),
+            replay.COMMAND: (
+                "codegen/native_command_io.rs",
+                "codegen/native_command_io.rs",
+            ),
+            replay.EMISSION: (
+                "codegen/native_emit/validation_reuse_tests.rs",
+                "codegen/native_emit/emission.rs",
+            ),
+        }
+        paths = {path for pair in sources.values() for path in pair}
+        paths.update(
+            [
+                "workspace_graph/tests/record_traversal.rs",
+                "codegen.rs",
+                "codegen/native_emit/mod.rs",
+                "codegen/native_resource.rs",
+            ]
+        )
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "examples").mkdir()
+            for path in paths:
+                dest = root / "src" / path
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src / path, dest)
+            replay.materialize(root)
+            wrappers = (root / "examples/opt_private_fixture.rs").read_text()
+            self.assertEqual(wrappers.count("#[test]"), 3)
+            for test, (original, owner) in sources.items():
+                module, name = test.split("::")[0], test.split("::")[-1]
+                self.assertIn(f"semaprax::{module}::{name}();", wrappers)
+                body = (
+                    (src / original)
+                    .read_text()
+                    .split(f"#[test]\nfn {name}()", 1)[1]
+                    .split("\n#[test]", 1)[0]
+                )
+                if test == replay.COMMAND:
+                    body = body.split("\nfn emit_runner_with_policy", 1)[0]
+                self.assertIn(
+                    f"pub fn {name}()" + body.rstrip(),
+                    (root / "src" / owner).read_text(),
+                )
+
+    def test_reject_registration_drift(self):
+        example = "#[test]\nfn example() {\n    assert!(true);\n}\n"
+        for text in ("", example * 2, example.replace("assert!", "log!")):
+            with self.assertRaises(ValueError):
+                replay.selected(text, "example")
+
     def test_exact_summary(self):
         replay.check_output(SUCCESS)
         for text in (
@@ -47,7 +103,7 @@ class LinkerGuard(unittest.TestCase):
             patch.object(replay.subprocess, "Popen") as launch,
         ):
             with self.assertRaisesRegex(RuntimeError, "insufficient"):
-                replay.main()
+                replay.run(replay.TEST, Path("."))
             launch.assert_not_called()
 
     def test_stop_on_pressure_or_swap_growth(self):
@@ -63,7 +119,7 @@ class LinkerGuard(unittest.TestCase):
                 proc = launch.return_value
                 proc.poll.return_value = None
                 with self.assertRaisesRegex(RuntimeError, "pressure stop"):
-                    replay.main()
+                    replay.run(replay.TEST, Path("."))
                 kill.assert_called_once_with(proc.pid, replay.signal.SIGTERM)
                 self.assertIn("--exact", launch.call_args.args[0])
                 self.assertIn(replay.TEST, launch.call_args.args[0])

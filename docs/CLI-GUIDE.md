@@ -116,6 +116,7 @@ For development builds, choose the smallest response that answers your question.
 | --- | --- | --- |
 | What would the formatter change? | `semaprax fmt examples/meaning.spx --check --edits` | [Verify the source before applying edits](RATTLE-FOURTH-REVIEW.md). |
 | Can I preview the project together? | `semaprax fmt examples/source-command-project --check --batch` | [Keep the whole input set](RATTLE-FIFTH-REVIEW.md). |
+| How do I retrieve repeated errors with their locations? | `semaprax check examples/meaning.spx --diagnostics runs` | [Expand runs](DIAGNOSTIC-WRITER-V1.md#single-source-diagnostic-runs) and follow `next` until null. |
 | Which errors share this code? | `semaprax check examples/meaning.spx --diagnostics 4 --code SPX-T202` | [Check the global counts](DIAGNOSTIC-WRITER-V1.md#single-source-check-pages) even on an empty page. |
 | Does the manifest allow OCI? | `semaprax check examples/source-command-project --targets --target oci` | [Expect SPX-J122](RATTLE-SEVENTH-REVIEW.md) for this native-only project. |
 

@@ -136,7 +136,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ),
     ];
     let mut stdout = String::from_utf8(output.stdout).unwrap();
-    // Authenticate the five new usage lines and invert just that extension
+    // Authenticate the new usage lines and invert just that extension
     // before comparing every byte with the previous full catalog.
     for (current, previous) in [
         (
@@ -151,6 +151,10 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax check <project> --targets [--target <name>]\n", ""),
         (
             "semaprax check <file> --diagnostics <1..128> [--code <SPX-code>] [--after <cursor>]\n",
+            "",
+        ),
+        (
+            "semaprax check <file> --diagnostics runs [--code <SPX-code>] [--after <cursor>]\n",
             "",
         ),
     ] {

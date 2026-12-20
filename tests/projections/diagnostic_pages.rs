@@ -196,3 +196,270 @@ fn check_pages_cover_verified_parse_and_usage_boundaries() {
             .is_empty());
     }
 }
+
+// Expand each wire row into the same six diagnostic fields and full-report
+// ordinal. This is intentionally independent of the run producer.
+fn expanded_diagnostic_rows(page: &Value) -> Vec<Value> {
+    let strings = page["strings"].as_array().unwrap();
+    let resolve = |value: &Value| {
+        if value.is_null() {
+            Value::Null
+        } else {
+            strings[value.as_u64().unwrap() as usize].clone()
+        }
+    };
+    let mut expanded = Vec::new();
+    for row in page["rows"].as_array().unwrap() {
+        let fields = row.as_array().unwrap();
+        assert!(fields.len() == 7 || fields.len() == 9);
+        let count = if fields.len() == 9 {
+            let count = fields[7].as_u64().unwrap();
+            assert!(count >= 3);
+            count
+        } else {
+            1
+        };
+        let initial_location = fields[5].as_array();
+        let delta = if fields.len() == 9 && initial_location.is_some() {
+            let value = fields[8].as_array().unwrap();
+            assert_eq!(value.len(), 4);
+            Some(value)
+        } else {
+            if fields.len() == 9 {
+                assert!(fields[8].is_null());
+            }
+            None
+        };
+        for occurrence in 0..count {
+            let location = if let Some(base) = initial_location {
+                assert_eq!(base.len(), 4);
+                Value::Array(
+                    base.iter()
+                        .enumerate()
+                        .map(|(index, initial)| {
+                            let initial = initial.as_i64().unwrap();
+                            let increment =
+                                delta.map_or(0, |values| values[index].as_i64().unwrap());
+                            serde_json::json!(initial + increment * occurrence as i64)
+                        })
+                        .collect(),
+                )
+            } else {
+                Value::Null
+            };
+            let message = if let Some(series) = fields[3].as_array() {
+                assert_eq!(series.len(), 3);
+                let before = resolve(&series[0]);
+                let after = resolve(&series[2]);
+                let number = series[1].as_u64().unwrap() + occurrence;
+                Value::String(format!(
+                    "{}{number}{}",
+                    before.as_str().unwrap(),
+                    after.as_str().unwrap()
+                ))
+            } else {
+                resolve(&fields[3])
+            };
+            expanded.push(serde_json::json!([
+                fields[0].as_u64().unwrap() + occurrence,
+                resolve(&fields[1]),
+                fields[2],
+                message,
+                resolve(&fields[4]),
+                location,
+                resolve(&fields[6])
+            ]));
+        }
+    }
+    expanded
+}
+
+#[test]
+fn runs_reconstruct_dense_diagnostics_and_refuse_cross_mode_cursors() {
+    let dir = TempDir::new("diagnostic-runs");
+    let file = dir.join("many.spx");
+    let path = file.to_str().unwrap();
+    let repeated = std::iter::repeat_n("lost", 24)
+        .collect::<Vec<_>>()
+        .join(" + ");
+    let source =
+        format!("module many;\n@id(\"many.main\")\nfn main() -> i64 {{ {repeated} + wrong }}\n");
+    std::fs::write(&file, &source).unwrap();
+    let numeric = json(&["check", path, "--diagnostics", "128"], 1);
+    let runs = json(&["check", path, "--diagnostics", "runs"], 1);
+    assert_eq!(runs["schema"], "semaprax.check-runs.v1");
+    assert_eq!(runs["total"], numeric["total"]);
+    assert_eq!(runs["counts"], numeric["counts"]);
+    assert_eq!(runs["matched"], numeric["matched"]);
+    assert!(runs["next"].is_null());
+    assert_eq!(
+        expanded_diagnostic_rows(&runs),
+        expanded_diagnostic_rows(&numeric)
+    );
+    assert!(runs["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row.as_array().unwrap().len() == 9));
+    assert_eq!(
+        cli(&["check", path, "--diagnostics", "runs"], 1).stdout,
+        cli(&["check", path, "--diagnostics", "runs"], 1).stdout
+    );
+
+    let focused = json(
+        &["check", path, "--diagnostics", "runs", "--code", "SPX-T202"],
+        1,
+    );
+    let ordinary_focused = json(
+        &["check", path, "--diagnostics", "128", "--code", "SPX-T202"],
+        1,
+    );
+    assert_eq!(
+        expanded_diagnostic_rows(&focused),
+        expanded_diagnostic_rows(&ordinary_focused)
+    );
+    assert_eq!(focused["counts"], runs["counts"]);
+    let absent = json(
+        &["check", path, "--diagnostics", "runs", "--code", "SPX-P001"],
+        1,
+    );
+    assert_eq!(absent["rows"], serde_json::json!([]));
+    assert_eq!(absent["matched"], 0);
+    assert!(absent["revision"].is_null());
+
+    let numeric_first = json(&["check", path, "--diagnostics", "4"], 1);
+    let numeric_cursor = cursor(&numeric_first);
+    assert_eq!(
+        json(
+            &[
+                "check",
+                path,
+                "--diagnostics",
+                "runs",
+                "--after",
+                &numeric_cursor
+            ],
+            1
+        )["error"],
+        "stale_report"
+    );
+    let runs_cursor = format!("{}:1", runs["report"].as_str().unwrap());
+    assert_eq!(
+        json(
+            &["check", path, "--diagnostics", "4", "--after", &runs_cursor],
+            1
+        )["error"],
+        "stale_report"
+    );
+    assert!(cli(
+        &[
+            "check",
+            path,
+            "--diagnostics",
+            "runs",
+            "--after",
+            &runs_cursor,
+            "--code",
+            "SPX-T202"
+        ],
+        2
+    )
+    .stdout
+    .is_empty());
+}
+
+#[test]
+fn runs_success_parse_and_usage_boundaries() {
+    let dir = TempDir::new("diagnostic-runs-boundaries");
+    let file = dir.join("demo.spx");
+    let path = file.to_str().unwrap();
+    std::fs::write(
+        &file,
+        "module demo;\n@id(\"demo.main\")\nfn main() -> i64 { 42 }\n",
+    )
+    .unwrap();
+    let valid = json(&["check", path, "--diagnostics", "runs"], 0);
+    assert_eq!(valid["schema"], "semaprax.check-runs.v1");
+    assert_eq!(valid["total"], 0);
+    assert_eq!(valid["rows"], serde_json::json!([]));
+    assert_eq!(
+        valid["revision"],
+        json(&["check", path, "--json"], 0)["revision"]
+    );
+    for invalid in ["", "module demo; π"] {
+        std::fs::write(&file, invalid).unwrap();
+        let runs = json(&["check", path, "--diagnostics", "runs"], 1);
+        let page = json(&["check", path, "--diagnostics", "1"], 1);
+        assert!(runs["revision"].is_null());
+        assert_eq!(
+            expanded_diagnostic_rows(&runs),
+            expanded_diagnostic_rows(&page)
+        );
+    }
+    for tail in [
+        vec!["--json"],
+        vec!["--after", "bad"],
+        vec!["--code", "bad"],
+        vec!["--code", "SPX-T202", "--code", "SPX-T202"],
+    ] {
+        let mut args = vec!["check", path, "--diagnostics", "runs"];
+        args.extend(tail);
+        let refusal = cli(&args, 2);
+        assert!(refusal.stdout.is_empty());
+    }
+    assert!(cli(&["check", "semaprax.toml", "--diagnostics", "runs"], 2)
+        .stdout
+        .is_empty());
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(
+        json(&["check", path, "--diagnostics", "runs"], 1)["error"],
+        "source_unreadable"
+    );
+}
+
+#[test]
+fn runs_preserve_numbered_names_and_reject_false_progressions() {
+    let dir = TempDir::new("numbered");
+    let file = dir.join("many.spx");
+    let path = file.to_str().unwrap();
+    for (names, expect) in [
+        (vec!["f10", "f11", "f12", "f13"], true),
+        (vec!["f07", "f08", "f09", "f10"], false),
+        (vec!["f10", "f11", "f13", "f14"], false),
+        (vec!["f10", "f11", "g12", "g13"], false),
+        (vec!["f4294967294", "f4294967295", "f4294967296"], false),
+    ] {
+        let mut source = String::from("module many;\n");
+        for name in names {
+            source.push_str(&format!(
+                "@id(\"many.{name}\")\nfn {name}() -> i64 {{ true }}\n"
+            ));
+        }
+        source.push_str("@id(\"many.main\")\nfn main() -> i64 { 42 }\n");
+        std::fs::write(&file, source).unwrap();
+        let numeric = json(&["check", path, "--diagnostics", "128"], 1);
+        let runs = json(&["check", path, "--diagnostics", "runs"], 1);
+        assert_eq!(
+            expanded_diagnostic_rows(&runs),
+            expanded_diagnostic_rows(&numeric)
+        );
+        assert_eq!(runs["rows"][0][3].is_array(), expect);
+        let token = format!("{}:1", runs["report"].as_str().unwrap());
+        let continued = json(
+            &["check", path, "--diagnostics", "runs", "--after", &token],
+            1,
+        );
+        assert_eq!(
+            expanded_diagnostic_rows(&continued),
+            expanded_diagnostic_rows(&numeric)[1..]
+        );
+        std::fs::write(&file, "module changed;\n").unwrap();
+        assert_eq!(
+            json(
+                &["check", path, "--diagnostics", "runs", "--after", &token],
+                1
+            )["error"],
+            "stale_report"
+        );
+    }
+}

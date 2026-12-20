@@ -78,3 +78,57 @@ ordinary JSON stream. Discard incomplete output on transport failure.
 [The independent replay](../benchmarks/cross-language-v1/repair_context/diagnostic_cost.py)
 checks the consumer against legacy records, including occurrence order,
 locations, exit status, revision and complete report identity.
+
+## Single-source diagnostic runs
+
+`semaprax check <file> --diagnostics runs [--code <SPX-code>] [--after <cursor>]`
+selects `semaprax.check-runs.v1`. Use it when repeated diagnostics would
+otherwise require many requests. It has the same inputs, selection,
+exit status, fields, page-local string references, errors and 32,768-byte
+wire limit as [numeric pages](#single-source-check-pages). The digest
+uses the new schema as its first length-prefixed string. A numeric cursor
+is invalid in this mode and vice versa.
+
+A candidate page starts with at most 4,096 selected occurrences. If it
+exceeds the byte limit, halve the number of occurrences, round down and
+encode again. The producer never splits an occurrence. If one will not
+fit, use the ordinary JSON stream. Limits apply to the emitted response,
+not the full work of checking a file.
+
+An element of `rows` has one of two shapes.
+
+* Seven fields represent a single occurrence, exactly as on numeric pages.
+* Nine fields represent a run. The first seven fields describe the first
+  occurrence. The eighth is the integer number of occurrences, at least
+  three. The ninth is the signed step `[line, column, start, end]` for
+  the four location fields. If the location is null the step is null.
+
+For runs only, the fourth field can also be an array
+`[prefix, first, suffix]`. Prefix and suffix are page-local string indexes
+interned in that order. The message at occurrence `k` is the prefix,
+the decimal representation of `first + k` without zero padding, then the
+suffix. Only the first contiguous sequence of ASCII digits in a message
+can vary. The prefix contains no ASCII digits and the suffix cannot
+start with one. Both the first and last numbers must fit unsigned 32 bits.
+For example, if strings 4 and 5 are `"f"` and `" returns bool"`, then
+`[4,10,5]` represents `f10 returns bool`, `f11 returns bool` and so on.
+The parser never treats the resulting message as a format string.
+
+The producer requires consecutive original ordinals, a constant location
+step, and identical code, severity, path and help. The first pair
+determines whether messages must match exactly or follow a numeric
+progression. At each row, use the longest matching prefix. A prefix
+shorter than three emits only its first occurrence, then the search
+restarts at the next row. No sort or deduplication occurs. A code filter
+that skips an ordinal breaks the run.
+
+For a zero-based occurrence `k` within a run, add `k` to the first
+ordinal and `k` times each signed step to the corresponding first location
+field. Check integer bounds, reject invalid spans and cap the sum of
+expanded counts at 4,096 before materializing rows. A zero step retains
+multiple identical occurrences. `total`, `counts`, `matched`, `offset`
+and `next` always count occurrences. The first row on a continuation can
+start inside what was previously a longer run.
+
+[The reference reader](../benchmarks/cross-language-v1/repair_context/diagnostic_cost.py)
+checks the expanded sequence against independent `check --json` output.

@@ -917,3 +917,139 @@ fn check_edits_refuses_invalid_frames_and_limits_without_partial_reply() {
         .stdout
         .is_empty());
 }
+
+fn edit_hash(source: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!(
+        "sha256:{:x}",
+        semaprax::digest_hex::LowerHex(Sha256::digest(source.as_bytes()))
+    )
+}
+
+#[test]
+fn check_edits_multi_and_full_match_single_source_projections() {
+    let good = "module demo;\n// é\n@id(\"app.helper\") fn helper() -> i64 { 1 }\n@id(\"app.main\") fn main() -> i64 { helper() + helper() }\n";
+    let renamed = good.replace("helper()", "longer_name()");
+    let warning = renamed.replace("@id(\"app.helper\") ", "");
+    let bad = warning.replace("longer_name() + longer_name()", "missing + longer_name()");
+    let repaired = bad.replace("missing", "0");
+    let positions: Vec<_> = good.match_indices("helper()").map(|(i, _)| i).collect();
+    let edits: Vec<_> = positions
+        .iter()
+        .map(|&i| serde_json::json!([i, i + 6, "longer_name"]))
+        .collect();
+    let sources = [
+        good,
+        renamed.as_str(),
+        warning.as_str(),
+        bad.as_str(),
+        repaired.as_str(),
+    ];
+    for full in [false, true] {
+        let mut options = vec!["--edits-json", "--multi"];
+        if full {
+            options.push("--full");
+        }
+        let mut frames = vec![
+            serde_json::json!([good]),
+            serde_json::json!([edit_hash(good), edits]),
+        ];
+        for pair in sources[1..].windows(2) {
+            frames.push(serde_json::json!([
+                edit_hash(pair[0]),
+                [[0, pair[0].len(), pair[1]]]
+            ]));
+        }
+        let wire: String = frames.iter().map(|f| format!("{f}\n")).collect();
+        let out = check_input(&options, wire.as_bytes());
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(out.stderr.is_empty());
+        let lines: Vec<_> = out.stdout.split_inclusive(|&b| b == b'\n').collect();
+        assert_eq!(lines.len(), sources.len());
+        for (line, source) in lines.iter().zip(sources) {
+            let expected = if full {
+                batch_check(&serde_json::to_vec(&[source]).unwrap())
+            } else {
+                check_input(&["--brief-json"], source.as_bytes())
+            };
+            assert_eq!(*line, expected.stdout, "source: {source}");
+        }
+    }
+    // Full output also applies to the original single-edit form.
+    let at = good.find("helper()").unwrap();
+    let edited = good.replacen("helper()", "helper_long()", 1);
+    let wire = format!(
+        "{}\n{}\n",
+        serde_json::json!([good]),
+        serde_json::json!([edit_hash(good), at, at + 6, "helper_long"])
+    );
+    let out = check_input(&["--edits-json", "--full"], wire.as_bytes());
+    let lines: Vec<_> = out.stdout.split_inclusive(|&b| b == b'\n').collect();
+    assert_eq!(lines.len(), 2);
+    for (line, source) in lines.iter().zip([good, edited.as_str()]) {
+        assert_eq!(
+            *line,
+            batch_check(&serde_json::to_vec(&[source]).unwrap()).stdout
+        );
+    }
+}
+
+#[test]
+fn check_edits_multi_refuses_invalid_sets_before_reply() {
+    let source = "module demo; // é\n@id(\"app.main\") fn main() -> i64 { 0 }\n";
+    let first = format!("{}\n", serde_json::json!([source]));
+    let hash = edit_hash(source);
+    let oversized: Vec<_> = (0..129).map(|i| serde_json::json!([i, i, ""])).collect();
+    for full in [false, true] {
+        let mut options = vec!["--edits-json", "--multi"];
+        if full {
+            options.push("--full");
+        }
+        let baseline = check_input(&options, first.as_bytes());
+        for frame in [
+            serde_json::json!([hash, []]),
+            serde_json::json!([hash, [[0, 0, "x"], [0, 0, "y"]]]),
+            serde_json::json!([hash, [[0, 3, ""], [2, 4, ""]]]),
+            serde_json::json!([hash, [[3, 3, ""], [2, 2, ""]]]),
+            serde_json::json!([hash, [[17, 17, "x"]]]), // inside the UTF-8 encoding of é
+            serde_json::json!(["sha256:bad", [[0, 0, "x"]]]),
+            serde_json::json!([hash, oversized]),
+            serde_json::json!([hash, [[0, 0, " ".repeat(262145)]]]),
+        ] {
+            let out = check_input(&options, format!("{first}{frame}\n").as_bytes());
+            assert_eq!(out.status.code(), Some(2), "{frame}");
+            assert_eq!(out.stdout, baseline.stdout, "{frame}");
+        }
+        let edit = serde_json::json!([hash, [[0, 0, " "]]]);
+        let out = check_input(&options, format!("{first}{edit}\n{edit}\n").as_bytes());
+        assert_eq!(out.status.code(), Some(2));
+        assert_eq!(out.stdout.iter().filter(|&&b| b == b'\n').count(), 2);
+        // Adjacent edits are valid, and offsets refer to the unmodified source.
+        let adjacent = serde_json::json!([hash, [[0, 1, "m"], [1, 2, "o"]]]);
+        let out = check_input(&options, format!("{first}{adjacent}\n").as_bytes());
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        assert_eq!(out.stdout.iter().filter(|&&b| b == b'\n').count(), 2);
+    }
+    let long_source = format!("{source}{}", " ".repeat(128));
+    let positions: Vec<_> = (0..128)
+        .map(|i| serde_json::json!([source.len() + i, source.len() + i, ""]))
+        .collect();
+    let wire = format!(
+        "{}\n{}\n",
+        serde_json::json!([long_source]),
+        serde_json::json!([edit_hash(&long_source), positions])
+    );
+    let out = check_input(&["--edits-json", "--multi"], wire.as_bytes());
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(out.stdout.iter().filter(|&&b| b == b'\n').count(), 2);
+    for args in [
+        vec!["check", "--multi"],
+        vec!["check", "--full"],
+        vec!["check", "--edits-json", "--full", "--multi"],
+        vec!["check", "--edits-json", "--multi", "--multi"],
+        vec!["check", "--edits-json", "--full", "--full"],
+        vec!["check", "--edits-json", "--multi", "probe.spx"],
+    ] {
+        assert!(cli(&args, 2).stdout.is_empty(), "{args:?}");
+    }
+}

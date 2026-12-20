@@ -150,8 +150,60 @@ fn render(
     Ok((out, failed))
 }
 
+const EDIT_RANGES: usize = 128;
+type Replacement = (usize, usize, String);
+
+/// All offsets refer to the unmodified previous frame. Validate the whole
+/// change and its final size before allocating a candidate or running HIR.
+fn apply_edits(previous: &str, line: &[u8], multi: bool, source_left: usize) -> Result<String, u8> {
+    let (base, ranges): (String, Vec<Replacement>) = if multi {
+        serde_json::from_slice(line).map_err(|_| reject("invalid multi-edit frame"))?
+    } else {
+        let (base, start, end, replacement) =
+            serde_json::from_slice(line).map_err(|_| reject("invalid edit frame"))?;
+        (base, vec![(start, end, replacement)])
+    };
+    let digest = semaprax::digest_hex::LowerHex(Sha256::digest(previous.as_bytes()));
+    if base != format!("sha256:{digest:x}") {
+        return Err(reject("stale edit source"));
+    }
+    if !(1..=EDIT_RANGES).contains(&ranges.len()) {
+        return Err(reject("expected 1..128 edit ranges"));
+    }
+    let mut size = previous.len();
+    let mut last_start = None;
+    let mut cursor = 0;
+    for &(start, end, ref replacement) in &ranges {
+        if last_start.is_some_and(|last| start <= last)
+            || start < cursor
+            || start > end
+            || !previous.is_char_boundary(start)
+            || !previous.is_char_boundary(end)
+        {
+            return Err(reject("invalid edit span"));
+        }
+        // Non-overlap bounds total removed bytes by the previous source.
+        // Added bytes are bounded by the JSON frame.
+        size = size - (end - start) + replacement.len();
+        last_start = Some(start);
+        cursor = end;
+    }
+    if size > SOURCE || size > source_left {
+        return Err(reject("edit source limit exceeded"));
+    }
+    let mut next = String::with_capacity(size);
+    cursor = 0;
+    for (start, end, replacement) in ranges {
+        next.push_str(&previous[cursor..start]);
+        next.push_str(&replacement);
+        cursor = end;
+    }
+    next.push_str(&previous[cursor..]);
+    Ok(next)
+}
+
 // Each accepted frame advances only this private in-memory source.
-fn edits() -> Result<(), u8> {
+fn edits(multi: bool, full: bool) -> Result<(), u8> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     let mut source: Option<String> = None;
@@ -176,28 +228,7 @@ fn edits() -> Result<(), u8> {
             return Err(reject("edits require bounded LF-terminated JSON lines"));
         }
         let next = if let Some(previous) = &source {
-            let (base, start, end, replacement): (String, usize, usize, String) =
-                serde_json::from_slice(&line).map_err(|_| reject("invalid edit frame"))?;
-            let digest = semaprax::digest_hex::LowerHex(Sha256::digest(previous.as_bytes()));
-            if base != format!("sha256:{digest:x}") {
-                return Err(reject("stale edit source"));
-            }
-            if start > end
-                || end > previous.len()
-                || !previous.is_char_boundary(start)
-                || !previous.is_char_boundary(end)
-            {
-                return Err(reject("invalid edit span"));
-            }
-            let size = previous.len() - (end - start) + replacement.len();
-            if size > SOURCE || size > source_left {
-                return Err(reject("edit source limit exceeded"));
-            }
-            let mut next = String::with_capacity(size);
-            next.push_str(&previous[..start]);
-            next.push_str(&replacement);
-            next.push_str(&previous[end..]);
-            next
+            apply_edits(previous, &line, multi, source_left)?
         } else {
             let (initial,): (String,) =
                 serde_json::from_slice(&line).map_err(|_| reject("invalid initial edit frame"))?;
@@ -206,8 +237,12 @@ fn edits() -> Result<(), u8> {
             }
             initial
         };
-        let (response, rejected) =
-            render_brief(&next).map_err(|_| reject("response exceeds 4194304 bytes"))?;
+        let (response, rejected) = if full {
+            render(std::slice::from_ref(&next), None)
+        } else {
+            render_brief(&next)
+        }
+        .map_err(|_| reject("response exceeds 4194304 bytes"))?;
         if response.0.len() > output_left {
             return Err(reject("session response limit exceeded"));
         }
@@ -245,7 +280,15 @@ fn reject(message: &str) -> u8 {
 pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let (session, verdict) = match args {
         [flag] if flag == "--brief-json" => return brief(),
-        [flag] if flag == "--edits-json" => return edits(),
+        [flag, options @ ..] if flag == "--edits-json" => {
+            return match options {
+                [] => edits(false, false),
+                [a] if a == "--multi" => edits(true, false),
+                [a] if a == "--full" => edits(false, true),
+                [a, b] if a == "--multi" && b == "--full" => edits(true, true),
+                _ => Err(reject("invalid edit options")),
+            }
+        }
         [flag] if flag == "--batch-json" => (false, false),
         [flag] if flag == "--verdict-json" => (false, true),
         [flag] if flag == "--session-json" => (true, false),

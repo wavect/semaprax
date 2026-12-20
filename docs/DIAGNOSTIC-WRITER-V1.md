@@ -233,3 +233,31 @@ stale digests, malformed edits, invalid UTF-8 boundaries, and exhausted limits
 stop with exit 2 without a reply for the offending frame. Earlier replies remain
 visible. On EOF the exit status is the largest accepted frame status; a
 source diagnostic does not end the stream.
+
+### Several replacements in one frame
+
+`check --edits-json [--multi] [--full]` accepts optional flags in that
+order. The initial frame remains `["source"]`. With `--multi`, subsequent
+frames have the form below.
+
+```json
+["sha256:<prior raw source digest>",[[10,13,"long_name"],[40,43,"long_name"]]]
+```
+
+Supply 1–128 replacements. Every range addresses the previous source before
+any replacement. Starts must strictly increase and ranges must be disjoint.
+Adjacent ranges are allowed. A zero-width insertion and another edit at the
+same start are ambiguous and refuse. The entire set, UTF-8 endpoints and
+final size must validate before constructing the next buffer. The compiler
+checks that result once, so changing a function and its callers together
+produces no intermediate missing-name diagnostics. All interactive limits
+still apply. No source file is modified.
+
+### Full edit replies
+
+`--full` works with either edit format. The response to each complete frame
+is byte-identical to `--batch-json` for the one reconstructed source, including
+the verified revision on success. A rejected candidate remains the base for
+the next edit. Session exit and publication rules are unchanged. The
+[local client](../scripts/check_edits/README.md) can supply an initial source
+from a caller-designated file and buffer all responses before publication.

@@ -117,6 +117,34 @@ by the host. A warm label alone cannot establish that a cache was populated.
 - Counterfactual measurement such as #1009, and integration with
   `docs/WORKFLOW-PROFILING-V1.md`.
 
+## Retained edit experiments
+
+The [twentieth review](../../../docs/RATTLE-TWENTIETH-REVIEW.md)
+compares full refresh with revision-bound byte edits (#1129) and times
+the ordinary full refresh before and after the scalar linker change
+(#1130). The [token record](local-edit-tokens.json) contains both
+requests and one copy of each identical reply on synthetic Projects.
+The [timing record](local-paired-scalar-refresh.json) uses the prior
+candidate as its baseline. Both sets of commands run from
+`benchmarks/cross-language-v1`. Supply absolute executable paths
+for `OLD_SPX` and `SPX`, built with matching profiles. For the token
+commands use a Python 3.11+ environment with `tiktoken` and the
+repository's pinned `o200k_base` vocabulary already cached locally.
+The recorded run used tiktoken 0.12.0. No model or remote service runs.
+
+```sh
+python3 -B -m unittest rattle.tests.test_edit_tokens rattle.tests.test_paired_refresh rattle.tests.test_service_io
+python3 -I -B rattle/edit_tokens.py --recount rattle/local-edit-tokens.json
+python3 -I -B rattle/edit_tokens.py --compiler "$SPX"
+python3 -I -B rattle/paired_refresh.py --baseline "$OLD_SPX" --candidate "$SPX"
+```
+
+The offline unit tests use a byte counter to exercise corruption handling
+without a vocabulary dependency. The separate `--recount` command computes
+real token counts from all archived frames. Its columns are event, full
+request tokens, edit request tokens and reply tokens. The live commands
+print fresh JSON and leave the checked-in records untouched.
+
 ## Paired compiler refresh (#1125)
 
 Run `python3 -I paired_refresh.py --baseline "$OLD_SPX" --candidate "$SPX"`

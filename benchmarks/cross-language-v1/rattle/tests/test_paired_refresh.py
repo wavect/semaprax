@@ -19,7 +19,9 @@ class PairedRefreshTests(unittest.TestCase):
             for arm in ("baseline", "candidate"):
                 times = sorted(row[arm] for row in case["rows"])
                 stats = case["summary"][arm]
-                self.assertEqual((stats["n"], stats["p50_us"], stats["p95_us"]), (30, times[14], times[28]))
+                self.assertEqual(
+                    (stats["n"], stats["p50_us"], stats["p95_us"]), (30, times[14], times[28])
+                )
 
     def test_incomplete_or_relabelled_trials(self):
         for mutate in (
@@ -42,3 +44,31 @@ class PairedRefreshTests(unittest.TestCase):
         candidate = SimpleNamespace(last_frame=b'{"id": 1}\n')
         with self.assertRaisesRegex(EvidenceError, "different_service_bytes"):
             matched(dict(baseline=baseline, candidate=candidate))
+
+    def test_scalar_run_replays_prior_inputs_and_token_controls(self):
+        root = Path(__file__).resolve().parents[1]
+        followup = load(root / "local-paired-scalar-refresh.json")[0]
+        tokens = load(root / "local-edit-tokens.json")[0]
+        verify(followup)
+        self.assertEqual(
+            self.data["compiler_sha256"]["candidate"], followup["compiler_sha256"]["baseline"]
+        )
+        self.assertEqual(tokens["compiler_sha256"], followup["compiler_sha256"]["candidate"])
+        for old, new, cost in zip(self.data["cases"], followup["cases"], tokens["cases"], strict=True):
+            self.assertEqual(new["callers"], cost["callers"])
+            self.assertEqual(old["open_reply"], new["open_reply"])
+            self.assertEqual(new["open_reply"], cost["opening_sha256"])
+            for index, key in enumerate(("refused", "warmup")):
+                self.assertEqual(new[key]["reply"], cost["events"][index]["response"]["sha256"])
+            previous = [old["refused"], old["warmup"], *old["rows"]]
+            current = [new["refused"], new["warmup"], *new["rows"]]
+            for a, b in zip(previous, current, strict=True):
+                for key in ("source", "workspace", "reply"):
+                    self.assertEqual(a[key], b[key])
+            for arm in ("baseline", "candidate"):
+                times = sorted(row[arm] for row in new["rows"])
+                stats = new["summary"][arm]
+                self.assertEqual(
+                    (stats["n"], stats["p50_us"], stats["p95_us"]), (30, times[14], times[28])
+                )
+                self.assertEqual(stats["goal_100ms_met"], f"{sum(x <= 100_000 for x in times)}/30")

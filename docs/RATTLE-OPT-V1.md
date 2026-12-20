@@ -83,6 +83,10 @@ The [nineteenth review](RATTLE-NINETEENTH-REVIEW.md) covers #1122 through #1125.
 It profiles a 100-caller edit, shares the checked entry during Web root
 selection and compares complete responses from two local compilers.
 
+The [twentieth review](RATTLE-TWENTIETH-REVIEW.md) covers #1126 through #1130.
+It adds revision-bound UTF-8 edits to JSON-RPC and MCP, measures both
+directions of the exchange and checks redundant scalar validation.
+
 ## What to take from Rattle
 
 - [Proof derivation](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/proving/derivation/README.md)

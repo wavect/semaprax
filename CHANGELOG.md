@@ -1,3 +1,9 @@
+## Retained source edits (2026-12-20)
+
+- Add `workspace/refresh-edits` and `workspace__refresh_edits` for revision-bound UTF-8 changes to existing Project sources. Preserve complete refresh receipts.
+- Reuse scalar entry validation when the checked program and selected agent inventory both have no agents.
+- [Measure request tokens, complete exchanges and full-refresh latency](docs/RATTLE-TWENTIETH-REVIEW.md) on one and 100 callers.
+
 ## Project refresh (2026-12-20)
 
 - Reuse the freshly linked entry for Web root selection and move selected bodies out of the inventory.

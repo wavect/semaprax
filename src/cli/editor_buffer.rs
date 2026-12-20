@@ -8,6 +8,7 @@ const MAX_REPORT: usize = 16 * 1024 * 1024;
 mod compact_source;
 mod explain;
 mod explain_context;
+mod outline;
 mod suggest;
 mod triage;
 
@@ -20,7 +21,9 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     let tail = &args[1..];
     let mut budget = MAX_REPORT;
     let offset = match (operation.as_str(), tail) {
-        ("query" | "format-edits" | "check" | "symbols", []) | ("rename", [_, _]) => None,
+        ("query" | "format-edits" | "check" | "symbols" | "outline", []) | ("rename", [_, _]) => {
+            None
+        }
         (
             "triage"
             | "suggest"
@@ -61,7 +64,8 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     };
     let limit = if matches!(
         operation.as_str(),
-        "suggest"
+        "outline"
+            | "suggest"
             | "preview"
             | "compact-source"
             | "compact-source-reversible"
@@ -111,6 +115,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
                 1u8
             })?,
         "explain" => check_projection(source, Some((offset.ok_or(2u8)?, budget, &source_sha256)))?,
+        "outline" => outline::project(source).ok_or_else(unsupported)?,
         "symbols" | "at" => {
             semaprax::editor_sites::symbols(source, offset).ok_or_else(unsupported)?
         }

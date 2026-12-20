@@ -50,3 +50,49 @@ source hash, translate ranges to UTF-16 and discard stale responses. Rename
 compares its edits to the complete index and reconstructs the candidate hash
 before returning a workspace edit. Revalidate the snapshot before applying
 any preview. A preview has no authority over a later revision.
+
+## Checked declaration outline
+
+`semaprax editor-buffer outline` takes no arguments and reads one standalone
+UTF-8 source buffer from stdin. It parses and resolves the module before
+emitting the usual source-digest-bound `semaprax.editor-buffer.v1` envelope,
+with `operation` equal to `outline`. Its projection has exactly this shape:
+
+```json
+{"schema":"semaprax.outline.v1","declarations":[
+  {"id":"app.main","name":"main","kind":"function",
+   "start":0,"end":10,"name_start":3,"name_end":7,"children":[]}
+]}
+```
+
+The numbers above illustrate the fields only; real offsets always refer to the
+exact submitted bytes. `id` is the explicit stable identity. `start` and `end`
+are the AST declaration span, and `name_start` and `name_end` enclose its exact
+identifier token. Both are zero-based, half-open UTF-8 byte ranges. Declaration
+spans follow the parser's AST, so they do not necessarily include preceding
+`@id` attributes; a record's AST span ends at its closing brace and does not
+include subsequent invariant clauses. Each name span is contained in its
+node, each child span is contained in its parent, and siblings are sorted by
+source position without overlap.
+
+Top-level kinds are `function`, `record`, `variant`, `class`, `resource`,
+`interface`, and `protocol`. Records and classes contain `field` children;
+classes also contain `method` children. Variants contain `case` children,
+which can contain payload `field` children. Interfaces contain `import`
+children and protocols contain `requirement` children. Generic functions are
+included. Resource lifecycle declarations are not outline nodes, but any
+lifecycle identity must be explicit, bounded and unique along with node IDs.
+The outline is a declaration view; it does not provide call sites or rename
+edits, and it does not extend the narrower `symbols`/`at`/`rename` profile.
+
+The input limit is 262,144 bytes, the output limit is 16 MiB including the
+final LF, and at most 4,096 outline nodes are admitted. IDs are nonempty and
+at most 256 bytes; names are nonempty and at most 128 bytes. Every outlined
+declaration needs an explicit, unique ID and an exact identifier-token span.
+Selected Rust imports require an authenticated index and are refused here.
+Module uses, agents, protocol implementations and session protocols are outside
+this profile. Invalid UTF-8, parse or HIR failures, absent or duplicate IDs,
+unsupported constructs, invalid or overlapping spans, and exceeded limits
+exit 1 without a successful projection. Invalid operation arguments exit 2.
+The operation does not read or write a source file or acquire workspace
+authority.

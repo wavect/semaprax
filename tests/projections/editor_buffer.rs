@@ -975,3 +975,93 @@ fn editor_buffer_explain_local_ambiguity_and_source_drift() {
         .unwrap();
     assert_eq!(b - a, "// new line\n".len() as u64);
 }
+
+#[test]
+fn editor_buffer_outline_mixed_declarations_are_ordered_and_bound() {
+    let source = r#"module outline;
+// 😀 names and spans are UTF-8 bytes
+@id("outline.record") record Point { @id("outline.x") x: i64, }
+@id("outline.choice") variant Choice { @id("outline.some") Some { @id("outline.value") value: i64, }, @id("outline.none") None, }
+@id("outline.class") class Boxed { @id("outline.field") value: i64, @id("outline.get") fn get(self: Boxed) -> i64 { self.value } }
+@id("outline.resource") resource Token { @id("outline.drop") drop trivial; }
+@id("outline.protocol") protocol Readable { @id("outline.read") fn read(self: Self) -> i64; }
+@id("outline.generic") fn identity<T>(value: T) -> T { value }
+@id("main") fn main() -> i64 { 0 }
+"#;
+    let out = invoke("outline", source.as_bytes());
+    assert!(out.status.success(), "{out:?}");
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(doc["source_sha256"], site_digest(source));
+    assert_eq!(doc["projection"]["schema"], "semaprax.outline.v1");
+    let rows = doc["projection"]["declarations"].as_array().unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|r| r["kind"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["record", "variant", "class", "resource", "protocol", "function", "function"]
+    );
+    fn validate(rows: &[Value], source: &str, parent: (usize, usize)) {
+        let mut last = parent.0;
+        for row in rows {
+            let start = row["start"].as_u64().unwrap() as usize;
+            let end = row["end"].as_u64().unwrap() as usize;
+            let ns = row["name_start"].as_u64().unwrap() as usize;
+            let ne = row["name_end"].as_u64().unwrap() as usize;
+            assert!(last <= start && start <= ns && ns < ne && ne <= end && end <= parent.1);
+            assert_eq!(&source[ns..ne], row["name"].as_str().unwrap());
+            validate(row["children"].as_array().unwrap(), source, (start, end));
+            last = end;
+        }
+    }
+    validate(rows, source, (0, source.len()));
+    assert_eq!(rows[1]["children"][0]["children"][0]["kind"], "field");
+    assert_eq!(rows[2]["children"][1]["kind"], "method");
+    assert_eq!(rows[4]["children"][0]["kind"], "requirement");
+    assert_eq!(invoke("outline", source.as_bytes()).stdout, out.stdout);
+}
+
+#[test]
+fn editor_buffer_outline_refuses_unsupported_and_invalid_inputs() {
+    for source in [
+        r#"module bad; @id("api") interface Host permits {} {
+            @id("api.call") import rust selected fn call from "fixture::call"
+                effects {} failure status "api.bridge";
+        } @id("main") fn main() -> i64 { 0 }"#,
+        "module bad; fn main() -> i64 { 0 }",
+        "module bad; @id(\"same\") fn a() -> i64 { 0 } @id(\"same\") fn main() -> i64 { 0 }",
+        "module bad; @id(\"main\") fn main() -> i64 { true }",
+        "module bad; @id(\"point\") record Point { x: i64, } @id(\"main\") fn main() -> i64 { 0 }",
+        "module ;",
+    ] {
+        let out = invoke("outline", source.as_bytes());
+        assert_eq!(out.status.code(), Some(1), "{source} {out:?}");
+        assert!(out.stdout.is_empty());
+    }
+    assert_eq!(
+        invoke_args(&["outline", "extra"], b"").status.code(),
+        Some(2)
+    );
+    assert_eq!(
+        invoke("outline", &vec![b' '; 262145]).status.code(),
+        Some(1)
+    );
+    assert_eq!(invoke("outline", b"\xff").status.code(), Some(1));
+}
+
+#[test]
+fn editor_buffer_outline_interface_import_has_checked_child() {
+    let source = r#"module outline;
+@id("token.type") resource Token { @id("token.drop") drop import "host.dispose"; }
+@id("host.interface") interface Host permits {} {
+    @id("host.dispose") import fn dispose(token: own Token) -> unit effects {} failure infallible consumes token always;
+}
+@id("main") fn main() -> i64 { 0 }
+"#;
+    let out = invoke("outline", source.as_bytes());
+    assert!(out.status.success(), "{out:?}");
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let rows = doc["projection"]["declarations"].as_array().unwrap();
+    let interface = rows.iter().find(|row| row["kind"] == "interface").unwrap();
+    assert_eq!(interface["children"][0]["id"], "host.dispose");
+    assert_eq!(interface["children"][0]["kind"], "import");
+}

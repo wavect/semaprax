@@ -299,11 +299,18 @@ warm hit; direct transaction-artifact parity; transaction staleness after
 refresh; bounded history paging, digest replay, stale/failure atomicity and old
 snapshot immutability; and unchanged fixture bytes across every service operation.
 
-The authored cases do not yet independently recompute the two receipt digests,
+The original core cases do not independently recompute the two receipt digests,
 inject a cache loaded by the persistent store, exercise manifest/inventory or
 reverse-import invalidation, compare legacy Image or candidate bytes, or expose
 the core through any transport. Those remain part of the larger service gate,
 not evidence claimed by this badge.
+
+Separate local [receipt checks](../benchmarks/cross-language-v1/rattle/receipt_identity.py)
+recompute both ordinary digest forms from the service's complete JSON
+results. They bind the opening and refresh identities to the observed
+values and validate the claimed base and generation reuse. This checks
+encoding and consistency for the recorded workloads. It does not derive
+the truth of the compiler's work counters or prove the origin of a capture.
 
 The following focused command passed locally with six tests and no failures;
 the completion matrix remains Partial because transport and broader semantic

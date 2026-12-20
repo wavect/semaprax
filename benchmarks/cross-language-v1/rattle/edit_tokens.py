@@ -15,6 +15,7 @@ sys.path.insert(0, str(SUITE))
 from repair_context.common import PINNED_TOKENIZERS, TokenCounter  # noqa: E402
 from rattle.common import is_hex64, parse, require  # noqa: E402
 from rattle.edit_matrix import change, fixture  # noqa: E402
+from rattle.receipt_identity import verify_receipt  # noqa: E402
 from rattle.refresh import compiler_hash, session  # noqa: E402
 from rattle.service_io import DIGEST, Ticket, decode  # noqa: E402
 
@@ -167,6 +168,7 @@ def recount(result, counter):
                     "result" in reply and reply["result"]["payload"]["generation_reused"] is False,
                     "archive_success",
                 )
+                verify_receipt(reply["result"], base=base)
                 successor = reply["result"]["workspace_revision"]
                 require(successor != revision, "archive_no_transition")
                 revision, current = successor, target

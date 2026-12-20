@@ -1,9 +1,6 @@
 name: OPT independent byte validation
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/rattle-opt]
-    paths: [.github/workflows/opt-independent.yml]
 permissions:
   contents: read
 jobs:

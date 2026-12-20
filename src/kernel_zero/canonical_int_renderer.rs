@@ -22,6 +22,10 @@ static RENDERER: renderer::ScalarRenderer<i64> =
         Ok(Value::Int(value))
     });
 
+pub(super) fn component() -> &'static renderer::Component {
+    RENDERER.component()
+}
+
 pub(crate) fn render(value: i64) -> Result<String, RendererRefusal> {
     RENDERER.render(value)
 }

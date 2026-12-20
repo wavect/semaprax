@@ -120,6 +120,26 @@ impl Component {
     }
 }
 
+/// The owned handoff binds the same five immutable programs as the token
+/// renderers. Only an exact source AND entry match can reuse their independently
+/// replayed translation. Never select by ordinal, name or digest alone.
+pub(super) fn replayed_core(
+    source: &str,
+    entry: &str,
+) -> Result<&'static ReplayedTranslation, RendererRefusal> {
+    [
+        super::canonical_char_renderer::component(),
+        super::canonical_bool_renderer::component(),
+        super::canonical_int_renderer::component(),
+        super::canonical_operator_renderer::component(),
+        super::canonical_string_renderer::component(),
+    ]
+    .into_iter()
+    .find(|c| c.source == source && c.entry == entry)
+    .ok_or(RendererRefusal::MissingEntry)?
+    .cached()
+}
+
 pub(super) struct ScalarRenderer<T> {
     component: Component,
     input: fn(T) -> Result<Value, RendererRefusal>,
@@ -137,6 +157,10 @@ impl<T> ScalarRenderer<T> {
             input,
             bounds,
         }
+    }
+
+    pub(super) fn component(&self) -> &Component {
+        &self.component
     }
 
     pub(super) fn render(&self, value: T) -> Result<String, RendererRefusal> {
@@ -227,6 +251,16 @@ impl Shadow {
 mod tests {
     use super::*;
     use crate::kernel_zero::canonical_bool_renderer::SOURCE;
+
+    #[test]
+    fn handoff_reuses_only_exact_replayed_components() {
+        for (source, entry) in crate::kernel_zero::rung_two_bootstrap::renderer_core_definitions() {
+            let first = replayed_core(source, entry).unwrap();
+            assert!(std::ptr::eq(first, replayed_core(source, entry).unwrap()));
+            assert!(replayed_core(&format!("{source} "), entry).is_err());
+            assert!(replayed_core(source, "format.wrong-entry").is_err());
+        }
+    }
 
     #[test]
     fn cached_components_keep_failures_local_and_validate_before_source_replay() {

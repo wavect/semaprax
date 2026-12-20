@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 
 use super::{ENTRY, MAX_BYTES, SOURCE};
 use crate::kernel_zero::{
-    reify::ReplayedTranslation,
+    renderer::replayed_core,
     rung_two_bootstrap::{canonical_term_bytes, renderer_core_definitions},
 };
 
@@ -32,7 +32,7 @@ impl Binding {
         let core_terms = cores
             .iter()
             .map(|(source, entry)| {
-                let binding = ReplayedTranslation::derive(source, entry).map_err(|_| ())?;
+                let binding = replayed_core(source, entry).map_err(|_| ())?;
                 canonical_term_bytes(binding.program(source).map_err(|_| ())?)
             })
             .collect::<Result<Vec<_>, ()>>()?;

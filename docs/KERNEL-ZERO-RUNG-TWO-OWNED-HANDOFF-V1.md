@@ -32,6 +32,17 @@ The accepted-revision ledger now records the 2 October rung-1 retention
 decision and completed exact focused receipts. This historical source-fact
 record grants no rung promotion or authority transfer.
 
+### Reuse of immutable core translations
+
+The handoff looks up the five entries from the bootstrap inventory by exact
+source bytes and entry name in `renderer::replayed_core`. An unknown pair
+refuses. Each renderer caches the result of its independent derivation and
+second full replay. Both the scalar candidate and the handoff's canonical
+term encoder use that result. The handoff still derives the wrapper, binds
+the ordered terms and targets, and authenticates before ownership transfer.
+A cache hit conveys no authority. The outer Rust byte comparison remains
+mandatory. This change carries no new hosted or proof status.
+
 ## Synchronous admission and settlement
 
 `interpreter::retained_call::owned_handoff` owns a crate-private sealed product

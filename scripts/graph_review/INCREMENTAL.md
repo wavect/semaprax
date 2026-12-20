@@ -105,3 +105,48 @@ The nested body operation uses the session's checked identity. Independent
 proofs and explicit receipt replay retain their own cold checks. Pending cache
 transactions copy their LRU containers and counters while sharing immutable
 serialized rows. Failed requests discard those pending changes.
+
+## Batch previews
+
+An in-process caller can submit several independent alternatives together.
+Use a body session with incremental checks enabled and a proved baseline.
+Each packet must be relative to that original baseline. The batch has no
+intermediate response. Use ordinary previews for a sequence in which the next
+edit depends on the previous answer.
+
+```python
+alternatives = [old, candidate_a, candidate_b, candidate_a]
+edits = [(edit_packet.pack(old, source), version)
+         for version, source in enumerate(alternatives, session.version + 1)]
+results = session.preview_batch(edits, compact=True, max_bytes=16384)
+for (_, version), (code, wire) in zip(edits, results, strict=True):
+    print(version, code, len(wire))
+```
+
+Supply a list or tuple of 1–16 pairs. Versions strictly increase across all
+batch and ordinary calls. A batch that fits the count limits consumes one
+request per item even if it later fails. The combined packet bytes and the
+combined restored source bytes have separate 8 MiB limits. Each packet and
+restored source also obeys its ordinary limit. The `max_bytes` budget applies
+to the **sum** of returned report lengths, counting repeated answers, and
+defaults to 4 MiB. Full reports must each fit 4 MiB even in compact mode.
+
+One batch is one local request. It checks baseline, compiler and analysis
+tools at both ends. The trusted toolchain and filesystem must remain stable
+throughout the batch, since a change restored between checks can escape
+detection. An alternative byte-identical to the saved source can reuse the
+retained proved graph and proof. Each other new candidate runs its own
+compiler graph check and verifies the compiler digest before execution.
+The session rechecks staged candidate bytes before releasing any results.
+Only exact repeats of a clear candidate can reuse its encoded answer in this
+batch. Review and refutation decisions run again, including required witness
+replays. No whole candidate reply survives for reuse in a later request.
+
+The session publishes the last version and staged function and contract
+cache state only after the entire batch succeeds. Invalid packets, a late
+compiler failure, drift or a combined response overflow yield no results or
+cache changes. A well-formed response requesting review or showing a
+refutation counts as a successful computation. Receipt verification remains
+a separate ordinary `preview(..., prior=full)` call that recomputes both
+sides. Run `"$PYTHON" -B -m unittest test_preview_batch` in the focused test
+environment above.

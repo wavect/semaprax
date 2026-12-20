@@ -19,6 +19,8 @@ import review
 from regression import require
 
 MAX_REQUESTS = 128
+MAX_BATCH = 16
+BATCH_INPUT_LIMIT = 8 << 20
 WIRE_LIMIT = edit_packet.LIMIT + review.MAX_REPORT + 1024
 
 
@@ -103,6 +105,99 @@ class Session:
             and self._session_tools() == self.session_tools,
             "input or tool drift",
         )
+
+    def preview_batch(self, edits, *, compact=False, max_bytes=review.MAX_REPORT):
+        """Check independent alternatives as one transaction, without receipt replay."""
+        require(
+            self.profile == "body"
+            and self._cache is not None
+            and self._cached is not None,
+            "batch needs a proved incremental body baseline",
+        )
+        require(
+            type(edits) in (list, tuple) and 0 < len(edits) <= MAX_BATCH,
+            "batch size limit",
+        )
+        require(self.requests + len(edits) <= self.limit, "session exhausted")
+        self.requests += len(edits)
+        require(type(compact) is bool, "invalid request")
+        require(
+            type(max_bytes) is int and 0 < max_bytes <= review.MAX_REPORT,
+            "invalid byte budget",
+        )
+
+        version = self.version
+        candidates = []
+        packet_size = source_size = 0
+        for row in edits:
+            require(type(row) in (tuple, list) and len(row) == 2, "invalid batch item")
+            packet, next_version = row
+            require(type(packet) is bytes, "invalid request")
+            require(
+                type(next_version) is int and version < next_version <= (1 << 53) - 1,
+                "stale version",
+            )
+            packet_size += len(packet)
+            require(packet_size <= BATCH_INPUT_LIMIT, "batch packet budget")
+            candidate = edit_packet.restore(self.source, packet)
+            source_size += len(candidate)
+            require(source_size <= BATCH_INPUT_LIMIT, "batch source budget")
+            candidates.append(candidate)
+            version = next_version
+
+        # No partial replies. Share tool checks and transactional cache state
+        # only within this single request. A new graph still pins its compiler.
+        self._check()
+        pending = self._cache.clone()
+        saved = tempfile.tempdir
+        try:
+            tempfile.tempdir = str(self.scratch)
+            with tempfile.TemporaryDirectory(dir=self.scratch) as root:
+                replies = self._batch_rows(
+                    Path(root), candidates, pending, compact, max_bytes
+                )
+        finally:
+            tempfile.tempdir = saved
+        self._check()
+        self._cache = pending
+        self.version = version
+        return replies
+
+    def _batch_rows(self, root, candidates, pending, compact, remaining):
+        replies = []
+        clear = {}
+        staged = []
+        for index, candidate in enumerate(candidates):
+            if candidate in clear:
+                reply = clear[candidate]
+            else:
+                if candidate == self.source:
+                    edit = self._cached
+                else:
+                    path = root / f"candidate-{index}.spx"
+                    path.write_bytes(candidate)
+                    staged.append((path, candidate))
+                    edit = self._snapshot(path, candidate, pending)
+                report = preview.compare(
+                    self.profile,
+                    self.ids,
+                    self._cached,
+                    edit,
+                    contracts=pending.contracts,
+                )
+                wire = preview.render(report, compact, remaining, None)
+                reply = preview.EXIT[report["status"]], wire
+                if report["status"] == "clear":
+                    clear[candidate] = reply
+                del report, edit
+            remaining -= len(reply[1])
+            require(remaining >= 0, "response limit")
+            replies.append(reply)
+        for path, candidate in staged:
+            require(
+                review.read(path, review.MAX_SOURCE) == candidate, "candidate drift"
+            )
+        return replies
 
     def preview(
         self, packet, version, compact=False, max_bytes=review.MAX_REPORT, prior=None

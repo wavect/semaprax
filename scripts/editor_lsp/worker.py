@@ -103,6 +103,7 @@ class Worker:
         launch.validate(self._compiler, self._scratch)
         self.proc = None
         self.closed = False
+        self.direct_only = False
         self.items = self.frames = self.sent = self.received = self.status = 0
 
     # Import the host path API only for one-shot projection clients.
@@ -183,24 +184,38 @@ class Worker:
     def modules(self, sources):
         return self._request(sources, inventory="modules")
 
+    def review(self, sources):
+        if self.direct_only:
+            # The direct inventory refuses every function value and invoke.
+            # Both extra lanes are therefore empty by construction. Select
+            # this profile before reading input, never on a failed review.
+            from modules import Projection
+
+            direct = self.modules(sources)
+            if direct is None:
+                return None, []
+            return Projection(dict(direct, references=[], indirect=[]), sources), []
+        return self._request(sources, inventory="moduleReview")
+
     def _request(self, source, *, inventory, declarations=None):
         import json
 
         if self.closed:
             raise ValueError("worker closed")
         try:
-            sources = source if inventory == "modules" else [source]
+            grouped = inventory in ("modules", "moduleReview")
+            sources = source if grouped else [source]
             if (
                 type(sources) is not list
-                or not (2 if inventory == "modules" else 1) <= len(sources) <= 16
+                or not (2 if grouped else 1) <= len(sources) <= 16
                 or any(type(s) is not bytes for s in sources)
                 or sum(map(len, sources)) > SOURCE_LIMIT
             ):
                 raise ValueError("invalid source")
             texts = [s.decode("utf-8") for s in sources]
             payload = texts
-            if inventory == "modules":
-                payload = {"modules": texts}
+            if grouped:
+                payload = {inventory: texts}
             elif inventory == "outline":
                 payload = texts[0]
             elif inventory == "symbols":
@@ -209,8 +224,8 @@ class Worker:
                 payload, ensure_ascii=False, separators=(",", ":")
             ).encode("utf-8")
             if len(request) > FRAME_LIMIT:
-                if inventory == "modules":
-                    return None
+                if grouped:
+                    return (None, []) if inventory == "moduleReview" else None
                 raise ValueError("request limit")
             wire = request + b"\n"
             if self.proc is not None and (
@@ -227,7 +242,11 @@ class Worker:
                 from wire import decode
 
                 receipt = decode(reply[:-1])
-                if inventory == "modules":
+                if inventory == "moduleReview":
+                    from modules import validate_review
+
+                    rows = validate_review(sources, request, receipt)
+                elif inventory == "modules":
                     from modules import validate
 
                     rows = validate(sources, request, receipt)

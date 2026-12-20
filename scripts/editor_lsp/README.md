@@ -130,12 +130,18 @@ Clients that control document identifiers can use short keys like `mem:p` and
 `mem:c` to reduce repeated paths in requests and locations. Keep the keys
 stable across the session. Workspace symbol search returns at most 256 results
 with group members first in configured order.
-The combined UTF-8 source limit is 256 KiB. The checked group profile supports
-explicit function imports and direct calls, including the local import alias.
-Group navigation, call hierarchy, highlights, document symbols and workspace
-symbol search use the current validated group snapshot. Other group commands
-that the profile does not support return `null` or `[]` according to the
-method. Standalone checks remain available on unrelated buffers.
+The combined UTF-8 source limit is 256 KiB. The default `direct` profile
+uses the existing `modules` compiler request. To include function values
+and compiler diagnostics, set `semapraxModuleProfile` to `"review"` next
+to `semapraxModules` in `initializationOptions`. This requires a compiler
+supporting `moduleReview`. The selected profile stays fixed for the session. An indirect call is admitted when an
+immutable local is initialized directly from a checked function reference. All
+other indirect or closure shapes fail closed. Local alias spelling is retained.
+Group navigation, call hierarchy, highlights, document and workspace symbols,
+semantic tokens, selection and folding ranges, and checked rename use the
+current validated group snapshot. Unsupported group commands return `null` or
+`[]` according to the method. Standalone checks remain available on unrelated
+buffers.
 
 The group is pending until every configured buffer is open and unblocked.
 Opening the provider first publishes a severity 3 `modules-incomplete`
@@ -146,10 +152,51 @@ one publication for each changed version or diagnostics change. A semantic
 refusal publishes severity 1 `modules-unavailable` for all open group members;
 a blocked or incomplete group publishes severity 3 `modules-incomplete`.
 Closing a member publishes its clear first, then updates the remaining group
-members. Group diagnostics describe adapter state. They omit the underlying
-compiler error details. A new accepted group invalidates prior group-bound
-hierarchy items. Unsupported, missing or blocked snapshots provide no group
+members. On refusal, source-mapped compiler errors are published on their
+identified buffer where available, alongside the group-state diagnostic.
+Unlocated group errors can inform the group-state message; locations are never
+guessed. The review receipt carries at most 16 bounded diagnostics. A new
+accepted group invalidates prior group-bound hierarchy items. Unsupported, missing or blocked snapshots provide no group
 navigation result.
+
+Group semantic tokens mark declaration names, import aliases, direct calls,
+function references and admitted indirect-call variables. A range includes
+only complete tokens. Full and delta result IDs bind the group snapshot and
+encoding; a changed peer or unavailable baseline falls back to a full result.
+Function folds cover multiline AST spans, bounded by the negotiated fold limit
+(up to 4,096). Selection ranges accept at most 256 positions and return the
+function name and enclosing function where applicable, or a caret elsewhere.
+
+With versioned workspace edits enabled, prepare rename and rename can select a
+function declaration, its import alias, a direct call or a function reference.
+Renaming the provider changes its declaration and uses with the same spelling,
+including identically named imports. Custom aliases and their uses stay intact.
+Selecting a custom alias changes that alias and its uses only. An indirect
+call through a local variable is never renamed as a function name. `main`,
+unchanged names, invalid identifiers and collisions are refused. The adapter
+rechecks the complete candidate group and compares the shifted inventory
+before returning all edits for touched buffers as versioned `documentChanges`.
+The client must discard these edits if any group member changes.
+
+To request a provider rename over stdin, run
+
+```sh
+python3 -I -B scripts/editor_lsp/module_rename.py --compiler "$SPX" \
+  --scratch "$SSD_TMP" --direct-only --id lib.score --name estimate --max-bytes 4096 < modules.json
+```
+
+The JSON input is `{"modules":["source one","source two"]}`. The CLI targets
+the provider identity and returns one LF-terminated array:
+`["semaprax.module-rename.v1",source_sha256s,candidate_sha256s,id,replacement,edits]`.
+Each digest is the full `sha256:`-prefixed lowercase hexadecimal digest in
+module order; edit rows are `[doc,start,end,replacement]`, sorted by document
+and original UTF-8 byte offset. The complete candidate is checked before any
+output. `--max-bytes` includes LF and is capped at 4 MiB; refusal returns no
+partial result. The CLI neither opens source paths nor writes or applies edits.
+
+Omit `--direct-only` to request the review profile. Add `--packed` to
+select [group digests and absolute offsets](../../docs/EDITOR-CALL-SITES-V1.md#packed-rename-plans).
+Recheck both group digests before applying a plan.
 
 For an agent, the [compact module context CLI](../../docs/EDITOR-CALL-SITES-V1.md#explicit-module-group-inventory)
 accepts the source texts as a JSON `modules` array and returns a request- and

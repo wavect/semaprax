@@ -125,7 +125,10 @@ class Server:
         if type(options) is dict and "semapraxModules" in options:
             from group import Group
 
-            self.group = Group(options["semapraxModules"], uri_of)
+            profile = options.get("semapraxModuleProfile", "direct")
+            require(profile in ("direct", "review"))
+            self.group = Group(options["semapraxModules"], uri_of, self.encoding)
+            self.worker.direct_only = profile == "direct"
         self.phase = "starting"
         return dict(
             capabilities=dict(
@@ -210,7 +213,9 @@ class Server:
         require(len(candidate) <= MAX_SOURCE)
         if member:
             self.epoch += 1
-            self.docs[uri] = Document(candidate, version, None, self.epoch)
+            self.docs[uri] = Document(
+                candidate, version, None, self.epoch, previous_tokens
+            )
             return self.group.refresh(self.docs, self.worker)
         rows = self.worker.check(candidate)
         publication = publish(uri, version, candidate, rows, self.encoding)
@@ -304,7 +309,14 @@ class Server:
                     return reply(ident, [] if method in LIST_METHODS else None)
                 if self.group and uri in self.group.members:
                     result = self.group.answer(
-                        self.docs, self.encoding, uri, method, params, self.hierarchical
+                        self.docs,
+                        self.encoding,
+                        uri,
+                        method,
+                        params,
+                        self.hierarchical,
+                        worker=self.worker,
+                        fold_limit=self.fold_limit,
                     )
                     if result is None and method in LIST_METHODS:
                         result = []

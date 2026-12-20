@@ -186,6 +186,164 @@ def validate(sources: list[bytes], request: bytes, envelope: dict):
         raise ValueError("invalid module projection") from exc
 
 
+def validate_review(sources: list[bytes], request: bytes, envelope: dict):
+    """Validate the review receipt and retain its exact group binding."""
+    try:
+        if (
+            type(sources) is not list
+            or not 2 <= len(sources) <= 16
+            or any(type(s) is not bytes for s in sources)
+            or sum(map(len, sources)) > MAX_SOURCE
+            or type(request) is not bytes
+            or decode(request) != {"moduleReview": [s.decode("utf-8") for s in sources]}
+            or type(envelope) is not dict
+            or set(envelope) != {"schema", "request", "projection", "diagnostics"}
+            or envelope["schema"] != "semaprax.editor-module-review.v1"
+            or envelope["request"] != digest(request)
+        ):
+            raise ValueError("invalid review envelope")
+        diagnostics = envelope["diagnostics"]
+        if type(diagnostics) is not list or len(diagnostics) > 16:
+            raise ValueError("invalid diagnostics")
+        indexes = [Index(s, "utf-8") for s in sources]
+        for row in diagnostics:
+            if (
+                type(row) is not dict
+                or set(row) != {"doc", "code", "message", "start", "end"}
+                or type(row["code"]) is not str
+                or not re.fullmatch(r"SPX-[A-Za-z0-9-]{1,120}", row["code"])
+                or type(row["message"]) is not str
+                or len(row["message"].encode("utf-8")) > 512
+            ):
+                raise ValueError("invalid diagnostic")
+            d, a, b = row["doc"], row["start"], row["end"]
+            if d is not None and (not _int(d) or not 0 <= d < len(sources)):
+                raise ValueError("invalid diagnostic document")
+            if a is None or b is None:
+                if a is not None or b is not None:
+                    raise ValueError("invalid diagnostic location")
+            else:
+                if (
+                    d is None
+                    or not _int(a)
+                    or not _int(b)
+                    or not 0 <= a <= b <= len(sources[d])
+                ):
+                    raise ValueError("invalid diagnostic location")
+                indexes[d].range(a, b)
+        report = envelope["projection"]
+        if report is None:
+            return None, diagnostics
+        if (
+            diagnostics
+            or type(report) is not dict
+            or set(report)
+            != {"functions", "calls", "imports", "references", "indirect"}
+        ):
+            raise ValueError("invalid review projection")
+        legacy = {key: report[key] for key in ("functions", "calls", "imports")}
+        legacy_request = compact({"modules": [s.decode("utf-8") for s in sources]})
+        validate(
+            sources,
+            legacy_request,
+            {
+                "schema": "semaprax.editor-modules.v1",
+                "request": digest(legacy_request),
+                "projection": legacy,
+            },
+        )
+        funcs = {f["id"]: f for f in report["functions"]}
+        aliases = {(r["doc"], r["target"]): r["name"] for r in report["imports"]}
+        spans = [
+            [
+                (f["name_start"], f["name_end"])
+                for f in report["functions"]
+                if f["doc"] == d
+            ]
+            + [
+                (r["start"], r["end"])
+                for key in ("imports", "calls")
+                for r in report[key]
+                if r["doc"] == d
+            ]
+            for d in range(len(sources))
+        ]
+        references = set()
+        for key in ("references", "indirect"):
+            rows = report[key]
+            if type(rows) is not list or len(rows) > 32768:
+                raise ValueError("invalid value site count")
+            previous = (-1, -1)
+            for row in rows:
+                if type(row) is not dict or set(row) != {
+                    "doc",
+                    "caller",
+                    "target",
+                    "name",
+                    "start",
+                    "end",
+                }:
+                    raise ValueError("invalid value site")
+                d, a, b = row["doc"], row["start"], row["end"]
+                caller, target, name = row["caller"], row["target"], row["name"]
+                if (
+                    not _int(d)
+                    or not 0 <= d < len(sources)
+                    or not _int(a)
+                    or not _int(b)
+                    or not 0 <= a < b <= len(sources[d])
+                    or (d, a) <= previous
+                    or type(caller) is not str
+                    or caller not in funcs
+                    or type(target) is not str
+                    or target not in funcs
+                    or funcs[caller]["doc"] != d
+                    or not funcs[caller]["start"] <= a < b <= funcs[caller]["end"]
+                    or type(name) is not str
+                    or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", name)
+                    or len(name.encode()) > 128
+                    or sources[d][a:b] != name.encode()
+                    or (
+                        a
+                        and (
+                            sources[d][a - 1 : a].isalnum()
+                            or sources[d][a - 1 : a] == b"_"
+                        )
+                    )
+                    or (
+                        b < len(sources[d])
+                        and (
+                            sources[d][b : b + 1].isalnum()
+                            or sources[d][b : b + 1] == b"_"
+                        )
+                    )
+                ):
+                    raise ValueError("invalid value span")
+                indexes[d].range(a, b)
+                if key == "references":
+                    expected = (
+                        funcs[target]["name"]
+                        if funcs[target]["doc"] == d
+                        else aliases.get((d, target))
+                    )
+                    if name != expected:
+                        raise ValueError("unbound function reference")
+                    references.add((d, caller, target))
+                elif (d, caller, target) not in references:
+                    raise ValueError("unbound indirect call")
+                spans[d].append((a, b))
+                previous = (d, a)
+        if sum(len(report[k]) for k in ("calls", "indirect", "references")) > 32768:
+            raise ValueError("combined call site limit")
+        for items in spans:
+            items.sort()
+            if any(items[i][1] > items[i + 1][0] for i in range(len(items) - 1)):
+                raise ValueError("overlapping sites")
+        return Projection(report, sources), diagnostics
+    except (KeyError, TypeError, UnicodeError, RecursionError, OverflowError) as exc:
+        raise ValueError("invalid module review") from exc
+
+
 def _same(a, b):
     if type(a) is not type(b):
         return False
@@ -255,16 +413,32 @@ def _answer(docs, projection, encoding, uri, method, params, hierarchical, empty
     ):
         return empty
     # Revalidate the inventory, including changes to the mutable projection.
-    wire = compact({"modules": [d.source.decode("utf-8") for d in values]})
-    report = validate(
-        [d.source for d in values],
-        wire,
-        {
-            "schema": "semaprax.editor-modules.v1",
-            "request": digest(wire),
-            "projection": dict(projection),
-        },
-    )
+    sources = [d.source for d in values]
+    if "references" in projection:
+        wire = compact({"moduleReview": [s.decode("utf-8") for s in sources]})
+        report, _ = validate_review(
+            sources,
+            wire,
+            {
+                "schema": "semaprax.editor-module-review.v1",
+                "request": digest(wire),
+                "projection": dict(projection),
+                "diagnostics": [],
+            },
+        )
+    else:
+        wire = compact({"modules": [s.decode("utf-8") for s in sources]})
+        report = validate(
+            sources,
+            wire,
+            {
+                "schema": "semaprax.editor-modules.v1",
+                "request": digest(wire),
+                "projection": dict(projection),
+            },
+        )
+    references = report.get("references", [])
+    indirect = report.get("indirect", [])
     indexes = [Index(d.source, encoding) for d in values]
     funcs = {f["id"]: f for f in report["functions"]}
     group = hashlib.sha256(
@@ -312,7 +486,9 @@ def _answer(docs, projection, encoding, uri, method, params, hierarchical, empty
         ):
             return empty
         groups = {}
-        for call in report["calls"]:
+        for call in sorted(
+            report["calls"] + indirect, key=lambda r: (r["doc"], r["start"])
+        ):
             if (call["target"] if incoming else call["caller"]) == ident:
                 other = call["caller"] if incoming else call["target"]
                 groups.setdefault(other, []).append(loc(call)["range"])
@@ -359,7 +535,7 @@ def _answer(docs, projection, encoding, uri, method, params, hierarchical, empty
         ident = next(
             (
                 r["target"]
-                for r in report["imports"] + report["calls"]
+                for r in report["imports"] + report["calls"] + references + indirect
                 if r["doc"] == d and r["start"] <= offset < r["end"]
             ),
             None,
@@ -388,7 +564,7 @@ def _answer(docs, projection, encoding, uri, method, params, hierarchical, empty
             return empty
         refs = [
             (r["doc"], r["start"], loc(r))
-            for r in report["calls"]
+            for r in report["calls"] + references + indirect
             if r["target"] == ident
         ]
         if context["includeDeclaration"]:
@@ -401,7 +577,7 @@ def _answer(docs, projection, encoding, uri, method, params, hierarchical, empty
     if method == "textDocument/documentHighlight":
         refs = [
             (r["start"], loc(r)["range"])
-            for r in report["calls"] + report["imports"]
+            for r in report["calls"] + report["imports"] + references + indirect
             if r["doc"] == d and r["target"] == ident
         ]
         if f["doc"] == d:

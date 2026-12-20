@@ -15,6 +15,12 @@ CONSUMER = b'module app;\nuse function @id("core.score") from core as compute;\n
 @unittest.skipUnless(os.environ.get("SPX"), "SPX compiler path not set")
 class GroupLiveTests(unittest.TestCase):
     def test_group_lifecycle_and_alias_navigation(self):
+        self.run_profile("direct")
+
+    def test_review_group_callbacks(self):
+        self.run_profile("review")
+
+    def run_profile(self, profile):
         compiler = Path(os.environ["SPX"]).resolve()
         with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as root:
             root = Path(root)
@@ -25,12 +31,14 @@ class GroupLiveTests(unittest.TestCase):
                 with self.subTest(encoding=encoding):
                     client = Client(compiler, scratch)
                     try:
-                        self.exercise(client, [p.as_uri() for p in paths], encoding)
+                        self.exercise(
+                            client, [p.as_uri() for p in paths], encoding, profile
+                        )
                     finally:
                         client.close()
             self.assertTrue(all(not path.exists() for path in paths))
 
-    def exercise(self, client, uris, encoding):
+    def exercise(self, client, uris, encoding, profile):
         provider, consumer = uris
         serial = 0
 
@@ -98,7 +106,10 @@ class GroupLiveTests(unittest.TestCase):
                     "general": {"positionEncodings": [encoding]},
                     "workspace": {"workspaceEdit": {"documentChanges": True}},
                 },
-                "initializationOptions": {"semapraxModules": uris},
+                "initializationOptions": {
+                    "semapraxModules": uris,
+                    "semapraxModuleProfile": profile,
+                },
             },
         )
         self.assertEqual(result["capabilities"]["positionEncoding"], encoding)
@@ -153,6 +164,9 @@ class GroupLiveTests(unittest.TestCase):
             [],
         )
 
+        document = {"textDocument": {"uri": consumer}}
+        first_tokens = request("textDocument/semanticTokens/full", document)
+        self.assertEqual(len(first_tokens["data"]), 6 * 5)
         changed = PROVIDER + b"// edited\n"
         change(provider, changed, 2)
         publication(provider, 2)
@@ -162,9 +176,29 @@ class GroupLiveTests(unittest.TestCase):
             len(request("callHierarchy/incomingCalls", {"item": current})), 1
         )
 
-        change(provider, b"module ?", 3)
-        publication(provider, 3, 1, "modules-unavailable")
-        publication(consumer, 1, 1, "modules-unavailable")
+        renewed = request(
+            "textDocument/semanticTokens/full/delta",
+            {**document, "previousResultId": first_tokens["resultId"]},
+        )
+        self.assertEqual(renewed["data"], first_tokens["data"])
+        self.assertNotEqual(renewed["resultId"], first_tokens["resultId"])
+        malformed = "// 🌱\nmodule ?".encode()
+        change(provider, malformed, 3)
+        failure = publication(provider, 3, 1, "modules-unavailable")
+        peer = publication(consumer, 1, 1, "modules-unavailable")
+        primary = [
+            d for d in failure["params"]["diagnostics"] if d["code"].startswith("SPX-")
+        ]
+        if profile == "review":
+            self.assertEqual(len(primary), 1)
+            self.assertEqual(
+                primary[0]["range"],
+                Index(malformed, encoding).range(len(malformed) - 1, len(malformed)),
+            )
+        else:
+            self.assertEqual(primary, [])
+        self.assertEqual(len(peer["params"]["diagnostics"]), 1)
+        self.assertIsNone(request("textDocument/semanticTokens/full", document))
         self.assertIsNone(request("textDocument/definition", alias_at))
         self.assertEqual(request("callHierarchy/incomingCalls", {"item": current}), [])
         change(provider, changed, 4)
@@ -202,6 +236,103 @@ class GroupLiveTests(unittest.TestCase):
                 "textDocument/definition",
                 {**alias_at, "textDocument": {"uri": consumer, "version": 2}},
             )
+        )
+        before = request("textDocument/semanticTokens/full", document)
+        scoped = request("textDocument/rename", {**alias_at, "newName": "calculate"})
+        self.assertEqual(
+            [x["textDocument"] for x in scoped["documentChanges"]],
+            [{"uri": consumer, "version": 1}],
+        )
+        self.assertEqual(len(scoped["documentChanges"][0]["edits"]), 3)
+        self.assertIsNone(
+            request("textDocument/rename", {**alias_at, "newName": "score"})
+        )
+        self.assertIsNone(
+            request(
+                "textDocument/rename",
+                {
+                    **alias_at,
+                    "newName": "calculate",
+                    "textDocument": {"uri": consumer, "version": 0},
+                },
+            )
+        )
+        if profile == "direct":
+            values = CONSUMER.replace(
+                b"compute(1) + compute(2)",
+                b"\n    compute(1) + compute(2) + compute(4)",
+            )
+            change(consumer, values, 2)
+            publication(consumer, 2)
+            delta = request(
+                "textDocument/semanticTokens/full/delta",
+                {**document, "previousResultId": before["resultId"]},
+            )
+            data = before["data"].copy()
+            for edit in reversed(delta["edits"]):
+                offset = edit["start"]
+                data[offset : offset + edit["deleteCount"]] = edit.get("data", [])
+            self.assertEqual(
+                data, request("textDocument/semanticTokens/full", document)["data"]
+            )
+            self.assertEqual(len(data), 35)
+            self.assertEqual(len(request("textDocument/foldingRange", document)), 1)
+            caret = position(consumer, values, values.index(b"main()"))["position"]
+            self.assertIn(
+                "parent",
+                request(
+                    "textDocument/selectionRange", {**document, "positions": [caret]}
+                )[0],
+            )
+            self.assertIsNone(request("shutdown", {}))
+            client.send("exit")
+            self.assertEqual(client.proc.wait(timeout=30), 0)
+            return
+        values = CONSUMER.replace(
+            b"compute(1) + compute(2)", b"\n    let cb = compute;\n    cb(1) + cb(2)"
+        )
+        change(consumer, values, 2)
+        publication(consumer, 2)
+        use = position(consumer, values, values.index(b"cb(1)"))
+        self.assertEqual(request("textDocument/definition", use), target)
+        self.assertIsNone(request("textDocument/prepareRename", use))
+        self.assertEqual(
+            len(
+                request(
+                    "textDocument/references",
+                    {**use, "context": {"includeDeclaration": True}},
+                )
+            ),
+            5,
+        )
+        item = request("textDocument/prepareCallHierarchy", use)[0]
+        self.assertEqual(
+            len(
+                request("callHierarchy/incomingCalls", {"item": item})[0]["fromRanges"]
+            ),
+            2,
+        )
+        delta = request(
+            "textDocument/semanticTokens/full/delta",
+            {**document, "previousResultId": before["resultId"]},
+        )
+        data = before["data"].copy()
+        for edit in reversed(delta["edits"]):
+            offset = edit["start"]
+            data[offset : offset + edit["deleteCount"]] = edit.get("data", [])
+        self.assertEqual(
+            data, request("textDocument/semanticTokens/full", document)["data"]
+        )
+        self.assertEqual(len(data), 35)
+        self.assertEqual(len(request("textDocument/foldingRange", document)), 1)
+        self.assertEqual(
+            len(
+                request(
+                    "textDocument/selectionRange",
+                    {**document, "positions": [use["position"]]},
+                )
+            ),
+            1,
         )
         self.assertIsNone(request("shutdown", {}))
         client.send("exit")

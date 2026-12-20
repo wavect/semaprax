@@ -165,3 +165,92 @@ order. The compact array uses unpadded base64url for all 32 bytes of
 each SHA-256 digest. The compiler receipt keeps its prefixed hexadecimal form. `--max-bytes` includes the final LF and is capped at 4 MiB. An unknown
 ID, refused report or insufficient budget fails without partial output.
 Neither the receipt nor the compact result grants write authority.
+
+## Module review and checked rename
+
+Group clients default to `semapraxModuleProfile` set to `direct`.
+The optional `review` profile sends `{"moduleReview":["source one","source two"]}`
+in the same interactive session. It has the same
+2–16 ordered buffers, combined 256 KiB source limit, framing and exact
+request-digest binding as `modules`. Its receipt has exactly `schema`,
+`request`, `projection` and `diagnostics`. The schema is
+`semaprax.editor-module-review.v1`. A positive projection has five arrays,
+`functions`, `calls`, `imports`, `references` and `indirect`. The first three
+retain the shapes above. Each `references` or `indirect` row has `doc`,
+`caller`, `target`, `name`, `start` and `end`, with a half-open UTF-8 byte
+range. A reference names the local function or import alias. An indirect row
+names the local callable variable. Its `target` retains the provider identity.
+Each list is ordered by document and source position.
+
+This review admits an indirect invocation only when its target is established
+from an immutable local initialized directly by a checked function reference.
+Closures and unresolved or other indirect shapes are refused. Functions and
+imports remain capped at 4,096 each, and call and value-site inventory is
+bounded by the compiler's 32,768-site limit. Names and IDs retain the 128- and
+256-byte limits. The legacy `modules` request and compact context CLI above
+retain their three-array direct-call contract; they do not return this review
+projection.
+
+A successful review has an empty `diagnostics` array. A refused projection is
+null and can include up to 16 diagnostic objects with exactly `doc`, `code`,
+`message`, `start` and `end`. A document index or byte span can be null when
+it cannot be bound to an original buffer. Messages are bounded and internal
+slot paths are replaced with buffer labels. The adapter checks the request,
+source bytes, row identities, ownership, spelling and ranges before use. It
+publishes mapped errors on the identified buffer and retains a group-state
+message when the group cannot provide navigation. Unsupported profiles can
+also refuse without a specific compiler diagnostic.
+
+Group semantic tokens cover function declarations, import aliases, direct
+calls, references and admitted indirect-call variables. Function AST spans
+support selection and multiline folding ranges. Result IDs and hierarchy
+items are bound to the current group snapshot. A peer change invalidates prior
+hierarchy items and prevents reuse of a token delta against an incompatible
+peer snapshot.
+
+A group rename starts from the checked review inventory. Renaming a provider
+changes its declaration, local uses, and identically named imports and their
+uses. Custom aliases are preserved; selecting one instead renames that alias
+and its local direct calls and references. Indirect-call variables are not
+edited. The adapter refuses `main`, unchanged or invalid names, collisions,
+stale groups and uncertain results. It constructs all affected buffers,
+rechecks them as one group, and compares the complete shifted inventory before
+returning a versioned LSP `documentChanges` edit for each touched buffer. The
+editor remains responsible for applying edits against the matching versions.
+
+For a checked provider rename without LSP, pass the same `modules` JSON input
+to `scripts/editor_lsp/module_rename.py` with absolute `--compiler` and
+`--scratch` paths, `--id`, `--name` and `--max-bytes`. The CLI uses the review
+profile unless `--direct-only` is supplied. The chosen profile applies to
+both original and candidate. The standard LF-terminated result is
+
+```text
+["semaprax.module-rename.v1", source_sha256s, candidate_sha256s,
+ target_id, replacement, edits]
+```
+
+Digest arrays contain full `sha256:`-prefixed lowercase hexadecimal digests
+in input order. Each edit is `[doc,start,end,replacement]` over original bytes,
+sorted by document and offset. The final LF counts toward the 4 MiB maximum
+and requested byte budget. An unsupported group, invalid candidate, stale or
+unknown ID, collision or insufficient budget exits without partial output.
+The CLI does not open source files or apply edits.
+
+### Packed rename plans
+
+Add `--packed` to retain two ordered group digests and store each
+replacement and consumed width once. The result includes a final LF.
+
+```text
+["semaprax.rename-offsets.v1", before, after, target_id, replacement,
+ width, [[doc, offset, ...], ...]]
+```
+
+Compute each digest over the ordered JSON array of decoded source strings,
+encoded as UTF-8 with no whitespace outside strings, no ASCII escaping of
+Unicode, and no LF. Use the same JSON escaping as `wire.compact`. Encode
+all 32 SHA-256 bytes as unpadded base64url. Verify `before` against the
+exact original set. For each slot, replace `[offset, offset + width)`
+at the ascending absolute byte offsets, working from right to left.
+Verify `after` over the complete reconstructed set before using any candidate.
+Edits exclude unrelated documents. The digests bind them too.

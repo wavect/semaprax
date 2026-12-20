@@ -173,5 +173,155 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual([s["location"]["uri"] for s in symbols], [U0])
 
 
+REVIEW_B = b"import alias;\nfn main() { let f = alias; f(); alias(); }\n"
+
+
+def review_fixture():
+    request, env = fixture()
+    report = copy.deepcopy(env["projection"])
+    report["functions"][1]["end"] = len(REVIEW_B) - 1
+    start = REVIEW_B.index(b"alias", REVIEW_B.index(b"alias") + 1)
+    indirect = REVIEW_B.index(b"f();")
+    direct = REVIEW_B.rindex(b"alias")
+    report["calls"] = [
+        report["calls"][0],
+        {
+            "doc": 1,
+            "caller": "b.main",
+            "target": "a.score",
+            "name": "alias",
+            "start": direct,
+            "end": direct + 5,
+        },
+    ]
+    report["references"] = [
+        {
+            "doc": 1,
+            "caller": "b.main",
+            "target": "a.score",
+            "name": "alias",
+            "start": start,
+            "end": start + 5,
+        }
+    ]
+    report["indirect"] = [
+        {
+            "doc": 1,
+            "caller": "b.main",
+            "target": "a.score",
+            "name": "f",
+            "start": indirect,
+            "end": indirect + 1,
+        }
+    ]
+    request = compact({"moduleReview": [A.decode(), REVIEW_B.decode()]})
+    env = {
+        "schema": "semaprax.editor-module-review.v1",
+        "request": digest(request),
+        "projection": report,
+        "diagnostics": [],
+    }
+    return request, env
+
+
+class ReviewTests(unittest.TestCase):
+    def setUp(self):
+        self.request, self.env = review_fixture()
+        self.proj, self.diags = modules.validate_review(
+            [A, REVIEW_B], self.request, self.env
+        )
+        self.docs = {
+            U0: SimpleNamespace(source=A, version=1, epoch=1),
+            U1: SimpleNamespace(source=REVIEW_B, version=1, epoch=2),
+        }
+
+    def test_function_values_navigation(self):
+        name = REVIEW_B.index(b"f();")
+        params = at(REVIEW_B, U1, name)
+        definition = modules.answer(
+            self.docs, self.proj, "utf-16", U1, "textDocument/definition", params
+        )
+        self.assertEqual(definition["uri"], U0)
+        params["context"] = {"includeDeclaration": False}
+        self.assertEqual(
+            len(
+                modules.answer(
+                    self.docs,
+                    self.proj,
+                    "utf-16",
+                    U1,
+                    "textDocument/references",
+                    params,
+                )
+            ),
+            4,
+        )
+        self.assertEqual(
+            len(
+                modules.answer(
+                    self.docs,
+                    self.proj,
+                    "utf-16",
+                    U1,
+                    "textDocument/documentHighlight",
+                    params,
+                )
+            ),
+            4,
+        )
+        item = modules.answer(
+            self.docs,
+            self.proj,
+            "utf-16",
+            U1,
+            "textDocument/prepareCallHierarchy",
+            params,
+        )[0]
+        incoming = modules.answer(
+            self.docs,
+            self.proj,
+            "utf-16",
+            None,
+            "callHierarchy/incomingCalls",
+            {"item": item},
+        )
+        self.assertEqual(len(incoming[1]["fromRanges"]), 2)
+
+    def test_invalid_review_diagnostics_and_value_sites(self):
+        mutations = [
+            lambda e: e.__setitem__("request", "bad"),
+            lambda e: e["projection"]["indirect"][0].__setitem__("caller", "a.score"),
+            lambda e: e["projection"]["indirect"][0].__setitem__("start", True),
+            lambda e: e["projection"]["references"].clear(),
+            lambda e: e["projection"]["references"][0].__setitem__("name", "wrong"),
+            lambda e: e["diagnostics"].append(
+                {
+                    "doc": 0,
+                    "code": "SPX-X001",
+                    "message": "bad",
+                    "start": None,
+                    "end": None,
+                }
+            ),
+        ]
+        for number, mutate in enumerate(mutations):
+            env = copy.deepcopy(self.env)
+            mutate(env)
+            with self.subTest(case=number), self.assertRaises(ValueError):
+                modules.validate_review([A, REVIEW_B], self.request, env)
+        env = copy.deepcopy(self.env)
+        env["projection"] = None
+        env["diagnostics"] = [
+            {"doc": 1, "code": "SPX-X001", "message": "bad", "start": None, "end": None}
+        ]
+        self.assertEqual(
+            modules.validate_review([A, REVIEW_B], self.request, env),
+            (None, env["diagnostics"]),
+        )
+        env["diagnostics"][0]["start"] = 0
+        with self.assertRaises(ValueError):
+            modules.validate_review([A, REVIEW_B], self.request, env)
+
+
 if __name__ == "__main__":
     unittest.main()

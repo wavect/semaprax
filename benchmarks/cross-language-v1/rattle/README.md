@@ -335,3 +335,38 @@ Time to ready / independently checked output was 84.864 / 470.002 ms,
 The oracle requires exact stdout (42, 42, 4200), empty stderr and successful
 exit. Sampled peak was 106912 KiB. These are individual cold observations
 with no warm build claims. No cross-host or language ranking follows.
+
+## Paired edit latency on an opt-in optimized developer profile
+
+[Agent refresh](agent_refresh.py) compares two CLI binaries built from the
+same source. The [profile file](agent-profile.toml) inherits dev assertions
+and overflow checking and uses optimization level 1, 256 codegen units,
+no incremental builds, no debug information and no LTO. It changes no
+default build. Use a private target directory in the same worktree and an
+absolute private scratch directory on the SSD.
+
+```sh
+dir=benchmarks/cross-language-v1/rattle
+CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo build --offline --locked -j1 -p semaprax --bin semaprax
+cargo --config "$dir/agent-profile.toml" build --offline --locked -j1 -p semaprax --profile agent --bin semaprax
+TMPDIR="$SSD_TMP" python3 -I -B "$dir/agent_refresh.py" \
+  --dev "$CARGO_TARGET_DIR/debug/semaprax" --agent "$CARGO_TARGET_DIR/agent/semaprax" \
+  > "$SSD_TMP/agent-refresh.json"
+```
+
+The driver checks the same valid, stale (`SPX-G530`) and recovery frames on
+a separate 100-caller fixture. The existing [paired driver](paired_refresh.py)
+also checks malformed-input refusal, warmup and 30 distinct shared edits
+with alternating first sender for each size. Both profiles must return the
+same bytes, advance revisions on success and preserve on-disk input. The
+measurement includes service round-trip time and excludes the initial build.
+This tests local scalar Project refresh. Other profiles, hosts and workloads
+require independent measurements.
+
+The [local replay](local-agent-refresh.json) used the same compiler sources
+for both builds. With 100 callers the optimized profile met 100 ms in 30/30
+pairs, down from a median of 413.555 ms to 73.739 ms. Its p95 was 80.014 ms
+and the maximum was 92.255 ms. The unoptimized profile missed the goal in
+30/30 trials. A one-caller edit moved from 12.528 ms to 2.526 ms at the
+median. Building the optimized profile from a fresh target took 16m 10s
+with one job. This is a build-time trade-off for repeated interactive use.

@@ -1,0 +1,9 @@
+# Opt in with cargo --config ... build --profile agent. Preserve the dev
+# profile's assertions and overflow checks. Avoid release linking and LTO.
+[profile.agent]
+inherits = "dev"
+opt-level = 1
+debug = 0
+incremental = false
+codegen-units = 256
+lto = false

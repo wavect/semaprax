@@ -459,3 +459,137 @@ fn editor_buffer_triage_requires_exact_wire_space_and_valid_arguments() {
         assert!(bad.stdout.is_empty());
     }
 }
+
+fn assert_checked_suggestion(source: &str, expected: &str) -> Value {
+    let report = projection(&["suggest", "65536"], source);
+    assert_eq!(report["status"], "rejected", "{report}");
+    assert_eq!(report["outcome"], "checked", "{report}");
+    assert_eq!(report["candidate_sha256"], site_digest(expected));
+    let mut rebuilt = source.to_owned();
+    for row in report["edits"].as_array().unwrap().iter().rev() {
+        let start = row[0].as_u64().unwrap() as usize;
+        let end = row[1].as_u64().unwrap() as usize;
+        assert!(source.get(start..end).is_some());
+        assert!(row[3].as_str().unwrap().starts_with("SPX-"));
+        rebuilt.replace_range(start..end, row[2].as_str().unwrap());
+    }
+    assert_eq!(rebuilt, expected);
+    let preview = projection(
+        &["preview", &site_digest(source), &site_digest(expected)],
+        source,
+    );
+    assert_eq!(preview["source"], expected);
+    assert_eq!(preview["status"], "valid");
+    assert_eq!(preview["warnings"], report["candidate_warnings"]);
+    assert_eq!(projection(&["check"], expected)["status"], "valid");
+    assert_eq!(
+        projection(&["suggest", "4096"], expected)["outcome"],
+        "unchanged"
+    );
+    report
+}
+
+#[test]
+fn editor_buffer_suggest_preserves_original_offsets_and_checked_graph() {
+    let original="module demo;\r\n  # 📚 First\r\n// 22i64\r\n# second\r\n@id(\"app.main\")\r\nfn main() -> i64 = { 42i64 }\r\n";
+    let expected="module demo;\r\n  // 📚 First\r\n// 22i64\r\n// second\r\n@id(\"app.main\")\r\nfn main() -> i64  { 42 }\r\n";
+    let report = assert_checked_suggestion(original, expected);
+    assert_eq!(report["edits"].as_array().unwrap().len(), 4);
+    let root = TempDir::new("editor-suggest");
+    let path = root.join("preview.spx");
+    std::fs::write(&path, expected).unwrap();
+    let graph = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .arg("graph")
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(graph.status.success(), "{graph:?}");
+    let doc: Value = serde_json::from_slice(&graph.stdout).unwrap();
+    assert!(doc["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|n| n["id"] == "app.main" && n["persistent"] == true));
+    assert_eq!(
+        projection(&["query"], expected)["schema"],
+        "semaprax.query.v1"
+    );
+    assert_eq!(std::fs::read_to_string(path).unwrap(), expected);
+}
+
+#[test]
+fn editor_buffer_suggest_groups_literals_and_rechecks_warnings() {
+    let original="module demo;\nfn helper() -> i64 { 7 }\n@id(\"app.main\") fn main() -> i64 { let a: u8 = 255; let b: usize = 0; let c: i32 = 2147483647; 42 }\n";
+    let expected = original
+        .replace("255;", "255u8;")
+        .replace("0;", "0usize;")
+        .replace("2147483647;", "2147483647i32;");
+    let report = assert_checked_suggestion(original, &expected);
+    assert_eq!(report["edits"].as_array().unwrap().len(), 3);
+    assert_eq!(report["rounds"], 1);
+    assert!(report["candidate_warnings"].as_u64().unwrap() > 0);
+    let original =
+        "module demo;\n@id(\"app.main\") fn main() -> i64 { let a = \"a+b\" + \"# 3i64\"; 0 }\n";
+    let expected = original.replace("\"a+b\" + \"# 3i64\"", "string_concat(\"a+b\", \"# 3i64\")");
+    assert_checked_suggestion(original, &expected);
+}
+
+#[test]
+fn editor_buffer_suggest_drops_partial_and_ambiguous_repairs() {
+    for body in [
+        "let x: bool = 1; 0",
+        "let x: u8 = 256; 0",
+        "let x: i32 = 1 + 2; 0",
+        "let x = \"a\"; let y = x + \"b\"; 0",
+        "42i64foo",
+        "0 # comment",
+        "let y: i32 = 2; false",
+        "9223372036854775808i64",
+        "let x = \"a\" + // important\n \"b\"; 0",
+    ] {
+        let text =
+            format!("module demo;\n# comment\n@id(\"app.main\") fn main() -> i64 {{ {body} }}\n");
+        let p = projection(&["suggest", "4096"], &text);
+        assert_eq!(p["outcome"], "unsupported", "{body}: {p}");
+        assert_eq!(p["edits"], serde_json::json!([]));
+        assert!(p.get("candidate_sha256").is_none());
+    }
+    let many = format!(
+        "module demo;\n{}@id(\"app.main\") fn main() -> i64 {{ 0 }}\n",
+        "# comment\n".repeat(13)
+    );
+    let p = projection(&["suggest", "4096"], &many);
+    assert_eq!(p["outcome"], "limit");
+    assert_eq!(p["edits"], serde_json::json!([]));
+}
+
+#[test]
+fn editor_buffer_suggest_budget_and_preview_require_exact_bytes() {
+    let old = "module demo;\n@id(\"app.main\") fn main() -> i64 { 42i64 }\n";
+    let new = old.replace("42i64", "42");
+    let o = invoke_args(&["suggest", "4096"], old.as_bytes());
+    assert!(o.status.success());
+    let len = o.stdout.len();
+    assert_eq!(
+        invoke_args(&["suggest", &len.to_string()], old.as_bytes()).stdout,
+        o.stdout
+    );
+    let small = invoke_args(&["suggest", &(len - 1).to_string()], old.as_bytes());
+    assert_eq!(small.status.code(), Some(1));
+    assert!(small.stdout.is_empty());
+    let (a, b) = (site_digest(old), site_digest(&new));
+    for (before, after, source, exit) in [
+        (&a, &b, new.as_str(), 1),
+        (&b, &a, old, 1),
+        (&a, &a, old, 1),
+        (&b, &b, new.as_str(), 1),
+        (&a, &b.to_uppercase(), old, 2),
+    ] {
+        let bad = invoke_args(&["preview", before, after], source.as_bytes());
+        assert_eq!(bad.status.code(), Some(exit));
+        assert!(bad.stdout.is_empty());
+    }
+    let big = invoke_args(&["suggest", "4096"], &vec![b' '; 256 * 1024 + 1]);
+    assert_eq!(big.status.code(), Some(1));
+    assert!(big.stdout.is_empty());
+}

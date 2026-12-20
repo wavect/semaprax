@@ -330,3 +330,55 @@ Only a clean check may return zero groups. Invalid arguments exit 2.
 Insufficient space for the envelope and first group, or an unrepresentable
 check, exits 1 with empty stdout. Exit 0 means the projection was delivered,
 including when `status` is `rejected`.
+
+### Checked repair suggestions
+
+`semaprax editor-buffer suggest MAX_BYTES` accepts an unsaved UTF-8 module
+of at most 262,144 bytes. Use the same decimal wire budget as `triage`.
+The envelope SHA-256 binds all original stdin bytes. The projection's
+`status` describes the **original** check. `outcome` distinguishes the
+following cases.
+
+| Outcome | Meaning |
+| --- | --- |
+| `unchanged` | Already valid. `warnings` counts any remaining warnings. |
+| `checked` | Originally rejected. The complete candidate now passes the ordinary module check. |
+| `unsupported` | At least one error has no admitted edit. |
+| `limit` | A further round or edit would exceed the search bound. |
+| `unrepresentable` | Edits cannot be combined within the source bounds. |
+
+Only `checked` returns nonempty `edits`, a `candidate_sha256`,
+`candidate_warnings` and a `rounds` count. Each edit is an array
+`[start, end, replacement, diagnostic_code]`. Spans are half-open UTF-8
+byte offsets in **the original input**. They are sorted and separated.
+Apply in reverse order to an exact private copy, then check its digest.
+Every other outcome has an empty list. No prefix is offered if the budget
+is too small, if a later error has no rule or if the candidate is invalid.
+
+The closed rules use the compiler's diagnostics and corresponding source
+spans. They admit whole-line `#` prose with horizontal whitespace and no
+declaration punctuation (`SPX-P001`), an extra `=` before a function body
+(`SPX-P106`), the redundant default `i64` suffix (`SPX-P003`), decimal
+literals at `i32`, `u8` and `usize` typed bindings (`SPX-T232`), and
+two string tokens separated by `+` with whitespace only around the
+operator (`SPX-T250`). The latter uses `string_concat` and preserves
+the literal spellings. Message guards disambiguate diagnostics with
+several meanings. An unknown shape fails closed. Candidate checking
+includes literal ranges and all later diagnostics. The search admits
+at most 12 edit rounds, 128 edits total and 4,096 bytes per diagnosed
+span. Each round uses the `check` limits. A later proposal touching
+previously generated text is refused.
+
+`semaprax editor-buffer preview SOURCE_SHA256 CANDIDATE_SHA256` takes
+the same **original** buffer. Pass both full `sha256:` digests with 64
+lowercase hex digits. It regenerates the batch and requires both matches.
+The projection contains `source`, the complete checked candidate text,
+`candidate_sha256`, `status` (`valid`) and `warnings`. The envelope still
+binds the submitted buffer. No external edits, paths, command arguments
+or permissions can be supplied through a suggestion. Invalid argument
+syntax exits 2. Stale digests, absent preview, unrepresentable checks,
+invalid source encoding and insufficient output space exit 1 without
+partial stdout. A delivered report exits 0. Review the intended behavior
+and existing tests before adopting a proposal. Neither command modifies
+files, changes [installed fix plans](INSTALLED-FIX-PLAN-V1.md), or proves
+program intent.

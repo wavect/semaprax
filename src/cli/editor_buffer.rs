@@ -6,6 +6,7 @@ use std::path::Path;
 const MAX_SOURCE: u64 = 16 * 1024 * 1024;
 const MAX_REPORT: usize = 16 * 1024 * 1024;
 mod explain;
+mod suggest;
 mod triage;
 
 const LABEL: &str = "editor.spx";
@@ -18,13 +19,16 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     let mut budget = MAX_REPORT;
     let offset = match (operation.as_str(), tail) {
         ("query" | "format-edits" | "check" | "symbols", []) | ("rename", [_, _]) => None,
-        ("triage", [limit]) if !limit.is_empty() && limit.bytes().all(|b| b.is_ascii_digit()) => {
+        ("triage" | "suggest", [limit])
+            if !limit.is_empty() && limit.bytes().all(|b| b.is_ascii_digit()) =>
+        {
             budget = limit.parse::<usize>().map_err(|_| 2u8)?;
             if !(1..=MAX_REPORT).contains(&budget) {
                 return Err(2);
             }
             None
         }
+        ("preview", [before, after]) if suggest::digest(before) && suggest::digest(after) => None,
         ("explain", [offset, limit])
             if [offset, limit]
                 .iter()
@@ -44,7 +48,9 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
             return Err(2);
         }
     };
-    let limit = if matches!(operation.as_str(), "symbols" | "at" | "rename") {
+    let limit = if matches!(operation.as_str(), "suggest" | "preview") {
+        suggest::MAX_BUFFER as u64
+    } else if matches!(operation.as_str(), "symbols" | "at" | "rename") {
         1024 * 1024
     } else {
         MAX_SOURCE
@@ -73,6 +79,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     );
     let projection = match operation.as_str() {
         "check" => check_projection(source, None)?,
+        "suggest" | "preview" => suggest::project(source, &source_sha256, tail)?,
         "triage" => triage::group(check_projection(source, None)?, budget, &source_sha256)
             .ok_or_else(|| {
                 eprintln!("editor-buffer triage cannot fit its first diagnostic or envelope");

@@ -1303,3 +1303,120 @@ fn check_batch_session_editor_modules_limits_and_mode_isolation() {
     assert_eq!(fail.status.code(), Some(2));
     assert_eq!(fail.stdout, ok.stdout);
 }
+
+#[test]
+fn check_batch_session_editor_review_callbacks_and_protocol_isolation() {
+    use sha2::{Digest, Sha256};
+    let flags = ["--session-json", "--editor-json"];
+    let helper = r#"module helper;
+@id("lib.score") fn score(x:i64)->i64 {x}
+"#;
+    let probe = r#"module probe;
+use function @id("lib.score") from helper as compute;
+// 🌿 cb(0)
+@id("entry") fn main()->i64 {
+    let cb = compute;
+    cb(1) + compute(cb(2))
+}
+"#;
+    let req = format!("  {} ", serde_json::json!({"moduleReview":[helper,probe]}));
+    let old = serde_json::json!({"modules":[helper,probe]});
+    let ambiguous = serde_json::json!({"moduleReview":[helper,probe.replace("let cb = compute;", "let cb = if true { compute } else { compute };")]});
+    let run = check_input(
+        &flags,
+        format!("{req}\n{old}\n{ambiguous}\n{req}\n").as_bytes(),
+    );
+    assert!(run.status.success(), "{run:?}");
+    let rows: Vec<Value> = String::from_utf8(run.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[0], rows[3]);
+    assert_eq!(rows[0]["schema"], "semaprax.editor-module-review.v1");
+    assert_eq!(
+        rows[0]["request"],
+        format!(
+            "sha256:{:x}",
+            semaprax::digest_hex::LowerHex(Sha256::digest(req.as_bytes()))
+        )
+    );
+    assert_eq!(
+        rows[0]["diagnostics"],
+        serde_json::json!([]),
+        "{:?}",
+        rows[0]
+    );
+    assert_eq!(rows[1]["schema"], "semaprax.editor-modules.v1");
+    assert!(rows[1].get("diagnostics").is_none());
+    assert!(rows[1]["projection"].is_null());
+    assert!(rows[2]["projection"].is_null());
+    let site = |needle: &str, name: &str| {
+        let start = probe.find(needle).unwrap();
+        serde_json::json!({"caller":"entry","target":"lib.score","doc":1,"name":name,"start":start,"end":start+name.len()})
+    };
+    let p = &rows[0]["projection"];
+    assert_eq!(
+        p["references"],
+        serde_json::json!([site("compute;\n    cb", "compute")])
+    );
+    assert_eq!(
+        p["calls"],
+        serde_json::json!([site("compute(cb", "compute")])
+    );
+    assert_eq!(
+        p["indirect"],
+        serde_json::json!([site("cb(1)", "cb"), site("cb(2)", "cb")])
+    );
+    for bad in [
+        r#"{"moduleReview":["a","b"],"modules":[]}"#,
+        r#"{"moduleReview":["one"]}"#,
+        r#"{"moduleReview":[1,2]}"#,
+        r#"{"moduleReview":["",""],"moduleReview":[]}"#,
+    ] {
+        let out = check_input(&flags, format!("{bad}\n").as_bytes());
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+    for opts in [
+        &["--session-json"][..],
+        &["--session-json", "--verdict-json"][..],
+    ] {
+        let out = check_input(opts, format!("{req}\n").as_bytes());
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+}
+
+#[test]
+fn check_batch_session_editor_review_error_locations_recover() {
+    let flags = ["--session-json", "--editor-json"];
+    let a = "module a;\n@id(\"lib\") fn score(x:i64)->i64 {x}\n";
+    let b="module b;\nuse function @id(\"lib\") from a as compute;\n// 🌿\n@id(\"entry\") fn main()->i64 { compute(2) }\n";
+    let bad = "// 🌿\nmodule ?";
+    let frame = |text: &str| format!("{}\n", serde_json::json!({"moduleReview":[a,text]}));
+    let input =
+        frame(b) + &frame(bad) + &frame(&b.replace("compute(2)", "compute(true)")) + &frame(b);
+    let out = check_input(&flags, input.as_bytes());
+    assert!(out.status.success());
+    let rows: Vec<Value> = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[0], rows[3]);
+    assert!(rows[0]["projection"].is_object());
+    for r in &rows[1..3] {
+        assert!(r["projection"].is_null());
+        let d = &r["diagnostics"][0];
+        assert!(d["code"].as_str().unwrap().starts_with("SPX-"));
+        assert!(!d["message"].as_str().unwrap().contains(".spx"));
+        assert!((1..=512).contains(&d["message"].as_str().unwrap().len()));
+    }
+    let diagnostic = &rows[1]["diagnostics"][0];
+    assert_eq!(diagnostic["doc"], 1);
+    assert_eq!(diagnostic["start"], bad.find('?').unwrap());
+    assert_eq!(diagnostic["end"], bad.len());
+}

@@ -221,7 +221,7 @@ error handling. No timer changes compiler acceptance.
 
 ### Standalone editor requests
 
-`semaprax check --session-json --editor-json` explicitly opts into four
+`semaprax check --session-json --editor-json` explicitly opts into five
 frame shapes. A JSON array retains the exact `--verdict-json` response and
 aggregate exit rules. Each inventory form counts as one frame; a module-group
 frame counts each member toward the session source budget.
@@ -232,6 +232,7 @@ frame counts each member toward the session source budget.
 | A source string | `editor-buffer outline` |
 | An object with only `symbols` holding a source string | `editor-buffer symbols` |
 | An object with only `modules` holding 2–16 source strings | Request-bound `semaprax.editor-modules.v1` inventory |
+| An object with only `moduleReview` holding 2–16 source strings | Request-bound `semaprax.editor-module-review.v1` review |
 
 All [inventories](EDITOR-CALL-SITES-V1.md) are computed afresh. A module group
 has a combined 256 KiB UTF-8 source limit. Its receipt contains `schema`,
@@ -240,6 +241,13 @@ bytes excluding the framing LF. A non-null projection contains ordered
 `functions`, `calls` and `imports` with zero-based document indexes. A null
 projection means the group was not admitted. The frame contributes no
 diagnostic exit status and cannot authorize a later source revision.
+
+The [module review](EDITOR-CALL-SITES-V1.md#module-review-and-checked-rename)
+uses the same envelope and limits and adds a `diagnostics` array.
+The positive projection also contains `references` and `indirect`. A
+refused projection can retain up to 16 compiler errors with 512 UTF-8 bytes
+per message and nullable source coordinates. Each mode is selected explicitly.
+A failed review cannot fall back to another profile.
 
 For the single-source forms, an unsupported or invalid source returns the operation's source-bound
 envelope with `projection` set to JSON null. Inventory requests do not

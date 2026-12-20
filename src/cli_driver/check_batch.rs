@@ -376,6 +376,8 @@ fn reject(message: &str) -> u8 {
 enum EditorRequest {
     Symbols(String),
     Modules(Vec<String>),
+    #[serde(rename = "moduleReview")]
+    Review(Vec<String>),
 }
 
 pub(super) fn run(args: &[String]) -> Result<(), u8> {
@@ -448,6 +450,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
             return Err(invalid());
         }
         let mut modules = false;
+        let mut review = false;
         let (inventory, sources): (Option<Inventory>, Vec<String>) =
             match (editor, request.trim_ascii_start().first()) {
                 (true, Some(b'"')) => (
@@ -455,9 +458,12 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
                     vec![serde_json::from_slice(&request).map_err(|_| invalid())?],
                 ),
                 (true, Some(b'{')) => {
-                    match serde_json::from_slice(&request).map_err(|_| invalid())? {
+                    let op: EditorRequest =
+                        serde_json::from_slice(&request).map_err(|_| invalid())?;
+                    review = matches!(&op, EditorRequest::Review(_));
+                    match op {
                         EditorRequest::Symbols(text) => (Some(Inventory::Symbols), vec![text]),
-                        EditorRequest::Modules(texts) => {
+                        EditorRequest::Modules(texts) | EditorRequest::Review(texts) => {
                             if !(2..=16).contains(&texts.len())
                                 || texts.iter().map(String::len).sum::<usize>() > SOURCE
                             {
@@ -481,11 +487,16 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         }
         items_left -= sources.len();
         let (response, rejected) = if modules {
-            let value = semaprax::editor_sites::modules(&sources);
             let hash = semaprax::digest_hex::LowerHex(Sha256::digest(&request));
             let mut out = Response::default();
-            let receipt = serde_json::json!({"schema":"semaprax.editor-modules.v1",
-                "request":format!("sha256:{hash:x}"),"projection":value});
+            let receipt = if review {
+                let (projection, diagnostics) = semaprax::editor_sites::module_review(&sources);
+                serde_json::json!({"schema":"semaprax.editor-module-review.v1",
+                    "request":format!("sha256:{hash:x}"),"projection":projection,"diagnostics":diagnostics})
+            } else {
+                serde_json::json!({"schema":"semaprax.editor-modules.v1",
+                    "request":format!("sha256:{hash:x}"),"projection":semaprax::editor_sites::modules(&sources)})
+            };
             writeln!(out, "{receipt}")
                 .map_err(|_| reject("editor modules response exceeds limit"))?;
             (out, false)

@@ -1,7 +1,8 @@
 //! Read-only module inventories derived from the checked workspace HIR.
 //! Synthetic slot names are compiler labels only. No path is opened.
 use super::{name_token, MAX_CALLS, MAX_ID};
-use crate::ast::ModuleUseKind;
+use crate::ast::{ModuleUseKind, Span};
+use crate::diagnostic::Diagnostic;
 use crate::hir::{self, ResolvedExprKind};
 use crate::lexer::TokenKind;
 use crate::workspace_graph::{build_owned, WorkspaceSource};
@@ -11,6 +12,41 @@ use std::path::Path;
 
 /// Return a complete projection, or refuse a malformed or unsupported set.
 pub fn modules(sources: &[String]) -> Option<Value> {
+    collect(sources, false, &mut Vec::new())
+}
+
+/// A review admits statically identified function values and retains
+/// source-bound diagnostic information on a refused group.
+pub fn module_review(sources: &[String]) -> (Option<Value>, Vec<Value>) {
+    let mut diagnostics = Vec::new();
+    let projection = collect(sources, true, &mut diagnostics);
+    (projection, diagnostics)
+}
+
+type Origins = BTreeMap<usize, (usize, Span)>;
+
+fn diagnostic(error: &Diagnostic, doc: Option<usize>, span: Option<Span>) -> Value {
+    // Slot labels are internal. Trim the original before copying or expanding it.
+    let mut last = error.message.len().min(512);
+    while !error.message.is_char_boundary(last) {
+        last -= 1;
+    }
+    let mut message = error.message[..last].to_string();
+    for i in 0..16 {
+        message = message.replace(&format!("editor{i:02}.spx"), &format!("buffer {i}"));
+    }
+    message = message
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    if message.trim().is_empty() {
+        message = "Module check failed.".to_string();
+    }
+    json!({"doc":doc,"code":error.code,"message":message,
+        "start":span.map(|s|s.start),"end":span.map(|s|s.end)})
+}
+
+fn collect(sources: &[String], review: bool, diagnostics: &mut Vec<Value>) -> Option<Value> {
     if !(2..=16).contains(&sources.len())
         || sources
             .iter()
@@ -28,10 +64,21 @@ pub fn modules(sources: &[String]) -> Option<Value> {
         })
         .collect();
     let mut parsed = Vec::new();
-    let mut origins = Vec::new();
+    let mut origins = Vec::<Origins>::new();
     let mut remaining = 1 << 20;
-    for input in &mut inputs {
-        let (p, tokens) = crate::parse_with_tokens(&input.source, Path::new(&input.path)).ok()?;
+    for (doc, input) in inputs.iter_mut().enumerate() {
+        let (p, tokens) = match crate::parse_with_tokens(&input.source, Path::new(&input.path)) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                if review {
+                    let span = error
+                        .span
+                        .filter(|s| input.source.get(s.start..s.end).is_some());
+                    diagnostics.push(diagnostic(&error, Some(doc), span));
+                }
+                return None;
+            }
+        };
         if !p.types.is_empty()
             || !p.interfaces.is_empty()
             || !p.protocols.is_empty()
@@ -63,7 +110,7 @@ pub fn modules(sources: &[String]) -> Option<Value> {
             if from.kind != token.kind {
                 return None;
             }
-            if matches!(token.kind, TokenKind::Ident(_)) {
+            if review || matches!(token.kind, TokenKind::Ident(_)) {
                 names.insert(token.span.start, (token.span.end, from.span));
             }
         }
@@ -74,7 +121,29 @@ pub fn modules(sources: &[String]) -> Option<Value> {
         input.source = canonical;
         parsed.push((p, tokens));
     }
-    let graph = build_owned(inputs).ok()?;
+    let graph = match build_owned(inputs) {
+        Ok(graph) => graph,
+        Err(errors) => {
+            if review {
+                for error in errors.iter().take(16) {
+                    let doc = error.path.as_ref().and_then(|path| {
+                        (0..sources.len()).find(|i| path == &format!("editor{i:02}.spx"))
+                    });
+                    // Map only endpoints proven by the canonical token alignment.
+                    // An unlocated diagnostic stays unlocated.
+                    let span = doc.and_then(|i| {
+                        let map = &origins[i];
+                        let range = error.span?;
+                        let (_, start) = map.get(&range.start)?;
+                        let (_, (end, last)) = map.range(..range.end).next_back()?;
+                        (*end == range.end && start.start <= last.end).then(|| start.merge(*last))
+                    });
+                    diagnostics.push(diagnostic(error, doc, span));
+                }
+            }
+            return None;
+        }
+    };
     let mut functions = Vec::new();
     let mut owners = BTreeMap::new();
     for (doc, (p, tokens)) in parsed.iter().enumerate() {
@@ -123,7 +192,7 @@ pub fn modules(sources: &[String]) -> Option<Value> {
             imports.push(json!({"doc":doc,"target":target,"name":u.alias,"start":name.span.start,"end":name.span.end}));
         }
     }
-    let mut calls = Vec::new();
+    let mut sites = Vec::new();
     let mut visited = BTreeSet::new();
     for f in graph.validated_functions() {
         let caller = f.id.as_str();
@@ -131,42 +200,85 @@ pub fn modules(sources: &[String]) -> Option<Value> {
         if !visited.insert(caller) {
             return None;
         }
+        let mut bindings = BTreeMap::new();
         let mut pending = vec![&f.body];
         pending.extend(&f.requires);
         pending.extend(&f.ensures);
         while let Some(expr) = pending.pop() {
-            match &expr.kind {
-                ResolvedExprKind::Call { callee, .. } => {
-                    let target = callee.as_str();
-                    let (provider, def) = *owners.get(target)?;
-                    let name = if doc == provider {
-                        def.name.as_str()
-                    } else {
-                        *aliases.get(&(doc, target))?
+            let site = match &expr.kind {
+                ResolvedExprKind::Call { callee, .. } => Some((0, callee.as_str(), None)),
+                ResolvedExprKind::Block { statements, .. } if review => {
+                    // Lexical spelling is not identity. Only an immutable let
+                    // initialized directly from a checked function is eligible.
+                    for statement in statements {
+                        if let hir::ResolvedStatement::Let {
+                            binding,
+                            mutable: false,
+                            value,
+                            ..
+                        } = statement
+                        {
+                            if let ResolvedExprKind::FunctionReference { target } = &value.kind {
+                                if bindings
+                                    .insert(
+                                        binding.id.as_str(),
+                                        (target.as_str(), binding.name.as_str()),
+                                    )
+                                    .is_some()
+                                {
+                                    return None;
+                                }
+                            }
+                        }
+                    }
+                    None
+                }
+                ResolvedExprKind::FunctionReference { target } if review => {
+                    Some((1, target.as_str(), None))
+                }
+                ResolvedExprKind::Invoke { callable, .. } if review => {
+                    let ResolvedExprKind::Place(place) = &callable.kind else {
+                        return None;
                     };
-                    let &(end, source_span) = origins[doc].get(&expr.span.start)?;
-                    if end > expr.span.end {
+                    if !place.projections.is_empty() {
                         return None;
                     }
-                    let span = name_token(&parsed[doc].1, source_span, name)?;
-                    if calls.len() >= MAX_CALLS
-                        || span.start < owner.span.start
-                        || span.end > owner.span.end
-                    {
-                        return None;
-                    }
-                    calls.push((
-                        doc,
-                        span.start,
-                        span.end,
-                        json!({"doc":doc,"caller":caller,"target":target,
-                        "name":name,"start":span.start,"end":span.end}),
-                    ));
+                    let &(target, local) = bindings.get(place.root.as_str())?;
+                    Some((2, target, Some(local)))
                 }
                 ResolvedExprKind::FunctionReference { .. }
                 | ResolvedExprKind::Invoke { .. }
                 | ResolvedExprKind::Closure { .. } => return None,
-                _ => {}
+                _ => None,
+            };
+            if let Some((kind, target, local)) = site {
+                let (provider, def) = *owners.get(target)?;
+                let name = if let Some(local) = local {
+                    local
+                } else if doc == provider {
+                    def.name.as_str()
+                } else {
+                    *aliases.get(&(doc, target))?
+                };
+                let &(end, source_span) = origins[doc].get(&expr.span.start)?;
+                if end > expr.span.end || name.len() > 128 {
+                    return None;
+                }
+                let span = name_token(&parsed[doc].1, source_span, name)?;
+                if sites.len() >= MAX_CALLS
+                    || span.start < owner.span.start
+                    || span.end > owner.span.end
+                {
+                    return None;
+                }
+                sites.push((
+                    doc,
+                    span.start,
+                    span.end,
+                    kind,
+                    json!({"doc":doc,"caller":caller,"target":target,
+                    "name":name,"start":span.start,"end":span.end}),
+                ));
             }
             hir::push_resolved_expression_children_in_authored_order(expr, &mut pending);
         }
@@ -174,13 +286,23 @@ pub fn modules(sources: &[String]) -> Option<Value> {
     if visited.len() != owners.len() {
         return None;
     }
-    calls.sort_unstable_by_key(|r| (r.0, r.1));
-    if calls
+    sites.sort_unstable_by_key(|r| (r.0, r.1));
+    if sites
         .windows(2)
         .any(|p| p[0].0 == p[1].0 && p[0].2 > p[1].1)
     {
         return None;
     }
-    let calls: Vec<_> = calls.into_iter().map(|r| r.3).collect();
-    Some(json!({"functions":functions,"calls":calls,"imports":imports}))
+    let mut groups = [Vec::new(), Vec::new(), Vec::new()];
+    for (_, _, _, kind, row) in sites {
+        groups[kind].push(row);
+    }
+    let [calls, references, indirect] = groups;
+    if review {
+        Some(
+            json!({"functions":functions,"calls":calls,"imports":imports,"references":references,"indirect":indirect}),
+        )
+    } else {
+        Some(json!({"functions":functions,"calls":calls,"imports":imports}))
+    }
 }

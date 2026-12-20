@@ -3,7 +3,7 @@
 //! A rename additionally needs the ordinary semantic patch preflight.
 
 mod modules;
-pub use modules::modules;
+pub use modules::{module_review, modules};
 
 use crate::ast::{Program, Span};
 use crate::hir::{self, ResolvedExprKind};

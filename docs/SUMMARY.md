@@ -57,6 +57,7 @@ Audience: all documentation readers.
 - [Vera I on contract changes and wrong-body trials](VERA-REVIEW.md)
 - [Vera II on static body verification and witness replay](VERA-BODY-REVIEW.md)
 - [Vera III on call boundaries and concrete generic instances](VERA-CALL-REVIEW.md)
+- [Vera IV on recursive proofs, concrete failures and runtime depth](VERA-INDUCTION-REVIEW.md)
 - [AILANG V on comment retention, checked teaching context and runtime contracts](AILANG-FIFTH-REVIEW.md)
 - [Follow-through on AILANG, Kōdo and Rattle findings](OPT-FOLLOW-THROUGH.md)
 - [AILANG on checked repairs, dynamic budgets, package changes and conditions](AILANG-THIRD-REVIEW.md)

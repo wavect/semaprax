@@ -1,5 +1,8 @@
 # Vera III | Which caller depends on a broken promise?
 
+[Continue to Vera IV](VERA-INDUCTION-REVIEW.md) for recursive dependencies,
+termination measures and interpreter depth.
+
 Both tools accepted the valid program and rejected all three faulty ones. The difference
 that matters for an agent fixing the code was **where to look next**.
 When `keep` returned zero instead of its input, Vera rejected `keep` but

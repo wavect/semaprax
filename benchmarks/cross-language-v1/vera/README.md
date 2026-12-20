@@ -129,3 +129,48 @@ The [local backend receipt](call-backends.json) records per-lane outcomes
 and digests. Native binaries can differ across builds. The runner requires
 all three lanes, an agreed return of 1 in `good` and a requirement failure
 in `bad_argument`. A missing observation fails the control.
+
+## Recursive trial
+
+[Analysis](../../../docs/VERA-INDUCTION-REVIEW.md) ·
+[Proof and repair commands](../../../scripts/graph_review/INDUCTION.md) ·
+[Programs](recursion) · [Capture](induction-local.json) ·
+[Repeat](induction-replay.json) · [Controls](induction-controls.json)
+
+Reuse the pinned private Python environment, tokenizer cache and OS
+sandbox described above. Run each command separately from the repository
+root. All programs and the compiler are explicit inputs. The trial uses
+the released Vera verifier on five programs. It also executes `score` in
+the two successful fixtures, `good` and `reset`. Only `verify --json`
+responses contribute to Vera's measured verification costs. No execution
+of the stuck recursion is requested. The SEMAPRAX side invokes full and
+compact induction independently on nine checked programs. Two passes run
+inside each capture. The trial checks obligation order, group membership,
+selected frame paths and status, including inconclusive measures.
+
+```sh
+D=benchmarks/cross-language-v1/vera
+"$PYTHON" -I -B "$D/induction_trial.py" --compiler "$SPX" --scratch "$SSD_TMP" > "$SSD_TMP/first-recursion.json"
+"$PYTHON" -I -B "$D/induction_trial.py" --compiler "$SPX" --scratch "$SSD_TMP" > "$SSD_TMP/second-recursion.json"
+cmp "$SSD_TMP/first-recursion.json" "$SSD_TMP/second-recursion.json"
+```
+
+Run the separate production control only on a trusted host with absolute
+paths to the selected tools. It invokes the existing backend audit on
+`good`, `bad_base` and `reset` and separately interprets `lib.down` on
+3 and 300. It checks executable and source identities, all three lanes,
+the expected contract failure and the interpreter's depth outcome.
+The command executes local programs and does not import Vera.
+
+```sh
+"$PYTHON" -I -B "$D/induction_controls.py" --compiler "$SPX" --scratch "$SSD_TMP" \
+  --clang "$CLANG" --node "$NODE" --strict > "$SSD_TMP/recursion-controls.json"
+```
+
+To exercise the repair decisions, set `SPX` in the environment and run the
+[focused live test](../../../scripts/graph_review/test_recursive_repair.py)
+using the same Python environment.
+
+```sh
+SPX="$SPX" "$PYTHON" -I -B -m unittest discover -s scripts/graph_review -p test_recursive_repair.py -v
+```

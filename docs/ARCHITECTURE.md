@@ -96,6 +96,15 @@ typed caller for concrete specializations. `prove_calls.py` binds the
 module inventory, tools and results to one receipt. This path grants no
 compilation, publication or runtime authority.
 
+[Scalar induction](../scripts/graph_review/INDUCTION.md) consumes ordinary
+checked graphs. `induction_terms.py` substitutes the callee's proposed
+result expression and derives a reachability condition for each call.
+`induction.py` checks simultaneous induction over recursive components.
+Only complete dependency closures earn a proof. `induction_replay.py`
+bounds concrete evaluation before asking the interpreter to reproduce
+a fault. `prove_induction.py` emits local evidence. This proof assumes
+adequate resources. Runtime fuel and depth remain interpreter decisions.
+
 For [host-selected strict-law projects](HOST-STRICT-LAW-POLICY-V1.md),
 `src/project/host_policy.rs` exposes owned declaration results through
 `ProjectInspection::query`. The editor snapshots the selected marker and

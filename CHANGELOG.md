@@ -1,3 +1,9 @@
+## Scalar recursion analysis (2026-12-20)
+
+- [Check decreasing recursive calls](scripts/graph_review/INDUCTION.md), including mutual calls and two-counter resets, with an optional local solver.
+- Distinguish a rejected termination measure from a concrete contract fault and replay the latter with ordered call identities.
+- [Compare the released Vera verifier](docs/VERA-INDUCTION-REVIEW.md) with SEMAPRAX on recursive programs and exercise the interpreter depth boundary.
+
 ## Direct call verification (2026-12-20)
 
 - [Check local scalar calls and concrete instances](scripts/graph_review/CALL_PROOF.md) and replay failing arguments through the interpreter.

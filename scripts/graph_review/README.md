@@ -1,5 +1,8 @@
 # Review one function and its transitive dependencies
 
+[Check recursion by induction](INDUCTION.md) for a local scalar module.
+Inspect failing measures separately from replayed program errors.
+
 [Check scalar calls and concrete generic instances](CALL_PROOF.md) to
 find a broken call boundary, replay the selected failure or isolate
 contradictory requirements across a module.

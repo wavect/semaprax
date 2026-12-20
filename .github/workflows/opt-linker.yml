@@ -29,5 +29,6 @@ jobs:
           toolchain: 1.97.1
       - name: Fetch locked dependencies
         run: cargo fetch --locked --target x86_64-unknown-linux-gnu
+      # The disposable copy includes the legacy aggregate emitter used by the oracle.
       - name: Check private linking and native emitter compatibility serially
         run: python3 -I -B scripts/opt_linker_test.py --focused-copy

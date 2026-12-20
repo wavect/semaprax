@@ -47,6 +47,16 @@ class LinkerGuard(unittest.TestCase):
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(src / path, dest)
             replay.materialize(root)
+            legacy = "fn emit_aggregate_declarations("
+            mapper = Path("codegen/native_emit/mod.rs")
+            helper = (
+                legacy
+                + (src / mapper).read_text().split(legacy, 1)[1].split("\n}\n", 1)[0]
+                + "\n}\n"
+            )
+            mapped = (root / "src" / mapper).read_text()
+            self.assertIn(helper, mapped)
+            self.assertNotIn("#[cfg(test)]\n" + legacy, mapped)
             wrappers = (root / "examples/opt_private_fixture.rs").read_text()
             self.assertEqual(wrappers.count("#[test]"), 3)
             for test, (original, owner) in sources.items():

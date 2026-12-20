@@ -229,7 +229,9 @@ def materialize(root):
         + names[2]
         + ";\n",
     )
-    write(mapper, read(mapper) + "\npub use emission::" + names[2] + ";\n")
+    legacy = "fn emit_aggregate_declarations("
+    mapped = replace_once(read(mapper), "#[cfg(test)]\n" + legacy, legacy)
+    write(mapper, mapped + "\npub use emission::" + names[2] + ";\n")
     owner = src / "codegen.rs"
     write(
         owner,

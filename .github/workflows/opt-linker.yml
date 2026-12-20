@@ -1,4 +1,4 @@
-name: OPT shared-entry linker
+name: OPT private linker and native emission
 on:
   workflow_dispatch:
   push:

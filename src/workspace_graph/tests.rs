@@ -175,7 +175,17 @@ module app.main;
 "#
             ),
         );
-        let build = build_owned(vec![app]).unwrap();
+        let single = build_owned(vec![app.clone()])
+            .err()
+            .expect("one module cannot form a workspace");
+        assert_eq!(single[0].code, "SPX-G170");
+        let test = canonical_source(
+            "test/main.spx",
+            r#"module test.main;
+@id("test.main") fn main() -> i64 { 0 }
+"#,
+        );
+        let build = build_owned(vec![app, test]).unwrap();
         let profile = crate::project::ProjectProfile::ScalarV1;
         let entry = build
             .linked_project_program("app.main", profile, false)

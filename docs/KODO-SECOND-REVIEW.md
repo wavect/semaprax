@@ -70,11 +70,11 @@ where admitted. Binary search assumes sorted input and returns the first
 match. The merge inputs must also be sorted.
 
 Kōdo can express a [length postcondition on the returned list](https://github.com/rfunix/kodo/blob/a39961b478b0b7999ef19307e6844f2fc1f9c81a/bench/vericoding/solutions/v020.ko).
-SEMAPRAX's current Vec borrowing rules reject this direct use of `result`
+At [the reviewed revision](https://github.com/wavect/semaprax/tree/eee046f0521b79798385a8c7108961fbb300d672/benchmarks/cross-language-v1/kodo), SEMAPRAX's Vec borrowing rules rejected this direct use of `result`
 with `SPX-O118`. The two ports pass the completed vector through a checked
 identity function before returning it. Its precondition verifies length
 on a named carrier. A deliberately wrong length triggers a precondition
-failure. This costs a helper and leaves a language ergonomics gap.
+failure. The [subsequent review](KODO-THIRD-REVIEW.md) replaces this helper with a direct length postcondition and reruns the examples.
 
 ## Native costs on this machine
 

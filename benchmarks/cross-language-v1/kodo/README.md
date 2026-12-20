@@ -2,6 +2,14 @@
 
 The [native replay](NATIVE.md) executes both toolchains. See the [second review](../../../docs/KODO-SECOND-REVIEW.md) for all 20 tasks, [collection fixtures](collections_spx/README.md) for v011–020 and the [source packet](SOURCE-PACKET.md) for exact transport.
 
+See the [third review](../../../docs/KODO-THIRD-REVIEW.md) for
+[seeded property comparisons](property_comparison/README.md) and direct
+result-length contracts. The current `local-check`, `local-collections`,
+`local-audit` and `local-native-prompts` receipts use the updated SEMAPRAX
+compiler. The [preceding snapshot](https://github.com/wavect/semaprax/tree/eee046f0521b79798385a8c7108961fbb300d672/benchmarks/cross-language-v1/kodo)
+retains the original four receipts and helper fixtures. Other prior measurements
+retain their original executable identities.
+
 ## Scalar interpreter fixtures
 
 These independently written SEMAPRAX fixtures target the first ten

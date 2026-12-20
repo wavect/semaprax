@@ -1,3 +1,10 @@
+## Reproducible property failures and vector contracts (2026-12-20)
+
+- Add [bounded property reduction](docs/PROPERTY-WITNESS-V1.md), exact receipt replay, strict exit codes and a brief outcome view.
+- Admit direct length checks on provisional Copy-scalar vector results. Reject forged operations and check cleanup across the interpreter, native and Core Wasm targets.
+- Recheck saved source before revealing VS Code locations and provide a read-only closing-brace preview example.
+- [Compare the two property runners](docs/KODO-THIRD-REVIEW.md) and replay the updated sort and merge ports.
+
 ## Native task comparison and editor consistency (2026-12-20)
 
 - [Compare all twenty Kōdo tasks](docs/KODO-SECOND-REVIEW.md) on native executables and cross-check interpreter results against the original examples.

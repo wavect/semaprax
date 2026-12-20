@@ -41,6 +41,7 @@ Audience: all documentation readers.
 - [Workspace feedback and editor reliability](RATTLE-EIGHTEENTH-REVIEW.md)
 - [Kōdo comparison, contract review and scalar execution](KODO-FIRST-REVIEW.md)
 - [Native Kōdo comparison and lossless source transport](KODO-SECOND-REVIEW.md)
+- [Kōdo property tests, result contracts and editor races](KODO-THIRD-REVIEW.md)
 - [Short edit replies with retrievable evidence](RATTLE-TWENTY-FIRST-REVIEW.md)
 - [Editing a retained Project without resending it](RATTLE-TWENTIETH-REVIEW.md)
 - [Reducing repeated work in Project refresh](RATTLE-NINETEENTH-REVIEW.md)
@@ -536,6 +537,7 @@ Audience: all documentation readers.
 - [Semantic Patch Evidence v2](SEMANTIC-PATCH-EVIDENCE-V2.md)
 - [Semantic Target Evidence](SEMANTIC-TARGET-EVIDENCE-V1.md)
 - [Property-test generation](PROPERTY-TESTS-V1.md)
+- [Reproducible property witnesses](PROPERTY-WITNESS-V1.md)
 - [Typed hygienic generation](HYGIENIC-GEN-V1.md)
 
 ## Managed workspace protocols

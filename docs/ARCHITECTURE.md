@@ -57,6 +57,8 @@ executables. A proposed repair is a second input with no write authority.
 existing semantic patch preflight. The VS Code client checks the digest and
 live buffer before exposing results. The [bounded diagnostic projection](CANONICAL-COMMENTS-V1.md#bounded-diagnostic-pages)
 in `src/cli/editor_buffer/explain.rs` preserves the whole input's status.
+[Grouped diagnostics](CANONICAL-COMMENTS-V1.md#grouped-diagnostics) reuse the
+same validated rows. A group offset refers to the original compiler order.
 
 The [verification audit](../scripts/verification_audit/README.md) joins
 fresh check, graph and optional concrete interpreter observations. The
@@ -67,6 +69,14 @@ interpreter on that route. These reports grant no execution or edit rights.
 [Example search](../scripts/guide_examples/README.md) reads one installed
 guide and rechecks results. The opt-in [AILANG experiments](../benchmarks/cross-language-v1/ailang/README.md)
 execute selected external programs and require separate scratch space.
+
+[Contract comparison](../scripts/graph_review/CONTRACT_ORDER.md) partitions
+checked scalar predicates by relative order. [Static operation bounds](../scripts/graph_effects/README.md)
+walk expression occurrences and only provide a lower bound for normal returns.
+[Surface audits](../scripts/surface_audit/README.md) compare live compiler
+projections without executing the program. Only the [paired mutation workflow](../scripts/graph_review/paired/README.md)
+among these four runs selected programs through the interpreter. It appends
+a proposed regression to private snapshots and has no publishing authority.
 
 The [Kōdo comparison](../benchmarks/cross-language-v1/kodo/README.md) reads
 pinned upstream blobs as data for interpreter and source measurements.

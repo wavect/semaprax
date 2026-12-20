@@ -1,3 +1,9 @@
+## Caller compatibility and diagnostic triage (2026-12-20)
+
+- Group editor diagnostics by code and severity with `editor-buffer triage` and fetch details by original ordinal.
+- Compare declared scalar contracts across revisions, propose checked tests from surviving mutations, and review static operation bounds including independent minimums.
+- [Compare AILANG and SEMAPRAX](docs/AILANG-SECOND-REVIEW.md) on existing callers, branch assertions, permission boundaries, budget behavior and diagnostic costs.
+
 ## Bounded diagnostics and contract coverage (2026-12-20)
 
 - Add `editor-buffer explain` for complete diagnostics under a byte limit. The installed guide includes a bounded recursion example.

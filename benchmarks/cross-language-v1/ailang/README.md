@@ -9,6 +9,15 @@ module. The [discovery trial](discovery/README.md) records real example
 queries before and after the guide change. Each directory has its own focused
 commands, controls and saved observations.
 
+The [second review](../../../docs/AILANG-SECOND-REVIEW.md) adds four trials.
+
+| Trial | Question |
+| --- | --- |
+| [Contract changes](contracts/README.md) | Can an existing caller lose a guarantee after verification passes? |
+| [Branch mutation](mutation/README.md) | Which assertion catches the surviving branch change? |
+| [Operation budgets](budgets/README.md) | What happens when a minimum stands alone? |
+| [Grouped diagnostics](diagnostics/README.md#repeated-return-mismatches) | When is grouping worth a second request? |
+
 ## Local setup
 
 Use Python 3.11 or later with trusted, explicitly provisioned local tools.

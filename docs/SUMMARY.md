@@ -41,6 +41,7 @@ Audience: all documentation readers.
 - [Workspace feedback and editor reliability](RATTLE-EIGHTEENTH-REVIEW.md)
 - [Kōdo comparison, contract review and scalar execution](KODO-FIRST-REVIEW.md)
 - [AILANG on contract coverage, interface changes, discovery and diagnostic costs](AILANG-REVIEW.md)
+- [AILANG on caller compatibility, effect budgets, surviving changes and triage](AILANG-SECOND-REVIEW.md)
 - [Native Kōdo comparison and lossless source transport](KODO-SECOND-REVIEW.md)
 - [Kōdo property tests, result contracts and editor races](KODO-THIRD-REVIEW.md)
 - [Kōdo on shared inputs, nested failures and JUnit](KODO-FOURTH-REVIEW.md)

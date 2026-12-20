@@ -200,6 +200,18 @@ across all three paths while preserving the separate source-profile boundary.
 | `examples/ri13-m3-local-http` | A generated checked source Future registered against caller-owned Tokio and reqwest | Run `prepare`, then `consumer`, under its committed lock | [M3 README](ri13-m3-local-http/README.md) |
 | `examples/ri13-combined-app` | One reproducible receipt across the three actual generated consumers, with build time, M3 route timing, and M3 allocator requests kept separate | `CLANG=/usr/bin/clang python3 examples/ri13-combined-app/measure.py --fresh-target --output /tmp/ri13.json` | [Combination gate](ri13-combined-app/README.md) |
 
+## Rust tools
+
+Run these examples from the repository root. Replace the uppercase arguments
+with paths and values for your input.
+
+| Source | What it does | Command |
+| --- | --- | --- |
+| `examples/brace_preview.rs` | Preview a missing final brace as JSON without editing the source. Add `--verify REPORT` to replay a saved preview. | `cargo run --example brace_preview -- FILE` |
+| `examples/diagnostic_sarif.rs` | Emit a SARIF 2.1.0 report for one source file. | `cargo run --example diagnostic_sarif -- FILE` |
+| `examples/property_witness.rs` | Reduce a property counterexample or replay it with `--verify REPORT`. The JUnit formatter lives in `examples/property_witness/junit.rs`. | `cargo run --example property_witness -- FILE ID` |
+| `examples/strict_delta.rs` | Compare two retained checks of one postcondition over newline-delimited JSON. Use absolute paths for the manifest and Z3 executable. | `cargo run --example strict_delta -- MANIFEST Z3 VERSION LAW SOURCE DECLARATION INDEX` |
+
 ## Target and host projections
 
 These directories are not programs to run. Each is a committed host-side

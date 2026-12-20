@@ -144,6 +144,7 @@ impl Sources {
             known_ordinary_cli_surfaces: [
                 [
                     read(repository, "src/cli_driver.rs"),
+                    read(repository, "src/cli_driver/check_batch.rs"),
                     read(repository, "src/cli_driver/help_dispatch.rs"),
                 ]
                 .join("\n"),
@@ -182,8 +183,13 @@ impl Sources {
                     read(repository, "src/cli_driver/source_execution.rs"),
                     read(
                         repository,
+                        "src/cli_driver/source_execution/diagnostic_pages.rs",
+                    ),
+                    read(
+                        repository,
                         "src/cli_driver/source_execution/fused_profile.rs",
                     ),
+                    read(repository, "src/cli_driver/source_execution/matrix.rs"),
                     read(repository, "src/cli/fused_profile.rs"),
                     read(repository, "src/fused_source.rs"),
                 ]

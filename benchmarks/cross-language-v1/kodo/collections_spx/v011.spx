@@ -17,12 +17,6 @@ fn sum_list(values: borrow Vec<i64>, n: usize) -> i64
 @id("app.main")
 fn main() -> i64
 {
-    let mut values_building = vec_with_capacity<i64>(5usize);
-    values_building = vec_push<i64>(values_building, 1);
-    values_building = vec_push<i64>(values_building, 2);
-    values_building = vec_push<i64>(values_building, 3);
-    values_building = vec_push<i64>(values_building, 4);
-    values_building = vec_push<i64>(values_building, 5);
-    let values = values_building;
+    let values = vec_of<i64>(1, 2, 3, 4, 5);
     sum_list(values, 5usize)
 }

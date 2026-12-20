@@ -96,10 +96,8 @@ def vector(name, items):
         len(items) <= 32 and all(type(x) is int and -1000 <= x <= 1000 for x in items),
         "input limit",
     )
-    out = f"    let mut {name}_building = vec_with_capacity<i64>({len(items)}usize);\n"
-    for value in items:
-        out += f"    {name}_building = vec_push<i64>({name}_building, {value});\n"
-    return out + f"    let {name} = {name}_building;\n"
+    require(name in ("values", "other", "items"), "unknown vector binding")
+    return f"    let {name} = vec_of<i64>({', '.join(map(str, items))});\n"
 
 
 def main_source(task, args, index=None):
@@ -136,6 +134,31 @@ def source_for(fixture, body):
     require(fixture.count(marker) == 1, "main marker")
     prefix = fixture.split(marker, 1)[0]
     return prefix + marker + b"fn main() -> i64\n{\n" + body.encode() + b"\n}\n"
+
+
+def validate_constructors(graph, inputs):
+    # Only the entry point is regenerated. Check constructor metadata there
+    # without inferring it from the ordinary expanded calls.
+    stack = [next(n for n in graph["nodes"] if n.get("id") == "app.main")["body"]]
+    counts = []
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            if item.get("kind") == "vec_constructor":
+                require(
+                    item.get("element") == {"kind": "primitive", "name": "i64"}
+                    and type(item.get("count")) is int,
+                    "constructor metadata",
+                )
+                counts.append(item["count"])
+            stack.extend(reversed(item.values()))
+        elif isinstance(item, list):
+            stack.extend(reversed(item))
+    require(
+        counts == [len(x) for x in inputs if isinstance(x, list)], "constructor counts"
+    )
+    if counts:
+        require(graph["schema"] == "semaprax.graph.v81", "unexpected constructor graph")
 
 
 def check(compiler, kodo):
@@ -183,6 +206,7 @@ def check(compiler, kodo):
                 ids.count(task + "." + NAMES[task]) == 1 and ids.count("app.main") == 1,
                 "fixture graph identities",
             )
+            validate_constructors(graph, vectors[0])
             observations = []
             for args, result in zip(vectors, oracle, strict=True):
                 observed = []

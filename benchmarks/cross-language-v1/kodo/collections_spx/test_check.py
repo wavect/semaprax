@@ -15,6 +15,16 @@ class CollectionOracleTests(unittest.TestCase):
         self.assertEqual(expected("v020", ([1, 4, 8], [2])), [1, 2, 4, 8])
         self.assertEqual(expected("v020", ([], [])), [])
 
+    def test_constructor_retains_order_signed_values_and_empty_inputs(self):
+        self.assertEqual(vector("values", []), "    let values = vec_of<i64>();\n")
+        self.assertEqual(
+            vector("items", [-1000, 1, 1, 1000]),
+            "    let items = vec_of<i64>(-1000, 1, 1, 1000);\n",
+        )
+        with self.assertRaises(ValueError):
+            vector("values; injection", [0])
+        self.assertEqual(vector("other", [0] * 32).count("0"), 32)
+
     def test_refuse_bad_inputs_and_markers(self):
         for data in ([True], [1001], [0] * 33):
             with self.subTest(data=data), self.assertRaises(ValueError):

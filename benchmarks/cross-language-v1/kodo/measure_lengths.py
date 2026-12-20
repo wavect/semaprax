@@ -13,6 +13,22 @@ from verify import HERE, PIN, require, upstream  # noqa: E402
 BASE = "eee046f0521b79798385a8c7108961fbb300d672"
 
 
+DIRECT = "a1ee6fd9634097d0e059d68fa70eae22deb1c263"
+
+
+def snapshot(revision, name):
+    return subprocess.check_output(
+        [
+            "git",
+            "--no-replace-objects",
+            "show",
+            f"{revision}:benchmarks/cross-language-v1/kodo/{name}",
+        ],
+        cwd=HERE,
+        timeout=15,
+    )
+
+
 def compare(repo):
     counter = TokenCounter()
     pins = [counter.identity(name) for name in PINNED_TOKENIZERS]
@@ -22,12 +38,8 @@ def compare(repo):
     rows = []
     for task in ("v019", "v020"):
         name = f"collections_spx/{task}.spx"
-        previous = subprocess.check_output(
-            ["git", "show", f"{BASE}:benchmarks/cross-language-v1/kodo/{name}"],
-            cwd=HERE,
-            timeout=15,
-        )
-        current = (HERE / name).read_bytes()
+        previous = snapshot(BASE, name)
+        current = snapshot(DIRECT, name)
         solution = upstream(repo, f"solutions/{task}.ko")
         require(
             previous.count(b"fn require_length(") == 1

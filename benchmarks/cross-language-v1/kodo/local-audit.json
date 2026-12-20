@@ -1,14 +1,14 @@
 {
   "collection_cases": 10,
-  "compiler_sha256": "sha256:5364b2f245445c2caccf44765428de04db086228eb75d5236e2ef2e339ddd5b3",
+  "compiler_sha256": "sha256:01a9e08c4298e0eeb3f6d5b2d7d2e78ae02709f600c310d133645fc05c07ab54",
   "kodo_commit": "a39961b478b0b7999ef19307e6844f2fc1f9c81a",
   "native_cases": 20,
   "prompt_vectors": 44,
   "receipts": {
     "cases.json": "sha256:d6f6272efa5a29711df07b343bcdc59759f1328a55c16922c629579525147e30",
     "local-baseline.json": "sha256:951140b35828e078d7380fc78319468a726454f6d9172e6bf257638be6823ad8",
-    "local-check.json": "sha256:2d62c44fb76751d6ea91a5c891234c05225964523949c1f4c8353aee4cbe4391",
-    "local-collections.json": "sha256:1cd077a10009fb9f5234f3f2789b74a3d2e14873106a41953e9b51b7752cef50"
+    "local-check.json": "sha256:04ec184ddba66fd01364e69901ffcfde16328812fd64fd4c016168f4461aecf9",
+    "local-collections.json": "sha256:114fcf97aa2ab33e4fa7be75c19e1366b5f1fea73148fdabd3199898b70ae051"
   },
   "scalar_cases": 10,
   "schema": "semaprax.kodo-evidence-audit.v1",

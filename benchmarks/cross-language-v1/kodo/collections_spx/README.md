@@ -28,7 +28,23 @@ failure, `semaprax.contract.v1` code 2, with no printed result.
 The [previous helper versions](https://github.com/wavect/semaprax/tree/eee046f0521b79798385a8c7108961fbb300d672/benchmarks/cross-language-v1/kodo/collections_spx)
 remain available with their original receipts. From the parent directory,
 `python3 -I -B measure_lengths.py --kodo "$KODO"` reads those exact Git
-blobs, both current fixtures and both pinned Kōdo solutions. It requires
-the prior commit in local history and the two pinned tiktoken 0.12.0
+blobs, the [first direct-contract fixtures](https://github.com/wavect/semaprax/tree/a1ee6fd9634097d0e059d68fa70eae22deb1c263/benchmarks/cross-language-v1/kodo/collections_spx)
+and both pinned Kōdo solutions. It requires both commits in local history and the two pinned tiktoken 0.12.0
 vocabularies. [Source costs](../local-lengths.json) include complete
 files, including each language's own example entrypoint.
+
+## Shorter inputs
+
+Nine entrypoints now use `vec_of<i64>`, including the generated harness
+when the input is empty. The running maximum takes two scalars and serves
+as the unchanged control. The graph check verifies typed constructor
+metadata in the canonical example. The replay still checks scalar results,
+vector lengths and individual elements.
+
+From the parent directory, `python3 -I -B measure_drivers.py --kodo "$KODO"`
+reconstructs each old builder from the same first input, checks the entire
+previous and current source, and counts all ten files with tiktoken 0.12.0.
+The [measurements](../local-drivers.json) include the original Kōdo files,
+whose mains run different numbers of examples. Use the
+[matched replay](../NATIVE.md#shared-collection-inputs) for one observation
+per input.

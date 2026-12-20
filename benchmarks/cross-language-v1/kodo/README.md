@@ -71,3 +71,14 @@ of ten. For isolated requests add it for each fresh context. Both brief
 formats must include all reachable functions and fit 512 bytes each. A
 shorter report is useful for triage only. Reading or modifying the algorithm
 still requires the omitted source or graph.
+
+## Collection input costs and native output
+
+The [fourth review](../../../docs/KODO-FOURTH-REVIEW.md) compares
+[typed drivers](local-drivers.json), [shared native inputs](local-collection-pairs.json)
+and [matched single observations](local-matched.json). The
+[previous snapshot](https://github.com/wavect/semaprax/tree/a1ee6fd9634097d0e059d68fa70eae22deb1c263/benchmarks/cross-language-v1/kodo)
+retains the direct length contracts with the longer drivers. The current
+interpreter, audit and native prompt receipts use the typed drivers.
+The [property comparison](property_comparison/README.md) includes measured
+JUnit output and replay controls.

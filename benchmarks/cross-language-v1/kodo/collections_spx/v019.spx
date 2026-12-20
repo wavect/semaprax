@@ -25,13 +25,7 @@ fn bubble_sort(values: own Vec<i64>, n: usize) -> Vec<i64>
 @id("app.main")
 fn main() -> i64
 {
-    let mut values_building = vec_with_capacity<i64>(5usize);
-    values_building = vec_push<i64>(values_building, 5);
-    values_building = vec_push<i64>(values_building, 3);
-    values_building = vec_push<i64>(values_building, 8);
-    values_building = vec_push<i64>(values_building, 1);
-    values_building = vec_push<i64>(values_building, 9);
-    let values = values_building;
+    let values = vec_of<i64>(5, 3, 8, 1, 9);
     let sorted_values = bubble_sort(values, 5usize);
     vec_get<i64>(sorted_values, 0usize)
 }

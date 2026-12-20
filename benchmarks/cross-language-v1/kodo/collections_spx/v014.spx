@@ -18,12 +18,6 @@ fn find_first(values: borrow Vec<i64>, target: i64) -> i64
 @id("app.main")
 fn main() -> i64
 {
-    let mut values_building = vec_with_capacity<i64>(5usize);
-    values_building = vec_push<i64>(values_building, 3);
-    values_building = vec_push<i64>(values_building, 1);
-    values_building = vec_push<i64>(values_building, 4);
-    values_building = vec_push<i64>(values_building, 1);
-    values_building = vec_push<i64>(values_building, 5);
-    let values = values_building;
+    let values = vec_of<i64>(3, 1, 4, 1, 5);
     find_first(values, 1)
 }

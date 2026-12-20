@@ -10,11 +10,6 @@ fn safe_get(values: borrow Vec<i64>, index: usize) -> i64
 @id("app.main")
 fn main() -> i64
 {
-    let mut values_building = vec_with_capacity<i64>(4usize);
-    values_building = vec_push<i64>(values_building, 10);
-    values_building = vec_push<i64>(values_building, 20);
-    values_building = vec_push<i64>(values_building, 30);
-    values_building = vec_push<i64>(values_building, 40);
-    let values = values_building;
+    let values = vec_of<i64>(10, 20, 30, 40);
     safe_get(values, 0usize)
 }

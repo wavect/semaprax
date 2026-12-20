@@ -31,16 +31,8 @@ fn merge_sorted(left: borrow Vec<i64>, right: borrow Vec<i64>) -> Vec<i64>
 @id("app.main")
 fn main() -> i64
 {
-    let mut values_building = vec_with_capacity<i64>(3usize);
-    values_building = vec_push<i64>(values_building, 1);
-    values_building = vec_push<i64>(values_building, 3);
-    values_building = vec_push<i64>(values_building, 5);
-    let values = values_building;
-    let mut other_building = vec_with_capacity<i64>(3usize);
-    other_building = vec_push<i64>(other_building, 2);
-    other_building = vec_push<i64>(other_building, 4);
-    other_building = vec_push<i64>(other_building, 6);
-    let other = other_building;
+    let values = vec_of<i64>(1, 3, 5);
+    let other = vec_of<i64>(2, 4, 6);
     let sorted_values = merge_sorted(values, other);
     vec_get<i64>(sorted_values, 0usize)
 }

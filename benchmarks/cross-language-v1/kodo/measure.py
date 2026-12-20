@@ -83,6 +83,12 @@ def measure(compiler, kodo):
             and len(brief) <= BUDGET,
             "brief must include both functions",
         )
+        packed = compact(full, BUDGET, packed=True)
+        layout = json.loads(packed)
+        require(
+            layout[4] == 0 and len(layout[7]) == 2 and len(packed) <= BUDGET,
+            "packed omission",
+        )
         samples = {
             "kodo_file": ko,
             "semaprax_file": spx,
@@ -91,6 +97,7 @@ def measure(compiler, kodo):
             "semaprax_graph": wire,
             "review": encode(full),
             "brief": brief,
+            "packed": packed,
         }
         cases.append(
             dict(
@@ -108,8 +115,15 @@ def measure(compiler, kodo):
         }
         for label in cases[0]["samples"]
     }
+    primer = account((HERE / "packed-key.txt").read_bytes())
+    for name in PINNED_TOKENIZERS:
+        require(
+            totals["packed"][name] + primer[name] < totals["semaprax_file"][name],
+            "packed token regression",
+        )
     return dict(
-        schema="semaprax.kodo-source-measurement.v1",
+        schema="semaprax.kodo-source-measurement.v2",
+        one_time_packed_key=primer,
         compiler_sha256=compilers.pop(),
         kodo_commit=PIN,
         kodo_execution=False,

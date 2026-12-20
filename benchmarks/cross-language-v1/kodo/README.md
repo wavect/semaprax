@@ -51,3 +51,11 @@ the submitted solutions, including different algorithm choices and
 preconditions. They do not measure intrinsic syntax cost. Graph and review
 wire counts cover SEMAPRAX only. Responses exclude model prompts and
 requests. The SHA-256 values bind a specific local run.
+
+The v2 token receipt counts [packed review](../../../scripts/graph_review/README.md#packed-review)
+as a separate wire and records [the format key](packed-key.txt) once outside
+the response totals. The regression check includes that key once per batch
+of ten. For isolated requests add it for each fresh context. Both brief
+formats must include all reachable functions and fit 512 bytes each. A
+shorter report is useful for triage only. Reading or modifying the algorithm
+still requires the omitted source or graph.

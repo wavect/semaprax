@@ -1,6 +1,7 @@
 """Read-only review of the static call inventory in one checked module."""
 
 import argparse
+import base64
 from collections import Counter, deque
 import hashlib
 import json
@@ -183,7 +184,37 @@ def review(data, source, binary, root):
     return report
 
 
-def compact(report, budget):
+def vector(counts):
+    return [counts.get(key, 0) for key in RANK]
+
+
+def pack_header(header):
+    raw = bytes.fromhex(header["review"].removeprefix("sha256:"))
+    key = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    return [
+        "sr1",
+        "none",
+        key,
+        header["root"],
+        header["omitted"],
+        header["divisor_sites"],
+        vector(header["counts"]),
+        header["rows"],
+    ]
+
+
+def pack_row(item):
+    return [
+        item["path"],
+        item["effects"],
+        item["requires"],
+        item["ensures"],
+        item.get("divisor_sites", 0),
+        vector(item["findings"]),
+    ]
+
+
+def compact(report, budget, packed=False):
     if not 0 < budget <= MAX_REPORT:
         raise ValueError("invalid byte budget")
 
@@ -204,16 +235,22 @@ def compact(report, budget):
         omitted=len(rows),
         rows=[],
     )
-    if len(encode(header)) > budget:
+
+    def render():
+        return encode(pack_header(header) if packed else header)
+
+    if len(render()) > budget:
         raise ValueError("budget cannot fit review header")
     # Measure each whole row once, accounting for array commas and changes
     # in decimal width of the exact omitted count. Emit a priority prefix.
-    used = len(encode(header))
+    used = len(render())
     for row in rows:
         item = {key: row[key] for key in ("path", "effects", "requires", "ensures")}
         if row["divisors"]:
             item["divisor_sites"] = len(row["divisors"])
         item["findings"] = dict(Counter(c["finding"] for c in row["clauses"]))
+        if packed:
+            item = pack_row(item)
         omitted = header["omitted"]
         used += (
             len(encode(item))
@@ -226,14 +263,16 @@ def compact(report, budget):
             break
         header["rows"].append(item)
         header["omitted"] -= 1
-    return encode(header)
+    return render()
 
 
-def generate(compiler, path, root, budget=None):
+def generate(compiler, path, root, budget=None, packed=False):
+    if packed and budget is None:
+        raise ValueError("--packed requires --max-bytes")
     source = read(path, MAX_SOURCE)
     data, binary = compile_snapshot(compiler, source)
     report = review(data, source, binary, root)
-    result = encode(report) if budget is None else compact(report, budget)
+    result = encode(report) if budget is None else compact(report, budget, packed)
     if read(path, MAX_SOURCE) != source:
         raise ValueError("source changed during review")
     return result
@@ -244,6 +283,9 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("--compiler", required=True, type=Path)
     parser.add_argument("--root", required=True)
+    parser.add_argument(
+        "--packed", action="store_true", help="use positional JSON with --max-bytes"
+    )
     parser.add_argument("--max-bytes", type=int, help="emit a compact priority prefix")
     parser.add_argument(
         "--verify", type=Path, help="compare a prior report with fresh output"
@@ -252,7 +294,9 @@ def main():
     try:
         # Never parse the handoff or take options from it.
         prior = read(args.verify, MAX_REPORT) if args.verify else None
-        current = generate(args.compiler, args.source, args.root, args.max_bytes)
+        current = generate(
+            args.compiler, args.source, args.root, args.max_bytes, args.packed
+        )
         if prior is None:
             sys.stdout.buffer.write(current)
         elif prior != current:

@@ -1,0 +1,1 @@
+sr1 = [tag,authority,full SHA256 base64url,root,omitted,divisor sites,counts,rows]. Row = [call path,effects,requires,ensures,divisor sites,counts]. Counts = [impossible admission,restrictive postcondition,no-op,unexamined]. Static review only.

@@ -1,6 +1,7 @@
 """Focused graph traversal, budget, identity and live replay checks."""
 
 import json
+import base64
 import os
 from pathlib import Path
 import subprocess
@@ -47,7 +48,74 @@ def project(g):
     )
 
 
+def unpack(data):
+    tag, authority, key, root, omitted, sites, totals, rows = json.loads(data)
+    if tag != "sr1" or authority != "none":
+        raise ValueError("unexpected review header")
+
+    def counts(values):
+        return {
+            k: v
+            for k, v in zip(
+                (
+                    "impossible-admission",
+                    "restrictive-postcondition",
+                    "no-op",
+                    "unexamined",
+                ),
+                values,
+                strict=True,
+            )
+            if v
+        }
+
+    result = dict(
+        schema="semaprax.review-brief.v1",
+        authority=authority,
+        root=root,
+        review="sha256:" + base64.urlsafe_b64decode(key + "=").hex(),
+        omitted=omitted,
+        divisor_sites=sites,
+        counts=counts(totals),
+        rows=[],
+    )
+    for path, effects, req, ens, div, findings in rows:
+        item = dict(
+            path=path,
+            effects=effects,
+            requires=req,
+            ensures=ens,
+            findings=counts(findings),
+        )
+        if div:
+            item["divisor_sites"] = div
+        result["rows"].append(item)
+    return result
+
+
 class Traversal(unittest.TestCase):
+    def test_packed_boundaries_and_escaping(self):
+        target = 'quote"\\\n,😀'
+        report = project(graph(function("root", target), function(target)))
+        original = json.loads(review.compact(report, 2048))
+        data = review.compact(report, 2048, True)
+        self.assertEqual(unpack(data), original)
+        seen = set()
+        for limit in range(1, len(data) + 1):
+            try:
+                wire = review.compact(report, limit, True)
+            except ValueError:
+                self.assertFalse(seen)
+                continue
+            self.assertLessEqual(len(wire), limit)
+            decoded = unpack(wire)
+            left = decoded["omitted"]
+            seen.add(left)
+            self.assertEqual(
+                decoded, dict(original, omitted=left, rows=original["rows"][: 2 - left])
+            )
+        self.assertEqual(seen, {0, 1, 2})
+
     def test_shortest_canonical_cycle_and_diamond(self):
         leaf = function("leaf", "root")
         leaf["effects"] = ["clock.read"]
@@ -197,6 +265,13 @@ class Live(unittest.TestCase):
             self.assertEqual(json.loads(compact)["review"], review.digest(wire))
             packet.write_bytes(compact)
             run("--max-bytes", "512", "--verify", packet)
+            packed = run("--max-bytes", "512", "--packed")
+            self.assertEqual(unpack(packed), json.loads(compact))
+            packet.write_bytes(packed)
+            run("--max-bytes", "512", "--packed", "--verify", packet)
+            run("--max-bytes", "512", "--verify", packet, ok=False)
+            run("--packed", ok=False)
+            packet.write_bytes(compact)
             source.write_bytes(original + b"\n")
             run("--max-bytes", "512", "--verify", packet, ok=False)
             self.assertEqual(source.read_bytes(), original + b"\n")

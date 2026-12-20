@@ -57,3 +57,16 @@ handoff limit 4 MiB, function cap 4,096 and path cap 256 IDs. The trusted
 compiler has a 60-second timeout. Its temporary output may occupy more
 disk space before the graph read limit is enforced. A compact response
 reduces transmitted bytes, not compiler work.
+
+### Packed review
+
+Add `--packed` to `--max-bytes` to encode the same brief as positional JSON.
+The top array is `["sr1","none",digest,root,omitted,divisorSites,counts,rows]`.
+The digest is the full report SHA-256 in unpadded URL-safe base64. Each row
+is `[path,effects,requires,ensures,divisorSites,counts]`. Paths and effects
+remain JSON arrays of strings. Both count vectors contain four integers in
+the order impossible admission, restrictive postcondition, no-op and
+unexamined. Use ordinary JSON string decoding. No delimiter splitting is
+needed. The reference decoder in `test_review.py` checks equality with
+the named JSON projection. Verification compares fresh bytes without
+decoding the supplied packet. Use identical flags for a replay.

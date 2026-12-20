@@ -21,6 +21,12 @@
           "o200k_base": 117,
           "sha256": "sha256:cab14d559fcb5b0667a0de09e99f54bf5db513813c7030124ee3918da2dcd3ff"
         },
+        "packed": {
+          "bytes": 171,
+          "cl100k_base": 101,
+          "o200k_base": 99,
+          "sha256": "sha256:bc42a70ffc0ef6e65b6923c7f588af414f7d5ee1229cbfd83d0e92f2a33da126"
+        },
         "review": {
           "bytes": 953,
           "cl100k_base": 341,
@@ -69,6 +75,12 @@
           "cl100k_base": 167,
           "o200k_base": 166,
           "sha256": "sha256:f81077202fce5c8f0928c8d4bc10cee429e1493b13eba0ce6e31ec79be5840e3"
+        },
+        "packed": {
+          "bytes": 169,
+          "cl100k_base": 99,
+          "o200k_base": 96,
+          "sha256": "sha256:52cada318c63bdc1fb1c8b2815486cfd874ea0df726feaf00e885293fea46f6c"
         },
         "review": {
           "bytes": 943,
@@ -119,6 +131,12 @@
           "o200k_base": 121,
           "sha256": "sha256:9e51288780263c6820982ca3b8bad11a31b475a5d157370d7114e908d7cba2ff"
         },
+        "packed": {
+          "bytes": 171,
+          "cl100k_base": 98,
+          "o200k_base": 96,
+          "sha256": "sha256:fe039254c62561e38e13c5c6eacd849728cd0402f23bc0c33cb4b24c173461da"
+        },
         "review": {
           "bytes": 839,
           "cl100k_base": 317,
@@ -167,6 +185,12 @@
           "cl100k_base": 131,
           "o200k_base": 130,
           "sha256": "sha256:8dd698c759d953d1c3ac7ee68234cb4cc4ffd8c7aa08d206d5f0abd6960c0563"
+        },
+        "packed": {
+          "bytes": 175,
+          "cl100k_base": 98,
+          "o200k_base": 97,
+          "sha256": "sha256:33ec340347d675d412d9494dbdb62950268d6d1373195314d530047a2c79ed6b"
         },
         "review": {
           "bytes": 973,
@@ -217,6 +241,12 @@
           "o200k_base": 113,
           "sha256": "sha256:616f3853a314d732fba810afff340902b2602a688d139979a660717f11bff93e"
         },
+        "packed": {
+          "bytes": 172,
+          "cl100k_base": 97,
+          "o200k_base": 95,
+          "sha256": "sha256:f0f380416fd4496f71d78b3929a2fd394b45271778442c027421c8b4a21105aa"
+        },
         "review": {
           "bytes": 958,
           "cl100k_base": 347,
@@ -265,6 +295,12 @@
           "cl100k_base": 140,
           "o200k_base": 141,
           "sha256": "sha256:39c95039b49544e766dc15a58cf0e9ded4a7a1bcc75251769e47eb2ab91cff77"
+        },
+        "packed": {
+          "bytes": 173,
+          "cl100k_base": 101,
+          "o200k_base": 98,
+          "sha256": "sha256:226c8f8f26999f1e982aac3a9b8f8041f94acb5b24e75ef23cdc92e062ed5dad"
         },
         "review": {
           "bytes": 963,
@@ -315,6 +351,12 @@
           "o200k_base": 153,
           "sha256": "sha256:f31afa2efd85e943081ceecc4d0226c7b938630107af6f4ce73bc007fb2d2214"
         },
+        "packed": {
+          "bytes": 167,
+          "cl100k_base": 101,
+          "o200k_base": 98,
+          "sha256": "sha256:fb4006f1923f70aff6eba9ea2de901346a993166485077c6fca15b2e64196dcd"
+        },
         "review": {
           "bytes": 931,
           "cl100k_base": 355,
@@ -363,6 +405,12 @@
           "cl100k_base": 175,
           "o200k_base": 174,
           "sha256": "sha256:e159c3b6b5ce6cfd02f3666cd6e4f5bdc160f7485e41659e21923176d61e9db9"
+        },
+        "packed": {
+          "bytes": 167,
+          "cl100k_base": 100,
+          "o200k_base": 99,
+          "sha256": "sha256:0809087ccf53798aa5bad02ccb1fa2f8fa84c4815bff495cd1eb2b8ce74fd097"
         },
         "review": {
           "bytes": 931,
@@ -413,6 +461,12 @@
           "o200k_base": 140,
           "sha256": "sha256:1e94d57039474fca49e8225a4bdccf1f53eb89d13e438a17fcbcead2ab9a465f"
         },
+        "packed": {
+          "bytes": 169,
+          "cl100k_base": 96,
+          "o200k_base": 96,
+          "sha256": "sha256:5cca4fcbe84aaae820af64ed424281b205a2cabb877d85aeaac0057f206e3dda"
+        },
         "review": {
           "bytes": 943,
           "cl100k_base": 347,
@@ -462,6 +516,12 @@
           "o200k_base": 196,
           "sha256": "sha256:4041f6c4a328d5395dd367de2c419f335ddde5bcacc4810ca9bbc3954c6adfb2"
         },
+        "packed": {
+          "bytes": 169,
+          "cl100k_base": 98,
+          "o200k_base": 98,
+          "sha256": "sha256:390be6a17545ad5d0013a66c227e5b6bdb326ad27be459a30e5bfe1bde43f067"
+        },
         "review": {
           "bytes": 943,
           "cl100k_base": 348,
@@ -495,7 +555,13 @@
   "kodo_commit": "a39961b478b0b7999ef19307e6844f2fc1f9c81a",
   "kodo_execution": false,
   "max_brief_bytes": 512,
-  "schema": "semaprax.kodo-source-measurement.v1",
+  "one_time_packed_key": {
+    "bytes": 245,
+    "cl100k_base": 69,
+    "o200k_base": 69,
+    "sha256": "sha256:470754d9eacd5b27c3a4d41870787c1ec0894b55b79ef3b58c85b908ff9e8fdf"
+  },
+  "schema": "semaprax.kodo-source-measurement.v2",
   "tokenizers": [
     {
       "name": "cl100k_base",
@@ -525,6 +591,11 @@
       "bytes": 4908,
       "cl100k_base": 1461,
       "o200k_base": 1451
+    },
+    "packed": {
+      "bytes": 1703,
+      "cl100k_base": 989,
+      "o200k_base": 972
     },
     "review": {
       "bytes": 9377,

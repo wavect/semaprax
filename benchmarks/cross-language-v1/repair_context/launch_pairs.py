@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 from time import perf_counter_ns
 
-from common import dumps, sha256, strict_json
+from common import dumps, file_sha256, sha256, strict_json
 from exprc_pair import require
 from independent_pair import cases
 from process_proof import HERE
@@ -103,12 +103,34 @@ def summarize(records, rows):
     }
 
 
-if __name__ == "__main__":
-    historical = strict_json(
-        (HERE / "launch-observations.json").read_bytes(), "launches"
+def validate_observations(historical, evidence):
+    require(
+        historical["schema"] == "semaprax.postfix-linux-launch.v1"
+        and evidence["schema"] == "semaprax.source-compiler.v1",
+        "unknown observation format",
     )
-    evidence = strict_json(
-        (HERE / "source-observations.json").read_bytes(), "source replay"
+    require(
+        historical["even_order"] == "ABBA BAAB"
+        and historical["odd_order"] == "BAAB ABBA"
+        and historical["warmups_per_side"] == 1
+        and historical["clock"] == "perf_counter_ns",
+        "timing protocol drift",
+    )
+    sources = evidence["sources"]
+    names = {
+        "Portable.lean",
+        "Independent.lean",
+        "Folded.lean",
+        "SourceCompiler.lean",
+        "SourceDriver.lean",
+        "portable.spx",
+        "elf.spx",
+        "folded.spx",
+    }
+    require(
+        set(sources) == names
+        and all(file_sha256(HERE / n) == sources[n] for n in names),
+        "proof or encoder drift",
     )
     require(
         historical["comparison"] == sha256(dumps(evidence["comparison"])),
@@ -116,6 +138,21 @@ if __name__ == "__main__":
     )
     summary = summarize(cases(), historical["samples"])
     require(summary == historical["summary"], "historical timing drift")
+    require(
+        summary["pairs"] == evidence["accepted"] == evidence["comparison"]["cases"],
+        "comparison inventory",
+    )
+    return summary
+
+
+if __name__ == "__main__":
+    historical = strict_json(
+        (HERE / "launch-observations.json").read_bytes(), "launches"
+    )
+    evidence = strict_json(
+        (HERE / "source-observations.json").read_bytes(), "source replay"
+    )
+    summary = validate_observations(historical, evidence)
     if len(sys.argv) == 2:
         fresh = strict_json(Path(sys.argv[1]).read_bytes(), "new replay")
         require(dumps(fresh) == dumps(evidence), "source replay drift")

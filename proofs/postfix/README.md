@@ -270,3 +270,29 @@ This check requires no Rattle packages.
 ```sh
 python3 -B benchmarks/cross-language-v1/repair_context/refinement_replay.py "$LEAN"
 ```
+
+### Compile a new expression with the proved function
+
+The [source compiler](SourceCompiler.lean) accepts the bounded postfix
+notation from `portable.spx`. Its two binary modes write an x86-64 Linux
+ELF to stdout. Invalid expressions return status 2 and no bytes. The
+driver does not launch the file.
+
+Use Lean 4.33.1 with the [pinned upstream libraries and local proof modules](../../.github/workflows/opt-source-proof.yml)
+built as in the workflow. From this directory, write the output into
+a fresh private directory and check the command status before using it.
+
+```sh
+work=$(mktemp -d)
+printf '1 2 + 7 * ~\n' > "$work/input.post"
+lean -j1 --run SourceDriver.lean direct "$work/input.post" > "$work/direct.elf"
+lean -j1 --run SourceDriver.lean optimized "$work/input.post" > "$work/optimized.elf"
+```
+
+The `batch` mode accepts multiple relative input paths and writes each
+pair as two comma-separated byte lists on one line. The line `- -`
+indicates rejection. The [source replay](../../benchmarks/cross-language-v1/repair_context/source_replay.py)
+checks both transports, proves the source-to-file equalities and then
+runs the approved programs under isolation. See the [proof and benchmark
+boundaries](../../docs/RATTLE-THIRTEENTH-REVIEW.md) before interpreting
+any measurement.

@@ -34,6 +34,30 @@ class Metrics(unittest.TestCase):
 
 
 class Timing(unittest.TestCase):
+    def test_receipt_refuses_drift(self):
+        from copy import deepcopy
+        from common import strict_json
+        from launch_pairs import HERE, validate_observations
+
+        history = strict_json(
+            (HERE / "launch-observations.json").read_bytes(), "launches"
+        )
+        record = strict_json(
+            (HERE / "source-observations.json").read_bytes(), "source replay"
+        )
+        self.assertEqual(validate_observations(history, record)["pairs"], 363)
+        for key in ("even_order", "odd_order", "clock", "comparison"):
+            with self.subTest(key=key), self.assertRaises(CheckedFailure):
+                validate_observations({**history, key: ""}, record)
+        altered = deepcopy(history)
+        altered["summary"]["wins"] += 1
+        with self.assertRaises(CheckedFailure):
+            validate_observations(altered, record)
+        altered = deepcopy(record)
+        del altered["sources"]["SourceCompiler.lean"]
+        with self.assertRaises(CheckedFailure):
+            validate_observations(history, altered)
+
     def test_order_and_statistics(self):
         from launch_pairs import summarize
 

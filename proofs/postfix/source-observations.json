@@ -1,0 +1,263 @@
+{
+  "accepted": 363,
+  "comparison": {
+    "cases": 363,
+    "exprc": "sha256:624d98b28ebd24f6b16894c1544ae4d16c4d13781a9b8c77098dcc9ec2248e3d",
+    "exprc_receipt": "sha256:f9fe40120d0598bdfcdf33dbe7d568b9e85c1d8d811dacd6af7ede1bc028a852",
+    "groups": {
+      "all": {
+        "cases": 363,
+        "image_bytes": {
+          "direct": 129664,
+          "folded": 102957,
+          "losses": 0,
+          "ties": 0,
+          "wins": 363
+        },
+        "model_steps": {
+          "1": {
+            "direct": 31348,
+            "folded": 24432,
+            "losses": 0,
+            "ties": 0,
+            "wins": 363
+          },
+          "17": {
+            "direct": 31348,
+            "folded": 24432,
+            "losses": 0,
+            "ties": 0,
+            "wins": 363
+          }
+        },
+        "tokens": {
+          "cl100k_base": {
+            "executed": {
+              "direct": 2002,
+              "folded": 866,
+              "losses": 2,
+              "ties": 2,
+              "wins": 359
+            },
+            "minimal": {
+              "direct": 1639,
+              "folded": 854,
+              "losses": 0,
+              "ties": 14,
+              "wins": 349
+            },
+            "spaced": {
+              "direct": 2002,
+              "folded": 1671,
+              "losses": 0,
+              "ties": 32,
+              "wins": 331
+            }
+          },
+          "o200k_base": {
+            "executed": {
+              "direct": 2002,
+              "folded": 864,
+              "losses": 2,
+              "ties": 2,
+              "wins": 359
+            },
+            "minimal": {
+              "direct": 1639,
+              "folded": 852,
+              "losses": 0,
+              "ties": 14,
+              "wins": 349
+            },
+            "spaced": {
+              "direct": 2002,
+              "folded": 1671,
+              "losses": 0,
+              "ties": 32,
+              "wins": 331
+            }
+          }
+        }
+      },
+      "grammar": {
+        "cases": 356,
+        "image_bytes": {
+          "direct": 126570,
+          "folded": 100828,
+          "losses": 0,
+          "ties": 0,
+          "wins": 356
+        },
+        "model_steps": {
+          "1": {
+            "direct": 30038,
+            "folded": 23548,
+            "losses": 0,
+            "ties": 0,
+            "wins": 356
+          },
+          "17": {
+            "direct": 30038,
+            "folded": 23548,
+            "losses": 0,
+            "ties": 0,
+            "wins": 356
+          }
+        },
+        "tokens": {
+          "cl100k_base": {
+            "executed": {
+              "direct": 1819,
+              "folded": 757,
+              "losses": 2,
+              "ties": 0,
+              "wins": 354
+            },
+            "minimal": {
+              "direct": 1463,
+              "folded": 752,
+              "losses": 0,
+              "ties": 14,
+              "wins": 342
+            },
+            "spaced": {
+              "direct": 1819,
+              "folded": 1494,
+              "losses": 0,
+              "ties": 31,
+              "wins": 325
+            }
+          },
+          "o200k_base": {
+            "executed": {
+              "direct": 1819,
+              "folded": 755,
+              "losses": 2,
+              "ties": 0,
+              "wins": 354
+            },
+            "minimal": {
+              "direct": 1463,
+              "folded": 750,
+              "losses": 0,
+              "ties": 14,
+              "wins": 342
+            },
+            "spaced": {
+              "direct": 1819,
+              "folded": 1494,
+              "losses": 0,
+              "ties": 31,
+              "wins": 325
+            }
+          }
+        }
+      },
+      "nontrivial": {
+        "cases": 48,
+        "image_bytes": {
+          "direct": 17901,
+          "folded": 13864,
+          "losses": 0,
+          "ties": 0,
+          "wins": 48
+        },
+        "model_steps": {
+          "1": {
+            "direct": 5213,
+            "folded": 3949,
+            "losses": 0,
+            "ties": 0,
+            "wins": 48
+          },
+          "17": {
+            "direct": 5213,
+            "folded": 3949,
+            "losses": 0,
+            "ties": 0,
+            "wins": 48
+          }
+        },
+        "tokens": {
+          "cl100k_base": {
+            "executed": {
+              "direct": 467,
+              "folded": 240,
+              "losses": 0,
+              "ties": 1,
+              "wins": 47
+            },
+            "minimal": {
+              "direct": 419,
+              "folded": 236,
+              "losses": 0,
+              "ties": 0,
+              "wins": 48
+            },
+            "spaced": {
+              "direct": 467,
+              "folded": 437,
+              "losses": 0,
+              "ties": 18,
+              "wins": 30
+            }
+          },
+          "o200k_base": {
+            "executed": {
+              "direct": 467,
+              "folded": 238,
+              "losses": 0,
+              "ties": 1,
+              "wins": 47
+            },
+            "minimal": {
+              "direct": 419,
+              "folded": 234,
+              "losses": 0,
+              "ties": 0,
+              "wins": 48
+            },
+            "spaced": {
+              "direct": 467,
+              "folded": 437,
+              "losses": 0,
+              "ties": 18,
+              "wins": 30
+            }
+          }
+        }
+      }
+    },
+    "model_receipt": "sha256:e5eb90f5fad27a2c79cf48c4c88586de3ca3a945e02dcf400e1941cf3d52fe61",
+    "paired_observations_sha256": "a2515b5deedb8429a9893d1ac75511b479516e55025759512003c8199ce0bc0c",
+    "runner": "sha256:c74b1c30c3e6ec2bb8224b75793d8f8fc74b3b7d3e75319a0f768243e314e88b",
+    "schema": "semaprax.postfix-optimized-pair.v1",
+    "tokenizers": {
+      "cl100k_base": "sha256:a86973639e26516c66f95cab5ff8b9f16ccdf898968ea6bcd89d3e54f2042f3f",
+      "o200k_base": "sha256:4b1a9844f30e3055f22aa578137518c8529991e55c12c8d7e25a81010617ccab"
+    }
+  },
+  "driver": "94ffde508b0b9678be8b3f34047e8469514be940b21beabd4161e7bafd23d1e7",
+  "grammar": {
+    "accepted": 356,
+    "corpus_sha256": "1486cc0ee61e16fce255f712907a11e65d2d7628c4144bf136c6e243176eeeaa",
+    "refused": 1615,
+    "usage_controls": 2
+  },
+  "lean": "sha256:e8baaa71855a616dc351028f3ad2200051b0671f423a1696a100e809302d5550",
+  "proof_transcript": "f0b438ce473b753c720901bb729fb042f8b83261183b5165d9ddb1fa8cd98f10",
+  "refused": 1615,
+  "schema": "semaprax.source-compiler.v1",
+  "semaprax": "sha256:ce3cee67e90292109ec66a1ce7dd1fed2d8b98192ca08d4b045c066bc9cd8f59",
+  "sources": {
+    "Folded.lean": "sha256:a79fd158c4041683d534ba0d89d7c17ff58c440c940d805127e524a3bec912fa",
+    "Independent.lean": "sha256:e65c711b3ba58e414d70a15a6affaf63e73059d8bf83c22a893ebd5fa25916cc",
+    "Portable.lean": "sha256:0c78ced7c0b7239532e12fbb7e0913c3e597b7fade3b834ec3fa9be60bc55b92",
+    "SourceCompiler.lean": "sha256:39749e286f57bfce53a298dd6f0ed78b30bbbb7845c734cd60504bd5b93fa57c",
+    "SourceDriver.lean": "sha256:7312e2a1aa4b74c3255e16aac8b2ed3e124796cefe69d8e8857f2d52b20ffec6",
+    "elf.spx": "sha256:00b91f27adecbeda72145aa60aa2fe8c3b0fe4a7274c73648009b7c5069f0703",
+    "folded.spx": "sha256:dbe74528698a2fec03f450965e24ecc75cf3c139c1e4cb2db268ce762bf87123",
+    "portable.spx": "sha256:36bc21c504ebae720fc9098bf78900180592221e732f61c09472dd168ee72609"
+  },
+  "upstream": "3237c1496bb7566637d2bacf51c67d8c984d4e56"
+}

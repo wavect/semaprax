@@ -151,7 +151,7 @@ def obligations(facts, source, answer, module, old):
     else:
         require(clear == 8 + loads[0][1], "non-adjacent argument setup")
         call = f"NativeISA.Arguments (NativeISA.slice textBytes 8 {loads[0][1]}) {zero} (BitVec.ofInt 64 v)"
-        final = "NativeISA.adjacent load0 varargs"
+        final = f"by rw [show BitVec.ofInt 64 ({answer}) = ({answer}#64) from by kernel_rfl]; exact NativeISA.adjacent load0 varargs"
     lines.append(f"""theorem badLoad : check (textBytes.set {off} 0) {facts["printf"]} = none := by decide +kernel
 theorem releaseResult : ∃ v : Int,
     ProductionWasm.meaning moduleBytes selectedOps exactModule = some v ∧

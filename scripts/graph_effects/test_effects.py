@@ -85,6 +85,20 @@ class Model(unittest.TestCase):
         root = fn("root", branch)
         result = report(root, leaf)
         self.assertEqual(result["bound"]["effects"], {"process.stdout.write": 2})
+        self.assertEqual(
+            result["bound"]["normal_return_lower"], {"process.stdout.write": 1}
+        )
+        for limit, expected in [
+            (1, "meets_static_minimum"),
+            (2, "inconclusive"),
+            (3, "impossible_static_minimum"),
+        ]:
+            self.assertEqual(
+                effects.minimum_decision(result, {"process.stdout.write": limit})[0][
+                    "status"
+                ],
+                expected,
+            )
         self.assertEqual(len(result["sites"]), 1)
         self.assertEqual(result["sites"][0]["path"], ["root", "leaf"])
         self.assertEqual(
@@ -164,6 +178,33 @@ class Model(unittest.TestCase):
             with self.assertRaises(ValueError):
                 effects.limits_from_bytes(raw)
 
+    def test_minimum_excludes_optional_paths_and_contracts(self):
+        for op_name in ("&&", "||"):
+            lazy = expr(
+                "lazy",
+                "binary",
+                op=op_name,
+                left=expr("left", "bool", value=False),
+                right=op("right"),
+            )
+            result = report(
+                fn("root", lazy, requires=[op("pre")], ensures=[op("post")])
+            )
+            row = effects.minimum_decision(result, {"process.stdout.write": 1})[0]
+            self.assertEqual(
+                (row["lower"], row["upper"], row["status"]), (0, 3, "inconclusive")
+            )
+            self.assertEqual(
+                effects.minimum_decision(result, {"other": 0})[0]["status"], "unknown"
+            )
+        recursive = report(fn("root", call("self", "root")))
+        self.assertEqual(
+            effects.minimum_decision(recursive, {"process.stdout.write": 1})[0][
+                "status"
+            ],
+            "unknown",
+        )
+
     def test_typed_import_authority_and_unknown_policy(self):
         imp = {
             "kind": "import",
@@ -239,6 +280,27 @@ fn main() -> i64 uses { process.stdout.write } {
             )
             self.assertEqual(status, 0)
             self.assertEqual(value["bound"]["effects"]["process.stdout.write"], 1)
+            min_only, rc = effects.generate(
+                compiler, path, "app.main", None, scratch, limits
+            )
+            self.assertEqual(
+                (rc, min_only["policy"], min_only["limits_sha256"]), (0, [], None)
+            )
+            self.assertEqual(
+                min_only["minimum_policy"][0]["status"], "meets_static_minimum"
+            )
+            both, rc = effects.generate(
+                compiler, path, "app.main", limits, scratch, limits
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                json.loads(effects.brief(both, 4096))["minimum_policy"],
+                min_only["minimum_policy"],
+            )
+            two = Path(root) / "two.json"
+            two.write_text('{"process.stdout.write":2}\n')
+            with self.assertRaisesRegex(ValueError, "minimum exceeds"):
+                effects.generate(compiler, path, "app.main", limits, scratch, two)
             receipt = Path(root) / "receipt.json"
             receipt.write_bytes(effects.review.encode(value))
             cmd = [

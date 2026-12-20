@@ -208,7 +208,10 @@ def build(data, source, binary, root):
             if kind == "unary":
                 return ("seq", [child("value")])
             if kind == "binary":
-                return ("seq", [child("left"), child("right")])
+                left, right = child("left"), child("right")
+                if expr.get("op") in ("&&", "||", None):
+                    right = ("optional", right)
+                return ("seq", [left, right])
             if kind == "if":
                 return ("if", child("condition"), child("then"), child("else"))
             if kind == "block":
@@ -276,7 +279,7 @@ def build(data, source, binary, root):
         for key in ("requires_graph", "ensures_graph"):
             require(type(node.get(key)) is list, "invalid contracts")
             for expr in node[key]:
-                fragments.append(visit(expr))
+                fragments.append(("optional", visit(expr)))
         fragments.append(visit(node.get("body")))
         bodies[owner] = ("seq", fragments)
         for target in sorted(set(edges)):
@@ -306,25 +309,34 @@ def build(data, source, binary, root):
     def evaluate(tree, depth):
         if depth > MAX_DEPTH:
             raise Unknown("evaluation_depth")
+        # Pair a normal-return lower bound with a conservative prefix upper
+        # bound. An optional path can contribute to the upper bound only.
         if tree[0] == "pure":
-            return {}
+            return {}, {}
         if tree[0] == "op":
-            return {effect: 1 for effect in tree[1]}
+            entries = {effect: 1 for effect in tree[1]}
+            return entries, entries
         if tree[0] == "function":
             return function(tree[1], depth + 1)
+        if tree[0] == "optional":
+            return {}, evaluate(tree[1], depth + 1)[1]
         if tree[0] == "seq":
-            return plus(*(evaluate(x, depth + 1) for x in tree[1]))
+            parts = [evaluate(x, depth + 1) for x in tree[1]]
+            return plus(*(lo for lo, _ in parts)), plus(*(hi for _, hi in parts))
         if tree[0] == "if":
-            return plus(
-                evaluate(tree[1], depth + 1),
-                maximum(evaluate(tree[2], depth + 1), evaluate(tree[3], depth + 1)),
-            )
+            cond_low, cond_high = evaluate(tree[1], depth + 1)
+            a, b = evaluate(tree[2], depth + 1)
+            c, d = evaluate(tree[3], depth + 1)
+            common = {key: min(a[key], c[key]) for key in a.keys() & c.keys()}
+            return plus(cond_low, common), plus(cond_high, maximum(b, d))
         raise Unknown("unsupported_model")
 
-    counts = None
+    counts = guaranteed = None
     if not problems:
         try:
-            counts = dict(sorted(function(root).items()))
+            low, high = function(root)
+            counts = dict(sorted(high.items()))
+            guaranteed = dict(sorted(low.items()))
         except (Unknown, KeyError, RecursionError) as error:
             problems.add(str(error) or "unsupported_model")
     return {
@@ -345,6 +357,7 @@ def build(data, source, binary, root):
             "model": "static_host_operation_entries_upper",
             "status": "known" if counts is not None else "unknown",
             "effects": counts,
+            "normal_return_lower": guaranteed,
         },
     }
 
@@ -363,6 +376,30 @@ def decision(report, limits):
     return result
 
 
+def minimum_decision(report, minimums):
+    supported = {name for row in OPS.values() for name in row}
+    bound = report["bound"]
+    rows = []
+    for effect, minimum in minimums.items():
+        lower = upper = None
+        status = "unknown"
+        if bound["status"] == "known" and effect in supported:
+            lower = bound["normal_return_lower"].get(effect, 0)
+            upper = bound["effects"].get(effect, 0)
+            if lower >= minimum:
+                status = "meets_static_minimum"
+            elif upper < minimum:
+                status = "impossible_static_minimum"
+            else:
+                status = "inconclusive"
+        rows.append(
+            dict(
+                effect=effect, minimum=minimum, lower=lower, upper=upper, status=status
+            )
+        )
+    return rows
+
+
 def brief(report, budget):
     require(type(budget) is int and 0 < budget <= review.MAX_REPORT, "invalid budget")
     rows = report["sites"]
@@ -375,6 +412,7 @@ def brief(report, budget):
         "unknown": report["unknown"],
         "inventory_complete": report["inventory_complete"],
         "policy": report["policy"],
+        "minimum_policy": report.get("minimum_policy", []),
         "site_total": len(rows),
         "omitted": len(rows),
         "sites": [],
@@ -445,17 +483,31 @@ def compiler_graph(compiler, source, scratch):
             child.stderr.close()
 
 
-def generate(compiler, source_path, root, limits_path, scratch):
+def generate(compiler, source_path, root, limits_path, scratch, minimums_path=None):
     require(
-        all(p.is_absolute() for p in (compiler, source_path, limits_path, scratch))
+        all(p.is_absolute() for p in (compiler, source_path, scratch))
         and scratch.is_dir(),
         "absolute paths and scratch required",
     )
     require(type(root) is str and root, "root required")
     source = review.read(source_path, review.MAX_SOURCE)
-    limit_bytes = review.read(limits_path, 1 << 20)
-    limits = limits_from_bytes(limit_bytes)
-    require(bool(limits), "at least one effect limit required")
+
+    def policy_input(path):
+        if path is None:
+            return None, {}
+        require(path.is_absolute(), "absolute policy path required")
+        data = review.read(path, 1 << 20)
+        pairs = limits_from_bytes(data)
+        require(bool(pairs), "empty policy")
+        return data, pairs
+
+    limit_bytes, limits = policy_input(limits_path)
+    min_bytes, minimums = policy_input(minimums_path)
+    require(limits or minimums, "at least one effect limit or minimum required")
+    require(
+        all(minimums[k] <= limits[k] for k in minimums.keys() & limits.keys()),
+        "minimum exceeds maximum",
+    )
     binary = regression.file_digest(compiler)
     modules = [
         Path(__file__).resolve(),
@@ -468,11 +520,18 @@ def generate(compiler, source_path, root, limits_path, scratch):
     data = compiler_graph(compiler, source, scratch)
     report = build(data, source, binary, root)
     report["tools"] = tools
-    report["limits_sha256"] = review.digest(limit_bytes)
+    report["limits_sha256"] = (
+        review.digest(limit_bytes) if limit_bytes is not None else None
+    )
+    report["minimums_sha256"] = (
+        review.digest(min_bytes) if min_bytes is not None else None
+    )
+    report["minimum_policy"] = minimum_decision(report, minimums)
     report["policy"] = decision(report, limits)
     require(
         review.read(source_path, review.MAX_SOURCE) == source
-        and review.read(limits_path, 1 << 20) == limit_bytes
+        and policy_input(limits_path)[0] == limit_bytes
+        and policy_input(minimums_path)[0] == min_bytes
         and regression.file_digest(compiler) == binary
         and all(regression.file_digest(p) == tools[p.name] for p in modules),
         "input or tool drift",
@@ -481,6 +540,9 @@ def generate(compiler, source_path, root, limits_path, scratch):
     status = (
         0
         if all(row["status"] == "within_static_limit" for row in report["policy"])
+        and all(
+            row["status"] == "meets_static_minimum" for row in report["minimum_policy"]
+        )
         and report["bound"]["status"] == "known"
         else 3
     )
@@ -489,8 +551,10 @@ def generate(compiler, source_path, root, limits_path, scratch):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    for name in ("compiler", "source", "limits", "scratch"):
+    for name in ("compiler", "source", "scratch"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--limits", type=Path)
+    parser.add_argument("--minimums", type=Path)
     parser.add_argument("--root", required=True)
     parser.add_argument("--verify", type=Path)
     parser.add_argument("--brief", type=int)
@@ -498,7 +562,12 @@ def main():
     try:
         prior = review.read(args.verify, review.MAX_REPORT) if args.verify else None
         report, status = generate(
-            args.compiler, args.source, args.root, args.limits, args.scratch
+            args.compiler,
+            args.source,
+            args.root,
+            args.limits,
+            args.scratch,
+            args.minimums,
         )
         full = review.encode(report)
         require(prior is None or prior == full, "stale or different receipt")

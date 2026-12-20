@@ -73,3 +73,33 @@ Exit 0 means every requested limit is within the known static bound. Exit 3 mean
 at least one above-limit/unknown outcome. Exit 1 means refusal (e.g. unsupported
 graph schema, malformed inputs, compiler failure, timeout, drift or stale
 receipt). Exit 2 means invalid CLI syntax. No output authorizes a gate skip.
+
+## Minimum entries on normal return
+
+Supply `--minimums /absolute/min.json` alone or alongside `--limits`.
+The files use the same nonempty JSON object format, for example
+`{"process.stdout.write":1}`. At least one policy is required.
+A minimum greater than the corresponding maximum is a request error.
+The full receipt binds each supplied file separately. Use the same flags
+on replay. The brief keeps both decision lists.
+
+`bound.normal_return_lower` only concerns evaluations of the selected
+root that return normally under the admitted source semantics. It counts
+a modeled host operation when reached, independently of any policy file.
+Consecutive expressions and argument evaluations add. A call adds its
+callee's bound on each occurrence. A conditional contributes its condition
+and the smaller per-effect bound from its branches. A short-circuit right
+operand or a contract expression may contribute to the upper bound only.
+Unsupported constructs make both bounds unknown. No lower bound here
+establishes termination, successful I/O or a minimum along failing paths.
+
+| Minimum decision | Meaning |
+| --- | --- |
+| `meets_static_minimum` | Every normal evaluation in the model enters at least this many operations |
+| `impossible_static_minimum` | Even the upper bound falls short |
+| `inconclusive` | The minimum lies above the lower bound and at or below the upper bound |
+| `unknown` | The selected model or requested effect lacks a bound |
+
+Only the first decision can pass. The other three exit 3, as does a
+maximum that cannot be discharged. The [paired budget trial](../../benchmarks/cross-language-v1/ailang/budgets/README.md)
+exercises minimum-only and combined policies against a checked source.

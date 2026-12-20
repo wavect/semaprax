@@ -84,7 +84,7 @@ pub(crate) fn execute_held(
                 let line = match outcome {
                     project::ProjectExecutionOutcome::LanguageFailure(status) => format!(
                         "project execution failed with language status {}",
-                        status.to_json()
+                        project_status_text(status)
                     ),
                     project::ProjectExecutionOutcome::FuelExhausted => {
                         "project execution exhausted its step budget".to_owned()
@@ -166,11 +166,22 @@ fn report_test(execution: &project::ProjectExecution, json: bool) -> Result<(), 
     Err(1)
 }
 
+fn project_status_text(status: &semaprax::conformance::NormalizedStatus) -> String {
+    let mut line = status.to_json();
+    if status.domain_id() == semaprax::conformance::ARITHMETIC_STATUS_DOMAIN_V1 {
+        line.push_str(super::super::source_execution::status_meaning(
+            status.domain_id(),
+            u64::from(status.code()),
+        ));
+    }
+    line
+}
+
 fn outcome_text(outcome: &project::ProjectExecutionOutcome) -> String {
     match outcome {
         project::ProjectExecutionOutcome::Returned(value) => format!("returned {value}"),
         project::ProjectExecutionOutcome::LanguageFailure(status) => {
-            format!("language status {}", status.to_json())
+            format!("language status {}", project_status_text(status))
         }
         project::ProjectExecutionOutcome::FuelExhausted => "step budget exhausted".to_owned(),
         project::ProjectExecutionOutcome::CallDepthExceeded => {

@@ -148,6 +148,61 @@ pub fn symbols(source: &str, at: Option<usize>) -> Option<Value> {
     Some(json!({"functions":functions,"calls":calls}))
 }
 
+/// Which endpoint of a resolved direct call is the selected function.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CallDirection {
+    /// Find callers of the selected target.
+    Incoming,
+    /// Find targets invoked by the selected caller.
+    Outgoing,
+}
+
+/// Direct calls to or from one neighboring declaration in a checked buffer.
+#[derive(Debug, Eq, PartialEq)]
+pub struct NeighborCalls {
+    /// The neighbor's explicit stable identity.
+    pub id: String,
+    /// Half-open UTF-8 byte ranges of the callee tokens in source order.
+    pub sites: Vec<[usize; 2]>,
+}
+
+/// Group the same verified direct calls as `symbols` by first occurrence of
+/// each neighbor. An admitted declaration with no such calls yields an empty
+/// list. Unsupported buffers and missing declarations yield no projection.
+pub fn grouped_calls(
+    source: &str,
+    id: &str,
+    direction: CallDirection,
+) -> Option<Vec<NeighborCalls>> {
+    if source.len() > MAX_INPUT || id.is_empty() || id.len() > MAX_ID {
+        return None;
+    }
+    let (program, tokens) = crate::parse_with_tokens(source, Path::new(LABEL)).ok()?;
+    let index = index(&program, &tokens)?;
+    index.functions.get(id)?;
+    let mut groups = Vec::<NeighborCalls>::new();
+    let mut positions = BTreeMap::new();
+    for call in index.calls {
+        let (root, neighbor) = match direction {
+            CallDirection::Incoming => (call.target, call.caller),
+            CallDirection::Outgoing => (call.caller, call.target),
+        };
+        if root == id {
+            let position = positions.entry(neighbor).or_insert_with(|| {
+                groups.push(NeighborCalls {
+                    id: neighbor.to_owned(),
+                    sites: Vec::new(),
+                });
+                groups.len() - 1
+            });
+            groups[*position]
+                .sites
+                .push([call.span.start, call.span.end]);
+        }
+    }
+    Some(groups)
+}
+
 /// A preview has no path or commit authority. Keep comments, spacing and CRLF
 /// intact by applying only the exact, preflight-approved identifier ranges.
 pub fn rename(source: &str, target: &str, replacement: &str) -> Option<Value> {

@@ -84,6 +84,12 @@ the test module to have it reported by name ``.
 execution exceeded its call-depth bound`; the contract-failure lines follow the
 first of them when detail is retained.
 
+For compiler-owned arithmetic failures, both human commands append the
+[single-file explanation](../src/cli_driver/source_execution.rs) after
+the status object. For example, `semaprax.arithmetic.v1` code 4 appends
+` (division by zero)`. Contract detail lines and machine-readable
+`--json` envelopes retain their existing formats.
+
 ## Contract-failure detail
 
 When evaluation ends in a violated `requires` or `ensures` clause, the

@@ -735,3 +735,110 @@ fn foreign_function_and_conditional_starters_have_contextual_help() {
     )
     .unwrap();
 }
+
+fn field_module(kind: &str, fields: &str) -> String {
+    let declaration = match kind {
+        "variant payload" => {
+            format!("variant Shape {{ @id(\"shape.case\") Case {{ {fields} }}, }}")
+        }
+        _ => format!("{kind} Shape {{ {fields} }}"),
+    };
+    format!("module habit.fields;\n// é\n@id(\"shape\") {declaration}\n@id(\"app.main\") fn main() -> i64 {{ 0 }}\n")
+}
+
+fn single_field_error(source: &str, token: &str) -> Diagnostic {
+    let mut errors = semaprax::check(source, "habit.spx").expect_err("invalid field");
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let diagnostic = errors.pop().unwrap();
+    assert_eq!(diagnostic.code, "SPX-P106");
+    let span = diagnostic.span.unwrap();
+    assert_eq!(&source[span.start..span.end], token);
+    diagnostic
+}
+
+fn valid_fields(source: &str) {
+    let program = semaprax::check(source, "habit.spx").unwrap();
+    let canonical = semaprax::format::canonical(&program);
+    let again = semaprax::check(&canonical, "habit.spx").unwrap();
+    assert_eq!(canonical, semaprax::format::canonical(&again));
+    assert_eq!(
+        semaprax::graph::to_json(&program).unwrap(),
+        semaprax::graph::to_json(&again).unwrap()
+    );
+}
+
+#[test]
+fn field_prefix_is_the_primary_location_and_removal_preserves_identity() {
+    for kind in ["record", "class", "variant payload"] {
+        let repaired = field_module(kind, r#"@id("shape.x") x: i64,"#);
+        // A combined error before any field ID should highlight the first
+        // modifier and give the complete field shape, including punctuation.
+        let combined = single_field_error(&field_module(kind, "pub let x: i64;"), "pub");
+        assert!(help(&combined).contains("remove `pub let`"));
+        assert!(help(&combined).contains("`x: Type,`"));
+        for prefix in [
+            "pub let",
+            "private",
+            "public let mut",
+            "var",
+            "mut",
+            "let",
+            "const",
+        ] {
+            let source = repaired.replace("x: i64", &format!("{prefix} x: i64"));
+            let diagnostic = single_field_error(&source, prefix.split_whitespace().next().unwrap());
+            assert_eq!(
+                diagnostic.message,
+                format!("unexpected `{prefix}` before {kind} field `x`")
+            );
+            assert!(help(&diagnostic).contains("`x: Type,`"));
+            assert!(help(&diagnostic).contains("`@id`"));
+            assert_eq!(source.replace(&format!("{prefix} x:"), "x:"), repaired);
+        }
+        valid_fields(&repaired);
+        valid_fields(&field_module(
+            kind,
+            r#"@id("shape.pub") pub: i64, @id("shape.private") private: bool,"#,
+        ));
+        // The colon makes this a field name. The later identifier check
+        // still rejects reserved words independently of the parser.
+        let reserved = field_module(kind, r#"@id("shape.let") let: bool,"#);
+        parse(&reserved, Path::new("habit.spx")).unwrap();
+        let errors = semaprax::check(&reserved, "habit.spx").expect_err("reserved name");
+        assert!(errors.iter().any(|d| d.code == "SPX-S110"), "{errors:?}");
+        let unknown = single_field_error(&field_module(kind, "maybe x: i64,"), "x");
+        assert_eq!(
+            unknown.message,
+            format!("expected `:` after {kind} field name")
+        );
+        assert!(unknown.help.is_none());
+    }
+}
+
+#[test]
+fn field_separator_distinguishes_semicolon_and_next_field_or_id() {
+    for kind in ["record", "class", "variant payload"] {
+        let repaired = field_module(kind, r#"@id("shape.x") x: i64, @id("shape.y") y: bool,"#);
+        let semicolon = repaired.replace("i64,", "i64;");
+        let missing = repaired.replace("i64,", "i64");
+        let before_name = field_module(kind, "x: i64 y: bool,");
+        for (source, token, fix) in [
+            (&semicolon, ";", "replace `;` with `,`"),
+            (&missing, "@", "missing comma before this `@id`"),
+            (&before_name, "y", "missing comma before this name"),
+        ] {
+            let diagnostic = single_field_error(source, token);
+            assert_eq!(
+                diagnostic.message,
+                format!("expected `,` after {kind} field")
+            );
+            assert!(help(&diagnostic).contains(fix), "{diagnostic}");
+        }
+        valid_fields(&repaired);
+        let malformed = single_field_error(&field_module(kind, "x: i64 y,"), "y");
+        assert_eq!(
+            help(&malformed),
+            format!("every {kind} field ends with `,`")
+        );
+    }
+}

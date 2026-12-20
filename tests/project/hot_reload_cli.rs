@@ -224,3 +224,80 @@ fn dev_jsonl_child_discards_a_pending_candidate_when_source_returns_to_the_activ
     drop(input);
     assert!(child.wait().unwrap().success());
 }
+
+#[test]
+fn runtime_status_dev_invocation_agrees_across_renderers_and_remains_usable() {
+    fn invoke(root: &Path, mode: &str) -> Vec<String> {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .arg("dev")
+            .arg(root.join("semaprax.toml"))
+            .arg(mode)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        send(&mut input, 1, "start");
+        send(&mut input, 2, "invoke");
+        send(&mut input, 3, "status");
+        send(&mut input, 4, "stop");
+        drop(input);
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{output:?}"
+        );
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(!stdout.contains("NormalizedStatus"));
+        assert!(stdout.lines().all(|line| line.len() < 8192));
+        let lines: Vec<_> = stdout.lines().map(str::to_owned).collect();
+        assert_eq!(lines.len(), 4);
+        lines
+    }
+    let fixture = calculator("dev-runtime-status");
+    let success = invoke(&fixture, "--human");
+    assert!(
+        success[1].contains("returned 42, steps used "),
+        "{success:?}"
+    );
+    let app = fixture.join("src/app.spx");
+    rewrite(&app, "multiply(6, 7)", "multiply(6, 7) / subtract(1, 1)");
+    let rows = invoke(&fixture, "--jsonl");
+    let json: Vec<Value> = rows
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(json[0]["event"], "started");
+    assert_eq!(json[1]["event"], "invoked");
+    assert_eq!(
+        json[1]["invocation"]["outcome"],
+        serde_json::json!({
+            "kind": "language_failure",
+            "status": {
+                "schema": "semaprax.status.v1",
+                "domain_id": "semaprax.arithmetic.v1",
+                "code": 4,
+                "class": "arithmetic",
+                "retryable": false
+            }
+        })
+    );
+    let steps = json[1]["invocation"]["steps_used"].as_u64().unwrap();
+    assert!(steps > 0);
+    assert_eq!(json[2]["event"], "status");
+    assert_eq!(json[2]["generation"], 0);
+    assert_eq!(
+        json[2]["active_project_revision"],
+        json[0]["active_project_revision"]
+    );
+    assert_eq!(json[3]["event"], "stopped");
+    let human = invoke(&fixture, "--human");
+    assert!(
+        human[1].ends_with(&format!(
+            "language failure semaprax.arithmetic.v1/4 (division by zero), steps used {steps}"
+        )),
+        "{human:?}"
+    );
+    assert!(human[2].contains("SEMAPRAX dev status"));
+}

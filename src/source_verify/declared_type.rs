@@ -197,20 +197,24 @@ pub(super) fn check_declared_type(
             continue;
         }
         let Some(declaration) = types.declaration(name) else {
-            let (code, message) = if parameters.is_empty() {
-                (
-                    "SPX-T001",
-                    format!("unknown type `{name}`; declare it with `resource {name};`"),
-                )
+            let (code, message, help) = if parameters.is_empty() {
+                let help = super::hints::unknown_named_type_help(name, arguments);
+                let message = if help.is_some() {
+                    format!("unknown type `{name}`")
+                } else {
+                    format!("unknown type `{name}`; declare it with `resource {name};`")
+                };
+                ("SPX-T001", message, help)
             } else {
                 (
                     "SPX-T220",
                     format!("`{name}` is not an in-scope type parameter"),
+                    super::hints::unknown_type_help(name),
                 )
             };
             diagnostics.push(super::hints::with_optional_help(
                 error(program, code, message, span),
-                super::hints::unknown_type_help(name).map(str::to_owned),
+                help.map(str::to_owned),
             ));
             continue;
         };

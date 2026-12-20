@@ -955,3 +955,69 @@ fn catalog_typo_requires_one_spelling_and_owner_after_local_resolution() {
         );
     }
 }
+
+#[test]
+fn unknown_type_help_avoids_conflicting_declarations() {
+    fn module(declarations: &str, ty: &str) -> String {
+        format!("module habit.types;\n{declarations}\n@id(\"shape.read\") fn read(input: {ty}) -> i64 {{ 1 }}\n@id(\"app.main\") fn main() -> i64 {{ 0 }}\n")
+    }
+    for (ty, name, hint) in [
+        ("String", "String", "owned text is `string`"),
+        ("Int", "Int", "`i64` (the literal default)"),
+        ("Json", "Json", "std.data.json.scan"),
+        ("JSON", "JSON", "semaprax json-codec"),
+        ("json.Json", "json.Json", "use type @id"),
+        ("data.Widget<i64>", "data.Widget", "use type @id"),
+        (
+            "Widget<i64>",
+            "Widget",
+            "generic type with matching parameters",
+        ),
+    ] {
+        let diagnostic = only(&module("", ty), "SPX-T001");
+        assert_eq!(diagnostic.message, format!("unknown type `{name}`"));
+        assert!(help(&diagnostic).contains(hint), "{diagnostic}");
+        assert!(!help(&diagnostic).contains("resource"));
+    }
+
+    // Local spellings remain available. No hint overrides successful lookup.
+    for (declarations, ty) in [
+        ("", "i64"),
+        (
+            r#"@id("shape.json") record Json { @id("shape.json.x") x: i64, }"#,
+            "Json",
+        ),
+        (
+            r#"@id("shape.widget") record Widget<T> { @id("shape.widget.x") x: T, }"#,
+            "Widget<i64>",
+        ),
+    ] {
+        let source = module(declarations, ty);
+        let program = semaprax::check(&source, "habit.spx").unwrap();
+        let canonical = semaprax::format::canonical(&program);
+        let again = semaprax::check(&canonical, "habit.spx").unwrap();
+        assert_eq!(
+            semaprax::graph::to_json(&program).unwrap(),
+            semaprax::graph::to_json(&again).unwrap()
+        );
+    }
+}
+
+#[test]
+fn unknown_type_in_generic_scope_retains_parameter_diagnostic() {
+    let source = r#"module habit.parameters;
+@id("shape.pair") record Pair<T> {
+    @id("shape.pair.key") key: T,
+    @id("shape.pair.value") value: Json,
+}
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let found = diagnostics(source);
+    assert!(!found.iter().any(|d| d.code == "SPX-T001"));
+    assert!(
+        found.iter().any(|d| d.code == "SPX-T220"
+            && d.message == "`Json` is not an in-scope type parameter"
+            && d.help.is_none()),
+        "{found:?}"
+    );
+}

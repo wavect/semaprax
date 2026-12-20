@@ -278,6 +278,12 @@ executes trusted local Thera and SEMAPRAX fixtures with operator permissions.
 The [follow-up](THERA-INTEGRATED-REVIEW.md) exercises the installed CLI.
 [Module creation](EDITOR-CREATE-V1.md) lives in `src/cli/editor_buffer/create.rs`.
 It checks both the expanded draft and the formatted bytes in memory.
+[Entry expressions and batches](EDITOR-SKETCH-V1.md) use that same path,
+staging independent modules in order before returning any bytes.
+[Local call navigation](EDITOR-CALL-SITES-V1.md#incoming-and-outgoing-calls-on-an-unsaved-buffer)
+uses the existing checked index in `src/editor_sites.rs`. The pager in
+`src/cli/editor_buffer/calls.rs` binds the query and source to an offset.
+The caller still supplies a complete buffer for each request.
 [Library search](CLI-HELP-V7.md) in `src/cli/help/library.rs` uses only
 the embedded catalog. [Call hints](../scripts/surface_audit/COMPILER_HINTS.md)
 use the verifier for standalone programs and the existing bounded manifest

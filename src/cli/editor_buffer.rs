@@ -5,6 +5,7 @@ use std::path::Path;
 
 const MAX_SOURCE: u64 = 16 * 1024 * 1024;
 const MAX_REPORT: usize = 16 * 1024 * 1024;
+mod calls;
 mod compact_source;
 mod create;
 mod explain;
@@ -20,8 +21,12 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         return Err(2);
     };
     let tail = &args[1..];
+    if operation == "calls" {
+        return calls::run(tail);
+    }
     let mut budget = MAX_REPORT;
     let offset = match (operation.as_str(), tail) {
+        ("sketch" | "sketch-batch" | "sketch-check", []) => None,
         ("query" | "format-edits" | "check" | "symbols" | "outline", []) | ("rename", [_, _]) => {
             None
         }
@@ -64,7 +69,10 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
             return Err(2);
         }
     };
-    let limit = if operation == "create" {
+    let limit = if matches!(
+        operation.as_str(),
+        "create" | "sketch" | "sketch-batch" | "sketch-check"
+    ) {
         create::MAX_INPUT
     } else if matches!(
         operation.as_str(),
@@ -96,11 +104,21 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         eprintln!("editor-buffer source is not UTF-8");
         1u8
     })?;
-    if operation == "create" {
-        let text = create::canonical(source, budget).ok_or_else(|| {
-            eprintln!("editor-buffer create refused draft or output budget");
-            1u8
-        })?;
+    if matches!(
+        operation.as_str(),
+        "create" | "sketch" | "sketch-batch" | "sketch-check"
+    ) {
+        let text = if operation == "create" {
+            create::canonical(source, budget).ok_or_else(|| {
+                eprintln!("editor-buffer create refused draft or output budget");
+                1u8
+            })?
+        } else {
+            create::sketches(source, operation).map_err(|member| {
+                eprintln!("editor-buffer {operation} refused member {member}");
+                1u8
+            })?
+        };
         let mut stdout = std::io::stdout().lock();
         return stdout
             .write_all(text.as_bytes())

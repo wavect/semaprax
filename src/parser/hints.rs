@@ -282,12 +282,71 @@ impl Parser {
         })
     }
 
+    /// Called only after a declaration parser consumed an identifier and
+    /// failed to find its colon. A field literally named `pub` or `let`
+    /// with a colon therefore never reaches this recognizer.
+    fn field_prefix(&self, noun: &str) -> Option<Diagnostic> {
+        let start = self.cursor.checked_sub(1)?;
+        let tokens = self.tokens.get(start..)?;
+        let mut prefixes = Vec::new();
+        for (index, token) in tokens.iter().take(4).enumerate() {
+            let TokenKind::Ident(word) = &token.kind else {
+                return None;
+            };
+            if matches!(tokens.get(index + 1)?.kind, TokenKind::Colon) {
+                if prefixes.is_empty()
+                    || word == "vec_of"
+                    || (noun == "class field" && word == "fn")
+                {
+                    return None;
+                }
+                let prefix = prefixes.join(" ");
+                return Some(
+                    Diagnostic::error(
+                        "SPX-P106",
+                        format!("unexpected `{prefix}` before {noun} `{word}`"),
+                        tokens[0].span,
+                    )
+                    .at_path(&self.path)
+                    .with_help(format!(
+                        "remove `{prefix}`. Keep any `@id` and write `{word}: Type,` with the field's type"
+                    )),
+                );
+            }
+            if !matches!(
+                word.as_str(),
+                "pub"
+                    | "public"
+                    | "private"
+                    | "protected"
+                    | "export"
+                    | "let"
+                    | "mut"
+                    | "var"
+                    | "const"
+                    | "readonly"
+            ) {
+                return None;
+            }
+            prefixes.push(word.as_str());
+        }
+        None
+    }
+
     /// Attach the fix for the common ways an `expected …` rejection arises.
     pub(super) fn decorate_expected(
         &self,
         diagnostic: Diagnostic,
         description: &str,
     ) -> Diagnostic {
+        if let Some(noun @ ("record field" | "variant payload field" | "class field")) = description
+            .strip_prefix("`:` after ")
+            .and_then(|s| s.strip_suffix(" name"))
+        {
+            if let Some(prefix) = self.field_prefix(noun) {
+                return prefix;
+            }
+        }
         if self.at(&TokenKind::LBracket) {
             return diagnostic.with_help(INDEX_HELP);
         }
@@ -298,6 +357,35 @@ impl Parser {
             return diagnostic.with_help(MACRO_HELP);
         }
         if let Some(noun) = description.strip_prefix("`,` after ") {
+            if matches!(
+                noun,
+                "record field" | "variant payload field" | "class field"
+            ) {
+                if self.at(&TokenKind::Semicolon) {
+                    return diagnostic
+                        .with_help(format!("replace `;` with `,` after the {noun} type"));
+                }
+                if matches!(self.current().kind, TokenKind::Ident(_))
+                    && self
+                        .tokens
+                        .get(self.cursor + 1)
+                        .is_some_and(|t| matches!(t.kind, TokenKind::Colon))
+                {
+                    return diagnostic.with_help(format!(
+                        "every {noun} ends with `,` before another field. Insert the missing comma before this name"
+                    ));
+                }
+                if self.at(&TokenKind::At)
+                    && self
+                        .tokens
+                        .get(self.cursor + 1)
+                        .is_some_and(|t| matches!(&t.kind, TokenKind::Ident(word) if word == "id"))
+                {
+                    return diagnostic.with_help(format!(
+                        "every {noun} ends with `,` before another declaration. Insert the missing comma before this `@id`"
+                    ));
+                }
+            }
             if noun == "variant case" && self.at(&TokenKind::LParen) {
                 return diagnostic.with_help(
                     "variant cases name their fields: `Circle { @id(\"shape.circle.radius\") \

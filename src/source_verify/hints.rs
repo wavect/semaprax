@@ -4,10 +4,9 @@
 //! literal against a narrower operand, and an owned `string` handed to a byte
 //! or host operation.
 //!
-//! Every helper here decorates a diagnostic the verifier already emits. Codes,
-//! messages, and spans are unchanged; only `help` is added, and the iterative
-//! verifier and the test-only recursive oracle call the same helpers so their
-//! diagnostics stay byte-identical.
+//! These helpers retain the diagnostic code and span. For unknown types
+//! with specific advice, the caller omits the generic resource suggestion.
+//! The iterative verifier and test-only recursive oracle share the hints.
 
 use crate::ast::program_source::ProgramSource;
 use std::collections::HashMap;
@@ -587,6 +586,30 @@ pub(super) fn non_class_method_help(types: &TypeTable<'_>, name: &str) -> Option
         "{noun} have no methods; call a function with the value as an argument, or declare a \
          `class` when methods are needed"
     ))
+}
+
+/// Only after ordinary name lookup fails. A dotted name cannot be a
+/// declaration identifier, and a bare resource cannot take type arguments.
+pub(super) fn unknown_named_type_help(name: &str, arguments: &[Type]) -> Option<&'static str> {
+    if name.contains('.') {
+        return Some(
+            "use the local type name. For a project dependency, import the declared type with \
+             `use type @id(\"stable.id\") from other.module as LocalName;` and refer to `LocalName`",
+        );
+    }
+    if !arguments.is_empty() {
+        return Some(
+            "declare a generic type with matching parameters, such as `record Pair<T>`, \
+             or import the generic declaration with `use type` in a project",
+        );
+    }
+    match name {
+        "Json" | "JSON" => Some(
+            "JSON has no built-in document type. Use `std.data.json.scan` on bytes or \
+             `semaprax json-codec` with a project record. For an authored type, check its declaration or `use type` import",
+        ),
+        _ => unknown_type_help(name),
+    }
 }
 
 /// A type name from another language.

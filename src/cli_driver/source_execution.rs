@@ -933,7 +933,7 @@ pub(super) fn run_project_assurance(args: &[String]) -> Result<(), u8> {
 /// A plain-language reading of a compiler-owned failure status, so a reader
 /// does not need the status registry to learn that `arithmetic.v1/4` is a
 /// division by zero.
-fn status_meaning(domain: &str, code: u64) -> &'static str {
+pub(super) fn status_meaning(domain: &str, code: u64) -> &'static str {
     match (domain, code) {
         ("semaprax.arithmetic.v1", 1) => " (addition overflow)",
         ("semaprax.arithmetic.v1", 2) => " (subtraction overflow)",

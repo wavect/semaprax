@@ -1,3 +1,10 @@
+## Checked batches, call navigation and runtime diagnostics (2026-12-20)
+
+- [Create or validate up to 16 standalone programs](docs/EDITOR-SKETCH-V1.md) and [page incoming and outgoing calls](docs/EDITOR-CALL-SITES-V1.md#incoming-and-outgoing-calls-on-an-unsaved-buffer) on an unsaved module.
+- [Explain misplaced field modifiers and unknown types](docs/FIELD-AND-TYPE-HINTS.md). Human project reports now explain arithmetic failures.
+- [Dev invocation failures](docs/HOT-RELOAD-WATCHER-V1.md) now expose a structured status object in place of a debug string. Both renderers count LF in the 8 KiB limit.
+- [Reproduce the Thera comparison](docs/THERA-WORKFLOW-REVIEW.md) with full command and response costs and three failure and recovery pairs.
+
 ## Installed authoring tools and interpreter coverage (2026-12-20)
 
 - [Create checked standalone modules from stdin](docs/EDITOR-CREATE-V1.md) and [find library operations by intent](docs/CLI-HELP-V7.md) in the compiler CLI.

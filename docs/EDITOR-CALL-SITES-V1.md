@@ -51,6 +51,68 @@ compares its edits to the complete index and reconstructs the candidate hash
 before returning a workspace edit. Revalidate the snapshot before applying
 any preview. A preview has no authority over a later revision.
 
+## Incoming and outgoing calls on an unsaved buffer
+
+Use `calls` when you know one stable ID. A client with a cursor in the
+source can use `at` first and read `match.function.id`. The
+[compiler](../src/editor_sites.rs) reuses the same checked standalone
+index as `symbols`, including its scope restrictions and limits.
+No language server, file name or saved project is required.
+
+```sh
+semaprax editor-buffer calls demo.helper incoming 2048 < demo.spx
+semaprax editor-buffer calls app.main outgoing 2048 < demo.spx
+semaprax editor-buffer calls app.main outgoing 4096 "$cursor" < demo.spx
+```
+
+Under the usual `source_sha256` envelope the operation is `calls`.
+For an illustration, suppose the function `app.main` calls `demo.helper`
+twice. The projection for the first command could be
+
+```json
+{"schema":"semaprax.calls.v1","id":"demo.helper","direction":"incoming",
+ "neighbors":1,"sites":2,"offset":0,"next":null,
+ "groups":[{"id":"app.main","sites":[[199,205],[210,216]]}]}
+```
+
+- `incoming` selects the given callee and groups by caller. `outgoing`
+  selects the given caller and groups by callee. Recursion gives a
+  self-edge in both directions. Each site is the half-open UTF-8 byte
+  range of the **callee name** in the submitted text.
+- `neighbors` and `sites` count the distinct neighbors and all matching
+  calls across every page. A checked declaration with no matching calls
+  returns two zero counts, an empty `groups` array and a null `next`.
+- Groups follow the first call to each neighbor in source order. Sites
+  within each group also follow source order. Interleaved repeated calls
+  are gathered together. Calls in contracts count just like body calls.
+- `offset` counts preceding sites in that grouped order. One neighbor
+  can span several pages. Concatenate consecutive groups with the same
+  ID and verify that each offset equals the number of sites already
+  collected. Stop when `next` is null. A non-null token goes in the
+  optional final argument on the next request.
+- The [page renderer](../src/cli/editor_buffer/calls.rs) returns the
+  longest complete site prefix fitting the decimal byte limit, including
+  the outer envelope, cursor and final LF. A last page with a null
+  cursor can be shorter than a partial page. The limit can change
+  between pages and must lie between 1 and 16,777,216 inclusive.
+- Reuse the exact input, ID and direction. The public cursor checksum
+  binds the projection version, raw source digest, ID, direction and
+  next offset. It detects drift, including comment and newline changes.
+  It grants no authority. The compiler recomputes the index each time.
+
+Invalid arity, direction, empty or oversized ID and invalid numeric
+budget exit 2. Invalid or unsupported source, unknown ID, malformed
+or stale cursor and a budget too small for a useful page exit 1.
+These refusals emit no JSON. A 1 MiB input cap applies before parsing.
+
+The [focused tests](../tests/projections/editor_buffer/calls.rs) compare
+the reassembled ranges to `symbols` and check a 40-call fixture with two
+interleaved targets. Its single complete `calls` reply must use less than
+a third of the bytes of `symbols`. The comparison covers serialized
+response bytes only. Each additional page repeats metadata and incurs a
+new parse and verification. For many roots consider a single `symbols`
+inventory or the [language server](../scripts/editor_lsp/README.md).
+
 ## Editor session and direct calls
 
 The [optional session mode](DIAGNOSTIC-WRITER-V1.md#standalone-editor-requests)

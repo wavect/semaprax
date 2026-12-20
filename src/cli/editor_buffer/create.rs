@@ -111,3 +111,46 @@ pub(super) fn canonical(input: &str, budget: usize) -> Option<String> {
     }
     Some(text)
 }
+
+// The last line names the entry expression. Bound the two regions separately
+// so neither can close a delimiter belonging to the other or to the wrapper.
+fn sketch(input: &str) -> Option<String> {
+    let source = input.strip_suffix('\n').unwrap_or(input);
+    let (preamble, last) = source.rsplit_once('\n')?;
+    let expression = last.strip_prefix("return ")?;
+    if expression.trim().is_empty()
+        || expression.contains(';')
+        || !bounded(expression)
+        || !bounded(preamble)
+    {
+        return None;
+    }
+    let expanded = format!("{preamble}\nfn main()->i64{{{expression}}}\n");
+    canonical(&expanded, MAX_OUTPUT)
+}
+
+// The input is already bounded by MAX_INPUT. Stage everything privately.
+// Check-only mode charges the same byte budget and skips only publication.
+pub(super) fn sketches(input: &str, operation: &str) -> Result<String, usize> {
+    let batch = operation != "sketch";
+    let mut count = 0;
+    let mut output = String::new();
+    for (i, member) in input.split("\n---\n").enumerate() {
+        count = i + 1;
+        if count > 16 || (!batch && count > 1) {
+            return Err(count);
+        }
+        let text = sketch(member).ok_or(count)?;
+        if batch {
+            writeln!(output, "{}", text.len()).map_err(|_| count)?;
+        }
+        if output.len() + text.len() > MAX_OUTPUT {
+            return Err(count);
+        }
+        output.push_str(&text);
+    }
+    if operation == "sketch-check" {
+        return Ok(format!("ok {count}\n"));
+    }
+    Ok(output)
+}

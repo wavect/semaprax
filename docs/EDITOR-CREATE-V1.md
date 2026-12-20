@@ -4,7 +4,8 @@ This additive [editor-buffer](CANONICAL-COMMENTS-V1.md) operation creates
 a fresh standalone SEMAPRAX module. It needs no Python package, project,
 existing file, or compiler service. The executable performs the checks
 in memory and writes canonical source to stdout. Only use it when the
-chosen identity prefix is new.
+chosen identity prefix is new. For a short entry expression or several
+independent programs, see [checked sketches](EDITOR-SKETCH-V1.md).
 
 ```sh
 semaprax editor-buffer create 4096 <<'DRAFT'

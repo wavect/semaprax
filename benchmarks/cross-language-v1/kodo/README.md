@@ -90,3 +90,11 @@ The [fifth review](../../../docs/KODO-FIFTH-REVIEW.md) links the
 [explicit range comparison](property_comparison/TARGETED.md) and
 [lossless driver batches](DRIVER-DELTA.md). The last experiment checks
 reconstructed source against the original native observations.
+
+## Whole-module audit, regression replay and native rematch
+
+The [sixth review](../../../docs/KODO-SIXTH-REVIEW.md) compares
+[reachable and module-wide coverage](policy_comparison/README.md#whole-module-control),
+[test scaffolding and executed regressions](property_comparison/README.md#test-scaffolding-and-executed-replay)
+and [40 rebuilt program pairs](collection_alternatives/README.md). Historical
+fixtures and measurements retain their original identities.

@@ -1,3 +1,10 @@
+## Standalone editor buffers and reproducible repairs (2026-12-20)
+
+- [Rebuild 40 native pairs](docs/KODO-SIXTH-REVIEW.md) with shorter sort and merge fixtures and full sequence controls.
+- Show checked outlines and declaration hover and preview formatting on unsaved standalone sources in VS Code.
+- Audit disconnected functions and recursive components. Compare body and contract changes by persistent identity.
+- Replay a reduced failure and recheck a proposed repair under the original contract and predicate implementations.
+
 ## Contract coverage, property domains and editor outlines (2026-12-20)
 
 - [Compare live audit and property outcomes with Kōdo](docs/KODO-FIFTH-REVIEW.md) and measure the cost of sending repeated programs.

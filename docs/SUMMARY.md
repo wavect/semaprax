@@ -44,6 +44,7 @@ Audience: all documentation readers.
 - [Kōdo property tests, result contracts and editor races](KODO-THIRD-REVIEW.md)
 - [Kōdo on shared inputs, nested failures and JUnit](KODO-FOURTH-REVIEW.md)
 - [Kōdo contract coverage, targeted tests and repeated inputs](KODO-FIFTH-REVIEW.md)
+- [Kōdo native rematch, module audits and regression replay](KODO-SIXTH-REVIEW.md)
 - [Short edit replies with retrievable evidence](RATTLE-TWENTY-FIRST-REVIEW.md)
 - [Editing a retained Project without resending it](RATTLE-TWENTIETH-REVIEW.md)
 - [Reducing repeated work in Project refresh](RATTLE-NINETEENTH-REVIEW.md)

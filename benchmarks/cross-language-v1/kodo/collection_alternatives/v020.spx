@@ -1,0 +1,26 @@
+module kodo.v020;
+
+@id("v020.merge_sorted")
+fn merge_sorted(left: borrow Vec<i64>, right: borrow Vec<i64>) -> Vec<i64>
+    ensures vec_len<i64>(result) == vec_len<i64>(left) + vec_len<i64>(right)
+{
+    let n = vec_len<i64>(left);
+    let m = vec_len<i64>(right);
+    let mut output = vec_with_capacity<i64>(n + m);
+    let mut i = 0usize;
+    let mut j = 0usize;
+    while i < n || j < m {
+        if j == m || i < n && vec_get<i64>(left, i) <= vec_get<i64>(right, j) { output = vec_push<i64>(output, vec_get<i64>(left, i)); i = i + 1usize; } else { output = vec_push<i64>(output, vec_get<i64>(right, j)); j = j + 1usize; }
+        0
+    }
+    output
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let values = vec_of<i64>(1, 3, 5);
+    let other = vec_of<i64>(2, 4, 6);
+    let sorted_values = merge_sorted(values, other);
+    vec_get<i64>(sorted_values, 0usize)
+}

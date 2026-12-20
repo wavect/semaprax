@@ -43,7 +43,14 @@ campaign runner own measurement, exact product comparisons, and host metadata.
 
 [Graph review](../scripts/graph_review/README.md) consumes a freshly compiled
 single-module graph outside the compiler. Supplied review packets are opaque
-comparison bytes and cannot select a compiler, source or operation. The
+comparison bytes and cannot select a compiler, source or operation.
+Module coverage accounts for disconnected ordinary functions separately from
+root reachability. [Regression replay](../scripts/graph_review/REGRESSION.md)
+uses private temporary snapshots and caller-selected witness and interpreter
+executables. A proposed repair is a second input with no write authority.
+`src/cli/editor_buffer.rs` owns the one-shot [stdin projections](CANONICAL-COMMENTS-V1.md#unsaved-standalone-editor-buffers).
+The VS Code client checks the digest and live buffer before exposing results.
+The
 [Kōdo comparison](../benchmarks/cross-language-v1/kodo/README.md) reads
 pinned upstream blobs as data for interpreter and source measurements.
 Its explicit [native replay](../benchmarks/cross-language-v1/kodo/NATIVE.md)

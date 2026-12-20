@@ -792,3 +792,134 @@ fn standalone_application_starter_options_explain_full_host_and_leave_no_files()
         std::fs::remove_dir(directory).unwrap();
     }
 }
+
+fn library_find_page(selector: &str) -> String {
+    let output = help_output(&["help", "library", selector]);
+    assert!(output.status.success(), "{selector} {output:?}");
+    assert!(output.stderr.is_empty());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.ends_with('\n'));
+    assert!(text.len() <= 1024);
+    assert!(semaprax::agent_economics::lexical_tokens(&text) <= 192);
+    text
+}
+
+#[test]
+fn library_find_compounds_ranking_and_exact_lookups() {
+    let guide = library_find_page("find");
+    assert!(guide.contains("semaprax help library find:<words>:<offset>"));
+    assert!(guide.contains("docs/CLI-HELP-V7.md"));
+    for (query, id) in [
+        ("strings+has", "std.text.contains"),
+        ("StRiNgS+has+has", "std.text.contains"),
+        ("vector+push", "std.collections.vec.push"),
+        ("file+read", "std.fs.read"),
+        ("bytes.index-of", "std.bytes.index_of"),
+    ] {
+        let expected = format!("matches 1 start 0\n{id}\ncomplete\n");
+        assert_eq!(library_find_page(&format!("find:{query}:0")), expected);
+        assert_eq!(library_find_page(&format!("find:{id}:0")), expected);
+        let card = help_output(&["help", "library", id]);
+        assert!(card.status.success() && card.stderr.is_empty());
+        let card = String::from_utf8(card.stdout).unwrap();
+        assert!(card.starts_with(&format!("{id}\ndependency ")));
+        assert!(card.contains("\nprofile "));
+    }
+    assert_eq!(
+        library_find_page("find:get:0"),
+        "matches 3 start 0\nstd.collections.vec.get\nstd.mem.box.get\nstd.bytes.get_or\ncomplete\n"
+    );
+    assert_eq!(
+        library_find_page("find:json+decoded_token_eq:0"),
+        "matches 2 start 0\nstd.data.json.dec.decoded_token_eq\nstd.data.json.query.decoded_token_eq\ncomplete\n"
+    );
+    // Literal file words precede even a lexically earlier fs alias.
+    let file = library_find_page("find:file:0");
+    assert!(file.find("std.path.file_name_start\n").unwrap() < file.find("std.fs.read\n").unwrap());
+    for query in ["Map.has", "std.contains.text", "std.fs.rea", "ontain"] {
+        assert_eq!(
+            library_find_page(&format!("find:{query}:0")),
+            "matches 0 start 0\ncomplete\n"
+        );
+    }
+}
+
+#[test]
+fn library_find_walks_entire_embedded_catalog_once() {
+    let catalog: serde_json::Value =
+        serde_json::from_str(include_str!("../std/catalog.json")).unwrap();
+    let mut ids = Vec::new();
+    for module in catalog["modules"].as_array().unwrap() {
+        for entry in module["declarations"].as_array().unwrap() {
+            assert_ne!(
+                entry["name"].as_str(),
+                Some("find"),
+                "reserved selector collision"
+            );
+            ids.push(entry["id"].as_str().unwrap());
+        }
+    }
+    ids.sort_unstable();
+    assert!(ids.windows(2).all(|pair| pair[0] != pair[1]));
+    let mut start = 0;
+    while start < ids.len() {
+        let query = format!("find:std:{start}");
+        let page = library_find_page(&query);
+        if start == 0 {
+            assert_eq!(page, library_find_page(&query));
+        }
+        let mut lines = page.lines();
+        assert_eq!(
+            lines.next().unwrap(),
+            format!("matches {} start {start}", ids.len())
+        );
+        let footer = lines.next_back().unwrap();
+        let rows: Vec<_> = lines.collect();
+        assert!(!rows.is_empty());
+        assert_eq!(rows, &ids[start..start + rows.len()]);
+        start += rows.len();
+        if start == ids.len() {
+            assert_eq!(footer, "complete");
+        } else {
+            assert_eq!(
+                footer,
+                format!("next semaprax help library find:std:{start}")
+            );
+        }
+    }
+    let long = format!("find:{}:0", ["std"; 16].join("+"));
+    assert!(library_find_page(&long).contains("next semaprax help library find:"));
+}
+
+#[test]
+fn library_find_rejects_malformed_and_out_of_range_selectors() {
+    for selector in [
+        "find:",
+        "find::0",
+        "find:get",
+        "find:get:0:1",
+        "find:vec++push:0",
+        "find:has!:0",
+        "find:é:0",
+        "find:.abc:0",
+        "find:abc-:0",
+        "find:get:00",
+        "find:get:+1",
+        "find:get:-1",
+        "find:get:3",
+        "find:Map.has:1",
+        "find:get:9999999999999999999999999",
+        &format!("find:{}:0", "a".repeat(65)),
+    ] {
+        let result = help_output(&["help", "library", selector]);
+        assert_eq!(result.status.code(), Some(2), "{selector}");
+        assert!(result.stdout.is_empty());
+        let message = String::from_utf8(result.stderr).unwrap();
+        assert!(matches!(
+            message.as_str(),
+            "expected find:<words>:<offset> (see semaprax help library find)\n"
+                | "library find offset must be canonical unsigned decimal\n"
+                | "library find offset is outside its matching inventory\n"
+        ));
+    }
+}

@@ -279,12 +279,36 @@ fn single_file_run_falls_back_to_main_under_any_stable_id() {
 #[test]
 fn interpreter_admission_refusal_points_at_the_native_route() {
     let path = write_temp(
-        // Record update stays outside the bounded interpreter profile.
+        // The original Copy update now succeeds on the default route too.
         "module calc.update;\n@id(\"calc.point\")\nrecord Point {\n    @id(\"calc.point.x\") x: i64,\n    @id(\"calc.point.y\") y: i64,\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let point = Point { x: 1, y: 2, };\n    let moved = point with { y: 0, };\n    moved.x + moved.y\n}\n",
+    );
+    for mode in [
+        vec!["run", path.to_str().unwrap()],
+        vec!["run", path.to_str().unwrap(), "--native"],
+    ] {
+        let (code, stdout, _) = cli(&mode);
+        assert_eq!((code, stdout.as_str()), (0, "1\n"));
+    }
+    let path = write_temp(
+        r#"
+module calc.owned_update;
+@id("calc.packet")
+record Packet {
+    @id("calc.packet.payload") payload: Bytes,
+    @id("calc.packet.marker") marker: i64,
+}
+@id("app.main")
+fn main() -> i64 {
+    let packet = Packet { payload: bytes_zeroed(2usize), marker: 0, };
+    let moved = packet with { marker: 1, };
+    moved.marker
+}
+"#,
     );
     let (code, _, stderr) = cli(&["run", path.to_str().unwrap()]);
     assert_eq!(code, 1);
     assert!(stderr.contains("SPX-F102"), "{stderr}");
+    assert!(stderr.contains("record_update"), "{stderr}");
     assert!(
         stderr
             .contains("help: the bounded reference interpreter does not admit this program shape"),

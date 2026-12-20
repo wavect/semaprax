@@ -34,6 +34,11 @@ CASES = {
         "ae069fb5138e8ee40bca786a9347e55ad07cb06b03c0ab6e3cee42b938328764",
         sum(range(11)),
     ),
+    "data": (
+        4,
+        "7129ec4d76103b5aa08857110b0deb6ee1d23680520ab8e57df349a463fa7fc3",
+        (1 + 1) * 10 + (1 + 1) + 4 + 8 // 2,
+    ),
     "rules": (5, "ba45ce489b5ae30a8db755ac68dd90dece60a4912047999136fe08027e1d71ca", 2),
     "static_text": (
         8,

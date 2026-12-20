@@ -144,3 +144,71 @@ fn copy_tree(from: &Path, to: &Path) {
         }
     }
 }
+
+#[test]
+fn ambiguous_project_import_names_owners_before_speculative_library_advice() {
+    let root = TempDir::new_in(
+        Path::new(env!("CARGO_TARGET_TMPDIR")),
+        "project-owner-hints",
+    );
+    copy_tree(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project"),
+        &root,
+    );
+    let app = root.join("src/app.spx");
+    let manifest = root.join("semaprax.toml");
+    let original = std::fs::read_to_string(&app).unwrap();
+    let call = "add(multiply(6, 7), subtract(divide(4, 2), 2))";
+    std::fs::write(
+        &app,
+        original.replace(call, &format!("canonicaliz({call})")),
+    )
+    .unwrap();
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    let mut extra = String::new();
+    for suffix in ["alpha", "beta", "delta", "omega", "zeta"] {
+        extra.push_str(&format!(", \"src/x{suffix}.spx\""));
+        std::fs::write(
+            root.join(format!("src/x{suffix}.spx")),
+            format!("module calculator.{suffix};\n\n@id(\"{suffix}.op\")\nfn canonicaliz(value: i64) -> i64\n{{\n    value\n}}\n"),
+        ).unwrap();
+    }
+    std::fs::write(
+        &manifest,
+        text.replace("\"src/tests.spx\"]", &format!("\"src/tests.spx\"{extra}]")),
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .arg("check")
+        .arg(&manifest)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let combined = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        combined.contains("error[SPX-T203]: unknown function `canonicaliz`"),
+        "{combined}"
+    );
+    assert!(
+        combined.contains("5 matching project declarations"),
+        "{combined}"
+    );
+    let mut remaining = combined.as_str();
+    for suffix in ["alpha", "beta", "delta", "omega"] {
+        remaining = remaining
+            .split_once(&format!("`{suffix}.op` in `calculator.{suffix}`"))
+            .unwrap_or_else(|| panic!("{combined}"))
+            .1;
+    }
+    assert!(!combined.contains("zeta.op"));
+    assert!(!combined.contains("std.int.decimal"));
+    assert!(!combined.contains("import it directly"));
+    assert_eq!(
+        std::fs::read_to_string(&app).unwrap(),
+        original.replace(call, &format!("canonicaliz({call})"))
+    );
+}

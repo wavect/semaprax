@@ -1,3 +1,9 @@
+## Installed authoring tools and interpreter coverage (2026-12-20)
+
+- [Create checked standalone modules from stdin](docs/EDITOR-CREATE-V1.md) and [find library operations by intent](docs/CLI-HELP-V7.md) in the compiler CLI.
+- [Identify competing providers and conservative spelling fixes](scripts/surface_audit/COMPILER_HINTS.md) in unknown-call diagnostics.
+- [Interpret bounded Copy record updates and scalar reads from class results](docs/INTERPRETER-V1.md). The [second Thera study](docs/THERA-INTEGRATED-REVIEW.md) checks the embedded example and counts complete creation requests.
+
 ## Thera comparison and agent workflows (2026-12-20)
 
 - [Reproduce the Thera comparison](docs/THERA-REVIEW.md) with six paired programs, six literal edits and eight additional evaluation-order cases.

@@ -78,10 +78,11 @@ The separate opt-in [Internal String Interpreter v1](INTERPRETER-INTERNAL-STRING
 adds `interpret-strings` with a distinct report identity. It does not change
 this command's admission, output, or replay rules.
 
-The selected function — and every callee transitively reachable from it —
-must have an explicit stable identity, be monomorphic, declare no effects,
-take only by-value direct parameters of the admitted scalar types, and return
-one direct value of those same types (mixed scalar signatures are admitted).
+The selected function must have an explicit stable identity, be monomorphic,
+declare no effects, take only by-value direct parameters of the admitted
+scalar types and return one direct scalar value. Mixed scalar signatures
+are admitted. The closure scan checks every reachable callee against the
+internal admission rules, including the bounded carrier rules below.
 Anything else fails the whole command closed (`SPX-F102`)
 with exactly one closed reason: `automatic_identity`,
 `generic_function`, `declared_effects`, `unsupported_parameter_mode`,
@@ -106,22 +107,38 @@ floats, and calls to other admitted functions (including recursion).
 
 ### Bounded Copy record carriers
 
-Local record and class carriers join that profile when the whole carrier is a
-bounded acyclic tree of admitted Copy scalars, `Bytes` leaves, and further
-such carriers — the same classifier that already authenticates a projected
-field read. A Copy-only carrier owns no cleanup leaf, so the admitted forms
-are construction, field projection through a named local, and Field Mutation
-v1 stores of one direct scalar field. Copy carriers are values: binding one
-copies it, and a later field store is not observable through the earlier
-binding, exactly as the native C11 and Core-Wasm backends copy the record.
+The interpreter admits local Copy records and classes built from admitted
+scalars, fieldless variants and nested Copy carriers. It checks declaration
+identities and type substitutions and bounds cycles, nesting and total field
+work. Supported uses include construction, named field reads, direct scalar
+field stores and immutable `with` updates. Internal calls can pass Copy
+records under their own signature checks. The selected entry remains scalar.
 
-Function signatures are unchanged by this. The selected boundary and every
-callee signature stay scalar (or the separately admitted owned-data
-profiles), so a record-typed parameter or result is still
-`unsupported_callee`, and a `with` update over a Copy record is still
-`record_update`. `record_construction` therefore names a carrier outside the
-bounded classifier — generic, recursive, over-deep, or holding a leaf the
-classifier does not admit.
+Scalar field reads on temporary values, including method results such as
+`counter.bumped(1).value`, require a flat Copy record or class. For classes
+the interpreter checks an explicit declaration identity, no generic
+parameters or arguments, one through eight direct scalar fields, and
+by-value ownership of the base and result. The selected field identity
+and type must match the declaration. Even one nested sibling excludes the
+class from this temporary read profile (`SPX-F102`, `record_projection`).
+The class check is local to expression evaluation. Collection element
+admission stays unchanged.
+
+An update evaluates its base once and evaluates replacements from left to
+right in source order. The first failure stops the update. Each replacement
+must name a distinct declared field and match its substituted type. The
+result keeps all other fields. Existing bindings retain their earlier
+values even if a later statement mutates the base or result. Synthesized
+[record invariant checks](RECORD-INVARIANTS-V1.md) also apply to updates
+inside other clauses.
+
+Carriers with owned leaves keep their separate transfer restrictions. For
+example, updating a flat non-generic record with one `Bytes` field and one
+`i64` field still refuses with `SPX-F102` and reason `record_update`.
+The [Copy tests](../tests/interpreter_v1/copy_records.rs) compare field
+values and first failures with native C11 and Core-Wasm. The
+[invariant tests](../tests/language/record_invariants.rs) cover valid and
+invalid updates.
 
 ### Local Copy-scalar variants
 

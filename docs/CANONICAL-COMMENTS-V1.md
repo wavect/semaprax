@@ -249,6 +249,10 @@ earlier files formatted. Unix metadata checks do not apply on Windows.
 
 ### Unsaved standalone editor buffers
 
+[Create a checked module](EDITOR-CREATE-V1.md) specifies the separate
+`create` operation. Its input is a draft with a namespace header and
+its output is canonical source. The operations below use existing source.
+
 [Checked standalone call sites](EDITOR-CALL-SITES-V1.md) specifies the
 `symbols`, `at` and `rename` projections and their narrower input bounds.
 

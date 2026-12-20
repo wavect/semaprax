@@ -886,3 +886,72 @@ fn pattern_duplicate_alias_and_reserved_result_keep_complete_primary_diagnostics
         assert!(diagnostics(&corrected).is_empty(), "{corrected}");
     }
 }
+
+fn unresolved_call(name: &str, declarations: &str) -> Diagnostic {
+    let source = format!(
+        "module habit.lookup;\n{declarations}@id(\"app.main\") fn main() -> i64 {{ {name}(1) }}\n"
+    );
+    let error = only(&source, "SPX-T203");
+    assert_eq!(error.message, format!("unknown function `{name}`"));
+    assert_eq!(error.path.as_deref(), Some("habit.spx"));
+    let span = error.span.unwrap();
+    assert_eq!(&source[span.start..span.end], format!("{name}(1)"));
+    error
+}
+
+#[test]
+fn ambiguous_catalog_call_shows_qualified_ids_before_a_near_local_name() {
+    let error = unresolved_call(
+        "index_of",
+        "@id(\"habit.index\") fn index_ox(v: i64) -> i64 { v }\n",
+    );
+    let hint = help(&error);
+    assert!(hint.contains("2 library matches"), "{hint}");
+    let first = hint.find("`std.bytes.index_of` in `std.bytes`").unwrap();
+    let second = hint.find("`std.env.index-of` in `std.env`").unwrap();
+    assert!(first < second);
+    assert!(hint.contains("semaprax help library index_of"));
+    assert!(!hint.contains("index_ox"));
+    assert!(!hint.contains("use function"));
+    let four = unresolved_call("at_is", "");
+    assert!(help(&four).contains("4 library matches"));
+    assert_eq!(help(&four).matches("` in `").count(), 4);
+}
+
+#[test]
+fn catalog_import_keeps_dependency_distinct_from_provider() {
+    let diagnostic = unresolved_call("csv_record_field_into", "");
+    let hint = help(&diagnostic);
+    assert!(hint.contains("[dependencies] std.data.csv = \"^0.1.0\""));
+    assert!(hint.contains("[package] profile = \"useful-data.v2\""));
+    assert!(hint.contains("@id(\"std.data.csv.record-field-into\") from std.data.csv.decode as csv_record_field_into;"));
+}
+
+#[test]
+fn catalog_typo_requires_one_spelling_and_owner_after_local_resolution() {
+    for name in ["canonicaliz", "canonicalizze", "canonicalizx"] {
+        let diagnostic = unresolved_call(name, "");
+        let hint = help(&diagnostic);
+        assert!(
+            hint.contains("did you mean `canonicalize` in `std.int.decimal`?"),
+            "{name}: {hint}"
+        );
+        assert!(hint.contains("semaprax help library std.int.decimal.canonicalize"));
+        assert!(!hint.contains("use function"));
+    }
+    let one = "@id(\"habit.local\") fn canonicalizz(v: i64) -> i64 { v }\n";
+    assert_eq!(
+        help(&unresolved_call("canonicaliz", one)),
+        "did you mean `canonicalizz`?"
+    );
+    let two = format!("{one}@id(\"habit.other\") fn canonicalizy(v: i64) -> i64 {{ v }}\n");
+    assert!(help(&unresolved_call("canonicaliz", &two)).starts_with("declare `canonicaliz`"));
+    // Two spellings (be/le), one spelling with two owners, and a distant name.
+    for name in ["read_u16_xe", "decoded_token_e", "canonicalizxx"] {
+        let diagnostic = unresolved_call(name, "");
+        assert!(
+            help(&diagnostic).starts_with("declare `"),
+            "{name}: {diagnostic}"
+        );
+    }
+}

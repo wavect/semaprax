@@ -275,6 +275,15 @@ selected pinned guide blocks through the interpreter. The separate
 [comparison runner](../benchmarks/cross-language-v1/thera/README.md)
 executes trusted local Thera and SEMAPRAX fixtures with operator permissions.
 
+The [follow-up](THERA-INTEGRATED-REVIEW.md) exercises the installed CLI.
+[Module creation](EDITOR-CREATE-V1.md) lives in `src/cli/editor_buffer/create.rs`.
+It checks both the expanded draft and the formatted bytes in memory.
+[Library search](CLI-HELP-V7.md) in `src/cli/help/library.rs` uses only
+the embedded catalog. [Call hints](../scripts/surface_audit/COMPILER_HINTS.md)
+use the verifier for standalone programs and the existing bounded manifest
+scan in `src/project/source_hint.rs` for project declarations. No hint
+adds an import or changes the program.
+
 [Example search](../scripts/guide_examples/README.md) reads one installed
 guide and rechecks results. The opt-in [AILANG experiments](../benchmarks/cross-language-v1/ailang/README.md)
 execute selected external programs and require separate scratch space.

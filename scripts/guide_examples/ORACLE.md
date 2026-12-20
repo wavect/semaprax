@@ -30,6 +30,7 @@ Only complete success returns a receipt and exits 0.
 | hello | 42 | Constant function |
 | convert | 25 | Ten divided by four, then multiplied by ten |
 | recursion | 55 | Sum of integers from 1 to 10 |
+| data | 30 | The updated point gives area 2 × 10, the bumped counter adds 2, and the optional value and quotient add 4 each |
 | rules | 2 | Doing is open and used seats were updated to two |
 | static_text | 3 | UTF-8 bytes for é plus the embedded zero |
 | buffer | 0 | Both writes preserve the two-byte length |
@@ -57,4 +58,4 @@ receipt is limited to 8,192 bytes. Each invocation has a 60-second timeout.
 This evidence trusts the compiler, scripts and filesystem. It covers the
 listed return values only. For example, the buffer cases test length and
 do not inspect byte contents. Diagnostic lessons, effectful programs,
-record updates and other unlisted examples remain outside this selection.
+and other unlisted examples remain outside this selection.

@@ -34,6 +34,7 @@ pub(super) fn library_help(query: Option<&str>) -> Result<String, String> {
     match query {
         None => Ok(library_index()),
         Some("all") => Ok(LIBRARY_CATALOG.to_owned()),
+        Some(q) if q == "find" || q.starts_with("find:") => find::search(q),
         Some(query) => library_entry(query),
     }
 }
@@ -136,6 +137,142 @@ pub(super) fn library_entry(query: &str) -> Result<String, String> {
             output.push_str(NDJSON_USAGE);
         }
         Ok(output)
+    }
+}
+
+mod find {
+    use super::LIBRARY_INDEX;
+    use semaprax::agent_economics::lexical_tokens;
+    use std::collections::BTreeSet;
+
+    const GUIDE: &str = concat!(
+        "semaprax help library find:<words>:<offset>\n",
+        "Start at 0. Join whole words with +. Try find:strings+has:0 or find:vector+push:0.\n",
+        "Names, modules and IDs supply words. Exact names rank first, then fewer aliases, then ID.\n",
+        "A std. query selects only an exact ID or module. Follow next until complete.\n",
+        "For dependencies, profile and signature use semaprax help library <stable-id>.\n",
+        "These are discovery hints. Check project and target admission separately.\n",
+        "Rules and aliases in docs/CLI-HELP-V7.md\n",
+    );
+    const BAD_QUERY: &str = "expected find:<words>:<offset> (see semaprax help library find)";
+    const BAD_OFFSET: &str = "library find offset must be canonical unsigned decimal";
+
+    fn words(text: &str) -> impl Iterator<Item = &str> {
+        text.split(['.', '_', '-', '+'])
+    }
+
+    fn aliases(word: &str) -> &'static [&'static str] {
+        match word {
+            "str" | "string" => &["text"],
+            "strings" => &["text", "string"],
+            "has" | "membership" | "substring" => &["contains"],
+            "buffers" => &["bytes"],
+            "vector" | "list" => &["vec"],
+            "file" | "files" | "filesystem" => &["fs"],
+            "environment" => &["env"],
+            _ => &[],
+        }
+    }
+
+    fn matches<'a>(catalog: &'a serde_json::Value, query: &str) -> Vec<&'a str> {
+        let lower = query.to_ascii_lowercase();
+        let wanted = words(&lower).collect::<BTreeSet<_>>();
+        let mut hits = Vec::new();
+        for module in catalog["modules"].as_array().expect("catalog modules") {
+            let path = module["module"].as_str().expect("catalog module");
+            for decl in module["declarations"]
+                .as_array()
+                .expect("catalog declarations")
+            {
+                let id = decl["id"].as_str().expect("catalog id");
+                let name = decl["name"].as_str().expect("catalog name");
+                // Never reinterpret a missing qualified ID as loose words.
+                if lower.starts_with("std.") {
+                    if query == id || query == path {
+                        hits.push((false, 0, id));
+                    }
+                    continue;
+                }
+                let haystack = format!("{path}.{id}.{name}").to_ascii_lowercase();
+                let available = words(&haystack).collect::<BTreeSet<_>>();
+                let mut cost = 0;
+                let found = wanted.iter().all(|word| {
+                    if available.contains(word) {
+                        true
+                    } else {
+                        cost += 1;
+                        aliases(word).iter().any(|alias| available.contains(alias))
+                    }
+                });
+                if found {
+                    hits.push((name != query, cost, id));
+                }
+            }
+        }
+        hits.sort_unstable();
+        hits.into_iter().map(|(_, _, id)| id).collect()
+    }
+
+    fn fits(bytes: usize, tokens: usize) -> bool {
+        bytes <= 1024 && tokens <= 192
+    }
+
+    fn page(query: &str, start: usize, hits: &[&str]) -> Result<String, String> {
+        if start != 0 && start >= hits.len() {
+            return Err("library find offset is outside its matching inventory".to_owned());
+        }
+        let mut out = format!("matches {} start {start}\n", hits.len());
+        let mut count = lexical_tokens(&out);
+        let mut footer = String::from("complete\n");
+        for (i, id) in hits.iter().enumerate().skip(start) {
+            let next = i + 1;
+            let suffix = if next == hits.len() {
+                String::from("complete\n")
+            } else {
+                format!("next semaprax help library find:{query}:{next}\n")
+            };
+            // LF separates every row, so lexical counts add exactly.
+            let row = lexical_tokens(id);
+            if !fits(
+                out.len() + id.len() + 1 + suffix.len(),
+                count + row + lexical_tokens(&suffix),
+            ) {
+                if i == start {
+                    return Err("library find entry exceeds page budget".to_owned());
+                }
+                break;
+            }
+            out.push_str(id);
+            out.push('\n');
+            count += row;
+            footer = suffix;
+        }
+        out.push_str(&footer);
+        Ok(out)
+    }
+
+    pub(super) fn search(selector: &str) -> Result<String, String> {
+        if selector == "find" {
+            return Ok(GUIDE.to_owned());
+        }
+        let mut parts = selector.split(':');
+        let (Some("find"), Some(query), Some(offset), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return Err(BAD_QUERY.to_owned());
+        };
+        if query.len() > 64
+            || words(query).any(|s| s.is_empty() || !s.bytes().all(|c| c.is_ascii_alphanumeric()))
+        {
+            return Err(BAD_QUERY.to_owned());
+        }
+        let start = offset
+            .parse::<usize>()
+            .ok()
+            .filter(|n| n.to_string() == offset)
+            .ok_or_else(|| BAD_OFFSET.to_owned())?;
+        let catalog = serde_json::from_str(LIBRARY_INDEX).expect("catalog JSON");
+        page(query, start, &matches(&catalog, query))
     }
 }
 

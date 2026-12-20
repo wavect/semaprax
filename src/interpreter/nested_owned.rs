@@ -47,25 +47,24 @@ pub(super) fn record_update_is_admitted(
     else {
         return false;
     };
-    if hir::owned_collection_record::admitted(result, declarations)
-        || declaration != record
-        || !classify_record(declarations, result)
-            .is_some_and(|profile| profile.has_bytes || profile.has_variant)
-    {
+    if declaration != record || hir::owned_collection_record::admitted(result, declarations) {
         return false;
     }
+    let Some(profile) = classify_record(declarations, result) else {
+        return false;
+    };
     let Some(declared) = declarations.record_fields(record) else {
         return false;
     };
-    // This route is for every admitted non-flat record, not only records whose
-    // nested child contains the owned byte leaf. A direct Bytes field plus an
-    // admitted Copy-only nested record is equally non-flat and is admitted by
-    // the independent source/HIR classifiers.
+    // A bounded Copy tree can reuse every untouched field. Only a carrier
+    // with an owned leaf needs the narrower transfer profile below. Its
+    // nested child may itself be Copy when the parent owns a direct Bytes.
     let generic_flat =
         !arguments.is_empty() && hir::is_flat_owned_byte_record(declarations, result);
-    if !generic_flat
+    if profile.has_bytes
+        && !generic_flat
         && !hir::owned_text_record::admitted(result, declarations)
-        && !classify_record(declarations, result).is_some_and(|profile| profile.has_variant)
+        && !profile.has_variant
         && !declared.iter().any(|field| {
             hir::substitute_type(&field.ty, record, arguments).is_ok_and(|ty| {
                 matches!(&ty, ResolvedType::Nominal { .. })

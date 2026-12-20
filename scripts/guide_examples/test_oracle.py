@@ -22,6 +22,13 @@ class Controls(unittest.TestCase):
                 oracle.select(GUIDE, names)
 
     def test_guide_and_source_pins(self):
+        edited = GUIDE.replace(b"origin with { y: 10 }", b"origin with { y: 11 }", 1)
+        self.assertNotEqual(edited, GUIDE)
+        with (
+            patch.object(oracle, "GUIDE", oracle.search.digest(edited)),
+            self.assertRaisesRegex(ValueError, "example drift"),
+        ):
+            oracle.select(edited, ["data"])
         with self.assertRaisesRegex(ValueError, "guide drift"):
             oracle.select(GUIDE + b"\n", ["hello"])
         for changed in [
@@ -108,7 +115,8 @@ class Live(unittest.TestCase):
             self.assertEqual(doc["requested"], list(oracle.CASES))
             self.assertEqual([r["case"] for r in doc["results"]], doc["requested"])
             self.assertEqual(
-                [r["i64"] for r in doc["results"]], [42, 25, 55, 2, 3, 0, 0, 2, 42, 42]
+                [r["i64"] for r in doc["results"]],
+                [42, 25, 55, 30, 2, 3, 0, 0, 2, 42, 42],
             )
             self.assertEqual(list(Path(d).iterdir()), [])
             receipt = Path(d) / "receipt"

@@ -162,6 +162,26 @@ pub(super) fn hint_importable_function(
                     );
                     diagnostic.with_help(help)
                 }
+                // Keep a concrete unique library route when project providers
+                // tie. Replace a generic or speculative fallback with owners.
+                (Some(first), Some(second)) if !crate::source_verify::has_unique_library_function(name) => {
+                    let mut owners = BTreeSet::new();
+                    let mut total = 0;
+                    for (module, _, id) in [first, second].into_iter().chain(matches) {
+                        total += 1;
+                        if module.len() + id.len() <= 160 {
+                            owners.insert((module, id));
+                            if owners.len() > 4 {
+                                owners.pop_last();
+                            }
+                        }
+                    }
+                    let mut help = format!("{total} matching project declarations. Choose a module and stable ID before importing");
+                    for (module, id) in owners {
+                        help.push_str(&format!(". `{id}` in `{module}`"));
+                    }
+                    diagnostic.with_help(help)
+                }
                 _ => diagnostic,
             }
         })

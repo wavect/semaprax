@@ -1,6 +1,7 @@
 # Reproduce the local Thera comparison
 
 See the [study](../../../docs/THERA-REVIEW.md) for conclusions and scope.
+The [installed compiler follow-up](INSTALLED.md) has separate replay instructions.
 This directory is an opt-in experiment outside the official adapter matrix.
 Use a trusted checkout, tools, fixtures and private SSD scratch on Darwin
 arm64. The commands run local programs with the operator's permissions.

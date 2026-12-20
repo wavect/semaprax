@@ -1065,3 +1065,120 @@ fn editor_buffer_outline_interface_import_has_checked_child() {
     assert_eq!(interface["children"][0]["id"], "host.dispose");
     assert_eq!(interface["children"][0]["kind"], "import");
 }
+
+#[test]
+fn editor_buffer_create_retains_checked_identities_and_exact_budget() {
+    let draft = b"probe app\nfn clip(x:i64,limit:i64)->i64{if x>limit{limit}else{x}}\nfn main()->i64{clip(27,21)}\n";
+    let expected = include_bytes!("../../benchmarks/cross-language-v1/thera/cases/clip.spx");
+    let run = |budget: usize| invoke_args(&["create", &budget.to_string()], draft);
+    let output = run(expected.len());
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(output.stdout, expected);
+    let short = run(expected.len() - 1);
+    assert_eq!(short.status.code(), Some(1));
+    assert!(short.stdout.is_empty());
+    let root = TempDir::new("editor-create");
+    let path = root.join("output.spx");
+    std::fs::write(&path, expected).unwrap();
+    let graph = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .arg("graph")
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(graph.status.success(), "{graph:?}");
+    let doc: Value = serde_json::from_slice(&graph.stdout).unwrap();
+    let functions = doc["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["kind"] == "function")
+        .collect::<Vec<_>>();
+    assert_eq!(functions.len(), 2);
+    for id in ["app.main", "app.clip"] {
+        assert!(functions.iter().any(|n| n["id"] == id
+            && n["persistent"] == true
+            && n["identity_origin"] == "explicit"));
+    }
+    assert_eq!(doc["entrypoint"], "app.main");
+    assert_eq!(std::fs::read(path).unwrap(), expected);
+}
+
+#[test]
+fn editor_buffer_create_refuses_hidden_or_stale_identities_and_invalid_sources() {
+    for input in [
+        "module x;\n@id(\"old.entry\") fn main()->i64{0}",
+        "m fresh\n@id(\"old.entry\")\nfn main()->i64{0}",
+        "m fresh\nfn f()->i64{0}\nfn f()->i64{1}\nfn main()->i64{f()}",
+        "m fresh\nfn f()->i64{0} fn main()->i64{1}",
+        "m fresh\nfn f()->i64{0}\nrecord R {n:i64,}",
+        "m fresh\nfn id<T>(n:T)->T{n}\nfn main()->i64{0}",
+        "tools.math release.v1\nfn twice(x:i64)->i64{x+x}",
+        "m core.other\nfn main()->i64{0}",
+        "m fresh..x\nfn main()->i64{0}",
+        "m fresh\nfn main()->i64{true}",
+        "m fresh\nfn main()->i64{missing(0)}",
+        "m fresh\n// fn hidden\nfn main()->i64{0}",
+        "m fresh\n fn main()->i64{0}",
+        "m  fresh\nfn main()->i64{0}",
+        "m fresh\n",
+    ] {
+        let out = invoke_args(&["create", "8192"], input.as_bytes());
+        assert_eq!(out.status.code(), Some(1), "{input} {out:?}");
+        assert!(out.stdout.is_empty());
+        assert_eq!(
+            out.stderr,
+            b"editor-buffer create refused draft or output budget\n"
+        );
+    }
+    for args in [
+        vec!["create"],
+        vec!["create", "0"],
+        vec!["create", "42", "file.spx"],
+        vec!["create", "16777217"],
+    ] {
+        let out = invoke_args(&args, b"");
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+}
+
+#[test]
+fn editor_buffer_create_checks_input_and_resource_bounds() {
+    for bad in [
+        vec![b' '; 65537],
+        vec![0xff],
+        format!(
+            "m x\nfn main()->i64{{{}0{}}}",
+            "(".repeat(65),
+            ")".repeat(65)
+        )
+        .into_bytes(),
+        format!(
+            "m x\nfn main()->i64{{0}}\n{}",
+            (0..64)
+                .map(|i| format!("fn f{i}()->i64{{0}}\n"))
+                .collect::<String>()
+        )
+        .into_bytes(),
+    ] {
+        let out = invoke_args(&["create", "8192"], &bad);
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+    }
+    let input = b"tools.math release.v1\nfn twice(x:i64)->i64{x+x}\nfn main()->i64{twice(21)}";
+    let mut padded = input.to_vec();
+    padded.resize(65536, b' ');
+    let valid = invoke_args(&["create", "8192"], &padded);
+    assert!(valid.status.success(), "{valid:?}");
+    padded.push(b' ');
+    let large = invoke_args(&["create", "8192"], &padded);
+    assert_eq!(large.status.code(), Some(1));
+    assert!(large.stdout.is_empty());
+    let out = invoke_args(&["create", "8192"], input);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, valid.stdout);
+    assert!(String::from_utf8(out.stdout)
+        .unwrap()
+        .contains("@id(\"release.v1.twice\")"));
+}

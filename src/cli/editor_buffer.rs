@@ -6,6 +6,7 @@ use std::path::Path;
 const MAX_SOURCE: u64 = 16 * 1024 * 1024;
 const MAX_REPORT: usize = 16 * 1024 * 1024;
 mod compact_source;
+mod create;
 mod explain;
 mod explain_context;
 mod outline;
@@ -26,6 +27,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         }
         (
             "triage"
+            | "create"
             | "suggest"
             | "compact-source"
             | "compact-source-reversible"
@@ -62,7 +64,9 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
             return Err(2);
         }
     };
-    let limit = if matches!(
+    let limit = if operation == "create" {
+        create::MAX_INPUT
+    } else if matches!(
         operation.as_str(),
         "outline"
             | "suggest"
@@ -92,6 +96,17 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         eprintln!("editor-buffer source is not UTF-8");
         1u8
     })?;
+    if operation == "create" {
+        let text = create::canonical(source, budget).ok_or_else(|| {
+            eprintln!("editor-buffer create refused draft or output budget");
+            1u8
+        })?;
+        let mut stdout = std::io::stdout().lock();
+        return stdout
+            .write_all(text.as_bytes())
+            .and_then(|_| stdout.flush())
+            .map_err(|_| 1u8);
+    }
     let unsupported = || {
         eprintln!("editor-buffer source or request outside checked navigation profile");
         1u8

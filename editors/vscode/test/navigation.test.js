@@ -640,3 +640,41 @@ test('Rust hover and candidate inputs bind both saved source and selected index'
     assert.equal(f.navigation.captureRustInputs(f.fs, f.file, f.doc, index), null);
   } finally { f.cleanup(); }
 });
+
+test('outline and declaration hover use exact UTF-16 name spans in source order', () => {
+  const { outlineRecords, declarationAt } = require('../navigation');
+  const file = at('project','main.spx');
+  const bytes = Buffer.from('😀 zebra\r\nalpha\n');
+  const index = new SourceIndex(bytes);
+  const zebra = { id:'id.zebra', name:'zebra', kind:'function', signature:'fn zebra() -> i64', file,
+    location:{ start:5, end:10 } };
+  const alpha = { id:'id.alpha', name:'alpha', kind:'record', signature:'record alpha', file,
+    location:{ start:12, end:17 } };
+  const other = { ...zebra, id:'other', file:at('project','other.spx') };
+  const rows = outlineRecords({ matches:[alpha, other, zebra] }, file, index);
+  assert.deepEqual(rows.map(row => row.id), ['id.zebra','id.alpha']);
+  assert.deepEqual(rows[0].range, { startLine:0, startColumn:3, endLine:0, endColumn:8 });
+  assert.equal(declarationAt(rows, {line:0, character:3}).id, 'id.zebra');
+  assert.equal(declarationAt(rows, {line:0, character:8}), null);
+  assert.equal(declarationAt(rows, {line:1, character:2}).id, 'id.alpha');
+  assert.equal(declarationAt(rows, {line:0, character:0}), null);
+});
+
+test('outline fails closed on malformed, duplicate and overlapping known declaration rows', () => {
+  const { outlineRecords } = require('../navigation');
+  const file = at('main.spx'), bytes = Buffer.from('😀 zebra\r\nalpha\n'), index = new SourceIndex(bytes);
+  const row = { id:'a', name:'zebra', kind:'function', signature:'fn zebra()', location:{ start:5, end:10 } };
+  assert.equal(outlineRecords({ matches:[row, {...row}] }, file, index), null);
+  assert.equal(outlineRecords({ matches:[row, {...row,id:'b'}] }, file, index), null);
+  assert.equal(outlineRecords({ matches:[{...row,location:{start:1,end:4}}] }, file, index), null);
+  assert.equal(outlineRecords({ matches:[{...row,name:'different'}] }, file, index), null);
+  assert.equal(outlineRecords({ matches:[{...row,location:{start:5,end:999}}] }, file, index), null);
+  assert.deepEqual(outlineRecords({ matches:[{...row,kind:'future-kind'}] }, file, index), []);
+});
+
+test('declaration query parsers reject duplicate nested identity fields', () => {
+  const original = JSON.stringify(result);
+  const duplicated = original.replace('"name":"main"', '"name":"main","\\u006eame":"other"');
+  assert.notEqual(duplicated, original);
+  assert.equal(parseQueryResult(duplicated), null);
+});

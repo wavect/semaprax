@@ -205,3 +205,11 @@ Rust-import hover, definition, completion and quick-fix suggestions compare
 both the saved source and the selected local Rust API index before and after
 the compiler request. Drift returns no suggestion or edit. These comparisons
 likewise detect observed changes and do not authenticate a transient change.
+
+The Outline view and declaration-name hover query the configured compiler on
+clean saved source. They show stable identities and compiler signatures for
+name-token spans, with UTF-16 editor coordinates. They do not infer call-site
+references or full declaration bodies. Project views select declarations from
+the current document. They check that document around the query, while other
+Project inputs retain the existing query provenance limits. Unsaved buffers,
+cancelled requests and sources observed to change produce no symbols or hover.

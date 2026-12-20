@@ -185,8 +185,8 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     if (doc.isDirty) throw new Error('Save the file first; navigation reads saved source');
     return doc;
   };
-  async function runNavigation(binary, args, file) {
-    const result = await navigation.runCommand(spawn, binary, args, path.dirname(file));
+  async function runNavigation(binary, args, file, signal) {
+    const result = await navigation.runCommand(spawn, binary, args, path.dirname(file), { signal });
     const reason = navigation.failureReason(result, binary);
     if (reason) {
       output.appendLine(`${file}: ${reason}`);
@@ -330,20 +330,20 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
   // Destination files are also snapshotted before the query and validated
   // after, so a saved-source location is never revealed in a dirty or changed
   // destination buffer.
-  async function queryDeclarations(binary, doc, filters) {
+  async function queryDeclarations(binary, doc, filters, signal) {
     const subject = navigationSubject(doc), version = doc.version;
-    const sourceSnapshot = subject.project ? null : navigation.captureSource(fs, subject.file, doc);
-    if (!subject.project && !sourceSnapshot) throw new Error('Cannot capture the clean saved source for navigation');
+    const sourceSnapshot = navigation.captureSource(fs, subject.file, doc);
+    if (!sourceSnapshot) throw new Error('Cannot capture the clean saved source for navigation');
     const snapshotVersions = new Map(vscode.workspace.textDocuments
       .filter(d => d.uri.scheme === 'file')
       .map(d => [d.uri.fsPath, d.version]));
-    const stdout = await runNavigation(binary, navigation.queryArguments(subject.subject, filters), subject.subject);
+    const stdout = await runNavigation(binary, navigation.queryArguments(subject.subject, filters), subject.subject, signal);
     const parsed = subject.project ? navigation.parseProjectQueryResult(stdout, subject.root) : navigation.parseQueryResult(stdout);
     // A result with any malformed or out-of-root row is rejected whole; it is
     // an invalid answer, never an empty one.
     if (!parsed) throw new Error(`The compiler returned an invalid ${subject.project ? 'project ' : ''}query result; nothing is reported from it`);
     if (doc.isDirty || doc.version !== version) throw new Error('The document changed while the compiler ran; save it and repeat the command');
-    if (sourceSnapshot && !navigation.sourceUnchanged(fs, subject.file, sourceSnapshot, openDocument(subject.file))) throw new Error('The saved source changed while the compiler ran');
+    if (!navigation.sourceUnchanged(fs, subject.file, sourceSnapshot, openDocument(subject.file))) throw new Error('The saved source changed while the compiler ran');
     // Validate that any destination that was open at query start is still at
     // the same saved snapshot; a dirty or version-changed destination would
     // receive stale byte offsets.
@@ -360,7 +360,7 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
       }
     }
     const snapshots = new Map();
-    if (sourceSnapshot) snapshots.set(subject.file, sourceSnapshot);
+    snapshots.set(subject.file, sourceSnapshot);
     for (const match of parsed.matches || []) {
       const file = match.file || subject.file;
       if (!snapshots.has(file)) {
@@ -591,6 +591,55 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
       ));
     }
   };
+  // These providers expose only checked declaration-name spans. Each request
+  // owns its cancellation signal and validates its own saved-source snapshot.
+  const semanticRuns = new Map();
+  const symbolKinds = {
+    record: vscode.SymbolKind.Struct, variant: vscode.SymbolKind.Enum, class: vscode.SymbolKind.Class,
+    method: vscode.SymbolKind.Method, resource: vscode.SymbolKind.Struct, interface: vscode.SymbolKind.Interface,
+    protocol: vscode.SymbolKind.Interface, session_protocol: vscode.SymbolKind.Interface,
+    implementation: vscode.SymbolKind.Class, function: vscode.SymbolKind.Function, law: vscode.SymbolKind.Function
+  };
+  async function semanticRows(doc, token, operation) {
+    if (!vscode.workspace.isTrusted || doc.uri.scheme !== 'file' || !doc.uri.fsPath.endsWith('.spx') || doc.isDirty || token?.isCancellationRequested) return null;
+    const binary = compiler(), file = doc.uri.fsPath;
+    if (!binary) return null;
+    const key = `${operation}:${file}`;
+    semanticRuns.get(key)?.abort();
+    const controller = new AbortController(); semanticRuns.set(key, controller);
+    const subscription = token?.onCancellationRequested(() => controller.abort());
+    try {
+      const result = await queryDeclarations(binary, doc, {}, controller.signal);
+      if (controller.signal.aborted || token?.isCancellationRequested || semanticRuns.get(key) !== controller ||
+          !vscode.workspace.isTrusted || binary !== compiler() || navigationSubject(doc).subject !== result.subject.subject ||
+          !navigation.sourceUnchanged(fs, file, result.snapshots.get(file), openDocument(file))) return null;
+      return navigation.outlineRecords(result, file, new SourceIndex(result.snapshots.get(file).bytes));
+    } catch { return null; }
+    finally { subscription?.dispose(); if (semanticRuns.get(key) === controller) semanticRuns.delete(key); }
+  }
+  const outlineProvider = {
+    async provideDocumentSymbols(doc, token) {
+      const rows = await semanticRows(doc, token, 'outline');
+      if (!rows || token?.isCancellationRequested) return [];
+      return rows.map(row => {
+        const r = row.range, range = new vscode.Range(r.startLine, r.startColumn, r.endLine, r.endColumn);
+        return new vscode.DocumentSymbol(row.name, row.id, symbolKinds[row.kind], range, range);
+      });
+    }
+  };
+  const declarationHoverProvider = {
+    async provideHover(doc, position, token) {
+      const rows = await semanticRows(doc, token, 'hover');
+      if (!rows || token?.isCancellationRequested) return;
+      const row = navigation.declarationAt(rows, position);
+      if (!row) return;
+      const text = new vscode.MarkdownString(); text.isTrusted = false;
+      text.appendText(`Stable identity: ${row.id}\n`);
+      text.appendCodeblock(row.signature, 'semaprax');
+      const r = row.range;
+      return new vscode.Hover(text, new vscode.Range(r.startLine, r.startColumn, r.endLine, r.endColumn));
+    }
+  };
   // The formatter returns proposed edits only. VS Code decides whether to
   // apply them, and no compiler writing route is used.
   const formatRuns = new Map();
@@ -618,7 +667,7 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
       finally { subscription?.dispose(); if (formatRuns.get(file) === controller) formatRuns.delete(file); }
     }
   };
-  const dispose = () => { for (const child of running.values()) child.kill(); running.clear(); for (const controller of formatRuns.values()) controller.abort(); formatRuns.clear(); lensQueries.dispose(); };
+  const dispose = () => { for (const child of running.values()) child.kill(); running.clear(); for (const controller of formatRuns.values()) controller.abort(); formatRuns.clear(); for (const controller of semanticRuns.values()) controller.abort(); semanticRuns.clear(); lensQueries.dispose(); };
   const sourceWatcher = vscode.workspace.createFileSystemWatcher('**/{*.spx,semaprax.toml}');
   for (const event of [sourceWatcher.onDidCreate, sourceWatcher.onDidChange, sourceWatcher.onDidDelete]) context.subscriptions.push(event(uri => { if (relevantSource(uri)) invalidateLenses(); }));
   context.subscriptions.push(collection, output, vscode.workspace.onDidSaveTextDocument(onSave), { dispose }, sourceWatcher,
@@ -628,11 +677,13 @@ function activateChecks(context, testMode, onCompilerUnusable = () => {}) {
     vscode.workspace.onDidGrantWorkspaceTrust(invalidateLenses),
     vscode.languages.registerCodeLensProvider({ language: 'semaprax', scheme: 'file' }, lensProvider),
     vscode.languages.registerDocumentFormattingEditProvider({ language: 'semaprax', scheme: 'file' }, formatProvider),
+    vscode.languages.registerDocumentSymbolProvider({ language: 'semaprax', scheme: 'file' }, outlineProvider),
+    vscode.languages.registerHoverProvider({ language: 'semaprax', scheme: 'file' }, declarationHoverProvider),
     vscode.languages.registerHoverProvider({ language: 'semaprax', scheme: 'file' }, { provideHover: rustImportHover }),
     vscode.languages.registerCompletionItemProvider({ language: 'semaprax', scheme: 'file' }, rustCompletionProvider, ':'),
     vscode.languages.registerDefinitionProvider({ language: 'semaprax', scheme: 'file' }, rustDefinitionProvider),
     vscode.languages.registerCodeActionsProvider({ language: 'semaprax', scheme: 'file' }, rustImportFixProvider));
-  return { checkProject, goToDeclaration, showReferences, showDocumentation, showOwnership, inspectAgent, safeRename, showCleanupPlan, runAgentTranscript, test: testMode ? { check, ledger, collection, lensProvider, lensQueries, invalidateLenses, formatProvider } : undefined };
+  return { checkProject, goToDeclaration, showReferences, showDocumentation, showOwnership, inspectAgent, safeRename, showCleanupPlan, runAgentTranscript, test: testMode ? { check, ledger, collection, lensProvider, lensQueries, invalidateLenses, formatProvider, outlineProvider, declarationHoverProvider } : undefined };
 }
 function activate(context) {
   let hotReload;

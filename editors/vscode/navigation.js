@@ -12,6 +12,7 @@
 const path = require('node:path');
 const { TextDecoder } = require('node:util');
 const { SourceIndex, locationRange } = require('./positions');
+const { parse: parseStrictJson } = require('./protocol');
 
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 const TIMEOUT_MS = 30 * 1000;
@@ -294,7 +295,7 @@ function allMatches(values, parse) {
 function parseProjectQueryResult(text, root) {
   if (typeof text !== 'string') return null;
   let value;
-  try { value = JSON.parse(text.trim()); } catch { return null; }
+  try { value = parseStrictJson(text.trim(), MAX_OUTPUT_BYTES); } catch { return null; }
   if (!value || typeof value !== 'object' || Array.isArray(value) || value.schema !== PROJECT_QUERY_SCHEMA) return null;
   if (typeof value.project !== 'string' || typeof value.project_revision !== 'string' || typeof value.graph_revision !== 'string' || !Array.isArray(value.matches)) return null;
   const matches = allMatches(value.matches, match => parseProjectMatch(match, root));
@@ -314,7 +315,7 @@ function parseProjectQueryResult(text, root) {
 function parseQueryResult(text) {
   if (typeof text !== 'string') return null;
   let value;
-  try { value = JSON.parse(text.trim()); } catch { return null; }
+  try { value = parseStrictJson(text.trim(), MAX_OUTPUT_BYTES); } catch { return null; }
   if (!value || typeof value !== 'object' || Array.isArray(value) || value.schema !== QUERY_SCHEMA) return null;
   if (typeof value.module !== 'string' || typeof value.revision !== 'string' || !Array.isArray(value.matches)) return null;
   const matches = allMatches(value.matches, parseMatch);
@@ -368,6 +369,38 @@ function declarationItems(result, sources = null) {
 // Quick-pick records for the callers a `--calls <target>` query returned.
 function referenceItems(result, target, sources = null) {
   return declarationItems(result, sources).map(item => ({ ...item, description: `${item.kind} · ${item.id}${item.path ? ` · ${item.path}` : ''} · calls ${target}` }));
+}
+
+const OUTLINE_KINDS = new Set(['record', 'variant', 'class', 'method', 'resource', 'interface', 'protocol', 'session_protocol', 'implementation', 'function', 'law']);
+// Only compiler-declared name-token spans are exposed. A malformed known row
+// invalidates the response instead of silently publishing a partial outline.
+function outlineRecords(result, file, index) {
+  if (!result || !Array.isArray(result.matches) || !index || !Buffer.isBuffer(index.bytes)) return null;
+  const rows = [], ids = new Set(), spans = new Set();
+  for (const match of result.matches) {
+    if (match.file && match.file !== file) continue;
+    if (!OUTLINE_KINDS.has(match.kind)) continue;
+    const start = match.location?.start, end = match.location?.end;
+    if (typeof match.id !== 'string' || !match.id || typeof match.name !== 'string' || !match.name || typeof match.signature !== 'string' ||
+        !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start || end > index.bytes.length) return null;
+    const range = index.range(start, end);
+    if (!range || index.bytes.subarray(start, end).toString('utf8') !== match.name || ids.has(match.id) || spans.has(`${start}:${end}`)) return null;
+    ids.add(match.id); spans.add(`${start}:${end}`);
+    rows.push({ id: match.id, name: match.name, kind: match.kind, signature: match.signature, start, end, range });
+  }
+  rows.sort((a, b) => a.start - b.start || a.end - b.end);
+  for (let i = 1; i < rows.length; i++) if (rows[i].start < rows[i - 1].end) return null;
+  return rows;
+}
+function declarationAt(rows, position) {
+  if (!Array.isArray(rows) || !position || !Number.isSafeInteger(position.line) || !Number.isSafeInteger(position.character)) return null;
+  const matches = rows.filter(row => {
+    const r = row.range;
+    const afterStart = position.line > r.startLine || position.line === r.startLine && position.character >= r.startColumn;
+    const beforeEnd = position.line < r.endLine || position.line === r.endLine && position.character < r.endColumn;
+    return afterStart && beforeEnd;
+  });
+  return matches.length === 1 ? matches[0] : null;
 }
 
 function contractCounts(signature) {
@@ -523,7 +556,7 @@ function failureReason(result, compiler) {
 
 module.exports = {
   MAX_OUTPUT_BYTES, TIMEOUT_MS, QUERY_SCHEMA, PROJECT_QUERY_SCHEMA,
-  captureSource, sourceUnchanged, captureRustInputs, rustInputsUnchanged, revealSnapshot, lensSnapshotKey,
+  outlineRecords, declarationAt, captureSource, sourceUnchanged, captureRustInputs, rustInputsUnchanged, revealSnapshot, lensSnapshotKey,
   queryArguments, docArguments, contextArguments, rustImportContextArguments, rustCandidateArguments, parseRustCandidates, parseRustImportContext, RUST_CONTEXT_MAX_BYTES, resolveInRoot, parseProjectQueryResult, agentInspectArguments, parseSchemaDocument, CONTEXT_MAX_BYTES, parseQueryResult,
   SourceIndex, renamePatch, impactArguments, patchArguments, impactSummary, graphArguments, cleanupPlan, agentRunArguments, toRange, header, declarationItems, referenceItems, lensRecords, runCommand, failureReason,
   MAX_SHARED_QUERIES, lensQueryKey, SharedLensQueries,

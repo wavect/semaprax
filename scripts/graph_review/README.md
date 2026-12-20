@@ -1,5 +1,9 @@
 # Review one function and its transitive dependencies
 
+[Checked mutation trials](MUTATION.md) run explicit assertion roots
+against a baseline and proposed body changes. A complete report identifies
+which changes still pass every supplied assertion.
+
 Use Python 3.11+ with a caller-selected trusted SEMAPRAX executable. From
 the repository root, set `SPX` to its absolute path. Supply a persistent
 function ID and a standalone module. The caller chooses all paths.

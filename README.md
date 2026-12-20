@@ -1,60 +1,53 @@
 <div align="center">
 
-# SEMAPRAX
+# Semaprax
+
+## An AI-native programming language for LLMs and AI coding agents
+
+[Semaprax](https://wavect.io/semaprax/) is an open-source systems programming
+language developed by Wavect GmbH. You keep readable `.spx` source files in Git.
+Coding agents use a compiler-generated semantic program graph to trace callers,
+inspect contracts, and propose changes tied to the exact revision they read.
 
 ### Meaning in. Verified machine code out.
 
-**A systems programming language built for AI agents. Still readable by humans.**
-
-Give coding agents a typed map of your program, not just a pile of files.
-Build runtime agents whose proposals must pass checked code before they can act.
-
 [![CI](https://github.com/wavect/semaprax/actions/workflows/ci.yml/badge.svg)](https://github.com/wavect/semaprax/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.11.0-7c3aed.svg)](Cargo.toml)
+[![Latest release](https://img.shields.io/github/v/release/wavect/semaprax?label=release&color=7c3aed)](https://github.com/wavect/semaprax/releases/latest)
 [![Status](https://img.shields.io/badge/status-beta-f59e0b.svg)](#project-status)
 [![License](https://img.shields.io/badge/license-Apache--2.0-2563eb.svg)](LICENSE)
 
-[**Install**](handbook/getting-started/install.md) · [Get started](#get-started) ·
+[**Install**](https://github.com/wavect/semaprax/releases/latest) · [Get started](#get-started) ·
 [Why Semaprax?](#why-semaprax) ·
 [Build agents](#agents-as-programs-not-just-prompts) ·
 [Handbook](handbook/README.md) · [Examples](examples/README.md) · [Spec library](docs/index.md)
 
-<a href="https://www.youtube.com/watch?v=1qgr4p0II5k" title="Watch video" target="_blank"><img width="1672" height="941" alt="KI-native 2026 YouTube-Thumbnail" src="https://github.com/user-attachments/assets/cc2143c3-4402-42ef-9952-b1c2fcc0b8ba" /></a>
+<a href="https://www.youtube.com/watch?v=1qgr4p0II5k"><img width="640" alt="Watch the Semaprax introduction on YouTube" src="https://github.com/user-attachments/assets/cc2143c3-4402-42ef-9952-b1c2fcc0b8ba" /></a>
 
-
-</div>
-
-<div align="center">
-
-Follow his [two-minute visual tour](handbook/getting-started/see-it-in-action.md), then try the commands yourself.
+[Take the two-minute visual tour](handbook/getting-started/see-it-in-action.md)
 
 </div>
 
 ## Why Semaprax?
 
-**The idea: make meaning, constraints, and change first-class parts of programming.**
+Suppose two modules both define a function called `add`. You want an agent
+to rename just one of them. How can you tell which calls will change?
 
-Ever asked a coding agent to change one function and wondered whether it found
-the right one? Semaprax gives that conversation a stable starting point: a
-declaration has an identity, a checked contract, and a place in a graph you can
-inspect. You can still open the `.spx` file and read the program yourself.
-
-Semaprax keeps human-readable `.spx` source in Git. The compiler also exposes a
-versioned semantic graph: declarations, types, contracts, effects, and their
-relationships. A coding agent can ask what a function means, inspect its
-callers, and propose a change against the exact revision it inspected.
+In [the example below](#a-small-semaprax-program), `@id("math.add")` gives
+one function a stable identity. The [rename preview](#preview-a-rename)
+shows that only the declaration of `add` and the call in `main` would change.
+If the program revision changes, Semaprax rejects the stale patch and
+leaves your files untouched.
 
 | What you get | Why it matters |
 | --- | --- |
-| **Stable identities** | An explicit `@id("math.add")` identifies the same declaration after a supported display-name change. Tools need not treat its spelling as its identity. |
-| **Relevant, bounded context** | Query a declaration and its semantic neighborhood with explicit depth, node, and byte limits instead of always transferring the whole graph. |
+| **Stable identities** | A function keeps its explicit `@id` when you rename it, so tools can still find it. |
+| **Context for large language models (LLMs)** | Choose a declaration and limit how many dependency levels, nodes, and bytes the compiler returns. |
 | **Contracts, effects, and ownership** | Express what code expects, what it promises, which effects it declares, and how it owns or borrows values. |
-| **Checked changes** | Preview supported semantic edits, inspect their impact, and reject stale or invalid transactions rather than blindly overwrite source. |
+| **Checked changes** | Inspect the impact of a proposed semantic edit before authorizing it. |
 | **Typed runtime agents** | Separate an AI model's proposal from deterministic authorization, effect execution, and state transitions. |
+| **Native code and WebAssembly** | Run ordinary programs with the interpreter or [compile supported programs](#build-something-your-existing-stack-can-call) for a specific target. |
 
-This is a language and toolchain, not a prompt wrapper, a natural-language
-compiler, or a requirement to use AI. You can write and run ordinary programs
-without an AI model or API key.
+You can write, check, and run ordinary Semaprax programs without an AI model or API key.
 
 [![Recorded Semaprax CLI walkthrough: check a program, run it, inspect its meaning, and test a project](handbook/assets/demo/first-steps.gif)](handbook/getting-started/see-it-in-action.md)
 
@@ -62,14 +55,16 @@ without an AI model or API key.
 
 ### Install a published release and run your first project
 
-Download the archive for your computer from the
-[latest release](https://github.com/wavect/semaprax/releases/latest) (the v0.9.0
-archives cover Apple Silicon and Intel macOS, x86-64 and ARM64 GNU/Linux,
-and x86-64 Windows), verify it
-against `SHA256SUMS`, and put it on your `PATH`. The
-**[Install guide](handbook/getting-started/install.md)** has the exact download
-names, verification, and `PATH` steps for macOS, Linux, and Windows. No Git,
-Rust, Clang, Node.js, or model provider is needed. Then, from any directory:
+1. Open the [latest GitHub release](https://github.com/wavect/semaprax/releases/latest).
+   Choose the archive for macOS (Apple Silicon or Intel), GNU/Linux (x86-64 or
+   ARM64), or Windows (x64).
+2. Verify the archive against `SHA256SUMS` from **the same release**. Extract
+   it and add the directory containing `semaprax` to your `PATH`. The
+   [install guide](handbook/getting-started/install.md) shows the steps with
+   a pinned example. Use the tag and filenames from your chosen release.
+3. Open a terminal in a directory where `first-semaprax` does not yet exist.
+   Run the following commands. This example needs no Git, Rust, Clang,
+   Node.js, or model provider.
 
 ```sh
 semaprax --version
@@ -175,13 +170,23 @@ semaprax context examples/meaning.spx app.main \
 semaprax context examples/meaning.spx math.add --depth 1 --filters contracts
 ```
 
-The important shift is from “find something that looks like this text” to
-“inspect and change this declaration at this revision.” The supported workflow is:
+### Preview a rename
 
-```text
-Inspect graph/context → propose semantic edit → inspect impact/review
-                     → replay checks → explicitly authorized apply
+The [sample patch](examples/rename.spatch) renames `add` to `checked_add`.
+Run `semaprax check examples/meaning.spx` and copy the full revision,
+including the `sha256:` prefix. Save a copy of the patch as `rename.spatch`
+in the repository root and replace `GRAPH_REVISION` with that revision.
+
+```sh
+semaprax impact examples/meaning.spx rename.spatch
 ```
+
+The [impact report](docs/SEMANTIC-IMPACT-V1.md) lists `math.add` and
+`app.main` under `source_consumers`. The command leaves the source unchanged.
+To see why the revision matters, temporarily change `add(19, 23)` to
+`add(20, 22)` in the example and repeat the preview. Both calls return
+`42`, but the second preview stops with `SPX-G409` because the patch
+refers to the earlier revision. Restore the original call when you're done.
 
 [Semantic patches](docs/SEMANTIC-PATCH-V2.md) and the
 [managed workspace protocols](docs/DEVELOPMENT.md) implement defined editing
@@ -382,14 +387,17 @@ build, payment, or publication authority.
 
 ## Project status
 
-**Development version: 0.11.0 · Maturity: beta · Full product goal: Partial.**
+Semaprax is in **beta**. The toolchain is for evaluation and development.
+The [completion matrix](docs/COMPLETION-MATRIX.md) rates the full product
+goal as **Partial** and lists the checks and limits for each feature.
 
-There is executable language, graph, semantic-change, runtime, and host-integration
-work to explore today. There is not yet a production application toolchain,
-a stable general ownership/lifetime system or public ABI, a complete package
-ecosystem, or universal target support. Latest `main` also contains work beyond
-the published release; a development-tree capability is not automatically
-available in a downloaded archive.
+- **Published binaries** are listed on the [latest release page](https://github.com/wavect/semaprax/releases/latest)
+  with their version, platform requirements, and checksums.
+- **This checkout** declares [version 0.11.0](Cargo.toml). The `main` branch
+  can include changes that have yet to ship in a release.
+
+General ownership and lifetime support, a stable public ABI, and broader
+package and target support are still in development.
 
 The long-term ambition is a systems language in which agents manipulate meaning,
 humans retain readable source and review control, and compilation connects both
@@ -397,12 +405,9 @@ to native and portable execution. Memory safety without a mandatory tracing
 collector, richer verification, broader interoperability, and better agent
 workflows belong to that [language contract](docs/RFC-0001.md).
 
-Reducing irrelevant model context and repair ambiguity is a design goal, not a
-blanket claim of measured token savings, faster development, or superior model
-accuracy. Evidence and future goals stay separate:
-[completion matrix](docs/COMPLETION-MATRIX.md) ·
-[roadmap](docs/ROADMAP.md) · [releases](https://github.com/wavect/semaprax/releases) ·
-[changelog](CHANGELOG.md).
+Bounded context can help an agent focus on a change. Token use, cost, and
+accuracy depend on the task. See the [roadmap](docs/ROADMAP.md) for planned
+work and the [changelog](CHANGELOG.md) for release history.
 
 ## Documentation
 

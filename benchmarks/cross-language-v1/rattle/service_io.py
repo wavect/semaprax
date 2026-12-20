@@ -1,4 +1,4 @@
-"""Small POSIX client for the two local workspace benchmarks. Python 3.11+."""
+"""Small POSIX client for the local workspace benchmarks. Python 3.11+."""
 
 from collections import deque
 from dataclasses import dataclass
@@ -59,7 +59,7 @@ class Ticket:
     deadline: int
 
 
-def decode(raw, ticket):
+def decode(raw, ticket, *, expected_error="SPX-P201"):
     reply = parse(raw)
     require(
         isinstance(reply, dict)
@@ -94,14 +94,16 @@ def decode(raw, ticket):
             and isinstance(diagnostics, list)
             and 1 <= len(diagnostics) <= 64
             and any(
-                isinstance(d, dict) and d.get("severity") == "error" and d.get("code") == "SPX-P201"
+                isinstance(d, dict) and d.get("severity") == "error" and d.get("code") == expected_error
                 for d in diagnostics
             ),
             "unexpected_service_failure",
         )
         return reply
     payload = data.get("payload")
-    require(isinstance(payload, dict) and isinstance(payload.get("value"), dict), "missing_service_receipt")
+    require(
+        isinstance(payload, dict) and isinstance(payload.get("value"), dict), "missing_service_receipt"
+    )
     require(
         isinstance(payload.get("receipt_digest"), str) and DIGEST.fullmatch(payload["receipt_digest"]),
         "invalid_receipt_digest",
@@ -146,7 +148,8 @@ class Client:
         deadline = start + int(timeout * 1e9)
         self.serial += 1
         body = (
-            json.dumps(dict(jsonrpc="2.0", method=method, id=self.serial, params=params)).encode() + b"\n"
+            json.dumps(dict(jsonrpc="2.0", method=method, id=self.serial, params=params)).encode()
+            + b"\n"
         )
         ticket = Ticket(
             self.serial, params.get("expected_workspace_revision"), start, time.monotonic_ns(), deadline
@@ -159,13 +162,14 @@ class Client:
                 view = view[os.write(self.input, view) :]
             except BlockingIOError:
                 continue
+        self.last_request = body  # complete bytes actually written through LF
         self.pending.append(ticket)
         return ticket
 
-    def receive(self, ticket):
+    def receive(self, ticket, *, expected_error="SPX-P201"):
         require(self.pending and self.pending[0] is ticket, "unexpected_service_ticket")
         raw = self.frames.read(ticket.deadline)
-        reply = decode(raw, ticket)
+        reply = decode(raw, ticket, expected_error=expected_error)
         end = time.monotonic_ns()
         remaining(ticket.deadline)
         self.pending.popleft()

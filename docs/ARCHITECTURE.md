@@ -226,6 +226,14 @@ for one cursor. `pull.py` assigns connection-local result IDs to synchronized
 diagnostic publications and uses the ordered group snapshot to invalidate
 dependent results. Refresh replies acknowledge a single outstanding server
 request. Document URIs never grant filesystem access.
+For negotiated `source.fixAll.semaprax`, `actions.py` matches the current
+publication, reconstructs the general suggestion and compares a fresh
+preview before releasing one versioned document change. The larger
+[marker plan](CANONICAL-COMMENTS-V1.md#whole-line-marker-runs) stays on
+the stdin interface. `editor_buffer/suggest/markers.rs` owns encoding
+and replay. The [local verifier](../scripts/check_edits/README.md#whole-line-marker-preview)
+rebuilds the candidate independently and checks it before output.
+
 With [checked lint](../scripts/editor_lsp/LINT_REVIEW.md) enabled, the
 `lint_support` modules validate the compiler's private snapshot, retain
 one adjacent review for comparison, and project bounded pages or short

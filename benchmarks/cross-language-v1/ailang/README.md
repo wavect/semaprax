@@ -80,6 +80,10 @@ The [sixteenth review](../../../docs/AILANG-SIXTEENTH-REVIEW.md)
 compares [signature help, parameter hints and completion](assistance/README.md)
 and counts both sides of single and batched argument queries.
 
+[Review XVII](../../../docs/AILANG-SEVENTEENTH-REVIEW.md) checks v1.2.0
+on [integer layouts](integers/README.md) and [batched comment repairs](repairs/README.md#release-120).
+Use the release-specific setup for those captures.
+
 ## Local setup
 
 Use Python 3.11 or later with trusted, explicitly provisioned local tools.

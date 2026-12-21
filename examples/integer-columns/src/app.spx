@@ -1,0 +1,10 @@
+module columns.app;
+use function @id("columns.strided") from columns as strided;
+
+@id("columns.app.main")
+fn main() -> i64
+{
+    let rows = [1u8, 255u8, 255u8, 255u8, 255u8, 2u8, 43u8, 0u8, 0u8, 0u8];
+    let column = strided(array_as_slice(rows), 1usize, 5usize, 2usize, 4usize, true, false);
+    vec_get<i64>(column, 0usize) + vec_get<i64>(column, 1usize)
+}

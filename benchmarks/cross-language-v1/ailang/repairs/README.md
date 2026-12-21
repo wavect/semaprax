@@ -1,5 +1,32 @@
 # Mechanical repair trial
 
+## Release 1.2.0
+
+Use the [macOS release and offline tokenizer setup](../integers/README.md#reproduce).
+Set `SPX` to an absolute path to the SEMAPRAX executable. Use a private
+absolute scratch directory. The script runs the pinned AILANG executable
+inside the [sandbox](../integers/run.sb) on disposable copies only.
+
+```sh
+D=benchmarks/cross-language-v1/ailang/repairs
+set -- --ailang "$AILANG" --compiler "$SPX" --scratch "$SCRATCH"
+"$PYTHON" -B -I "$D/marker_study.py" "$@" > "$SCRATCH/markers.json"
+"$PYTHON" -B -I "$D/marker_study.py" "$@" --verify "$SCRATCH/markers.json" > "$SCRATCH/replay.json"
+cmp "$SCRATCH/markers.json" "$SCRATCH/replay.json"
+"$PYTHON" -B -I -m unittest discover -s "$D" -p test_marker_study.py -v
+```
+
+[The capture](markers.json) pins both executables and the comparison
+scripts. Exact replay requires identical binaries. For another build,
+compare the `cases` field independently. The offline test reconstructs
+both source sets, checks the changed bytes and independently serializes
+the run plans. See [the review](../../../../docs/AILANG-SEVENTEENTH-REVIEW.md)
+for interpretation. Costs include the final newline of each response.
+The summary measures the output of the [local verifier](../../../../scripts/check_edits/README.md#whole-line-marker-preview).
+Compiler requests, previews and local checks still take place.
+
+## Earlier release 1.1.0
+
 Use the [local setup](../README.md#local-setup) and a private writable scratch
 directory. Each AILANG file is disposable. `check --json --fix` rewrites it.
 SEMAPRAX receives an unsaved module on stdin. The harness reconstructs each

@@ -10,6 +10,12 @@ use function @id("std.bytes.is_ascii") from std.bytes as is_ascii;
 use function @id("std.bytes.read_u16_le") from std.bytes as read_u16_le;
 use function @id("std.bytes.strided_layout") from std.bytes as strided_layout;
 use function @id("std.bytes.read_strided_i64_le") from std.bytes as read_strided_i64_le;
+use function @id("std.bytes.read_i32_le") from std.bytes as read_i32_le;
+use function @id("std.bytes.read_i32_be") from std.bytes as read_i32_be;
+use function @id("std.bytes.read_strided_u16_le") from std.bytes as read_strided_u16_le;
+use function @id("std.bytes.read_strided_u16_be") from std.bytes as read_strided_u16_be;
+use function @id("std.bytes.read_strided_i32_le") from std.bytes as read_strided_i32_le;
+use function @id("std.bytes.read_strided_i32_be") from std.bytes as read_strided_i32_be;
 
 // One comma-separated record walked field by field, with the padding around
 // the second field trimmed.  Nothing is copied and no buffer is allocated.
@@ -36,11 +42,23 @@ fn rows() -> i64
     if strided_layout(view, 4usize, 12usize, 2usize, 8usize) && read_strided_i64_le(view, 4usize, 12usize, 2usize, 0usize) == 42 && read_strided_i64_le(view, 4usize, 12usize, 2usize, 1usize) == -1 { 0 } else { 1 }
 }
 
+// Two six-byte rows contain an unsigned tag and a signed temperature.
+@id("std.bytes.examples.temperatures")
+fn temperatures() -> i64
+{
+    let rows = [1u8, 0u8, 255u8, 255u8, 255u8, 255u8, 2u8, 0u8, 42u8, 0u8, 0u8, 0u8];
+    let view = array_as_slice(rows);
+    let tag = read_strided_u16_le(view, 0usize, 6usize, 2usize, 1usize);
+    let value = read_strided_i32_le(view, 2usize, 6usize, 2usize, 1usize);
+    let swapped = read_strided_u16_be(view, 0usize, 6usize, 2usize, 1usize) == 512 && read_strided_i32_be(view, 2usize, 6usize, 2usize, 1usize) == 704643072;
+    if tag == 2 && value == 42 && swapped && read_i32_le(view, 2usize) == -1 && read_i32_be(view, 2usize) == -1 { 0 } else { 1 }
+}
+
 @id("std.bytes.examples.main")
 fn main() -> i64
 {
     let frame = [104u8, 101u8, 108u8, 108u8, 111u8, 1u8, 2u8];
     let view = array_as_slice(frame);
     let suffix = [1u8, 2u8];
-    if is_ascii(view) && count(view, 108u8) == 2usize && read_u16_le(view, 5usize) == 513 && ends_with(view, array_as_slice(suffix)) { record() + rows() } else { 1 }
+    if is_ascii(view) && count(view, 108u8) == 2usize && read_u16_le(view, 5usize) == 513 && ends_with(view, array_as_slice(suffix)) { record() + rows() + temperatures() } else { 1 }
 }

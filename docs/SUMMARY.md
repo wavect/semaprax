@@ -53,6 +53,7 @@ Audience: all documentation readers.
 - [AILANG XIII on navigation after edits and compact call context](AILANG-THIRTEENTH-REVIEW.md)
 - [AILANG XIV on unsaved module navigation and import aliases](AILANG-FOURTEENTH-REVIEW.md)
 - [AILANG XV on checked cross-file renames and token costs](AILANG-FIFTEENTH-REVIEW.md)
+- [AILANG XVII on checked repairs and integer readers](AILANG-SEVENTEENTH-REVIEW.md)
 - [AILANG XVI on call assistance and batched argument queries](AILANG-SIXTEENTH-REVIEW.md)
 - [Vera I on contract changes and wrong-body trials](VERA-REVIEW.md)
 - [Vera II on static body verification and witness replay](VERA-BODY-REVIEW.md)

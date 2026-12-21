@@ -109,7 +109,7 @@ A missing provider leaves an explicit pending diagnostic on its consumers.
 | `semanticTokens/full`, `semanticTokens/full/delta`, `semanticTokens/range` | Declaration names and checked direct calls in negotiated position units |
 | `prepareRename`, `rename` | Checked function or eligible class method rename with a versioned declaration and all direct call edits |
 | `formatting` | Canonical formatter edits, after reconstructing the candidate and checking its digest |
-| `codeAction` | One complete checked quick fix if the selected diagnostic matches current evidence |
+| `codeAction` | Checked quick fixes and opt-in [document repairs](#whole-document-repairs) |
 
 The [compiler outline](../../docs/EDITOR-CALL-SITES-V1.md) includes functions,
 records, variants, classes, resources, interfaces and protocols with explicit
@@ -157,6 +157,47 @@ range. Formatting follows [canonical comments](../../docs/CANONICAL-COMMENTS-V1.
 and can return a whole-document edit when a byte boundary inside CRLF is
 unrepresentable. Always discard formatting responses after a buffer change.
 Only the editor can accept or apply an edit.
+
+### Whole-document repairs
+
+A standalone client can request one versioned edit for the whole buffer.
+Advertise both capabilities in `initialize`. The specific action kind opts
+in to the compiler's mechanical repairs.
+
+```json
+{
+  "workspace": {"workspaceEdit": {"documentChanges": true}},
+  "textDocument": {"codeAction": {"codeActionLiteralSupport": {
+    "codeActionKind": {"valueSet": ["quickfix", "source.fixAll.semaprax"]}
+  }}}
+}
+```
+
+Look for `source.fixAll.semaprax` in the server's
+`codeActionProvider.codeActionKinds`. Send `textDocument/codeAction` with
+a valid document range and the following context.
+
+```json
+{"only": ["source.fixAll.semaprax"], "diagnostics": []}
+```
+
+This request uses the current checked publication across the entire document,
+even at a single cursor. A client echoing diagnostics must send distinct,
+unaltered current rows. The adapter checks the URI, version if supplied,
+digest, ranges and diagnostic data. Generic `source.fixAll` never requests
+this action. Explicit module groups and host-configured projects do not
+negotiate it. The action excludes lint findings, warnings, unknown codes
+and mixed action kinds.
+
+The server requests [checked suggestions](../../docs/CANONICAL-COMMENTS-V1.md#checked-repair-suggestions)
+within 65,536 response bytes, twelve rounds and 128 edits. It reconstructs
+the entire candidate and checks a fresh compiler preview against both digests
+and the exact resulting bytes. Missing evidence, unsupported edits and
+over-limit batches yield an empty result. On success the client receives
+one `WorkspaceEdit.documentChanges` entry for the current version. Apply
+all edits together against that version or discard the response. The
+adapter never opens the URI or writes the document. See the [negotiation,
+refusal and live protocol tests](test_fix_all.py).
 
 ## Searching and following calls
 

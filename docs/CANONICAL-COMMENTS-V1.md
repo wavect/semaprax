@@ -412,6 +412,40 @@ and existing tests before adopting a proposal. Neither command modifies
 files, changes [installed fix plans](INSTALLED-FIX-PLAN-V1.md), or proves
 program intent.
 
+### Whole-line marker runs
+
+`semaprax editor-buffer suggest-markers MAX_BYTES` accepts the same UTF-8
+stdin, report ceiling and envelope as `suggest`. Both input and candidate
+must fit in 262,144 bytes. This operation only handles whole-line prose.
+The first error must identify an eligible `#` under `SPX-P001`. In one
+pass, collect every line starting with optional ASCII spaces or tabs,
+`#`, a space or tab and nonblank prose. Reject declaration punctuation
+as above. Replace each selected byte with `//`, confirm every replacement
+is an own-line comment using the lexer and run the complete buffer check.
+Any failed confirmation or remaining error withholds the entire plan.
+
+A checked projection has `status: "rejected"` for the submitted source,
+`outcome: "checked"`, `candidate_sha256`, `candidate_warnings`, `count`
+and `runs`. Each run is `[start, stride, length]` in original UTF-8 bytes.
+Expand edit i in a run at `start + i * stride` for i from zero through length minus
+one. The first two unused offsets set the positive stride. Include every
+successive offset at that stride before starting another run. Only a
+final unpaired offset uses length one and stride zero. The sum of lengths
+equals `count`. For example, offsets 4, 12, 20 and 33 yield
+`[[4,8,3],[33,0,1]]`. Apply edits from the end or copy original spans in
+order. Always compare the candidate digest before use.
+
+A valid original returns `valid`, `unchanged`, `warnings` and empty `runs`.
+Rejected inputs without a plan have `status: "rejected"` and empty
+`runs`. The outcome is `unsupported` for unsupported edits or
+`unrepresentable` for candidate overflow. No marker count limit applies
+beyond the byte bounds. General `suggest` retains its 128-edit limit.
+
+`semaprax editor-buffer preview-markers SOURCE_SHA256 CANDIDATE_SHA256`
+regenerates this plan from the original stdin. It follows the same digest
+syntax, failure exits, output and read-only rules as `preview`. Insufficient
+report budget refuses the entire response. See the [executable cases](../tests/projections/editor_buffer/markers.rs).
+
 ### Compact source views
 
 `semaprax editor-buffer compact-source-text MAX_BYTES` returns raw compact UTF-8

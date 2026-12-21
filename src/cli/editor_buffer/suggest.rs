@@ -4,6 +4,8 @@ use semaprax::lexer::{lex, lex_with_comments, TokenKind};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+pub(super) mod markers;
+
 pub(super) const MAX_BUFFER: usize = 256 * 1024;
 const MAX_ROUNDS: usize = 12;
 const MAX_EDITS: usize = 128;
@@ -154,7 +156,7 @@ fn propose(source: &str, row: &semaprax::diagnostic::Diagnostic) -> Option<Edit>
 // Speculatively replace only shapes already admitted by the diagnostic rule.
 // The lexer must confirm that each replacement is an actual own-line comment;
 // otherwise fall back to the original single diagnosed edit.
-fn comment_batch(source: &str, first: &Edit) -> Option<Vec<Edit>> {
+fn comment_batch(source: &str, first: &Edit, limit: usize) -> Result<Vec<Edit>, &'static str> {
     let mut candidates = Vec::new();
     let mut offset = 0;
     for line in source.split_inclusive('\n') {
@@ -163,15 +165,15 @@ fn comment_batch(source: &str, first: &Edit) -> Option<Vec<Edit>> {
         if line.as_bytes().get(prefix) == Some(&b'#') {
             if let Some(edit) = comment_marker(source, start, start + 1) {
                 candidates.push(edit);
-                if candidates.len() > MAX_EDITS + 1 {
-                    return None;
+                if candidates.len() > limit {
+                    return Err("limit");
                 }
             }
         }
         offset += line.len();
     }
-    if candidates.len() <= 1 || !candidates.iter().any(|e| e.start == first.start) {
-        return None;
+    if !candidates.iter().any(|e| e.start == first.start) {
+        return Err("unsupported");
     }
     let mut replaced = String::with_capacity(source.len() + candidates.len());
     let mut cursor = 0;
@@ -181,7 +183,7 @@ fn comment_batch(source: &str, first: &Edit) -> Option<Vec<Edit>> {
         cursor = edit.end;
     }
     replaced.push_str(&source[cursor..]);
-    let (_, comments) = lex_with_comments(&replaced, super::LABEL).ok()?;
+    let (_, comments) = lex_with_comments(&replaced, super::LABEL).map_err(|_| "unsupported")?;
     let mut shift = 0;
     let mut comments = comments.items.iter().peekable();
     for edit in &candidates {
@@ -193,11 +195,11 @@ fn comment_batch(source: &str, first: &Edit) -> Option<Vec<Edit>> {
             .next()
             .is_some_and(|comment| comment.offset == at && comment.own_line)
         {
-            return None;
+            return Err("unsupported");
         }
         shift += edit.text.len() - (edit.end - edit.start);
     }
-    Some(candidates)
+    Ok(candidates)
 }
 
 // A later diagnostic refers to the current working copy. Translate an
@@ -304,7 +306,7 @@ pub(super) fn project(source: &str, hash: &str, args: &[String]) -> Result<Value
                 return blocked("unsupported");
             };
             if row.code == "SPX-P001" && batch.is_empty() && edits.is_empty() {
-                if let Some(extra) = comment_batch(&working, &edit) {
+                if let Ok(extra) = comment_batch(&working, &edit, MAX_EDITS + 1) {
                     if edits.len() + extra.len() > MAX_EDITS {
                         return blocked("limit");
                     }

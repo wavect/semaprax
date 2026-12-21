@@ -4,7 +4,7 @@ import importlib.util
 import subprocess
 from pathlib import Path
 
-from positions import Index
+from positions import Index, MAX_SOURCE
 import projection
 from wire import decode
 
@@ -14,7 +14,19 @@ _spec = importlib.util.spec_from_file_location(
 )
 _resident = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_resident)
+FIX_ALL = "source.fixAll.semaprax"
 _ALLOWED = {"SPX-P001", "SPX-P106", "SPX-P003", "SPX-T232", "SPX-T215", "SPX-T250"}
+
+
+def supports_fix_all(text):
+    value = text
+    for key in ("codeAction", "codeActionLiteralSupport", "codeActionKind", "valueSet"):
+        if type(value) is not dict:
+            return False
+        value = value.get(key)
+    return (
+        type(value) is list and all(type(k) is str for k in value) and FIX_ALL in value
+    )
 
 
 def _intersects(a, b, c, d):
@@ -33,10 +45,14 @@ def offer(
     encoding: str,
     publication: dict,
     params: dict,
+    *,
+    fix_all_version: int | None = None,
 ) -> list:
     """Return a complete checked edit or no action when any evidence is uncertain."""
     try:
-        return _offer(compiler, scratch, source, encoding, publication, params)
+        return _offer(
+            compiler, scratch, source, encoding, publication, params, fix_all_version
+        )
     except (
         ValueError,
         TypeError,
@@ -50,7 +66,33 @@ def offer(
         return []
 
 
-def _offer(compiler, scratch, source, encoding, publication, params):
+def _preview(compiler, scratch, source, report, candidate):
+    before, after = projection.digest(source), report["candidate_sha256"]
+    # A JSON string can expand by six bytes per byte of control characters.
+    rc, raw = _resident.invoke(
+        [str(compiler), "editor-buffer", "preview", before, after],
+        source,
+        scratch,
+        6 * MAX_SOURCE + 1024,
+    )
+    if rc != 0 or not raw.endswith(b"\n") or raw.count(b"\n") != 1:
+        return False
+    doc = decode(raw)
+    expected = dict(
+        schema="semaprax.editor-buffer.v1",
+        operation="preview",
+        source_sha256=before,
+        projection=dict(
+            status="valid",
+            candidate_sha256=after,
+            source=candidate.decode(),
+            warnings=report["candidate_warnings"],
+        ),
+    )
+    return doc == expected and type(doc["projection"]["warnings"]) is int
+
+
+def _offer(compiler, scratch, source, encoding, publication, params, fix_all_version):
     if (
         type(params) is not dict
         or type(params.get("textDocument")) is not dict
@@ -65,13 +107,27 @@ def _offer(compiler, scratch, source, encoding, publication, params):
         return []
     context = params["context"]
     selected = context.get("diagnostics")
-    if type(selected) is not list or not 1 <= len(selected) <= 128:
-        return []
     only = context.get("only")
-    if only is not None and (
-        type(only) is not list
-        or not all(type(x) is str for x in only)
-        or not any(x in ("", "quickfix") for x in only)
+    whole = only == [FIX_ALL]
+    if type(selected) is not list or len(selected) > 128:
+        return []
+    if whole:
+        requested_version = params["textDocument"].get("version", version)
+        if (
+            type(fix_all_version) is not int
+            or fix_all_version != version
+            or type(requested_version) is not int
+            or requested_version != version
+        ):
+            return []
+    elif not selected or (
+        only is not None
+        and (
+            type(only) is not list
+            or not all(type(x) is str for x in only)
+            or FIX_ALL in only
+            or not any(x in ("", "quickfix") for x in only)
+        )
     ):
         return []
     index = Index(source, encoding)
@@ -82,6 +138,17 @@ def _offer(compiler, scratch, source, encoding, publication, params):
     if start > end:
         return []
     published = pub["diagnostics"]
+    if whole and (
+        not 1 <= len(published) <= 128
+        or any(
+            row["severity"] != 1
+            or row["code"] not in _ALLOWED
+            or row["data"]["span"] is None
+            or "lintEpoch" in row["data"]
+            for row in published
+        )
+    ):
+        return []
     matched = []
     # Python equality aliases True and 1. Check the echoed rows with strict
     # scalar types as well as equality to the current publication.
@@ -95,6 +162,11 @@ def _offer(compiler, scratch, source, encoding, publication, params):
     for diagnostic in selected:
         if type(diagnostic) is not dict or diagnostic not in published:
             return []
+        if whole:
+            if diagnostic in matched:
+                return []
+            matched.append(diagnostic)
+            continue
         span = diagnostic["data"]["span"]
         if (
             span is not None
@@ -102,6 +174,8 @@ def _offer(compiler, scratch, source, encoding, publication, params):
             and _intersects(start, end, *span)
         ):
             matched.append(diagnostic)
+    if whole:
+        matched = published
     if not matched:
         return []
     _resident.regular(compiler)
@@ -163,16 +237,23 @@ def _offer(compiler, scratch, source, encoding, publication, params):
         cursor, last_start = b, a
     pieces.append(source[cursor:])
     candidate = b"".join(pieces)
-    if len(candidate) > 262144 or projection.digest(candidate) != report.get(
+    if len(candidate) > MAX_SOURCE or projection.digest(candidate) != report.get(
         "candidate_sha256"
     ):
         return []
     candidate.decode("utf-8")
+    if whole and (
+        codes != {edit[3] for edit in edits}
+        or not _preview(compiler, scratch, source, report, candidate)
+    ):
+        return []
     return [
         {
-            "title": "Apply checked SEMAPRAX repairs",
-            "kind": "quickfix",
-            "diagnostics": matched,
+            "title": "Apply all checked SEMAPRAX repairs"
+            if whole
+            else "Apply checked SEMAPRAX repairs",
+            "kind": FIX_ALL if whole else "quickfix",
+            **({} if whole else {"diagnostics": matched}),
             "edit": {
                 "documentChanges": [
                     {

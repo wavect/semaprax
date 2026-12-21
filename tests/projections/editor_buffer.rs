@@ -9,6 +9,8 @@ mod hierarchy;
 mod hints;
 #[path = "editor_buffer/incremental.rs"]
 mod incremental;
+#[path = "editor_buffer/markers.rs"]
+mod markers;
 #[path = "editor_buffer/methods.rs"]
 mod methods;
 #[path = "editor_buffer/session.rs"]

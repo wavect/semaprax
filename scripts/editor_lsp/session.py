@@ -139,6 +139,7 @@ class Server:
         self.phase = "start"
         self.encoding = "utf-16"
         self.fixes = False
+        self.fix_all = False
         self.group = None
         self.pull = None
 
@@ -207,6 +208,13 @@ class Server:
                 interFileDependencies=bool(self.group or self.project),
                 workspaceDiagnostics=True,
             )
+        provider = self.fixes
+        if self.fixes and self.group is None and self.project is None:
+            import actions
+
+            self.fix_all = actions.supports_fix_all(text)
+            if self.fix_all:
+                provider = dict(codeActionKinds=["quickfix", actions.FIX_ALL])
         self.phase = "starting"
         self.lint_only = lint_only
         if lint_only:
@@ -226,7 +234,7 @@ class Server:
                 textDocumentSync=dict(
                     openClose=True, change=2, save=dict(includeText=False)
                 ),
-                codeActionProvider=self.fixes,
+                codeActionProvider=provider,
                 renameProvider=rename_cap,
                 documentSymbolProvider=True,
                 selectionRangeProvider=True,
@@ -580,8 +588,19 @@ class Server:
                 elif method == "textDocument/codeAction":
                     import actions
 
-                    result = actions.offer(*common, doc.publication, params)
-                    if doc.review is not None and not result:
+                    result = actions.offer(
+                        *common,
+                        doc.publication,
+                        params,
+                        fix_all_version=doc.version if self.fix_all else None,
+                    )
+                    context = params.get("context")
+                    only = context.get("only") if type(context) is dict else None
+                    if (
+                        doc.review is not None
+                        and not result
+                        and not (type(only) is list and actions.FIX_ALL in only)
+                    ):
                         from lint_support import lint_fixes
 
                         result = lint_fixes.offer(*common, doc.publication, params)

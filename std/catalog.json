@@ -1485,6 +1485,34 @@
           "requires": 1
         },
         {
+          "description": [],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn read_i32_le(view: borrow Slice<u8>, offset: usize) -> i64",
+            "    requires offset <= byte_len(view) && 4usize <= byte_len(view) - offset",
+            "    ensures result >= -2147483648 && result <= 2147483647"
+          ],
+          "id": "std.bytes.read_i32_le",
+          "kind": "function",
+          "name": "read_i32_le",
+          "requires": 1
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn read_i32_be(view: borrow Slice<u8>, offset: usize) -> i64",
+            "    requires offset <= byte_len(view) && 4usize <= byte_len(view) - offset",
+            "    ensures result >= -2147483648 && result <= 2147483647"
+          ],
+          "id": "std.bytes.read_i32_be",
+          "kind": "function",
+          "name": "read_i32_be",
+          "requires": 1
+        },
+        {
           "description": [
             "Reconstruct signed two's-complement values without an overflowing unsigned",
             "intermediate. The two 32-bit halves are already representable as i64."
@@ -1527,6 +1555,58 @@
           "kind": "function",
           "name": "strided_layout",
           "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn read_strided_u16_le(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64",
+            "    requires strided_layout(view, offset, stride, count, 2usize) && index < count"
+          ],
+          "id": "std.bytes.read_strided_u16_le",
+          "kind": "function",
+          "name": "read_strided_u16_le",
+          "requires": 1
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn read_strided_u16_be(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64",
+            "    requires strided_layout(view, offset, stride, count, 2usize) && index < count"
+          ],
+          "id": "std.bytes.read_strided_u16_be",
+          "kind": "function",
+          "name": "read_strided_u16_be",
+          "requires": 1
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn read_strided_i32_le(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64",
+            "    requires strided_layout(view, offset, stride, count, 4usize) && index < count"
+          ],
+          "id": "std.bytes.read_strided_i32_le",
+          "kind": "function",
+          "name": "read_strided_i32_le",
+          "requires": 1
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn read_strided_i32_be(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64",
+            "    requires strided_layout(view, offset, stride, count, 4usize) && index < count"
+          ],
+          "id": "std.bytes.read_strided_i32_be",
+          "kind": "function",
+          "name": "read_strided_i32_be",
+          "requires": 1
         },
         {
           "description": [],

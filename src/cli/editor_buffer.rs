@@ -63,6 +63,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
             | "create"
             | "sketch-review"
             | "suggest"
+            | "suggest-markers"
             | "compact-source"
             | "compact-source-reversible"
             | "compact-source-text",
@@ -74,7 +75,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
             }
             None
         }
-        ("preview" | "compact-source-replay", [before, after])
+        ("preview" | "preview-markers" | "compact-source-replay", [before, after])
             if suggest::digest(before) && suggest::digest(after) =>
         {
             None
@@ -107,7 +108,9 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         operation.as_str(),
         "outline"
             | "suggest"
+            | "suggest-markers"
             | "preview"
+            | "preview-markers"
             | "compact-source"
             | "compact-source-reversible"
             | "compact-source-replay"
@@ -167,6 +170,9 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     );
     let projection = match operation.as_str() {
         "check" => check_projection(source, None)?,
+        "suggest-markers" | "preview-markers" => {
+            suggest::markers::project(source, &source_sha256, tail)?
+        }
         "suggest" | "preview" => suggest::project(source, &source_sha256, tail)?,
         "compact-source"
         | "compact-source-reversible"

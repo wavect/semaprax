@@ -1,5 +1,27 @@
 # Local resident edit checking
 
+## Whole-line marker preview
+
+For an unsaved module with mistaken whole-line `#` comments, pass the
+original bytes on stdin. Set `SPX` to an absolute, regular compiler path
+and `TMPDIR` to a private absolute scratch directory. On Unix with
+Python 3.11 or later run
+
+```sh
+python3 -I -B scripts/check_edits/markers.py --compiler "$SPX" --scratch "$TMPDIR" < input.spx
+```
+
+The client decodes [checked runs](../../docs/CANONICAL-COMMENTS-V1.md#whole-line-marker-runs),
+reconstructs the bytes, compares both hashes, requires a fresh compiler
+preview and checks the candidate again. Success prints a count and
+warning total, for example `{"checked":12,"warnings":0}`. Append `--text`
+to request the exact candidate instead. The summary alone cannot authorize
+or reconstruct an edit. No proposal, drift, extra diagnostics or invalid
+data return exit 1 with empty stdout. Each buffer is limited to 256 KiB,
+the plan to 1 MiB. Inputs and document paths are never modified.
+
+## Resident edits
+
 `resident.py` checks one local UTF-8 snapshot and successive rounds of byte
 edits without changing the file. It accepts a single JSON array on stdin:
 

@@ -1,3 +1,9 @@
+## Checked comment batches and integer readers (2026-12-21)
+
+- Preview whole-line marker repairs across a bounded editor buffer. Request versioned document repairs through the opt-in language server action.
+- Read signed 32-bit words in both byte orders and access strided u16 or i32 fields. Decode packed and interleaved records with [integer columns](examples/integer-columns/README.md).
+- [Recheck AILANG v1.2.0](docs/AILANG-SEVENTEENTH-REVIEW.md) with executable import probes, independent integer results and repair replay.
+
 ## Double-ended map storage and 100,000-key indexes (2026-12-21)
 
 - Avoid shifting existing entries on front insertion or removal. Keep sorted ranks and collection limits unchanged across the interpreter, C and JavaScript hosts.

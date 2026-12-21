@@ -110,9 +110,10 @@ pub(super) fn emit_with_control(
                 ));
             };
             output.push(0x41); // i32.const offset
-            write_u32(output, offset);
+                               // Both are memory32 bit patterns, but i32.const uses signed LEB128.
+            write_i32(output, offset as i32);
             output.push(0x41); // i32.const len
-            write_i64(output, value.len() as i64);
+            write_i32(output, value.len() as i32);
             call_import(output, STRING_IMPORT_BASE_NEW);
         }
         ResolvedExprKind::Place(place) => {

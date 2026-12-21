@@ -3039,6 +3039,13 @@ path uses active-case field moves and hard traps for malformed carriers; legacy
 Copy-variant status behavior remains unchanged. The default product
 is not a general WebAssembly Component Model runtime.
 
+The [raw literal table](../proofs/wasm-literals/README.md) in
+`wasm.rs` interns UTF-8 bytes before scalar emission. Its active segment
+starts at 1,024. The initial memory must contain the entire segment
+before the first host call. `wasm/scalar_emit.rs` encodes both memory32
+arguments to `spx_string_new` as signed LEB128 immediates. Fixed-memory
+text exports and standalone internal Strings own separate layouts.
+
 `wasm/aggregate/vec_owned_leaf.rs` owns the additive owned-leaf lowering,
 private imports, declaration/ordered-field descriptor encoding and typed
 reconstruction of the existing `Step<T>` result. `wasm/vec_ops.rs` owns runtime

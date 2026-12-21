@@ -206,14 +206,38 @@ struct StringData {
 }
 
 impl StringData {
-    fn intern(&mut self, value: &str) -> (u32, u32) {
-        if let Some(offset) = self.offsets.get(value) {
-            return (*offset, value.len() as u32);
+    fn end(&self, additional: usize) -> Result<u32, Diagnostic> {
+        self.bytes
+            .len()
+            .checked_add(additional)
+            .and_then(|len| u32::try_from(len).ok())
+            .and_then(|len| STRING_DATA_BASE.checked_add(len))
+            .ok_or_else(|| Diagnostic::io("SPX-W116", "string literal table exceeds memory32"))
+    }
+
+    fn intern(&mut self, value: &str) -> Result<(), Diagnostic> {
+        if self.offsets.contains_key(value) {
+            return Ok(());
         }
-        let offset = STRING_DATA_BASE + self.bytes.len() as u32;
+        // Check the exclusive end before allocating or recording an offset.
+        self.end(value.len())?;
+        let offset = self.end(0)?;
         self.offsets.insert(value.to_owned(), offset);
         self.bytes.extend_from_slice(value.as_bytes());
-        (offset, value.len() as u32)
+        Ok(())
+    }
+}
+
+#[test]
+fn raw_literal_table_refuses_unrepresentable_ends_before_allocation() {
+    let mut table = StringData::default();
+    table.intern("é").unwrap();
+    table.intern("é").unwrap();
+    assert_eq!(table.end(0).unwrap(), STRING_DATA_BASE + 2);
+    let available = (u32::MAX - STRING_DATA_BASE - 2) as usize;
+    assert_eq!(table.end(available).unwrap(), u32::MAX);
+    for extra in [available + 1, usize::MAX] {
+        assert_eq!(table.end(extra).unwrap_err().code, "SPX-W116");
     }
 }
 
@@ -574,7 +598,7 @@ fn program_uses_string_ops(program: &ResolvedProgram) -> bool {
 }
 
 /// Collect every distinct literal in deterministic pre-order with offsets.
-fn collect_string_data(program: &ResolvedProgram) -> StringData {
+fn collect_string_data(program: &ResolvedProgram) -> Result<StringData, Diagnostic> {
     let mut data = StringData::default();
     let mut pending: Vec<&ResolvedExpr> = Vec::new();
     for function in &program.functions {
@@ -583,7 +607,7 @@ fn collect_string_data(program: &ResolvedProgram) -> StringData {
     }
     while let Some(expression) = pending.pop() {
         if let ResolvedExprKind::String(value) = &expression.kind {
-            data.intern(value);
+            data.intern(value)?;
         }
         // Reuse the same traversal shape as `program_uses_strings`, pushing
         // children in reverse so pre-order stays deterministic.
@@ -697,7 +721,7 @@ fn collect_string_data(program: &ResolvedProgram) -> StringData {
             | ResolvedExprKind::FunctionReference { .. } => {}
         }
     }
-    data
+    Ok(data)
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -1196,7 +1220,7 @@ fn emit_resolved_module_internal(
     let uses_string_ops_v2 = program_uses_string_ops_v2(program);
     let uses_numeric_text = program_uses_numeric_text(program);
     let string_data = if uses_strings {
-        collect_string_data(program)
+        collect_string_data(program)?
     } else {
         StringData::default()
     };
@@ -1743,7 +1767,9 @@ fn emit_resolved_module_internal(
         let mut memories = crate::bounded_output::CappedVec::new();
         write_u32(&mut memories, 1);
         if text_exports.is_empty() {
-            memories.extend([0x00, 0x01]); // one-page, unbounded memory
+            // Active data must fit at instantiation, before a host can grow memory.
+            memories.push(0x00);
+            write_u32(&mut memories, string_data.end(0)?.div_ceil(65_536));
         } else {
             let pages = text_exports::FIXED_MEMORY_PAGES;
             memories.extend([0x01, pages, pages]); // fixed scratch plus private KMP table

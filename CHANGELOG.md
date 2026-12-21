@@ -1,3 +1,13 @@
+## Core Wasm string literal layout (2026-12-21)
+
+- Sized initial memory for the complete interned literal table on the raw
+  String path. A literal of 64,513 bytes used to exceed the initial page
+  and prevent instantiation (#2800).
+- Fixed scalar String pointers at signed LEB128 boundaries. A second
+  literal at byte 8,192 could reach the host as −8,192 (#2801).
+- Added [page and slice proofs](proofs/wasm-literals/README.md) and
+  real-engine checks of the data segment and host arguments (#2802).
+
 ## Checked arithmetic translation (2026-12-21)
 
 - Corrected signed division and remainder in the Kernel-0 Lean model

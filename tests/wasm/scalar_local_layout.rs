@@ -134,3 +134,118 @@ fn main() -> i64 {
 "#,
     );
 }
+
+fn check_literal_layout(literals: &[&str]) {
+    use wasmparser::{DataKind, Parser, Payload};
+
+    let expression = literals
+        .iter()
+        .map(|s| format!("string_len(\"{s}\")"))
+        .collect::<Vec<_>>()
+        .join(" + ");
+    let bytes = module(&format!(
+        "module test.literals;\n@id(\"app.main\") fn main() -> i64 {{ {expression} }}\n"
+    ));
+
+    // The sum visits literals left to right. Repeated values reuse storage,
+    // but every occurrence must still materialize its own handle.
+    let mut offsets = std::collections::BTreeMap::new();
+    let mut table = String::new();
+    let mut calls = Vec::new();
+    for &text in literals {
+        let offset = *offsets.entry(text).or_insert_with(|| {
+            let start = 1024 + table.len();
+            table.push_str(text);
+            start
+        });
+        calls.push((offset, text.len(), text));
+    }
+    let mut memory = None;
+    let mut data = None;
+    for payload in Parser::new(0).parse_all(&bytes) {
+        match payload.unwrap() {
+            Payload::MemorySection(section) => {
+                assert_eq!(section.count(), 1);
+                memory = Some(section.into_iter().next().unwrap().unwrap());
+            }
+            Payload::DataSection(section) => {
+                assert_eq!(section.count(), 1);
+                data = Some(section.into_iter().next().unwrap().unwrap());
+            }
+            _ => {}
+        }
+    }
+    let pages = (1024 + table.len()).div_ceil(65_536);
+    assert_eq!(memory.unwrap().initial, pages as u64);
+    let segment = data.unwrap();
+    let DataKind::Active {
+        memory_index: 0,
+        offset_expr,
+    } = segment.kind
+    else {
+        panic!("expected active literal data in memory 0");
+    };
+    assert!(matches!(
+        offset_expr.get_operators_reader().read().unwrap(),
+        wasmparser::Operator::I32Const { value: 1024 }
+    ));
+    assert_eq!(segment.data, table.as_bytes());
+
+    let directory = crate::temp_dir::reserve_in(&std::env::temp_dir(), "scalar-literals");
+    let wasm_path = directory.join("case.wasm");
+    let expected_path = directory.join("case.json");
+    write_new(&wasm_path, &bytes);
+    write_new(
+        &expected_path,
+        &serde_json::to_vec(&(pages, calls)).unwrap(),
+    );
+    let script = r#"
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+const file = process.argv[1];
+const [pages, calls] = JSON.parse(readFileSync(join(dirname(file), 'case.json'), 'utf8'));
+const mod = new WebAssembly.Module(readFileSync(file));
+const env = Object.fromEntries(WebAssembly.Module.imports(mod).map(({name}) =>
+  [name, () => { throw Error('unexpected import ' + name); }]));
+let next = 0;
+env.spx_add = (a, b) => a + b;
+env.spx_string_new = (ptr, len) => {
+  const [offset, length, text] = calls[next];
+  assert.deepEqual([ptr, len], [offset, length]);
+  assert.deepEqual(Buffer.from(memory.buffer, ptr, len), Buffer.from(text));
+  return BigInt(++next);
+};
+env.spx_string_len = handle => BigInt(calls[Number(handle) - 1][1]);
+const { memory, semaprax_main } = new WebAssembly.Instance(mod, { env }).exports;
+assert.equal(memory.buffer.byteLength, pages * 65536);
+assert.equal(semaprax_main(), calls.reduce((sum, [, len]) => sum + BigInt(len), 0n));
+assert.equal(next, calls.length);
+"#;
+    run_assertions(script, &wasm_path);
+    fs::remove_file(expected_path).unwrap();
+    fs::remove_file(wasm_path).unwrap();
+    fs::remove_dir(directory).unwrap();
+}
+
+#[test]
+fn raw_string_data_pages_cover_distinct_utf8_bytes_after_the_base() {
+    check_literal_layout(&[""]);
+    check_literal_layout(&[&"a".repeat(64_512)]);
+    check_literal_layout(&[&"a".repeat(64_513)]);
+    check_literal_layout(&[&format!("{}é", "a".repeat(64_511))]);
+    let repeated = "b".repeat(32_257);
+    check_literal_layout(&[&repeated, "", &repeated, "é", ""]);
+    check_literal_layout(&[
+        &"a".repeat(44_000),
+        &"b".repeat(44_000),
+        &"c".repeat(44_000),
+    ]);
+}
+
+#[test]
+fn raw_string_offsets_straddle_the_two_byte_signed_leb_boundary() {
+    for offset in 8191..=8193 {
+        check_literal_layout(&[&"a".repeat(offset - 1024), "z"]);
+    }
+}

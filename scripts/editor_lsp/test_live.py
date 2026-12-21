@@ -104,7 +104,7 @@ class LiveTests(unittest.TestCase):
             scratch.mkdir()
             uri1 = (root / "unsaved-one.spx").as_uri()
             uri2 = (root / "unsaved-two.spx").as_uri()
-            for encoding in ("utf-16", "utf-8"):
+            for encoding in ("utf-16", "utf-8", "utf-32"):
                 with self.subTest(encoding=encoding):
                     client = Client(compiler, scratch)
                     try:

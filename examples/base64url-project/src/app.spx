@@ -1,0 +1,13 @@
+module base64url.app;
+use function @id("base64url.encode_byte") from base64url.codec as encode_byte;
+use function @id("base64url.encode_len") from base64url.codec as encode_len;
+use function @id("base64url.status") from base64url.codec as status;
+
+@id("base64url.app.main")
+fn main() -> i64
+{
+    let data = [255u8, 255u8];
+    let input = array_as_slice(data);
+    let encoded = [95u8, 95u8, 56u8];
+    if encode_len(input) == 3 && encode_byte(input, 0) == 95 && encode_byte(input, 2) == 56 && status(array_as_slice(encoded)) == 0 { 0 } else { 1 }
+}

@@ -98,7 +98,7 @@ class Interactive(unittest.TestCase):
         self.stop()
 
     def test_ranges_apply_to_latest_queued_bytes_and_pull_forces_check(self):
-        for encoding, width in [("utf-16", 2), ("utf-8", 4)]:
+        for encoding, width in [("utf-16", 2), ("utf-8", 4), ("utf-32", 1)]:
             with self.subTest(encoding=encoding):
                 self.start(pull=True, encoding=encoding)
                 self.change(2, "//🐝\n" + SOURCE)

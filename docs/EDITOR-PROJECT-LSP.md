@@ -75,7 +75,8 @@ or import resolves to the same target. Literal selectors do not add
 duplicate references or workspace symbols. Owners and targets come
 from checked compiler identities. Two functions named `add` can have
 different callers. Ranges cover the exact identifier in the negotiated
-UTF-8 or UTF-16 position encoding.
+UTF-8, UTF-16 or UTF-32 position encoding. UTF-32 counts Unicode scalars,
+not grapheme clusters or terminal display cells.
 
 Hover, document highlights and incoming and outgoing call hierarchy use
 the same checked sites. An incoming edge groups a caller's repeated

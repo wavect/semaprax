@@ -118,7 +118,7 @@ class LocalRenameTests(unittest.TestCase):
             "edits": rows,
             "candidate_sha256": digest(source.replace(b"x", b"count")),
         }
-        for encoding in ("utf-8", "utf-16"):
+        for encoding in ("utf-8", "utf-16", "utf-32"):
             index = Index(source, encoding)
             params = {"position": index.position(last), "newName": "count"}
             with (
@@ -173,7 +173,7 @@ class LocalRenameTests(unittest.TestCase):
             scratch = Path(temp) / "scratch"
             scratch.mkdir()
             uri = (Path(temp) / "unsaved.spx").as_uri()
-            for encoding in ("utf-8", "utf-16"):
+            for encoding in ("utf-8", "utf-16", "utf-32"):
                 with self.subTest(encoding=encoding):
                     client = Client(Path(os.environ["SPX"]).resolve(), scratch)
                     try:

@@ -1,0 +1,91 @@
+{
+  "ailang": "v1.3.0",
+  "cases": [
+    {
+      "ail": "sha256:38f2c60e80c539fd773b0617692a06ef6d7874646655ce73981da96f59d1447f",
+      "ailang": "ok",
+      "case": "read",
+      "declarations": "allowed",
+      "mode": "read",
+      "path": "input",
+      "published": false,
+      "seed": "sha256:559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "semaprax": "ok",
+      "spx": "sha256:4ea878198c68ea7f9ca422212436e03a1a954ba3d10259f6f5a0d2e52feb6b3e"
+    },
+    {
+      "ail": "sha256:23be58102536bb3ac38dbe36ebc8a4254bf92518591a255382f4b2e4e9319157",
+      "ailang": "E_FS_READ_ONLY",
+      "case": "denied",
+      "declarations": "denied",
+      "mode": "read",
+      "path": "result",
+      "published": false,
+      "seed": "sha256:559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "semaprax": "semaprax.filesystem.v1:6",
+      "spx": "sha256:d00da42d64927bef7bcb93b4414930413d1732cc2f2dc31e1fe9838672ae42d3"
+    },
+    {
+      "ail": "sha256:23be58102536bb3ac38dbe36ebc8a4254bf92518591a255382f4b2e4e9319157",
+      "ailang": "ok",
+      "case": "positive",
+      "declarations": "denied",
+      "mode": "write",
+      "path": "result",
+      "published": true,
+      "seed": "sha256:559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "semaprax": "ok",
+      "spx": "sha256:d00da42d64927bef7bcb93b4414930413d1732cc2f2dc31e1fe9838672ae42d3"
+    },
+    {
+      "ail": "sha256:38f2c60e80c539fd773b0617692a06ef6d7874646655ce73981da96f59d1447f",
+      "ailang": "ok",
+      "case": "unused",
+      "declarations": "denied",
+      "mode": "read",
+      "path": "input",
+      "published": false,
+      "seed": "sha256:559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "semaprax": "ok",
+      "spx": "sha256:708bc8e89b70fb7e82f748bac8cd258a5964a7ed59e9bf81024a9b25defb5be1"
+    },
+    {
+      "case": "descendant",
+      "declarations": "allowed",
+      "mode": "subtree",
+      "path": "in/a",
+      "published": false,
+      "seed": "sha256:559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "semaprax": "ok",
+      "spx": "sha256:3321a02fc76e9484ee380f1f391c5803b3c6cebfb2ad50288f8a94bd894559ee"
+    },
+    {
+      "case": "sibling",
+      "declarations": "allowed",
+      "mode": "subtree",
+      "path": "input",
+      "published": false,
+      "seed": "sha256:559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "semaprax": "semaprax.filesystem.v1:6",
+      "spx": "sha256:4ea878198c68ea7f9ca422212436e03a1a954ba3d10259f6f5a0d2e52feb6b3e"
+    },
+    {
+      "case": "subtree-write",
+      "declarations": "denied",
+      "mode": "subtree",
+      "path": "result",
+      "published": false,
+      "seed": "sha256:559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "semaprax": "semaprax.filesystem.v1:6",
+      "spx": "sha256:d00da42d64927bef7bcb93b4414930413d1732cc2f2dc31e1fe9838672ae42d3"
+    }
+  ],
+  "schema": "semaprax.ailang-fs-runtime.v1",
+  "tools": {
+    "ailang": "sha256:900c7649b0a0056e3ce677a3e2f7a0928947eeb6fb1e12698c4cc00e4835683a",
+    "compiler": "sha256:dda90e8cc56deaa34d85289c73da2a8401919dc8d5c1d3a4d1fda439588d137e",
+    "driver": "sha256:daa2a10cef65f616cdd4f912da80451ab8a42f71eda981a9aae7a7d6134056d2",
+    "helper": "sha256:180ed26805f7450e60a38795347aadc4fa043423f6c558aaffd7ea1e2ae1d4ab",
+    "source": "sha256:fa879bf131ac806af1207c9d946a160d647c973b47578054721995ae151e94d0"
+  }
+}

@@ -27,7 +27,7 @@ class GroupLiveTests(unittest.TestCase):
             scratch = root / "scratch"
             scratch.mkdir()
             paths = [root / "provider.spx", root / "consumer.spx"]
-            for encoding in ("utf-16", "utf-8"):
+            for encoding in ("utf-16", "utf-8", "utf-32"):
                 with self.subTest(encoding=encoding):
                     client = Client(compiler, scratch)
                     try:

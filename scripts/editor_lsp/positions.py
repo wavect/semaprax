@@ -26,7 +26,7 @@ _BREAK = re.compile(b"\r\n|\r|\n")
 
 
 def _encoding(encoding):
-    if encoding not in ("utf-8", "utf-16"):
+    if encoding not in ("utf-8", "utf-16", "utf-32"):
         raise ValueError("unsupported position encoding")
 
 
@@ -54,12 +54,12 @@ class Index:
         self._ends.append(len(source))
         self._byte_ends = array("I")
         self._unit_ends = array("I")
-        if encoding == "utf-16" and not source.isascii():
+        if encoding in ("utf-16", "utf-32") and not source.isascii():
             byte = unit = 0
             for char in source.decode("utf-8"):
                 width = len(char.encode("utf-8"))
                 byte += width
-                unit += 1 + (ord(char) > 0xFFFF)
+                unit += 1 + (encoding == "utf-16" and ord(char) > 0xFFFF)
                 if width > 1:
                     self._byte_ends.append(byte)
                     self._unit_ends.append(unit)
@@ -164,6 +164,8 @@ def changes(source: bytes, edits: list, encoding: str = "utf-16") -> bytes:
                 actual = (
                     len(current[start:end])
                     if encoding == "utf-8"
+                    else len(removed)
+                    if encoding == "utf-32"
                     else sum(1 + (ord(c) > 0xFFFF) for c in removed)
                 )
                 if length != actual:

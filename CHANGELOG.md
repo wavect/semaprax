@@ -1,3 +1,9 @@
+## Filesystem access, editor coordinates and compact replay (2026-12-21)
+
+- Added [read-only provider borrows](docs/FILESYSTEM-IO-V1.md#read-only-provider-borrows) with optional logical path restrictions.
+- Added UTF-32 position negotiation to the editor and [offline replay of prepared schema slots](scripts/json_schema/SLOT-REPLAY.md).
+- Added the [Base64url Project](examples/base64url-project/README.md) and [paired results with AILANG v1.3.0](docs/AILANG-THIRTY-SECOND-REVIEW.md).
+
 ## Wasm execution, hierarchy progress and collection examples (2026-12-21)
 
 - Added [Lean decoding and execution of five Wasm wrappers](proofs/wasm-select/REACHABLE.md) with checks for depth restoration and altered instructions.

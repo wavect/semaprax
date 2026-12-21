@@ -416,7 +416,9 @@ python3 -I -S -B scripts/editor_lsp/call_context.py --compiler "$SPX" \
   text and an integer version. Finish with `shutdown` and `exit`. One process
   holds at most 16 open documents of at most 256 KiB apiece.
 - Coordinates default to UTF-16. The server honors the first supported
-  encoding from `general.positionEncodings`, either UTF-8 or UTF-16.
+  encoding from `general.positionEncodings`: UTF-8, UTF-16 or UTF-32.
+  UTF-32 columns count Unicode scalar values; they do not count grapheme
+  clusters or terminal display cells.
   Offsets cannot split a scalar or the middle of CRLF. Ranged edits use
   half-open spans. Each range refers to the result of the preceding change.
 - A change group has 1–128 entries and an 8 MiB cumulative work bound.

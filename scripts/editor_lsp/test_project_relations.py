@@ -113,7 +113,7 @@ class ProjectRelations(unittest.TestCase):
         )
 
     def test_incoming_outgoing_and_stale(self):
-        for encoding in ("utf-8", "utf-16"):
+        for encoding in ("utf-8", "utf-16", "utf-32"):
             self.begin(encoding)
             (item,) = self.at("prepareCallHierarchy", "app", b"add(multiply")
             self.assertEqual(item["uri"], self.uri("core"))

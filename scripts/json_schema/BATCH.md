@@ -114,3 +114,6 @@ chosen compiler. This route provides local native execution only. The
 ready binding identifies the v5 table, confers no authority and cannot
 select a tool or load a binary. A receiver of compact responses needs
 the same [table, ordered inputs and pinned bindings](DIAGNOSTICS.md#send-and-replay-a-compact-packet).
+
+See [prepared slot replay](SLOT-REPLAY.md) to expand a saved packet
+offline using the three handshake lines and its exact input frame.

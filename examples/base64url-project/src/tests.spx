@@ -1,0 +1,23 @@
+module base64url.tests;
+use function @id("base64url.decode_byte") from base64url.codec as decode_byte;
+use function @id("base64url.decoded_len") from base64url.codec as decoded_len;
+use function @id("base64url.encode_byte") from base64url.codec as encode_byte;
+use function @id("base64url.encode_len") from base64url.codec as encode_len;
+use function @id("base64url.status") from base64url.codec as status;
+
+@id("base64url.tests.main")
+fn main() -> i64
+{
+    let data = [255u8, 255u8];
+    let text = [95u8, 95u8, 56u8];
+    let bad_bits = [95u8, 95u8, 57u8];
+    let bad_alphabet = [43u8, 47u8];
+    let bad_length = [65u8];
+    let empty = [];
+    let source = array_as_slice(data);
+    let encoded = array_as_slice(text);
+    let valid = encode_len(source) == 3 && encode_byte(source, 0) == 95 && encode_byte(source, 2) == 56 && encode_byte(source, 3) == -1 && decoded_len(encoded) == 2 && decode_byte(encoded, 0) == 255 && decode_byte(encoded, 1) == 255 && decode_byte(encoded, 2) == -1;
+    let invalid = status(array_as_slice(bad_bits)) == 4 && status(array_as_slice(bad_alphabet)) == 2 && status(array_as_slice(bad_length)) == 3 && decode_byte(array_as_slice(bad_bits), 0) == -2;
+    let zero = encode_len(array_as_slice(empty)) == 0 && status(array_as_slice(empty)) == 0 && decoded_len(array_as_slice(empty)) == 0;
+    if valid && invalid && zero { 0 } else { 1 }
+}

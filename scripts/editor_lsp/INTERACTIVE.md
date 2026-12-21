@@ -20,7 +20,7 @@ lint switch. Neither supports project or module group mode.
 ## Which version is checked?
 
 Opening a buffer triggers an immediate check. With a delay, the adapter
-applies every change in order, including negotiated UTF-8 or UTF-16
+applies every change in order, including negotiated UTF-8, UTF-16 or UTF-32
 ranges relative to edits still awaiting analysis. Each of up to 16 open
 documents has at most one candidate. A new edit resets its deadline up
 to four intervals after the first queued change. The single reader wakes

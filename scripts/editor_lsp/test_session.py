@@ -85,6 +85,27 @@ class ProtocolTests(TestCase):
             dict(textDocument=dict(uri=uri, **fields), contentChanges=changes),
         )
 
+    def test_utf32_negotiation_preference_and_failed_initialize_retry(self):
+        for offered, expected in (
+            (["utf-32", "utf-8"], "utf-32"),
+            (["future", "utf-8", "utf-32"], "utf-8"),
+            (["future"], "utf-16"),
+            ([], "utf-16"),
+        ):
+            server = Server(Mock())
+            caps = server.initialize(
+                {"capabilities": {"general": {"positionEncodings": offered}}}
+            )
+            self.assertEqual(caps["capabilities"]["positionEncoding"], expected)
+        server = Server(Mock())
+        with self.assertRaises(ValueError):
+            server.initialize(
+                {"capabilities": {"general": {"positionEncodings": ["utf-32", 7]}}}
+            )
+        self.assertEqual(
+            server.initialize({})["capabilities"]["positionEncoding"], "utf-16"
+        )
+
     def test_requests_respect_lifecycle_and_advertised_features(self):
         self.assertEqual(self.call("shutdown", id="q")["error"]["code"], -32002)
         self.initialize()

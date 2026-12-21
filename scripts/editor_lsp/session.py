@@ -209,7 +209,9 @@ class Server:
         rename_cap = fixes
         if fixes and rename.get("prepareSupport") is True:
             rename_cap = dict(prepareProvider=True)
-        encoding = next((e for e in encodings if e in ("utf-16", "utf-8")), "utf-16")
+        encoding = next(
+            (e for e in encodings if e in ("utf-16", "utf-8", "utf-32")), "utf-16"
+        )
         options = params.get("initializationOptions")
         sparse = fix_all = direct_only = False
         diagnostic_help_hover = False

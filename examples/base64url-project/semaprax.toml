@@ -1,0 +1,14 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "base64url"
+version = "0.1.0"
+profile = "useful-data.v1"
+
+[modules]
+entry = "base64url.app"
+sources = ["src/app.spx", "src/codec.spx", "src/tests.spx", "src/web.spx"]
+tests = ["base64url.tests"]
+
+[exports]
+web = ["base64url.encode_len", "base64url.error_index", "base64url.status", "base64url.web.bulk_sum", "base64url.web.decode_byte", "base64url.web.decoded_len", "base64url.web.encode_byte"]

@@ -181,6 +181,23 @@ class HighlightingTests(unittest.TestCase):
         self.assertEqual(request(doc, "full", encoding="utf-16")["data"][2], 5)
         self.assertEqual(request(doc, "full", encoding="utf-8")["data"][2], 6)
 
+    def test_utf32_scalar_offsets_and_token_delta(self):
+        source = "😀 fn score() { score() }\n".encode()
+        first_doc = document(source)
+        first = request(first_doc, "full", encoding="utf-32")
+        self.assertEqual(first["data"][1], 5)
+        self.assertEqual(
+            request(document(source), "full", encoding="utf-16")["data"][1], 6
+        )
+        edited = document("😀😀 fn score() { score() }\n".encode(), epoch=2, version=2)
+        edited.previous_tokens = first
+        delta = request(
+            edited, "full/delta", {"previousResultId": first["resultId"]}, "utf-32"
+        )
+        full = request(edited, "full", encoding="utf-32")
+        self.assertEqual(replay(first["data"], delta["edits"]), full["data"])
+        self.assertEqual(full["data"][1], 6)
+
     def test_declaration_only_and_call_only_inventory(self):
         doc = document()
         doc.sites = None

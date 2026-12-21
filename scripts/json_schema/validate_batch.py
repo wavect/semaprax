@@ -177,9 +177,8 @@ def _slot_rows(raw, schemas):
     return rows
 
 
-def _handshake(stream, output, prepare, root, packet, *, slots=False):
-    line = _line(stream)
-    expect(line is not None, "request")
+def _prepared_schemas(line):
+    """Admit exactly the same ordered schemas in live and offline sessions."""
     initial = _json_object(line)
     expect(
         set(initial) == {"schemas"}
@@ -189,6 +188,13 @@ def _handshake(stream, output, prepare, root, packet, *, slots=False):
     )
     schemas = [_decode(item, 65536) for item in initial["schemas"]]
     expect(len(set(schemas)) == len(schemas), "duplicate-schema")
+    return schemas
+
+
+def _handshake(stream, output, prepare, root, packet, *, slots=False):
+    line = _line(stream)
+    expect(line is not None, "request")
+    schemas = _prepared_schemas(line)
     sessions, bindings = {}, []
     for schema in schemas:
         work = root / str(len(sessions))

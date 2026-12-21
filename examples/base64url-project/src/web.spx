@@ -1,0 +1,43 @@
+module base64url.web;
+use function @id("base64url.decoded_at") from base64url.codec as decoded_at;
+use function @id("base64url.decode_byte") from base64url.codec as decode_byte;
+use function @id("base64url.decoded_len") from base64url.codec as decoded_len;
+use function @id("base64url.encode_byte") from base64url.codec as encode_byte;
+
+@id("base64url.web.param")
+fn param(input: borrow Slice<u8>) -> i64
+{
+    let mut at = 4usize;
+    let mut value = 0;
+    while at > 0usize {
+        at = at - 1usize;
+        value = value * 256 + match byte_get(input, at) { Option::Some { value: byte } => i64_from_u8(byte), Option::None {} => 0, };
+        at > 0usize
+    }
+    if byte_len(input) == 4usize { value } else { -1 }
+}
+
+@id("base64url.web.encode_byte")
+fn encoded(input: borrow Slice<u8>, index: borrow Slice<u8>) -> i64
+{
+    encode_byte(input, param(index))
+}
+
+@id("base64url.web.decoded_len")
+fn length(input: borrow Slice<u8>) -> i64
+{
+    decoded_len(input)
+}
+
+@id("base64url.web.decode_byte")
+fn decoded(input: borrow Slice<u8>, index: borrow Slice<u8>) -> i64
+{
+    decode_byte(input, param(index))
+}
+
+@id("base64url.web.bulk_sum")
+fn bulk_sum(input: borrow Slice<u8>) -> i64
+{
+    let length = decoded_len(input);
+    if length < 0 { -1 } else { let mut at = 0usize; let mut total = 0; while at < usize_from_i64(length) { total = total + decoded_at(input, at); at = at + 1usize; at < usize_from_i64(length) } total }
+}

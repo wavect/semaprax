@@ -90,6 +90,26 @@ class ModuleTokenTests(unittest.TestCase):
         self.assertEqual(selection[1]["range"]["start"], selection[1]["range"]["end"])
         self.assertEqual(answer(docs, projection, "foldingRange"), [])
 
+    def test_utf32_group_tokens_and_delta(self):
+        docs, projection, env = setup()
+        first = answer(docs, projection, "semanticTokens/full", encoding="utf-32")
+        docs[U1].previous_tokens = docs[U1].tokens
+        docs[U1].tokens = None
+        docs[U1].source += "// 🐝\n".encode()
+        docs[U1].epoch = 3
+        docs[U1].version = 2
+        updated = rebind(docs, env)
+        delta = answer(
+            docs,
+            updated,
+            "semanticTokens/full/delta",
+            {"previousResultId": first["resultId"]},
+            "utf-32",
+        )
+        full = answer(docs, updated, "semanticTokens/full", encoding="utf-32")
+        self.assertEqual(replay(first["data"], delta["edits"]), full["data"])
+        self.assertNotEqual(first["resultId"], full["resultId"])
+
     def test_delta_binding_and_peer_invalidation(self):
         docs, projection, env = setup()
         first = answer(docs, projection, "semanticTokens/full")

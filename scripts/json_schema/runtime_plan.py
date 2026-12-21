@@ -71,7 +71,12 @@ class Plan:
 
                 if arg not in self.machines:
                     self.machines[arg] = len(self.pool)
-                    self.pool.extend(encode_machine(self.schema.patterns[arg]))
+                    machine = self.schema.patterns[arg]
+                    self.pool.extend(
+                        encode_machine(machine)
+                        if self.schema.pattern_compiler is None
+                        else machine
+                    )
                 arg = self.machines[arg]
             else:
                 raw = render(arg).encode() + b" "
@@ -258,9 +263,9 @@ class Plan:
         return bytes(data + self.pool), self.rows
 
 
-def lower(raw):
+def lower(raw, compiler=None):
     expect(type(raw) is bytes, "schema-size")
-    schema = Schema(raw, diagnostics=True)
+    schema = Schema(raw, diagnostics=True, pattern_compiler=compiler)
     # Check every definition, including those unreachable from the root.
     for path, node in schema.nodes.items():
         if isinstance(node, dict):
@@ -271,15 +276,16 @@ def lower(raw):
     return plan.finish()
 
 
-def bind(schema, data, rows, engine, sources):
+def bind(schema, data, rows, engine, sources, compiler=None):
     report = dict(
-        protocol="semaprax.schema.v6",
+        protocol="semaprax.schema.v6" if compiler is None else "semaprax.schema.v7",
         schema=digest(schema),
         source=digest(data),
         integer=sources["exact.spx"],
         errors=rows,
         support={
             "engine": engine,
+            **({"re2-compiler": compiler.pin} if compiler is not None else {}),
             **{k: v for k, v in sources.items() if k != "exact.spx"},
         },
     )

@@ -1,3 +1,8 @@
+## Optional Go syntax for JSON Schema patterns (2026-12-21)
+
+- [Choose the v7 pattern profile](scripts/json_schema/RE2.md) to check schemas using Go flags, word boundaries, Unicode classes and larger counted repetitions. Existing requests keep their original dialect.
+- [AILANG XXXI](docs/AILANG-THIRTY-FIRST-REVIEW.md) compares fresh and repeated workloads, replays the pinned Go search cases and records installation and packet costs.
+
 ## Runtime schema coverage and offline replay (2026-12-21)
 
 - [Rebuild the pinned engine](scripts/json_schema/RUNTIME.md) to use bounded Unicode patterns, overlapping property rules, evaluated locations, bundled references and direct child recursion without a compiler per request.

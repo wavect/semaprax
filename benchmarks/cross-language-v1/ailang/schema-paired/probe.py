@@ -29,7 +29,7 @@ def literal(data):
     return json.dumps(data.decode("utf-8"), ensure_ascii=True)
 
 
-def source(upstream, repeat):
+def source(upstream, repeat, cases=CASES):
     marker = "module std/jsonschema\n"
     if upstream.count(marker) != 1:
         raise ValueError("module declaration drift")
@@ -37,7 +37,7 @@ def source(upstream, repeat):
     # driver are inserted around it in the scratch source.
     upstream = upstream.replace(marker, "module probe\nimport std/json (decode)\n", 1)
     calls = ",\n".join(
-        "    observe(s, " + literal(document) + ")" for _, _, document, _ in CASES
+        "    observe(s, " + literal(document) + ")" for _, _, document, _ in cases
     )
     return (
         upstream
@@ -54,7 +54,7 @@ pure func observe(s: Schema, raw: string) -> string =
 
 export pure func main() -> string =
   match decode("""
-        + literal(CASES[0][1])
+        + literal(cases[0][1])
         + """) {
     Err(_) => "schema-decode-error",
     Ok(root) => match compile(root) {

@@ -1,5 +1,9 @@
 # Validate new schemas with a prebuilt engine
 
+For schemas written with Go regex syntax, see the [optional v7 profile](RE2.md).
+It shares this engine and requires its own pinned pattern compiler during
+admission and packet replay. Commands below use v6.
+
 Choose this experimental v6 route when schemas change between requests and
 you can install a trusted native engine once. The request process needs only
 Python, a matching source tree, private scratch space, the engine and its

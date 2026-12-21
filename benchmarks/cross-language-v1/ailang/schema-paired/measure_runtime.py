@@ -20,13 +20,13 @@ import diagnostic_batch  # noqa: E402
 import replay_packet  # noqa: E402
 
 
-def inputs(cases, pin):
+def inputs(cases, pin, compiler=None):
     schemas = list(dict.fromkeys(schema for _, schema, _, _ in cases))
     sources = build_runtime.identities()
     tables = []
     for schema in schemas:
-        data, rows = runtime_plan.lower(schema)
-        tables.append(runtime_plan.bind(schema, data, rows, pin, sources))
+        data, rows = runtime_plan.lower(schema, compiler)
+        tables.append(runtime_plan.bind(schema, data, rows, pin, sources, compiler))
     docs = []
     refs = []
     for _, schema, doc, _ in cases:

@@ -11,6 +11,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_runtime  # noqa: E402
 import runtime_plan  # noqa: E402
+import re2_compiler  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = b"""{"type":"object","properties":{"limit":{"type":"number","maximum":9007199254740992},"name":{"type":"string","minLength":1},"items":{"type":"array","items":{"type":"integer"}}},"required":["limit","name","items"]}"""
@@ -44,6 +45,18 @@ COVERAGE_CASES = [
     ),
     (b'{"a":[1,true]}', [("false", "/properties/a/unevaluatedItems", 8)]),
     (b'{"z":0}', [("false", "/unevaluatedProperties", 5)]),
+]
+
+
+REGEX = rb'{"pattern":"(?i)\\bk\\b"}'
+REGEX_CASES = [
+    (b'"K"', []),
+    # Case folding matches the Kelvin sign, but ASCII word boundaries
+    # still classify that scalar as non-word.
+    (rb'"a \u212a!"', [("pattern", "/pattern", 0)]),
+    (rb'"a\u212az"', []),
+    (b'  "sky"', [("pattern", "/pattern", 2)]),
+    (b'"k_"', [("pattern", "/pattern", 0)]),
 ]
 
 
@@ -110,17 +123,25 @@ def main():
     for name in ("compiler", "emitter", "cc", "node", "scratch"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--coverage", action="store_true")
+    re2_compiler.add_arguments(parser)
     args = parser.parse_args()
-    coverage = vars(args).pop("coverage")
-    if not all(p.is_absolute() for p in vars(args).values()):
+    if not all(p.is_absolute() for p in vars(args).values() if isinstance(p, Path)):
         parser.error("all paths must be absolute")
     if not args.scratch.is_dir() or not all(
         p.is_file() for p in (args.compiler, args.emitter, args.cc, args.node)
     ):
         parser.error("scratch must be a directory and tools must be files")
-    schema = COVERAGE if coverage else SCHEMA
-    plan, rows = runtime_plan.lower(schema)
-    source, cases = entry(plan, rows, COVERAGE_CASES if coverage else CASES)
+    compiler = re2_compiler.from_arguments(args)
+    if compiler is not None and args.coverage:
+        parser.error("run --coverage and the RE2 cases separately")
+    if compiler is not None:
+        schema, documents = REGEX, REGEX_CASES
+    elif args.coverage:
+        schema, documents = COVERAGE, COVERAGE_CASES
+    else:
+        schema, documents = SCHEMA, CASES
+    plan, rows = runtime_plan.lower(schema, compiler)
+    source, cases = entry(plan, rows, documents)
     with tempfile.TemporaryDirectory(dir=args.scratch) as directory:
         work = Path(directory)
         original = build_runtime.RUNTIME.read_bytes()
@@ -155,6 +176,7 @@ def main():
         json.dumps(
             dict(
                 schema_sha256=digest(schema),
+                re2_pin=args.re2_pin,
                 plan_sha256=digest(plan),
                 runtime_sha256=digest(original),
                 rows=rows,

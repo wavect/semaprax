@@ -15,15 +15,18 @@ import annotations  # noqa: E402
 import suite  # noqa: E402
 from admission import Refusal  # noqa: E402
 import runtime_plan  # noqa: E402
+import re2_compiler  # noqa: E402
 import runtime_session  # noqa: E402
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    re2_compiler.add_arguments(parser)
     parser.add_argument("--engine", type=Path, required=True)
     parser.add_argument("--engine-pin", required=True)
     parser.add_argument("--scratch", type=Path, required=True)
     args = parser.parse_args()
+    compiler = re2_compiler.from_arguments(args)
     if not args.scratch.is_absolute() or not args.scratch.is_dir():
         parser.error("--scratch must be an existing absolute directory")
     records = {}
@@ -45,7 +48,7 @@ def main():
         work = Path(name)
         try:
             with runtime_session.engine_factory(
-                args.engine, args.engine_pin, work
+                args.engine, args.engine_pin, work, compiler
             ) as prepare:
                 try:
                     prepare(b'{"unknownKeyword":true}', work)
@@ -75,7 +78,7 @@ def main():
             tally["selected"] += count
             row = records[key] = {"expected": expected}
             try:
-                runtime_plan.lower(raw)
+                runtime_plan.lower(raw, compiler)
             except Refusal as error:
                 row["refusal"] = {"code": error.code, "path": error.path}
                 counts["refused"] += count
@@ -86,7 +89,7 @@ def main():
             try:
                 # A fresh channel per group stays below its exchange bound.
                 with runtime_session.engine_factory(
-                    args.engine, args.engine_pin, work
+                    args.engine, args.engine_pin, work, compiler
                 ) as prepare:
                     session = prepare(raw, work)
                     words = []
@@ -124,6 +127,7 @@ def main():
         suite_pins=suite.PINS,
         annotation_pins=annotations.PINS,
         engine_pin=args.engine_pin,
+        re2_pin=args.re2_pin,
         counts=counts,
         keywords=keywords,
         groups=records,

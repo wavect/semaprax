@@ -209,7 +209,10 @@ def _frames(stream, output, prepare, root, sessions, packet, mapping=None):
 
 
 def main():
+    import re2_compiler
+
     parser = argparse.ArgumentParser(allow_abbrev=False)
+    re2_compiler.add_arguments(parser)
     for name in ("compiler", "emitter", "cc", "engine"):
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--engine-pin")
@@ -222,6 +225,8 @@ def main():
         parser.error("--prepared requires --session")
     tools = (args.compiler, args.emitter, args.cc)
     if args.engine is None:
+        if args.re2_compiler is not None or args.re2_pin is not None:
+            parser.error("--re2-compiler and --re2-pin require --engine")
         if not all(tools) or args.engine_pin is not None:
             parser.error(
                 "supply --compiler, --emitter and --cc or --engine and --engine-pin"
@@ -237,7 +242,12 @@ def main():
             if args.engine:
                 from runtime_session import engine_factory
 
-                factory = engine_factory(args.engine, args.engine_pin, root)
+                factory = engine_factory(
+                    args.engine,
+                    args.engine_pin,
+                    root,
+                    re2_compiler.from_arguments(args),
+                )
             else:
                 factory = nullcontext(_specialize(*tools, args.scratch))
             with factory as prepare:

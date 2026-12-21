@@ -96,3 +96,33 @@ the earlier captures above. Its [fourth workload](pattern_probe.py) adds
 and [both backend checks](coverage-build.json). Use the same commands with
 a freshly built engine and its pin. The replay now requires every selected
 decision to execute and match.
+
+## Go pattern profile
+
+Use the [engine and pattern compiler installation steps](../../../../scripts/json_schema/RE2.md)
+with Go 1.26.12. Keep the offline cache settings in that shell. Use the
+pinned AILANG executable, module file, Node executable and existing absolute
+scratch directory as above. Run one command at a time from the repository root.
+
+```sh
+D=benchmarks/cross-language-v1/ailang/schema-paired
+S=scripts/json_schema
+go test -p=1 -count=1 -v "$S/re2/compile.go" "$S/re2/compile_test.go"
+go build -p=1 -trimpath -buildvcs=false -o "$WORK/oracle" "$D/re2_corpus.go"
+set -- --re2-compiler "$RE2_COMPILER" --re2-pin "$RE2_PIN" --scratch "$SCRATCH"
+python3 -I -B "$S/verify_runtime.py" "$@" --compiler "$SPX" \
+  --emitter "$EMITTER" --cc "$CLANG" --node "$NODE"
+set -- "$@" --engine "$ENGINE" --engine-pin "$ENGINE_PIN"
+python3 -I -B "$D/replay_re2.py" "$@" --oracle "$WORK/oracle" \
+  --fixture "$(go env GOROOT)/src/regexp/testdata/re2-search.txt"
+python3 -I -B "$D/replay_runtime.py" "$@"
+python3 -I -B "$D/compare_advanced.py" "$@" --ailang "$AILANG" --module "$MODULE"
+```
+
+The [search replay](replay_re2.py) pins the input file before invoking the
+independently built [oracle](re2_corpus.go). It compares each admitted
+partial match with Go and the fixture. The explicit syntax controls must
+be refused by both Go and the optional compiler. The [paired runner](compare_advanced.py)
+checks prepared and ordinary sessions, ordered diagnostics and packet
+expansion. [The study](../../../../docs/AILANG-THIRTY-FIRST-REVIEW.md)
+links all four captures and explains what was timed.

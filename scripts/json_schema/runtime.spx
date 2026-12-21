@@ -77,8 +77,32 @@ fn pattern_u24(plan: borrow Slice<u8>, at: usize) -> i64
     byte(plan, at) * 65536 + byte(plan, at + 1usize) * 256 + byte(plan, at + 2usize)
 }
 
+@id("schema.runtime.indexed_framed")
+fn indexed_framed(plan: borrow Slice<u8>, key: usize) -> bool
+{
+    let stop = key + usize_from_i64(word(plan, key));
+    let states = word(plan, key + 4usize);
+    let mut at = key + 6usize + usize_from_i64(states) * 2usize;
+    let mut valid = byte(plan, key + 2usize) == 0 && states >= 1 && states <= 4096 && at <= stop && stop <= byte_len(plan);
+    let mut row = 0;
+    while valid && row < states {
+        let offset = word(plan, key + 6usize + usize_from_i64(row) * 2usize);
+        valid = key + usize_from_i64(offset) == at && at + 3usize <= stop;
+        if valid { let count = word(plan, at); valid = count >= 1 && count <= 8192 && byte(plan, at + 2usize) <= 1; at = at + 3usize; valid = valid && usize_from_i64(count) <= (stop - at) / 5usize; let mut n = 0; let mut previous = 0 - 1; while valid && n < count { let upper = pattern_u24(plan, at); valid = upper > previous && upper <= 1114111 && word(plan, at + 3usize) < states; previous = upper; n = n + 1; at = at + 5usize; valid } valid = valid && previous == 1114111; }
+        row = row + 1;
+        valid
+    }
+    valid && at == stop
+}
+
 @id("schema.runtime.pattern_framed")
 fn pattern_framed(plan: borrow Slice<u8>, key: usize) -> bool
+{
+    if key + 6usize > byte_len(plan) { false } else { if byte(plan, key + 3usize) == 2 { indexed_framed(plan, key) } else { compact_framed(plan, key) } }
+}
+
+@id("schema.runtime.compact_framed")
+fn compact_framed(plan: borrow Slice<u8>, key: usize) -> bool
 {
     let size = byte_len(plan);
     let mut valid = key <= size && size - key >= 6usize;
@@ -99,13 +123,36 @@ fn pattern_row(plan: borrow Slice<u8>, key: usize, state: i64) -> usize
     at
 }
 
+@id("schema.runtime.indexed_row")
+fn indexed_row(plan: borrow Slice<u8>, key: usize, state: i64) -> usize
+{
+    key + usize_from_i64(word(plan, key + 6usize + 2usize * usize_from_i64(state)))
+}
+
+@id("schema.runtime.pattern_step")
+fn pattern_step(plan: borrow Slice<u8>, row: usize, symbol: i64, wide: bool) -> i64
+{
+    let stride = if wide { 5usize } else { 4usize };
+    let mut low = 0;
+    let mut high = word(plan, row) - 1;
+    while low < high {
+        let mid = (low + high) / 2;
+        let upper = pattern_u24(plan, row + 3usize + usize_from_i64(mid) * stride);
+        if upper < symbol { low = mid + 1; } else { high = mid; }
+        low < high
+    }
+    let dest = row + 6usize + usize_from_i64(low) * stride;
+    if wide { word(plan, dest) } else { byte(plan, dest) }
+}
+
 @id("schema.runtime.pattern_matches")
 fn pattern_matches(plan: borrow Slice<u8>, key: usize, input: borrow Slice<u8>, member: usize) -> bool
 {
     let letters = byte(plan, key + 3usize) == 1;
     let states = byte(plan, key + 2usize);
-    let bounds_at = pattern_row(plan, key, states);
-    let bounds = word(plan, key + 4usize);
+    let wide = byte(plan, key + 3usize) == 2;
+    let bounds_at = if letters { pattern_row(plan, key, states) } else { 0usize };
+    let bounds = if letters { word(plan, key + 4usize) } else { 0 };
     let stop = value_end(input, member, 32usize) - 1usize;
     let mut cursor = member + 1usize;
     let mut state = 0;
@@ -122,20 +169,13 @@ fn pattern_matches(plan: borrow Slice<u8>, key: usize, input: borrow Slice<u8>, 
             low < high
         }
         let symbol = if letters && low % 2 == 1 { scalar + 1114112 } else { scalar };
-        let row = pattern_row(plan, key, state);
-        let count = word(plan, row);
-        let mut n = 0;
-        let mut at = row + 3usize;
-        while n + 1 < count && symbol > pattern_u24(plan, at) {
-            at = at + 4usize;
-            n = n + 1;
-            n + 1 < count
-        }
-        state = byte(plan, at + 3usize);
+        let row = if wide { indexed_row(plan, key, state) } else { pattern_row(plan, key, state) };
+        state = pattern_step(plan, row, symbol, wide);
         cursor = if escaped { token_end(input, cursor) } else { pattern_sequence_end(input, cursor) };
         cursor < stop
     }
-    byte(plan, pattern_row(plan, key, state) + 2usize) == 1
+    let final_row = if wide { indexed_row(plan, key, state) } else { pattern_row(plan, key, state) };
+    byte(plan, final_row + 2usize) == 1
 }
 
 @id("schema.runtime.coverage")

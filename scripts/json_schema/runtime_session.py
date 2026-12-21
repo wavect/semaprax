@@ -44,7 +44,7 @@ class Session:
 
 
 @contextmanager
-def engine_factory(engine, pin, root):
+def engine_factory(engine, pin, root, compiler=None):
     from runtime_channel import Channel
 
     expect(
@@ -61,6 +61,8 @@ def engine_factory(engine, pin, root):
     sources = identities()
 
     def check():
+        if compiler is not None:
+            compiler.check()
         expect(_tool(engine) == key, "tool-drift")
         expect(identities() == sources, "dependency-drift")
 
@@ -74,8 +76,8 @@ def engine_factory(engine, pin, root):
     with Channel(engine, root) as channel:
 
         def prepare(schema, work):
-            plan, rows = runtime_plan.lower(schema)
-            report = runtime_plan.bind(schema, plan, rows, pin, sources)
+            plan, rows = runtime_plan.lower(schema, compiler)
+            report = runtime_plan.bind(schema, plan, rows, pin, sources, compiler)
             session = Session(report, plan, report["binding"], channel, check)
             expect(session.run([b""]) == [[1, 0]], "native-control")
             return session

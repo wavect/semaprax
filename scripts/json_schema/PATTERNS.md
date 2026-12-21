@@ -1,5 +1,9 @@
 # String patterns in extended validators
 
+This page describes the default pattern language. The installed engine
+also offers [an explicit Go syntax profile](RE2.md) with different escape,
+dot and case-folding semantics.
+
 Use `--extended` with the [schema generator](README.md) to check a decoded
 string or a property name. For example, this schema accepts `"AB-12"` and
 `"AB-\u0031\u0032"`. It rejects `"xAB-12"` and `"AB-٢٣"`.

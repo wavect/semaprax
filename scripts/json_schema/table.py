@@ -33,6 +33,7 @@ WIRES = {
     "semaprax.schema.v4": "spx.schema.4",
     "semaprax.schema.v5": "spx.schema.5",
     "semaprax.schema.v6": "spx.schema.6",
+    "semaprax.schema.v7": "spx.schema.7",
 }
 
 
@@ -61,6 +62,7 @@ def pack(report):
                     "semaprax.schema.v4",
                     "semaprax.schema.v5",
                     "semaprax.schema.v6",
+                    "semaprax.schema.v7",
                 )
                 else []
             ),
@@ -82,14 +84,17 @@ def unpack(raw, binding):
             "spx.schema.4",
             "spx.schema.5",
             "spx.schema.6",
+            "spx.schema.7",
         )
         expect(len(table) == (7 if structural else 6), "table")
         _, claimed, schema, source, integer, *extras, entries = table
         if structural:
             support = extras[0]
             helpers = {"decimal_value.spx", "equality.spx"}
-            if table[0] == "spx.schema.6":
+            if table[0] in ("spx.schema.6", "spx.schema.7"):
                 helpers.update(("engine", "runtime.spx", "native_driver.c"))
+            if table[0] == "spx.schema.7":
+                helpers.add("re2-compiler")
             expect(
                 type(support) is dict and set(support) == helpers,
                 "support",

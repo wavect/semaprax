@@ -68,6 +68,11 @@ The runtime checks machine framing and replays successful branches to find
 evaluated locations. [Offline expansion](../scripts/json_schema/replay_packet.py)
 reconstructs the same plan and binding from retained input and trusted
 source files. It grants no execution authority and cannot certify a verdict.
+The [optional v7 host](../scripts/json_schema/RE2.md) authenticates a
+separate operator-selected Go pattern compiler. Only a pattern goes to
+that tool. Both the host and the pure runtime validate its indexed tables.
+The runtime matches the document. The compiler digest participates in v7
+bindings and the tool is required for offline v7 table reconstruction.
 
 [Graph review](../scripts/graph_review/README.md) consumes a freshly compiled
 single-module graph outside the compiler. Supplied review packets are opaque

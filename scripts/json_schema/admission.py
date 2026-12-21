@@ -164,7 +164,9 @@ class Schema:
         structural=False,
         annotations=False,
         diagnostics=False,
+        pattern_compiler=None,
     ):
+        self.pattern_compiler = pattern_compiler
         self.diagnostics = diagnostics
         self.annotations = annotations = annotations or diagnostics
         self.structural = structural = structural or annotations
@@ -256,7 +258,12 @@ class Schema:
         expect(type(text) is str, "pattern-type", path)
         if text not in self.patterns:
             expect(len(self.patterns) < 32, "pattern-count", path)
-            self.patterns[text] = compile_pattern(text, path)
+            compiler = (
+                compile_pattern
+                if self.pattern_compiler is None
+                else self.pattern_compiler
+            )
+            self.patterns[text] = compiler(text, path)
 
     def visit(self, node, path, depth):
         expect(depth <= self.max_depth, "depth", path)

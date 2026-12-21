@@ -50,7 +50,8 @@ def checked_report(report, binding):
     try:
         expect(
             type(report) is dict
-            and report.get("protocol") in ("semaprax.schema.v5", "semaprax.schema.v6"),
+            and report.get("protocol")
+            in ("semaprax.schema.v5", "semaprax.schema.v6", "semaprax.schema.v7"),
             "protocol",
         )
         expect(unpack(pack(report), binding) == report, "table")

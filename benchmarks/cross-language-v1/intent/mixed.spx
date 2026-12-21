@@ -1,0 +1,16 @@
+module mixed;
+
+@id("mixed.edge")
+fn edge(x: i64, flag: bool) -> i64
+    requires x >= 0
+    requires x <= 100
+    ensures result == x
+{
+    if x == 100 && flag { x + 1 } else { x }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}

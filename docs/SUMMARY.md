@@ -70,6 +70,7 @@ Audience: all documentation readers.
 - [Thera on repeated diagnostic pulls and resident projects](THERA-WORKSPACE-REVIEW.md)
 - [Thera on closed callers and small project edits](THERA-DISCOVERY-REVIEW.md)
 - [Thera on project scale and checked rename](THERA-SCALE-REVIEW.md)
+- [Intent on generated tests, boundary inputs and portable suites](INTENT-INTERACTIONS-REVIEW.md)
 - [Intent on test selection, failure sites and observed coverage](INTENT-TESTS-REVIEW.md)
 - [Intent on weak contracts, integer precision and package review](INTENT-TARGETS-REVIEW.md)
 - [Intent on contract coverage, repair and evidence](INTENT-REVIEW.md)

@@ -14,6 +14,7 @@ pub(crate) enum ExecutionInput {
 pub(crate) struct ExecutionOptions {
     pub(crate) input: ExecutionInput,
     pub(crate) json: bool,
+    pub(crate) summary: bool,
     pub(crate) max_steps: Option<usize>,
     pub(crate) max_bytes: Option<usize>,
     pub(crate) native: bool,
@@ -154,6 +155,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut positional = None::<PathBuf>;
     let mut manifest = None::<PathBuf>;
     let mut json = false;
+    let mut summary = false;
     let mut max_steps = None;
     let mut max_bytes = None;
     let mut native = false;
@@ -216,6 +218,10 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             "--max-bytes" => {
                 eprintln!("{command} option `--max-bytes` may not be repeated");
                 return Err(2);
+            }
+            "--summary" if command == "test" && !summary => {
+                summary = true;
+                index += 1;
             }
             "--brief" if command == "test" && !brief => {
                 brief = true;
@@ -440,9 +446,24 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         }
         None
     };
+    if summary
+        && (json
+            || lines
+            || brief
+            || list
+            || native_test.is_some()
+            || (revision.is_some() && cases.is_empty()))
+    {
+        eprintln!("test --summary requires interpreter execution and cannot combine with list, json, brief or lines");
+        return Err(2);
+    }
     let test_selection = if list || !cases.is_empty() || revision.is_some() || brief || lines {
-        if json == lines || (lines && brief) || list != cases.is_empty() || native_test.is_some() {
-            eprintln!("test selection requires --json [--brief] or --lines and either --list or one or more --case selectors, without a native target");
+        if (!summary && json == lines)
+            || (lines && brief)
+            || list != cases.is_empty()
+            || native_test.is_some()
+        {
+            eprintln!("test selection requires --list or --case with --json or --lines, or --case with --summary, without a native target");
             return Err(2);
         }
         Some(TestSelection {
@@ -458,6 +479,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         test_selection,
         input,
         json,
+        summary,
         max_steps,
         max_bytes,
         native,
@@ -533,6 +555,7 @@ mod tests {
             ExecutionOptions {
                 input: ExecutionInput::Source(PathBuf::from("legacy.spx")),
                 json: false,
+                summary: false,
                 max_steps: None,
                 max_bytes: None,
                 native: false,
@@ -548,6 +571,7 @@ mod tests {
             ExecutionOptions {
                 input: ExecutionInput::Project(PathBuf::from(DEFAULT_MANIFEST)),
                 json: false,
+                summary: false,
                 max_steps: None,
                 max_bytes: None,
                 native: false,
@@ -574,6 +598,7 @@ mod tests {
                     "fixtures/semaprax.toml",
                 ))),
                 json: true,
+                summary: false,
                 max_steps: Some(4096),
                 max_bytes: Some(65536),
                 native: false,
@@ -597,6 +622,7 @@ mod tests {
             ExecutionOptions {
                 input: ExecutionInput::Source(PathBuf::from("legacy.spx")),
                 json: true,
+                summary: false,
                 max_steps: Some(4096),
                 max_bytes: Some(65536),
                 native: false,
@@ -640,6 +666,7 @@ mod tests {
                     "fixtures/semaprax.toml",
                 ))),
                 json: false,
+                summary: false,
                 max_steps: Some(1),
                 native: false,
                 fused_account: None,

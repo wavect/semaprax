@@ -6,6 +6,7 @@ Audience: developers and agents selecting interpreter tests from a checked proje
 
 Use `--list` to discover cases without running them. Use `--case` once for
 each exact stable ID you want to run. Choose `--json` or `--lines`.
+Use `--summary` for counts after execution.
 The ordinary [whole-suite command](PROJECT-TEST-CASES-V1.md) still runs
 the test module's `main` and all named cases.
 
@@ -135,3 +136,14 @@ truncation.
 interpreter and profile diagnostics remain in force. See the
 [focused command tests](../tests/project/developer_loop/selection.rs)
 for exact response and refusal examples.
+
+## Summary counts
+
+Use `semaprax test --summary` for one suite line including the main root,
+named roots and skipped test-shaped helpers. A project with only a passing
+main prints `suite 1 passed 0 failed 0 skipped`. Use `--case <stable-id>
+--summary` for counts of selected roots only. A nonzero return, contract
+failure or exhausted fuel counts as a failure and exits 1. Selected
+summaries accept `--if-revision` and omit unrelated skipped helpers.
+The full report remains available through JSON. Summary cannot be combined
+with `--list`, `--json`, `--lines`, `--brief` or a native target.

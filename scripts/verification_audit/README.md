@@ -1,5 +1,11 @@
 # Standalone verification audit
 
+Use [boundary pairs](PAIRS.md) to exercise a parameterized provider.
+Use [portable suites](PORTABLE.md) to run named scalar tests across
+the interpreter, native executable and Core Wasm. For an attribution
+question, [suite coverage](SUITE.md) identifies which clean roots
+support each observed clause.
+
 This opt-in script combines three separate, source-bound observations: the
 compiler's `check --json` result and diagnostics, a checked-graph contract
 inventory, and optional concrete interpreter executions of explicit assertion

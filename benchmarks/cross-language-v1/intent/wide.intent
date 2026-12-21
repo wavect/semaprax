@@ -1,0 +1,12 @@
+module wide version "1.0.0";
+
+public function edge(x: Int, y: Int) returns Int
+    requires x >= 0
+    requires x <= 100
+    requires y >= 0
+    requires y <= 100
+    ensures result == x
+{
+    if x == 100 and y == 100 { return x + 1; }
+    return x;
+}

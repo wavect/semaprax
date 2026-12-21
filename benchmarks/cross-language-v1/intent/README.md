@@ -1,5 +1,8 @@
 # Reproduce the Intent contract comparison
 
+The [fourth study](INTERACTIONS.md) runs generated tests, counts project
+results and exercises the same named cases on three local targets.
+
 The [third study](RERUNS.md) compares test discovery and execution,
 pinpoints a nested failure and checks which contracts depend on one test.
 

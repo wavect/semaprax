@@ -1,3 +1,10 @@
+## Generated test comparisons and portable suites (2026-12-21)
+
+- Get [whole or selected test counts](docs/PROJECT-TEST-SELECTION-V1.md#summary-counts) with `test --summary`.
+- [Run named scalar tests on three backends](scripts/verification_audit/PORTABLE.md) with individual verdicts and byte replay.
+- [Exercise pairs of boundary inputs](scripts/verification_audit/PAIRS.md) including optional medians and mixed Boolean and integer parameters.
+- [Compare the live results with Intent](docs/INTENT-INTERACTIONS-REVIEW.md).
+
 ## Exact test reruns and contract evidence (2026-12-21)
 
 - [Discover named tests and select exact cases](docs/PROJECT-TEST-SELECTION-V1.md) at a known project revision. Use `--lines` for one ID or outcome per line.

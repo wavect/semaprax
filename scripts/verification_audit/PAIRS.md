@@ -1,0 +1,74 @@
+# Which combinations of boundary values actually returned?
+
+Use the compiler's [guided domains](../../docs/PROPERTY-GUIDED-V1.md)
+to choose arguments, then run each chosen call through
+[the interpreter](../../docs/INTERPRETER-V1.md#locate-a-failed-contract).
+This local audit accepts a checked standalone module and a persistent,
+pure scalar function with a postcondition and one to eight by-value
+`i64` or `bool` parameters. Supply trusted absolute paths to the compiler,
+source and existing scratch directory.
+
+## Example
+
+The [wide example](../../benchmarks/cross-language-v1/intent/wide.spx)
+violates its contract only at the upper corner. From the repository root,
+run these commands separately. Both return exit 1 because the defect is
+reproducible. The second verifies the first response before printing a
+compact verdict.
+
+```sh
+tool=scripts/verification_audit/pairs.py
+set -- --compiler "$SPX" --scratch "$SCRATCH" --function wide.edge \
+  --source "$PWD/benchmarks/cross-language-v1/intent/wide.spx"
+python3 -B -I "$tool" "$@" --strict > "$SCRATCH/pairs.json"
+python3 -B -I "$tool" "$@" --strict --brief --verify "$SCRATCH/pairs.json"
+```
+
+## How to read the report
+
+For each parameter take the least and greatest allowed values and their
+adjacent allowed neighbors. Skip excluded values when counting ranks.
+Deduplicate short axes. `--midpoints` adds the lower median of the
+admitted ranks. An empty axis yields no interactions and cannot pass.
+
+Each value in isolation and each pair of values on distinct axes is a
+coverage obligation. For two inputs ranging from 0 through 100 the four
+values per axis produce 8 singles and 16 pairs. Adding the median yields
+10 singles and 25 pairs. Obligations in the full JSON use zero-based axis
+indices alternating with integer values. Boolean false and true are
+encoded as 0 and 1 there. Call arguments use typed scalar strings.
+
+Seed each row with an uncovered interaction, prioritizing the number
+of new individual values and then pairs over singles. Prefer extremes,
+then the median when enabled, and break ties deterministically.
+Fill the other axes in order by prioritizing unused values and then
+new interactions with the assigned values. This schedules opposite
+corners first when every axis has at least two values.
+Continue until all interactions are scheduled or the case budget runs
+out. This deterministic heuristic does not compute a minimum cover.
+It represents at most 740 obligations for eight five-value axes.
+
+`--max-cases` accepts 1 through 256 and defaults to 16. The same number
+bounds each of two separate operations, the initial guided search and the
+planned interpreter calls. Guided results include their own probe counts.
+The full report preserves that search and each concrete failure-site
+receipt. `planned` counts interactions scheduled and `covered` counts
+only those exercised by calls that returned. `uncovered` includes pairs
+ruled out by correlated preconditions as well as missing or failed
+observations. Such a pair may be infeasible. A failed precondition at
+the selected function, a postcondition violation and a runtime failure
+are counted separately. A failure from a nested precondition is a runtime
+failure.
+
+The verdict gives priority to a counterexample and then a runtime failure
+from either operation. Otherwise it requires nonempty coverage of every
+obligation and no rejected call. Strict mode exits 1 for any other
+verdict. Without it an emitted report exits 0. Request or evidence refusal
+exits 2. A covered boundary set can miss interior defects and interactions
+among three or more inputs.
+
+The driver rechecks the supplied files and private snapshot, binds the
+tools and source, and limits the full record to 4 MiB. `--brief` retains
+its digest. `--verify` needs an absolute path to the exact full record
+including LF and runs the same user-specified invocation again. Neither
+mode grants permission to run arbitrary commands from evidence.

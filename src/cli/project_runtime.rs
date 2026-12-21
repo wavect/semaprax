@@ -23,8 +23,13 @@ pub(crate) fn execute_held(
                 selection.revision.as_deref(),
                 &execution_options,
             )?;
-            if selection.brief || selection.lines {
-                output = project_selection(&output, execution_options.max_bytes, selection.lines)?;
+            if selection.brief || selection.lines || options.summary {
+                output = project_selection(
+                    &output,
+                    execution_options.max_bytes,
+                    selection.lines,
+                    options.summary,
+                )?;
             }
             Ok((output, passed))
         })
@@ -120,14 +125,19 @@ pub(crate) fn execute_held(
             }
             Err(1)
         }
-        ("test", _) => report_test(&execution, options.json),
+        ("test", _) => report_test(&execution, options.json, options.summary),
         _ => unreachable!("validated project execution command"),
     }
 }
 
 /// Project an already bounded, freshly evaluated selection while its inputs
 /// remain held. Never use a caller-supplied result as an execution decision.
-fn project_selection(full: &str, max_bytes: usize, lines: bool) -> Result<String, Vec<Diagnostic>> {
+fn project_selection(
+    full: &str,
+    max_bytes: usize,
+    lines: bool,
+    summary: bool,
+) -> Result<String, Vec<Diagnostic>> {
     use serde_json::{json, Value};
     let invalid = || {
         vec![Diagnostic::io(
@@ -157,6 +167,13 @@ fn project_selection(full: &str, max_bytes: usize, lines: bool) -> Result<String
             }
             failures.push(item);
         }
+    }
+    if summary {
+        return Ok(format!(
+            "selected {} passed {} failed",
+            cases.len() - failures.len(),
+            failures.len()
+        ));
     }
     if lines {
         let mut output = String::new();
@@ -224,13 +241,13 @@ fn project_selection(full: &str, max_bytes: usize, lines: bool) -> Result<String
 /// The human test report. `main` and every named case must return zero; each
 /// failing closure is listed by stable identity with its outcome, and a
 /// contract failure adds the violated clause and the call's arguments.
-fn report_test(execution: &project::ProjectExecution, json: bool) -> Result<(), u8> {
+fn report_test(execution: &project::ProjectExecution, json: bool, summary: bool) -> Result<(), u8> {
     let main_failed = !matches!(
         execution.outcome(),
         project::ProjectExecutionOutcome::Returned(0)
     );
     let cases = execution.cases();
-    if !json {
+    if !json && !summary {
         for skipped in execution.skipped_cases() {
             eprintln!(
                 "note: `{}` is not a test case: {}; a case is `fn test_<name>() -> i64` with an `@id` and no parameters",
@@ -239,6 +256,15 @@ fn report_test(execution: &project::ProjectExecution, json: bool) -> Result<(), 
         }
     }
     let failed_cases = cases.iter().filter(|case| !case.passed()).count();
+    if summary {
+        let failed = failed_cases + usize::from(main_failed);
+        let passed = cases.len() + 1 - failed;
+        println!(
+            "suite {passed} passed {failed} failed {} skipped",
+            execution.skipped_cases().len()
+        );
+        return if failed == 0 { Ok(()) } else { Err(1) };
+    }
     if !main_failed && failed_cases == 0 {
         if !json {
             if cases.is_empty() {

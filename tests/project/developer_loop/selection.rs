@@ -170,6 +170,9 @@ fn no_cases_is_an_empty_inventory_and_overflow_never_returns_a_truncated_list() 
     fs::write(&path, source).unwrap();
     let large = request(&f, &["--list"], 0);
     assert_eq!(large["available"], 50);
+    let limit = cli(&f.root, &["test", "--summary", "--max-bytes", "2048"]);
+    assert_eq!(limit.status.code(), Some(1));
+    assert!(limit.stdout.is_empty() && stderr(&limit).contains("SPX-F104"));
     let limit = cli(
         &f.root,
         &["test", "--lines", "--list", "--max-bytes", "2048"],
@@ -323,4 +326,84 @@ fn lines_are_exact_and_preserve_limits_and_failure_status() {
         assert_eq!(out.status.code(), Some(2), "{out:?}");
         assert!(out.stdout.is_empty());
     }
+}
+
+#[test]
+fn summaries_count_selected_and_whole_suite_failures() {
+    let f = named("test-summary");
+    let selected = cli(&f.root, &["test", "--summary", "--case", ADD]);
+    assert_eq!(selected.status.code(), Some(0));
+    assert_eq!(stdout(&selected), "selected 1 passed 0 failed\n");
+    let failed = cli(&f.root, &["test", "--summary", "--case", SUB]);
+    assert_eq!(failed.status.code(), Some(1));
+    assert_eq!(stdout(&failed), "selected 0 passed 1 failed\n");
+    let whole = cli(&f.root, &["test", "--summary"]);
+    assert_eq!(whole.status.code(), Some(1));
+    assert_eq!(stdout(&whole), "suite 1 passed 4 failed 1 skipped\n");
+    assert!(whole.stderr.is_empty());
+    let json = cli(&f.root, &["test", "--json"]);
+    let full: Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(json.status.code(), whole.status.code());
+    assert_eq!(full["cases"].as_array().unwrap().len(), 4);
+    let revision = full["project_revision"].as_str().unwrap();
+    let mixed = cli(
+        &f.root,
+        &[
+            "test",
+            "--case",
+            SUB,
+            "--case",
+            ADD,
+            "--summary",
+            "--if-revision",
+            revision,
+        ],
+    );
+    assert_eq!(mixed.status.code(), Some(1));
+    assert_eq!(stdout(&mixed), "selected 1 passed 1 failed\n");
+    let low = cli(
+        &f.root,
+        &["test", "--summary", "--max-steps", "1", "--case", ADD],
+    );
+    assert_eq!(low.status.code(), Some(1));
+    assert_eq!(stdout(&low), "selected 0 passed 1 failed\n");
+    let stale = format!("sha256:{}", "0".repeat(64));
+    let refused = cli(
+        &f.root,
+        &["test", "--summary", "--case", ADD, "--if-revision", &stale],
+    );
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(refused.stdout.is_empty() && stderr(&refused).contains("SPX-F117"));
+    for flags in [
+        vec!["test", "--summary", "--summary"],
+        vec!["run", "--summary"],
+        vec!["test", "--summary", "--case", ADD, "--brief"],
+        vec!["test", "--summary", "--if-revision", revision],
+        vec!["test", "--summary", "--json"],
+        vec!["test", "--summary", "--list"],
+        vec!["test", "--summary", "--lines", "--case", ADD],
+        vec!["test", "--summary", "--target", "native"],
+    ] {
+        let out = cli(&f.root, &flags);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+}
+
+#[test]
+fn summary_counts_main_when_there_are_no_named_cases() {
+    let f = fixture("summary-main");
+    let ok = cli(&f.root, &["test", "--summary", "--target", "interpreter"]);
+    assert_eq!(ok.status.code(), Some(0));
+    assert_eq!(stdout(&ok), "suite 1 passed 0 failed 0 skipped\n");
+    let path = f.root.join("src/tests.spx");
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(
+        &path,
+        replace_exactly_once(&text, "== 42 && subtract", "== 43 && subtract"),
+    )
+    .unwrap();
+    let failed = cli(&f.root, &["test", "--summary"]);
+    assert_eq!(failed.status.code(), Some(1));
+    assert_eq!(stdout(&failed), "suite 0 passed 1 failed 0 skipped\n");
 }

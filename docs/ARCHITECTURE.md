@@ -290,8 +290,8 @@ counts complete, passing observations per root and computes the smallest
 subset preserving those counts up to the requested threshold.
 
 `src/project/execution/selection.rs` derives a [named case inventory](PROJECT-TEST-SELECTION-V1.md)
-from a held project revision. The CLI projects either full or digest-bound
-compact output. Exactly selected roots share the ordinary project evaluator
+from a held project revision. The CLI can emit full evidence, digest-bound summaries,
+case lines or aggregate counts. Exactly selected roots share the ordinary project evaluator
 and per-case fuel. The selector never schedules the suite entry implicitly.
 
 The separate [backend audit](../scripts/verification_audit/BACKENDS.md)
@@ -299,6 +299,11 @@ executes trusted local builds with operator-selected Clang and Node.
 The [backend matrix](../scripts/verification_audit/MATRIX.md) exercises
 the same execution paths with checked calls derived from guided property
 domains. Boundary probes are separate from accepted inputs.
+The [portable suite](../scripts/verification_audit/PORTABLE.md) selects
+named roots in a standalone module, checks a private wrapper per root
+and retains each target observation. The [pair audit](../scripts/verification_audit/PAIRS.md)
+uses guided domains and concrete interpreter receipts. A planned tuple
+earns coverage only when the call returns.
 The
 [interface diff](../scripts/graph_review/API_DIFF.md) and
 [periodic model](../scripts/graph_review/PERIODIC.md) rely on the selected

@@ -284,6 +284,36 @@ class Live(unittest.TestCase):
             ),
         )
 
+    def test_repair_with_weakened_contract_and_replay(self):
+        old = b"""module bounds;
+@id("wide.edge")
+fn edge(x: i64) -> i64
+    requires x >= 0
+    requires x <= 1
+    ensures result == x
+{
+    if x == 1 { 2 } else { x }
+}
+@id("app.main")
+fn main() -> i64 { 0 }
+"""
+        self.old.write_bytes(old)
+        self.new.write_bytes(
+            old.replace(b"result == x", b"result == x || x == 1").replace(
+                b"if x == 1 { 2 } else { x }", b"x"
+            )
+        )
+        args = ("--challenge-results=64", "--strict")
+        full = self.invoke(1, *args, budget=2)
+        report = json.loads(full)
+        self.assertEqual(report["decision"], "weakened")
+        self.assertTrue(report["counts"]["repaired"])
+        self.assertTrue(report["counts"]["same_return"])
+        self.assertTrue(report["challenges"]["counts"]["new_permission"])
+        path = self.work / "repair-receipt"
+        path.write_bytes(full)
+        self.assertEqual(self.invoke(1, *args, "--verify", path, budget=2), full)
+
     def test_common_inputs_with_unchanged_results_and_replay(self):
         exact = b"""module bounds;
 @id("wide.edge")

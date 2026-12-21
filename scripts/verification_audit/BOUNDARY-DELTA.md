@@ -113,8 +113,11 @@ the original body might never have started.
 
 To probe for weakening even when the answers stayed the same, add
 `--challenge-results N` to both generation and replay. The budget of
-1 through 4096 counts **pairs** of substitutions across all calls that
-returned on both sides. Each pair uses one identical input and result
+1 through 4096 counts **pairs** of substitutions across calls that
+returned on both sides and verified repairs. A repair is eligible only after
+the original input and returned value have passed the original obligations.
+The checker generates alternatives around the new return. Unverified repairs
+are excluded. Each pair uses one identical input and result
 against the two checked graphs. Every eligible call gets its first
 alternative before any gets a second, in the original row order.
 

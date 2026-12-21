@@ -1,3 +1,9 @@
+## Checking repairs, agent submissions and Wasm failures (2026-12-21)
+
+- [Revisited four comparison gaps](docs/COMPARISON-FOURTEENTH-FOLLOW-UP.md). Contract comparisons challenge verified repairs and the editor accepts quoted UTF-8 charsets.
+- Added checked four-task submissions and recorded paired Claude trials with exact decoded files and repeated expression rounds.
+- Proved terminal host outcomes for the Wasm selector profile and checked both trap removals on five fresh modules.
+
 ## Checking recursive variants by induction (2026-12-21)
 
 - Added [payload descent and mutual recursion](docs/AILANG-THIRTY-SIXTH-REVIEW.md) to the graph contract checker.

@@ -25,7 +25,10 @@ formatting-only recovery independently. A [four-task extension](../benchmarks/cr
 adds eight answers and compares the raw response, one final LF and compiler
 formatting on independent copies. The [paired replay](../benchmarks/cross-language-v1/ailang/model-bank/suite/paired/README.md)
 adds AILANG evaluator and strict bytecode runs, separately scored SPX
-expression answers and 32 further inputs per task. The official live pilot and
+expression answers and 32 further inputs per task. A separate
+[JSON transport trial](../benchmarks/cross-language-v1/ailang/model-bank/suite/paired/transport/README.md)
+preserves complete files including the final newline and repeats paired
+expression submissions in both language orders. The official live pilot and
 second-host requirements below remain open.
 
 - **A task equivalence contract.** Each task fixes input, output, measured

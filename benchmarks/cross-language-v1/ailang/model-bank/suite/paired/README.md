@@ -1,5 +1,9 @@
 # Paired validation runs
 
+The [JSON transport follow-up](transport/README.md) records a new
+complete-file trial and two expression rounds. It includes a command for
+validating all four tasks together. The original measurements below stand.
+
 Two models answered the same four [public specifications](../README.md).
 The [receipt](results.json) separates the text each model returned from
 the file that the compiler eventually executed. **Batching had the largest

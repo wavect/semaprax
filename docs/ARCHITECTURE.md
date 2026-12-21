@@ -281,6 +281,9 @@ body bytes against the reference lowering of the reified graph.
 [Source.lean](../proofs/wasm-select/Source.lean) additionally binds the
 literal source bytes to that graph for the closed selector grammar. Node
 observes copies with temporary exports of the entry and depth global.
+The [host replay](../proofs/wasm-select/HOST.md) decodes both guard
+blocks and checks the continuation after a host throws or returns.
+Its model excludes re-entry and writes to the depth global by the host.
 The [joint replay](../proofs/darwin-select/JOINT.md) uses the source
 projection and native word decoder together. The theorem shares one graph
 between a linked arm64 function and a complete Wasm module.
@@ -693,6 +696,10 @@ The [paired scorer](../benchmarks/cross-language-v1/ailang/model-bank/suite/pair
 also runs restricted AILANG modules with a pinned external executable.
 It accounts for the declaration supplied by the expression route separately
 from whole-file answers.
+The [validation bundle](../benchmarks/cross-language-v1/ailang/model-bank/suite/paired/transport/README.md)
+retains exact decoded source by default. A separate mode formats candidates
+in private projects. The CLI releases the four files only after every public
+check passes. Hidden and boundary tests remain in the offline scorer.
 
 `benchmarks/cross-language-v1/supported_scope.py` owns the read-only comparison
 support projection. It reuses v3's no-follow source snapshot and fixed correction

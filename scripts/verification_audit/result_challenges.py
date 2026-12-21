@@ -72,12 +72,16 @@ def compare(rows, signature, function, old_nodes, new_nodes, limit):
         raise ValueError("invalid result challenge budget")
     pools = []
     for index, row in enumerate(rows):
-        if row["change"] not in ("same_return", "changed_result"):
+        if row["change"] not in ("same_return", "changed_result", "repaired"):
             continue
-        actuals = [
-            row[label]["evidence"]["outcome"]["value"] for label in ("before", "after")
-        ]
-        values = candidates(signature, row["arguments"], *actuals)
+        after = row["after"]["evidence"]["outcome"]["value"]
+        # A verified repair has one observed value satisfying both contracts.
+        before = (
+            after
+            if row["change"] == "repaired"
+            else row["before"]["evidence"]["outcome"]["value"]
+        )
+        values = candidates(signature, row["arguments"], before, after)
         pools.append([(index, value) for value in values])
     eligible = sum(map(len, pools))
     trials = []
@@ -96,7 +100,8 @@ def compare(rows, signature, function, old_nodes, new_nodes, limit):
                     nodes, function, row["arguments"], value
                 )
                 if (
-                    value == row[side]["evidence"]["outcome"]["value"]
+                    row[side]["kind"] == "returned"
+                    and value == row[side]["evidence"]["outcome"]["value"]
                     and checked["status"] == "rejected"
                 ):
                     raise ValueError("result evaluation disagrees with checked return")

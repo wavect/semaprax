@@ -429,7 +429,10 @@ python3 -I -S -B scripts/editor_lsp/call_context.py --compiler "$SPX" \
   or close and reopen. Relative changes and editor operations remain blocked
   during recovery.
 - Frames require one byte-counted `Content-Length` and CRLF headers.
-  A UTF-8 VS Code JSON-RPC content type is optional. Headers are limited
+  A VS Code JSON-RPC content type is optional. Its optional charset accepts
+  case-insensitive `utf-8` or `utf8` as a token or quoted string. Only
+  spaces and tabs are accepted around its separator and equals sign.
+  Other or repeated parameters are rejected. Headers are limited
   to 4 KiB, bodies to 8 MiB and JSON nesting to 48 levels. Malformed
   transport terminates the connection. Premature exit returns 1, transport
   or compiler failure returns 2, and orderly shutdown returns 0.

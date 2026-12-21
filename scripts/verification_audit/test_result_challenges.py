@@ -38,6 +38,27 @@ SIGNATURE = dict(result="i64", parameters=[["x", "i64"]])
 
 
 class Challenges(unittest.TestCase):
+    def test_only_verified_repairs_are_challenged(self):
+        repaired = dict(
+            change="repaired",
+            arguments=["1"],
+            before=dict(kind="ensures", evidence=dict(site=dict(function="f"))),
+            after=outcome("1"),
+        )
+        unverified = dict(repaired, change="unverified_repair")
+
+        def assess(nodes, fn, args, value):
+            return dict(status="accepted" if nodes or value == "1" else "rejected")
+
+        with patch.object(c.result_predicates, "assess", side_effect=assess):
+            result = c.compare(
+                [repaired, unverified], SIGNATURE, "f", {}, {"new": 1}, 4096
+            )
+        self.assertEqual(result["shared_calls"], 1)
+        self.assertTrue(result["counts"]["new_permission"])
+        self.assertEqual(c.decision("repaired", result), "weakened")
+        self.assertTrue(all(trial["row"] == 0 for trial in result["trials"]))
+
     def test_signed_extrema_holes_and_booleans(self):
         low, high = str(-(1 << 63)), str((1 << 63) - 1)
         self.assertEqual(
@@ -207,4 +228,4 @@ class Options(unittest.TestCase):
                 ),
                 2,
             )
-            self.assertEqual(audit.call_args.args[-3:], (256, True, 4096))
+            self.assertEqual(audit.call_args.args[-4:], (256, True, 4096, 2))

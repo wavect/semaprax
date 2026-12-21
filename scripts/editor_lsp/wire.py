@@ -80,7 +80,7 @@ def read(stream, pending=None):
     if b"content-type" in headers:
         require(
             re.fullmatch(
-                rb"application/vscode-jsonrpc(?:\s*;\s*charset=utf-?8)?",
+                rb'application/vscode-jsonrpc(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(?:utf-?8|"utf-?8"))?',
                 headers[b"content-type"],
                 re.I,
             ),

@@ -100,6 +100,7 @@ Audience: all documentation readers.
 - [Wasm expression execution, cross-file arguments, multiset counts and session replay](COMPARISON-NINTH-FOLLOW-UP.md)
 - [Contract repairs on three backends, private Wasm entry proofs and editor offsets](COMPARISON-TWELFTH-FOLLOW-UP.md)
 - [Wasm guard failures and exact source binding in Lean](COMPARISON-THIRTEENTH-FOLLOW-UP.md)
+- [Repaired contracts, exact agent submissions and terminal Wasm outcomes](COMPARISON-FOURTEENTH-FOLLOW-UP.md)
 - [Three-backend interactions, complete Wasm files, missing arguments and scalar encoding](COMPARISON-ELEVENTH-FOLLOW-UP.md)
 - [Higher-order contract failures, selector proofs, callee completion and byte fields](COMPARISON-TENTH-FOLLOW-UP.md)
 - [Resident grids, guarded division and policy comparisons](COMPARISON-THIRD-FOLLOW-UP.md)

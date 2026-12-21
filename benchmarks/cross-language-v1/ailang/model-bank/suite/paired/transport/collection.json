@@ -1,0 +1,36 @@
+{
+  "access": "existing subscription",
+  "batch_order": [
+    "file-spx",
+    "file-ailang",
+    "expr-spx-1",
+    "expr-ailang-1",
+    "expr-ailang-2",
+    "expr-spx-2"
+  ],
+  "cli": "Claude Code 2.1.353",
+  "date": "2026-12-21",
+  "input_token_components": [
+    "input",
+    "cache_creation",
+    "cache_read"
+  ],
+  "max_turns": 1,
+  "order": [
+    "residue",
+    "interval",
+    "quotient",
+    "compose"
+  ],
+  "output_includes_thinking": true,
+  "repetitions": {
+    "expr": 2,
+    "file": 1
+  },
+  "requested_models": [
+    "haiku",
+    "sonnet"
+  ],
+  "system_prompt": "Complete the supplied programming task. Follow the specified output format exactly.",
+  "tools": []
+}

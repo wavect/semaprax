@@ -1,3 +1,9 @@
+## Ordered map updates and bounded queues (2026-12-21)
+
+- Use the previous insertion position to speed up ordered Map and Set construction across the interpreter, native code and Wasm host. The [comparison](docs/AILANGCORE-COLLECTIONS-REVIEW.md) includes mixed input and the checked capacity limit.
+- [Reuse one bounded deque](examples/bounded-deque/README.md) as a FIFO or stack.
+- [Check signed remainder](proofs/darwin-remainder/README.md) through return in a linked Darwin arm64 function.
+
 ## Exact signed ratios, decimal input and shorter text entries (2026-12-21)
 
 - [Round signed ratios](examples/ratio-rounding-project/README.md) and [parse signed decimal bytes](examples/signed-decimal-project/README.md) with two importable example Projects.

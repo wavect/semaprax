@@ -1,0 +1,98 @@
+module bounded.deque;
+
+// [size, head, slots...] with a zero-based head relative to the slots.
+@id("bounded.deque.new")
+fn new(cap: usize) -> Vec<i64>
+    requires cap <= 8190usize
+    ensures vec_len<i64>(result) == cap + 2usize
+{
+    let mut q = vec_with_capacity<i64>(cap + 2usize);
+    let mut i = 0usize;
+    while i < cap + 2usize {
+        q = vec_push<i64>(q, 0);
+        i = i + 1usize;
+        0
+    }
+    q
+}
+
+@id("bounded.deque.capacity")
+fn capacity(q: borrow Vec<i64>) -> usize
+{
+    vec_len<i64>(q) - 2usize
+}
+
+@id("bounded.deque.size")
+fn size(q: borrow Vec<i64>) -> usize
+{
+    usize_from_i64(vec_get<i64>(q, 0usize))
+}
+
+@id("bounded.deque.head")
+fn head(q: borrow Vec<i64>) -> usize
+{
+    usize_from_i64(vec_get<i64>(q, 1usize))
+}
+
+@id("bounded.deque.empty")
+fn empty(q: borrow Vec<i64>) -> bool
+{
+    size(q) == 0usize
+}
+
+@id("bounded.deque.full")
+fn full(q: borrow Vec<i64>) -> bool
+{
+    size(q) == capacity(q)
+}
+
+@id("bounded.deque.at")
+fn at(q: borrow Vec<i64>, index: usize) -> i64
+    requires index < size(q)
+{
+    vec_get<i64>(q, 2usize + (head(q) + index) % capacity(q))
+}
+
+@id("bounded.deque.front")
+fn front(q: borrow Vec<i64>) -> i64
+    requires !empty(q)
+{
+    at(q, 0usize)
+}
+
+@id("bounded.deque.back")
+fn back(q: borrow Vec<i64>) -> i64
+    requires !empty(q)
+{
+    at(q, size(q) - 1usize)
+}
+
+@id("bounded.deque.push-back")
+fn push_back(q: own Vec<i64>, value: i64) -> Vec<i64>
+{
+    let n = size(q);
+    let cap = capacity(q);
+    if n == cap { q } else { let slot = (head(q) + n) % cap; let stored = vec_set<i64>(q, 2usize + slot, value); vec_set<i64>(stored, 0usize, i64_from_usize(n + 1usize)) }
+}
+
+@id("bounded.deque.push-front")
+fn push_front(q: own Vec<i64>, value: i64) -> Vec<i64>
+{
+    let n = size(q);
+    let cap = capacity(q);
+    if n == cap { q } else { let slot = (head(q) + cap - 1usize) % cap; let stored = vec_set<i64>(q, 2usize + slot, value); let moved = vec_set<i64>(stored, 1usize, i64_from_usize(slot)); vec_set<i64>(moved, 0usize, i64_from_usize(n + 1usize)) }
+}
+
+@id("bounded.deque.pop-front")
+fn pop_front(q: own Vec<i64>) -> Vec<i64>
+{
+    let n = size(q);
+    if n == 0usize { q } else { let next = (head(q) + 1usize) % capacity(q); let moved = vec_set<i64>(q, 1usize, i64_from_usize(next)); vec_set<i64>(moved, 0usize, i64_from_usize(n - 1usize)) }
+}
+
+@id("bounded.deque.pop-back")
+fn pop_back(q: own Vec<i64>) -> Vec<i64>
+{
+    let n = size(q);
+    if n == 0usize { q } else { vec_set<i64>(q, 0usize, i64_from_usize(n - 1usize)) }
+}

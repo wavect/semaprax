@@ -1,5 +1,8 @@
 # Replay AiLangCore and SEMAPRAX
 
+See [Released maps](MAPS.md) and [paired map measurements](MAP-PAIR.md)
+for builder behavior, application source costs and ordered insertion work.
+
 See [Signed arithmetic and literal entries](NUMBERS.md) for released numeric behavior and the follow-up application source comparison.
 
 See [Text and debugging](TEXT.md) for Unicode operations, interpreter traces and the wider scalar host.

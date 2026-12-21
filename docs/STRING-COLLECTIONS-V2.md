@@ -2,9 +2,9 @@
 
 Audience: language users and compiler contributors.
 
-Status: authored; focused execution checks are deferred until the complete OPT
-implementation batch is integrated. This is an additive compiler collection
-profile, not a public generic host ABI.
+Status: partial, with focused local interpreter, native and Node Wasm
+checks. See the [completion matrix](COMPLETION-MATRIX.md) for scope.
+The collection implementation is private to the compiler and its runtime.
 
 ## Types and ownership
 
@@ -81,6 +81,22 @@ numeric order for `i64`, and `false` before `true` for Boolean keys. Replacing
 a value leaves its key position unchanged. Removing a missing key and inserting
 an existing set key are successful no-ops. Capacity counts live distinct keys;
 removal makes that space available again. Capacity is bounded at 65,536.
+
+## Ordered construction
+
+The interpreter, generated native helpers and Wasm JavaScript host
+remember whether the last distinct key was inserted at the start, at
+the end or in the interior. An update checks that end first when known
+and otherwise starts in the middle. It compares actual keys, then uses
+binary search on any remaining interval. An empty map needs no comparison.
+Replacement and removal may leave the hint unchanged. It carries no key,
+owner or index. Lookup and removal always begin with normal binary search.
+
+This applies to both map profiles and typed sets. Sorted builds require
+one key comparison per insertion after the first. Inserting at the front
+still shifts later entries. The representation remains a sorted sequence.
+[Focused measurements](../benchmarks/cross-language-v1/ailangcore/MAP-PAIR.md)
+separate comparison counts from data movement.
 
 ## Failures and settlement
 

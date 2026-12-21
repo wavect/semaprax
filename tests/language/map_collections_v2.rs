@@ -62,6 +62,48 @@ fn strings() -> i64 {
         && map_has<string, string>(values, key) { 101 } else { -1 }
 }
 
+@id("map.growth")
+fn growth() -> i64 {
+    let mut m = map_new<i64, i64>(17usize);
+    let mut key = -8;
+    while key <= 8 {
+        m = map_set<i64, i64>(m, key, key);
+        key = key + 1;
+        0
+    }
+    m = map_add<i64, i64>(m, 8, 92);
+    m = map_remove<i64, i64>(m, 8);
+    m = map_add<i64, i64>(m, 7, 93);
+    m = map_set<i64, i64>(m, -9, 0);
+    m = map_remove<i64, i64>(m, 2);
+    m = map_set<i64, i64>(m, 2, 11);
+    if map_len<i64, i64>(m) == 17usize && map_key_at<i64, i64>(m, 0usize) == -9
+        && map_value_at<i64, i64>(m, 11usize) == 11 && map_value_at<i64, i64>(m, 16usize) == 100
+        && !map_has<i64, i64>(m, 8) { 104 } else { -1 }
+}
+
+@id("map.prefix")
+fn prefix() -> i64 {
+    let mut m = map_new(4usize);
+    m = map_set(m, "", -1);
+    m = map_set(m, "a", 0);
+    m = map_set(m, "a\u{0}", 1);
+    m = map_set(m, "é", 2);
+    m = map_add(m, "é", 7);
+    m = map_remove(m, "a");
+    m = map_set(m, "e\u{301}", 4);
+    if map_get_or(m, "é", -1) == 9 && map_value_at(m, 1usize) == 1
+        && map_value_at(m, 2usize) == 4 && map_len(m) == 4usize { 105 } else { -1 }
+}
+
+@id("map.last-overflow")
+fn last_overflow() -> i64 {
+    let mut m = map_new<i64, i64>(1usize);
+    m = map_set<i64, i64>(m, -7, 9223372036854775807);
+    m = map_add<i64, i64>(m, -7, 1);
+    0
+}
+
 @id("map.order")
 fn order() -> i64 {
     let mut values = map_new<i64, i64>(3usize);
@@ -264,6 +306,9 @@ fn main() -> i64 { strings() }
 const CASES: &[(&str, &str)] = &[
     ("map.strings", "ok|101"),
     ("map.order", "ok|102"),
+    ("map.growth", "ok|104"),
+    ("map.prefix", "ok|105"),
+    ("map.last-overflow", "semaprax.map.v2|4"),
     ("map.sets", "ok|103"),
     ("map.helpers", "ok|3"),
     ("map.loop", "ok|3"),

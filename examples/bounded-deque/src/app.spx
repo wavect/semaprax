@@ -1,0 +1,17 @@
+module bounded.app;
+use function @id("bounded.deque.new") from bounded.deque as new;
+use function @id("bounded.deque.push-back") from bounded.deque as push_back;
+use function @id("bounded.deque.pop-front") from bounded.deque as pop_front;
+use function @id("bounded.deque.front") from bounded.deque as front;
+use function @id("bounded.deque.back") from bounded.deque as back;
+
+@id("bounded.app.main")
+fn main() -> i64
+{
+    let first = push_back(new(2usize), 9);
+    let both = push_back(first, 20);
+    let removed = front(both);
+    let remaining = pop_front(both);
+    let wrapped = push_back(remaining, 22);
+    if removed == 9 { front(wrapped) + back(wrapped) } else { -1 }
+}

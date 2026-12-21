@@ -139,6 +139,12 @@ emits a verified internal Project entry through a private Rust helper and
 executes Core Wasm with a static memory reader. These tools provide local
 evidence without changing compiler admission.
 
+[Signed remainder](../proofs/darwin-remainder/README.md) checks quotient
+formation and multiply-subtract in one linked wrapper. The [collection
+comparison](../benchmarks/cross-language-v1/ailangcore/MAP-PAIR.md) runs
+private instrumented copies of generated JavaScript alongside the original
+host. Only the original compiler chooses the source graph and Wasm bytes.
+
 [Edit preview](../scripts/graph_review/PREVIEW.md) regenerates both proofs
 and graphs before `proof_delta.py` aligns the obligations. Body previews
 also compare the declared relations. [Generated trials](../scripts/graph_review/TRIALS.md)

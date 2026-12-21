@@ -1,0 +1,14 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "bounded-deque"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "bounded.app"
+sources = ["src/app.spx", "src/deque.spx", "src/tests.spx"]
+tests = ["bounded.tests"]
+
+[exports]
+web = []

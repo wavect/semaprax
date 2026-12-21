@@ -5,7 +5,8 @@ use std::path::Path;
 use std::process::Command;
 fn run(source: &str, expectation: &str) {
     let program = parse(source, Path::new("wasm-map-v2.spx")).unwrap();
-    assert!(verify::verify(&program).is_empty());
+    let diagnostics = verify::verify(&program);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
     let fixture = Fixture::new(source);
     let root = fixture.root.join("web");
     wasm::build_web(&program, &root).unwrap();
@@ -60,8 +61,38 @@ fn wasm_set_order_duplicates_and_missing_removal_are_deterministic() {
     );
 }
 #[test]
+fn wasm_ordered_insert_replace_remove_and_refill() {
+    run(
+        r#"module test.ordered;
+@id("map.pair") record Pair { @id("map.pair.middle") middle:string, @id("map.pair.last") last:string, }
+@id("map.fill") fn fill()->Map<string,string> {
+    let mut m=map_new<string,string>(3usize);
+    m=map_set<string,string>(m,"a","first");
+    m=map_set<string,string>(m,"a\u{0}","second");
+    m=map_set<string,string>(m,"é","last");
+    m
+}
+@id("map.update") fn update()->Map<string,string> {
+    let mut m=fill();
+    m=map_set<string,string>(m,"é","changed");
+    m=map_remove<string,string>(m,"a\u{0}");
+    m=map_set<string,string>(m,"e\u{301}","middle");
+    m
+}
+@id("map.main") fn main()->i64 {
+    let m=update();
+    let pair=Pair {middle:map_value_at<string,string>(m,1usize),last:map_value_at<string,string>(m,2usize)};
+    if map_len<string,string>(m)==3usize && string_compare(pair.middle,"middle")==0
+        && string_compare(pair.last,"changed")==0 {17} else {-1}
+}"#,
+        "if(instance.exports.semaprax_main()!==17n)throw Error('ordered map replacement');",
+    );
+}
+
+#[test]
 fn wasm_map_checked_failures_keep_domain_and_release_staged_owners() {
     for (body,domain,code) in [
+        ("let mut m=map_new<i64,i64>(1usize);m=map_set<i64,i64>(m,-7,9223372036854775807);m=map_add<i64,i64>(m,-7,1);0","semaprax.map.v2",4),
         ("let mut m=map_new<i64,bool>(1usize);m=map_set<i64,bool>(m,1,true);m=map_set<i64,bool>(m,2,false);0","semaprax.map.v2",1),
         ("let m=map_new<i64,string>(1usize);let s=map_value_at<i64,string>(m,0usize);string_len(s)","semaprax.map.v2",2),
         ("let m=set_new<bool>(65537usize);0","semaprax.map.v2",3),

@@ -6,6 +6,7 @@ pub(super) struct MapValue {
     pub(super) ty: ResolvedType,
     capacity: usize,
     entries: Vec<(Value, Value)>,
+    next_probe: Probe,
 }
 fn compare(a: &Value, b: &Value) -> Result<std::cmp::Ordering, Flow> {
     Ok(match (a, b) {
@@ -15,19 +16,52 @@ fn compare(a: &Value, b: &Value) -> Result<std::cmp::Ordering, Flow> {
         _ => return Err(Flow::Guard("invalid typed collection key")),
     })
 }
-impl MapValue {
-    fn find(&self, key: &Value) -> Result<Result<usize, usize>, Flow> {
-        let mut lo = 0;
-        let mut hi = self.entries.len();
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            match compare(&self.entries[mid].0, key)? {
-                std::cmp::Ordering::Equal => return Ok(Ok(mid)),
-                std::cmp::Ordering::Less => lo = mid + 1,
-                std::cmp::Ordering::Greater => hi = mid,
+// Only the first comparison is predicted. Even a stale hint after removal
+// selects a valid index in the current slice, never a cached key or answer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Probe {
+    First,
+    Middle,
+    Last,
+}
+
+impl Probe {
+    pub(super) fn after_insert(index: usize, len: usize) -> Self {
+        if index + 1 == len {
+            Self::Last
+        } else if index == 0 {
+            Self::First
+        } else {
+            Self::Middle
+        }
+    }
+
+    pub(super) fn search(
+        mut self,
+        mut high: usize,
+        compare_at: impl Fn(usize) -> Result<std::cmp::Ordering, Flow>,
+    ) -> Result<Result<usize, usize>, Flow> {
+        let mut low = 0;
+        while low < high {
+            let at = match self {
+                Self::First => low,
+                Self::Last => high - 1,
+                Self::Middle => low + (high - low) / 2,
+            };
+            self = Self::Middle;
+            match compare_at(at)? {
+                std::cmp::Ordering::Equal => return Ok(Ok(at)),
+                std::cmp::Ordering::Less => low = at + 1,
+                std::cmp::Ordering::Greater => high = at,
             }
         }
-        Ok(Err(lo))
+        Ok(Err(low))
+    }
+}
+
+impl MapValue {
+    fn find(&self, key: &Value) -> Result<Result<usize, usize>, Flow> {
+        Probe::Middle.search(self.entries.len(), |i| compare(&self.entries[i].0, key))
     }
 }
 fn failure(code: u32) -> Flow {
@@ -97,6 +131,7 @@ impl Evaluator<'_> {
                 ty: result,
                 capacity: *capacity as usize,
                 entries: Vec::new(),
+                next_probe: Probe::Middle,
             })));
         }
         if op.reopens() {
@@ -107,13 +142,15 @@ impl Evaluator<'_> {
             let key = values.next().ok_or(Flow::Guard("missing collection key"))?;
             let mut map =
                 Arc::try_unwrap(map).map_err(|_| Flow::Guard("aliased owned collection"))?;
-            let position = map.find(&key)?;
             if matches!(op, MapOp::Remove | MapOp::SetRemove) {
-                if let Ok(i) = position {
+                if let Ok(i) = map.find(&key)? {
                     map.entries.remove(i);
                 }
                 return Ok(Value::Collection(Arc::new(map)));
             }
+            let position = map
+                .next_probe
+                .search(map.entries.len(), |i| compare(&map.entries[i].0, &key))?;
             let mut value = if op == MapOp::SetInsert {
                 Value::Bool(true)
             } else {
@@ -137,6 +174,7 @@ impl Evaluator<'_> {
                 let key = self.collection_atom_copy(&key)?;
                 let value = self.collection_atom_copy(&value)?;
                 map.entries.insert(i, (key, value));
+                map.next_probe = Probe::after_insert(i, map.entries.len());
             }
             return Ok(Value::Collection(Arc::new(map)));
         }

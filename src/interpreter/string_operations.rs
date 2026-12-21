@@ -314,6 +314,7 @@ impl Evaluator<'_> {
 pub(super) struct StringMapValue {
     capacity: usize,
     entries: Vec<(String, i64)>,
+    next_probe: super::map_collections::Probe,
 }
 
 impl StringMapValue {
@@ -343,6 +344,7 @@ impl Evaluator<'_> {
                 Ok(Value::Map(Arc::new(StringMapValue {
                     capacity: *capacity as usize,
                     entries: Vec::new(),
+                    next_probe: super::map_collections::Probe::Middle,
                 })))
             }
             (
@@ -360,7 +362,9 @@ impl Evaluator<'_> {
                 };
                 let mut map =
                     Arc::try_unwrap(map).map_err(|_| Flow::Guard("aliased owned map carrier"))?;
-                match map.find(key) {
+                match map.next_probe.search(map.entries.len(), |i| {
+                    Ok(map.entries[i].0.as_bytes().cmp(key.as_bytes()))
+                })? {
                     Ok(index) => {
                         let entry = &mut map.entries[index].1;
                         *entry = if op == StringOp::MapSet {
@@ -377,6 +381,8 @@ impl Evaluator<'_> {
                         }
                         let key = self.materialize_utf8_copy(key)?;
                         map.entries.insert(index, (key, value));
+                        map.next_probe =
+                            super::map_collections::Probe::after_insert(index, map.entries.len());
                     }
                 }
                 Ok(Value::Map(Arc::new(map)))

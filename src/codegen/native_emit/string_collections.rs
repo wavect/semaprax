@@ -209,6 +209,7 @@ typedef struct spx_map_v1 {
     uint64_t capacity;
     uint64_t allocated;
     spx_map_entry_v1 *entries;
+    int edge;
 } spx_map_v1;
 static __attribute__((unused)) spx_status_token spx_map_failure_v1(
     struct spx_context *spx_ctx, uint32_t code
@@ -229,12 +230,14 @@ static __attribute__((unused)) int spx_string_order_v1(const char *a, const char
 static __attribute__((unused)) int64_t spx_string_compare_v1(const char *a, const char *b) {
     return (int64_t)spx_string_order_v1(a, b);
 }
-static __attribute__((unused)) bool spx_map_find_v1(
-    const spx_map_v1 *map, const char *key, uint64_t *index_out
+static __attribute__((unused)) bool spx_map_search_v1(
+    const spx_map_v1 *map, const char *key, uint64_t *index_out, bool updating
 ) {
     uint64_t low = UINT64_C(0), high = map->len;
+    int edge = updating ? map->edge : 0;
     while (low < high) {
-        uint64_t middle = low + (high - low) / UINT64_C(2);
+        uint64_t middle = edge < 0 ? low : edge > 0 ? high - 1 : low + (high - low) / 2;
+        edge = 0;
         int order = spx_string_order_v1(map->entries[middle].key, key);
         if (order == 0) {
             if (index_out != NULL) *index_out = middle;
@@ -244,6 +247,11 @@ static __attribute__((unused)) bool spx_map_find_v1(
     }
     if (index_out != NULL) *index_out = low;
     return false;
+}
+static __attribute__((unused)) bool spx_map_find_v1(
+    const spx_map_v1 *map, const char *key, uint64_t *index_out
+) {
+    return spx_map_search_v1(map, key, index_out, false);
 }
 static __attribute__((unused)) spx_status_token spx_map_new_v1(
     struct spx_context *spx_ctx, uint64_t capacity, spx_map_v1 **result_out
@@ -255,6 +263,7 @@ static __attribute__((unused)) spx_status_token spx_map_new_v1(
     map->capacity = capacity;
     map->allocated = UINT64_C(0);
     map->entries = NULL;
+    map->edge = 0;
     *result_out = map;
     return SPX_STATUS_SUCCESS;
 }
@@ -263,7 +272,7 @@ static __attribute__((unused)) spx_status_token spx_map_add_v1(
     bool replace, spx_map_v1 **result_out
 ) {
     uint64_t index = UINT64_C(0);
-    if (spx_map_find_v1(map, key, &index)) {
+    if (spx_map_search_v1(map, key, &index, true)) {
         int64_t current = map->entries[index].value;
         if (!replace && ((value > INT64_C(0) && current > INT64_MAX - value) ||
                 (value < INT64_C(0) && current < INT64_MIN - value)))
@@ -289,6 +298,7 @@ static __attribute__((unused)) spx_status_token spx_map_add_v1(
     if (index < map->len)
         memmove(&map->entries[index + UINT64_C(1)], &map->entries[index],
             (size_t)(map->len - index) * sizeof(spx_map_entry_v1));
+    map->edge = index == map->len ? 1 : index == 0 ? -1 : 0;
     map->entries[index].key = copy;
     map->entries[index].value = value;
     map->len += UINT64_C(1);

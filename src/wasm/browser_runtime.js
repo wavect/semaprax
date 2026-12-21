@@ -325,9 +325,14 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     for (let i = 0; i < n; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
     return a.length < b.length ? -1 : a.length > b.length ? 1 : 0;
   };
-  const collectionFind = (map, key) => {
+  const collectionFind = (map, key, updating) => {
     let low = 0, high = map.entries.length;
-    while (low < high) { const mid = low + Math.floor((high - low) / 2), order = collectionOrder(map.keyTag, map.entries[mid][0], key);
+    // A previous insertion predicts one comparison, never a result.
+    let edge = updating ? map.edge : 0;
+    while (low < high) {
+      const mid = edge < 0 ? low : edge > 0 ? high - 1 : low + Math.floor((high - low) / 2);
+      edge = 0;
+      const order = collectionOrder(map.keyTag, map.entries[mid][0], key);
       if (order === 0) return { index: mid, found: true }; if (order < 0) low = mid + 1; else high = mid;
     }
     return { index: low, found: false };
@@ -354,7 +359,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       if (collections.size >= maxCollections || nextCollection > 0xffffffffn) throw new Error("SEMAPRAX collection arena exhausted");
       if (collectionTag === null) collectionTag = runtimeTagAllocator().take();
       const handle = 0x6000000000000000n | (BigInt(collectionTag) << 32n) | nextCollection++;
-      collections.set(handle, { keyTag, valueTag, legacy, capacity: Number(keyWord), entries: [] }); output.setBigInt64(0, handle, true); return 0;
+      collections.set(handle, { keyTag, valueTag, legacy, capacity: Number(keyWord), entries: [], edge: 0 }); output.setBigInt64(0, handle, true); return 0;
     }
     const map = collections.get(token);
     if (!map || map.keyTag !== keyTag || map.valueTag !== valueTag || map.legacy !== legacy) throw new Error("SEMAPRAX collection token/type invariant");
@@ -363,7 +368,7 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       if (keyWord < 0n || keyWord >= BigInt(map.entries.length)) return failure(2);
       collectionOut(output, op === 8 ? keyTag : valueTag, map.entries[Number(keyWord)][op === 8 ? 0 : 1]); return 0;
     }
-    const key = collectionAtom(keyTag, keyWord), position = collectionFind(map, key);
+    const key = collectionAtom(keyTag, keyWord), position = collectionFind(map, key, op === 2 || op === 3);
     if (op === 6) { output.setBigInt64(0, position.found ? 1n : 0n, true); return 0; }
     if (op === 5) { collectionOut(output, valueTag, position.found ? map.entries[position.index][1] : collectionAtom(valueTag, valueWord)); return 0; }
     if (op === 4) { if (position.found) collectionBytes -= collectionTextSize(map.entries.splice(position.index, 1)[0]); output.setBigInt64(0, token, true); return 0; }
@@ -373,11 +378,19 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       if (position.found) { value += map.entries[position.index][1]; if (value < SPX_MIN || value > SPX_MAX) return failure(4); }
     }
     if (!position.found && map.entries.length === map.capacity) return failure(1);
-    const copiedKey = keyTag === 1 ? new Uint8Array(key) : key, copiedValue = valueTag === 1 ? new Uint8Array(value) : value;
-    const old = position.found ? map.entries[position.index] : null, entry = [position.found ? old[0] : copiedKey, copiedValue];
+    const old = position.found ? map.entries[position.index] : null;
+    const storedKey = old !== null ? old[0] : keyTag === 1 ? new Uint8Array(key) : key;
+    const entry = [storedKey, valueTag === 1 ? new Uint8Array(value) : value];
     const delta = collectionTextSize(entry) - (old === null ? 0 : collectionTextSize(old));
     if (collectionBytes + delta > maxCollectionBytes) throw new Error("SEMAPRAX collection byte arena exhausted");
-    if (position.found) map.entries[position.index] = entry; else map.entries.splice(position.index, 0, entry);
+    if (position.found) map.entries[position.index] = entry;
+    else if (position.index === map.entries.length) {
+      map.entries.push(entry);
+      map.edge = 1;
+    } else {
+      map.entries.splice(position.index, 0, entry);
+      map.edge = position.index === 0 ? -1 : 0;
+    }
     collectionBytes += delta; output.setBigInt64(0, token, true); return 0;
   };
   const byteImports = Object.freeze({

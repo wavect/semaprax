@@ -95,7 +95,56 @@ fn expr(
 fn shape<'a>(t: &'a T, shapes: Option<&'a linked_shapes::Shapes>) -> Option<&'a str> {
     shapes.and_then(|s| s.shape(t)).or_else(|| ty(t))
 }
-fn project(program: &ResolvedProgram, graph: Value, structured: bool) -> Result<Value, String> {
+// A label contract must distinguish i64 from bool even though the flow
+// evaluator treats both as scalar. A nominal ID occupies a separate namespace.
+fn exact(t: &T) -> Value {
+    match t {
+        T::I64 => json!("i64"),
+        T::I32 => json!("i32"),
+        T::U8 => json!("u8"),
+        T::Usize => json!("usize"),
+        T::Bool => json!("bool"),
+        T::Char => json!("char"),
+        T::Nominal {
+            declaration,
+            arguments,
+        } if arguments.is_empty() => json!({"nominal":declaration.as_str()}),
+        T::Function { parameters, result } if ty(t) == Some("function") => {
+            json!({"function":parameters.iter().map(exact).collect::<Vec<_>>(), "return":exact(result)})
+        }
+        _ => Value::Null,
+    }
+}
+
+fn inventory(program: &ResolvedProgram, shapes: &linked_shapes::Shapes) -> Value {
+    use hir::ResolvedTypeDeclarationKind as Kind;
+    let fields = |fs: &[hir::ResolvedFieldDeclaration]| {
+        fs.iter()
+            .map(|f| json!([f.id.as_str(), f.name, exact(&f.ty)]))
+            .collect::<Vec<_>>()
+    };
+    let mut out = serde_json::Map::new();
+    for t in &program.types {
+        if !shapes.types.contains_key(t.id.as_str()) {
+            continue;
+        }
+        let row = match &t.kind {
+            Kind::Record { fields: fs } => json!({"name":t.name,"fields":fields(fs)}),
+            Kind::Variant { cases } => json!({"name":t.name,"cases":cases.iter().map(|c|
+                json!([c.id.as_str(),c.name,fields(&c.fields)])).collect::<Vec<_>>()}),
+            _ => continue,
+        };
+        out.insert(t.id.as_str().into(), row);
+    }
+    Value::Object(out)
+}
+
+fn project(
+    program: &ResolvedProgram,
+    graph: Value,
+    structured: bool,
+    interfaces: bool,
+) -> Result<Value, String> {
     hir::validate(program).map_err(|e| format!("{e:?}"))?;
     let shapes = if structured {
         Some(linked_shapes::Shapes::new(program)?)
@@ -128,10 +177,15 @@ fn project(program: &ResolvedProgram, graph: Value, structured: bool) -> Result<
                 .map(|p| shape(&p.ty, shapes.as_ref()))
                 .collect::<Option<Vec<_>>>()?;
             let params = f.params.iter().map(|p| p.id.as_str()).collect::<Vec<_>>();
-            Some(json!({
+            let mut item = json!({
                 "id": f.id.as_str(), "params": params, "param_types": param_types,
                 "result": result, "body": expr(&f.body, 0, &mut remaining, shapes.as_ref())
-            }))
+            });
+            if interfaces {
+                item["signature"] = json!({"name":f.name, "parameters":f.params.iter().map(|p|
+                    json!([p.name,exact(&p.ty)])).collect::<Vec<_>>(), "return":exact(&f.return_type)});
+            }
+            Some(item)
         })
         .collect();
     if remaining == 0 || functions.len() > 4096 {
@@ -139,7 +193,11 @@ fn project(program: &ResolvedProgram, graph: Value, structured: bool) -> Result<
     }
     Ok(match shapes {
         Some(shapes) => {
-            json!({"schema":"semaprax.linked-hir.v2","project":graph,"types":shapes.types,"functions":functions})
+            let mut result = json!({"schema":"semaprax.linked-hir.v2","project":graph,"types":shapes.types,"functions":functions});
+            if interfaces {
+                result["declarations"] = inventory(program, &shapes);
+            }
+            result
         }
         None => json!({"schema":"semaprax.linked-hir.v1","project":graph,"functions":functions}),
     })
@@ -147,7 +205,8 @@ fn project(program: &ResolvedProgram, graph: Value, structured: bool) -> Result<
 fn run() -> Result<Value, String> {
     let mut args = std::env::args_os().skip(1);
     let first = args.next().ok_or("expected one absolute input path")?;
-    let structured = first == "--structured";
+    let interfaces = first == "--interfaces";
+    let structured = first == "--structured" || interfaces;
     let path = if structured {
         args.next().ok_or("expected one absolute input path")?
     } else {
@@ -161,13 +220,13 @@ fn run() -> Result<Value, String> {
         semaprax::project::with_authenticated_project(path, |snapshot| {
             Ok(serde_json::from_str(snapshot.semantic_graph())
                 .map_err(|_| "invalid project graph".to_string())
-                .and_then(|graph| project(snapshot.entry_program(), graph, structured)))
+                .and_then(|graph| project(snapshot.entry_program(), graph, structured, interfaces)))
         })
         .map_err(|e| format!("{e:?}"))?
     } else {
         let ast = semaprax::compile_file(path).map_err(|e| format!("{e:?}"))?;
         let program = hir::resolve(&ast).map_err(|e| format!("{e:?}"))?;
-        project(&program, Value::Null, structured)
+        project(&program, Value::Null, structured, interfaces)
     }
 }
 fn main() {

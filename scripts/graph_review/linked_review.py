@@ -37,10 +37,11 @@ def pins(adapter):
     )
 
 
-def snapshot(adapter, subject, scratch, structured=False):
+def snapshot(adapter, subject, scratch, structured=False, *, interfaces=False):
+    flags = ["--interfaces"] if interfaces else ["--structured"] if structured else []
     with tempfile.TemporaryFile(dir=scratch) as out:
         res = subprocess.run(
-            [adapter, *(["--structured"] if structured else []), subject],
+            [adapter, *flags, subject],
             stdin=subprocess.DEVNULL,
             stdout=out,
             stderr=subprocess.DEVNULL,
@@ -54,7 +55,10 @@ def snapshot(adapter, subject, scratch, structured=False):
         return data
 
 
-def checked(adapter, source, scratch, *, structured=False):
+def checked(adapter, source, scratch, *, structured=False, interfaces=False):
+    require(
+        not interfaces or structured, "interface inventory requires structured review"
+    )
     require(
         source.is_absolute() and scratch.is_absolute() and scratch.is_dir(),
         "expected absolute subject and scratch",
@@ -69,7 +73,7 @@ def checked(adapter, source, scratch, *, structured=False):
         if not project:
             subject = work / "input.spx"
             subject.write_bytes(raw)
-        data = snapshot(adapter, subject, work, structured)
+        data = snapshot(adapter, subject, work, structured, interfaces=interfaces)
         doc = review.decode(data)
         require(
             doc["schema"]
@@ -79,7 +83,8 @@ def checked(adapter, source, scratch, *, structured=False):
         require(project == (doc["project"] is not None), "wrong subject kind")
         if project:
             require(
-                data == snapshot(adapter, subject, work, structured),
+                data
+                == snapshot(adapter, subject, work, structured, interfaces=interfaces),
                 "linked project drift",
             )
         else:

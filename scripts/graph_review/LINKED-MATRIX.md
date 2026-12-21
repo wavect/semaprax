@@ -1,5 +1,9 @@
 # Linked review matrices
 
+For a wide signature, multiple labels or paired revisions, the
+[label reviewer](LINKED-LABELS.md) checks all sink leaves in one traversal
+without expanding the selector lists into a repeated policy packet.
+
 This opt-in local tool derives one v2 linked question for every leaf of a
 return value or a named function argument. Every question contains every root
 input leaf as a separate source. This inventory does not infer which values

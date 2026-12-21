@@ -60,6 +60,7 @@ Audience: all documentation readers.
 - [AILANG XXII on imported calls, callback choices and compact decisions](AILANG-TWENTY-SECOND-REVIEW.md)
 - [AILANG XXIII on field selection, updates and guarded variants](AILANG-TWENTY-THIRD-REVIEW.md)
 - [AILANG XXIV on nested fields, guards and complete dependency matrices](AILANG-TWENTY-FOURTH-REVIEW.md)
+- [AILANG XXV on imported summaries, label policies and wide signatures](AILANG-TWENTY-FIFTH-REVIEW.md)
 - [AILANG XVII on checked repairs and integer readers](AILANG-SEVENTEENTH-REVIEW.md)
 - [AILANG XVI on call assistance and batched argument queries](AILANG-SIXTEENTH-REVIEW.md)
 - [Vera I on contract changes and wrong-body trials](VERA-REVIEW.md)

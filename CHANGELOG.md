@@ -1,3 +1,8 @@
+## Label policies across module revisions (2026-12-21)
+
+- Bind explicit source classifications and separate data and control permissions to [checked interfaces](scripts/graph_review/LINKED-LABELS.md). Compare changes to code and policy and replay the ordered decisions.
+- [AILANG XXV](docs/AILANG-TWENTY-FIFTH-REVIEW.md) compares nine imported calls and checks all 1,024 pairs of a wide signature in a shared traversal.
+
 ## Nested information-flow review (2026-12-21)
 
 - Follow explicitly identified fields, variant tags and payloads through nested Copy data and scalar matches. Derive a [complete matrix](scripts/graph_review/LINKED-MATRIX.md) for a supported signature and replay the compact counts.

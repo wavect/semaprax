@@ -1,0 +1,37 @@
+module ifc.interfaces.lib;
+
+@id("ifc.interfaces.gate")
+fn gate(value: i64) -> i64
+{
+    value
+}
+
+@id("ifc.interfaces.first")
+fn first(left: i64, right: i64) -> i64
+{
+    left
+}
+
+@id("ifc.interfaces.second")
+fn second(left: i64, right: i64) -> i64
+{
+    right
+}
+
+@id("ifc.interfaces.discard")
+fn discard(left: i64, right: i64) -> i64
+{
+    7
+}
+
+@id("ifc.interfaces.forward")
+fn forward(left: i64, right: i64) -> i64
+{
+    first(left, right)
+}
+
+@id("ifc.interfaces.choose")
+fn choose(left: i64, right: i64) -> i64
+{
+    if left == 0 { right } else { 7 }
+}

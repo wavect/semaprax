@@ -77,6 +77,12 @@ The [matrix driver](../scripts/graph_review/LINKED-MATRIX.md) derives
 ordered selectors from the same live inventory and replays the full batch
 before comparing a compact receipt.
 An optional visit requirement refuses an absent boundary before publication.
+The [label reviewer](../scripts/graph_review/LINKED-LABELS.md) requests
+exact endpoint signatures from the same trusted adapter. `linked_sweep.py`
+shares a traversal across sink leaves. `linked_rules.py` applies supplied
+classifications and permissions and compares changes. `linked_labels.py`
+checks interface compatibility, binds both snapshots and validates replay.
+The policy applies only to these local reviews.
 
 [Paired impact](../scripts/graph_review/IMPACT.md)
 compares both checked call graphs against a caller-supplied root inventory.

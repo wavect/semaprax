@@ -1,5 +1,31 @@
 # Information-flow comparisons
 
+## Imported summaries and wide signatures
+
+[Review XXV](../../../../docs/AILANG-TWENTY-FIFTH-REVIEW.md) uses the current
+[adapter build](../../../../scripts/graph_review/LINKED-REVIEW.md#run-one-question),
+absolute tool paths, private scratch space, the pinned AILANG executable
+below and Python 3.13 with tiktoken 0.12.0. Cache both `o200k_base` and
+`cl100k_base` before offline reproduction. Run one command at a time.
+
+```sh
+D=benchmarks/cross-language-v1/ailang/ifc
+"$PYTHON" -I -B "$D/interfaces.py" --ailang "$AILANG" --scratch "$SCRATCH" > "$SCRATCH/imports.json"
+"$SPX" test "$D/interfaces-project"
+"$PYTHON" -I -B "$D/interfaces_compare.py" --ailang "$AILANG" --adapter "$SPX_LINKED_HIR" --scratch "$SCRATCH" > "$SCRATCH/paired.json"
+"$PYTHON" -I -B "$D/wide.py" --adapter "$SPX_LINKED_HIR" --scratch "$SCRATCH" > "$SCRATCH/wide.json"
+cmp "$D/interfaces-local.json" "$SCRATCH/paired.json"
+cmp "$D/wide-local.json" "$SCRATCH/wide.json"
+```
+
+The first command captures the AILANG input files, exported summaries and
+diagnostics. The paired driver runs the upstream checks again and verifies
+both SEMAPRAX report forms with a fresh project projection. The wide driver
+constructs its source in scratch and compares every witness to an independent
+single-leaf review. The stored captures bind local binaries and driver files.
+If builds differ, compare two fresh runs with identical tools and inspect
+the individual counts and decisions.
+
 ## Nested field checks
 
 [Review XXIV](../../../../docs/AILANG-TWENTY-FOURTH-REVIEW.md) compares

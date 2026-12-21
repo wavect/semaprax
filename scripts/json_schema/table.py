@@ -30,6 +30,7 @@ WIRES = {
     "semaprax.schema.v1": "spx.schema.1",
     "semaprax.schema.v2": "spx.schema.2",
     "semaprax.schema.v3": "spx.schema.3",
+    "semaprax.schema.v4": "spx.schema.4",
 }
 
 
@@ -52,7 +53,7 @@ def pack(report):
             report["integer"],
             *(
                 [report["support"]]
-                if report["protocol"] == "semaprax.schema.v3"
+                if report["protocol"] in ("semaprax.schema.v3", "semaprax.schema.v4")
                 else []
             ),
             entries,
@@ -68,7 +69,7 @@ def unpack(raw, binding):
             type(table) is list and len(table) in (6, 7) and table[0] in WIRES.values(),
             "table",
         )
-        structural = table[0] == "spx.schema.3"
+        structural = table[0] in ("spx.schema.3", "spx.schema.4")
         expect(len(table) == (7 if structural else 6), "table")
         _, claimed, schema, source, integer, *extras, entries = table
         if structural:

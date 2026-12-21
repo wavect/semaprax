@@ -52,8 +52,14 @@ fn main() -> i64
 SUPPORT = ("decimal_value.spx", "equality.spx")
 
 
-def compile_module(raw, compiler, work, *, extended=False, structural=False):
-    generator = Generator(Schema(raw, extended=extended, structural=structural))
+def compile_module(
+    raw, compiler, work, *, extended=False, structural=False, annotations=False
+):
+    profile = Schema(
+        raw, extended=extended, structural=structural, annotations=annotations
+    )
+    structural = profile.structural
+    generator = Generator(profile)
     source = generator.source()
     expect(
         compiler.is_absolute() and compiler.is_file() and work.is_absolute(), "paths"
@@ -121,7 +127,10 @@ fn main() -> i64
             ),
             "dependency-drift",
         )
-        evidence.update(protocol="semaprax.schema.v3", support=support)
+        evidence.update(
+            protocol="semaprax.schema.v4" if annotations else "semaprax.schema.v3",
+            support=support,
+        )
     return generated, dict(**evidence, binding=digest(encode(evidence)))
 
 
@@ -139,6 +148,7 @@ def main():
     profile = parser.add_mutually_exclusive_group()
     profile.add_argument("--extended", action="store_true")
     profile.add_argument("--structural", action="store_true")
+    profile.add_argument("--annotations", action="store_true")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--table", action="store_true")
     mode.add_argument("--source", action="store_true")
@@ -146,7 +156,12 @@ def main():
     args = parser.parse_args()
     try:
         raw = sys.stdin.buffer.read(
-            (EXTENDED_BYTES if args.extended or args.structural else MAX_BYTES) + 1
+            (
+                EXTENDED_BYTES
+                if args.extended or args.structural or args.annotations
+                else MAX_BYTES
+            )
+            + 1
         )
         expect(args.scratch.is_absolute() and args.scratch.is_dir(), "paths")
         with tempfile.TemporaryDirectory(dir=args.scratch) as root:
@@ -156,6 +171,7 @@ def main():
                 Path(root),
                 extended=args.extended,
                 structural=args.structural,
+                annotations=args.annotations,
             )
         if args.explain:
             binding, code = args.explain

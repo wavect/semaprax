@@ -1,5 +1,8 @@
 # Generated validators against the JSON Schema Test Suite
 
+The [annotation replay](ANNOTATIONS.md) extends this study with two
+more files at the same revision and retains separate results for v4.
+
 The [local report](local.json) records interpreter results for 149 instances
 in 46 groups. All 149 agreed with the upstream validity flags. The generator
 refused zero schemas. Every instance ran, including cases with decimal bounds,

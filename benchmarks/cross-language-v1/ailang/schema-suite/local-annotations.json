@@ -1,0 +1,1537 @@
+{
+  "counts": {
+    "annotation_admitted": 205,
+    "executed": 205,
+    "matched": 205,
+    "mismatched": 0,
+    "refused": 0,
+    "selected": 205,
+    "structural_admitted": 50
+  },
+  "files": {
+    "unevaluatedItems.json": "f2c32c81fe7904d84b54d1e20b5aa17acf0dc7719e9052fa39b6644e43449eb2",
+    "unevaluatedProperties.json": "4f327c9f671266d2a3c23e57fb7b1810285ed9d16750287c7c1dd120f17b5eb2"
+  },
+  "groups": {
+    "unevaluatedItems/0": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        true
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/1": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/10": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        4
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/13": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        0,
+        5
+      ],
+      "expected": [
+        true,
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/14": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        true
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/16": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        true
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/18": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        6,
+        0,
+        6
+      ],
+      "expected": [
+        true,
+        false,
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/2": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/20": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        6
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/22": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        6
+      ],
+      "expected": [
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/24": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        6,
+        0,
+        6
+      ],
+      "expected": [
+        true,
+        false,
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/26": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/27": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        4
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/29": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        4
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/3": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0
+      ],
+      "expected": [
+        true
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/32": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        4
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/$defs/baseSchema/$defs/defaultAddons/$dynamicAnchor"
+        }
+      }
+    },
+    "unevaluatedItems/34": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        3
+      ],
+      "expected": [
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/allOf/1/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/36": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        5
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/properties/foo/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/38": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        3,
+        4
+      ],
+      "expected": [
+        true,
+        false,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/39": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        7
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/4": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/40": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        0,
+        0,
+        0,
+        9,
+        9,
+        9,
+        9
+      ],
+      "expected": [
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+        false,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/41": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        4,
+        4,
+        0
+      ],
+      "expected": [
+        true,
+        false,
+        false,
+        true
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/42": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/43": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0
+      ],
+      "expected": [
+        true
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/44": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        4
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/46": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        3
+      ],
+      "expected": [
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/6": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0
+      ],
+      "expected": [
+        true
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedItems/8": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        4
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedProperties/0": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        true
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "coverage",
+          "path": "/unevaluatedProperties"
+        }
+      }
+    },
+    "unevaluatedProperties/1": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        0,
+        5
+      ],
+      "expected": [
+        true,
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "coverage",
+          "path": "/unevaluatedProperties"
+        }
+      }
+    },
+    "unevaluatedProperties/10": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        true
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "coverage",
+          "path": "/allOf/0/unevaluatedProperties"
+        }
+      }
+    },
+    "unevaluatedProperties/11": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        11,
+        0,
+        11
+      ],
+      "expected": [
+        true,
+        false,
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/12": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        9
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/13": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        8
+      ],
+      "expected": [
+        false
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/14": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        10,
+        0,
+        10
+      ],
+      "expected": [
+        true,
+        false,
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "coverage",
+          "path": "/unevaluatedProperties"
+        }
+      }
+    },
+    "unevaluatedProperties/15": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        8,
+        0,
+        8
+      ],
+      "expected": [
+        true,
+        false,
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "coverage",
+          "path": "/unevaluatedProperties"
+        }
+      }
+    },
+    "unevaluatedProperties/16": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        8,
+        8,
+        8
+      ],
+      "expected": [
+        true,
+        false,
+        false,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "coverage",
+          "path": "/unevaluatedProperties"
+        }
+      }
+    },
+    "unevaluatedProperties/17": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        0,
+        6
+      ],
+      "expected": [
+        true,
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "coverage",
+          "path": "/unevaluatedProperties"
+        }
+      }
+    },
+    "unevaluatedProperties/18": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        4
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "coverage",
+          "path": "/unevaluatedProperties"
+        }
+      }
+    },
+    "unevaluatedProperties/19": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        4
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/2": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        4
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/20": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        5
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/21": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        5
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/23": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/$defs/baseSchema/$defs/defaultAddons/$dynamicAnchor"
+        }
+      }
+    },
+    "unevaluatedProperties/25": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        3
+      ],
+      "expected": [
+        false
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/26": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        3
+      ],
+      "expected": [
+        false
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/27": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        true
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "coverage",
+          "path": "/allOf/0/unevaluatedProperties"
+        }
+      }
+    },
+    "unevaluatedProperties/28": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        true
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "coverage",
+          "path": "/allOf/0/unevaluatedProperties"
+        }
+      }
+    },
+    "unevaluatedProperties/29": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        4,
+        4
+      ],
+      "expected": [
+        false,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "coverage",
+          "path": "/unevaluatedProperties"
+        }
+      }
+    },
+    "unevaluatedProperties/3": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        4
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/30": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        4
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "coverage",
+          "path": "/unevaluatedProperties"
+        }
+      }
+    },
+    "unevaluatedProperties/31": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        5,
+        5
+      ],
+      "expected": [
+        false,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "coverage",
+          "path": "/allOf/0/unevaluatedProperties"
+        }
+      }
+    },
+    "unevaluatedProperties/32": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        4
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "coverage",
+          "path": "/allOf/0/unevaluatedProperties"
+        }
+      }
+    },
+    "unevaluatedProperties/33": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        7
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/34": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        5,
+        0,
+        5
+      ],
+      "expected": [
+        false,
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/35": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        4,
+        4,
+        0
+      ],
+      "expected": [
+        false,
+        false,
+        true
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/36": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        0,
+        4,
+        0,
+        4,
+        0,
+        4
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "cycle",
+          "path": ""
+        }
+      }
+    },
+    "unevaluatedProperties/37": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        4,
+        4,
+        4,
+        0,
+        0,
+        0,
+        0,
+        4
+      ],
+      "expected": [
+        false,
+        false,
+        false,
+        true,
+        true,
+        true,
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "coverage",
+          "path": "/unevaluatedProperties"
+        }
+      }
+    },
+    "unevaluatedProperties/38": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        3,
+        0,
+        0,
+        0,
+        0,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        0,
+        0,
+        12,
+        3,
+        3,
+        3,
+        3,
+        0,
+        0,
+        3
+      ],
+      "expected": [
+        false,
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "coverage",
+          "path": "/$defs/one/oneOf/3/unevaluatedProperties"
+        }
+      }
+    },
+    "unevaluatedProperties/39": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/4": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        4
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/40": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0
+      ],
+      "expected": [
+        true
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "coverage",
+          "path": "/unevaluatedProperties"
+        }
+      }
+    },
+    "unevaluatedProperties/41": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "coverage",
+          "path": "/unevaluatedProperties"
+        }
+      }
+    },
+    "unevaluatedProperties/42": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        4
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "conditional",
+          "path": "/if"
+        }
+      }
+    },
+    "unevaluatedProperties/43": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        3,
+        3,
+        0
+      ],
+      "expected": [
+        false,
+        false,
+        true
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "coverage",
+          "path": "/unevaluatedProperties"
+        }
+      }
+    },
+    "unevaluatedProperties/44": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        3
+      ],
+      "expected": [
+        false
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/45": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/46": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/47": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        4
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": false,
+        "refusal": {
+          "code": "keyword",
+          "path": "/unevaluatedItems"
+        }
+      }
+    },
+    "unevaluatedProperties/5": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        true
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/6": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        true
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/7": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        5
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/8": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        5
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "structural": {
+        "admitted": true
+      }
+    },
+    "unevaluatedProperties/9": {
+      "annotations": {
+        "admitted": true
+      },
+      "codes": [
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        true
+      ],
+      "structural": {
+        "admitted": true
+      }
+    }
+  },
+  "profile": "semaprax.schema.v4",
+  "revision": "b529d5fbf5e200f4723c3a7f895ca1e8aeb07572"
+}

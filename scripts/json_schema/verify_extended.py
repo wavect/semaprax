@@ -69,14 +69,23 @@ def measure(base, name):
     return metrics
 
 
-def measure_cases(base, work, raw, cases, *, structural=False, packets=None):
-    mode = {"structural": True} if structural else {"extended": True}
+def measure_cases(
+    base, work, raw, cases, *, structural=False, annotations=False, packets=None
+):
+    profile_name = (
+        "annotations" if annotations else "structural" if structural else "extended"
+    )
+    mode = {profile_name: True}
     profile = g.Schema(raw, **mode)
     generator = g.Generator(profile)
     generator.source()
     source, report = g.compile_module(raw, SPX, work, **mode)
     assert report["protocol"] == (
-        "semaprax.schema.v3" if structural else "semaprax.schema.v2"
+        "semaprax.schema.v4"
+        if annotations
+        else "semaprax.schema.v3"
+        if structural
+        else "semaprax.schema.v2"
     )
     assert report["errors"] == generator.rows
     table = g.pack(report)
@@ -127,7 +136,7 @@ def measure_cases(base, work, raw, cases, *, structural=False, packets=None):
         errors=len(report["errors"]),
     )
     metrics["reuse"] = compare(metrics | dict(setup=metrics["table"]))
-    if structural:
+    if profile.structural:
         assert (
             "json.decimal.within_domain" in rows["schema.generated.validate"]["calls"]
         )

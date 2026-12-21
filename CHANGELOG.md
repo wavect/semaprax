@@ -1,3 +1,8 @@
+## Nested JSON Schema validation (2026-12-21)
+
+- Use the opt-in [annotation profile](scripts/json_schema/ANNOTATIONS.md) to validate uncovered properties and items across alternatives, conditions, dependencies and bundled references. Support bounded root descent through a child property or array item.
+- [AILANG XXVI](docs/AILANG-TWENTY-SIXTH-REVIEW.md) records 205 upstream interpreter decisions, 39 separate three-engine checks and diagnostic transfer costs.
+
 ## Label policies across module revisions (2026-12-21)
 
 - Bind explicit source classifications and separate data and control permissions to [checked interfaces](scripts/graph_review/LINKED-LABELS.md). Compare changes to code and policy and replay the ordered decisions.

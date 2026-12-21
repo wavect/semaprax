@@ -86,10 +86,12 @@ def unpack(total, count, rows):
     return codes
 
 
-def execute(compiler, scratch, raw, values):
+def execute(compiler, scratch, raw, values, *, annotations=False):
     with tempfile.TemporaryDirectory(dir=scratch) as name:
         work = Path(name)
-        source, report = g.compile_module(raw, compiler, work, extended=True)
+        source, report = g.compile_module(
+            raw, compiler, work, extended=True, annotations=annotations
+        )
         app = work / "app"
         (app / "src/app.spx").write_text(entry(values), encoding="utf-8")
         for args in (["fmt", app], ["fmt", app, "--check"], ["run", app]):

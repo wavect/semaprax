@@ -156,8 +156,9 @@ def local_pointer(ref, path):
 
 
 class Schema:
-    def __init__(self, raw, *, extended=False, structural=False):
-        self.structural = structural
+    def __init__(self, raw, *, extended=False, structural=False, annotations=False):
+        self.annotations = annotations
+        self.structural = structural = structural or annotations
         self.extended = extended = extended or structural
         self.max_nodes, self.max_work, self.max_depth = (
             (384, 1024, 24) if extended else (MAX_NODES, MAX_WORK, MAX_DEPTH)
@@ -166,6 +167,7 @@ class Schema:
         self.nodes = {}
         self.edges = {}
         self.refs = {}
+        self.bundled = False
         self.visit(
             decode(
                 raw,
@@ -176,12 +178,42 @@ class Schema:
             "",
             1,
         )
+        if self.bundled:
+            from resources_v4 import resolve
+
+            resolve(self)
+        elif annotations:
+            for path, node in self.nodes.items():
+                if isinstance(node, dict) and "$ref" in node:
+                    target = local_pointer(node["$ref"], pointer(path, "$ref"))
+                    self.refs[path] = target
+                    self.edges[path].append(target)
         for path, target in self.refs.items():
             expect(target in self.nodes, "missing-reference", pointer(path, "$ref"))
+        # A sole reference from a direct property or item can only descend
+        # through strict JSON containers. No other edge can call that site.
+        self.recursive_site = None
+        if annotations and not self.bundled and len(self.refs) == 1:
+            site, target = next(iter(self.refs.items()))
+            if (
+                target == ""
+                and (
+                    site == "/items"
+                    or (site.startswith("/properties/") and site.count("/") == 2)
+                )
+                and self.nodes[site] == {"$ref": "#"}
+            ):
+                self.edges[site].remove(target)
+                self.recursive_site = site
         # Check even unreachable definitions. Memoization bounds analysis of DAGs.
         self.costs = {}
         for path in self.nodes:
             self.cost(path, set())
+        if annotations:
+            if self.recursive_site:
+                # At most 32 containers and one terminal value per descent.
+                expect(33 * self.costs[""][0] <= self.max_work, "expansion", "")
+            return
         from evaluated import check_reference_coverage
 
         for path, node in self.nodes.items():
@@ -200,6 +232,11 @@ class Schema:
             depth = max(depth, d + 1)
             expect(work <= self.max_work, "expansion", path)
             expect(depth <= self.max_depth, "depth", path)
+        if self.annotations:
+            from annotations_v4 import replay_work
+
+            work += replay_work(self, path)
+            expect(work <= self.max_work, "expansion", path)
         active.remove(path)
         self.costs[path] = (work, depth)
         return work, depth
@@ -254,6 +291,13 @@ class Schema:
                 | METADATA.keys()
                 | {"$defs", "pattern", "unevaluatedProperties"}
             )
+            if self.annotations:
+                resources = {"$id", "$dynamicRef", "$dynamicAnchor"}
+                allowed.update(resources | {"unevaluatedItems"})
+                if resources.intersection(node) or (
+                    type(node.get("$ref")) is str and not node["$ref"].startswith("#")
+                ):
+                    self.bundled = True
             if self.structural:
                 allowed.add("uniqueItems")
                 if "uniqueItems" in node:
@@ -286,7 +330,7 @@ class Schema:
             expect(k in allowed, "keyword", pointer(path, k))
         if "pattern" in node:
             self.pattern(node["pattern"], pointer(path, "pattern"))
-        if "$ref" in node:
+        if "$ref" in node and not self.annotations:
             loc = pointer(path, "$ref")
             ref = node["$ref"]
             if self.extended:
@@ -316,7 +360,7 @@ class Schema:
             expect(type(children) is list and 1 <= len(children) <= 8, "group", loc)
             for i, child in enumerate(children):
                 add(pointer(loc, i), child)
-        if "if" in node:
+        if "if" in node and not self.annotations:
             expect("then" in node or "else" in node, "conditional", pointer(path, "if"))
         for k in ("then", "else"):
             expect(k not in node or "if" in node, "conditional", pointer(path, k))
@@ -348,7 +392,11 @@ class Schema:
         for k in ("not", "if", "then", "else"):
             if k in node:
                 add(pointer(path, k), node[k])
-        if "unevaluatedProperties" in node:
+        if self.annotations:
+            for key in ("unevaluatedItems", "unevaluatedProperties"):
+                if key in node:
+                    add(pointer(path, key), node[key])
+        elif "unevaluatedProperties" in node:
             from evaluated import check_coverage
 
             check_coverage(node, path)

@@ -41,6 +41,13 @@ is absent without its Cargo feature; observations never enter canonical
 products or acquire authority. `benches/workflow_observer.rs` and the performance
 campaign runner own measurement, exact product comparisons, and host metadata.
 
+The [schema generator](../scripts/json_schema/ANNOTATIONS.md) resolves
+bundled identifiers in memory before generating pure SEMAPRAX. Its v4
+planner tracks successful applicators at one instance location and
+specializes guarded child recursion within the strict reader's depth bound.
+Reports bind rule codes to schema locations and helper hashes. They confer
+no execution authority.
+
 [Graph review](../scripts/graph_review/README.md) consumes a freshly compiled
 single-module graph outside the compiler. Supplied review packets are opaque
 comparison bytes and cannot select a compiler, source or operation.

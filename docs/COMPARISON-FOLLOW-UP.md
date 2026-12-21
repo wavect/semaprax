@@ -95,7 +95,8 @@ and Core Wasm agreed on the expected results, including the specific
 failure for an extra key. [Extended captures](../scripts/json_schema/local-extended.json)
 can be replayed as `coverage-reference` and `coverage-chain` with the
 [validator driver](../scripts/json_schema/EXTENDED.md). Nested same-instance
-applicators in a reference target remain outside this bounded profile.
+applicators in a reference target remain outside v2 and v3. The later
+[v4 replay](AILANG-TWENTY-SIXTH-REVIEW.md) covers nested targets.
 See [#2532](https://github.com/wavect/semaprax/issues/2532) and
 [#2537](https://github.com/wavect/semaprax/issues/2537).
 

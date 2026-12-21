@@ -16,6 +16,10 @@ siblings, Unicode patterns, schema-valued fallbacks, larger schemas and
 [sparse responses](RESPONSES.md). The instructions below describe the
 default v1 profile.
 
+The [structural profile](STRUCTURAL.md) adds decimal constraints and
+structured equality. Use [annotations](ANNOTATIONS.md) to close objects
+and arrays across nested branches, dependencies and bundled references.
+
 Choose the [structural profile](STRUCTURAL.md) for precise decimal
 thresholds and multiples, compound constants, mathematical integers and
 array uniqueness. [Grouped responses](GROUPED.md) can transfer several

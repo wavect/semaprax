@@ -143,7 +143,7 @@ class Generator:
         yield from self.count(node, path, "Length")
 
     def extended_body(self, node, path):
-        if "$ref" in node:
+        if path in self.schema.refs:
             yield f"let target = {self.call(self.schema.refs[path])};"
             yield "if target != 0 { return target; }"
         types = node.get("type", [])
@@ -177,7 +177,7 @@ class Generator:
                 family == "object" and EXTRA_OBJECT.intersection(node)
             ):
                 continue
-            if types == [family]:
+            if types == [family] and not self.schema.annotations:
                 yield from getattr(self, family)(node, path)
                 continue
             yield f"err = if err == 0 && {TAGS[family]} {{"
@@ -251,13 +251,17 @@ class Generator:
             yes = self.call(pointer(path, "then")) if "then" in node else "0"
             no = self.call(pointer(path, "else")) if "else" in node else "0"
             test = self.call(pointer(path, "if"))
-            yield assign("true", f"if {test} == 0 {{ {yes} }} else {{ {no} }}")
+            if self.schema.annotations:
+                yield f"let condition = err == 0 && {test} == 0;"
+                yield assign("true", f"if condition {{ {yes} }} else {{ {no} }}")
+            else:
+                yield assign("true", f"if {test} == 0 {{ {yes} }} else {{ {no} }}")
         for group in GROUPS:
             if group not in node:
                 continue
             base = pointer(path, group)
             calls = [self.call(pointer(base, i)) for i in range(len(node[group]))]
-            if "unevaluatedProperties" in node:
+            if "unevaluatedProperties" in node or "unevaluatedItems" in node:
                 # Coverage needs the full set of successful branches, even for
                 # anyOf. Cache each result once for both assertion and coverage.
                 for i, call in enumerate(calls):
@@ -281,7 +285,11 @@ class Generator:
                 self.call(pointer(path, "not")) + " == 0",
                 self.error("not", pointer(path, "not")),
             )
-        if "unevaluatedProperties" in node:
+        if self.schema.annotations:
+            from annotations_v4 import emit_annotations
+
+            yield from emit_annotations(self, node, path)
+        elif "unevaluatedProperties" in node:
             from evaluated import emit_coverage
 
             yield from emit_coverage(self, node, path)
@@ -292,16 +300,31 @@ class Generator:
         self.use("strict_end")
         blocks = []
         planned = None
-        if self.schema.extended and len(self.schema.nodes) > 64:
+        if (
+            self.schema.extended
+            and not self.schema.bundled
+            and not self.schema.recursive_site
+            and len(self.schema.nodes) > 64
+        ):
             from sharing import plan, REBASE
 
             self.shared, planned = plan(Generator(self.schema))
             if self.shared:
                 blocks.append(REBASE)
         for path, node in self.schema.nodes.items():
+            if path == self.schema.recursive_site:
+                # Direct child calls are specialized below.
+                continue
             name = self.names[path]
             body = "\n".join(self.body(node, path))
             if path in self.shared:
+                continue
+            if not path and self.schema.recursive_site:
+                from annotations_v4 import bounded_descent
+
+                blocks.extend(
+                    bounded_descent(body, self.names[self.schema.recursive_site])
+                )
                 continue
             blocks.append(
                 f'@id("schema.generated.{name}")\nfn {name}(input: borrow Slice<u8>, pos: usize) -> i64\n{{\n{body}\n}}'

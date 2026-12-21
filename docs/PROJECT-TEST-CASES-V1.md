@@ -111,6 +111,10 @@ The detail is data for reports. It never changes the normalized status, which
 remains the `semaprax.status.v1` object every backend agrees on, nor cleanup,
 result publication, or exit status.
 
+To [rerun an individual case](PROJECT-TEST-SELECTION-V1.md), use the exact
+ID from `test --list --json`. For a standalone reproduction, the interpreter
+can report [the selected clause and argument values](INTERPRETER-V1.md#locate-a-failed-contract).
+
 The human form is two lines indented by two spaces:
 
 ```text

@@ -26,6 +26,8 @@ const MEANING_PATH: &str = "examples/meaning.spx";
 
 #[path = "interpreter_v1/copy_records.rs"]
 mod copy_records;
+#[path = "interpreter_v1/failure_site.rs"]
+mod failure_site;
 #[path = "support/report.rs"]
 mod report_support;
 #[path = "interpreter_v1/retained_call.rs"]

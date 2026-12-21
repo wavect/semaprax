@@ -203,15 +203,50 @@ pub(super) fn evaluate_resolved_entry_with_utf8_budget<'a>(
     host_stdout: bool,
     utf8_materialization_budget: Utf8MaterializationBudget,
 ) -> (Result<Value, Flow>, usize, Vec<u8>, (u64, u64)) {
+    let result = evaluate_with_detail(
+        entry,
+        arguments,
+        admitted,
+        program,
+        budget,
+        host_stdout,
+        utf8_materialization_budget,
+    );
+    (
+        result.outcome,
+        result.steps,
+        result.transcript,
+        result.utf8_usage,
+    )
+}
+
+pub(super) struct EntryEvaluation {
+    pub(super) outcome: Result<Value, Flow>,
+    pub(super) steps: usize,
+    transcript: Vec<u8>,
+    utf8_usage: (u64, u64),
+    pub(super) failure: Option<ContractFailureDetail>,
+}
+
+pub(super) fn evaluate_with_detail<'a>(
+    entry: &'a ResolvedFunction,
+    arguments: &[(String, ArgumentValue)],
+    admitted: &'a BTreeMap<&'a str, &'a ResolvedFunction>,
+    program: &'a hir::ResolvedProgram,
+    budget: usize,
+    host_stdout: bool,
+    utf8_materialization_budget: Utf8MaterializationBudget,
+) -> EntryEvaluation {
     let closure_functions = match closures::checked_functions(program) {
         Ok(functions) => functions,
         Err(_) => {
-            return (
-                Err(Flow::Guard("invalid checked closure function")),
-                0,
-                Vec::new(),
-                (0, 0),
-            );
+            return EntryEvaluation {
+                outcome: Err(Flow::Guard("invalid checked closure function")),
+                steps: 0,
+                transcript: Vec::new(),
+                utf8_usage: (0, 0),
+                failure: None,
+            };
         }
     };
     let mut evaluator = Evaluator {
@@ -244,10 +279,11 @@ pub(super) fn evaluate_resolved_entry_with_utf8_budget<'a>(
     };
     let outcome = evaluator.evaluate_entry(entry, arguments);
     let utf8_usage = evaluator.utf8_materialization_budget.usage();
-    (
+    EntryEvaluation {
         outcome,
-        evaluator.steps,
-        evaluator.stdout_transcript.unwrap_or_default(),
+        steps: evaluator.steps,
+        transcript: evaluator.stdout_transcript.unwrap_or_default(),
         utf8_usage,
-    )
+        failure: evaluator.failure_detail,
+    }
 }

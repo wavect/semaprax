@@ -218,8 +218,25 @@ pub(super) fn run_cases(
     options: &ProjectExecutionOptions,
     cancellation: Option<&AtomicBool>,
 ) -> Result<CaseRun, Vec<Diagnostic>> {
+    run_selected(
+        snapshot,
+        program,
+        case_selection(snapshot, program, module),
+        options,
+        cancellation,
+    )
+}
+
+/// Both whole-suite and exact-selector calls enter the same checked evaluator.
+pub(super) fn run_selected<'a>(
+    snapshot: &ProjectRevision,
+    program: &hir::ResolvedProgram,
+    selected: impl Iterator<Item = &'a hir::ResolvedFunction>,
+    options: &ProjectExecutionOptions,
+    cancellation: Option<&AtomicBool>,
+) -> Result<CaseRun, Vec<Diagnostic>> {
     let mut cases = Vec::new();
-    for function in case_selection(snapshot, program, module) {
+    for function in selected {
         let stable_id = function.id.as_str();
         let cancellation = match cancellation {
             Some(flag) => PreparedCancellation::Atomic(flag),

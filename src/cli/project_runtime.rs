@@ -16,6 +16,31 @@ pub(crate) fn execute_held(
         options.max_steps.unwrap_or(defaults.max_steps),
     )
     .map_err(|error| report(&[error], options.json))?;
+    if let Some(selection) = &options.test_selection {
+        let (output, passed) = project::with_authenticated_project(manifest_path, |snapshot| {
+            let (mut output, passed) = snapshot.select_test_cases(
+                &selection.cases,
+                selection.revision.as_deref(),
+                &execution_options,
+            )?;
+            if selection.brief || selection.lines {
+                output = project_selection(&output, execution_options.max_bytes, selection.lines)?;
+            }
+            Ok((output, passed))
+        })
+        .map_err(|errors| {
+            let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
+            report(&errors, options.json)
+        })?;
+        if !output.is_empty() {
+            println!("{output}");
+        }
+        return if passed == Some(false) {
+            Err(1)
+        } else {
+            Ok(())
+        };
+    }
     let (execution, command_note) =
         project::with_authenticated_project(manifest_path, |snapshot| {
             let command_note = if command == "run"
@@ -98,6 +123,102 @@ pub(crate) fn execute_held(
         ("test", _) => report_test(&execution, options.json),
         _ => unreachable!("validated project execution command"),
     }
+}
+
+/// Project an already bounded, freshly evaluated selection while its inputs
+/// remain held. Never use a caller-supplied result as an execution decision.
+fn project_selection(full: &str, max_bytes: usize, lines: bool) -> Result<String, Vec<Diagnostic>> {
+    use serde_json::{json, Value};
+    let invalid = || {
+        vec![Diagnostic::io(
+            "SPX-F105",
+            "invalid internal test selection",
+        )]
+    };
+    let row: Value = serde_json::from_str(full).map_err(|_| invalid())?;
+    let cases = row["cases"].as_array().ok_or_else(invalid)?;
+    let mut failures = Vec::new();
+    if row["mode"] == "selected" {
+        for (index, case) in cases.iter().enumerate() {
+            let outcome = &case["outcome"];
+            let mut item = json!({"index":index, "kind":outcome["kind"]});
+            match outcome["kind"].as_str() {
+                Some("returned") if outcome["value"] == "0" => continue,
+                Some("returned") => item["value"] = outcome["value"].clone(),
+                Some("language_failure") => {
+                    item["domain_id"] = outcome["status"]["domain_id"].clone();
+                    item["code"] = outcome["status"]["code"].clone();
+                    if let Some(detail) = outcome.get("failure") {
+                        item["phase"] = detail["phase"].clone();
+                    }
+                }
+                Some("fuel_exhausted" | "call_depth_exceeded") => {}
+                _ => return Err(invalid()),
+            }
+            failures.push(item);
+        }
+    }
+    if lines {
+        let mut output = String::new();
+        let mut failures = failures.iter().peekable();
+        for (index, case) in cases.iter().enumerate() {
+            let id = case["stable_id"].as_str().ok_or_else(invalid)?;
+            if id.is_empty() || id.chars().any(|c| c.is_control() || c.is_whitespace()) {
+                return Err(invalid());
+            }
+            if index != 0 {
+                output.push('\n');
+            }
+            if row["mode"] == "list" {
+                output.push_str(id);
+            } else if failures.peek().is_some_and(|item| item["index"] == index) {
+                let item = failures.next().ok_or_else(invalid)?;
+                let kind = item["kind"].as_str().ok_or_else(invalid)?;
+                let reason = match kind {
+                    "returned" => {
+                        format!("returned {}", item["value"].as_str().ok_or_else(invalid)?)
+                    }
+                    "language_failure" => match item["phase"].as_str() {
+                        Some(phase) => phase.to_owned(),
+                        None => format!("language_failure {}", item["code"]),
+                    },
+                    _ => kind.to_owned(),
+                };
+                output.push_str(&format!("FAIL {id} {reason}"));
+            } else {
+                output.push_str("PASS ");
+                output.push_str(id);
+            }
+        }
+        if output.len() >= max_bytes {
+            return Err(vec![Diagnostic::io(
+                "SPX-F104",
+                "test lines exceed the max-bytes budget",
+            )]);
+        }
+        return Ok(output);
+    }
+    let mut brief = json!({
+        "schema":"semaprax.project-test-selection-brief.v1",
+        "project_revision":row["project_revision"],
+        "mode":row["mode"],"suite_executed":false,"passed":row["passed"],
+        "available":row["available"],"selected":row["selected"],
+        "cases":cases.iter().map(|case|&case["stable_id"]).collect::<Vec<_>>(),
+        "evidence":semaprax::audit_capsule::sha256_digest(format!("{full}\n").as_bytes()),
+    });
+    if let Some(skipped) = row["skipped"].as_array() {
+        brief["skipped"] = json!(skipped.len());
+    } else {
+        brief["failures"] = Value::Array(failures);
+    }
+    let output = brief.to_string();
+    if output.len() >= max_bytes {
+        return Err(vec![Diagnostic::io(
+            "SPX-F104",
+            "brief test selection exceeds the max-bytes budget",
+        )]);
+    }
+    Ok(output)
 }
 
 /// The human test report. `main` and every named case must return zero; each

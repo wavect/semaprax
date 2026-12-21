@@ -39,6 +39,63 @@ semaprax interpret <file> --function name|stable-id [--arg literal]... [--max-by
   bounds the whole envelope. Overflow fails closed with `SPX-F104`; output is
   never truncated.
 
+## Locate a failed contract
+
+Use `--failure-site` to find the exact clause and arguments for one
+concrete scalar call. The interpreter retains the selected failure from
+the same invocation that produced the normalized outcome.
+
+```sh
+semaprax interpret examples/meaning.spx --function math.add --arg -19 --arg 23 --failure-site > failure.json
+semaprax interpret examples/meaning.spx --function math.add --arg -19 --arg 23 --failure-site --verify failure.json
+```
+
+Both commands exit 1 and print the same report. The first `requires`
+expression in `math.add` is `left >= 0`. Its failing frame binds `left`
+to `-19` and `right` to `23`. If a parent invoked `math.add` with those
+values, the outer arguments and failing arguments would be listed
+separately. This command works without generating a wrapper function.
+
+```text
+semaprax interpret <file> --function <stable-id> [--arg <literal>]... --failure-site [--max-steps N] [--max-bytes N] [--verify <receipt>]
+```
+
+Use an explicit persistent ID of at most 512 bytes and up to 256 scalar
+arguments of at most 256 bytes each. Borrowed strings and byte slices are
+excluded from this input route. The checked source snapshot and its final
+recheck each admit up to 1 MiB. The step budget defaults to 1,000,000
+and permits 1 through 160,000,000. The response budget includes the final
+LF and defaults to 64 KiB, with limits of 2 KiB and 16 MiB. Oversized
+reports are refused in full.
+
+The single `semaprax.failure-site.v1` JSON line carries these fields.
+
+- `authority` set to `none`, `revision` and `source` using the usual
+  interpreter source digest domain.
+- `function`, the selected ID, and `arguments`, ordered name, type and
+  rendered value triples using the interpreter's scalar encodings.
+- `max_bytes`, `max_steps`, `steps_used` and the ordinary `outcome`.
+- `site`, either `null` or the selected failing frame. It names the
+  actual `function`, `phase` (`requires` or `ensures`), zero-based
+  `index` within that phase and revision-scoped expression ID `clause`.
+  Its ordered `arguments` follow the [project frame value conventions](PROJECT-TEST-CASES-V1.md#contract-failure-detail).
+  Owned and borrowed payloads remain summarized.
+- Within `site`, `text` is the exact checked expression slice at the
+  half-open UTF-8 byte interval `[start, end)`, including internal line
+  breaks. The corresponding `range.start` and `range.end` contain
+  zero-based `line` and UTF-16 `character` for editors. LF, CRLF and
+  bare CR each count as one line break.
+
+A return exits 0. A failed call, fuel exhaustion or call-depth limit
+exits 1 with a report. Only contract failures have a site. Arithmetic
+traps and capacity outcomes do not imply a failed clause. Verification
+reads one bounded regular file, runs the same command afresh and compares
+the entire LF-terminated report byte for byte before printing. Changed
+source bytes, arguments, budgets or forged output invalidate replay.
+Refusals exit 1 with no report. Invalid CLI options exit 2. A match
+preserves the original return or failure status and grants no repair,
+proof or publication authority. See the [focused regressions](../tests/interpreter_v1/failure_site.rs).
+
 ## Optional contract trace
 
 ```sh

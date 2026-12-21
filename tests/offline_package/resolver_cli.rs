@@ -155,6 +155,8 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax check <semaprax.toml> --overlay [--compare-cold] --json\n", ""),
         ("semaprax check <semaprax.toml> --overlay-session [--compare-cold] [--brief] --json\n", ""),
         ("semaprax resolve [<dir>|semaprax.toml] --target <native64|wasm32> --cache <dir> --review <baseline-manifest> --baseline-cache <dir> [--strict] [--max-bytes N]\n", ""),
+        ("semaprax test [<dir>|semaprax.toml|--manifest-path path] --list|--case <stable-id>... (--json [--brief]|--lines) [--if-revision <revision>] [--max-steps N] [--max-bytes N]\n", ""),
+        ("semaprax interpret <file> --function <stable-id> [--arg <literal>]... --failure-site [--max-steps N] [--max-bytes N] [--verify <receipt>]\n", ""),
         ("semaprax properties <file> --guided <stable-id> [--mutate-results] [--max-cases N] [--seed N] [--max-probes N] [--strict] [--verify <receipt>] [--brief|--expand <sha256>]\n", ""),
         ("semaprax project-assurance-manifest <semaprax.toml> --goal-catalog --json\n", ""),
         ("semaprax project-assurance-manifest <semaprax.toml> --goals [--strict] --json\n", ""),

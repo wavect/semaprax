@@ -1,5 +1,8 @@
 # Reproduce the Intent contract comparison
 
+The [third study](RERUNS.md) compares test discovery and execution,
+pinpoints a nested failure and checks which contracts depend on one test.
+
 The [second study](TARGETS.md) reuses these fixtures for a comparison
 across six execution paths, including inputs near the precision limit of
 JavaScript numbers.

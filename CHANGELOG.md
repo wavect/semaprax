@@ -1,3 +1,10 @@
+## Exact test reruns and contract evidence (2026-12-21)
+
+- [Discover named tests and select exact cases](docs/PROJECT-TEST-SELECTION-V1.md) at a known project revision. Use `--lines` for one ID or outcome per line.
+- [Locate a failing callee](docs/INTERPRETER-V1.md#locate-a-failed-contract) with concrete arguments and UTF-16 ranges.
+- [Trace coverage back to individual passing tests](scripts/verification_audit/SUITE.md) and find the smallest set preserving observed clause coverage.
+- [Reproduce the third Intent study](docs/INTENT-TESTS-REVIEW.md).
+
 ## Result sensitivity, backend comparisons and dependency review (2026-12-21)
 
 - [Find alternate results admitted by a postcondition](docs/PROPERTY-MUTATIONS-V1.md) and replay the first witness.

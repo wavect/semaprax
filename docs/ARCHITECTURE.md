@@ -282,6 +282,18 @@ The [verification audit](../scripts/verification_audit/README.md) joins
 fresh check, graph and optional concrete interpreter observations.
 `src/interpreter/call_frame.rs` records actual clause outcomes on the
 opt-in [contract trace](INTERPRETER-V1.md#optional-contract-trace) worker.
+[Failure locations](INTERPRETER-V1.md#locate-a-failed-contract) use that
+same evaluator. `src/interpreter/failure_site.rs` checks the failing frame
+against the observed status and converts the retained span to byte and
+UTF-16 positions. [Suite coverage](../scripts/verification_audit/SUITE.md)
+counts complete, passing observations per root and computes the smallest
+subset preserving those counts up to the requested threshold.
+
+`src/project/execution/selection.rs` derives a [named case inventory](PROJECT-TEST-SELECTION-V1.md)
+from a held project revision. The CLI projects either full or digest-bound
+compact output. Exactly selected roots share the ordinary project evaluator
+and per-case fuel. The selector never schedules the suite entry implicitly.
+
 The separate [backend audit](../scripts/verification_audit/BACKENDS.md)
 executes trusted local builds with operator-selected Clang and Node.
 The [backend matrix](../scripts/verification_audit/MATRIX.md) exercises

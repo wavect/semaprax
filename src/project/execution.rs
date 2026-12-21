@@ -7,6 +7,7 @@
 
 pub(super) mod cases;
 mod report;
+mod selection;
 
 use crate::conformance::NormalizedStatus;
 use crate::diagnostic::Diagnostic;

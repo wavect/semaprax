@@ -1,0 +1,65 @@
+module probe.tests;
+
+// The caller and callee use different names and values. 🧭
+@id("probe.step")
+fn step(x: i64) -> i64
+    requires x >= 0
+    ensures result >= x
+    ensures result == x + 1
+{
+    x
+}
+
+@id("probe.apply")
+fn apply(n: i64) -> i64
+{
+    step(n + 1)
+}
+
+@id("probe.main")
+fn main() -> i64
+{
+    0
+}
+
+@id("probe.good")
+fn test_good() -> i64
+{
+    if 2 + 3 == 5 { 0 } else { 1 }
+}
+
+@id("probe.good_again")
+fn test_good_again() -> i64
+{
+    if 7 - 3 == 4 { 0 } else { 1 }
+}
+
+@id("probe.nested")
+fn test_nested() -> i64
+{
+    if apply(40) == 42 { 0 } else { 1 }
+}
+
+@id("probe.four")
+fn test_four() -> i64
+{
+    if 2 * 2 == 4 { 0 } else { 1 }
+}
+
+@id("probe.five")
+fn test_five() -> i64
+{
+    if 10 / 2 == 5 { 0 } else { 1 }
+}
+
+@id("probe.six")
+fn test_six() -> i64
+{
+    if 9 - 3 == 6 { 0 } else { 1 }
+}
+
+@id("probe.seven")
+fn test_seven() -> i64
+{
+    if 3 + 4 == 7 { 0 } else { 1 }
+}

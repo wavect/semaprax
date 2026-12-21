@@ -20,9 +20,18 @@ pub(crate) struct ExecutionOptions {
     pub(crate) partition_account: Option<semaprax::interpreter::partition_source::RuntimeAccount>,
     pub(crate) fused_account: Option<semaprax::fused_source::RuntimeAccount>,
     pub(crate) native_test: Option<NativeTestLimits>,
+    pub(crate) test_selection: Option<TestSelection>,
     /// Program arguments after `--`, passed to a single-file command-line
     /// program (`docs/TEXT-TOOLKIT-V1.md`).
     pub(crate) arguments: Vec<String>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) struct TestSelection {
+    pub(crate) brief: bool,
+    pub(crate) lines: bool,
+    pub(crate) cases: Vec<String>,
+    pub(crate) revision: Option<String>,
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, Copy)]
@@ -151,6 +160,11 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut profile = None::<String>;
     let mut managed = None;
     let mut target = None;
+    let mut list = false;
+    let mut brief = false;
+    let mut lines = false;
+    let mut cases = Vec::new();
+    let mut revision = None;
     let mut native_timing = false;
     let mut native_timeout_ms = None;
     let mut native_max_output_bytes = None;
@@ -202,6 +216,45 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             "--max-bytes" => {
                 eprintln!("{command} option `--max-bytes` may not be repeated");
                 return Err(2);
+            }
+            "--brief" if command == "test" && !brief => {
+                brief = true;
+                index += 1;
+            }
+            "--lines" if command == "test" && !lines => {
+                lines = true;
+                index += 1;
+            }
+            "--list" if command == "test" && !list => {
+                list = true;
+                index += 1;
+            }
+            "--case" if command == "test" => {
+                let id = option_value(args, index, command, argument)?;
+                if cases.len() >= semaprax::project::ProjectRevision::MAX_SELECTED_TESTS
+                    || id.is_empty()
+                    || id.len() > semaprax::project::MAX_STABLE_ID_BYTES
+                    || cases.iter().any(|seen| seen == id)
+                {
+                    eprintln!("test --case requires at most 64 distinct bounded stable IDs");
+                    return Err(2);
+                }
+                cases.push(id.to_owned());
+                index += 2;
+            }
+            "--if-revision" if command == "test" && revision.is_none() => {
+                let value = option_value(args, index, command, argument)?;
+                if !value.strip_prefix("sha256:").is_some_and(|hex| {
+                    hex.len() == 64
+                        && hex
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+                }) {
+                    eprintln!("test --if-revision requires a project revision digest");
+                    return Err(2);
+                }
+                revision = Some(value.to_owned());
+                index += 2;
             }
             "--target" if command == "test" && target.is_none() => {
                 let value = option_value(args, index, command, argument)?;
@@ -387,7 +440,22 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         }
         None
     };
+    let test_selection = if list || !cases.is_empty() || revision.is_some() || brief || lines {
+        if json == lines || (lines && brief) || list != cases.is_empty() || native_test.is_some() {
+            eprintln!("test selection requires --json [--brief] or --lines and either --list or one or more --case selectors, without a native target");
+            return Err(2);
+        }
+        Some(TestSelection {
+            cases,
+            revision,
+            brief,
+            lines,
+        })
+    } else {
+        None
+    };
     Ok(ExecutionOptions {
+        test_selection,
         input,
         json,
         max_steps,
@@ -471,6 +539,7 @@ mod tests {
                 fused_account: None,
                 partition_account: None,
                 native_test: None,
+                test_selection: None,
                 arguments: Vec::new(),
             }
         );
@@ -485,6 +554,7 @@ mod tests {
                 fused_account: None,
                 partition_account: None,
                 native_test: None,
+                test_selection: None,
                 arguments: Vec::new(),
             }
         );
@@ -510,6 +580,7 @@ mod tests {
                 fused_account: None,
                 partition_account: None,
                 native_test: None,
+                test_selection: None,
                 arguments: Vec::new(),
             }
         );
@@ -532,6 +603,7 @@ mod tests {
                 fused_account: None,
                 partition_account: None,
                 native_test: None,
+                test_selection: None,
                 arguments: Vec::new(),
             }
         );
@@ -573,6 +645,7 @@ mod tests {
                 fused_account: None,
                 partition_account: None,
                 native_test: None,
+                test_selection: None,
                 max_bytes: None,
                 arguments: Vec::new(),
             }

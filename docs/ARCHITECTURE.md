@@ -195,6 +195,13 @@ With [checked lint](../scripts/editor_lsp/LINT_REVIEW.md) enabled, the
 one adjacent review for comparison, and project bounded pages or short
 locations. The edit provider verifies the full regenerated preview against
 the echoed publication before returning versioned edits to the client.
+In [resident mode](../scripts/editor_lsp/INTERACTIVE.md),
+`interactive/resident.py` checks the request digest and verdict before
+passing the embedded review to the same evidence validator. When a delay
+is configured, `interactive/bursts.py` owns stdin framing and deadlines.
+`interactive/dispatch.py` applies edits to the latest pending bytes and
+flushes the checked state before serving reads. No timer owns a worker
+or publishes from a second thread.
 With a [host-supplied project](EDITOR-PROJECT-LSP.md), `project.py`
 requests a [compiler snapshot](EDITOR-PROJECT-V1.md) and validates the
 paths, digests, membership and spans. `project_calls.py` serves direct
@@ -248,7 +255,10 @@ and checks lexical and canonical agreement plus exact byte reconstruction.
 `src/cli_driver/check_batch.rs` owns [independent checks](DIAGNOSTIC-WRITER-V1.md#independent-source-checks-in-one-process)
 with bounded request and response bytes. Its [session loop](DIAGNOSTIC-WRITER-V1.md#interactive-source-checks)
 shares standalone analysis across reply formats and flushes each independent
-frame. Only the full route emits a canonical revision.
+frame. The full route emits a canonical revision. The editor's
+[`lintReview` request](DIAGNOSTIC-WRITER-V1.md#standalone-editor-requests)
+shares the analysis with `src/cli_driver/lint/review.rs` to render the
+checked report alongside the verdict.
 [Interactive byte edits](DIAGNOSTIC-WRITER-V1.md#interactive-byte-edits)
 retain one private source. Each replacement checks the prior raw source digest
 and UTF-8 boundaries, then parses and analyzes the reconstructed buffer.

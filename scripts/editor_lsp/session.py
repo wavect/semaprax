@@ -111,10 +111,12 @@ class Server:
         resident=False,
         contracts=False,
         lint_review=False,
+        resident_lint=False,
     ):
         self.lint_only = False
         self.lint_nonce = None
-        if lint_review:
+        self.resident_lint = resident_lint
+        if lint_review or resident_lint:
             require(project is None)
             import secrets
 
@@ -316,21 +318,24 @@ class Server:
             if self.project:
                 return self.project.refresh(self)
             return self.group.refresh(self.docs, self.worker)
-        rows = self.worker.check(candidate)
+        reusable = baseline is not None and candidate == doc.source
         review = None
-        original = len(rows)
-        if self.lint_nonce and not any(row["severity"] == "error" for row in rows):
-            from lint_support import lint_evidence
+        additional = []
+        if self.resident_lint and not reusable:
+            rows, review, additional = self.worker.check_review(candidate)
+        else:
+            rows = self.worker.check(candidate)
+            if self.lint_nonce and not any(row["severity"] == "error" for row in rows):
+                if reusable:
+                    review, additional = baseline[1], cached_rows
+                else:
+                    from lint_support import lint_evidence
 
-            # Reuse evidence only inside this document's unbroken sync chain.
-            # The ordinary verifier above and publication below still run.
-            if baseline is not None and candidate == doc.source:
-                review, additional = baseline[1], cached_rows
-            else:
-                review, additional = lint_evidence.analyze(
-                    self.worker.compiler, self.worker.scratch, candidate
-                )
-            rows = [*rows, *additional]
+                    review, additional = lint_evidence.analyze(
+                        self.worker.compiler, self.worker.scratch, candidate
+                    )
+        original = len(rows)
+        rows = [*rows, *additional]
         publication = publish(uri, version, candidate, rows, self.encoding)
         for item in publication["params"]["diagnostics"][original:]:
             item["data"]["lintEpoch"] = self.epoch + 1
@@ -638,6 +643,8 @@ def serve(
     resident=False,
     contracts=False,
     lint_review=False,
+    resident_lint=False,
+    debounce_ms=None,
 ):
     server = Server(
         worker,
@@ -646,10 +653,21 @@ def serve(
         resident=resident,
         contracts=contracts,
         lint_review=lint_review,
+        resident_lint=resident_lint,
     )
     try:
+        timed = None
+        if debounce_ms is not None:
+            require(resident_lint)
+            from interactive.dispatch import Timed
+
+            timed = Timed(server, reader, writer, debounce_ms)
         while True:
-            message = read(reader, server.pull.pending if server.pull else None)
+            message = (
+                timed.next()
+                if timed
+                else read(reader, server.pull.pending if server.pull else None)
+            )
             if message is None:
                 return 1
             if "method" not in message:

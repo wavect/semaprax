@@ -1,5 +1,8 @@
 # Reproduce the Intent contract comparison
 
+The [seventh study](BURSTS.md) compares edit bursts, first response,
+warmed latency and two-way token costs over real stdio connections.
+
 The [sixth study](EDITOR.md) compares unsaved editor feedback, checked
 repairs and cold protocol costs across seven live sessions.
 

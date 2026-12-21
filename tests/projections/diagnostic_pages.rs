@@ -1460,3 +1460,6 @@ use function @id("lib.score") from helper as compute;
     assert_eq!(p["references"], serde_json::json!([]));
     assert_eq!(p["indirect"], serde_json::json!([]));
 }
+
+#[path = "diagnostic_pages/lint_review.rs"]
+mod lint_review;

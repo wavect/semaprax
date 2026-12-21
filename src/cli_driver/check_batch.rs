@@ -180,6 +180,41 @@ fn render_brief(source: &str) -> Result<(Response, bool), fmt::Error> {
     Ok((out, failed))
 }
 
+// Ordinary diagnostics and the lint projection must describe one analysis.
+// A rejected source or an unavailable advisory report still has a verdict.
+fn render_lint(source: &str, request: &[u8]) -> Result<(Response, bool), fmt::Error> {
+    let (diagnostics, review) = match parse(source, "probe.spx") {
+        Ok(program) => {
+            let checked = hir::analyze(&program);
+            let review = super::lint::session_review(source, &program, &checked);
+            (checked.diagnostics, review)
+        }
+        Err(error) => (vec![error], None),
+    };
+    let failed = diagnostics.iter().any(|d| d.severity == Severity::Error);
+    let hash = semaprax::digest_hex::LowerHex(Sha256::digest(request));
+    let mut out = Response::default();
+    write!(
+        out,
+        r#"{{"schema":"semaprax.editor-lint.v1","request":"sha256:{hash:x}","items":[[{}"#,
+        u8::from(failed)
+    )?;
+    for diagnostic in diagnostics {
+        out.write_char(',')?;
+        diagnostic.write_json(&mut out)?;
+    }
+    out.write_str(r#"]],"review":"#)?;
+    // Reserve the closing brace and LF before committing an optional report.
+    let payload = review
+        .as_deref()
+        .and_then(|raw| raw.strip_suffix('\n'))
+        .filter(|raw| raw.len() + 2 <= RESPONSE - out.0.len())
+        .unwrap_or("null");
+    out.write_str(payload)?;
+    out.write_str("}\n")?;
+    Ok((out, failed))
+}
+
 fn render(
     sources: &[String],
     verdict_request: Option<&[u8]>,
@@ -375,6 +410,8 @@ fn reject(message: &str) -> u8 {
 #[serde(rename_all = "lowercase")]
 enum EditorRequest {
     Symbols(String),
+    #[serde(rename = "lintReview")]
+    LintReview(String),
     Modules(Vec<String>),
     #[serde(rename = "moduleReview")]
     Review(Vec<String>),
@@ -449,6 +486,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         if request.len() > REQUEST {
             return Err(invalid());
         }
+        let mut lint = false;
         let mut modules = false;
         let mut review = false;
         let (inventory, sources): (Option<Inventory>, Vec<String>) =
@@ -462,6 +500,10 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
                         serde_json::from_slice(&request).map_err(|_| invalid())?;
                     review = matches!(&op, EditorRequest::Review(_));
                     match op {
+                        EditorRequest::LintReview(text) => {
+                            lint = true;
+                            (None, vec![text])
+                        }
                         EditorRequest::Symbols(text) => (Some(Inventory::Symbols), vec![text]),
                         EditorRequest::Modules(texts) | EditorRequest::Review(texts) => {
                             if !(2..=16).contains(&texts.len())
@@ -486,7 +528,10 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
             return Err(reject("session source count exceeded"));
         }
         items_left -= sources.len();
-        let (response, rejected) = if modules {
+        let (response, rejected) = if lint {
+            render_lint(&sources[0], &request)
+                .map_err(|_| reject("editor lint response exceeds limit"))?
+        } else if modules {
             let hash = semaprax::digest_hex::LowerHex(Sha256::digest(&request));
             let mut out = Response::default();
             let receipt = if review {

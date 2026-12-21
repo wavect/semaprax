@@ -221,7 +221,7 @@ error handling. No timer changes compiler acceptance.
 
 ### Standalone editor requests
 
-`semaprax check --session-json --editor-json` explicitly opts into five
+`semaprax check --session-json --editor-json` explicitly opts into six
 frame shapes. A JSON array retains the exact `--verdict-json` response and
 aggregate exit rules. Each inventory form counts as one frame; a module-group
 frame counts each member toward the session source budget.
@@ -233,6 +233,7 @@ frame counts each member toward the session source budget.
 | An object with only `symbols` holding a source string | `editor-buffer symbols` |
 | An object with only `modules` holding 2–16 source strings | Request-bound `semaprax.editor-modules.v1` inventory |
 | An object with only `moduleReview` holding 2–16 source strings | Request-bound `semaprax.editor-module-review.v1` review |
+| An object with only `lintReview` holding a source string | Request-bound `semaprax.editor-lint.v1` verdict and checked lint |
 
 All [inventories](EDITOR-CALL-SITES-V1.md) are computed afresh. A module group
 has a combined 256 KiB UTF-8 source limit. Its receipt contains `schema`,
@@ -249,7 +250,19 @@ refused projection can retain up to 16 compiler errors with 512 UTF-8 bytes
 per message and nullable source coordinates. Each mode is selected explicitly.
 A failed review cannot fall back to another profile.
 
-For the single-source forms, an unsupported or invalid source returns the operation's source-bound
+The `lintReview` request counts as one frame and one source (256 KiB).
+The response has exactly `schema`, `request`, `items` and `review`. The
+request digest uses the same exact bytes as the module receipt. The sole
+`items` entry is an ordinary verdict array beginning with 0 or 1 followed
+by the compiler diagnostics in order. A verdict of 1 contributes to
+aggregate status 1 and requires a null `review`. On success the compiler
+includes the [checked lint report](LINT-V1.md#checked-review) for the same
+source, parsed and analyzed once. A null `review` with verdict 0 means
+advisory evidence was unavailable, including when it would exceed the
+response budget. Preserve the verdict and surface that distinction.
+An oversized mandatory response still terminates the protocol with exit 2.
+
+For outline and symbols, an unsupported or invalid source returns the operation's source-bound
 envelope with `projection` set to JSON null. Inventory requests do not
 contribute a diagnostic exit status. Protocol and budget failures still
 stop the session with exit 2. Duplicate and unknown keys, non-string

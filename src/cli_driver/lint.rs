@@ -20,6 +20,21 @@ const MAX_INPUT: u64 = 1 << 20;
 const MAX_PATH: usize = 1024;
 const USAGE: &str = "expected semaprax check <file> --lint [--json]";
 
+pub(super) fn session_review(
+    source: &str,
+    program: &Program,
+    checked: &hir::Analysis,
+) -> Option<String> {
+    review::render(
+        program,
+        checked.resolved.as_ref()?,
+        source,
+        checked.diagnostics.len(),
+        review::Mode::Full,
+    )
+    .ok()
+}
+
 pub(super) fn selected(args: &[String]) -> bool {
     args.get(2).is_some_and(|s| s == "--lint")
 }

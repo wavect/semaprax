@@ -13,16 +13,33 @@ def options(argv):
     paths = {}
     prewarm = False
     lint_review = False
+    resident_lint = False
+    debounce_ms = None
     modes = set()
     args = iter(argv)
     for arg in args:
         if arg in ("-h", "--help"):
             print(__doc__)
             print(
-                "usage: server.py --compiler PATH --scratch DIR [--project MANIFEST [--project-contracts] [--project-wide] [--project-session]] [--prewarm] [--lint-review]"
+                "usage: server.py --compiler PATH --scratch DIR [--project MANIFEST [--project-contracts] [--project-wide] [--project-session]] [--prewarm] [--lint-review | --resident-lint [--debounce-ms N]]"
             )
             print("--prewarm starts the private checker while loading the protocol")
             raise SystemExit(0)
+        if arg == "--resident-lint" and not resident_lint:
+            resident_lint = True
+            continue
+        if arg == "--debounce-ms" and debounce_ms is None:
+            value = next(args, "")
+            if not (
+                1 <= len(value) <= 4
+                and value.isascii()
+                and value.isdigit()
+                and not value.startswith("0")
+                and int(value) <= 1000
+            ):
+                raise ValueError("expected --debounce-ms 1 through 1000")
+            debounce_ms = int(value)
+            continue
         if arg == "--lint-review" and not lint_review:
             lint_review = True
             continue
@@ -46,8 +63,12 @@ def options(argv):
     if not {"--compiler", "--scratch"} <= paths.keys():
         raise ValueError("required --compiler and --scratch")
     project = paths.get("--project")
-    if project and lint_review:
-        raise ValueError("--lint-review requires standalone documents")
+    if resident_lint and lint_review:
+        raise ValueError("select only one lint mode")
+    if debounce_ms is not None and not resident_lint:
+        raise ValueError("--debounce-ms requires --resident-lint")
+    if project and (lint_review or resident_lint):
+        raise ValueError("lint requires standalone documents")
     if modes and not project:
         raise ValueError("project options require --project")
     if project and (
@@ -66,17 +87,31 @@ def options(argv):
         "--project-session" in modes,
         "--project-contracts" in modes,
         lint_review,
+        resident_lint,
+        debounce_ms,
     )
 
 
 def main():
     try:
-        compiler, scratch, prewarm, project, wide, resident, contracts, lint_review = (
-            options(sys.argv[1:])
-        )
+        (
+            compiler,
+            scratch,
+            prewarm,
+            project,
+            wide,
+            resident,
+            contracts,
+            lint_review,
+            resident_lint,
+            debounce_ms,
+        ) = options(sys.argv[1:])
         prepared = launch.spawn(compiler, scratch) if prewarm else None
         try:
-            from worker import Worker
+            if resident_lint:
+                from interactive.resident import ReviewWorker as Worker
+            else:
+                from worker import Worker
 
             worker = Worker(compiler, scratch)
             if prepared is not None:
@@ -98,6 +133,8 @@ def main():
                 resident=resident,
                 contracts=contracts,
                 lint_review=lint_review,
+                resident_lint=resident_lint,
+                debounce_ms=debounce_ms,
             )
         finally:
             worker.abort()

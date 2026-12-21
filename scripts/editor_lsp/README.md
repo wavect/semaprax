@@ -2,6 +2,8 @@
 
 Enable [checked lint review](LINT_REVIEW.md) with `--lint-review` for unsaved
 standalone diagnostics, paged findings, adjacent comparisons and checked fixes.
+For frequent edits, [`--resident-lint`](INTERACTIVE.md) shares a single
+compiler session and optionally checks only the latest pending version.
 
 This external Python adapter checks unsaved standalone modules over one
 [LSP 3.17](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/)

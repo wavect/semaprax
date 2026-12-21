@@ -1,3 +1,8 @@
+## Resident lint and incremental editor feedback (2026-12-21)
+
+- [Check unsaved edits](scripts/editor_lsp/INTERACTIVE.md) in one compiler session with an optional delay for rapid changes.
+- [Compare six consecutive edits](docs/INTENT-BURSTS-REVIEW.md) with Intent, counting requests, replies and time to feedback.
+
 ## Checked feedback for unsaved documents (2026-12-21)
 
 - [Enable editor lint](scripts/editor_lsp/LINT_REVIEW.md) for precise warnings, checked quick fixes and adjacent revision comparisons.

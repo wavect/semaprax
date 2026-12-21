@@ -127,11 +127,31 @@ pub(super) fn run(path: &Path, mode: Mode) -> Result<(), u8> {
         .resolved
         .as_ref()
         .ok_or_else(|| report(&checked.diagnostics, json))?;
-    let (functions, findings, incomplete) =
-        inventory(&program, resolved, &source).map_err(|reason| {
+    let output =
+        render(&program, resolved, &source, checked.diagnostics.len(), mode).map_err(|reason| {
             eprintln!("lint review refused {reason}");
             1u8
         })?;
+    if repair::snapshot(path)? != source {
+        eprintln!("lint review refused stale_source");
+        return Err(1);
+    }
+    std::io::stdout()
+        .lock()
+        .write_all(output.as_bytes())
+        .map_err(|_| 1)
+}
+
+// Both the file CLI and the resident editor project this same checked program.
+// This path is pure: only the file caller prints refusals and rechecks the path.
+pub(super) fn render(
+    program: &Program,
+    resolved: &hir::ResolvedProgram,
+    source: &str,
+    warnings: usize,
+    mode: Mode,
+) -> Result<String, &'static str> {
+    let (functions, findings, incomplete) = inventory(program, resolved, source)?;
     let mut counts = BTreeMap::new();
     let rows: Vec<_> = findings
         .iter()
@@ -143,15 +163,13 @@ pub(super) fn run(path: &Path, mode: Mode) -> Result<(), u8> {
             })
         })
         .collect();
-    let warnings = checked.diagnostics.len();
     let full = json!({"schema":"semaprax.lint-review.v1","authority":"none",
-        "source":sha256_digest(source.as_bytes()),"revision":graph::revision(&program),
+        "source":sha256_digest(source.as_bytes()),"revision":graph::revision(program),
         "functions":functions,"complete":incomplete==0,"compiler_warnings":warnings,
         "total":rows.len(),"counts":counts,"findings":rows});
     let raw = format!("{full}\n");
     if raw.len() > 1 << 20 {
-        eprintln!("lint review refused report_limit");
-        return Err(1);
+        return Err("report_limit");
     }
     let output = match mode {
         Mode::Full => raw,
@@ -173,7 +191,7 @@ pub(super) fn run(path: &Path, mode: Mode) -> Result<(), u8> {
                         "SPX-LINT007" => "no contracts".into(),
                         "SPX-LINT008" => "no ensures".into(),
                         "SPX-LINT009" => format!("{} true", f.subject),
-                        _ => return Err(1),
+                        _ => return Err("unknown_rule"),
                     };
                     text.push_str(&format!("{}@{} {label}\n", f.line, f.start));
                 }
@@ -187,12 +205,5 @@ pub(super) fn run(path: &Path, mode: Mode) -> Result<(), u8> {
             format!("{brief}\n")
         }
     };
-    if repair::snapshot(path)? != source {
-        eprintln!("lint review refused stale_source");
-        return Err(1);
-    }
-    std::io::stdout()
-        .lock()
-        .write_all(output.as_bytes())
-        .map_err(|_| 1)
+    Ok(output)
 }

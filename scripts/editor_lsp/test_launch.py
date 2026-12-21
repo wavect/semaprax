@@ -14,18 +14,18 @@ class Launch(unittest.TestCase):
         args = ["--compiler", "/x", "--scratch=/a b"]
         self.assertEqual(
             server.options(["--prewarm", *args]),
-            ("/x", "/a b", True, None, False, False, False, False),
+            ("/x", "/a b", True, None, False, False, False, False, False, None),
         )
         manifest = str(Path(__file__).resolve())
         self.assertEqual(
             server.options([*args, "--project", manifest]),
-            ("/x", "/a b", False, manifest, False, False, False, False),
+            ("/x", "/a b", False, manifest, False, False, False, False, False, None),
         )
         self.assertEqual(
             server.options(
                 [*args, "--project", manifest, "--project-session", "--project-wide"]
             ),
-            ("/x", "/a b", False, manifest, True, True, False, False),
+            ("/x", "/a b", False, manifest, True, True, False, False, False, None),
         )
         self.assertEqual(
             server.options(
@@ -38,13 +38,26 @@ class Launch(unittest.TestCase):
                     "--project-session",
                 ]
             ),
-            ("/x", "/a b", False, manifest, True, True, True, False),
+            ("/x", "/a b", False, manifest, True, True, True, False, False, None),
         )
         self.assertEqual(
             server.options([*args, "--lint-review"]),
-            ("/x", "/a b", False, None, False, False, False, True),
+            ("/x", "/a b", False, None, False, False, False, True, False, None),
+        )
+        self.assertEqual(
+            server.options([*args, "--resident-lint", "--debounce-ms", "150"])[-3:],
+            (False, True, 150),
         )
         for bad in (
+            *(
+                [*args, "--resident-lint", "--debounce-ms", v]
+                for v in ("0", "-1", "1.5", "01", "１２", "1001", "")
+            ),
+            [*args, "--resident-lint", "--resident-lint"],
+            [*args, "--resident-lint", "--debounce-ms", "10", "--debounce-ms", "1"],
+            [*args, "--debounce-ms", "20"],
+            [*args, "--lint-review", "--resident-lint"],
+            [*args, "--project", manifest, "--resident-lint"],
             [*args, "--lint-review", "--lint-review"],
             [*args, "--project", manifest, "--lint-review"],
             [*args, "--project-contracts"],

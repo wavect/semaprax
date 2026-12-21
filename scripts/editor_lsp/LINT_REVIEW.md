@@ -1,6 +1,8 @@
 # Review lint in a synchronized standalone buffer
 
-Start the [stdio adapter](README.md) with the host switch `--lint-review`.
+Start the [stdio adapter](README.md) with `--lint-review` or use the
+[resident checker](INTERACTIVE.md) with `--resident-lint`. Both support
+the same profiles, methods and checked edits.
 
 ```sh
 python3 -I -S -B "$REPO/scripts/editor_lsp/server.py" \
@@ -71,7 +73,7 @@ function, rule and subject may exchange places without changing the total.
 
 ## Verification and quick fixes
 
-Ordinary checking runs on every accepted update. Errors suppress the
+With `--lint-review` ordinary checking runs on every accepted update. Errors suppress the
 advisory pass. A valid snapshot receives a [checked review](../../docs/LINT-V1.md#checked-review)
 from one additional compiler process in a private directory. Only an
 identical replacement in the same synchronized document can reuse the

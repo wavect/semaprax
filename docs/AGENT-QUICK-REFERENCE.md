@@ -134,6 +134,30 @@ Malformed inputs fail checked contracts. This partial alloc package lists
 interpreter and native C11 targets; it claims no public BigInt or Core Wasm ABI.
 See [the catalog](STANDARD-LIBRARY-CATALOG.md#stdintdecimal) for exact stable IDs.
 
+### Bounded recursion
+
+Give the call a base case and decrease the argument on each step. Here
+the precondition bounds the depth and keeps the postcondition arithmetic
+within `i64`. The entry point returns 55.
+
+```semaprax
+module demo.recursion;
+
+@id("demo.triangular")
+fn triangular(n: i64) -> i64
+    requires n >= 0 && n <= 100
+    ensures result == n * (n + 1) / 2
+{
+    if n == 0 { 0 } else { n + triangular(n - 1) }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    triangular(10)
+}
+```
+
 ## Scalars and literals
 
 - `i64`: `42`, `-1`; default integer, checked overflow.
@@ -269,30 +293,6 @@ fn main() -> i64
   built.
 
 - Generic templates reject lexical exits (`SPX-T226`): move `break`/`continue`/early `return` bodies to a monomorphic function. Admitted scalar/collection loops stay valid.
-
-### Bounded recursion
-
-Give the call a base case and decrease the argument on each step. Here
-the precondition bounds the depth and keeps the postcondition arithmetic
-within `i64`. The entry point returns 55.
-
-```semaprax
-module demo.recursion;
-
-@id("demo.triangular")
-fn triangular(n: i64) -> i64
-    requires n >= 0 && n <= 100
-    ensures result == n * (n + 1) / 2
-{
-    if n == 0 { 0 } else { n + triangular(n - 1) }
-}
-
-@id("app.main")
-fn main() -> i64
-{
-    triangular(10)
-}
-```
 
 ## Records, variants, classes
 

@@ -1720,11 +1720,6 @@ impl WorkspaceGraphBuild {
                 .map(|(key, _)| key.clone()),
             _ => None,
         };
-        let command_identity = |root: &str| {
-            selected_key
-                .clone()
-                .unwrap_or_else(|| hir::DeclarationId::new_unfunded_borrowed(root))
-        };
         let functions = retained
             .into_iter()
             .map(|id| {
@@ -1736,6 +1731,11 @@ impl WorkspaceGraphBuild {
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let command_identity = |root: &str| {
+            selected_key
+                .clone()
+                .unwrap_or_else(|| owned_generics::selected_root_identity(&available, root))
+        };
         let module = base.module.clone();
         let entrypoint = base.entrypoint.clone();
         match profile {

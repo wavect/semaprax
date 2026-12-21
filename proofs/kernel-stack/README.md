@@ -48,6 +48,12 @@ and a [structural proof](core/SIMULATION.md) for all functions and branch arms.
    depth 257. Concrete certificates rule out that refusal. For checked
    call graphs whose longest path fits the runtime budget, the
    [ranked proof](core/Ranked.lean) does so without a measured run.
+8. [Executable lowering](core/Build.lean) checks source admission and
+   generates an instruction image. [Totality](core/Total.lean) derives
+   a finite source evaluation, source steps and an eventual matching
+   export for every accepted program with a checked rank budget.
+   The file theorem adds one premise, equality of the independent
+   decode with the generated image.
 
 ## Run one check at a time
 
@@ -101,7 +107,7 @@ Those measures differ from the actual Wasm call-depth counter.
 The runtime depth-limit status
 is outside the arithmetic theorem and fails admission.
 
-The general implication assumes a finite derivation. It gives no
+The unranked simulation assumes a finite derivation. It gives no
 termination guarantee for arbitrary recursive programs, no equivalence
 proof for parsing or graph projection, and no theorem about the real
 Wasm engine, native code, memory, effects, ownership or cleanup.

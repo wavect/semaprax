@@ -54,7 +54,7 @@ alone. It cannot satisfy the combined conclusion.
 
 ## Scope of the evidence
 
-The [receipt](../proofs/kernel-stack/receipt.json) records the verified
+The [version 3 receipt](https://github.com/wavect/semaprax/blob/180ab1bcebed2110617ebd60d9aaadcc241934c4/proofs/kernel-stack/receipt.json) records the verified
 source and module digests, runtime observations and proof inventory.
 All 18 modules (37 source functions) passed structural checking. All
 17 acyclic modules also passed the ranked proof. The axiom audit

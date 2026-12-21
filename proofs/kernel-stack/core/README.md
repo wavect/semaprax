@@ -1,12 +1,17 @@
 # Executing the scalar Wasm file
 
 [Replay](../README.md#run-one-check-at-a-time) builds one web package per
-input. Version 3 of the receipt keeps the module digest, the result, the
+input. Version 4 of the receipt keeps the module digest, the result, the
 final depth and every observed arithmetic import in invocation order.
 An event is `[slot, arguments, result]`. The signed integer values are
 lossless. A null result marks the throwing import. Slots 0 through 5
 are add, subtract, multiply, divide, remainder and negate. Slot 6 takes
 the depth failure tag 18.
+
+The [source compiler](Build.lean) also constructs a complete instruction
+image without consulting those events. Every file must decode to its
+image, including functions outside the runtime trace. See the
+[two proof routes](SIMULATION.md#constructing-the-image).
 
 ## From bytes to an observation
 

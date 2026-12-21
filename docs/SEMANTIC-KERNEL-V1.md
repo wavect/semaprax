@@ -806,6 +806,16 @@ entry rank below 256 also excludes the depth exception independently
 of the measured run. This rank counts possible simultaneous calls.
 It is distinct from the syntax weights used in normalization.
 
+The [version 4 validator](../proofs/kernel-stack/core/SIMULATION.md#constructing-the-image)
+adds a constructive route. Lean checks the entire indexed table for
+typing and signed literal bounds, then generates a scalar instruction
+image with typed local slots. Every actual file must decode to that
+image. With a checked rank vector and entry rank below 256, the
+[totality proof](../proofs/kernel-stack/core/Total.lean) derives finite
+evaluation, source steps to a value or fault, and an eventual matching
+export. It requires no measured result. This proof targets the Lean
+image. It gives no general refinement result for Rust or a Wasm engine.
+
 ## Differential testing: reference interpreter vs. the compiler's interpreter
 
 **What ran.** `src/kernel_zero/differential.rs`'s single test,

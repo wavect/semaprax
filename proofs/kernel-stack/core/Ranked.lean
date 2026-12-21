@@ -70,17 +70,17 @@ theorem rankedCall {P m rank} (linked : Linked P m) (ranked : CallGraphRanked P 
 
 -- A decreasing source rank smaller than the ABI limit excludes the
 -- resource alternative, without using a measured run.
-theorem ranked_sound {P main raw r ranks}
-    (bound : Bound P main raw)
+theorem rankedImage {P main m r ranks}
+    (linked : Linked P m)
+    (wrapper : entryCode m = some [.c32 0,.globalSet,.call (7+main)])
     (entry : ∃ fd, P[main]? = some fd ∧ fd.params = [] ∧ fd.ret = .int)
     (budget : Budgeted P main ranks = true)
     (ev : Eval P [] (.call main []) r) :
-    ∃ o, MatchesResult r o ∧ ∃ k, ∀ n ≥ k, ∀ d, runFile raw n d = some o := by
-  obtain ⟨o, answer, k, hk⟩ := program_sound bound entry ev
+    ∃ o, MatchesResult r o ∧ ∃ k, ∀ n ≥ k, ∀ d, runExport m n d = some o := by
+  obtain ⟨o, answer, k, hk⟩ := exportedImage wrapper entry (simulation linked ev)
   refine ⟨o, ?_, k, hk⟩
   rcases answer with good | limit
   · exact good
-  obtain ⟨m, decoded, linked, wrapper⟩ := bound
   obtain ⟨fd, lookup, _⟩ := entry
   obtain ⟨ranked, small⟩ := graphBudget budget
   obtain ⟨j, guard⟩ := rankedCall linked ranked _ _ lookup
@@ -89,9 +89,7 @@ theorem ranked_sound {P main raw r ranks}
     change 0 + (height ranks main + 1) ≤ 256
     omega)
   have run := hk (n+1) (by unfold n; omega) 0
-  have clear : resets m = true := by simp [resets, wrapper]
-  rw [runFile, decoded] at run
-  simp only [clear, ↓reduceIte, runExport, wrapper, Option.bind_eq_bind, Option.bind_some,
+  simp only [runExport, wrapper, Option.bind_eq_bind, Option.bind_some,
     reset] at run
   generalize he : CoreBytes.execute m (n+1) [.call (7+main)] ⟨[],[],0,[]⟩ = result at safe run
   cases result with
@@ -110,6 +108,16 @@ theorem ranked_sound {P main raw r ranks}
         have impossible := limit.1
         contradiction
       · contradiction
+
+theorem ranked_sound {P main raw r ranks}
+    (bound : Bound P main raw)
+    (entry : ∃ fd, P[main]? = some fd ∧ fd.params = [] ∧ fd.ret = .int)
+    (budget : Budgeted P main ranks = true)
+    (ev : Eval P [] (.call main []) r) :
+    ∃ o, MatchesResult r o ∧ ∃ k, ∀ n ≥ k, ∀ d, runFile raw n d = some o := by
+  obtain ⟨m, decoded, linked, wrapper⟩ := bound
+  obtain ⟨o, answer, run⟩ := rankedImage linked wrapper entry budget ev
+  exact ⟨o, answer, ofImage decoded wrapper run⟩
 
 #print axioms graphBudget
 #print axioms stableCall

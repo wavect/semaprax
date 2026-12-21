@@ -24,7 +24,7 @@ PARTS = [
     ),
     *(
         HERE / "core" / (name + ".lean")
-        for name in "Wire Numeric Machine Depth Decode Raw Fuel Joint Relation Layout Table Compose Primitives Scope Call Export Simulation Certified Budget DepthSpec Stable StableCall Ranked".split()
+        for name in "Wire Numeric Machine Depth Decode Raw Fuel Joint Relation Layout Table Compose Primitives Scope Call Export Simulation Certified Budget DepthSpec Stable StableCall Ranked Domain Admission Finite Allocate Selection Build Total".split()
     ),
 ]
 CASES = "add allcmp calls choice countdown divide entry first lazy locals mixed mul neg ordered rem second signed sub".split()
@@ -188,7 +188,12 @@ def rank_proof(program, main):
 theorem beforeMeasurement (r : Result) (ev : Eval program [] (.call {main} []) r) :
     ∃ o, Bridge.MatchesResult r o ∧ ∃ k, ∀ n ≥ k, ∀ d, CoreBytes.runFile file n d = some o :=
   Bridge.ranked_sound structural hasEntry ranked ev
+theorem automatic :
+    ∃ r o, Eval program [] (.call {main} []) r ∧ Reaches program (.call {main} []) r ∧
+      Bridge.MatchesResult r o ∧ ∃ k, ∀ n ≥ k, ∀ d, CoreBytes.runFile file n d = some o :=
+  Bridge.Build.totalFile admitted ranked generated
 #print axioms beforeMeasurement
+#print axioms automatic
 """
     )
 
@@ -220,6 +225,10 @@ def labels : List Names := {labels}
 def source : Bytes := {array(source)}
 def file : Bytes := {array(raw)}
 {layout}
+theorem admitted : Bridge.admit program {main} = true := by decide
+theorem generated : CoreBytes.decode file = some (Bridge.Build.image program {main}) := by rfl
+theorem built : Bridge.Build.buildImage program {main} = CoreBytes.decode file := by
+  simp [Bridge.Build.buildImage, admitted, generated]
 {rank_proof(program, main)}
 def result : Sum Nat Val := {expected}
 def report : CoreBytes.Observation := {observation(row)}
@@ -244,6 +253,7 @@ theorem wrongLimit : (CoreBytes.decode (file.set {comparison - 2} 129)).isNone =
 #print axioms correct
 #print axioms joint
 #print axioms structural
+#print axioms built
 #print axioms certified
 #print axioms refused
 #print axioms drift
@@ -298,7 +308,7 @@ def build(args, root, i, source):
     )
 
 
-def audit(output, n, ranked=()):
+def audit(output, n, ranked=(), start=0):
     names = [
         "KernelStack." + x
         for x in (
@@ -353,16 +363,32 @@ def audit(output, n, ranked=()):
             "stableCall",
             "rankedCall",
             "ranked_sound",
+            "typeOfExpr_iff",
+            "typesOfArgs_iff",
+            "admit_iff",
+            "Termination.finite_function",
+            "finite_entry",
+            "Build.selection",
+            "Build.located",
+            "Build.aligned",
+            "Build.linked",
+            "Build.wrapper",
+            "Build.accepted",
+            "exportedImage",
+            "rankedImage",
+            "Build.total",
+            "Build.totalFile",
         ]
     ]
     names += [
         f"StackCase{i}.{name}"
-        for i in range(n)
+        for i in range(start, start + n)
         for name in (
-            *(["beforeMeasurement"] if i in ranked else []),
+            *(["beforeMeasurement", "automatic"] if i in ranked else []),
             "correct",
             "joint",
             "structural",
+            "built",
             "certified",
             "refused",
             "drift",
@@ -393,6 +419,29 @@ def audit(output, n, ranked=()):
         "proof inventory",
     )
     return inventory
+
+
+def check_groups(lean, work, common, cases, ranked):
+    # Reload the same general proofs for each group so Lean can release
+    # the reduction caches for large literal modules between processes.
+    checked, groups = {}, []
+    baseline = None
+    for start in range(0, len(cases), 6):
+        batch = cases[start : start + 6]
+        content = b"\n".join([common, *batch])
+        proof_file = work / f"KernelStack{start}.lean"
+        proof_file.write_bytes(content)
+        output = run(work, lean, "-j1", proof_file.name, timeout=420)
+        need(read(proof_file, 8 * LIMIT) == content, "proof drift")
+        current = audit(output, len(batch), ranked, start)
+        shared = {k: v for k, v in current.items() if not k.startswith("StackCase")}
+        if baseline is None:
+            baseline = shared
+        need(shared == baseline, "inconsistent shared declarations")
+        checked.update(current)
+        groups.append(dict(start=start, count=len(batch), proof=sha(content)))
+    need(groups, "empty proof set")
+    return checked, groups
 
 
 def replay(args):
@@ -438,7 +487,8 @@ def replay(args):
         work = Path(root)
         version = run(work, args.lean, "--version").decode().strip()
         need(version.startswith("Lean (version 4.34.0,"), "unexpected Lean")
-        chunks = list(map(read, PARTS))
+        common = b"\n".join(map(read, PARTS))
+        chunks = []
         rows = []
         for i, path in enumerate(sources):
             chunk, row = build(args, work, i, read(path, 65536))
@@ -449,23 +499,19 @@ def replay(args):
                 r["outcome"]["status"]["code"] for r in rows if "status" in r["outcome"]
             }
             need(codes == set(range(1, 9)), "failure coverage")
-        content = b"\n".join(chunks)
-        proof_file = work / "KernelStack.lean"
-        proof_file.write_bytes(content)
-        output = run(work, args.lean, "-j1", proof_file.name, timeout=420)
         ranked = {i for i, row in enumerate(rows) if row["ranked"]}
         if not args.source:
             need(
                 ranked == {i for i, name in enumerate(CASES) if name != "countdown"},
                 "rank coverage",
             )
-        checked = audit(output, len(rows), ranked)
-        need(read(proof_file, 8 * LIMIT) == content and pins() == ids, "input drift")
+        checked, groups = check_groups(args.lean, work, common, chunks, ranked)
+        need(pins() == ids, "input drift")
     evidence = dict(
-        schema="semaprax.kernel-stack.v3",
+        schema="semaprax.kernel-stack.v4",
         pins=ids,
         cases=rows,
-        lean=dict(version=version, proof=sha(content), axioms=checked),
+        lean=dict(version=version, groups=groups, axioms=checked),
     )
     wire = (json.dumps(evidence, sort_keys=True, separators=(",", ":")) + "\n").encode()
     need(prior is None or wire == prior == read(args.verify), "stale receipt")

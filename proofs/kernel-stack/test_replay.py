@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import replay as r  # noqa: E402
@@ -128,6 +129,21 @@ class Evidence(unittest.TestCase):
                 "stableCall",
                 "rankedCall",
                 "ranked_sound",
+                "typeOfExpr_iff",
+                "typesOfArgs_iff",
+                "admit_iff",
+                "Termination.finite_function",
+                "finite_entry",
+                "Build.selection",
+                "Build.located",
+                "Build.aligned",
+                "Build.linked",
+                "Build.wrapper",
+                "Build.accepted",
+                "exportedImage",
+                "rankedImage",
+                "Build.total",
+                "Build.totalFile",
             ]
         ]
         names += [
@@ -136,6 +152,7 @@ class Evidence(unittest.TestCase):
                 "correct",
                 "joint",
                 "structural",
+                "built",
                 "certified",
                 "refused",
                 "drift",
@@ -147,12 +164,34 @@ class Evidence(unittest.TestCase):
             f"'{name}' depends on axioms: [propext]\n".encode() for name in names
         )
         self.assertEqual(list(r.audit(text, 1)), names)
+        later = text.replace(b"StackCase0.", b"StackCase6.")
+        self.assertIn("StackCase6.built", r.audit(later, 1, start=6))
+        with self.assertRaises(ValueError):
+            r.audit(text, 1, start=6)
+        common, cases = text.split(b"'StackCase0.correct'")
+        first = common + b"".join(
+            (b"'StackCase0.correct'" + cases).replace(
+                b"StackCase0.", f"StackCase{i}.".encode()
+            )
+            for i in range(6)
+        )
+        with tempfile.TemporaryDirectory() as work:
+            args = ("lean", Path(work), b"base", [b"case"] * 7, set())
+            with patch.object(r, "run", side_effect=[first, later]):
+                checked, groups = r.check_groups(*args)
+                self.assertIn("StackCase6.certified", checked)
+                self.assertEqual([x["count"] for x in groups], [6, 1])
+            drift = later.replace(b"propext", b"Classical.choice", 1)
+            with patch.object(r, "run", side_effect=[first, drift]):
+                with self.assertRaisesRegex(ValueError, "inconsistent shared"):
+                    r.check_groups(*args)
         with self.assertRaises(ValueError):
             r.audit(text, 1, {0})
         for bad in (
             text + text,
             text.replace(b"Bridge.simulation", b"Bridge.trivial"),
             text.replace(b"StackCase0.certified", b"StackCase0.untested"),
+            text.replace(b"StackCase0.built", b"StackCase0.skipped"),
             text.replace(b"propext", b"sorryAx"),
             text.replace(b"propext", b"Lean.ofReduceBool"),
             text.split(b"'StackCase0.drift'")[0],
@@ -411,7 +450,7 @@ example : runFile original 256 0 ≠ some ⟨.returned 18,0,[⟨0,[1,17],some 18
         self.assertNotEqual(proc.returncode, 0)
         log = proc.stdout + proc.stderr
         self.assertEqual(log.count(b"\nis false\n"), 6, log[-1000:])
-        self.assertEqual(log.count(b": error:"), 7, log[-1000:])
+        self.assertEqual(log.count(b": error:"), 8, log[-1000:])
         self.assert_structural_failure(log, text, "Tampered")
         for theorem in (
             "printed",
@@ -433,6 +472,14 @@ example : runFile original 256 0 ≠ some ⟨.returned 18,0,[⟨0,[1,17],some 18
             )
 
     def assert_structural_failure(self, log, text, stem):
+        generated = next(
+            i
+            for i, line in enumerate(text.splitlines(), 1)
+            if line.startswith(b"theorem generated :")
+        )
+        self.assertRegex(
+            log, rf"{stem}\.lean:{generated}:\d+: error: Tactic .rfl. failed".encode()
+        )
         number = next(
             i
             for i, line in enumerate(text.splitlines(), 1)
@@ -453,7 +500,7 @@ example : runFile original 256 0 ≠ some ⟨.returned 18,0,[⟨0,[1,17],some 18
         alt = r.trace.observe(self.node, self.work, changed)
         self.assertEqual(alt, {k: row[k] for k in ("outcome", "events", "depth")})
         self.assertEqual(alt["outcome"], {"value": "42"})
-        # Use just the layout witness and the independent execution check.
+        # Use both layout checks and the independent execution check.
         # The source renderer and reference encoder play no role here.
         snippet = chunk.split(b"theorem consistent")[0] + b"end StackCase0\n"
         self.assertEqual(snippet.count(r.array(original).encode()), 1)
@@ -469,7 +516,7 @@ example : runFile original 256 0 ≠ some ⟨.returned 18,0,[⟨0,[1,17],some 18
         )
         self.assertNotEqual(proc.returncode, 0)
         log = proc.stdout + proc.stderr
-        self.assertEqual(log.count(b": error:"), 1, log[-1000:])
+        self.assertEqual(log.count(b": error:"), 2, log[-1000:])
         self.assert_structural_failure(log, text, "Untaken")
 
     def test_forged_rank_does_not_discharge_skipped_call(self):

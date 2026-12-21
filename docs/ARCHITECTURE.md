@@ -314,8 +314,13 @@ source and decoded import semantics.
 relates a Kernel-0 table to actual instruction lists. The Python generator
 proposes typed slot assignments and proof constructors. Lean infers the
 operations and requires an independent decode of the file to agree,
-including branches and functions outside the execution trace. A proof
-that the Rust backend always satisfies this relation remains open.
+including branches and functions outside the execution trace.
+[Checked lowering](../proofs/kernel-stack/core/Build.lean) constructs
+a second image directly from the indexed source table in Lean. The
+validator requires both routes to agree with the decoded module.
+Source admission and a checked call rank suffice to prove eventual
+agreement for the constructed image. Rust emission and source graph
+projection still require validation for each input.
 
 The [joint replay](../proofs/darwin-select/JOINT.md) uses the source
 projection and native word decoder together. The theorem shares one graph

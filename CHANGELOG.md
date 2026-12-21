@@ -1,3 +1,13 @@
+## Checked scalar lowering and file transfers (2026-12-21)
+
+- Added [executable lowering](proofs/kernel-stack/core/Total.lean)
+  and a proof of finite evaluation and matching export behavior for
+  admitted scalar tables with a checked depth budget. Version 4 also
+  compares the generated image with each decoded module (#2822–#2826).
+- Added [self-contained file packets](benchmarks/cross-language-v1/ailang/model-bank/suite/paired/transport/compact/README.md)
+  with exact recovery and an offline comparison against both saved
+  model submissions (#2827–#2828).
+
 ## Kernel-0 simulation on decoded Wasm (2026-12-21)
 
 - Proved [structural simulation](proofs/kernel-stack/core/SIMULATION.md)

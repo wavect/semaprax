@@ -378,6 +378,11 @@ guided reader checks search accounting. The failure reader checks the
 selected frame against the graph and source, then the driver verifies
 contract failures with the interpreter. Only fresh observations select
 calls. A supplied receipt can check equality but cannot select either side.
+The paired driver checks apparent repairs against the original postconditions
+and optionally compares proposed results across revisions. It uses
+`graph_review/call_eval.py` for scalar graph evaluation. Only the original
+calls have interpreter evidence. A failed nested invocation or unsupported
+substitution cannot establish a rejected alternative.
 The
 [interface diff](../scripts/graph_review/API_DIFF.md) and
 [periodic model](../scripts/graph_review/PERIODIC.md) rely on the selected

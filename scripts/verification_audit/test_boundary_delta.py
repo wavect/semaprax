@@ -152,7 +152,11 @@ class Comparison(unittest.TestCase):
                     delta, "pins", side_effect=[{"compiler": "A"}, {"compiler": "B"}]
                 ),
                 patch.object(delta.pairs, "prepare", return_value=prepared),
-                patch.object(delta, "selection", return_value=({}, {})),
+                patch.object(
+                    delta,
+                    "selection",
+                    return_value=({}, dict(obligations=0, planned=0, cases=0)),
+                ),
                 patch.object(Path, "read_bytes", return_value=b"fixture"),
             ):
                 with self.assertRaisesRegex(ValueError, "drift"):
@@ -232,6 +236,62 @@ class Live(unittest.TestCase):
         path.write_bytes(wire)
         self.new.write_bytes(self.new.read_bytes() + b"\n")
         self.invoke(2, "--verify", path)
+
+    def test_weakening_alone_cannot_repair_the_body(self):
+        self.new.write_bytes(self.source.replace(b"result == x", b"result >= x"))
+        report = json.loads(self.invoke(1, "--strict", budget=16))
+        self.assertEqual(report["decision"], "original_violation")
+        self.assertEqual(report["counts"]["repaired"], 0)
+        row = report["rows"][0]
+        self.assertEqual(row["after"]["evidence"]["outcome"]["value"], "101")
+        self.assertEqual(
+            row["original_check"],
+            dict(
+                status="rejected",
+                phase="ensures",
+                index=0,
+                clause=row["before"]["evidence"]["site"]["clause"],
+            ),
+        )
+
+    def test_common_inputs_with_unchanged_results_and_replay(self):
+        exact = b"""module bounds;
+@id("wide.edge")
+fn edge(x: i64) -> i64
+    requires x >= 0
+    requires x <= 3
+    ensures result == x
+{
+    x
+}
+@id("app.main")
+fn main() -> i64 { 0 }
+"""
+        self.old.write_bytes(exact)
+        self.new.write_bytes(exact.replace(b"result == x", b"result >= x"))
+        args = ("--challenge-results=22", "--strict")
+        full = self.invoke(1, *args, budget=4)
+        report = json.loads(full)
+        self.assertEqual(report["decision"], "weakened")
+        self.assertEqual(report["counts"]["same_return"], 4)
+        self.assertEqual(report["challenges"]["counts"]["new_permission"], 8)
+        path = self.work / "receipt"
+        path.write_bytes(full)
+        brief = self.invoke(1, *args, "--verify", path, "--max-bytes=1536", budget=4)
+        self.assertEqual(json.loads(brief)["evidence"], delta.review.digest(full))
+        self.assertEqual(json.loads(brief)["examples"][0]["change"], "new_permission")
+        self.invoke(2, "--challenge-results=23", "--verify", path, budget=4)
+        path.write_bytes(brief)
+        self.invoke(2, *args, "--verify", path, budget=4)
+        self.new.write_bytes(exact)
+        incomplete = json.loads(
+            self.invoke(1, "--challenge-results=4", "--strict", budget=4)
+        )
+        self.assertEqual(incomplete["decision"], "incomplete")
+        self.assertEqual(incomplete["challenges"]["skipped"], 18)
+        self.assertEqual(
+            json.loads(self.invoke(0, *args, budget=4))["decision"], "preserved"
+        )
 
     def test_real_repair_and_signature_drift(self):
         fixed = self.source.replace(

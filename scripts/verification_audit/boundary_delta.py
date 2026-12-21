@@ -3,21 +3,26 @@
 import argparse
 from collections import Counter
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pairs  # noqa: E402
+import result_challenges as challenges  # noqa: E402
+import result_predicates  # noqa: E402
 from pairs import regression, require, review  # noqa: E402
 
 # Severity order is also the stable priority for a response that has to omit rows.
 ORDER = (
     "masked_failure",
+    "original_violation",
     "new_failure",
     "lost_input",
     "remaining_failure",
     "changed_result",
+    "unverified_repair",
     "repaired",
     "gained_input",
     "rejected_both",
@@ -69,7 +74,7 @@ def selection(axes, guided, budget, midpoints):
 
 
 def verdict(counts, plans):
-    for name in ORDER[:5]:
+    for name in ORDER[: ORDER.index("repaired")]:
         if counts[name]:
             return name
     if counts["rejected_both"] or any(
@@ -83,11 +88,32 @@ def verdict(counts, plans):
 
 def pins(compiler):
     return pairs.pins(compiler) | {
-        "comparison": regression.file_digest(Path(__file__).resolve())
+        "comparison": regression.file_digest(Path(__file__).resolve()),
+        **{
+            module.__name__: regression.file_digest(Path(module.__file__).resolve())
+            for module in (challenges, result_predicates, result_predicates.call_eval)
+        },
     }
 
 
-def audit(compiler, before, after, scratch, function, max_cases=16, midpoints=False):
+def audit(
+    compiler,
+    before,
+    after,
+    scratch,
+    function,
+    max_cases=16,
+    midpoints=False,
+    challenge_results=None,
+):
+    require(
+        challenge_results is None
+        or (
+            type(challenge_results) is int
+            and 1 <= challenge_results <= challenges.LIMIT
+        ),
+        "invalid result challenge budget",
+    )
     require(
         all(p.is_absolute() for p in (compiler, before, after, scratch))
         and scratch.is_dir(),
@@ -138,6 +164,7 @@ def audit(compiler, before, after, scratch, function, max_cases=16, midpoints=Fa
         rows = []
         counts = Counter()
         remaining = review.MAX_REPORT
+        old_nodes, new_nodes = (entry[-1] for entry in prepared)
         for args, origins in inputs.items():
             outcomes = {}
             for label, work, raw, guided, nodes in prepared:
@@ -159,10 +186,25 @@ def audit(compiler, before, after, scratch, function, max_cases=16, midpoints=Fa
                         )
                 outcomes[label] = result
             category = transition(outcomes["before"], outcomes["after"])
+            if category == "repaired":
+                category, outcomes["original_check"] = challenges.repair(
+                    old_nodes,
+                    function,
+                    list(args),
+                    outcomes["before"],
+                    outcomes["after"],
+                )
             counts[category] += 1
             rows.append(
                 dict(arguments=list(args), origins=origins, change=category, **outcomes)
             )
+        decision = verdict(counts, [s["plan"] for s in snapshots.values()])
+        if challenge_results is not None:
+            comparison = challenges.compare(
+                rows, signature, function, old_nodes, new_nodes, challenge_results
+            )
+            decision = challenges.decision(decision, comparison)
+            snapshots["challenges"] = comparison
         for _, work, raw, _, _ in prepared:
             require((work / "probe.spx").read_bytes() == raw, "snapshot drift")
     require(
@@ -182,7 +224,7 @@ def audit(compiler, before, after, scratch, function, max_cases=16, midpoints=Fa
         **snapshots,
         cases=len(rows),
         counts={key: counts[key] for key in ORDER},
-        decision=verdict(counts, [s["plan"] for s in snapshots.values()]),
+        decision=decision,
         rows=rows,
     )
 
@@ -201,12 +243,47 @@ def example(side):
     return evidence["outcome"]
 
 
+def examples(report):
+    # Keep a verdict's primary evidence first. A challenge is never printed
+    # without its own typed value, arguments and both clause assessments.
+    for row in sorted(report["rows"], key=lambda r: ORDER.index(r["change"])):
+        if row["change"] == "same_return":
+            continue
+        item = dict(
+            change=row["change"],
+            arguments=row["arguments"],
+            before=example(row["before"]),
+            after=example(row["after"]),
+        )
+        if "original_check" in row:
+            item["original_check"] = row["original_check"]
+        yield item
+
+
+def challenge_examples(report):
+    detail = report["challenges"]
+    for trial in sorted(
+        detail["trials"], key=lambda r: challenges.ORDER.index(r["change"])
+    ):
+        if trial["change"] == "both_reject":
+            continue
+        row = report["rows"][trial["row"]]
+        yield dict(
+            change=trial["change"],
+            arguments=row["arguments"],
+            alternate=dict(type=detail["type"], value=trial["value"]),
+            before=trial["before"],
+            after=trial["after"],
+        )
+
+
 def brief(report, wire, budget):
     require(
         type(budget) is int and 1 <= budget <= review.MAX_REPORT, "invalid byte budget"
     )
-    rows = [r for r in report["rows"] if r["change"] != "same_return"]
-    rows.sort(key=lambda r: ORDER.index(r["change"]))
+    from itertools import chain
+
+    items = examples(report)
     result = dict(
         schema="semaprax.boundary-delta-brief.v1",
         authority="none",
@@ -218,18 +295,22 @@ def brief(report, wire, budget):
         after=report["after"]["plan"],
         cases=report["cases"],
         counts=report["counts"],
-        omitted=len(rows),
+        omitted=report["cases"] - report["counts"].get("same_return", 0),
         examples=[],
     )
+    if "challenges" in report:
+        detail = report["challenges"]
+        result["challenges"] = {k: v for k, v in detail.items() if k != "trials"}
+        result["omitted"] += detail["attempted"] - detail["counts"]["both_reject"]
+        probes = challenge_examples(report)
+        items = (
+            chain(probes, items)
+            if report["decision"] in ("weakened", "incomplete")
+            else chain(items, probes)
+        )
     size = len(review.encode(result))
     require(size <= budget, "budget cannot hold comparison header")
-    for row in rows:
-        item = dict(
-            change=row["change"],
-            arguments=row["arguments"],
-            before=example(row["before"]),
-            after=example(row["after"]),
-        )
+    for item in items:
         omitted = result["omitted"]
         size += (
             len(review.encode(item))
@@ -245,17 +326,44 @@ def brief(report, wire, budget):
     return review.encode(result)
 
 
+def budget(maximum):
+    def parse(value):
+        if not re.fullmatch(r"[1-9][0-9]{0,6}", value) or int(value) > maximum:
+            raise argparse.ArgumentTypeError(f"expected decimal 1 through {maximum}")
+        return int(value)
+
+    return parse
+
+
+class Once(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(self, "seen", False):
+            parser.error(f"repeated option {option_string}")
+        self.seen = True
+        setattr(namespace, self.dest, True if self.nargs == 0 else values)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     for name in ("compiler", "before", "after", "scratch"):
-        parser.add_argument("--" + name, type=Path, required=True)
-    parser.add_argument("--function", required=True)
-    parser.add_argument("--max-cases", type=int, default=16)
-    parser.add_argument("--midpoints", action="store_true")
-    parser.add_argument("--strict", action="store_true")
-    parser.add_argument("--verify", type=Path)
+        parser.add_argument("--" + name, type=Path, required=True, action=Once)
+    parser.add_argument("--function", required=True, action=Once)
+    parser.add_argument("--max-cases", type=budget(256), default=16, action=Once)
     parser.add_argument(
-        "--max-bytes", type=int, help="emit a bounded brief with whole examples"
+        "--challenge-results",
+        type=budget(challenges.LIMIT),
+        action=Once,
+        metavar="N",
+        help="compare up to N paired result substitutions (1–4096)",
+    )
+    parser.add_argument("--midpoints", action=Once, nargs=0, default=False)
+    parser.add_argument("--strict", action=Once, nargs=0, default=False)
+    parser.add_argument("--verify", type=Path, action=Once)
+    parser.add_argument(
+        "--max-bytes",
+        type=budget(review.MAX_REPORT),
+        action=Once,
+        help="emit a bounded brief with whole examples",
     )
     args = parser.parse_args(argv)
     try:
@@ -273,6 +381,7 @@ def main(argv=None):
             args.function,
             args.max_cases,
             args.midpoints,
+            args.challenge_results,
         )
         wire = review.encode(report)
         require(len(wire) <= review.MAX_REPORT, "comparison exceeds report limit")

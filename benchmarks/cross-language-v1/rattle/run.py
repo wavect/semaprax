@@ -8,7 +8,7 @@ import sys
 if __package__ in (None, ""):
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from rattle.common import EvidenceError, canonical, load, require, sha256  # noqa: E402
+from rattle.common import EvidenceError, canonical, load, receipt_bytes, require, sha256  # noqa: E402
 from rattle import latency, qualify, recount  # noqa: E402
 
 
@@ -34,6 +34,7 @@ def main(argv=None) -> int:
     r = sub.add_parser("recount")
     r.add_argument("trials")
     r.add_argument("--qualification")
+    r.add_argument("--qualification-evidence", help="raw input to replay the qualification report")
     sub.add_parser("latency").add_argument("samples")
     c = sub.add_parser("compare")
     c.add_argument("first")
@@ -47,7 +48,8 @@ def main(argv=None) -> int:
         elif args.cmd == "recount":
             doc, digest = load(args.trials)
             qual = load(args.qualification) if args.qualification else None
-            out = recount.recount(doc, digest, qualification=qual)
+            raw = receipt_bytes(args.qualification_evidence) if args.qualification_evidence else None
+            out = recount.recount(doc, digest, qualification=qual, qualification_evidence=raw)
         elif args.cmd == "latency":
             doc, digest = load(args.samples)
             out = latency.summarize(doc, digest)

@@ -33,6 +33,8 @@ The driver checks separate private copies. For each revision it runs guided
 search and independently plans boundary pairs. `--max-cases` (1 through 256,
 default 16) limits each search and each boundary plan separately.
 `--midpoints` adds lower median ranks to the boundary sets.
+Supply each option once and spell each limit as positive ASCII decimal
+digits without leading zeros. Abbreviations are refused.
 
 Take the old plan in order, then its original and reduced counterexamples
 and first runtime witness when present. Repeat for the candidate. Keep the
@@ -57,16 +59,18 @@ nested call. A rejection means a failed entry precondition.
 | Row category in priority order | Before | After |
 | --- | --- | --- |
 | `masked_failure` | Failure | Rejection |
+| `original_violation` | Failure | Return rejected by an original postcondition |
 | `new_failure` | Return or rejection | Failure |
 | `lost_input` | Return | Rejection |
 | `remaining_failure` | Failure | Failure, possibly different |
 | `changed_result` | Return | Different scalar result |
-| `repaired` | Failure | Return |
+| `unverified_repair` | Failure | Return with an inconclusive original contract check |
+| `repaired` | Failure | Return satisfying the original postconditions |
 | `gained_input` | Rejection | Return |
 | `rejected_both` | Rejection | Rejection |
 | `same_return` | Return | Equal scalar result |
 
-The first present category among the first five decides. Otherwise, a
+The first present category through `unverified_repair` decides. Otherwise, a
 rejection on both sides, an empty plan or an unscheduled obligation makes
 the comparison `incomplete`. Remaining comparisons are `repaired` if a
 failure became a return, or `preserved` otherwise. Strict mode exits 0 for
@@ -79,6 +83,49 @@ values can still fail. Review the clauses themselves before accepting a
 repair. This audit grants no permission to edit, execute a supplied plan
 or publish an artifact.
 
+## Check the old promise and compare alternate answers
+
+When a failure turns into a return, the driver always substitutes the
+candidate answer into the **original** postconditions. The `original_check`
+field records the first rejecting clause or an inconclusive result. For a
+runtime or nested failure it checks the original entry guards first because
+the original body might never have started.
+
+To probe for weakening even when the answers stayed the same, add
+`--challenge-results N` to both generation and replay. The budget of
+1 through 4096 counts **pairs** of substitutions across all calls that
+returned on both sides. Each pair uses one identical input and result
+against the two checked graphs. Every eligible call gets its first
+alternative before any gets a second, in the original row order.
+
+For equal results the pool follows [compiler result mutation](../../docs/PROPERTY-MUTATIONS-V1.md).
+Try the Boolean complement, or the integer predecessor, successor, integer
+arguments, 0, −1, 1 and both signed 64-bit bounds. Omit the common answer,
+out-of-range neighbors and duplicates. When the answers differ, start with
+both actual values and consider neighbors of both. No source is rewritten.
+
+| Challenge | Old clauses | New clauses |
+| --- | --- | --- |
+| `new_permission` | Rejected | Accepted |
+| `inconclusive` | Either evaluation could not decide | |
+| `restricted` | Accepted | Rejected |
+| `shared_permission` | Accepted | Accepted |
+| `both_reject` | Rejected | Rejected |
+
+After the priority decisions above, a new permission yields `weakened`.
+Otherwise an empty, skipped or inconclusive challenge set prevents a clean
+verdict. The ordinary plan can still be incomplete. A shared permission
+may reveal an existing underspecification. Review `challenges.counts`
+even when the verdict is `preserved`.
+
+The bounded [graph evaluator](../graph_review/call_eval.py) checks clauses
+in order with lazy Boolean evaluation and checked arithmetic. It admits
+up to 32 clauses per phase and 10,000 evaluation steps per assessment.
+Nested calls use its acyclic scalar profile with up to four parameters.
+A trap, a nested contract failure or unsupported syntax is inconclusive.
+The interpreter supplies the original calls. The graph evaluator alone
+checks substitutions. These finite checks cannot prove uniqueness.
+
 ## Bounded response and verification
 
 Each source is limited to 1 MiB and the full report to 4 MiB.
@@ -86,8 +133,11 @@ Each source is limited to 1 MiB and the full report to 4 MiB.
 `semaprax.boundary-delta-brief.v1` response including its final LF. It
 keeps the full receipt digest, decision, plan sizes and every count, then
 the longest fitting prefix of whole examples in table order, with stable
-ties. Equal returns never consume example space. `omitted` counts remaining
-non-equal rows. An undersized header budget fails.
+ties. Equal returns and alternatives rejected on both sides consume no
+example space. For `weakened` and `incomplete` the challenge examples come
+first. Other decisions show concrete changes first. `omitted` counts
+unprinted examples. `challenges.skipped` counts unexecuted substitutions.
+An undersized header budget fails.
 
 Keep the full receipt to replay. `--verify` takes an absolute path, repeats
 the analysis from the caller's inputs and compares the full bytes including

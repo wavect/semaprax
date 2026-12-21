@@ -12,7 +12,7 @@ import dataclasses
 import pathlib
 from typing import Callable
 
-from .common import EvidenceError, RATTLE_COMMIT, SEMAPRAX_BASELINE, canonical, load, require
+from .common import EvidenceError, RATTLE_COMMIT, SEMAPRAX_BASELINE, canonical, load, require, sha256
 
 TASKS_PATH = pathlib.Path(__file__).with_name("tasks.json")
 U32_MAX = 2**32 - 1
@@ -148,6 +148,56 @@ ORACLES = {
 _TASK_FIELDS = ("id", "kind", "primary", "signature", "domain", "precondition", "overflow",
                 "allowed_edits", "immutable", "common_properties", "hidden_cases", "seeded_mutants")
 
+# Pin the complete v1 definitions independently of the caller's --tasks path.
+# Hash canonical(task) so formatting can vary while array order, JSON types,
+# hidden cases, permission boundaries and property meanings stay frozen.
+_TASK_PINS = {
+    "bounded-scalar-classifier-v1": "afc921a69870371dcc5c017a057d3c6a6546c6fcd947c9438ac0f77088f54ac3",
+    "off-by-one-repair-v1": "6b245d8d1be6baa543210f3e1bb8adda87e9895bb5261e49bceb61512282bb5e",
+    "pure-helper-optimize-v1": "f73bd4b5f1524524176bbba29646fc4a053b19e92f13b4de92c574aaa69eb923",
+}
+_ACCEPTANCE = ["full_verification", "binary_execution", "independent_acceptance"]
+_STEPS = ["initial_setup", "focused_check", *_ACCEPTANCE]
+_VIOLATIONS = ["skipped_proof", "changed_precondition", "weakened_claim", "omitted_case",
+               "changed_oracle", "edit_outside_allowed"]
+
+
+def _validate_task(task: dict) -> bytes:
+    """Validate all dispatch inputs against model bounds before running any loop."""
+    require(type(task) is dict and type(task.get("id")) is str and task["id"] in ORACLES,
+            "task_inventory_mismatch")
+    tid = task["id"]
+    missing = [k for k in _TASK_FIELDS if k not in task]
+    require(not missing, "missing_field", f"{tid}: {', '.join(missing)}")
+    require(task["allowed_edits"] and task["common_properties"], "unfrozen_task", tid)
+    oracle = ORACLES[tid]
+    primary, params, count = {
+        "bounded-scalar-classifier-v1": ("classify", ("x",), 9),
+        "off-by-one-repair-v1": ("sum_to", ("n",), 5),
+        "pure-helper-optimize-v1": ("sum_squares", ("n", "a", "b"), 12),
+    }[tid]
+    require(task["primary"] == primary, "primary_function_drift", tid)
+    lo, hi = oracle.spec_domain[0][0], oracle.spec_domain[-1][0]
+    domain = task["domain"]
+    require(type(domain) is dict and set(domain) == set(params)
+            and all(bounds == [lo, hi] and all(type(x) is int for x in bounds)
+                    for bounds in domain.values()), "oracle_domain_drift", tid)
+    require(type(task["hidden_cases"]) is list and len(task["hidden_cases"]) <= count,
+            "bad_hidden_cases", tid)
+    for i, case in enumerate(task["hidden_cases"]):
+        where = f"{tid}[{i}]"
+        require(type(case) is dict and set(case) == {"fn", "args", "expect"}, "bad_hidden_case", where)
+        fn, args, expect = case["fn"], case["args"], case["expect"]
+        require(type(fn) is str and fn in oracle.reference, "unknown_case_function", where)
+        require(type(args) is list and len(args) == (2 if fn == "pyramid_delta" else 1)
+                and all(type(x) is int for x in args), "bad_case_arguments", where)
+        require(all(lo <= x <= hi for x in args) and (len(args) == 1 or args[0] <= args[1]),
+                "case_outside_domain", where)
+        require(type(expect) is int and 0 <= expect <= U32_MAX, "bad_case_expectation", where)
+    require(type(task["seeded_mutants"]) is list and all(type(m) is str for m in task["seeded_mutants"])
+            and sorted(task["seeded_mutants"]) == sorted(oracle.mutants), "mutant_inventory_mismatch", tid)
+    return canonical(task)
+
 
 def _run(fns: dict, case: dict):
     try:
@@ -162,13 +212,15 @@ def load_tasks(path=TASKS_PATH) -> tuple[dict, str]:
             "wrong_tasks_schema")
     require(doc.get("rattle_commit") == RATTLE_COMMIT, "rattle_pin_drift")
     require(doc.get("semaprax_baseline") == SEMAPRAX_BASELINE, "semaprax_pin_drift")
-    require(set(doc.get("acceptance_steps", [])) <= set(doc.get("steps", [])), "acceptance_step_undeclared")
-    ids = [t.get("id") for t in doc.get("tasks", [])]
-    require(len(ids) == 3 and sorted(ids) == sorted(ORACLES), "task_inventory_mismatch", repr(ids))
+    require(doc.get("steps") == _STEPS, "step_inventory_mismatch")
+    require(doc.get("acceptance_steps") == _ACCEPTANCE, "acceptance_step_inventory_mismatch")
+    require(doc.get("protected_violations") == _VIOLATIONS, "protected_violation_inventory_mismatch")
+    require(set(doc) == {"schema", "rattle_commit", "semaprax_baseline", "steps", "acceptance_steps",
+                         "protected_violations", "tasks"}, "task_manifest_fields")
+    require(type(doc["tasks"]) is list and all(type(t) is dict for t in doc["tasks"])
+            and [t.get("id") for t in doc["tasks"]] == list(_TASK_PINS), "task_inventory_mismatch")
     for task in doc["tasks"]:
-        missing = [k for k in _TASK_FIELDS if k not in task]
-        require(not missing, "missing_field", f"{task['id']}: {', '.join(missing)}")
-        require(task["allowed_edits"] and task["common_properties"], "unfrozen_task", task["id"])
+        require(sha256(_validate_task(task)) == _TASK_PINS[task["id"]], "task_definition_drift", task["id"])
     return doc, digest
 
 
@@ -177,9 +229,12 @@ _SPEC_CACHE: dict = {}
 
 def spec_check(task: dict) -> dict:
     """Prove the frozen task is self-consistent. Any failure is a task defect."""
-    key = canonical(task)
+    key = _validate_task(task)
     if key not in _SPEC_CACHE:
-        _SPEC_CACHE[key] = _spec_check(task)
+        # Preserve the specific oracle and mutant diagnostics for direct callers.
+        result = _spec_check(task)
+        require(sha256(key) == _TASK_PINS[task["id"]], "task_definition_drift", task["id"])
+        _SPEC_CACHE[key] = result
     return copy.deepcopy(_SPEC_CACHE[key])
 
 
@@ -188,7 +243,6 @@ def _spec_check(task: dict) -> dict:
     oracle = ORACLES[tid]
     cases = task["hidden_cases"]
     for i, case in enumerate(cases):
-        require(case["fn"] in oracle.reference, "unknown_case_function", f"{tid}[{i}]")
         got = _run(oracle.reference, case)
         require(got == case["expect"], "hidden_case_disagrees_with_reference",
                 f"{tid}[{i}] expected {case['expect']!r} got {got!r}")
@@ -196,7 +250,6 @@ def _spec_check(task: dict) -> dict:
     (lo, hi), = [tuple(v) for k, v in task["domain"].items() if k in ("x", "n")]
     args = {c["args"][0] for c in cases if c["fn"] == primary}
     require(lo in args and hi in args, "domain_bound_not_hidden_case", tid)
-    require(oracle.spec_domain[0] == (lo,) and oracle.spec_domain[-1] == (hi,), "oracle_domain_drift", tid)
     for x in oracle.spec_domain:
         try:
             oracle.spec(*x)
@@ -213,7 +266,6 @@ def _spec_check(task: dict) -> dict:
                 require(alt[primary](*x) == ref, "alternate_disagrees", f"{tid}:{name}{x}")
             except Trap:
                 raise EvidenceError("alternate_traps_inside_domain", f"{tid}:{name}{x}") from None
-    require(sorted(task["seeded_mutants"]) == sorted(oracle.mutants), "mutant_inventory_mismatch", tid)
     killed = {}
     for name in task["seeded_mutants"]:
         fns = dict(oracle.reference, **oracle.mutants[name])

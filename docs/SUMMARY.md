@@ -114,6 +114,7 @@ Audience: all documentation readers.
 - [Editor updates, Unicode positions and project identity](RATTLE-TWENTY-THIRD-REVIEW.md)
 - [Checked graphs and smaller impact reports](RATTLE-TWENTY-FOURTH-REVIEW.md)
 - [When a contract edit hides a failure](RATTLE-TWENTY-FIFTH-REVIEW.md)
+- [When the answer still breaks the original promise](RATTLE-TWENTY-SIXTH-REVIEW.md)
 - [Editing a retained Project without resending it](RATTLE-TWENTIETH-REVIEW.md)
 - [Reducing repeated work in Project refresh](RATTLE-NINETEENTH-REVIEW.md)
 - [Control characters in source](SOURCE-CONTROL-CHARACTERS.md)

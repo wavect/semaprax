@@ -3,10 +3,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import pathlib
 import re
 
 ARMS = ("semaprax", "rattle")
+MAX_BYTES = 4 << 20
+MAX_DEPTH = 128
+MAX_DIGITS = 128
 RATTLE_COMMIT = "3237c1496bb7566637d2bacf51c67d8c984d4e56"
 SEMAPRAX_BASELINE = "6564903dd9403766048b794f196a21a1333908e1"
 UNKNOWN = "unknown"      # a counter that was not observed for every attempt
@@ -36,11 +40,11 @@ def require(condition: bool, code: str, detail: str = "") -> None:
 
 
 def is_hex40(value: object) -> bool:
-    return isinstance(value, str) and bool(_HEX40.match(value))
+    return isinstance(value, str) and bool(_HEX40.fullmatch(value))
 
 
 def is_hex64(value: object) -> bool:
-    return isinstance(value, str) and bool(_HEX64.match(value))
+    return isinstance(value, str) and bool(_HEX64.fullmatch(value))
 
 
 def canonical(obj: object) -> bytes:
@@ -55,7 +59,7 @@ def sha256(data: bytes) -> str:
 def _no_duplicate_keys(pairs):
     out = {}
     for key, value in pairs:
-        require(key not in out, "duplicate_json_key", key)
+        require(key not in out, "duplicate_json_key")
         out[key] = value
     return out
 
@@ -64,38 +68,84 @@ def _reject_constant(name):
     raise EvidenceError("non_finite_number", name)
 
 
+def _integer(text):
+    require(len(text.lstrip("-")) <= MAX_DIGITS, "integer_too_long")
+    return int(text)
+
+
+def _decimal(text):
+    number = float(text)
+    require(math.isfinite(number), "non_finite_number")
+    return number
+
+
 def parse(data: bytes) -> object:
+    require(len(data) <= MAX_BYTES, "input_too_large")
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise EvidenceError("not_utf8", str(exc)) from None
     try:
-        obj = json.loads(text, object_pairs_hook=_no_duplicate_keys,
-                         parse_constant=_reject_constant)
+        obj = json.loads(text, object_pairs_hook=_no_duplicate_keys, parse_int=_integer,
+                         parse_float=_decimal, parse_constant=_reject_constant)
+    except RecursionError:
+        raise EvidenceError("json_too_deep") from None
     except json.JSONDecodeError as exc:
         raise EvidenceError("malformed_json", str(exc)) from None
     check_redacted(obj)
     return obj
 
 
-def load(path: str | pathlib.Path) -> tuple[object, str]:
-    """Return the parsed document and the SHA-256 of its exact bytes."""
+def receipt_bytes(path: str | pathlib.Path) -> bytes:
+    """Keep the original bytes for readers that replay a file's contents."""
     p = pathlib.Path(path)
     require(p.is_file() and not p.is_symlink(), "input_not_regular_file", str(p))
-    data = p.read_bytes()
+    try:
+        with p.open("rb") as stream:
+            data = stream.read(MAX_BYTES + 1)
+    except OSError:
+        raise EvidenceError("input_read_failed") from None
+    require(len(data) <= MAX_BYTES, "input_too_large")
+    return data
+
+
+def load(path: str | pathlib.Path) -> tuple[object, str]:
+    """Return the parsed document and the SHA-256 of its exact bytes."""
+    data = receipt_bytes(path)
     return parse(data), sha256(data)
 
 
-def check_redacted(obj: object, where: str = "$") -> None:
+def has_fixture_marker(value: object) -> bool:
+    """Catch relabeled built-in examples. Evidence provenance still requires review."""
+    if isinstance(value, dict):
+        return any(has_fixture_marker(v) for v in value.values())
+    if isinstance(value, list):
+        return any(has_fixture_marker(v) for v in value)
+    if isinstance(value, str):
+        return value.strip().casefold().startswith(("fixture:", "fixture-", "/fixture/", "not-executed"))
+    return False
+
+
+def check_redacted(obj: object, where: str = "$", depth: int = 0) -> None:
+    require(depth <= MAX_DEPTH, "json_too_deep")
     if isinstance(obj, dict):
         for key, value in obj.items():
+            _unicode(key)
             require(key.lower() not in _FORBIDDEN_KEYS, "unredacted_secret_key", f"{where}.{key}")
-            check_redacted(value, f"{where}.{key}")
+            check_redacted(value, f"{where}.{key}", depth + 1)
     elif isinstance(obj, list):
         for i, value in enumerate(obj):
-            check_redacted(value, f"{where}[{i}]")
+            check_redacted(value, f"{where}[{i}]", depth + 1)
     elif isinstance(obj, str):
+        _unicode(obj)
         require(not _SECRET_VALUE.search(obj), "unredacted_secret_value", where)
+
+
+def _unicode(text: str) -> None:
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise EvidenceError("invalid_unicode_scalar") from None
 
 
 def expect_dict(obj: object, required: tuple[str, ...], where: str) -> dict:

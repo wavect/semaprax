@@ -68,8 +68,8 @@ except for `off-by-one-repair-v1`, where it checks only both ends (0..200 and
   rates and a seeded bootstrap for paired means.
 - **Comparative claims.** A comparative claim needs all of the following:
   `evidence_class: real`, `authorized_real_trials`, the preregistered sample
-  size, equivalent acceptance boundaries, and a matching qualification report
-  digest with `scoring_admitted`.
+  size, equivalent acceptance boundaries, a matching canonical qualification
+  report digest and successful replay against the original worker evidence.
 - **Latency.** A warm cell needs at least 30 samples before it gets p95 or a
   regression budget (p95 + 3 × 1.4826 × MAD). Samples where a milestone never
   appeared, timed out or had incomplete streams count against the 100 ms
@@ -266,6 +266,32 @@ reference solutions, isolated caches and authorization for real trials.
 Running `qualify` without `--evidence` reports these lanes as unavailable.
 No fixture admits scoring. A future real comparison requires separate
 preregistration and authorization.
+
+To replay a worker receipt offline, supply the report and its original input
+separately. All paths below are chosen by the reviewer. No command from a
+receipt runs during replay.
+
+```sh
+tool=benchmarks/cross-language-v1/rattle/run.py
+python3 -I -B "$tool" recount "$TRIALS" --qualification "$REPORT" \
+  --qualification-evidence "$RAW_QUALIFICATION"
+```
+
+The task manifest pins each canonical task definition including every
+hidden case, plus the step, acceptance and protected-violation inventories.
+The qualification report binds the exact task manifest and raw evidence
+bytes. Recount checks the report against the digest in the trials, reruns
+qualification and compares the complete canonical report including LF.
+A missing input prevents a comparative claim. The ordinary offline recount
+without a report remains available. Replay checks consistency. A reviewer
+must still establish worker provenance, actual cache isolation and authority.
+
+Each shared receipt reader accepts up to 4 MiB, 128 nested levels and
+128 digits per JSON integer. Nonfinite numbers, unpaired surrogates and
+duplicate keys are refused. Cache claims must be distinct canonical
+absolute POSIX directories with neither path inside the other. The zero
+memory placeholder is reserved for fixtures. Each trial ID must be unique,
+and counters and positions must be integers.
 
 ## Paired edit and delivery measurements
 

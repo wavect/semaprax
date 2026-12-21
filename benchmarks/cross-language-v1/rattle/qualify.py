@@ -9,19 +9,41 @@ from __future__ import annotations
 
 import posixpath
 
-from .common import (ARMS, RATTLE_COMMIT, EvidenceError, evidence_label, is_hex40,
-                     is_hex64, require)
+from .common import (ARMS, RATTLE_COMMIT, EvidenceError, evidence_label, expect_dict,
+                     has_fixture_marker, is_hex40, is_hex64, require)
 from .tasks import load_tasks, spec_check
 
 STEP_STATES = ("pass", "fail", "timeout", "not_run")
 COLUMN_STATES = ("pass", "fail", "unknown")
 
 
-def check_environment(env: dict | None, steps: list[str]) -> dict:
+def _inventory(value, where, allowed, code):
+    """Omissions are scored below. Never silently discard unrecognized entries."""
+    entries = expect_dict(value, (), where)
+    require(all(isinstance(key, str) for key in entries), "invalid_inventory_key", where)
+    unknown = sorted(set(entries) - set(allowed))
+    require(not unknown, code, f"{where}: {', '.join(unknown)}")
+    return entries
+
+
+def _text(value):
+    return isinstance(value, str) and bool(value.strip()) and "\x00" not in value
+
+
+def _cache_path(path):
+    # These are worker claims. Never resolve a supplied path on the review host.
+    return (_text(path) and path.startswith("/") and not path.startswith("//")
+            and path != "/" and posixpath.normpath(path) == path)
+
+
+def check_environment(env: dict | None, steps: list[str], *, fixture: bool = False) -> dict:
     if env is None:
         return {arm: {"status": "unavailable", "reasons": ["no_environment_receipt"]} for arm in ARMS}
     shared: list[str] = []
-    worker = env.get("worker") or {}
+    expect_dict(env, (), "environment")
+    if not fixture and has_fixture_marker(env):
+        shared.append("fixture_marker_on_real_evidence")
+    worker = expect_dict(env.get("worker", {}), (), "worker")
     if worker.get("arch") != "x86_64":
         shared.append("worker_not_x86_64")
     if worker.get("os") != "linux":
@@ -38,37 +60,39 @@ def check_environment(env: dict | None, steps: list[str]) -> dict:
         shared.append("rattle_commit_unpinned")
     if not is_hex40(env.get("semaprax_commit")):
         shared.append("semaprax_commit_unpinned")
-    hw = env.get("hardware") or {}
-    if not (isinstance(hw.get("cpu"), str) and hw["cpu"] and isinstance(hw.get("memory_bytes"), int)):
+    hw = expect_dict(env.get("hardware", {}), (), "hardware")
+    memory = hw.get("memory_bytes")
+    if not (_text(hw.get("cpu")) and type(memory) is int
+            and (memory > 0 or (fixture and memory == 0))):
         shared.append("hardware_unrecorded")
-    if not (isinstance(env.get("containment"), str) and env["containment"]):
+    if not _text(env.get("containment")):
         shared.append("containment_unrecorded")
     inputs = env.get("reviewed_inputs_sha256")
     if not (isinstance(inputs, list) and inputs and all(is_hex64(d) for d in inputs)):
         shared.append("reviewed_inputs_unpinned")
-    caches = env.get("caches") or {}
+    by_arm = {key: _inventory(env.get(key, {}), key, ARMS, "unknown_arm")
+              for key in ("caches", "flags", "proof_tools", "commands", "prerequisites")}
+    caches = by_arm["caches"]
     paths = [caches.get(arm) for arm in ARMS]
-    if all(isinstance(p, str) and p.startswith("/") for p in paths):
-        a, b = (posixpath.normpath(p) + "/" for p in paths)
-        if a.startswith(b) or b.startswith(a):
-            shared.append("caches_not_isolated")
+    if all(_cache_path(p) for p in paths) and posixpath.commonpath(paths) in paths:
+        shared.append("caches_not_isolated")
     lanes = {}
     for arm in ARMS:
         reasons = list(shared)
-        if not (isinstance(caches.get(arm), str) and caches[arm].startswith("/")):
+        if not _cache_path(caches.get(arm)):
             reasons.append("cache_unrecorded")
-        flags = (env.get("flags") or {}).get(arm)
-        if not (isinstance(flags, list) and all(isinstance(f, str) for f in flags)):
+        flags = by_arm["flags"].get(arm)
+        if not (isinstance(flags, list) and all(_text(f) for f in flags)):
             reasons.append("flags_unrecorded")
-        tools = (env.get("proof_tools") or {}).get(arm)
-        if not (isinstance(tools, dict) and tools and all(isinstance(v, str) and v for v in tools.values())):
+        tools = by_arm["proof_tools"].get(arm)
+        if not (isinstance(tools, dict) and tools and all(_text(k) and _text(v) for k, v in tools.items())):
             reasons.append("proof_tools_unrecorded")
-        commands = (env.get("commands") or {}).get(arm) or {}
+        commands = _inventory(by_arm["commands"].get(arm, {}), f"commands.{arm}", steps, "unknown_step")
         for step in steps:
             argv = commands.get(step)
-            if not (isinstance(argv, list) and argv and all(isinstance(a, str) and a for a in argv)):
+            if not (isinstance(argv, list) and argv and all(_text(a) for a in argv)):
                 reasons.append(f"command_unrecorded:{step}")
-        prereq = (env.get("prerequisites") or {}).get(arm)
+        prereq = by_arm["prerequisites"].get(arm)
         if prereq != "ok":
             reasons.append(f"prerequisites:{prereq if isinstance(prereq, str) else 'unrecorded'}")
         lanes[arm] = {"status": "unavailable" if reasons else "available", "reasons": reasons}
@@ -80,12 +104,13 @@ def _arm(task: dict, record: dict | None, steps: list[str], acceptance: list[str
     if record is None:
         return {"status": "unqualified", "reasons": ["missing_arm_evidence"],
                 "columns": {"common_properties": "unknown", "artifact_assurance": "unknown"}}, []
+    expect_dict(record, (), task["id"])
     reasons: list[str] = []
     if not is_hex64(record.get("reference_sha256")):
         reasons.append("missing_reference_solution")
     if not is_hex64(record.get("frozen_surface_sha256")):
         reasons.append("missing_frozen_surface")
-    rec_steps = record.get("steps") or {}
+    rec_steps = _inventory(record.get("steps", {}), "steps", steps, "unknown_step")
     for step in steps:
         state = rec_steps.get(step, "not_run")
         require(state in STEP_STATES, "unknown_step_state", f"{task['id']}:{step}={state!r}")
@@ -93,24 +118,29 @@ def _arm(task: dict, record: dict | None, steps: list[str], acceptance: list[str
             reasons.append(f"{step}:{state}")
     if rec_steps.get("focused_check") == "pass" and rec_steps.get("full_verification") != "pass":
         reasons.append("development_check_only")
-    hidden = record.get("hidden_cases") or {}
-    if hidden.get("total") != len(task["hidden_cases"]):
+    hidden = _inventory(record.get("hidden_cases", {}), "hidden_cases",
+                        ("passed", "total"), "unknown_case_count")
+    if type(hidden.get("total")) is not int or hidden["total"] != len(task["hidden_cases"]):
         reasons.append("omitted_case")
-    elif hidden.get("passed") != hidden.get("total"):
+    elif type(hidden.get("passed")) is not int or hidden["passed"] != hidden["total"]:
         reasons.append("hidden_case_failed")
-    mutants = record.get("mutants") or {}
+    mutants = _inventory(record.get("mutants", {}), "mutants", task["seeded_mutants"], "unknown_mutant")
     for name in task["seeded_mutants"]:
         state = mutants.get(name, "not_run")
+        require(_text(state), "invalid_mutant_state", name)
         if state != "rejected":
             reasons.append(f"mutant_{state}:{name}")
     columns = {}
-    for col in ("common_properties", "artifact_assurance"):
-        state = (record.get("columns") or {}).get(col, "unknown")
+    column_names = ("common_properties", "artifact_assurance")
+    states = _inventory(record.get("columns", {}), "columns", column_names, "unknown_column")
+    for col in column_names:
+        state = states.get(col, "unknown")
         require(state in COLUMN_STATES, "unknown_column_state", f"{task['id']}:{col}={state!r}")
         columns[col] = state
         if state != "pass":
             reasons.append(f"column_{state}:{col}")
-    meanings = record.get("property_meanings") or {}
+    meanings = expect_dict(record.get("property_meanings", {}), (), "property_meanings")
+    require(all(isinstance(p, str) for p in meanings), "invalid_inventory_key", "property_meanings")
     mismatched = sorted(p for p, m in task["common_properties"].items() if meanings.get(p) != m)
     mismatched += sorted(p for p in meanings if p not in task["common_properties"])
     reasons += [f"property_meaning_mismatch:{p}" for p in mismatched]
@@ -130,17 +160,21 @@ def qualify(evidence: dict | None, evidence_sha256: str | None = None, tasks_pat
         evidence_class = evidence.get("evidence_class")
         evidence_label(evidence_class)
         env = evidence.get("environment")
-        arms_doc = evidence.get("arms") or {}
         known = {t["id"] for t in doc["tasks"]}
-        unknown = sorted(set(arms_doc) - known)
-        require(not unknown, "unknown_task", ", ".join(unknown))
-    lanes = check_environment(env, steps)
+        arms_doc = _inventory(evidence.get("arms", {}), "arms", known, "unknown_task")
+    lanes = check_environment(env, steps, fixture=evidence_class == "fixture")
+    if evidence_class == "real" and has_fixture_marker(evidence):
+        for lane in lanes.values():
+            lane["status"] = "unavailable"
+            if "fixture_marker_on_real_evidence" not in lane["reasons"]:
+                lane["reasons"].append("fixture_marker_on_real_evidence")
     out_tasks = []
     for task in doc["tasks"]:
         spec = spec_check(task)
         arms, refused = {}, set()
+        records = _inventory(arms_doc.get(task["id"], {}), task["id"], ARMS, "unknown_arm")
         for arm in ARMS:
-            record = (arms_doc.get(task["id"]) or {}).get(arm)
+            record = records.get(arm)
             verdict, mismatched = _arm(task, record, steps, acceptance)
             refused.update(mismatched)
             if lanes[arm]["status"] != "available":

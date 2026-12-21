@@ -13,6 +13,7 @@ from rattle.tests._support import FIXTURES, fixture
 from rattle import run
 from rattle.common import FIXTURE_LABEL, UNDEFINED, UNKNOWN, EvidenceError, canonical, parse, sha256
 from rattle.recount import bootstrap_mean_ci, recount, wilson
+from rattle.qualify import qualify
 
 CLASSIFIER = "bounded-scalar-classifier-v1"
 REPAIR = "off-by-one-repair-v1"
@@ -188,8 +189,42 @@ class RefusalTests(unittest.TestCase):
         self.doc["evidence_class"] = "real"
         self.doc["preregistration"]["authorized_real_trials"] = True
         self.doc["qualification_report_sha256"] = "ab" * 32
-        report = recount(self.doc, qualification=({"scoring_admitted": True}, "ab" * 32))
+        stub = recount(self.doc, qualification=({"scoring_admitted": True}, "ab" * 32))
+        self.assertFalse(stub["comparative_claim"]["admitted"])
+        self.assertIn("qualification_evidence_missing", stub["comparative_claim"]["reasons"])
+        self.assertIn("fixture_marker_on_real_trials", stub["comparative_claim"]["reasons"])
+        # Exercise the positive path with a complete simulated worker receipt.
+        # No model or worker is contacted and no trial evidence is published.
+        evidence, _ = fixture("qualification.fixture.json")
+        evidence.update(evidence_class="real", note="In-memory positive test only")
+        env = evidence["environment"]
+        env.update(hardware={"cpu": "test", "memory_bytes": 4096}, containment="test")
+        for arm in env["caches"]:
+            env["caches"][arm] = "/tmp/test/" + arm
+            env["proof_tools"][arm] = {"test": "v1"}
+            env["commands"][arm] = {step: ["test", step] for step in env["commands"][arm]}
+        raw = canonical(evidence)
+        qualified = qualify(evidence, sha256(raw))
+        digest = sha256(canonical(qualified))
+        self.doc["note"] = "In-memory positive test only"
+        self.doc["preregistration"].update(model="test", effort="test")
+        for trial in self.doc["trials"]:
+            if trial.get("exclusion_reason"):
+                trial["exclusion_reason"] = "test worker lost"
+        self.doc["qualification_report_sha256"] = digest
+        report = recount(self.doc, qualification=(qualified, digest), qualification_evidence=raw)
         self.assertEqual(report["comparative_claim"], {"admitted": True, "reasons": []})
+        self.assertEqual(report["inputs"]["qualification_evidence_sha256"], sha256(raw))
+        self.assertEqual(report["inputs"]["qualification_report_sha256"], digest)
+        for changed in (raw + b" ", None):
+            stale = recount(self.doc, qualification=(qualified, digest), qualification_evidence=changed)
+            self.assertFalse(stale["comparative_claim"]["admitted"])
+        for altered in ({"scoring_admitted": True}, dict(qualified, tasks=[]),
+                        dict(qualified, all_tasks_qualified=1)):
+            self.doc["qualification_report_sha256"] = sha256(canonical(altered))
+            refusal = recount(self.doc, qualification=(altered, self.doc["qualification_report_sha256"]),
+                              qualification_evidence=raw)
+            self.assertIn("qualification_replay_mismatch", refusal["comparative_claim"]["reasons"])
         self.doc["preregistration"]["sample_size_pairs_per_task"] = 30
         self.doc["preregistration"]["acceptance_boundary"]["rattle"] = ["focused_check"]
         reasons = recount(self.doc, qualification=({"scoring_admitted": False}, "cd" * 32))["comparative_claim"]["reasons"]
@@ -256,6 +291,26 @@ class CliTests(unittest.TestCase):
         code, out, _ = self.main("qualify", "--evidence", str(FIXTURES / "qualification.fixture.json"))
         self.assertEqual(code, 0)
         self.assertTrue(json.loads(out)["all_tasks_qualified"])
+
+    def test_cli_replays_raw_evidence_but_never_scores_a_fixture(self):
+        source = FIXTURES / "qualification.fixture.json"
+        code, out, err = self.main("recount", str(FIXTURES / "trials.fixture.json"),
+                                   "--qualification", str(FIXTURES / "qualified.fixture.json"),
+                                   "--qualification-evidence", str(source))
+        self.assertEqual((code, err), (0, b""))
+        report = json.loads(out)
+        self.assertEqual(report["inputs"]["qualification_evidence_sha256"], sha256(source.read_bytes()))
+        self.assertFalse(report["comparative_claim"]["admitted"])
+        self.assertIn("tasks_not_qualified_on_real_evidence", report["comparative_claim"]["reasons"])
+
+    def test_frozen_offline_reports_still_match_byte_for_byte(self):
+        for args, reference in (
+            (("qualify", "--evidence", str(FIXTURES / "qualification.fixture.json")), "qualified.fixture.json"),
+            (("recount", str(FIXTURES / "trials.fixture.json")), "recount.fixture.json"),
+        ):
+            code, out, err = self.main(*args)
+            self.assertEqual((code, err), (0, b""))
+            self.assertEqual(out, (FIXTURES / reference).read_bytes())
 
 
 if __name__ == "__main__":

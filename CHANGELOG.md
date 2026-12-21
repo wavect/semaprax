@@ -1,3 +1,8 @@
+## Contract weakening and qualification replay (2026-12-21)
+
+- Check apparent repairs against the original postconditions. Use [result challenges](scripts/verification_audit/BOUNDARY-DELTA.md#check-the-old-promise-and-compare-alternate-answers) to expose newly admitted answers even when the implementation stays unchanged.
+- [Replay paired benchmark qualification](docs/RATTLE-TWENTY-SIXTH-REVIEW.md) from raw evidence, freeze task definitions and reject ambiguous receipts, caches and trial identities.
+
 ## Paired boundary review (2026-12-21)
 
 - [Replay contract edits](scripts/verification_audit/BOUNDARY-DELTA.md) on the same inputs and distinguish excluded failures from repairs. Request a byte-limited summary backed by a replayable receipt.

@@ -647,6 +647,30 @@ class OverlayV24Tests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             dense(self.codec, self.page, lambda raw: zlib.compress(raw) + b'extra')
 
+    def test_dense_retry_only_when_the_default_split_exceeds_the_cap(self):
+        from types import ModuleType
+
+        calls = []
+        codec = ModuleType("zopfli.zlib")
+
+        def compress(data, *, numiterations, blocksplittingmax):
+            calls.append(blocksplittingmax)
+            return zlib.compress(data, 0 if blocksplittingmax else 9)
+
+        codec.compress = compress
+        page = self.page | {"padding": "x" * 2048}
+        with patch.dict(sys.modules, {"zopfli.zlib": codec}), \
+                patch("importlib.metadata.version", return_value="0.4.3"):
+            for limit, attempts in ((4096, [15]), (1024, [15, 0])):
+                calls.clear()
+                wire = CUSTODY.encode_overlay_page(
+                    self.codec | {"PAGE_CAP": limit}, page, self.codec["V23_SCHEMA"],
+                    retry_v24=True,
+                )
+                self.assertEqual(calls, attempts)
+                self.assertLessEqual(len(canonical(wire)), limit)
+                self.assertEqual(self.codec["expand_compressed_page"](wire), page)
+
     def test_complete_canonical_bytes_and_prior_compressed_versions(self):
         skeleton, separator, trailer = self.packed().partition(b'\0')
         self.assertEqual(separator, b'\0')

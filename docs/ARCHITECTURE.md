@@ -293,7 +293,8 @@ in `project_session.py` owns a separate compiler process. Its Rust peer in
 and a private frontend cache within an authenticated project snapshot.
 `project_rename.py` [plans versioned edits](EDITOR-PROJECT-RENAME.md)
 and compares the predicted identity and call spans with a separately
-checked candidate. Only the editor can apply an edit.
+checked candidate. Opt-in closed edits use `Project.authenticate_rename`
+to verify the disk base again. Only the editor can apply an edit.
 With [contract navigation](EDITOR-PROJECT-CONTRACTS.md), the compiler
 attaches clause spans from the same checked functions to the editor
 index. `project_contracts.py` validates the provider, ranges and source
@@ -329,8 +330,13 @@ Only the client may apply edits. No project provider, workspace index or
 publication authority is involved.
 
 `src/cli/editor_buffer.rs` owns the one-shot [stdin projections](CANONICAL-COMMENTS-V1.md#unsaved-standalone-editor-buffers).
+Its [binding previews](EDITOR-LOCAL-RENAME.md) compare local HIR identities
+or use the read-only member and case preflight in `src/patch.rs`.
+`scripts/editor_lsp/navigation.py` validates the edit ranges and candidate
+digest before attaching the document version.
 `src/cli/editor_buffer/compact_source.rs` generates [compact views](CANONICAL-COMMENTS-V1.md#compact-source-views)
 and checks lexical and canonical agreement plus exact byte reconstruction.
+`src/cli/fmt.rs` reuses these checks for the [compact formatter profile](CANONICAL-COMMENTS-V1.md#compact-formatter-profile).
 `src/cli_driver/check_batch.rs` owns [independent checks](DIAGNOSTIC-WRITER-V1.md#independent-source-checks-in-one-process)
 with bounded request and response bytes. Its [session loop](DIAGNOSTIC-WRITER-V1.md#interactive-source-checks)
 shares standalone analysis across reply formats and flushes each independent

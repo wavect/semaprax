@@ -446,6 +446,19 @@ regenerates this plan from the original stdin. It follows the same digest
 syntax, failure exits, output and read-only rules as `preview`. Insufficient
 report budget refuses the entire response. See the [executable cases](../tests/projections/editor_buffer/markers.rs).
 
+### Compact formatter profile
+
+`semaprax fmt --compact <file.spx> [--check [--json|--edits]]` opts a
+standalone file into a dense canonical layout. The default formatter and
+project layout are unchanged. The compiler checks the original program,
+formats it with comments, runs the compact view checks below and ensures
+a final LF. It requires the result to expand through the ordinary formatter
+to the same canonical bytes before offering edits or staging a write.
+This keeps literal content, comments and persistent IDs and makes another
+compact pass byte-identical. Both input and result are limited to 1 MiB,
+with at most 8,192 whitespace changes from the ordinary canonical layout.
+The check modes never write. Running ordinary `fmt` expands the layout.
+
 ### Compact source views
 
 `semaprax editor-buffer compact-source-text MAX_BYTES` returns raw compact UTF-8

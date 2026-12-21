@@ -8,17 +8,27 @@ from projection import digest
 from wire import decode
 
 _NAME = re.compile(r"[a-z_][a-z_0-9]*\Z")
+_MEMBER_NAME = re.compile(r"[A-Za-z_][A-Za-z_0-9]*\Z")
 _LIMIT = 16 << 20
+
+
+class CompilerRefused(ValueError):
+    pass
 
 
 def _project(compiler, scratch, source, op, *args):
     from actions import _resident
 
-    rc, raw = _resident.invoke(
-        [str(compiler), "editor-buffer", op, *args], source, scratch, _LIMIT
-    )
-    if rc != 0 or not raw.endswith(b"\n") or raw.count(b"\n") != 1:
+    try:
+        rc, raw = _resident.invoke(
+            [str(compiler), "editor-buffer", op, *args], source, scratch, _LIMIT
+        )
+    except _resident.NavigationRefused as exc:
+        raise CompilerRefused("unsupported navigation request") from exc
+    if rc != 0:
         raise ValueError("compiler refused navigation")
+    if not raw.endswith(b"\n") or raw.count(b"\n") != 1:
+        raise ValueError("invalid navigation envelope")
     doc = decode(raw)
     if (
         type(doc) is not dict
@@ -255,8 +265,15 @@ def _answer(
         _resident.regular(compiler)
         if not scratch.is_absolute() or not scratch.is_dir():
             return empty
-        report = _project(compiler, scratch, source, "symbols")
-        funcs = _sites(source, index, report)
+        try:
+            report = _project(compiler, scratch, source, "symbols")
+            funcs = _sites(source, index, report)
+        except CompilerRefused:
+            if method in ("textDocument/prepareRename", "textDocument/rename"):
+                return _local_rename(
+                    compiler, scratch, source, index, uri, version, method, params
+                )
+            raise
         if any("owner" in node for node in funcs.values()):
             from outline import load
 
@@ -286,6 +303,10 @@ def _answer(
                 selected = funcs[call["target"]]
                 break
     if selected is None:
+        if method in ("textDocument/prepareRename", "textDocument/rename"):
+            return _local_rename(
+                compiler, scratch, source, index, uri, version, method, params
+            )
         return empty
     calls = [c for c in report["calls"] if c["target"] == selected["id"]]
     if method == "textDocument/hover":
@@ -357,6 +378,98 @@ def _answer(
     candidate = b"".join(pieces)
     if len(candidate) > MAX_SOURCE or digest(candidate) != rename["candidate_sha256"]:
         return empty
+    return {
+        "documentChanges": [
+            {"textDocument": {"uri": uri, "version": version}, "edits": edits}
+        ]
+    }
+
+
+def _local_rename(compiler, scratch, source, index, uri, version, method, params):
+    try:
+        return _binding_rename(
+            compiler, scratch, source, index, uri, version, method, params, False
+        )
+    except CompilerRefused:
+        return _binding_rename(
+            compiler, scratch, source, index, uri, version, method, params, True
+        )
+
+
+def _binding_rename(
+    compiler, scratch, source, index, uri, version, method, params, member
+):
+    offset = index.offset(params["position"])
+    name = params.get("newName") if method == "textDocument/rename" else None
+    if method == "textDocument/rename" and (
+        type(name) is not str
+        or len(name.encode()) > 128
+        or not _MEMBER_NAME.fullmatch(name)
+    ):
+        return None
+    if not member and name is not None and not _NAME.fullmatch(name):
+        raise CompilerRefused("not a local name")
+    args = [str(offset)] + ([name] if name is not None else [])
+    report = _project(
+        compiler, scratch, source, "member-rename" if member else "local-rename", *args
+    )
+    pattern = _MEMBER_NAME if member else _NAME
+    if (
+        set(report) != {"target", "name", "replacement", "edits", "candidate_sha256"}
+        or type(report["target"]) is not str
+        or not report["target"]
+        or len(report["target"].encode()) > 1024
+        or type(report["name"]) is not str
+        or not pattern.fullmatch(report["name"])
+        or len(report["name"].encode()) > 128
+        or report["replacement"] != name
+        or type(report["edits"]) is not list
+        or not 1 <= len(report["edits"]) <= 32768
+    ):
+        raise ValueError("invalid binding rename report")
+    if name is not None and name == report["name"]:
+        raise ValueError("invalid replacement name")
+    cursor, selected, pieces, edits = 0, None, [], []
+    old = report["name"].encode()
+    for row in report["edits"]:
+        keys = {"start", "end", "text"} if member else {"start", "end"}
+        if (
+            type(row) is not dict
+            or set(row) != keys
+            or type(row["start"]) is not int
+            or type(row["end"]) is not int
+            or not cursor <= row["start"] < row["end"] <= len(source)
+            or source[row["start"] : row["end"]] != old
+        ):
+            raise ValueError("invalid binding rename span")
+        a, b = row["start"], row["end"]
+        for adjacent in (source[max(0, a - 1) : a], source[b : b + 1]):
+            if adjacent.isalnum() or adjacent == b"_":
+                raise ValueError("partial binding identifier")
+        text = row["text"] if member else name
+        if member and (
+            text is not None
+            if name is None
+            else text not in (name, name + ": " + report["name"])
+        ):
+            raise ValueError("invalid binding replacement")
+        span = index.range(a, b)
+        if a <= offset < b:
+            selected = span
+        if name is not None:
+            pieces.extend((source[cursor:a], text.encode()))
+            edits.append({"range": span, "newText": text})
+        cursor = b
+    if selected is None:
+        raise ValueError("binding selection absent")
+    if name is None:
+        if report["candidate_sha256"] is not None:
+            raise ValueError("unexpected candidate")
+        return {"range": selected, "placeholder": report["name"]}
+    pieces.append(source[cursor:])
+    candidate = b"".join(pieces)
+    if len(candidate) > MAX_SOURCE or digest(candidate) != report["candidate_sha256"]:
+        raise ValueError("invalid candidate")
     return {
         "documentChanges": [
             {"textDocument": {"uri": uri, "version": version}, "edits": edits}

@@ -100,9 +100,10 @@ sends a newer full snapshot or closes it. A save or
 of the configured manifest. The server ignores the event paths.
 Pull clients can request diagnostics for closed members. Push clients
 receive diagnostics for open buffers. To request a [checked function rename](EDITOR-PROJECT-RENAME.md),
-open every file that needs editing and enable versioned document changes.
-The server never applies edits itself. It withholds closed-file edits and
-project quick fixes.
+enable versioned document changes. Either open every file that needs editing
+or set `initializationOptions.semaprax.closedFileRename` to `true` for
+checked edits to closed members. The initiating buffer must be open.
+The server never applies edits itself and withholds project quick fixes.
 
 ## Keep a compiler open
 

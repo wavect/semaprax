@@ -100,3 +100,28 @@ failure frames. Native toolchains, the OS, transitive libraries and
 stable files during each run are trusted.
 
 See the [fifth study](REPAIRS.md) for verified name edits, compact JSON and executable documentation examples.
+
+## Thera XI
+
+Reuse the pinned tools, offline token cache and absolute paths above.
+Build the SEMAPRAX CLI containing `fmt --compact`. Run each comparison
+separately. The timing stream is an observation from one host.
+
+```sh
+"$PY" -I -B "$t/canonical.py" --compiler "$SPX" --scratch "$SCRATCH" > "$SCRATCH/canonical.json"
+"$PY" -I -B "$t/latency.py" --compiler "$SPX" --scratch "$SCRATCH" \
+  --thera "$TH" --frontend "$fe" > "$SCRATCH/latency.json" 2> "$SCRATCH/latency-local-timing.json"
+```
+
+[Canonical costs](canonical.json) use the six original fixtures and the
+six edited fixtures from the existing comparison. The driver checks
+persistent identities, runs the compact output, then expands to the exact
+original bytes. Thera's horizontal whitespace control comes from the pinned
+[earlier comparison](compact.json).
+
+[Protocol evidence](latency.json) records answers separately from the
+[raw timing samples](latency-local-timing.json). Each trial starts a fresh
+process per scenario and language. The two trials reverse launch order.
+The first request includes startup and initialization. The next 16 measure
+round trips. No aggregate speed ratio is valid for different answers.
+See [interpretation and limits](../../../docs/THERA-PARITY-REVIEW.md).

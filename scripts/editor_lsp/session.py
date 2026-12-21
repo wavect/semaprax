@@ -177,6 +177,7 @@ class Server:
         self.hover_format = "plaintext"
         self.sparse_tokens = False
         self.fixes = False
+        self.closed_file_rename = False
         self.fix_all = False
         self.group = None
         self.pull = None
@@ -205,6 +206,11 @@ class Server:
         if type(options) is dict:
             sparse = options.get("semapraxSparseTokenEdits", False)
             require(type(sparse) is bool)
+        closed_file_rename = False
+        if type(options) is dict and "semaprax" in options:
+            semaprax = obj(options["semaprax"])
+            closed_file_rename = semaprax.get("closedFileRename", False)
+            require(type(closed_file_rename) is bool)
         compact = lint_only = False
         if type(options) is dict and "semapraxDiagnosticProfile" in options:
             profile = options["semapraxDiagnosticProfile"]
@@ -264,6 +270,7 @@ class Server:
         self.hierarchical = hierarchical
         self.fold_limit = fold_limit
         self.fixes = fixes
+        self.closed_file_rename = closed_file_rename
         self.fix_all = fix_all
         self.encoding = encoding
         self.sparse_tokens = sparse

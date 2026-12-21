@@ -18,7 +18,15 @@ also advertise `textDocument.rename.prepareSupport`.
 }
 ```
 
-Open every file the edit will touch. Other project files can stay closed.
+By default, open every file the edit will touch. Other project files can
+stay closed. To opt in to edits for closed members, set
+`initializationOptions.semaprax.closedFileRename` to `true` and advertise
+`documentChanges`. The initiating document must still be open. The server
+authenticates the compiler disk snapshot before and after planning.
+Closed members have a null version, including in conflict locations.
+Clients must ensure those disk bytes remain unchanged before applying
+the edit. The server does not write files.
+
 Use `textDocument/prepareRename` with the URI and position of a function
 name, call or import alias. A successful answer supplies the exact range
 and existing spelling as `placeholder`. Then send `textDocument/rename`
@@ -93,12 +101,13 @@ locations of the quoted IDs separately. It also checks open document
 versions, epochs and exact bytes again before returning the edit.
 
 A success contains `documentChanges`, one entry per affected URI with
-its accepted integer version and ordered, nonoverlapping text edits.
+its accepted integer version (null for a closed member) and ordered,
+nonoverlapping text edits.
 The client decides whether to apply the entire result. Reject an edit
 if any version has changed. Applying individual files can temporarily
 break cross-file checks. The server never writes source.
 
-A closed affected member, blocked snapshot, invalid name, stale check,
+A closed affected member without the opt-in, blocked snapshot, invalid name, stale check,
 unverifiable edit or exceeded budget yields `null`. A client lacking
 versioned edit support cannot invoke either rename method. The
 [shared rename planner](../scripts/editor_lsp/module_rename.py) bounds

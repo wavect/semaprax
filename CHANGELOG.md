@@ -1,3 +1,8 @@
+## Checked rename and compact formatting (2026-12-21)
+
+- Preview [closed project edits](docs/EDITOR-PROJECT-RENAME.md) and [standalone binding, field and case renames](docs/EDITOR-LOCAL-RENAME.md).
+- Use [`fmt --compact`](docs/CANONICAL-COMMENTS-V1.md#compact-formatter-profile) on standalone source. [Thera XI](docs/THERA-PARITY-REVIEW.md) compares token counts and direct server latency and checks two linked Darwin arm64 probes.
+
 ## Field and variant flow review (2026-12-21)
 
 - [Select a record field, case tag or payload](scripts/graph_review/STRUCTURED-REVIEW.md) and follow it through updates, calls and guarded matches. Require a sink visit when an unreachable target should refuse review.

@@ -709,9 +709,16 @@ def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
     raw = overlay['canonical'](page)
     assert len(raw) <= overlay['V21_OUTPUT_CAP']
     if retry_v24:
-        dense = try_dense_v24(overlay, page, lambda data: compress(data, numiterations=20))
-        if dense is not None:
-            return dense
+        # Retain the original bytes whenever the default split budget fits.
+        # A growing inventory can benefit from more DEFLATE block boundaries
+        # before the binary trailer. The wire and decoded caps stay fixed.
+        for split_limit in (15, 0):
+            dense = try_dense_v24(
+                overlay, page,
+                lambda data, limit=split_limit: compress(data, numiterations=20, blocksplittingmax=limit),
+            )
+            if dense is not None:
+                return dense
     # Retain the established encoding whenever it fits the one-page cap.
     digest = sha(raw)
     encode = base64.b85encode if schema == overlay['V22_SCHEMA'] else overlay['encode_base92']

@@ -41,6 +41,10 @@ Add `--project-session` to keep a dedicated checker for
 Add `--project-wide` for up to 2 MiB of combined source. Both switches
 require `--project`. To [rename a function](../../docs/EDITOR-PROJECT-RENAME.md),
 enable versioned document changes and open each file that needs edits.
+To allow edits to closed members from an open buffer, set
+`initializationOptions.semaprax.closedFileRename` to `true`.
+In standalone mode the same LSP methods support [parameter, local,
+field and case renames](../../docs/EDITOR-LOCAL-RENAME.md).
 
 Call hierarchy items bind the disk and candidate revisions, graph and
 open member generations. Incoming ranges belong to the caller, including

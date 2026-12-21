@@ -42,6 +42,170 @@ class ProjectRenameLive(unittest.TestCase):
                             (root / path).read_bytes(), (sample / path).read_bytes()
                         )
 
+    def test_opt_in_mixed_project_rename(self):
+        compiler = Path(os.environ["SPX"]).resolve()
+        sample = Path(__file__).resolve().parents[2] / "examples/calculator-project"
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as temp:
+            root = Path(temp) / "project"
+            (root / "src").mkdir(parents=True)
+            scratch = Path(temp) / "scratch"
+            scratch.mkdir()
+            for name in (
+                "semaprax.toml",
+                "src/core.spx",
+                "src/app.spx",
+                "src/tests.spx",
+            ):
+                (root / name).write_bytes((sample / name).read_bytes())
+            for encoding in ("utf-8", "utf-16"):
+                flags = ("--project-session",) if encoding == "utf-16" else ()
+                client = Client(
+                    compiler,
+                    scratch,
+                    project=root / "semaprax.toml",
+                    project_flags=flags,
+                )
+                try:
+                    client.send(
+                        "initialize",
+                        {
+                            "capabilities": {
+                                "general": {"positionEncodings": [encoding]},
+                                "workspace": {
+                                    "workspaceEdit": {"documentChanges": True}
+                                },
+                            },
+                            "initializationOptions": {
+                                "semaprax": {"closedFileRename": True}
+                            },
+                        },
+                        1,
+                    )
+                    self.assertIn("result", client.receive())
+                    client.send("initialized", {})
+                    core = root / "src/core.spx"
+                    source = "// unsaved 😀 add\n".encode() + core.read_bytes()
+                    client.send(
+                        "textDocument/didOpen",
+                        {
+                            "textDocument": {
+                                "uri": core.as_uri(),
+                                "version": 3,
+                                "text": source.decode(),
+                            }
+                        },
+                    )
+                    client.receive()
+                    position = Index(source, encoding).position(
+                        source.index(b"fn add(") + 3
+                    )
+                    client.send(
+                        RENAME,
+                        {
+                            "textDocument": {"uri": core.as_uri(), "version": 3},
+                            "position": position,
+                            "newName": "increase",
+                        },
+                        2,
+                    )
+                    result = client.receive()["result"]
+                    changes = {
+                        row["textDocument"]["uri"]: row
+                        for row in result["documentChanges"]
+                    }
+                    self.assertEqual(
+                        changes[core.as_uri()]["textDocument"]["version"], 3
+                    )
+                    self.assertIsNone(
+                        changes[(root / "src/app.spx").as_uri()]["textDocument"][
+                            "version"
+                        ]
+                    )
+                    self.assertIsNone(
+                        changes[(root / "src/tests.spx").as_uri()]["textDocument"][
+                            "version"
+                        ]
+                    )
+                    for name in ("src/core.spx", "src/app.spx", "src/tests.spx"):
+                        self.assertEqual(
+                            (root / name).read_bytes(), (sample / name).read_bytes()
+                        )
+                        path = root / name
+                        original = source if path == core else path.read_bytes()
+                        index = Index(original, encoding)
+                        edited = original
+                        for item in reversed(changes[path.as_uri()]["edits"]):
+                            start = index.offset(item["range"]["start"])
+                            end = index.offset(item["range"]["end"])
+                            edited = (
+                                edited[:start] + item["newText"].encode() + edited[end:]
+                            )
+                        expected = original.replace(b"add(", b"increase(").replace(
+                            b"as add;", b"as increase;"
+                        )
+                        self.assertEqual(edited, expected)
+                    # A collision in a closed consumer is located with a null version.
+                    client.send(
+                        RENAME,
+                        {
+                            "textDocument": {"uri": core.as_uri(), "version": 3},
+                            "position": position,
+                            "newName": "divide",
+                        },
+                        3,
+                    )
+                    conflict = client.receive()["error"]
+                    self.assertEqual(conflict["code"], -32803)
+                    # Provider declaration conflicts first, so exercise a consumer-only alias.
+                    self.assertEqual(conflict["data"]["textDocument"]["version"], 3)
+                    app = root / "src/app.spx"
+                    app_source = (
+                        app.read_bytes()
+                        .replace(b"as subtract;", b"as increase;")
+                        .replace(b"subtract(divide", b"increase(divide")
+                    )
+                    app.write_bytes(app_source)
+                    client.send(
+                        RENAME,
+                        {
+                            "textDocument": {"uri": core.as_uri(), "version": 3},
+                            "position": position,
+                            "newName": "increase",
+                        },
+                        4,
+                    )
+                    conflict = client.receive()["error"]
+                    self.assertEqual(
+                        conflict["data"]["textDocument"],
+                        {"uri": app.as_uri(), "version": None},
+                    )
+                    self.assertEqual(conflict["data"]["kind"], "import")
+                    # A distinct alias is untouched by a provider rename.
+                    alias_source = (
+                        (sample / "src/app.spx")
+                        .read_bytes()
+                        .replace(b"as add;", b"as plus;")
+                        .replace(b"add(multiply", b"plus(multiply")
+                    )
+                    app.write_bytes(alias_source)
+                    client.send(
+                        RENAME,
+                        {
+                            "textDocument": {"uri": core.as_uri(), "version": 3},
+                            "position": position,
+                            "newName": "increase",
+                        },
+                        5,
+                    )
+                    edit = client.receive()["result"]
+                    self.assertNotIn(
+                        app.as_uri(),
+                        [row["textDocument"]["uri"] for row in edit["documentChanges"]],
+                    )
+                    app.write_bytes((sample / "src/app.spx").read_bytes())
+                finally:
+                    client.close()
+
     def exercise(self, client, root, encoding):
         app, core, tests = [root / f"src/{x}.spx" for x in ("app", "core", "tests")]
         docs = {}

@@ -101,8 +101,11 @@ def answer(server, snapshot, uri, method, params):
                 for row in report["imports"]
                 if row["target"] == ident and row["name"] == old
             )
-        require(all(uris[d] in stamp for d in touched))
+        require(server.closed_file_rename or all(uris[d] in stamp for d in touched))
+        if server.closed_file_rename:
+            require(server.project.authenticate_rename(server, snapshot))
         if method == "textDocument/prepareRename":
+            require(_stamp(snapshot, server.docs) == stamp)
             return {"range": index.range(start, end), "placeholder": old}
 
         try:
@@ -125,7 +128,16 @@ def answer(server, snapshot, uri, method, params):
             )
             require(snapshot.sources[key][a:b] == row["name"].encode())
             span = snapshot.index(key, server.encoding).range(a, b)
-            return Conflict(conflict.kind, row["name"], key, stamp[key][0], span)
+            if server.closed_file_rename:
+                require(server.project.authenticate_rename(server, snapshot))
+                require(_stamp(snapshot, server.docs) == stamp)
+            return Conflict(
+                conflict.kind,
+                row["name"],
+                key,
+                stamp[key][0] if key in stamp else None,
+                span,
+            )
         require({d for d, _, _, _ in edits} == touched)
         candidates, expected = module_rename._candidate(
             list(snapshot.sources.values()),
@@ -141,6 +153,9 @@ def answer(server, snapshot, uri, method, params):
         require(modules._same(_inventory(after), expected))
         require(modules._same(after.identities, ids))
         require(_stamp(snapshot, server.docs) == stamp)
+        if server.closed_file_rename:
+            require(server.project.authenticate_rename(server, snapshot))
+            require(_stamp(snapshot, server.docs) == stamp)
         changes = []
         for d in sorted(touched):
             key = uris[d]
@@ -151,7 +166,13 @@ def answer(server, snapshot, uri, method, params):
                 if slot == d
             ]
             changes.append(
-                {"textDocument": {"uri": key, "version": stamp[key][0]}, "edits": rows}
+                {
+                    "textDocument": {
+                        "uri": key,
+                        "version": stamp[key][0] if key in stamp else None,
+                    },
+                    "edits": rows,
+                }
             )
         result = {"documentChanges": changes}
         require(len(compact(result)) <= module_rename.LIMIT)

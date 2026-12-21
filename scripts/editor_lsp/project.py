@@ -503,6 +503,25 @@ class Project:
         require(list(result.sources) == list(expected) and result.sources == expected)
         return result
 
+    def authenticate_rename(self, server, snapshot):
+        """Recheck the compiler-authenticated disk revision without reopening it."""
+        try:
+            require(
+                snapshot is (self._last or self._base) and snapshot.agrees(server.docs)
+            )
+            base = self._disk(server, allow_reopen=False)
+            require(
+                base.revision == snapshot.base_revision and base.paths == snapshot.paths
+            )
+            require(
+                base.sources == self._base.sources
+                and base.graph_digest == self._base.graph_digest
+            )
+            return True
+        except _FAILURES:
+            self.close()
+            return False
+
     def check_candidate(self, server, snapshot, expected):
         """Reauthenticate even a return to disk. Never install speculative results."""
         try:

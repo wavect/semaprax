@@ -78,6 +78,57 @@ class ProjectRename(unittest.TestCase):
             params["newName"] = new
         return self.server.dispatch({"id": 4, "method": method, "params": params})
 
+    def test_opt_in_rechecks_disk_and_open_set_during_review(self):
+        self.server.closed_file_rename = True
+        self.server.project.authenticate_rename = Mock(return_value=True)
+        self.assertIsNotNone(self.request()["result"])
+        self.assertEqual(self.server.project.authenticate_rename.call_count, 2)
+        self.server.project.authenticate_rename.reset_mock()
+        self.server.project.authenticate_rename.side_effect = [True, False]
+        self.assertIsNone(self.request()["result"])
+        self.server.project.authenticate_rename.side_effect = None
+        self.server.project.authenticate_rename.return_value = True
+
+        def closed(server, before, expected):
+            del server.docs[URIS[1]]
+            return checked_alias()
+
+        self.check.side_effect = closed
+        self.assertIsNone(self.request()["result"])
+
+    def test_closed_disk_drift_after_candidate_fails_closed(self):
+        self.server.closed_file_rename = True
+        self.server.project.authenticate_rename = Mock(side_effect=[True, False])
+        self.assertIsNone(self.request()["result"])
+        self.check.assert_called_once()
+
+    def test_malformed_closed_rename_option_is_rejected(self):
+        from session import Server
+
+        for options in (
+            {"semaprax": []},
+            {"semaprax": {"closedFileRename": 1}},
+            {"semaprax": {"closedFileRename": "true"}},
+        ):
+            with self.subTest(options=options):
+                with self.assertRaises((ValueError, TypeError)):
+                    Server(Mock()).initialize({"initializationOptions": options})
+
+    def test_unrelated_initialization_options_remain_accepted(self):
+        from session import Server
+
+        for options in (
+            [],
+            "client-defined",
+            7,
+            {"other": {"enabled": True}},
+            {"semaprax": {"unrelated": True}},
+        ):
+            with self.subTest(options=options):
+                server = Server(Mock())
+                server.initialize({"initializationOptions": options})
+                self.assertFalse(server.closed_file_rename)
+
     def test_large_aggregate_requires_wide_project_but_each_file_remains_bounded(self):
         before = _decode(MANIFEST, 0, raw(extra_member(fixture())), wide=True)
         self.server.project.read.return_value = before

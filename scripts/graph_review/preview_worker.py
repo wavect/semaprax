@@ -1,7 +1,6 @@
 """Private, synchronous Unix transport for one compiler session."""
 
 from contextlib import contextmanager
-import json
 import os
 from pathlib import Path
 import selectors
@@ -63,11 +62,7 @@ def _line(pipe, limit, deadline):
 
 
 def _decode(raw, wire, seq):
-    reply = json.loads(
-        raw.decode("utf-8"),
-        object_pairs_hook=graph_batch.unique,
-        parse_constant=graph_batch.invalid_number,
-    )
+    reply = review.decode(raw, RESPONSE)
     require(
         type(reply) is dict
         and reply.keys() == {"seq", "request", "code", "data"}

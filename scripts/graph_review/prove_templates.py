@@ -1,7 +1,6 @@
 """Prove equality-only generic templates without specializing them."""
 
 import argparse
-import json
 from pathlib import Path
 import subprocess
 import sys
@@ -27,7 +26,7 @@ def generate(compiler, source):
     tools = tool_ids()
     data = review.read(source, review.MAX_SOURCE)
     raw, binary = review.compile_snapshot(compiler, data)
-    graph = json.loads(raw)
+    graph = review.decode(raw)
     require(
         type(graph) is dict
         and graph.get("schema") in ("semaprax.graph.v14", "semaprax.graph.v34")

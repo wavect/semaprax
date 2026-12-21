@@ -1,7 +1,6 @@
 """Audit local scalar calls and concrete instances in one checked module."""
 
 import argparse
-import json
 from pathlib import Path
 import subprocess
 import sys
@@ -67,7 +66,7 @@ def generate(compiler, source):
 
     data = review.read(source, review.MAX_SOURCE)
     raw, binary = review.compile_snapshot(compiler, data)
-    graph = json.loads(raw)
+    graph = review.decode(raw)
     nodes, templates = call_inventory.inventory(graph)
     require(
         nodes and len(nodes) + len(templates) <= prove_body.MAX_FUNCTIONS,

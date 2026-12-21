@@ -1,6 +1,5 @@
 """Private, one-request graph inventory from the selected compiler."""
 
-import json
 import subprocess
 import tempfile
 from types import MappingProxyType
@@ -58,18 +57,6 @@ def invoke(compiler, binary, wire):
         return output.read(MAX_RESPONSE + 1)
 
 
-def unique(pairs):
-    result = {}
-    for key, value in pairs:
-        require(key not in result, "duplicate graph field")
-        result[key] = value
-    return result
-
-
-def invalid_number(_):
-    raise ValueError("nonfinite graph number")
-
-
 def decode(raw, wire, sources):
     require(
         len(raw) <= MAX_RESPONSE
@@ -78,9 +65,7 @@ def decode(raw, wire, sources):
         and b"\r" not in raw,
         "graph response framing or limit",
     )
-    doc = json.loads(
-        raw.decode("utf-8"), object_pairs_hook=unique, parse_constant=invalid_number
-    )
+    doc = review.decode(raw, MAX_RESPONSE)
     require(
         type(doc) is dict
         and doc.keys() == {"schema", "request", "items"}
@@ -106,9 +91,7 @@ def decode(raw, wire, sources):
             len(graph) <= review.MAX_GRAPH and graph.endswith(b"}\n"),
             "graph framing or limit",
         )
-        parsed = json.loads(
-            item["graph"], object_pairs_hook=unique, parse_constant=invalid_number
-        )
+        parsed = review.decode(graph)
         require(
             type(parsed) is dict and type(parsed.get("nodes")) is list,
             "invalid batch graph",

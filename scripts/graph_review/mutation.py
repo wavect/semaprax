@@ -1,7 +1,6 @@
 """Run explicit checked body mutants against an explicit assertion inventory."""
 
 import argparse
-import json
 from pathlib import Path
 import re
 import subprocess
@@ -144,7 +143,10 @@ def run(compiler, baseline, roots_path, target, candidates):
         dict(id=key, outcome=run_impacted.eligible(nodes, key) or "not_run")
         for key in roots
     ]
-    if json.loads(graph)["schema"] not in ("semaprax.graph.v10", "semaprax.graph.v15"):
+    if review.decode(graph)["schema"] not in (
+        "semaprax.graph.v10",
+        "semaprax.graph.v15",
+    ):
         unsupported = [dict(id=key, outcome="unsupported") for key in roots]
     if any(row["outcome"] != "not_run" for row in unsupported):
         unchanged()

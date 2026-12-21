@@ -63,13 +63,11 @@ def run(work, cmd):
 def checked(compiler, source, root, expected_tool):
     data, binary = review.compile_snapshot(compiler, source)
     require(binary == expected_tool, "compiler changed")
-    graph = json.loads(data)
+    graph, by_id, report = review.checked_module(data, source, binary, root)
     require(
         graph["schema"] in ("semaprax.graph.v10", "semaprax.graph.v15"),
         "scalar module required",
     )
-    report = review.review(data, source, binary, root)
-    by_id = {n["id"]: n for n in graph["nodes"] if n["kind"] == "function"}
     interface = {}
     for row in report["functions"]:
         node = by_id[row["id"]]

@@ -2,7 +2,6 @@
 
 import argparse
 from collections import deque
-import json
 from pathlib import Path
 import re
 import subprocess
@@ -42,22 +41,8 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def unique(pairs):
-    obj = {}
-    for key, value in pairs:
-        require(key not in obj, "duplicate JSON key")
-        obj[key] = value
-    return obj
-
-
 def decode(data):
-    return json.loads(
-        data,
-        object_pairs_hook=unique,
-        parse_constant=lambda _: (_ for _ in ()).throw(
-            ValueError("invalid JSON constant")
-        ),
-    )
+    return review.decode(data)
 
 
 def roots_bytes(data):
@@ -81,6 +66,7 @@ def checked_graph(data, source, binary, *, allow_plain_place=False):
     require(len(graph["nodes"]) <= review.MAX_FUNCTIONS, "too many nodes")
     permits = review.names(graph, "permits")
     nodes = {}
+    declarations = set()
     for node in graph["nodes"]:
         require(type(node) is dict and type(node.get("kind")) is str, "invalid node")
         require(node.get("id") not in PURE_LEAVES, "builtin identity collision")
@@ -92,6 +78,10 @@ def checked_graph(data, source, binary, *, allow_plain_place=False):
         ):
             raise ValueError("unsupported callable form")
         if node["kind"] != "function":
+            name = node.get("id")
+            if type(name) is str and name:
+                require(name not in declarations, "duplicate declaration identity")
+                declarations.add(name)
             require(
                 node["kind"]
                 in ("record", "field", "variant", "variant_case", "case_field"),
@@ -103,6 +93,8 @@ def checked_graph(data, source, binary, *, allow_plain_place=False):
             type(name) is str and name and name not in nodes,
             "invalid function identity",
         )
+        require(name not in declarations, "duplicate declaration identity")
+        declarations.add(name)
         require(type(node.get("persistent")) is bool, "invalid persistence")
         review.names(node, "effects")
         review.names(node, "calls")
@@ -123,6 +115,7 @@ def checked_graph(data, source, binary, *, allow_plain_place=False):
             "unsupported call target",
         )
     expression_sites = set()
+    expression_ids = set()
     for name, node in nodes.items():
         observed_calls = set()
         stack = [node["body"], node["requires_graph"], node["ensures_graph"]]
@@ -161,7 +154,10 @@ def checked_graph(data, source, binary, *, allow_plain_place=False):
                         "unsupported host operation",
                     )
                     site = (name, expr, op, OPS[op])
-                    require(site not in expression_sites, "duplicate host expression")
+                    require(
+                        (name, expr) not in expression_ids, "duplicate host expression"
+                    )
+                    expression_ids.add((name, expr))
                     expression_sites.add(site)
                     require(len(expression_sites) <= MAX_SITES, "too many host sites")
                 stack.extend(item.values())
@@ -178,6 +174,7 @@ def checked_graph(data, source, binary, *, allow_plain_place=False):
             "missing filesystem facts",
         )
         facts = set()
+        fact_ids = set()
         for row in fs["calls"]:
             require(
                 type(row) is dict
@@ -190,7 +187,9 @@ def checked_graph(data, source, binary, *, allow_plain_place=False):
                 "invalid filesystem fact",
             )
             site = (row["function"], row["expression"], row["operation"], row["effect"])
-            require(site not in facts, "duplicate filesystem fact")
+            identity = (row["function"], row["expression"])
+            require(identity not in fact_ids, "duplicate filesystem fact")
+            fact_ids.add(identity)
             facts.add(site)
         require(facts == expression_sites and facts, "filesystem facts mismatch")
     else:
@@ -214,6 +213,16 @@ def project(data, source, binary, roots, *, absent_ok=False):
     by_function = {name: [] for name in nodes}
     for function, expr, op, effect in sites:
         by_function[function].append(dict(expression=expr, operation=op, effect=effect))
+    for values in by_function.values():
+        values.sort(key=lambda site: (site["operation"], site["expression"]))
+    adjacency = {
+        name: [
+            target
+            for target in review.names(node, "calls")
+            if target not in PURE_LEAVES
+        ]
+        for name, node in nodes.items()
+    }
     results = []
     for root in roots:
         if root not in nodes:
@@ -221,38 +230,41 @@ def project(data, source, binary, roots, *, absent_ok=False):
             results.append(dict(id=root, present=False, declared=None, capabilities=[]))
             continue
         require(nodes[root]["persistent"] is True, "root must have persistent identity")
-        queue, paths = deque([root]), {root: [root]}
+        queue = deque([root])
+        predecessors = {root: None}
+        depths = {root: 1}
+        winners = {}
         while queue:
             name = queue.popleft()
-            for target in review.names(nodes[name], "calls"):
-                if target in PURE_LEAVES:
-                    continue
-                if target not in paths:
-                    require(
-                        len(paths[name]) < review.MAX_DEPTH, "call path exceeds limit"
-                    )
-                    paths[target] = paths[name] + [target]
+            for site in by_function[name]:
+                winners.setdefault(site["effect"], (name, site))
+            for target in adjacency[name]:
+                if target not in predecessors:
+                    require(depths[name] < review.MAX_DEPTH, "call path exceeds limit")
+                    predecessors[target] = name
+                    depths[target] = depths[name] + 1
                     queue.append(target)
         witnesses = {}
-        for name, path in paths.items():
-            for site in by_function[name]:
-                effect = site["effect"]
-                entry = dict(
-                    path=path,
-                    function=name,
-                    expression=site["expression"],
-                    operation=site["operation"],
-                )
-                rank = (len(path), path, name, site["operation"], site["expression"])
-                if effect not in witnesses or rank < witnesses[effect][0]:
-                    witnesses[effect] = (rank, entry)
+        for effect, (name, site) in winners.items():
+            path = []
+            current = name
+            while current is not None:
+                path.append(current)
+                current = predecessors[current]
+            path.reverse()
+            witnesses[effect] = dict(
+                path=path,
+                function=name,
+                expression=site["expression"],
+                operation=site["operation"],
+            )
         results.append(
             dict(
                 id=root,
                 present=True,
                 declared=review.names(nodes[root], "effects"),
                 capabilities=[
-                    dict(effect=k, witness=witnesses[k][1]) for k in sorted(witnesses)
+                    dict(effect=k, witness=witnesses[k]) for k in sorted(witnesses)
                 ],
             )
         )

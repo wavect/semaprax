@@ -370,3 +370,30 @@ and the maximum was 92.255 ms. The unoptimized profile missed the goal in
 30/30 trials. A one-caller edit moved from 12.528 ms to 2.526 ms at the
 median. Building the optimized profile from a fresh target took 16m 10s
 with one job. This is a build-time trade-off for repeated interactive use.
+
+## Local graph review measurements
+
+[Graph updates](graph_updates.py) compares two 257-function checked module
+pairs. In one pair, 128 callers share a change. In the other, each caller
+has a different witness. The script also measures two isolated traversals
+on synthetic graph inputs. It checks the complete impact receipt, original
+brief, capability path and topology result digests against the supplied
+baseline. Within the candidate run it expands the compact replies and
+compares their bytes with the named versions.
+
+Run from the repository root with an absolute compiler path in `SPX`.
+Use a fresh private directory on the SSD for `PROBE` and the same Python
+environment and local token cache as in the retained edit experiments.
+Only use trusted code for `--review-dir`. Python imports modules from it.
+
+```sh
+bench=benchmarks/cross-language-v1/rattle/graph_updates.py
+git archive b801684d6 scripts/graph_review | tar -xf - -C "$PROBE"
+python3 -I -B "$bench" --compiler "$SPX" \
+  --review-dir "$PROBE/scripts/graph_review" > "$PROBE/before.json"
+python3 -I -B "$bench" --compiler "$SPX" --baseline "$PROBE/before.json"
+```
+
+See the [review](../../../docs/RATTLE-TWENTY-FOURTH-REVIEW.md) for the
+input shapes and measurement boundaries. The [editor benchmark](editor_updates.py)
+has its own [reproduction steps](../../../docs/RATTLE-TWENTY-THIRD-REVIEW.md#reproduce-locally).

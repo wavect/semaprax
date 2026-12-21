@@ -177,7 +177,7 @@ def replay(compiler, source, info, nodes, root, args):
         )
         wire_graph, binary = review.compile_snapshot(compiler, wrapped)
         require(binary == info["compiler"], "compiler changed")
-        graph = json.loads(wire_graph)
+        graph = review.decode(wire_graph)
         wrapped_nodes, _ = call_inventory.inventory(graph)
         require(
             selector in wrapped_nodes

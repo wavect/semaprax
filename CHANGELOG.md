@@ -1,3 +1,9 @@
+## Graph review and impact reports (2026-12-21)
+
+- [Review the Rattle graph proposals](docs/RATTLE-TWENTY-FOURTH-REVIEW.md) and compare the same checked impact reports across revisions.
+- Reject ambiguous graph fields and filesystem identities, reuse checked function rows and share capability traversal work across roots.
+- Request [packed impact selections](scripts/graph_review/IMPACT.md#packed-impact-brief) with exact byte budgets and full receipt replay.
+
 ## Editor updates and project identity (2026-12-21)
 
 - [Compare the Rattle editor proposals](docs/RATTLE-TWENTY-THIRD-REVIEW.md) with SEMAPRAX. Negotiate literal Markdown hover, avoid unnecessary call lookups, compact and reuse position indexes, and offer smaller semantic token updates.

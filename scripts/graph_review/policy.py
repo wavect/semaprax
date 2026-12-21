@@ -27,12 +27,7 @@ def reason(row, rule):
 
 
 def snapshot(data, source, binary, root, rule):
-    report = review.review(data, source, binary, root)
-    functions = {
-        node["id"]: node
-        for node in json.loads(data)["nodes"]
-        if node["kind"] == "function"
-    }
+    _, functions, report = review.checked_module(data, source, binary, root)
     rows = {}
     for row in report["functions"]:
         node = functions[row["id"]]
@@ -113,40 +108,41 @@ def literal_body(node):
 
 def snapshot_module(data, source, binary, root, rule):
     """Inspect every ordinary declaration; flag unsupported callable shapes."""
+    return module_inventory(data, source, binary, root, rule)[0]
+
+
+def module_inventory(data, source, binary, root, rule, *, first_root=False):
     if rule not in POLICIES:
         raise ValueError("unknown contract policy")
-    report = review.review(data, source, binary, root)
-    graph = json.loads(data)
+    graph, nodes, report = review.checked_module(
+        data, source, binary, root, first_root=first_root
+    )
     reachable = {row["id"]: row for row in report["functions"]}
-    nodes = {}
     unsupported = {}
     for node in graph["nodes"]:
         kind = node.get("kind")
         if kind in ("function_template", "function_instance"):
             unsupported[kind] = unsupported.get(kind, 0) + 1
-            continue
-        if kind != "function":
-            continue
-        identity = node.get("id")
-        if type(identity) is not str or not identity or identity in nodes:
-            raise ValueError("invalid or duplicate function id")
+    vector = graph["schema"] == "semaprax.graph.v81"
+    calls_by_id = {}
+    edges = {}
+    for identity, node in nodes.items():
         if node.get("persistent") is not True:
             raise ValueError("module policy requires persistent declaration identities")
-        nodes[identity] = node
-    if len(nodes) > review.MAX_FUNCTIONS:
-        raise ValueError("too many functions")
-    vector = graph["schema"] == "semaprax.graph.v81"
-    for node in nodes.values():
-        for target in review.names(node, "calls"):
+        calls = (
+            reachable[identity]["calls"]
+            if identity in reachable
+            else review.names(node, "calls")
+        )
+        calls_by_id[identity] = calls
+        edges[identity] = []
+        for target in calls:
             if vector and target in review.VECTOR_BUILTINS:
                 continue
             if target not in nodes:
                 raise ValueError("unsupported call target")
+            edges[identity].append(target)
     # Iterative strongly connected components avoid recursion on disconnected cycles.
-    edges = {
-        key: [target for target in review.names(node, "calls") if target in nodes]
-        for key, node in nodes.items()
-    }
     reverse = {key: [] for key in nodes}
     for key, targets in edges.items():
         for target in targets:
@@ -193,15 +189,20 @@ def snapshot_module(data, source, binary, root, rule):
     remaining = review.MAX_REPORT
     for identity in sorted(nodes):
         node = nodes[identity]
-        clauses = review.review_clauses(node)
-        divisors = review.review_divisors(node, vector_profile=vector)
-        calls = review.names(node, "calls")
+        prior = reachable.get(identity)
+        clauses = prior["clauses"] if prior else review.review_clauses(node)
+        divisors = (
+            prior["divisors"]
+            if prior
+            else review.review_divisors(node, vector_profile=vector)
+        )
+        calls = calls_by_id[identity]
         row = dict(
             reachable=identity in reachable,
             component=membership[identity]["id"],
             cyclic=membership[identity]["cyclic"],
             path=reachable[identity]["path"] if identity in reachable else None,
-            effects=review.names(node, "effects"),
+            effects=prior["effects"] if prior else review.names(node, "effects"),
             calls=calls,
             builtins=[
                 target
@@ -235,11 +236,11 @@ def snapshot_module(data, source, binary, root, rule):
             raise ValueError("module coverage exceeds limit")
         rows[identity] = row
     failed = sorted(key for key, row in rows.items() if row["violation"])
-    return dict(
+    snapshot = dict(
         source=report["source"],
         graph=report["graph"],
         revision=report["revision"],
-        root=root,
+        root=report["root"],
         functions=rows,
         violations=failed,
         total=len(rows),
@@ -249,6 +250,7 @@ def snapshot_module(data, source, binary, root, rule):
         unsupported_kinds=dict(sorted(unsupported.items())),
         components=groups,
     )
+    return snapshot, graph, nodes
 
 
 def compare(before, after):

@@ -1,7 +1,6 @@
 """Check local scalar recursion by simultaneous well-founded induction."""
 
 import argparse
-import json
 from pathlib import Path
 import subprocess
 import sys
@@ -35,7 +34,7 @@ def generate(compiler, source):
 
     data = review.read(source, review.MAX_SOURCE)
     raw, binary = review.compile_snapshot(compiler, data)
-    graph = json.loads(raw)
+    graph = review.decode(raw)
     nodes, templates = call_inventory.inventory(graph)
     require(
         not templates

@@ -1,7 +1,6 @@
 """Recheck both revisions and explain proof changes without applying edits."""
 
 import argparse
-import json
 from pathlib import Path
 import subprocess
 import sys
@@ -69,7 +68,7 @@ def _body_snapshot(
 
 
 def _validate(profile, report, raw, tool, relation, data, binary, ids):
-    graph = json.loads(raw)
+    graph = review.decode(raw)
     info = report if profile == "body" else report["input"]
     require(
         report["tools"] == ids["engine"]

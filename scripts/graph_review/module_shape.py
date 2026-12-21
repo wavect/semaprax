@@ -2,7 +2,6 @@
 
 import argparse
 from collections import Counter
-import json
 from pathlib import Path
 import subprocess
 import sys
@@ -33,9 +32,10 @@ def observe(item, component_size):
 
 def summarize(raw, data, compiler, root):
     require(len(raw) <= review.MAX_GRAPH, "graph exceeds limit")
-    snap = policy.snapshot_module(raw, data, compiler, root, "nonliteral-ensures")
+    snap, graph, _ = policy.module_inventory(
+        raw, data, compiler, root, "nonliteral-ensures"
+    )
     require(snap["complete"], "unsupported callable forms")
-    graph = json.loads(raw)
     other = {k: v for k, v in graph.items() if k not in ("revision", "nodes")}
     other["nodes"] = sorted(
         (n for n in graph["nodes"] if n["kind"] != "function"), key=review.encode

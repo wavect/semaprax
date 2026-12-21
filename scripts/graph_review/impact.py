@@ -18,7 +18,7 @@ MAX_INVENTORY = 1 << 20
 def roots_from_bytes(data):
     if len(data) > MAX_INVENTORY:
         raise ValueError("root inventory exceeds limit")
-    roots = json.loads(data)
+    roots = review.decode(data, MAX_INVENTORY)
     if (
         type(roots) is not list
         or len(roots) > MAX_ROOTS
@@ -34,22 +34,12 @@ def roots_from_bytes(data):
 def checked(data, source, binary):
     if len(data) > review.MAX_GRAPH:
         raise ValueError("graph exceeds limit")
-    graph = json.loads(data)
-    if type(graph) is not dict or type(graph.get("nodes")) is not list:
-        raise ValueError("invalid module graph")
-    functions = [
-        n for n in graph["nodes"] if isinstance(n, dict) and n.get("kind") == "function"
-    ]
-    if not functions:
-        raise ValueError("module contains no functions")
-    identities = [n.get("id") for n in functions]
-    if any(type(x) is not str or not x for x in identities):
-        raise ValueError("invalid function identity")
     # Module policy checks every callable, including disconnected declarations.
-    snapshot = policy.snapshot_module(data, source, binary, min(identities), "any")
+    snapshot, graph, nodes = policy.module_inventory(
+        data, source, binary, None, "any", first_root=True
+    )
     if not snapshot["complete"]:
         raise ValueError("unsupported callable forms")
-    nodes = {n["id"]: n for n in functions}
     # Any other declaration change is uncertainty; never infer type/global impact.
     others = [n for n in graph["nodes"] if n.get("kind") != "function"]
     others.sort(key=review.encode)
@@ -165,7 +155,50 @@ def generate(compiler, before, after, inventory):
     return wire
 
 
-def brief(full, budget):
+def packed_brief(full, budget):
+    """Selected rows imply selected=True. Snapshot and edge fields are positional."""
+    return brief(full, budget, packed=True)
+
+
+def _pack_header(summary):
+    def snapshot(row):
+        return [row[key] for key in ("source", "graph", "revision")]
+
+    return [
+        "semaprax.checked-call-impact-packed.v1",
+        summary["authority"],
+        summary["receipt"],
+        snapshot(summary["before"]),
+        snapshot(summary["after"]),
+        summary["compiler"],
+        summary["inventory"],
+        summary["inventory_empty"],
+        summary["noncall_change"],
+        summary["total"],
+        summary["selected"],
+        summary["unselected"],
+        summary["omitted"],
+        summary["roots"],
+    ]
+
+
+def _pack_root(row, previous):
+    # A bare ID repeats the preceding selected row's exact witness pair.
+    # Each nonempty prefix starts with both witnesses, even if both are null.
+    if previous is not None and all(row[k] == previous[k] for k in ("old", "new")):
+        return row["id"]
+
+    def witness(item):
+        return (
+            None
+            if item is None
+            else [item[key] for key in ("seed", "distance", "next")]
+        )
+
+    return [row["id"], witness(row["old"]), witness(row["new"])]
+
+
+def brief(full, budget, *, packed=False):
     if type(budget) is not int or not 1 <= budget <= review.MAX_REPORT:
         raise ValueError("invalid byte budget")
     doc = json.loads(full)
@@ -186,13 +219,19 @@ def brief(full, budget):
         omitted=len(selected),
         roots=[],
     )
-    size = len(review.encode(summary))
+
+    def render():
+        return review.encode(_pack_header(summary) if packed else summary)
+
+    size = len(render())
     if size > budget:
         raise ValueError("budget cannot hold impact header")
+    previous = None
     for row in selected:
+        item = _pack_root(row, previous) if packed else row
         omitted = summary["omitted"]
         growth = (
-            len(review.encode(row))
+            len(review.encode(item))
             - 1
             + int(bool(summary["roots"]))
             + len(str(omitted - 1))
@@ -201,9 +240,10 @@ def brief(full, budget):
         if size + growth > budget:
             break
         size += growth
-        summary["roots"].append(row)
+        summary["roots"].append(item)
         summary["omitted"] -= 1
-    return review.encode(summary)
+        previous = row
+    return render()
 
 
 def main():
@@ -214,14 +254,17 @@ def main():
     parser.add_argument("--roots", required=True, type=Path)
     parser.add_argument("--verify", type=Path)
     parser.add_argument("--max-bytes", type=int)
+    parser.add_argument("--packed", action="store_true")
     args = parser.parse_args()
     try:
+        if args.packed and args.max_bytes is None:
+            raise ValueError("--packed requires --max-bytes")
         prior = review.read(args.verify, review.MAX_REPORT) if args.verify else None
         wire = generate(args.compiler, args.before, args.after, args.roots)
         if prior is not None and prior != wire:
             raise ValueError("stale or different impact receipt")
         if args.max_bytes is not None:
-            wire = brief(wire, args.max_bytes)
+            wire = (packed_brief if args.packed else brief)(wire, args.max_bytes)
         sys.stdout.buffer.write(wire)
         return 0
     except (

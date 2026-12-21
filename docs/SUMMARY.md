@@ -112,6 +112,7 @@ Audience: all documentation readers.
 - [Short edit replies with retrievable evidence](RATTLE-TWENTY-FIRST-REVIEW.md)
 - [Dependency order, Git dispatch and packed provider data](RATTLE-TWENTY-SECOND-REVIEW.md)
 - [Editor updates, Unicode positions and project identity](RATTLE-TWENTY-THIRD-REVIEW.md)
+- [Checked graphs and smaller impact reports](RATTLE-TWENTY-FOURTH-REVIEW.md)
 - [Editing a retained Project without resending it](RATTLE-TWENTIETH-REVIEW.md)
 - [Reducing repeated work in Project refresh](RATTLE-NINETEENTH-REVIEW.md)
 - [Control characters in source](SOURCE-CONTROL-CHARACTERS.md)

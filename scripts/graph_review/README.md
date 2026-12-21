@@ -80,6 +80,18 @@ changes detected at the end of the read fail the request. The tool assumes a
 stable trusted local executable and filesystem. It does not lock the source,
 authenticate authors or protect against a malicious compiler.
 
+The graph reader accepts bounded UTF-8 bytes and rejects repeated object
+keys, isolated surrogate code points, nonfinite numbers and overflow to
+infinity. This also applies to ignored metadata and to graphs inside
+batch replies. JSON containers are limited to 1,024 nested levels.
+The host JSON parser may refuse earlier. Escaped and literal spellings
+can represent the same value while retaining different graph digests.
+
+Root review, module policy and [paired impact](IMPACT.md) share the
+decoded graph and function index during one analysis. Module policy
+reuses the root's checked clause and divisor rows and separately analyzes
+every disconnected function. A new snapshot starts from fresh bytes.
+
 Each reachable function appears once in breadth-first order. Sorted direct
 calls break shortest-path ties. A path is a static witness in the compiler's
 call inventory. Effects are declared, branches may be dead and calls are

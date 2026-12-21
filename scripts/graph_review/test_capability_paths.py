@@ -79,6 +79,119 @@ class PathControls(unittest.TestCase):
         self.assertEqual(unused["capabilities"][0]["effect"], "fs.write")
         self.assertEqual(a["declared"], [])
 
+    def test_declaration_and_host_identity_collisions(self):
+        for kind in ("record", "field", "variant", "variant_case", "case_field"):
+            for reverse in (False, True):
+                g = fixture()
+                g["nodes"].append(dict(kind=kind, id="a"))
+                if reverse:
+                    g["nodes"].reverse()
+                with (
+                    self.subTest(kind=kind, reverse=reverse),
+                    self.assertRaisesRegex(
+                        ValueError, "duplicate declaration identity"
+                    ),
+                ):
+                    project(g, ["a"])
+        g = fixture()
+        g["nodes"][3]["body"]["second"] = dict(
+            kind="host_command_call", id="read", operation="core.host.file-write-new"
+        )
+        with self.assertRaisesRegex(ValueError, "duplicate host expression"):
+            project(g, ["a"])
+        g = fixture()
+        g["filesystem"]["calls"].append(
+            dict(
+                function="d",
+                expression="read",
+                operation="core.host.file-write-new",
+                effect="fs.write",
+            )
+        )
+        with self.assertRaisesRegex(ValueError, "duplicate filesystem fact"):
+            project(g, ["a"])
+
+    def test_projection_matches_path_ranking_oracle(self):
+        g = fixture()
+        # Two sites for the same effect at one function test operation/expression
+        # ordering separately from breadth-first path ordering.
+        node = g["nodes"][3]
+        node["body"]["another"] = dict(
+            kind="host_command_call", id="aaa", operation="core.host.file-read"
+        )
+        g["filesystem"]["calls"].append(
+            dict(
+                function="d",
+                expression="aaa",
+                operation="core.host.file-read",
+                effect="fs.read",
+            )
+        )
+        by_name = {n["id"]: n for n in g["nodes"]}
+        sites = g["filesystem"]["calls"]
+        for root in by_name:
+            pending = [[root]]
+            candidates = []
+            while pending:
+                path = pending.pop()
+                name = path[-1]
+                for site in sites:
+                    if site["function"] == name:
+                        candidates.append(
+                            (
+                                len(path),
+                                path,
+                                name,
+                                site["operation"],
+                                site["expression"],
+                                site["effect"],
+                            )
+                        )
+                for target in by_name[name]["calls"]:
+                    if target not in path:
+                        pending.append(path + [target])
+            expected = {}
+            for length, path, name, operation, expression, effect in sorted(candidates):
+                expected.setdefault(
+                    effect,
+                    dict(
+                        path=path,
+                        function=name,
+                        operation=operation,
+                        expression=expression,
+                    ),
+                )
+            actual = project(g, [root])["roots"][0]["capabilities"]
+            self.assertEqual(
+                actual, [dict(effect=k, witness=expected[k]) for k in sorted(expected)]
+            )
+
+    def test_depth_limit_checked_after_early_witness(self):
+        g = fixture()
+        g["nodes"] = [
+            function(
+                "n" + str(i), *(["n" + str(i + 1)] if i < review.MAX_DEPTH else [])
+            )
+            for i in range(review.MAX_DEPTH + 1)
+        ]
+        for node in g["nodes"]:
+            node["body"]["children"] = [
+                dict(kind="call", callee=c) for c in node["calls"]
+            ]
+        g["nodes"][0]["body"]["host"] = dict(
+            id="early", kind="host_command_call", operation="core.host.file-read"
+        )
+        g["filesystem"]["calls"] = [
+            dict(
+                function="n0",
+                expression="early",
+                operation="core.host.file-read",
+                effect="fs.read",
+            )
+        ]
+        with self.assertRaisesRegex(ValueError, "call path exceeds limit"):
+            project(g, ["n0"])
+
     def test_host_facts_and_opaque_calls_refuse(self):
         for mutation in (
             "schema",

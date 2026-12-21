@@ -133,7 +133,11 @@ The [Unicode cursor](../examples/unicode-cursor-project/README.md) is a pure
 example Project with a separate trusted local Node reader. [Signed distance
 validation](../proofs/darwin-distance/README.md) links production-generated C
 with a private harness and checks one arm64 function under explicit contracts.
-These tools provide local evidence without changing compiler admission.
+[Signed division](../proofs/darwin-division/README.md) extends the same local
+method to checked quotients. The [literal comparison](../benchmarks/cross-language-v1/ailangcore/NUMBERS.md)
+emits a verified internal Project entry through a private Rust helper and
+executes Core Wasm with a static memory reader. These tools provide local
+evidence without changing compiler admission.
 
 [Edit preview](../scripts/graph_review/PREVIEW.md) regenerates both proofs
 and graphs before `proof_delta.py` aligns the obligations. Body previews

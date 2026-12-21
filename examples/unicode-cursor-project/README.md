@@ -116,3 +116,33 @@ missing matches, huge positions, overlong encodings, surrogates, truncated
 sequences and invalid suffixes after a successful prefix match.
 It also tests 30 requests against the query host, including tampered
 Wasm, malformed frames, boundary positions and unpaired surrogates.
+
+## Use a literal in a Project entry
+
+If the input is known when writing the program, use the [short entry](literals/app.spx)
+and [borrowed text functions](literals/text.spx). They pass a view to
+the same cursor. The built-in `str_len_bytes` gives the byte length.
+The [test module](literals/tests.spx) calls all five functions and covers
+the past-end case. A scalar count includes combining marks separately.
+
+From the repository root set `SCRATCH` to an existing private directory.
+The template shares the cursor source with the public example, so copy
+that file alongside the template before checking it.
+
+```sh
+set -e
+src=examples/unicode-cursor-project
+dest=$(mktemp -d "$SCRATCH/literal.XXXXXXXX")
+cp "$src"/literals/*.spx "$src/src/cursor.spx" "$dest/"
+cp "$src/literals/semaprax.toml.in" "$dest/semaprax.toml"
+semaprax fmt "$dest" --check
+semaprax test "$dest"
+semaprax run "$dest"
+```
+
+The example prints 6. Edit the new `app.spx` to change the operation
+or the literal. This is an internal Project with an empty public export
+list. Static literals are outside the public data adapter profile.
+The [comparison harness](../../benchmarks/cross-language-v1/ailangcore/NUMBERS.md)
+uses private native and Core Wasm emitters for this entry. For a public
+Wasm binding accepting input at runtime use the original Project above.

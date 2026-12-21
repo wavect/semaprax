@@ -1,3 +1,9 @@
+## Exact signed ratios, decimal input and shorter text entries (2026-12-21)
+
+- [Round signed ratios](examples/ratio-rounding-project/README.md) and [parse signed decimal bytes](examples/signed-decimal-project/README.md) with two importable example Projects.
+- [Use borrowed literals](examples/unicode-cursor-project/README.md#use-a-literal-in-a-project-entry) and [compare full application sources](docs/AILANGCORE-NUMERIC-REVIEW.md) with AiLangCore beta.58.
+- [Trace checked division through linked Darwin arm64 code](proofs/darwin-division/README.md) under explicit runtime assumptions.
+
 ## Unicode queries, interpreter debugging and signed arithmetic (2026-12-21)
 
 - [Map UTF-8 positions and query several operations](examples/unicode-cursor-project/README.md) on one compiled Project.

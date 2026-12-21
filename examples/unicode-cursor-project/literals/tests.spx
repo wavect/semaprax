@@ -1,0 +1,13 @@
+module tests;
+use function @id("text.byte") from text as byte;
+use function @id("text.count") from text as count;
+use function @id("text.find") from text as find;
+use function @id("text.offset") from text as offset;
+use function @id("text.point") from text as point;
+
+@id("tests.main")
+fn main() -> i64
+{
+    let t = str"Aé🙂éé";
+    if count(t) == 6 && str_len_bytes(t) == 12 && byte(t, 3) == 240 && find(t, 2, 233) == 5 && offset(t, 3) == 7 && point(t, 2) == 128578 && point(t, 6) == -1 { 0 } else { 1 }
+}

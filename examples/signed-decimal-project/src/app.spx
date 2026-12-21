@@ -1,0 +1,18 @@
+module decimal.app;
+use function @id("decimal.status") from decimal.parse as status;
+use function @id("decimal.value_or") from decimal.parse as value_or;
+
+@id("decimal.web.value_or_minus_one")
+fn value_or_minus_one(input: borrow Slice<u8>) -> i64
+{
+    value_or(input, -1)
+}
+
+@id("decimal.app.main")
+fn main() -> i64
+{
+    let field = [44u8, 45u8, 49u8, 44u8];
+    let source = array_as_slice(field);
+    let input = byte_range(source, 1usize, 3usize);
+    if status(input) == 0 && value_or(input, 99) == -1 { 0 } else { 1 }
+}

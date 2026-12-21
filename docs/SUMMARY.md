@@ -77,6 +77,7 @@ Audience: all documentation readers.
 - [AiLangCore on SDK behavior, diagnostic batches and dependency handoff](AILANGCORE-REVIEW.md)
 - [AiLangCore on deployed execution, Wasm batches and linked arithmetic](AILANGCORE-EXECUTION-REVIEW.md)
 - [AiLangCore on Unicode, execution traces and signed arithmetic](AILANGCORE-TEXT-REVIEW.md)
+- [AiLangCore on signed ratios, decimal input and shorter source](AILANGCORE-NUMERIC-REVIEW.md)
 - [Intent on test selection, failure sites and observed coverage](INTENT-TESTS-REVIEW.md)
 - [Intent on weak contracts, integer precision and package review](INTENT-TARGETS-REVIEW.md)
 - [Intent on contract coverage, repair and evidence](INTENT-REVIEW.md)

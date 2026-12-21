@@ -1,5 +1,7 @@
 # Replay AiLangCore and SEMAPRAX
 
+See [Signed arithmetic and literal entries](NUMBERS.md) for released numeric behavior and the follow-up application source comparison.
+
 See [Text and debugging](TEXT.md) for Unicode operations, interpreter traces and the wider scalar host.
 
 For the later matched application and Wasm batch measurements, see [Execution](EXECUTION.md).

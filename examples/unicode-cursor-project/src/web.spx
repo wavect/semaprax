@@ -1,0 +1,49 @@
+module unicode.web;
+use function @id("unicode.byte_at") from unicode.cursor as byte_at;
+use function @id("unicode.byte_offset") from unicode.cursor as byte_offset;
+use function @id("unicode.find") from unicode.cursor as find;
+use function @id("unicode.scalar_at") from unicode.cursor as scalar_at;
+use function @id("unicode.scalar_offset") from unicode.cursor as scalar_offset;
+
+@id("unicode.web.param")
+fn param(input: borrow Slice<u8>) -> i64
+{
+    let mut i = 4usize;
+    let mut value = 0;
+    while i > 0usize {
+        i = i - 1usize;
+        value = value * 256 + match byte_get(input, i) { Option::Some { value: byte } => i64_from_u8(byte), Option::None {} => 0, };
+        i > 0usize
+    }
+    if byte_len(input) == 4usize { value } else { -1 }
+}
+
+@id("unicode.web.byte_offset")
+fn byte_position(input: borrow Slice<u8>, ordinal: borrow Slice<u8>) -> i64
+{
+    byte_offset(input, param(ordinal))
+}
+
+@id("unicode.web.scalar_offset")
+fn scalar_position(input: borrow Slice<u8>, offset: borrow Slice<u8>) -> i64
+{
+    scalar_offset(input, param(offset))
+}
+
+@id("unicode.web.scalar_at")
+fn read_scalar(input: borrow Slice<u8>, ordinal: borrow Slice<u8>) -> i64
+{
+    scalar_at(input, param(ordinal))
+}
+
+@id("unicode.web.find")
+fn search(input: borrow Slice<u8>, start: borrow Slice<u8>, point: borrow Slice<u8>) -> i64
+{
+    find(input, param(start), param(point))
+}
+
+@id("unicode.web.byte_at")
+fn read_byte(input: borrow Slice<u8>, offset: borrow Slice<u8>) -> i64
+{
+    byte_at(input, param(offset))
+}

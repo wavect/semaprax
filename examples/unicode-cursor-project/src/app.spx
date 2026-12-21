@@ -1,0 +1,13 @@
+module unicode.app;
+use function @id("unicode.byte_offset") from unicode.cursor as byte_offset;
+use function @id("unicode.count") from unicode.cursor as count;
+use function @id("unicode.find") from unicode.cursor as find;
+
+@id("unicode.app.main")
+fn main() -> i64
+{
+    let text = [65u8, 240u8, 159u8, 152u8, 128u8, 65u8];
+    let input = array_as_slice(text);
+    let second = find(input, 1, 65);
+    if count(input) == 3 && second == 2 && byte_offset(input, second) == 5 { 0 } else { 1 }
+}

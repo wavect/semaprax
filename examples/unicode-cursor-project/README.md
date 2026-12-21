@@ -1,0 +1,118 @@
+# Navigate Unicode text in a borrowed byte slice
+
+The [entry](src/app.spx) looks for the second A in `A😀A`. Starting at
+scalar 1, it finds A at scalar 2 and translates that position to byte 5.
+The emoji occupies four UTF-8 bytes and one Unicode scalar.
+
+[The cursor module](src/cursor.spx) takes `borrow Slice<u8>` and returns
+`i64`. Its five Unicode operations validate the whole view, even after
+finding a match. A malformed sequence anywhere gives `-2` for those operations. On valid input,
+`-1` means no match, an invalid position or an invalid code point.
+Both offsets and search starts are zero-based. Search includes the start.
+
+| Stable ID | Arguments after the input | Result on success |
+| --- | --- | --- |
+| `unicode.count` | None | Number of scalars, including zero for an empty view |
+| `unicode.byte_offset` | Scalar ordinal | Byte offset, including the end of the view |
+| `unicode.scalar_offset` | Byte offset | Scalar ordinal at this boundary, including the end |
+| `unicode.scalar_at` | Scalar ordinal | Unicode code point, excluding the end |
+| `unicode.find` | Start ordinal, code point | First matching scalar ordinal from that start |
+
+The two raw operations also accept malformed input. `unicode.width`
+returns its byte length and `unicode.byte_at` reads the unsigned byte at a
+zero-based offset, including continuation bytes and NUL. It returns `-1`
+when the offset falls outside the view.
+
+The scan advances one validated sequence at a time in constant auxiliary
+space. It compares caller positions without adding to them. Interior bytes
+of a multibyte sequence have no scalar ordinal. The scanner preserves a
+leading BOM, NUL and combining marks. It performs no normalization or
+grapheme segmentation. For instance, e followed by a combining acute accent
+counts as two scalars, while é counts as one.
+
+## Reuse the source
+
+Include `src/cursor.spx` in the sources of a [useful-data.v1
+Project](../../docs/PROJECT-MANIFEST-V3.md), declare the exact bundled
+dependency `std.data.json.utf8 = "=0.1.0"` as in [the manifest](semaprax.toml),
+and import the functions you need by stable ID.
+
+```text
+use function @id("unicode.find") from unicode.cursor as find;
+```
+
+All numeric parameters are `i64`. The [web wrappers](src/web.spx) expose
+`unicode.web.byte_at`, `unicode.web.byte_offset`, `unicode.web.scalar_offset`, `unicode.web.scalar_at`
+and `unicode.web.find` through the public byte-slice interface.
+`unicode.count` and `unicode.width` export directly. Pass ordinary `Uint8Array` inputs. Each
+numeric argument travels in its own four-byte unsigned little-endian array.
+Wrong lengths yield `-1` on valid text. The generated binding returns a
+JavaScript `bigint`. Usual [byte and execution limits](../../docs/PORTABLE-INDEXED-BYTE-DATA-V1.md)
+still apply. This is a reusable example module outside the standard catalog.
+
+## Ask several questions with one text value
+
+Build a fresh web package and load it with [the local query host](query.mjs).
+Use Node 24, a trusted compiler in `SPX` and private scratch in `TMPDIR`.
+The package includes executable JavaScript with this process's privileges.
+Use a trusted directory that remains unchanged during the request.
+
+```sh
+project=examples/unicode-cursor-project
+package="$TMPDIR/cursor-web"
+"$SPX" build "$project" --target web -o "$package"
+printf '%s' '["Aé🙂éé",["count","width",["byte",3],["find",2,233],["offset",3]]]' \
+  | node "$project/query.mjs" "$package"
+```
+
+The ordered `results` are `[6,12,240,5,7]`. U+0065 followed by U+0301
+contributes two scalars, while U+00E9 contributes one. The host checks
+every question, instantiates one generated binding and invokes a compiled
+function for each question. It reads one frame through EOF and writes one
+compact JSON object with a final LF. The `request` and `wasm` fields are
+SHA-256 digests prefixed with `sha256:` of the exact frame and the loaded
+`app.wasm` bytes. The digests bind the request and executable module.
+They confer no trust in the surrounding JavaScript.
+
+Use an exact UTF-8 `JSON.stringify([text, questions])` frame with an
+optional final LF. Text must have well-formed Unicode. A question is
+`"count"`, `"width"`, `["byte", offset]`, `["offset", ordinal]`,
+`["scalar_offset", offset]`, `["scalar_at", ordinal]` or
+`["find", start, codePoint]`. Supply JSON numbers in the unsigned 32-bit
+range for indices and a Unicode scalar value for the search point. The
+result for a missing position, interior byte boundary or absent match is
+`-1`. All results are exact JSON integers.
+
+Each frame is at most 32,768 bytes. Text is at most 4,096 UTF-8 bytes.
+Send 1–128 questions. The product of UTF-8 text bytes and question count
+must not exceed 32,768. A malformed request, unpaired surrogate, budget
+violation, package disagreement or failed call yields exit 2 with a short
+reason on stderr and no partial reply. Use the raw byte exports directly
+for non-UTF-8 data.
+
+## Check the example
+
+From the repository root, set `SPX` to an absolute path to the trusted
+compiler and `TMPDIR` to a private absolute scratch directory. Use a host
+with the native C toolchain and Node 24. Run one step at a time.
+
+```sh
+export SPX TMPDIR
+project=examples/unicode-cursor-project
+"$SPX" query "$project" --id unicode. --json
+"$SPX" test "$project"
+node "$project/verify.mjs"
+```
+
+[The focused verifier](verify.mjs) checks the imported graph edges and
+effects, compares formatted and relocated Project queries and expects
+`SPX-T205` for a Boolean search start. It runs the Project interpreter
+and tests, builds and runs the native entry, then builds a web package
+and executes its generated JavaScript with Core Wasm. It compares the
+web operations with fatal UTF-8 decoding, code-point iteration and UTF-8
+prefix lengths. The local corpus covers 10 valid inputs, 137 malformed
+suffixes and 1,825 result checks. These include scalar boundary values,
+missing matches, huge positions, overlong encodings, surrogates, truncated
+sequences and invalid suffixes after a successful prefix match.
+It also tests 30 requests against the query host, including tampered
+Wasm, malformed frames, boundary positions and unpaired surrogates.

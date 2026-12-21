@@ -127,6 +127,14 @@ executes caller-selected, trusted binding code and checks the package
 and request bytes. Neither a saved reply nor a Wasm inventory chooses
 executable paths.
 
+[Project debug](../scripts/project_debug/README.md) consumes authenticated
+prepared-interpreter events and compares structural roles across revisions.
+The [Unicode cursor](../examples/unicode-cursor-project/README.md) is a pure
+example Project with a separate trusted local Node reader. [Signed distance
+validation](../proofs/darwin-distance/README.md) links production-generated C
+with a private harness and checks one arm64 function under explicit contracts.
+These tools provide local evidence without changing compiler admission.
+
 [Edit preview](../scripts/graph_review/PREVIEW.md) regenerates both proofs
 and graphs before `proof_delta.py` aligns the obligations. Body previews
 also compare the declared relations. [Generated trials](../scripts/graph_review/TRIALS.md)

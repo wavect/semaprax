@@ -1,3 +1,10 @@
+## Unicode queries, interpreter debugging and signed arithmetic (2026-12-21)
+
+- [Map UTF-8 positions and query several operations](examples/unicode-cursor-project/README.md) on one compiled Project.
+- [Find the first changed interpreter visit](scripts/project_debug/README.md) even when the final value is unchanged.
+- [Batch all public scalar types](scripts/target_review/SCALAR_BATCH.md) and [validate signed absolute difference](proofs/darwin-distance/README.md) in a linked Darwin arm64 function.
+- [Compare text primitives and debug artifacts](docs/AILANGCORE-TEXT-REVIEW.md) with the AiLangCore beta.58 SDK.
+
 ## Numeric conformance and batched Wasm execution (2026-12-21)
 
 - [Call one public scalar export repeatedly](scripts/target_review/SCALAR_BATCH.md) and [inspect Core Wasm interfaces](scripts/target_review/WASM_SURFACE.md).

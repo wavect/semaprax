@@ -41,12 +41,27 @@ positive decimal integer through 65536. Use different paths for the
 saved reply and stdout.
 
 Choose 1–256 argument arrays with exact arity, including empty arrays
-for zero-argument functions. An `i64` is a canonical decimal string from
-`"-9223372036854775808"` to `"9223372036854775807"`. No `-0`, leading
-zeroes, plus signs, fractions, exponents or JSON numbers are allowed.
-A `bool` is a JSON boolean. Only selected functions whose parameters
-and result are all `i64` or `bool` are admitted. Other exports can
-coexist in the package.
+for zero-argument functions. The selected ID determines every wire
+type from the [public scalar ABI](../../docs/WASM-SCALAR-EXPORTS-V1.md).
+
+| SEMAPRAX | Canonical JSON argument and successful result |
+| --- | --- |
+| `bool` | `true` or `false` |
+| `i64` | Decimal string from `"-9223372036854775808"` to `"9223372036854775807"` |
+| `i32` | Integer from −2147483648 to 2147483647 |
+| `u8` | Integer from 0 to 255 |
+| `char` | Unicode scalar integer from 0 to 1114111 excluding 55296–57343 |
+| `f32` | Eight lowercase hex digits in a string, most significant byte first |
+| `f64` | Sixteen lowercase hex digits in a string, most significant byte first |
+
+Integers have no negative zero, leading zeroes, plus sign, fraction
+or exponent. The float encoding carries IEEE 754 bits to preserve
+negative zero, infinities and subnormals without JSON number rounding.
+For instance `"80000000"` represents f32 negative zero and
+`"3ff0000000000000"` represents f64 one. Use `"7fc00000"` for f32
+NaN and `"7ff8000000000000"` for f64 NaN. The host rejects other NaN
+inputs and normalizes NaN results because JavaScript and Wasm can change
+their payloads. Types have no implicit conversion.
 
 The LF-terminated `semaprax.scalar-batch.v1` response records `request`
 as the SHA-256 digest of exact stdin bytes, `package` as the digest of
@@ -69,7 +84,7 @@ distinguishes checked failures from raw traps.
 - Exit 1 carries all results, including one or more semantic failures.
 - Exit 2 publishes no report. A single refusal goes to stderr. Examples
   include `request-invalid`, `request-limit`, `unknown-export`,
-  `unsupported-type`, `arity-invalid`, `argument-invalid`, `package-invalid`,
+  `arity-invalid`, `argument-invalid`, `package-invalid`,
   `artifact-mismatch`, `binding-refused`, `replay-mismatch` and
   `budget-exceeded`. Unexpected exceptions or traps stop the batch.
 

@@ -1,0 +1,73 @@
+module unicode.cursor;
+use function @id("std.data.json.utf8.scalar_at") from std.data.json.utf8 as decode;
+
+// Retain the answer while validating the suffix. Every valid step consumes
+// one complete shortest-form sequence. No caller-supplied offset is advanced.
+@id("unicode.scan")
+fn scan(input: borrow Slice<u8>, mode: i64, pos: i64, point: i64) -> i64
+    requires mode >= 0 && mode <= 4
+    ensures result >= -2
+{
+    let length = byte_len(input);
+    let mut at = 0usize;
+    let mut ordinal = 0;
+    let mut answer = -1;
+    let mut valid = true;
+    while valid && at < length {
+        let scalar = decode(input, at);
+        valid = scalar >= 0;
+        let here = i64_from_usize(at);
+        if mode == 1 && ordinal == pos { answer = here; }
+        if mode == 2 && here == pos { answer = ordinal; }
+        if mode == 3 && ordinal == pos { answer = scalar; }
+        if mode == 4 && answer < 0 && pos >= 0 && ordinal >= pos && scalar == point { answer = ordinal; }
+        let width = if scalar < 128 { 1usize } else { if scalar < 2048 { 2usize } else { if scalar < 65536 { 3usize } else { 4usize } } };
+        at = at + width;
+        ordinal = ordinal + 1;
+        valid && at < length
+    }
+    if !valid { -2 } else { if mode == 0 || mode == 2 && i64_from_usize(length) == pos { ordinal } else { if mode == 1 && ordinal == pos { i64_from_usize(length) } else { answer } } }
+}
+
+@id("unicode.count")
+fn count(input: borrow Slice<u8>) -> i64
+{
+    scan(input, 0, 0, 0)
+}
+
+@id("unicode.byte_offset")
+fn byte_offset(input: borrow Slice<u8>, ordinal: i64) -> i64
+{
+    scan(input, 1, ordinal, 0)
+}
+
+@id("unicode.scalar_offset")
+fn scalar_offset(input: borrow Slice<u8>, offset: i64) -> i64
+{
+    scan(input, 2, offset, 0)
+}
+
+@id("unicode.scalar_at")
+fn scalar_at(input: borrow Slice<u8>, ordinal: i64) -> i64
+{
+    scan(input, 3, ordinal, 0)
+}
+
+@id("unicode.find")
+fn find(input: borrow Slice<u8>, start: i64, point: i64) -> i64
+{
+    scan(input, 4, start, point)
+}
+
+// Raw byte operations intentionally accept arbitrary byte strings.
+@id("unicode.width")
+fn width(input: borrow Slice<u8>) -> i64
+{
+    i64_from_usize(byte_len(input))
+}
+
+@id("unicode.byte_at")
+fn byte_at(input: borrow Slice<u8>, offset: i64) -> i64
+{
+    if offset < 0 { -1 } else { match byte_get(input, usize_from_i64(offset)) { Option::Some { value } => i64_from_u8(value), Option::None {} => -1, } }
+}

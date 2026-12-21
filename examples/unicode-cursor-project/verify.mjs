@@ -1,0 +1,206 @@
+// Use a trusted compiler and private scratch. Only a fresh generated binding
+// from this checkout is loaded. No archived package selects code to run.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const { SPX, TMPDIR } = process.env;
+assert.ok(SPX && TMPDIR && isAbsolute(SPX) && isAbsolute(TMPDIR),
+  "Set SPX and TMPDIR to trusted absolute paths");
+const project = import.meta.dirname;
+const temp = mkdtempSync(join(TMPDIR, "unicode-cursor-"));
+
+function run(tool, args, expected = 0) {
+  const result = spawnSync(tool, args, {
+    cwd: temp, encoding: "utf8", timeout: 60000, maxBuffer: 1 << 20,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, expected, result.stderr + result.stdout);
+  return result.stdout + result.stderr;
+}
+const cli = (...args) => run(SPX, args);
+
+function checkProject() {
+  cli("fmt", project, "--check");
+  cli("check", project);
+  assert.equal(cli("run", project).trim(), "0");
+  assert.match(cli("test", project), /project tests passed/);
+  const query = () => cli("query", project, "--id", "unicode.", "--json");
+  const raw = query();
+  const { schema, graph_revision: revision, matches } = JSON.parse(raw);
+  assert.equal(schema, "semaprax.project-query.v1");
+  assert.match(revision, /^sha256:[a-f0-9]{64}$/);
+  const rows = new Map(matches.map(row => [row.id, row]));
+  assert.equal(rows.size, matches.length);
+  for (const row of matches) {
+    assert.equal(row.persistent, true);
+    assert.deepEqual(row.effects, []);
+  }
+  assert.deepEqual(rows.get("unicode.scan").calls, ["std.data.json.utf8.scalar_at"]);
+  // Project query reports cross-module edges. Check each consumer's imports.
+  for (const method of ["byte_at", "scalar_at", "byte_offset", "scalar_offset", "find"]) {
+    assert.equal(rows.get("unicode." + method).module, "unicode.cursor");
+    assert.deepEqual(rows.get("unicode.web." + method).calls, ["unicode." + method]);
+  }
+  assert.deepEqual(rows.get("unicode.app.main").calls, [
+    "unicode.byte_offset", "unicode.count", "unicode.find",
+  ]);
+
+  const copy = join(temp, "project");
+  cpSync(join(project, "src"), join(copy, "src"), { recursive: true });
+  cpSync(join(project, "semaprax.toml"), join(copy, "semaprax.toml"));
+  cli("fmt", copy);
+  cli("fmt", copy, "--check");
+  assert.equal(cli("query", copy, "--id", "unicode.", "--json"), raw);
+  const entry = join(copy, "src", "app.spx");
+  const bad = readFileSync(entry, "utf8").replace("find(input, 1, 65)", "find(input, true, 65)");
+  writeFileSync(entry, bad);
+  const error = JSON.parse(run(SPX, ["check", copy, "--json"], 1));
+  assert.equal(error.code, "SPX-T205");
+  assert.equal(error.path, "src/app.spx");
+  assert.equal(bad.slice(error.location.start, error.location.end), "true");
+  assert.equal(query(), raw);
+
+  const native = join(temp, "example");
+  cli("build", project, "--target", "native", "-o", native);
+  assert.equal(run(native, []).trim(), "0");
+  return revision;
+}
+
+function word(n) {
+  const bytes = new Uint8Array(4);
+  new DataView(bytes.buffer).setUint32(0, n, true);
+  return bytes;
+}
+
+function checkQueries(web, wasm) {
+  const sha = bytes => "sha256:" + createHash("sha256").update(bytes).digest("hex");
+  let requests = 0;
+  function verify(input, expected) {
+    requests++;
+    const p = spawnSync(process.execPath, [join(project, "query.mjs"), web],
+      { input, cwd: temp, encoding: "utf8", timeout: 10000 });
+    assert.ifError(p.error);
+    if (typeof expected === "string") {
+      assert.equal(p.status, 2);
+      assert.equal(p.stdout, "");
+      assert.equal(p.stderr, expected + "\n");
+    } else {
+      assert.equal(p.status, 0, p.stderr);
+      assert.equal(p.stderr, "");
+      assert.equal(p.stdout, JSON.stringify({ request: sha(input), wasm: sha(wasm), results: expected }) + "\n");
+    }
+  }
+
+  const sample = '["Aé🙂éé",["count","width",["byte",3],["find",2,233],["offset",3]]]';
+  verify(sample, [6, 12, 240, 5, 7]);
+  verify(sample + "\n", [6, 12, 240, 5, 7]);
+  verify(JSON.stringify(["\0😀", [["byte", 0], ["byte", 1], ["scalar_at", 1],
+    ["scalar_offset", 2], ["scalar_offset", 5], ["offset", 2], ["byte", 4294967295]]]),
+  [0, 240, 128512, -1, 2, 5, -1]);
+  verify('["",["count",["offset",0],["scalar_at",0]]]', [0, 0, -1]);
+  verify(JSON.stringify(["", Array(128).fill("count")]), Array(128).fill(0));
+  for (const raw of ["", " " + sample, sample + "\r\n", sample + sample, "[]",
+    Buffer.concat([Buffer.from('["'), Buffer.of(255), Buffer.from('",["count"]]')])]) {
+    verify(raw, "invalid-frame");
+  }
+  for (const text of [null, "\ud800", "\udfff"]) {
+    verify(JSON.stringify([text, ["count"]]), "invalid-text");
+  }
+  for (const q of [["offset"], ["byte", -1], ["find", 0, 0xd800], ["find", 2, 0x110000],
+    ["byte", 1.5], ["byte", true], ["byte", "1"], ["offset", 4294967296], ["count"], "bad"]) {
+    verify(JSON.stringify(["A", ["width", q]]), "invalid-question");
+  }
+  verify('["",[]]', "question-limit");
+  verify(JSON.stringify(["x", Array(129).fill("width")]), "question-limit");
+  verify(JSON.stringify(["é".repeat(2049), ["count"]]), "work-limit");
+  verify(JSON.stringify(["x".repeat(4096), Array(9).fill("count")]), "work-limit");
+  verify(" ".repeat(32769), "request-limit");
+  const damaged = wasm.slice();
+  damaged[damaged.length - 1] ^= 1;
+  writeFileSync(join(web, "app.wasm"), damaged);
+  verify(sample, "invalid-package");
+  return requests;
+}
+
+async function differential() {
+  const web = join(temp, "web");
+  cli("build", project, "--target", "web", "-o", web);
+  const binding = await import(pathToFileURL(join(web, "semaprax.bindings.js")));
+  const wasm = new Uint8Array(readFileSync(join(web, "app.wasm")));
+  const runtime = await binding.instantiate(wasm);
+  let observations = 0;
+  function expect(method, want, ...args) {
+    const id = (method === "count" || method === "width" ? "unicode." : "unicode.web.") + method;
+    assert.equal(runtime.call(id, ...args), BigInt(want), id + " " + args.map(String).join(" / "));
+    observations++;
+  }
+
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  const values = [
+    "", "\0", "banana", "\ufeffA", "A😀A\u0301", "é", "e\u0301", "👍🏽", "👩‍💻",
+    String.fromCodePoint(0x7f, 0x80, 0x7ff, 0x800, 0xd7ff, 0xe000, 0xffff, 0x10000, 0x10ffff),
+  ];
+  for (const value of values) {
+    const bytes = encoder.encode(value);
+    const chars = Array.from(decoder.decode(bytes));
+    const points = chars.map(ch => ch.codePointAt(0));
+    const starts = [0];
+    for (const ch of chars) starts.push(starts.at(-1) + encoder.encode(ch).length);
+    expect("count", points.length, bytes);
+    expect("width", bytes.length, bytes);
+    for (const offset of [...Array(bytes.length + 2).keys(), 0xffffffff]) {
+      expect("byte_at", bytes[offset] ?? -1, bytes, word(offset));
+      expect("scalar_offset", starts.indexOf(offset), bytes, word(offset));
+    }
+    for (const pos of [...Array(points.length + 2).keys(), 0xffffffff]) {
+      expect("byte_offset", starts[pos] ?? -1, bytes, word(pos));
+      expect("scalar_at", points[pos] ?? -1, bytes, word(pos));
+      for (const cp of new Set([...points, 65, 0xd800, 0x110000])) {
+        expect("find", points.indexOf(cp, pos), bytes, word(pos), word(cp));
+      }
+    }
+  }
+
+  // Reject truncated, overlong, surrogate and out-of-range sequences even
+  // when a requested match precedes the malformed suffix.
+  const bad = [
+    ...Array.from({ length: 128 }, (_, i) => [128 + i]),
+    [0xc0, 0x80], [0xe0, 0x80, 0x80], [0xf0, 0x80, 0x80, 0x80],
+    [0xe2, 0x82], [0xf0, 0x9f, 0x98], [0xed, 0xa0, 0x80],
+    [0xed, 0xbf, 0xbf], [0xf4, 0x90, 0x80, 0x80], [0xe2, 0x41, 0xac],
+  ];
+  for (const suffix of bad) {
+    const bytes = Uint8Array.of(65, ...suffix);
+    assert.throws(() => decoder.decode(bytes), TypeError);
+    expect("count", -2, bytes);
+    expect("width", bytes.length, bytes);
+    expect("byte_at", suffix[0], bytes, word(1));
+    expect("scalar_offset", -2, bytes, word(0));
+    expect("byte_offset", -2, bytes, word(0));
+    expect("scalar_at", -2, bytes, word(0));
+    expect("find", -2, bytes, word(0), word(65));
+    expect("find", -2, bytes, word(0xffffffff), word(65));
+  }
+  for (const n of [0, 1, 3, 5]) {
+    const malformed = new Uint8Array(n);
+    const text = Uint8Array.of(0);
+    expect("byte_at", -1, text, malformed);
+    expect("byte_offset", -1, text, malformed);
+    expect("find", -1, text, word(0), malformed);
+  }
+  expect("scalar_at", 0x1f600, encoder.encode("😀"), word(0));
+  const requests = checkQueries(web, wasm);
+  return { valid: values.length, malformed: bad.length, observations, requests, wasm: runtime.wasmSha256 };
+}
+
+try {
+  const graph = checkProject();
+  console.log(JSON.stringify({ graph, ...await differential() }));
+} finally {
+  rmSync(temp, { recursive: true, force: true });
+}

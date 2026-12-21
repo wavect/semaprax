@@ -134,10 +134,21 @@ class ScalarCost(unittest.TestCase):
     def test_batch_and_separate_exchanges(self):
         import scalar_cost as c
 
-        doc = read(
+        original = read(
             "scalar_cost.json",
             "2aa6beade11d212b4e5748a0e3ce28bdd5a403cc17829e021df2cca3d9132bb1",
         )
+        doc = read(
+            "scalar_wide.json",
+            "35f54be31f731b3dd154cb8c1fc8f0575cecbdd00cf6df08f010c428cfaa5425",
+        )
+        self.assertEqual(
+            original["tools"]["cli"],
+            "008066731eb0bf689b09a29f1717b032f074eab106171c6b93c1c17b2467c42c",
+        )
+        self.assertEqual(original["stats"], c.stats(original["samples"]))
+        for key in ("package", "arguments", "traffic", "schema"):
+            self.assertEqual(original[key], doc[key])
         self.assertEqual(doc["arguments"], list(c.ARGS))
         self.assertEqual(doc["schema"], "semaprax.ailangcore-scalar-cost.v1")
         for key, path in {

@@ -1,5 +1,7 @@
 # Replay AiLangCore and SEMAPRAX
 
+See [Text and debugging](TEXT.md) for Unicode operations, interpreter traces and the wider scalar host.
+
 For the later matched application and Wasm batch measurements, see [Execution](EXECUTION.md).
 
 Read the [analysis](../../../docs/AILANGCORE-REVIEW.md) or inspect the

@@ -125,11 +125,42 @@ function snapshot(path) {
   return { hash: digest(bytes), entries, wasm };
 }
 
+function smallInteger(type, value) {
+  check(Number.isInteger(value) && !Object.is(value, -0), "argument-invalid");
+  const valid = type === "i32" ? value >= -2147483648 && value <= 2147483647 :
+    type === "u8" ? value >= 0 && value <= 255 :
+    type === "char" && value >= 0 && value <= 0x10ffff && !(value >= 0xd800 && value <= 0xdfff);
+  check(valid, "argument-invalid");
+  return value;
+}
+
+// Use big-endian IEEE words. Wasm and JS need not preserve NaN payloads.
+function floatWord(type, value) {
+  const narrow = type === "f32";
+  check(typeof value === "number");
+  if (Number.isNaN(value)) return narrow ? "7fc00000" : "7ff8000000000000";
+  const bytes = Buffer.alloc(narrow ? 4 : 8);
+  if (narrow) {
+    check(Object.is(Math.fround(value), value));
+    bytes.writeFloatBE(value);
+  } else bytes.writeDoubleBE(value);
+  return bytes.toString("hex");
+}
+
 function argument(type, value) {
   if (type === "bool") {
     check(typeof value === "boolean", "argument-invalid");
     return value;
   }
+  if (type === "f32" || type === "f64") {
+    check(typeof value === "string" && value.length === (type === "f32" ? 8 : 16) &&
+      /^[0-9a-f]+$/.test(value), "argument-invalid");
+    const bytes = Buffer.from(value, "hex");
+    const number = type === "f32" ? bytes.readFloatBE() : bytes.readDoubleBE();
+    check(floatWord(type, number) === value, "argument-invalid");
+    return number;
+  }
+  if (type !== "i64") return smallInteger(type, value);
   check(typeof value === "string" && value.length <= 20 &&
     /^(0|-?[1-9][0-9]*)$/.test(value), "argument-invalid");
   const n = BigInt(value);
@@ -137,12 +168,20 @@ function argument(type, value) {
   return n;
 }
 
+function result(type, value) {
+  if (type === "i64") {
+    check(typeof value === "bigint" && BigInt.asIntN(64, value) === value);
+    return value.toString();
+  }
+  if (type === "f32" || type === "f64") return floatWord(type, value);
+  return argument(type, value);
+}
+
 async function run({ path, budget, verify }) {
   const { id, rows, hash } = await request();
   const pkg = snapshot(path);
   const api = pkg.entries.find(entry => entry.stable_id === id);
   check(api, "unknown-export");
-  check([...api.parameters, api.result].every(t => t === "i64" || t === "bool"), "unsupported-type");
   const calls = rows.map(row => {
     check(Array.isArray(row) && row.length === api.parameters.length, "arity-invalid");
     return row.map((value, i) => argument(api.parameters[i], value));
@@ -161,12 +200,7 @@ async function run({ path, budget, verify }) {
     const runtime = await bindings.instantiateBytes(pkg.wasm);
     results = calls.map(args => {
       const res = runtime.call(id, ...args);
-      if (res.ok === true) {
-        const value = res.value;
-        check(api.result === "bool" ? typeof value === "boolean" :
-          typeof value === "bigint" && BigInt.asIntN(64, value) === value);
-        return api.result === "bool" ? value : value.toString();
-      }
+      if (res.ok === true) return result(api.result, res.value);
       const s = res.status;
       check(res.ok === false && s.schema === "semaprax.status.v1" &&
         typeof s.domain_id === "string" && Number.isSafeInteger(s.code));

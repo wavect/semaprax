@@ -112,7 +112,7 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             "/docs/evidence/declared-history-inputs-20261105/part-10.json"
         )),
         135257,
-        "a0e1f3486183d7218e8ad57667bf06ad406458c729796e0ed3eed5ddf097b6d1",
+        "52b6b4ecdf4ee35f7b8ca82d7f40fb0d2b853a58b9e69f249e340d000fffa633",
     ),
     (
         "docs/evidence/declared-history-inputs-20261105/part-11.json",
@@ -426,8 +426,8 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             env!("CARGO_MANIFEST_DIR"),
             "/docs/evidence/declared-history-inputs-20261105/part-45.json"
         )),
-        996424,
-        "44f906fa9ed0db41a50b9155ce1aa9b7a61b6d57b82cc431cc34061a520323bb",
+        996966,
+        "e25ea5988577a90e6d8db4020baa68b4dbdb4f83fb63a83cc99c91777001f896",
     ),
 ];
 static CACHE: [OnceLock<serde_json::Value>; 46] = [const { OnceLock::new() }; 46];

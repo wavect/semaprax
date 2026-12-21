@@ -12,6 +12,7 @@ after(() => rmSync(dir, { recursive: true, force: true }));
 const tool = fileURLToPath(new URL("./scalar_batch.mjs", import.meta.url));
 const sha = bytes => "sha256:" + createHash("sha256").update(bytes).digest("hex");
 const calc = join(dir, "calculator"), sum = join(dir, "sum");
+const wide = join(dir, "wide");
 const manifest = "semaprax.scalar-exports.json";
 const add = rows => JSON.stringify(["calculator.add", rows]);
 const yes = add([["19", "23"]]);
@@ -20,7 +21,7 @@ before(() => {
   const spx = process.env.SPX;
   assert.ok(isAbsolute(spx), "Set SPX to a trusted absolute compiler path");
   function build(name, ids, out) {
-    const source = fileURLToPath(new URL("../../" + name, import.meta.url));
+    const source = isAbsolute(name) ? name : fileURLToPath(new URL("../../" + name, import.meta.url));
     const r = spawnSync(spx, ["build", source, "--target", "web",
       ...ids.flatMap(id => ["--export", id]), "-o", out], { cwd: dir, timeout: 30000 });
     assert.ifError(r.error);
@@ -29,6 +30,15 @@ before(() => {
   build("examples/calculator.spx",
     ["calculator.add", "calculator.divide", "calculator.not", "calculator.is-negative"], calc);
   build("proofs/darwin-sum/sum.spx", ["lib.down"], sum);
+  const fixture = join(dir, "wide.spx");
+  const types = ["bool", "i64", "i32", "char", "u8", "f32", "f64"];
+  writeFileSync(fixture, [
+    "module batch;",
+    ...types.map(t => `@id("id.${t}") fn pick_${t}(x: ${t}) -> ${t} { x }`),
+    '@id("id.mixed") fn select(flag: bool, a: i64, b: i32, c: char, d: u8, e: f32, f: f64) -> f64 { if flag { f } else { 2.5 } }',
+    '@id("app.main") fn main() -> i64 { 0 }',
+  ].join("\n"));
+  build(fixture, [...types, "mixed"].map(t => "id." + t), wide);
 });
 function cli(status, path, input, ...args) {
   const r = spawnSync(process.execPath, [tool, path, ...args], { cwd: dir, input, timeout: 10000 });
@@ -114,4 +124,47 @@ test("tampered artifacts and replaced bindings are refused before invocation", (
   doc.artifacts[0].path = "../outside";
   writeFileSync(path, JSON.stringify(doc) + "\n");
   assert.equal(cli(2, calc, yes), "package-invalid");
+});
+
+const identity = (type, values) => JSON.stringify(["id." + type, values.map(value => [value])]);
+
+test("wide signed, byte and scalar lanes keep exact bounds", () => {
+  for (const [type, ok, bad] of [
+    ["i32", [-2147483648, 0, 2147483647], [-2147483649, 2147483648, "0", true, 0.1]],
+    ["u8", [0, 255], [-1, 256, "1"]],
+    ["char", [0, 0xd7ff, 0xe000, 0x1f642, 0x10ffff], [-1, 0xd800, 0xdfff, 0x110000, "a"]],
+  ]) {
+    assert.deepEqual(cli(0, wide, identity(type, ok)).results, ok);
+    for (const value of bad) {
+      assert.equal(cli(2, wide, identity(type, [...ok, value])), "argument-invalid");
+    }
+  }
+  assert.equal(cli(2, wide, '["id.u8",[[-0]]]'), "request-invalid");
+});
+
+test("IEEE representations preserve signed zero, subnormals, infinities and canonical NaN", () => {
+  for (const [type, ok, bad] of [
+    ["f32", ["00000000", "80000000", "00000001", "7f7fffff", "7f800000", "ff800000", "7fc00000"],
+      ["7fc00001", "ffc00000", "7f800001", "8000000", "7FC00000", "0x000000", 1]],
+    ["f64", ["0000000000000000", "8000000000000000", "0000000000000001", "3fb999999999999a",
+      "7fefffffffffffff", "7ff0000000000000", "fff0000000000000", "7ff8000000000000"],
+      ["7ff8000000000001", "fff8000000000000", "7ff0000000000001", "00000000", null]],
+  ]) {
+    assert.deepEqual(cli(0, wide, identity(type, ok)).results, ok);
+    for (const value of bad) {
+      assert.equal(cli(2, wide, identity(type, [...ok, value])), "argument-invalid");
+    }
+  }
+});
+
+test("mixed scalar calls authenticate every argument and the exact reply", () => {
+  const values = ["-9223372036854775808", -1, 0x1f642, 255, "3f000000", "8000000000000000"];
+  const request = JSON.stringify(["id.mixed", [[true, ...values], [false, ...values]]]);
+  const { bytes, results } = cli(0, wide, request);
+  assert.deepEqual(results, ["8000000000000000", "4004000000000000"]);
+  const report = join(dir, "wide-replay");
+  writeFileSync(report, bytes);
+  assert.deepEqual(cli(0, wide, request, "--verify", report).bytes, bytes);
+  assert.equal(cli(2, wide, request.replace("3f000000", "00000000"), "--verify", report), "replay-mismatch");
+  assert.equal(cli(2, wide, request.replace("3f000000", "0000")), "argument-invalid");
 });

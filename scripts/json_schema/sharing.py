@@ -30,9 +30,14 @@ def plan(generator):
     for i, path in enumerate(paths):
         if path in fixed:
             continue
-        key = json.dumps(
-            generator.schema.nodes[path], sort_keys=True, ensure_ascii=True
-        )
+        if generator.schema.structural:
+            from structural import render
+
+            key = render(generator.schema.nodes[path])
+        else:
+            key = json.dumps(
+                generator.schema.nodes[path], sort_keys=True, ensure_ascii=True
+            )
         if key not in previous:
             previous[key] = path
             continue

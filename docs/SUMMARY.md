@@ -55,6 +55,7 @@ Audience: all documentation readers.
 - [AILANG XV on checked cross-file renames and token costs](AILANG-FIFTEENTH-REVIEW.md)
 - [AILANG XVIII on exact JSON values, pointers and checked schemas](AILANG-EIGHTEENTH-REVIEW.md)
 - [AILANG XIX on Unicode patterns and schema validation at scale](AILANG-NINETEENTH-REVIEW.md)
+- [AILANG XX on structural JSON equality, decimal constraints and grouped responses](AILANG-TWENTIETH-REVIEW.md)
 - [AILANG XVII on checked repairs and integer readers](AILANG-SEVENTEENTH-REVIEW.md)
 - [AILANG XVI on call assistance and batched argument queries](AILANG-SIXTEENTH-REVIEW.md)
 - [Vera I on contract changes and wrong-body trials](VERA-REVIEW.md)

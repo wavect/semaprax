@@ -26,7 +26,11 @@ def digest(data):
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
-WIRES = {"semaprax.schema.v1": "spx.schema.1", "semaprax.schema.v2": "spx.schema.2"}
+WIRES = {
+    "semaprax.schema.v1": "spx.schema.1",
+    "semaprax.schema.v2": "spx.schema.2",
+    "semaprax.schema.v3": "spx.schema.3",
+}
 
 
 def pack(report):
@@ -46,6 +50,11 @@ def pack(report):
             report["schema"],
             report["source"],
             report["integer"],
+            *(
+                [report["support"]]
+                if report["protocol"] == "semaprax.schema.v3"
+                else []
+            ),
             entries,
         ]
     )
@@ -56,14 +65,23 @@ def unpack(raw, binding):
     try:
         table = json.loads(raw.decode("ascii"))
         expect(
-            type(table) is list and len(table) == 6 and table[0] in WIRES.values(),
+            type(table) is list and len(table) in (6, 7) and table[0] in WIRES.values(),
             "table",
         )
-        _, claimed, schema, source, integer, entries = table
+        structural = table[0] == "spx.schema.3"
+        expect(len(table) == (7 if structural else 6), "table")
+        _, claimed, schema, source, integer, *extras, entries = table
+        if structural:
+            support = extras[0]
+            expect(
+                type(support) is dict
+                and set(support) == {"decimal_value.spx", "equality.spx"},
+                "support",
+            )
         expect(
             all(
                 type(h) is str and re.fullmatch("sha256:[0-9a-f]{64}", h)
-                for h in table[1:5]
+                for h in table[1:5] + (list(support.values()) if structural else [])
             ),
             "digest",
         )
@@ -87,6 +105,8 @@ def unpack(raw, binding):
             integer=integer,
             errors=rows,
         )
+        if structural:
+            report["support"] = support
         expect(claimed == binding == digest(encode(report)), "stale")
         report["binding"] = claimed
         expect(pack(report) == raw, "noncanonical")

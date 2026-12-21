@@ -1,0 +1,101 @@
+module json.equality;
+use function @id("json.decimal.compare") from json.decimal as compare;
+use function @id("json.exact.byte") from json.exact as byte;
+use function @id("std.data.json.query.emit_at") from std.data.json.query as emit_at;
+use function @id("std.data.json.query.emit_len") from std.data.json.query as emit_len;
+use function @id("std.data.json.query.token_end") from std.data.json.query as token_end;
+use function @id("std.data.json.scan.first_element") from std.data.json.scan as first_element;
+use function @id("std.data.json.scan.first_member") from std.data.json.scan as first_member;
+use function @id("std.data.json.scan.kind") from std.data.json.scan as kind;
+use function @id("std.data.json.scan.member_value") from std.data.json.scan as member_value;
+use function @id("std.data.json.scan.next_element") from std.data.json.scan as next_element;
+use function @id("std.data.json.scan.next_member") from std.data.json.scan as next_member;
+
+// Both starts are opening quotes in strict documents. Each escape can emit
+// multiple UTF-8 bytes while its source cursor stays at the backslash.
+@id("json.equality.text")
+fn text(a: borrow Slice<u8>, i: usize, b: borrow Slice<u8>, j: usize) -> bool
+{
+    let mut left = i + 1usize;
+    let mut right = j + 1usize;
+    let mut x = 0usize;
+    let mut y = 0usize;
+    let mut same = true;
+    while same && byte(a, left) != 34 && byte(b, right) != 34 {
+        let own_escape = byte(a, left) == 92;
+        let other_escape = byte(b, right) == 92;
+        let first = if own_escape { emit_at(a, left, x) } else { byte(a, left) };
+        let second = if other_escape { emit_at(b, right, y) } else { byte(b, right) };
+        same = first >= 0 && first == second;
+        x = if own_escape && x + 1usize < emit_len(a, left) { x + 1usize } else { 0usize };
+        y = if other_escape && y + 1usize < emit_len(b, right) { y + 1usize } else { 0usize };
+        left = if !own_escape { left + 1usize } else { if x == 0usize { token_end(a, left) } else { left } };
+        right = if !other_escape { right + 1usize } else { if y == 0usize { token_end(b, right) } else { right } };
+        same
+    }
+    same && byte(a, left) == 34 && byte(b, right) == 34
+}
+
+@id("json.equality.lookup")
+fn lookup(a: borrow Slice<u8>, key: usize, b: borrow Slice<u8>, object: usize) -> usize
+{
+    let mut cursor = first_member(b, object);
+    while cursor < byte_len(b) && !text(a, key, b, cursor) {
+        cursor = next_member(b, cursor, 32usize);
+        cursor
+    }
+    if cursor == byte_len(b) { cursor } else { member_value(b, cursor) }
+}
+
+@id("json.equality.first")
+fn first(input: borrow Slice<u8>, pos: usize, tag: i64) -> usize
+{
+    match tag { 1 => first_member(input, pos), 2 => first_element(input, pos), _ => byte_len(input), }
+}
+
+// Strict admission rejects duplicate decoded keys. Every left key must be
+// present on the right. Advancing a separate right cursor checks cardinality.
+@id("json.equality.descend")
+fn descend(a: borrow Slice<u8>, i: usize, b: borrow Slice<u8>, j: usize, depth: usize) -> bool
+{
+    let tag = kind(a, i);
+    let other = kind(b, j);
+    let mut same = tag != 0 && tag == other && match tag { 1 | 2 => depth > 0usize, 3 => text(a, i, b, j), 4 => compare(a, i, b, j) == 0, _ => true, };
+    let object = tag == 1;
+    let mut left = first(a, i, tag);
+    let mut right = first(b, j, other);
+    while same && left < byte_len(a) && right < byte_len(b) {
+        let x = if object { member_value(a, left) } else { left };
+        let y = if object { lookup(a, left, b, j) } else { right };
+        same = y < byte_len(b) && descend(a, x, b, y, depth - 1usize);
+        left = if object { next_member(a, left, 32usize) } else { next_element(a, left, 32usize) };
+        right = if object { next_member(b, right, 32usize) } else { next_element(b, right, 32usize) };
+        same
+    }
+    same && left == byte_len(a) && right == byte_len(b)
+}
+
+@id("json.equality.equal")
+fn equal(a: borrow Slice<u8>, i: usize, b: borrow Slice<u8>, j: usize) -> bool
+{
+    descend(a, i, b, j, 32usize)
+}
+
+@id("json.equality.unique")
+fn unique(input: borrow Slice<u8>, pos: usize) -> bool
+{
+    let start = first_element(input, pos);
+    let mut cursor = start;
+    let mut distinct = kind(input, pos) == 2;
+    while distinct && cursor < byte_len(input) {
+        let mut earlier = start;
+        while distinct && earlier < cursor {
+            distinct = !equal(input, earlier, input, cursor);
+            earlier = next_element(input, earlier, 32usize);
+            distinct
+        }
+        cursor = next_element(input, cursor, 32usize);
+        distinct
+    }
+    distinct
+}

@@ -16,6 +16,11 @@ siblings, Unicode patterns, schema-valued fallbacks, larger schemas and
 [sparse responses](RESPONSES.md). The instructions below describe the
 default v1 profile.
 
+Choose the [structural profile](STRUCTURAL.md) for precise decimal
+thresholds and multiples, compound constants, mathematical integers and
+array uniqueness. [Grouped responses](GROUPED.md) can transfer several
+result batches under one binding.
+
 ## Generate and integrate
 
 From the repository root set `SPX` to an absolute path to the matching

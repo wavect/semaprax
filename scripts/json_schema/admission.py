@@ -82,7 +82,7 @@ def integral(text):
     raise Refusal("integer-literal-required")
 
 
-def decode(raw, limit=MAX_BYTES, *, extended=False):
+def decode(raw, limit=MAX_BYTES, *, extended=False, structural=False):
     expect(0 < len(raw) <= limit, "schema-size")
     # Bound nesting before entering a version-dependent recursive decoder.
     quoted = escaped = False
@@ -98,13 +98,20 @@ def decode(raw, limit=MAX_BYTES, *, extended=False):
             depth += int(byte in b"{[") - int(byte in b"}]")
             expect(0 <= depth <= 64, "invalid-json")
     try:
+        if structural:
+            from structural import Number
         doc = json.loads(
             raw.decode("utf8"),
             object_pairs_hook=unique,
-            parse_float=integral if extended else reject_float,
+            parse_float=Number
+            if structural
+            else integral
+            if extended
+            else reject_float,
+            parse_int=Number if structural else int,
             parse_constant=reject_float,
         )
-        json.dumps(doc, ensure_ascii=False).encode("utf8")
+        json.dumps(doc, ensure_ascii=False, default=str).encode("utf8")
         return doc
     except Refusal:
         raise
@@ -149,8 +156,9 @@ def local_pointer(ref, path):
 
 
 class Schema:
-    def __init__(self, raw, *, extended=False):
-        self.extended = extended
+    def __init__(self, raw, *, extended=False, structural=False):
+        self.structural = structural
+        self.extended = extended = extended or structural
         self.max_nodes, self.max_work, self.max_depth = (
             (384, 1024, 24) if extended else (MAX_NODES, MAX_WORK, MAX_DEPTH)
         )
@@ -159,7 +167,12 @@ class Schema:
         self.edges = {}
         self.refs = {}
         self.visit(
-            decode(raw, EXTENDED_BYTES if extended else MAX_BYTES, extended=extended),
+            decode(
+                raw,
+                EXTENDED_BYTES if extended else MAX_BYTES,
+                extended=extended,
+                structural=structural,
+            ),
             "",
             1,
         )
@@ -236,7 +249,15 @@ class Schema:
                 | METADATA.keys()
                 | {"$defs", "pattern", "unevaluatedProperties"}
             )
-            if "integer" not in types or "number" in types:
+            if self.structural:
+                allowed.add("uniqueItems")
+                if "uniqueItems" in node:
+                    expect(
+                        type(node["uniqueItems"]) is bool,
+                        "unique",
+                        pointer(path, "uniqueItems"),
+                    )
+            elif "integer" not in types or "number" in types:
                 allowed.remove("multipleOf")
             for key, shape in METADATA.items():
                 if key in node:
@@ -299,6 +320,11 @@ class Schema:
                 continue
             loc = pointer(path, keyword)
             values = node[keyword] if keyword == "enum" else [node[keyword]]
+            if self.structural:
+                from structural import check_values
+
+                check_values(keyword, values, loc)
+                continue
             expect(type(values) is list and 1 <= len(values) <= 8, "values", loc)
             seen = set()
             for i, value in enumerate(values):
@@ -342,6 +368,11 @@ class Schema:
             ):
                 continue
             n = node[k]
+            if self.structural:
+                from structural import check_bound
+
+                check_bound(node, k, n, pointer(path, k), k in FAMILIES["integer"])
+                continue
             lo, hi = (
                 (-(1 << 63), (1 << 63) - 1) if k in FAMILIES["integer"] else (0, 65535)
             )

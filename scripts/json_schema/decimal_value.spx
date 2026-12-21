@@ -1,0 +1,153 @@
+module json.decimal;
+use function @id("json.exact.byte") from json.exact as byte;
+use function @id("std.data.json.scan.decimal_end") from std.data.json.scan as decimal_end;
+use function @id("std.data.json.scan.value_end") from std.data.json.scan as value_end;
+
+// Read after e/E. Retain the first out-of-domain magnitude for preflight.
+@id("json.decimal.exponent")
+fn exponent(input: borrow Slice<u8>, start: usize) -> i64
+{
+    let sign = byte(input, start);
+    let mut at = if sign == 43 || sign == 45 { start + 1usize } else { start };
+    let mut code = byte(input, at);
+    let mut magnitude = 0;
+    while code >= 48 && code <= 57 && magnitude <= 10000 {
+        magnitude = magnitude * 10 + (code - 48);
+        at = at + 1usize;
+        code = byte(input, at);
+        0
+    }
+    if sign == 45 { 0 - magnitude } else { magnitude }
+}
+
+// Call only after strict document validation. Outside strings an e/E belongs
+// to an exponent or ends a literal such as true, where no digits follow.
+@id("json.decimal.within_domain")
+fn within_domain(input: borrow Slice<u8>) -> bool
+{
+    let mut at = 0usize;
+    let mut valid = true;
+    while valid && at < byte_len(input) {
+        let code = byte(input, at);
+        if code == 34 { at = value_end(input, at, 32usize); } else { at = at + 1usize; if code == 69 || code == 101 { let power = exponent(input, at); valid = power >= -10000 && power <= 10000; } }
+        valid
+    }
+    valid
+}
+
+// The remaining functions take validated number positions after preflight.
+@id("json.decimal.mantissa_end")
+fn mantissa_end(input: borrow Slice<u8>, pos: usize, end: usize) -> usize
+{
+    let mut at = pos;
+    while at < end && byte(input, at) <= 57 {
+        at = at + 1usize;
+        0
+    }
+    at
+}
+
+@id("json.decimal.significant")
+fn significant(input: borrow Slice<u8>, pos: usize, stop: usize) -> usize
+{
+    let mut at = pos;
+    while at < stop && byte(input, at) <= 48 {
+        at = at + 1usize;
+        0
+    }
+    at
+}
+
+// Offset of the decimal point relative to the first nonzero digit.
+@id("json.decimal.order")
+fn order(input: borrow Slice<u8>, pos: usize, first: usize, stop: usize, end: usize) -> i64
+{
+    let mut point = pos;
+    while point < stop && byte(input, point) != 46 {
+        point = point + 1usize;
+        0
+    }
+    let power = if stop < end { exponent(input, stop + 1usize) } else { 0 };
+    let skip = if first > point { 1 } else { 0 };
+    i64_from_usize(point) - i64_from_usize(first) + skip + power
+}
+
+@id("json.decimal.digits")
+fn digits(a: borrow Slice<u8>, i: usize, stop_a: usize, b: borrow Slice<u8>, j: usize, stop_b: usize) -> i64
+{
+    let mut x = i;
+    let mut y = j;
+    let mut cmp = 0;
+    while cmp == 0 && (x < stop_a || y < stop_b) {
+        if x < stop_a && byte(a, x) == 46 { x = x + 1usize; }
+        if y < stop_b && byte(b, y) == 46 { y = y + 1usize; }
+        let left = if x < stop_a { byte(a, x) } else { 48 };
+        let right = if y < stop_b { byte(b, y) } else { 48 };
+        cmp = if left < right { -1 } else { if left > right { 1 } else { 0 } };
+        if x < stop_a { x = x + 1usize; }
+        if y < stop_b { y = y + 1usize; }
+        0
+    }
+    cmp
+}
+
+@id("json.decimal.compare")
+fn compare(a: borrow Slice<u8>, i: usize, b: borrow Slice<u8>, j: usize) -> i64
+{
+    let end_a = decimal_end(a, i);
+    let end_b = decimal_end(b, j);
+    let stop_a = mantissa_end(a, i, end_a);
+    let stop_b = mantissa_end(b, j, end_b);
+    let x = significant(a, i, stop_a);
+    let y = significant(b, j, stop_b);
+    let left = if x == stop_a { 0 } else { if byte(a, i) == 45 { -1 } else { 1 } };
+    let right = if y == stop_b { 0 } else { if byte(b, j) == 45 { -1 } else { 1 } };
+    if left != right { if left < right { -1 } else { 1 } } else { if left == 0 { 0 } else { let width_a = order(a, i, x, stop_a, end_a); let width_b = order(b, j, y, stop_b, end_b); let magnitude = if width_a < width_b { -1 } else { if width_a > width_b { 1 } else { digits(a, x, stop_a, b, y, stop_b) } }; left * magnitude } }
+}
+
+// Cancel available factors of ten against a normalized divisor coefficient.
+// Each successful iteration shrinks the coefficient by at least a factor of two.
+@id("json.decimal.remaining")
+fn remaining(coefficient: i64, shift: i64) -> i64
+{
+    let factor = if coefficient % 2 == 0 { 2 } else { 5 };
+    let mut divisor = coefficient;
+    let mut used = 0;
+    while used < shift && divisor % factor == 0 {
+        divisor = divisor / factor;
+        used = used + 1;
+        0
+    }
+    divisor
+}
+
+@id("json.decimal.multiple")
+fn multiple(input: borrow Slice<u8>, pos: usize, coefficient: i64, power: i64) -> bool
+    requires coefficient > 0 && coefficient <= 99999999999999999 && coefficient % 10 != 0
+    requires power >= -10000 && power <= 10000
+{
+    let end = decimal_end(input, pos);
+    let stop = mantissa_end(input, pos, end);
+    let scale = if stop < end { exponent(input, stop + 1usize) } else { 0 };
+    let mut at = if byte(input, pos) == 45 { pos + 1usize } else { pos };
+    let mut fraction = false;
+    let mut places = 0;
+    let mut trailing = 0;
+    let mut nonzero = false;
+    let mut residue = 0;
+    let mut trimmed = 0;
+    while at < stop {
+        let code = byte(input, at);
+        if code == 46 { fraction = true; } else { if fraction { places = places + 1; } residue = (residue * 10 + (code - 48)) % coefficient; if code == 48 { trailing = trailing + 1; } else { trailing = 0; nonzero = true; trimmed = residue; } }
+        at = at + 1usize;
+        0
+    }
+    let shift = scale - places + trailing - power;
+    !nonzero || shift >= 0 && trimmed % remaining(coefficient, shift) == 0
+}
+
+@id("json.decimal.integral")
+fn integral(input: borrow Slice<u8>, pos: usize) -> bool
+{
+    multiple(input, pos, 1, 0)
+}

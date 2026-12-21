@@ -2,6 +2,8 @@
 
 Choose `--extended` for every [generation command](README.md#generate-and-integrate)
 that uses this profile, including `--explain`. The default remains v1.
+For exact decimal bounds and compound values, see the separate
+[structural profile](STRUCTURAL.md).
 The generator runs the compiler on a private project before returning any
 source or report. The generated validator takes the same borrowed document
 and returns the first error code. It reads no files and performs no network

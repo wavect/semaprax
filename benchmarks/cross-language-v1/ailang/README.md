@@ -94,6 +94,12 @@ and measures the [schema error map](../../../scripts/json_schema/README.md).
 replays [149 external schema tests](schema-suite/README.md) and measures
 [larger validators](../../../scripts/json_schema/EXTENDED.md).
 
+[Review XX](../../../docs/AILANG-TWENTIETH-REVIEW.md) measures
+[derived JSON equality](equality/README.md) on the released executable.
+It checks the same pairs against the
+[structural validator](../../../scripts/json_schema/STRUCTURAL.md)
+and [301 more external instances](structural-suite/README.md).
+
 ## Local setup
 
 Use Python 3.11 or later with trusted, explicitly provisioned local tools.

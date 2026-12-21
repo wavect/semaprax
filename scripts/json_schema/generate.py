@@ -49,8 +49,11 @@ fn main() -> i64
 )
 
 
-def compile_module(raw, compiler, work, *, extended=False):
-    generator = Generator(Schema(raw, extended=extended))
+SUPPORT = ("decimal_value.spx", "equality.spx")
+
+
+def compile_module(raw, compiler, work, *, extended=False, structural=False):
+    generator = Generator(Schema(raw, extended=extended, structural=structural))
     source = generator.source()
     expect(
         compiler.is_absolute() and compiler.is_file() and work.is_absolute(), "paths"
@@ -59,6 +62,16 @@ def compile_module(raw, compiler, work, *, extended=False):
     src = app / "src"
     src.mkdir(parents=True)
     manifest = MANIFEST
+    support = {}
+    if structural:
+        manifest = manifest.replace(
+            '"src/exact.spx"',
+            '"src/decimal_value.spx", "src/equality.spx", "src/exact.spx"',
+        )
+        for name in SUPPORT:
+            data = (HERE / name).read_bytes()
+            (src / name).write_bytes(data)
+            support[name] = digest(data)
     if generator.schema.patterns:
         manifest += 'std.data.json.utf8 = "^0.1.0"\n'
     (app / "semaprax.toml").write_text(manifest, encoding="utf-8")
@@ -100,6 +113,15 @@ fn main() -> i64
         integer=digest(exact),
         errors=generator.rows,
     )
+    if structural:
+        expect(
+            all(
+                digest((src / name).read_bytes()) == pin
+                for name, pin in support.items()
+            ),
+            "dependency-drift",
+        )
+        evidence.update(protocol="semaprax.schema.v3", support=support)
     return generated, dict(**evidence, binding=digest(encode(evidence)))
 
 
@@ -114,7 +136,9 @@ def main():
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--compiler", required=True, type=Path)
     parser.add_argument("--scratch", required=True, type=Path)
-    parser.add_argument("--extended", action="store_true")
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--extended", action="store_true")
+    profile.add_argument("--structural", action="store_true")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--table", action="store_true")
     mode.add_argument("--source", action="store_true")
@@ -122,12 +146,16 @@ def main():
     args = parser.parse_args()
     try:
         raw = sys.stdin.buffer.read(
-            (EXTENDED_BYTES if args.extended else MAX_BYTES) + 1
+            (EXTENDED_BYTES if args.extended or args.structural else MAX_BYTES) + 1
         )
         expect(args.scratch.is_absolute() and args.scratch.is_dir(), "paths")
         with tempfile.TemporaryDirectory(dir=args.scratch) as root:
             source, report = compile_module(
-                raw, args.compiler, Path(root), extended=args.extended
+                raw,
+                args.compiler,
+                Path(root),
+                extended=args.extended,
+                structural=args.structural,
             )
         if args.explain:
             binding, code = args.explain

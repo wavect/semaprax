@@ -57,11 +57,25 @@ def measure(base, name):
     work = base / name
     schema, cases = GROUPS[name]()
     raw = g.encode(schema)
-    profile = g.Schema(raw, extended=True)
+    metrics = measure_cases(base, work, raw, cases)
+    if name == "scale":
+        assert metrics["shared"] > 0
+        assert all(
+            metrics["sparse"][key] < value for key, value in metrics["expanded"].items()
+        )
+        metrics["histogram"] = probes.scale.histogram(schema)
+    return metrics
+
+
+def measure_cases(base, work, raw, cases, *, structural=False, packets=None):
+    mode = {"structural": True} if structural else {"extended": True}
+    profile = g.Schema(raw, **mode)
     generator = g.Generator(profile)
     generator.source()
-    source, report = g.compile_module(raw, SPX, work, extended=True)
-    assert report["protocol"] == "semaprax.schema.v2"
+    source, report = g.compile_module(raw, SPX, work, **mode)
+    assert report["protocol"] == (
+        "semaprax.schema.v3" if structural else "semaprax.schema.v2"
+    )
     assert report["errors"] == generator.rows
     table = g.pack(report)
     assert g.unpack(table, report["binding"]) == report
@@ -89,6 +103,8 @@ def measure(base, name):
     sparse = responses.sparse(report, codes)
     assert responses.expand(sparse, report["binding"]) == expanded
     assert responses.expand(sparse, report["binding"], report) == expanded
+    if packets is not None:
+        packets.append((report, sparse))
     metrics = dict(
         sparse=cost(sparse),
         steps=steps,
@@ -109,12 +125,14 @@ def measure(base, name):
         errors=len(report["errors"]),
     )
     metrics["reuse"] = compare(metrics | dict(setup=metrics["table"]))
-    if name == "scale":
-        assert metrics["shared"] > 0
-        assert all(
-            metrics["sparse"][key] < value for key, value in metrics["expanded"].items()
+    if structural:
+        assert (
+            "json.decimal.within_domain" in rows["schema.generated.validate"]["calls"]
         )
-        metrics["histogram"] = probes.scale.histogram(schema)
+        metrics["support"] = {
+            name: cost((app / "src" / name).read_bytes())
+            for name in (*g.SUPPORT, "exact.spx")
+        }
     return metrics
 
 

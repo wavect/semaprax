@@ -30,6 +30,7 @@ class Generator:
         self.thresholds = False
         self.length = False
         self.literals = {}
+        self.constants = {}
         self.originals = {}
         self.pattern_names = {
             text: f"pattern{i}" for i, text in enumerate(sorted(schema.patterns))
@@ -155,6 +156,11 @@ class Generator:
             yield f"if !({' || '.join(tests)}) {{ return {code}; }}"
         for family in ("object", "array", "string", "integer"):
             if family == "integer":
+                if self.schema.structural:
+                    from structural import numeric
+
+                    yield from numeric(self, node, path, types)
+                    continue
                 if "integer" not in types or "number" in types:
                     for key, op in (
                         ("minimum", "<"),
@@ -177,6 +183,12 @@ class Generator:
             yield f"err = if err == 0 && {TAGS[family]} {{"
             yield from getattr(self, family)(node, path)
             yield "err } else { err };"
+        if node.get("uniqueItems") is True:
+            self.use("unique", "json.equality")
+            yield assign(
+                "tag == 2 && !unique(input, pos)",
+                self.error("uniqueItems", pointer(path, "uniqueItems")),
+            )
         if "pattern" in node:
             matches = self.pattern(node["pattern"], "pos")
             yield assign(
@@ -222,13 +234,18 @@ class Generator:
             values = node[keyword] if keyword == "enum" else [node[keyword]]
             terms = []
             for i, value in enumerate(values):
+                if self.schema.structural:
+                    from structural import comparison
+
+                    terms.append(comparison(self, value))
+                    continue
                 name = f"value_{keyword}{i}"
                 if type(value) is str and not self.schema.extended:
                     literal = ", ".join(f"{n}u8" for n in value.encode()) or "0u8; 0"
                     yield f"let raw_{name} = [{literal}];"
                     yield f"let {name} = array_as_slice(raw_{name});"
                 terms.append(f"({self.equality(value, name)})")
-            matches = " || ".join(terms)
+            matches = " || ".join(terms) or "false"
             yield assign(f"!({matches})", self.error(keyword, pointer(path, keyword)))
         if "if" in node:
             yes = self.call(pointer(path, "then")) if "then" in node else "0"
@@ -317,15 +334,27 @@ size
             for text, name in self.pattern_names.items():
                 blocks.extend(emit_pattern(self.schema.patterns[text], name, self))
                 expect(sum(map(len, blocks)) <= self.limit, "output-limit")
+        if self.schema.structural:
+            from structural import blocks as constant_blocks
+
+            blocks.extend(constant_blocks(self))
+            self.use("within_domain", "json.decimal")
         imports = [
             f'use function @id("{mod}.{self.originals.get(name, name)}") from {mod} as {name};'
             for name, mod in sorted(self.imports.items())
         ]
-        blocks.append("""@id("schema.generated.validate")
+        call = "rule0(input, root(input))"
+        if self.schema.structural:
+            call = "if within_domain(input) { " + call + " } else { 2 }"
+        blocks.append(
+            """@id("schema.generated.validate")
 fn validate(input: borrow Slice<u8>) -> i64
 {
-    if byte_len(input) > 4096usize { 2 } else { if strict_end(input, 32usize, 1) != byte_len(input) { 1 } else { rule0(input, root(input)) } }
-}""")
+    if byte_len(input) > 4096usize { 2 } else { if strict_end(input, 32usize, 1) != byte_len(input) { 1 } else { """
+            + call
+            + """ } }
+}"""
+        )
         source = (
             "module schema.generated;\n"
             + "\n".join(imports)

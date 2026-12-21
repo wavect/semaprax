@@ -1,3 +1,9 @@
+## Structural JSON equality and decimal validation (2026-12-21)
+
+- [Compile structural constraints](scripts/json_schema/STRUCTURAL.md) for nested choices, duplicate array items, decimal multiples and numeric bounds beyond machine integer storage.
+- [Group sparse responses](scripts/json_schema/GROUPED.md) under a shared binding and recover the original batches byte for byte.
+- [Compare the AILANG release](docs/AILANG-TWENTIETH-REVIEW.md) across 40 input pairs and replay 301 additional JSON Schema instances.
+
 ## Generated schema validators and Unicode patterns (2026-12-21)
 
 - Use the [extended profile](scripts/json_schema/EXTENDED.md) to check property names, overlapping patterns, type unions and numeric thresholds while sharing repeated rules.

@@ -25,6 +25,7 @@ def pins(adapter):
         Path(__file__),
         Path(flow.__file__),
         Path(structures.__file__),
+        Path(structures.linked_scalar.__file__),
         Path(review.__file__),
         Path(__file__).with_name("linked_hir.rs"),
         Path(__file__).with_name("linked_shapes.rs"),

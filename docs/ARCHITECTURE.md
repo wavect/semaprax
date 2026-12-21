@@ -70,8 +70,12 @@ dependencies through direct calls and private function values.
 and tool digests. No saved projection or brief can authorize an operation.
 The [structured v2 route](../scripts/graph_review/STRUCTURED-REVIEW.md)
 adds a checked type and field inventory in `linked_shapes.rs`.
-`linked_structures.py` tracks flat Copy fields, possible cases and
-case-specific guard fallthrough. Policy selectors refer to stable IDs.
+`linked_structures.py` tracks nested Copy fields, possible cases and
+case-specific guard fallthrough. `linked_scalar.py` follows scalar literal
+tests, bindings and guards. Policy paths refer to stable IDs at each level.
+The [matrix driver](../scripts/graph_review/LINKED-MATRIX.md) derives
+ordered selectors from the same live inventory and replays the full batch
+before comparing a compact receipt.
 An optional visit requirement refuses an absent boundary before publication.
 
 [Paired impact](../scripts/graph_review/IMPACT.md)

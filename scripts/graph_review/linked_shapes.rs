@@ -1,4 +1,4 @@
-//! Opt-in projection of flat, explicitly identified Copy data.
+//! Opt-in projection of bounded, explicitly identified Copy data.
 use super::{hir, json, ty, IdentityOrigin, ResolvedExpr, ResolvedProgram, Value, E, T};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -73,7 +73,25 @@ impl Shapes {
                 mode: hir::ResolvedMatchMode::Value,
                 scrutinee,
                 arms,
-            } if arms.len() < *budget && ty(&e.ty) == Some("scalar") => {
+            } if arms.len() < *budget && ty(&scrutinee.ty) == Some("scalar") => {
+                let mut rows = Vec::new();
+                for arm in arms {
+                    let pattern = scalar_pattern(&arm.pattern)?;
+                    rows.push(json!({"pattern":pattern,
+                        "guard":arm.guard.as_ref().map(|g| child(g, budget)),
+                        "value":child(&arm.value, budget)}));
+                }
+                json!({"id":id,"kind":"scalar_match",
+                    "scrutinee":child(scrutinee,budget),"arms":rows})
+            }
+            E::Match {
+                mode: hir::ResolvedMatchMode::Value,
+                scrutinee,
+                arms,
+            } if arms.len() < *budget
+                && super::shape(&e.ty, Some(self)).is_some()
+                && self.shape(&scrutinee.ty).is_some() =>
+            {
                 let name = self.shape(&scrutinee.ty)?;
                 if self.types[name]["kind"] != "variant" {
                     return None;
@@ -114,8 +132,7 @@ impl Shapes {
             .declarations()
             .map(|d| d.id.as_str())
             .collect();
-        let mut types = BTreeMap::new();
-        let mut field_ids = BTreeSet::new();
+        let mut candidates = BTreeMap::new();
         for t in &program.types {
             if matches!(t.id.as_str(), "scalar" | "function")
                 || !explicit.contains(t.id.as_str())
@@ -124,37 +141,84 @@ impl Shapes {
             {
                 continue;
             }
-            let admissible = |f: &hir::ResolvedFieldDeclaration| {
-                explicit.contains(f.id.as_str()) && ty(&f.ty) == Some("scalar")
-            };
-            match &t.kind {
-                hir::ResolvedTypeDeclarationKind::Record { fields }
-                    if fields.iter().all(admissible) =>
-                {
-                    let fs: Vec<_> = fields.iter().map(|f| f.id.as_str()).collect();
-                    field_ids.extend(fs.iter().map(|s| (*s).to_string()));
-                    types.insert(
-                        t.id.as_str().to_string(),
-                        json!({"kind":"record","fields":fs}),
-                    );
+            let mut field_types = BTreeMap::new();
+            let mut valid = true;
+            let mut fields_for = |fields: &[hir::ResolvedFieldDeclaration]| {
+                let mut ids = Vec::new();
+                for f in fields {
+                    ids.push(f.id.as_str().to_string());
+                    if !explicit.contains(f.id.as_str()) {
+                        valid = false;
+                    }
+                    if ty(&f.ty) != Some("scalar") {
+                        if let T::Nominal {
+                            declaration,
+                            arguments,
+                        } = &f.ty
+                        {
+                            if arguments.is_empty() {
+                                field_types.insert(
+                                    f.id.as_str().to_string(),
+                                    declaration.as_str().to_string(),
+                                );
+                                continue;
+                            }
+                        }
+                        valid = false;
+                    }
                 }
-                hir::ResolvedTypeDeclarationKind::Variant { cases }
-                    if cases.iter().all(|c| {
-                        explicit.contains(c.id.as_str()) && c.fields.iter().all(admissible)
-                    }) =>
-                {
+                ids
+            };
+            let mut row = match &t.kind {
+                hir::ResolvedTypeDeclarationKind::Record { fields } => {
+                    json!({"kind":"record", "fields":fields_for(fields)})
+                }
+                hir::ResolvedTypeDeclarationKind::Variant { cases } => {
                     let mut cs = BTreeMap::new();
                     for c in cases.iter() {
-                        let fs: Vec<_> = c.fields.iter().map(|f| f.id.as_str()).collect();
-                        field_ids.extend(fs.iter().map(|s| (*s).to_string()));
-                        cs.insert(c.id.as_str(), fs);
+                        cs.insert(c.id.as_str(), fields_for(&c.fields));
                     }
-                    types.insert(
-                        t.id.as_str().to_string(),
-                        json!({"kind":"variant","cases":cs}),
-                    );
+                    if cases.iter().any(|c| !explicit.contains(c.id.as_str())) {
+                        valid = false;
+                    }
+                    json!({"kind":"variant", "cases":cs})
                 }
-                _ => {}
+                _ => continue,
+            };
+            if !valid {
+                continue;
+            }
+            if !field_types.is_empty() {
+                row["field_types"] = json!(field_types.clone());
+            }
+            candidates.insert(t.id.as_str().to_string(), (row, field_types));
+        }
+        // Bottom-up admission rejects cycles, unavailable types and paths deeper
+        // than eight aggregate nodes, independently of declaration order.
+        let mut types = BTreeMap::new();
+        for _ in 0..8 {
+            let ready: Vec<_> = candidates
+                .iter()
+                .filter(|(_, (_, deps))| deps.values().all(|name| types.contains_key(name)))
+                .map(|(name, _)| name.clone())
+                .collect();
+            if ready.is_empty() {
+                break;
+            }
+            for name in ready {
+                let (row, _) = candidates.remove(&name).unwrap();
+                types.insert(name, row);
+            }
+        }
+        let mut field_ids = BTreeSet::new();
+        for row in types.values() {
+            if let Some(fields) = row.get("fields").and_then(Value::as_array) {
+                field_ids.extend(fields.iter().filter_map(Value::as_str).map(str::to_string));
+            }
+            if let Some(cases) = row.get("cases").and_then(Value::as_object) {
+                for fields in cases.values().filter_map(Value::as_array) {
+                    field_ids.extend(fields.iter().filter_map(Value::as_str).map(str::to_string));
+                }
             }
         }
         if types.len() > 4096 || field_ids.len() > 50000 {
@@ -162,4 +226,32 @@ impl Shapes {
         }
         Ok(Self { types, field_ids })
     }
+}
+
+fn scalar_pattern(pattern: &hir::ResolvedMatchPattern) -> Option<Value> {
+    use hir::{PatternValue as P, ResolvedMatchPattern as M};
+    let literal = |p: &P| match p {
+        P::Int(v) => json!(v),
+        P::Int32(v) => json!(v),
+        P::Uint8(v) => json!(v),
+        P::Usize(v) => json!(v),
+        P::Char(v) => json!(v),
+        P::Bool(v) => json!(v),
+    };
+    Some(match pattern {
+        M::Wildcard => json!({"kind":"wildcard"}),
+        M::Binding(b) => json!({"kind":"binding", "binding":b.id.as_str()}),
+        M::Literal(v) => json!({"kind":"literal", "value":literal(v)}),
+        M::Or(items) if !items.is_empty() => {
+            let values = items
+                .iter()
+                .map(|p| match p {
+                    M::Literal(v) => Some(literal(v)),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()?;
+            json!({"kind":"or", "values":values})
+        }
+        _ => return None,
+    })
 }

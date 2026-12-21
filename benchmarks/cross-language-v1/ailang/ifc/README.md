@@ -1,5 +1,31 @@
 # Information-flow comparisons
 
+## Nested field checks
+
+[Review XXIV](../../../../docs/AILANG-TWENTY-FOURTH-REVIEW.md) compares
+twelve nested flows and measures a separate nine-by-four matrix. Use the
+[adapter build](../../../../scripts/graph_review/LINKED-REVIEW.md#run-one-question),
+Python 3.13, tiktoken 0.12.0, an offline `o200k_base` cache and the pinned
+Darwin arm64 AILANG executable below. Use absolute paths and private scratch.
+Run each command separately.
+
+```sh
+D=benchmarks/cross-language-v1/ailang/ifc
+"$PYTHON" -I -B "$D/nested.py" --ailang "$AILANG" --scratch "$SCRATCH" > "$SCRATCH/upstream.json"
+"$PYTHON" -I -B "$D/nested_compare.py" --ailang "$AILANG" --adapter "$SPX_LINKED_HIR" --scratch "$SCRATCH" > "$SCRATCH/nested.json"
+"$PYTHON" -I -B "$D/nested_interpreter.py" --compiler "$SPX" --adapter "$SPX_LINKED_HIR" --scratch "$SCRATCH" > "$SCRATCH/samples.json"
+cmp "$D/nested-local.json" "$SCRATCH/nested.json"
+cmp "$D/nested-observations.json" "$SCRATCH/samples.json"
+```
+
+The first command keeps every upstream program and diagnostic. The comparison
+reruns those programs, checks every verdict and independently reconstructs
+the expected matrix counts. The interpreter driver executes private copies
+of a digest-pinned pure fixture, with the selected argument returned by an
+observer. A rebuild can change tool digests and token counts. For a different
+build, compare repeat captures from the same tools and examine the individual
+results before drawing conclusions.
+
 ## Field selection and variant cases
 
 [Review XXIII](../../../../docs/AILANG-TWENTY-THIRD-REVIEW.md) covers

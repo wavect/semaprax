@@ -164,7 +164,7 @@ class Live(unittest.TestCase):
                         ),
                     )
 
-    def test_invariant_and_unmodeled_match_refuse(self):
+    def test_invariant_refuses_and_scalar_match_tracks_control(self):
         source = SOURCE.read_text()
         with tempfile.TemporaryDirectory(dir=self.scratch) as dest:
             path = Path(dest) / "test.spx"
@@ -186,8 +186,18 @@ class Live(unittest.TestCase):
                 + '\n@id("ifc.scalar_match") fn scalar_match(x:i64)->i64 { match x { 0 => 1, _ => 2, } }\n'
             )
             checked = cli.checked(self.adapter, path, self.scratch, structured=True)
+            policy = review.encode(question("scalar_match"))
+            self.assertEqual(
+                cli.counts(cli.evaluate(checked, policy)), [[0, "control", 1]]
+            )
+            body = next(
+                f["body"]
+                for f in checked[0]["functions"]
+                if f["id"] == "ifc.scalar_match"
+            )
+            body["tail"]["kind"] = "unsupported"
             with self.assertRaisesRegex(ValueError, "unsupported expression"):
-                cli.evaluate(checked, review.encode(question("scalar_match")))
+                cli.evaluate(checked, policy)
 
     def test_project_and_callback_paths_share_v2_policy(self):
         cases = SOURCE.parent / "linked-cases"

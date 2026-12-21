@@ -1,3 +1,8 @@
+## Nested information-flow review (2026-12-21)
+
+- Follow explicitly identified fields, variant tags and payloads through nested Copy data and scalar matches. Derive a [complete matrix](scripts/graph_review/LINKED-MATRIX.md) for a supported signature and replay the compact counts.
+- [AILANG XXIV](docs/AILANG-TWENTY-FOURTH-REVIEW.md) compares twelve paired checks and records 34 local interpreter observations.
+
 ## Contract interactions and schema coverage (2026-12-21)
 
 - [Check higher-order boundary combinations](scripts/graph_review/PAIR_TRIALS.md), locate failed clauses in mutation tests and generate executable alternative results for compact and CRLF source.

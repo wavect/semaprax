@@ -72,6 +72,33 @@ specified argument of a named function.
 | Variant tag | `"tag": true` |
 | Variant payload | `"case": "ifc.choice.both", "field": "ifc.choice.both.right"` |
 
+For two to eight levels, use an ordered `path` of those selectors. Each
+component belongs to the type reached by the previous component. A tag
+ends the path. For example, in the [nested fixture](../../benchmarks/cross-language-v1/ailang/ifc/nested.spx)
+this question follows a field through a record, a variant payload and
+two more records. Its answer reports control from the tag and data from
+the public field.
+
+```json
+{
+  "schema": "semaprax.linked-policy.v2",
+  "root": "nested.select",
+  "sources": [
+    {"index": 0, "path": [{"field": "nested.envelope.state"}, {"tag": true}]},
+    {"index": 0, "path": [
+      {"field": "nested.envelope.state"},
+      {"case": "nested.state.full", "field": "nested.state.full.item"},
+      {"field": "nested.outer.inner"},
+      {"field": "nested.inner.public"}
+    ]}
+  ],
+  "sink": {"kind": "return", "require_visit": true}
+}
+```
+
+The [matrix tool](LINKED-MATRIX.md) derives every leaf from checked
+signatures. Use a single question to isolate one sensitive source.
+
 Use explicit IDs including the case that owns a payload. A whole aggregate
 is ambiguous and refused. An absent payload on a known different case
 has zero visits. A possible payload includes control from the case choice.
@@ -93,10 +120,14 @@ means the static analysis reached that boundary on a possible path.
 - A call binds actual values independently for each application. An update
   preserves other fields. A branch joins fields by identity. Choosing
   between constructors of one known case cannot by itself change the tag.
-- A match tracks the cases that can still reach each arm. A failed guard
+- A variant match tracks the cases that can still reach each arm. A failed guard
   contributes control only to later alternatives for its own cases,
   including a wildcard. Entry into a later call outside that match
   remains independent of the guard unless a dependency reaches it.
+- A scalar literal or group of literals contributes control from the
+  subject. A whole-value binding carries data. A wildcard alone adds no
+  subject dependency. Later arms conservatively include earlier failed
+  tests and guards, even when two literal patterns cannot overlap.
 - Both alternatives of an ordinary conditional are considered. Constant
   conditions, equal arms and correlated conditions can yield conservative
   denials. A denial identifies a potential dependency. It does not show
@@ -112,11 +143,15 @@ cases and 64 total fields. Review caps per-question work on shapes at
 question, stale receipt or insufficient budget refuses the whole operation
 with exit 2 and no decision output. A clear review exits 0.
 
-The profile covers flat, explicitly identified, monomorphic Copy records
-and variants with supported scalar fields. Supported matches are by value
-with named variant cases or wildcards, scalar results and optional guards.
-Record invariants, nested and owned fields, open generic types, mutation,
-or-patterns, scalar matches and recursive calls are outside this review.
+The profile covers explicitly identified monomorphic Copy records and
+variants up to eight aggregate levels deep. A type is admitted only after
+all of its children. The adapter lists each non-scalar field in its owner's
+`field_types` map. Other fields are scalar. Scalar matches accept at most
+64 arms and 64 literals per alternative group. The compiler's
+[match restrictions](../../docs/RFC-0002-ALGEBRAIC-DATA.md) still apply.
+Select a scalar in the match and build a record or variant with `if`.
+Record invariants, owned fields, open generics, mutation, variant
+or-patterns, record patterns and recursive calls remain outside review.
 Existing compiler admission rules continue to govern Projects and private
 function values. There is no inferred label policy, ambient permission,
 language-wide enforcement or machine-code guarantee.

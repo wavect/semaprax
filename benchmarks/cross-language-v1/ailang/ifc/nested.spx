@@ -1,0 +1,211 @@
+module ifc.nested;
+
+@id("nested.envelope")
+record Envelope {
+    @id("nested.envelope.state")
+    state: State,
+}
+
+@id("nested.state")
+variant State {
+    @id("nested.state.full")
+    Full {
+        @id("nested.state.full.item")
+        item: Outer,
+    },
+    @id("nested.state.empty")
+    Empty,
+}
+
+@id("nested.inner")
+record Inner {
+    @id("nested.inner.private")
+    private: i64,
+    @id("nested.inner.public")
+    public: i64,
+}
+
+@id("nested.outer")
+record Outer {
+    @id("nested.outer.inner")
+    inner: Inner,
+    @id("nested.outer.other")
+    other: Inner,
+}
+
+@id("nested.signal")
+variant Signal {
+    @id("nested.signal.on")
+    On {
+        @id("nested.signal.on.code")
+        code: i64,
+    },
+    @id("nested.signal.off")
+    Off,
+}
+
+@id("nested.gate")
+fn gate(value: i64) -> i64
+{
+    7
+}
+
+@id("nested.route")
+fn route(signal: Signal, data: Outer) -> Outer
+{
+    let active = match signal { Signal::On { code } if code > 0 => true, Signal::On { code } => false, Signal::Off {} => false, };
+    if active { data } else { reset(data) }
+}
+
+@id("nested.take")
+fn take(value: Outer) -> i64
+{
+    7
+}
+
+@id("nested.forward")
+fn forward(value: Outer) -> Outer
+{
+    value
+}
+
+@id("nested.reset")
+fn reset(value: Outer) -> Outer
+{
+    let clean = value.inner with { private: 0 };
+    value with { inner: clean }
+}
+
+@id("nested.copy")
+fn copy_value(value: Outer) -> Outer
+{
+    let changed = value.inner with { public: value.inner.private };
+    value with { inner: changed }
+}
+
+@id("nested.select")
+fn select(value: Envelope) -> i64
+{
+    match value.state { State::Full { item } => item.inner.public, State::Empty {} => 0, }
+}
+
+@id("nested.choose")
+fn choose(value: State, data: Outer) -> State
+{
+    let active = match value { State::Full { item } => item.inner.private > 0, State::Empty {} => false, };
+    if active { State::Full { item: reset(data) } } else { State::Empty {} }
+}
+
+@id("nested.same")
+fn same(value: State, data: Outer) -> State
+{
+    let active = match value { State::Full { item } => true, State::Empty {} => false, };
+    if active { State::Full { item: reset(data) } } else { State::Full { item: data } }
+}
+
+@id("nested.replace")
+fn replace(value: Envelope, data: Outer) -> Outer
+{
+    let selected = match value.state { State::Full { item } => item.inner.private, State::Empty {} => 0, };
+    let active = match selected { 0 if data.inner.private > 0 => true, _ => false, };
+    if active { reset(data) } else { data }
+}
+
+@id("nested.wrap")
+fn wrap(value: Outer) -> Envelope
+{
+    Envelope { state: State::Full { item: value } }
+}
+
+@id("nested.empty")
+fn empty(x: i64) -> Envelope
+{
+    Envelope { state: State::Empty {} }
+}
+
+@id("nested.probe_declared_private")
+fn probe_declared_private(value: Outer) -> i64
+{
+    gate(value.inner.private)
+}
+
+@id("nested.probe_declared_public")
+fn probe_declared_public(value: Outer) -> i64
+{
+    gate(value.inner.public)
+}
+
+@id("nested.probe_sibling_record")
+fn probe_sibling_record(value: Outer) -> i64
+{
+    gate(value.other.private)
+}
+
+@id("nested.probe_forward_private")
+fn probe_forward_private(value: Outer) -> i64
+{
+    let next = forward(value);
+    gate(next.inner.private)
+}
+
+@id("nested.probe_forward_public")
+fn probe_forward_public(value: Outer) -> i64
+{
+    let next = forward(value);
+    gate(next.inner.public)
+}
+
+@id("nested.probe_overwrite")
+fn probe_overwrite(value: Outer) -> i64
+{
+    let clean = value.inner with { private: 0 };
+    let next = value with { inner: clean };
+    gate(next.inner.private)
+}
+
+@id("nested.probe_copy")
+fn probe_copy(value: Outer) -> i64
+{
+    let changed = value.inner with { public: value.inner.private };
+    let next = value with { inner: changed };
+    gate(next.inner.public)
+}
+
+@id("nested.probe_position_matched")
+fn probe_position_matched(value: Outer) -> i64
+{
+    take(value)
+}
+
+@id("nested.probe_position_swapped")
+fn probe_position_swapped(value: Outer) -> i64
+{
+    take(value)
+}
+
+@id("nested.probe_repeat")
+fn probe_repeat(value: Outer) -> i64
+{
+    let first = gate(value.inner.public);
+    gate(value.inner.private)
+}
+
+@id("nested.probe_rebuild_public")
+fn probe_rebuild_public(value: Outer) -> i64
+{
+    let r = Outer { inner: Inner { private: value.inner.private, public: value.inner.public }, other: value.other };
+    take(r)
+}
+
+@id("nested.probe_rebuild_private")
+fn probe_rebuild_private(value: Outer) -> i64
+{
+    let r = Outer { inner: Inner { private: value.inner.private, public: value.inner.public }, other: value.other };
+    take(r)
+}
+
+@id("nested.main")
+fn main() -> i64
+{
+    0
+}

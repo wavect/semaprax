@@ -1,11 +1,13 @@
-"""Field-sensitive flow over flat Copy records and guarded variant matches."""
+"""Field-sensitive flow over bounded Copy trees and guarded matches."""
 
 from dataclasses import dataclass
 
 import linked_flow as flow
+import linked_scalar
 from linked_flow import Value, control, identifier, join, require
 
 MAX_WIDTH = 64
+MAX_LEVELS = 8
 MAX_SHAPE_WORK = 50_000
 
 
@@ -44,13 +46,30 @@ def inventory(types):
             for case in row["cases"]:
                 claim(case)
             groups = row["cases"].values()
-        count = 0
+        own = set()
         for fields in groups:
             require(type(fields) is list, "invalid fields")
-            count += len(fields)
-            require(count <= MAX_WIDTH, "field width limit")
+            require(len(own) + len(fields) <= MAX_WIDTH, "field width limit")
             for field in fields:
                 claim(field)
+                own.add(field)
+        nested = row.get("field_types", {})
+        require(
+            type(nested) is dict
+            and nested.keys() <= own
+            and all(identifier(t) in types for t in nested.values()),
+            "invalid field type",
+        )
+    ready = set()
+    for _ in range(MAX_LEVELS):
+        ready = {
+            name
+            for name, row in types.items()
+            if all(t in ready for t in row.get("field_types", {}).values())
+        }
+        if len(ready) == len(types):
+            break
+    require(len(ready) == len(types), "cyclic or overdeep shape")
     return types
 
 
@@ -85,10 +104,8 @@ class Analysis(flow.Analysis):
             return value.name
         return super().type_of(value)
 
-    def selector(self, typ, row):
-        if typ == "scalar":
-            require(not row, "unexpected scalar selector")
-            return None
+    def component(self, typ, row):
+        require(type(row) is dict, "invalid path component")
         require(typ in self.types, "unavailable nominal type")
         shape = self.types[typ]
         if shape["kind"] == "record":
@@ -107,9 +124,30 @@ class Analysis(flow.Analysis):
             )
         return row["field"]
 
-    def input(self, name, labels):
+    def selector(self, typ, row):
+        if typ == "scalar":
+            require(not row, "unexpected scalar selector")
+            return ()
+        parts = [row]
+        if "path" in row:
+            parts = row["path"]
+            require(
+                set(row) == {"path"}
+                and type(parts) is list
+                and 2 <= len(parts) <= MAX_LEVELS,
+                "invalid selector path",
+            )
+        key = []
+        for part in parts:
+            field = self.component(typ, part)
+            key.append(field)
+            typ = self.types[typ].get("field_types", {}).get(field, "scalar")
+        require(typ == "scalar", "expected a leaf selector")
+        return tuple(key)
+
+    def input(self, name, labels, prefix=()):
         if name == "scalar":
-            return labels.get(None, Value({}))
+            return labels.get(prefix, Value({}))
         require(name in self.types, "unsupported root parameter")
         shape = self.types[name]
         cases = shape.get("cases", {})
@@ -118,12 +156,16 @@ class Analysis(flow.Analysis):
             if not cases
             else [f for group in cases.values() for f in group]
         )
-        self.charge(len(names) + len(cases))
+        self.charge(1 + len(names) + len(cases))
+        nested = shape.get("field_types", {})
         return Aggregate(
             name,
-            {f: labels.get(f, Value({})) for f in names},
+            {
+                f: self.input(nested.get(f, "scalar"), labels, prefix + (f,))
+                for f in names
+            },
             frozenset(cases),
-            labels.get(None, Value({})),
+            labels.get(prefix + (None,), Value({})),
         )
 
     def prepare(self, policy):
@@ -183,15 +225,18 @@ class Analysis(flow.Analysis):
 
     def boundary(self, value, call, guard, site):
         require(self.type_of(value) == self.target_type, "wrong boundary type")
-        if isinstance(value, Aggregate):
-            if self.leaf is None:
+        presence = Value({})
+        for field in self.leaf:
+            require(isinstance(value, Aggregate), "invalid boundary path")
+            if field is None:
                 value = value.tag
             else:
-                if self.leaf not in value.fields:
+                if field not in value.fields:
                     require(value.cases, "missing record field")
                     return  # A known different variant has no such payload.
-                value = join(value.fields[self.leaf], control(value.tag))
-        super().boundary(scalar(value), call, guard, site)
+                presence = join(presence, control(value.tag))
+                value = value.fields[field]
+        super().boundary(join(scalar(value), presence), call, guard, site)
 
     def step(self, value, site):
         if not isinstance(value, Aggregate):
@@ -205,24 +250,31 @@ class Analysis(flow.Analysis):
         )
 
     def combine(self, selector, *values):
+        return self.alternatives([(selector, v) for v in values])
+
+    def alternatives(self, branches):
+        # Keep each guard paired with its own result until the join. A
+        # discriminator can vary across arms even if each arm has a known tag.
+        values = [value for _, value in branches]
         require(
             values and len({self.type_of(v) for v in values}) == 1,
             "incompatible alternatives",
         )
         first = values[0]
         if not isinstance(first, Aggregate):
-            return super().combine(selector, *values)
-        self.charge(sum(len(v.fields) + len(v.cases) for v in values))
+            return join(*(join(entry, value) for entry, value in branches))
+        self.charge(sum(1 + len(v.fields) + len(v.cases) for v in values))
         cases = frozenset().union(*(v.cases for v in values))
-        fields = {}
-        for value in values:
+        groups = {}
+        for entry, value in branches:
             for field, leaf in value.fields.items():
-                fields[field] = join(fields.get(field, selector), leaf)
+                groups.setdefault(field, []).append((entry, leaf))
+        fields = {field: self.alternatives(group) for field, group in groups.items()}
         # Selecting two constructors of the same known case cannot change
         # the tag. Payloads can still differ in that case.
         tag = join(*(v.tag for v in values))
         if len(cases) > 1:
-            tag = join(tag, selector)
+            tag = join(tag, *(entry for entry, _ in branches))
         return Aggregate(first.name, fields, cases, tag)
 
     def construct(self, e, visit):
@@ -251,7 +303,10 @@ class Analysis(flow.Analysis):
             f = init["field"]
             require(f in allowed and f not in changed, "invalid initializer")
             changed.add(f)
-            fields[f] = scalar(visit(init["value"]))
+            value = visit(init["value"])
+            expected = shape.get("field_types", {}).get(f, "scalar")
+            require(self.type_of(value) == expected, "wrong field type")
+            fields[f] = value
         require(fields.keys() == set(allowed), "missing field")
         return Aggregate(name, fields, cases, Value({}))
 
@@ -306,13 +361,21 @@ class Analysis(flow.Analysis):
             value = self.expr(
                 arm["value"], local, join(pc, self.step(entry, site)), depth + 1
             )
-            results.append(self.combine(entry, scalar(value)))
+            results.append((entry, value))
         require(not remaining and results, "incomplete match")
-        return self.combine(Value({}), *results)
+        return self.alternatives(results)
 
     def expr(self, e, env, pc, depth):
         kind = e["kind"]
-        if kind not in ("record", "variant", "update", "match", "place", "project"):
+        if kind not in (
+            "record",
+            "variant",
+            "update",
+            "match",
+            "scalar_match",
+            "place",
+            "project",
+        ):
             return super().expr(e, env, pc, depth)
         self.visit_budget(depth)
         site = identifier(e["id"])
@@ -325,17 +388,26 @@ class Analysis(flow.Analysis):
             value = env[e["root"]]
             if not e["fields"]:
                 return value
-            require(len(e["fields"]) == 1, "unsupported projection")
-            field = e["fields"][0]
+            fields = e["fields"]
+            require(
+                type(fields) is list and len(fields) <= MAX_LEVELS,
+                "unsupported projection",
+            )
         elif kind == "project":
             value = visit(e["base"])
-            field = e["field"]
+            fields = [e["field"]]
+        elif kind == "scalar_match":
+            return self.step(linked_scalar.match(self, e, env, pc, depth), site)
         elif kind == "match":
             return self.step(self.match(e, env, pc, depth), site)
         else:
             return self.step(self.construct(e, visit), site)
-        require(
-            isinstance(value, Aggregate) and not value.cases and field in value.fields,
-            "invalid field projection",
-        )
-        return self.step(value.fields[field], site)
+        for field in fields:
+            require(
+                isinstance(value, Aggregate)
+                and not value.cases
+                and field in value.fields,
+                "invalid field projection",
+            )
+            value = value.fields[field]
+        return self.step(value, site)

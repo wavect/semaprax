@@ -112,6 +112,11 @@ def validate(sources, functions, rows):
     return result
 
 
+def bounded(result):
+    """Apply the same byte limit before and after negotiated hover rendering."""
+    return result if len(compact(result)) <= _LIMIT else None
+
+
 def answer(snapshot, docs, encoding, uri, method, params):
     if snapshot.status != "verified" or not snapshot.agrees(docs):
         return None
@@ -155,4 +160,4 @@ def answer(snapshot, docs, encoding, uri, method, params):
             "status": "project_checked",
             "proof": "not_requested",
         }
-    return result if len(compact(result)) <= _LIMIT else None
+    return bounded(result)

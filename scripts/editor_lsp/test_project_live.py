@@ -131,6 +131,22 @@ class ProjectLive(unittest.TestCase):
             ask(definition, **at(root / "src/unlisted.spx", text, b"add;"))
         )
 
+        # A second spelling of the provider must not leave the disk version
+        # available for cross-file requests. Closing it restores the project.
+        alternate = core.as_uri().replace("file:///", "file://localhost/", 1)
+        client.send(
+            "textDocument/didOpen",
+            {"textDocument": {"uri": alternate, "version": 1, "text": "invalid"}},
+        )
+        packet = client.receive()["params"]
+        self.assertEqual(packet["uri"], alternate)
+        self.assertEqual(packet["diagnostics"][0]["code"], "project-unavailable")
+        self.assertEqual(ask(symbols, query="calculator.add"), [])
+        self.assertIsNone(ask(definition, **at(app, text, b"add;")))
+        client.send("textDocument/didClose", {"textDocument": {"uri": alternate}})
+        self.assertEqual(client.receive()["params"]["diagnostics"], [])
+        self.assertEqual(ask(definition, **at(app, text, b"add;")), target)
+
         # A local alias changes width while the provider remains closed.
         edited = text.replace(b"as add;", b"as plus;").replace(
             b"add(multiply", b"plus(multiply"

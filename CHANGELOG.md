@@ -1,3 +1,8 @@
+## Editor updates and project identity (2026-12-21)
+
+- [Compare the Rattle editor proposals](docs/RATTLE-TWENTY-THIRD-REVIEW.md) with SEMAPRAX. Negotiate literal Markdown hover, avoid unnecessary call lookups, compact and reuse position indexes, and offer smaller semantic token updates.
+- Reject malformed compiler replies, discard failed initialization choices and withhold project edits while a conflicting local file URI is open.
+
 ## Dependency planning, receipt checks and Wasm data emission (2026-12-21)
 
 - [Follow up on the three Rattle patches](docs/RATTLE-TWENTY-SECOND-REVIEW.md) with indexed law and package ordering, batched Git receipt checks and direct Wasm provider data emission.

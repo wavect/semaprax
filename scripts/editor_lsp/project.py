@@ -1,8 +1,10 @@
 """Authenticated local project navigation. Client URIs never select files."""
 
 from pathlib import Path
+import posixpath
 import re
 import subprocess
+from urllib.parse import unquote_to_bytes, urlsplit
 
 from actions import _resident
 import modules
@@ -12,6 +14,31 @@ from wire import compact, decode, require
 
 _LIMIT = 1 << 20
 _DIGEST = re.compile(r"sha256:[a-f0-9]{64}")
+
+
+def _local_uri_path(uri):
+    """Compare URI spellings lexically; never access a client-selected path."""
+    try:
+        parts = urlsplit(uri)
+        if (
+            parts.scheme.lower() != "file"
+            or parts.netloc.lower() not in ("", "localhost")
+            or parts.query
+            or parts.fragment
+            or not parts.path.startswith("/")
+            or re.search(r"%(?![0-9a-fA-F]{2})", parts.path)
+        ):
+            return None
+        path = unquote_to_bytes(parts.path)
+        return posixpath.normpath(b"/" + path.lstrip(b"/"))
+    except (TypeError, ValueError, UnicodeError):
+        return None
+
+
+def _has_member_alias(sources, docs):
+    members = {_local_uri_path(uri) for uri in sources}
+    members.discard(None)
+    return any(uri not in sources and _local_uri_path(uri) in members for uri in docs)
 
 
 def _path(row):
@@ -219,7 +246,7 @@ class Snapshot:
         self.sites.sort(key=lambda s: (s["uri"], s["start"]))
 
     def agrees(self, docs):
-        return all(
+        return not _has_member_alias(self.sources, docs) and all(
             not doc.blocked and doc.source == self.sources[uri]
             for uri, doc in docs.items()
             if uri in self.sources
@@ -502,6 +529,9 @@ class Project:
             if self._base is not base:
                 self._base = base
                 self._last = None
+            if _has_member_alias(base.sources, server.docs):
+                self._last = None
+                return None
             expected = dict(base.sources)
             for uri in base.sources:
                 doc = server.docs.get(uri)

@@ -1,6 +1,5 @@
 """Publish one coherent project check and retain only diagnostic rows."""
 
-from positions import Index
 from projection import digest, publish
 from wire import frame
 
@@ -42,9 +41,7 @@ def _reports(snapshot, members, docs, encoding):
         uri = members[slot]
         where = None
         if row["start"] is not None:
-            where = Index(snapshot.sources[uri], encoding).range(
-                row["start"], row["end"]
-            )
+            where = snapshot.index(uri, encoding).range(row["start"], row["end"])
         reports[uri].append(_diagnostic(row["code"], row["message"], where))
     for issues in reports.values():
         if not issues:

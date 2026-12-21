@@ -141,6 +141,7 @@ def answer(
     *,
     hierarchical: bool,
     fold_limit: int,
+    fields_only: bool = False,
 ):
     index = Index(source, encoding)
     if (
@@ -238,6 +239,8 @@ def answer(
     if selected is None:
         return None
     row, parents = selected
+    if fields_only and row["kind"] != "field":
+        return None
     if method == "textDocument/definition":
         return location(row)
     owner = f"\nOwner: {parents[-1]['name']} ({parents[-1]['id']})" if parents else ""

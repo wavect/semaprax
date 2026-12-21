@@ -1,6 +1,7 @@
 """Bounded LSP positions and sequential text changes over UTF-8 bytes."""
 
-from bisect import bisect_left, bisect_right
+from array import array
+from bisect import bisect_right
 import re
 
 TOKEN_LEGEND = {
@@ -44,31 +45,39 @@ class Index:
         _source(source)
         self.encoding = encoding
         self.length = len(source)
-        self.lines = []
-        self.starts = []
-        start = 0
+        self._source = source
+        self.starts = array("I", [0])
+        self._ends = array("I")
         for match in _BREAK.finditer(source):
-            self._add(source, start, match.start())
-            start = match.end()
-        self._add(source, start, len(source))
+            self._ends.append(match.start())
+            self.starts.append(match.end())
+        self._ends.append(len(source))
+        self._byte_ends = array("I")
+        self._unit_ends = array("I")
+        if encoding == "utf-16" and not source.isascii():
+            byte = unit = 0
+            for char in source.decode("utf-8"):
+                width = len(char.encode("utf-8"))
+                byte += width
+                unit += 1 + (ord(char) > 0xFFFF)
+                if width > 1:
+                    self._byte_ends.append(byte)
+                    self._unit_ends.append(unit)
 
-    def _add(self, source, start, end):
-        # ASCII byte offsets and both supported encodings agree exactly.
-        if source[start:end].isascii():
-            self.starts.append(start)
-            units = range(end - start + 1)
-            self.lines.append((end, units, units))
-            return
-        offsets, units = [0], [0]
-        for char in source[start:end].decode("utf-8"):
-            width = len(char.encode("utf-8"))
-            offsets.append(offsets[-1] + width)
-            units.append(
-                units[-1]
-                + (width if self.encoding == "utf-8" else 1 + (ord(char) > 0xFFFF))
-            )
-        self.starts.append(start)
-        self.lines.append((end, offsets, units))
+    def _units_at(self, offset):
+        i = bisect_right(self._byte_ends, offset)
+        if i:
+            return offset - (self._byte_ends[i - 1] - self._unit_ends[i - 1])
+        return offset
+
+    def _byte_at(self, units):
+        i = bisect_right(self._unit_ends, units)
+        if i:
+            return units + self._byte_ends[i - 1] - self._unit_ends[i - 1]
+        return units
+
+    def _boundary(self, offset):
+        return offset == self.length or self._source[offset] & 0xC0 != 0x80
 
     def offset(self, position: dict) -> int:
         if not isinstance(position, dict) or set(position) != {"line", "character"}:
@@ -78,28 +87,32 @@ class Index:
             type(line) is not int
             or type(character) is not int
             or line < 0
-            or line >= len(self.lines)
+            or line >= len(self.starts)
             or character < 0
         ):
             raise ValueError("invalid position")
-        _, offsets, units = self.lines[line]
-        i = bisect_left(units, character)
-        if i == len(units) or units[i] != character:
+        start, end = self.starts[line], self._ends[line]
+        if self.encoding == "utf-8":
+            offset = start + character
+        else:
+            offset = self._byte_at(self._units_at(start) + character)
+        if offset > end or not self._boundary(offset):
             raise ValueError("position splits character or exceeds line")
-        return self.starts[line] + offsets[i]
+        return offset
 
     def position(self, offset: int) -> dict:
         if type(offset) is not int or not 0 <= offset <= self.length:
             raise ValueError("invalid offset")
         line = bisect_right(self.starts, offset) - 1
-        end, offsets, units = self.lines[line]
-        if offset > end:
+        if offset > self._ends[line]:
             raise ValueError("offset inside line ending")
-        relative = offset - self.starts[line]
-        i = bisect_left(offsets, relative)
-        if i == len(offsets) or offsets[i] != relative:
+        if not self._boundary(offset):
             raise ValueError("offset splits character")
-        return {"line": line, "character": units[i]}
+        if self.encoding == "utf-8":
+            character = offset - self.starts[line]
+        else:
+            character = self._units_at(offset) - self._units_at(self.starts[line])
+        return {"line": line, "character": character}
 
     def range(self, start: int, end: int) -> dict:
         if type(start) is not int or type(end) is not int or start > end:

@@ -34,7 +34,7 @@ def setup():
     return docs, projection, env
 
 
-def answer(docs, projection, method, params=None, encoding="utf-16"):
+def answer(docs, projection, method, params=None, encoding="utf-16", *, sparse=False):
     return module_tokens.answer(
         docs,
         projection,
@@ -43,6 +43,7 @@ def answer(docs, projection, method, params=None, encoding="utf-16"):
         "textDocument/" + method,
         {"textDocument": {"uri": U1}, **(params or {})},
         8,
+        sparse=sparse,
     )
 
 
@@ -113,6 +114,15 @@ class ModuleTokenTests(unittest.TestCase):
         )
         full = answer(docs, updated, "semanticTokens/full")
         self.assertEqual(replay(first["data"], delta["edits"]), full["data"])
+        sparse = answer(
+            docs,
+            updated,
+            "semanticTokens/full/delta",
+            {"previousResultId": first["resultId"]},
+            sparse=True,
+        )
+        self.assertEqual(replay(first["data"], sparse["edits"]), full["data"])
+        self.assertEqual(sparse["resultId"], full["resultId"])
         docs[U0].source += b"// peer\n"
         docs[U0].epoch = 4
         docs[U0].version = 2
@@ -124,6 +134,16 @@ class ModuleTokenTests(unittest.TestCase):
             {"previousResultId": full["resultId"]},
         )
         self.assertIn("data", fallback)
+        self.assertEqual(
+            answer(
+                docs,
+                changed_peer,
+                "semanticTokens/full/delta",
+                {"previousResultId": full["resultId"]},
+                sparse=True,
+            ),
+            fallback,
+        )
         self.assertNotEqual(fallback["resultId"], full["resultId"])
         docs[U0].blocked = True
         with self.assertRaises(ValueError):

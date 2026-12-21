@@ -27,11 +27,13 @@ class ContractLive(unittest.TestCase):
                 "src/tests.spx",
             ):
                 (root / filename).write_bytes((sample / filename).read_bytes())
-            for encoding, flags in (
-                ("utf-16", ("--project-contracts",)),
+            for encoding, flags, markdown in (
+                ("utf-16", ("--project-contracts",), False),
+                ("utf-16", ("--project-contracts", "--project-session"), True),
                 (
                     "utf-8",
                     ("--project-contracts", "--project-session", "--project-wide"),
+                    False,
                 ),
             ):
                 with self.subTest(encoding=encoding, flags=flags):
@@ -42,11 +44,11 @@ class ContractLive(unittest.TestCase):
                         project_flags=flags,
                     )
                     try:
-                        self.exercise(client, root, encoding)
+                        self.exercise(client, root, encoding, markdown)
                     finally:
                         client.close()
 
-    def exercise(self, client, root, encoding):
+    def exercise(self, client, root, encoding, markdown):
         serial = 0
 
         def ask(method, **params):
@@ -72,7 +74,10 @@ class ContractLive(unittest.TestCase):
             "initialize",
             capabilities={
                 "general": {"positionEncodings": [encoding]},
-                "textDocument": {"diagnostic": {}},
+                "textDocument": {
+                    "diagnostic": {},
+                    **({"hover": {"contentFormat": ["markdown"]}} if markdown else {}),
+                },
             },
         )["capabilities"]
         self.assertTrue(caps["experimental"]["semapraxContractProvider"])
@@ -108,7 +113,12 @@ class ContractLive(unittest.TestCase):
             self.assertEqual(ask(method, **selection), base)
         self.assertEqual(ask(method, **at(app, source, b"add(multiply"))["clauses"], [])
         info = ask(hover, **call)
-        self.assertEqual(info["contents"]["kind"], "plaintext")
+        self.assertEqual(
+            info["contents"]["kind"], "markdown" if markdown else "plaintext"
+        )
+        if markdown:
+            self.assertTrue(info["contents"]["value"].startswith("```\n"))
+            self.assertTrue(info["contents"]["value"].endswith("\n```"))
         self.assertIn("requires right != 0", info["contents"]["value"])
         self.assertNotIn("left / right", info["contents"]["value"])
         self.assertIn("Proof not requested.", info["contents"]["value"])

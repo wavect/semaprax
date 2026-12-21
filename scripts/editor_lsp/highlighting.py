@@ -21,6 +21,51 @@ _KIND = {
 MAX_TOKENS = 36864
 
 
+def token_edits(old, data, sparse):
+    """LSP splice coordinates address integers in the original result vector."""
+    if old == data:
+        return []
+    start = 0
+    while start < min(len(old), len(data)) and old[start] == data[start]:
+        start += 1
+    before, after = len(old), len(data)
+    while before > start and after > start and old[before - 1] == data[after - 1]:
+        before -= 1
+        after -= 1
+    edit = {"start": start, "deleteCount": before - start}
+    if after > start:
+        edit["data"] = data[start:after]
+    single = [edit]
+    if not sparse or before != after or after - start < 26:
+        return single
+
+    # Avoid a quadratic diff. Only split aligned replacements, at gaps
+    # large enough to pay for another edit object. Bound client replay work.
+    edits = []
+    last = start
+    for i in range(start + 1, after):
+        if old[i] == data[i]:
+            continue
+        if i - last > 24:
+            if len(edits) == 63:
+                return single
+            edits.append(
+                dict(
+                    start=start,
+                    deleteCount=last + 1 - start,
+                    data=data[start : last + 1],
+                )
+            )
+            start = i
+        last = i
+    if not edits:
+        return single
+    edits.append(dict(start=start, deleteCount=after - start, data=data[start:after]))
+    from wire import compact
+
+    return edits if len(compact(edits)) < len(compact(single)) else single
+
+
 def _build(doc, encoding):
     index = Index(doc.source, encoding)
     if type(doc.epoch) is not int or doc.epoch < 0 or type(doc.version) is not int:
@@ -99,7 +144,7 @@ def _encode(ordered):
     return data
 
 
-def answer(doc, uri: str, encoding: str, method: str, params: dict):
+def answer(doc, uri: str, encoding: str, method: str, params: dict, *, sparse=False):
     if (
         type(uri) is not str
         or not uri
@@ -156,24 +201,4 @@ def answer(doc, uri: str, encoding: str, method: str, params: dict):
         or any(type(n) is not int or n < 0 for n in previous["data"])
     ):
         return current
-    old = previous["data"]
-    prefix = 0
-    while (
-        prefix + 5 <= min(len(old), len(data))
-        and old[prefix : prefix + 5] == data[prefix : prefix + 5]
-    ):
-        prefix += 5
-    suffix = 0
-    while (
-        suffix + 5 <= min(len(old) - prefix, len(data) - prefix)
-        and old[len(old) - suffix - 5 : len(old) - suffix]
-        == data[len(data) - suffix - 5 : len(data) - suffix]
-    ):
-        suffix += 5
-    if prefix == len(old) == len(data):
-        return {"resultId": result_id, "edits": []}
-    replacement = data[prefix : len(data) - suffix if suffix else len(data)]
-    edit = {"start": prefix, "deleteCount": len(old) - prefix - suffix}
-    if replacement:
-        edit["data"] = replacement
-    return {"resultId": result_id, "edits": [edit]}
+    return {"resultId": result_id, "edits": token_edits(previous["data"], data, sparse)}

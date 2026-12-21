@@ -21,7 +21,8 @@ python3 -I -S -B "$REPO/scripts/editor_lsp/server.py" \
 it to defer launch until the first open. No Python packages are needed.
 Stdout is reserved for framed protocol messages. No sockets, workspace
 scans, configuration downloads, background builds, source writes or program
-execution are part of the server. It treats URIs as opaque document keys.
+execution are part of the server. Document keys use exact URI strings.
+Project mode also checks for [conflicting local spellings](../../docs/EDITOR-PROJECT-LSP.md).
 The host supplies the compiler and scratch space outside the protocol.
 The adapter assumes trusted tools and stable paths. It provides no OS sandbox.
 
@@ -49,6 +50,19 @@ and persistent identity. Add `--project-contracts` to `--project` for
 via `semaprax/contract`. Highlights stay within one file. See the
 [live project tests](test_project_relations.py) for changes to a different
 member that invalidate a previously prepared item.
+
+## Client preferences
+
+The server validates the complete initialization request before installing
+client preferences. A retry after invalid parameters starts with the same
+defaults as a fresh connection.
+
+For hover, list `markdown` and `plaintext` in preference order in
+`capabilities.textDocument.hover.contentFormat`. The first supported
+choice wins. Omitting the list selects plaintext. An empty list or a list
+with no supported choice disables hover. Markdown places the exact text
+inside a code fence long enough to contain any backticks or tildes in it.
+This applies to standalone documents, module groups and projects.
 
 ## Pull diagnostics
 
@@ -138,7 +152,9 @@ ID of a selected child. Missing IDs and budgets too small for the entire
 result including LF return failure without a partial answer. The adapter
 limits input to 256 KiB and compiler and compact responses to 4 MiB each.
 
-Direct call navigation uses the [checked call-site profile](../../docs/EDITOR-CALL-SITES-V1.md).
+Hover and definition on an exact field declaration can use the checked
+outline without requesting call sites. Direct call navigation uses the
+[checked call-site profile](../../docs/EDITOR-CALL-SITES-V1.md).
 In standalone mode the server checks class method IDs against their enclosing
 class in the outline. Method hovers include the declaring class ID. References,
 highlights and call hierarchy use the resolved target even when several
@@ -219,10 +235,17 @@ use by the absence of the declaration modifier. A range includes only
 complete tokens inside its half-open span. Positions remain document-relative.
 For a full result, keep `resultId` and the integer vector. A delta names
 the previous result ID. An unchanged vector produces no edits. A changed
-one uses at most one splice in integer units. The server retains only the
+one uses at most one splice in integer units by default. The server retains only the
 current and immediately preceding accepted snapshot's full results.
 Unknown baselines get a full vector. Block and close erase both.
 There are at most 4,096 declaration and 32,768 call tokens.
+
+Set `initializationOptions.semapraxSparseTokenEdits` to `true` for
+standalone or group deltas with up to 64 splices. Each start counts
+integers from the original vector. Apply edits from last to first.
+The server splits equal-length replacements at gaps of at least 24
+unchanged integers only when the compact JSON is smaller. A size change
+uses a single splice. Group updates retain the same peer checks.
 
 An agent needing just one function's callers and callees can run
 

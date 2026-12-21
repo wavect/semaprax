@@ -283,6 +283,36 @@ class ProjectTests(unittest.TestCase):
         for _ in range(3):
             self.assertIsNone(server.project.read(server))
 
+    def test_repeated_diagnostics_share_only_the_matching_snapshot_index(self):
+        import project_reports
+
+        rejected = dict(
+            fixture(),
+            status="rejected",
+            projection=None,
+            project_revision=None,
+            graph_digest=None,
+            diagnostics=[
+                dict(doc=1, code="SPX-P001", message=f"problem {i}", start=0, end=i)
+                for i in range(1, 5)
+            ],
+        )
+        snapshot = project._decode(MANIFEST, 1, raw(rejected), overlay=True)
+        with patch.object(project, "Index", wraps=Index) as build:
+            for encoding in ("utf-16", "utf-16", "utf-8"):
+                reports = project_reports._reports(snapshot, URIS, {}, encoding)
+                rows = reports[URIS[1]]
+                self.assertEqual(
+                    [r["message"] for r in rows], [f"problem {i}" for i in range(1, 5)]
+                )
+                self.assertEqual(
+                    [r["range"]["end"]["character"] for r in rows], [1, 2, 3, 4]
+                )
+            self.assertEqual(build.call_count, 2)
+            other = project._decode(MANIFEST, 1, raw(rejected), overlay=True)
+            project_reports._reports(other, URIS, {}, "utf-16")
+            self.assertEqual(build.call_count, 3)
+
     @patch.object(project._resident, "invoke")
     def test_rejected_overlay_keeps_locations_and_has_no_graph(self, invoke):
         server = setup_server()

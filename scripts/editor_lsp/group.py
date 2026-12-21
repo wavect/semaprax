@@ -57,12 +57,14 @@ class Group:
             if self.projection is None or touched != {uri}:
                 doc.tokens = doc.previous_tokens = None
             diagnostics = []
+            index = None
+            slot = self.members.index(uri)
             for row in issues:
-                if row["doc"] != self.members.index(uri):
+                if row["doc"] != slot:
                     continue
-                loc = Index(doc.source, self.encoding).range(
-                    row["start"] or 0, row["end"] or 0
-                )
+                if index is None:
+                    index = Index(doc.source, self.encoding)
+                loc = index.range(row["start"] or 0, row["end"] or 0)
                 diagnostics.append(
                     dict(
                         range=loc,
@@ -94,6 +96,7 @@ class Group:
         *,
         worker=None,
         fold_limit=4096,
+        sparse=False,
     ):
         live = {u: docs[u] for u in self.members if u in docs and not docs[u].blocked}
         if self.projection is not None and len(live) == len(self.members):
@@ -122,7 +125,14 @@ class Group:
                 import module_tokens
 
                 return module_tokens.answer(
-                    live, self.projection, encoding, uri, method, params, fold_limit
+                    live,
+                    self.projection,
+                    encoding,
+                    uri,
+                    method,
+                    params,
+                    fold_limit,
+                    sparse=sparse,
                 )
         return modules.answer(
             live,

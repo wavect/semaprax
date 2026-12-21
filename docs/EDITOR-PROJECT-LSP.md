@@ -25,7 +25,17 @@ parent directory. It never walks folders or opens a URI received over
 JSON-RPC. A client cannot add sources through `rootUri`,
 `workspaceFolders`, initialization options or watcher event paths.
 Use the exact file URIs returned by the server, including percent escapes.
-Alternate spellings are distinct document keys.
+Alternate spellings remain distinct document keys. If an open buffer
+uses another local spelling for a member, the server withholds project
+results and edits until the conflicting buffer closes. Reopen using the
+exact member URI to include unsaved changes.
+
+The collision check compares absolute local `file:` paths with empty
+authority or `localhost` against authenticated members. It decodes valid
+percent escapes once and normalizes separators and dot segments. It
+does no filesystem lookup, case folding, symlink resolution or Unicode
+normalization. Remote authorities, nonempty queries or fragments and
+malformed escapes stay outside this check.
 
 ## Explore the calculator without opening files
 

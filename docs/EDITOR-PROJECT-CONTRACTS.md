@@ -20,7 +20,7 @@ initialization options cannot enable contract access.
 ## Read the provider's contract at a call
 
 In `src/app.spx`, hover over `divide` in `divide(4, 2)`. The range is the
-selected call token. The plaintext comes from the declaration in
+selected call token. The default plaintext comes from the declaration in
 `src/core.spx` and ends before the body. The last two lines identify the
 target and describe the check.
 
@@ -84,7 +84,9 @@ authenticated disk contract on the next successful lookup.
 The custom request returns `null` outside the selected project or away
 from a supported site. With the feature disabled the server returns
 JSON-RPC error `-32601`. Project hover and structured contracts each have
-a 65,536-byte compact JSON result limit. An oversized result returns
+a 65,536-byte compact JSON result limit. For clients that prefer
+[Markdown](../scripts/editor_lsp/README.md#client-preferences), the
+server also checks the size including the code fence. An oversized result returns
 `null` so clients never see a truncated condition.
 
 [Boundary tests](../scripts/editor_lsp/test_project_contracts.py) exercise

@@ -1,5 +1,7 @@
 """Single-connection editor state. All URIs are opaque client identifiers."""
 
+import re
+
 from positions import changes, MAX_SOURCE, TOKEN_LEGEND
 from projection import publish
 from wire import frame, read, require
@@ -73,6 +75,40 @@ def obj(value):
     return value
 
 
+def hover_format(text):
+    hover = obj(text.get("hover", {}))
+    if "contentFormat" not in hover:
+        return "plaintext"
+    formats = hover["contentFormat"]
+    require(type(formats) is list and all(type(value) is str for value in formats))
+    return next(
+        (value for value in formats if value in ("plaintext", "markdown")), None
+    )
+
+
+def format_hover(result, kind):
+    if result is None or kind is None:
+        return None
+    if kind == "plaintext":
+        return result
+    value = result["contents"]["value"]
+    # A fence longer than every matching run cannot be closed by source text.
+    lengths = [
+        max(
+            3,
+            max((len(run.group()) for run in re.finditer(pattern, value)), default=0)
+            + 1,
+        )
+        for pattern in (r"`+", r"~+")
+    ]
+    char, length = min(zip(("`", "~"), lengths), key=lambda item: item[1])
+    fence = char * length
+    return {
+        **result,
+        "contents": {"kind": "markdown", "value": f"{fence}\n{value}\n{fence}"},
+    }
+
+
 def uri_of(doc):
     value = doc.get("uri")
     require(
@@ -138,6 +174,8 @@ class Server:
         self.epoch = 0
         self.phase = "start"
         self.encoding = "utf-16"
+        self.hover_format = "plaintext"
+        self.sparse_tokens = False
         self.fixes = False
         self.fix_all = False
         self.group = None
@@ -149,36 +187,40 @@ class Server:
         require(type(encodings) is list and all(type(e) is str for e in encodings))
         edit = obj(obj(capabilities.get("workspace", {})).get("workspaceEdit", {}))
         text = obj(capabilities.get("textDocument", {}))
+        hover_kind = hover_format(text)
         rename = obj(text.get("rename", {}))
         symbols = obj(text.get("documentSymbol", {}))
-        self.hierarchical = symbols.get("hierarchicalDocumentSymbolSupport") is True
+        hierarchical = symbols.get("hierarchicalDocumentSymbolSupport") is True
         limit = obj(text.get("foldingRange", {})).get("rangeLimit", 4096)
         require(type(limit) is int and limit >= 0)
-        self.fold_limit = min(limit, 4096)
-        self.fixes = edit.get("documentChanges") is True
-        rename_cap = self.fixes
-        if self.fixes and rename.get("prepareSupport") is True:
+        fold_limit = min(limit, 4096)
+        fixes = edit.get("documentChanges") is True
+        rename_cap = fixes
+        if fixes and rename.get("prepareSupport") is True:
             rename_cap = dict(prepareProvider=True)
-        self.encoding = next(
-            (e for e in encodings if e in ("utf-16", "utf-8")), "utf-16"
-        )
+        encoding = next((e for e in encodings if e in ("utf-16", "utf-8")), "utf-16")
         options = params.get("initializationOptions")
+        sparse = fix_all = direct_only = False
+        group = diagnostics = None
+        if type(options) is dict:
+            sparse = options.get("semapraxSparseTokenEdits", False)
+            require(type(sparse) is bool)
         compact = lint_only = False
         if type(options) is dict and "semapraxDiagnosticProfile" in options:
             profile = options["semapraxDiagnosticProfile"]
             require(profile in ("full", "compact", "lint") and "diagnostic" in text)
             lint_only = profile == "lint"
-            require(not lint_only or (self.lint_nonce and not self.fixes))
+            require(not lint_only or (self.lint_nonce and not fixes))
             compact = profile == "compact"
-            require(not (compact and self.fixes))
+            require(not (compact and fixes))
         if type(options) is dict and "semapraxModules" in options:
             require(self.project is None and self.lint_nonce is None)
             from group import Group
 
             profile = options.get("semapraxModuleProfile", "direct")
             require(profile in ("direct", "review"))
-            self.group = Group(options["semapraxModules"], uri_of, self.encoding)
-            self.worker.direct_only = profile == "direct"
+            group = Group(options["semapraxModules"], uri_of, encoding)
+            direct_only = profile == "direct"
         assistance = dict(
             signatureHelpProvider=dict(triggerCharacters=["(", ","]),
             completionProvider=dict(resolveProvider=False),
@@ -191,13 +233,13 @@ class Server:
             }
         if self.project and self.project.contracts:
             assistance["experimental"] = {"semapraxContractProvider": True}
-        if self.group:
+        if group:
             assistance["inlayHintProvider"] = True
         if "diagnostic" in text:
             obj(text["diagnostic"])
             import pull
 
-            self.pull = pull.Diagnostics(
+            diagnostics = pull.Diagnostics(
                 obj(capabilities.get("workspace", {}).get("diagnostics", {})).get(
                     "refreshSupport"
                 )
@@ -205,16 +247,30 @@ class Server:
                 compact,
             )
             assistance["diagnosticProvider"] = dict(
-                interFileDependencies=bool(self.group or self.project),
+                interFileDependencies=bool(group or self.project),
                 workspaceDiagnostics=True,
             )
-        provider = self.fixes
-        if self.fixes and self.group is None and self.project is None:
+        provider = fixes
+        if fixes and group is None and self.project is None:
             import actions
 
-            self.fix_all = actions.supports_fix_all(text)
-            if self.fix_all:
+            fix_all = actions.supports_fix_all(text)
+            if fix_all:
                 provider = dict(codeActionKinds=["quickfix", actions.FIX_ALL])
+
+        # Invalid initialization is retryable. Commit only after every
+        # capability, module selector and diagnostic profile has validated.
+        self.hover_format = hover_kind
+        self.hierarchical = hierarchical
+        self.fold_limit = fold_limit
+        self.fixes = fixes
+        self.fix_all = fix_all
+        self.encoding = encoding
+        self.sparse_tokens = sparse
+        self.group = group
+        self.pull = diagnostics
+        if group is not None:
+            self.worker.direct_only = direct_only
         self.phase = "starting"
         self.lint_only = lint_only
         if lint_only:
@@ -246,7 +302,7 @@ class Server:
                 ),
                 foldingRangeProvider=True,
                 definitionProvider=True,
-                hoverProvider=True,
+                hoverProvider=hover_kind is not None,
                 documentFormattingProvider=True,
                 referencesProvider=True,
                 **assistance,
@@ -358,7 +414,7 @@ class Server:
             self.docs[uri].previous_review = baseline
         return publication
 
-    def outline_answer(self, doc, uri, method, params):
+    def outline_answer(self, doc, uri, method, params, *, fields_only=False):
         import outline
 
         if doc.outline is None:
@@ -372,6 +428,7 @@ class Server:
             params,
             hierarchical=self.hierarchical,
             fold_limit=self.fold_limit,
+            fields_only=fields_only,
         )
 
     def dispatch(self, message):
@@ -503,6 +560,16 @@ class Server:
                             result = snapshot.answer(
                                 self.docs, self.encoding, uri, method, params
                             )
+                        if method == "textDocument/hover":
+                            result = format_hover(result, self.hover_format)
+                            if (
+                                result is not None
+                                and self.hover_format == "markdown"
+                                and snapshot.contracts is not None
+                            ):
+                                from project_contracts import bounded
+
+                                result = bounded(result)
                         response = reply(ident, result)
                         frame(response)
                         return response
@@ -528,9 +595,12 @@ class Server:
                         self.hierarchical,
                         worker=self.worker,
                         fold_limit=self.fold_limit,
+                        sparse=self.sparse_tokens,
                     )
                     if result is None and method in LIST_METHODS:
                         result = []
+                    if method == "textDocument/hover":
+                        result = format_hover(result, self.hover_format)
                     response = reply(ident, result)
                     frame(response)
                     return response
@@ -555,8 +625,21 @@ class Server:
                 )
                 if (sites_needed or method in OUTLINE_METHODS) and doc.outline is None:
                     doc.outline = self.worker.outline(doc.source)
+                # The call inventory excludes fields. A checked field name
+                # already has its exact location and owner in the outline.
+                field = None
+                if (
+                    method in ("textDocument/hover", "textDocument/definition")
+                    and doc.sites is None
+                    and doc.outline
+                    and any(node["kind"] in ("record", "class") for node in doc.outline)
+                ):
+                    field = self.outline_answer(
+                        doc, uri, method, params, fields_only=True
+                    )
                 if (
                     sites_needed
+                    and field is None
                     and doc.sites is None
                     and doc.outline is not None
                     and all(
@@ -575,7 +658,9 @@ class Server:
                     doc.source,
                     self.encoding,
                 )
-                if method in RELATIONS:
+                if field is not None:
+                    result = field
+                elif method in RELATIONS:
                     import relations
 
                     result = relations.answer(doc, uri, self.encoding, method, params)
@@ -583,7 +668,12 @@ class Server:
                     import highlighting
 
                     result = highlighting.answer(
-                        doc, uri, self.encoding, method, params
+                        doc,
+                        uri,
+                        self.encoding,
+                        method,
+                        params,
+                        sparse=self.sparse_tokens,
                     )
                 elif method == "textDocument/codeAction":
                     import actions
@@ -629,6 +719,8 @@ class Server:
                     # Keep outline navigation for names outside the call index.
                     if result is None and method in READ_METHODS:
                         result = self.outline_answer(doc, uri, method, params)
+                if method == "textDocument/hover":
+                    result = format_hover(result, self.hover_format)
                 response = reply(ident, result)
                 frame(response)
                 return response

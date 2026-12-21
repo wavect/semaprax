@@ -68,6 +68,53 @@ def replay(old, edits):
 
 
 class HighlightingTests(unittest.TestCase):
+    def test_integer_deltas_replay_and_bound_sparse_replacements(self):
+        from random import Random
+        from wire import compact
+
+        old = [0, 3, 5, 0, 1] * 512
+        changed = old.copy()
+        changed[2] = 4
+        self.assertEqual(
+            highlighting.token_edits(old, changed, False),
+            [{"start": 2, "deleteCount": 1, "data": [4]}],
+        )
+        changed[-3] = 7
+        sparse = highlighting.token_edits(old, changed, True)
+        single = highlighting.token_edits(old, changed, False)
+        self.assertEqual(len(sparse), 2)
+        self.assertLess(len(compact(sparse)), len(compact(single)))
+        self.assertEqual(replay(old, sparse), changed)
+        for count in (64, 65):
+            many = old.copy()
+            for i in range(count):
+                many[i * 35 + 2] += 1
+            edits = highlighting.token_edits(old, many, True)
+            self.assertEqual(len(edits), 64 if count == 64 else 1)
+            self.assertEqual(replay(old, edits), many)
+
+        rng = Random(23)
+        for _ in range(250):
+            data = old.copy()
+            for _ in range(6):
+                i = rng.randrange(0, len(data), 5)
+                data[i : i + rng.choice((0, 5, 10))] = [0, 2, rng.randrange(1, 8), 0, 1]
+            single = highlighting.token_edits(old, data, False)
+            sparse = highlighting.token_edits(old, data, True)
+            self.assertLessEqual(len(single), 1)
+            self.assertLessEqual(len(compact(sparse)), len(compact(single)))
+            for edits in (single, sparse):
+                self.assertEqual(replay(old, edits), data)
+
+    def test_sparse_negotiation_requires_boolean(self):
+        from session import Server
+
+        for value in (0, 1, None, "true", []):
+            with self.assertRaises(ValueError):
+                Server(None).initialize(
+                    {"initializationOptions": {"semapraxSparseTokenEdits": value}}
+                )
+
     def test_tokens_full_range_and_modifiers(self):
         doc = document()
         full = request(doc, "full")

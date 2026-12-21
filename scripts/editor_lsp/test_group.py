@@ -3,7 +3,7 @@
 import os
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from session import Server
 from worker import Worker
@@ -38,6 +38,49 @@ class GroupTests(unittest.TestCase):
         self.init(members)
         members.reverse()
         self.assertEqual(self.server.group.members, tuple(reversed(members)))
+
+    def test_diagnostic_index_is_shared_per_buffer_and_replaced_on_edit(self):
+        import group
+        from positions import Index
+
+        self.init(["mem:p", "mem:c"])
+        self.worker.review.return_value = (
+            None,
+            [
+                dict(doc=1, start=4, end=5, message=f"problem {i}", code="SPX-P001")
+                for i in range(16)
+            ],
+        )
+        self.server.sync(
+            "textDocument/didOpen",
+            {"textDocument": dict(uri="mem:p", version=1, text="😀a")},
+        )
+        with patch.object(group, "Index", wraps=Index) as build:
+            updates = self.server.sync(
+                "textDocument/didOpen",
+                {"textDocument": dict(uri="mem:c", version=1, text="😀a")},
+            )
+            rows = updates[-1]["params"]["diagnostics"][:-1]
+            self.assertEqual(
+                [r["message"] for r in rows], [f"problem {i}" for i in range(16)]
+            )
+            self.assertEqual(rows[0]["range"]["start"]["character"], 2)
+            self.assertEqual(
+                self.server.group.refresh(self.server.docs, self.worker), []
+            )
+            self.assertEqual(build.call_count, 1)
+            changed = self.server.sync(
+                "textDocument/didChange",
+                {
+                    "textDocument": dict(uri="mem:c", version=2),
+                    "contentChanges": [{"text": "abcde"}],
+                },
+            )
+            self.assertEqual(
+                changed[-1]["params"]["diagnostics"][0]["range"]["start"]["character"],
+                4,
+            )
+            self.assertEqual(build.call_count, 2)
 
     def test_independent_and_suppressed(self):
         self.init(["mem:p", "mem:c"])

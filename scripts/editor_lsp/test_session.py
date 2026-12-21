@@ -5,14 +5,62 @@ from unittest import TestCase
 from unittest.mock import Mock
 
 from session import Server, serve
-from wire import frame
+from wire import decode, frame
 
 
 def message(method, params=None, **extra):
     return dict(jsonrpc="2.0", method=method, params=params, **extra)
 
 
+def read_response(stream):
+    length = int(stream.readline().split(b":")[1])
+    if stream.readline() != b"\r\n":
+        raise ValueError("invalid test response header")
+    return decode(stream.read(length))
+
+
 class ProtocolTests(TestCase):
+    def test_refused_initialize_leaves_retry_equivalent_to_fresh_session(self):
+        invalid = {
+            "capabilities": {
+                "general": {"positionEncodings": ["utf-8"]},
+                "textDocument": {
+                    "hover": {"contentFormat": ["markdown"]},
+                    "diagnostic": False,
+                },
+                "workspace": {"workspaceEdit": {"documentChanges": True}},
+            },
+            "initializationOptions": {
+                "semapraxModules": ["mem:a", "mem:b"],
+                "semapraxSparseTokenEdits": True,
+            },
+        }
+        self.worker.direct_only = False
+        before = vars(self.server).copy()
+        with self.assertRaises(ValueError):
+            self.server.initialize(invalid)
+        self.assertEqual(vars(self.server), before)
+        self.assertFalse(self.worker.direct_only)
+
+        requests = [
+            message("initialize", invalid, id=1),
+            message("initialize", {}, id=2),
+            message("initialized", {}),
+            message("shutdown", {}, id=3),
+            message("exit", {}),
+        ]
+        output = BytesIO()
+        self.assertEqual(
+            serve(self.worker, BytesIO(b"".join(map(frame, requests))), output), 0
+        )
+        output.seek(0)
+        self.assertEqual(read_response(output)["error"]["code"], -32602)
+        fresh = Server(Mock()).initialize({})
+        self.assertEqual(
+            read_response(output), {"jsonrpc": "2.0", "id": 2, "result": fresh}
+        )
+        self.assertFalse(self.worker.direct_only)
+
     def setUp(self):
         self.worker = Mock(closed=False)
         self.worker.check.return_value = []

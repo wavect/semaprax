@@ -1,0 +1,136 @@
+{
+  "access": "existing subscription",
+  "batch_order": [
+    "haiku/file",
+    "haiku/ailang",
+    "haiku/packet",
+    "sonnet/packet",
+    "sonnet/ailang",
+    "sonnet/file"
+  ],
+  "cli": "Claude Code 2.1.354",
+  "date": "2026-12-21",
+  "input_token_components": [
+    "input",
+    "cache_creation",
+    "cache_read"
+  ],
+  "max_turns": 1,
+  "order": [
+    "residue",
+    "interval",
+    "quotient",
+    "compose"
+  ],
+  "output_includes_thinking": true,
+  "prior_attempts": [
+    {
+      "answer": null,
+      "cli": "Claude Code 2.1.354",
+      "is_error": true,
+      "pair": "haiku/file",
+      "prompt_sha256": "93019efc48936b91b8908055c130c0fbf00eebb835176b97fdacf3b5c43a91d1",
+      "reason": "subscription_limit",
+      "resolved_model": null,
+      "status": "unavailable",
+      "usage": {
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "input_tokens": 0,
+        "output_tokens": 0
+      }
+    },
+    {
+      "answer": null,
+      "cli": "Claude Code 2.1.354",
+      "is_error": true,
+      "pair": "haiku/packet",
+      "prompt_sha256": "36a6c3bb874c9a844b94ceec34cee8db5da40875f96a1f764b771c5559911241",
+      "reason": "subscription_limit",
+      "resolved_model": null,
+      "status": "unavailable",
+      "usage": {
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "input_tokens": 0,
+        "output_tokens": 0
+      }
+    },
+    {
+      "answer": null,
+      "cli": "Claude Code 2.1.354",
+      "is_error": true,
+      "pair": "sonnet/packet",
+      "prompt_sha256": "36a6c3bb874c9a844b94ceec34cee8db5da40875f96a1f764b771c5559911241",
+      "reason": "subscription_limit",
+      "resolved_model": null,
+      "status": "unavailable",
+      "usage": {
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "input_tokens": 0,
+        "output_tokens": 0
+      }
+    },
+    {
+      "answer": null,
+      "cli": "Claude Code 2.1.354",
+      "is_error": true,
+      "pair": "sonnet/file",
+      "prompt_sha256": "93019efc48936b91b8908055c130c0fbf00eebb835176b97fdacf3b5c43a91d1",
+      "reason": "subscription_limit",
+      "resolved_model": null,
+      "status": "unavailable",
+      "usage": {
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "input_tokens": 0,
+        "output_tokens": 0
+      }
+    }
+  ],
+  "requested_models": [
+    "haiku",
+    "sonnet"
+  ],
+  "system_prompt": "Complete the supplied programming task. Follow the specified output format exactly.",
+  "tools": [],
+  "usage": {
+    "haiku/ailang": {
+      "cache_creation_input_tokens": 1241,
+      "cache_read_input_tokens": 0,
+      "input_tokens": 2,
+      "output_tokens": 2810
+    },
+    "haiku/file": {
+      "cache_creation_input_tokens": 1406,
+      "cache_read_input_tokens": 0,
+      "input_tokens": 2,
+      "output_tokens": 3670
+    },
+    "haiku/packet": {
+      "cache_creation_input_tokens": 1186,
+      "cache_read_input_tokens": 0,
+      "input_tokens": 2,
+      "output_tokens": 2768
+    },
+    "sonnet/ailang": {
+      "cache_creation_input_tokens": 1220,
+      "cache_read_input_tokens": 0,
+      "input_tokens": 2,
+      "output_tokens": 695
+    },
+    "sonnet/file": {
+      "cache_creation_input_tokens": 1385,
+      "cache_read_input_tokens": 0,
+      "input_tokens": 2,
+      "output_tokens": 1060
+    },
+    "sonnet/packet": {
+      "cache_creation_input_tokens": 1165,
+      "cache_read_input_tokens": 0,
+      "input_tokens": 2,
+      "output_tokens": 691
+    }
+  }
+}

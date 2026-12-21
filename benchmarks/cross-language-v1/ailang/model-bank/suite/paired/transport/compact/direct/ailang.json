@@ -1,0 +1,22 @@
+{
+  "prompt_sha256": "a43f8a21ea3ae8c5f57171bc65877a8851f65408fa46f5780308ea87630422ee",
+  "rows": [
+    {
+      "answer": "{\"residue\":\"module probe\\n\\nexport pure func validate(x: int, m: int, fallback: int) -> int =\\n  if m <= 0 then fallback else if x % m < 0 then x % m + m else x % m\\n\",\"interval\":\"module probe\\n\\nexport pure func validate(x: int, low: int, high: int) -> int =\\n  if low > high then -2 else if x < low then -1 else if x > high then 1 else 0\\n\",\"quotient\":\"module probe\\n\\nexport pure func validate(x: int, y: int, fallback: int) -> int =\\n  if y == 0 then fallback else if x % y < 0 && y > 0 || x % y > 0 && y < 0 then x / y - 1 else x / y\\n\",\"compose\":\"module probe\\n\\npure func positive(x: int) -> int = if x > 0 then x else 0\\n\\nexport pure func validate(x: int, y: int, z: int) -> int =\\n  positive(positive(x) - positive(y)) + positive(z)\\n\"}",
+      "input_tokens": 1243,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 2810,
+      "status": "answered",
+      "transport": "claude-cli"
+    },
+    {
+      "answer": "{\"residue\":\"module probe\\n\\nexport pure func validate(x: int, m: int, fallback: int) -> int =\\n  if m <= 0 then fallback else if x % m < 0 then x % m + m else x % m\\n\",\"interval\":\"module probe\\n\\nexport pure func validate(x: int, low: int, high: int) -> int =\\n  if low > high then -2 else if x < low then -1 else if x > high then 1 else 0\\n\",\"quotient\":\"module probe\\n\\nexport pure func validate(x: int, y: int, fallback: int) -> int =\\n  if y == 0 then fallback else if x % y < 0 && y > 0 || x % y > 0 && y < 0 then x / y - 1 else x / y\\n\",\"compose\":\"module probe\\n\\npure func positive(x: int) -> int = if x > 0 then x else 0\\n\\nexport pure func validate(x: int, y: int, z: int) -> int =\\n  positive(positive(x) - positive(y)) + positive(z)\\n\"}",
+      "input_tokens": 1222,
+      "model": "claude-sonnet-5-6",
+      "output_tokens": 695,
+      "status": "answered",
+      "transport": "claude-cli"
+    }
+  ],
+  "schema": "semaprax.spx-bank.v1"
+}

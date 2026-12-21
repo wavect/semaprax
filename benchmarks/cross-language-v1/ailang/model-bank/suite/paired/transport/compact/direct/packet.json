@@ -1,0 +1,22 @@
+{
+  "prompt_sha256": "36a6c3bb874c9a844b94ceec34cee8db5da40875f96a1f764b771c5559911241",
+  "rows": [
+    {
+      "answer": "[\"i64v1\",\"bench.validation.candidate\",{\"residue\":[[\"bench.validation.validate\",\"validate\",\"x m fallback\",\"if m <= 0 { fallback } else { if x % m < 0 { x % m + m } else { x % m } }\"]],\"interval\":[[\"bench.validation.validate\",\"validate\",\"x low high\",\"if low > high { 0 - 2 } else { if x < low { 0 - 1 } else { if x > high { 1 } else { 0 } } }\"]],\"quotient\":[[\"bench.validation.validate\",\"validate\",\"x y fallback\",\"if y == 0 { fallback } else { if y > 0 && x < 0 && x % y < 0 { x / y - 1 } else { if y < 0 && x > 0 && x % y > 0 { x / y - 1 } else { x / y } } }\"]],\"compose\":[[\"bench.validation.positive\",\"positive\",\"x\",\"if x > 0 { x } else { 0 }\"],[\"bench.validation.validate\",\"validate\",\"x y z\",\"positive(positive(x) - positive(y)) + positive(z)\"]]}]",
+      "input_tokens": 1188,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 2768,
+      "status": "answered",
+      "transport": "claude-cli"
+    },
+    {
+      "answer": "[\"i64v1\",\"bench.validation.candidate\",{\"residue\":[[\"bench.validation.validate\",\"validate\",\"x m fallback\",\"if m <= 0 { fallback } else { if x % m < 0 { x % m + m } else { x % m } }\"]],\"interval\":[[\"bench.validation.validate\",\"validate\",\"x low high\",\"if low > high { -2 } else { if x < low { -1 } else { if x > high { 1 } else { 0 } } }\"]],\"quotient\":[[\"bench.validation.validate\",\"validate\",\"x y fallback\",\"if y == 0 { fallback } else { if x % y < 0 && y > 0 || x % y > 0 && y < 0 { x / y - 1 } else { x / y } }\"]],\"compose\":[[\"bench.validation.positive\",\"positive\",\"x\",\"if x > 0 { x } else { 0 }\"],[\"bench.validation.validate\",\"validate\",\"x y z\",\"positive(positive(x) - positive(y)) + positive(z)\"]]}]",
+      "input_tokens": 1167,
+      "model": "claude-sonnet-5-6",
+      "output_tokens": 691,
+      "status": "answered",
+      "transport": "claude-cli"
+    }
+  ],
+  "schema": "semaprax.spx-bank.v1"
+}

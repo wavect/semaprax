@@ -110,6 +110,7 @@ Audience: all documentation readers.
 - [From a checked scalar program to a complete Wasm file](COMPARISON-TWENTY-FIRST-FOLLOW-UP.md)
 - [When the scalar Wasm writer succeeds](COMPARISON-TWENTY-SECOND-FOLLOW-UP.md)
 - [Verifying finite recursive executions](COMPARISON-TWENTY-THIRD-FOLLOW-UP.md)
+- [Direct SEMAPRAX packet and AILANG file trial](../benchmarks/cross-language-v1/ailang/model-bank/suite/paired/transport/compact/direct/README.md)
 - [Three-backend interactions, complete Wasm files, missing arguments and scalar encoding](COMPARISON-ELEVENTH-FOLLOW-UP.md)
 - [Higher-order contract failures, selector proofs, callee completion and byte fields](COMPARISON-TENTH-FOLLOW-UP.md)
 - [Resident grids, guarded division and policy comparisons](COMPARISON-THIRD-FOLLOW-UP.md)

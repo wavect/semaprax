@@ -1,5 +1,9 @@
 # Cross-project follow-up XX
 
+The later [direct model trial](../benchmarks/cross-language-v1/ailang/model-bank/suite/paired/transport/compact/direct/README.md)
+addresses the generation question left open by the offline packet
+comparison below. It includes a fresh AILANG file control.
+
 Two previous comparisons left concrete questions. Could the proof
 construct the Wasm instructions from source without relying on a
 candidate layout? Could the four-file exercise preserve complete

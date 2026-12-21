@@ -1,3 +1,9 @@
+## Paired file generation (2026-12-21)
+
+- Added [direct packet and file measurements](benchmarks/cross-language-v1/ailang/model-bank/suite/paired/transport/compact/direct/README.md)
+  across two models and four validation tasks, including a contemporaneous
+  AILANG file control and offline replay (#2829, #2850).
+
 ## Recursive file verification (2026-12-21)
 
 - Added [finite recursive execution proofs](proofs/kernel-stack/total/Recursive.lean)

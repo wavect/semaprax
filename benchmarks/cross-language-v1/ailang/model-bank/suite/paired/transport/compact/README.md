@@ -1,5 +1,9 @@
 # Self-contained scalar file packets
 
+The [direct model trial](direct/README.md) separately measures fresh
+packet generation, including provider usage, alongside both full-file
+formats. The results below measure offline transfer of saved answers.
+
 The two [saved SEMAPRAX answers](../file-spx.json) expand byte for byte
 from 1,391 bytes of packets. Each answer contains four projects.
 All eight passed three public, five held-out and 32 extra inputs apiece.

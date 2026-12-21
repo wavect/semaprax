@@ -1,0 +1,8 @@
+Return only a JSON object with keys residue, interval, quotient, compose. No tools, fences, comments or declarations beyond those requested.
+Each value is an entire canonical AILANG file. Replace each EXPR with one expression, preserve whitespace including final newline. Use one space around operators. No redundant parentheses.
+{"residue":"module probe\n\nexport pure func validate(x: int, m: int, fallback: int) -> int =\n  EXPR\n","interval":"module probe\n\nexport pure func validate(x: int, low: int, high: int) -> int =\n  EXPR\n","quotient":"module probe\n\nexport pure func validate(x: int, y: int, fallback: int) -> int =\n  EXPR\n","compose":"module probe\n\npure func positive(x: int) -> int = if x > 0 then x else 0\n\nexport pure func validate(x: int, y: int, z: int) -> int =\n  EXPR\n"}
+All int (signed 64 bit). Use only parameters, decimal integers, + - * / % comparisons && || parentheses, nested if x < 5 then 9 else 10, and the supplied positive(n)=max(n,0) in compose. / truncates toward zero, % has dividend sign. Avoid overflow.
+residue(x,m,fallback): fallback if m<=0, else nonnegative x modulo m. Full range.
+interval(x,low,high): -2 if low>high, else -1 below, 1 above, 0 inside inclusive. Full range.
+quotient(x,y,fallback): fallback if y=0, else floor of x/y. Inputs within ±1000000.
+compose(x,y,z): clip x and y separately, clip their difference, add clipped z. Use positive to clip. Inputs within ±1000000.

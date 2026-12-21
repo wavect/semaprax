@@ -16,6 +16,7 @@ from types import MappingProxyType
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import edit_packet
+import multi_edit
 import graph_batch as batch_graphs
 import preview_edit as preview
 import preview_worker
@@ -210,7 +211,12 @@ class Session:
     def _session_tools():
         return tuple(
             regression.file_digest(Path(p).resolve())
-            for p in (__file__, edit_packet.__file__, batch_graphs.__file__)
+            for p in (
+                __file__,
+                edit_packet.__file__,
+                multi_edit.__file__,
+                batch_graphs.__file__,
+            )
         )
 
     def _check(self, *, compiler=True):
@@ -354,7 +360,7 @@ class Session:
             )
             packet_size += len(packet)
             require(packet_size <= BATCH_INPUT_LIMIT, "batch packet budget")
-            candidate = edit_packet.restore(self.source, packet)
+            candidate = multi_edit.restore(self.source, packet)
             source_size += len(candidate)
             require(source_size <= BATCH_INPUT_LIMIT, "batch source budget")
             candidates.append(candidate)
@@ -457,7 +463,7 @@ class Session:
             "invalid receipt",
         )
         self._check(compiler=not (self._cache is not None and prior is None))
-        candidate = edit_packet.restore(self.source, packet)
+        candidate = multi_edit.restore(self.source, packet)
         saved = tempfile.tempdir
         try:
             tempfile.tempdir = str(self.scratch)

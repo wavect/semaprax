@@ -425,7 +425,11 @@ python3 -I -S -B scripts/editor_lsp/call_context.py --compiler "$SPX" \
 - A change group has 1–128 entries and an 8 MiB cumulative work bound.
   The server ignores stale versions. It rejects a malformed newer group
   without committing a partial source. A conflicting save also blocks the
-  document. After a warning, send a complete replacement with a newer version
+  document. When a standalone buffer becomes blocked, push clients receive
+  a `window/logMessage` warning followed by one empty `publishDiagnostics`
+  for that URI. The clear omits `version` because the new text is unverified.
+  Further rejected edits warn without repeating the clear. Pull clients
+  receive the warning alone. Send a complete replacement with a newer version
   or close and reopen. Relative changes and editor operations remain blocked
   during recovery.
 - Frames require one byte-counted `Content-Length` and CRLF headers.

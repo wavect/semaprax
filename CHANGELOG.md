@@ -1,3 +1,9 @@
+## Sparse edits and review correctness (2026-12-21)
+
+- Added [anchored edit packets](docs/COMPARISON-FIFTEENTH-FOLLOW-UP.md) and enabled multi-edit replay in persistent and batched proof sessions.
+- Cleared stale push diagnostics after a buffer loses synchronization. Recursive repair checks now distinguish nested invocations with different arguments.
+- Derived the Wasm selector guard checks from translation admission and proved both trap removals yield no modeled trace.
+
 ## Checking repairs, agent submissions and Wasm failures (2026-12-21)
 
 - [Revisited four comparison gaps](docs/COMPARISON-FOURTEENTH-FOLLOW-UP.md). Contract comparisons challenge verified repairs and the editor accepts quoted UTF-8 charsets.

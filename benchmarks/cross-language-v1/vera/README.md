@@ -7,6 +7,28 @@ and sampled interpreter trials. These tools answer different questions.
 This is outside the official runnable comparison set and has no aggregate
 language score.
 
+## Sparse edits across line shifts
+
+The [anchored packet trial](anchored_trial.py) reuses the eight-function
+SEMAPRAX module from the incremental study. It compares old and new packets
+against the same baseline. The [results](../../../docs/COMPARISON-FIFTEENTH-FOLLOW-UP.md)
+include both tokenizer counts and proof decisions. No Vera installation
+or model access is needed for this follow-up.
+
+With the trusted absolute compiler path, Python environment with Z3 and
+the pinned local tokenizer cache, and a private absolute scratch directory,
+run from the repository root.
+
+```sh
+D=benchmarks/cross-language-v1/vera
+"$PYTHON" -I -B "$D/anchored_trial.py" --compiler "$SPX" \
+  --scratch "$SCRATCH" --verify "$D/anchored.json"
+```
+
+Omit `--verify` to generate a receipt for a different compiler build.
+The [recorded result](anchored.json) binds the tool identities and source
+and packet hashes. Verification reruns the checks before comparing bytes.
+
 ## Inputs and trust
 
 The two languages use a one-argument identity function. The three edits

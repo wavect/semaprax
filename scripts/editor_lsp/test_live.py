@@ -78,6 +78,15 @@ class Client:
                     raise AssertionError("server closed stdout")
                 self.buffer.extend(data)
 
+    def expect_clear(self, uri):
+        packet = self.receive()
+        if packet != dict(
+            jsonrpc="2.0",
+            method="textDocument/publishDiagnostics",
+            params=dict(uri=uri, diagnostics=[]),
+        ):
+            raise AssertionError(f"expected unversioned clear for {uri}, got {packet}")
+
     def close(self):
         if self.proc.poll() is None:
             self.proc.kill()
@@ -231,6 +240,7 @@ class LiveTests(unittest.TestCase):
             },
         )
         self.assertEqual(client.receive()["method"], "window/logMessage")
+        client.expect_clear(uri1)
         client.send("textDocument/codeAction", params, 4)
         self.assertEqual(client.receive()["result"], [])
         client.send(

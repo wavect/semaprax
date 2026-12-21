@@ -283,6 +283,8 @@ literal source bytes to that graph for the closed selector grammar. Node
 observes copies with temporary exports of the entry and depth global.
 The [host replay](../proofs/wasm-select/HOST.md) decodes both guard
 blocks and checks the continuation after a host throws or returns.
+Translation admission implies both guard decodes. The terminal theorem
+needs only the combined source and module admission check.
 Its model excludes re-entry and writes to the depth global by the host.
 The [joint replay](../proofs/darwin-select/JOINT.md) uses the source
 projection and native word decoder together. The theorem shares one graph
@@ -676,6 +678,11 @@ walk expression occurrences and only provide a lower bound for normal returns.
 projections without executing the program. Only the [paired mutation workflow](../scripts/graph_review/paired/README.md)
 among these four runs selected programs through the interpreter. It appends
 a proposed regression to private snapshots and has no publishing authority.
+
+[Multi-edit reconstruction](../scripts/graph_review/MULTI_EDIT.md) is shared
+by cold preview and persistent proof sessions. Sessions pin both packet
+decoders. Alignment changes only the wire encoding. Every candidate is
+reconstructed against the original baseline before graph compilation.
 
 The [Kōdo comparison](../benchmarks/cross-language-v1/kodo/README.md) reads
 pinned upstream blobs as data for interpreter and source measurements.

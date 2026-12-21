@@ -16,7 +16,12 @@ noncanonical encoding end the stream with exit 2. The fields in order are
 ["spx.preview-session.v1", version, packet, compact, max_bytes, prior]
 ```
 
-`packet` is the JSON array produced by `edit_packet.py pack`; its baseline
+The `packet` field accepts the JSON array produced by `edit_packet.py pack`,
+including [multi-edit and anchored packets](MULTI_EDIT.md). The same
+decoder checks ordinary, incremental and graph-batched previews. A batch
+can mix all three wire schemas. Every candidate starts from the original
+source. Malformed batches consume request budget but commit no version,
+proof cache update or partial response. The packet's baseline
 must match the initial file. Versions are strictly increasing integers from 0 through 2⁵³ − 1.
 `compact` is a boolean, `max_bytes` bounds the encoded report, and `prior`
 is null or the full report object. A non-null prior forces a fresh check of

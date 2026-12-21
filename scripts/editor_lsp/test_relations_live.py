@@ -182,6 +182,7 @@ class RelationsLiveTests(unittest.TestCase):
             },
         )
         self.assertEqual(client.receive()["method"], "window/logMessage")
+        client.expect_clear(uri)
         self.assertEqual(request("callHierarchy/incomingCalls", {"item": new_item}), [])
         self.assertEqual(request("callHierarchy/outgoingCalls", {"item": new_item}), [])
         self.assertEqual(request("textDocument/documentHighlight", new_at), [])

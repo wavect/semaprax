@@ -138,6 +138,15 @@ def warning():
     )
 
 
+def clear_diagnostics(uri):
+    # No checked version exists for a closed or unsynchronized buffer.
+    return dict(
+        jsonrpc="2.0",
+        method="textDocument/publishDiagnostics",
+        params=dict(uri=uri, diagnostics=[]),
+    )
+
+
 class Server:
     def __init__(
         self,
@@ -334,6 +343,23 @@ class Server:
             serverInfo=dict(name="semaprax-standalone"),
         )
 
+    def rejection(self):
+        packets = [warning()]
+        if self.project:
+            return [*packets, *self.project.refresh(self)]
+        if self.group:
+            packets.extend(self.group.refresh(self.docs, self.worker))
+        # A standalone publication survives only until the first rejection
+        # that blocks its buffer. Further relative edits still warn.
+        for uri, doc in self.docs.items():
+            if self.group and uri in self.group.members:
+                continue
+            if doc.blocked and doc.publication is not None:
+                doc.publication = None
+                if not self.pull:
+                    packets.append(clear_diagnostics(uri))
+        return packets
+
     def sync(self, method, params):
         identifier = obj(obj(params).get("textDocument"))
         uri = uri_of(identifier)
@@ -344,11 +370,7 @@ class Server:
         if method == "textDocument/didClose":
             require(doc is not None)
             del self.docs[uri]
-            clear = dict(
-                jsonrpc="2.0",
-                method="textDocument/publishDiagnostics",
-                params=dict(uri=uri, diagnostics=[]),
-            )
+            clear = clear_diagnostics(uri)
             if self.project:
                 return [clear, *self.project.refresh(self)]
             return (
@@ -360,13 +382,7 @@ class Server:
             require(doc is not None and not doc.blocked)
             if "text" in params and params["text"] != doc.source.decode():
                 doc.block()
-                if self.project:
-                    return [warning(), *self.project.refresh(self)]
-                return (
-                    [warning(), *self.group.refresh(self.docs, self.worker)]
-                    if member
-                    else warning()
-                )
+                return self.rejection()
             return self.project.refresh(self) if self.project else None
         if method == "textDocument/didOpen":
             require(doc is None and len(self.docs) < 16)
@@ -1056,12 +1072,8 @@ def serve(
                 response = (
                     failure(message["id"], -32602, "Invalid params")
                     if "id" in message
-                    else warning()
+                    else server.rejection()
                 )
-                if "id" not in message and server.group:
-                    response = [response, *server.group.refresh(server.docs, worker)]
-                if "id" not in message and server.project:
-                    response = [response, *server.project.refresh(server)]
             if server.pull and "id" not in message:
                 response = server.pull.notifications(server, snapshot, response)
             if response is not None:

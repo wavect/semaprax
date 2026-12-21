@@ -118,6 +118,30 @@ class Challenges(unittest.TestCase):
             c.repair({}, "f", ["1"], nested, outcome("2"))[0], "unverified_repair"
         )
 
+    def test_recursive_failure_checks_admission_for_the_outer_arguments(self):
+        outer = [dict(name="x", type="i64", value="1")]
+        inner = [dict(name="x", type="i64", value="0")]
+        site = dict(function="f", arguments=inner)
+        before = dict(kind="ensures", evidence=dict(arguments=outer, site=site))
+        with (
+            patch.object(c.result_predicates, "admit") as admit,
+            patch.object(c.result_predicates, "assess") as assess,
+        ):
+            admit.return_value = dict(status="inconclusive", reason="nested_failure")
+            assess.return_value = dict(status="accepted")
+            status, check = c.repair({}, "f", ["1"], before, outcome("2"))
+            self.assertEqual(
+                (status, check["phase"]), ("unverified_repair", "requires")
+            )
+            admit.assert_called_once_with({}, "f", ["1"])
+            assess.assert_not_called()
+
+            # Recursion in the body can fail after the outer guards passed.
+            admit.return_value = dict(status="accepted")
+            status, check = c.repair({}, "f", ["1"], before, outcome("2"))
+            self.assertEqual((status, check["phase"]), ("repaired", "ensures"))
+            assess.assert_called_once_with({}, "f", ["1"], "2")
+
     def test_known_actual_cannot_be_rejected(self):
         data = rows()
         data[0].update(change="changed_result", after=outcome("5"))

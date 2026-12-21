@@ -231,6 +231,7 @@ class FeatureTests(unittest.TestCase):
             },
         )
         self.assertEqual(self.client.receive()["method"], "window/logMessage")
+        self.client.expect_clear(self.uri)
         self.unavailable(self.uri)
         self.client.send(
             "textDocument/didChange",

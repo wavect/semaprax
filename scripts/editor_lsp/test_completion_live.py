@@ -160,6 +160,7 @@ class CompletionLive(unittest.TestCase):
             },
         )
         self.assertEqual(client.receive()["method"], "window/logMessage")
+        client.expect_clear(uri)
         plain = dict(other, textDocument={"uri": uri})
         self.assertEqual(request(complete, **plain), [])
         self.assertIsNone(request(signature, **plain))

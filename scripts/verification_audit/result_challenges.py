@@ -21,8 +21,10 @@ def repair(original, function, args, before, after):
     if (
         before["kind"] == "runtime"
         or before["evidence"]["site"]["function"] != function
+        or before["evidence"]["site"]["arguments"] != before["evidence"]["arguments"]
     ):
-        # A trap or a nested failure can occur in an entry precondition.
+        # A guard can call this same function with different arguments and
+        # fail its postcondition before the outer invocation is admitted.
         admission = result_predicates.admit(original, function, args)
         if admission["status"] != "accepted":
             return "unverified_repair", dict(phase="requires", **admission)

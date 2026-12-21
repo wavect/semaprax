@@ -32,8 +32,10 @@ a reply.
   A lint-only client can send `semaprax/lintLines` immediately after a
   burst to get [short locations](LINT_PAGES.md) for the final version.
 - A save flushes its document. Inconsistent save text or malformed
-  changes invalidate synchronization. Send a newer full replacement
-  before using ranges again.
+  changes invalidate synchronization and cancel queued work for that buffer.
+  In push mode the warning is followed by one unversioned diagnostic clear
+  for the affected URI. Send a newer full replacement before using ranges
+  again.
 - Close discards pending changes and clears diagnostics. Shutdown drops
   queued work. No callback can publish after close.
 - Compare adjacent **checked** revisions. Intermediate versions can have

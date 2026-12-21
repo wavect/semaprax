@@ -105,11 +105,14 @@ or publish an artifact.
 
 ## Check the old promise and compare alternate answers
 
-When a failure turns into a return, the driver always substitutes the
-candidate answer into the **original** postconditions. The `original_check`
-field records the first rejecting clause or an inconclusive result. For a
-runtime or nested failure it checks the original entry guards first because
-the original body might never have started.
+When a failure turns into a return, the driver checks the candidate answer
+against the **original** postconditions once it establishes input admission.
+For a runtime or nested failure it checks the original entry guards first
+because the original body might never have started. A recursive call with
+different arguments counts as nested even when the failing function ID
+matches the selected ID. If the evaluator cannot confirm that the original
+guards passed, the row is `unverified_repair` and receives no alternate-result
+challenges. The `original_check` field identifies the phase and outcome.
 
 To probe for weakening even when the answers stayed the same, add
 `--challenge-results N` to both generation and replay. The budget of

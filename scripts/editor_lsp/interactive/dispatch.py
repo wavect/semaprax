@@ -2,7 +2,7 @@
 
 from interactive.bursts import Reader, Scheduler, TIMEOUT
 from positions import changes
-from session import obj, uri_of, version_of, warning
+from session import obj, uri_of, version_of
 from wire import frame, require
 
 
@@ -17,6 +17,10 @@ class Timed:
         self.writer.write(frame(message))
         self.writer.flush()
 
+    def reject(self):
+        for packet in self.server.rejection():
+            self.send(packet)
+
     def commit(self, uri, candidate):
         version, source = candidate
         try:
@@ -30,7 +34,7 @@ class Timed:
         except ValueError:
             if self.server.worker.closed:
                 raise
-            self.send(warning())
+            self.reject()
             return
         if not self.server.pull and result is not None:
             self.send(result)
@@ -88,7 +92,7 @@ class Timed:
             if "text" in params and params["text"] != source.decode():
                 doc.block()
                 doc.version = version
-                self.send(warning())
+                self.reject()
                 return True
             self.commit(uri, pending)
         return False
@@ -108,4 +112,4 @@ class Timed:
             except ValueError:
                 if self.server.worker.closed or "id" in message:
                     raise
-                self.send(warning())
+                self.reject()

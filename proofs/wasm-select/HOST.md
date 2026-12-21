@@ -4,15 +4,21 @@
 through the host call and its continuation. The host can throw or return.
 The model assumes it cannot re-enter Wasm or write the depth global.
 
-For a [canonical source and complete module](Source.lean), Lean re-reads
-the code section and checks the caller and helper guard slices with the
-original instruction decoder. The `guard_bytes` theorem proves that decoding
-a guard requires exactly `04 40 41 12 10 06 00 0b` before the remaining
-instructions. A returning import therefore resumes at `unreachable`. A
-throwing import leaves the frame immediately.
+For a [canonical source and complete module](Source.lean), the only premise
+of `SelectorHost.bound` is successful source and module admission.
+`SelectorHost.decoded_of_translation` proves that [translation
+validation](Translation.lean) alone implies both guard checks. Lean follows
+the section and body reads from module extraction. For the caller it
+reconstructs the exact bytes from the decoded entry instructions. For the
+helper it uses the prologue pinned by the reference lowering.
+
+The `guard_bytes` theorem proves that decoding a guard requires exactly
+`04 40 41 12 10 06 00 0b` before the remaining instructions. A returning
+import therefore resumes at `unreachable`. A throwing import leaves the
+frame immediately.
 
 For every initial unsigned i32 depth and either host response,
-`SelectorHost.bound` proves the following trace under those two checks.
+`SelectorHost.bound` proves the following trace.
 
 | Initial depth | Events | Terminal state |
 | --- | --- | --- |
@@ -30,7 +36,10 @@ the private main and depth only in test copies.
 
 The [replay](host_replay.py) changes the caller's or helper's
 `unreachable` to `nop` in separate copies. Both edits leave valid Wasm
-that the proof profile must refuse. With a returning host and initial depth
+that the proof profile must refuse. Lean checks that neither edit produces
+a modeled trace at any initial depth or host response. The caller edit
+fails module extraction. The helper edit passes extraction but fails
+instruction decoding. With a returning host and initial depth
 256, the edited caller reaches the helper and issues a second callback at
 258. At 4,294,967,294, the helper's increment wraps to zero and the same
 edited caller returns a value after reporting failure. Editing only the

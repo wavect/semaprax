@@ -41,7 +41,9 @@ def inventory_check(text, count):
         "SelectorRoundTrip.parse_encode",
         "SelectorRoundTrip.returns",
         "SelectorHost.guard_bytes",
+        "SelectorHost.decoded_of_translation",
         "SelectorHost.refused",
+        "SelectorHost.undecodable",
         "SelectorHost.bound",
     ] + [f"HostCase{i}.terminal" for i in range(count)]
     for name in names:
@@ -121,7 +123,7 @@ def graph : GraphExpr.Expr := {expression}
 theorem terminal (mode : SelectorHost.Response) (depth : BitVec 32) :
     SelectorHost.run file mode depth =
       some (SelectorHost.expected (GraphExpr.evaluate graph {a} {b}) mode depth) :=
-  SelectorHost.bound source file graph {a} {b} (by decide) (by decide) mode depth
+  SelectorHost.bound source file graph {a} {b} (by decide) mode depth
 #print axioms terminal
 example : GraphExpr.evaluate graph {a} {b} = {value} := by decide
 example : SelectorSource.accepts (source ++ [10]) file graph {a} {b} = false := by decide
@@ -134,6 +136,10 @@ example : SelectorHost.decoded helperNop = false ∧
 example (mode : SelectorHost.Response) (depth : BitVec 32) :
     SelectorHost.run callerNop mode depth = none :=
   SelectorHost.refused callerNop mode depth (by decide)
+example : (SelectorModule.extract helperNop).isSome = true := by decide
+example (mode : SelectorHost.Response) (depth : BitVec 32) :
+    SelectorHost.run helperNop mode depth = none :=
+  SelectorHost.undecodable helperNop mode depth (by decide)
 end HostCase{i}
 """
 

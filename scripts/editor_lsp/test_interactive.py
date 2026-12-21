@@ -163,6 +163,7 @@ class Interactive(unittest.TestCase):
         invalid = dict(line=99, character=0)
         self.change(3, [dict(range=dict(start=invalid, end=invalid), text="x")])
         self.assertEqual(self.client.receive()["method"], "window/logMessage")
+        self.client.expect_clear(URI)
         self.delta(3, 1, -32801)
         self.change(4, SOURCE)
         self.change(5, SOURCE.replace("_hint", "hint"))

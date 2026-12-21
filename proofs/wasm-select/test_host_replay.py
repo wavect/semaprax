@@ -63,7 +63,9 @@ class HostTests(unittest.TestCase):
             "SelectorRoundTrip.parse_encode",
             "SelectorRoundTrip.returns",
             "SelectorHost.guard_bytes",
+            "SelectorHost.decoded_of_translation",
             "SelectorHost.refused",
+            "SelectorHost.undecodable",
             "SelectorHost.bound",
             "HostCase0.terminal",
             "HostCase1.terminal",
@@ -78,6 +80,8 @@ class HostTests(unittest.TestCase):
             text.replace("Quot.sound", "sorryAx", 1),
             text.replace("HostCase1", "HostCase0"),
             text.replace(lines[4], ""),
+            text.replace(lines[5], ""),
+            text.replace(lines[7], ""),
             text.replace(lines[-1], ""),
             text + lines[-1],
         ):

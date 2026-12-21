@@ -108,6 +108,11 @@ def main():
     encoder.add_argument("--before", type=Path, required=True)
     encoder.add_argument("--after", type=Path, required=True)
     encoder.add_argument("--multi", action="store_true")
+    encoder.add_argument(
+        "--anchored",
+        action="store_true",
+        help="include multi-edit and unique-line alignment candidates",
+    )
     check = modes.add_parser("preview", allow_abbrev=False)
     for name in ("before", "packet", "compiler", "scratch", "verify"):
         check.add_argument("--" + name, type=Path, required=name != "verify")
@@ -127,10 +132,10 @@ def main():
             left, right = [
                 review.read(p, review.MAX_SOURCE) for p in (args.before, args.after)
             ]
-            if args.multi:
+            if args.multi or args.anchored:
                 import multi_edit
 
-                data = multi_edit.pack(left, right)
+                data = multi_edit.pack(left, right, anchored=args.anchored)
             else:
                 data = pack(left, right)
             require(

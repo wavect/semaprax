@@ -284,6 +284,42 @@ class Live(unittest.TestCase):
             ),
         )
 
+    def test_recursive_guard_failure_does_not_establish_entry_admission(self):
+        old = b"""module bounds;
+@id("wide.edge")
+fn edge(x: bool) -> bool
+    requires !x || edge(false)
+    ensures result
+{
+    false
+}
+@id("app.main")
+fn main() -> i64 { 0 }
+"""
+        self.old.write_bytes(old)
+        self.new.write_bytes(
+            old.replace(b"    requires !x || edge(false)\n", b"").replace(
+                b"    false", b"    true"
+            )
+        )
+        args = ("--strict", "--challenge-results=2")
+        full = self.invoke(1, *args)
+        report = json.loads(full)
+        self.assertEqual(report["decision"], "unverified_repair")
+        rows = {r["arguments"][0]: r for r in report["rows"]}
+        self.assertEqual(rows["false"]["change"], "repaired")
+        nested = rows["true"]
+        site = nested["before"]["evidence"]["site"]
+        self.assertEqual(site["function"], "wide.edge")
+        self.assertEqual(site["arguments"][0]["value"], "false")
+        self.assertEqual(nested["change"], "unverified_repair")
+        self.assertEqual(nested["original_check"]["phase"], "requires")
+        self.assertEqual(nested["original_check"]["status"], "inconclusive")
+        self.assertEqual(report["challenges"]["shared_calls"], 1)
+        path = self.work / "recursive-receipt"
+        path.write_bytes(full)
+        self.assertEqual(self.invoke(1, *args, "--verify", path), full)
+
     def test_repair_with_weakened_contract_and_replay(self):
         old = b"""module bounds;
 @id("wide.edge")

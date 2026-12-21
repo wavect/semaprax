@@ -1,0 +1,54 @@
+module range_index;
+
+@id("index.new")
+fn segment() -> Map<i64, i64>
+{
+    map_new<i64, i64>(50000usize)
+}
+
+@id("index.segment-key")
+fn segment_key(high: bool, key: i64) -> i64
+    requires key >= 0 && key < 100000
+    requires high == key >= 50000
+{
+    key
+}
+
+@id("index.get")
+fn lookup(lo: borrow Map<i64, i64>, hi: borrow Map<i64, i64>, k: i64, fallback: i64) -> i64
+{
+    if k < 50000 { map_get_or<i64, i64>(lo, k, fallback) } else { map_get_or<i64, i64>(hi, k, fallback) }
+}
+
+@id("index.key")
+fn key_at(lo: borrow Map<i64, i64>, hi: borrow Map<i64, i64>, rank: usize) -> i64
+{
+    let n = map_len<i64, i64>(lo);
+    if rank < n { map_key_at<i64, i64>(lo, rank) } else { map_key_at<i64, i64>(hi, rank - n) }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut lo = segment();
+    let mut hi = segment();
+    let mut i = 100000;
+    while i > 0 {
+        i = i - 1;
+        if i >= 50000 { hi = map_set<i64, i64>(hi, segment_key(true, i), 2 * i); 0 } else { lo = map_set<i64, i64>(lo, segment_key(false, i), 2 * i); 0 };
+        0
+    }
+    hi = map_set<i64, i64>(hi, segment_key(true, 50000), -5);
+    let n = map_len<i64, i64>(lo) + map_len<i64, i64>(hi);
+    let mut rank = 0usize;
+    let mut total = 0;
+    let mut sorted = true;
+    while rank < n {
+        let k = key_at(lo, hi, rank);
+        sorted = sorted && k == i64_from_usize(rank);
+        total = total + lookup(lo, hi, k, -1);
+        rank = rank + 1usize;
+        0
+    }
+    if sorted && n == 100000usize && lookup(lo, hi, 50000, 0) == -5 && lookup(lo, hi, 100000, -7) == -7 { total } else { -1 }
+}

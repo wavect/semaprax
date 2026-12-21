@@ -1,5 +1,7 @@
 # Replay AiLangCore and SEMAPRAX
 
+See [Bulk indexes](SCALE.md) for the 100,000-key query, actual movement and process timings.
+
 See [Released maps](MAPS.md) and [paired map measurements](MAP-PAIR.md)
 for builder behavior, application source costs and ordered insertion work.
 

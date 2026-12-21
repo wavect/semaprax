@@ -462,3 +462,49 @@ fn map_set_v2_unsupported_shapes_and_wrong_operands_have_stable_diagnostics() {
         );
     }
 }
+
+#[test]
+fn native_map_growth_wrap_and_relocation_bound() {
+    if Command::new("clang").arg("--version").output().is_err() {
+        return;
+    }
+    let program = parse(SOURCE, Path::new("map-ring.spx")).unwrap();
+    let generated = codegen::emit_c(&program).unwrap();
+    // Count actual bytes moving within the storage helpers. Input copies and
+    // cloned read results still pass through the usual allocation ledger.
+    let ring = include_str!("../../src/codegen/native_emit/map_ring.c");
+    assert_eq!(generated.matches(ring).count(), 1);
+    let observed = ring
+        .replace("memcpy(", "fixture_copy(")
+        .replace("memmove(", "fixture_shift(");
+    let probe = format!(
+        r#"{}
+{}
+{}
+static size_t relocated;
+static void *fixture_copy(void *dst, const void *src, size_t bytes) {{
+    relocated += bytes;
+    return memcpy(dst, src, bytes);
+}}
+static void *fixture_shift(void *dst, const void *src, size_t bytes) {{
+    relocated += bytes;
+    return memmove(dst, src, bytes);
+}}
+{}
+#undef malloc
+#undef calloc
+#undef free
+{}
+"#,
+        include_str!("../support/native_fixture_stdio.c"),
+        include_str!("../native_owned_utf8_settlement_v1/allocations.c"),
+        CALLOC_EVIDENCE_C,
+        generated.replace(ring, &observed),
+        include_str!("map_collections_v2/relocation.c")
+    );
+    let mut fixture = Fixture::new(SOURCE);
+    for optimization in ["-O0", "-O2"] {
+        assert_eq!(fixture.native(&probe, optimization), "");
+    }
+    fixture.cleanup();
+}

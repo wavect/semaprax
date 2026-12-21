@@ -1,4 +1,4 @@
-//! Private trusted host for the standalone profile; no earlier runtime is reused or changed.
+//! Private standalone host. The optional toolkit shares only sorted storage with the browser.
 
 use crate::diagnostic::quote_json;
 
@@ -37,6 +37,23 @@ pub(super) fn render(
             "else if(status===11)result=Object.freeze({kind:\"capacity\",cause});\n      else if(status===21)result=Object.freeze({kind:\"failure\",domain:\"semaprax.convert.v1\",code:1});",
             1,
         )
+}
+
+// Keep the browser template directly usable by independent host tests.
+// Share only the rank, comparison and movement logic. The toolkit keeps
+// its own token authentication, byte limits, output slots and settlement.
+fn toolkit_collections() -> String {
+    const START: &str = "  // BEGIN shared sorted collection storage\n";
+    const END: &str = "  // END shared sorted collection storage\n";
+    const SLOT: &str = "  // INSERT shared sorted collection storage\n";
+    let browser = crate::wasm::browser_runtime();
+    let toolkit = include_str!("runtime/collections.js");
+    assert_eq!(browser.matches(START).count(), 1);
+    assert_eq!(browser.matches(END).count(), 1);
+    assert_eq!(toolkit.matches(SLOT).count(), 1);
+    let (_, tail) = browser.split_once(START).expect("collection storage start");
+    let (storage, _) = tail.split_once(END).expect("collection storage end");
+    toolkit.replacen(SLOT, storage, 1)
 }
 
 /// Render the additive profile without changing any byte of the frozen host.
@@ -126,7 +143,7 @@ pub(super) fn render_toolkit(
         format!(
             "{}\n{}",
             include_str!("runtime/toolkit.js"),
-            include_str!("runtime/collections.js")
+            toolkit_collections()
         )
     } else {
         include_str!("runtime/toolkit.js").to_owned()

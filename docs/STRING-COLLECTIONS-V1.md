@@ -3,12 +3,14 @@
 Audience: language users, agent authors, and compiler contributors.
 
 The additive [v2 profile](STRING-COLLECTIONS-V2.md) lifts the transport restriction
-and adds typed maps, sets and removal; its combined verification is pending.
+and adds typed maps, sets and removal.
 The historical v1 restrictions below describe its original admission.
 
-Status: Partial — implemented for the reference interpreter and generated C11
-(`run`, `run --native`, `build --target native`). Every Core Wasm lane refuses
-the family with one stable diagnostic (`SPX-W116`). It builds on
+Status: Partial. Focused local checks cover the interpreter, native C11
+and Wasm. The selected Web profile must provide the String runtime.
+A legacy scalar Web package without those imports reports `SPX-W116`.
+The [scale study](AILANGCORE-SCALE-REVIEW.md) exercises the aggregate Web path.
+This profile builds on
 [Owned String Loops v1](OWNED-STRING-LOOPS-V1.md) and
 [Text Toolkit v1](TEXT-TOOLKIT-V1.md).
 
@@ -142,9 +144,9 @@ let after = shown == 0 || c < previous_count || c == previous_count && i > previ
 
 | Backend | Behavior |
 | --- | --- |
-| Reference interpreter | Executes all nine; a map is a sorted entry vector. |
+| Reference interpreter | Executes all nine; entries form a sorted double-ended queue. |
 | Native C11 | Executes all nine in length-delimited String profiles; a map is one `spx_map_v1 *` carrier with sorted owned keys and binary search. |
-| Core Wasm (every lane) | `SPX-W116` before any operand is emitted, naming the first collection operation. |
+| Core Wasm | Emission includes collection imports. The aggregate Web host and the private text toolkit share sorted ring storage. |
 
 ## Evidence
 
@@ -153,12 +155,11 @@ canonical formatter and the graph (asserting each `callee` identity, the
 `string_map` type, and the `core.map.drop` lifecycle), runs it on the
 interpreter and on C11 at `-O0` and `-O2` under an allocation-counting
 allocator that requires zero live allocations after every case — including
-full maps, out-of-range indexes, and overflow inside loops — pins the Wasm
-refusal and the placement diagnostics, and drives a command-line word count
+full maps, out-of-range indexes, and overflow inside loops — checks Wasm
+emission and the placement diagnostics, and drives a command-line word count
 through `semaprax run` and `semaprax run --native`.
 
-## Not in v1
+## Outside the original v1 API
 
 Other key and value types, sets (use a map and `map_len`), removal, sorting of
-vectors, maps as parameters, results, or fields, `<` on strings, and the Core
-Wasm lowering.
+vectors, maps as parameters, results, or fields, and `<` on strings.

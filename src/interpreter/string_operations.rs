@@ -313,7 +313,7 @@ impl Evaluator<'_> {
 #[derive(Debug, PartialEq)]
 pub(super) struct StringMapValue {
     capacity: usize,
-    entries: Vec<(String, i64)>,
+    entries: std::collections::VecDeque<(String, i64)>,
     next_probe: super::map_collections::Probe,
 }
 
@@ -343,7 +343,7 @@ impl Evaluator<'_> {
                 }
                 Ok(Value::Map(Arc::new(StringMapValue {
                     capacity: *capacity as usize,
-                    entries: Vec::new(),
+                    entries: std::collections::VecDeque::new(),
                     next_probe: super::map_collections::Probe::Middle,
                 })))
             }

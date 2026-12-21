@@ -93,10 +93,19 @@ Replacement and removal may leave the hint unchanged. It carries no key,
 owner or index. Lookup and removal always begin with normal binary search.
 
 This applies to both map profiles and typed sets. Sorted builds require
-one key comparison per insertion after the first. Inserting at the front
-still shifts later entries. The representation remains a sorted sequence.
-[Focused measurements](../benchmarks/cross-language-v1/ailangcore/MAP-PAIR.md)
-separate comparison counts from data movement.
+one key comparison per insertion after the first. The sorted
+sequence uses a double-ended queue in the interpreter and growing ring
+storage in native code and both JavaScript hosts. Inserting or removing at
+either end moves no surviving entries except during geometric growth.
+A middle edit moves the shorter side. JavaScript uses dense appends until
+the first edit that needs separate rank storage. That transition initializes
+the rank array once in linear time. Inserting at rank `r` into `n` entries
+shifts `min(r, n - r)` ranks in addition to any growth. JavaScript
+keeps entries in stable slots and shifts only 16-bit slot IDs. Ranks always refer
+to logical order, including when storage wraps across slot zero. Reads by
+rank still locate the slot in constant time. String copying and comparison
+also depend on byte length. [Measurements](../benchmarks/cross-language-v1/ailangcore/SCALE.md)
+separate comparisons, relocations and elapsed time.
 
 ## Failures and settlement
 
@@ -123,7 +132,7 @@ v11; earlier contract bytes stay frozen. Source and independent HIR admission
 authenticate the exact closed collection arguments. Compiler operation types,
 record layouts, cleanup/replay and backend carriers agree on ownership.
 
-The pending focused corpus lives in `tests/language/map_collections_v2.rs`;
+The focused corpus lives in `tests/language/map_collections_v2.rs`;
 Wasm provider and hostile-HIR cases are owned by the corresponding collection
 modules. Project v25 Stream Text helper transport must use the same exact
 collection and record admission. Completion requires those selected executable

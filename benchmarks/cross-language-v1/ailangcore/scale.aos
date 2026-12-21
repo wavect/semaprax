@@ -1,0 +1,32 @@
+Program {
+  Import(path="./map.aos")
+  Export(name=start)
+  Let(name=fill) {
+    Fn(params=b,i) {
+      Block {
+        If {
+          Eq { Var(name=i) Lit(value=0) }
+          Block { Return { Var(name=b) } }
+          Block {
+            Let(name=k) { ToString { Add { Lit(value=200000) Var(name=i) } } }
+            Let(name=next) { Call(target=collections.mapBuilderPutStringInt) { Var(name=b) Var(name=k) Var(name=i) } }
+            Return { Call(target=fill) { Var(name=next) Add { Var(name=i) Lit(value=-1) } } }
+          }
+        }
+      }
+    }
+  }
+  Let(name=start) {
+    Fn() {
+      Block {
+        Let(name=b) { Call(target=fill) { Call(target=collections.mapBuilder) {} Lit(value=100000) } }
+        Let(name=r) { Call(target=collections.mapBuilderPutStringInt) { Var(name=b) Lit(value="200001") Lit(value=17) } }
+        Let(name=m) { Call(target=collections.mapBuilderFinish) { Var(name=r) } }
+        Let(name=n) { Call(target=collections.mapCount) { Var(name=m) } }
+        Let(name=hit) { Call(target=collections.mapGetStringIntOr) { Var(name=m) Lit(value="200001") Lit(value=-1) } }
+        Let(name=miss) { Call(target=collections.mapGetStringIntOr) { Var(name=m) Lit(value="200000") Lit(value=-5) } }
+        If { Eq { Var(name=hit) Lit(value=17) } Block { If { Eq { Var(name=miss) Lit(value=-5) } Block { Return { Var(name=n) } } Block { Return { Lit(value=-1) } } } } Block { Return { Lit(value=-1) } } }
+      }
+    }
+  }
+}

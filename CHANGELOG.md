@@ -1,3 +1,9 @@
+## Double-ended map storage and 100,000-key indexes (2026-12-21)
+
+- Avoid shifting existing entries on front insertion or removal. Keep sorted ranks and collection limits unchanged across the interpreter, C and JavaScript hosts.
+- [Check 100,000 keys](docs/AILANGCORE-SCALE-REVIEW.md) in two ranges and compare AiLang and SEMAPRAX on the same descending string workload.
+- [Validate signed multiplication](proofs/darwin-multiply/README.md) in one linked Darwin arm64 function.
+
 ## Ordered map updates and bounded queues (2026-12-21)
 
 - Use the previous insertion position to speed up ordered Map and Set construction across the interpreter, native code and Wasm host. The [comparison](docs/AILANGCORE-COLLECTIONS-REVIEW.md) includes mixed input and the checked capacity limit.

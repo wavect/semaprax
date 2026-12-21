@@ -5,7 +5,7 @@ use crate::map_ops::MapOp;
 pub(super) struct MapValue {
     pub(super) ty: ResolvedType,
     capacity: usize,
-    entries: Vec<(Value, Value)>,
+    entries: std::collections::VecDeque<(Value, Value)>,
     next_probe: Probe,
 }
 fn compare(a: &Value, b: &Value) -> Result<std::cmp::Ordering, Flow> {
@@ -130,7 +130,7 @@ impl Evaluator<'_> {
             return Ok(Value::Collection(Arc::new(MapValue {
                 ty: result,
                 capacity: *capacity as usize,
-                entries: Vec::new(),
+                entries: std::collections::VecDeque::new(),
                 next_probe: Probe::Middle,
             })));
         }

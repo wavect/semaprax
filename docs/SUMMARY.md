@@ -79,6 +79,7 @@ Audience: all documentation readers.
 - [AiLangCore on Unicode, execution traces and signed arithmetic](AILANGCORE-TEXT-REVIEW.md)
 - [AiLangCore on signed ratios, decimal input and shorter source](AILANGCORE-NUMERIC-REVIEW.md)
 - [AiLangCore on maps, ordered updates and bounded queues](AILANGCORE-COLLECTIONS-REVIEW.md)
+- [AiLangCore at 100,000 keys and linked multiplication](AILANGCORE-SCALE-REVIEW.md)
 - [Intent on test selection, failure sites and observed coverage](INTENT-TESTS-REVIEW.md)
 - [Intent on weak contracts, integer precision and package review](INTENT-TARGETS-REVIEW.md)
 - [Intent on contract coverage, repair and evidence](INTENT-REVIEW.md)

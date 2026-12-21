@@ -25,15 +25,11 @@ pub(super) fn owns_text(ty: &ResolvedType) -> bool {
 pub(super) fn emit_runtime(
     output: &mut impl super::COutput,
     program: &crate::hir::ResolvedProgram,
-    strings: super::output_profile::StringRuntimeSelection,
+    typed: bool,
 ) {
-    if strings.length_delimited && program_uses_collections(program, strings.include_instances) {
-        output.push_str(RUNTIME_C);
-        if crate::string_ops::program_uses_operation(program, StringOp::MapRemove)
-            || crate::map_ops::resolved_program_uses(program)
-        {
-            output.push_str(REMOVE_RUNTIME_C);
-        }
+    output.push_str(RUNTIME_C);
+    if typed || crate::string_ops::program_uses_operation(program, StringOp::MapRemove) {
+        output.push_str(REMOVE_RUNTIME_C);
     }
 }
 
@@ -207,10 +203,12 @@ typedef struct spx_map_entry_v1 { char *key; int64_t value; } spx_map_entry_v1;
 typedef struct spx_map_v1 {
     uint64_t len;
     uint64_t capacity;
-    uint64_t allocated;
-    spx_map_entry_v1 *entries;
+    spx_map_ring ring;
     int edge;
 } spx_map_v1;
+static spx_map_entry_v1 *spx_map_rank_v1(const spx_map_v1 *map, uint64_t rank) {
+    return (spx_map_entry_v1 *)map->ring.data + spx_ring_slot(&map->ring, rank);
+}
 static __attribute__((unused)) spx_status_token spx_map_failure_v1(
     struct spx_context *spx_ctx, uint32_t code
 ) {
@@ -238,7 +236,7 @@ static __attribute__((unused)) bool spx_map_search_v1(
     while (low < high) {
         uint64_t middle = edge < 0 ? low : edge > 0 ? high - 1 : low + (high - low) / 2;
         edge = 0;
-        int order = spx_string_order_v1(map->entries[middle].key, key);
+        int order = spx_string_order_v1(spx_map_rank_v1(map, middle)->key, key);
         if (order == 0) {
             if (index_out != NULL) *index_out = middle;
             return true;
@@ -261,8 +259,7 @@ static __attribute__((unused)) spx_status_token spx_map_new_v1(
     if (map == NULL) spx_runtime_invariant_failure("map allocation failed");
     map->len = UINT64_C(0);
     map->capacity = capacity;
-    map->allocated = UINT64_C(0);
-    map->entries = NULL;
+    map->ring = (spx_map_ring){0};
     map->edge = 0;
     *result_out = map;
     return SPX_STATUS_SUCCESS;
@@ -273,34 +270,19 @@ static __attribute__((unused)) spx_status_token spx_map_add_v1(
 ) {
     uint64_t index = UINT64_C(0);
     if (spx_map_search_v1(map, key, &index, true)) {
-        int64_t current = map->entries[index].value;
+        int64_t current = spx_map_rank_v1(map, index)->value;
         if (!replace && ((value > INT64_C(0) && current > INT64_MAX - value) ||
                 (value < INT64_C(0) && current < INT64_MIN - value)))
             return spx_map_failure_v1(spx_ctx, UINT32_C(4));
-        map->entries[index].value = replace ? value : current + value;
+        spx_map_rank_v1(map, index)->value = replace ? value : current + value;
         *result_out = map;
         return SPX_STATUS_SUCCESS;
     }
     if (map->len == map->capacity) return spx_map_failure_v1(spx_ctx, UINT32_C(1));
-    if (map->len == map->allocated) {
-        uint64_t grown = map->allocated == UINT64_C(0) ? UINT64_C(8) : map->allocated * UINT64_C(2);
-        if (grown > map->capacity) grown = map->capacity;
-        spx_map_entry_v1 *entries = (spx_map_entry_v1 *)malloc(
-            (size_t)grown * sizeof(spx_map_entry_v1));
-        if (entries == NULL) spx_runtime_invariant_failure("map allocation failed");
-        if (map->len != UINT64_C(0))
-            memcpy(entries, map->entries, (size_t)map->len * sizeof(spx_map_entry_v1));
-        free(map->entries);
-        map->entries = entries;
-        map->allocated = grown;
-    }
     char *copy = spx_string_from_literal(key, spx_string_length_v10(key));
-    if (index < map->len)
-        memmove(&map->entries[index + UINT64_C(1)], &map->entries[index],
-            (size_t)(map->len - index) * sizeof(spx_map_entry_v1));
+    spx_ring_insert(&map->ring, sizeof(spx_map_entry_v1), map->capacity, map->len, index);
     map->edge = index == map->len ? 1 : index == 0 ? -1 : 0;
-    map->entries[index].key = copy;
-    map->entries[index].value = value;
+    *spx_map_rank_v1(map, index) = (spx_map_entry_v1){copy, value};
     map->len += UINT64_C(1);
     *result_out = map;
     return SPX_STATUS_SUCCESS;
@@ -309,13 +291,13 @@ static __attribute__((unused)) int64_t spx_map_get_or_v1(
     const spx_map_v1 *map, const char *key, int64_t fallback
 ) {
     uint64_t index = UINT64_C(0);
-    return spx_map_find_v1(map, key, &index) ? map->entries[index].value : fallback;
+    return spx_map_find_v1(map, key, &index) ? spx_map_rank_v1(map, index)->value : fallback;
 }
 static __attribute__((unused)) spx_status_token spx_map_key_at_v1(
     struct spx_context *spx_ctx, const spx_map_v1 *map, uint64_t index, char **result_out
 ) {
     if (index >= map->len) return spx_map_failure_v1(spx_ctx, UINT32_C(2));
-    const char *key = map->entries[index].key;
+    const char *key = spx_map_rank_v1(map, index)->key;
     *result_out = spx_string_from_literal(key, spx_string_length_v10(key));
     return SPX_STATUS_SUCCESS;
 }
@@ -323,30 +305,26 @@ static __attribute__((unused)) spx_status_token spx_map_value_at_v1(
     struct spx_context *spx_ctx, const spx_map_v1 *map, uint64_t index, int64_t *result_out
 ) {
     if (index >= map->len) return spx_map_failure_v1(spx_ctx, UINT32_C(2));
-    *result_out = map->entries[index].value;
+    *result_out = spx_map_rank_v1(map, index)->value;
     return SPX_STATUS_SUCCESS;
 }
 static __attribute__((unused)) void spx_map_drop_v1(spx_map_v1 *map) {
     if (map == NULL) return;
     for (uint64_t index = UINT64_C(0); index < map->len; ++index)
-        spx_string_drop(map->entries[index].key);
-    free(map->entries);
+        spx_string_drop(spx_map_rank_v1(map, index)->key);
+    free(map->ring.data);
     free(map);
 }
 "#;
 
-/// Additive removal helper; the v1 helper bytes remain frozen.
+/// Emit the removal helper only for profiles with removal support.
 const REMOVE_RUNTIME_C: &str = r#"
 static __attribute__((unused)) spx_map_v1 *spx_map_remove_v2(spx_map_v1 *map, const char *key) {
     uint64_t index = UINT64_C(0);
     if (!spx_map_find_v1(map, key, &index)) return map;
-    spx_string_drop(map->entries[index].key);
-    if (index + UINT64_C(1) < map->len)
-        memmove(map->entries + index, map->entries + index + 1,
-            (size_t)(map->len - index - UINT64_C(1)) * sizeof(spx_map_entry_v1));
+    spx_string_drop(spx_map_rank_v1(map, index)->key);
+    spx_ring_erase(&map->ring, sizeof(spx_map_entry_v1), map->len, index);
     map->len -= UINT64_C(1);
-    map->entries[map->len].key = NULL;
-    map->entries[map->len].value = INT64_C(0);
     return map;
 }
 "#;

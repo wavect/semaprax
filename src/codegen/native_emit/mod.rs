@@ -355,8 +355,7 @@ fn emit_native_prelude_inner(
     {
         output.push_str(text_toolkit::RUNTIME_C);
     }
-    string_collections::emit_runtime(output, program, strings);
-    map_collections::emit_runtime(output, program);
+    map_collections::emit_runtime(output, program, strings);
     if needs_borrowed_str {
         // Borrowed text is a distinct length-aware carrier. Keep it behind a
         // reachability gate so every pre-text native projection is byte exact.

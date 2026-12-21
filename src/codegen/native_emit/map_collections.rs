@@ -1,8 +1,21 @@
 //! Typed Map/Set lowering. Pointer owners obey the canonical call-commit plan.
 use super::*;
 use crate::map_ops::MapOp;
-pub(super) fn emit_runtime(output: &mut impl COutput, program: &ResolvedProgram) {
-    if crate::map_ops::resolved_program_uses(program) {
+pub(super) fn emit_runtime(
+    output: &mut impl COutput,
+    program: &ResolvedProgram,
+    strings: output_profile::StringRuntimeSelection,
+) {
+    let legacy = strings.length_delimited
+        && string_collections::program_uses_collections(program, strings.include_instances);
+    let typed = crate::map_ops::resolved_program_uses(program);
+    if legacy || typed {
+        output.push_str(include_str!("map_ring.c"));
+    }
+    if legacy {
+        string_collections::emit_runtime(output, program, typed);
+    }
+    if typed {
         output.push_str(include_str!("map_runtime.c"));
     }
 }

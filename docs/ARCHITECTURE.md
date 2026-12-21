@@ -139,6 +139,13 @@ emits a verified internal Project entry through a private Rust helper and
 executes Core Wasm with a static memory reader. These tools provide local
 evidence without changing compiler admission.
 
+The interpreter stores sorted maps in `VecDeque`. Both C map profiles use
+`src/codegen/native_emit/map_ring.c`. The browser host owns the JavaScript
+rank and relocation functions. The private text toolkit renderer embeds that
+same section between checked markers. Each host retains its own handle,
+byte accounting and settlement rules. The [scale study](AILANGCORE-SCALE-REVIEW.md)
+checks these paths and links the [signed multiplication proof](../proofs/darwin-multiply/README.md).
+
 [Signed remainder](../proofs/darwin-remainder/README.md) checks quotient
 formation and multiply-subtract in one linked wrapper. The [collection
 comparison](../benchmarks/cross-language-v1/ailangcore/MAP-PAIR.md) runs

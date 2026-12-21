@@ -79,7 +79,7 @@ export pure func main() -> string =
     )
 
 
-def main():
+def main(cases=CASES, expected_rows=EXPECTED, make_source=source, *, multiple=False):
     p = argparse.ArgumentParser()
     p.add_argument("--ailang", type=Path, required=True)
     p.add_argument("--module", type=Path, required=True)
@@ -92,11 +92,15 @@ def main():
         raise ValueError("absolute paths required")
     if digest(a.ailang) != BINARY or digest(a.module) != MODULE:
         raise ValueError("pin mismatch")
-    if len(EXPECTED) != len(CASES) or len({s for _, s, _, _ in CASES}) != 1:
+    if len(expected_rows) != len(cases):
+        raise ValueError("expected observation count mismatch")
+    if multiple and a.repeat != 1:
+        raise ValueError("variants probe supports one pass")
+    if not multiple and len({s for _, s, _, _ in cases}) != 1:
         raise ValueError("this driver compiles exactly one schema")
     with tempfile.TemporaryDirectory(dir=a.scratch) as tmp:
         folder = Path(tmp)
-        text = source(a.module.read_text(), a.repeat)
+        text = make_source(a.module.read_text(), a.repeat)
         (folder / "probe.ail").write_text(text)
         cmd = [
             "/usr/bin/sandbox-exec",
@@ -138,10 +142,10 @@ def main():
         rows = value.split("|") if isinstance(value, str) else []
         classifications = []
         for index, observed in enumerate(rows[:-1]):
-            if index >= len(CASES) * a.repeat:
+            if index >= len(cases) * a.repeat:
                 break
-            name, _, _, expected_valid = CASES[index % len(CASES)]
-            expected = EXPECTED[index % len(CASES)]
+            name, _, _, expected_valid = cases[index % len(cases)]
+            expected = expected_rows[index % len(cases)]
             actual = (
                 True
                 if observed == "valid"
@@ -162,7 +166,7 @@ def main():
                     else "probe-error",
                 }
             )
-        count_ok = len(rows) == len(CASES) * a.repeat + 1
+        count_ok = len(rows) == len(cases) * a.repeat + 1
         ok = (
             proc.returncode == 0
             and not proc.stderr
@@ -191,7 +195,7 @@ def main():
             "stderr": proc.stderr.decode("utf-8"),
             "cases": classifications
             if a.repeat == 1
-            else classifications[: len(CASES)],
+            else classifications[: len(cases)],
             "observation_count": max(0, len(rows) - 1),
             "mismatch_count": len(failures),
             "first_mismatch": failures[0] if failures else None,

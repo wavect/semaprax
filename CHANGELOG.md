@@ -1,3 +1,8 @@
+## Runtime JSON schemas (2026-12-21)
+
+- [Install a native validator once](scripts/json_schema/RUNTIME.md) and send new schemas through the batch command without invoking a compiler per schema. The existing specialization route covers a wider vocabulary.
+- [AILANG XXIX](docs/AILANG-TWENTY-NINTH-REVIEW.md) measures installation, three shared workloads and compact response costs. The replay lists executed and refused decisions separately.
+
 ## Reusable JSON validators (2026-12-21)
 
 - [Validate mixed batches](scripts/json_schema/BATCH.md) with one native build per distinct schema. A prepared session can accept new document bytes without regenerating source or repeating schema transfer.

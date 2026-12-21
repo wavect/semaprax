@@ -32,6 +32,7 @@ WIRES = {
     "semaprax.schema.v3": "spx.schema.3",
     "semaprax.schema.v4": "spx.schema.4",
     "semaprax.schema.v5": "spx.schema.5",
+    "semaprax.schema.v6": "spx.schema.6",
 }
 
 
@@ -55,7 +56,12 @@ def pack(report):
             *(
                 [report["support"]]
                 if report["protocol"]
-                in ("semaprax.schema.v3", "semaprax.schema.v4", "semaprax.schema.v5")
+                in (
+                    "semaprax.schema.v3",
+                    "semaprax.schema.v4",
+                    "semaprax.schema.v5",
+                    "semaprax.schema.v6",
+                )
                 else []
             ),
             entries,
@@ -71,14 +77,21 @@ def unpack(raw, binding):
             type(table) is list and len(table) in (6, 7) and table[0] in WIRES.values(),
             "table",
         )
-        structural = table[0] in ("spx.schema.3", "spx.schema.4", "spx.schema.5")
+        structural = table[0] in (
+            "spx.schema.3",
+            "spx.schema.4",
+            "spx.schema.5",
+            "spx.schema.6",
+        )
         expect(len(table) == (7 if structural else 6), "table")
         _, claimed, schema, source, integer, *extras, entries = table
         if structural:
             support = extras[0]
+            helpers = {"decimal_value.spx", "equality.spx"}
+            if table[0] == "spx.schema.6":
+                helpers.update(("engine", "runtime.spx", "native_driver.c"))
             expect(
-                type(support) is dict
-                and set(support) == {"decimal_value.spx", "equality.spx"},
+                type(support) is dict and set(support) == helpers,
                 "support",
             )
         expect(

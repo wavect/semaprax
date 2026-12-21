@@ -1,12 +1,14 @@
 # Paired JSON Schema probe
 
 `corpus.py` supplies byte-exact shared schemas, documents, and expected Draft
-2020-12 validity. The proposed AILANG implementation comes from PR 2865 at
+2020-12 validity. The AILANG implementation comes from PR 2865 at
 revision `22c45efcdbdff4cb3ee51bead642a512d666624b`, module SHA-256
 `069cf24e870db37661eb672fda118632160341aae3f0c320d91a1d2c5feb8719`.
 The evaluator is the pinned AILANG v1.2.0 release binary SHA-256
 `69e52462743ebd117a0b888f3b543dc7c8519d1d8c7fcaee40f29cb8c4314992`.
-This measures proposed source on the release runtime, not a released stdlib.
+The [merge](https://github.com/sunholo-data/ailang/pull/2865) at
+`c7f344d909d970eb170830e4e910b526db978bcd` has the same module digest.
+The selected release predates the merged module.
 
 The scratch program compiles the shared schema once, calls `validateCompiled`
 for each document, and checks that compilation refuses an unknown keyword. It
@@ -57,3 +59,30 @@ without CLI transport. [Local SEMAPRAX results](local-semaprax.json) and
 [local AILANG results](local-ailang.json) are observations on one Mac.
 See [the analysis](../../../../docs/AILANG-TWENTY-EIGHTH-REVIEW.md)
 for the boundaries of this comparison.
+
+## Installed engine comparison
+
+Use the [installation instructions](../../../../scripts/json_schema/RUNTIME.md)
+and the absolute paths above. Time the builder separately when comparing
+first use. Use an existing SSD scratch directory. On macOS, the comparison
+requires sandbox-exec and a Python installation readable by the sandbox.
+The upstream input is [the merged module](https://github.com/sunholo-data/ailang/blob/c7f344d909d970eb170830e4e910b526db978bcd/std/jsonschema.ail).
+Assertions must be enabled.
+
+```sh
+D=benchmarks/cross-language-v1/ailang/schema-paired
+set -- --engine "$ENGINE" --engine-pin "$ENGINE_PIN" --scratch "$SCRATCH"
+python3 -I -B "$D/compare_runtime.py" "$@" --ailang "$AILANG" --module "$MODULE"
+python3 -I -B "$D/measure_runtime.py" "$@" --compiler "$SPX" --emitter "$EMITTER" --cc "$CLANG"
+python3 -I -B "$D/replay_runtime.py" "$@"
+python3 -I -B scripts/json_schema/verify_runtime.py --scratch "$SCRATCH" \
+  --compiler "$SPX" --emitter "$EMITTER" --cc "$CLANG" --node "$NODE"
+```
+
+[Fresh processes](local-comparison.json) include one schema, a prepared
+128-frame session and [six additional schemas](VARIANTS.md). The separate
+[host measurements](local-runtime.json) compare full diagnostic bytes and
+token counts. See the [replay selection](REPLAY.md), [case results](local-replay.json)
+and [tool identities and backend cases](local-build.json) for the local
+environment. The [study](../../../../docs/AILANG-TWENTY-NINTH-REVIEW.md)
+explains the scope and timing differences.

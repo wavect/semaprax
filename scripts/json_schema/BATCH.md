@@ -1,5 +1,9 @@
 # Mixed-schema native validation
 
+For an installed engine that accepts new schemas without compiler access,
+see [the v6 route](RUNTIME.md). It shares the request and framing rules below.
+The compiler setup and trust description here apply to specialization.
+
 Use [validate_batch.py](validate_batch.py) for several documents or repeated
 requests with the [v5 vocabulary and diagnostics](DIAGNOSTICS.md).
 The command accepts one UTF-8 JSON request of at most 900,000 bytes on stdin.

@@ -1,5 +1,8 @@
 # Generate a checked JSON validator
 
+For changing schemas, [install the runtime engine](RUNTIME.md) once and
+pass schema bytes alongside the documents in each batch.
+
 Use [generate.py](generate.py) to turn a fixed response schema into ordinary
 SEMAPRAX source. The generated function borrows the original UTF-8 bytes.
 It returns zero for an accepted document or an integer identifying the

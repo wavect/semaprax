@@ -57,6 +57,12 @@ Its private C driver passes borrowed documents to the emitted diagnostic
 function. Only the host interprets request framing and chooses tools.
 Ready handles name existing validators within that process and grant no
 file access or execution authority.
+The [v6 runtime](../scripts/json_schema/RUNTIME.md) moves authenticated
+emission to installation. Only the trusted host lowers schemas into private
+plans. It checks the pinned executable and helper identities and keeps a
+bounded child process alive. Pure SEMAPRAX interprets the plan against
+borrowed document bytes. Reports bind the plan and engine to the original
+schema. A request cannot supply a raw plan or choose a compiler.
 
 [Graph review](../scripts/graph_review/README.md) consumes a freshly compiled
 single-module graph outside the compiler. Supplied review packets are opaque

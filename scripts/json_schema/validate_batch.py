@@ -53,7 +53,7 @@ def parse_request(raw):
     return _documents([_decode(item, 65536) for item in schemas], request["documents"])
 
 
-def _validate_rows(rows, compiler, emitter, cc, scratch):
+def _validate_rows(rows):
     expect(type(rows) is list and 1 <= len(rows) <= 32, "batch-size")
     for row in rows:
         expect(type(row) is tuple and len(row) == 2, "request")
@@ -61,6 +61,9 @@ def _validate_rows(rows, compiler, emitter, cc, scratch):
         expect(type(schema) is bytes and len(schema) <= 65536, "schema-size")
         expect(type(document) is bytes and len(document) <= 4096, "document-size")
     expect(len({schema for schema, _ in rows}) <= 8, "schema-count")
+
+
+def _specialize(compiler, emitter, cc, scratch):
     expect(
         all(
             isinstance(p, Path) and p.is_absolute()
@@ -72,9 +75,13 @@ def _validate_rows(rows, compiler, emitter, cc, scratch):
         all(p.is_file() for p in (compiler, emitter, cc)) and scratch.is_dir(), "paths"
     )
 
+    return lambda schema, work: native_session.prepare(
+        schema, compiler, emitter, cc, work
+    )
 
-def _process(rows, compiler, emitter, cc, scratch, root, sessions, packet):
-    _validate_rows(rows, compiler, emitter, cc, scratch)
+
+def _process(rows, prepare, root, sessions, packet):
+    _validate_rows(rows)
     expect(len(set(sessions) | {schema for schema, _ in rows}) <= 8, "schema-count")
     for session in sessions.values():
         session.check()
@@ -83,9 +90,7 @@ def _process(rows, compiler, emitter, cc, scratch, root, sessions, packet):
         if schema not in sessions:
             work = root / str(len(sessions))
             work.mkdir(mode=0o700)
-            sessions[schema] = native_session.prepare(
-                schema, compiler, emitter, cc, work
-            )
+            sessions[schema] = prepare(schema, work)
         groups.setdefault(schema, []).append((index, document))
     results = [None] * len(rows)
     for schema, group in groups.items():
@@ -105,31 +110,21 @@ def _process(rows, compiler, emitter, cc, scratch, root, sessions, packet):
 
 
 def validate(rows, compiler, emitter, cc, scratch, *, packet=False):
-    _validate_rows(rows, compiler, emitter, cc, scratch)
+    prepare = _specialize(compiler, emitter, cc, scratch)
     with tempfile.TemporaryDirectory(dir=scratch) as directory:
-        return _process(
-            rows, compiler, emitter, cc, scratch, Path(directory), {}, packet
-        )
+        return _process(rows, prepare, Path(directory), {}, packet)
 
 
 def run_session(stream, output, compiler, emitter, cc, scratch, *, packet=False):
-    expect(
-        isinstance(scratch, Path) and scratch.is_absolute() and scratch.is_dir(),
-        "paths",
-    )
+    prepare = _specialize(compiler, emitter, cc, scratch)
     with tempfile.TemporaryDirectory(dir=scratch) as directory:
-        sessions = {}
-        _frames(
-            stream,
-            output,
-            compiler,
-            emitter,
-            cc,
-            scratch,
-            Path(directory),
-            sessions,
-            packet,
-        )
+        _frames(stream, output, prepare, Path(directory), {}, packet)
+
+
+def run_prepared(stream, output, compiler, emitter, cc, scratch, *, packet=False):
+    prepare = _specialize(compiler, emitter, cc, scratch)
+    with tempfile.TemporaryDirectory(dir=scratch) as directory:
+        _handshake(stream, output, prepare, Path(directory), packet)
 
 
 def _json_object(raw):
@@ -156,7 +151,7 @@ def _line(stream):
     return line[:-1]
 
 
-def run_prepared(stream, output, compiler, emitter, cc, scratch, *, packet=False):
+def _handshake(stream, output, prepare, root, packet):
     line = _line(stream)
     expect(line is not None, "request")
     initial = _json_object(line)
@@ -168,39 +163,24 @@ def run_prepared(stream, output, compiler, emitter, cc, scratch, *, packet=False
     )
     schemas = [_decode(item, 65536) for item in initial["schemas"]]
     expect(len(set(schemas)) == len(schemas), "duplicate-schema")
-    _validate_rows(
-        [(schema, b"") for schema in schemas], compiler, emitter, cc, scratch
+    sessions, bindings = {}, []
+    for schema in schemas:
+        work = root / str(len(sessions))
+        work.mkdir(mode=0o700)
+        session = prepare(schema, work)
+        sessions[schema] = session
+        bindings.append(session.report["binding"])
+    expect(len(set(bindings)) == len(bindings), "duplicate-binding")
+    for session in sessions.values():
+        session.check()
+    output.write(generate.encode({"ready": bindings}))
+    output.flush()
+    _frames(
+        stream, output, prepare, root, sessions, packet, dict(zip(bindings, schemas))
     )
-    with tempfile.TemporaryDirectory(dir=scratch) as directory:
-        root, sessions, bindings = Path(directory), {}, []
-        for schema in schemas:
-            work = root / str(len(sessions))
-            work.mkdir(mode=0o700)
-            session = native_session.prepare(schema, compiler, emitter, cc, work)
-            sessions[schema] = session
-            bindings.append(session.report["binding"])
-        expect(len(set(bindings)) == len(bindings), "duplicate-binding")
-        for session in sessions.values():
-            session.check()
-        output.write(generate.encode({"ready": bindings}))
-        output.flush()
-        _frames(
-            stream,
-            output,
-            compiler,
-            emitter,
-            cc,
-            scratch,
-            root,
-            sessions,
-            packet,
-            dict(zip(bindings, schemas)),
-        )
 
 
-def _frames(
-    stream, output, compiler, emitter, cc, scratch, root, sessions, packet, mapping=None
-):
+def _frames(stream, output, prepare, root, sessions, packet, mapping=None):
     for _ in range(128):
         line = _line(stream)
         if line is None:
@@ -220,7 +200,7 @@ def _frames(
             expect(len(set(pins)) == len(pins), "duplicate-binding")
             expect(all(pin in mapping for pin in pins), "stale")
             rows = _documents([mapping[pin] for pin in pins], request["documents"])
-        result = _process(rows, compiler, emitter, cc, scratch, root, sessions, packet)
+        result = _process(rows, prepare, root, sessions, packet)
         if not packet:
             result = generate.encode([json.loads(item) for item in result.splitlines()])
         output.write(result)
@@ -230,47 +210,67 @@ def _frames(
 
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False)
-    for name in ("compiler", "emitter", "cc", "scratch"):
-        parser.add_argument("--" + name, type=Path, required=True)
+    for name in ("compiler", "emitter", "cc", "engine"):
+        parser.add_argument("--" + name, type=Path)
+    parser.add_argument("--engine-pin")
+    parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--packet", action="store_true")
     parser.add_argument("--session", action="store_true")
     parser.add_argument("--prepared", action="store_true")
     args = parser.parse_args()
     if args.prepared and not args.session:
         parser.error("--prepared requires --session")
+    tools = (args.compiler, args.emitter, args.cc)
+    if args.engine is None:
+        if not all(tools) or args.engine_pin is not None:
+            parser.error(
+                "supply --compiler, --emitter and --cc or --engine and --engine-pin"
+            )
+    elif not args.engine_pin or any(tools):
+        parser.error("--engine requires --engine-pin and excludes compiler tools")
     try:
-        if args.prepared:
-            run_prepared(
-                sys.stdin.buffer,
-                sys.stdout.buffer,
-                args.compiler,
-                args.emitter,
-                args.cc,
-                args.scratch,
-                packet=args.packet,
-            )
-            return 0
-        if args.session:
-            run_session(
-                sys.stdin.buffer,
-                sys.stdout.buffer,
-                args.compiler,
-                args.emitter,
-                args.cc,
-                args.scratch,
-                packet=args.packet,
-            )
-            return 0
-        rows = parse_request(sys.stdin.buffer.read(REQUEST_LIMIT + 1))
-        output = validate(
-            rows, args.compiler, args.emitter, args.cc, args.scratch, packet=args.packet
-        )
+        from contextlib import nullcontext
+
+        expect(args.scratch.is_absolute() and args.scratch.is_dir(), "paths")
+        with tempfile.TemporaryDirectory(dir=args.scratch) as directory:
+            root = Path(directory)
+            if args.engine:
+                from runtime_session import engine_factory
+
+                factory = engine_factory(args.engine, args.engine_pin, root)
+            else:
+                factory = nullcontext(_specialize(*tools, args.scratch))
+            with factory as prepare:
+                if args.prepared:
+                    _handshake(
+                        sys.stdin.buffer, sys.stdout.buffer, prepare, root, args.packet
+                    )
+                    return 0
+                if args.session:
+                    _frames(
+                        sys.stdin.buffer,
+                        sys.stdout.buffer,
+                        prepare,
+                        root,
+                        {},
+                        args.packet,
+                    )
+                    return 0
+                rows = parse_request(sys.stdin.buffer.read(REQUEST_LIMIT + 1))
+                output = _process(rows, prepare, root, {}, args.packet)
     except Refusal as error:
         sys.stderr.buffer.write(
             generate.encode(dict(error=error.code, path=error.path))
         )
         return 2
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+    except (
+        OSError,
+        subprocess.SubprocessError,
+        ValueError,
+        KeyError,
+        TypeError,
+        RuntimeError,
+    ):
         sys.stderr.buffer.write(generate.encode(dict(error="validation-unavailable")))
         return 2
     sys.stdout.buffer.write(output)

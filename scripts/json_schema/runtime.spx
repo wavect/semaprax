@@ -1,0 +1,135 @@
+module schema.runtime;
+use function @id("std.data.json.scan.decimal_end") from std.data.json.scan as decimal_end;
+use function @id("json.exact.read") from json.exact as read;
+use function @id("json.decimal.multiple") from json.decimal as multiple;
+use function @id("json.exact.byte") from json.exact as byte;
+use function @id("json.decimal.compare") from json.decimal as compare;
+use function @id("json.decimal.integral") from json.decimal as integral;
+use function @id("json.decimal.within_domain") from json.decimal as within_domain;
+use function @id("json.equality.equal") from json.equality as equal;
+use function @id("json.equality.text") from json.equality as text;
+use function @id("json.equality.lookup") from json.equality as lookup;
+use function @id("json.equality.unique") from json.equality as unique;
+use function @id("std.data.json.query.token_end") from std.data.json.query as token_end;
+use function @id("std.data.json.scan.kind") from std.data.json.scan as kind;
+use function @id("std.data.json.scan.root") from std.data.json.scan as root;
+use function @id("std.data.json.scan.strict_end") from std.data.json.scan as strict_end;
+use function @id("std.data.json.scan.value_end") from std.data.json.scan as value_end;
+use function @id("std.data.json.scan.first_element") from std.data.json.scan as first_element;
+use function @id("std.data.json.scan.next_element") from std.data.json.scan as next_element;
+use function @id("std.data.json.scan.first_member") from std.data.json.scan as first_member;
+use function @id("std.data.json.scan.next_member") from std.data.json.scan as next_member;
+use function @id("std.data.json.scan.member_value") from std.data.json.scan as member_value;
+
+@id("schema.runtime.word")
+fn word(plan: borrow Slice<u8>, at: usize) -> i64
+{
+    byte(plan, at) * 256 + byte(plan, at + 1usize)
+}
+
+@id("schema.runtime.count")
+fn count(input: borrow Slice<u8>, pos: usize, object: bool) -> i64
+{
+    let mut at = if object { first_member(input, pos) } else { first_element(input, pos) };
+    let mut n = 0;
+    while at < byte_len(input) {
+        n = n + 1;
+        at = if object { next_member(input, at, 32usize) } else { next_element(input, at, 32usize) };
+        0
+    }
+    n
+}
+
+@id("schema.runtime.length")
+fn length(input: borrow Slice<u8>, pos: usize) -> i64
+{
+    let stop = value_end(input, pos, 32usize) - 1usize;
+    let mut at = pos + 1usize;
+    let mut n = 0;
+    while at < stop {
+        let c = byte(input, at);
+        if c < 128 || c >= 192 { n = n + 1; }
+        at = token_end(input, at);
+        0
+    }
+    n
+}
+
+@id("schema.runtime.enum_contains")
+fn enum_contains(plan: borrow Slice<u8>, arg: usize, input: borrow Slice<u8>, pos: usize) -> bool
+{
+    let mut at = first_element(plan, arg);
+    let mut found = false;
+    while !found && at < byte_len(plan) {
+        found = equal(plan, at, input, pos);
+        at = next_element(plan, at, 32usize);
+        0
+    }
+    found
+}
+
+@id("schema.runtime.framed")
+fn framed(plan: borrow Slice<u8>, stop: usize) -> bool
+{
+    let mut at = 2usize;
+    let mut valid = stop >= at && stop <= byte_len(plan) && (stop - at) % 8usize == 0usize;
+    while valid && at < stop {
+        let op = word(plan, at);
+        let end = usize_from_i64(word(plan, at + 2usize));
+        let code = word(plan, at + 4usize);
+        let arg = usize_from_i64(word(plan, at + 6usize));
+        let literal = op == 3 || op == 4 || op == 5 || op == 6 || op == 9 || op == 10 || op == 21 || op == 23 || op == 26 || op == 35;
+        let block = op >= 20 && op <= 27 && op != 23 || op == 33 || op == 34;
+        valid = end >= at + 8usize && end <= stop && (end - at) % 8usize == 0usize;
+        valid = valid && (op >= 1 && op <= 16 || op >= 20 && op <= 35);
+        valid = valid && (!literal || arg >= stop && arg < byte_len(plan));
+        valid = valid && if block { code == 0 } else { (end == at + 8usize || op >= 28 && op <= 32) && code >= 3 };
+        at = at + 8usize;
+        valid
+    }
+    valid
+}
+
+@id("schema.runtime.walk")
+fn walk(plan: borrow Slice<u8>, input: borrow Slice<u8>, pos: usize, start: usize, stop: usize, state: i64) -> i64
+{
+    let mut ip = start;
+    let mut err = state;
+    let tag = kind(input, pos);
+    while ip < stop && err <= 0 && err != -100000 {
+        let op = word(plan, ip);
+        let end = usize_from_i64(word(plan, ip + 2usize));
+        let code = word(plan, ip + 4usize);
+        let arg = word(plan, ip + 6usize);
+        let a = usize_from_i64(arg);
+        let family = if tag == 1 { 1 } else { if tag == 2 { 2 } else { if tag == 3 { 4 } else { if tag == 4 { 8 } else { if tag == 5 || tag == 6 { 16 } else { 32 } } } } };
+        if end > stop || op == 21 || op == 22 || op == 25 || op == 34 { err = -100000; }
+        let mut failed = false;
+        if op == 1 { failed = arg / family % 2 == 0; }
+        if op == 2 { failed = tag == 4 && !integral(input, pos); }
+        if op >= 3 && op <= 6 && tag == 4 { let cmp = compare(input, pos, plan, a); failed = if op == 3 { cmp < 0 } else { if op == 4 { cmp <= 0 } else { if op == 5 { cmp > 0 } else { cmp >= 0 } } }; }
+        if (op == 7 || op == 8) && tag == 3 { let n = length(input, pos); failed = if op == 7 { n < arg } else { n > arg }; }
+        if op == 9 { failed = !equal(plan, a, input, pos); }
+        if op == 10 { failed = !enum_contains(plan, a, input, pos); }
+        if op == 11 { failed = true; }
+        if op == 12 && tag == 2 { failed = !unique(input, pos); }
+        if op >= 13 && op <= 16 && (tag == 2 && op <= 14 || tag == 1 && op >= 15) { let n = count(input, pos, tag == 1); failed = if op == 13 || op == 15 { n < arg } else { n > arg }; }
+        if op == 23 && tag == 1 { failed = lookup(plan, a, input, pos) == byte_len(input); }
+        if op == 35 && tag == 4 { let at = first_element(plan, a); let power = next_element(plan, at, 32usize); let c = read(plan, at, decimal_end(plan, at)); let exponent = read(plan, power, decimal_end(plan, power)) - 10000; failed = !multiple(input, pos, c, exponent); }
+        if op == 26 && tag == 1 && lookup(plan, a, input, pos) != byte_len(input) { err = walk(plan, input, pos, ip + 8usize, end, err); }
+        if op >= 28 && op <= 29 && tag == 2 { let mut cursor = first_element(input, pos); let mut hits = 0; while cursor < byte_len(input) && err != -100000 { let probe = walk(plan, input, cursor, ip + 8usize, end, 0); if probe == -100000 { err = -100000; } if probe == 0 { hits = hits + 1; } cursor = next_element(input, cursor, 32usize); 0 } failed = if op == 28 { hits < arg } else { hits > arg }; }
+        if op >= 30 && op <= 33 { let mut branch = ip + 8usize; let mut hits = 0; while branch < end && err <= 0 && err != -100000 { let next = usize_from_i64(word(plan, branch + 2usize)); let which = word(plan, branch + 6usize); if word(plan, branch) != 34 || next > end { err = -100000; } if err != -100000 && (op != 33 || which == 0) { let probe = walk(plan, input, pos, branch + 8usize, next, 0); if probe == -100000 { err = -100000; } if probe == 0 { hits = hits + 1; } } if err != -100000 && op == 33 && (which == 1 && hits == 1 || which == 2 && hits == 0) { err = walk(plan, input, pos, branch + 8usize, next, err); } branch = next; 0 } failed = op == 30 && hits == 0 || op == 31 && hits != 1 || op == 32 && hits > 0; }
+        if failed && err != -100000 { err = if err < 0 { err + 1 } else { code * 4096 + i64_from_usize(pos) }; }
+        if (op == 24 || op == 27) && tag == 2 { let mut item = first_element(input, pos); let mut n = 0; while item < byte_len(input) && err <= 0 && err != -100000 && (op == 24 || n <= arg) { if n >= arg { err = walk(plan, input, item, ip + 8usize, end, err); } item = next_element(input, item, 32usize); n = n + 1; 0 } }
+        if op == 20 && tag == 1 { let mut member = first_member(input, pos); while member < byte_len(input) && err <= 0 && err != -100000 { let mut arm = ip + 8usize; let mut matched = false; while arm < end && err <= 0 && err != -100000 { let arm_op = word(plan, arm); let arm_end = usize_from_i64(word(plan, arm + 2usize)); let key = usize_from_i64(word(plan, arm + 6usize)); if arm_end > end || arm_op != 21 && arm_op != 22 && arm_op != 25 { err = -100000; } if arm_op == 25 && err != -100000 { err = walk(plan, input, member, arm + 8usize, arm_end, err); } let applies = arm_op != 25 && err != -100000 && if arm_op == 21 { text(plan, key, input, member) } else { !matched }; if applies { matched = true; err = walk(plan, input, member_value(input, member), arm + 8usize, arm_end, err); } arm = arm_end; 0 } member = next_member(input, member, 32usize); 0 } }
+        ip = end;
+        0
+    }
+    err
+}
+
+@id("schema.runtime.diagnose")
+fn diagnose(plan: borrow Slice<u8>, input: borrow Slice<u8>, index: i64) -> i64
+{
+    if index < 0 || index > 64 { -1 } else { if byte_len(input) > 4096usize { if index == 0 { 2 } else { 0 } } else { if strict_end(input, 32usize, 1) != byte_len(input) { if index == 0 { 1 } else { 0 } } else { if !within_domain(input) { if index == 0 { 2 } else { 0 } } else { if byte_len(plan) < 2usize { -1 } else { let end = usize_from_i64(word(plan, 0usize)); if !framed(plan, end) { -1 } else { let outcome = walk(plan, input, root(input), 2usize, end, 0 - index); if outcome == -100000 { -1 } else { if outcome > 0 { outcome } else { 0 } } } } } } } }
+}

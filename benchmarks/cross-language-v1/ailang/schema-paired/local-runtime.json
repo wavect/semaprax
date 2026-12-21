@@ -1,0 +1,67 @@
+{
+  "engine": "sha256:5e16efba7136721aabcfdd2d3818b013cd17432553302e3038c5e980d9634f95",
+  "parity": {
+    "documents": 30,
+    "responses": "sha256:375f4f206713918343c00f634f421336fce1c382eacbe881f4d36ea1097e2a96",
+    "runtime_seconds": 0.07649195898557082,
+    "specialized_seconds": 29.15329687501071
+  },
+  "primary": {
+    "documents": 5,
+    "expanded": {
+      "bytes": 829,
+      "cl100k_base": 204,
+      "o200k_base": 217
+    },
+    "median": 0.06284437500289641,
+    "packet": {
+      "bytes": 185,
+      "cl100k_base": 80,
+      "o200k_base": 80
+    },
+    "repeated_median": 0.1962907919951249,
+    "repeated_samples": [
+      0.19887016600114293,
+      0.1962907919951249,
+      0.1941194999963045
+    ],
+    "request": "sha256:20f79cbb5daea9676385f39967459eb8015f1ed173388376e7354c50ccf7b052",
+    "responses": "sha256:acaefa3fe8ac181389e0d86abd9293421c6b49e7eb1adbb24f44f3c9d31d9081",
+    "samples": [
+      0.06284437500289641,
+      0.062348749983357266,
+      0.063146250002319
+    ],
+    "tables": {
+      "bytes": 953,
+      "cl100k_base": 447,
+      "o200k_base": 453
+    }
+  },
+  "variants": {
+    "documents": 21,
+    "expanded": {
+      "bytes": 2746,
+      "cl100k_base": 635,
+      "o200k_base": 672
+    },
+    "median": 0.06940812498214655,
+    "packet": {
+      "bytes": 416,
+      "cl100k_base": 169,
+      "o200k_base": 169
+    },
+    "request": "sha256:46c25c7da6da6a932fd3271b0e5e9a9e78885928690bc32b0874bb11111f2789",
+    "responses": "sha256:442c93cd439f091c208eb8bb6cde491d6002840b98b774c93f631056c4b31fcf",
+    "samples": [
+      0.06895054201595485,
+      0.06940812498214655,
+      0.06968612500349991
+    ],
+    "tables": {
+      "bytes": 5050,
+      "cl100k_base": 2488,
+      "o200k_base": 2521
+    }
+  }
+}

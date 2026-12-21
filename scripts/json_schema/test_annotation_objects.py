@@ -2,10 +2,12 @@
 
 import unittest
 
+from diagnostic_flow import Flow
+
 from annotation_objects import emit_properties
 
 
-class FakeGenerator:
+class FakeGenerator(Flow):
     def literal(self, key, pos):
         return f"key({key!r}, {pos})"
 

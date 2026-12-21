@@ -29,7 +29,7 @@ def emit_array(gen, node, path):
     if "contains" in node:
         yield "let mut hits = 0usize;"
     yield f"let mut cursor = {gen.use('first_element')}(input, pos);"
-    yield "while cursor < byte_len(input) && err == 0 {"
+    yield f"while cursor < byte_len(input) && {gen.active} {{"
     if count:
         yield "size = size + 1usize;"
 
@@ -45,17 +45,17 @@ def emit_array(gen, node, path):
 
     # An unsuccessful contains predicate is a nonmatch, not a child error.
     if "contains" in node:
-        call = gen.call(pointer(path, "contains"), "cursor")
-        yield f"hits = if err == 0 && {call} == 0 {{ hits + 1usize }} else {{ hits }};"
+        call = gen.predicate(pointer(path, "contains"), "cursor")
+        yield f"hits = if {gen.active} && {call} == 0 {{ hits + 1usize }} else {{ hits }};"
     yield f"cursor = {gen.use('next_element')}(input, cursor, 32usize);"
-    yield "cursor < byte_len(input) && err == 0\n}"
+    yield f"cursor < byte_len(input) && {gen.active}\n}}"
     yield from gen.count(node, path, "Items")
     if "contains" in node:
         key = "minContains" if "minContains" in node else "contains"
         low = node.get("minContains", 1)
         code = gen.error(key, pointer(path, key))
-        yield f"err = if err == 0 && hits < {low}usize {{ {code} }} else {{ err }};"
+        yield f"err = if {gen.active} && hits < {low}usize {{ {code} }} else {{ err }};"
         if "maxContains" in node:
             high = node["maxContains"]
             code = gen.error("maxContains", pointer(path, "maxContains"))
-            yield f"err = if err == 0 && hits > {high}usize {{ {code} }} else {{ err }};"
+            yield f"err = if {gen.active} && hits > {high}usize {{ {code} }} else {{ err }};"

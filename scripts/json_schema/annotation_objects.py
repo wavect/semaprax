@@ -1,7 +1,6 @@
 """Emit object fallback validation using successful annotation sources."""
 
 from admission import pointer
-from objects import assign
 
 
 def emit_properties(gen, node, path, sources):
@@ -30,12 +29,12 @@ def emit_properties(gen, node, path, sources):
         )
         if tests:
             covered.append(f"({success} && ({' || '.join(tests)}))")
-    yield "err = if err == 0 && tag == 1 {"
+    yield f"err = if {gen.active} && tag == 1 {{"
     yield f"let mut cursor = {gen.use('first_member')}(input, pos);"
-    yield "while cursor < byte_len(input) && err == 0 {"
+    yield f"while cursor < byte_len(input) && {gen.active} {{"
     value = f"{gen.use('member_value')}(input, cursor)"
     fallback = gen.call(pointer(path, "unevaluatedProperties"), value)
-    yield assign("!(" + (" || ".join(covered) or "false") + ")", fallback)
+    yield gen.assign("!(" + (" || ".join(covered) or "false") + ")", fallback)
     yield f"cursor = {gen.use('next_member')}(input, cursor, 32usize);"
-    yield "cursor < byte_len(input) && err == 0\n}"
+    yield f"cursor < byte_len(input) && {gen.active}\n}}"
     yield "err } else { err };"

@@ -6,7 +6,6 @@ import json
 import re
 
 from admission import expect, pointer
-from objects import assign
 
 
 @dataclass(frozen=True)
@@ -110,7 +109,7 @@ fn {name}(input: borrow Slice<u8>, pos: usize) -> {kind}
 def numeric(gen, node, path, types):
     if "integer" in types and "number" not in types:
         gen.use("integral", "json.decimal")
-        yield assign(
+        yield gen.assign(
             "tag == 4 && !integral(input, pos)",
             gen.error("integer", pointer(path, "type")),
         )
@@ -122,12 +121,14 @@ def numeric(gen, node, path, types):
     ):
         if k in node:
             term = comparison(gen, node[k], True)
-            yield assign(f"tag == 4 && {term} {op} 0", gen.error(k, pointer(path, k)))
+            yield gen.assign(
+                f"tag == 4 && {term} {op} 0", gen.error(k, pointer(path, k))
+            )
     if "multipleOf" in node:
         site = pointer(path, "multipleOf")
         c, p = divisor(node["multipleOf"], site)
         gen.use("multiple", "json.decimal")
-        yield assign(
+        yield gen.assign(
             f"tag == 4 && !multiple(input, pos, {c}, {p})",
             gen.error("multipleOf", site),
         )

@@ -53,10 +53,21 @@ SUPPORT = ("decimal_value.spx", "equality.spx")
 
 
 def compile_module(
-    raw, compiler, work, *, extended=False, structural=False, annotations=False
+    raw,
+    compiler,
+    work,
+    *,
+    extended=False,
+    structural=False,
+    annotations=False,
+    diagnostics=False,
 ):
     profile = Schema(
-        raw, extended=extended, structural=structural, annotations=annotations
+        raw,
+        extended=extended,
+        structural=structural,
+        annotations=annotations,
+        diagnostics=diagnostics,
     )
     structural = profile.structural
     generator = Generator(profile)
@@ -128,7 +139,11 @@ fn main() -> i64
             "dependency-drift",
         )
         evidence.update(
-            protocol="semaprax.schema.v4" if annotations else "semaprax.schema.v3",
+            protocol="semaprax.schema.v5"
+            if diagnostics
+            else "semaprax.schema.v4"
+            if annotations
+            else "semaprax.schema.v3",
             support=support,
         )
     return generated, dict(**evidence, binding=digest(encode(evidence)))
@@ -149,6 +164,7 @@ def main():
     profile.add_argument("--extended", action="store_true")
     profile.add_argument("--structural", action="store_true")
     profile.add_argument("--annotations", action="store_true")
+    profile.add_argument("--diagnostics", action="store_true")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--table", action="store_true")
     mode.add_argument("--source", action="store_true")
@@ -158,7 +174,10 @@ def main():
         raw = sys.stdin.buffer.read(
             (
                 EXTENDED_BYTES
-                if args.extended or args.structural or args.annotations
+                if args.extended
+                or args.structural
+                or args.annotations
+                or args.diagnostics
                 else MAX_BYTES
             )
             + 1
@@ -172,6 +191,7 @@ def main():
                 extended=args.extended,
                 structural=args.structural,
                 annotations=args.annotations,
+                diagnostics=args.diagnostics,
             )
         if args.explain:
             binding, code = args.explain

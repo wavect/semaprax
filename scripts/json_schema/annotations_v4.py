@@ -8,7 +8,7 @@ MEMBERS = "unevaluatedProperties"
 ELEMENTS = "unevaluatedItems"
 
 
-def bounded_descent(body, child):
+def bounded_descent(body, child, parameter=""):
     """Unroll only the root rule. Recursive calls cannot own inline arrays."""
     # The scanner admits at most 32 containers. One further rule checks a
     # possible terminal scalar. Guard the unreachable overflow with code 2.
@@ -22,7 +22,7 @@ def bounded_descent(body, child):
         )
         yield (
             f'@id("schema.generated.{name}")\n'
-            f"fn {name}(input: borrow Slice<u8>, pos: usize) -> i64\n{{\n{rule}\n}}"
+            f"fn {name}(input: borrow Slice<u8>, pos: usize{parameter}) -> i64\n{{\n{rule}\n}}"
         )
 
 
@@ -93,13 +93,14 @@ def emit_annotations(gen, node, path):
     if not steps:
         return
     sources = []
-    yield "err = if err == 0 && (tag == 1 || tag == 2) {"
+    clean = "err == skip" if gen.diagnostics else "err == 0"
+    yield f"err = if {clean} && (tag == 1 || tag == 2) {{"
     for i, (parent, kind, key, here) in enumerate(steps):
         branch = gen.schema.nodes[here]
         gate = "true" if parent is None else sources[parent][0]
         if kind in ("anyOf", "oneOf"):
             # Direct group results are already available from the assertion.
-            result = f"result_{kind}{key}" if parent == 0 else gen.call(here)
+            result = f"result_{kind}{key}" if parent == 0 else gen.predicate(here)
             yield f"let active{i} = {gate} && {result} == 0;"
             gate = f"active{i}"
         elif kind in ("if", "then", "else"):
@@ -115,7 +116,7 @@ def emit_annotations(gen, node, path):
         # reference target and the selected conditional/dependency schema.
         sources.append((gate, branch, here))
         if i and "if" in branch:
-            test = gen.call(pointer(here, "if"))
+            test = gen.predicate(pointer(here, "if"))
             yield f"let condition{i} = {gate} && {test} == 0;"
     if MEMBERS in node:
         yield from emit_properties(gen, node, path, sources)

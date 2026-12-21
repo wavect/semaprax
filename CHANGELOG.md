@@ -1,3 +1,8 @@
+## JSON validation diagnostics (2026-12-21)
+
+- Run the [live diagnostic command](scripts/json_schema/DIAGNOSTICS.md) to locate multiple failures in one document. The opt-in v5 profile preserves the first code and adds indexed results, exact byte positions and compact ordered responses.
+- [AILANG XXVII](docs/AILANG-TWENTY-SEVENTH-REVIEW.md) checks 205 first codes and 38 separate cross-backend documents. It measures the cost of sending diagnostics across different schemas.
+
 ## Nested JSON Schema validation (2026-12-21)
 
 - Use the opt-in [annotation profile](scripts/json_schema/ANNOTATIONS.md) to validate uncovered properties and items across alternatives, conditions, dependencies and bundled references. Support bounded root descent through a child property or array item.

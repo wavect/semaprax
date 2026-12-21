@@ -712,10 +712,13 @@ def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
         # Retain the original bytes whenever the default split budget fits.
         # A growing inventory can benefit from more DEFLATE block boundaries
         # before the binary trailer. The wire and decoded caps stay fixed.
-        for split_limit in (15, 0):
+        # Spend additional search effort only after both established V24
+        # encodings overflow. Keep the same framing and byte-for-byte checks.
+        for iterations, split_limit in ((20, 15), (20, 0), (80, 0), (160, 0)):
             dense = try_dense_v24(
                 overlay, page,
-                lambda data, limit=split_limit: compress(data, numiterations=20, blocksplittingmax=limit),
+                lambda data, limit=split_limit, count=iterations: compress(
+                    data, numiterations=count, blocksplittingmax=limit),
             )
             if dense is not None:
                 return dense

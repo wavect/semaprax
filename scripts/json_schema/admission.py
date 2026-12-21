@@ -156,8 +156,17 @@ def local_pointer(ref, path):
 
 
 class Schema:
-    def __init__(self, raw, *, extended=False, structural=False, annotations=False):
-        self.annotations = annotations
+    def __init__(
+        self,
+        raw,
+        *,
+        extended=False,
+        structural=False,
+        annotations=False,
+        diagnostics=False,
+    ):
+        self.diagnostics = diagnostics
+        self.annotations = annotations = annotations or diagnostics
         self.structural = structural = structural or annotations
         self.extended = extended = extended or structural
         self.max_nodes, self.max_work, self.max_depth = (

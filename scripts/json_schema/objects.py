@@ -83,11 +83,11 @@ def emit_object(gen, node, path):
         if key in tracked:
             yield f"let mut {seen[key]} = false;"
     yield f"let mut cursor = {gen.use('first_member')}(input, pos);"
-    yield "while cursor < byte_len(input) && err == 0 {"
+    yield f"while cursor < byte_len(input) && {gen.active} {{"
     if count:
         yield "size = size + 1usize;"
     if "propertyNames" in node:
-        yield assign("true", gen.call(pointer(path, "propertyNames"), "cursor"))
+        yield gen.assign("true", gen.call(pointer(path, "propertyNames"), "cursor"))
     dispatch = len(names) >= (5 if gen.schema.extended else 2)
     if dispatch:
         gen.use("emit_at", "std.data.json.query")
@@ -108,29 +108,35 @@ def emit_object(gen, node, path):
         if key in properties:
             value = gen.use("member_value") + "(input, cursor)"
             child = pointer(pointer(path, "properties"), key)
-            yield assign(f"hit{i}", gen.call(child, value))
+            yield gen.assign(f"hit{i}", gen.call(child, value))
     uncovered = [f"!hit{i}" for i, key in enumerate(names) if key in properties]
     for i, text in enumerate(sorted(node.get("patternProperties", {}))):
         child = pointer(pointer(path, "patternProperties"), text)
         value = gen.use("member_value") + "(input, cursor)"
         match = gen.pattern(text, "cursor")
-        yield f"let match{i} = err == 0 && {match};"
-        yield assign(f"match{i}", gen.call(child, value))
+        yield f"let match{i} = {gen.active} && {match};"
+        yield gen.assign(f"match{i}", gen.call(child, value))
         uncovered.append(f"!match{i}")
     extra = node.get("additionalProperties", True)
     if extra is not True:
         loc = pointer(path, "additionalProperties")
         fallback = (
-            gen.error("additionalProperties", loc)
+            gen.error(
+                "additionalProperties",
+                loc,
+                gen.use("member_value") + "(input, cursor)"
+                if gen.diagnostics
+                else "pos",
+            )
             if extra is False
             else gen.call(loc, gen.use("member_value") + "(input, cursor)")
         )
-        yield assign(" && ".join(uncovered) or "true", fallback)
+        yield gen.assign(" && ".join(uncovered) or "true", fallback)
     yield f"cursor = {gen.use('next_member')}(input, cursor, 32usize);"
-    yield "cursor < byte_len(input) && err == 0\n}"
+    yield f"cursor < byte_len(input) && {gen.active}\n}}"
 
     for i, key in enumerate(node.get("required", [])):
-        yield assign(
+        yield gen.assign(
             f"!{seen[key]}",
             gen.error("required", pointer(pointer(path, "required"), i)),
         )
@@ -138,11 +144,11 @@ def emit_object(gen, node, path):
     for trigger, targets in sorted(node.get("dependentRequired", {}).items()):
         loc = pointer(pointer(path, "dependentRequired"), trigger)
         for i, key in enumerate(targets):
-            yield assign(
+            yield gen.assign(
                 f"{seen[trigger]} && !{seen[key]}",
                 gen.error("dependentRequired", pointer(loc, i)),
             )
     for trigger in sorted(node.get("dependentSchemas", {})):
         # Evaluate the child on the original object, preserving its own error.
         child = pointer(pointer(path, "dependentSchemas"), trigger)
-        yield assign(seen[trigger], gen.call(child, "pos"))
+        yield gen.assign(seen[trigger], gen.call(child, "pos"))

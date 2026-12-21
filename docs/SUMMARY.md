@@ -62,6 +62,7 @@ Audience: all documentation readers.
 - [AILANG XXIV on nested fields, guards and complete dependency matrices](AILANG-TWENTY-FOURTH-REVIEW.md)
 - [AILANG XXV on imported summaries, label policies and wide signatures](AILANG-TWENTY-FIFTH-REVIEW.md)
 - [AILANG XXVI on JSON Schema annotations and bundled references](AILANG-TWENTY-SIXTH-REVIEW.md)
+- [AILANG XXVII on multiple failures, exact instance paths and transfer costs](AILANG-TWENTY-SEVENTH-REVIEW.md)
 - [AILANG XVII on checked repairs and integer readers](AILANG-SEVENTEENTH-REVIEW.md)
 - [AILANG XVI on call assistance and batched argument queries](AILANG-SIXTEENTH-REVIEW.md)
 - [Vera I on contract changes and wrong-body trials](VERA-REVIEW.md)

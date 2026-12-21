@@ -47,6 +47,10 @@ planner tracks successful applicators at one instance location and
 specializes guarded child recursion within the strict reader's depth bound.
 Reports bind rule codes to schema locations and helper hashes. They confer
 no execution authority.
+The [v5 diagnostic profile](../scripts/json_schema/DIAGNOSTICS.md) threads
+an ordinal through generated checks and isolates predicate calls. The
+offline renderer derives pointers from original document bytes. The live
+host command owns the private project and explicit compiler invocation.
 
 [Graph review](../scripts/graph_review/README.md) consumes a freshly compiled
 single-module graph outside the compiler. Supplied review packets are opaque

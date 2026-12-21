@@ -2,10 +2,12 @@
 
 import unittest
 
+from diagnostic_flow import Flow
+
 from annotation_arrays import emit_items
 
 
-class FakeGenerator:
+class FakeGenerator(Flow):
     def call(self, path, arg="pos"):
         return f"call({path}, {arg})"
 

@@ -43,3 +43,18 @@ cmp "$D/local-annotations.json" "$SCRATCH/run.json"
 [Cross-backend cases](../../../../scripts/json_schema/ANNOTATIONS.md)
 check specific diagnostic locations independently. Those cases and this
 corpus have different inputs and denominators.
+
+## V5 first-result compatibility
+
+[The indexed diagnostic replay](first_codes.py) generated v5 validators
+and compared every first code to the v4 capture. All 205 codes matched.
+The [result](local-first-codes.json) pins the baseline and the ordered
+per-group codes. A refusal, missing chunk or changed code fails the run.
+This comparison covers the first result only. Use the [diagnostic study](../../../../docs/AILANG-TWENTY-SEVENTH-REVIEW.md)
+to check later results, offsets and pointers.
+
+```sh
+D=benchmarks/cross-language-v1/ailang/schema-suite
+python3 -I -B "$D/test_first_codes.py"
+python3 -I -B "$D/first_codes.py" --compiler "$SPX" --scratch "$SCRATCH" --verify "$D/local-first-codes.json"
+```

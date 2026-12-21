@@ -1,7 +1,8 @@
 """Lower admitted schemas to closed SEMAPRAX expressions. Never splice user strings."""
 
 from admission import FAMILIES, EXTRA_OBJECT, GROUPS, expect, pointer
-from objects import assign, emit_object
+from objects import emit_object
+from diagnostic_flow import Flow
 from table import STANDARD
 
 TAGS = {
@@ -20,9 +21,10 @@ def constant(n):
     return "(-9223372036854775807 - 1)" if n == -(1 << 63) else str(n)
 
 
-class Generator:
+class Generator(Flow):
     def __init__(self, schema):
         self.schema = schema
+        self.diagnostics = schema.diagnostics
         self.names = {path: f"rule{i}" for i, path in enumerate(schema.nodes)}
         self.rows = [row.copy() for row in STANDARD]
         self.imports = {}
@@ -53,11 +55,15 @@ class Generator:
         self.imports[name] = module
         return name
 
-    def error(self, keyword, path):
+    def error(self, keyword, path, position="pos"):
         self.rows.append([keyword, path])
+        if self.diagnostics:
+            return f"record_failure(err, {len(self.rows) - 1}, {position})"
         return len(self.rows) - 1
 
     def call(self, path, arg="pos"):
+        if self.diagnostics:
+            return f"{self.names[path]}(input, {arg}, err)"
         if path in self.shared:
             target, first, stop, delta = self.shared[path]
             call = f"{self.names[target]}(input, {arg})"
@@ -68,7 +74,7 @@ class Generator:
         for prefix, op in (("min", "<"), ("max", ">")):
             key = prefix + suffix
             if key in node:
-                yield assign(
+                yield self.assign(
                     f"size {op} {node[key]}usize", self.error(key, pointer(path, key))
                 )
 
@@ -99,7 +105,7 @@ class Generator:
     def integer(self, node, path):
         self.use("fits", "json.exact")
         yield f"let stop = {self.use('decimal_end')}(input, pos);"
-        yield assign(
+        yield self.assign(
             "!fits(input, pos, stop)", self.error("integer", pointer(path, "type"))
         )
         checks = [
@@ -120,7 +126,7 @@ class Generator:
                 test = f"number {op} {constant(node[k])}" + (
                     " != 0" if op == "%" else ""
                 )
-                yield assign(test, self.error(k, pointer(path, k)))
+                yield self.assign(test, self.error(k, pointer(path, k)))
 
     def scalar_count(self):
         # On validated strings, count escaped scalars and UTF-8 lead bytes.
@@ -145,7 +151,11 @@ class Generator:
     def extended_body(self, node, path):
         if path in self.schema.refs:
             yield f"let target = {self.call(self.schema.refs[path])};"
-            yield "if target != 0 { return target; }"
+            if self.diagnostics:
+                yield "if target > 0 { return target; }"
+                yield "err = target;"
+            else:
+                yield "if target != 0 { return target; }"
         types = node.get("type", [])
         if isinstance(types, str):
             types = [types]
@@ -153,7 +163,13 @@ class Generator:
         if types:
             tests = [TAGS[t] for t in types]
             code = self.error("type", pointer(path, "type"))
-            yield f"if !({' || '.join(tests)}) {{ return {code}; }}"
+            mismatch = f"!({' || '.join(tests)})"
+            if self.diagnostics:
+                # Later ordinals can still have independent failures such as
+                # const. Family-specific operations below guard the actual tag.
+                yield self.assign(mismatch, code)
+            else:
+                yield f"if {mismatch} {{ return {code}; }}"
         for family in ("object", "array", "string", "integer"):
             if family == "integer":
                 if self.schema.structural:
@@ -171,7 +187,7 @@ class Generator:
                         if key in node:
                             self.thresholds = True
                             test = f"tag == 4 && compare_number(input, pos, {constant(node[key])}) {op} 0"
-                            yield assign(test, self.error(key, pointer(path, key)))
+                            yield self.assign(test, self.error(key, pointer(path, key)))
                     continue
             elif not any(k in node for k in FAMILIES[family]) and not (
                 family == "object" and EXTRA_OBJECT.intersection(node)
@@ -180,31 +196,36 @@ class Generator:
             if types == [family] and not self.schema.annotations:
                 yield from getattr(self, family)(node, path)
                 continue
-            yield f"err = if err == 0 && {TAGS[family]} {{"
+            yield f"err = if {self.active} && {TAGS[family]} {{"
             yield from getattr(self, family)(node, path)
             yield "err } else { err };"
         if node.get("uniqueItems") is True:
             self.use("unique", "json.equality")
-            yield assign(
+            yield self.assign(
                 "tag == 2 && !unique(input, pos)",
                 self.error("uniqueItems", pointer(path, "uniqueItems")),
             )
         if "pattern" in node:
             matches = self.pattern(node["pattern"], "pos")
-            yield assign(
+            yield self.assign(
                 f"tag == 3 && !{matches}",
                 self.error("pattern", pointer(path, "pattern")),
             )
 
     def body(self, node, path):
         if type(node) is bool:
-            yield "0" if node else str(self.error("false", path))
+            if self.diagnostics:
+                yield "let err = skip;"
+                yield "err" if node else self.error("false", path)
+            else:
+                yield "0" if node else str(self.error("false", path))
             return
         if "$ref" in node and not self.schema.extended:
             yield self.call(self.schema.refs[path])
             return
         if (
             self.schema.extended
+            and not self.diagnostics
             and set(node) == {"type"}
             and isinstance(node["type"], str)
             and node["type"] != "integer"
@@ -213,13 +234,15 @@ class Generator:
             code = self.error("type", pointer(path, "type"))
             yield f"if {TAGS[node['type']]} {{ 0 }} else {{ {code} }}"
             return
-        yield "let mut err = 0;"
+        yield "let mut err = skip;" if self.diagnostics else "let mut err = 0;"
         if self.schema.extended:
             yield from self.extended_body(node, path)
         elif "type" in node:
             kind = node["type"]
             yield f"let tag = {self.use('kind')}(input, pos);"
-            yield assign(f"!({TAGS[kind]})", self.error("type", pointer(path, "type")))
+            yield self.assign(
+                f"!({TAGS[kind]})", self.error("type", pointer(path, "type"))
+            )
             if kind in ("integer", "object", "array", "string") and (
                 kind == "integer"
                 or set(node).difference(("type", "$defs", "$schema", "not", *GROUPS))
@@ -246,43 +269,49 @@ class Generator:
                     yield f"let {name} = array_as_slice(raw_{name});"
                 terms.append(f"({self.equality(value, name)})")
             matches = " || ".join(terms) or "false"
-            yield assign(f"!({matches})", self.error(keyword, pointer(path, keyword)))
+            yield self.assign(
+                f"!({matches})", self.error(keyword, pointer(path, keyword))
+            )
         if "if" in node:
-            yes = self.call(pointer(path, "then")) if "then" in node else "0"
-            no = self.call(pointer(path, "else")) if "else" in node else "0"
-            test = self.call(pointer(path, "if"))
+            empty = "err" if self.diagnostics else "0"
+            yes = self.call(pointer(path, "then")) if "then" in node else empty
+            no = self.call(pointer(path, "else")) if "else" in node else empty
+            test = self.predicate(pointer(path, "if"))
             if self.schema.annotations:
-                yield f"let condition = err == 0 && {test} == 0;"
-                yield assign("true", f"if condition {{ {yes} }} else {{ {no} }}")
+                yield f"let condition = {self.active} && {test} == 0;"
+                yield self.assign("true", f"if condition {{ {yes} }} else {{ {no} }}")
             else:
-                yield assign("true", f"if {test} == 0 {{ {yes} }} else {{ {no} }}")
+                yield self.assign("true", f"if {test} == 0 {{ {yes} }} else {{ {no} }}")
         for group in GROUPS:
             if group not in node:
                 continue
             base = pointer(path, group)
-            calls = [self.call(pointer(base, i)) for i in range(len(node[group]))]
-            if "unevaluatedProperties" in node or "unevaluatedItems" in node:
+            evaluate = self.call if group == "allOf" else self.predicate
+            calls = [evaluate(pointer(base, i)) for i in range(len(node[group]))]
+            if ("unevaluatedProperties" in node or "unevaluatedItems" in node) and not (
+                self.diagnostics and group == "allOf"
+            ):
                 # Coverage needs the full set of successful branches, even for
                 # anyOf. Cache each result once for both assertion and coverage.
                 for i, call in enumerate(calls):
                     result = f"result_{group}{i}"
-                    yield f"let {result} = if err == 0 {{ {call} }} else {{ err }};"
+                    yield f"let {result} = if {self.active} {{ {call} }} else {{ err }};"
                     calls[i] = result
             if group == "allOf":
                 for call in calls:
-                    yield assign("true", call)
+                    yield self.assign("true", call)
             else:
                 code = self.error(group, base)
                 if group == "anyOf":
-                    yield assign(" && ".join(c + " != 0" for c in calls), code)
+                    yield self.assign(" && ".join(c + " != 0" for c in calls), code)
                 else:
                     total = " + ".join(
                         f"(if {c} == 0 {{ 1 }} else {{ 0 }})" for c in calls
                     )
-                    yield assign(f"{total} != 1", code)
+                    yield self.assign(f"{total} != 1", code)
         if "not" in node:
-            yield assign(
-                self.call(pointer(path, "not")) + " == 0",
+            yield self.assign(
+                self.predicate(pointer(path, "not")) + " == 0",
                 self.error("not", pointer(path, "not")),
             )
         if self.schema.annotations:
@@ -299,9 +328,14 @@ class Generator:
         self.use("root")
         self.use("strict_end")
         blocks = []
+        if self.diagnostics:
+            from diagnostic_flow import RECORD
+
+            blocks.append(RECORD)
         planned = None
         if (
             self.schema.extended
+            and not self.diagnostics
             and not self.schema.bundled
             and not self.schema.recursive_site
             and len(self.schema.nodes) > 64
@@ -323,11 +357,13 @@ class Generator:
                 from annotations_v4 import bounded_descent
 
                 blocks.extend(
-                    bounded_descent(body, self.names[self.schema.recursive_site])
+                    bounded_descent(
+                        body, self.names[self.schema.recursive_site], self.parameter
+                    )
                 )
                 continue
             blocks.append(
-                f'@id("schema.generated.{name}")\nfn {name}(input: borrow Slice<u8>, pos: usize) -> i64\n{{\n{body}\n}}'
+                f'@id("schema.generated.{name}")\nfn {name}(input: borrow Slice<u8>, pos: usize{self.parameter}) -> i64\n{{\n{body}\n}}'
             )
         expect(planned is None or planned == self.rows, "diagnostic-layout")
         for key, name in self.literals.items():
@@ -369,8 +405,12 @@ size
         call = "rule0(input, root(input))"
         if self.schema.structural:
             call = "if within_domain(input) { " + call + " } else { 2 }"
+        from diagnostic_flow import API
+
         blocks.append(
-            """@id("schema.generated.validate")
+            API
+            if self.diagnostics
+            else """@id("schema.generated.validate")
 fn validate(input: borrow Slice<u8>) -> i64
 {
     if byte_len(input) > 4096usize { 2 } else { if strict_end(input, 32usize, 1) != byte_len(input) { 1 } else { """

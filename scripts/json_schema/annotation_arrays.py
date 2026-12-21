@@ -1,7 +1,6 @@
 """Lower successful array annotations to an unevaluated-items scan."""
 
 from admission import pointer
-from objects import assign
 
 
 def emit_items(gen, node, path, sources):
@@ -26,17 +25,17 @@ def emit_items(gen, node, path, sources):
         if prefix:
             tests.append(f"item_index < {prefix}usize")
         if "contains" in source:
-            call = gen.call(pointer(source_path, "contains"), "cursor")
+            call = gen.predicate(pointer(source_path, "contains"), "cursor")
             tests.append(f"{call} == 0")
         if tests:
             covered.append(f"({success} && ({' || '.join(tests)}))")
     fallback = gen.call(pointer(path, "unevaluatedItems"), "cursor")
-    yield "err = if err == 0 && tag == 2 {"
+    yield f"err = if {gen.active} && tag == 2 {{"
     yield "let mut item_index = 0usize;"
     yield f"let mut cursor = {gen.use('first_element')}(input, pos);"
-    yield "while cursor < byte_len(input) && err == 0 {"
-    yield assign("!(" + (" || ".join(covered) or "false") + ")", fallback)
+    yield f"while cursor < byte_len(input) && {gen.active} {{"
+    yield gen.assign("!(" + (" || ".join(covered) or "false") + ")", fallback)
     yield "item_index = item_index + 1usize;"
     yield f"cursor = {gen.use('next_element')}(input, cursor, 32usize);"
-    yield "cursor < byte_len(input) && err == 0\n}"
+    yield f"cursor < byte_len(input) && {gen.active}\n}}"
     yield "err } else { err };"

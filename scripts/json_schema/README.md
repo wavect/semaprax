@@ -5,6 +5,9 @@ SEMAPRAX source. The generated function borrows the original UTF-8 bytes.
 It returns zero for an accepted document or an integer identifying the
 first failed rule. It has no network, filesystem or process capabilities.
 
+To check a document directly or retrieve several failures with byte offsets
+and instance pointers, use the [v5 diagnostic command](DIAGNOSTICS.md).
+
 This experimental tool implements a bounded subset of
 [JSON Schema Draft 2020-12](https://json-schema.org/draft/2020-12).
 [The sample](envelope.json) checks an object with an array of exact IDs,

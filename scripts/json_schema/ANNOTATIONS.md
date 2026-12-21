@@ -28,8 +28,8 @@ can transmit just the observed rows. Codes 0, 1 and 2 retain the meanings
 success, document failure and input limit. Later codes identify the first
 failing schema rule. A false fallback reports `false` at the fallback's
 pointer. A nested type failure identifies its own `type` pointer. These
-are schema locations. An instance path and a list of all failures remain
-outside this protocol.
+are schema locations. The [v5 profile](DIAGNOSTICS.md) adds instance
+paths and indexed failures in a separate protocol.
 
 ## Coverage rules
 

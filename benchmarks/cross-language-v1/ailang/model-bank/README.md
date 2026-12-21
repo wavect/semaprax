@@ -1,5 +1,8 @@
 # SPX model answers on the structured input task
 
+The [four-task extension](suite/README.md) also measures the effect of
+adding only the final newline to the exact response.
+
 On December 21, 2026 two models produced the right validation logic but
 neither answer ran as submitted. Both failed `SPX-G170` in the public and
 hidden projects. The [Project loader](../../../../docs/PROJECT-MANIFEST-V1.md)

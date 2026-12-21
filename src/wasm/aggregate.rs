@@ -1360,9 +1360,9 @@ fn emit_byte_exports_profile(
         record_layout.validate(program)?;
     }
 
-    let command_limits = command_io.and_then(|plan| plan.limits);
-    let public_global_count = if command_limits.is_some() {
-        21_u32
+    let command_limits = command_io.and_then(|plan| plan.budget.as_ref());
+    let public_global_count = if let Some(budget) = command_limits {
+        command_budget::global_count(budget)
     } else if process_io {
         20_u32
     } else if environment_io {
@@ -1817,8 +1817,8 @@ fn emit_byte_exports_profile(
             super::filesystem_ops::append_globals(&mut globals);
         }
     }
-    if command_limits.is_some() {
-        command_budget::globals(&mut globals);
+    if let Some(budget) = command_limits {
+        command_budget::globals(&mut globals, budget);
     }
     for _ in 0..private_range_global_count {
         globals.extend([I64, 0x01, 0x42, 0x00, 0x0b]);
@@ -3046,7 +3046,7 @@ fn emit_function_profile(
     list_heap_global: Option<u32>,
     standalone_strings: bool,
     byte_get_import: Option<u32>,
-    command_limits: Option<command_budget::Limits>,
+    command_limits: Option<&command_budget::Budget>,
 ) -> Result<Vec<u8>, Diagnostic> {
     if crate::list_ops::resolved_program_uses_list(program) && list_heap_global.is_none() {
         return Err(Diagnostic::io(
@@ -3055,7 +3055,9 @@ fn emit_function_profile(
         ));
     }
     let owned_string_profile = owned_utf8_literals.is_some();
-    let plan = FunctionPlan::build_profile(program, function, variant_layouts, standalone_strings)?;
+    let mut plan =
+        FunctionPlan::build_profile(program, function, variant_layouts, standalone_strings)?;
+    let frame = command_budget::Frame::plan(&mut plan, function, command_limits)?;
     let mut body = Vec::new();
     write_u32(&mut body, plan.local_types.len() as u32);
     for ty in &plan.local_types {
@@ -3064,8 +3066,7 @@ fn emit_function_profile(
     }
     body.push(0x23);
     write_u32(&mut body, 0);
-    body.push(0x21);
-    write_u32(&mut body, plan.old_stack);
+    super::local_set(&mut body, plan.old_stack);
     if let Some(external_root_bytes) = plan.external_root_bytes {
         emit_external_byte_root_admission(
             &mut body,
@@ -3076,15 +3077,13 @@ fn emit_function_profile(
         )?;
     }
     if plan.frame_size != 0 {
-        body.push(0x20);
-        write_u32(&mut body, plan.old_stack);
+        super::local_get(&mut body, plan.old_stack);
         body.push(0x41);
         write_i64(&mut body, i64::from(plan.frame_size));
         body.push(0x49);
         body.extend([0x04, 0x40, 0x00, 0x0b]);
     }
-    body.push(0x20);
-    write_u32(&mut body, plan.old_stack);
+    super::local_get(&mut body, plan.old_stack);
     body.push(0x41);
     write_i64(&mut body, i64::from(plan.frame_size));
     body.push(0x6b);
@@ -3094,8 +3093,7 @@ fn emit_function_profile(
     write_u32(&mut body, 0);
     body.push(0x41);
     write_i64(&mut body, i64::from(STATUS_SUCCESS));
-    body.push(0x21);
-    write_u32(&mut body, plan.status);
+    super::local_set(&mut body, plan.status);
     if let Some(result_staged) = plan.result_staged {
         body.extend([0x41, 0x00, 0x21]);
         write_u32(&mut body, result_staged);
@@ -3224,6 +3222,7 @@ fn emit_function_profile(
         string_condition_reads: crate::string_ops::conditions::function_reads(function),
         string_owner_moves: None,
     };
+    frame.enter(emitter.output);
     emitter.call_depth_admission()?;
     emitter.semantic_charge()?;
     for contract in &function.requires {
@@ -3270,6 +3269,7 @@ fn emit_function_profile(
         }
         emitter.emit_success_cleanup(&function.cleanup_plan)?;
     }
+    frame.check_minima(emitter.output, plan.status);
     let caller = if is_aggregate(program, &function.return_type)? {
         Value::Aggregate {
             pointer: Pointer {
@@ -3309,16 +3309,15 @@ fn emit_function_profile(
         emitter.emit_string_capacity_cleanup()?;
     }
     drop(emitter);
+    frame.restore(&mut body);
     // Every entered frame incremented the call-depth counter exactly once in
     // `call_depth_admission`, refused or not, so this decrement is
     // unconditional too (see `call_admission`'s module documentation).
     call_admission::emit_decrement(&mut body);
-    body.push(0x20);
-    write_u32(&mut body, plan.old_stack);
+    super::local_get(&mut body, plan.old_stack);
     body.push(0x24);
     write_u32(&mut body, 0);
-    body.push(0x20);
-    write_u32(&mut body, plan.status);
+    super::local_get(&mut body, plan.status);
     body.push(0x0b);
     Ok(body)
 }
@@ -3439,7 +3438,7 @@ struct Emitter<'a> {
     list_heap_global: Option<u32>,
     standalone_strings: bool,
     byte_get_import: u32,
-    command_limits: Option<command_budget::Limits>,
+    command_limits: Option<&'a command_budget::Budget>,
     string_condition_reads: std::collections::BTreeSet<ExpressionId>,
     string_owner_moves: Option<std::collections::BTreeSet<ExpressionId>>,
 }

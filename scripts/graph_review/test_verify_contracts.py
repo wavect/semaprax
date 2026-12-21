@@ -15,6 +15,7 @@ import verify_contracts as verify
 HERE = Path(__file__).resolve().parent
 RECURSION = HERE.parents[1] / "benchmarks/cross-language-v1/vera/recursion"
 VARIANT = (HERE / "variant-contract.spx").read_text()
+CALLS = (HERE / "variant-calls.spx").read_text()
 SIGNED = """module signed;
 
 @id("signed.calc")
@@ -141,6 +142,46 @@ class Installed(unittest.TestCase):
         )
         self.run_check(bad, 3)
 
+    def test_variant_signatures_and_witness_replay(self):
+        report = self.run_check(CALLS)
+        self.assertEqual(report["engine"], "variant_calls")
+        self.assertEqual(
+            {r["id"] for r in report["functions"]},
+            {"choice.step", "choice.make", "app.main"},
+        )
+        self.assertIn("variant_calls.py", report["tools"]["review"])
+        receipt = self.root / "receipt"
+        receipt.write_bytes(verify.review.encode(report))
+        brief = self.run_check(CALLS, 0, "--verify", receipt, "--compact")
+        self.assertEqual(brief["engine"], "variant_calls")
+        # main only calls step(Some(5)). Both other cases must still be checked.
+        bad = CALLS.replace("n < 0 => n", "n < 0 => 0")
+        self.run_check(bad, 2, "--verify", receipt)
+        for program, key, case in (
+            (bad, "choice.step", "choice.some"),
+            (
+                CALLS.replace("None {} => 0,", "None {} => 1,"),
+                "choice.step",
+                "choice.none",
+            ),
+            (CALLS.replace("n == x", "n != x"), "choice.make", None),
+        ):
+            with self.subTest(key=key, case=case):
+                result = self.run_check(program, 3)
+                row = next(r for r in result["functions"] if r["id"] == key)
+                failed = next(o for o in row["obligations"] if o["status"] == "refuted")
+                self.assertEqual(failed["phase"], "ensures")
+                self.assertEqual(failed["replay"]["mode"], "interpreter_wrapper")
+                if case:
+                    arg = failed["args"][0]
+                    self.assertEqual(
+                        (arg["variant"], arg["case"]), ("choice.type", case)
+                    )
+                    if case == "choice.some":
+                        self.assertLess(int(arg["fields"]["choice.value"]), 0)
+                    else:
+                        self.assertEqual(arg["fields"], {})
+
     def test_signed_calls_and_checked_failures(self):
         result = self.run_check(SIGNED)
         self.assertEqual(result["engine"], "calls")
@@ -155,6 +196,107 @@ class Installed(unittest.TestCase):
                 if o["status"] == "refuted"
             ]
             self.assertEqual(failures, [code, code])
+
+    def test_variant_guard_failure_and_domain(self):
+        guarded = CALLS.replace("n < 0", "n != 0 && n / n > 0")
+        self.run_check(guarded)
+        # A guard must not run on None, but must run on Some(0).
+        unsafe = guarded.replace("n != 0 && ", "")
+        result = self.run_check(unsafe, 3)
+        step = next(r for r in result["functions"] if r["id"] == "choice.step")
+        failure = next(o for o in step["obligations"] if o["status"] == "refuted")
+        self.assertEqual(failure["args"][0]["fields"], {"choice.value": "0"})
+        self.assertEqual(failure["replay"]["status"]["code"], 4)
+        # A matching precondition may exclude Some(0) while admitting None.
+        restricted = unsafe.replace(
+            "    ensures match choice",
+            "    requires match choice { Choice::Some { value: x } => x != 0, _ => true, }\n"
+            "    ensures match choice",
+        )
+        self.run_check(restricted)
+        # A false precondition excludes all cases. Keep main independently valid.
+        empty = CALLS.replace(
+            "    ensures match choice", "    requires false\n    ensures match choice"
+        )
+        report = self.run_check(empty.replace("step(make(5))", "5"), 4)
+        step = next(r for r in report["functions"] if r["id"] == "choice.step")
+        self.assertEqual(step["obligations"][1]["reason"], "empty domain")
+
+    def test_variant_forwarding_and_argument_order(self):
+        source = """module pair;
+
+@id("p.pair")
+variant Pair {
+    @id("p.item")
+    Item {
+        @id("p.flag")
+        flag: bool,
+        @id("p.value")
+        value: i64,
+    },
+    @id("p.empty")
+    Empty,
+}
+
+@id("p.forward")
+fn forward(p: Pair, extra: i64) -> Pair
+    requires extra > 0
+    ensures match result { Pair::Item { flag: b, value: v } => match p { Pair::Item { flag: c, value: w } => b == c && v == w, _ => false, }, Pair::Empty {} => match p { Pair::Empty {} => true, _ => false, }, }
+{
+    p
+}
+
+@id("app.main")
+fn main() -> i64
+    ensures result == 8
+{
+    let pair = forward(Pair::Item { value: 8, flag: true }, 1);
+    match pair { Pair::Item { flag: yes, value: v } if yes => v, _ => 0, }
+}
+"""
+        self.run_check(source)
+        # Faults in earlier fields and arguments precede later arguments and
+        # the callee precondition. Field evaluation follows written order.
+        for args, code in (
+            ("value: 8 / 0, flag: 1 % 0 == 0 }, 1 % 0", 4),
+            ("value: 8, flag: true }, 1 % 0", 6),
+            ("value: 8, flag: true }, 0", 1),
+        ):
+            result = self.run_check(
+                source.replace("value: 8, flag: true }, 1", args), 3
+            )
+            main = next(r for r in result["functions"] if r["id"] == "app.main")
+            failure = next(o for o in main["obligations"] if o["status"] == "refuted")
+            self.assertEqual(failure["replay"]["status"]["code"], code)
+            self.assertEqual(
+                failure["replay"]["failure"]["stack"],
+                ["app.main", "p.forward"] if code == 1 else ["app.main"],
+            )
+
+    def test_variant_call_boundaries(self):
+        self.run_check(CALLS.replace("n < 0 => n", "n < 0 => step(choice)"), 2)
+        raw, _ = verify.review.compile_snapshot(Path(os.environ["SPX"]), CALLS.encode())
+        graph = verify.review.decode(raw)
+        import variant_calls
+        import call_proof
+
+        profile = variant_calls.profile(graph)
+        nodes, _ = call_inventory.inventory(graph, variants=True, variant_calls=True)
+        root = "choice.step"
+        arms = nodes[root]["body"]["tail"]["arms"]
+        missing = arms.pop()
+
+        def check_unsupported():
+            row = call_proof.prove(nodes, root, lower=profile.lower)
+            self.assertEqual(row["status"], "incomplete")
+            self.assertTrue(
+                all(o["status"] == "incomplete" for o in row["obligations"])
+            )
+
+        check_unsupported()
+        arms.append(missing)
+        arms[0]["pattern"]["fields"][0]["binding"]["type_id"] = "bool"
+        check_unsupported()
 
     def test_same_tag_merge_and_nested_match(self):
         branches = VARIANT.replace(

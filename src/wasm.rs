@@ -1035,13 +1035,7 @@ pub fn emit_line_command_budget(
 ) -> Result<Vec<u8>, Diagnostic> {
     crate::string_ops::refuse_collections_for_wasm(program)?;
     let mut plan = command_io::prepare(program, command_id, CommandOperationProfile::LineV1)?;
-    if !limits.valid() {
-        return Err(Diagnostic::io(
-            "SPX-W114",
-            "line command minimum exceeds maximum",
-        ));
-    }
-    plan.limits = Some(limits.as_array());
+    plan.set_invocation_limits(limits)?;
     aggregate::emit_language_command_io(program, &plan)
 }
 
@@ -1055,17 +1049,12 @@ pub fn emit_line_command_policy(
 ) -> Result<Vec<u8>, Diagnostic> {
     crate::string_ops::refuse_collections_for_wasm(program)?;
     let mut plan = command_io::prepare(program, command_id, CommandOperationProfile::LineV1)?;
-    if !limits.valid() {
-        return Err(Diagnostic::io(
-            "SPX-W114",
-            "line command minimum exceeds maximum",
-        ));
-    }
-    plan.limits = Some(limits.as_array());
+    plan.set_invocation_limits(limits)?;
     plan.publication_policy = Some(*policy);
     aggregate::emit_language_command_io(program, &plan)
 }
 
+pub use command_io::emit_line_command_frames;
 pub use network_io::emit_language_network_io_v1;
 fn emit_resolved_module_internal(
     program: &ResolvedProgram,

@@ -1,3 +1,9 @@
+## Enforcing per-call budgets in emitted artifacts (2026-12-21)
+
+- Added [standalone native and Wasm call frames](docs/HOSTED-COMMAND-BUDGETS-V1.md#compiled-per-call-frames), with separate CLI comparison against the hosted interpreter.
+- Extended [graph contract verification](scripts/graph_review/VERIFY-CONTRACTS.md#variant-parameters-and-results) across Copy variant parameters and returns.
+- Published [four more SPX validation tasks](benchmarks/cross-language-v1/ailang/model-bank/suite/README.md) with raw, final-newline and formatter scores.
+
 ## Running commands under policy and checking model answers (2026-12-21)
 
 - Added [CLI grants and budgets](docs/HOSTED-COMMAND-BUDGETS-V1.md#run-a-command-under-policy) for the interpreter, native code and Core Wasm.

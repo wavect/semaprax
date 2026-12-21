@@ -1,0 +1,11 @@
+Complete one SEMAPRAX (.spx) validation task. Output the entire file src/candidate.spx as plain source only. No markdown, prose, imports, extra declarations, annotations or comments. Copy this exact prefix, then add one indented expression and a closing brace on its own line. End with a newline.
+
+module bench.validation.candidate;
+
+@id("bench.validation.validate")
+fn validate(x: i64, m: i64, fallback: i64) -> i64
+{
+
+Return fallback when m is zero or negative. Otherwise return the unique nonnegative remainder of x modulo m, even for negative x. The % operator follows the sign of its dividend. Do not overflow for large m. Inputs can be any signed i64.
+
+Use only the given names, decimal literals, comparisons, lazy || or &&, + - * / %, parentheses and if expressions. An if expression looks like if x < 5 { 9 } else { 10 }. Branches may contain another if expression. The final expression has no semicolon. Use no tools or files.

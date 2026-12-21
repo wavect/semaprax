@@ -1,0 +1,315 @@
+"""Checked direct calls over flat nominal Copy variants, with concrete replay."""
+
+from dataclasses import dataclass
+
+import z3
+
+import call_eval
+import call_terms
+import review
+import variant_terms
+from regression import require
+
+
+def profile(graph):
+    types = variant_terms.layouts(graph)
+    result = Profile(
+        types,
+        {
+            n["id"]: n["name"]
+            for n in graph["nodes"]
+            if n["kind"] in ("variant", "variant_case", "case_field")
+        },
+    )
+    if any(n["kind"] == "function" and result.structured(n) for n in graph["nodes"]):
+        return result
+    return None
+
+
+@dataclass
+class Profile:
+    types: dict
+    names: dict
+
+    def structured(self, node):
+        return node["return_type_id"] in self.types or any(
+            p["type_id"] in self.types for p in node["params"]
+        )
+
+    def check_layouts(self, graph):
+        # Dictionary equality alone ignores declaration order. The tag and
+        # witness slot encodings both depend on that order.
+        other = profile(graph)
+        require(other == self, "wrapper changed variant layout")
+        for t, (_, cases) in self.types.items():
+            wrapped = other.types[t][1]
+            require(
+                list(cases) == list(wrapped)
+                and all(
+                    list(fields) == list(wrapped[c]) for c, fields in cases.items()
+                ),
+                "wrapper changed variant member order",
+            )
+
+    def lower(self, nodes, root):
+        worker = Lowerer(nodes, self.types)
+        terms = worker.function(root)
+        # Reuse the scalar solver and domain/core checks. Every assignment
+        # denotes a real value, so there is no hidden tag premise to drop.
+        terms.args = worker.slots
+        return terms
+
+    def witness(self, node, slots):
+        values = iter(slots)
+
+        def slot():
+            value = next(values, None)
+            require(type(value) is str, "missing witness slot")
+            return value
+
+        args = []
+        for p in node["params"]:
+            t = p["type_id"]
+            if t not in self.types:
+                args.append(slot())
+                continue
+            owner, cases = self.types[t]
+            tag = int(slot())
+            ids = list(cases)
+            selected = ids[tag] if 0 <= tag < len(ids) else ids[-1]
+            fields = {}
+            for case, layout in cases.items():
+                for field in layout:
+                    value = slot()
+                    if case == selected:
+                        fields[field] = value
+            args.append(dict(variant=owner, case=selected, fields=fields))
+        require(next(values, None) is None, "extra witness slots")
+        return args
+
+    def worker(self, nodes):
+        return Evaluator(nodes, self.types)
+
+    def caller(self, source, node, args):
+        # The scalar CLI cannot take or display this signature. Construct
+        # validated literals and discard a variant result only after the call.
+        def name(s):
+            require(s.isascii() and s.isidentifier(), "unsupported name")
+            return s
+
+        literals = []
+        worker = self.worker({})
+        for p, arg in zip(node["params"], args, strict=True):
+            worker.argument(p["type_id"], arg)
+            if type(arg) is str:
+                literals.append(arg)
+                continue
+            case = arg["case"]
+            fields = ", ".join(
+                f"{name(self.names[f])}: {arg['fields'][f]}"
+                for f in self.types[p["type_id"]][1][case]
+            )
+            owner = name(self.names[arg["variant"]])
+            literals.append(f"{owner}::{name(self.names[case])} {{ {fields} }}")
+        call = f"{name(node['name'])}({', '.join(literals)})"
+        if node["return_type_id"] in self.types:
+            call = "match " + call + " { _ => 0, }"
+        elif node["return_type_id"] == "bool":
+            call = "if " + call + " { 1 } else { 0 }"
+        suffix = review.digest(source)[7:23]
+        identity = f"proof.replay.{suffix}"
+        extra = f'\n@id("{identity}") fn spxReplay{suffix}() -> i64 {{ {call} }}\n'
+        return source + extra.encode(), identity
+
+
+def members(node, layout):
+    owner, cases = layout
+    case = node["case"]
+    require(node["variant"] == owner and case in cases, "wrong variant case")
+    pending = dict(cases[case])
+    for pair in node["fields"]:
+        f = pair["field"]
+        require(f in pending, "unknown or duplicate field")
+        yield f, pending.pop(f), pair
+    require(not pending, "missing field")
+
+
+@dataclass
+class Value:
+    tag: object
+    fields: dict
+
+
+class Lowerer(call_terms.Lowerer):
+    def __init__(self, nodes, types):
+        super().__init__(nodes)
+        self.types = types
+        self.value_types = (*variant_terms.SCALARS, *types)
+        self.slots = []
+
+    def slot(self, t):
+        require(len(self.slots) < 64, "variant parameter limit")
+        value = super().argument(len(self.slots), t)
+        self.slots.append(value)
+        return value
+
+    def argument(self, i, t):
+        if t not in self.types:
+            return self.slot(t)
+        _, cases = self.types[t]
+        raw = self.slot("i64")
+        # A total surjection onto the declared cases, including singleton
+        # variants. Inactive slots cannot be read outside their own arm.
+        tag = z3.If(z3.ULT(raw, len(cases)), raw, len(cases) - 1)
+        fields = {f: self.slot(ty) for fs in cases.values() for f, ty in fs.items()}
+        return Value(tag, fields)
+
+    def select(self, condition, yes, no):
+        if not isinstance(yes, Value):
+            return z3.If(condition, yes, no)
+        return Value(
+            z3.If(condition, yes.tag, no.tag),
+            {f: z3.If(condition, v, no.fields[f]) for f, v in yes.fields.items()},
+        )
+
+    def expr(self, e, env, expected, depth=0):
+        k = e["kind"]
+        if k not in ("construct_variant", "match"):
+            return super().expr(e, env, expected, depth)
+        self.count += 1
+        require(
+            self.count <= 512
+            and depth <= 80
+            and e["type_id"] == expected
+            and expected in self.value_types
+            and e["ownership_mode"] == "value",
+            "invalid variant expression",
+        )
+        if k == "construct_variant":
+            require(expected in self.types, "unexpected constructor")
+            layout = self.types[expected]
+            cases = layout[1]
+            tag = z3.BitVecVal(list(cases).index(e["case"]), 64)
+            fields = {
+                f: z3.BoolVal(False) if t == "bool" else z3.BitVecVal(0, 64)
+                for fs in cases.values()
+                for f, t in fs.items()
+            }
+            safe = z3.BoolVal(True)
+            for f, t, pair in members(e, layout):
+                fields[f], ok = self.expr(pair["value"], env, t, depth + 1)
+                safe = z3.And(safe, ok)
+            return Value(tag, fields), safe
+
+        source = e["scrutinee"]
+        ty = source["type_id"]
+        require(ty in self.types and 1 <= len(e["arms"]) <= 32, "unsupported match")
+        layout = self.types[ty]
+        cases = list(layout[1])
+        value, safe = self.expr(source, env, ty, depth + 1)
+        remaining = z3.BoolVal(True)
+        covered = set()
+        result = None
+        for arm in e["arms"]:
+            require(arm["kind"] == "match_arm", "invalid arm")
+            pattern = arm["pattern"]
+            local = dict(env)
+            if pattern["kind"] == "wildcard_pattern":
+                require("guard" not in arm, "guarded wildcard")
+                hit = remaining
+                covered.update(cases)
+            else:
+                require(pattern["kind"] == "variant_pattern", "unsupported pattern")
+                case = pattern["case"]
+                hit = z3.And(remaining, value.tag == cases.index(case))
+                for f, t, pair in members(pattern, layout):
+                    b = pair["binding"]
+                    require(b["type_id"] == t, "wrong payload binding type")
+                    self.binding(b, local, value.fields[f])
+                if "guard" in arm:
+                    guard = arm["guard"]
+                    require(guard["kind"] == "guard", "invalid guard")
+                    cond, ok = self.expr(guard["condition"], local, "bool", depth + 1)
+                    safe = z3.And(safe, z3.Implies(hit, ok))
+                    hit = z3.And(hit, cond)
+                else:
+                    covered.add(case)
+            branch, ok = self.expr(arm["value"], local, expected, depth + 1)
+            safe = z3.And(safe, z3.Implies(hit, ok))
+            result = branch if result is None else self.select(hit, branch, result)
+            remaining = z3.And(remaining, z3.Not(hit))
+        require(covered == set(cases), "missing unguarded case")
+        return result, z3.And(safe, z3.Not(remaining))
+
+
+class Evaluator(call_eval.Evaluator):
+    """Concrete replay stores only the active payload. Stop on the first fault."""
+
+    def __init__(self, nodes, types):
+        super().__init__(nodes)
+        self.types = types
+
+    def typed(self, value, t):
+        if t not in self.types:
+            return super().typed(value, t)
+        cases = self.types[t][1]
+        return (
+            isinstance(value, Value)
+            and value.tag in cases
+            and value.fields.keys() == cases[value.tag].keys()
+            and all(
+                self.typed(value.fields[f], ty) for f, ty in cases[value.tag].items()
+            )
+        )
+
+    def argument(self, t, arg):
+        if t not in self.types:
+            return super().argument(t, arg)
+        owner, cases = self.types[t]
+        require(
+            type(arg) is dict
+            and set(arg) == {"variant", "case", "fields"}
+            and arg["variant"] == owner
+            and arg["case"] in cases
+            and type(arg["fields"]) is dict
+            and arg["fields"].keys() == cases[arg["case"]].keys(),
+            "invalid variant argument",
+        )
+        fields = {
+            f: self.argument(ty, arg["fields"][f])
+            for f, ty in cases[arg["case"]].items()
+        }
+        return Value(arg["case"], fields)
+
+    def expr(self, e, env, expected, depth=0):
+        k = e["kind"]
+        if k not in ("construct_variant", "match"):
+            return super().expr(e, env, expected, depth)
+        self.tick()
+        require(
+            depth <= 80 and e["type_id"] == expected and e["ownership_mode"] == "value",
+            "invalid variant expression",
+        )
+        if k == "construct_variant":
+            fields = {
+                f: self.expr(pair["value"], env, t, depth + 1)
+                for f, t, pair in members(e, self.types[expected])
+            }
+            return Value(e["case"], fields)
+        source = e["scrutinee"]
+        t = source["type_id"]
+        value = self.expr(source, env, t, depth + 1)
+        for arm in e["arms"]:
+            pattern = arm["pattern"]
+            local = dict(env)
+            if pattern["kind"] != "wildcard_pattern":
+                if pattern["case"] != value.tag:
+                    continue
+                for f, _, pair in members(pattern, self.types[t]):
+                    self.bind(local, pair["binding"], value.fields[f])
+            if "guard" in arm and not self.expr(
+                arm["guard"]["condition"], local, "bool", depth + 1
+            ):
+                continue
+            return self.expr(arm["value"], local, expected, depth + 1)
+        raise ValueError("uncovered variant")

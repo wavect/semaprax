@@ -1,4 +1,4 @@
-# Verify a module with calls, recursion or local variants
+# Verify a module with calls, recursion or Copy variants
 
 [verify_contracts.py](verify_contracts.py) checks every explicit function
 and concrete generic instance of a supported module. It runs the compiler
@@ -31,6 +31,38 @@ Replace `if n < 0 => n` with `if n < 0 => 0` in a private copy. The old
 receipt must be refused. A fresh check should exit 3 with a negative input
 and a replayed postcondition failure for `choice.step`.
 
+## Variant parameters and results
+
+Run the same commands with [variant-calls.spx](variant-calls.spx) as the
+source. The verifier automatically selects [`variant_calls`](variant_calls.py)
+for an acyclic module with a variant in an ordinary function signature.
+Here `make` returns a `Choice`, `step` accepts it, and `main` calls both.
+Each function is also checked independently. Although `main` only constructs
+`Some(5)`, the verifier must cover `None` and every signed payload of `Some`
+when checking `step`. Changing the negative arm to return zero exposes a
+failure that the example caller cannot reach.
+
+Each variant input gets a symbolic tag and a typed slot for every declared
+payload field. An unsigned tag outside the case range denotes the last
+case, so every bit pattern denotes a valid case and every case is reachable.
+Only a matching arm can access its case's slots. Preconditions may restrict
+that domain. The checker separately verifies that their conjunction admits
+some input. Conditionals and matches select a result's tag and payloads
+together. The solver checks the safety of every executed argument and
+payload expression, including discarded fields, and of every reached guard.
+Concrete replay evaluates fields and arguments from left to right and
+checks the first failing operation against the interpreter trace.
+
+Variant witnesses in `args` carry the declaration ID, case ID and active
+field IDs with scalar literal strings. For example, a witness for `step`
+can be `{"variant":"choice.type","case":"choice.some","fields":{"choice.value":"-1"}}`.
+The interpreter CLI takes scalar arguments. For a variant signature the
+verifier builds a fresh zero-argument wrapper using validated literals and
+checked names, checks the original graph functions and variant layouts
+again, and requires exact trace agreement (`interpreter_wrapper`). A
+variant return is discarded by a wildcard match after the call completes.
+Any mismatch refuses the report.
+
 ## What the proof covers
 
 - Acyclic modules use [bounded direct call expansion](CALL_PROOF.md).
@@ -42,12 +74,12 @@ and a replayed postcondition failure for `choice.step`.
   nontermination. The checker selects its engine from the checked call
   graph before solving and never retries an inconclusive proof under a
   weaker rule.
-- Both engines use signed 64-bit bitvectors for `i64` and typed booleans.
+- All engines use signed 64-bit bitvectors for `i64` and typed booleans.
   Division truncates toward zero and remainder follows the dividend's
   sign. Both operations check zero divisors and the minimum integer with
   divisor minus one. Only executed operands and branches need to be safe.
-- A [variant translation](variant_terms.py) runs on ordinary Copy variants
-  with `i64` or `bool` payloads. Function signatures remain scalar. A
+- With scalar signatures, the [local variant translation](variant_terms.py)
+  handles ordinary Copy variants with `i64` or `bool` payloads. A
   constructor or nested conditional selects one leaf exactly once. Each
   field of that leaf is evaluated in order even if the match ignores it.
   Other leaves' payload expressions cannot execute. Each case tests the
@@ -55,7 +87,7 @@ and a replayed postcondition failure for `choice.step`.
   field and local identities. A guard is reachable only after its pattern
   matches. Failed guards fall through in source order. The translator
   checks unguarded coverage independently and rejects missing cases.
-- A direct counterexample must reproduce on the original input and a
+- A direct scalar counterexample must reproduce on the original input and a
   fresh compiler-checked wrapper with a matching contract trace. Generic
   and recursive evidence follow their respective engine rules. Graph,
   source, compiler, solver library, Python bindings and review tools are
@@ -63,15 +95,20 @@ and a replayed postcondition failure for `choice.step`.
 
 ## Limits and result handling
 
-There are at most 32 callable/template rows and 128 obligations. Variant
-translation admits up to 16 cases, 16 fields per case, 16 constructor leaves
-per selection and 32 arms per match. The existing scalar expression,
+There are at most 32 callable/template rows and 128 obligations. Both
+variant profiles admit up to 16 cases, 16 fields per case and 32 arms per
+match. The local translation admits 16 constructor leaves per selection.
+The existing scalar expression,
 expansion, interpreter and solver limits also apply. The local variant
 profile handles immutable aliases, constructor branches with no preliminary
 statements, whole case patterns with named scalar bindings, wildcards,
-guards and scalar match results. Owned payloads, generic or recursive
-variant types, variant parameters and returns, and or-patterns are outside
-this profile.
+guards and scalar match results. The signature profile accepts at most four
+parameters with 64 total input slots per function, counting each scalar,
+tag and field separately. It also handles forwarded values, variant-valued
+branches and matches in preconditions and postconditions. Recursive calls
+and generic templates are refused in this profile. Both profiles exclude
+owned payloads, payloads other than `i64` and `bool`, generic or recursive
+variant types, and or-patterns.
 
 | Exit | Result | Interpretation |
 | --- | --- | --- |

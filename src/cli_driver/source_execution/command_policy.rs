@@ -208,17 +208,17 @@ pub(crate) fn run_with_policy(
     let program = hir::resolve(&source).map_err(|errors| report(&errors, options.json))?;
     let compiled = if options.native {
         Some(Artifact::Native(
-            codegen::emit_hir_c_with_line_command_policy(
+            codegen::emit_hir_c_with_line_command_frames(
                 &program,
                 &plan.entry,
-                limits,
+                &plan.budget,
                 &plan.publication,
             )
             .map_err(|error| report(&[error], false))?,
         ))
     } else if policy.wasm {
         Some(Artifact::Wasm(
-            wasm::emit_line_command_policy(&program, &plan.entry, limits, &plan.publication)
+            wasm::emit_line_command_frames(&program, &plan.entry, &plan.budget, &plan.publication)
                 .map_err(|error| report(&[error], false))?,
         ))
     } else {
@@ -246,8 +246,8 @@ pub(crate) fn run_with_policy(
             return Err(refuse("input snapshot exceeds profile"));
         }
     }
-    // Per-function frames are a property of the checked call tree. Replay
-    // them on the immutable snapshot before a compiled target can run.
+    // Keep an independent check of the compiled frame implementation. Both
+    // executions use one snapshot and neither may release its own transcript.
     if let Some(artifact) = compiled {
         let expected = if plan.budget.functions.is_empty() {
             None

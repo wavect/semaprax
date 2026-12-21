@@ -145,6 +145,7 @@ impl<'a> CandidateNative<'a> {
             None,
             None,
             Some(InheritedValidation::Candidate(self.validated)),
+            None,
         );
         if crate::bounded_output::active_refused() {
             return Err(backend_error(
@@ -202,6 +203,27 @@ fn emit_hir_c_with_validation(
         partition,
         allocation,
         inherited.map(InheritedValidation::Provider),
+        None,
+    )
+}
+
+pub(in crate::codegen) fn emit_framed_line(
+    program: &ResolvedProgram,
+    command: &DeclarationId,
+    budget: &crate::hosted_interpreter::HostedCommandBudget,
+    policy: crate::hosted_interpreter::HostedPublicationPolicy,
+) -> Result<String, Diagnostic> {
+    emit_hir_c_with_validated_kind(
+        program,
+        &HashMap::new(),
+        NativeOutputProfile::PolicyLine(budget.invocation.as_array(), policy),
+        Some(command),
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(budget),
     )
 }
 
@@ -223,6 +245,7 @@ fn emit_hir_c_with_validated_kind(
     >,
     allocation: Option<&checked_allocation::Projection<'_, '_>>,
     inherited: Option<InheritedValidation<'_>>,
+    line_frames: Option<&crate::hosted_interpreter::HostedCommandBudget>,
 ) -> Result<String, Diagnostic> {
     let (inherited, candidate) = match inherited {
         Some(InheritedValidation::Provider(owner)) => (Some(owner), false),
@@ -406,11 +429,11 @@ fn emit_hir_c_with_validated_kind(
         environment_io::emit_runtime(&mut output, program);
     } else if let NativeOutputProfile::PolicyLine(limits, policy) = output_profile {
         native_host_output::emit_line_command_runtime(&mut output);
-        native_command_io::emit_budgeted_runtime(&mut output, limits);
+        native_command_io::emit_budgeted_runtime(&mut output, limits, line_frames.is_some());
         native_command_io::emit_publication_runtime(&mut output, policy);
     } else if let NativeOutputProfile::BudgetedLine(limits) = output_profile {
         native_host_output::emit_line_command_runtime(&mut output);
-        native_command_io::emit_budgeted_runtime(&mut output, limits);
+        native_command_io::emit_budgeted_runtime(&mut output, limits, false);
     } else if output_profile == NativeOutputProfile::LineCommandIo {
         native_host_output::emit_line_command_runtime(&mut output);
         native_command_io::emit_line_runtime(&mut output);
@@ -481,11 +504,12 @@ fn emit_hir_c_with_validated_kind(
         if selected_root {
             output.push_str("#define spx_string_drop spx_final_utf8_owned_drop\n");
         }
-        emit_function(
+        emit_function_with_limits(
             &mut output,
             function,
             &FunctionExecutionId::Monomorphic(function.id.clone()),
             &function_emission,
+            line_frames.and_then(|budget| budget.functions.get(function.id.as_str())),
         )?;
         if selected_root {
             output.push_str("#undef spx_string_drop\n");

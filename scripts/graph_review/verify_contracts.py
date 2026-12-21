@@ -20,7 +20,10 @@ from regression import require
 
 def tool_ids():
     tools = prove_induction.tool_ids()
-    for module in (variant_terms, sys.modules[__name__]):
+    import variant_calls
+    import call_eval
+
+    for module in (variant_terms, variant_calls, call_eval, sys.modules[__name__]):
         path = Path(module.__file__).resolve()
         tools["review"][path.name] = regression.file_digest(path)
     return tools
@@ -49,6 +52,7 @@ def generate(compiler, source):
     tools = tool_ids()
     import induction
     import body_proof
+    import variant_calls
 
     data = review.read(source, review.MAX_SOURCE)
     raw, binary = review.compile_snapshot(compiler, data)
@@ -57,7 +61,10 @@ def generate(compiler, source):
         n.get("kind") == "variant" and n.get("identity_origin") != "compiler_owned"
         for n in graph["nodes"]
     )
-    nodes, templates = call_inventory.inventory(graph, variants=variants)
+    profile = variant_calls.profile(graph) if variants else None
+    nodes, templates = call_inventory.inventory(
+        graph, variants=variants, variant_calls=profile is not None
+    )
     require(
         nodes and len(nodes) + len(templates) <= prove_body.MAX_FUNCTIONS,
         "invalid callable count",
@@ -79,6 +86,7 @@ def generate(compiler, source):
     )
     limits = dict(timeout_ms=body_proof.TIMEOUT_MS, rlimit=body_proof.RESOURCE_LIMIT)
     if recursive(nodes):
+        require(profile is None, "recursive variant signatures unsupported")
         require(
             not templates
             and graph["schema"]
@@ -99,8 +107,10 @@ def generate(compiler, source):
         )
         rows = induction.solve(nodes, replay)
     else:
-        engine = "calls"
-        rows = prove_calls.solve_calls(compiler, data, info, nodes, variants=variants)
+        engine = "variant_calls" if profile is not None else "calls"
+        rows = prove_calls.solve_calls(
+            compiler, data, info, nodes, variants=variants, profile=profile
+        )
     groups, status = prove_calls.summarize(rows, templates)
     require(
         tool_ids() == tools and regression.file_digest(compiler) == binary, "tool drift"

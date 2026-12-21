@@ -252,30 +252,30 @@ class Evaluator:
             "!=": lambda: a != b,
         }[op]()
 
+    def argument(self, t, arg):
+        if type(arg) is str:
+            if t == "bool" and arg in ("true", "false"):
+                return arg == "true"
+            if (
+                t == "i64"
+                and len(arg) <= 20
+                and re.fullmatch(r"0|-?[1-9][0-9]*", arg)
+                and LO <= int(arg) <= HI
+            ):
+                return int(arg)
+        raise ValueError("invalid argument")
 
-def evaluate(nodes, root, args):
+
+def evaluate(nodes, root, args, *, worker=None):
     try:
         if type(nodes) is not dict or type(root) is not str or type(args) is not list:
             raise ValueError("invalid input")
         params = nodes[root]["params"]
         if len(params) != len(args):
             raise ValueError("invalid arguments")
-        values = []
-        for p, arg in zip(params, args):
-            if type(arg) is not str:
-                raise ValueError("invalid argument")
-            if p["type_id"] == "bool" and arg in ("true", "false"):
-                values.append(arg == "true")
-            elif (
-                p["type_id"] == "i64"
-                and len(arg) <= 20
-                and re.fullmatch(r"0|-?[1-9][0-9]*", arg)
-                and LO <= int(arg) <= HI
-            ):
-                values.append(int(arg))
-            else:
-                raise ValueError("invalid argument")
-        worker = Evaluator(nodes)
+        if worker is None:
+            worker = Evaluator(nodes)
+        values = [worker.argument(p["type_id"], arg) for p, arg in zip(params, args)]
         try:
             result = worker.call(root, values)
             return {

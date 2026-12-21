@@ -644,7 +644,9 @@ inside the reference interpreter. Its observations grant no capabilities.
 
 The [graph contract checker](../scripts/graph_review/VERIFY-CONTRACTS.md)
 selects bounded expansion or simultaneous induction over compiler graphs.
-`variant_terms.py` translates local constructors and matches. Evidence
+`variant_terms.py` translates local constructors and matches.
+`variant_calls.py` handles monomorphic Copy variant parameters and returns
+on acyclic call graphs and reconstructs witnesses for interpreter replay. Evidence
 depends on the translator and Z3 and cannot change code generation.
 
 [Contract comparison](../scripts/graph_review/CONTRACT_ORDER.md) partitions
@@ -2621,6 +2623,10 @@ transcript release for the interpreter, native executable and Core Wasm.
 The bundled Node host supplies only the command imports. For compiled
 commands with per-call limits, the CLI additionally requires a successful
 metered interpreter run and identical observable results.
+The [frame emitters](HOSTED-COMMAND-BUDGETS-V1.md#compiled-per-call-frames)
+share hosted policy admission. Native C maintains a linked stack in command
+state. Core Wasm stores effective ceilings in private globals and saves the
+prior values in function locals. Both enforce limits without CLI assistance.
 `src/interpreter/lexical_temporary.rs` retains actual completed String operands
 in precharged frame slots until their exact canonical region or exit finalizers;
 inactive flags distinguish skipped lazy operands from unknown carriers.

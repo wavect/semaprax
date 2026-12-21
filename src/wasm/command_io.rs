@@ -2,6 +2,9 @@
 
 use crate::diagnostic::Diagnostic;
 use crate::hir::{DeclarationId, IdentityOrigin, ResolvedProgram, ResolvedType};
+use crate::hosted_interpreter::{
+    CommandEffectLimits, HostedCommandBudget, HostedPublicationPolicy,
+};
 
 use super::{write_u32, I32};
 
@@ -19,8 +22,8 @@ pub(super) struct CommandPlan {
     pub(super) wasm_export: String,
     operation_profile: crate::command_io_ops::CommandOperationProfile,
     http_post: bool,
-    pub(super) limits: Option<super::aggregate::command_budget::Limits>,
-    pub(super) publication_policy: Option<crate::hosted_interpreter::HostedPublicationPolicy>,
+    pub(super) budget: Option<HostedCommandBudget>,
+    pub(super) publication_policy: Option<HostedPublicationPolicy>,
 }
 
 pub(super) fn prepare(
@@ -75,7 +78,7 @@ pub(super) fn prepare(
     }
     crate::command_io_ops::validate_operation_profile(program, &function.id, operation_profile)?;
     Ok(CommandPlan {
-        limits: None,
+        budget: None,
         publication_policy: None,
         function_id: function.id.clone(),
         wasm_export: super::data_exports::raw_symbol(command_id),
@@ -85,7 +88,38 @@ pub(super) fn prepare(
     })
 }
 
+/// Compile invocation and per-call operation limits into a raw Line v1 command.
+/// Configured calls require scalar results. The host must disable event capture
+/// and check the ordinary command and budget status before exposing output.
+pub fn emit_line_command_frames(
+    program: &ResolvedProgram,
+    command_id: &str,
+    budget: &HostedCommandBudget,
+    policy: &HostedPublicationPolicy,
+) -> Result<Vec<u8>, Diagnostic> {
+    crate::string_ops::refuse_collections_for_wasm(program)?;
+    let mut plan = prepare(program, command_id, super::CommandOperationProfile::LineV1)?;
+    crate::interpreter::hosted_budget::validate_command_frames(program, command_id, budget)?;
+    plan.budget = Some(budget.clone());
+    plan.publication_policy = Some(*policy);
+    super::aggregate::emit_language_command_io(program, &plan)
+}
+
 impl CommandPlan {
+    pub(super) fn set_invocation_limits(
+        &mut self,
+        limits: &CommandEffectLimits,
+    ) -> Result<(), Diagnostic> {
+        if !limits.valid() {
+            return Err(admission("line command minimum exceeds maximum"));
+        }
+        self.budget = Some(HostedCommandBudget {
+            invocation: limits.clone(),
+            ..Default::default()
+        });
+        Ok(())
+    }
+
     pub(super) fn is_line_command(&self) -> bool {
         self.operation_profile == crate::command_io_ops::CommandOperationProfile::LineV1
     }
@@ -189,8 +223,8 @@ pub(super) fn emit_wrapper_body(target_index: u32, plan: &CommandPlan) -> Vec<u8
     body.extend([0x41, 0x00, 0x24, 0x01]); // public status = success
     body.extend([0x41, 0x00, 0x24]);
     write_u32(&mut body, INPUT_STATUS_GLOBAL);
-    if plan.limits.is_some() {
-        super::aggregate::command_budget::reset(&mut body);
+    if let Some(budget) = &plan.budget {
+        super::aggregate::command_budget::reset(&mut body, budget);
     }
     if line_command_io || plan.is_environment_command() {
         super::line_command_io::emit_reset(&mut body);
@@ -220,8 +254,8 @@ pub(super) fn emit_wrapper_body(target_index: u32, plan: &CommandPlan) -> Vec<u8
     write_u32(&mut body, target_index);
     body.extend([0x21]);
     write_u32(&mut body, STATUS);
-    if let Some(limits) = plan.limits {
-        super::aggregate::command_budget::finish(&mut body, limits, STATUS);
+    if let Some(budget) = &plan.budget {
+        super::aggregate::command_budget::finish(&mut body, budget, STATUS);
     }
     if let Some(policy) = &plan.publication_policy {
         super::aggregate::command_budget::finish_publication(&mut body, policy, STATUS);

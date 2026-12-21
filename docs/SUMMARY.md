@@ -65,6 +65,7 @@ Audience: all documentation readers.
 - [AILANG XXVII on multiple failures, exact instance paths and transfer costs](AILANG-TWENTY-SEVENTH-REVIEW.md)
 - [AILANG XXXII on filesystem policy, Base64url, schema replay and editor coordinates](AILANG-THIRTY-SECOND-REVIEW.md)
 - [AILANG XXXIII on CLI grants, contract checks and model answers](AILANG-THIRTY-THIRD-REVIEW.md)
+- [AILANG XXXIV on standalone limits, variant signatures and four more model tasks](AILANG-THIRTY-FOURTH-REVIEW.md)
 - [AILANG XXXI on regex portability, token costs and prepared sessions](AILANG-THIRTY-FIRST-REVIEW.md)
 - [AILANG XXX on schema coverage, patterns and offline replies](AILANG-THIRTIETH-REVIEW.md)
 - [AILANG XXIX on new schemas without a compiler per request](AILANG-TWENTY-NINTH-REVIEW.md)

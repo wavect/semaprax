@@ -9,10 +9,16 @@ use super::COutput;
 pub(super) const RUN_SYMBOL: &str = "spx_language_command_run_v1";
 
 pub(super) fn emit_runtime(output: &mut impl COutput) {
-    emit_input_runtime(output, false);
+    emit_input_runtime(output, Metering::None);
 }
 
-fn emit_input_runtime(output: &mut impl COutput, budgeted: bool) {
+enum Metering {
+    None,
+    Invocation,
+    Frames,
+}
+
+fn emit_input_runtime(output: &mut impl COutput, metering: Metering) {
     output.push_str(
         r#"#define SPX_COMMAND_ARGUMENT_LIMIT_V1 UINT32_C(16)
 #define SPX_COMMAND_INPUT_CAPACITY_V1 UINT64_C(65536)
@@ -36,8 +42,11 @@ struct spx_language_command_state_v1 {
     bool stdin_consumed;
 "#,
     );
-    if budgeted {
+    if !matches!(metering, Metering::None) {
         output.push_str("    uint64_t budget_used[4];\n");
+    }
+    if matches!(metering, Metering::Frames) {
+        output.push_str("    struct spx_line_frame_v1 *budget_frame;\n");
     }
     output.push_str(
         r#"};
@@ -259,19 +268,57 @@ pub(super) fn emit_line_runtime(output: &mut impl COutput) {
     emit_line_table(output);
 }
 
-pub(super) fn emit_budgeted_runtime(
+fn emit_limits(
     output: &mut impl COutput,
+    prefix: &str,
     limits: [crate::hosted_interpreter::EffectLimit; 4],
 ) {
-    emit_input_runtime(output, true);
-    emit_line_table(output);
     for (name, values) in [
         ("min", limits.map(|v| v.minimum)),
         ("max", limits.map(|v| v.maximum.unwrap_or(u64::MAX))),
     ] {
-        writeln!(output, "static const uint64_t spx_line_{name}_v1[4] = {{UINT64_C({}), UINT64_C({}), UINT64_C({}), UINT64_C({})}};",values[0],values[1],values[2],values[3]).expect("line budget constants");
+        let [a, b, c, d] = values;
+        writeln!(
+            output,
+            "static const uint64_t {prefix}_{name}_v1[4] = {{UINT64_C({a}), UINT64_C({b}), UINT64_C({c}), UINT64_C({d})}};"
+        ).expect("line budget constants");
     }
-    output.push_str(r#"static spx_status_token spx_line_denied_v1(struct spx_context *ctx, uint32_t code) {
+}
+
+pub(super) fn emit_frame_entry(
+    output: &mut impl COutput,
+    limits: &crate::hosted_interpreter::CommandEffectLimits,
+) {
+    emit_limits(output, "spx_frame", limits.as_array());
+    output.push_str(
+        r#"    struct spx_language_command_state_v1 *spx_state = spx_command_state_v1(spx_ctx);
+    struct spx_line_frame_v1 spx_frame = {
+        .parent = spx_state->budget_frame,
+        .minimum = spx_frame_min_v1,
+        .maximum = spx_frame_max_v1
+    };
+    spx_state->budget_frame = &spx_frame;
+"#,
+    );
+}
+
+pub(super) fn emit_budgeted_runtime(
+    output: &mut impl COutput,
+    limits: [crate::hosted_interpreter::EffectLimit; 4],
+    framed: bool,
+) {
+    emit_input_runtime(
+        output,
+        if framed {
+            Metering::Frames
+        } else {
+            Metering::Invocation
+        },
+    );
+    emit_line_table(output);
+    emit_limits(output, "spx_line", limits);
+    output.push_str(
+        r#"static spx_status_token spx_line_denied_v1(struct spx_context *ctx, uint32_t code) {
     spx_status_token token = SPX_STATUS_SUCCESS;
     if (!spx_status_record_adapter(ctx, "semaprax.command-budget.v1", code,
         SPX_STATUS_CLASS_ADAPTER, SPX_RETRYABILITY_FALSE, &token)) {
@@ -280,11 +327,61 @@ pub(super) fn emit_budgeted_runtime(
     return token;
 }
 
-static __attribute__((unused)) spx_status_token spx_line_charge_v1(struct spx_context *ctx, uint32_t index) {
+"#,
+    );
+    if framed {
+        output.push_str(
+            r#"struct spx_line_frame_v1 {
+    struct spx_line_frame_v1 *parent;
+    const uint64_t *minimum;
+    const uint64_t *maximum;
+    uint64_t used[4];
+};
+
+static spx_status_token spx_line_leave_v1(
+    struct spx_context *ctx, struct spx_line_frame_v1 *frame, spx_status_token status
+) {
     struct spx_language_command_state_v1 *state = spx_command_state_v1(ctx);
-    if (state->budget_used[index] >= spx_line_max_v1[index])
+    if (state->budget_frame != frame)
+        spx_runtime_invariant_failure("command budget frame mismatch");
+    state->budget_frame = frame->parent;
+    if (status != SPX_STATUS_SUCCESS) return status;
+    for (uint32_t i = 0; i < UINT32_C(4); ++i) {
+        if (frame->used[i] < frame->minimum[i])
+            return spx_line_denied_v1(ctx, i + UINT32_C(5));
+    }
+    return SPX_STATUS_SUCCESS;
+}
+
+"#,
+        );
+    }
+    output.push_str(r#"static __attribute__((unused)) spx_status_token spx_line_charge_v1(struct spx_context *ctx, uint32_t index) {
+    struct spx_language_command_state_v1 *state = spx_command_state_v1(ctx);
+"#);
+    if framed {
+        output.push_str(r#"    for (const struct spx_line_frame_v1 *f = state->budget_frame; f != NULL; f = f->parent) {
+        if (f->used[index] >= f->maximum[index])
+            return spx_line_denied_v1(ctx, index + UINT32_C(1));
+    }
+"#);
+    }
+    output.push_str(
+        r#"    if (state->budget_used[index] >= spx_line_max_v1[index])
         return spx_line_denied_v1(ctx, index + UINT32_C(1));
-    state->budget_used[index]++;
+"#,
+    );
+    if framed {
+        // A refusal must leave *all* counters untouched, even in a child
+        // whose own guard passed before an ancestor refused the operation.
+        output.push_str(
+            r#"    for (struct spx_line_frame_v1 *f = state->budget_frame; f != NULL; f = f->parent)
+        f->used[index]++;
+"#,
+        );
+    }
+    output.push_str(
+        r#"    state->budget_used[index]++;
     return SPX_STATUS_SUCCESS;
 }
 
@@ -297,7 +394,30 @@ static spx_status_token spx_line_minimum_v1(struct spx_context *ctx) {
     return SPX_STATUS_SUCCESS;
 }
 
-"#);
+"#,
+    );
+}
+
+/// Compile invocation and per-call operation limits into a line command.
+/// Configured functions must return a Copy scalar. Event collection remains
+/// interpreter-only, so callers must select zero retained events.
+pub fn emit_hir_c_with_line_command_frames(
+    program: &crate::hir::ResolvedProgram,
+    command_id: &str,
+    budget: &crate::hosted_interpreter::HostedCommandBudget,
+    policy: &crate::hosted_interpreter::HostedPublicationPolicy,
+) -> Result<String, crate::diagnostic::Diagnostic> {
+    if budget.functions.is_empty() && budget.max_events == 0 {
+        return emit_hir_c_with_line_command_policy(
+            program,
+            command_id,
+            &budget.invocation,
+            policy,
+        );
+    }
+    crate::interpreter::hosted_budget::validate_command_frames(program, command_id, budget)?;
+    let command = super::validate_line_profile(program, command_id)?;
+    super::native_emit::emit_framed_line(program, command, budget, *policy)
 }
 
 /// Emit a budgeted line command with explicit post-settlement release rules.

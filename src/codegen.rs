@@ -34,7 +34,9 @@ mod native_cleanup;
 mod native_cleanup_emit;
 mod native_command;
 mod native_command_io;
-pub use native_command_io::emit_hir_c_with_line_command_policy;
+pub use native_command_io::{
+    emit_hir_c_with_line_command_frames, emit_hir_c_with_line_command_policy,
+};
 #[cfg(test)]
 mod native_conformance;
 #[cfg(test)]
@@ -468,6 +470,14 @@ fn emit_line_profile(
     command_id: &str,
     profile: NativeOutputProfile,
 ) -> Result<String, Diagnostic> {
+    let command = validate_line_profile(program, command_id)?;
+    emit_hir_c_with_labels(program, &HashMap::new(), profile, Some(command))
+}
+
+fn validate_line_profile<'a>(
+    program: &'a ResolvedProgram,
+    command_id: &str,
+) -> Result<&'a DeclarationId, Diagnostic> {
     hir::validate(program)?;
     reject_native_rust_for_native(program)?;
     let required_permits = [
@@ -504,7 +514,7 @@ fn emit_line_profile(
         &command.id,
         crate::command_io_ops::CommandOperationProfile::LineV1,
     )?;
-    emit_hir_c_with_labels(program, &HashMap::new(), profile, Some(&command.id))
+    Ok(&command.id)
 }
 
 fn require_native_command_capacity(

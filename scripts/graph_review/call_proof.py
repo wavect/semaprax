@@ -35,12 +35,12 @@ def obligations(node):
             )
 
 
-def prove(nodes, root):
+def prove(nodes, root, *, lower=call_terms.lower):
     node = nodes[root]
     rows = list(obligations(node))
     result = dict(id=root, status="incomplete", obligations=rows)
     try:
-        terms = call_terms.lower(nodes, root)
+        terms = lower(nodes, root)
     except (ValueError, AttributeError, RecursionError, z3.Z3Exception):
         for row in rows:
             row.update(status="incomplete", reason="unsupported or expansion limit")

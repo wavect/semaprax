@@ -5,8 +5,8 @@ Status: API reference.
 Audience: operators running SEMAPRAX commands and developers embedding them.
 
 The hosted interpreter accepts per-invocation and per-call operation limits.
-The [compiled entry points](#compiled-invocation-limits) accept invocation
-limits for native and Core Wasm line commands. The [CLI](#run-a-command-under-policy)
+Native and Core Wasm line commands support [invocation limits](#compiled-invocation-limits)
+and [per-call frames](#compiled-per-call-frames). The [CLI](#run-a-command-under-policy)
 selects these APIs with explicit grants and a policy. Default CLI and
 Project wrappers retain their existing behavior.
 A budget grants no capability. Command inputs and output transcripts remain
@@ -110,8 +110,10 @@ all frames in the hosted interpreter, using its default fuel and the same
 immutable input snapshot. A denial stops the run before native compilation
 or Wasm execution. On success the CLI runs the selected artifact and compares
 its boolean result and both staged byte streams with the interpreter.
-A mismatch discards both streams. This checks the source call limits and
-observable results. It does not measure the artifact's internal call counts.
+A mismatch discards both streams. The artifact independently enforces the
+same operation limits on its own call tree. Each function selected for a
+compiled frame must return a scalar. An unsupported selection refuses the
+run before the input snapshot.
 Omitting `calls` or passing an empty list skips this extra evaluation.
 
 After admission, exit 0 means true and exit 1 means false. Both return
@@ -257,11 +259,8 @@ can trigger the minimum checks. Diagnostics use the following stable codes.
 | Stdout write or append | 3 | 7 |
 | Stderr write or append | 4 | 8 |
 
-These are compiled invocation limits. Standalone artifacts do not contain
-per-function meters or an event prefix. The [CLI](#run-a-command-under-policy)
-checks per-function policies through `HostedCommandBudget` before running
-the artifact. The emitter API accepts only the invocation limit type, so it
-cannot silently ignore a nested policy. Host-side argument construction, OS-level input
+These entry points accept only invocation limits. For a nested policy
+use the [frame emitters](#compiled-per-call-frames). Host-side argument construction, OS-level input
 snapshotting, allocation costs and physical writes are outside the counts.
 Ordinary CLI builds and default Project wrappers retain the previous ABI.
 
@@ -272,6 +271,37 @@ behavior. The native test checks staged output against the hosted API at
 `-O0` and `-O2`. Node invokes each Wasm instance four times and checks
 provider counts, result, failure markers, release of owned input and cleared
 memory on failure. Both Clang and Node are needed to reproduce these runs.
+
+## Compiled per-call frames
+
+`codegen::emit_hir_c_with_line_command_frames` and
+`wasm::emit_line_command_frames` take a checked program, entry ID,
+`&HostedCommandBudget` and `&HostedPublicationPolicy`. They enforce limits
+inside the generated code. No interpreter, policy file or host counter is
+required at execution time. The ordinary target runtime and command imports
+are still required. An empty function map with zero event capacity preserves
+the invocation-only policy artifact.
+
+The shared admission check requires persistent admitted function IDs and
+valid ranges. Each configured function must return a scalar. A minimum
+failure after cleanup can therefore suppress the pending result without
+taking ownership of a returned value. Calls to unconfigured helpers still
+charge every enclosing frame. Compiled profiles require `max_events = 0`.
+No event log or frame identity is exported.
+
+Native C links a frame to its parent for the duration of a call. A charge
+checks the invocation and all active maxima before incrementing any count.
+The common exit unlinks the frame and checks its minimum only on success.
+Core Wasm stores entry counts and prior ceilings in function locals. Each
+maximum tightens an absolute ceiling by at most the remaining allowance,
+so adding a large maximum cannot wrap. A single unsigned comparison against
+that ceiling checks all active maxima. The shared epilogue restores the prior
+ceilings. Minimums use the difference from the saved entry count.
+
+[Standalone tests](../tests/useful_data/command_frames.rs) compile and
+execute both artifacts without CLI preflight. They cover empty writes,
+two sibling calls, parent limits, child limits and invocation denial. The
+Wasm test also requires the specific budget marker before host rejection.
 
 ## Compiled publication policy
 

@@ -32,6 +32,11 @@ def check_trace(trace, source, revision, selector, expected):
 
 
 def checked_graph_only(info, nodes, root, item, *, variants=False):
+    evidence, _ = _checked_graph(info, nodes, root, item, variants, None)
+    return evidence
+
+
+def _checked_graph(info, nodes, root, item, variants, profile):
     require(
         info["schema"]
         in (
@@ -43,7 +48,9 @@ def checked_graph_only(info, nodes, root, item, *, variants=False):
         ),
         "unsupported graph schema",
     )
-    expected = call_eval.evaluate(nodes, root, item["args"])
+    expected = call_eval.evaluate(
+        nodes, root, item["args"], worker=profile.worker(nodes) if profile else None
+    )
     failure = expected["failure"]
     require(
         failure is not None and expected["outcome"]["kind"] == "failed",
@@ -118,7 +125,7 @@ def checked_graph_only(info, nodes, root, item, *, variants=False):
         actual_clause = nodes[failure["function"]][failure["phase"] + "_graph"][
             failure["index"]
         ]["id"]
-    return dict(
+    evidence = dict(
         mode="checked_graph_only",
         failure=failure,
         status=expected["outcome"]["status"],
@@ -126,14 +133,16 @@ def checked_graph_only(info, nodes, root, item, *, variants=False):
         events=review.digest(review.encode(expected["events"])),
         outcome=review.digest(review.encode(expected["outcome"])),
     )
+    return evidence, expected
 
 
-def replay(compiler, source, info, nodes, root, item, *, variants=False):
-    evidence = checked_graph_only(info, nodes, root, item, variants=variants)
+def replay(compiler, source, info, nodes, root, item, *, variants=False, profile=None):
+    evidence, expected = _checked_graph(info, nodes, root, item, variants, profile)
     evidence.pop("mode")
-    expected = call_eval.evaluate(nodes, root, item["args"])
     node = nodes[root]
-    wrapped, selector = body_replay.caller(source, node, item["args"])
+    structured = profile is not None and profile.structured(node)
+    caller = profile.caller if structured else body_replay.caller
+    wrapped, selector = caller(source, node, item["args"])
     generic = "template" in node
     if generic:
         types = node.get("type_arguments")
@@ -157,7 +166,7 @@ def replay(compiler, source, info, nodes, root, item, *, variants=False):
         probe = work / "probe.spx"
         probe.write_bytes(source)
         first = None
-        if not generic:
+        if not generic and not structured:
             first = regression.evaluate(
                 compiler,
                 work,
@@ -173,7 +182,11 @@ def replay(compiler, source, info, nodes, root, item, *, variants=False):
         wire_graph, binary = review.compile_snapshot(compiler, wrapped)
         require(binary == info["compiler"], "compiler changed")
         graph = review.decode(wire_graph)
-        wrapped_nodes, _ = call_inventory.inventory(graph, variants=variants)
+        wrapped_nodes, _ = call_inventory.inventory(
+            graph, variants=variants, variant_calls=profile is not None
+        )
+        if profile is not None:
+            profile.check_layouts(graph)
         require(
             selector in wrapped_nodes
             and all(
@@ -211,7 +224,9 @@ def replay(compiler, source, info, nodes, root, item, *, variants=False):
             json.loads(wire), wrapped, graph["revision"], selector, trace_expected
         )
         return dict(
-            mode="interpreter_wrapper" if generic else "interpreter_trace",
+            mode="interpreter_wrapper"
+            if generic or structured
+            else "interpreter_trace",
             **({"interpreter": first["interpreter"]} if first else {}),
             trace=review.digest(wire),
             wrapper=review.digest(wrapped),

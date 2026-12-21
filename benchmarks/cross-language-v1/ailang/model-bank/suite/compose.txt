@@ -1,0 +1,17 @@
+Complete one SEMAPRAX (.spx) validation task. Output the entire file src/candidate.spx as plain source only. No markdown, prose, imports, extra declarations, annotations or comments. Copy this exact prefix, then add one indented expression and a closing brace on its own line. End with a newline.
+
+module bench.validation.candidate;
+
+@id("bench.validation.positive")
+fn positive(x: i64) -> i64
+{
+    if x > 0 { x } else { 0 }
+}
+
+@id("bench.validation.validate")
+fn validate(x: i64, y: i64, z: i64) -> i64
+{
+
+Return the larger of zero and the difference between the positive parts of x and y, then add the positive part of z. Reuse the supplied positive function for the clipping operations. Each input is between -1000000 and 1000000.
+
+Use only the given names, decimal literals, comparisons, lazy || or &&, + - * / %, parentheses and if expressions. An if expression looks like if x < 5 { 9 } else { 10 }. Branches may contain another if expression. The final expression has no semicolon. Use no tools or files.

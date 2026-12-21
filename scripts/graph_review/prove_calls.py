@@ -107,13 +107,19 @@ def generate(compiler, source):
     )
 
 
-def solve_calls(compiler, data, info, nodes, *, variants=False):
+def solve_calls(compiler, data, info, nodes, *, variants=False, profile=None):
     import call_proof
 
     rows = []
     remaining = review.MAX_REPORT
     for key, node in sorted(nodes.items()):
-        row = call_proof.prove(nodes, key)
+        if profile is None:
+            row = call_proof.prove(nodes, key)
+        else:
+            row = call_proof.prove(nodes, key, lower=profile.lower)
+            for item in row["obligations"]:
+                if item["args"] is not None:
+                    item["args"] = profile.witness(node, item["args"])
         row["dependencies"] = sorted(
             set(
                 dependencies(
@@ -132,7 +138,14 @@ def solve_calls(compiler, data, info, nodes, *, variants=False):
         for item in row["obligations"]:
             if item["status"] == "refuted":
                 item["replay"] = call_replay.replay(
-                    compiler, data, info, nodes, key, item, variants=variants
+                    compiler,
+                    data,
+                    info,
+                    nodes,
+                    key,
+                    item,
+                    variants=variants,
+                    profile=profile,
                 )
         remaining -= len(review.encode(row))
         require(remaining >= 0, "report too large")

@@ -212,11 +212,13 @@ def _inventory(graph, variants):
     return nodes, templates
 
 
-def inventory(graph, *, variants=False):
+def inventory(graph, *, variants=False, variant_calls=False):
     """Return callable nodes and their template-to-execution mapping."""
     try:
         nodes, templates = _inventory(graph, variants)
-        if variants:
+        if variant_calls:
+            require(variants and not templates, "expected ordinary variant calls")
+        elif variants:
             import variant_terms
 
             variant_terms.expand(graph, nodes)

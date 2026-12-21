@@ -14,6 +14,7 @@ mod byte_runtime;
 mod carrier_classify;
 mod carrier_codec;
 mod component;
+mod data_section;
 mod iterator_runtime;
 pub use component::PublicGenericWasmComponentArtifactV1;
 pub(crate) use component::{emit as emit_component, replay as replay_component};
@@ -724,18 +725,18 @@ fn assemble(
     carrier_classify::bodies(&mut code, classifier, classify);
     section(&mut module, 10, &code);
 
-    let mut data = Vec::new();
-    u32_leb(&mut data, 5);
-    active_data(&mut data, DESCRIPTOR_OFFSET, descriptor);
-    active_data(&mut data, carrier_classify::DATA_OFFSET, classifier.data());
-    active_data(&mut data, BINDING_OFFSET, binding);
-    for segment in input_codec.data_segments() {
-        active_data(&mut data, segment.offset, &segment.bytes);
-    }
-    for segment in result_codec.data_segments() {
-        active_data(&mut data, segment.offset, &segment.bytes);
-    }
-    section(&mut module, 11, &data);
+    let input_segment = input_codec.data_segments();
+    let result_segment = result_codec.data_segments();
+    data_section::append(
+        &mut module,
+        &[
+            (DESCRIPTOR_OFFSET, descriptor),
+            (carrier_classify::DATA_OFFSET, classifier.data()),
+            (BINDING_OFFSET, binding),
+            (input_segment[0].offset, input_segment[0].bytes),
+            (result_segment[0].offset, result_segment[0].bytes),
+        ],
+    );
 
     // Structural locator for independent artifact verifiers. The payload is
     // deliberately data-segment-relative, not a raw module offset: the
@@ -1427,14 +1428,6 @@ fn i64_const_imm(value: i64) -> Vec<u8> {
 
 fn lane(out: &mut Vec<u8>, status: u32, value: u32) {
     out.extend(i64_lane(status, value));
-}
-
-fn active_data(out: &mut Vec<u8>, offset: u32, data: &[u8]) {
-    out.push(0);
-    out.push(0x41);
-    i32_leb(out, offset as i32);
-    out.push(0x0b);
-    bytes(out, data);
 }
 
 fn section(module: &mut Vec<u8>, id: u8, contents: &[u8]) {

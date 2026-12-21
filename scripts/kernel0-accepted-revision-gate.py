@@ -16,6 +16,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 SCHEMA = "semaprax.kernel-zero-accepted-revision.v1"
 HEX = re.compile(r"[0-9a-f]{40}")
@@ -100,16 +101,35 @@ def inventory(value: Any, where: str) -> list[str]:
     return paths
 
 
-def tracked_blob(repository: Path, revision: str, path: str, where: str) -> None:
-    if git(repository, "cat-file", "-t", f"{revision}:{path}") != "blob":
-        fail("SPX-K328-SUBJECT", f"{where} is not a tracked file blob")
-    entry = subprocess.run(
-        ("git", "ls-tree", "-z", "--full-tree", revision, "--", path),
+def tracked_blobs(repository: Path, revision: str, paths: list[str], where: str) -> dict[bytes, tuple[bytes, bytes]]:
+    # Read literal names, including pathspec metacharacters, in one tree walk.
+    # Bind by exact path rather than relying on Git's tree traversal order.
+    tree = subprocess.run(
+        ("git", "--literal-pathspecs", "ls-tree", "-z", "--full-tree", revision, "--", *paths),
         cwd=repository, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, check=False,
     )
-    if entry.returncode or entry.stdout.count(b"\0") != 1 or not entry.stdout.startswith((b"100644 blob ", b"100755 blob ")):
-        fail("SPX-K328-SUBJECT", f"{where} must be a regular tracked file")
+    if tree.returncode or (tree.stdout and not tree.stdout.endswith(b"\0")):
+        fail("SPX-K328-GIT", f"{where} tree lookup failed")
+    entries = {}
+    for row in tree.stdout.split(b"\0")[:-1]:
+        header, _, name = row.partition(b"\t")
+        match = re.fullmatch(rb"(100644|100755) blob ([0-9a-f]{40})", header)
+        if not match or not name or name in entries:
+            fail("SPX-K328-SUBJECT", f"{where} must be a regular tracked file")
+        entries[name] = (match[1], match[2])
+    if set(entries) != {path.encode("utf-8") for path in paths}:
+        fail("SPX-K328-GIT", f"{where} missing an exact tracked path")
+
+    # A tree entry alone does not establish that the referenced blob exists.
+    objects = subprocess.run(
+        ("git", "cat-file", "--batch-check=%(objecttype)"), cwd=repository,
+        input=b"".join(oid + b"\n" for _, oid in entries.values()),
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+    )
+    if objects.returncode or objects.stdout != b"blob\n" * len(entries):
+        fail("SPX-K328-GIT", f"{where} blob lookup failed")
+    return entries
 
 
 def validate_receipt(repository: Path, candidate: str, value: Any) -> str:
@@ -145,14 +165,12 @@ def validate_receipt(repository: Path, candidate: str, value: Any) -> str:
             fail("SPX-K328-BINDING", f"receipt {identifier} was not executed at candidate_revision")
         return state
     paths = inventory(value["inventory"], f"receipt {identifier}.inventory")
-    for path in paths:
-        tracked_blob(repository, execution, path, f"receipt {identifier} execution subject")
-        tracked_blob(repository, candidate, path, f"receipt {identifier} candidate subject")
-    compared = subprocess.run(("git", "diff", "--quiet", execution, candidate, "--", *paths), cwd=repository, stdin=subprocess.DEVNULL, check=False).returncode
-    if compared == 1:
+    before = tracked_blobs(repository, execution, paths, f"receipt {identifier} execution subject")
+    after = before if execution == candidate else tracked_blobs(
+        repository, candidate, paths, f"receipt {identifier} candidate subject"
+    )
+    if before != after:
         fail("SPX-K328-DRIFT", f"receipt {identifier} declared subject changed")
-    if compared != 0:
-        fail("SPX-K328-GIT", f"receipt {identifier} subject comparison failed")
     return state
 
 
@@ -211,6 +229,58 @@ class GateTests(unittest.TestCase):
 
     def test_accepts_exact_reconciliation_with_complete_pending_inventory(self) -> None:
         self.assertEqual(validate(self.record(), self.repo)["states"][0], "reconciled")
+
+    def test_wide_inventory_uses_two_git_reads_per_distinct_tree(self) -> None:
+        record = self.record()
+        fixtures = ["nested/file %03d.txt" % n for n in range(128)]
+        fixtures += ["nested/[ab].txt", "nested/a.txt", "nested/µ.txt"]
+        (self.repo / "nested").mkdir()
+        for path in fixtures:
+            (self.repo / path).write_text(path, encoding="utf-8")
+        git(self.repo, "add", "nested")
+        git(self.repo, "commit", "-qm", "wide inventory")
+        execution = git(self.repo, "rev-parse", "HEAD")
+        record["receipts"][0]["inventory"]["fixtures"] = sorted(fixtures)
+        record["receipts"][0]["execution_revision"] = execution
+        # A change outside the literal inventory must not invalidate a receipt.
+        (self.repo / "nested/b.txt").write_text("unrelated", encoding="utf-8")
+        git(self.repo, "add", "nested")
+        git(self.repo, "commit", "-qm", "unrelated")
+        for candidate, reads in [(execution, 2), (git(self.repo, "rev-parse", "HEAD"), 4)]:
+            record["candidate_revision"] = candidate
+            with patch.object(subprocess, "run", wraps=subprocess.run) as run:
+                self.assertEqual(validate(record, self.repo)["states"][0], "reconciled")
+            # Plus the two commit identity checks, independent of path count.
+            self.assertEqual(run.call_count, reads + 2)
+
+    def test_refuses_missing_file_directory_and_mode_drift(self) -> None:
+        (self.repo / "dir").mkdir()
+        (self.repo / "dir/inner").write_text("inner", encoding="utf-8")
+        git(self.repo, "add", "dir")
+        git(self.repo, "update-index", "--chmod=+x", "fixture.txt")
+        git(self.repo, "commit", "-qm", "mode and directory")
+        record = self.record()
+        record["candidate_revision"] = git(self.repo, "rev-parse", "HEAD")
+        with self.assertRaisesRegex(Refusal, "SPX-K328-DRIFT"):
+            validate(record, self.repo)
+        record["receipts"][0]["execution_revision"] = record["candidate_revision"]
+        self.assertEqual(validate(record, self.repo)["states"][0], "reconciled")
+        for name, code in [("dir", "SPX-K328-SUBJECT"), ("absent", "SPX-K328-GIT")]:
+            record["receipts"][0]["inventory"]["fixtures"] = [name]
+            with self.assertRaisesRegex(Refusal, code):
+                validate(record, self.repo)
+
+    def test_refuses_incomplete_or_unavailable_blob_batch(self) -> None:
+        run = subprocess.run
+        for output in (b"blob\n" * 5, b"blob\n" * 7, b"blob\n" * 5 + b"deadbeef missing\n"):
+            def unavailable(command, **kwargs):
+                if command[1] == "cat-file":
+                    return subprocess.CompletedProcess(command, 0, stdout=output)
+                return run(command, **kwargs)
+
+            with patch.object(subprocess, "run", unavailable):
+                with self.assertRaisesRegex(Refusal, "SPX-K328-GIT"):
+                    validate(self.record(), self.repo)
 
     def test_explicit_baseline_waiver_does_not_claim_execution(self) -> None:
         record = self.record()

@@ -1,3 +1,7 @@
+## Dependency planning, receipt checks and Wasm data emission (2026-12-21)
+
+- [Follow up on the three Rattle patches](docs/RATTLE-TWENTY-SECOND-REVIEW.md) with indexed law and package ordering, batched Git receipt checks and direct Wasm provider data emission.
+
 ## Structural JSON equality and decimal validation (2026-12-21)
 
 - [Compile structural constraints](scripts/json_schema/STRUCTURAL.md) for nested choices, duplicate array items, decimal multiples and numeric bounds beyond machine integer storage.

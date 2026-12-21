@@ -103,8 +103,9 @@ pub(super) fn build(subjects: &[String], options: &LockOptions) -> Result<String
         .cloned()
         .map(|c| (c, 1usize))
         .collect::<BTreeMap<_, _>>();
-    while let Some(next) = ready.iter().min_by(|a, b| coordinate_order(a, b)).cloned() {
-        ready.remove(&next);
+    // Package identities are unique, so derived coordinate order agrees with
+    // the canonical package-byte tie order for every admitted frontier.
+    while let Some(next) = ready.pop_first() {
         order.push(next.clone());
         for dependent in dependents.get(&next).into_iter().flatten() {
             let proposed = depth[&next]

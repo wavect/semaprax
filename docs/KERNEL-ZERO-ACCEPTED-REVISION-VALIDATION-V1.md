@@ -56,8 +56,11 @@ receipt records its earlier execution commit plus a complete declared inventory
 grouped as selector, harness, profile sources, fixtures, generated inputs, and
 the exact tracked `Cargo.lock`. The gate requires all declared paths to be
 regular tracked file blobs (mode `100644` or `100755`, never symlinks) at both
-commits and uses Git's exact commit comparison to
-refuse byte drift. It validates the declared inventory; it does not infer that
+commits. For each distinct revision in the receipt, the validator reads the
+literal paths with one NUL-delimited Git tree query and checks the referenced
+blob types in one batch. The exact path sets, modes and blob IDs must agree.
+A missing object or incomplete reply fails validation. It validates the
+declared inventory and does not infer that
 a reviewer declared every relevant file. The owning receipt specification
 remains responsible for that completeness judgment.
 

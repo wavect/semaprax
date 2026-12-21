@@ -187,9 +187,9 @@ impl CarrierCodecLayout {
 /// One active data segment the parent module must add in its deterministic
 /// data-section order.  No relocation is hidden in this module.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CarrierCodecDataSegment {
+pub(crate) struct CarrierCodecDataSegment<'a> {
     pub offset: u32,
-    pub bytes: Vec<u8>,
+    pub bytes: &'a [u8],
 }
 
 /// Function indices after the enclosing assembler appends the four private
@@ -267,7 +267,6 @@ impl CarrierCodecEmission {
             leaf_offsets,
         })
     }
-
     /// Append exactly four function-type payloads after the caller has
     /// written the enclosing type-section vector length.
     pub(crate) fn append_type_entries(&self, out: &mut Vec<u8>) {
@@ -290,10 +289,10 @@ impl CarrierCodecEmission {
         }
     }
 
-    pub(crate) fn data_segments(&self) -> [CarrierCodecDataSegment; 1] {
+    pub(crate) fn data_segments(&self) -> [CarrierCodecDataSegment<'_>; 1] {
         [CarrierCodecDataSegment {
             offset: self.layout.trusted_data_offset,
-            bytes: self.trusted_data.clone(),
+            bytes: &self.trusted_data,
         }]
     }
 
@@ -1496,3 +1495,6 @@ fn i32_store(out: &mut Vec<u8>) {
 fn i32_store8(out: &mut Vec<u8>) {
     out.extend([0x3a, 0, 0]);
 }
+#[cfg(test)]
+#[path = "carrier_codec_borrow_tests.rs"]
+mod borrow_tests;

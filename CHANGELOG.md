@@ -1,3 +1,9 @@
+## Selection proofs, match results and local tools (2026-12-21)
+
+- Added scalar-indexed UTF-8 substring search to the [cursor Project](examples/unicode-cursor-project/README.md), with strict validation and an explicit needle budget.
+- Added opt-in editor advice on rejected buffers, checked direct Copy variant results and a read-only conversion for simple record matches.
+- The [fifth comparison follow-up](docs/COMPARISON-FIFTH-FOLLOW-UP.md) records the focused backend tests and the scope of the Lean replay for Darwin arm64 selections.
+
 ## Signed ratio rounding, linked selections and agent protocols (2026-12-21)
 
 - Added signed ratio floor, ceiling, truncation and nearest-even operations to `std.num`. An [importing consumer](examples/std-num-ratio-consumer/README.md) checks exact arithmetic and precondition failures.

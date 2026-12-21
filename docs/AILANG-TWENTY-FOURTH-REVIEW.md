@@ -124,8 +124,10 @@ include the sandboxed AILANG run and local interpreter experiment.
   helper and native layout refused the field with `SPX-H007`. The
   execution probes use nested records and a scalar-payload variant.
 - [#2541](https://github.com/wavect/semaprax/issues/2541) remains open
-  for direct aggregate-valued match arms. The [language contract](RFC-0002-ALGEBRAIC-DATA.md)
-  rejects them with `SPX-T258`. The review tracks the supported form
+  for direct record-valued match arms. The [follow-up](COMPARISON-FIFTH-FOLLOW-UP.md)
+  corrects the earlier claim about all aggregates and exercises direct
+  Copy variant results. Ordinary record arms still receive `SPX-T258`.
+  This review tracks the supported form
   where a scalar match controls an aggregate-valued conditional.
   [#2542](https://github.com/wavect/semaprax/issues/2542) adds scalar
   literal groups, bindings, guards and fallback paths.

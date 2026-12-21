@@ -88,6 +88,7 @@ Audience: all documentation readers.
 - [Thera on rename coverage, source size and direct latency](THERA-PARITY-REVIEW.md)
 - [Follow-up on contract testing, source layouts and schema coverage](COMPARISON-FOLLOW-UP.md)
 - [Fresh linked selections, ratio rounding, schema sessions and symbol search](COMPARISON-FOURTH-FOLLOW-UP.md)
+- [Selection proofs, substring search, editor advice and match results](COMPARISON-FIFTH-FOLLOW-UP.md)
 - [Resident grids, guarded division and policy comparisons](COMPARISON-THIRD-FOLLOW-UP.md)
 - [Full boundary grids, wide policies and owned indexes](COMPARISON-SECOND-FOLLOW-UP.md)
 - [Intent on generated tests, boundary inputs and portable suites](INTENT-INTERACTIONS-REVIEW.md)

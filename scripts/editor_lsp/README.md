@@ -433,3 +433,30 @@ source revision. Keep full messages for help text, code actions or replay.
 ```sh
 SPX="$SPX" TMPDIR="$SSD_TMP" python3 -I -B -m unittest discover -s scripts/editor_lsp
 ```
+
+## Optional parse-only advisory
+
+`--resident-lint --parse-advisory /absolute/path/to/helper` opts into a
+separate local helper for semantically rejected, syntactically complete
+standalone buffers. Compile the helper from this checkout against a matching
+private build's `semaprax` and `serde_json` rlibs, then supply its absolute
+path. It reads the captured buffer on stdin and returns its exact source with
+the results; the adapter rejects drift, malformed spans and excess findings.
+
+`SPX-EDITOR-PARSE001` identifies only an authored discarded decimal integer or boolean literal; it
+is parse-only, does not imply successful checking, and supplies no fix or
+checked lint review. Ordinary compiler errors remain present. Parse failures
+produce no advisory; helper failure or excess findings yields
+`SPX-EDITOR-PARSE-UNAVAILABLE`. Helper stdout is capped during reading, stderr causes refusal, and the helper
+identity is pinned and checked before and after each invocation. The helper and compiler must be trusted and
+from matching source; this is not a sandbox or proof about rejected code.
+
+For already-built matching dependencies, set `DEPS` to the private target's
+`debug/deps`, `SEMAPRAX_RLIB` and `SERDE_JSON_RLIB` to their exact matching
+rlib files, and `HELPER` to an external output path, then run:
+
+```sh
+rustc --edition=2021 scripts/editor_lsp/parse_advisory.rs \
+  -L "dependency=$DEPS" --extern "semaprax=$SEMAPRAX_RLIB" \
+  --extern "serde_json=$SERDE_JSON_RLIB" -o "$HELPER"
+```

@@ -1,5 +1,8 @@
 # Fresh Darwin arm64 selection validation
 
+The [Lean sequence replay](SEQUENCE.md) independently checks the extracted
+words and proves the returned values of the four default fixtures.
+
 This experiment validates the **whole linked private wrapper** for a fresh
 checked `@id("app.select")` declaration with two `i64` value parameters and
 an `i64` result. The emitter checks canonical source, ordinary verification,

@@ -1,6 +1,7 @@
 module unicode.web;
 use function @id("unicode.byte_at") from unicode.cursor as byte_at;
 use function @id("unicode.byte_offset") from unicode.cursor as byte_offset;
+use function @id("unicode.find_text") from unicode.cursor as find_text;
 use function @id("unicode.find") from unicode.cursor as find;
 use function @id("unicode.scalar_at") from unicode.cursor as scalar_at;
 use function @id("unicode.scalar_offset") from unicode.cursor as scalar_offset;
@@ -46,4 +47,10 @@ fn search(input: borrow Slice<u8>, start: borrow Slice<u8>, point: borrow Slice<
 fn read_byte(input: borrow Slice<u8>, offset: borrow Slice<u8>) -> i64
 {
     byte_at(input, param(offset))
+}
+
+@id("unicode.web.find_text")
+fn search_text(input: borrow Slice<u8>, start: borrow Slice<u8>, needle: borrow Slice<u8>) -> i64
+{
+    find_text(input, param(start), needle)
 }

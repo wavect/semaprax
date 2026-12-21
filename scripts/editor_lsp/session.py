@@ -149,10 +149,16 @@ class Server:
         lint_review=False,
         resident_lint=False,
         project_process=None,
+        parse_advisory=None,
     ):
         self.lint_only = False
         self.lint_nonce = None
         self.resident_lint = resident_lint
+        self.parse_advisory = None
+        if parse_advisory is not None:
+            from parse_advisory import Helper
+
+            self.parse_advisory = Helper(parse_advisory)
         if lint_review or resident_lint:
             require(project is None)
             import secrets
@@ -412,6 +418,37 @@ class Server:
                         self.worker.compiler, self.worker.scratch, candidate
                     )
         original = len(rows)
+        if (
+            self.parse_advisory
+            and review is None
+            and any(r["severity"] == "error" for r in rows)
+        ):
+            import parse_advisory
+            import subprocess
+
+            try:
+                additional.extend(
+                    parse_advisory.analyze(
+                        self.parse_advisory, str(self.worker.scratch), candidate
+                    )
+                )
+            except (
+                ValueError,
+                TypeError,
+                KeyError,
+                OSError,
+                subprocess.SubprocessError,
+            ):
+                additional.append(
+                    dict(
+                        severity="warning",
+                        code="SPX-EDITOR-PARSE-UNAVAILABLE",
+                        message="parse-only advisory unavailable",
+                        path=None,
+                        location=None,
+                        help=None,
+                    )
+                )
         rows = [*rows, *additional]
         publication = (
             _publish_indexed(uri, version, candidate, rows, index)
@@ -419,7 +456,8 @@ class Server:
             else publish(uri, version, candidate, rows, self.encoding)
         )
         for item in publication["params"]["diagnostics"][original:]:
-            item["data"]["lintEpoch"] = self.epoch + 1
+            if not item["code"].startswith("SPX-EDITOR-PARSE"):
+                item["data"]["lintEpoch"] = self.epoch + 1
         frame(publication)  # Check the serialized limit before committing.
         self.epoch += 1
         self.docs[uri] = Document(
@@ -850,6 +888,7 @@ def serve(
     resident_lint=False,
     debounce_ms=None,
     project_process=None,
+    parse_advisory=None,
 ):
     server = Server(
         worker,
@@ -860,6 +899,7 @@ def serve(
         lint_review=lint_review,
         resident_lint=resident_lint,
         project_process=project_process,
+        parse_advisory=parse_advisory,
     )
     try:
         timed = None

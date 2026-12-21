@@ -11,7 +11,7 @@ sources = ["src/app.spx", "src/cursor.spx", "src/tests.spx", "src/web.spx"]
 tests = ["unicode.tests"]
 
 [exports]
-web = ["unicode.count", "unicode.web.byte_at", "unicode.web.byte_offset", "unicode.web.find", "unicode.web.scalar_at", "unicode.web.scalar_offset", "unicode.width"]
+web = ["unicode.count", "unicode.web.byte_at", "unicode.web.byte_offset", "unicode.web.find", "unicode.web.find_text", "unicode.web.scalar_at", "unicode.web.scalar_offset", "unicode.width"]
 
 [dependencies]
 std.data.json.utf8 = "=0.1.0"

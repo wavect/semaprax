@@ -22,7 +22,7 @@ def options(argv):
         if arg in ("-h", "--help"):
             print(__doc__)
             print(
-                "usage: server.py --compiler PATH --scratch DIR [--project MANIFEST [--project-contracts] [--project-wide] [--project-session [--project-prewarm]]] [--prewarm] [--lint-review | --resident-lint [--debounce-ms N]]"
+                "usage: server.py --compiler PATH --scratch DIR [--project MANIFEST [--project-contracts] [--project-wide] [--project-session [--project-prewarm]]] [--prewarm] [--lint-review | --resident-lint [--debounce-ms N] [--parse-advisory HELPER]]"
             )
             print("--prewarm starts the private checker while loading the protocol")
             print("--project-prewarm starts the project worker before initialization")
@@ -58,7 +58,10 @@ def options(argv):
             modes.add(arg)
             continue
         flag, eq, value = arg.partition("=")
-        if flag not in ("--compiler", "--scratch", "--project") or flag in paths:
+        if (
+            flag not in ("--compiler", "--scratch", "--project", "--parse-advisory")
+            or flag in paths
+        ):
             raise ValueError("unknown or repeated option")
         if not eq:
             value = next(args, "")
@@ -68,6 +71,9 @@ def options(argv):
     if not {"--compiler", "--scratch"} <= paths.keys():
         raise ValueError("required --compiler and --scratch")
     project = paths.get("--project")
+    advisory = paths.get("--parse-advisory")
+    if advisory and (not resident_lint or project or not os.path.isfile(advisory)):
+        raise ValueError("--parse-advisory requires resident lint and a helper file")
     if resident_lint and lint_review:
         raise ValueError("select only one lint mode")
     if debounce_ms is not None and not resident_lint:
@@ -97,6 +103,7 @@ def options(argv):
         resident_lint,
         debounce_ms,
         project_prewarm,
+        advisory,
     )
 
 
@@ -114,6 +121,7 @@ def main():
             resident_lint,
             debounce_ms,
             project_prewarm,
+            advisory,
         ) = options(sys.argv[1:])
         project_process = (
             launch.spawn(
@@ -135,6 +143,7 @@ def main():
                 resident_lint,
                 debounce_ms,
                 project_process,
+                advisory,
             )
         finally:
             if project_process is not None:
@@ -156,6 +165,7 @@ def run_server(
     resident_lint,
     debounce_ms,
     project_process,
+    advisory,
 ):
     prepared = launch.spawn(compiler, scratch) if prewarm else None
     try:
@@ -187,6 +197,7 @@ def run_server(
             resident_lint=resident_lint,
             debounce_ms=debounce_ms,
             project_process=project_process,
+            parse_advisory=advisory,
         )
     finally:
         worker.abort()

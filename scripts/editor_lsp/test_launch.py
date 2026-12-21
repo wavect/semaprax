@@ -14,7 +14,20 @@ class Launch(unittest.TestCase):
         args = ["--compiler", "/x", "--scratch=/a b"]
         self.assertEqual(
             server.options(["--prewarm", *args]),
-            ("/x", "/a b", True, None, False, False, False, False, False, None, False),
+            (
+                "/x",
+                "/a b",
+                True,
+                None,
+                False,
+                False,
+                False,
+                False,
+                False,
+                None,
+                False,
+                None,
+            ),
         )
         manifest = str(Path(__file__).resolve())
         self.assertEqual(
@@ -31,6 +44,7 @@ class Launch(unittest.TestCase):
                 False,
                 None,
                 False,
+                None,
             ),
         )
         self.assertEqual(
@@ -49,6 +63,7 @@ class Launch(unittest.TestCase):
                 False,
                 None,
                 False,
+                None,
             ),
         )
         self.assertEqual(
@@ -74,15 +89,29 @@ class Launch(unittest.TestCase):
                 False,
                 None,
                 False,
+                None,
             ),
         )
         self.assertEqual(
             server.options([*args, "--lint-review"]),
-            ("/x", "/a b", False, None, False, False, False, True, False, None, False),
+            (
+                "/x",
+                "/a b",
+                False,
+                None,
+                False,
+                False,
+                False,
+                True,
+                False,
+                None,
+                False,
+                None,
+            ),
         )
         self.assertEqual(
-            server.options([*args, "--resident-lint", "--debounce-ms", "150"])[-4:],
-            (False, True, 150, False),
+            server.options([*args, "--resident-lint", "--debounce-ms", "150"])[-5:],
+            (False, True, 150, False, None),
         )
         for bad in (
             *(
@@ -104,6 +133,8 @@ class Launch(unittest.TestCase):
                 "--project-contracts",
                 "--project-contracts",
             ],
+            [*args, "--parse-advisory", manifest],
+            [*args, "--resident-lint", "--parse-advisory", "/missing-helper"],
             [*args, "--project-prewarm"],
             [*args, "--project", manifest, "--project-prewarm"],
             [
@@ -134,6 +165,21 @@ class Launch(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 server.options(bad)
 
+    def test_parse_advisory_requires_explicit_resident_mode(self):
+        helper = str(Path(__file__).resolve())
+        args = [
+            "--compiler",
+            "/x",
+            "--scratch",
+            "/tmp",
+            "--resident-lint",
+            "--parse-advisory",
+            helper,
+        ]
+        self.assertEqual(server.options(args)[-1], helper)
+        with self.assertRaises(ValueError):
+            server.options(args + ["--parse-advisory", helper])
+
     def test_project_prewarm_launches_correct_process_and_reaps_on_setup_failure(self):
         manifest = str(Path(__file__).resolve())
         args = [
@@ -147,7 +193,7 @@ class Launch(unittest.TestCase):
             "--project-contracts",
             "--project-prewarm",
         ]
-        self.assertTrue(server.options(args[1:])[-1])
+        self.assertTrue(server.options(args[1:])[-2])
         with (
             patch("launch.spawn") as spawn,
             patch("launch.reap") as reap,

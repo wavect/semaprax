@@ -350,12 +350,13 @@ fn example(point: Point, value: Option<i64>) -> i64 {
 - Generic functions use the same explicit projection:
   `fn id<T>(value: T) -> T { value }` and `id<i64>(value)`. The bounded function slice accepts one or
   two parameters and only direct `i64`/`bool` substitutions.
-- Match expressions cannot generally produce nominal aggregates. The only
-  admitted exception is the authenticated flat generic-owned relay above,
-  where one `match own` arm reconstructs the identical owner. Other arms that
-  yield a record, variant, `Option`, or `Result` are rejected at source
-  verification with `SPX-T258`; construct the aggregate with `if`, or extract
-  scalars in the arms.
+- Match expressions cannot generally produce nominal aggregates. In addition
+  to the authenticated flat generic-owned relay above, where one `match own`
+  arm reconstructs the identical owner, the [Copy variant profile](GENERAL-LOOP-MATCH-V1.md)
+  admits by-value variant results, including eligible prelude instances.
+  Other aggregate results, including ordinary record constructors, still
+  receive `SPX-T258`. Construct the record with `if` or extract scalar fields
+  in the arms. Project boundary and export restrictions apply independently.
 
 `Option<T>` and `Result<T, E>` are ordinary compiler-owned variants from the
 authenticated versioned prelude, not hidden backend primitives. Their reserved

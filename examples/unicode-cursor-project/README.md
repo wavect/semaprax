@@ -5,7 +5,7 @@ scalar 1, it finds A at scalar 2 and translates that position to byte 5.
 The emoji occupies four UTF-8 bytes and one Unicode scalar.
 
 [The cursor module](src/cursor.spx) takes `borrow Slice<u8>` and returns
-`i64`. Its five Unicode operations validate the whole view, even after
+`i64`. Its Unicode operations validate the whole view, even after
 finding a match. A malformed sequence anywhere gives `-2` for those operations. On valid input,
 `-1` means no match, an invalid position or an invalid code point.
 Both offsets and search starts are zero-based. Search includes the start.
@@ -17,6 +17,9 @@ Both offsets and search starts are zero-based. Search includes the start.
 | `unicode.scalar_offset` | Byte offset | Scalar ordinal at this boundary, including the end |
 | `unicode.scalar_at` | Scalar ordinal | Unicode code point, excluding the end |
 | `unicode.find` | Start ordinal, code point | First matching scalar ordinal from that start |
+| `unicode.find_text` | Start ordinal, borrowed UTF-8 needle | First matching scalar ordinal from that start |
+
+`unicode.find_text` compares a UTF-8 needle of at most 256 bytes without allocating. It returns `-3` for a longer needle, before validating either slice. Otherwise it validates both slices completely, returning `-2` if either is malformed even when a match appeared earlier. On valid text, a negative or past-end start returns `-1`. The empty needle matches any valid scalar boundary, including the end. A nonempty match starts only on a scalar boundary. Search is case-sensitive and compares Unicode scalar sequences without normalization. It validates linearly and uses at most 256 byte comparisons per input scalar, with constant auxiliary space.
 
 The two raw operations also accept malformed input. `unicode.width`
 returns its byte length and `unicode.byte_at` reads the unsigned byte at a
@@ -43,7 +46,7 @@ use function @id("unicode.find") from unicode.cursor as find;
 
 All numeric parameters are `i64`. The [web wrappers](src/web.spx) expose
 `unicode.web.byte_at`, `unicode.web.byte_offset`, `unicode.web.scalar_offset`, `unicode.web.scalar_at`
-and `unicode.web.find` through the public byte-slice interface.
+`unicode.web.find` and `unicode.web.find_text` through the public byte-slice interface.
 `unicode.count` and `unicode.width` export directly. Pass ordinary `Uint8Array` inputs. Each
 numeric argument travels in its own four-byte unsigned little-endian array.
 Wrong lengths yield `-1` on valid text. The generated binding returns a
@@ -78,14 +81,13 @@ Use an exact UTF-8 `JSON.stringify([text, questions])` frame with an
 optional final LF. Text must have well-formed Unicode. A question is
 `"count"`, `"width"`, `["byte", offset]`, `["offset", ordinal]`,
 `["scalar_offset", offset]`, `["scalar_at", ordinal]` or
-`["find", start, codePoint]`. Supply JSON numbers in the unsigned 32-bit
+`["find", start, codePoint]` or `["find_text", start, needle]`. A needle must be a well-formed string of at most 256 UTF-8 bytes. Supply JSON numbers in the unsigned 32-bit
 range for indices and a Unicode scalar value for the search point. The
 result for a missing position, interior byte boundary or absent match is
 `-1`. All results are exact JSON integers.
 
 Each frame is at most 32,768 bytes. Text is at most 4,096 UTF-8 bytes.
-Send 1–128 questions. The product of UTF-8 text bytes and question count
-must not exceed 32,768. A malformed request, unpaired surrogate, budget
+Send 1–128 questions. The sum of per-question work must not exceed 32,768: ordinary questions cost the input byte length, while `find_text` costs input bytes times one plus needle bytes. A malformed request, unpaired surrogate, budget
 violation, package disagreement or failed call yields exit 2 with a short
 reason on stderr and no partial reply. Use the raw byte exports directly
 for non-UTF-8 data.
@@ -110,11 +112,10 @@ effects, compares formatted and relocated Project queries and expects
 and tests, builds and runs the native entry, then builds a web package
 and executes its generated JavaScript with Core Wasm. It compares the
 web operations with fatal UTF-8 decoding, code-point iteration and UTF-8
-prefix lengths. The local corpus covers 10 valid inputs, 137 malformed
-suffixes and 1,825 result checks. These include scalar boundary values,
+prefix lengths. The local corpus covers valid and malformed UTF-8, including independent substring searches and exact needle-budget boundaries across the three execution routes. These include scalar boundary values,
 missing matches, huge positions, overlong encodings, surrogates, truncated
 sequences and invalid suffixes after a successful prefix match.
-It also tests 30 requests against the query host, including tampered
+It also tests requests against the query host, including tampered
 Wasm, malformed frames, boundary positions and unpaired surrogates.
 
 ## Use a literal in a Project entry

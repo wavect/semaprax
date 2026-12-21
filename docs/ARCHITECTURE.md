@@ -124,6 +124,10 @@ same checked interface into groups of 16 source leaves, checks call and
 visit agreement and restores global source indexes before reporting.
 `linked_wide_delta.py` compares two fresh wide reviews on identical
 interfaces and counts each shared sink change once.
+The [record match helper](../scripts/graph_review/transpose_record.rs)
+reads a rejected canonical module and prints a separate checked candidate
+for a bounded subset of flat constructors. It never grants the original
+module an executable profile or edits source.
 
 [Paired impact](../scripts/graph_review/IMPACT.md)
 compares both checked call graphs against a caller-supplied root inventory.
@@ -238,6 +242,8 @@ models the linked short-circuit branch with the same runtime assumptions.
 The [selection validator](../proofs/darwin-select/README.md) independently
 lowers fresh checked expression graphs and decodes whole linked leaf wrappers
 under its own restricted instruction and ABI model.
+The [Lean replay](../proofs/darwin-select/SEQUENCE.md) decodes the captured
+words again and checks the comparison model and returned X0 independently.
 The [literal comparison](../benchmarks/cross-language-v1/ailangcore/NUMBERS.md)
 emits a verified internal Project entry through a private Rust helper and
 executes Core Wasm with a static memory reader. These tools provide local
@@ -345,6 +351,10 @@ With [checked lint](../scripts/editor_lsp/LINT_REVIEW.md) enabled, the
 one adjacent review for comparison, and project bounded pages or short
 locations. The edit provider verifies the full regenerated preview against
 the echoed publication before returning versioned edits to the client.
+On rejected standalone buffers an explicit `--parse-advisory` helper may
+report discarded literals using the compiler parser. The host checks the
+trusted executable identity, source bytes and spans. These warnings do
+not enter the checked review or authorize edits.
 In [resident mode](../scripts/editor_lsp/INTERACTIVE.md),
 `interactive/resident.py` checks the request digest and verdict before
 passing the embedded review to the same evidence validator. When a delay

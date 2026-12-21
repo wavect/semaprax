@@ -41,12 +41,12 @@ function checkProject() {
   }
   assert.deepEqual(rows.get("unicode.scan").calls, ["std.data.json.utf8.scalar_at"]);
   // Project query reports cross-module edges. Check each consumer's imports.
-  for (const method of ["byte_at", "scalar_at", "byte_offset", "scalar_offset", "find"]) {
+  for (const method of ["byte_at", "scalar_at", "byte_offset", "scalar_offset", "find", "find_text"]) {
     assert.equal(rows.get("unicode." + method).module, "unicode.cursor");
     assert.deepEqual(rows.get("unicode.web." + method).calls, ["unicode." + method]);
   }
   assert.deepEqual(rows.get("unicode.app.main").calls, [
-    "unicode.byte_offset", "unicode.count", "unicode.find",
+    "unicode.byte_offset", "unicode.count", "unicode.find", "unicode.find_text",
   ]);
 
   const copy = join(temp, "project");
@@ -67,7 +67,48 @@ function checkProject() {
   const native = join(temp, "example");
   cli("build", project, "--target", "native", "-o", native);
   assert.equal(run(native, []).trim(), "0");
+  checkNativeCases(copy, join(temp, "generated-cases"));
   return revision;
+}
+
+// Generate a separate importing entry from independent scalar-array expectations.
+function checkNativeCases(copy, binary) {
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  const cases = [
+    [encoder.encode("Aé🙂éé"), 0, encoder.encode("é🙂")],
+    [encoder.encode("Aé🙂éé"), 2, encoder.encode("é")],
+    [encoder.encode("aaaa"), 1, encoder.encode("aa")],
+    [encoder.encode("é"), 1, encoder.encode("é")],
+    [encoder.encode("abc"), -1, encoder.encode("a")],
+    [Uint8Array.of(65, 255), 0, Uint8Array.of(65)],
+    [Uint8Array.of(65), 0, Uint8Array.of(65, 255)],
+    [encoder.encode("a"), 0, encoder.encode("a".repeat(256))],
+    [encoder.encode("a"), 0, encoder.encode("a".repeat(257))],
+  ];
+  function reference(input, start, needle) {
+    if (needle.length > 256) return -3;
+    let source, search;
+    try { source = Array.from(decoder.decode(input)); search = Array.from(decoder.decode(needle)); }
+    catch { return -2; }
+    if (start < 0 || start > source.length) return -1;
+    for (let i = start; i + search.length <= source.length; i++) {
+      if (search.every((c, j) => source[i + j] === c)) return i;
+    }
+    return -1;
+  }
+  let body = 'module unicode.app;\nuse function @id("unicode.find_text") from unicode.cursor as find_text;\n\n@id("unicode.app.main")\nfn main() -> i64\n{\n    let mut failed = 0;\n';
+  const literal = bytes => '[' + Array.from(bytes, b => `${b}u8`).join(', ') + ']';
+  for (const [i, [input, start, needle]] of cases.entries()) {
+    body += `    let input${i} = ${literal(input)};\n    let needle${i} = ${literal(needle)};\n`;
+    body += `    let view${i} = array_as_slice(input${i});\n    let pattern${i} = array_as_slice(needle${i});\n`;
+    body += `    failed = failed + if find_text(view${i}, ${start}, pattern${i}) == ${reference(input, start, needle)} { 0 } else { 1 };\n`;
+  }
+  body += '    failed\n}\n';
+  writeFileSync(join(copy, "src", "app.spx"), body);
+  assert.equal(cli("run", copy).trim(), "0");
+  cli("build", copy, "--target", "native", "-o", binary);
+  assert.equal(run(binary, []).trim(), "0");
 }
 
 function word(n) {
@@ -98,6 +139,11 @@ function checkQueries(web, wasm) {
   const sample = '["Aé🙂éé",["count","width",["byte",3],["find",2,233],["offset",3]]]';
   verify(sample, [6, 12, 240, 5, 7]);
   verify(sample + "\n", [6, 12, 240, 5, 7]);
+  verify(JSON.stringify(["Aé🙂éé", [["find_text", 0, "é🙂"], ["find_text", 2, "é"], ["find_text", 6, ""], ["find_text", 7, ""]]]), [1, 5, 6, -1]);
+  verify(JSON.stringify(["aaaa", [["find_text", 1, "aa"]]]), [1]);
+  verify(JSON.stringify(["a", [["find_text", 0, "a".repeat(257)]]]), "work-limit");
+  verify(JSON.stringify(["a".repeat(300), [["find_text", 0, "a".repeat(128)]]]), "work-limit");
+  verify(JSON.stringify(["a", [["find_text", 0, "\ud800"]]]), "invalid-question");
   verify(JSON.stringify(["\0😀", [["byte", 0], ["byte", 1], ["scalar_at", 1],
     ["scalar_offset", 2], ["scalar_offset", 5], ["offset", 2], ["byte", 4294967295]]]),
   [0, 240, 128512, -1, 2, 5, -1]);
@@ -151,6 +197,18 @@ async function differential() {
     const points = chars.map(ch => ch.codePointAt(0));
     const starts = [0];
     for (const ch of chars) starts.push(starts.at(-1) + encoder.encode(ch).length);
+    for (const needle of ["", "a", "aa", "é", "🙂", "A😀", "e\u0301", "missing"]) {
+      const target = Array.from(needle);
+      for (const pos of [...Array(points.length + 2).keys(), 0xffffffff]) {
+        let expected = -1;
+        if (pos <= chars.length) {
+          for (let i = pos; i + target.length <= chars.length; i++) {
+            if (target.every((c, j) => chars[i + j] === c)) { expected = i; break; }
+          }
+        }
+        expect("find_text", expected, bytes, word(pos), encoder.encode(needle));
+      }
+    }
     expect("count", points.length, bytes);
     expect("width", bytes.length, bytes);
     for (const offset of [...Array(bytes.length + 2).keys(), 0xffffffff]) {
@@ -177,6 +235,8 @@ async function differential() {
   for (const suffix of bad) {
     const bytes = Uint8Array.of(65, ...suffix);
     assert.throws(() => decoder.decode(bytes), TypeError);
+    expect("find_text", -2, bytes, word(0), encoder.encode("A"));
+    expect("find_text", -2, encoder.encode("A"), word(0), bytes);
     expect("count", -2, bytes);
     expect("width", bytes.length, bytes);
     expect("byte_at", suffix[0], bytes, word(1));
@@ -193,6 +253,10 @@ async function differential() {
     expect("byte_offset", -1, text, malformed);
     expect("find", -1, text, word(0), malformed);
   }
+  expect("find_text", 0, encoder.encode("a".repeat(256)), word(0), encoder.encode("a".repeat(256)));
+  expect("find_text", -3, encoder.encode("a"), word(0), encoder.encode("a".repeat(257)));
+  expect("find_text", -3, Uint8Array.of(255), word(0), encoder.encode("a".repeat(257)));
+  expect("find_text", -1, encoder.encode("abc"), new Uint8Array(3), encoder.encode("a"));
   expect("scalar_at", 0x1f600, encoder.encode("😀"), word(0));
   const requests = checkQueries(web, wasm);
   return { valid: values.length, malformed: bad.length, observations, requests, wasm: runtime.wasmSha256 };

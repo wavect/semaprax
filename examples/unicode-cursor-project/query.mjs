@@ -12,6 +12,7 @@ const methods = new Map([
   ["scalar_at", ["unicode.web.scalar_at", 1]],
   ["scalar_offset", ["unicode.web.scalar_offset", 1]],
   ["find", ["unicode.web.find", 2]],
+  ["find_text", ["unicode.web.find_text", 2]],
 ]);
 const ids = [...methods.values()].map(([id]) => id).sort();
 const hash = data => createHash("sha256").update(data).digest("hex");
@@ -38,6 +39,13 @@ function prepare(item) {
     return [id];
   }
   check(Array.isArray(item) && item.length === arity + 1);
+  if (name === "find_text") {
+    const needle = item[2];
+    check(typeof needle === "string" && needle.isWellFormed());
+    const encoded = new TextEncoder().encode(needle);
+    check(encoded.length <= 256, "work-limit");
+    return [id, word(item[1]), encoded];
+  }
   if (name === "find") {
     const point = item[2];
     check(Number.isInteger(point) && point <= 0x10ffff && !(point >= 0xd800 && point <= 0xdfff));
@@ -69,8 +77,11 @@ async function request() {
   check(typeof text === "string" && text.isWellFormed(), "invalid-text");
   check(Array.isArray(items) && items.length > 0 && items.length <= 128, "question-limit");
   const input = new TextEncoder().encode(text);
-  check(input.length <= 4096 && input.length * items.length <= 32768, "work-limit");
-  return { input, calls: items.map(prepare), digest: "sha256:" + hash(bytes) };
+  const calls = items.map(prepare);
+  const work = calls.reduce((sum, [id, , needle]) => sum + input.length *
+    (id === "unicode.web.find_text" ? 1 + needle.length : 1), 0);
+  check(input.length <= 4096 && work <= 32768, "work-limit");
+  return { input, calls, digest: "sha256:" + hash(bytes) };
 }
 
 async function main() {

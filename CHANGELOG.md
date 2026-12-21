@@ -2257,6 +2257,30 @@ format: `Unreleased` then release buckets, grouped by impact.
 
 ## Unreleased
 
+## 0.12.0 — 2026-12-21
+
+### Editor and agent tools
+
+- Inspect unsaved source with `semaprax editor-buffer`. Query symbols, preview a
+  rename, or check a compact representation against the original source digest.
+- Request diagnostics in pages and filter them by code. Terminal output escapes
+  control characters while JSON preserves the original field values.
+- Preview proof changes in VS Code before saving the file.
+
+### Verification and execution
+
+- Reduce and replay property counterexamples with the `property_witness` example.
+  Use `--verify` to check a saved witness against its source.
+- Set operation budgets for hosted commands. The interpreter supports limits
+  per invocation and per call. Native and Core Wasm line commands support
+  invocation limits through the opt-in Rust APIs.
+- Track imported function aliases in editor navigation and checked renames.
+
+### Packaging
+
+- Align standalone Rust consumers with the workspace dependency versions.
+- Refresh the agent skill bundle and version-bound native and Wasm fixtures.
+
 ## 0.11.0 — 2026-12-19
 
 ### Semantic patches and diagnostics

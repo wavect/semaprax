@@ -44,6 +44,8 @@ against the native depth limit on Darwin arm64.
 or induction automatically. This route also checks local Copy variants,
 acyclic calls and bounded self-recursion with Copy variant parameters and
 results, guarded matches and signed division and remainder.
+Use [variant induction](VERIFY-CONTRACTS.md#induction-over-variant-payloads)
+to check descent and mutual recursion without expanding the whole call tree.
 
 [Check an owned String variant match](OWNED-VARIANTS.md) on every
 Boolean input tuple and replay each result with the internal interpreter.

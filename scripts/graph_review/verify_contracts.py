@@ -18,11 +18,16 @@ import variant_terms
 from regression import require
 
 
-def tool_ids():
+def tool_ids(*, variant_induction=False):
     tools = prove_induction.tool_ids()
     import variant_calls
     import call_eval
 
+    if variant_induction:
+        import induct_variants
+
+        path = Path(induct_variants.__file__).resolve()
+        tools["review"][path.name] = regression.file_digest(path)
     for module in (variant_terms, variant_calls, call_eval, sys.modules[__name__]):
         path = Path(module.__file__).resolve()
         tools["review"][path.name] = regression.file_digest(path)
@@ -48,8 +53,8 @@ def recursive(nodes):
     return False
 
 
-def generate(compiler, source):
-    tools = tool_ids()
+def generate(compiler, source, *, variant_induction=False):
+    tools = tool_ids(variant_induction=variant_induction)
     import induction
     import body_proof
     import variant_calls
@@ -86,7 +91,19 @@ def generate(compiler, source):
     )
     limits = dict(timeout_ms=body_proof.TIMEOUT_MS, rlimit=body_proof.RESOURCE_LIMIT)
     cycles = recursive(nodes)
-    if cycles and profile is None:
+    if variant_induction:
+        import induct_variants
+
+        require(
+            cycles and profile is not None and not templates,
+            "recursive Copy variant module required",
+        )
+        engine = "variant_induction"
+        limits.update(
+            replay_frames_per_function=variant_calls.MAX_ACTIVE, symbolic_slots=64
+        )
+        rows = induct_variants.solve(compiler, data, info, nodes, profile)
+    elif cycles and profile is None:
         require(
             not templates
             and graph["schema"]
@@ -117,7 +134,9 @@ def generate(compiler, source):
         )
     groups, status = prove_calls.summarize(rows, templates)
     require(
-        tool_ids() == tools and regression.file_digest(compiler) == binary, "tool drift"
+        tool_ids(variant_induction=variant_induction) == tools
+        and regression.file_digest(compiler) == binary,
+        "tool drift",
     )
     require(review.read(source, review.MAX_SOURCE) == data, "source drift")
     return dict(
@@ -142,7 +161,7 @@ def render(result, compact, budget, prior=None):
     if compact:
         pack = (
             prove_induction.packed
-            if result["engine"] == "induction"
+            if result["engine"] in ("induction", "variant_induction")
             else prove_calls.packed
         )
         brief = pack(result, review.digest(raw))
@@ -163,6 +182,11 @@ def main():
     for name in ("compiler", "source", "scratch", "verify"):
         parser.add_argument("--" + name, type=Path, required=name != "verify")
     parser.add_argument("--compact", action="store_true")
+    parser.add_argument(
+        "--variant-induction",
+        action="store_true",
+        help="prove Copy variant recursion with guarded summaries and payload descent",
+    )
     parser.add_argument("--max-bytes", type=int, default=review.MAX_REPORT)
     args = parser.parse_args()
     saved = tempfile.tempdir
@@ -174,7 +198,9 @@ def main():
         require(0 < args.max_bytes <= review.MAX_REPORT, "invalid byte budget")
         tempfile.tempdir = str(args.scratch)
         prior = review.read(args.verify, review.MAX_REPORT) if args.verify else None
-        result = generate(args.compiler, args.source)
+        result = generate(
+            args.compiler, args.source, variant_induction=args.variant_induction
+        )
         wire = render(result, args.compact, args.max_bytes, prior)
         require(
             not args.verify or review.read(args.verify, review.MAX_REPORT) == prior,

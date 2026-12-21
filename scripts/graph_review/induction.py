@@ -72,11 +72,11 @@ def plan(key, node, edges, members):
     )
 
 
-def local(nodes, row, replay):
+def local(nodes, row, replay, *, lower=None):
     key = row["id"]
     node = nodes[key]
     try:
-        terms, edges = induction_terms.lower(nodes, key)
+        terms, edges = (lower or induction_terms.lower)(nodes, key)
     except (
         ValueError,
         TypeError,
@@ -163,11 +163,11 @@ def local(nodes, row, replay):
         row["reason"] = "missing guarantee"
 
 
-def solve(nodes, replay):
+def solve(nodes, replay, *, lower=None):
     edges, component, reach = inventory(nodes)
     rows = {k: plan(k, nodes[k], edges[k], component[k]) for k in sorted(nodes)}
     for row in rows.values():
-        local(nodes, row, replay)
+        local(nodes, row, replay, lower=lower)
     # An SCC is valid only when every local step in the entire dependency
     # closure is valid. Snapshot before updating any caller.
     incomplete = {k for k, r in rows.items() if r["status"] != "conditional"}

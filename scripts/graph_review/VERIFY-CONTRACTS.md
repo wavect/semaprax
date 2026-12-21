@@ -63,9 +63,56 @@ again, and requires exact trace agreement (`interpreter_wrapper`). A
 variant return is discarded by a wildcard match after the call completes.
 Any mismatch refuses the report.
 
+## Induction over variant payloads
+
+The [inductive example](variant-induction.spx) accepts every nonnegative
+i64 Tick and the nullary Idle constructor. Its entry calls the function at
+64. The ordinary expansion engine leaves this example incomplete. Use the
+explicit induction option to check the recursive step independently of
+the number of runtime calls.
+
+```sh
+D=scripts/graph_review
+set -- --compiler "$SPX" --scratch "$TMPDIR" --source "$D/variant-induction.spx" --variant-induction
+"$PYTHON" -I -B "$D/verify_contracts.py" "$@" > "$TMPDIR/inductive.json"
+"$PYTHON" -I -B "$D/verify_contracts.py" "$@" --verify "$TMPDIR/inductive.json" --compact --max-bytes 2048
+```
+
+The [inductive lowerer](induct_variants.py) requires a recursive module
+with a Copy variant in a function signature. Contracts must be call-free.
+It gives each call site its own symbolic result. A function's parameters
+and all the abstract results together may occupy 64 scalar slots including
+tags and inactive fields. Each case used for ranking may carry at most one
+i64. The following steps apply to each function.
+
+1. Establish that the admitted input set is nonempty. Check argument
+   evaluation, callee preconditions and body safety for arbitrary abstract
+   results. This conservative step can leave a safe body incomplete.
+2. Derive when each call is selected from its guarded safety expression.
+   The rank is a tuple in parameter order. Each i64 contributes itself.
+   A variant contributes the selected integer field, or zero when absent.
+   Ignore Boolean parameters. On every selected recursive edge the caller
+   and callee tuples must have equal positive length, have only nonnegative
+   values and decrease lexicographically.
+3. Use each selected callee's postconditions to check the caller's
+   guarantees. A summary is conditional until all mutually reachable
+   functions and their transitive dependencies pass. Unreachable arms,
+   including their summaries, cannot constrain the result.
+4. Decode any solver countermodel back into source arguments. An abstract
+   return can be permitted by a weak summary yet never occur. Only a
+   concrete fault confirmed by graph evaluation and an interpreter trace
+   earns a refutation. Failed descent leaves the proof incomplete.
+
+Try changing `n - 1` to `n - 0` for a rejected rank, or to `n - 2` for a
+replayed precondition violation on Tick(1). The latter occurs outside the
+even starting value used by main. The eight-frame limit in this engine
+applies to replay per function. Successful induction does not establish
+runtime fuel or stack sufficiency. It leaves all compiled guards intact.
+
 ## Bounded self-recursion with variant signatures
 
-Run the same commands with [variant-recursion.spx](variant-recursion.spx).
+Use the [first example's commands](#a-checked-example) without
+`--variant-induction` and with [variant-recursion.spx](variant-recursion.spx).
 The `variant_recursion` engine checks `down` independently for `Idle` and
 every admitted `Tick` payload. At seven, the guarded arm takes seven steps
 before the zero case returns. This fits the limit of eight simultaneous
@@ -108,6 +155,8 @@ limited to 32 simultaneous frames overall and 512 expressions per root.
 - Acyclic modules use [bounded direct call expansion](CALL_PROOF.md).
   The checker expands argument evaluation, preconditions, body and
   postconditions. Concrete generic instances use the existing call profile.
+- Recursive variant signatures use bounded expansion by default. Choose
+  `--variant-induction` explicitly to request a proof by payload descent.
 - Recursive modules with scalar signatures use
   [simultaneous induction](INDUCTION.md), including
   checks for strict descent and closure over each recursive group. A

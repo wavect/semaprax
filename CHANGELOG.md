@@ -1,3 +1,8 @@
+## Checking recursive variants by induction (2026-12-21)
+
+- Added [payload descent and mutual recursion](docs/AILANG-THIRTY-SIXTH-REVIEW.md) to the graph contract checker.
+- Separated abstract return examples from concrete faults replayed in the interpreter.
+
 ## Binding selector source and guard failures to emitted Wasm (2026-12-21)
 
 - Added [Lean translation validation](docs/COMPARISON-THIRTEENTH-FOLLOW-UP.md) for whole selector modules and a canonical source subset.

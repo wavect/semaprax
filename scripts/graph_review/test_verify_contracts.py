@@ -17,6 +17,7 @@ RECURSION = HERE.parents[1] / "benchmarks/cross-language-v1/vera/recursion"
 VARIANT = (HERE / "variant-contract.spx").read_text()
 CALLS = (HERE / "variant-calls.spx").read_text()
 CLOCK = (HERE / "variant-recursion.spx").read_text()
+LONG = (HERE / "variant-induction.spx").read_text()
 SIGNED = """module signed;
 
 @id("signed.calc")
@@ -298,6 +299,137 @@ fn main() -> i64
         arms.append(missing)
         arms[0]["pattern"]["fields"][0]["binding"]["type_id"] = "bool"
         check_unsupported()
+
+    def test_variant_induction_beyond_bound_and_receipt(self):
+        self.run_check(LONG, 4)
+        report = self.run_check(LONG, 0, "--variant-induction")
+        self.assertEqual(report["engine"], "variant_induction")
+        self.assertNotIn("frames_per_function", report["limits"])
+        down = next(r for r in report["functions"] if r["id"] == "clock.down")
+        self.assertEqual(down["rank"], [0])
+        self.assertTrue(
+            any(o["reason"] == "strict descent" for o in down["obligations"])
+        )
+        receipt = self.root / "proof"
+        receipt.write_bytes(verify.review.encode(report))
+        brief = self.run_check(
+            LONG,
+            0,
+            "--variant-induction",
+            "--verify",
+            receipt,
+            "--compact",
+            "--max-bytes",
+            "2048",
+        )
+        self.assertEqual(brief["full"], verify.review.digest(receipt.read_bytes()))
+        self.run_check(
+            LONG.replace("count: 64", "count: 65"),
+            2,
+            "--variant-induction",
+            "--verify",
+            receipt,
+        )
+        self.run_check(LONG, 2, "--verify", receipt)
+        self.run_check(CALLS, 2, "--variant-induction")
+
+    def test_variant_induction_checks_descent_and_false_alarms(self):
+        incomplete = self.run_check(
+            LONG.replace("n - 1", "n - 0"), 4, "--variant-induction"
+        )
+        self.assertTrue(
+            any(
+                o["reason"] == "rank rejected"
+                for r in incomplete["functions"]
+                for o in r["obligations"]
+            )
+        )
+        self.assertFalse(any("replay" in r for r in incomplete["functions"]))
+        # A summary permits Idle even though this call returns Tick(0).
+        weak = CLOCK.replace("t >= 0 && t <= 7", "t >= 0")
+        maybe = self.run_check(weak, 4, "--variant-induction")
+        self.assertFalse(any("replay" in r for r in maybe["functions"]))
+        broken = LONG.replace("n - 1", "n - 2")
+        bad = self.run_check(broken, 3, "--variant-induction")
+        down = next(r for r in bad["functions"] if r["id"] == "clock.down")
+        evidence = down["replay"]
+        self.assertEqual(evidence["args"][0]["fields"]["clock.count"], "1")
+        self.assertEqual(evidence["failure"]["phase"], "requires")
+        self.assertEqual(evidence["mode"], "interpreter_wrapper")
+
+    def test_variant_induction_distinct_results_and_inactive_edges(self):
+        helper = """
+@id("clock.read")
+fn read(clock: Clock) -> i64
+    ensures match clock { Clock::Tick { count: c } => result == c, Clock::Idle {} => result == 0, }
+{
+    match clock { Clock::Tick { count: n } => n, Clock::Idle {} => 0, }
+}
+
+"""
+        prefix = LONG.split('@id("app.main")')[0]
+        source = (
+            prefix
+            + helper
+            + """@id("app.main")
+fn main() -> i64
+    ensures result == 1
+{
+    if read(Clock::Tick { count: 0 }) == read(Clock::Tick { count: 1 }) { 0 } else { 1 }
+}
+"""
+        )
+        report = self.run_check(source, 0, "--variant-induction")
+        main = next(r for r in report["functions"] if r["id"] == "app.main")
+        sites = [o["clause"] for o in main["obligations"] if o["phase"] == "dependency"]
+        self.assertEqual(len(set(sites)), 2)
+        # If both postconditions constrained one symbolic slot, they would
+        # imply anything, including this false result.
+        bad = self.run_check(
+            source.replace("result == 1", "result == 0"), 3, "--variant-induction"
+        )
+        self.assertEqual(
+            next(r for r in bad["functions"] if r["id"] == "app.main")["replay"][
+                "status"
+            ]["code"],
+            2,
+        )
+        skipped = LONG.replace(
+            "=> down(Clock::Tick { count: n - 1 })",
+            "=> if n < 0 { down(Clock::Tick { count: -1 }) } else { down(Clock::Tick { count: n - 1 }) }",
+        )
+        self.run_check(skipped, 0, "--variant-induction")
+        self.run_check(
+            skipped.replace("if n < 0", "if n > 0"), 3, "--variant-induction"
+        )
+
+    def test_variant_induction_mutual_and_dependency_closure(self):
+        prefix, rest = LONG.split('@id("clock.down")')
+        body, main = rest.split('@id("app.main")')
+        left = body.replace("=> down(", "=> next(")
+        right = body.replace("fn down(", "fn next(")
+        mutual = (
+            prefix
+            + '@id("clock.down")'
+            + left
+            + '@id("clock.next")'
+            + right
+            + '@id("app.main")'
+            + main
+        )
+        ok = self.run_check(mutual, 0, "--variant-induction")
+        for r in ok["functions"]:
+            if r["id"] != "app.main":
+                self.assertEqual(r["component"], ["clock.down", "clock.next"])
+        bad = self.run_check(
+            mutual.replace("n - 1", "n - 0", 1), 4, "--variant-induction"
+        )
+        self.assertTrue(all(r["status"] == "incomplete" for r in bad["functions"]))
+        impossible = LONG.replace("r == 0", "r != r").replace(
+            "Idle {} => true, }\n{", "Idle {} => false, }\n{"
+        )
+        refuted = self.run_check(impossible, 3, "--variant-induction")
+        self.assertFalse(any(r["status"] == "proved" for r in refuted["functions"]))
 
     def test_recursive_variant_at_bound_and_cutoff(self):
         report = self.run_check(CLOCK)

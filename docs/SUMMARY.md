@@ -67,6 +67,7 @@ Audience: all documentation readers.
 - [AILANG XXXIII on CLI grants, contract checks and model answers](AILANG-THIRTY-THIRD-REVIEW.md)
 - [AILANG XXXIV on standalone limits, variant signatures and four more model tasks](AILANG-THIRTY-FOURTH-REVIEW.md)
 - [AILANG XXXV on policy preview, recursive and owned variants, and paired model results](AILANG-THIRTY-FIFTH-REVIEW.md)
+- [AILANG XXXVI on proving recursive variant contracts by induction](AILANG-THIRTY-SIXTH-REVIEW.md)
 - [AILANG XXXI on regex portability, token costs and prepared sessions](AILANG-THIRTY-FIRST-REVIEW.md)
 - [AILANG XXX on schema coverage, patterns and offline replies](AILANG-THIRTIETH-REVIEW.md)
 - [AILANG XXIX on new schemas without a compiler per request](AILANG-TWENTY-NINTH-REVIEW.md)

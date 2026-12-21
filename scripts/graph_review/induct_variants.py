@@ -1,0 +1,173 @@
+"""Induct over pure Copy variant calls, independently of runtime stack limits."""
+
+import z3
+
+import body_terms
+import call_eval
+import call_replay
+import induction
+import variant_calls
+from regression import require
+
+
+def rank_indices(node, types):
+    return [
+        i
+        for i, p in enumerate(node["params"])
+        if p["type_id"] == "i64" or p["type_id"] in types
+    ]
+
+
+def rank(node, values, types):
+    out = []
+    for i in rank_indices(node, types):
+        t = node["params"][i]["type_id"]
+        value = values[i]
+        if t == "i64":
+            out.append(value)
+            continue
+        n = z3.BitVecVal(0, 64)
+        for tag, fields in enumerate(types[t][1].values()):
+            integers = [field for field, ty in fields.items() if ty == "i64"]
+            require(len(integers) <= 1, "ambiguous payload rank")
+            if integers:
+                n = z3.If(value.tag == tag, value.fields[integers[0]], n)
+        out.append(n)
+    return out
+
+
+def descent(before, after):
+    if not before or len(before) != len(after):
+        return None
+    less = z3.BoolVal(False)
+    for a, b in reversed(list(zip(before, after, strict=True))):
+        less = z3.Or(b < a, z3.And(a == b, less))
+    return z3.And(less, *(v >= 0 for v in before + after))
+
+
+class Step(variant_calls.Lowerer):
+    def __init__(self, nodes, types):
+        super().__init__(nodes, types)
+        self.sites = []
+        self.edges = []
+        self.input_count = None
+
+    def expr(self, e, env, expected, depth=0):
+        if e["kind"] != "call":
+            return super().expr(e, env, expected, depth)
+        self.sites.append(e["id"])
+        try:
+            # Reuse the call argument, signature and evaluation-order checks.
+            return super().expr(e, env, expected, depth)
+        finally:
+            self.sites.pop()
+
+    def function(self, key, values=None):
+        if values is None:
+            return super().function(key)
+        # Contracts contain no calls. Each expression site receives independent
+        # result slots, even for calls to the same target with equal arguments.
+        if self.input_count is None:
+            self.input_count = len(self.slots)
+        node = self.nodes[key]
+        require(node["ensures_graph"], "missing summary")
+        value = self.argument(0, node["return_type_id"])
+        old = self.bindings
+        self.bindings = set()
+        try:
+            env = {}
+            for param, arg in zip(node["params"], values, strict=True):
+                self.binding(param, env, arg)
+            pre = [self.expr(clause, env, "bool") for clause in node["requires_graph"]]
+            self.binding(node["result"], env, value)
+            post = [self.expr(clause, env, "bool") for clause in node["ensures_graph"]]
+        finally:
+            self.bindings = old
+        marker = z3.Bool(f"edge{len(self.edges)}")
+        self.edges.append(
+            dict(
+                site=self.sites[-1],
+                target=key,
+                marker=marker,
+                arguments=values,
+                summary=z3.And(*(z3.And(ok, v) for v, ok in post)),
+            )
+        )
+        # No summary premise can mask a failed precondition or invalid rank.
+        return body_terms.Terms([], pre, (value, marker), [])
+
+
+def lower(nodes, key, types):
+    worker = Step(nodes, types)
+    terms = worker.function(key)
+    edges = worker.edges
+    if edges:
+        before = rank(nodes[key], terms.args, types)
+        safety = terms.body[1]
+
+        def enable(except_index=None):
+            return z3.substitute(
+                safety,
+                *[
+                    (e["marker"], z3.BoolVal(i != except_index))
+                    for i, e in enumerate(edges)
+                ],
+            )
+
+        terms.body = (terms.body[0], enable())
+        assumptions = []
+        for i, edge in enumerate(edges):
+            # Once body safety is proved, switching this check off isolates
+            # exactly the arms and lazy operands that require the call.
+            guard = z3.Not(enable(i))
+            edge["guard"] = guard
+            after = rank(nodes[edge["target"]], edge["arguments"], types)
+            edge["descent"] = descent(before, after)
+            assumptions.append(z3.Implies(guard, edge["summary"]))
+        hypothesis = z3.And(*assumptions)
+        terms.post = [
+            (z3.Implies(hypothesis, z3.And(ok, v)), z3.BoolVal(True))
+            for v, ok in terms.post
+        ]
+    terms.args = worker.slots[: worker.input_count]
+    return terms, edges
+
+
+def solve(compiler, data, info, nodes, profile):
+    profile.max_active = variant_calls.MAX_ACTIVE
+
+    def replay(key, slots):
+        args = profile.witness(nodes[key], slots)
+        try:
+            execution = call_eval.evaluate(
+                nodes, key, args, worker=profile.worker(nodes)
+            )
+        except call_eval.RecursionLimit:
+            return None
+        failure = execution["failure"]
+        if failure is None:
+            return None
+        phase, index = "body", 0
+        clause = None
+        if len(failure["stack"]) == 1 and failure["phase"] != "body":
+            phase, index = failure["phase"], failure["index"]
+            clause = nodes[key][phase + "_graph"][index]["id"]
+        item = dict(
+            status="refuted", phase=phase, index=index, clause=clause, args=args
+        )
+        return call_replay.replay(
+            compiler, data, info, nodes, key, item, variants=True, profile=profile
+        )
+
+    rows = induction.solve(
+        nodes, replay, lower=lambda ns, key: lower(ns, key, profile.types)
+    )
+    for row in rows:
+        node = nodes[row["id"]]
+        row["rank"] = rank_indices(node, profile.types)
+        for item in row["obligations"]:
+            if item["args"] is not None:
+                item["args"] = profile.witness(node, item["args"])
+        if "replay" in row:
+            row["replay"]["args"] = profile.witness(node, row["replay"]["args"])
+    return rows

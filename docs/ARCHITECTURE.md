@@ -661,6 +661,10 @@ incomplete. [Owned variant verification](../scripts/graph_review/OWNED-VARIANTS.
 checks every Boolean tuple at one selected entry using a graph evaluator
 and the internal String interpreter. Copy variant evidence
 depends on the translator and Z3 and cannot change code generation.
+The [inductive variant lowerer](../scripts/graph_review/induct_variants.py)
+shares the component and dependency checks in `induction.py`. It isolates
+each symbolic return and checks payload descent before applying guarded
+postconditions. Replay uses independent graph and interpreter evaluation.
 
 [Contract comparison](../scripts/graph_review/CONTRACT_ORDER.md) partitions
 checked scalar predicates by relative order. [Static operation bounds](../scripts/graph_effects/README.md)

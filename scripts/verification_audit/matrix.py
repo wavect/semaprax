@@ -14,6 +14,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import backends as b  # noqa: E402
+import guided_evidence  # noqa: E402
 from backends import check, regression, require, review  # noqa: E402
 
 MAX_CASES = 16
@@ -228,9 +229,10 @@ def prepare(compiler, work, source, function, binary, limit, controls):
         65536,
     )
     require(
-        code in (0, 3, 4) and not err and raw.endswith(b"\n"), "guided search refused"
+        code in (0, 3, 4) and not err and raw.endswith(b"\n") and raw.count(b"\n") == 1,
+        "guided search refused",
     )
-    data = check.parse_json(raw.decode())
+    data = review.decode(raw, 65536)
     require(
         data["schema"] == "semaprax.property-guided.v1"
         and data["authority"] == "none"
@@ -246,6 +248,7 @@ def prepare(compiler, work, source, function, binary, limit, controls):
     axes = [
         Axis.read(p, d) for p, d in zip(node["params"], data["domains"], strict=True)
     ]
+    guided_evidence.validate(data, code, axes, node, limit)
     product = math.prod(axis.size for axis in axes)
     mode, probes, witness = plan(axes, data["observation"], limit, controls)
     require(
@@ -370,6 +373,7 @@ def audit(
     raw = review.read(source, review.MAX_SOURCE)
     pins = tools(compiler, clang, node)
     driver = regression.file_digest(Path(__file__).resolve())
+    guided_validator = regression.file_digest(Path(guided_evidence.__file__).resolve())
     with tempfile.TemporaryDirectory(dir=scratch.resolve()) as directory:
         work = Path(directory)
         target, probes, detail = prepare(
@@ -384,13 +388,15 @@ def audit(
     require(
         raw == review.read(source, review.MAX_SOURCE)
         and pins == tools(compiler, clang, node)
-        and driver == regression.file_digest(Path(__file__).resolve()),
+        and driver == regression.file_digest(Path(__file__).resolve())
+        and guided_validator
+        == regression.file_digest(Path(guided_evidence.__file__).resolve()),
         "source or tool drift",
     )
     return dict(
         schema="semaprax.backend-matrix.v1",
         authority="none",
-        tools=pins | {"matrix": driver},
+        tools=pins | {"matrix": driver, "guided_evidence": guided_validator},
         source=review.digest(raw),
         function=function,
         max_cases=max_cases,

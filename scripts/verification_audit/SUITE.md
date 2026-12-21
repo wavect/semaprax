@@ -119,6 +119,12 @@ examines at most 65,536 subsets. Among the smallest subsets it returns the
 lexically first sorted ID list in `minimum_roots`. An unsupported clause
 stays visible even when the minimum subset is empty.
 
+The maximum attained support level and the number of hits divided by
+the largest root contribution (rounded up) both bound the minimum from
+below. A lexical prefix meeting the target at that bound wins immediately.
+Otherwise the search fixes every root whose removal would lose a support
+level. It skips a branch if adding all remaining roots would still fall short.
+
 This projection holds the original assertion inventory fixed. Passing a
 shorter inventory in a fresh run changes which functions count as
 providers. The subset is a review aid. Two assertions can cover the same

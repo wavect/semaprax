@@ -1,3 +1,8 @@
+## Paired boundary review (2026-12-21)
+
+- [Replay contract edits](scripts/verification_audit/BOUNDARY-DELTA.md) on the same inputs and distinguish excluded failures from repairs. Request a byte-limited summary backed by a replayable receipt.
+- Validate guided search accounting and concrete failure sites. Preserve deterministic probe order and exact minimum assertion covers with [faster planning](docs/RATTLE-TWENTY-FIFTH-REVIEW.md).
+
 ## Graph review and impact reports (2026-12-21)
 
 - [Review the Rattle graph proposals](docs/RATTLE-TWENTY-FOURTH-REVIEW.md) and compare the same checked impact reports across revisions.

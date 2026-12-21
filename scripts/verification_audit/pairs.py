@@ -10,6 +10,8 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import matrix as m  # noqa: E402
+import failure_evidence  # noqa: E402
+import guided_evidence  # noqa: E402
 
 check, review, regression, require = m.check, m.review, m.regression, m.require
 
@@ -21,6 +23,8 @@ def interactions(row):
 
 
 def plan(axes, limit, midpoints=False):
+    import heapq
+
     require(1 <= limit <= 256 and 1 <= len(axes) <= 8, "invalid budget or arity")
     values = []
     for axis in axes:
@@ -55,10 +59,32 @@ def plan(axes, limit, midpoints=False):
             item,
         )
 
+    class Seed:
+        def __init__(self, item):
+            self.item = item
+            self.score = seed_score(item)
+
+        def __lt__(self, other):
+            return self.score > other.score
+
+    # Scores only decrease as singles are covered. Stale scores are upper
+    # bounds, so refresh only heap leaders rather than every remaining seed.
+    seeds = [Seed(item) for item in remaining]
+    heapq.heapify(seeds)
     while remaining and len(chosen) < limit:
         # Seed the row with an unobserved interaction. Avoid spending
         # a small budget repeating one axis while others vary.
-        seed = max(remaining, key=seed_score)
+        while True:
+            top = heapq.heappop(seeds)
+            if top.item not in remaining:
+                continue
+            current = seed_score(top.item)
+            if current != top.score:
+                top.score = current
+                heapq.heappush(seeds, top)
+                continue
+            seed = top.item
+            break
         assignment = dict(zip(seed[::2], seed[1::2], strict=True))
         for i, axis in enumerate(values):
             if i in assignment:
@@ -78,7 +104,7 @@ def plan(axes, limit, midpoints=False):
     return chosen, obligations
 
 
-def domains(compiler, work, raw, function, binary, budget):
+def prepare(compiler, work, raw, function, binary, budget):
     path = work / "probe.spx"
     path.write_bytes(raw)
     accepted = check.check_output(
@@ -118,8 +144,14 @@ def domains(compiler, work, raw, function, binary, budget):
         work,
         65536,
     )
-    require(code in (0, 3, 4) and not err and data.endswith(b"\n"), "guided refusal")
-    g = check.parse_json(data.decode())
+    require(
+        code in (0, 3, 4)
+        and not err
+        and data.endswith(b"\n")
+        and data.count(b"\n") == 1,
+        "guided refusal",
+    )
+    g = review.decode(data, 65536)
     require(
         g["schema"] == "semaprax.property-guided.v1"
         and g["authority"] == "none"
@@ -135,23 +167,61 @@ def domains(compiler, work, raw, function, binary, budget):
     axes = [
         m.Axis.read(p, d) for p, d in zip(node["params"], g["domains"], strict=True)
     ]
-    return axes, g
+    guided_evidence.validate(g, code, axes, node, budget)
+    return axes, g, nodes, inventory["graph"]
 
 
-def audit(compiler, source, scratch, function, max_cases, midpoints=False):
+def domains(compiler, work, raw, function, binary, budget):
+    return prepare(compiler, work, raw, function, binary, budget)[:2]
+
+
+def observe(compiler, work, raw, function, guided, nodes, args, remaining):
+    path = work / "probe.spx"
+    cmd = [compiler, "interpret", path.name, "--function", function, "--failure-site"]
+    for value in args:
+        cmd += ["--arg", value]
+    status, out, err = check.run_command(cmd, work, 65536)
     require(
-        all(p.is_absolute() for p in (compiler, source, scratch))
-        and scratch.is_dir()
-        and 1 <= max_cases <= 256,
-        "absolute paths and 1 to 256 cases required",
+        len(out) <= remaining
+        and status in (0, 1)
+        and not err
+        and out.endswith(b"\n")
+        and out.count(b"\n") == 1
+        and path.read_bytes() == raw,
+        "interpret refusal, snapshot drift or over budget",
     )
-    raw = review.read(source, review.MAX_SOURCE)
+    evidence = review.decode(out, 65536)
+    kind = failure_evidence.validate(
+        evidence, status, raw, guided["revision"], nodes, function, args
+    )
+    if evidence["site"] is not None:
+        # A graph carries clause identities, but the interpreter owns the
+        # exact source spans and the failing frame. Replay the entire site.
+        with tempfile.NamedTemporaryFile(dir=work) as receipt:
+            receipt.write(out)
+            receipt.flush()
+            replay = check.run_command(cmd + ["--verify", receipt.name], work, 65536)
+            require(
+                replay == (status, out, b"") and path.read_bytes() == raw,
+                "failure site replay mismatch",
+            )
+    return dict(
+        arguments=args, exit=status, kind=kind, evidence=evidence
+    ), remaining - len(out)
+
+
+def pins(compiler):
     files = {
         "compiler": compiler,
         "driver": Path(__file__).resolve(),
         **{
             mod.__name__: Path(mod.__file__).resolve()
             for mod in (
+                failure_evidence,
+                guided_evidence,
+                check.coverage,
+                sys.modules[review.review_clauses.__module__],
+                sys.modules[review.review_divisors.__module__],
                 m,
                 m.b,
                 check,
@@ -164,75 +234,42 @@ def audit(compiler, source, scratch, function, max_cases, midpoints=False):
         },
     }
 
-    def pins():
-        return {key: regression.file_digest(path) for key, path in files.items()}
+    return {key: regression.file_digest(path) for key, path in files.items()}
 
-    tools = pins()
+
+def audit(compiler, source, scratch, function, max_cases, midpoints=False):
+    require(
+        all(p.is_absolute() for p in (compiler, source, scratch))
+        and scratch.is_dir()
+        and 1 <= max_cases <= 256,
+        "absolute paths and 1 to 256 cases required",
+    )
+    raw = review.read(source, review.MAX_SOURCE)
+    tools = pins(compiler)
     with tempfile.TemporaryDirectory(dir=scratch) as name:
         work = Path(name)
-        axes, guided = domains(
+        axes, guided, nodes, _ = prepare(
             compiler, work, raw, function, tools["compiler"], max_cases
         )
         rows, obligations = plan(axes, max_cases, midpoints)
         observed = set()
         planned = set()
         results = []
-        bound = regression.framed(b"semaprax.interpret.source.v1", raw)
-        path = work / "probe.spx"
         counts = dict(returned=0, requires=0, ensures=0, runtime=0)
         remaining = review.MAX_REPORT
         for row in rows:
             args = [a.render(v) for a, v in zip(axes, row, strict=True)]
-            cmd = [
-                compiler,
-                "interpret",
-                path.name,
-                "--function",
-                function,
-                "--failure-site",
-            ]
-            for value in args:
-                cmd += ["--arg", value]
-            status, out, err = check.run_command(cmd, work, 65536)
-            remaining -= len(out)
-            require(
-                remaining >= 0 and status in (0, 1) and not err and out.endswith(b"\n"),
-                "interpret refusal or over budget",
+            result, remaining = observe(
+                compiler, work, raw, function, guided, nodes, args, remaining
             )
-            evidence = check.parse_json(out.decode())
-            expected = [
-                dict(name=a.name, type=a.kind, value=v)
-                for a, v in zip(axes, args, strict=True)
-            ]
-            require(
-                evidence["schema"] == "semaprax.failure-site.v1"
-                and evidence["function"] == function
-                and evidence["arguments"] == expected
-                and evidence["source"] == bound
-                and evidence["revision"] == guided["revision"]
-                and evidence["authority"] == "none"
-                and path.read_bytes() == raw,
-                "interpret binding",
-            )
-            returned = evidence["outcome"]["kind"] == "returned"
-            require(returned == (status == 0), "exit mismatch")
-            planned |= interactions(row)
-            site = evidence["site"]
-            if returned:
-                observed |= interactions(row)
-                kind = "returned"
-            elif site and site["phase"] == "ensures":
-                kind = "ensures"
-            elif site and site["phase"] == "requires" and site["function"] == function:
-                kind = "requires"
-            else:
-                kind = "runtime"
-            counts[kind] += 1
-            results.append(
-                dict(arguments=args, exit=status, kind=kind, evidence=evidence)
-            )
+            hits = interactions(row)
+            planned |= hits
+            if result["kind"] == "returned":
+                observed |= hits
+            counts[result["kind"]] += 1
+            results.append(result)
     require(
-        raw == review.read(source, review.MAX_SOURCE) and pins() == tools,
+        raw == review.read(source, review.MAX_SOURCE) and pins(compiler) == tools,
         "source or tool drift",
     )
     uncovered = sorted(obligations - observed)

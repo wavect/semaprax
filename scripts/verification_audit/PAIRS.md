@@ -47,6 +47,8 @@ corners first when every axis has at least two values.
 Continue until all interactions are scheduled or the case budget runs
 out. This deterministic heuristic does not compute a minimum cover.
 It represents at most 740 obligations for eight five-value axes.
+Seed scores can only decrease. A priority queue stores upper bounds and
+refreshes a stale leader before selection. Ties still use the full tuple.
 
 `--max-cases` accepts 1 through 256 and defaults to 16. The same number
 bounds each of two separate operations, the initial guided search and the
@@ -72,3 +74,9 @@ tools and source, and limits the full record to 4 MiB. `--brief` retains
 its digest. `--verify` needs an absolute path to the exact full record
 including LF and runs the same user-specified invocation again. Neither
 mode grants permission to run arbitrary commands from evidence.
+
+The driver checks the guided product, counters, strict exit and witnesses.
+It matches each call to the requested scalar arguments and result type and
+checks the failure status, owner, clause and UTF-16 source range. A contract
+failure additionally needs exact interpreter replay. For edits, use
+[paired boundary review](BOUNDARY-DELTA.md) to keep old inputs in scope.

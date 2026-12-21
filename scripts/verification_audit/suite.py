@@ -22,6 +22,8 @@ def minimum_cover(masks, threshold):
 
     # Layer i contains clauses supported by at least i+1 distinct IDs.
     def include(layers, mask):
+        if threshold == 1:
+            return (layers[0] | mask,)
         return (layers[0] | mask,) + tuple(
             current | (previous & mask) for previous, current in zip(layers, layers[1:])
         )
@@ -31,21 +33,53 @@ def minimum_cover(masks, threshold):
     ids = sorted(key for key, mask in masks.items() if mask)
     for key in ids:
         target = include(target, masks[key])
+    if not ids:
+        return []
+    # Each root can contribute at most one hit per supported clause.
+    # Both the highest layer and total required hits bound the root count.
+    # If the lexical prefix attains the target at this bound, it wins.
+    capacity = max(masks[key].bit_count() for key in ids)
+    hits = sum(layer.bit_count() for layer in target)
+    lower = max(sum(bool(layer) for layer in target), (hits + capacity - 1) // capacity)
+    prefix = empty
+    for key in ids[:lower]:
+        prefix = include(prefix, masks[key])
+    if prefix == target:
+        return ids[:lower]
     best = tuple(ids)
+
+    # A root is mandatory if omitting it loses any target support level.
+    mandatory = []
+    optional = []
+    for key in ids:
+        without = empty
+        for other in ids:
+            if other != key:
+                without = include(without, masks[other])
+        (mandatory if without != target else optional).append(key)
+    initial = empty
+    for key in mandatory:
+        initial = include(initial, masks[key])
 
     def visit(start, chosen, layers):
         nonlocal best
         if layers == target:
-            best = min(best, chosen, key=lambda selection: (len(selection), selection))
+            selection = tuple(sorted((*mandatory, *chosen)))
+            best = min(best, selection, key=lambda value: (len(value), value))
             return
-        if len(chosen) >= len(best):
+        if len(mandatory) + len(chosen) >= len(best):
             return
-        for i in range(start, len(ids)):
-            updated = include(layers, masks[ids[i]])
+        possible = layers
+        for key in optional[start:]:
+            possible = include(possible, masks[key])
+        if possible != target:
+            return
+        for i in range(start, len(optional)):
+            updated = include(layers, masks[optional[i]])
             if updated != layers:
-                visit(i + 1, chosen + (ids[i],), updated)
+                visit(i + 1, chosen + (optional[i],), updated)
 
-    visit(0, (), empty)
+    visit(0, (), initial)
     return list(best)
 
 

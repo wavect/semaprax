@@ -57,3 +57,31 @@ also runs each sink separately against every partition and checks a
 hand-derived pattern of data and control dependencies. This is a local
 static analysis of supported programs. A successful review cannot
 establish general noninterference.
+
+## Compare two revisions
+
+Supply the original and revised sources and policies explicitly. The interface
+must match exactly on both sides, including field order and types. Use the
+same source twice to review a policy edit alone.
+
+```sh
+set -- --adapter "$ADAPTER" --scratch "$SCRATCH" --before "$OLD" \
+  --before-policy "$OLD_RULES" --source "$SOURCE" --policy "$RULES" \
+  --deny-widening --deny-increase
+python3 -I -B scripts/graph_review/linked_wide_delta.py "$@" > "$FULL"
+python3 -I -B scripts/graph_review/linked_wide_delta.py "$@" --verify "$FULL" --compact
+```
+
+The report uses global indices. A change lists sink, source, mode, label,
+old and new counts, then old and new permissions. An absent route has zero
+observations and a null permission. `newly_forbidden` indexes changes that
+introduce a denied route or revoke permission on a previously allowed route.
+All current violations give exit 1, including unchanged ones.
+
+`--deny-widening` also returns 1 for removed source labels, added allowances
+even on unused routes, or removal of the visit requirement. `--deny-increase`
+also returns 1 for any higher observation count by route. Sink changes and
+visit counts appear once across all partitions. Exit 0 means no selected rule
+failed. Exit 2 indicates refusal, including stale receipts and incompatible
+interfaces. Replay always compares the full bytes before applying compact
+output and its optional `--max-bytes` budget.

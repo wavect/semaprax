@@ -14,18 +14,42 @@ class Launch(unittest.TestCase):
         args = ["--compiler", "/x", "--scratch=/a b"]
         self.assertEqual(
             server.options(["--prewarm", *args]),
-            ("/x", "/a b", True, None, False, False, False, False, False, None),
+            ("/x", "/a b", True, None, False, False, False, False, False, None, False),
         )
         manifest = str(Path(__file__).resolve())
         self.assertEqual(
             server.options([*args, "--project", manifest]),
-            ("/x", "/a b", False, manifest, False, False, False, False, False, None),
+            (
+                "/x",
+                "/a b",
+                False,
+                manifest,
+                False,
+                False,
+                False,
+                False,
+                False,
+                None,
+                False,
+            ),
         )
         self.assertEqual(
             server.options(
                 [*args, "--project", manifest, "--project-session", "--project-wide"]
             ),
-            ("/x", "/a b", False, manifest, True, True, False, False, False, None),
+            (
+                "/x",
+                "/a b",
+                False,
+                manifest,
+                True,
+                True,
+                False,
+                False,
+                False,
+                None,
+                False,
+            ),
         )
         self.assertEqual(
             server.options(
@@ -38,15 +62,27 @@ class Launch(unittest.TestCase):
                     "--project-session",
                 ]
             ),
-            ("/x", "/a b", False, manifest, True, True, True, False, False, None),
+            (
+                "/x",
+                "/a b",
+                False,
+                manifest,
+                True,
+                True,
+                True,
+                False,
+                False,
+                None,
+                False,
+            ),
         )
         self.assertEqual(
             server.options([*args, "--lint-review"]),
-            ("/x", "/a b", False, None, False, False, False, True, False, None),
+            ("/x", "/a b", False, None, False, False, False, True, False, None, False),
         )
         self.assertEqual(
-            server.options([*args, "--resident-lint", "--debounce-ms", "150"])[-3:],
-            (False, True, 150),
+            server.options([*args, "--resident-lint", "--debounce-ms", "150"])[-4:],
+            (False, True, 150, False),
         )
         for bad in (
             *(
@@ -68,6 +104,16 @@ class Launch(unittest.TestCase):
                 "--project-contracts",
                 "--project-contracts",
             ],
+            [*args, "--project-prewarm"],
+            [*args, "--project", manifest, "--project-prewarm"],
+            [
+                *args,
+                "--project",
+                manifest,
+                "--project-session",
+                "--project-prewarm",
+                "--project-prewarm",
+            ],
             [*args, "--project-session"],
             [*args, "--project-wide"],
             [*args, "--project", manifest, "--project-session", "--project-session"],
@@ -87,6 +133,43 @@ class Launch(unittest.TestCase):
         ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 server.options(bad)
+
+    def test_project_prewarm_launches_correct_process_and_reaps_on_setup_failure(self):
+        manifest = str(Path(__file__).resolve())
+        args = [
+            "server",
+            "--compiler=/x",
+            "--scratch=/y",
+            "--project",
+            manifest,
+            "--project-session",
+            "--project-wide",
+            "--project-contracts",
+            "--project-prewarm",
+        ]
+        self.assertTrue(server.options(args[1:])[-1])
+        with (
+            patch("launch.spawn") as spawn,
+            patch("launch.reap") as reap,
+            patch.object(server, "run_server", side_effect=ValueError("setup")),
+            patch.object(server.sys, "stderr"),
+            patch.object(sys, "argv", args),
+        ):
+            self.assertEqual(server.main(), 2)
+            spawn.assert_called_once_with(
+                "/x",
+                "/y",
+                args=[
+                    "check",
+                    manifest,
+                    "--editor-project",
+                    "--contracts",
+                    "--session",
+                    "--wide",
+                    "--json",
+                ],
+            )
+            reap.assert_called_once_with(spawn.return_value)
 
     def test_idle_prewarm_tears_down_on_eof(self):
         from io import BytesIO

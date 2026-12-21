@@ -14,6 +14,18 @@ def validate(compiler, scratch):
         raise ValueError("compiler and scratch must be absolute existing paths")
 
 
+def project_args(manifest, wide, contracts):
+    return [
+        "check",
+        str(manifest),
+        "--editor-project",
+        *(["--contracts"] if contracts else []),
+        "--session",
+        *(["--wide"] if wide else []),
+        "--json",
+    ]
+
+
 def spawn(compiler, scratch, *, args=("check", "--session-json", "--editor-json")):
     validate(compiler, scratch)
     proc = subprocess.Popen(

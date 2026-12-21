@@ -148,6 +148,7 @@ class Server:
         contracts=False,
         lint_review=False,
         resident_lint=False,
+        project_process=None,
     ):
         self.lint_only = False
         self.lint_nonce = None
@@ -167,6 +168,8 @@ class Server:
                 wide=wide,
                 resident=resident,
                 contracts=contracts,
+                prepared=project_process,
+                worker=worker,
             )
 
         self.worker = worker
@@ -770,6 +773,7 @@ def serve(
     lint_review=False,
     resident_lint=False,
     debounce_ms=None,
+    project_process=None,
 ):
     server = Server(
         worker,
@@ -779,6 +783,7 @@ def serve(
         contracts=contracts,
         lint_review=lint_review,
         resident_lint=resident_lint,
+        project_process=project_process,
     )
     try:
         timed = None

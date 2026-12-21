@@ -119,6 +119,8 @@ The policy applies only to these local reviews.
 The [wide reviewer](../scripts/graph_review/LINKED-WIDE.md) divides the
 same checked interface into groups of 16 source leaves, checks call and
 visit agreement and restores global source indexes before reporting.
+`linked_wide_delta.py` compares two fresh wide reviews on identical
+interfaces and counts each shared sink change once.
 
 [Paired impact](../scripts/graph_review/IMPACT.md)
 compares both checked call graphs against a caller-supplied root inventory.
@@ -130,6 +132,10 @@ executables. A proposed repair is a second input with no write authority.
 contract trace validator in `scripts/verification_audit/audit_coverage.py`
 against the reachable candidate graph. The original observation determines
 the verdict. Only complete matched traces can attach a failing clause.
+The [mutation matrix](../scripts/graph_review/MUTATION_MATRIX.md) reuses
+admission checks across argument vectors and selects a minimum cover
+of attributed failures. The [resident grid driver](../scripts/graph_review/PAIR_CAMPAIGN.md#run-a-grid-with-one-compiler-process)
+scopes the existing preview transport to one finite campaign.
 
 [Local review coordination](../scripts/graph_review/COORDINATE.md) schedules
 two snapshots and their interface and impact comparisons. Receipts carry
@@ -224,7 +230,9 @@ example Project with a separate trusted local Node reader. [Signed distance
 validation](../proofs/darwin-distance/README.md) links production-generated C
 with a private harness and checks one arm64 function under explicit contracts.
 [Signed division](../proofs/darwin-division/README.md) extends the same local
-method to checked quotients. The [literal comparison](../benchmarks/cross-language-v1/ailangcore/NUMBERS.md)
+method to checked quotients. [Guarded division](../proofs/darwin-guarded/README.md)
+models the linked short-circuit branch with the same runtime assumptions.
+The [literal comparison](../benchmarks/cross-language-v1/ailangcore/NUMBERS.md)
 emits a verified internal Project entry through a private Rust helper and
 executes Core Wasm with a static memory reader. These tools provide local
 evidence without changing compiler admission.

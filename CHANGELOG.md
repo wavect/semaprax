@@ -1,3 +1,9 @@
+## Resident grids and cross-project regressions (2026-12-21)
+
+- Run finite boundary grids through one comparison compiler and replay the same full receipt with independent invocations.
+- Select minimum input sets for observed helper mutations, compare wide linked policies across revisions and optionally start the editor project worker during initialization.
+- The [comparison follow-up](docs/COMPARISON-THIRD-FOLLOW-UP.md) records the local timings, the linked guarded-division check and the limits of each result.
+
 ## Collection ownership and cross-language regressions (2026-12-21)
 
 - Fixed interpreter borrows of typed Map and Set fields and native transfers when an `if` returns a collection. The [owned range example](benchmarks/cross-language-v1/ailangcore/OWNED_RANGE.md) checks edits and ranks across 100,000 keys.

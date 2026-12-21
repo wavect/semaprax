@@ -12,6 +12,30 @@ from test_project import A, B, MANIFEST, URIS, fixture, raw, setup_server, uncha
 
 
 class ProjectChecks(unittest.TestCase):
+    def test_prepared_session_is_idle_until_first_request_and_closed(self):
+        from types import SimpleNamespace
+
+        worker = SimpleNamespace(
+            compiler=Path("/trusted/compiler"), scratch=Path("/tmp")
+        )
+        prepared = object()
+        with patch("project_session.ProjectSession") as session:
+            project = Project(
+                MANIFEST,
+                resident=True,
+                wide=True,
+                contracts=True,
+                prepared=prepared,
+                worker=worker,
+            )
+            session.assert_called_once_with(
+                worker.compiler, worker.scratch, Path(MANIFEST), True, contracts=True
+            )
+            session.return_value.start.assert_called_once_with(prepared)
+            session.return_value.request.assert_not_called()
+            project.close()
+            session.return_value.abort.assert_called_once()
+
     def test_profile_is_explicit(self):
         for wide in (False, True):
             other = dict(

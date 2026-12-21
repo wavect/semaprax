@@ -38,7 +38,10 @@ module group for one connection.
 
 Add `--project-session` to keep a dedicated checker for
 [repeated project requests](../../docs/EDITOR-PROJECT-SESSION-V1.md).
-Add `--project-wide` for up to 2 MiB of combined source. Both switches
+Add `--project-prewarm` alongside `--project-session` to start the dedicated
+checker while the server loads. It receives no project request until the normal
+lookup, and is reaped on shutdown or setup failure. Add `--project-wide` for
+up to 2 MiB of combined source. These switches
 require `--project`. To [rename a function](../../docs/EDITOR-PROJECT-RENAME.md),
 enable versioned document changes and open each file that needs edits.
 To allow edits to closed members from an open buffer, set

@@ -27,7 +27,9 @@ def summarize(samples):
     )
 
 
-def lookup(work, tools, prior, spx, scenario):
+def lookup(
+    work, tools, prior, spx, scenario, *, project_prewarm=False, capture_answer=False
+):
     files = d.fixtures(prior, spx)
     if scenario != "references":
         # A second closed declaration called add would make even the
@@ -57,6 +59,7 @@ def lookup(work, tools, prior, spx, scenario):
             "--project",
             work / "semaprax.toml",
             "--project-session",
+            *(["--project-prewarm"] if project_prewarm else []),
         ]
         if spx
         else [tools["runtime"], tools["frontend"], "lsp"]
@@ -173,6 +176,8 @@ def lookup(work, tools, prior, spx, scenario):
         sources={k: c.digest(v) for k, v in sorted(files.items())},
         repeats=REPEATS,
     )
+    if capture_answer:
+        evidence["raw_answer"] = answer
     for name, data in files.items():
         require(read(work / name, 4096) == data, "source drift")
         (work / name).unlink()

@@ -125,3 +125,16 @@ process per scenario and language. The two trials reverse launch order.
 The first request includes startup and initialization. The next 16 measure
 round trips. No aggregate speed ratio is valid for different answers.
 See [interpretation and limits](../../../docs/THERA-PARITY-REVIEW.md).
+
+## Project-session prewarm measurement
+
+With an absolute trusted compiler and private scratch directory, run:
+
+```sh
+"$PY" -I -S -B "$t/project_prewarm.py" --compiler "$SPX" --scratch "$SCRATCH" \
+  > "$SCRATCH/project-prewarm.json"
+```
+
+The runner alternates launch order for both modes on the same fixtures, checks
+identical lookup evidence, and reports cold and 16 warm samples for each trial.
+It needs no Thera executable. Timing is local evidence, not a general speed claim.

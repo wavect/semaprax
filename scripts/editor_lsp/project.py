@@ -400,7 +400,16 @@ _FAILURES = (
 
 
 class Project:
-    def __init__(self, manifest, *, wide=False, resident=False, contracts=False):
+    def __init__(
+        self,
+        manifest,
+        *,
+        wide=False,
+        resident=False,
+        contracts=False,
+        prepared=None,
+        worker=None,
+    ):
         self.manifest = Path(manifest)
         require(self.manifest.is_absolute())
         self.contracts = contracts
@@ -409,6 +418,18 @@ class Project:
         self.limit = 8 * _LIMIT if wide else _LIMIT
         self._session = None
         self._base = self._last = None
+        if prepared is not None:
+            require(resident and worker is not None)
+            from project_session import ProjectSession
+
+            self._session = ProjectSession(
+                worker.compiler,
+                worker.scratch,
+                self.manifest,
+                wide,
+                contracts=contracts,
+            )
+            self._session.start(prepared)
 
     def close(self):
         self._base = self._last = None

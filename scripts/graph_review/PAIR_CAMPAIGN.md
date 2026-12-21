@@ -26,6 +26,31 @@ assignment and target counts, failed calls and indeterminate witnesses.
 Use `--max-bytes` to cap the chosen response. The full report must fit
 the repository report limit even for compact output.
 
+## Run a grid with one compiler process
+
+On Unix, build the [comparison worker](INCREMENTAL.md#keep-the-comparison-compiler-resident).
+Supply its absolute path for both modes. Keep the executable and scratch
+directory private. Ordinary release binaries lack this review protocol.
+
+```sh
+set -- --compiler "$WORKER" --source "$SOURCE" --scratch "$SCRATCH"
+python3 -I -B scripts/graph_review/resident_campaign.py "$@" > "$FULL"
+python3 -I -B scripts/graph_review/pair_campaign.py "$@" --verify "$FULL" --compact
+python3 -I -B benchmarks/cross-language-v1/vera/resident_trial.py \
+  --compiler "$WORKER" --scratch "$SCRATCH"
+```
+
+The resident command starts one worker, requests one graph and checks
+one interpreter reply per feasible vector. Startup, framing, sequence,
+binary, count or shutdown failures refuse the run without a cold retry.
+Either mode can replay a full receipt from the other with the same compiler.
+The benchmark runs the fixed Vera/Intent fixture with a fresh worker on
+each side of a one-shot campaign. It times generation and both encodings,
+checks byte equality and independently checks the expected grid and costs
+with tiktoken 0.12.0. Timings and transport pins live outside the replayable
+receipt. A detected contract failure gives exit 3 for the campaign commands
+and is an expected observation in the benchmark.
+
 ## What coverage means
 
 Integers use the i64 minimum, −1, 0, 1 and the i64 maximum. Booleans use

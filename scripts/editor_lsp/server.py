@@ -16,14 +16,16 @@ def options(argv):
     resident_lint = False
     debounce_ms = None
     modes = set()
+    project_prewarm = False
     args = iter(argv)
     for arg in args:
         if arg in ("-h", "--help"):
             print(__doc__)
             print(
-                "usage: server.py --compiler PATH --scratch DIR [--project MANIFEST [--project-contracts] [--project-wide] [--project-session]] [--prewarm] [--lint-review | --resident-lint [--debounce-ms N]]"
+                "usage: server.py --compiler PATH --scratch DIR [--project MANIFEST [--project-contracts] [--project-wide] [--project-session [--project-prewarm]]] [--prewarm] [--lint-review | --resident-lint [--debounce-ms N]]"
             )
             print("--prewarm starts the private checker while loading the protocol")
+            print("--project-prewarm starts the project worker before initialization")
             raise SystemExit(0)
         if arg == "--resident-lint" and not resident_lint:
             resident_lint = True
@@ -42,6 +44,9 @@ def options(argv):
             continue
         if arg == "--lint-review" and not lint_review:
             lint_review = True
+            continue
+        if arg == "--project-prewarm" and not project_prewarm:
+            project_prewarm = True
             continue
         if arg == "--prewarm" and not prewarm:
             prewarm = True
@@ -69,6 +74,8 @@ def options(argv):
         raise ValueError("--debounce-ms requires --resident-lint")
     if project and (lint_review or resident_lint):
         raise ValueError("lint requires standalone documents")
+    if project_prewarm and (not project or "--project-session" not in modes):
+        raise ValueError("--project-prewarm requires --project-session")
     if modes and not project:
         raise ValueError("project options require --project")
     if project and (
@@ -89,6 +96,7 @@ def options(argv):
         lint_review,
         resident_lint,
         debounce_ms,
+        project_prewarm,
     )
 
 
@@ -105,42 +113,83 @@ def main():
             lint_review,
             resident_lint,
             debounce_ms,
+            project_prewarm,
         ) = options(sys.argv[1:])
-        prepared = launch.spawn(compiler, scratch) if prewarm else None
+        project_process = (
+            launch.spawn(
+                compiler, scratch, args=launch.project_args(project, wide, contracts)
+            )
+            if project_prewarm
+            else None
+        )
         try:
-            if resident_lint:
-                from interactive.resident import ReviewWorker as Worker
-            else:
-                from worker import Worker
-
-            worker = Worker(compiler, scratch)
-            if prepared is not None:
-                worker.start(prepared)
-                prepared = None
-        finally:
-            # Even an import or setup failure must not orphan the checker.
-            if prepared is not None:
-                launch.reap(prepared)
-        try:
-            from session import serve
-
-            return serve(
-                worker,
-                sys.stdin.buffer,
-                sys.stdout.buffer,
-                project=project,
-                wide=wide,
-                resident=resident,
-                contracts=contracts,
-                lint_review=lint_review,
-                resident_lint=resident_lint,
-                debounce_ms=debounce_ms,
+            return run_server(
+                compiler,
+                scratch,
+                prewarm,
+                project,
+                wide,
+                resident,
+                contracts,
+                lint_review,
+                resident_lint,
+                debounce_ms,
+                project_process,
             )
         finally:
-            worker.abort()
+            if project_process is not None:
+                launch.reap(project_process)
     except (ValueError, OSError) as exc:
         print(f"SEMAPRAX language server stopped: {exc}", file=sys.stderr)
         return 2
+
+
+def run_server(
+    compiler,
+    scratch,
+    prewarm,
+    project,
+    wide,
+    resident,
+    contracts,
+    lint_review,
+    resident_lint,
+    debounce_ms,
+    project_process,
+):
+    prepared = launch.spawn(compiler, scratch) if prewarm else None
+    try:
+        if resident_lint:
+            from interactive.resident import ReviewWorker as Worker
+        else:
+            from worker import Worker
+
+        worker = Worker(compiler, scratch)
+        if prepared is not None:
+            worker.start(prepared)
+            prepared = None
+    finally:
+        # Even an import or setup failure must not orphan the checker.
+        if prepared is not None:
+            launch.reap(prepared)
+    try:
+        from session import serve
+
+        return serve(
+            worker,
+            sys.stdin.buffer,
+            sys.stdout.buffer,
+            project=project,
+            wide=wide,
+            resident=resident,
+            contracts=contracts,
+            lint_review=lint_review,
+            resident_lint=resident_lint,
+            debounce_ms=debounce_ms,
+            project_process=project_process,
+        )
+    finally:
+        worker.abort()
 
 
 if __name__ == "__main__":

@@ -7,7 +7,11 @@ been scored. The [local refresh sample](local-refresh.json) is a separate
 SEMAPRAX measurement and cannot establish a comparative advantage.
 
 Pins: Rattle `3237c1496bb7566637d2bacf51c67d8c984d4e56`, SEMAPRAX baseline
-`6564903dd9403766048b794f196a21a1333908e1`. Everything is Python stdlib.
+`6564903dd9403766048b794f196a21a1333908e1`.
+
+The separate [arithmetic refinement experiment](../../../docs/RATTLE-TWENTY-SEVENTH-REVIEW.md#local-measurement)
+compares two SEMAPRAX review commands on a change missed by boundary
+sampling. It requires the optional solver and cached tokenizer.
 
 ## Contents
 

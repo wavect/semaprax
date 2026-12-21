@@ -1,3 +1,8 @@
+## Arithmetic contract refinement (2026-12-21)
+
+- [Compare two scalar contracts](scripts/graph_review/REFINEMENT.md) for lost inputs, added permissions, ambiguity and actual return changes. Replay concrete witnesses on both checked revisions and request a byte-limited summary.
+- [Reproduce an interior regression](docs/RATTLE-TWENTY-SEVENTH-REVIEW.md) missed by five boundary inputs and 32 alternative answers.
+
 ## Contract weakening and qualification replay (2026-12-21)
 
 - Check apparent repairs against the original postconditions. Use [result challenges](scripts/verification_audit/BOUNDARY-DELTA.md#check-the-old-promise-and-compare-alternate-answers) to expose newly admitted answers even when the implementation stays unchanged.

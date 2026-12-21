@@ -86,6 +86,14 @@ interpreter failure and a separate trace with the same checked target.
 Only the analyzer consumes solver answers. No proof certificate or
 runtime guard evidence enters the production compiler.
 
+[Arithmetic refinement](../scripts/graph_review/REFINEMENT.md) requires two
+body proofs for one stable declaration. `refinement_terms.py` separates
+the permitted answer from the computed return. `refinement_queries.py`
+checks both directions of inclusion, overlap, ambiguity and actual returns.
+`refinement_replay.py` evaluates each witness independently on both graphs.
+`refinement.py` checks the original interpreter outcomes per distinct input
+and binds the policy and evidence to the two snapshots.
+
 [Call verification](../scripts/graph_review/CALL_PROOF.md) is a separate
 read-only graph consumer. `call_inventory.py` resolves direct targets and
 concrete generic execution identities. `call_terms.py` composes symbolic

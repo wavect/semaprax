@@ -40,6 +40,8 @@ The [comparison](AGAINST.md) additionally checks lost inputs, newly
 permitted results, interfaces and effects. Its logical fragment is narrower
 than the body check. Arithmetic involving parameters can leave a baseline
 comparison incomplete even if the body alone passes.
+For one pure scalar declaration, [check arithmetic refinement](REFINEMENT.md)
+to compare permitted results independently of both implementations.
 
 ## Reading the obligations
 

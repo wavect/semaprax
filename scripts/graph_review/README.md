@@ -20,7 +20,9 @@ The [Vera comparison](../../docs/VERA-GENERATION-REVIEW.md) records measured cov
 repair](REPAIR_CHECK.md) or [compare module structure](MODULE_SHAPE.md).
 
 [Find a behavioral difference](BEHAVIOR_PREVIEW.md) between two proved
-bodies. The [agent reference](AGENT_TRANSPORT.md) shows how to send
+bodies or [check arithmetic refinement](REFINEMENT.md) for answers a
+changed contract permits even if neither body returns them.
+The [agent reference](AGENT_TRANSPORT.md) shows how to send
 [separated edits](MULTI_EDIT.md) and [verify local receipts](LOCAL_REPLAY.md).
 
 [Preview an edit](PREVIEW.md) to find lost or recovered proofs and changes

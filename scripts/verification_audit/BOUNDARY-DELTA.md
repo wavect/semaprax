@@ -125,6 +125,9 @@ Nested calls use its acyclic scalar profile with up to four parameters.
 A trap, a nested contract failure or unsupported syntax is inconclusive.
 The interpreter supplies the original calls. The graph evaluator alone
 checks substitutions. These finite checks cannot prove uniqueness.
+For pure scalar functions with checked bodies, use
+[arithmetic refinement](../graph_review/REFINEMENT.md) to search the
+entire modeled domain for a second answer.
 
 ## Bounded response and verification
 

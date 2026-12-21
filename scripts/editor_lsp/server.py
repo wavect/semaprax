@@ -12,16 +12,20 @@ def options(argv):
     """Parse only host-provided paths and switches before any spawn."""
     paths = {}
     prewarm = False
+    lint_review = False
     modes = set()
     args = iter(argv)
     for arg in args:
         if arg in ("-h", "--help"):
             print(__doc__)
             print(
-                "usage: server.py --compiler PATH --scratch DIR [--project MANIFEST [--project-contracts] [--project-wide] [--project-session]] [--prewarm]"
+                "usage: server.py --compiler PATH --scratch DIR [--project MANIFEST [--project-contracts] [--project-wide] [--project-session]] [--prewarm] [--lint-review]"
             )
             print("--prewarm starts the private checker while loading the protocol")
             raise SystemExit(0)
+        if arg == "--lint-review" and not lint_review:
+            lint_review = True
+            continue
         if arg == "--prewarm" and not prewarm:
             prewarm = True
             continue
@@ -42,6 +46,8 @@ def options(argv):
     if not {"--compiler", "--scratch"} <= paths.keys():
         raise ValueError("required --compiler and --scratch")
     project = paths.get("--project")
+    if project and lint_review:
+        raise ValueError("--lint-review requires standalone documents")
     if modes and not project:
         raise ValueError("project options require --project")
     if project and (
@@ -59,13 +65,14 @@ def options(argv):
         "--project-wide" in modes,
         "--project-session" in modes,
         "--project-contracts" in modes,
+        lint_review,
     )
 
 
 def main():
     try:
-        compiler, scratch, prewarm, project, wide, resident, contracts = options(
-            sys.argv[1:]
+        compiler, scratch, prewarm, project, wide, resident, contracts, lint_review = (
+            options(sys.argv[1:])
         )
         prepared = launch.spawn(compiler, scratch) if prewarm else None
         try:
@@ -90,6 +97,7 @@ def main():
                 wide=wide,
                 resident=resident,
                 contracts=contracts,
+                lint_review=lint_review,
             )
         finally:
             worker.abort()

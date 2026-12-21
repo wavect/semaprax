@@ -15,6 +15,7 @@ class Document:
         self.source = source
         self.version = version
         self.publication = publication
+        self.review = self.previous_review = self.lint_rows = None
         self.project = False
         self.diagnostic_id = None
         self.blocked = False
@@ -23,6 +24,7 @@ class Document:
 
     def block(self):
         self.blocked = True
+        self.review = self.previous_review = self.lint_rows = None
         self.completion = None
         self.outline = self.sites = self.tokens = self.previous_tokens = None
 
@@ -101,15 +103,32 @@ def warning():
 
 class Server:
     def __init__(
-        self, worker, *, project=None, wide=False, resident=False, contracts=False
+        self,
+        worker,
+        *,
+        project=None,
+        wide=False,
+        resident=False,
+        contracts=False,
+        lint_review=False,
     ):
+        self.lint_only = False
+        self.lint_nonce = None
+        if lint_review:
+            require(project is None)
+            import secrets
+
+            self.lint_nonce = secrets.token_hex(16)
         self.project_snapshot = None
         self.project = None
         if project is not None:
             from project import Project
 
             self.project = Project(
-                project, wide=wide, resident=resident, contracts=contracts
+                project,
+                wide=wide,
+                resident=resident,
+                contracts=contracts,
             )
 
         self.worker = worker
@@ -141,14 +160,16 @@ class Server:
             (e for e in encodings if e in ("utf-16", "utf-8")), "utf-16"
         )
         options = params.get("initializationOptions")
-        compact = False
+        compact = lint_only = False
         if type(options) is dict and "semapraxDiagnosticProfile" in options:
             profile = options["semapraxDiagnosticProfile"]
-            require(profile in ("full", "compact") and "diagnostic" in text)
+            require(profile in ("full", "compact", "lint") and "diagnostic" in text)
+            lint_only = profile == "lint"
+            require(not lint_only or (self.lint_nonce and not self.fixes))
             compact = profile == "compact"
             require(not (compact and self.fixes))
         if type(options) is dict and "semapraxModules" in options:
-            require(self.project is None)
+            require(self.project is None and self.lint_nonce is None)
             from group import Group
 
             profile = options.get("semapraxModuleProfile", "direct")
@@ -159,6 +180,12 @@ class Server:
             signatureHelpProvider=dict(triggerCharacters=["(", ","]),
             completionProvider=dict(resolveProvider=False),
         )
+        if self.lint_nonce:
+            assistance["experimental"] = {
+                "semapraxLintReviewProvider": True,
+                "semapraxLintLinesProvider": True,
+                "semapraxLintDeltaProvider": True,
+            }
         if self.project and self.project.contracts:
             assistance["experimental"] = {"semapraxContractProvider": True}
         if self.group:
@@ -179,6 +206,18 @@ class Server:
                 workspaceDiagnostics=True,
             )
         self.phase = "starting"
+        self.lint_only = lint_only
+        if lint_only:
+            return dict(
+                capabilities=dict(
+                    positionEncoding=self.encoding,
+                    textDocumentSync=dict(
+                        openClose=True, change=2, save=dict(includeText=False)
+                    ),
+                    diagnosticProvider=assistance["diagnosticProvider"],
+                    experimental=assistance["experimental"],
+                )
+            )
         return dict(
             capabilities=dict(
                 positionEncoding=self.encoding,
@@ -211,6 +250,7 @@ class Server:
         doc = self.docs.get(uri)
         member = self.group is not None and uri in self.group.members
         previous_tokens = None
+        baseline = cached_rows = None
         if method == "textDocument/didClose":
             require(doc is not None)
             del self.docs[uri]
@@ -257,6 +297,9 @@ class Server:
             # a newer complete snapshot or close/open can restore the chain.
             edits = params.get("contentChanges")
             resync = doc.blocked
+            if doc.review is not None and not resync:
+                baseline = (doc.version, doc.review)
+                cached_rows = doc.lint_rows
             previous_tokens = doc.tokens
             doc.block()
             doc.version = version
@@ -274,12 +317,32 @@ class Server:
                 return self.project.refresh(self)
             return self.group.refresh(self.docs, self.worker)
         rows = self.worker.check(candidate)
+        review = None
+        original = len(rows)
+        if self.lint_nonce and not any(row["severity"] == "error" for row in rows):
+            from lint_support import lint_evidence
+
+            # Reuse evidence only inside this document's unbroken sync chain.
+            # The ordinary verifier above and publication below still run.
+            if baseline is not None and candidate == doc.source:
+                review, additional = baseline[1], cached_rows
+            else:
+                review, additional = lint_evidence.analyze(
+                    self.worker.compiler, self.worker.scratch, candidate
+                )
+            rows = [*rows, *additional]
         publication = publish(uri, version, candidate, rows, self.encoding)
+        for item in publication["params"]["diagnostics"][original:]:
+            item["data"]["lintEpoch"] = self.epoch + 1
         frame(publication)  # Check the serialized limit before committing.
         self.epoch += 1
         self.docs[uri] = Document(
             candidate, version, publication, self.epoch, previous_tokens
         )
+        if review is not None:
+            self.docs[uri].review = review
+            self.docs[uri].lint_rows = additional
+            self.docs[uri].previous_review = baseline
         return publication
 
     def outline_answer(self, doc, uri, method, params):
@@ -319,11 +382,27 @@ class Server:
                     return failure(
                         ident, -32601, "Versioned document edits unavailable"
                     )
+            if self.lint_nonce and method in (
+                "semaprax/lintReview",
+                "semaprax/lintDelta",
+                "semaprax/lintLines",
+            ):
+                if method == "semaprax/lintReview":
+                    from lint_support import lint_pages as provider
+                elif method == "semaprax/lintLines":
+                    from lint_support import lines as provider
+                else:
+                    from lint_support import changes as provider
+                response = provider.answer(self, ident, obj(params))
+                frame(response)
+                return response
             if self.pull and method in (
                 "workspace/diagnostic",
                 "textDocument/diagnostic",
             ):
                 return self.pull.answer(self, method, ident, obj(params))
+            if self.lint_only:
+                return failure(ident, -32601, "Lint-only profile")
             if method == "textDocument/inlayHint" and self.group is None:
                 return failure(ident, -32601, "Module group unavailable")
             if method == "semaprax/contract" and (
@@ -497,6 +576,10 @@ class Server:
                     import actions
 
                     result = actions.offer(*common, doc.publication, params)
+                    if doc.review is not None and not result:
+                        from lint_support import lint_fixes
+
+                        result = lint_fixes.offer(*common, doc.publication, params)
                 elif method == "textDocument/formatting":
                     import formatting
 
@@ -546,10 +629,23 @@ class Server:
 
 
 def serve(
-    worker, reader, writer, *, project=None, wide=False, resident=False, contracts=False
+    worker,
+    reader,
+    writer,
+    *,
+    project=None,
+    wide=False,
+    resident=False,
+    contracts=False,
+    lint_review=False,
 ):
     server = Server(
-        worker, project=project, wide=wide, resident=resident, contracts=contracts
+        worker,
+        project=project,
+        wide=wide,
+        resident=resident,
+        contracts=contracts,
+        lint_review=lint_review,
     )
     try:
         while True:

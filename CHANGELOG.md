@@ -1,3 +1,9 @@
+## Checked feedback for unsaved documents (2026-12-21)
+
+- [Enable editor lint](scripts/editor_lsp/LINT_REVIEW.md) for precise warnings, checked quick fixes and adjacent revision comparisons.
+- [Page findings](scripts/editor_lsp/LINT_PAGES.md) by rule and function or use a short listing with byte ranges.
+- [Compare live language servers](docs/INTENT-EDITOR-REVIEW.md), including initialization and the cost of retrieving full evidence.
+
 ## Checked lint review and local rename previews (2026-12-21)
 
 - [Review usage and contracts](docs/LINT-V1.md#checked-review) with exact locations or compact counts.

@@ -7,6 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).parent.resolve()))
 import study as s
+import editor_history
 
 
 class IntentComparison(unittest.TestCase):
@@ -35,7 +36,9 @@ class IntentComparison(unittest.TestCase):
         )
         for path, sha in tools["drivers"].items():
             self.assertEqual(sha, s.c.digest((s.HERE / path).read_bytes()))
-        for path, sha in self.archive["history"]["tools"]["drivers"].items():
+        for path, sha in editor_history.current_drivers(
+            self, self.archive["history"]["tools"]["drivers"]
+        ).items():
             self.assertEqual(sha, s.c.digest((s.c.ROOT / path).read_bytes()))
 
     def test_repair_and_guards(self):

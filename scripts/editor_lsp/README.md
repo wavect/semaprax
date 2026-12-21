@@ -1,5 +1,8 @@
 # Standalone SEMAPRAX language server
 
+Enable [checked lint review](LINT_REVIEW.md) with `--lint-review` for unsaved
+standalone diagnostics, paged findings, adjacent comparisons and checked fixes.
+
 This external Python adapter checks unsaved standalone modules over one
 [LSP 3.17](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/)
 stdio connection. Configure your editor with an absolute Python 3.11+ path

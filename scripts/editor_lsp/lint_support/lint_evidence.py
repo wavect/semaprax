@@ -1,0 +1,165 @@
+"""Checked standalone lint over one opaque editor snapshot."""
+
+from collections import Counter
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+from actions import _resident
+from positions import Index
+from projection import digest
+from wire import decode, require
+
+
+_LIMIT = 1 << 20
+_SKIPS = {
+    "unresolved_function",
+    "unsupported_signature",
+    "unsupported_parameter",
+    "unsupported_body",
+    "unsupported_binding",
+}
+_MESSAGES = {
+    "SPX-LINT001": "Discarded scalar value. Use it or remove the statement.",
+    "SPX-LINT002": "An underscore-prefixed local is read. Review its name and uses.",
+    "SPX-LINT003": "Unused local. Use it or mark the name with an underscore.",
+    "SPX-LINT004": "Unused parameter. Check callers before changing the signature.",
+    "SPX-LINT005": "This parameter is read only by a contract. Check its role in the API.",
+    "SPX-LINT006": "No reassignment found. Consider an immutable binding.",
+    "SPX-LINT007": "No contracts declared. Consider specifying the expected result.",
+    "SPX-LINT008": "Preconditions alone leave the result unspecified. Consider an ensures clause.",
+    "SPX-LINT009": "A literal true contract imposes no constraint. Review this clause.",
+    "SPX-LINT-INCOMPLETE": "Lint coverage is incomplete. Check skipped functions and implicit IDs.",
+    "SPX-LINT-UNAVAILABLE": "Checked lint unavailable. Review this snapshot with the standalone compiler.",
+}
+
+
+def _row(code, location=None):
+    return dict(
+        severity="warning",
+        code=code,
+        message=_MESSAGES[code],
+        location=location,
+        help=None,
+    )
+
+
+def _fields(obj, names):
+    require(type(obj) is dict and obj.keys() == set(names.split()))
+
+
+def _functions(doc):
+    records = doc["functions"]
+    require(type(records) is list and len(records) <= 1024)
+    functions = {}
+    for entry in records:
+        _fields(entry, "id persistent skipped")
+        key = entry["id"]
+        require(type(key) is str and key and key not in functions)
+        require(type(entry["persistent"]) is bool)
+        require(entry["skipped"] is None or entry["skipped"] in _SKIPS)
+        functions[key] = entry
+    complete = all(f["persistent"] and f["skipped"] is None for f in records)
+    require(doc["complete"] is complete)
+    return functions
+
+
+def _subject(code, subject, raw, owner):
+    # The parser retains surrounding parentheses in expression ranges.
+    if code == "SPX-LINT001":
+        require(subject == digest(raw))
+    elif code == "SPX-LINT009":
+        require(subject in ("requires", "ensures"))
+        require(
+            raw == b"true"
+            or (raw.startswith(b"(") and raw.endswith(b")") and b"true" in raw)
+        )
+    elif code in ("SPX-LINT007", "SPX-LINT008"):
+        require(owner["persistent"] and raw != b"main")
+        require(subject == ("contract" if code == "SPX-LINT007" else "ensures"))
+    else:
+        require(subject.encode() == raw)
+        if code in ("SPX-LINT004", "SPX-LINT005", "SPX-LINT006"):
+            require(owner["skipped"] is None)
+        if code == "SPX-LINT002":
+            require(raw.startswith((b"_", b"(")))
+        if code in ("SPX-LINT003", "SPX-LINT004", "SPX-LINT005"):
+            require(not raw.startswith(b"_"))
+
+
+def _validate(raw, source, index):
+    require(len(raw) <= _LIMIT and raw.endswith(b"\n") and raw.count(b"\n") == 1)
+    doc = decode(raw)
+    _fields(
+        doc,
+        "schema authority source revision functions complete compiler_warnings total counts findings",
+    )
+    require(doc["schema"] == "semaprax.lint-review.v1" and doc["authority"] == "none")
+    require(
+        doc["source"] == digest(source)
+        and re.fullmatch(r"sha256:[0-9a-f]{64}", doc["revision"])
+    )
+    require(type(doc["compiler_warnings"]) is int and doc["compiler_warnings"] >= 0)
+    functions = _functions(doc)
+    findings = doc["findings"]
+    require(type(findings) is list and len(findings) <= 256)
+    require(type(doc["total"]) is int and doc["total"] == len(findings))
+    rows = []
+    previous = None
+    line, offset = 1, 0
+    for finding in findings:
+        _fields(finding, "code function subject start end line")
+        code, key, subject = finding["code"], finding["function"], finding["subject"]
+        require(type(code) is str and re.fullmatch(r"SPX-LINT00[1-9]", code))
+        require(
+            type(key) is str and key in functions and type(subject) is str and subject
+        )
+        start, end = finding["start"], finding["end"]
+        index.range(start, end)
+        order = start, end, code, key, subject
+        require(start < end and (previous is None or previous < order))
+        previous = order
+        # Compiler lines count LF. LSP additionally treats bare CR as a break.
+        line += source.count(b"\n", offset, start)
+        offset = start
+        require(type(finding["line"]) is int and finding["line"] == line)
+        _subject(code, subject, source[start:end], functions[key])
+        rows.append(_row(code, dict(start=start, end=end)))
+    counts = doc["counts"]
+    require(
+        type(counts) is dict and all(type(n) is int and n > 0 for n in counts.values())
+    )
+    require(counts == Counter(f["code"] for f in findings))
+    if not doc["complete"]:
+        rows.append(_row("SPX-LINT-INCOMPLETE"))
+    return doc, rows
+
+
+def analyze(compiler: Path, scratch: Path, source: bytes) -> tuple[dict | None, list]:
+    """Return additional warnings only. Never suppress the regular checker."""
+    try:
+        index = Index(source)
+        _resident.regular(compiler)
+        require(scratch.is_absolute() and scratch.is_dir())
+        with tempfile.TemporaryDirectory(dir=scratch) as dest:
+            work = Path(dest)
+            probe = work / "probe.spx"
+            probe.write_bytes(source)
+            rc, raw = _resident.invoke(
+                [str(compiler), "check", probe.name, "--lint", "--review", "--json"],
+                b"",
+                work,
+                _LIMIT,
+            )
+            require(rc == 0 and _resident.read_base(probe) == source)
+        return _validate(raw, source, index)
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        OSError,
+        subprocess.SubprocessError,
+        OverflowError,
+    ):
+        return None, [_row("SPX-LINT-UNAVAILABLE")]

@@ -190,6 +190,11 @@ for one cursor. `pull.py` assigns connection-local result IDs to synchronized
 diagnostic publications and uses the ordered group snapshot to invalidate
 dependent results. Refresh replies acknowledge a single outstanding server
 request. Document URIs never grant filesystem access.
+With [checked lint](../scripts/editor_lsp/LINT_REVIEW.md) enabled, the
+`lint_support` modules validate the compiler's private snapshot, retain
+one adjacent review for comparison, and project bounded pages or short
+locations. The edit provider verifies the full regenerated preview against
+the echoed publication before returning versioned edits to the client.
 With a [host-supplied project](EDITOR-PROJECT-LSP.md), `project.py`
 requests a [compiler snapshot](EDITOR-PROJECT-V1.md) and validates the
 paths, digests, membership and spans. `project_calls.py` serves direct

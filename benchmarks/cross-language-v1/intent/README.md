@@ -1,5 +1,8 @@
 # Reproduce the Intent contract comparison
 
+The [sixth study](EDITOR.md) compares unsaved editor feedback, checked
+repairs and cold protocol costs across seven live sessions.
+
 The [fifth study](LINTING.md) compares standalone lint, checks a rename
 and measures when counts hide a regression.
 

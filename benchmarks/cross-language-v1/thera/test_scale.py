@@ -10,6 +10,9 @@ import discovery as d
 import scale
 import scale_rename
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "intent"))
+import editor_history
+
 
 PINS = {
     "intent": "sha256:35a59f914155787903234e4c3e1c42a09b068adff683d4c38a2cf8921d9c102f",
@@ -53,7 +56,7 @@ def check_history(testcase, data, discovery, workspace):
     )
     for path in old.keys() - changed:
         testcase.assertEqual(current[path], old[path], path)
-    for path, digest in current.items():
+    for path, digest in editor_history.current_drivers(testcase, current).items():
         testcase.assertEqual(d.c.digest((d.c.ROOT / path).read_bytes()), digest, path)
 
 

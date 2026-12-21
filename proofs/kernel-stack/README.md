@@ -54,6 +54,11 @@ and a [structural proof](core/SIMULATION.md) for all functions and branch arms.
    export for every accepted program with a checked rank budget.
    The file theorem adds one premise, equality of the independent
    decode with the generated image.
+9. [Complete file serialization](codec/README.md) discharges that
+   decoder equality for every successful invocation of the Lean
+   writer. A [single-input verifier](codec/README.md#verify-another-file)
+   also compares the bytes with the Rust build and can return them
+   after the source, runtime and constructive checks pass.
 
 ## Run one check at a time
 

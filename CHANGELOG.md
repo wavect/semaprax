@@ -1,3 +1,12 @@
+## Complete scalar Wasm serialization (2026-12-21)
+
+- Proved round trips for scalar Wasm immediates, nested instructions,
+  function bodies, headers and complete modules. Successful compilation
+  and a checked call rank now imply eventual matching behavior without
+  a separate decoder premise (#2830–#2836).
+- Added [complete file comparison and fresh-input verification](proofs/kernel-stack/codec/README.md)
+  for ranked scalar inputs (#2837–#2838).
+
 ## Checked scalar lowering and file transfers (2026-12-21)
 
 - Added [executable lowering](proofs/kernel-stack/core/Total.lean)

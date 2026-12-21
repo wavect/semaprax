@@ -816,6 +816,16 @@ evaluation, source steps to a value or fault, and an eventual matching
 export. It requires no measured result. This proof targets the Lean
 image. It gives no general refinement result for Rust or a Wasm engine.
 
+The [scalar writer](../proofs/kernel-stack/codec/README.md) adds
+a conditional compilation theorem for whole Core Wasm files.
+`CoreBytes.Codec.compileRead` proves that successful serialization
+implies source admission and exact decoder equality.
+`CoreBytes.Codec.compiled` adds a checked call rank and derives source
+evaluation, reduction and matching behavior of the serialized file.
+Writer success is a premise. The proof permits refusal on profile,
+size, typing and fuel checks. The separate translation validator
+compares each complete emitted file against this construction.
+
 ## Differential testing: reference interpreter vs. the compiler's interpreter
 
 **What ran.** `src/kernel_zero/differential.rs`'s single test,

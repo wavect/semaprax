@@ -322,6 +322,16 @@ Source admission and a checked call rank suffice to prove eventual
 agreement for the constructed image. Rust emission and source graph
 projection still require validation for each input.
 
+The [scalar file writer](../proofs/kernel-stack/codec/README.md)
+serializes the Lean image and proves that every successful result
+round-trips through the independent reader. The writer and reader
+share the static profile checks. The optional [single-file route](../proofs/kernel-stack/codec/verify.py)
+requires the original replay, a rank certificate and equality between
+the constructed bytes and the fresh compiler output before returning
+the file or a receipt. It runs the existing Node comparison on the
+private build. It never gives evidence or user-supplied bytes execution
+authority.
+
 The [joint replay](../proofs/darwin-select/JOINT.md) uses the source
 projection and native word decoder together. The theorem shares one graph
 between a linked arm64 function and a complete Wasm module.

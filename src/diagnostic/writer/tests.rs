@@ -30,6 +30,31 @@ fn previous(full: bool, text: &str) -> old::Diagnostic {
     }
 }
 
+// The original renderer owns layout and path escaping. Supply independently
+// escaped fields for the terminal policy while JSON keeps the source bytes.
+fn expected_human(full: bool, text: &str) -> String {
+    let mut diagnostic = previous(full, text);
+    if text.is_empty() {
+        diagnostic.code = "code\"\\\\n";
+    }
+    let escaped = |keep_lines: bool| {
+        let mut out = String::new();
+        for ch in text.chars() {
+            if ch.is_control() && !(ch == '\n' && keep_lines) {
+                out.extend(ch.escape_default());
+            } else {
+                out.push(ch);
+            }
+        }
+        out
+    };
+    diagnostic.message = escaped(!full).into();
+    if full {
+        diagnostic.help = Some(escaped(true));
+    }
+    diagnostic.to_string()
+}
+
 #[test]
 fn writer_complete_old_json_human_fields_escaping_nulls_and_order_remain_exact() {
     for text in [
@@ -49,7 +74,14 @@ fn writer_complete_old_json_human_fields_escaping_nulls_and_order_remain_exact()
             for json in [false, true] {
                 let mut actual = String::new();
                 diagnostic.write_to(&mut actual, json).unwrap();
-                assert_eq!(actual, if json { old.json() } else { old.to_string() });
+                assert_eq!(
+                    actual,
+                    if json {
+                        old.json()
+                    } else {
+                        expected_human(full, text)
+                    }
+                );
             }
             assert_eq!(
                 diagnostic.json(),
@@ -85,7 +117,7 @@ fn writer_complete_old_json_human_fields_escaping_nulls_and_order_remain_exact()
                 if json {
                     format!("{}\n", d.json())
                 } else {
-                    format!("{d}\n")
+                    format!("{}\n", expected_human(d.path.is_some(), &d.message))
                 }
             })
             .collect();

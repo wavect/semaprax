@@ -1,6 +1,8 @@
 //! Compiled current input for each declared source owner.
 pub(crate) fn compiled(source: &str) -> &'static str {
     match source {
+        "src/diagnostic.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/diagnostic.rs")),
+        "src/cli_driver.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cli_driver.rs")),
         "tests/documentation.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/documentation.rs")),
         "tests/cli_check_routing_v1.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cli_check_routing_v1.rs")),
         "tests/cleanup_backends.rs" => include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/cleanup_backends.rs")),
@@ -699,6 +701,9 @@ pub(super) fn packet_slot(source: &str, expected: &str) -> Option<(usize, usize)
         ("tests/workspace/semantic_structural_change/reporting.rs", "789fafed65a250974ab9036efececdfd33ffa11f40c231de20e970580776b118") => Some((30, 14)),
         ("src/ast.rs", "21fde894857274971ff965964224db7a1e726e9d20d3dd883308117ddb7808e5") => Some((30, 15)),
         ("src/prelude.rs", "52209b9f9b29f53a7a98aa8c05fe46637265ae1431930666809611b7d692c9e2") => Some((30, 16)),
+        ("src/list_ops.rs", "fda8ebd4aa78752376518a4f8b833975f6a992b6f97abcb4690cc2836c745be2") => Some((30, 17)),
+        ("src/diagnostic.rs", "922f3150549194a6016b86d86fe29dc56a9fb6a23384032b1afc144b248b782e") => Some((30, 18)),
+        ("src/cli_driver.rs", "082a62bc4f8693d304ada60ed5e70d6abd0228e98fafd5e99f9e6f20dfa171ee") => Some((30, 19)),
         ("src/iterator_ops.rs", "dc67527ee0802e057d0e6469871b46bf721b639b0f083588ec53f0de5cd28fdf") => Some((30, 11)),
         ("src/stdin_stream_ops.rs", "5047ad6d240b80faa47d8bb4195f6fdf559ec694cf453a2f68a38c395d9bfcfb") => Some((30, 12)),
         ("tests/workspace/semantic_operations.rs", "6c35499d0856f02c0b581216cc56c36bfeb1fee5576e8b415d9c9b0de0c4e863") => Some((30, 2)),

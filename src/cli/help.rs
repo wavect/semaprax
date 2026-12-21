@@ -945,8 +945,7 @@ pub(crate) fn finish(outcome: Result<(), u8>, recovery_hint: Option<String>) -> 
 }
 #[cfg(test)]
 mod tests {
-    use super::library::library_entry;
-    use super::*;
+    use super::{library::library_entry, *};
     const DISPATCHER_INVENTORY: &[&str] = &[
         "compact",
         "check",
@@ -958,6 +957,7 @@ mod tests {
         "source-live",
         "native-authority-check",
         "dev",
+        "editor-buffer",
         "explore",
         "patch-receipt",
         "harness",

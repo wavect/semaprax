@@ -587,7 +587,8 @@ fn current1042_named_native_path(path: &str) -> std::path::PathBuf {
 fn current_manifest_source(row: &serde_json::Value) -> String {
     const SOURCE: &str = "Cargo.toml";
     const ACTUAL: &str = include_str!("../../Cargo.toml");
-    const ACTUAL_SHA: &str = "5b769859c699bef968ff2fac533f1609de66f78376d580ef41f0d16658e77ae4";
+    const ACTUAL_SHA: &str = "2571258134b3cd9617ecdc257ea57b07f3628b828d42544ade400b06b3751063";
+    const PRE_012_SHA: &str = "5b769859c699bef968ff2fac533f1609de66f78376d580ef41f0d16658e77ae4";
     const PRE_DEPS_SHA: &str = "97ce1b93573c836ca113b4f8199e8697d8fa5912636244529be29816a1c1c153";
     const PRE_RELEASE_SHA: &str = "55c5dd013caef3a3a8925644d23dae12a017df5014e2a868e42f30992495877e";
     const PRE_BUMP_SHA: &str = "de35fe5e7e46885734df9ce1b25694a7832be020445f72b3f3dde01ae934203e";
@@ -619,8 +620,11 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
     let serde_after = r#"serde_json = "=1.0.157""#;
     let serde_before = r#"serde_json = "=1.0.154""#;
     let version = r#"version = "0.11.0""#;
-    assert_eq!(ACTUAL.matches(version).count(), 1);
-    let mut pre_deps = ACTUAL.to_owned();
+    let current_version = r#"version = "0.12.0""#;
+    assert_eq!(ACTUAL.matches(current_version).count(), 1);
+    let pre_012 = ACTUAL.replacen(current_version, version, 1);
+    assert_eq!(format!("{:x}", semaprax::digest_hex::LowerHex(Sha256::digest(pre_012.as_bytes()))), PRE_012_SHA);
+    let mut pre_deps = pre_012.clone();
     for (after, before) in [
         (r#"serde = { version = "=1.0.230","#, r#"serde = { version = "=1.0.229","#),
         (r#"sigstore-verify = { version = "=0.18.0","#, r#"sigstore-verify = { version = "=0.17.0","#),
@@ -654,6 +658,7 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
     assert_eq!(restored, PRIOR);
     let known = [
         (ACTUAL, ACTUAL_SHA),
+        (pre_012.as_str(), PRE_012_SHA),
         (pre_deps.as_str(), PRE_DEPS_SHA),
         (pre_release.as_str(), PRE_RELEASE_SHA),
         (PRE_BUMP, PRE_BUMP_SHA),

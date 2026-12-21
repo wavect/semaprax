@@ -123,9 +123,9 @@ A missing provider leaves an explicit pending diagnostic on its consumers.
 | `completion`, `signatureHelp` | [Checked standalone arguments](../../docs/EDITOR-COMPLETION-LSP.md) or configured group assistance |
 | `documentSymbol` | Nested declarations and IDs, or flat locations with container names |
 | `selectionRange`, `foldingRange` | Enclosing name and declaration ranges, or multiline declaration folds |
-| `definition`, `hover` | Exact declaration names and checked direct calls, with IDs in hover |
-| `references` | Named direct calls, optionally including their declaration |
-| `documentHighlight` | Ordered declaration and direct uses of a checked function |
+| `definition`, `hover` | Exact declaration names and checked direct calls, with IDs in hover. Definition also resolves standalone bindings |
+| `references` | Named direct calls or standalone binding uses, optionally including their declaration |
+| `documentHighlight` | Ordered declaration and uses of a checked function or standalone binding |
 | `prepareCallHierarchy` | Snapshot-bound hierarchy item for a function or its direct call |
 | `semanticTokens/full`, `semanticTokens/full/delta`, `semanticTokens/range` | Declaration names and checked direct calls in negotiated position units |
 | `prepareRename`, `rename` | Checked function or eligible class method rename with a versioned declaration and all direct call edits |
@@ -171,8 +171,12 @@ an override refuse preparation and edits. The preview never writes source.
 See [method navigation tests](test_method_sites.py) for UTF-8 and UTF-16
 queries over the same unsaved CRLF buffer.
 
-Standalone call navigation excludes local variables, imports, indirect calls
-and invalid modules. Unsupported navigation returns no locations. Rename refuses
+Standalone [local navigation](../../docs/EDITOR-LOCAL-RENAME.md#read-only-local-navigation)
+resolves checked parameters and immutable lets, including contract uses.
+Standalone call navigation excludes imports, indirect calls and invalid
+modules. Project references can use a [partial result token](../../docs/EDITOR-PROJECT-LSP.md)
+to receive complete sets above 1,024 locations in batches of 64.
+Unsupported navigation returns no locations. Rename refuses
 `main`, unchanged names, capture and collisions. The client must advertise
 `workspace.workspaceEdit.documentChanges` to enable rename and quick fixes.
 A quick fix needs the original diagnostic, including `data`, in the requested

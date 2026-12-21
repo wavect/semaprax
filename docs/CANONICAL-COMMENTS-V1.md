@@ -273,6 +273,10 @@ The inert label is never opened, and the digest binds bytes rather than a
 filesystem path. It does not interpret a Project manifest or accept imports
 from an ambient checkout.
 
+`semaprax editor-buffer local-references OFFSET` uses that envelope for
+[checked standalone value declarations and uses](EDITOR-LOCAL-RENAME.md#read-only-local-navigation).
+The byte offset selects a parameter or immutable local by resolved identity.
+
 `semaprax editor-buffer check` shares the same stdin and digest envelope.
 Its `projection` has `status` (`valid` or `rejected`) and `diagnostics`.
 Each diagnostic has a stable `code`, `severity` (`error` or `warning`),

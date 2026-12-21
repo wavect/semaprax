@@ -5,7 +5,7 @@ import subprocess
 
 from positions import Index, MAX_SOURCE
 from projection import digest
-from wire import decode
+from wire import MAX_BODY, compact, decode
 
 _NAME = re.compile(r"[a-z_][a-z_0-9]*\Z")
 _MEMBER_NAME = re.compile(r"[A-Za-z_][A-Za-z_0-9]*\Z")
@@ -385,6 +385,120 @@ def _answer(
     }
 
 
+def _binding_span(row, cursor, source, old, keys):
+    if (
+        type(row) is not dict
+        or set(row) != keys
+        or type(row["start"]) is not int
+        or type(row["end"]) is not int
+        or not cursor <= row["start"] < row["end"] <= len(source)
+        or source[row["start"] : row["end"]] != old
+    ):
+        raise ValueError("invalid binding span")
+    a, b = row["start"], row["end"]
+    for adjacent in (source[max(0, a - 1) : a], source[b : b + 1]):
+        if adjacent.isalnum() or adjacent == b"_":
+            raise ValueError("partial binding identifier")
+    return a, b
+
+
+def _value_id(target):
+    # Non-generic HIR identities use byte-length-prefixed owner and path.
+    if type(target) is not str or len(target.encode()) > 1024:
+        return False
+    match = re.fullmatch(
+        rb"declaration:([1-9][0-9]*):(.+):value:(param|local):([1-9][0-9]*):(.+)",
+        target.encode(),
+    )
+    if not match:
+        return False
+    n, owner, kind, m, path = match.groups()
+    return (
+        int(n) == len(owner)
+        and int(m) == len(path)
+        and (kind == b"local" or path.isdigit())
+    )
+
+
+def local_answer(worker, source, encoding, uri, method, params):
+    """Resolve a standalone binding only after declaration navigation misses."""
+    from actions import _resident
+
+    empty = None if method == "textDocument/definition" else []
+    try:
+        include = True
+        if method == "textDocument/references":
+            context = params.get("context")
+            if (
+                type(context) is not dict
+                or type(context.get("includeDeclaration")) is not bool
+            ):
+                return empty
+            include = context["includeDeclaration"]
+        index = Index(source, encoding)
+        offset = index.offset(params["position"])
+        if not re.fullmatch(rb"[a-z_0-9]", source[offset : offset + 1]):
+            return empty
+        compiler = getattr(worker, "compiler", None)
+        scratch = getattr(worker, "scratch", None)
+        if (
+            compiler is None
+            or scratch is None
+            or not scratch.is_absolute()
+            or not scratch.is_dir()
+        ):
+            return empty
+        _resident.regular(compiler)
+        report = _project(compiler, scratch, source, "local-references", str(offset))
+        if (
+            set(report) != {"target", "name", "sites"}
+            or not _value_id(report["target"])
+            or type(report["name"]) is not str
+            or not _NAME.fullmatch(report["name"])
+            or len(report["name"]) > 128
+            or type(report["sites"]) is not list
+            or not 1 <= len(report["sites"]) <= 32768
+        ):
+            return empty
+        old = report["name"].encode()
+        if method == "textDocument/references":
+            # Avoid materializing a huge repeated URI before frame validation.
+            count = len(report["sites"]) - int(not include)
+            if count * len(compact(uri)) > MAX_BODY:
+                return empty
+        cursor, selected, definition, rows = 0, False, None, []
+        for row in report["sites"]:
+            a, b = _binding_span(
+                row, cursor, source, old, {"start", "end", "declaration"}
+            )
+            if row["declaration"] is not (definition is None):
+                return empty
+            span = index.range(a, b)
+            cursor = b
+            selected |= a <= offset < b
+            if row["declaration"]:
+                definition = {"uri": uri, "range": span}
+                if not include:
+                    continue
+            if method == "textDocument/documentHighlight":
+                rows.append({"kind": 3 if row["declaration"] else 2, "range": span})
+            elif method == "textDocument/references":
+                rows.append({"uri": uri, "range": span})
+        if not selected or definition is None:
+            return empty
+        return definition if method == "textDocument/definition" else rows
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        OSError,
+        OverflowError,
+        RecursionError,
+        subprocess.SubprocessError,
+    ):
+        return empty
+
+
 def _local_rename(compiler, scratch, source, index, uri, version, method, params):
     try:
         return _binding_rename(
@@ -433,19 +547,7 @@ def _binding_rename(
     old = report["name"].encode()
     for row in report["edits"]:
         keys = {"start", "end", "text"} if member else {"start", "end"}
-        if (
-            type(row) is not dict
-            or set(row) != keys
-            or type(row["start"]) is not int
-            or type(row["end"]) is not int
-            or not cursor <= row["start"] < row["end"] <= len(source)
-            or source[row["start"] : row["end"]] != old
-        ):
-            raise ValueError("invalid binding rename span")
-        a, b = row["start"], row["end"]
-        for adjacent in (source[max(0, a - 1) : a], source[b : b + 1]):
-            if adjacent.isalnum() or adjacent == b"_":
-                raise ValueError("partial binding identifier")
+        a, b = _binding_span(row, cursor, source, old, keys)
         text = row["text"] if member else name
         if member and (
             text is not None

@@ -315,22 +315,27 @@ class Snapshot:
                 if site
                 else None
             )
+        return self.references(site, encoding, params)
+
+    def references(self, site, encoding, params, *, limit=1024, strict=False):
         context = params.get("context")
         require(
             type(context) is dict and type(context.get("includeDeclaration")) is bool
         )
         if site is None:
             return []
-        rows = [
-            s
-            for s in self.sites
-            if s["target"] == site["target"]
-            and (context["includeDeclaration"] or s["kind"] == "call")
-        ]
-        # An incomplete reference list could hide callers. Return all or none.
-        if len(rows) > 1024:
-            return []
-        return [self.location(s, encoding) for s in rows]
+        rows = []
+        for candidate in self.sites:
+            if candidate["target"] != site["target"] or (
+                not context["includeDeclaration"] and candidate["kind"] != "call"
+            ):
+                continue
+            rows.append(candidate)
+            if len(rows) > limit:
+                if strict:
+                    raise ValueError("reference result limit")
+                return []
+        return [self.location(row, encoding) for row in rows]
 
 
 def _decode(

@@ -60,7 +60,13 @@ Set `context.includeDeclaration` to `false` to find the two calls in
 `src/app.spx` and `src/tests.spx`. Set it to `true` to also receive the
 provider declaration and both local import aliases. The server returns
 all matching locations in URI and source order or an empty list above
-1,024 locations. Closed documents have no editor version. Omit
+1,024 locations. To obtain larger complete sets, supply an LSP
+`partialResultToken`: the server emits arrays of up to 64 locations through
+`$/progress` and ends with an empty result. It preflights every frame before
+sending any progress, permits at most 32,768 locations and 8 MiB total, and
+refuses stale snapshots or over-budget results. These limits apply to the
+complete result, including project aliases when declarations are requested.
+Closed documents have no editor version. Omit
 `textDocument.version` when querying them.
 
 `textDocument/definition` selects the provider from a declaration, import

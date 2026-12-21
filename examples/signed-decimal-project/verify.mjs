@@ -37,9 +37,8 @@ function checkGraph() {
   for (const id of ["decimal.scan", "decimal.status", "decimal.value_or", "decimal.radix_digit", "decimal.radix_scan_valid", "decimal.radix_status", "decimal.radix_value_or"]) {
     assert.equal(rows.get(id).module, "decimal.parse");
   }
-  for (const id of ["decimal.app.main", "decimal.tests.main"]) {
-    assert.deepEqual(rows.get(id).calls, ["decimal.radix_status", "decimal.radix_value_or", "decimal.status", "decimal.value_or"]);
-  }
+  assert.deepEqual(rows.get("decimal.app.main").calls, ["decimal.radix_status", "decimal.radix_value_or", "decimal.status", "decimal.value_or"]);
+  assert.deepEqual(rows.get("decimal.tests.main").calls, ["decimal.format.byte", "decimal.format.length", "decimal.radix_status", "decimal.radix_value_or", "decimal.status", "decimal.value_or"]);
   assert.deepEqual(rows.get("decimal.tests.endpoints").calls, ["decimal.status", "decimal.value_or"]);
   assert.deepEqual(rows.get("decimal.web.radix_status").calls, ["decimal.radix_status"]);
   assert.deepEqual(rows.get("decimal.web.radix_value_or_minus_one").calls, ["decimal.radix_value_or"]);

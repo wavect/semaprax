@@ -662,10 +662,21 @@ class Server:
                 uri = uri_of(identifier)
                 doc = self.docs.get(uri)
                 empty = [] if method in LIST_METHODS else None
+                project_reference_progress = bool(
+                    self.project
+                    and method == "textDocument/references"
+                    and "partialResultToken" in params
+                )
+                if project_reference_progress:
+                    import project_reference_progress as progress
+
+                    progress.token(params)
                 if (doc and doc.blocked) or (
                     "version" in identifier
                     and (doc is None or version_of(identifier) != doc.version)
                 ):
+                    if project_reference_progress:
+                        return failure(ident, -32801, "Content modified")
                     return reply(ident, empty)
                 if self.project and (
                     method in RENAME_METHODS
@@ -675,12 +686,20 @@ class Server:
                 ):
                     snapshot = self.project.read(self)
                     if snapshot is None:
+                        if project_reference_progress:
+                            return failure(ident, -32801, "Content modified")
                         return reply(ident, empty)
                     if uri in snapshot.sources:
                         if snapshot.status != "verified" or not snapshot.agrees(
                             self.docs
                         ):
+                            if project_reference_progress:
+                                return failure(ident, -32801, "Content modified")
                             return reply(ident, empty)
+                        if project_reference_progress:
+                            return progress.packets(
+                                snapshot, self.docs, self.encoding, uri, params, ident
+                            )
                         if method in RENAME_METHODS:
                             import project_rename
 
@@ -855,6 +874,23 @@ class Server:
                     # Keep outline navigation for names outside the call index.
                     if result is None and method in READ_METHODS:
                         result = self.outline_answer(doc, uri, method, params)
+                if (
+                    not result
+                    and not doc.project
+                    and self.project is None
+                    and self.group is None
+                    and method
+                    in (
+                        "textDocument/definition",
+                        "textDocument/references",
+                        "textDocument/documentHighlight",
+                    )
+                ):
+                    import navigation
+
+                    result = navigation.local_answer(
+                        self.worker, doc.source, self.encoding, uri, method, params
+                    )
                 if method == "textDocument/hover":
                     if (
                         result is None

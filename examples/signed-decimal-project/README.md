@@ -1,4 +1,4 @@
-# Parse signed integer byte slices
+# Parse and format signed integers
 
 The [entry](src/app.spx) reads the field between the commas in `,-1,`.
 It returns `0` if parsing succeeds and the result equals `-1`.
@@ -74,6 +74,35 @@ invalid radix status or the fallback −1. Both slices share the 65,536-byte
 binding limit, leaving 65,532 bytes for the text. An oversized call
 fails at the adapter with code 11 before parsing.
 
+## Format another radix
+
+Include `src/format.spx` and import `decimal.format.length` and
+`decimal.format.byte` from `decimal.format`. Both accept an `i64` value
+and radix 2–36. The length is 1–65 bytes. The byte function takes a
+zero-based `i64` index and returns the ASCII byte as `i64`. The spelling
+uses lowercase `a`–`z`, one leading minus only for a negative value, no
+plus or radix prefix, and no leading zeros. Zero is `0`.
+
+Both functions return `-2` for an invalid radix. The byte function returns
+`-1` for an out-of-range index. Invalid radix takes precedence. Keeping the
+magnitude nonpositive accommodates the minimum signed integer. Each byte
+lookup uses constant space, up to 63 divisions to measure the length and
+up to 63 more to select the digit.
+
+The web adapters `decimal.web.format_length` and `decimal.web.format_byte`
+take a signed decimal ASCII value and a four-byte unsigned little-endian
+radix. The latter also takes a four-byte unsigned little-endian index.
+An invalid or out-of-range decimal value returns `-3` before radix or
+index checks. Malformed radix frames select `-2`. Malformed index frames
+select `-1` when the value and radix are valid. The existing public
+data-adapter byte limits apply.
+
+The [formatter verifier](verify-format.mjs) compares all 35 bases and
+signed extrema with JavaScript `BigInt.toString`. It reconstructs every
+Wasm output byte and sends the spelling through the radix parser. It
+also checks interpreter and native output bytes, independently generated
+parser inputs, invalid values, bases, indices and malformed frames.
+
 ## Reproduce the checks
 
 From the repository root, set `SPX` to an absolute path to the trusted
@@ -86,6 +115,7 @@ export SPX TMPDIR
 project=examples/signed-decimal-project
 "$SPX" test "$project"
 node "$project/verify.mjs"
+node "$project/verify-format.mjs"
 ```
 
 [verify.mjs](verify.mjs) checks canonical formatting, stable IDs, effects,

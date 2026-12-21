@@ -1,3 +1,9 @@
+## Core Wasm selections, signed output and editor references (2026-12-21)
+
+- Added [translation validation for five Core Wasm exports](proofs/wasm-select/README.md) using the same checked graph identities as the linked arm64 selection examples.
+- Added signed radix formatting and parser round trips to the [numeric Project](examples/signed-decimal-project/README.md).
+- Added [standalone value navigation](docs/EDITOR-LOCAL-RENAME.md#read-only-local-navigation) and [project reference streaming](docs/EDITOR-PROJECT-LSP.md). See the [focused results](docs/COMPARISON-SEVENTH-FOLLOW-UP.md).
+
 ## Direct record results and checked graph proofs (2026-12-21)
 
 - Added direct flat Copy record results for by-value Copy variant matches, with standalone interpreter, native and Wasm checks.

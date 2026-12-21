@@ -1,4 +1,6 @@
 module decimal.tests;
+use function @id("decimal.format.byte") from decimal.format as format_byte;
+use function @id("decimal.format.length") from decimal.format as format_length;
 use function @id("decimal.radix_status") from decimal.parse as radix_status;
 use function @id("decimal.radix_value_or") from decimal.parse as radix_value_or;
 use function @id("decimal.status") from decimal.parse as status;
@@ -38,5 +40,6 @@ fn main() -> i64
     let hex = [45u8, 55u8, 102u8];
     let invalid_hex = [49u8, 103u8];
     let radix_ok = radix_status(array_as_slice(hex), 16) == 0 && radix_value_or(array_as_slice(hex), 16, 0) == -127 && radix_status(array_as_slice(invalid_hex), 16) == 3 && radix_status(a, 1) == 6;
-    if radix_ok && same_value && status(a) == 0 && status(b) == 3 && missing && padded && overflow { 0 } else { 1 }
+    let formatted = format_length(-9223372036854775807 - 1, 2) == 65 && format_byte(-255, 16, 0) == 45 && format_byte(-255, 16, 1) == 102 && format_byte(0, 10, 1) == -1 && format_length(0, 1) == -2;
+    if formatted && radix_ok && same_value && status(a) == 0 && status(b) == 3 && missing && padded && overflow { 0 } else { 1 }
 }

@@ -1,0 +1,17 @@
+module decimal.format;
+
+// Keep the working magnitude nonpositive so MIN remains representable.
+@id("decimal.format.length")
+fn radix_length(value: i64, radix: i64) -> i64
+    ensures result >= -2 && result <= 65
+{
+    if radix < 2 || radix > 36 { -2 } else { let mut remaining = if value > 0 { 0 - value } else { value }; let mut digits = 1; while remaining <= 0 - radix { remaining = remaining / radix; digits = digits + 1; remaining <= 0 - radix } if value < 0 { digits + 1 } else { digits } }
+}
+
+@id("decimal.format.byte")
+fn radix_byte(value: i64, radix: i64, index: i64) -> i64
+    ensures result >= -2 && result <= 122
+{
+    let length = radix_length(value, radix);
+    if length < 0 { -2 } else { if index < 0 || index >= length { -1 } else { if value < 0 && index == 0 { 45 } else { let mut remaining = if value > 0 { 0 - value } else { value }; let place = length - index - 1; let mut step = 0; while step < place { remaining = remaining / radix; step = step + 1; step < place } let digit = 0 - remaining % radix; if digit < 10 { 48 + digit } else { 87 + digit } } } }
+}

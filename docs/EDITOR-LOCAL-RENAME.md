@@ -26,6 +26,27 @@ selection and candidate hash and bind its edit to the current document version.
 It grants no authority over files or later revisions. Unsupported input exits 1;
 invalid command arguments exit 2.
 
+## Read-only local navigation
+
+`semaprax editor-buffer local-references OFFSET` takes exactly one unsigned
+decimal byte offset. It reuses the checked standalone inventory above and
+returns the source-bound v1 envelope with operation `local-references`.
+The projection contains the checked value ID in `target`, its spelling in
+`name`, and `sites` in ascending source order. Each site has half-open
+`start` and `end` byte offsets and a boolean `declaration`. Exactly the
+first site declares the value. No candidate or edit is produced. The same
+1 MiB source and 32,768-site bounds apply, with a 16 MiB report limit.
+Offsets outside a supported identifier and rejected sources exit 1 without
+a report. Missing, malformed or extra arguments exit 2.
+
+Standalone LSP definition, references and document highlights try this
+projection after ordinary navigation misses. The server checks the exact
+source digest, identity shape, spelling, ranges, selected occurrence and
+declaration marker. The compiler owns resolution. References honor
+`context.includeDeclaration`. Highlights distinguish the binding (write)
+from its uses (read). The adapter retains its 256 KiB source and 8 MiB
+frame limits. See the [compiler and live tests](../scripts/editor_lsp/test_local_references.py).
+
 ## Records and variants
 
 `semaprax editor-buffer member-rename OFFSET [NAME]` accepts explicitly

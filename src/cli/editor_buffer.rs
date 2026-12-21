@@ -96,7 +96,9 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         {
             Some(offset.parse::<usize>().map_err(|_| 2u8)?)
         }
-        ("at", [offset]) if !offset.is_empty() && offset.bytes().all(|b| b.is_ascii_digit()) => {
+        ("at" | "local-references", [offset])
+            if !offset.is_empty() && offset.bytes().all(|b| b.is_ascii_digit()) =>
+        {
             Some(offset.parse::<usize>().map_err(|_| 2u8)?)
         }
         _ => {
@@ -124,7 +126,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         suggest::MAX_BUFFER as u64
     } else if matches!(
         operation.as_str(),
-        "symbols" | "at" | "rename" | "local-rename" | "member-rename"
+        "symbols" | "at" | "rename" | "local-rename" | "member-rename" | "local-references"
     ) {
         1024 * 1024
     } else {
@@ -201,6 +203,9 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         "member-rename" => {
             member_rename::project(source, offset.ok_or(2u8)?, tail.get(1).map(String::as_str))
                 .ok_or_else(unsupported)?
+        }
+        "local-references" => {
+            local_rename::references(source, offset.ok_or(2u8)?).ok_or_else(unsupported)?
         }
         "local-rename" => {
             local_rename::project(source, offset.ok_or(2u8)?, tail.get(1).map(String::as_str))
@@ -536,16 +541,41 @@ mod local_rename {
                 .is_some_and(|c| c.is_ascii_lowercase() || c == b'_')
             && b.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
     }
-    pub(super) fn project(source: &str, offset: usize, replacement: Option<&str>) -> Option<Value> {
+    fn selection<'a>(
+        source: &str,
+        sites: &'a [Site],
+        offset: usize,
+    ) -> Option<(&'a Site, Vec<&'a Site>)> {
         if offset >= source.len() || !source.is_char_boundary(offset) {
             return None;
         }
-        let (sites, calls) = inventory(source)?;
         let selected = sites.iter().find(|s| s.start <= offset && offset < s.end)?;
         let edits: Vec<_> = sites.iter().filter(|s| s.id == selected.id).collect();
-        if edits.iter().filter(|s| s.declaration).count() != 1 {
+        if edits.iter().filter(|s| s.declaration).count() != 1
+            || edits.iter().any(|s| {
+                s.name != selected.name || source.get(s.start..s.end) != Some(s.name.as_str())
+            })
+        {
             return None;
         }
+        Some((selected, edits))
+    }
+    pub(super) fn references(source: &str, offset: usize) -> Option<Value> {
+        let (sites, _) = inventory(source)?;
+        let (selected, matches) = selection(source, &sites, offset)?;
+        let rows: Vec<_> = matches
+            .iter()
+            .map(|s| {
+                json!({
+                    "start": s.start, "end": s.end, "declaration": s.declaration
+                })
+            })
+            .collect();
+        Some(json!({"target":selected.id,"name":selected.name,"sites":rows}))
+    }
+    pub(super) fn project(source: &str, offset: usize, replacement: Option<&str>) -> Option<Value> {
+        let (sites, calls) = inventory(source)?;
+        let (selected, edits) = selection(source, &sites, offset)?;
         let rows: Vec<_> = edits
             .iter()
             .map(|s| json!({"start":s.start,"end":s.end}))

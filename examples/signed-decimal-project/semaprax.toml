@@ -7,8 +7,8 @@ profile = "useful-data.v1"
 
 [modules]
 entry = "decimal.app"
-sources = ["src/app.spx", "src/parse.spx", "src/tests.spx"]
+sources = ["src/app.spx", "src/format.spx", "src/parse.spx", "src/tests.spx"]
 tests = ["decimal.tests"]
 
 [exports]
-web = ["decimal.status", "decimal.web.radix_status", "decimal.web.radix_value_or_minus_one", "decimal.web.value_or_minus_one"]
+web = ["decimal.status", "decimal.web.format_byte", "decimal.web.format_length", "decimal.web.radix_status", "decimal.web.radix_value_or_minus_one", "decimal.web.value_or_minus_one"]

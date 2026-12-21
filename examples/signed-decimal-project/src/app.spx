@@ -1,4 +1,6 @@
 module decimal.app;
+use function @id("decimal.format.byte") from decimal.format as format_byte;
+use function @id("decimal.format.length") from decimal.format as format_length;
 use function @id("decimal.radix_status") from decimal.parse as radix_status;
 use function @id("decimal.radix_value_or") from decimal.parse as radix_value_or;
 use function @id("decimal.status") from decimal.parse as status;
@@ -33,6 +35,19 @@ fn radix_status_web(input: borrow Slice<u8>, radix: borrow Slice<u8>) -> i64
 fn radix_value_web(input: borrow Slice<u8>, radix: borrow Slice<u8>) -> i64
 {
     radix_value_or(input, radix_param(radix), -1)
+}
+
+// The value frame is signed ASCII decimal; radix and index are 4-byte words.
+@id("decimal.web.format_length")
+fn format_length_web(value: borrow Slice<u8>, radix: borrow Slice<u8>) -> i64
+{
+    if status(value) != 0 { -3 } else { format_length(value_or(value, 0), radix_param(radix)) }
+}
+
+@id("decimal.web.format_byte")
+fn format_byte_web(value: borrow Slice<u8>, radix: borrow Slice<u8>, index: borrow Slice<u8>) -> i64
+{
+    if status(value) != 0 { -3 } else { format_byte(value_or(value, 0), radix_param(radix), radix_param(index)) }
 }
 
 @id("decimal.app.main")

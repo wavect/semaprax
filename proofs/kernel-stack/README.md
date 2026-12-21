@@ -4,8 +4,9 @@ The general result covers every **finite evaluation derivation** of the
 [Kernel-0 syntax](../../docs/SEMANTIC-KERNEL-V1.md). It quantifies over
 the function table, binding environment, expression and initial operand
 stack. A separate validator checks concrete source and module bytes
-against that same model. The checked relation is
-[`KernelStack.Agreement`](Agreement.lean).
+against that same model. [`CoreBytes.Verified`](core/Joint.lean)
+extends [`KernelStack.Agreement`](Agreement.lean) with independent
+execution of the complete file.
 
 ## What is proved
 
@@ -37,13 +38,11 @@ against that same model. The checked relation is
    bodies, depth guards and entry wrapper. [Render](Render.lean)
    independently prints the canonical source from the same function
    table and validated names.
-
-An accepted case establishes byte equality on both sides. The computed
-source and symbolic stack results must both equal the observed Node
-outcome. The symbolic machine has no byte decoder, host callbacks or
-physical stack. This is a proof about a reference encoding and symbolic
-execution. The Rust compiler and the engine do not acquire a general
-correctness theorem from a successful validation.
+6. [Scalar Wasm execution](core/README.md) starts from the raw module
+   and checks the final depth and every import event. The source,
+   symbolic stack, decoded machine and Node must agree on the return
+   value or exact arithmetic fault. The universal simulation concerns
+   symbolic instructions. The decoded runs certify individual files.
 
 ## Run one check at a time
 
@@ -56,6 +55,7 @@ export SPX NODE LEAN
 "$PY" -I -B proofs/kernel-stack/test_reify.py -v
 "$PY" -I -B proofs/kernel-stack/test_artifacts.py -v
 "$PY" -I -B proofs/kernel-stack/test_replay.py -v
+PATH="$(dirname "$NODE"):$PATH" "$PY" -I -B proofs/kernel-stack/core/test_trace.py -v
 "$PY" -I -B proofs/kernel-stack/replay.py \
   --compiler "$SPX" --lean "$LEAN" --node "$NODE" --scratch "$SCRATCH" \
   --verify proofs/kernel-stack/receipt.json
@@ -91,8 +91,9 @@ with distinct local and parameter names, and a restricted identifier
 and integer spelling grammar. Arbitrarily nested lets are covered by
 the symbolic theorem. Input source is bounded to 64 KiB, the Wasm file
 to 1 MiB. Replay uses 256 units of fuel separately for rendering,
-encoding, derivation height and symbolic nesting. Those measures differ
-from the actual Wasm call-depth counter. The runtime depth-limit status
+encoding, derivation height, symbolic nesting and decoded execution.
+Those measures differ from the actual Wasm call-depth counter.
+The runtime depth-limit status
 is outside the arithmetic theorem and fails admission.
 
 The general implication assumes a finite derivation. It gives no

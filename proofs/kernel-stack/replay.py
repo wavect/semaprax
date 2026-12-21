@@ -12,6 +12,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import artifacts  # noqa: E402
+from core import trace  # noqa: E402
 from reify import reify  # noqa: E402
 
 PARTS = [
@@ -20,6 +21,10 @@ PARTS = [
     *(
         HERE / (name + ".lean")
         for name in "Eval Bindings Source Lower Check Encoding Module Execute Render Agreement".split()
+    ),
+    *(
+        HERE / "core" / (name + ".lean")
+        for name in "Wire Numeric Machine Depth Decode Raw Fuel Joint".split()
     ),
 ]
 CASES = "add allcmp calls choice countdown divide entry first lazy locals mixed mul neg ordered rem second signed sub".split()
@@ -148,7 +153,33 @@ def names(fn):
     )
 
 
-def proof(i, program, main, raw, outcome, edit, source, graph):
+def observation(row):
+    def number(n):
+        need(type(n) is int, "trace integer")
+        return f"({n})"
+
+    def event(slot, args, value):
+        result = "none" if value is None else "some " + number(value)
+        return "⟨" + ",".join([number(slot), array(map(number, args)), result]) + "⟩"
+
+    out = row["outcome"]
+    if "value" in out:
+        status = ".returned " + number(int(out["value"]))
+    elif out["status"]["domain_id"] == "semaprax.runtime.v1":
+        status = ".depthLimit"
+    else:
+        status = ".arithmetic " + number(out["status"]["code"])
+    return (
+        "⟨"
+        + ",".join(
+            [status, number(row["depth"]), array(event(*e) for e in row["events"])]
+        )
+        + "⟩"
+    )
+
+
+def proof(i, program, main, raw, row, edit, source, graph):
+    outcome = row["outcome"]
     artifacts.outcome(json.dumps(outcome, separators=(",", ":")).encode())
     if "value" in outcome:
         expected = f".inr (.i ({outcome['value']}))"
@@ -159,6 +190,8 @@ def proof(i, program, main, raw, outcome, edit, source, graph):
         )
         expected = f".inl {status['code']}"
     j, replacement = edit
+    # Change the unsigned guard comparison to the signed opcode.
+    comparison = raw.index(artifacts.PROLOGUE) + artifacts.PROLOGUE.index(0x4B)
     labels = array(names(f) for f in graph["nodes"] if f["kind"] == "function")
     module = spelling(graph["module"])
     return f"""
@@ -171,19 +204,27 @@ def labels : List Names := {labels}
 def source : Bytes := {array(source)}
 def file : Bytes := {array(raw)}
 def result : Sum Nat Val := {expected}
+def report : CoreBytes.Observation := {observation(row)}
+theorem executed : CoreBytes.runFile file {FUEL} 0 = some report := by decide
+theorem consistent : CoreBytes.normalize result = some report.status := by decide
 theorem printed : render {FUEL} {module} labels program = some source := by decide
 theorem emitted : moduleBytes program {main} {FUEL} (compileProgram program) = some file := by decide
 theorem evaluated : evaluateMain program {main} {FUEL} = some result := by decide
 theorem ran : executeMain (compileProgram program) {main} {FUEL} = some result := by decide
 theorem correct : Agreement program {main} {FUEL} {module} labels source file result :=
   agree (by decide) printed emitted ran evaluated
+theorem joint : CoreBytes.Verified program {main} {FUEL} {module} labels source file result report :=
+  CoreBytes.confirm correct consistent executed
 theorem refused : moduleBytes program {main} {FUEL} (compileProgram program) ≠ some (file.set {j} {replacement}) := by
   decide
 theorem drift : render {FUEL} {module} labels program ≠ some (source ++ [10]) := by
   decide
+theorem badGuard : (CoreBytes.decode (file.set {comparison} 74)).isNone = true := by decide
 #print axioms correct
+#print axioms joint
 #print axioms refused
 #print axioms drift
+#print axioms badGuard
 end StackCase{i}
 """.encode()
 
@@ -213,9 +254,9 @@ def build(args, root, i, source):
         need(
             f["params"] == fn["params"] and f["ret"] == fn["ret"], "function signature"
         )
-    outcome = artifacts.observe(args.node, work, module)
+    row = trace.observe(args.node, work, module)
     edit = alteration(raw, functions)
-    chunk = proof(i, program, main, raw, outcome, edit, source, parsed)
+    chunk = proof(i, program, main, raw, row, edit, source, parsed)
     need(
         read(path) == source and read(module) == raw and read(runtime) == js,
         "build drift",
@@ -227,7 +268,7 @@ def build(args, root, i, source):
         runtime=sha(js),
         entry=main,
         functions=[f["id"] for f in program],
-        outcome=outcome,
+        **row,
         edit=[edit[0], raw[edit[0]], edit[1]],
     )
 
@@ -250,9 +291,22 @@ def audit(output, n):
         )
     ]
     names += [
+        "CoreBytes." + name
+        for name in (
+            "imported_binary",
+            "imported_unary",
+            "guard_result",
+            "restore",
+            "independent",
+            "file_reset",
+            "moreFuel",
+            "confirm",
+        )
+    ]
+    names += [
         f"StackCase{i}.{name}"
         for i in range(n)
-        for name in ("correct", "refused", "drift")
+        for name in ("correct", "joint", "refused", "drift", "badGuard")
     ]
     inventory = {}
     for line in output.decode().splitlines():
@@ -268,7 +322,11 @@ def audit(output, n):
         )
         inventory[m[1]] = axioms
     need(
-        [key for key in inventory if key.startswith(("KernelStack.", "StackCase"))]
+        [
+            key
+            for key in inventory
+            if key.startswith(("KernelStack.", "CoreBytes.", "StackCase"))
+        ]
         == names,
         "proof inventory",
     )
@@ -293,6 +351,8 @@ def replay(args):
         HERE / "replay.py",
         HERE / "artifacts.py",
         HERE / "reify.py",
+        HERE / "core/trace.py",
+        trace.SCRIPT,
         artifacts.RUNTIME,
         *sources,
     ]
@@ -332,7 +392,7 @@ def replay(args):
         checked = audit(output, len(rows))
         need(read(proof_file, 8 * LIMIT) == content and pins() == ids, "input drift")
     evidence = dict(
-        schema="semaprax.kernel-stack.v1",
+        schema="semaprax.kernel-stack.v2",
         pins=ids,
         cases=rows,
         lean=dict(version=version, proof=sha(content), axioms=checked),

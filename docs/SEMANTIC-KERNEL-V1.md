@@ -784,6 +784,14 @@ to the acyclic Kernel-0 termination theorem. The concrete
 source and Core Wasm byte equalities and a bounded execution with the
 observed result. The Wasm engine and Rust compiler remain trust boundaries.
 
+The [version 2 validator](../proofs/kernel-stack/core/README.md) also
+requires the complete Wasm file to decode independently and produce
+the observed status, final depth and ordered import events from any
+initial depth. The decoded execution has a separate nesting bound.
+Missing results, traps and runtime depth failures cannot satisfy the
+joint arithmetic certificate. This adds a validation obligation without
+changing the Kernel-0 reduction rules.
+
 ## Differential testing: reference interpreter vs. the compiler's interpreter
 
 **What ran.** `src/kernel_zero/differential.rs`'s single test,

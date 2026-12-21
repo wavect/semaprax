@@ -303,6 +303,12 @@ Lean binds complete emitted modules and canonical source bytes to that
 table in a narrower replay profile. A separate decoder and the Node
 runtime exercise the actual files. Engine behavior, general compiler
 refinement and resource accounting remain outside the symbolic proof.
+The [scalar Wasm model](../proofs/kernel-stack/core/README.md) reads
+only the emitted bytes. It checks every branch and executes the reset
+wrapper, frame guards, locals and imports. A separate Node instance
+exposes the depth global for comparison. Instrumented bytes never
+enter the certificate. The arithmetic model is shared across the
+source and decoded import semantics.
 
 The [joint replay](../proofs/darwin-select/JOINT.md) uses the source
 projection and native word decoder together. The theorem shares one graph

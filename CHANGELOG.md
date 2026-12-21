@@ -1,3 +1,11 @@
+## Decoded scalar Wasm execution (2026-12-21)
+
+- Added independent Lean decoding and execution of complete scalar
+  modules. The [joint validator](proofs/kernel-stack/core/README.md)
+  checks the exact outcome, ordered imports and depth against the
+  generated web runtime. Proved reset independence and frame guard
+  behavior across all 32-bit incoming depths (#2809–#2813).
+
 ## Kernel-0 stack lowering (2026-12-21)
 
 - Proved [symbolic stack lowering](docs/COMPARISON-SEVENTEENTH-FOLLOW-UP.md)

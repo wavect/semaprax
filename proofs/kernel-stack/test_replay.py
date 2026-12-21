@@ -21,7 +21,17 @@ class Evidence(unittest.TestCase):
             json.loads('{"id":1,"id":2}', object_pairs_hook=r.unique)
         for out in [{"value": "0) --"}, {"value": 1}, {"status": {"code": True}}]:
             with self.assertRaises(ValueError):
-                r.proof(0, [], 0, b"", out, (0, 1), b"", {})
+                r.proof(0, [], 0, b"", {"outcome": out}, (0, 1), b"", {})
+
+        for value in (False, None, "1) --"):
+            with self.assertRaises(ValueError):
+                r.observation(
+                    {
+                        "outcome": {"value": "0"},
+                        "events": [[0, [value, 0], 0]],
+                        "depth": 0,
+                    }
+                )
 
     def test_axiom_allowlist(self):
         names = [
@@ -40,7 +50,23 @@ class Evidence(unittest.TestCase):
                 "agree",
             )
         ]
-        names += ["StackCase0." + n for n in ["correct", "refused", "drift"]]
+        names += [
+            "CoreBytes." + n
+            for n in [
+                "imported_binary",
+                "imported_unary",
+                "guard_result",
+                "restore",
+                "independent",
+                "file_reset",
+                "moreFuel",
+                "confirm",
+            ]
+        ]
+        names += [
+            "StackCase0." + n
+            for n in ["correct", "joint", "refused", "drift", "badGuard"]
+        ]
         text = b"".join(
             f"'{name}' depends on axioms: [propext]\n".encode() for name in names
         )
@@ -75,15 +101,93 @@ class Live(unittest.TestCase):
         r.run(work, self.compiler, "build", "case.spx", "--target", "wasm", "-o", "web")
         return work / "web/app.wasm"
 
+    def test_complete_decoder_refusals(self):
+        path = self.compile((r.HERE / "cases/mixed.spx").read_bytes(), "mixed")
+        raw = path.read_bytes()
+        edits = {
+            "limit_383": (raw.index(bytes.fromhex("41 80 02 4b")) + 1, 255),
+            "limit_128": (raw.index(bytes.fromhex("41 80 02 4b")) + 2, 1),
+            "limit_high": (raw.index(bytes.fromhex("41 80 02 4b")) + 1, 129),
+            "void_inside_body": (raw.index(bytes.fromhex("04 7e 42 2a 05")) + 1, 64),
+            "signed_guard": (raw.index(bytes.fromhex("41 80 02 4b")) + 3, 74),
+            "reserved_read": (raw.index(bytes.fromhex("21 01 20 01")) + 3, 0),
+            "wrong_result_slot": (raw.index(bytes.fromhex("24 00 20 00 0b")) + 3, 1),
+            "wrapper_import": (len(raw) - 2, 0),
+            "unreachable_in_body": (raw.index(bytes.fromhex("41 00 10 08")), 0),
+            "magic": (0, 1),
+            "order": (8, 3),
+            "bad_length": (9, 27),
+            "bad_type": (11, 97),
+            "import": (raw.index(b"spx_add"), 100),
+            "function_type": (raw.index(bytes.fromhex("03 04 03 03 04 03 06")) + 4, 5),
+            "depth_init": (raw.index(bytes.fromhex("01 7f 01 41 00 0b")) + 4, 1),
+            "export": (raw.index(b"semaprax_main") + 14, 8),
+            "count": (raw.index(bytes.fromhex("0a 88 01 03")) + 3, 2),
+            "guard": (raw.index(bytes.fromhex("41 12 10 06")) + 1, 19),
+            "unreachable": (raw.index(bytes.fromhex("41 12 10 06")) + 4, 69),
+            "slot": (raw.index(bytes.fromhex("21 01 20 01")) + 1, 0),
+            "get": (raw.index(bytes.fromhex("21 01 20 01")) + 3, 2),
+            "call": (raw.index(bytes.fromhex("41 00 10 08")) + 3, 9),
+            "branch": (raw.index(bytes.fromhex("04 7e 42 2a 05")) + 4, 11),
+            "else_type": (raw.index(bytes.fromhex("05 42 cd 00")) + 1, 65),
+            "bad_signed": (raw.index(bytes.fromhex("05 42 cd 00")) + 2, 130),
+            "epilogue": (raw.index(bytes.fromhex("23 00 41 01 6b")) + 4, 106),
+            "wrapper": (len(raw) - 6, 1),
+            "wrapper_target": (len(raw) - 2, 8),
+            "bad_byte": (len(raw) - 1, 267),
+        }
+
+        checks = [
+            "open CoreBytes",
+            "set_option maxHeartbeats 5000000",
+            "set_option maxRecDepth 8192",
+            f"def fixture : Bytes := {r.array(raw)}",
+            "example : (decode fixture).isSome = true := by decide",
+        ]
+        for key, (index, value) in edits.items():
+            self.assertNotEqual(raw[index], value)
+            checks.append(
+                f"theorem refused_{key} : (decode (fixture.set {index} {value})).isNone = true := by decide"
+            )
+        for bad in [
+            "fixture ++ [0]",
+            "fixture ++ [0,1,0]",
+            "fixture.take 9 ++ [30,6] ++ (fixture.drop 11).take 25 ++ [96,0,1,126] ++ fixture.drop 36",
+            f"fixture.take {raw.index(bytes.fromhex('41 80 02 4b')) + 1} ++ [255,1] ++ fixture.drop {raw.index(bytes.fromhex('41 80 02 4b')) + 3}",
+            "fixture.dropLast",
+            "fixture.take 9 ++ [154,0] ++ fixture.drop 10",
+        ]:
+            checks.append(f"example : (decode ({bad})).isNone = true := by decide")
+        test = self.work / "Malformed.lean"
+        core = r.HERE / "core"
+        test.write_bytes(
+            b"\n".join(
+                [
+                    r.read(core / "Wire.lean"),
+                    r.read(core / "Decode.lean"),
+                    "\n".join(checks).encode(),
+                ]
+            )
+        )
+        self.assertEqual(
+            r.run(self.work, self.lean, "-j1", test.name, timeout=140), b""
+        )
+
     def test_depth_guard_boundary(self):
         template = (r.HERE / "cases/countdown.spx").read_bytes()
+        probes = []
         for n in (253, 254, 255):
             # One main frame, n + 1 countdown frames.
             path = self.compile(
                 template.replace(b"count(6,", f"count({n},".encode()), str(n)
             )
             observed = r.artifacts.observe(self.node, self.work, path)
+            row = r.trace.observe(self.node, self.work, path)
+            self.assertEqual(row["outcome"], observed)
+            self.assertEqual(row["depth"], 257 if n == 255 else 0)
+            self.assertEqual(len(row["events"]), 2 * n + (n == 255))
             if n == 255:
+                self.assertEqual(row["events"][-1], [6, [18], None])
                 self.assertEqual(
                     observed,
                     {
@@ -96,6 +200,45 @@ class Live(unittest.TestCase):
                 )
             else:
                 self.assertEqual(observed, {"value": str(n * (n + 1) // 2)})
+
+            probes.append(
+                f"#eval decide (CoreBytes.runFile {r.array(path.read_bytes())} 1024 0 = some {r.observation(row)})"
+            )
+        # At legal depth 256 the arithmetic failure still wins. One
+        # further frame would throw on entry before attempting division.
+        path = self.compile(
+            template.replace(b"count(6,", b"count(254,").replace(
+                b"{ acc }", b"{ acc / n }"
+            ),
+            "last-division",
+        )
+        row = r.trace.observe(self.node, self.work, path)
+        self.assertEqual(row["depth"], 256)
+        self.assertEqual(row["events"][-1], [3, [32385, 0], None])
+        self.assertEqual(
+            row["outcome"]["status"]["domain_id"], "semaprax.arithmetic.v1"
+        )
+        self.assertEqual(row["outcome"]["status"]["code"], 4)
+        probes.append(
+            f"#eval decide (CoreBytes.runFile {r.array(path.read_bytes())} 1024 0 = some {r.observation(row)})"
+        )
+        # A runtime differential check at the recursion boundary, separate
+        # from the ordinary kernel reductions on the admitted corpus.
+        test = self.work / "Boundary.lean"
+        test.write_bytes(
+            b"\n".join(
+                [
+                    *map(r.read, r.PARTS),
+                    b"set_option maxRecDepth 8192",
+                    b"set_option maxHeartbeats 5000000",
+                    "\n".join(probes).encode(),
+                ]
+            )
+        )
+        output = r.run(self.work, self.lean, "-j1", "-s65536", test.name, timeout=140)
+        expected = b"true\n" * len(probes)
+        self.assertTrue(output.endswith(expected), output[-500:])
+        r.audit(output[: -len(expected)], 0)
 
     def test_kernel_rejects_substituted_source_module_and_status(self):
         source = (r.HERE / "cases/entry.spx").read_bytes()
@@ -125,7 +268,18 @@ class Live(unittest.TestCase):
         for original, replacement in mutations:
             self.assertEqual(chunk.count(original.encode()), 1)
             chunk = chunk.replace(original.encode(), replacement.encode())
-        text = b"\n".join([*map(r.read, r.PARTS), chunk])
+        # Decode and run the changed module, ruling out rejection by shape
+        # alone. Keep each other observable fixed when corrupting the trace.
+        controls = f"""
+open CoreBytes
+set_option maxRecDepth 8192
+set_option maxHeartbeats 5000000
+example : runFile StackCase0.file 256 0 = some ⟨.returned 17,0,[]⟩ := by decide
+def original : CoreBytes.Bytes := {r.array(raw)}
+example : runFile original 256 0 ≠ some ⟨.returned 18,1,[⟨0,[17,1],some 18⟩]⟩ := by decide
+example : runFile original 256 0 ≠ some ⟨.returned 18,0,[⟨0,[1,17],some 18⟩]⟩ := by decide
+"""
+        text = b"\n".join([*map(r.read, r.PARTS), chunk, controls.encode()])
         proof = self.work / "Tampered.lean"
         proof.write_bytes(text)
         proc = subprocess.run(
@@ -136,8 +290,16 @@ class Live(unittest.TestCase):
         )
         self.assertNotEqual(proc.returncode, 0)
         log = proc.stdout + proc.stderr
-        self.assertEqual(log.count(b"\nis false\n"), 4)
-        for theorem in ("printed", "emitted", "evaluated", "ran"):
+        self.assertEqual(log.count(b"\nis false\n"), 6, log[-1000:])
+        self.assertEqual(log.count(b": error:"), 6, log[-1000:])
+        for theorem in (
+            "printed",
+            "emitted",
+            "evaluated",
+            "ran",
+            "executed",
+            "consistent",
+        ):
             number = next(
                 i
                 for i, line in enumerate(text.splitlines(), 1)

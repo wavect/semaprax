@@ -45,7 +45,7 @@ Core Wasm file. It includes a bounded source evaluation and a separate
 bounded execution of that table. Both must produce the exact result
 observed by the emitted JavaScript runtime in Node.
 
-The [receipt](../proofs/kernel-stack/receipt.json) covers 18 locally
+The [original receipt](https://github.com/wavect/semaprax/blob/a1dda6c185bdcaa814f149b39327eca90fb4d8d1/proofs/kernel-stack/receipt.json) covers 18 locally
 compiled modules with 37 source functions. Ten returned integers and
 eight selected distinct arithmetic faults. The proof checks include
 18 source edits and 18 Wasm changes. The axiom audit checked 117

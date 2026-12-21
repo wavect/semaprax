@@ -249,6 +249,8 @@ the separate checked-interpreter command with the live inputs and full report.
 
 - [Trace filesystem data and control dependencies](FS-FLOW.md), compare two
   revisions or refuse a modeled flow with a complete site inventory.
+- [Review filesystem egress](FS-EGRESS.md) with explicit exceptions,
+  repeated helper calls and independent detection of policy widening.
 
 - [Trace filesystem sites and compare explicit policies](CAPABILITY-PATHS.md)
   to distinguish a newly reachable operation from a policy-only change.

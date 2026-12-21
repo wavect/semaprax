@@ -14,6 +14,7 @@ import review  # noqa: E402
 
 MAX_WORK = 20000
 MAX_DEPTH = 128
+MAX_PATH_STEPS = 250000
 READ = "core.host.file-read"
 WRITE = "core.host.file-write-new"
 ROLES = ("path", "path_length", "payload", "payload_length")
@@ -154,7 +155,6 @@ def graph_function(data, source, function, *, expected_revision=None):
             and effect == ("fs.read" if op == READ else "fs.write"),
             "invalid filesystem fact",
         )
-        require(row["function"] == function or op == WRITE, "helper read")
         facts[expr] = (op, row["function"])
     return graph, node, facts
 
@@ -186,6 +186,7 @@ class Analyzer:
             if type(node) is dict and type(node.get("id")) is str:
                 self.nodes.setdefault(node["id"], []).append(node)
         self.stack = []
+        self.invocations = []
         self.call_sets = []
         self.site_sets = []
         self.selection = selection
@@ -195,25 +196,43 @@ class Analyzer:
         self.seen_sites = {}
         self.findings = []
         self.steps = 0
+        self.path_steps = 0
+        self.read_visits = 0
+        self.finding_bytes = 0
 
     def emit(self, source, sink, kind, role, path, branch=None):
         if sink not in self.sinks:
             return
-        self.findings.append(
-            dict(
-                source=source,
-                sink=self.sinks[sink],
-                kind=kind,
-                role=role,
-                source_expression=self.selection["sources"][source],
-                sink_expression=sink,
-                witness=list(path),
-                branch=branch,
-            )
+        label, source_calls = source
+        row = dict(
+            source=label,
+            sink=self.sinks[sink],
+            kind=kind,
+            role=role,
+            source_expression=self.selection["sources"][label],
+            sink_expression=sink,
+            witness=list(path),
+            branch=branch,
         )
+        if source_calls or self.invocations:
+            row["source_calls"] = list(source_calls)
+            row["sink_calls"] = list(self.invocations)
+        self.finding_bytes += len(review.encode(row))
+        require(self.finding_bytes <= review.MAX_REPORT, "finding size limit")
+        self.findings.append(row)
         require(len(self.findings) <= 4096, "too many findings")
 
     def expression(self, node, env, control, depth=0):
+        # A repeated helper now yields distinct invocation paths. Bound
+        # accumulated path storage independently of expression count.
+        result = self._expression(node, env, control, depth)
+        self.path_steps += sum(
+            1 + len(path) + len(source[1]) for (source, _), path in result.items()
+        )
+        require(self.path_steps <= MAX_PATH_STEPS, "dependency path limit")
+        return result
+
+    def _expression(self, node, env, control, depth):
         self.steps += 1
         require(self.steps <= MAX_WORK and depth <= MAX_DEPTH, "analysis limit")
         require(
@@ -280,6 +299,10 @@ class Analyzer:
             if callee == "core.bytes.len":
                 require(len(args) == 1, "unsupported call")
                 return append(self.expression(args[0], env, control, depth + 1), ident)
+            # A call site identifies one invocation inside the current frame.
+            # Its children can be expanded again from a different parent.
+            require(ident not in self.site_sets[-1], "duplicate call expression")
+            self.site_sets[-1].add(ident)
             matches = self.nodes.get(callee, [])
             require(
                 len(matches) == 1 and matches[0].get("kind") == "function",
@@ -289,7 +312,14 @@ class Analyzer:
             scalar = ("bool", "i64", "usize", "u8")
             params = helper.get("params")
             require(
-                helper.get("effects") in ([], ["fs.write"])
+                helper.get("effects")
+                in (
+                    [],
+                    ["fs.read"],
+                    ["fs.write"],
+                    ["fs.read", "fs.write"],
+                    ["fs.write", "fs.read"],
+                )
                 and helper.get("requires_graph") == []
                 and helper.get("ensures_graph") == []
                 and helper.get("return_type_id") in scalar
@@ -326,6 +356,10 @@ class Analyzer:
                 for arg in args
             ]
             self.stack.append(callee)
+            # Charging starts after the caller has evaluated the arguments.
+            # A read in an argument cannot validate the helper's declaration.
+            reads_before = self.read_visits
+            self.invocations.append(ident)
             self.call_sets.append(set())
             self.site_sets.append(set())
             result = self.expression(
@@ -342,6 +376,11 @@ class Analyzer:
                 "direct call inventory mismatch",
             )
             self.site_sets.pop()
+            require(
+                (self.read_visits > reads_before) == ("fs.read" in helper["effects"]),
+                "helper read effect mismatch",
+            )
+            self.invocations.pop()
             self.stack.pop()
             return append(result, ident)
         if kind == "if":
@@ -364,13 +403,19 @@ class Analyzer:
                 and len(args) == (3 if op == READ else 4),
                 "unsupported host call",
             )
-            require(len(self.stack) == 1 or op == WRITE, "helper read")
             require(ident not in self.site_sets[-1], "duplicate host expression")
             self.site_sets[-1].add(ident)
+            effect = "fs.read" if op == READ else "fs.write"
+            root_effects = self.nodes[self.stack[0]][0].get("effects")
+            if root_effects is not None or (op == READ and self.invocations):
+                require(
+                    type(root_effects) is list and effect in root_effects,
+                    "caller effect mismatch",
+                )
             if len(self.stack) > 1:
                 require(
                     all(
-                        "fs.write" in self.nodes[name][0].get("effects", [])
+                        effect in self.nodes[name][0].get("effects", [])
                         for name in self.stack[1:]
                     ),
                     "helper effect mismatch",
@@ -386,8 +431,9 @@ class Analyzer:
             self.seen_sites[ident] = op
             values = [self.expression(arg, env, control, depth + 1) for arg in args]
             if op == READ:
+                self.read_visits += 1
                 selected = (
-                    {(self.selected[ident], "data"): ()}
+                    {((self.selected[ident], tuple(self.invocations)), "data"): ()}
                     if ident in self.selected
                     else {}
                 )
@@ -467,6 +513,8 @@ def inspect(graph_bytes, source, binary, inventory_raw, *, deny_flow=None):
             x["sink"],
             x["kind"],
             x["role"],
+            x.get("source_calls", []),
+            x.get("sink_calls", []),
             x["witness"],
             x["branch"] or "",
         ),

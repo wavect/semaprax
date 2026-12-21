@@ -50,11 +50,16 @@ snapshots. They confer no authority and do not predict runtime branches.
 Module coverage accounts for disconnected ordinary functions separately from
 root reachability. [Filesystem flow review](../scripts/graph_review/FS-FLOW.md)
 traces data and control dependencies from one selected root through
-nonrecursive local scalar helpers, including helpers with filesystem writes.
-It binds argument dependencies
-per call and checks helper inventories under shared limits. Its optional denial
+nonrecursive local scalar helpers, including helpers with reads and writes.
+It binds data and control dependencies to distinct read and write call
+paths and checks helper inventories under shared limits. Its optional denial
 policy requires complete live read and write inventories. A comparison relies
 on caller-paired labels across snapshots. Neither route executes host operations.
+[Filesystem egress review](../scripts/graph_review/FS-EGRESS.md) uses the
+same complete inventory checks. `fs_egress_policy.py` counts witness rows
+per explicit exception and compares policy limits independently of observed
+dependencies. `fs_egress.py` binds source, selection, policy and tools to a
+fresh local report. This grants no file capability or runtime authority.
 [Paired impact](../scripts/graph_review/IMPACT.md)
 compares both checked call graphs against a caller-supplied root inventory.
 Its separate interpreter runner requires full live replay and a checked

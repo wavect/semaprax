@@ -1,3 +1,8 @@
+## Filesystem egress review (2026-12-21)
+
+- Follow reads and writes through scalar helpers, keeping repeated calls distinct. [Check explicit flow exceptions](scripts/graph_review/FS-EGRESS.md) and flag policy widening even when the source stays unchanged.
+- [Reproduce the AILANG comparison](docs/AILANG-TWENTY-FIRST-REVIEW.md) with eight release checks, nine SEMAPRAX graphs and three paired reviews.
+
 ## Executable contract counterexamples (2026-12-21)
 
 - [Audit one scalar contract](scripts/graph_review/REFINEMENT.md#find-two-answers-in-one-source) for alternative answers or check a specific example. Generate a private second body, prove it against the same contract and replay both returns.

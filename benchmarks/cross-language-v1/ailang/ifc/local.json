@@ -1,0 +1,88 @@
+{
+  "lanes": {
+    "policy": {
+      "brief": {
+        "bytes": 574,
+        "o200k_base": 205
+      },
+      "full": {
+        "bytes": 7063,
+        "o200k_base": 2438
+      },
+      "generate_ms": 898.81,
+      "replay_ms": 896.18
+    },
+    "source": {
+      "brief": {
+        "bytes": 576,
+        "o200k_base": 202
+      },
+      "full": {
+        "bytes": 6243,
+        "o200k_base": 2214
+      },
+      "generate_ms": 1607.03,
+      "replay_ms": 1587.95
+    },
+    "unused": {
+      "brief": {
+        "bytes": 556,
+        "o200k_base": 197
+      },
+      "full": {
+        "bytes": 3765,
+        "o200k_base": 1510
+      },
+      "generate_ms": 898.85,
+      "replay_ms": 896.95
+    }
+  },
+  "medians_of": 3,
+  "observations": {
+    "branch": [
+      "deny",
+      "control_site",
+      1
+    ],
+    "clean": [
+      "no_violation",
+      null,
+      0
+    ],
+    "direct": [
+      "deny",
+      "data",
+      1
+    ],
+    "helper": [
+      "deny",
+      "data",
+      1
+    ],
+    "ignored": [
+      "no_violation",
+      null,
+      0
+    ],
+    "joined": [
+      "deny",
+      "control_value",
+      2
+    ],
+    "lazy": [
+      "deny",
+      "control_site",
+      1
+    ],
+    "repeated": [
+      "deny",
+      "data",
+      2
+    ],
+    "value-selected": [
+      "deny",
+      "control_value",
+      1
+    ]
+  }
+}

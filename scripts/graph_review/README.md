@@ -247,6 +247,8 @@ the separate checked-interpreter command with the live inputs and full report.
 
 ## Focused follow-up checks
 
+- [Review individual fields and variant cases](STRUCTURED-REVIEW.md)
+  through updates and guarded matches. Require a visited sink when needed.
 - [Review imported scalar calls and callbacks](LINKED-REVIEW.md) with
   named argument or return boundaries and replayable batch decisions.
 - [Trace filesystem data and control dependencies](FS-FLOW.md), compare two

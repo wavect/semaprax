@@ -1,0 +1,281 @@
+module ifc.structured;
+
+@id("ifc.pair")
+record Pair {
+    @id("ifc.pair.private_value")
+    private_value: i64,
+    @id("ifc.pair.visible")
+    visible: i64,
+}
+
+@id("ifc.choice")
+variant Choice {
+    @id("ifc.choice.both")
+    Both {
+        @id("ifc.choice.both.left")
+        left: i64,
+        @id("ifc.choice.both.right")
+        right: i64,
+    },
+    @id("ifc.choice.empty")
+    Empty,
+}
+
+@id("ifc.gate")
+fn gate(value: i64) -> i64
+{
+    7
+}
+
+@id("ifc.record_gate")
+fn record_gate(value: Pair) -> i64
+{
+    7
+}
+
+@id("ifc.empty_gate")
+fn empty_gate(value: i64) -> i64
+{
+    value
+}
+
+@id("ifc.pair_forward")
+fn pair_forward(value: Pair) -> Pair
+{
+    value
+}
+
+@id("ifc.project_visible")
+fn project_visible(value: Pair) -> i64
+{
+    value.visible
+}
+
+@id("ifc.root_pair_private")
+fn root_pair_private(value: Pair) -> i64
+{
+    value.private_value
+}
+
+@id("ifc.root_pair_visible")
+fn root_pair_visible(value: Pair) -> i64
+{
+    value.visible
+}
+
+@id("ifc.root_pair_swap")
+fn root_pair_swap(secret: i64, public: i64) -> i64
+{
+    let pair = pair_forward(Pair { private_value: public, visible: secret });
+    project_visible(pair)
+}
+
+@id("ifc.root_overwrite")
+fn root_overwrite(secret: i64, public: i64) -> i64
+{
+    let pair = Pair { private_value: secret, visible: public };
+    let updated = pair with { private_value: 0 };
+    updated.private_value
+}
+
+@id("ifc.root_copy")
+fn root_copy(secret: i64, public: i64) -> i64
+{
+    let pair = Pair { private_value: secret, visible: public };
+    let updated = pair with { visible: pair.private_value };
+    updated.visible
+}
+
+@id("ifc.root_initializer")
+fn root_initializer(secret: i64) -> i64
+{
+    let pair = Pair { private_value: gate(secret), visible: 4 };
+    let updated = pair with { private_value: 0 };
+    record_gate(updated)
+}
+
+@id("ifc.choice_forward")
+fn choice_forward(value: Choice) -> Choice
+{
+    value
+}
+
+@id("ifc.root_choice_right")
+fn root_choice_right(secret: i64, public: i64) -> i64
+{
+    let choice = choice_forward(Choice::Both { left: secret, right: public });
+    match choice { Choice::Both { left, right } => right, Choice::Empty {} => 0, }
+}
+
+@id("ifc.root_choice_selector")
+fn root_choice_selector(secret: bool) -> i64
+{
+    let choice = if secret { Choice::Both { left: 1, right: 2 } } else { Choice::Empty {} };
+    match choice { Choice::Both { left, right } => 1, Choice::Empty {} => 2, }
+}
+
+@id("ifc.root_guard")
+fn root_guard(value: Choice) -> i64
+{
+    match value { Choice::Both { left, right } if left > 0 => 1, Choice::Both { left, right } => gate(1), Choice::Empty {} => empty_gate(2), }
+}
+
+@id("ifc.main")
+fn main() -> i64
+{
+    let pair = Pair { private_value: 1, visible: 2 };
+    root_pair_private(pair) + root_pair_visible(pair) + root_pair_swap(1, 2) + root_overwrite(1, 2) + root_copy(1, 2) + root_initializer(1) + root_choice_right(1, 2) + root_choice_selector(true) + root_guard(Choice::Both { left: 1, right: 2 })
+}
+
+@id("ifc.probe_record_private")
+fn probe_record_private(x: i64) -> i64
+{
+    let r = Pair { private_value: x, visible: 0 };
+    gate(r.private_value)
+}
+
+@id("ifc.probe_declared_private")
+fn probe_declared_private(r: Pair) -> i64
+{
+    gate(r.private_value)
+}
+
+@id("ifc.probe_declared_public")
+fn probe_declared_public(r: Pair) -> i64
+{
+    gate(r.visible)
+}
+
+@id("ifc.probe_record_public")
+fn probe_record_public(x: i64) -> i64
+{
+    let r = Pair { private_value: x, visible: 0 };
+    gate(r.visible)
+}
+
+@id("ifc.probe_record_forward_private")
+fn probe_record_forward_private(x: i64) -> i64
+{
+    let r = Pair { private_value: x, visible: 0 };
+    let s = pair_forward(r);
+    gate(s.private_value)
+}
+
+@id("ifc.probe_record_forward_public")
+fn probe_record_forward_public(x: i64) -> i64
+{
+    let r = Pair { private_value: x, visible: 0 };
+    let s = pair_forward(r);
+    gate(s.visible)
+}
+
+@id("ifc.probe_update_overwrite")
+fn probe_update_overwrite(x: i64) -> i64
+{
+    let r = Pair { private_value: x, visible: 0 };
+    let s = r with { private_value: 0 };
+    gate(s.private_value)
+}
+
+@id("ifc.probe_update_copy")
+fn probe_update_copy(x: i64) -> i64
+{
+    let r = Pair { private_value: x, visible: 0 };
+    let s = r with { visible: r.private_value };
+    gate(s.visible)
+}
+
+@id("ifc.probe_sink_position_matched")
+fn probe_sink_position_matched(x: i64) -> i64
+{
+    record_gate(Pair { private_value: 0, visible: x })
+}
+
+@id("ifc.probe_sink_position_swapped")
+fn probe_sink_position_swapped(x: i64) -> i64
+{
+    record_gate(Pair { private_value: x, visible: 0 })
+}
+
+@id("ifc.probe_variant_private")
+fn probe_variant_private(x: i64) -> i64
+{
+    match (Choice::Both { left: x, right: 0 }) { Choice::Both { left: a, right: b } => gate(a), Choice::Empty {} => 0, }
+}
+
+@id("ifc.probe_variant_public")
+fn probe_variant_public(x: i64) -> i64
+{
+    match (Choice::Both { left: x, right: 0 }) { Choice::Both { left: a, right: b } => gate(b), Choice::Empty {} => 0, }
+}
+
+@id("ifc.probe_variant_secret_tag")
+fn probe_variant_secret_tag(x: i64) -> i64
+{
+    let choice = if x == 1 { Choice::Both { left: x, right: 0 } } else { Choice::Empty {} };
+    match choice { Choice::Both { left: a, right: b } => gate(1), Choice::Empty {} => gate(0), }
+}
+
+@id("ifc.probe_variant_clean_tag")
+fn probe_variant_clean_tag(x: i64) -> i64
+{
+    let choice = if 1 == 1 { Choice::Both { left: x, right: 0 } } else { Choice::Empty {} };
+    match choice { Choice::Both { left: a, right: b } => gate(1), Choice::Empty {} => gate(0), }
+}
+
+@id("ifc.probe_payload_guard")
+fn probe_payload_guard(x: i64) -> i64
+{
+    match (Choice::Both { left: x, right: 0 }) { Choice::Both { left: a, right: b } => gate(if a == 1 { 1 } else { 0 }), Choice::Empty {} => 0, }
+}
+
+@id("ifc.probe_clean_guard")
+fn probe_clean_guard(x: i64) -> i64
+{
+    match (Choice::Both { left: x, right: 0 }) { Choice::Both { left: a, right: b } => gate(if b == 1 { 1 } else { 0 }), Choice::Empty {} => 0, }
+}
+
+@id("ifc.root_wildcard")
+fn root_wildcard(value: Choice) -> i64
+{
+    match value { Choice::Both { left, right } if left > 0 => 1, _ => gate(2), }
+}
+
+@id("ifc.root_after")
+fn root_after(value: Choice) -> i64
+{
+    let observed = match value { Choice::Both { left, right } if left > 0 => 1, _ => 0, };
+    gate(2)
+}
+
+@id("ifc.root_preserve")
+fn root_preserve(value: Pair) -> Pair
+{
+    value with { private_value: 0 }
+}
+
+@id("ifc.root_twice")
+fn root_twice(secret: i64, open: i64) -> i64
+{
+    let first = project_visible(Pair { private_value: secret, visible: open });
+    let second = project_visible(Pair { private_value: open, visible: secret });
+    first
+}
+
+@id("ifc.root_fixed_tag")
+fn root_fixed_tag(pick: bool) -> Choice
+{
+    if pick { Choice::Both { left: 1, right: 2 } } else { Choice::Both { left: 0, right: 3 } }
+}
+
+@id("ifc.root_tag")
+fn root_tag(pick: bool) -> Choice
+{
+    if pick { Choice::Both { left: 1, right: 2 } } else { Choice::Empty {} }
+}
+
+@id("ifc.root_known_empty")
+fn root_known_empty(secret: i64) -> i64
+{
+    match (Choice::Empty {}) { Choice::Both { left, right } => gate(secret), Choice::Empty {} => 0, }
+}

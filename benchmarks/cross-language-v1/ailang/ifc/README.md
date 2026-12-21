@@ -1,5 +1,30 @@
 # Information-flow comparisons
 
+## Field selection and variant cases
+
+[Review XXIII](../../../../docs/AILANG-TWENTY-THIRD-REVIEW.md) covers
+sixteen paired static checks and fifteen pairs of interpreter observations.
+Use the [adapter build](../../../../scripts/graph_review/LINKED-REVIEW.md#run-one-question),
+Python 3.13, tiktoken 0.12.0, an offline `o200k_base` cache and the pinned
+Darwin arm64 AILANG release below. Set absolute paths for executables
+and private scratch. Run each command separately.
+
+```sh
+D=benchmarks/cross-language-v1/ailang/ifc
+"$PYTHON" -I -B "$D/structured.py" --ailang "$AILANG" --scratch "$SCRATCH" > "$SCRATCH/ailang-fields.json"
+"$PYTHON" -I -B "$D/structured_compare.py" --ailang "$AILANG" --adapter "$SPX_LINKED_HIR" --scratch "$SCRATCH" > "$SCRATCH/fields.json"
+"$PYTHON" -I -B "$D/structured_interpreter.py" --compiler "$SPX" --adapter "$SPX_LINKED_HIR" --scratch "$SCRATCH" > "$SCRATCH/observations.json"
+```
+
+The first driver retains complete sources and checker diagnostics. The
+second independently repeats those probes, checks every SEMAPRAX decision
+and required boundary count, then replays individual and batch receipts.
+The third executes only closed callers derived from the digest-pinned
+[pure fixture](structured.spx) using the supplied SEMAPRAX interpreter.
+The [comparison](structured-local.json) and [observations](structured-observations.json)
+are local evidence. Tool hashes and encoded token counts can vary across
+builds. Repeat in the same environment to compare receipt bytes.
+
 ## Linked calls and callbacks
 
 [Review XXII](../../../../docs/AILANG-TWENTY-SECOND-REVIEW.md) pairs twelve

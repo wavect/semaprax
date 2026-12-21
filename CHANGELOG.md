@@ -1,3 +1,8 @@
+## Field and variant flow review (2026-12-21)
+
+- [Select a record field, case tag or payload](scripts/graph_review/STRUCTURED-REVIEW.md) and follow it through updates, calls and guarded matches. Require a sink visit when an unreachable target should refuse review.
+- [Compare sixteen AILANG cases](docs/AILANG-TWENTY-THIRD-REVIEW.md) and check static predictions against fifteen pairs of SEMAPRAX interpreter runs.
+
 ## Linked scalar flow review (2026-12-21)
 
 - [Review a returned value or call argument](scripts/graph_review/LINKED-REVIEW.md) through renamed imports, transitive helpers and private callbacks. Replay up to 64 ordered policies against one checked subject.

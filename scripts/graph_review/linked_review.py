@@ -1,4 +1,4 @@
-"""Check one scalar result or argument policy against fresh linked HIR."""
+"""Check scalar and structured result or argument policies against fresh linked HIR."""
 
 import argparse
 import base64
@@ -10,6 +10,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import linked_flow as flow  # noqa: E402
+import linked_structures as structures  # noqa: E402
 import review  # noqa: E402
 
 require = flow.require
@@ -23,8 +24,10 @@ def pins(adapter):
     files = [
         Path(__file__),
         Path(flow.__file__),
+        Path(structures.__file__),
         Path(review.__file__),
         Path(__file__).with_name("linked_hir.rs"),
+        Path(__file__).with_name("linked_shapes.rs"),
     ]
     return dict(
         adapter=review._file_digest(adapter),
@@ -33,10 +36,10 @@ def pins(adapter):
     )
 
 
-def snapshot(adapter, subject, scratch):
+def snapshot(adapter, subject, scratch, structured=False):
     with tempfile.TemporaryFile(dir=scratch) as out:
         res = subprocess.run(
-            [adapter, subject],
+            [adapter, *(["--structured"] if structured else []), subject],
             stdin=subprocess.DEVNULL,
             stdout=out,
             stderr=subprocess.DEVNULL,
@@ -50,7 +53,7 @@ def snapshot(adapter, subject, scratch):
         return data
 
 
-def checked(adapter, source, scratch):
+def checked(adapter, source, scratch, *, structured=False):
     require(
         source.is_absolute() and scratch.is_absolute() and scratch.is_dir(),
         "expected absolute subject and scratch",
@@ -65,11 +68,19 @@ def checked(adapter, source, scratch):
         if not project:
             subject = work / "input.spx"
             subject.write_bytes(raw)
-        data = snapshot(adapter, subject, work)
+        data = snapshot(adapter, subject, work, structured)
         doc = review.decode(data)
+        require(
+            doc["schema"]
+            == ("semaprax.linked-hir.v2" if structured else "semaprax.linked-hir.v1"),
+            "unexpected adapter schema",
+        )
         require(project == (doc["project"] is not None), "wrong subject kind")
         if project:
-            require(data == snapshot(adapter, subject, work), "linked project drift")
+            require(
+                data == snapshot(adapter, subject, work, structured),
+                "linked project drift",
+            )
         else:
             require(raw == review.read(subject, review.MAX_SOURCE), "input copy drift")
     require(
@@ -90,9 +101,12 @@ def checked(adapter, source, scratch):
 def evaluate(checked_input, raw):
     doc, header = checked_input
     policy = review.decode(raw, MAX_POLICY)
+    structured = doc["schema"] == structures.Analysis.schema
+    version = "v2" if structured else "v1"
+    analyzer = structures.Analysis if structured else flow.Analysis
     if (
         type(policy) is dict
-        and policy.get("schema") == "semaprax.linked-batch-policy.v1"
+        and policy.get("schema") == f"semaprax.linked-batch-policy.{version}"
     ):
         require(
             set(policy) == {"schema", "policies"}
@@ -103,15 +117,17 @@ def evaluate(checked_input, raw):
         questions = []
         work = size = 0
         for question in policy["policies"]:
-            analysis = flow.Analysis(doc)
+            analysis = analyzer(doc)
             row = dict(policy=question, **analysis.run(question))
             work += analysis.work + analysis.steps
+            if structured:
+                work += analysis.shape_work
             require(work <= MAX_BATCH_WORK, "aggregate work limit")
             size += len(review.encode(row))
             require(size <= review.MAX_REPORT, "aggregate size limit")
             questions.append(row)
         return dict(
-            schema="semaprax.linked-batch.v1",
+            schema=f"semaprax.linked-batch.{version}",
             authority="none",
             **header,
             policy_digest=review.digest(raw),
@@ -120,9 +136,9 @@ def evaluate(checked_input, raw):
             if any(q["decision"] == "deny" for q in questions)
             else "no_violation",
         )
-    evidence = flow.Analysis(doc).run(policy)
+    evidence = analyzer(doc).run(policy)
     return dict(
-        schema="semaprax.linked-review.v1",
+        schema=f"semaprax.linked-review.{version}",
         authority="none",
         **header,
         policy=policy,
@@ -150,15 +166,16 @@ def render(report, limit=None, prior=None):
     require(
         type(limit) is int and 0 < limit <= review.MAX_REPORT, "invalid byte budget"
     )
+    version = report["schema"].rsplit(".", 1)[-1]
     brief = dict(
-        schema="semaprax.linked-brief.v1",
+        schema=f"semaprax.linked-brief.{version}",
         authority="none",
         sha256=base64.urlsafe_b64encode(hashlib.sha256(full).digest()).decode("ascii"),
         decision=report["decision"],
     )
     if "questions" in report:
         brief.update(
-            schema="semaprax.linked-batch-brief.v1",
+            schema=f"semaprax.linked-batch-brief.{version}",
             questions=[
                 [q["decision"], q["boundaries"], counts(q)] for q in report["questions"]
             ],
@@ -184,7 +201,15 @@ def run(args):
     if args.verify:
         require(args.verify.is_absolute(), "expected absolute receipt")
         prior = review.read(args.verify, review.MAX_REPORT)
-    report = evaluate(checked(args.adapter, args.source, args.scratch), raw)
+    policy = review.decode(raw, MAX_POLICY)
+    require(type(policy) is dict, "invalid policy")
+    structured = policy.get("schema") in (
+        "semaprax.linked-policy.v2",
+        "semaprax.linked-batch-policy.v2",
+    )
+    report = evaluate(
+        checked(args.adapter, args.source, args.scratch, structured=structured), raw
+    )
     require(raw == review.read(args.policy, MAX_POLICY), "policy drift")
     return render(report, args.max_bytes, prior), report["decision"] == "deny"
 

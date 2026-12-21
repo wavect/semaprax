@@ -68,6 +68,11 @@ graph supplies provenance. `linked_flow.py` follows parameter and control
 dependencies through direct calls and private function values.
 `linked_review.py` binds ordered policy decisions to fresh projections
 and tool digests. No saved projection or brief can authorize an operation.
+The [structured v2 route](../scripts/graph_review/STRUCTURED-REVIEW.md)
+adds a checked type and field inventory in `linked_shapes.rs`.
+`linked_structures.py` tracks flat Copy fields, possible cases and
+case-specific guard fallthrough. Policy selectors refer to stable IDs.
+An optional visit requirement refuses an absent boundary before publication.
 
 [Paired impact](../scripts/graph_review/IMPACT.md)
 compares both checked call graphs against a caller-supplied root inventory.

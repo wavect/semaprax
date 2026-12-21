@@ -26,6 +26,7 @@ def join(*values):
     paths = {}
     targets = set()
     for value in values:
+        require(isinstance(value, Value), "unsupported aggregate operation")
         targets.update(value.targets)
         for key, path in value.paths.items():
             paths.setdefault(key, path)
@@ -34,6 +35,7 @@ def join(*values):
 
 
 def control(value):
+    require(isinstance(value, Value), "unsupported aggregate control")
     return Value({(slot, "control"): path for (slot, _), path in value.paths.items()})
 
 
@@ -50,8 +52,10 @@ def identifier(text):
 
 
 class Analysis:
+    schema = "semaprax.linked-hir.v1"
+
     def __init__(self, doc):
-        require(doc["schema"] == "semaprax.linked-hir.v1", "unexpected adapter schema")
+        require(doc["schema"] == self.schema, "unexpected adapter schema")
         rows = doc["functions"]
         require(type(rows) is list and 0 < len(rows) <= 4096, "function limit")
         self.functions = {identifier(f["id"]): f for f in rows}
@@ -102,7 +106,7 @@ class Analysis:
                 dict(source=slot, mode=mode, call=call, path=list(path))
             )
 
-    def run(self, policy):
+    def prepare(self, policy):
         require(
             type(policy) is dict
             and set(policy) == {"schema", "root", "sources", "sink"}
@@ -134,9 +138,18 @@ class Analysis:
         args = [
             Value({(i, "data"): ()} if i in sources else {}) for i in range(len(types))
         ]
+        return root, args
+
+    def boundary(self, value, call, guard, site):
+        if call is not None:
+            value = self.step(join(value, guard), site)
+        self.record(value, call)
+
+    def run(self, policy):
+        root, args = self.prepare(policy)
         result = self.enter(root, args, Value({}), 0)
         if self.sink == "return":
-            self.record(result, None)
+            self.boundary(result, None, None, None)
         used = {root["id"]} | self.referenced | {c["target"] for c in self.calls}
         return dict(
             decision="deny" if self.findings else "no_violation",
@@ -148,6 +161,12 @@ class Analysis:
             work=self.work,
         )
 
+    def type_of(self, value):
+        return "function" if value.targets else "scalar"
+
+    def combine(self, selector, *values):
+        return join(selector, *values)
+
     def enter(self, f, args, pc, depth):
         require(f["id"] not in self.stack, "recursive call")
         require(
@@ -156,26 +175,27 @@ class Analysis:
             "bad parameter binding",
         )
         for value, t in zip(args, f["param_types"], strict=True):
-            require(
-                t == ("function" if value.targets else "scalar"), "bad argument type"
-            )
+            require(t == self.type_of(value), "bad argument type")
         self.stack.append(f["id"])
         result = self.expr(
             f["body"], dict(zip(f["params"], args, strict=True)), pc, depth + 1
         )
         self.stack.pop()
         require(
-            f["result"] == ("function" if result.targets else "scalar"),
+            f["result"] == self.type_of(result),
             "bad result type",
         )
         return result
 
-    def expr(self, e, env, pc, depth):
+    def visit_budget(self, depth):
         self.work += 1
         require(
             self.work <= MAX_WORK and depth < MAX_DEPTH,
             "expression work or depth limit",
         )
+
+    def expr(self, e, env, pc, depth):
+        self.visit_budget(depth)
         site = identifier(e["id"])
         kind = e["kind"]
 
@@ -213,7 +233,10 @@ class Analysis:
             selector = control(visit(e["condition"]))
             guard = join(pc, self.step(selector, site))
             return self.step(
-                join(selector, visit(e["then"], guard), visit(e["else"], guard)), site
+                self.combine(
+                    selector, visit(e["then"], guard), visit(e["else"], guard)
+                ),
+                site,
             )
         require(kind in ("call", "invoke"), "unsupported expression")
         callee = visit(e["callable"]) if kind == "invoke" else Value({}, (e["callee"],))
@@ -237,12 +260,10 @@ class Analysis:
                 )
             )
             if self.sink != "return" and self.sink["function"] == target:
-                self.record(
-                    self.step(join(args[self.sink["index"]], guard), site), index
-                )
+                self.boundary(args[self.sink["index"]], index, guard, site)
             bound = [self.step(arg, site) for arg in args]
             self.parents.append(index)
             result = self.enter(f, bound, guard, depth + 1)
             self.parents.pop()
             results.append(result)
-        return self.step(join(selector, *results), site)
+        return self.step(self.combine(selector, *results), site)

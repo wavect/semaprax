@@ -1,5 +1,8 @@
 # Review a scalar boundary across imports and callbacks
 
+For individual fields, tags and payloads, use the
+[structured v2 policy](STRUCTURED-REVIEW.md). Both versions use this adapter.
+
 Use this opt-in local check to ask whether a root parameter can influence
 a returned value, the argument to a named function, or entry into that
 function. A helper can discard its argument and still be a sensitive sink.

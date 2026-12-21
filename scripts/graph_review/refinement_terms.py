@@ -27,6 +27,26 @@ def _symbol(name, kind):
 
 def lower(node):
     """Align arguments by position. Keep the candidate answer free of the body."""
+    return _lower(node, body_terms.Lowerer())
+
+
+def lower_calls(nodes, root):
+    """Lower a root and its checked direct calls with shared resource limits."""
+    import call_terms
+
+    try:
+        require(
+            type(nodes) is dict and type(root) is str and root in nodes,
+            "invalid functions",
+        )
+        worker = call_terms.Lowerer(nodes)
+        worker.stack.append(root)
+        return _lower(nodes[root], worker)
+    except (KeyError, TypeError, IndexError, RecursionError, z3.Z3Exception) as exc:
+        raise ValueError("invalid function graph") from exc
+
+
+def _lower(node, worker):
     try:
         require(
             type(node) is dict
@@ -36,7 +56,6 @@ def lower(node):
             and len(node["params"]) <= 4,
             "invalid function",
         )
-        worker = body_terms.Lowerer()
         env, args = {}, []
         for i, binding in enumerate(node["params"]):
             arg = _symbol(f"x{i}", binding["type_id"])
@@ -71,5 +90,5 @@ def lower(node):
         worker.binding(result, env, answer)
         permits = predicate("ensures_graph")
         return Terms(args, answer, domain, permits, actual, safe)
-    except (KeyError, TypeError, RecursionError, z3.Z3Exception) as exc:
+    except (KeyError, TypeError, IndexError, RecursionError, z3.Z3Exception) as exc:
         raise ValueError("invalid function graph") from exc

@@ -121,6 +121,38 @@ def _recover(rows, questions, args):
             )
 
 
+def _ambiguity(side):
+    return [side.domain, side.safe, side.permits, side.actual != side.result]
+
+
+def ambiguity(side, proposal=None):
+    """Only an unrestricted search may establish global uniqueness."""
+    _aligned(side, side)
+    conditions = _ambiguity(side)
+    if proposal is None:
+        return _query("ambiguous", conditions, side.args, side.result)
+    symbols = [*side.args, side.result]
+    values = [*proposal["arguments"], proposal["value"]]
+    bindings = [
+        (symbol, _constant(symbol, value))
+        for symbol, value in zip(symbols, values, strict=True)
+    ]
+    grounded = [z3.substitute(c, *bindings) for c in conditions]
+    state, _ = body_proof._check(grounded, [])
+    return dict(name="example", status=state, **proposal)
+
+
+def only_example_changed(left, right, arguments):
+    """Check that the demonstration leaves all other admitted returns intact."""
+    _aligned(left, right)
+    same = [_pin(sym, text) for sym, text in zip(left.args, arguments, strict=True)]
+    if not same:
+        return "unsat"
+    return body_proof._check(
+        [left.domain, z3.Not(z3.And(*same)), left.actual != right.actual], []
+    )[0]
+
+
 def compare(left, right):
     """Ask whether a distinguishing input or permitted answer exists per direction.
 
@@ -135,13 +167,7 @@ def compare(left, right):
         ([right.domain, z3.Not(left.domain)], None),
         ([*shared, right.permits, z3.Not(left.permits)], left.result),
         ([*shared, left.permits, z3.Not(right.permits)], left.result),
-        *(
-            (
-                [side.domain, side.safe, side.permits, side.actual != side.result],
-                side.result,
-            )
-            for side in (left, right)
-        ),
+        *((_ambiguity(side), side.result) for side in (left, right)),
         ([*shared, left.safe, right.safe, left.actual != right.actual], None),
         (shared, None),
     )

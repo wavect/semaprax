@@ -94,6 +94,14 @@ checks both directions of inclusion, overlap, ambiguity and actual returns.
 `refinement.py` checks the original interpreter outcomes per distinct input
 and binds the policy and evidence to the two snapshots.
 
+[Single-source result audits](../scripts/graph_review/REFINEMENT.md#find-two-answers-in-one-source)
+and paired comparisons with `--calls` share the call verification inventory
+and expansion bounds. `refinement_calls.py` records reachable paths and
+cycles. For an optional executable witness it proposes source insertions
+and checks the resulting callable inventory. `refinement.py` requires
+fresh compilation, a second body proof, unchanged returns elsewhere and
+an interpreter observation. The private candidate never edits user files.
+
 [Call verification](../scripts/graph_review/CALL_PROOF.md) is a separate
 read-only graph consumer. `call_inventory.py` resolves direct targets and
 concrete generic execution identities. `call_terms.py` composes symbolic

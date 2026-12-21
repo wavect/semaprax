@@ -13,6 +13,10 @@ The separate [arithmetic refinement experiment](../../../docs/RATTLE-TWENTY-SEVE
 compares two SEMAPRAX review commands on a change missed by boundary
 sampling. It requires the optional solver and cached tokenizer.
 
+[Two verified bodies for one byte-count contract](../../../docs/RATTLE-TWENTY-EIGHTH-REVIEW.md)
+uses [ambiguity.py](ambiguity.py) with the same dependencies to compare
+single-source search, an executable example and paired refinement.
+
 ## Contents
 
 | Path | Role |

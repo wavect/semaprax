@@ -26,14 +26,44 @@ def _literal(kind, value):
     return dict(kind="int", type_id=kind, ownership_mode="value", value=value)
 
 
-def _failure(node, observation, phase):
+def _failure(nodes, root, observation, phase):
+    node = nodes[root]
     failure = observation["failure"]
-    require(
-        failure["phase"] == phase and failure["stack"] == [node["id"]],
-        "unexpected failure of proved implementation",
-    )
-    index = failure["index"]
-    site = dict(phase=phase, index=index, clause=node[phase + "_graph"][index]["id"])
+    stack = failure["stack"]
+    require(stack and stack[0] == root, "unexpected failure of proved implementation")
+    if len(stack) == 1:
+        require(
+            failure["phase"] == phase, "unexpected failure of proved implementation"
+        )
+        index = failure["index"]
+        clause = node[phase + "_graph"][index]["id"]
+    else:
+        require(phase == "ensures", "nested failure in a proved precondition")
+        events = [
+            e
+            for e in observation["events"]
+            if e["function"] == root
+            and e["phase"] == phase
+            and e["outcome"] == "aborted"
+        ]
+        require(len(events) == 1, "unexpected failure of proved implementation")
+        clause = events[0]["clause"]
+        matches = [i for i, c in enumerate(node[phase + "_graph"]) if c["id"] == clause]
+        require(len(matches) == 1, "unknown or ambiguous aborted clause")
+        index = matches[0]
+    site = dict(phase=phase, index=index, clause=clause)
+    if len(stack) > 1:
+        responsible = nodes[failure["function"]]
+        require(
+            failure["phase"] in ("requires", "ensures", "body"),
+            "unexpected failure of proved implementation",
+        )
+        inner = (
+            None
+            if failure["phase"] == "body"
+            else responsible[failure["phase"] + "_graph"][failure["index"]]["id"]
+        )
+        site["failure"] = dict(failure, clause=inner)
     status = observation["outcome"]["status"]
     if status["class"] == "arithmetic":
         # The body proof established safe guards and a safe concrete return.
@@ -42,18 +72,19 @@ def _failure(node, observation, phase):
         return dict(status="fault", code=status["code"], **site)
     require(
         status["class"] == "contract"
-        and status["code"] == (1 if phase == "requires" else 2),
+        and status["code"] == (1 if failure["phase"] == "requires" else 2),
         "unexpected failure status",
     )
     return dict(status="rejected", **site)
 
 
-def _side(node, args, value):
-    root = node["id"]
-    actual = call_eval.evaluate({root: node}, root, args)
+def side(nodes, root, args, value):
+    """Replay one witness against a complete normalized call graph."""
+    node = nodes[root]
+    actual = call_eval.evaluate(nodes, root, args)
     if actual["failure"] is not None:
         return dict(
-            admitted=False, actual=None, check=_failure(node, actual, "requires")
+            admitted=False, actual=None, check=_failure(nodes, root, actual, "requires")
         )
 
     check = dict(status="accepted", phase="requires")
@@ -61,11 +92,11 @@ def _side(node, args, value):
         # A shallow, private graph copy replaces just the result-producing
         # expression. The original bindings and ordered guards stay intact.
         probe = dict(node, body=_literal(node["return_type_id"], value))
-        alternate = call_eval.evaluate({root: probe}, root, args)
+        alternate = call_eval.evaluate({**nodes, root: probe}, root, args)
         check = (
             dict(status="accepted", phase="ensures")
             if alternate["failure"] is None
-            else _failure(node, alternate, "ensures")
+            else _failure(nodes, root, alternate, "ensures")
         )
     return dict(
         admitted=True, actual=str(actual["outcome"]["value"]).lower(), check=check
@@ -79,6 +110,20 @@ def _signature(node):
 def check(query, old_node, new_node):
     """Accept only a concrete witness for the named direction on the given graphs."""
     try:
+        return check_calls(
+            query,
+            {old_node["id"]: old_node},
+            {new_node["id"]: new_node},
+            old_node["id"],
+        )
+    except (AttributeError, KeyError, TypeError) as exc:
+        raise ValueError("invalid refinement witness or graph") from exc
+
+
+def check_calls(query, old_nodes, new_nodes, root):
+    """Replay a witness using the complete old and new call inventories."""
+    try:
+        old_node, new_node = old_nodes[root], new_nodes[root]
         name, args, value = query["name"], query["arguments"], query["value"]
         require(
             query["status"] == "sat" and name in INPUT_QUERIES + RESULT_QUERIES,
@@ -90,7 +135,9 @@ def check(query, old_node, new_node):
         require(
             _signature(old_node) == _signature(new_node), "witness signature mismatch"
         )
-        before, after = (_side(node, args, value) for node in (old_node, new_node))
+        before, after = (
+            side(nodes, root, args, value) for nodes in (old_nodes, new_nodes)
+        )
         old, new = before["admitted"], after["admitted"]
         left = before["check"]["status"] == "accepted"
         right = after["check"]["status"] == "accepted"

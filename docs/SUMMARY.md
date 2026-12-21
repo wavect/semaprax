@@ -116,6 +116,7 @@ Audience: all documentation readers.
 - [When a contract edit hides a failure](RATTLE-TWENTY-FIFTH-REVIEW.md)
 - [When the answer still breaks the original promise](RATTLE-TWENTY-SIXTH-REVIEW.md)
 - [When both implementations return 38 and the contract permits 909](RATTLE-TWENTY-SEVENTH-REVIEW.md)
+- [Two verified bodies for one byte-count contract](RATTLE-TWENTY-EIGHTH-REVIEW.md)
 - [Editing a retained Project without resending it](RATTLE-TWENTIETH-REVIEW.md)
 - [Reducing repeated work in Project refresh](RATTLE-NINETEENTH-REVIEW.md)
 - [Control characters in source](SOURCE-CONTROL-CHARACTERS.md)

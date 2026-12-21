@@ -6,8 +6,8 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from refinement_replay import check  # noqa: E402
-from test_call_eval import binary, boolean, expr, function, integer  # noqa: E402
+from refinement_replay import check, check_calls, side  # noqa: E402
+from test_call_eval import binary, boolean, call, expr, function, integer  # noqa: E402
 
 
 def query(name, value=None, args=()):
@@ -147,3 +147,45 @@ class Replay(unittest.TestCase):
         ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 check(good, bad, self.weak)
+
+
+class CallReplay(unittest.TestCase):
+    def test_nested_failure_and_lazy(self):
+        helper = function(integer(0), [boolean(False, "inner")])
+        predicate = binary("==", call("helper"), integer(0), "bool", id="outer")
+        root = node(integer(1), [boolean(True)], [predicate])
+        nodes = {"step": root, "helper": helper}
+        with self.assertRaisesRegex(ValueError, "nested failure"):
+            side(nodes, "step", [], None)
+        # A hypothetical return can reach a call that the proved body skips.
+        original = binary("==", result(), integer(1), "bool")
+        post = binary("||", original, predicate, "bool", id="outer")
+        revised = dict(nodes, step=node(integer(1), [post]))
+        failure = side(revised, "step", [], "0")["check"]
+        self.assertEqual(failure["clause"], "outer")
+        self.assertEqual(failure["failure"]["clause"], "inner")
+        self.assertEqual(failure["failure"]["stack"], ["step", "helper"])
+        self.assertEqual(failure["failure"]["sites"], ["call.helper"])
+        faulting = dict(revised, helper=function(binary("/", integer(1), integer(0))))
+        fault = side(faulting, "step", [], "0")["check"]
+        self.assertEqual(fault["status"], "fault")
+        self.assertEqual(fault["failure"]["phase"], "body")
+        self.assertIsNone(fault["failure"]["clause"])
+        lazy = binary("||", boolean(True), predicate, "bool", id="lazy")
+        root = dict(root, requires_graph=[lazy])
+        self.assertTrue(side(dict(nodes, step=root), "step", [], None)["admitted"])
+
+    def test_full_graph_changed_return_and_invalid_arity(self):
+        root = node(call("helper"), [boolean(True)])
+        old = {"step": root, "helper": function(integer(1))}
+        new = {"step": root, "helper": function(integer(2))}
+        self.assertEqual(
+            check_calls(query("changed_return"), old, new, "step")["after"]["actual"],
+            "2",
+        )
+        with self.assertRaises(ValueError):
+            check_calls(query("shared_input"), old, new, "missing")
+        with self.assertRaises(ValueError):
+            check_calls(query("shared_input", args=["1"]), old, new, "step")
+        with self.assertRaises(ValueError):
+            check_calls(query("changed_return"), old, old, "step")

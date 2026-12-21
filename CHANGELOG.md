@@ -1,3 +1,8 @@
+## Executable contract counterexamples (2026-12-21)
+
+- [Audit one scalar contract](scripts/graph_review/REFINEMENT.md#find-two-answers-in-one-source) for alternative answers or check a specific example. Generate a private second body, prove it against the same contract and replay both returns.
+- Follow acyclic calls and concrete generic helpers across two revisions with `refinement.py --calls`. [Reproduce the low-byte example](docs/RATTLE-TWENTY-EIGHTH-REVIEW.md) and compare three review paths.
+
 ## Arithmetic contract refinement (2026-12-21)
 
 - [Compare two scalar contracts](scripts/graph_review/REFINEMENT.md) for lost inputs, added permissions, ambiguity and actual return changes. Replay concrete witnesses on both checked revisions and request a byte-limited summary.

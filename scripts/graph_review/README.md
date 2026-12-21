@@ -22,6 +22,8 @@ repair](REPAIR_CHECK.md) or [compare module structure](MODULE_SHAPE.md).
 [Find a behavioral difference](BEHAVIOR_PREVIEW.md) between two proved
 bodies or [check arithmetic refinement](REFINEMENT.md) for answers a
 changed contract permits even if neither body returns them.
+[Audit one contract](REFINEMENT.md#find-two-answers-in-one-source) without
+a baseline and replay a private second implementation.
 The [agent reference](AGENT_TRANSPORT.md) shows how to send
 [separated edits](MULTI_EDIT.md) and [verify local receipts](LOCAL_REPLAY.md).
 

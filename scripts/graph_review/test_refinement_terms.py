@@ -9,7 +9,7 @@ if importlib.util.find_spec("z3") is None:
 
 import z3  # noqa: E402
 from body_terms import HI, LO  # noqa: E402
-from refinement_terms import lower  # noqa: E402
+from refinement_terms import lower, lower_calls  # noqa: E402
 from test_body_terms import binary, boolean, expr, function, integer, place  # noqa: E402
 
 
@@ -108,3 +108,42 @@ class RefinementTerms(unittest.TestCase):
         ):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 lower(invalid)
+
+    def test_calls_bind_helper_result_to_actual_and_root_result_is_free(self):
+        helper = function(binary("+", place("x"), integer(1)))
+        helper["ensures_graph"] = [binary("==", place("r"), helper["body"], "bool")]
+        invocation = expr("call", "i64", callee="h", args=[place("x")])
+        root = function(invocation)
+        root["ensures_graph"] = [binary("==", place("r"), invocation, "bool")]
+        terms = lower_calls({"root": root, "h": helper}, "root")
+        self.assertTrue(z3.is_true(at(terms, 2, 3)))
+        self.assertTrue(z3.is_false(at(terms, 2, 4)))
+        self.assertFalse(terms.actual.eq(terms.result))
+        self.assertTrue(
+            z3.is_false(
+                z3.simplify(
+                    z3.substitute(terms.safe, (terms.args[0], z3.BitVecVal(HI, 64)))
+                )
+            )
+        )
+
+    def test_call_safety_is_lazy_and_includes_argument_faults(self):
+        helper = function(place("x"))
+        fault = binary("/", integer(1), integer(0))
+        invocation = expr("call", "i64", callee="h", args=[fault])
+        comparison = binary("==", invocation, integer(0), "bool")
+        root = function(place("x"))
+        root["requires_graph"] = [binary("||", boolean(True), comparison, "bool")]
+        terms = lower_calls({"root": root, "h": helper}, "root")
+        self.assertTrue(z3.is_true(z3.simplify(terms.domain)))
+        root["requires_graph"] = [comparison]
+        self.assertTrue(
+            z3.is_false(
+                z3.simplify(lower_calls({"root": root, "h": helper}, "root").domain)
+            )
+        )
+
+    def test_calls_reject_root_recursion(self):
+        root = function(expr("call", "i64", callee="root", args=[place("x")]))
+        with self.assertRaises(ValueError):
+            lower_calls({"root": root}, "root")

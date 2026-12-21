@@ -3,7 +3,8 @@
 Use [refinement.py](refinement.py) to review one stable function across
 two checked sources. A change can weaken the contract even if the body
 always returns the same answer. The [measured example](../../docs/RATTLE-TWENTY-SEVENTH-REVIEW.md)
-shows how to reproduce that case.
+shows how to reproduce that case. You can also [start with one source](#find-two-answers-in-one-source)
+when there is no reference contract.
 
 ## Run and replay
 
@@ -34,6 +35,85 @@ call-free functions with zero to four by-value `i64` or `bool` inputs and
 one scalar result. It checks the module inventories and proves the selected
 body on each side before comparing them. Use [baseline review](AGAINST.md)
 for changes to interfaces, effects or other declarations.
+
+## Follow helper calls
+
+Add `--calls` to both paired invocations to select `pure-bool-i64-calls.v1`.
+This profile uses the [call inventory and limits](CALL_PROOF.md#limits).
+Select an ordinary, explicit persistent function. Its requirements, body
+and guarantees can call direct helpers and concrete generic instances.
+Only the selected root gets an independent result. A helper uses its own
+actual return for its guarantees, including when a hypothetical root
+result reaches a call in an outer guarantee.
+
+Each snapshot lists reachable edges, shortest paths, concrete instances
+and the first reachable cycle under deterministic traversal. This includes
+both branches of a conditional. A reachable cycle makes the root incomplete.
+Unrelated cycles do not affect it. Module inventory checks still apply.
+The proof checks helpers at the inputs the root can send them. It makes
+no assertion about their behavior at other inputs. Use [prove_calls.py](prove_calls.py)
+to audit each declaration separately. For recursive proofs see
+[scalar induction](INDUCTION.md).
+
+## Find two answers in one source
+
+Use the same absolute paths and environment as above. The single-source
+mode includes call expansion automatically. It accepts no paired policy
+flags. The [byte-count experiment](../../docs/RATTLE-TWENTY-EIGHTH-REVIEW.md)
+supplies the example below. The first command searches across every
+admitted input. The next two commands check and replay one particular
+proposal, with a second implementation.
+
+```sh
+audit_count() {
+  "$PYTHON" -I -B scripts/graph_review/refinement.py --compiler "$SPX" \
+    --scratch "$SCRATCH" --source "$SOURCE" --root counts.match "$@"
+}
+audit_count --max-bytes 1024
+audit_count --arg 0 --arg 256 --answer 0 --demonstrate > "$SCRATCH/example.json"
+audit_count --arg 0 --arg 256 --answer 0 --demonstrate \
+  --verify "$SCRATCH/example.json" --max-bytes 1024
+```
+
+All three calls exit 3 on the loose contract. Use one `--arg` per
+parameter in order, then `--answer` for the alternative. Use lower-case
+Booleans or canonical decimal signed 64-bit integers. For a nullary
+function supply just `--answer`. The checked graph and solver must agree
+on the proposal. The interpreter checks the real return or rejecting
+guard. A failing nested call records its function stack, sites, phase
+and responsible clause if applicable.
+
+| Exit | Single-source verdict |
+| --- | --- |
+| 0 | `unique` after a successful body proof and an unrestricted search that ruled out a second answer |
+| 2 | Refusal, including invalid options, replay disagreement, insufficient space or an unverified requested demonstration |
+| 3 | `ambiguous` with a verified alternative, or `refuted` for a body counterexample |
+| 4 | `not_a_witness` if the proposed input is excluded, the answer is rejected or the answer equals the real return. `incomplete` if an obligation stays open |
+
+An explicit example can establish ambiguity. A failed example says
+nothing about other inputs or results. The full
+`semaprax.result-ambiguity.v1` receipt binds the request and all tool and
+source identities. Its `semaprax.result-ambiguity-brief.v1` projection
+retains the complete example and check when present, with the full
+digest and any second source digest. It refuses to truncate an example.
+
+### Demonstrate the alternative
+
+`--demonstrate` works with automatic search or a specified answer. On
+ambiguity, the tool wraps the original body in a conditional in a private
+copy. The supported layout uses ASCII function and parameter names, a
+one-line `fn` header, one indented clause per line without braces, LF
+line endings and outer braces on their own unindented lines. Unsupported
+layouts fail closed. Omit the option for graph-only substitution with
+ordinary interpreter replay of the original implementation.
+
+The compiler checks the private module. The checker compares all normalized
+callables, allowing only the selected body and its derived cleanup plan to
+change. It repeats the body proof, rules out changed returns outside the
+specified tuple and interprets the new body at that tuple. Full evidence
+includes two insertions expressed as byte offsets into the original source.
+Apply them in descending offset order to reconstruct the private bytes.
+No candidate is published or used as a repair.
 
 ## What a witness means
 

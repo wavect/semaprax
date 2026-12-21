@@ -30,12 +30,32 @@ NAMES = (
     "changed_return",
     "shared_input",
 )
-EXIT = {"compatible": 0, "breaking": 3, "refuted": 3, "incomplete": 4}
+EXIT = {
+    "compatible": 0,
+    "unique": 0,
+    "breaking": 3,
+    "refuted": 3,
+    "ambiguous": 3,
+    "incomplete": 4,
+    "not_a_witness": 4,
+}
 
 
-def pins(compiler):
+CALL_PROFILE = "pure-bool-i64-calls.v1"
+
+
+def pins(compiler, calls=False):
     # Load the optional solver through the existing bundled-library check.
-    proof = prove_body.tool_ids()
+    if calls:
+        import prove_calls
+        import refinement_calls
+
+        proof = prove_calls.tool_ids()
+        proof["review"]["refinement_calls.py"] = regression.file_digest(
+            Path(refinement_calls.__file__).resolve()
+        )
+    else:
+        proof = prove_body.tool_ids()
     import refinement_queries
     import refinement_terms
 
@@ -52,10 +72,28 @@ def pins(compiler):
     return tools
 
 
-def proof(compiler, source, info, node):
-    import body_proof
+def proof(compiler, source, info, node, inventory=None):
+    if inventory is None:
+        import body_proof
 
-    row = body_proof.prove(node)
+        row = body_proof.prove(node)
+    else:
+        import call_proof
+        import call_replay
+
+        root = node["id"]
+        if info["dependencies"]["cycle"]:
+            row = dict(
+                id=root,
+                status="incomplete",
+                reason="recursive dependency",
+                obligations=[
+                    dict(item, status="incomplete", reason="recursive dependency")
+                    for item in call_proof.obligations(node)
+                ],
+            )
+        else:
+            row = call_proof.prove(inventory, root)
     obligations = row["obligations"]
     expected = [("requires", i) for i in range(len(node["requires_graph"]))]
     expected += [("domain", 0), ("body", 0)]
@@ -67,9 +105,14 @@ def proof(compiler, source, info, node):
     )
     for item in obligations:
         if item["status"] == "refuted":
-            item["replay"] = body_replay.replay(
-                compiler, source, info["revision"], info["compiler"], node, item
-            )
+            if inventory is None:
+                item["replay"] = body_replay.replay(
+                    compiler, source, info["revision"], info["compiler"], node, item
+                )
+            else:
+                item["replay"] = call_replay.replay(
+                    compiler, source, info, inventory, root, item
+                )
     if row["status"] == "proved":
         require(
             node["ensures_graph"] and all(o["status"] == "proved" for o in obligations),
@@ -112,7 +155,7 @@ def validate_observation(actual, expected, root):
         )
 
 
-def replay(compiler, sources, snapshots, nodes, queries):
+def replay(compiler, sources, snapshots, nodes, queries, inventories=None):
     # A model is checked against the graph on every use. Only actual body
     # executions can be shared, keyed by positional arguments within this run.
     observations, seen = [], {}
@@ -123,13 +166,17 @@ def replay(compiler, sources, snapshots, nodes, queries):
         for query in queries:
             if query["status"] != "sat":
                 continue
-            checked = refinement_replay.check(query, *nodes)
+            checked = (
+                refinement_replay.check(query, *nodes)
+                if inventories is None
+                else refinement_replay.check_calls(query, *inventories, nodes[0]["id"])
+            )
             args = query["arguments"]
             key = tuple(args)
             if key not in seen:
                 cell = {"arguments": args}
-                for label, source, info, node in zip(
-                    SIDES, sources, snapshots, nodes, strict=True
+                for i, (label, source, info, node) in enumerate(
+                    zip(SIDES, sources, snapshots, nodes, strict=True)
                 ):
                     probe.write_bytes(source)
                     root = node["id"]
@@ -139,7 +186,7 @@ def replay(compiler, sources, snapshots, nodes, queries):
                         source,
                         root,
                         info,
-                        {root: node},
+                        {root: node} if inventories is None else inventories[i],
                         args,
                         remaining,
                     )
@@ -180,6 +227,15 @@ def decide(proofs, queries, policy):
     return "compatible", []
 
 
+def call_snapshot(compiler, raw, expected, root):
+    import refinement_calls
+
+    info, inventory, dependencies = refinement_calls.snapshot(
+        compiler, raw, expected, root
+    )
+    return dict(info, dependencies=dependencies), inventory
+
+
 def generate(
     compiler,
     before,
@@ -189,11 +245,15 @@ def generate(
     equivalent=False,
     same_return=False,
     require_unique=False,
+    calls=False,
 ):
     policy = dict(
         equivalent=equivalent, same_return=same_return, require_unique=require_unique
     )
-    require(all(type(v) is bool for v in policy.values()), "invalid policy")
+    require(
+        type(calls) is bool and all(type(v) is bool for v in policy.values()),
+        "invalid policy",
+    )
     require(type(root) is str and 0 < len(root.encode()) <= 512, "invalid root")
     paths = (before, after)
     require(
@@ -201,44 +261,56 @@ def generate(
         "absolute input paths required",
     )
     sources = [review.read(p, review.MAX_SOURCE) for p in paths]
-    tools = pins(compiler)
+    tools = pins(compiler, calls)
     import body_proof
     import refinement_queries
     import refinement_terms
 
-    snapshots, nodes = [], []
+    snapshots, nodes, inventories = [], [], []
     for raw in sources:
-        info, _, (_, inventory, _) = prove_body._snapshot(
-            compiler, raw, tools["compiler"]
-        )
+        if calls:
+            info, inventory = call_snapshot(compiler, raw, tools["compiler"], root)
+        else:
+            info, _, (_, inventory, _) = prove_body._snapshot(
+                compiler, raw, tools["compiler"]
+            )
         require(
             root in inventory and info["compiler"] == tools["compiler"],
             "missing target or compiler drift",
         )
         snapshots.append(info)
         nodes.append(inventory[root])
+        inventories.append(inventory if calls else None)
     shape = signature(nodes[0])
     require(signature(nodes[1]) == shape, "target signature changed")
     proofs = [
-        proof(compiler, raw, info, node)
-        for raw, info, node in zip(sources, snapshots, nodes, strict=True)
+        proof(compiler, raw, info, node, inventory)
+        for raw, info, node, inventory in zip(
+            sources, snapshots, nodes, inventories, strict=True
+        )
     ]
     queries, observations = [], []
     if all(p["status"] == "proved" for p in proofs):
-        terms = [refinement_terms.lower(node) for node in nodes]
+        terms = (
+            [refinement_terms.lower_calls(inv, root) for inv in inventories]
+            if calls
+            else [refinement_terms.lower(node) for node in nodes]
+        )
         queries = refinement_queries.compare(*terms)
-        observations = replay(compiler, sources, snapshots, nodes, queries)
+        observations = replay(
+            compiler, sources, snapshots, nodes, queries, inventories if calls else None
+        )
     status, violations = decide(proofs, queries, policy)
     require(
         [review.read(p, review.MAX_SOURCE) for p in paths] == sources
-        and pins(compiler) == tools,
+        and pins(compiler, calls) == tools,
         "source or tool drift",
     )
     return dict(
         schema="semaprax.contract-refinement.v1",
         authority="none",
         root=root,
-        profile="pure-bool-i64.v1",
+        profile=CALL_PROFILE if calls else "pure-bool-i64.v1",
         signature=shape,
         policy=policy,
         tools=tools,
@@ -249,6 +321,125 @@ def generate(
         observations=observations,
         status=status,
         violations=violations,
+    )
+
+
+def proposal_for(shape, args, answer):
+    if answer is None:
+        require(not args, "supply --answer with --arg")
+        return None
+    require(len(args) == len(shape["parameters"]), "example arity mismatch")
+    for kind, value in zip(
+        [*shape["parameters"], shape["result"]], [*args, answer], strict=True
+    ):
+        require(kind in ("bool", "i64"), "unsupported example type")
+        pairs.failure_evidence.scalar(kind, value)
+    return dict(arguments=args, value=answer)
+
+
+def check_example(compiler, source, info, inventory, root, row):
+    args, value = row["arguments"], row["value"]
+    checked = refinement_replay.side(inventory, root, args, value)
+    distinct = (
+        checked["admitted"]
+        and checked["check"]["status"] == "accepted"
+        and checked["actual"] != value
+    )
+    require(distinct == (row["status"] == "sat"), "example replay disagreement")
+    observation = observe_one(compiler, source, info, inventory, root, args, checked)
+    row.update(checks=checked, observation=observation)
+
+
+def observe_one(compiler, source, info, inventory, root, args, checked):
+    with tempfile.TemporaryDirectory(prefix="spx-answer-") as directory:
+        work = Path(directory)
+        (work / "probe.spx").write_bytes(source)
+        observation, _ = pairs.observe(
+            compiler, work, source, root, info, inventory, args, review.MAX_REPORT
+        )
+    validate_observation(observation, checked, root)
+    return observation
+
+
+def demonstrate(compiler, raw, original, nodes, root, query, terms):
+    import refinement_calls
+    import refinement_queries
+    import refinement_terms
+
+    args, value = query["arguments"], query["value"]
+    data, edits = refinement_calls.variant(raw, nodes[root], args, value)
+    info, alternate = call_snapshot(compiler, data, original["compiler"], root)
+    refinement_calls.same_contract(nodes, alternate, root)
+    require(
+        info["dependencies"] == original["dependencies"], "witness dependency drift"
+    )
+    proved = proof(compiler, data, info, alternate[root], alternate)
+    require(proved["status"] == "proved", "second implementation did not prove")
+    other = refinement_terms.lower_calls(alternate, root)
+    unchanged = refinement_queries.only_example_changed(terms, other, args)
+    require(unchanged == "unsat", "cannot establish unchanged returns outside example")
+    checked = refinement_replay.side(alternate, root, args, None)
+    require(checked["admitted"] and checked["actual"] == value, "wrong witness return")
+    obs = observe_one(compiler, data, info, alternate, root, args, checked)
+    return dict(
+        edits=edits,
+        snapshot=info,
+        proof=proved,
+        observation=obs,
+        changed_elsewhere=unchanged,
+    )
+
+
+def audit(compiler, path, root, args, answer, show=False):
+    """Prove the selected body once and search for a distinct permitted answer."""
+    require(
+        path.is_absolute() and compiler.is_absolute(), "absolute input paths required"
+    )
+    require(type(root) is str and 0 < len(root.encode()) <= 512, "invalid root")
+    raw = review.read(path, review.MAX_SOURCE)
+    tools = pins(compiler, True)
+    import body_proof
+    import refinement_queries
+    import refinement_terms
+
+    info, inventory = call_snapshot(compiler, raw, tools["compiler"], root)
+    shape = signature(inventory[root])
+    proposal = proposal_for(shape, args, answer)
+    proved = proof(compiler, raw, info, inventory[root], inventory)
+    query = None
+    second = None
+    status = proved["status"]
+    if status == "proved":
+        terms = refinement_terms.lower_calls(inventory, root)
+        query = refinement_queries.ambiguity(terms, proposal)
+        status = {
+            "sat": "ambiguous",
+            "unsat": "unique" if proposal is None else "not_a_witness",
+            "unknown": "incomplete",
+        }[query["status"]]
+        if status in ("ambiguous", "not_a_witness"):
+            check_example(compiler, raw, info, inventory, root, query)
+        if status == "ambiguous" and show:
+            second = demonstrate(compiler, raw, info, inventory, root, query, terms)
+    require(
+        review.read(path, review.MAX_SOURCE) == raw and pins(compiler, True) == tools,
+        "source or tool drift",
+    )
+    return dict(
+        schema="semaprax.result-ambiguity.v1",
+        demonstrate=show,
+        second=second,
+        authority="none",
+        profile=CALL_PROFILE,
+        root=root,
+        signature=shape,
+        snapshot=info,
+        tools=tools,
+        proof=proved,
+        proposal=proposal,
+        limits=dict(timeout_ms=body_proof.TIMEOUT_MS, rlimit=body_proof.RESOURCE_LIMIT),
+        query=query,
+        status=status,
     )
 
 
@@ -279,6 +470,33 @@ def render(report, limit=None, prior=None):
     require(
         type(limit) is int and 1 <= limit <= review.MAX_REPORT, "invalid byte budget"
     )
+    if report.get("schema") == "semaprax.result-ambiguity.v1":
+        query = report["query"]
+        brief = dict(
+            schema="semaprax.result-ambiguity-brief.v1",
+            evidence=review.digest(wire),
+            **{
+                k: report[k]
+                for k in (
+                    "authority",
+                    "profile",
+                    "root",
+                    "signature",
+                    "status",
+                    "proposal",
+                )
+            },
+            proof=report["proof"]["status"],
+            demonstrate=report["demonstrate"],
+            second=report["second"]["snapshot"]["source"] if report["second"] else None,
+            blocker=blockers({"root": report["proof"]}).get("root"),
+            query={k: v for k, v in query.items() if k != "observation"}
+            if query
+            else None,
+        )
+        out = review.encode(brief)
+        require(len(out) <= limit, "budget cannot hold complete ambiguity brief")
+        return out
     sat = [q for q in report["queries"] if q["status"] == "sat"]
     sat.sort(key=lambda q: q["name"] not in report["violations"])
     # Two distinct properties may fail at exactly the same input and answer.
@@ -290,6 +508,7 @@ def render(report, limit=None, prior=None):
         groups.setdefault(key, dict(names=[], **witness))["names"].append(q["name"])
     brief = dict(
         schema="semaprax.contract-refinement-brief.v1",
+        **({"profile": CALL_PROFILE} if report.get("profile") == CALL_PROFILE else {}),
         evidence=review.digest(wire),
         **{
             k: report[k]
@@ -322,14 +541,33 @@ def render(report, limit=None, prior=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    for name in ("compiler", "before", "after", "scratch", "verify"):
+    for name in ("compiler", "before", "after", "source", "scratch", "verify"):
         parser.add_argument(
             "--" + name,
             type=Path,
-            required=name != "verify",
+            required=name in ("compiler", "scratch"),
             action=boundary_delta.Once,
+            help="audit one source for ambiguous results" if name == "source" else None,
         )
+    parser.add_argument(
+        "--arg",
+        action="append",
+        default=[],
+        help="positional scalar for a single-source example",
+    )
+    parser.add_argument(
+        "--answer",
+        action=boundary_delta.Once,
+        help="check this proposed second result with --source",
+    )
     parser.add_argument("--root", required=True, action=boundary_delta.Once)
+    parser.add_argument(
+        "--demonstrate",
+        action=boundary_delta.Once,
+        nargs=0,
+        default=False,
+        help="compile and prove a private second body for an ambiguous --source",
+    )
     parser.add_argument(
         "--max-bytes",
         type=boundary_delta.budget(review.MAX_REPORT),
@@ -337,6 +575,7 @@ def main(argv=None):
         help="emit a bounded brief with complete witnesses",
     )
     for option, help_text in (
+        ("calls", "expand checked acyclic helpers and concrete generic instances"),
         ("equivalent", "also reject gained inputs and removed permissions"),
         ("require-unique", "reject ambiguous candidate results"),
         ("same-return", "reject changed actual returns on shared inputs"),
@@ -360,15 +599,45 @@ def main(argv=None):
         if args.verify is not None:
             require(args.verify.is_absolute(), "absolute receipt path required")
             prior = review.read(args.verify, review.MAX_REPORT)
-        report = generate(
-            args.compiler,
-            args.before,
-            args.after,
-            args.root,
-            equivalent=args.equivalent,
-            same_return=args.same_return,
-            require_unique=args.require_unique,
-        )
+        if args.source is not None:
+            require(
+                not (
+                    args.before
+                    or args.after
+                    or args.calls
+                    or args.equivalent
+                    or args.same_return
+                    or args.require_unique
+                ),
+                "comparison options conflict with --source",
+            )
+            report = audit(
+                args.compiler,
+                args.source,
+                args.root,
+                args.arg,
+                args.answer,
+                args.demonstrate,
+            )
+        else:
+            require(
+                args.before
+                and args.after
+                and not args.arg
+                and args.answer is None
+                and not args.demonstrate,
+                "supply --before and --after, or use --source",
+            )
+            report = generate(
+                args.compiler,
+                args.before,
+                args.after,
+                args.root,
+                equivalent=args.equivalent,
+                same_return=args.same_return,
+                require_unique=args.require_unique,
+                calls=args.calls,
+            )
         wire = render(report, args.max_bytes, prior)
         if args.verify is not None:
             require(

@@ -1,0 +1,22 @@
+{
+  "prompt_sha256": "6b0badb2702f551c26b320c590af4fc396b517e34f5b806c9699fdb53fa0f1de",
+  "rows": [
+    {
+      "answer": "positive(positive(x) - positive(y)) + positive(z)",
+      "input_tokens": 847,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 251,
+      "status": "answered",
+      "transport": "claude-cli"
+    },
+    {
+      "answer": "positive(positive(x) - positive(y)) + positive(z)",
+      "input_tokens": 826,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 23,
+      "status": "answered",
+      "transport": "claude-cli"
+    }
+  ],
+  "schema": "semaprax.spx-bank.v1"
+}

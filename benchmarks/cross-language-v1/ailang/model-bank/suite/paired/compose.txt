@@ -1,0 +1,11 @@
+Complete one AILANG (.ail) validation task. Output the entire file probe.ail as plain source only. No markdown, prose, imports, extra declarations, annotations or comments. Copy this exact prefix, then add one indented expression. End with a newline.
+
+module probe
+
+pure func positive(x: int) -> int = if x > 0 then x else 0
+
+export pure func validate(x: int, y: int, z: int) -> int =
+
+Return the larger of zero and the difference between the positive parts of x and y, then add the positive part of z. Reuse the supplied positive function for the clipping operations. Each input is between -1000000 and 1000000.
+
+Use only the given names, decimal literals, comparisons, lazy || or &&, + - * / %, parentheses and if expressions. An if expression looks like if x < 5 then 9 else 10. Branches may contain another if expression. The final expression has no semicolon. Use no tools or files.

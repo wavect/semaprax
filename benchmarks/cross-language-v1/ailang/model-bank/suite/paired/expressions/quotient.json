@@ -1,0 +1,22 @@
+{
+  "prompt_sha256": "d6383533fce7d8b1ac39cf4aae4e8d3af5ae5bc1c7a0c833c1f702f05c7ba0c1",
+  "rows": [
+    {
+      "answer": "if y == 0 { fallback } else { if x % y != 0 && ((x < 0 && y > 0) || (x > 0 && y < 0)) { x / y - 1 } else { x / y } }",
+      "input_tokens": 835,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 701,
+      "status": "answered",
+      "transport": "claude-cli"
+    },
+    {
+      "answer": "if y == 0 { fallback } else { if x % y != 0 && ((x < 0) != (y < 0)) { x / y - 1 } else { x / y } }\n\nWait, `!=` on booleans may not be supported, so here is the version using only the allowed constructs:\n\nif y == 0 { fallback } else { if x % y != 0 && ((x < 0 && y > 0) || (x > 0 && y < 0)) { x / y - 1 } else { x / y } }",
+      "input_tokens": 814,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 155,
+      "status": "answered",
+      "transport": "claude-cli"
+    }
+  ],
+  "schema": "semaprax.spx-bank.v1"
+}

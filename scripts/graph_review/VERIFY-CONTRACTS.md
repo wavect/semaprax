@@ -63,12 +63,53 @@ again, and requires exact trace agreement (`interpreter_wrapper`). A
 variant return is discarded by a wildcard match after the call completes.
 Any mismatch refuses the report.
 
+## Bounded self-recursion with variant signatures
+
+Run the same commands with [variant-recursion.spx](variant-recursion.spx).
+The `variant_recursion` engine checks `down` independently for `Idle` and
+every admitted `Tick` payload. At seven, the guarded arm takes seven steps
+before the zero case returns. This fits the limit of eight simultaneous
+frames per function, including the first call. The full report records
+this bound in `limits.frames_per_function`.
+
+The checker expands calls in fresh binding environments, including each
+frame's preconditions and postconditions. At the next self-call it still
+checks the arguments, then marks the call unsafe to execute within the
+bound. The placeholder result cannot establish safety even when discarded.
+Guards, match arms and lazy operands preserve their execution conditions.
+Proof requires that no admitted execution reaches this boundary.
+
+Try these edits separately in a private copy.
+
+- Changing `t <= 7` to `t <= 8` or `n - 1` to `n - 0` yields exit 4.
+  Concrete evaluation reaches the limit. The `incomplete` body row records
+  the input and `recursion limit`, without a fault trace. This leaves
+  termination open. Other solver or expansion limits can also stop proof.
+- Changing `n - 1` to `n - 2` yields exit 3. From three, the interpreter
+  reaches one and then minus one, violating the nested precondition. The
+  replay includes every frame and repeated call site. Only a concrete
+  fault before the cutoff with a matching interpreter trace earns a
+  refutation. When a body can fail, the checker tries a second query for
+  an input that avoids expansion cutoffs in the selected branches. For
+  example, if every positive Tick loops but Idle divides by zero, replay
+  exposes the Idle fault. This preference cannot discharge an obligation.
+  An inconclusive search or a cutoff before a later obligation can still
+  leave other failures unexplored.
+
+This profile accepts direct self-calls in bodies. It refuses mutual
+cycles, calls in contracts and self-calls that pass every parameter
+unchanged as its own argument. The latter is a syntactic check. A changed
+argument expression alone gives no evidence of progress. The inventory
+counts call sites toward the 128-obligation limit. Expanded trees are
+limited to 32 simultaneous frames overall and 512 expressions per root.
+
 ## What the proof covers
 
 - Acyclic modules use [bounded direct call expansion](CALL_PROOF.md).
   The checker expands argument evaluation, preconditions, body and
   postconditions. Concrete generic instances use the existing call profile.
-- Recursive modules use [simultaneous induction](INDUCTION.md), including
+- Recursive modules with scalar signatures use
+  [simultaneous induction](INDUCTION.md), including
   checks for strict descent and closure over each recursive group. A
   nondecreasing argument can block this proof without demonstrating
   nontermination. The checker selects its engine from the checked call
@@ -105,8 +146,8 @@ statements, whole case patterns with named scalar bindings, wildcards,
 guards and scalar match results. The signature profile accepts at most four
 parameters with 64 total input slots per function, counting each scalar,
 tag and field separately. It also handles forwarded values, variant-valued
-branches and matches in preconditions and postconditions. Recursive calls
-and generic templates are refused in this profile. Both profiles exclude
+branches and matches in preconditions and postconditions. This profile
+refuses generic templates. Both profiles exclude
 owned payloads, payloads other than `i64` and `bool`, generic or recursive
 variant types, and or-patterns.
 

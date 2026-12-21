@@ -43,6 +43,20 @@ pub struct HostedCommandBudget {
     pub max_events: usize,
 }
 
+/// Check a hosted command and its budget before acquiring stdin. Uses the same
+/// entry, closure, argument and scope checks as execution. The live invocation
+/// must still validate its complete input snapshot and enforce the budget.
+pub fn preview_command_budget(
+    program: &crate::hir::ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    max_steps: usize,
+    budget: &HostedCommandBudget,
+) -> Result<(), Vec<crate::diagnostic::Diagnostic>> {
+    super::prepare_hosted_command(program, entry_id, arguments, &[], max_steps, Some(budget))
+        .map(|_| ())
+}
+
 /// Reuse hosted admission without evaluating a command or accessing its inputs.
 /// Standalone emitters have no redacted event channel.
 pub(crate) fn validate_command_frames(

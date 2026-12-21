@@ -62,6 +62,52 @@ a trusted local toolchain. The limits govern language operations. External
 compilation, the runtime host, physical writes and elapsed time remain
 outside the meter.
 
+### Preview a policy without running the command
+
+Add `--policy-preview` before the argument separator. For example, inspect the
+echo command with its usual grants and the Wasm backend.
+
+```sh
+fixture=tests/fixtures/command-policy
+semaprax run "$fixture/echo.spx" --caps process.stdin.read,process.stdout.write --policy "$fixture/echo.json" --wasm --policy-preview
+```
+
+Preview requires a regular source file and the same explicit `--caps` and
+`--policy` pair as execution. It verifies and resolves the source, checks
+argument grants and bounds, and applies the selected backend's entry and
+scope checks. For native and Wasm it generates the selected representation
+in memory and discards it. It never evaluates the program, reads stdin,
+opens a command provider, writes an artifact, runs a C compiler or starts
+a child process. The ordinary backend option restrictions still apply.
+
+On success the CLI exits 0 and prints one deterministic
+`semaprax.command-policy-preview.v1` JSON object, even without `--json`.
+It leaves out argument values, input contents, paths, transcripts and
+runtime counts. Admission failures use ordinary diagnostics.
+
+- `source_digest` and `policy_digest` are `sha256:` followed by lowercase
+  hexadecimal SHA-256 of the exact source and policy bytes parsed, including
+  whitespace. Changing either file calls for a fresh preview.
+- `entry` names the selected persistent ID. `permits` lists module permits,
+  `declared` lists the entry's declared effects, and `granted` lists the
+  requested grants in the channel order above. The echo example declares
+  stdin and stdout even though its module permits all four channels.
+- `invocation` and each `calls[].limits` show all four effective operation
+  intervals as `min` and `max`. The maximum is zero for omitted grants
+  and null for an unlimited grant. Calls are ordered by `function` ID.
+  `publication` shows `allow_stdout`, `allow_stderr` and the optional
+  `stdout`, `stderr` and `total` byte ceilings. Null means no additional
+  ceiling from the policy.
+- `backend` is `interpreter`, `native` or `wasm`. `interpreter_max_steps`
+  gives the fuel for execution or a compiled run's hosted cross-check.
+  It is null for a compiled run without call scopes.
+
+The report has `authority` equal to `none`. Every live run admits its own
+inputs afresh. A successful preview makes no claim about tool availability,
+the size of unread stdin, actual operation counts or settlement. For example,
+a declared channel can be ungranted when no positive bound requires it.
+Trying to use that channel during execution still fails.
+
 ### Policy file
 
 Supply a regular JSON file up to 65,536 bytes. Only `schema` and `entry`

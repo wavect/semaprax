@@ -123,23 +123,32 @@ pub(super) fn checked(path: &Path) -> Result<semaprax::ast::Program, u8> {
 }
 
 pub(super) fn checked_for_output(path: &Path, json: bool) -> Result<semaprax::ast::Program, u8> {
-    let program = load(path).map_err(|errors| report(&errors, json))?;
+    checked_with_text(path, json).map(|(program, _)| program)
+}
+
+fn checked_with_text(path: &Path, json: bool) -> Result<(semaprax::ast::Program, String), u8> {
+    let (program, text) = load_with_text(path).map_err(|errors| report(&errors, json))?;
     let diagnostics = verify::verify(&program);
     if diagnostics.iter().any(|item| item.severity.is_error()) {
         Err(report(&diagnostics, json))
     } else {
-        Ok(program)
+        Ok((program, text))
     }
 }
 
 pub(super) fn load(path: &Path) -> Result<semaprax::ast::Program, Vec<Diagnostic>> {
+    load_with_text(path).map(|(program, _)| program)
+}
+
+fn load_with_text(path: &Path) -> Result<(semaprax::ast::Program, String), Vec<Diagnostic>> {
     let source = std::fs::read_to_string(path).map_err(|error| {
         vec![Diagnostic::io(
             "SPX-I001",
             format!("cannot read {}: {error}", path.display()),
         )]
     })?;
-    parse(&source, path).map_err(|error| vec![error])
+    let program = parse(&source, path).map_err(|error| vec![error])?;
+    Ok((program, source))
 }
 
 pub(super) fn required_path(args: &[String], index: usize) -> Result<PathBuf, u8> {

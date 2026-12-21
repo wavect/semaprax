@@ -646,7 +646,11 @@ The [graph contract checker](../scripts/graph_review/VERIFY-CONTRACTS.md)
 selects bounded expansion or simultaneous induction over compiler graphs.
 `variant_terms.py` translates local constructors and matches.
 `variant_calls.py` handles monomorphic Copy variant parameters and returns
-on acyclic call graphs and reconstructs witnesses for interpreter replay. Evidence
+on acyclic call graphs and within bounded direct recursion. It reconstructs
+witnesses for interpreter replay. A reachable frame cutoff leaves the proof
+incomplete. [Owned variant verification](../scripts/graph_review/OWNED-VARIANTS.md)
+checks every Boolean tuple at one selected entry using a graph evaluator
+and the internal String interpreter. Copy variant evidence
 depends on the translator and Z3 and cannot change code generation.
 
 [Contract comparison](../scripts/graph_review/CONTRACT_ORDER.md) partitions
@@ -672,6 +676,10 @@ The [SPX validation bank](../benchmarks/cross-language-v1/ailang/model-bank/READ
 separates provider collection from offline scoring. Its scorer runs trusted
 fixtures with the supplied compiler and records raw and formatter-assisted
 outcomes separately. It has no provider credentials or collection step.
+The [paired scorer](../benchmarks/cross-language-v1/ailang/model-bank/suite/paired/README.md)
+also runs restricted AILANG modules with a pinned external executable.
+It accounts for the declaration supplied by the expression route separately
+from whole-file answers.
 
 `benchmarks/cross-language-v1/supported_scope.py` owns the read-only comparison
 support projection. It reuses v3's no-follow source snapshot and fixed correction
@@ -2620,6 +2628,8 @@ bytes. [Hosted budgets](HOSTED-COMMAND-BUDGETS-V1.md) define stop behavior.
 `src/cli_driver/source_execution/command_policy.rs` intersects explicit
 command grants with policy limits and takes one input snapshot. It gates
 transcript release for the interpreter, native executable and Core Wasm.
+Policy preview stops after admission, before reading stdin or opening a
+provider. Its receipt grants no authority.
 The bundled Node host supplies only the command imports. For compiled
 commands with per-call limits, the CLI additionally requires a successful
 metered interpreter run and identical observable results.

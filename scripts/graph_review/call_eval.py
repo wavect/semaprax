@@ -10,9 +10,16 @@ class Fault(Exception):
         self.status, self.failure = status, failure
 
 
+class RecursionLimit(Exception):
+    """Concrete replay reached the end of a bounded expansion."""
+
+
 class Evaluator:
+    max_active = 1
+
     def __init__(self, nodes):
         self.nodes, self.events, self.stack = nodes, [], []
+        self.root_events = []
         self.steps = 0
         self.sites = []
         self.phase, self.index = "body", 0
@@ -21,6 +28,11 @@ class Evaluator:
         self.steps += 1
         if self.steps > 10000:
             raise ValueError("execution limit")
+
+    def record(self, event):
+        self.events.append(event)
+        if len(self.stack) == 1:
+            self.root_events.append(event)
 
     def fault(self, category, code):
         raise Fault(
@@ -42,8 +54,12 @@ class Evaluator:
 
     def call(self, key, args):
         self.tick()
-        if key in self.stack or len(self.stack) >= 80 or key not in self.nodes:
+        if len(self.stack) >= 80 or key not in self.nodes:
             raise ValueError("invalid call graph")
+        if self.stack.count(key) >= self.max_active:
+            if self.max_active == 1:
+                raise ValueError("invalid call graph")
+            raise RecursionLimit()
         node = self.nodes[key]
         if (
             node.get("kind") != "function"
@@ -81,7 +97,7 @@ class Evaluator:
                     try:
                         value = self.expr(clause, env, "bool")
                     except Fault:
-                        self.events.append(
+                        self.record(
                             {
                                 "function": key,
                                 "clause": clause["id"],
@@ -90,7 +106,7 @@ class Evaluator:
                             }
                         )
                         raise
-                    self.events.append(
+                    self.record(
                         {
                             "function": key,
                             "clause": clause["id"],

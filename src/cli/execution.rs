@@ -15,6 +15,7 @@ pub(crate) struct CommandPolicy {
     pub(crate) path: PathBuf,
     pub(crate) caps: String,
     pub(crate) wasm: bool,
+    pub(crate) preview: bool,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -170,6 +171,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut wasm = false;
     let mut caps = None;
     let mut policy = None;
+    let mut preview = false;
     let mut profile = None::<String>;
     let mut managed = None;
     let mut target = None;
@@ -315,6 +317,10 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                 policy = Some(PathBuf::from(option_value(args, index, command, argument)?));
                 index += 2;
             }
+            "--policy-preview" if allow_source && !preview => {
+                preview = true;
+                index += 1;
+            }
             "--wasm" if allow_source && !wasm => {
                 wasm = true;
                 index += 1;
@@ -370,7 +376,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         (Some(_), Some(_)) => unreachable!("ambiguity rejected above"),
     };
     let command_policy = match (policy, caps) {
-        (None, None) if !wasm => None,
+        (None, None) if !wasm && !preview => None,
         (Some(path), Some(caps))
             if matches!(input, ExecutionInput::Source(_))
                 && profile.is_none()
@@ -378,10 +384,15 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                 && max_bytes.is_none()
                 && !(wasm && (native || json || max_steps.is_some())) =>
         {
-            Some(CommandPolicy { path, caps, wasm })
+            Some(CommandPolicy {
+                path,
+                caps,
+                wasm,
+                preview,
+            })
         }
         _ => {
-            eprintln!("policy execution requires run <file> --caps <effects|none> --policy <file> [--native|--wasm|--json [--max-steps N]]");
+            eprintln!("policy execution requires run <file> --caps <effects|none> --policy <file> [--policy-preview] [--native|--wasm|[--json] [--max-steps N]]");
             return Err(2);
         }
     };

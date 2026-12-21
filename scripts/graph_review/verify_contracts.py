@@ -85,8 +85,8 @@ def generate(compiler, source):
         source=review.digest(data),
     )
     limits = dict(timeout_ms=body_proof.TIMEOUT_MS, rlimit=body_proof.RESOURCE_LIMIT)
-    if recursive(nodes):
-        require(profile is None, "recursive variant signatures unsupported")
+    cycles = recursive(nodes)
+    if cycles and profile is None:
         require(
             not templates
             and graph["schema"]
@@ -108,6 +108,10 @@ def generate(compiler, source):
         rows = induction.solve(nodes, replay)
     else:
         engine = "variant_calls" if profile is not None else "calls"
+        if cycles:
+            profile.admit_recursion(nodes)
+            engine = "variant_recursion"
+            limits.update(frames_per_function=profile.max_active)
         rows = prove_calls.solve_calls(
             compiler, data, info, nodes, variants=variants, profile=profile
         )

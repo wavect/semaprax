@@ -25,6 +25,7 @@ class Terms:
     pre: list
     body: tuple
     post: list
+    preferred_body_inputs: object | None = None
 
 
 class Lowerer:

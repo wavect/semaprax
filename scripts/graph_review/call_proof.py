@@ -71,6 +71,18 @@ def prove(nodes, root, *, lower=call_terms.lower):
             value, safe = terms.post[index]
             goal = z3.And(safe, value)
         state, witness = _check(assumptions + [z3.Not(goal)], terms.args)
+        if (
+            phase == "body"
+            and state == "sat"
+            and terms.preferred_body_inputs is not None
+        ):
+            # Only replace an existing witness. Failure to find a preferred
+            # one can never turn an exhausted execution into a proof.
+            alt, candidate = _check(
+                assumptions + [z3.Not(goal), terms.preferred_body_inputs], terms.args
+            )
+            if alt == "sat":
+                witness = candidate
         if state == "unknown":
             row.update(status="incomplete", reason="solver unknown")
             return result

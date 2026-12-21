@@ -1,0 +1,25 @@
+{
+  "cli": "Claude Code 2.1.353",
+  "date": "2026-12-21",
+  "access": "existing subscription",
+  "system_prompt": "Complete the supplied programming task. Return source code only.",
+  "user_prompt": "<task>.txt",
+  "requested_models": [
+    "haiku",
+    "sonnet"
+  ],
+  "max_turns": 1,
+  "tools": [],
+  "input_token_components": [
+    "input",
+    "cache_creation",
+    "cache_read"
+  ],
+  "output_includes_thinking": true,
+  "order": [
+    "residue",
+    "interval",
+    "quotient",
+    "compose"
+  ]
+}

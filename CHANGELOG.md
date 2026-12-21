@@ -1,3 +1,10 @@
+## Inspecting runtime policies and replaying paired answers (2026-12-21)
+
+- Added read-only command policy preview for three backends.
+- Separated match input and result ownership in compiler graphs.
+- Checked bounded recursive Copy variants and exhaustive Boolean inputs to a selected owned String variant function.
+- Recorded [paired results](docs/AILANG-THIRTY-FIFTH-REVIEW.md) with raw files, expression answers, one retry and interpreter checks.
+
 ## Enforcing per-call budgets in emitted artifacts (2026-12-21)
 
 - Added [standalone native and Wasm call frames](docs/HOSTED-COMMAND-BUDGETS-V1.md#compiled-per-call-frames), with separate CLI comparison against the hosted interpreter.

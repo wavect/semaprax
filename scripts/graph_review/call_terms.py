@@ -7,6 +7,8 @@ require = body_terms.require
 
 
 class Lowerer(body_terms.Lowerer):
+    max_active = 1
+
     def argument(self, i, t):
         return z3.BitVec(f"x{i}", 64) if t == "i64" else z3.Bool(f"x{i}")
 
@@ -64,7 +66,7 @@ class Lowerer(body_terms.Lowerer):
         require(
             type(key) is str
             and key in self.nodes
-            and key not in self.stack
+            and self.stack.count(key) < self.max_active
             and len(self.stack) < 32,
             "recursive or excessive call",
         )

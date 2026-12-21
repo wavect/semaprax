@@ -1,0 +1,22 @@
+{
+  "prompt_sha256": "cc63d614d43f9bafe8e10038529b9e2525fb55954ae823f509c027acd6ad8644",
+  "rows": [
+    {
+      "answer": "module probe\n\npure func positive(x: int) -> int = if x > 0 then x else 0\n\nexport pure func validate(x: int, y: int, z: int) -> int =\n    (if positive(x) - positive(y) > 0 then positive(x) - positive(y) else 0) + positive(z)",
+      "input_tokens": 942,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 659,
+      "status": "answered",
+      "transport": "claude-cli"
+    },
+    {
+      "answer": "module probe\n\npure func positive(x: int) -> int = if x > 0 then x else 0\n\nexport pure func validate(x: int, y: int, z: int) -> int =\n  positive(positive(x) - positive(y)) + positive(z)",
+      "input_tokens": 921,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 144,
+      "status": "answered",
+      "transport": "claude-cli"
+    }
+  ],
+  "schema": "semaprax.spx-bank.v1"
+}

@@ -32,15 +32,20 @@ def tool_ids():
     return tools
 
 
-def dependencies(value):
+def call_expressions(value):
     if isinstance(value, dict):
         if value.get("kind") == "call":
-            yield value["callee"]
+            yield value
         for child in value.values():
-            yield from dependencies(child)
+            yield from call_expressions(child)
     elif isinstance(value, list):
         for child in value:
-            yield from dependencies(child)
+            yield from call_expressions(child)
+
+
+def dependencies(value):
+    for call in call_expressions(value):
+        yield call["callee"]
 
 
 def worst(states):
@@ -108,6 +113,7 @@ def generate(compiler, source):
 
 
 def solve_calls(compiler, data, info, nodes, *, variants=False, profile=None):
+    import call_eval
     import call_proof
 
     rows = []
@@ -137,16 +143,22 @@ def solve_calls(compiler, data, info, nodes, *, variants=False, profile=None):
             )
         for item in row["obligations"]:
             if item["status"] == "refuted":
-                item["replay"] = call_replay.replay(
-                    compiler,
-                    data,
-                    info,
-                    nodes,
-                    key,
-                    item,
-                    variants=variants,
-                    profile=profile,
-                )
+                try:
+                    item["replay"] = call_replay.replay(
+                        compiler,
+                        data,
+                        info,
+                        nodes,
+                        key,
+                        item,
+                        variants=variants,
+                        profile=profile,
+                    )
+                except call_eval.RecursionLimit:
+                    # The solver found a reachable expansion boundary. No
+                    # concrete failure was observed before that boundary.
+                    item.update(status="incomplete", reason="recursion limit")
+                    row["status"] = "incomplete"
         remaining -= len(review.encode(row))
         require(remaining >= 0, "report too large")
         rows.append(row)

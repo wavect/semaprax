@@ -1,14 +1,43 @@
 """Checked direct calls over flat nominal Copy variants, with concrete replay."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import z3
 
+import body_terms
 import call_eval
 import call_terms
 import review
 import variant_terms
 from regression import require
+
+MAX_ACTIVE = 8
+
+
+def within_bound(safety, cutoff):
+    """Project just the guarded frame checks for witness selection."""
+    memo = {}
+
+    def visit(term):
+        key = term.get_id()
+        if key in memo:
+            return memo[key]
+        # Safety is a conjunction. Keep branch and short-circuit guards
+        # intact, ignoring checks unrelated to the recursive boundary.
+        if term.eq(cutoff):
+            value = z3.BoolVal(False)
+        elif z3.is_and(term):
+            value = z3.And(*[visit(x) for x in term.children()])
+        elif z3.is_implies(term):
+            value = z3.Implies(term.arg(0), visit(term.arg(1)))
+        elif term.decl().kind() == z3.Z3_OP_ITE and z3.is_bool(term):
+            value = z3.If(term.arg(0), visit(term.arg(1)), visit(term.arg(2)))
+        else:
+            value = z3.BoolVal(True)
+        memo[key] = value
+        return value
+
+    return z3.simplify(visit(safety))
 
 
 def profile(graph):
@@ -30,6 +59,28 @@ def profile(graph):
 class Profile:
     types: dict
     names: dict
+    max_active: int = field(default=1, compare=False)
+
+    def admit_recursion(self, nodes):
+        import induction
+        import prove_calls
+
+        # Reuse the call-free contract, site identity, and component checks.
+        _, components, _ = induction.inventory(nodes)
+        for key, members in components.items():
+            require(len(members) == 1, "mutual variant recursion unsupported")
+            node = nodes[key]
+            for call in prove_calls.call_expressions(node["body"]):
+                if call["callee"] == key:
+                    pairs = zip(call["args"], node["params"], strict=True)
+                    require(
+                        any(
+                            a["kind"] != "place" or a["place"]["root"] != p["id"]
+                            for a, p in pairs
+                        ),
+                        "unchanged self call",
+                    )
+        self.max_active = MAX_ACTIVE
 
     def structured(self, node):
         return node["return_type_id"] in self.types or any(
@@ -53,10 +104,13 @@ class Profile:
 
     def lower(self, nodes, root):
         worker = Lowerer(nodes, self.types)
+        worker.max_active = self.max_active
         terms = worker.function(root)
         # Reuse the scalar solver and domain/core checks. Every assignment
         # denotes a real value, so there is no hidden tag premise to drop.
         terms.args = worker.slots
+        if worker.cutoff is not None:
+            terms.preferred_body_inputs = within_bound(terms.body[1], worker.cutoff)
         return terms
 
     def witness(self, node, slots):
@@ -79,16 +133,18 @@ class Profile:
             selected = ids[tag] if 0 <= tag < len(ids) else ids[-1]
             fields = {}
             for case, layout in cases.items():
-                for field in layout:
+                for field_id in layout:
                     value = slot()
                     if case == selected:
-                        fields[field] = value
+                        fields[field_id] = value
             args.append(dict(variant=owner, case=selected, fields=fields))
         require(next(values, None) is None, "extra witness slots")
         return args
 
     def worker(self, nodes):
-        return Evaluator(nodes, self.types)
+        worker = Evaluator(nodes, self.types)
+        worker.max_active = self.max_active
+        return worker
 
     def caller(self, source, node, args):
         # The scalar CLI cannot take or display this signature. Construct
@@ -146,6 +202,29 @@ class Lowerer(call_terms.Lowerer):
         self.types = types
         self.value_types = (*variant_terms.SCALARS, *types)
         self.slots = []
+        self.cutoff = None
+
+    def default(self, t):
+        if t in self.types:
+            fields = {
+                f: self.default(ty)
+                for fs in self.types[t][1].values()
+                for f, ty in fs.items()
+            }
+            return Value(z3.BitVecVal(0, 64), fields)
+        require(t in variant_terms.SCALARS, "unsupported recursive result")
+        return z3.BoolVal(False) if t == "bool" else z3.BitVecVal(0, 64)
+
+    def function(self, key, values=None):
+        if self.max_active > 1 and self.stack.count(key) >= self.max_active:
+            # Call arguments have already been lowered. A reached cutoff
+            # forces safety false, even if the caller ignores the result.
+            # Concrete replay distinguishes exhaustion from an earlier fault.
+            dummy = self.default(self.nodes[key]["return_type_id"])
+            # A distinct, unconditionally false leaf in the safety tree.
+            self.cutoff = z3.And(False, z3.Bool("variant.frame.available"))
+            return body_terms.Terms([], [], (dummy, self.cutoff), [])
+        return super().function(key, values)
 
     def slot(self, t):
         require(len(self.slots) < 64, "variant parameter limit")
@@ -189,17 +268,13 @@ class Lowerer(call_terms.Lowerer):
             require(expected in self.types, "unexpected constructor")
             layout = self.types[expected]
             cases = layout[1]
-            tag = z3.BitVecVal(list(cases).index(e["case"]), 64)
-            fields = {
-                f: z3.BoolVal(False) if t == "bool" else z3.BitVecVal(0, 64)
-                for fs in cases.values()
-                for f, t in fs.items()
-            }
+            value = self.default(expected)
+            value.tag = z3.BitVecVal(list(cases).index(e["case"]), 64)
             safe = z3.BoolVal(True)
             for f, t, pair in members(e, layout):
-                fields[f], ok = self.expr(pair["value"], env, t, depth + 1)
+                value.fields[f], ok = self.expr(pair["value"], env, t, depth + 1)
                 safe = z3.And(safe, ok)
-            return Value(tag, fields), safe
+            return value, safe
 
         source = e["scrutinee"]
         ty = source["type_id"]

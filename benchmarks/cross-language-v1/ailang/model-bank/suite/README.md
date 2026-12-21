@@ -5,6 +5,9 @@ task. This extension adds four new tasks and eight separate generations.
 Each prompt asked for one final newline. Every answer as returned by the
 CLI ended at the closing brace. We cannot tell where the newline was lost.
 
+The [paired experiment](paired/README.md) reuses these eight answers,
+adds AILANG files and SPX expressions, and charges a retry separately.
+
 | Task and public prompt | Haiku tokens in / out | Sonnet tokens in / out | Raw passes | After one LF | After compiler formatting |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [Nonnegative residue](residue.txt) | 975 / 876 | 954 / 273 | 0/2 | 1/2 | 2/2 |

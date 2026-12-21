@@ -322,3 +322,148 @@ fn command_policy_cli_cross_check_prevents_disagreeing_release() {
         }
     }
 }
+
+fn preview(source: &str, policy: &str, caps: &str, extra: &[&str]) -> Value {
+    let flags = [&["--policy-preview"][..], extra].concat();
+    let out = invoke(source, policy, caps, &flags, SECRET);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(out.stderr.is_empty());
+    assert!(!out.stdout.windows(SECRET.len()).any(|w| w == SECRET));
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["schema"], "semaprax.command-policy-preview.v1");
+    assert_eq!(report["authority"], "none");
+    report
+}
+
+#[test]
+fn command_policy_cli_preview_binds_exact_bytes_and_effective_limits() {
+    use semaprax::audit_capsule::sha256_digest;
+    // Evaluating with one step would exhaust fuel. Admission still succeeds.
+    let flags = &["--max-steps", "1"];
+    let report = preview(ECHO, POLICY, CAPS, flags);
+    assert_eq!(report["source_digest"], sha256_digest(ECHO.as_bytes()));
+    assert_eq!(report["policy_digest"], sha256_digest(POLICY.as_bytes()));
+    assert_eq!(report["backend"], "interpreter");
+    assert_eq!(report["interpreter_max_steps"], 1);
+    assert_eq!(report["entry"], "line.run");
+    assert_eq!(
+        report["permits"],
+        json!([
+            "process.args.read",
+            "process.stderr.write",
+            "process.stdin.read",
+            "process.stdout.write"
+        ])
+    );
+    assert_eq!(
+        report["declared"],
+        json!(["process.stdin.read", "process.stdout.write"])
+    );
+    assert_eq!(report["granted"], report["declared"]);
+    assert_eq!(
+        report["invocation"],
+        json!({
+            "args":{"min":0,"max":0},"stdin":{"min":1,"max":null},
+            "stdout":{"min":2,"max":2},"stderr":{"min":0,"max":0}
+        })
+    );
+    assert_eq!(
+        report["publication"],
+        json!({
+            "allow_stdout":true, "allow_stderr":false, "stdout":64,"stderr":null,"total":64
+        })
+    );
+    assert!(report.get("used").is_none());
+    assert_eq!(report, preview(ECHO, POLICY, CAPS, flags));
+    let source_drift = preview(&format!("{ECHO}\n"), POLICY, CAPS, flags);
+    assert_ne!(source_drift["source_digest"], report["source_digest"]);
+    assert_eq!(source_drift["policy_digest"], report["policy_digest"]);
+    let policy_drift = preview(ECHO, &format!("{POLICY} "), CAPS, flags);
+    assert_ne!(policy_drift["policy_digest"], report["policy_digest"]);
+    assert_eq!(policy_drift["source_digest"], report["source_digest"]);
+
+    let minimal = r#"{"schema":"semaprax.command-policy.v1","entry":"line.run"}"#;
+    let denied = preview(ECHO, minimal, "none", &[]);
+    assert_eq!(denied["granted"], json!([]));
+    assert_eq!(denied["declared"], report["declared"]);
+    assert_eq!(denied["invocation"]["stdin"]["max"], 0);
+    assert_eq!(denied["invocation"]["stdout"]["max"], 0);
+    let caps = "process.args.read";
+    assert_eq!(
+        preview(ECHO, minimal, caps, &["--", "private argument"]),
+        preview(ECHO, minimal, caps, &[])
+    );
+}
+
+#[test]
+fn command_policy_cli_preview_shares_admission_and_refuses_ambiguous_options() {
+    let mut stale = policy();
+    stale["calls"] = json!([{"function":"line.missing","limits":{}}]);
+    for backend in [&[][..], &["--native"], &["--wasm"]] {
+        let flags = [&["--policy-preview"][..], backend].concat();
+        for extra in [backend, &flags] {
+            let out = invoke(ECHO, &stale.to_string(), CAPS, extra, SECRET);
+            assert_eq!(out.status.code(), Some(1), "{out:?}");
+            assert!(out.stdout.is_empty());
+            assert!(String::from_utf8_lossy(&out.stderr).contains("SPX-F101"));
+        }
+    }
+    for (caps, extra) in [
+        ("none", &[][..]),
+        ("network.connect", &[]),
+        (CAPS, &["--policy-preview"]),
+        (CAPS, &["--", "private argument"]),
+    ] {
+        let flags = [&["--policy-preview"][..], extra].concat();
+        let out = invoke(ECHO, POLICY, caps, &flags, SECRET);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert!(out.stdout.is_empty());
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("private argument"));
+    }
+    let out = invoke(ECHO, "{", CAPS, &["--policy-preview"], SECRET);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("invalid policy shape or size"));
+}
+
+#[test]
+fn command_policy_cli_preview_leaves_input_and_providers_untouched() {
+    use std::io::Seek;
+    let dir = TempDir::new("policy-preview");
+    std::fs::write(dir.join("app.spx"), ECHO).unwrap();
+    let mut p = policy();
+    p["calls"] = json!([{"function":"line.run","limits":{"stdout":{"max":1}}}]);
+    std::fs::write(dir.join("policy.json"), p.to_string()).unwrap();
+    std::fs::write(dir.join("input"), SECRET).unwrap();
+    let mut stdin = std::fs::File::open(dir.join("input")).unwrap();
+    for (mode, backend) in [
+        (&[][..], "interpreter"),
+        (&["--native"], "native"),
+        (&["--wasm"], "wasm"),
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .current_dir(&dir)
+            .env("PATH", dir.as_os_str())
+            .stdin(stdin.try_clone().unwrap())
+            .args([
+                "run",
+                "app.spx",
+                "--policy-preview",
+                "--caps",
+                CAPS,
+                "--policy",
+                "policy.json",
+            ])
+            .args(mode)
+            .output()
+            .unwrap();
+        assert_eq!(stdin.stream_position().unwrap(), 0);
+        assert!(out.status.success(), "{out:?}");
+        assert!(out.stderr.is_empty());
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(report["backend"], backend);
+        assert_eq!(report["calls"][0]["function"], "line.run");
+        assert_eq!(report["calls"][0]["limits"]["stdout"]["max"], 1);
+        assert_eq!(report["calls"][0]["limits"]["args"]["max"], 0);
+    }
+}

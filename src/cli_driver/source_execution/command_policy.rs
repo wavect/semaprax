@@ -1,7 +1,8 @@
 //! Explicit grants and bounds for the Language Command I/O entry, independent
 //! of the ambient source-command adapter and of the manifest inventory.
-use super::{checked_for_output, cli, compile_native, report};
+use super::{checked_with_text, cli, compile_native, report};
 use cli::execution::{CommandPolicy, ExecutionInput, ExecutionOptions};
+use semaprax::audit_capsule::sha256_digest;
 use semaprax::hosted_interpreter::{
     self as host, BudgetFailureKind, CommandEffect, CommandEffectLimits, EffectLimit,
     HostedCommandBudget, HostedCommandInput, HostedPolicyCommandResult, HostedPublicationPolicy,
@@ -70,6 +71,8 @@ struct Policy {
 }
 
 struct Plan {
+    policy_bytes: Vec<u8>,
+    granted: [bool; 4],
     entry: String,
     budget: HostedCommandBudget,
     publication: HostedPublicationPolicy,
@@ -179,6 +182,8 @@ fn plan(options: &CommandPolicy) -> Result<Plan, u8> {
         max_total_bytes: policy.publication.total,
     };
     Ok(Plan {
+        policy_bytes: bytes,
+        granted: caps,
         entry: policy.entry,
         budget,
         publication,
@@ -204,7 +209,10 @@ pub(crate) fn run_with_policy(
         return Err(refuse("argument snapshot exceeds profile"));
     }
     let allow_stdin = limits.stdin_read.maximum != Some(0);
-    let source = checked_for_output(path, options.json)?;
+    if policy.preview && !path.is_file() {
+        return Err(refuse("expected a regular source file for preview"));
+    }
+    let (source, text) = checked_with_text(path, options.json)?;
     let program = hir::resolve(&source).map_err(|errors| report(&errors, options.json))?;
     let compiled = if options.native {
         Some(Artifact::Native(
@@ -231,6 +239,34 @@ pub(crate) fn run_with_policy(
         options.max_steps.unwrap_or(defaults.max_steps),
     )
     .map_err(|error| report(&[error], options.json))?;
+    // The emitters above perform target-specific admission entirely in memory.
+    // Stop before input acquisition, frame cross-checks, scratch or tool access.
+    if policy.preview {
+        let backend = match &compiled {
+            Some(Artifact::Native(_)) => "native",
+            Some(Artifact::Wasm(_)) => "wasm",
+            None => {
+                semaprax::interpreter::hosted_budget::preview_command_budget(
+                    &program,
+                    &plan.entry,
+                    &options.arguments,
+                    fuel.max_steps,
+                    &plan.budget,
+                )
+                .map_err(|errors| report(&errors, options.json))?;
+                "interpreter"
+            }
+        };
+        let uses_interpreter = compiled.is_none() || !plan.budget.functions.is_empty();
+        return preview(
+            &plan,
+            &program,
+            &text,
+            backend,
+            uses_interpreter.then_some(fuel.max_steps),
+        );
+    }
+    drop(text);
     let mut input = HostedCommandInput {
         arguments: options.arguments.clone(),
         stdin: Vec::new(),
@@ -303,6 +339,64 @@ pub(crate) fn run_with_policy(
     .map_err(|errors| report(&errors, options.json))?;
     cli::help::mark_program_exit_status();
     publish(output, options.json)
+}
+
+fn preview_limits(limits: &CommandEffectLimits) -> Value {
+    let count = |limit: EffectLimit| json!({"min":limit.minimum,"max":limit.maximum});
+    json!({
+        "args":count(limits.arguments_read),
+        "stdin":count(limits.stdin_read),
+        "stdout":count(limits.stdout_write),
+        "stderr":count(limits.stderr_write)
+    })
+}
+
+fn preview(
+    plan: &Plan,
+    program: &hir::ResolvedProgram,
+    source: &str,
+    backend: &str,
+    interpreter_max_steps: Option<usize>,
+) -> Result<(), u8> {
+    let entry = program
+        .functions
+        .iter()
+        .find(|f| f.id.as_str() == plan.entry)
+        .ok_or_else(|| refuse("missing command entry"))?;
+    let granted: Vec<_> = EFFECTS
+        .into_iter()
+        .zip(plan.granted)
+        .filter_map(|(effect, allowed)| allowed.then_some(effect))
+        .collect();
+    let calls: Vec<_> = plan
+        .budget
+        .functions
+        .iter()
+        .map(|(function, limits)| json!({"function":function,"limits":preview_limits(limits)}))
+        .collect();
+    let publication = plan.publication;
+    let summary = json!({
+        "schema":"semaprax.command-policy-preview.v1",
+        "authority":"none",
+        "source_digest":sha256_digest(source.as_bytes()),
+        "policy_digest":sha256_digest(&plan.policy_bytes),
+        "entry":plan.entry,
+        "backend":backend,
+        "interpreter_max_steps":interpreter_max_steps,
+        "permits":program.permits,
+        "declared":entry.effects,
+        "granted":granted,
+        "invocation":preview_limits(&plan.budget.invocation),
+        "calls":calls,
+        "publication":{
+            "allow_stdout":publication.allow_stdout,
+            "allow_stderr":publication.allow_stderr,
+            "stdout":publication.max_stdout_bytes,
+            "stderr":publication.max_stderr_bytes,
+            "total":publication.max_total_bytes
+        }
+    });
+    writeln!(std::io::stdout().lock(), "{summary}").map_err(|_| 2u8)
 }
 
 fn publish(output: HostedPolicyCommandResult, as_json: bool) -> Result<(), u8> {

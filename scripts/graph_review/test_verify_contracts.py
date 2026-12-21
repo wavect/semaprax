@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 RECURSION = HERE.parents[1] / "benchmarks/cross-language-v1/vera/recursion"
 VARIANT = (HERE / "variant-contract.spx").read_text()
 CALLS = (HERE / "variant-calls.spx").read_text()
+CLOCK = (HERE / "variant-recursion.spx").read_text()
 SIGNED = """module signed;
 
 @id("signed.calc")
@@ -297,6 +298,104 @@ fn main() -> i64
         arms.append(missing)
         arms[0]["pattern"]["fields"][0]["binding"]["type_id"] = "bool"
         check_unsupported()
+
+    def test_recursive_variant_at_bound_and_cutoff(self):
+        report = self.run_check(CLOCK)
+        self.assertEqual(report["engine"], "variant_recursion")
+        self.assertEqual(report["limits"]["frames_per_function"], 8)
+        receipt = self.root / "receipt"
+        receipt.write_bytes(verify.review.encode(report))
+        brief = self.run_check(CLOCK, 0, "--verify", receipt, "--compact")
+        self.assertEqual(brief["engine"], "variant_recursion")
+        for program in (
+            CLOCK.replace("t <= 7", "t <= 8"),
+            CLOCK.replace("n - 1", "n - 0"),
+            CLOCK.replace(
+                "down(Clock::Tick { count: n - 1 })",
+                "{ let ignored = down(Clock::Tick { count: n - 0 }); Clock::Idle {} }",
+            ),
+        ):
+            with self.subTest(program=program):
+                result = self.run_check(program, 4)
+                down = next(r for r in result["functions"] if r["id"] == "clock.down")
+                cutoff = next(o for o in down["obligations"] if o["phase"] == "body")
+                self.assertEqual(cutoff["status"], "incomplete")
+                self.assertEqual(cutoff["reason"], "recursion limit")
+                self.assertNotIn("replay", cutoff)
+                self.assertGreater(int(cutoff["args"][0]["fields"]["clock.count"]), 0)
+        self.run_check(CLOCK.replace("t <= 7", "t <= 8"), 2, "--verify", receipt)
+
+    def test_recursive_variant_prefers_shallow_failure_over_cutoff(self):
+        # Every positive Tick loops. Main uses 3 and cannot expose the
+        # division by zero in the other constructor.
+        source = CLOCK.replace("n - 1", "n - 0").replace(
+            "=> Clock::Idle {},", "=> Clock::Tick { count: 1 / 0 },"
+        )
+        report = self.run_check(source, 3)
+        rows = {r["id"]: r for r in report["functions"]}
+        self.assertEqual(rows["app.main"]["status"], "incomplete")
+        failure = next(
+            o for o in rows["clock.down"]["obligations"] if o["phase"] == "body"
+        )
+        self.assertEqual(failure["status"], "refuted")
+        self.assertEqual(failure["args"][0]["case"], "clock.idle")
+        self.assertEqual(failure["replay"]["status"]["code"], 4)
+        receipt = self.root / "mixed.json"
+        receipt.write_bytes(verify.review.encode(report))
+        self.run_check(source, 3, "--verify", receipt)
+
+    def test_recursive_variant_scalar_result_and_negative_payload(self):
+        source = CALLS.replace("n < 0 => n", "n < 0 => step(Choice::Some { value: 0 })")
+        self.run_check(source.replace("result == v", "result >= 0"))
+        # The nested frame passes the same clause that fails in the root.
+        bad = self.run_check(source, 3)
+        row = next(r for r in bad["functions"] if r["id"] == "choice.step")
+        failure = next(o for o in row["obligations"] if o["status"] == "refuted")
+        self.assertEqual(failure["phase"], "ensures")
+        self.assertLess(int(failure["args"][0]["fields"]["choice.value"]), 0)
+        self.assertEqual(failure["replay"]["failure"]["stack"], ["choice.step"])
+
+    def test_recursive_variant_replays_nested_faults(self):
+        for program, phase, code in (
+            (CLOCK.replace("n - 1", "n - 2"), "requires", 1),
+            (
+                CLOCK.replace(
+                    "count: v } => Clock::Tick { count: v",
+                    "count: v } => Clock::Tick { count: 1",
+                ),
+                "ensures",
+                2,
+            ),
+            (CLOCK.replace("n > 0", "n / n > 0"), "body", 4),
+        ):
+            with self.subTest(phase=phase):
+                report = self.run_check(program, 3)
+                for row in report["functions"]:
+                    ob = next(o for o in row["obligations"] if o["status"] == "refuted")
+                    evidence = ob["replay"]
+                    self.assertEqual(evidence["failure"]["phase"], phase)
+                    self.assertEqual(evidence["status"]["code"], code)
+                    if row["id"] == "clock.down":
+                        self.assertEqual(ob["args"][0]["case"], "clock.tick")
+                        self.assertEqual(evidence["mode"], "interpreter_wrapper")
+                    else:
+                        self.assertEqual(evidence["mode"], "interpreter_trace")
+                        self.assertGreaterEqual(
+                            evidence["failure"]["stack"].count("clock.down"), 2
+                        )
+
+    def test_recursive_variant_guard_and_unsupported_cycle(self):
+        # A skipped guard operand and the Idle arm must never demand a call.
+        self.run_check(CLOCK.replace("n > 0", "n > 0 && n / n > 0"))
+        helper = """
+@id("clock.again")
+fn again(clock: Clock) -> Clock
+    ensures true
+{
+    down(clock)
+}
+"""
+        self.run_check(CLOCK.replace("=> down(", "=> again(") + helper, 2)
 
     def test_same_tag_merge_and_nested_match(self):
         branches = VARIANT.replace(

@@ -42,8 +42,11 @@ against the native depth limit on Darwin arm64.
 
 [Verify a module with Z3](VERIFY-CONTRACTS.md) to select direct expansion
 or induction automatically. This route also checks local Copy variants,
-acyclic calls with Copy variant parameters and results, guarded matches
-and signed division and remainder.
+acyclic calls and bounded self-recursion with Copy variant parameters and
+results, guarded matches and signed division and remainder.
+
+[Check an owned String variant match](OWNED-VARIANTS.md) on every
+Boolean input tuple and replay each result with the internal interpreter.
 
 [Check recursion by induction](INDUCTION.md) for a local scalar module.
 Inspect failing measures separately from replayed program errors.

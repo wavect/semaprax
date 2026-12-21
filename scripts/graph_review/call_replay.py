@@ -48,9 +48,8 @@ def _checked_graph(info, nodes, root, item, variants, profile):
         ),
         "unsupported graph schema",
     )
-    expected = call_eval.evaluate(
-        nodes, root, item["args"], worker=profile.worker(nodes) if profile else None
-    )
+    worker = profile.worker(nodes) if profile else call_eval.Evaluator(nodes)
+    expected = call_eval.evaluate(nodes, root, item["args"], worker=worker)
     failure = expected["failure"]
     require(
         failure is not None and expected["outcome"]["kind"] == "failed",
@@ -62,9 +61,12 @@ def _checked_graph(info, nodes, root, item, variants, profile):
         phase in ("requires", "body", "ensures") and type(index) is int and index >= 0,
         "invalid obligation",
     )
+    # A recursive frame shares the root's function and clause identities.
+    # Only the outermost frame defines the obligation under examination.
+    at_root = len(failure["stack"]) == 1
     require(
         not (
-            failure["function"] == root
+            at_root
             and failure["phase"] == "requires"
             and expected["outcome"]["status"]["domain_id"] == "semaprax.contract.v1"
         ),
@@ -75,12 +77,12 @@ def _checked_graph(info, nodes, root, item, variants, profile):
         require(
             not any(
                 e["function"] == root and e["phase"] == "ensures"
-                for e in expected["events"]
+                for e in worker.root_events
             ),
             "body obligation mismatch",
         )
         require(
-            failure["function"] != root or failure["phase"] == "body",
+            not at_root or failure["phase"] == "body",
             "body failure mismatch",
         )
         require(
@@ -88,7 +90,7 @@ def _checked_graph(info, nodes, root, item, variants, profile):
                 e["function"] == root
                 and e["phase"] == "requires"
                 and e["outcome"] != "passed"
-                for e in expected["events"]
+                for e in worker.root_events
             ),
             "body precondition failed",
         )
@@ -102,7 +104,7 @@ def _checked_graph(info, nodes, root, item, variants, profile):
         clause_id = clauses[index]["id"]
         matching = [
             e
-            for e in expected["events"]
+            for e in worker.root_events
             if e["function"] == root
             and e["phase"] == clause_phase
             and e["clause"] == clause_id
@@ -111,7 +113,7 @@ def _checked_graph(info, nodes, root, item, variants, profile):
             len(matching) == 1 and matching[0]["outcome"] in ("failed", "aborted"),
             "obligation mismatch",
         )
-        if failure["function"] == root:
+        if at_root:
             require(
                 failure["phase"] == clause_phase and failure["index"] == index,
                 "failure mismatch",

@@ -1,0 +1,13 @@
+module kernel;
+
+@id("app.spin")
+fn spin() -> bool
+{
+    spin()
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    if true || spin() { 42 } else { 0 }
+}

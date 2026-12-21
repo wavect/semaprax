@@ -833,6 +833,12 @@ does so independently of termination. `completeProgram` adds a checked
 rank and derives agreement for all sufficiently large execution fuels.
 The numerical checks are sufficient and can conservatively refuse.
 
+[Finite recursive execution](../proofs/kernel-stack/total/Recursive.lean)
+uses a completed source evaluation in place of a rank. The file then
+agrees or reaches the precise depth limit. One completed non-limit run
+in the model rules out the second outcome. This result is independent
+of syntactic cycles and does not guarantee termination for every input.
+
 ## Differential testing: reference interpreter vs. the compiler's interpreter
 
 **What ran.** `src/kernel_zero/differential.rs`'s single test,

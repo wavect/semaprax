@@ -1,0 +1,19 @@
+module kernel;
+
+@id("app.first")
+fn first(n: i64) -> i64
+{
+    if n <= 0 { 2 } else { second(n - 1) + n }
+}
+
+@id("app.second")
+fn second(n: i64) -> i64
+{
+    if n <= 0 { 5 } else { first(n - 1) * n }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    first(3)
+}

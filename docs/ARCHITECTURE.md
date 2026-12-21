@@ -326,11 +326,17 @@ The [scalar file writer](../proofs/kernel-stack/codec/README.md)
 serializes the Lean image and proves that every successful result
 round-trips through the independent reader. The writer and reader
 share the static profile checks. The optional [single-file route](../proofs/kernel-stack/codec/verify.py)
-requires the original replay, a rank certificate and equality between
+requires the original replay, execution evidence and equality between
 the constructed bytes and the fresh compiler output before returning
 the file or a receipt. It runs the existing Node comparison on the
 private build. It never gives evidence or user-supplied bytes execution
 authority.
+
+By default the execution evidence includes a checked call rank. The
+explicit `--finite` mode instead checks a completed source derivation,
+writer capacity, and an independent file observation below the depth
+limit. Its separate receipt retains the ordinary source and runtime
+checks and binds the full [recursive proof](../proofs/kernel-stack/total/Recursive.lean).
 
 The [resource proof](../proofs/kernel-stack/total/README.md) derives
 static acceptance and writer success for admitted scalar images under

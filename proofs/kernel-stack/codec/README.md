@@ -52,10 +52,29 @@ fresh destination and check the exit code before publishing anything.
 The Wasm file requires the declared SEMAPRAX host imports.
 
 The existing [admission bounds](../README.md#admission-and-evidence)
-apply. This command additionally requires a checked decreasing rank
-on all syntactic calls and an entry rank below 256. Use the existing
-[scalar replay](../README.md#run-one-check-at-a-time) for the concrete
-observation of a recursive program.
+apply. The default requires a checked decreasing rank on all syntactic
+calls and an entry rank below 256.
+
+## Finite recursive executions
+
+Use `--finite` for cyclic tables. It requires a completed Lean source
+derivation, numeric writer bounds and a completed file run that did
+not hit the depth limit. The [recursive theorem](../total/Recursive.lean)
+then identifies the observation for all sufficiently large fuels and
+incoming depths. Every existing source, file, graph and runtime check
+still runs. This mode produces a separate
+`semaprax.kernel-stack.finite-file.v1` receipt. Receipts cannot be
+exchanged between modes, even for an acyclic program.
+
+```sh
+python3 -I -B verify.py --compiler "$SPX" --lean "$LEAN" --node "$NODE" \
+  --scratch "$SCRATCH" --source recursive/mutual.spx --finite \
+  --verify recursive/mutual.json
+```
+
+Omit `--verify` to produce fresh evidence with different tools.
+The [recursive comparison](../../../docs/COMPARISON-TWENTY-THIRD-FOLLOW-UP.md)
+records the positive cases, refusal and proof boundaries.
 
 ## How the proof reaches bytes
 

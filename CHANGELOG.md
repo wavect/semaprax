@@ -1,3 +1,9 @@
+## Recursive file verification (2026-12-21)
+
+- Added [finite recursive execution proofs](proofs/kernel-stack/total/Recursive.lean)
+  and opt-in `--finite` file verification. Covered mutual recursion, lazy
+  skipping, first failure and depth refusal (#2847–#2849).
+
 ## Scalar Wasm resource bounds (2026-12-21)
 
 - Proved that [source admission and numeric bounds](proofs/kernel-stack/total/README.md)

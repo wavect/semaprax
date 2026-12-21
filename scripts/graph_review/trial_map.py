@@ -19,21 +19,22 @@ TYPES = {"bool": "b", "i64": "i"}
 SCHEMA = "semaprax.trial-map.v1"
 
 
-def inventory(signature):
+def inventory(signature, strength=2):
     require(
         type(signature) is str
         and len(signature) <= 4
         and all(k in VALUES for k in signature),
         "invalid signature",
     )
+    require(type(strength) is int and strength in (2, 3, 4), "invalid strength")
     yield []
-    for size in (1, 2):
+    for size in range(1, strength + 1):
         for indices in combinations(range(len(signature)), size):
             for values in product(*(VALUES[signature[i]] for i in indices)):
                 yield [[i, v] for i, v in zip(indices, values, strict=True)]
 
 
-def unpack(signature, digits):
+def unpack(signature, digits, strength=2):
     """Return each assignment, recorded solver state and observed-hit bit."""
     require(
         type(digits) is str and all(d in "1234567" for d in digits),
@@ -41,7 +42,7 @@ def unpack(signature, digits):
     )
     return [
         (target, STATES[0 if digit == "5" else int(digit) & 3], bool(int(digit) & 4))
-        for target, digit in zip(inventory(signature), digits, strict=True)
+        for target, digit in zip(inventory(signature, strength), digits, strict=True)
     ]
 
 
@@ -58,7 +59,7 @@ def signature_of(row):
     return "".join(singles.values())
 
 
-def project(row):
+def project(row, strength=2):
     count = len(row["trials"])
     prefix = [row["id"], row["status"], count]
     if row["status"] == "unsupported":
@@ -68,7 +69,9 @@ def project(row):
     samples = [r["arguments"] for r in row["trials"]]
     require(all(len(s) == len(signature) for s in samples), "arity drift")
     digits = []
-    for target, entry in zip(inventory(signature), row["targets"], strict=True):
+    for target, entry in zip(
+        inventory(signature, strength), row["targets"], strict=True
+    ):
         require(review.encode(target) == review.encode(entry["target"]), "target drift")
         hits = [
             idx
@@ -103,7 +106,16 @@ def render(doc, budget=review.MAX_REPORT):
     schemas = {
         "semaprax.pair-trials.v1": "ordinary",
         "semaprax.packed-pair-trials.v1": "packed",
+        "semaprax.packed-interaction-trials.v1": "packed",
     }
+    interaction = doc.get("schema") == "semaprax.packed-interaction-trials.v1"
+    strength = doc.get("strength") if interaction else 2
+    require(
+        (type(strength) is int and strength in (3, 4))
+        if interaction
+        else "strength" not in doc,
+        "invalid receipt strength",
+    )
     require(
         doc["authority"] == "none"
         and doc["schema"] in schemas
@@ -112,12 +124,13 @@ def render(doc, budget=review.MAX_REPORT):
     )
     out = review.encode(
         dict(
-            schema=SCHEMA,
+            schema="semaprax.interaction-trial-map.v1" if interaction else SCHEMA,
             authority="none",
             receipt=review.digest(raw),
             strategy=schemas[doc["schema"]],
             status=doc["status"],
-            rows=[project(row) for row in doc["rows"]],
+            rows=[project(row, strength) for row in doc["rows"]],
+            **({"strength": strength} if interaction else {}),
         )
     )
     require(
@@ -127,16 +140,37 @@ def render(doc, budget=review.MAX_REPORT):
     return out
 
 
-def run(compiler, source, scratch, packed, verify, budget):
+def run(compiler, source, scratch, packed, verify, budget, strength=2):
     require(
-        0 < budget <= review.MAX_REPORT
+        type(strength) is int
+        and strength in (2, 3, 4)
+        and (packed or strength == 2)
+        and 0 < budget <= review.MAX_REPORT
         and all(p.is_absolute() for p in (compiler, source, scratch))
         and scratch.is_dir(),
         "invalid paths or budget",
     )
     prior = review.read(verify, review.MAX_REPORT) if verify is not None else None
     own = regression.file_digest(Path(__file__).resolve())
-    doc = pair.generate(compiler, source, scratch, packed=packed)
+    doc = pair.generate(compiler, source, scratch, packed=packed, strength=strength)
+    require(
+        (
+            doc.get("strength") == strength
+            and type(doc.get("strength")) is int
+            and doc.get("schema") == "semaprax.packed-interaction-trials.v1"
+        )
+        if strength > 2
+        else (
+            "strength" not in doc
+            and doc.get("schema")
+            == (
+                "semaprax.packed-pair-trials.v1"
+                if packed
+                else "semaprax.pair-trials.v1"
+            )
+        ),
+        "generated strategy drift",
+    )
     wire = render(doc, budget)
     require(
         own == regression.file_digest(Path(__file__).resolve())
@@ -157,6 +191,7 @@ def main():
     for name in ("compiler", "source", "scratch", "verify"):
         parser.add_argument("--" + name, type=Path, required=name != "verify")
     parser.add_argument("--packed", action="store_true")
+    parser.add_argument("--strength", type=int, choices=(2, 3, 4), default=2)
     parser.add_argument("--max-bytes", type=int, default=review.MAX_REPORT)
     args = parser.parse_args()
     saved = tempfile.tempdir
@@ -169,6 +204,7 @@ def main():
             args.packed,
             args.verify,
             args.max_bytes,
+            args.strength,
         )
         sys.stdout.buffer.write(raw)
         return code

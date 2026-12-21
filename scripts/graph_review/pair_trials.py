@@ -25,12 +25,17 @@ MAX_SAMPLES = 16
 BOUNDARIES = (body_terms.LO, -1, 0, 1, body_terms.HI)
 
 
-def targets(args):
+def targets(args, strength=2):
+    require(
+        type(strength) is int and 2 <= strength <= MAX_PARAMS,
+        "invalid interaction strength",
+    )
     values = [[False, True] if z3.is_bool(arg) else list(BOUNDARIES) for arg in args]
     result = [[]]  # domain witness, including zero-argument functions
-    result.extend([[[i, v]] for i, vs in enumerate(values) for v in vs])
-    for i, j in combinations(range(len(args)), 2):
-        result.extend([[[i, a], [j, b]] for a, b in product(values[i], values[j])])
+    for size in range(1, strength + 1):
+        for indices in combinations(range(len(args)), size):
+            for vector in product(*(values[i] for i in indices)):
+                result.append([[i, v] for i, v in zip(indices, vector, strict=True)])
     return result
 
 
@@ -73,19 +78,19 @@ def _preferred(args, valid):
             yield tuple(BOUNDARIES[indices[column] % 5] for column in order)
 
 
-def _pack(terms, inventory, limit):
+def _pack(terms, inventory, limit, strength=2):
     domains = [(False, True) if z3.is_bool(a) else BOUNDARIES for a in terms.args]
     candidates = list(product(*domains))
     valid = {v: None for v in candidates if _allowed(terms, v)}
     # dict order breaks ties deterministically. Each vector reaches the domain,
-    # one value per column and one assignment per column pair.
+    # and one assignment for each admitted subset of columns.
     ordered = dict.fromkeys(v for v in _preferred(terms.args, valid) if v in valid)
     ordered.update(valid)
     positions = {tuple(map(tuple, t)): n for n, t in enumerate(inventory)}
     gains = {
         v: {
             positions[key]
-            for size in range(3)
+            for size in range(strength + 1)
             for key in combinations(enumerate(v), size)
         }
         for v in ordered
@@ -106,7 +111,19 @@ def _pack(terms, inventory, limit):
     )
 
 
-def plan(node, query_limit=MAX_QUERIES, sample_limit=MAX_SAMPLES, *, packed=False):
+def check_strategy(packed, strength):
+    require(
+        type(packed) is bool
+        and type(strength) is int
+        and (strength == 2 or (packed and strength in (3, 4))),
+        "higher interaction strengths require packing",
+    )
+
+
+def plan(
+    node, query_limit=MAX_QUERIES, sample_limit=MAX_SAMPLES, *, packed=False, strength=2
+):
+    check_strategy(packed, strength)
     require(
         type(packed) is bool
         and type(query_limit) is int
@@ -128,9 +145,9 @@ def plan(node, query_limit=MAX_QUERIES, sample_limit=MAX_SAMPLES, *, packed=Fals
         return row
     assumptions = [part for value, safe in terms.pre for part in (safe, value)]
     samples, results, queries = [], [], 0
-    inventory = targets(terms.args)
+    inventory = targets(terms.args, strength)
     if packed:
-        samples, work = _pack(terms, inventory, sample_limit)
+        samples, work = _pack(terms, inventory, sample_limit, strength)
     for target in inventory:
         if packed:
             match = next(
@@ -208,7 +225,8 @@ def tool_ids():
     return ids
 
 
-def generate(compiler, source, scratch, *, packed=False):
+def generate(compiler, source, scratch, *, packed=False, strength=2):
+    check_strategy(packed, strength)
     tools = tool_ids()
     data = review.read(source, review.MAX_SOURCE)
     info, nodes = prove_body.snapshot(compiler, data)
@@ -219,7 +237,7 @@ def generate(compiler, source, scratch, *, packed=False):
         work = Path(root)
         (work / "probe.spx").write_bytes(data)
         for identity, node in sorted(nodes.items()):
-            p = plan(node, packed=packed)
+            p = plan(node, packed=packed, strength=strength)
             trials = []
             samples = p.pop("samples")
             total_samples += len(samples)
@@ -250,10 +268,10 @@ def generate(compiler, source, scratch, *, packed=False):
         if statuses == {"sampled"}
         else "incomplete"
     )
+    schema = "semaprax.packed-pair-trials.v1" if packed else "semaprax.pair-trials.v1"
     return {
-        "schema": "semaprax.packed-pair-trials.v1"
-        if packed
-        else "semaprax.pair-trials.v1",
+        "schema": "semaprax.packed-interaction-trials.v1" if strength > 2 else schema,
+        **({"strength": strength} if strength > 2 else {}),
         "authority": "none",
         "status": status,
         "source": info["source"],
@@ -272,7 +290,13 @@ def render(result, compact, budget, prior):
         "report too large or stale",
     )
     if compact:
-        packed = result.get("schema") == "semaprax.packed-pair-trials.v1"
+        interaction = result.get("schema") == "semaprax.packed-interaction-trials.v1"
+        packed = interaction or result.get("schema") == "semaprax.packed-pair-trials.v1"
+        schema = (
+            "semaprax.compact-packed-pair-trials.v1"
+            if packed
+            else "semaprax.compact-pair-trials.v1"
+        )
         rows = []
         for r in result["rows"]:
             counts = {
@@ -300,9 +324,10 @@ def render(result, compact, budget, prior):
             )
         wire = review.encode(
             {
-                "schema": "semaprax.compact-packed-pair-trials.v1"
-                if packed
-                else "semaprax.compact-pair-trials.v1",
+                "schema": "semaprax.compact-packed-interaction-trials.v1"
+                if interaction
+                else schema,
+                **({"strength": result["strength"]} if interaction else {}),
                 "receipt": review.digest(raw),
                 "status": result["status"],
                 "rows": rows,
@@ -324,6 +349,13 @@ def main():
         action="store_true",
         help="pack safe boundary tuples before solving remaining targets",
     )
+    p.add_argument(
+        "--strength",
+        type=int,
+        choices=(2, 3, 4),
+        default=2,
+        help="maximum number of simultaneous boundary assignments (3 or 4 requires --packed)",
+    )
     p.add_argument("--max-bytes", type=int, default=review.MAX_REPORT)
     args = p.parse_args()
     saved = tempfile.tempdir
@@ -335,7 +367,13 @@ def main():
         require(0 < args.max_bytes <= review.MAX_REPORT, "invalid byte budget")
         tempfile.tempdir = str(args.scratch)
         prior = review.read(args.verify, review.MAX_REPORT) if args.verify else None
-        result = generate(args.compiler, args.source, args.scratch, packed=args.packed)
+        result = generate(
+            args.compiler,
+            args.source,
+            args.scratch,
+            packed=args.packed,
+            strength=args.strength,
+        )
         wire = render(result, args.compact, args.max_bytes, prior)
         require(
             prior is None or review.read(args.verify, review.MAX_REPORT) == prior,

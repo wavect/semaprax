@@ -67,7 +67,12 @@ The following changes apply in v2.
   all successful branches. A failed branch contributes nothing. This also
   works inside `not`, whose inner annotations stay local. The generator
   refuses deeper same-instance combinations, conditionals, dependencies
-  via `dependentSchemas` and references at either coverage level.
+  via `dependentSchemas`. A local `$ref` on the closed schema or a flat
+  branch contributes properties, patterns and explicit additional-property
+  coverage from each schema in its acyclic reference chain. A branch
+  contributes only when it succeeds. Referenced schemas may have `$ref`
+  siblings, but combinations, conditionals, dependencies and nested coverage
+  at a referenced schema are refused.
 - The generator permits 65,536 schema bytes, 384 schema nodes, 24 levels
   of schema depth, 1,024 expanded visits, 32 distinct patterns and 512 KiB
   of generated source. Large inputs can still hit compiler resource limits.
@@ -92,7 +97,7 @@ D=scripts/json_schema
 "$PYTHON" -B -I "$D/verify_extended.py" --verify "$D/local-extended.json"
 ```
 
-Use `--group scale`, `members`, `coverage`, `regex` or `letters` for
+Use `--group scale`, `members`, `coverage`, `coverage-reference`, `coverage-chain`, `regex` or `letters` for
 a smaller replay. The [driver](verify_extended.py) uses the
 [authored inputs and expected paths](extended_cases.py), canonical
 format checks, project queries, a metered interpreter, generated C11 and

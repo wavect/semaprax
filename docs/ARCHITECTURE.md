@@ -80,6 +80,10 @@ Its separate interpreter runner requires full live replay and a checked
 scalar postcondition on each executed root. [Regression replay](../scripts/graph_review/REGRESSION.md)
 uses private temporary snapshots and caller-selected witness and interpreter
 executables. A proposed repair is a second input with no write authority.
+[Mutation attribution](../scripts/graph_review/MUTATION.md) reuses the
+contract trace validator in `scripts/verification_audit/audit_coverage.py`
+against the reachable candidate graph. The original observation determines
+the verdict. Only complete matched traces can attach a failing clause.
 
 [Local review coordination](../scripts/graph_review/COORDINATE.md) schedules
 two snapshots and their interface and impact comparisons. Receipts carry
@@ -116,8 +120,9 @@ and binds the policy and evidence to the two snapshots.
 [Single-source result audits](../scripts/graph_review/REFINEMENT.md#find-two-answers-in-one-source)
 and paired comparisons with `--calls` share the call verification inventory
 and expansion bounds. `refinement_calls.py` records reachable paths and
-cycles. For an optional executable witness it proposes source insertions
-and checks the resulting callable inventory. `refinement.py` requires
+cycles. For an optional executable witness it proposes source insertions,
+using the compiler's digest-bound outline for compact headers, and checks
+the resulting callable inventory. `refinement.py` requires
 fresh compilation, a second body proof, unchanged returns elsewhere and
 an interpreter observation. The private candidate never edits user files.
 

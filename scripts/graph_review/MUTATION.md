@@ -45,9 +45,19 @@ impact selection. The complete matrix distinguishes `detected_contract_failure`
 (a root execution observed the compiler's postcondition failure status),
 `runtime_failure`, `survived` (all supplied roots returned), and `inconclusive`
 (capacity, unsupported profile or no complete observation). A postcondition
-failure may originate in a callee: the current interpreter status does not
-identify the failing frame. It is not necessarily a failure of the root's own
-clause. A survivor may be equivalent or unreachable under the selected inputs;
+failure may originate in a callee, so it is not necessarily a failure of the
+root's own clause. With `--trace-failures`, each observed postcondition
+failure for an eligible zero-argument `i64` root is independently re-executed
+with the compiler's contract trace. The v2 receipt records an attribution only
+when the trace is complete and contains exactly one failed ensures clause;
+its function and clause identities are checked against the candidate graph,
+and its source, revision, root and outcome must match the ordinary execution.
+Other scalar root types are marked unsupported. Truncated traces and complete
+traces without a unique failed ensures are explicitly unattributed. Malformed,
+stale or inconsistent traces refuse the entire report. A trace is a finite
+observation, not proof of cause or test adequacy. This option does not change
+mutation classifications or exit policy. Repeat `--trace-failures` when
+replaying a v2 receipt; replay re-executes the traces. A survivor may be equivalent or unreachable under the selected inputs;
 it does not prove a defect or that the tests are adequate. A mutation that
 cannot be compiled or checked is never counted as detected.
 

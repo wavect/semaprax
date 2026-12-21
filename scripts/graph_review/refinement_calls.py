@@ -2,6 +2,8 @@
 
 from collections import deque
 import re
+import subprocess
+import tempfile
 
 import call_inventory
 import prove_body
@@ -10,7 +12,101 @@ import review
 from regression import require
 
 
-def variant(raw, node, arguments, value):
+def outline_span(compiler, raw, expected, root, name):
+    """Obtain a digest-bound top-level function span from the trusted compiler."""
+    require(review._file_digest(compiler) == expected, "compiler drift")
+
+    def identity():
+        # Executing or hashing the compiler can legitimately update atime.
+        info = compiler.stat()
+        return (
+            info.st_dev,
+            info.st_ino,
+            info.st_size,
+            info.st_mtime_ns,
+            info.st_ctime_ns,
+        )
+
+    before = identity()
+    with (
+        tempfile.TemporaryDirectory(prefix="spx-outline-") as work,
+        tempfile.TemporaryFile() as output,
+    ):
+        result = subprocess.run(
+            [compiler, "editor-buffer", "outline"],
+            input=raw,
+            stdout=output,
+            stderr=subprocess.DEVNULL,
+            cwd=work,
+            env={"LC_ALL": "C"},
+            timeout=60,
+        )
+        output.seek(0)
+        data = output.read(review.MAX_REPORT + 1)
+    require(
+        result.returncode == 0 and len(data) <= review.MAX_REPORT, "outline refused"
+    )
+    require(
+        identity() == before and review._file_digest(compiler) == expected,
+        "compiler drift",
+    )
+    return outline_selection(raw, review.decode(data), root, name)
+
+
+def outline_selection(raw, doc, root, name):
+    require(
+        type(doc) is dict
+        and set(doc) == {"schema", "operation", "source_sha256", "projection"}
+        and doc["schema"] == "semaprax.editor-buffer.v1"
+        and doc["operation"] == "outline"
+        and doc["source_sha256"] == review.digest(raw),
+        "invalid outline envelope",
+    )
+    projection = doc["projection"]
+    require(
+        type(projection) is dict
+        and set(projection) == {"schema", "declarations"}
+        and projection["schema"] == "semaprax.outline.v1"
+        and type(projection["declarations"]) is list,
+        "invalid outline projection",
+    )
+    require(
+        all(
+            type(row) is dict and type(row.get("id")) is str
+            for row in projection["declarations"]
+        ),
+        "invalid outline entry",
+    )
+    matches = [r for r in projection["declarations"] if r["id"] == root]
+    require(len(matches) == 1, "invalid outline identity")
+    row = matches[0]
+    require(
+        set(row)
+        == {"id", "kind", "name", "start", "end", "name_start", "name_end", "children"}
+        and row["kind"] == "function"
+        and row["name"] == name
+        and row["children"] == [],
+        "invalid outline function",
+    )
+    a, b, na, nb = (row[k] for k in ("start", "end", "name_start", "name_end"))
+    require(
+        all(type(x) is int for x in (a, b, na, nb))
+        and 0 <= a <= na < nb < b <= len(raw)
+        and raw[na:nb] == name.encode()
+        and raw[b - 1 : b] == b"}",
+        "invalid outline span",
+    )
+    header = raw[a:na]
+    require(
+        re.fullmatch(rb"fn[ \t]+", header) is not None, "unsupported compact header"
+    )
+    tail = raw[nb : b - 1]
+    match = re.match(rb"[ \t]*\([^(){}\"'/\r\n]*\)[^{}\"'/]*\{", tail)
+    require(match is not None, "unsupported compact header")
+    return nb + match.end(), b - 1
+
+
+def variant(raw, node, arguments, value, span=None):
     """Insert a private conditional around the original block, in byte order."""
     name = node["name"]
     names = [p["name"] for p in node["params"]]
@@ -25,27 +121,51 @@ def variant(raw, node, arguments, value):
         ),
         "invalid example literal",
     )
+    require(
+        b"\r" not in raw.replace(b"\r\n", b"")
+        and not (b"\r\n" in raw and b"\n" in raw.replace(b"\r\n", b"")),
+        "mixed line endings",
+    )
+    newline = "\r\n" if b"\r\n" in raw else "\n"
     pattern = (
         rb"(?m)^fn[ \t]+"
         + re.escape(name.encode())
         + rb"[ \t]*\([^{}\n]*\)[^{}\n]*\n(?:[ \t]+(?:requires|ensures) [^{}\n]*\n)*\{\n"
     )
-    matches = list(re.finditer(pattern, raw))
-    require(len(matches) == 1, "expected one multiline witness function")
-    start = matches[0].end()
-    end = re.compile(rb"(?m)^\}[ \t]*$").search(raw, start)
-    require(end is not None, "missing witness function closing brace")
+    if span is None:
+        normalized = raw.replace(b"\r\n", b"\n")
+        matches = list(re.finditer(pattern, normalized))
+        require(len(matches) == 1, "expected one multiline witness function")
+        end = re.compile(rb"(?m)^\}[ \t]*$").search(normalized, matches[0].end())
+        require(end is not None, "missing witness function closing brace")
+
+        def offset(i):
+            return i + (normalized[:i].count(b"\n") if newline == "\r\n" else 0)
+
+        start, finish = offset(matches[0].end()), offset(end.start())
+    else:
+        start, finish = span
+        require(
+            0 < start <= finish < len(raw)
+            and raw[start - 1 : start] == b"{"
+            and raw[finish : finish + 1] == b"}",
+            "invalid witness span",
+        )
     tests = [f"{param} == {arg}" for param, arg in zip(names, arguments, strict=True)]
     when = " && ".join(tests) or "true"
-    prefix = f"    if {when} {{ {value} }} else {{\n"
-    suffix = "    }\n"
-    edits = [dict(offset=start, insert=prefix), dict(offset=end.start(), insert=suffix)]
+    prefix = (
+        f"    if {when} {{ {value} }} else {{{newline}"
+        if span is None
+        else f"if {when} {{ {value} }} else {{"
+    )
+    suffix = f"    }}{newline}" if span is None else "}"
+    edits = [dict(offset=start, insert=prefix), dict(offset=finish, insert=suffix)]
     data = (
         raw[:start]
         + prefix.encode()
-        + raw[start : end.start()]
+        + raw[start:finish]
         + suffix.encode()
-        + raw[end.start() :]
+        + raw[finish:]
     )
     return data, edits
 

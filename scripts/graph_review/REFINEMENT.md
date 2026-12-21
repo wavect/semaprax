@@ -101,10 +101,11 @@ digest and any second source digest. It refuses to truncate an example.
 
 `--demonstrate` works with automatic search or a specified answer. On
 ambiguity, the tool wraps the original body in a conditional in a private
-copy. The supported layout uses ASCII function and parameter names, a
-one-line `fn` header, one indented clause per line without braces, LF
-line endings and outer braces on their own unindented lines. Unsupported
-layouts fail closed. Omit the option for graph-only substitution with
+copy. The supported layout uses ASCII function and parameter names and a scalar
+function header without quoted strings, slash characters or braces. The trusted
+compiler outline binds the selected function span to the source digest, so
+compact formatting and consistently LF or CRLF source are supported. Mixed
+line endings and unsupported headers fail closed. Omit the option for graph-only substitution with
 ordinary interpreter replay of the original implementation.
 
 The compiler checks the private module. The checker compares all normalized

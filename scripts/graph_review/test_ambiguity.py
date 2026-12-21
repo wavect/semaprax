@@ -159,6 +159,30 @@ class Installed(unittest.TestCase):
             weak, 2, "--arg", "5", "--answer", "9", "--demonstrate", "--verify", receipt
         )
 
+    def test_compact_and_crlf_demonstrations(self):
+        original = source(("x >= 0",), ("result >= x",), "x")
+        self.file.write_bytes(original.encode())
+        subprocess.run([SPX, "fmt", "--compact", self.file], check=True, timeout=60)
+        compact = self.file.read_bytes().decode()
+        self.assertNotEqual(original, compact)
+        crlf = original.replace("\n", "\r\n")
+        for text in (compact, crlf):
+            with self.subTest(compact=text == compact):
+                flags = ("--arg", "4", "--answer", "9", "--demonstrate")
+                report = self.run_audit(text, 3, *flags)
+                self.assertEqual(report["second"]["proof"]["status"], "proved")
+                data = text.encode()
+                for edit in reversed(report["second"]["edits"]):
+                    offset = edit["offset"]
+                    data = data[:offset] + edit["insert"].encode() + data[offset:]
+                self.assertEqual(
+                    refinement.review.digest(data),
+                    report["second"]["snapshot"]["source"],
+                )
+                receipt = self.work / "format-receipt.json"
+                receipt.write_bytes(refinement.review.encode(report))
+                self.run_audit(text, 3, *flags, "--verify", receipt)
+
     def test_nested_hypothetical_arithmetic_fault(self):
         text = source((), ("result == 1 || inverse(result) == 0",), "1")
         text += '\n@id("rates.inverse")\nfn inverse(v: i64) -> i64 { 1 / v }\n'

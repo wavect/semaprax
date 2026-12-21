@@ -12,6 +12,8 @@ map_trials() {
 }
 map_trials > "$SCRATCH/map.json"
 map_trials --verify "$SCRATCH/map.json" --max-bytes 512
+map_trials --strength 3 > "$SCRATCH/map-three.json"
+map_trials --strength 3 --verify "$SCRATCH/map-three.json"
 ```
 
 An incomplete trial exits 4 and still produces a map. All sampled exits 0,
@@ -24,10 +26,16 @@ the digest. A budget shortfall refuses the entire response.
 of the full LF-terminated receipt, `authority` set to `none` and rows of
 `[stable_id,status,execution_count,signature,digits]`. Unsupported rows
 have a null signature and no digits. An empty string signature instead
-means zero parameters and one domain target.
+means zero parameters and one domain target. Packed `--strength 3` and
+`--strength 4` produce `semaprax.interaction-trial-map.v1` with an explicit
+integer `strength` and a digest of the complete corresponding interaction
+receipt. The default strength is 2 and retains the original map schema and
+bytes. Strengths 3 and 4 require `--packed`. Verification must use the same
+strength and regenerates the entire full receipt before comparing map bytes.
 
 Each `i` denotes an i64 parameter and each `b` a Boolean. Enumerate the domain,
-singles by argument index, then pairs in lexicographic argument-index order.
+singletons and combinations of each successive size through the selected
+strength, ordered lexicographically by argument indices within each size.
 Within a target use the Cartesian product of the boundary lists, with the
 last index varying fastest. Boolean values are false then true. Integers
 are the signed minimum, −1, 0, 1 and signed maximum. Each decimal digit
@@ -43,7 +51,8 @@ encodes one target. Bit 2 marks an actual hit.
 | 6 | Unknown | yes | yes |
 | 7 | Unattempted | no | yes |
 
-`unpack(signature, digits)` returns the assignments, states and hit flags.
+`unpack(signature, digits, strength=2)` returns the assignments, states and hit flags;
+pass the map's explicit strength for interaction maps.
 Digits 2 and 3 are the open gaps. Digits 6 and 7 describe incidental
 coverage by other inputs. Unsupported digits or mismatched lengths fail.
 Retain the full trial for exact input values, interpreting failures and

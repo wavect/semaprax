@@ -1,4 +1,4 @@
-"""Independent execution accounting for the four-i64 pair comparison."""
+"""Independent execution accounting for four-i64 boundary comparisons."""
 
 from itertools import combinations, product
 
@@ -6,8 +6,14 @@ import review
 from regression import require
 
 
-def summarize(row):
+def summarize(row, strength=2):
     """Reconstruct the oracle directly from typed assignments and trial arguments."""
+    require(type(strength) is int and strength in (2, 3, 4), "invalid strength")
+    if strength > 2:
+        require(
+            "packing" in row and row.get("parameters") == ["i64"] * 4,
+            "expected packed four-i64 receipt",
+        )
     trials = row["trials"]
     values = []
     for trial in trials:
@@ -33,7 +39,7 @@ def summarize(row):
     boundaries = (-(1 << 63), -1, 0, 1, (1 << 63) - 1)
     expected = [
         [[i, v] for i, v in zip(cols, vs, strict=True)]
-        for size in range(3)
+        for size in range(strength + 1)
         for cols in combinations(range(4), size)
         for vs in product(boundaries, repeat=size)
     ]
@@ -41,7 +47,8 @@ def summarize(row):
         review.encode([t["target"] for t in row["targets"]]) == review.encode(expected),
         "invalid target inventory",
     )
-    covered = pair_hits = unreachable = 0
+    hits_by_size = [0] * (strength + 1)
+    covered = unreachable = 0
     packed = "packing" in row
     prefix = row["packing"]["accepted"] if packed else 0
     require(
@@ -89,7 +96,7 @@ def summarize(row):
         queries += query
         if hits:
             covered += 1
-            pair_hits += len(target) == 2
+            hits_by_size[len(target)] += 1
     require(
         queries <= 96 and available == len(values),
         "query limit or unexplained execution",
@@ -97,7 +104,8 @@ def summarize(row):
     if packed:
         work = row["packing"]
         require(
-            work["solver_queries"] == queries
+            type(work["solver_queries"]) is int
+            and work["solver_queries"] == queries
             and work["covered"] == covered
             and work["candidates"] == work["tested"] == 625,
             "packing accounting drift",
@@ -105,9 +113,10 @@ def summarize(row):
     return dict(
         executions=len(values),
         covered=covered,
-        pair_hits=pair_hits,
+        pair_hits=hits_by_size[2],
         gaps=len(expected) - covered - unreachable,
         unreachable=unreachable,
         solver_queries=queries,
         boundary_checks=625 if packed else 0,
+        **({"hits_by_size": hits_by_size} if strength > 2 else {}),
     )

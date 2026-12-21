@@ -374,6 +374,60 @@ class Extended(unittest.TestCase):
         # Only the required check looks at x. It contributes no coverage.
         self.assertEqual(source.count(gen.literal("x", "cursor")), 1)
 
+    def test_coverage_reference(self):
+        value = {
+            "$defs": {
+                "record": {"properties": {"a": True}, "patternProperties": {"^b": True}}
+            },
+            "$ref": "#/$defs/record",
+            "properties": {"c": True},
+            "unevaluatedProperties": False,
+        }
+        gen, source = emit(value)
+        self.assertIn(gen.literal("a", "cursor"), source)
+        self.assertIn(gen.literal("c", "cursor"), source)
+        self.assertIn(["unevaluatedProperties", "/unevaluatedProperties"], gen.rows)
+        for target in (
+            {"anyOf": [True]},
+            {"if": True, "then": True},
+            {"dependentSchemas": {"a": True}},
+            {"unevaluatedProperties": False},
+        ):
+            value["$defs"] = {"record": target, "other": True}
+            self.refusal(value, "coverage", "/unevaluatedProperties")
+        value["$defs"] = {"record": {"$ref": "#/$defs/record"}}
+        self.refusal(value, "cycle")
+
+    def test_coverage_reference_chains_and_branches(self):
+        value = {
+            "$defs": {
+                "tail": {"properties": {"tail": True}},
+                "head": {"$ref": "#/$defs/tail", "properties": {"head": True}},
+            },
+            "$ref": "#/$defs/head",
+            "unevaluatedProperties": False,
+        }
+        gen, source = emit(value)
+        for name in ("head", "tail"):
+            self.assertIn(gen.literal(name, "cursor"), source)
+        for group in ("allOf", "anyOf", "oneOf"):
+            branch_value = {
+                "$defs": value["$defs"],
+                group: [{"$ref": "#/$defs/head", "properties": {"own": True}}],
+                "unevaluatedProperties": False,
+            }
+            gen, source = emit(branch_value)
+            for name in ("head", "tail", "own"):
+                self.assertIn(
+                    f"result_{group}0 == 0 && ({gen.literal(name, 'cursor')}",
+                    source,
+                )
+            branch_value["$defs"]["tail"] = {"anyOf": [True]}
+            self.refusal(branch_value, "coverage", "/unevaluatedProperties")
+            branch_value["$defs"]["tail"] = {"properties": {"tail": True}}
+        value["$defs"]["tail"] = {"$ref": "#/$defs/head"}
+        self.refusal(value, "cycle")
+
     def test_coverage_refusals(self):
         closed = {"unevaluatedProperties": False}
         opaque = [

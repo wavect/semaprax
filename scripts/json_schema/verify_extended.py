@@ -19,6 +19,8 @@ GROUPS = {
     "scale": probes.workload,
     "members": probes.mixed,
     "coverage": probes.coverage,
+    "coverage-reference": probes.coverage_reference,
+    "coverage-chain": probes.coverage_chain,
     "regex": probes.release,
     "letters": lambda: probes.release(True),
 }

@@ -88,6 +88,57 @@ class Map(unittest.TestCase):
         ]
         self.assertEqual(json.loads(tm.render(doc))["rows"][0][-2:], [None, ""])
 
+    def test_interaction_maps_and_invalid_strengths(self):
+        for strength in (3, 4):
+            targets = [
+                dict(target=t, status="unattempted", covered_by=[])
+                for t in tm.inventory("bbbi", strength)
+            ]
+            doc = dict(
+                schema="semaprax.packed-interaction-trials.v1",
+                strength=strength,
+                authority="none",
+                status="incomplete",
+                rows=[
+                    dict(
+                        id="f",
+                        status="incomplete",
+                        parameters=["bool", "bool", "bool", "i64"],
+                        targets=targets,
+                        trials=[],
+                    )
+                ],
+            )
+            report = json.loads(tm.render(doc))
+            self.assertEqual(report["schema"], "semaprax.interaction-trial-map.v1")
+            self.assertEqual(report["strength"], strength)
+            self.assertEqual(
+                len(tm.unpack("bbbi", report["rows"][0][-1], strength)), len(targets)
+            )
+            self.assertEqual(
+                tm.unpack("bbbi", report["rows"][0][-1], strength)[-1][0],
+                targets[-1]["target"],
+            )
+            for bad in (True, 2, 5, None):
+                with self.assertRaises(ValueError):
+                    tm.render({**doc, "strength": bad})
+            broken = {**doc, "rows": [{**doc["rows"][0], "targets": targets[:-1]}]}
+            with self.assertRaises(ValueError):
+                tm.render(broken)
+            broken = {
+                **doc,
+                "rows": [{**doc["rows"][0], "targets": list(reversed(targets))}],
+            }
+            with self.assertRaises(ValueError):
+                tm.render(broken)
+        with self.assertRaises(ValueError):
+            tm.render({**fixture(), "strength": 3})
+        for strength in (True, 0, 5):
+            with self.assertRaises(ValueError):
+                list(tm.inventory("b", strength))
+        self.assertEqual(len(list(tm.inventory("iiii", 3))), 671)
+        self.assertEqual(len(list(tm.inventory("iiii", 4))), 1296)
+
     @unittest.skipUnless(os.environ.get("SPX"), "requires SPX")
     def test_exact_live_replay(self):
         with tempfile.TemporaryDirectory() as work:
@@ -125,6 +176,22 @@ class Map(unittest.TestCase):
             for args in (["--verify", receipt], ["--packed", "--max-bytes", "5"]):
                 refusal = invoke(*args)
                 self.assertEqual((refusal.returncode, refusal.stdout), (2, b""))
+            for strength in ("3", "4"):
+                args = ("--packed", "--strength", strength)
+                interaction = invoke(*args)
+                self.assertEqual(interaction.returncode, 0, interaction.stderr)
+                self.assertEqual(
+                    json.loads(interaction.stdout)["strength"], int(strength)
+                )
+                receipt.write_bytes(interaction.stdout)
+                replay = invoke(*args, "--verify", receipt)
+                self.assertEqual(
+                    (replay.returncode, replay.stdout), (0, interaction.stdout)
+                )
+                stale = invoke("--packed", "--verify", receipt)
+                self.assertEqual((stale.returncode, stale.stdout), (2, b""))
+            invalid = invoke("--strength", "3")
+            self.assertEqual((invalid.returncode, invalid.stdout), (2, b""))
             receipt.write_bytes(first.stdout + b" ")
             refusal = invoke("--packed", "--verify", receipt)
             self.assertEqual((refusal.returncode, refusal.stdout), (2, b""))

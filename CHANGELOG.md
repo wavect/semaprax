@@ -1,3 +1,8 @@
+## Contract interactions and schema coverage (2026-12-21)
+
+- [Check higher-order boundary combinations](scripts/graph_review/PAIR_TRIALS.md), locate failed clauses in mutation tests and generate executable alternative results for compact and CRLF source.
+- Collect evaluated object keys from successful local schema references. The [comparison follow-up](docs/COMPARISON-FOLLOW-UP.md) reports the new checks and remaining limits.
+
 ## Checked rename and compact formatting (2026-12-21)
 
 - Preview [closed project edits](docs/EDITOR-PROJECT-RENAME.md) and [standalone binding, field and case renames](docs/EDITOR-LOCAL-RENAME.md).

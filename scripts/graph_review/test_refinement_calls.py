@@ -83,3 +83,66 @@ class SnapshotTests(unittest.TestCase):
         for text in (one + one, b"fn pick() -> i64 { 1 }", one[:-2]):
             with self.assertRaises(ValueError):
                 refinement_calls.variant(text, node, [], "0")
+
+
+class OutlineVariantTests(unittest.TestCase):
+    def envelope(self, raw):
+        start = raw.index(b"fn ")
+        name_start = raw.index(b"pick", start)
+        row = dict(
+            id="app.pick",
+            kind="function",
+            name="pick",
+            start=start,
+            end=len(raw),
+            name_start=name_start,
+            name_end=name_start + 4,
+            children=[],
+        )
+        return dict(
+            schema="semaprax.editor-buffer.v1",
+            operation="outline",
+            source_sha256=review.digest(raw),
+            projection=dict(schema="semaprax.outline.v1", declarations=[row]),
+        )
+
+    def test_compact_and_crlf_edits_reconstruct(self):
+        for raw in (
+            b'module app;@id("app.pick")fn pick(x:i64)->i64{x}',
+            b"fn pick(x: i64) -> i64\r\n{\r\n    x\r\n}",
+        ):
+            with self.subTest(raw=raw):
+                span = refinement_calls.outline_selection(
+                    raw, self.envelope(raw), "app.pick", "pick"
+                )
+                data, edits = refinement_calls.variant(
+                    raw, {"name": "pick", "params": [{"name": "x"}]}, ["1"], "2", span
+                )
+                reconstructed = raw
+                for edit in reversed(edits):
+                    i = edit["offset"]
+                    reconstructed = (
+                        reconstructed[:i] + edit["insert"].encode() + reconstructed[i:]
+                    )
+                self.assertEqual(data, reconstructed)
+                self.assertIn(b"if x == 1", data)
+                if b"\r\n" in raw:
+                    self.assertNotIn(b"\n", data.replace(b"\r\n", b""))
+
+    def test_outline_tampering_and_mixed_endings_refused(self):
+        raw = b"fn pick(x:i64)->i64{x}"
+        for change in (
+            lambda d: d.update(source_sha256="bad"),
+            lambda d: d["projection"]["declarations"][0].update(end=1),
+            lambda d: d["projection"]["declarations"].append(
+                d["projection"]["declarations"][0]
+            ),
+        ):
+            doc = self.envelope(raw)
+            change(doc)
+            with self.assertRaises(ValueError):
+                refinement_calls.outline_selection(raw, doc, "app.pick", "pick")
+        with self.assertRaises(ValueError):
+            refinement_calls.variant(
+                b"fn pick()->i64\r\n{\n0\r\n}", {"name": "pick", "params": []}, [], "1"
+            )

@@ -182,6 +182,11 @@ class Schema:
         self.costs = {}
         for path in self.nodes:
             self.cost(path, set())
+        from evaluated import check_reference_coverage
+
+        for path, node in self.nodes.items():
+            if isinstance(node, dict) and "unevaluatedProperties" in node:
+                check_reference_coverage(self, node, path)
 
     def cost(self, path, active):
         if path in self.costs:

@@ -91,6 +91,51 @@ def coverage():
     ]
 
 
+def coverage_reference():
+    return {
+        "$defs": {
+            "record": {
+                "properties": {"a": {"type": "integer"}},
+                "patternProperties": {"^b": True},
+            }
+        },
+        "$ref": "#/$defs/record",
+        "properties": {"c": True},
+        "unevaluatedProperties": False,
+    }, [
+        ('{"a":2,"bb":3,"c":null}', *OK),
+        ('{"a":false}', "type", "/$defs/record/properties/a/type"),
+        ('{"a":2,"z":3}', "unevaluatedProperties", "/unevaluatedProperties"),
+        ("[]", *OK),
+    ]
+
+
+def coverage_chain():
+    return {
+        "$defs": {
+            "root_tail": {"properties": {"a": True}},
+            "root_head": {"$ref": "#/$defs/root_tail", "properties": {"h": True}},
+            "left_tail": {"properties": {"x": {"type": "integer"}}},
+            "left_head": {"$ref": "#/$defs/left_tail", "properties": {"l": True}},
+            "right": {"properties": {"y": True}},
+            "loser": {"required": ["never"], "additionalProperties": True},
+        },
+        "$ref": "#/$defs/root_head",
+        "anyOf": [
+            {"$ref": "#/$defs/left_head", "properties": {"q": True}},
+            {"$ref": "#/$defs/right"},
+            {"$ref": "#/$defs/loser"},
+        ],
+        "unevaluatedProperties": False,
+    }, [
+        ('{"a":1,"h":1,"x":2,"l":1,"q":1,"y":1}', *OK),
+        ('{"x":false,"y":1}', "unevaluatedProperties", "/unevaluatedProperties"),
+        ('{"y":1,"z":1}', "unevaluatedProperties", "/unevaluatedProperties"),
+        ('{"never":1,"z":1}', *OK),
+        ("[]", *OK),
+    ]
+
+
 def release(letters=False):
     data = RELEASE.read_bytes()
     assert g.digest(data) == PIN

@@ -6,9 +6,11 @@ from objects import assign
 
 def check_coverage(node, path):
     loc = pointer(path, "unevaluatedProperties")
-    opaque = {"if", "$ref", "dependentSchemas"}
+    opaque = {"if", "dependentSchemas"}
     expect(
-        node["unevaluatedProperties"] is False and not opaque.intersection(node),
+        node["unevaluatedProperties"] is False
+        and not opaque.intersection(node)
+        and node.get("$ref") != "#",
         "coverage",
         loc,
     )
@@ -16,17 +18,51 @@ def check_coverage(node, path):
     for keyword in GROUPS:
         for branch in node.get(keyword, []):
             expect(
-                type(branch) is bool or not nested.intersection(branch), "coverage", loc
+                type(branch) is bool
+                or (not nested.intersection(branch) and branch.get("$ref") != "#"),
+                "coverage",
+                loc,
             )
+
+
+def reference_nodes(schema, path):
+    """Follow an already cycle-checked chain, preserving each sibling schema."""
+    while path in schema.refs:
+        path = schema.refs[path]
+        node = schema.nodes[path]
+        if isinstance(node, dict):
+            yield node
+
+
+def check_reference_coverage(schema, node, path):
+    loc = pointer(path, "unevaluatedProperties")
+    opaque = {"if", "dependentSchemas", "unevaluatedProperties"} | set(GROUPS)
+    paths = [path]
+    for keyword in GROUPS:
+        paths.extend(
+            pointer(pointer(path, keyword), i)
+            for i in range(len(node.get(keyword, [])))
+        )
+    for start in paths:
+        for target in reference_nodes(schema, start):
+            expect(not opaque.intersection(target), "coverage", loc)
 
 
 def emit_coverage(gen, node, path):
     code = gen.error("unevaluatedProperties", pointer(path, "unevaluatedProperties"))
     sources = [("true", node)]
+    # A failed direct reference has already returned from extended_body.
+    sources.extend(("true", target) for target in reference_nodes(gen.schema, path))
     for keyword in GROUPS:
         for i, branch in enumerate(node.get(keyword, [])):
             if isinstance(branch, dict):
-                sources.append((f"result_{keyword}{i} == 0", branch))
+                success = f"result_{keyword}{i} == 0"
+                sources.append((success, branch))
+                branch_path = pointer(pointer(path, keyword), i)
+                sources.extend(
+                    (success, target)
+                    for target in reference_nodes(gen.schema, branch_path)
+                )
     covered = []
     yield "err = if err == 0 && tag == 1 {"
     for success, branch in sources:

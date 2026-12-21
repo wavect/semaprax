@@ -78,6 +78,7 @@ Audience: all documentation readers.
 - [Thera on closed callers and small project edits](THERA-DISCOVERY-REVIEW.md)
 - [Thera on project scale and checked rename](THERA-SCALE-REVIEW.md)
 - [Thera on rename coverage, source size and direct latency](THERA-PARITY-REVIEW.md)
+- [Follow-up on contract testing, source layouts and schema coverage](COMPARISON-FOLLOW-UP.md)
 - [Intent on generated tests, boundary inputs and portable suites](INTENT-INTERACTIONS-REVIEW.md)
 - [Intent on lint, repair and regression review](INTENT-LINT-REVIEW.md)
 - [Intent on unsaved editor diagnostics and feedback cost](INTENT-EDITOR-REVIEW.md)

@@ -8,6 +8,8 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "verification_audit"))
+import audit_coverage  # noqa: E402
 import impact  # noqa: E402
 import regression  # noqa: E402
 import review  # noqa: E402
@@ -62,7 +64,39 @@ def matrix_status(cases):
     return "inconclusive"
 
 
-def run(compiler, baseline, roots_path, target, candidates):
+def attribution(doc, source, revision, root, nodes, expected, code, digest):
+    """Only a complete validated trace with one failed ensures identifies a clause."""
+    reachable = {}
+    pending = [root]
+    while pending:
+        identity = pending.pop()
+        if identity not in reachable:
+            reachable[identity] = nodes[identity]
+            pending.extend(nodes[identity]["calls"])
+    trace = audit_coverage.trace(
+        doc,
+        regression.framed(b"semaprax.interpret.source.v1", source),
+        revision,
+        root,
+        reachable,
+        expected,
+        code,
+    )
+    if trace["dropped"]:
+        return dict(status="truncated", dropped=trace["dropped"], trace=digest)
+    failures = [event for event in trace["events"] if event["outcome"] == "failed"]
+    if len(failures) != 1 or failures[0]["phase"] != "ensures":
+        return dict(status="unattributed", trace=digest)
+    event = failures[0]
+    return dict(
+        status="attributed",
+        function=event["function"],
+        clause=event["clause"],
+        trace=digest,
+    )
+
+
+def run(compiler, baseline, roots_path, target, candidates, trace_failures=False):
     require(
         compiler.is_absolute() and baseline.is_absolute() and roots_path.is_absolute(),
         "absolute paths required",
@@ -107,6 +141,8 @@ def run(compiler, baseline, roots_path, target, candidates):
         Path(review.review_clauses.__code__.co_filename).resolve(),
         Path(review.review_divisors.__code__.co_filename).resolve(),
     ]
+    if trace_failures:
+        components.append(Path(audit_coverage.__file__).resolve())
     tool_hashes = {path.name: regression.file_digest(path) for path in components}
 
     def unchanged():
@@ -151,7 +187,9 @@ def run(compiler, baseline, roots_path, target, candidates):
     if any(row["outcome"] != "not_run" for row in unsupported):
         unchanged()
         report = dict(
-            schema="semaprax.assertion-mutations.v1",
+            schema="semaprax.assertion-mutations.v2"
+            if trace_failures
+            else "semaprax.assertion-mutations.v1",
             authority="none",
             compiler=compiler_hash,
             tools=tool_hashes,
@@ -176,28 +214,69 @@ def run(compiler, baseline, roots_path, target, candidates):
     with tempfile.TemporaryDirectory(prefix="spx-mutation-") as tmp:
         work = Path(tmp)
 
-        def execute(source, plans):
+        def execute(source, plans, trace_nodes=None):
             (work / "probe.spx").write_bytes(source)
             result = []
             for key, info, node in plans:
                 unchanged()
                 evaluated = regression.evaluate(compiler, work, source, info, node, [])
                 unchanged()
-                result.append(
-                    dict(
-                        id=key,
-                        outcome=run_impacted.classify(evaluated["outcome"]),
-                        interpreter=evaluated["interpreter"],
-                        detail=evaluated["outcome"],
-                    )
+                row = dict(
+                    id=key,
+                    outcome=run_impacted.classify(evaluated["outcome"]),
+                    interpreter=evaluated["interpreter"],
+                    detail=evaluated["outcome"],
                 )
+                if (
+                    trace_failures
+                    and trace_nodes is not None
+                    and row["outcome"] == "postcondition_failed"
+                ):
+                    if node["return_type_id"] != "i64":
+                        row["attribution"] = dict(
+                            status="unsupported",
+                            reason="trace_requires_zero_argument_i64",
+                        )
+                    else:
+                        code, data = regression.run(
+                            work,
+                            [
+                                str(compiler),
+                                "interpret",
+                                "probe.spx",
+                                "--function",
+                                key,
+                                "--contract-trace",
+                                "--max-bytes",
+                                str(regression.LIMIT),
+                            ],
+                        )
+                        require(data.endswith(b"\n"), "contract trace refused")
+                        row["attribution"] = attribution(
+                            review.decode(data),
+                            source,
+                            info["revision"],
+                            key,
+                            trace_nodes,
+                            row["detail"],
+                            code,
+                            review.digest(data),
+                        )
+                        require(
+                            (work / "probe.spx").read_bytes() == source,
+                            "working snapshot changed",
+                        )
+                        unchanged()
+                result.append(row)
             return result
 
         baseline_rows = execute(original[0], [(key, *infos[key]) for key in roots])
         if any(row["outcome"] != "returned" for row in baseline_rows):
             unchanged()
             report = dict(
-                schema="semaprax.assertion-mutations.v1",
+                schema="semaprax.assertion-mutations.v2"
+                if trace_failures
+                else "semaprax.assertion-mutations.v1",
                 authority="none",
                 compiler=compiler_hash,
                 tools=tool_hashes,
@@ -265,14 +344,16 @@ def run(compiler, baseline, roots_path, target, candidates):
                     status="invalid", reason="changed_contract_dependency", cases=[]
                 )
             else:
-                cases = execute(source, plans)
+                cases = execute(source, plans, changed_nodes)
                 item.update(
                     status=matrix_status(cases), graph=snapshot["graph"], cases=cases
                 )
             mutants.append(item)
     unchanged()
     report = dict(
-        schema="semaprax.assertion-mutations.v1",
+        schema="semaprax.assertion-mutations.v2"
+        if trace_failures
+        else "semaprax.assertion-mutations.v1",
         authority="none",
         compiler=compiler_hash,
         tools=tool_hashes,
@@ -305,12 +386,18 @@ def main():
     parser.add_argument("--roots", type=Path, required=True)
     parser.add_argument("--target", required=True)
     parser.add_argument("--mutant", type=mutant_arg, required=True, action="append")
+    parser.add_argument("--trace-failures", action="store_true")
     parser.add_argument("--verify", type=Path)
     args = parser.parse_args()
     try:
         prior = review.read(args.verify, review.MAX_REPORT) if args.verify else None
         wire, status = run(
-            args.compiler, args.baseline, args.roots, args.target, args.mutant
+            args.compiler,
+            args.baseline,
+            args.roots,
+            args.target,
+            args.mutant,
+            args.trace_failures,
         )
         if prior is not None and prior != wire:
             raise ValueError("stale or different mutation receipt")

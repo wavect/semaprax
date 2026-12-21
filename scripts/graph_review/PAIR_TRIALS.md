@@ -31,6 +31,30 @@ comparison. Exit 0 means sampled, 3 failure, 4 incomplete, 2 refusal; a report
 with an empty domain is incomplete overall. Neither report grants authority.
 Run focused tests with `SPX` and private SSD `TMPDIR` set.
 
+## Check interactions of more than two arguments
+
+Use `--packed --strength 3` for triples or `--packed --strength 4` for
+four simultaneous assignments. The default strength is 2. Higher strengths
+require packing. Existing targets stay first. Each extra level orders the
+parameter subsets lexicographically, then walks the Cartesian product of
+their boundary lists with the final parameter changing fastest. A function
+with fewer parameters stops at its arity.
+
+The budgets above stay fixed. Three Boolean inputs have 27 targets at
+strength 3 and eight complete assignments. Four integer inputs have
+171, 671 and 1,296 targets at strengths 2, 3 and 4. Sixteen executions cannot
+reach all of them. A higher strength changes the selection strategy and
+may leave other targets uncovered. Inspect the remaining gaps.
+
+Use the same strength on replay. The full and compact reports use
+`semaprax.packed-interaction-trials.v1` and
+`semaprax.compact-packed-interaction-trials.v1`, each with the integer
+`strength`. The [coverage map](TRIAL_MAP.md) reconstructs the target
+order from this field. The [four-integer recount](pair_coverage.py)
+independently checks the inputs, hits, solver work and packing prefix.
+At strengths 3 and 4, `hits_by_size` counts covered targets at each size,
+starting with the domain at index zero.
+
 ## Pack several targets into each execution
 
 Pass `--packed` to [pair_trials.py](pair_trials.py) when the sample cap

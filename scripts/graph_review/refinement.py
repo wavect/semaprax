@@ -367,7 +367,13 @@ def demonstrate(compiler, raw, original, nodes, root, query, terms):
     import refinement_terms
 
     args, value = query["arguments"], query["value"]
-    data, edits = refinement_calls.variant(raw, nodes[root], args, value)
+    try:
+        data, edits = refinement_calls.variant(raw, nodes[root], args, value)
+    except ValueError:
+        span = refinement_calls.outline_span(
+            compiler, raw, original["compiler"], root, nodes[root]["name"]
+        )
+        data, edits = refinement_calls.variant(raw, nodes[root], args, value, span)
     info, alternate = call_snapshot(compiler, data, original["compiler"], root)
     refinement_calls.same_contract(nodes, alternate, root)
     require(

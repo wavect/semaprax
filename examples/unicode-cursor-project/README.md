@@ -2,7 +2,7 @@
 
 The [entry](src/app.spx) looks for the second A in `A😀A`. Starting at
 scalar 1, it finds A at scalar 2 and translates that position to byte 5.
-The emoji occupies four UTF-8 bytes and one Unicode scalar.
+The emoji occupies four UTF-8 bytes, two UTF-16 code units and one Unicode scalar.
 
 [The cursor module](src/cursor.spx) reads `borrow Slice<u8>` and returns
 `i64`. Its Unicode operations validate the whole view, even after
@@ -15,6 +15,9 @@ Both offsets and search starts are zero-based. Search includes the start.
 | `unicode.count` | None | Number of scalars, including zero for an empty view |
 | `unicode.byte_offset` | Scalar ordinal | Byte offset, including the end of the view |
 | `unicode.scalar_offset` | Byte offset | Scalar ordinal at this boundary, including the end |
+| `unicode.utf16_count` | None | Number of UTF-16 code units |
+| `unicode.byte_from_utf16` | UTF-16 offset | Byte offset at this boundary, including the end |
+| `unicode.utf16_offset` | Byte offset | UTF-16 offset at this boundary, including the end |
 | `unicode.scalar_at` | Scalar ordinal | Unicode code point, excluding the end |
 | `unicode.find` | Start ordinal, code point | First matching scalar ordinal from that start |
 | `unicode.find_text` | Start ordinal, borrowed UTF-8 needle | First matching scalar ordinal from that start |
@@ -32,6 +35,34 @@ of a multibyte sequence have no scalar ordinal. The scanner preserves a
 leading BOM, NUL and combining marks. It performs no normalization or
 grapheme segmentation. For instance, e followed by a combining acute accent
 counts as two scalars, while é counts as one.
+
+## Convert editor offsets
+
+The [AILANG editor comparison](../../docs/AILANG-THIRTY-SECOND-REVIEW.md)
+shows why the unit matters. In `a😀b`, a JavaScript client locates `b`
+at UTF-16 offset 3. A compiler indexing the same text by UTF-8 bytes
+locates it at byte 5. Pass the exact line as the borrowed input for
+line-relative offsets. Passing a whole document gives absolute offsets.
+
+| UTF-16 offset | Byte offset | Position |
+| ---: | ---: | --- |
+| 0 | 0 | Before `a` |
+| 1 | 1 | Before the emoji |
+| 3 | 5 | Before `b` |
+| 4 | 6 | End |
+
+Calling `byte_from_utf16` with 2 would split the surrogate pair. Calling
+`utf16_offset` with byte 2, 3 or 4 would split the UTF-8 sequence. Both
+operations return `-1` for these positions, even though they are in range.
+Malformed input takes precedence and yields `-2` even for position zero.
+An empty view has one valid boundary at zero.
+
+The web exports are `unicode.utf16_count`, `unicode.web.byte_from_utf16`
+and `unicode.web.utf16_offset`. Offset arguments use a four-byte unsigned
+little-endian integer. A malformed argument width yields `-1` for valid
+text. To use the [query host](#ask-several-questions-with-one-text-value),
+send `["a😀b",["utf16_count",["byte_from_utf16",2],["byte_from_utf16",3],["utf16_offset",5]]]`.
+The ordered results are `[4,-1,5,3]`.
 
 ## Encode an integer as UTF-8
 
@@ -67,10 +98,11 @@ and import the functions you need by stable ID.
 use function @id("unicode.find") from unicode.cursor as find;
 ```
 
-All numeric parameters are `i64`. The [web wrappers](src/web.spx) expose
-`unicode.web.byte_at`, `unicode.web.byte_offset`, `unicode.web.scalar_offset`, `unicode.web.scalar_at`
-`unicode.web.find` and `unicode.web.find_text` through the public byte-slice interface.
-`unicode.count` and `unicode.width` export directly. Pass ordinary `Uint8Array` inputs. Each
+All numeric parameters are `i64`. The [web wrappers](src/web.spx) use
+`unicode.web.` followed by the operation name, for example
+`unicode.web.byte_offset`. The three operations `unicode.count`,
+`unicode.utf16_count` and `unicode.width` export directly with their
+original IDs. Pass ordinary `Uint8Array` inputs. Each
 numeric argument travels in its own four-byte unsigned little-endian array.
 Wrong lengths yield `-1` on valid text. The generated binding returns a
 JavaScript `bigint`. Usual [byte and execution limits](../../docs/PORTABLE-INDEXED-BYTE-DATA-V1.md)
@@ -104,6 +136,7 @@ Use an exact UTF-8 `JSON.stringify([text, questions])` frame with an
 optional final LF. Text must have well-formed Unicode. A question is
 `"count"`, `"width"`, `["byte", offset]`, `["offset", ordinal]`,
 `["scalar_offset", offset]`, `["scalar_at", ordinal]`,
+`"utf16_count"`, `["byte_from_utf16", units]`, `["utf16_offset", offset]`,
 `["scalar_width", codePoint]`, `["scalar_byte", codePoint, index]`,
 `["find", start, codePoint]` or `["find_text", start, needle]`. A needle must be a well-formed string of at most 256 UTF-8 bytes. Supply JSON numbers in the unsigned 32-bit
 range for indices and a Unicode scalar value for the search or encoding
@@ -138,7 +171,10 @@ effects, compares formatted and relocated Project queries and expects
 and tests, builds and runs the native entry, then builds a web package
 and executes its generated JavaScript with Core Wasm. It compares the
 web operations with fatal UTF-8 decoding, code-point iteration and UTF-8
-prefix lengths. Scalar construction is checked against `TextEncoder`
+prefix lengths. It compares UTF-16 conversions with JavaScript string
+lengths at every scalar boundary, checks intermediate positions and
+feeds valid byte offsets back into the compiled reverse conversion.
+Scalar construction is checked against `TextEncoder`
 on signed boundary fixtures. The web tests also reject every surrogate
 and feed the emitted bytes back through the compiled scalar decoder.
 The local corpus covers valid and malformed UTF-8, including independent

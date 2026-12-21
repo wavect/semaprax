@@ -317,6 +317,11 @@ def brief(report, wire, budget):
             if report["decision"] in ("weakened", "incomplete")
             else chain(items, probes)
         )
+    return fit_examples(result, items, budget)
+
+
+def fit_examples(result, items, budget):
+    """Keep the highest priority prefix of whole examples within the wire budget."""
     size = len(review.encode(result))
     require(size <= budget, "budget cannot hold comparison header")
     for item in items:

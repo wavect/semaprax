@@ -272,7 +272,9 @@ induction for arbitrary nested selector trees with one-byte nonnegative
 literals. It assumes the fixed wrapper and helper layout.
 The [module replay](../proofs/wasm-select/MODULE.md) decodes the complete
 file in Lean, resolves the export and connects the two reachable bodies
-to that stack model. Node validates the private entry body.
+to that stack model. Lean separately decodes the private entry's direct
+call and checks its result and depth against the modeled helper. Node
+observes a copy with temporary exports of the entry and depth global.
 The [literal comparison](../benchmarks/cross-language-v1/ailangcore/NUMBERS.md)
 emits a verified internal Project entry through a private Rust helper and
 executes Core Wasm with a static memory reader. These tools provide local
@@ -443,6 +445,9 @@ and call targets, then checks the disk and buffer versions before delivery.
 `project_arguments.py` tries scalar insertions in incomplete calls. The
 project recheck authenticates the argument positions, callee identity,
 disk revision and all open member versions before offering a result.
+`project_completion.py` also completes a partial callee when the argument
+list exists. It checks each whole candidate overlay and requires the call
+at the cursor to resolve to the saved target identity.
 `module_completion.py` rechecks individual alternatives against the same
 profile. `call_context.py` shares a direct inventory across byte queries.
 The opt-in `moduleReview` compiler frame also carries
@@ -555,6 +560,10 @@ and optionally compares proposed results across revisions. It uses
 `graph_review/call_eval.py` for scalar graph evaluation. Only the original
 calls have interpreter evidence. A failed nested invocation or unsupported
 substitution cannot establish a rejected alternative.
+The [backend comparison](../scripts/verification_audit/BACKEND-DELTA.md)
+executes the union of both revisions' selected inputs through the matrix
+on each side and compares each observation with the direct call. It
+shares the bounded example encoder with the paired interpreter review.
 The
 [interface diff](../scripts/graph_review/API_DIFF.md) and
 [periodic model](../scripts/graph_review/PERIODIC.md) rely on the selected

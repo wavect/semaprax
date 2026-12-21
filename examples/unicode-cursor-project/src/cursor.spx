@@ -27,10 +27,14 @@ fn scalar_byte(point: i64, index: i64) -> i64
 // one complete shortest-form sequence. No caller-supplied offset is advanced.
 @id("unicode.scan")
 fn scan(input: borrow Slice<u8>, mode: i64, pos: i64, point: i64) -> i64
-    requires mode >= 0 && mode <= 4
+    requires mode >= 0 && mode <= 7
     ensures result >= -2
 {
     let length = byte_len(input);
+    // Modes 5, 6 and 7 count and map positions like 0, 1 and 2, using
+    // UTF-16 code units. A supplementary scalar advances by two at once.
+    let utf16 = mode >= 5;
+    let operation = if utf16 { mode - 5 } else { mode };
     let mut at = 0usize;
     let mut ordinal = 0;
     let mut answer = -1;
@@ -39,16 +43,16 @@ fn scan(input: borrow Slice<u8>, mode: i64, pos: i64, point: i64) -> i64
         let scalar = decode(input, at);
         valid = scalar >= 0;
         let here = i64_from_usize(at);
-        if mode == 1 && ordinal == pos { answer = here; }
-        if mode == 2 && here == pos { answer = ordinal; }
-        if mode == 3 && ordinal == pos { answer = scalar; }
-        if mode == 4 && answer < 0 && pos >= 0 && ordinal >= pos && scalar == point { answer = ordinal; }
+        if operation == 1 && ordinal == pos { answer = here; }
+        if operation == 2 && here == pos { answer = ordinal; }
+        if operation == 3 && ordinal == pos { answer = scalar; }
+        if operation == 4 && answer < 0 && pos >= 0 && ordinal >= pos && scalar == point { answer = ordinal; }
         let width = if scalar < 128 { 1usize } else { if scalar < 2048 { 2usize } else { if scalar < 65536 { 3usize } else { 4usize } } };
         at = at + width;
-        ordinal = ordinal + 1;
+        ordinal = ordinal + if utf16 && scalar >= 65536 { 2 } else { 1 };
         valid && at < length
     }
-    if !valid { -2 } else { if mode == 0 || mode == 2 && i64_from_usize(length) == pos { ordinal } else { if mode == 1 && ordinal == pos { i64_from_usize(length) } else { answer } } }
+    if !valid { -2 } else { if operation == 0 || operation == 2 && i64_from_usize(length) == pos { ordinal } else { if operation == 1 && ordinal == pos { i64_from_usize(length) } else { answer } } }
 }
 
 @id("unicode.count")
@@ -67,6 +71,24 @@ fn byte_offset(input: borrow Slice<u8>, ordinal: i64) -> i64
 fn scalar_offset(input: borrow Slice<u8>, offset: i64) -> i64
 {
     scan(input, 2, offset, 0)
+}
+
+@id("unicode.utf16_count")
+fn utf16_count(input: borrow Slice<u8>) -> i64
+{
+    scan(input, 5, 0, 0)
+}
+
+@id("unicode.byte_from_utf16")
+fn byte_from_utf16(input: borrow Slice<u8>, units: i64) -> i64
+{
+    scan(input, 6, units, 0)
+}
+
+@id("unicode.utf16_offset")
+fn utf16_offset(input: borrow Slice<u8>, offset: i64) -> i64
+{
+    scan(input, 7, offset, 0)
 }
 
 @id("unicode.scalar_at")

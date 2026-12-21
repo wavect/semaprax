@@ -1,3 +1,9 @@
+## Reviewing contract repairs across backends (2026-12-21)
+
+- Added [paired backend checks](scripts/verification_audit/BACKEND-DELTA.md) for masked failures, changed contract permissions and observed repairs.
+- Extended the [Wasm module proof](proofs/wasm-select/MODULE.md#private-entry) to the private entry and its first call.
+- Added [partial callee completion](docs/EDITOR-PROJECT-LSP.md#completing-a-partial-callee) and [UTF-16 editor offsets](examples/unicode-cursor-project/README.md#convert-editor-offsets).
+
 ## Three-backend interactions and complete Wasm files (2026-12-21)
 
 - Added [higher-order contract sampling](scripts/verification_audit/MATRIX.md#exercise-higher-order-interactions) across the interpreter, native executable and Core Wasm.

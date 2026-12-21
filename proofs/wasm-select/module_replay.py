@@ -13,6 +13,7 @@ import z3
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import stack_replay as stack  # noqa: E402
+import private_entry  # noqa: E402
 from stack_replay import DARWIN, arr, d, reach, replay  # noqa: E402
 
 
@@ -33,8 +34,11 @@ def controls(raw):
     )
     bodies = d.Reader(raw[code:])
     d.need(bodies.uleb() == 3, "unexpected code count")
-    for _ in range(2):
-        bodies.take(bodies.uleb())
+    bodies.take(bodies.uleb())
+    main_size = code + bodies.pos
+    size = bodies.uleb()
+    main = code + bodies.pos
+    bodies.take(size)
     wrapper_size = code + bodies.pos
     # Every substitution changes one byte without changing the enclosing
     # length. Each invalid section must independently fail Lean extraction.
@@ -51,6 +55,16 @@ def controls(raw):
         "code_size": code - 1,
         "code_count": code,
         "helper_size": code + 1,
+        "main_size": main_size,
+        "main_local_type": main + 2,
+        "main_guard": main + 15,
+        "main_guard_status": main + 19,
+        "main_literal_type": main + 24,
+        "main_call_target": main + 29,
+        "main_store_local": main + 31,
+        "main_decrement": main + 36,
+        "main_result_local": main + 40,
+        "main_end": main + 41,
         "wrapper_size": wrapper_size,
     }
     edits = {
@@ -73,7 +87,7 @@ def controls(raw):
     return edits
 
 
-def module_proof(i, raw, altered, row, edits):
+def module_proof(i, raw, altered, changed_call, row, edits):
     helper, wrapper = reach.bodies(raw)
     refusals = "\n".join(
         f"-- {label}\nexample : SelectorModule.extract ({edit}) = none := by decide"
@@ -83,6 +97,10 @@ def module_proof(i, raw, altered, row, edits):
     x, y = witness["x_u64"], witness["y_u64"]
     changed = int(witness["node_mutant"]) % (1 << 64)
     original = int(witness["node_original"]) % (1 << 64)
+    entry = row["private_entry"]
+    a, b = entry["arguments"]
+    c, e = entry["mutated_arguments"]
+    answer, mutant = (int(entry["results"][key]) for key in ("entry", "mutant"))
     return f"""
 namespace FreshModule.Case{i}
 -- Normalization traverses complete bounded module literals as lists.
@@ -90,15 +108,28 @@ set_option maxRecDepth 8192
 set_option maxHeartbeats 1500000
 def file : SelectorModule.Bytes := {arr(raw)}
 def altered : SelectorModule.Bytes := {arr(altered)}
+def changedCall : SelectorModule.Bytes := {arr(changed_call)}
 {refusals}
 theorem returns (x y : BitVec 64) (depth : BitVec 32) :
     SelectorModule.run file x y depth =
       some ⟨[.i64 (GraphExpr.evaluate FreshReachable.graph{i} x y)], 0, x, y, 0⟩ := by
-  have parsed : SelectorModule.extract file = some ({arr(wrapper)}, {arr(helper)}) := by decide
+  have parsed : SelectorModule.extract file = some ({arr(wrapper)}, {arr(helper)}, {a}, {b}) := by decide
   unfold SelectorModule.run
   rw [parsed]
   exact FreshStack.case{i} x y depth
 #print axioms returns
+theorem privateEntry :
+    SelectorModule.runMain file 0 =
+      some (GraphExpr.evaluate FreshReachable.graph{i} {a} {b}, 0) := by decide
+#print axioms privateEntry
+example : SelectorModule.runMain file 0 = some ({answer}, 0) ∧
+          SelectorModule.runMain file 254 = some ({answer}, 254) ∧
+          SelectorModule.runMain file 255 = none ∧
+          SelectorModule.runMain file 256 = none := by decide
+example : SelectorModule.extract changedCall = some ({arr(wrapper)}, {arr(helper)}, {c}, {e}) ∧
+          ({a} : Nat) ≠ {c} ∧
+          SelectorModule.runMain changedCall 0 = some ({mutant}, 0) ∧
+          GraphExpr.evaluate FreshReachable.graph{i} {c} {e} = {mutant} := by decide
 example : SelectorModule.result file {x} {y} = some {original} ∧
           SelectorModule.result altered {x} {y} = some {changed} ∧
           ({original} : BitVec 64) ≠ {changed} := by decide
@@ -113,10 +144,11 @@ def one(args, directory, source, index):
     body = d.module(raw)
     altered = reach.change_once(raw, body, d.encode(d.mutate(d.expression(body))))
     d.need(replay.sha(altered) == row["mutation"]["module_sha256"], "mutation drift")
+    changed_call = private_entry.observe(args, directory, raw, row)
     edits = controls(raw)
     for label, (_, candidate) in edits.items():
         try:
-            d.module(candidate)
+            private_entry.decode(candidate)
         except ValueError:
             continue
         raise ValueError(f"ineffective control: {label}")
@@ -124,7 +156,12 @@ def one(args, directory, source, index):
     row["module_refusals"] = {
         name: replay.sha(data) for name, (_, data) in edits.items()
     }
-    return row, prior, theorem, module_proof(index, raw, altered, row, edits)
+    return (
+        row,
+        prior,
+        theorem,
+        module_proof(index, raw, altered, changed_call, row, edits),
+    )
 
 
 def inventory_check(text, count):
@@ -148,6 +185,21 @@ def inventory_check(text, count):
                 "unexpected Lean axiom: " + axiom,
             )
         text = text[match.end() :]
+        entry = re.match(
+            rf"'FreshModule\.Case{i}\.privateEntry' (?:depends on axioms: \[(.*?)\]|does not depend on any axioms)\s*",
+            text,
+            re.S,
+        )
+        d.need(entry is not None, "missing private entry theorem inventory")
+        if entry.group(1):
+            d.need(
+                all(
+                    name.strip() in {"propext", "Classical.choice", "Quot.sound"}
+                    for name in entry.group(1).split(",")
+                ),
+                "unexpected private entry axiom",
+            )
+        text = text[entry.end() :]
     d.need(not text.strip(), "unexpected Lean output")
 
 
@@ -204,6 +256,8 @@ def main():
             HERE / p
             for p in (
                 "module_replay.py",
+                "private_entry.py",
+                "observe_entry.mjs",
                 "Module.lean",
                 "stack_replay.py",
                 "Stack.lean",
@@ -274,7 +328,7 @@ def main():
         "input drift",
     )
     result = {
-        "schema": "semaprax.wasm-selector-module.v1",
+        "schema": "semaprax.wasm-selector-module.v2",
         "z3": z3.get_full_version(),
         "cases": rows,
         "lean": {

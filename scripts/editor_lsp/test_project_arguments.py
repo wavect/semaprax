@@ -4,11 +4,13 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
+import project_completion
 from positions import Index
 from project import _decode
 from project_arguments import _hole
+from projection import digest
 from session import Document
 from test_live import Client
 from test_project import A, B, MANIFEST, URIS, fixture, raw, setup_server
@@ -22,13 +24,17 @@ OFFSET = GAP.index(b"plus(") + len(b"plus(")
 
 class ProjectArguments(unittest.TestCase):
     def setUp(self):
+        self.install(GAP, OFFSET, FILLED)
+
+    def install(self, source, offset, repaired):
+        self.offset = offset
         self.server = setup_server()
         self.server.initialize({})
         self.server.dispatch({"method": "initialized", "params": {}})
         self.project = self.server.project
         self.base = _decode(MANIFEST, 0, raw(fixture()))
         error = dict(
-            fixture((A, GAP)),
+            fixture(),
             status="rejected",
             projection=None,
             project_revision=None,
@@ -38,28 +44,79 @@ class ProjectArguments(unittest.TestCase):
                     doc=1,
                     code="SPX-P001",
                     message="missing",
-                    start=OFFSET,
-                    end=OFFSET + 1,
+                    start=offset,
+                    end=offset + 1,
                 )
             ],
         )
+        error["sources"][1].update(source=source.decode(), sha256=digest(source))
         self.before = _decode(MANIFEST, 1, raw(error), overlay=True)
-        self.after = _decode(MANIFEST, 0, raw(fixture((A, FILLED))), overlay=True)
+        self.after = _decode(MANIFEST, 0, raw(fixture((A, repaired))), overlay=True)
         self.project._base = self.base
         self.project._last = self.before
         self.project.read = Mock(return_value=self.before)
         self.project._disk = Mock(return_value=self.base)
         self.project._candidate = Mock(return_value=self.after)
-        self.doc = Document(GAP, 5, None, 3)
+        self.doc = Document(source, 5, None, 3)
         self.doc.project = True
         self.server.docs[URIS[1]] = self.doc
 
     def request(self, method=COMPLETE, version=5):
-        position = Index(GAP, self.server.encoding).position(OFFSET)
+        position = Index(self.doc.source, self.server.encoding).position(self.offset)
         params = dict(
             textDocument=dict(uri=URIS[1], version=version), position=position
         )
         return self.server.dispatch(dict(id=7, method=method, params=params))["result"]
+
+    def test_strict_prefix_bounds_and_repaired_sources(self):
+        partial = B.replace(b"plus(", b"pl(")
+        self.install(partial, partial.index(b"pl(") + 2, B)
+        self.assertEqual(self.request(version=4), [])
+        self.assertIsNone(self.request(SIGNATURE))
+        with patch.object(
+            project_completion, "MAX_CANDIDATE_BYTES", len(A) + len(B) - 1
+        ):
+            self.assertEqual(self.request(), [])
+        self.project._candidate.assert_not_called()
+        (choice,) = self.request()
+        self.assertEqual(choice["label"], "plus")
+        self.assertEqual(choice["detail"], "calc.add")
+        self.assertEqual(
+            self.project._candidate.call_args.args[2], dict(zip(URIS, (A, B)))
+        )
+        self.assertIs(self.project._last, self.before)
+        self.assertEqual(self.doc.source, partial)
+        self.assertIsNone(self.before.projection)
+
+    def test_prefix_rejects_stale_and_substituted_results(self):
+        partial = B.replace(b"plus(", b"pl(")
+        for change in ("disk", "epoch", "source", "call"):
+            with self.subTest(change=change):
+                self.install(partial, partial.index(b"pl(") + 2, B)
+                if change == "disk":
+                    other = _decode(MANIFEST, 0, raw(fixture()))
+                    other.revision = "changed"
+                    self.project._disk.side_effect = [self.base, other]
+                elif change == "epoch":
+
+                    def reopened(*_):
+                        self.doc.epoch += 1
+                        return self.after
+
+                    self.project._candidate.side_effect = reopened
+                elif change == "source":
+                    self.project._candidate.return_value = self.before
+                else:
+                    self.after.projection["calls"][0]["target"] = "other"
+                self.assertEqual(self.request(), [])
+                self.project._candidate.assert_called_once()
+
+    def test_prefix_requires_complete_identifier_before_arguments(self):
+        for marked in (b"pl|us(", b"// pl|(", b'"pl|("', b"pl|;", b"42|(", b"pl |("):
+            with self.subTest(marked=marked), self.assertRaises(ValueError):
+                project_completion._prefix(
+                    marked.replace(b"|", b""), marked.index(b"|")
+                )
 
     def test_return_only_confirmed_slot(self):
         self.assertEqual(self.request(SIGNATURE)["activeParameter"], 0)
@@ -204,6 +261,35 @@ class RepairLive(unittest.TestCase):
             update(source)
             pos = Index(source, encoding).position(needle)
             return source, needle, dict(textDocument=doc, position=pos)
+
+        partial, offset, request = gap(saved.replace(b"multiply(", b"m|("))
+        choices = ask(COMPLETE, **request)
+        self.assertEqual(
+            [(item["label"], item["detail"]) for item in choices],
+            [("minus", "calculator.subtract"), ("multiply", "calculator.multiply")],
+        )
+        replacement = choices[0]["textEdit"]
+        self.assertEqual(
+            replacement,
+            dict(
+                range=Index(partial, encoding).range(offset - 1, offset),
+                newText="minus",
+            ),
+        )
+        self.assertIsNone(ask("textDocument/definition", **request))
+        edited = (
+            partial[: offset - 1] + replacement["newText"].encode() + partial[offset:]
+        )
+        update(edited)
+        location = ask(
+            "textDocument/definition",
+            textDocument=doc,
+            position=Index(edited, encoding).position(offset),
+        )
+        self.assertEqual(location["uri"], core.as_uri())
+        for marked in (b"mul|(6)", b"mul|(missing, 7)", b"sub|(6, 7)", b"mu|lt(6, 7)"):
+            _, _, request = gap(saved.replace(b"multiply(6, 7)", marked))
+            self.assertEqual(ask(COMPLETE, **request), [])
 
         broken = saved.replace(b", 2))", b", |")
         source, offset, request = gap(broken)

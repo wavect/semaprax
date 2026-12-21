@@ -49,7 +49,19 @@ private def imports : Bytes :=
     host "spx_div" 0 ++ host "spx_rem" 0 ++ host "spx_neg" 1 ++
     host "spx_contract_fail" 2
 
-def extract (raw : Bytes) : Option (Bytes × Bytes) := do
+-- A nullary entry has a single result temporary (local 0 rather than 2).
+-- Its only call after the guard is a direct call to helper 7 with two
+-- canonical, nonnegative, one-byte signed i64 immediates.
+def decodeMain (bytes : Bytes) : Option (Nat × Nat) := do
+  if bytes.take 3 != [1, 1, 0x7e] then none else
+  let pre ← Reachable.decodeOps 32 ((bytes.drop 3).take 21)
+  let 0x42 :: x :: 0x42 :: y :: 0x10 :: 7 :: tail := bytes.drop 24 | none
+  if pre != Reachable.entry || x > 63 || y > 63 ||
+      tail != [0x21, 0, 0x23, 0, 0x41, 1, 0x6b, 0x24, 0, 0x20, 0, 0x0b] then
+    none
+  else some (x, y)
+
+def extract (raw : Bytes) : Option (Bytes × Bytes × Nat × Nat) := do
   if raw.length > 1048576 || raw.any (fun n => decide (n > 255)) then none else
   if raw.take 8 != [0, 97, 115, 109, 1, 0, 0, 0] then none else
   let afterTypes ← expect 1 types (raw.drop 8)
@@ -65,15 +77,31 @@ def extract (raw : Bytes) : Option (Bytes × Bytes) := do
   let (helper, afterHelper) ← sized bodies
   let (main, afterMain) ← sized afterHelper
   let (wrapper, rest) ← sized afterMain
-  -- Check framing only for the uncalled function. Full module validation
-  -- (including its opcode types) remains the responsibility of the engine.
-  if !rest.isEmpty || main.length < 2 || main.getLast? != some 11 ||
-      helper.length ≤ 36 || helper.length > 548 then none else
-    some (wrapper, helper)
+  let (x, y) ← decodeMain main
+  if !rest.isEmpty || helper.length ≤ 36 || helper.length > 548 then none else
+    some (wrapper, helper, x, y)
 
 def run (raw : Bytes) (x y : BitVec 64) (depth : BitVec 32) : Option Reachable.State := do
-  let (wrapper, helper) ← extract raw
+  let (wrapper, helper, _, _) ← extract raw
   SelectorStack.run wrapper helper x y depth
+
+-- Unlike the scalar export, private main does not reset depth. Enter the
+-- callee with the caller's incremented depth and its own zeroed temporary.
+-- The two local-0 accesses in main use the frame's sole temporary slot.
+def runMain (raw : Bytes) (depth : BitVec 32) : Option (BitVec 64 × BitVec 32) := do
+  let (wrapper, helper, x, y) ← extract raw
+  let p ← SelectorStack.decode wrapper helper
+  let caller ← SelectorStack.outer Reachable.entry ⟨[], depth, 0, 0, 0⟩
+  let [] := caller.stack | none
+  let start ← SelectorStack.outer p.before ⟨[], caller.depth, BitVec.ofNat 64 x,
+    BitVec.ofNat 64 y, 0⟩
+  let stack ← SelectorStack.execute start.x start.y p.code start.stack
+  let callee ← SelectorStack.outer p.after { start with stack := stack }
+  let [.i64 value] := callee.stack | none
+  let final ← SelectorStack.outer Reachable.exit
+    { caller with stack := [.i64 value], depth := callee.depth }
+  let [.i64 result] := final.stack | none
+  some (result, final.depth)
 
 def result (raw : Bytes) (x y : BitVec 64) : Option (BitVec 64) := do
   let state ← run raw x y 0

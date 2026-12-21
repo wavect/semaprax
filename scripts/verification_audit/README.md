@@ -6,6 +6,8 @@ new warnings from retained findings and removed declarations.
 Use [boundary pairs](PAIRS.md) to exercise a parameterized provider.
 Use [paired boundary review](BOUNDARY-DELTA.md) to check whether a contract
 edit fixes an old failure or simply excludes its input.
+Use [paired backend review](BACKEND-DELTA.md) to check those same calls
+against the interpreter, native executable and Core Wasm on both revisions.
 Use [portable suites](PORTABLE.md) to run named scalar tests across
 the interpreter, native executable and Core Wasm. For an attribution
 question, [suite coverage](SUITE.md) identifies which clean roots

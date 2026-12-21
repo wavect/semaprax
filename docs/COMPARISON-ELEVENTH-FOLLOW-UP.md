@@ -47,12 +47,13 @@ modeled stack execution. For five files the theorem establishes equality
 with the reified graph and restoration of depth to zero for every pair
 of 64-bit arguments and every initial 32-bit depth.
 
-The [replay](../proofs/wasm-select/MODULE.md) checked 64 input pairs per
+The [v1 replay](https://github.com/wavect/semaprax/blob/ef1efe474be983baead524056108adc2a44c31fd/proofs/wasm-select/MODULE.md) checked 64 input pairs per
 file in Node, rejected 16 malformed variants per file and distinguished
 a valid altered comparison in each case. An exact second run reproduced
-the [receipt](../proofs/wasm-select/module.json). A changed observation
-count was refused. Lean frames the unreachable private entry and Node
-validates its instructions. Graph translation and the specified runtime
+the [v1 receipt](https://github.com/wavect/semaprax/blob/ef1efe474be983baead524056108adc2a44c31fd/proofs/wasm-select/module.json). A changed observation
+count was refused. In that run Lean framed the unreachable private entry
+and Node validated its instructions. The [v2 replay](../proofs/wasm-select/MODULE.md#private-entry)
+also checks that entry in Lean. Graph translation and the specified runtime
 model remain trusted. General production compiler correctness is open
 in [#2528](https://github.com/wavect/semaprax/issues/2528).
 

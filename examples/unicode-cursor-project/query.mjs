@@ -6,6 +6,9 @@ import { pathToFileURL } from "node:url";
 
 const methods = new Map([
   ["count", ["unicode.count", 0]],
+  ["utf16_count", ["unicode.utf16_count", 0]],
+  ["utf16_offset", ["unicode.web.utf16_offset", 1]],
+  ["byte_from_utf16", ["unicode.web.byte_from_utf16", 1]],
   ["width", ["unicode.width", 0]],
   ["byte", ["unicode.web.byte_at", 1]],
   ["offset", ["unicode.web.byte_offset", 1]],

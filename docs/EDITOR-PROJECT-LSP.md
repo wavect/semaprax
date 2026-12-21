@@ -149,6 +149,31 @@ or violate a precondition at run time. The server never executes or writes
 the candidate. See the [completion tests](../scripts/editor_lsp/test_project_completion.py)
 for edit replay, shifted IDs and refusal cases.
 
+## Completing a partial callee
+
+Replace `multiply(6, 7)` in the open calculator with `mul(6, 7)`.
+Invoke `textDocument/completion` immediately after `mul`. Even though
+the current draft fails to resolve, the editor can offer `multiply`.
+The edit replaces exactly the prefix token and preserves both arguments.
+With `subtract` imported as `minus` in the saved file, `m(6, 7)` offers
+both `minus` and `multiply` in name order. Each suggestion identifies
+the target by its persistent ID.
+
+The [planner](../scripts/editor_lsp/project_completion.py) needs the
+entire nonempty identifier before an existing argument list. For a
+rejected draft it considers only strict extensions of an unresolved
+spelling from the saved file's local and imported names. The same
+4,096-name, 16-trial and 4 MiB limits apply. It checks each suffix as
+an insertion against every open overlay and requires the resulting
+call to land at the exact token and target. An unsaved alias absent
+from the saved inventory cannot seed a suggestion. The server rechecks
+the disk base and open buffer generations before returning edits.
+
+An incompatible call such as `mul(6)` or an unrelated project error can
+leave the list empty. Navigation stays unavailable until a verified
+edit arrives. The [live tests](../scripts/editor_lsp/test_project_arguments.py)
+apply a choice and follow its definition to the closed provider.
+
 ## Missing scalar arguments
 
 When an open member has a missing argument, place the cursor just after

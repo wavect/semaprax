@@ -549,7 +549,7 @@ class Project:
             return False
 
     def repair_base(self, snapshot):
-        """Return a seed for proposing argument literals, never a fallback answer."""
+        """Return a seed for proposing call repairs, never a fallback answer."""
         require(
             snapshot is self._last
             and snapshot.status == "rejected"

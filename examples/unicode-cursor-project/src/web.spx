@@ -1,5 +1,7 @@
 module unicode.web;
 use function @id("unicode.byte_at") from unicode.cursor as byte_at;
+use function @id("unicode.byte_from_utf16") from unicode.cursor as byte_from_utf16;
+use function @id("unicode.utf16_offset") from unicode.cursor as utf16_offset;
 use function @id("unicode.byte_offset") from unicode.cursor as byte_offset;
 use function @id("unicode.find_text") from unicode.cursor as find_text;
 use function @id("unicode.find") from unicode.cursor as find;
@@ -43,6 +45,18 @@ fn byte_position(input: borrow Slice<u8>, ordinal: borrow Slice<u8>) -> i64
 fn scalar_position(input: borrow Slice<u8>, offset: borrow Slice<u8>) -> i64
 {
     scalar_offset(input, param(offset))
+}
+
+@id("unicode.web.byte_from_utf16")
+fn byte_from_units(input: borrow Slice<u8>, units: borrow Slice<u8>) -> i64
+{
+    byte_from_utf16(input, param(units))
+}
+
+@id("unicode.web.utf16_offset")
+fn units_from_byte(input: borrow Slice<u8>, offset: borrow Slice<u8>) -> i64
+{
+    utf16_offset(input, param(offset))
 }
 
 @id("unicode.web.scalar_at")

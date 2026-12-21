@@ -34,19 +34,23 @@ def _shape(signature):
     return tuple(arg[1] for arg in args), result
 
 
+def visible_names(report, doc):
+    """Return local declarations and imported aliases in completion order."""
+    visible = [(f["name"], f["id"]) for f in report["functions"] if f["doc"] == doc]
+    visible += [(r["name"], r["target"]) for r in report["imports"] if r["doc"] == doc]
+    if len(visible) > MAX_VISIBLE:
+        return []
+    return sorted(visible)
+
+
 def alternatives(report, doc, call, signatures):
     """Choose a bounded, deterministic subset before any compiler requests."""
     current = _shape(signatures.get(call["target"]))
     if current is None:
         return []
-    visible = [(f["name"], f["id"]) for f in report["functions"] if f["doc"] == doc]
-    visible += [(r["name"], r["target"]) for r in report["imports"] if r["doc"] == doc]
-    if len(visible) > MAX_VISIBLE:
-        return []
-    visible.sort()
     return [
         (name, ident)
-        for name, ident in visible
+        for name, ident in visible_names(report, doc)
         if ident != call["target"]
         and name != call["name"]
         and _shape(signatures.get(ident)) == current

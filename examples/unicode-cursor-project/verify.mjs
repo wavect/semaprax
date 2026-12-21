@@ -42,10 +42,11 @@ function checkProject() {
   assert.deepEqual(rows.get("unicode.scan").calls, ["std.data.json.utf8.scalar_at"]);
   // Project query reports cross-module edges. Check each consumer's imports.
   for (const method of ["byte_at", "scalar_at", "byte_offset", "scalar_offset", "find", "find_text",
-    "scalar_width", "scalar_byte"]) {
+    "scalar_width", "scalar_byte", "utf16_offset", "byte_from_utf16"]) {
     assert.equal(rows.get("unicode." + method).module, "unicode.cursor");
     assert.deepEqual(rows.get("unicode.web." + method).calls, ["unicode." + method]);
   }
+  assert.equal(rows.get("unicode.utf16_count").module, "unicode.cursor");
   assert.deepEqual(rows.get("unicode.app.main").calls, [
     "unicode.byte_offset", "unicode.count", "unicode.find", "unicode.find_text",
   ]);
@@ -127,15 +128,16 @@ function checkNativeCases(copy, binary) {
   const encoder = new TextEncoder();
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   const cases = [
-    [encoder.encode("Aé🙂éé"), 0, encoder.encode("é🙂")],
-    [encoder.encode("Aé🙂éé"), 2, encoder.encode("é")],
-    [encoder.encode("aaaa"), 1, encoder.encode("aa")],
-    [encoder.encode("é"), 1, encoder.encode("é")],
-    [encoder.encode("abc"), -1, encoder.encode("a")],
-    [Uint8Array.of(65, 255), 0, Uint8Array.of(65)],
-    [Uint8Array.of(65), 0, Uint8Array.of(65, 255)],
-    [encoder.encode("a"), 0, encoder.encode("a".repeat(256))],
-    [encoder.encode("a"), 0, encoder.encode("a".repeat(257))],
+    // Input, search start, needle, UTF-16 position, byte offset.
+    [encoder.encode("Aé🙂éé"), 0, encoder.encode("é🙂"), 3, 4],
+    [encoder.encode("Aé🙂éé"), 2, encoder.encode("é"), 4, 7],
+    [encoder.encode("aaaa"), 1, encoder.encode("aa"), 4, 4],
+    [encoder.encode("é"), 1, encoder.encode("é"), 1, 2],
+    [encoder.encode("abc"), -1, encoder.encode("a"), -1, -1],
+    [Uint8Array.of(65, 255), 0, Uint8Array.of(65), 0, 0],
+    [Uint8Array.of(65), 0, Uint8Array.of(65, 255), 0, 0],
+    [encoder.encode("a"), 0, encoder.encode("a".repeat(256)), 2, 2],
+    [encoder.encode("a"), 0, encoder.encode("a".repeat(257)), 9223372036854775807n, 9223372036854775807n],
   ];
   function reference(input, start, needle) {
     if (needle.length > 256) return -3;
@@ -148,18 +150,43 @@ function checkNativeCases(copy, binary) {
     }
     return -1;
   }
-  let body = 'module unicode.app;\nuse function @id("unicode.find_text") from unicode.cursor as find_text;\n\n@id("unicode.app.main")\nfn main() -> i64\n{\n    let mut failed = 0;\n';
+  let body = 'module unicode.app;\n';
+  for (const method of ["find_text", "utf16_count", "byte_from_utf16", "utf16_offset"]) {
+    body += `use function @id("unicode.${method}") from unicode.cursor as ${method};\n`;
+  }
+  body += '\n@id("unicode.app.main")\nfn main() -> i64\n{\n    let mut failed = 0;\n';
   const literal = bytes => '[' + Array.from(bytes, b => `${b}u8`).join(', ') + ']';
-  for (const [i, [input, start, needle]] of cases.entries()) {
+  for (const [i, [input, start, needle, units, offset]] of cases.entries()) {
     body += `    let input${i} = ${literal(input)};\n    let needle${i} = ${literal(needle)};\n`;
     body += `    let view${i} = array_as_slice(input${i});\n    let pattern${i} = array_as_slice(needle${i});\n`;
     body += `    failed = failed + if find_text(view${i}, ${start}, pattern${i}) == ${reference(input, start, needle)} { 0 } else { 1 };\n`;
+    let text;
+    try { text = decoder.decode(input); } catch { text = null; }
+    body += `    failed = failed + if utf16_count(view${i}) == ${text?.length ?? -2} { 0 } else { 1 };\n`;
+    // Include the middle of the emoji's surrogate pair, a split byte,
+    // an end position, a negative position and an invalid suffix.
+    const boundaries = text === null ? [] : prefixLengths(text, encoder);
+    const byte = text === null ? -2 : boundaries.find(([u]) => u === units)?.[1] ?? -1;
+    const unit = text === null ? -2 : boundaries.find(([, b]) => b === offset)?.[0] ?? -1;
+    body += `    failed = failed + if byte_from_utf16(view${i}, ${units}) == ${byte} { 0 } else { 1 };\n`;
+    body += `    failed = failed + if utf16_offset(view${i}, ${offset}) == ${unit} { 0 } else { 1 };\n`;
   }
   body += '    failed\n}\n';
   writeFileSync(join(copy, "src", "app.spx"), body);
   assert.equal(cli("run", copy).trim(), "0");
   cli("build", copy, "--target", "native", "-o", binary);
   assert.equal(run(binary, []).trim(), "0");
+}
+
+// JS iteration yields whole scalar values. String.length counts UTF-16 units.
+function prefixLengths(text, encoder) {
+  const rows = [[0, 0]];
+  let prefix = "";
+  for (const ch of text) {
+    prefix += ch;
+    rows.push([prefix.length, encoder.encode(prefix).length]);
+  }
+  return rows;
 }
 
 function word(n) {
@@ -190,6 +217,10 @@ function checkQueries(web, wasm) {
   const sample = '["Aé🙂éé",["count","width",["byte",3],["find",2,233],["offset",3]]]';
   verify(sample, [6, 12, 240, 5, 7]);
   verify(sample + "\n", [6, 12, 240, 5, 7]);
+  verify(JSON.stringify(["a😀b", ["utf16_count", ["byte_from_utf16", 2], ["byte_from_utf16", 3],
+    ["utf16_offset", 5], ["utf16_offset", 4], ["utf16_offset", 6]]]), [4, -1, 5, 3, -1, 4]);
+  verify(JSON.stringify(["a", ["utf16_count", ["utf16_offset", -1]]]), "invalid-question");
+  verify(JSON.stringify(["a", [["byte_from_utf16", 4294967296]]]), "invalid-question");
   verify(JSON.stringify(["", [["scalar_width", 0x1f642], ["scalar_byte", 0x1f642, 3],
     ["scalar_byte", 65, 1], ["scalar_byte", 0, 0]]]), [4, 130, -1, 0]);
   for (const point of [-1, 1.5, 0xd800, 0xdfff, 0x110000]) {
@@ -237,9 +268,12 @@ async function differential() {
   const runtime = await binding.instantiate(wasm);
   let observations = 0;
   function expect(method, want, ...args) {
-    const id = (method === "count" || method === "width" ? "unicode." : "unicode.web.") + method;
-    assert.equal(runtime.call(id, ...args), BigInt(want), id + " " + args.map(String).join(" / "));
+    const id = (method === "count" || method === "width" || method === "utf16_count"
+      ? "unicode." : "unicode.web.") + method;
+    const result = runtime.call(id, ...args);
+    assert.equal(result, BigInt(want), id + " " + args.map(String).join(" / "));
     observations++;
+    return Number(result);
   }
 
   const encoder = new TextEncoder();
@@ -248,6 +282,7 @@ async function differential() {
     "", "\0", "banana", "\ufeffA", "A😀A\u0301", "é", "e\u0301", "👍🏽", "👩‍💻",
     String.fromCodePoint(0x7f, 0x80, 0x7ff, 0x800, 0xd7ff, 0xe000, 0xffff, 0x10000, 0x10ffff),
   ];
+  let utf16Boundaries = 0;
   for (const value of values) {
     const bytes = encoder.encode(value);
     const chars = Array.from(decoder.decode(bytes));
@@ -268,9 +303,21 @@ async function differential() {
     }
     expect("count", points.length, bytes);
     expect("width", bytes.length, bytes);
+    expect("utf16_count", value.length, bytes);
+    const boundaries = prefixLengths(value, encoder);
+    for (const units of [...Array(value.length + 2).keys(), 0xffffffff]) {
+      const expected = boundaries.find(([u]) => u === units)?.[1] ?? -1;
+      const at = expect("byte_from_utf16", expected, bytes, word(units));
+      if (at >= 0) {
+        expect("utf16_offset", units, bytes, word(at));
+        utf16Boundaries++;
+      }
+    }
     for (const offset of [...Array(bytes.length + 2).keys(), 0xffffffff]) {
       expect("byte_at", bytes[offset] ?? -1, bytes, word(offset));
       expect("scalar_offset", starts.indexOf(offset), bytes, word(offset));
+      const expected = boundaries.find(([, b]) => b === offset)?.[0] ?? -1;
+      expect("utf16_offset", expected, bytes, word(offset));
     }
     for (const pos of [...Array(points.length + 2).keys(), 0xffffffff]) {
       expect("byte_offset", starts[pos] ?? -1, bytes, word(pos));
@@ -295,6 +342,11 @@ async function differential() {
     expect("find_text", -2, bytes, word(0), encoder.encode("A"));
     expect("find_text", -2, encoder.encode("A"), word(0), bytes);
     expect("count", -2, bytes);
+    expect("utf16_count", -2, bytes);
+    for (const pos of [0, 0xffffffff]) {
+      expect("byte_from_utf16", -2, bytes, word(pos));
+      expect("utf16_offset", -2, bytes, word(pos));
+    }
     expect("width", bytes.length, bytes);
     expect("byte_at", suffix[0], bytes, word(1));
     expect("scalar_offset", -2, bytes, word(0));
@@ -308,6 +360,8 @@ async function differential() {
     const text = Uint8Array.of(0);
     expect("byte_at", -1, text, malformed);
     expect("byte_offset", -1, text, malformed);
+    expect("byte_from_utf16", -1, text, malformed);
+    expect("utf16_offset", -1, text, malformed);
     expect("find", -1, text, word(0), malformed);
   }
   expect("find_text", 0, encoder.encode("a".repeat(256)), word(0), encoder.encode("a".repeat(256)));
@@ -345,7 +399,7 @@ async function differential() {
     expect("scalar_byte", -2, word(0xd800), invalid);
   }
   const requests = checkQueries(web, wasm);
-  return { valid: values.length, malformed: bad.length, observations, requests,
+  return { valid: values.length, malformed: bad.length, observations, requests, utf16Boundaries,
     nativeAndInterpretedScalars: signedCases.length, webScalars: points.size, roundTrips,
     wasm: runtime.wasmSha256 };
 }

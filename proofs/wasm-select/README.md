@@ -20,8 +20,10 @@ bounded typed operand stack. The admitted expression operations are argument
 locals, nonnegative single-byte i64 constants (0 through 63), signed i64
 comparisons, and nested `if` expressions returning i64. Unknown instructions,
 invalid stack shapes, noncanonical LEB encodings, changed wrappers, additional
-sections and excessive input fail closed. The separate unexported `main` body
-is not modeled or called; Node validates the module as a whole.
+sections and excessive input fail closed. Here Node validates the separate
+unexported `main` body as part of the module. The stronger
+[whole-module replay](MODULE.md) models that call in Lean and checks the
+result with temporary exports.
 
 Lean independently encodes the decoded expression tree and checks equality to
 the actual helper expression bytes. It models the checked wrapper's depth

@@ -1,7 +1,8 @@
-"""Recover a direct argument slot only through a verified whole-project insertion."""
+"""Recover a direct call only through a verified whole-project insertion."""
 
 from completion import _SCALAR
 import module_signatures as signatures
+import project_completion
 from project_rename import _inventory, _stamp
 from wire import require
 
@@ -96,6 +97,13 @@ def answer(server, snapshot, uri, method, params):
             )
         index = snapshot.index(uri, server.encoding)
         offset = index.offset(params["position"])
+        previous = snapshot.sources[uri][max(0, offset - 1) : offset]
+        if method == "textDocument/completion" and (
+            previous.isalnum() or previous == b"_"
+        ):
+            return project_completion.complete_prefix(
+                server, snapshot, uri, offset, stamp
+            )
         doc = list(snapshot.sources).index(uri)
         base = server.project.repair_base(snapshot)
         token, target, active, literals, text = _proposal(

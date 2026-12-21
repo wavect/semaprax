@@ -71,6 +71,9 @@ backends. A check against the prior report refuses after this change.
   build cannot earn strict success. The bounded commands run serially.
   Every row performs a separate build for each available compiled target.
 
+To review a proposed repair, use the [two-revision backend comparison](BACKEND-DELTA.md).
+It exercises the old failing inputs even when the new domain excludes them.
+
 ## Exercise higher-order interactions
 
 Use `--strength 2`, `3` or `4` to try combinations from the

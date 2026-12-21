@@ -6,6 +6,9 @@ type. The selected function must be effect free with one to eight by-value
 `bool` or `i64` parameters, a scalar result of either type and a postcondition.
 Both modules must pass the [pair audit](PAIRS.md) admission checks.
 
+For standalone providers without a main function, the [backend comparison](BACKEND-DELTA.md)
+also executes the shared inputs through native and Core Wasm builds.
+
 ## Keep higher-order witnesses in scope
 
 Pass `--strength 3` or `--strength 4` on both the initial review and

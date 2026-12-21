@@ -1,0 +1,216 @@
+[
+  {
+    "binary_sha256": "69e52462743ebd117a0b888f3b543dc7c8519d1d8c7fcaee40f29cb8c4314992",
+    "cases": [
+      {
+        "classification": "match",
+        "expected": "valid",
+        "expected_valid": true,
+        "name": "valid",
+        "observed": "valid"
+      },
+      {
+        "classification": "match",
+        "expected": "invalid:/a~1b=minimum",
+        "expected_valid": false,
+        "name": "large-integer-below",
+        "observed": "invalid:/a~1b=minimum"
+      },
+      {
+        "classification": "match",
+        "expected": "invalid:/a~1b=minimum,/name=minLength",
+        "expected_valid": false,
+        "name": "multiple-failures",
+        "observed": "invalid:/a~1b=minimum,/name=minLength"
+      },
+      {
+        "classification": "match",
+        "expected": "invalid:=required",
+        "expected_valid": false,
+        "name": "missing",
+        "observed": "invalid:=required"
+      },
+      {
+        "classification": "match",
+        "expected": "invalid:/a~1b=type",
+        "expected_valid": false,
+        "name": "wrong-type",
+        "observed": "invalid:/a~1b=type"
+      }
+    ],
+    "elapsed_seconds": 0.2476820829906501,
+    "exit": 0,
+    "first_mismatch": null,
+    "mismatch_count": 0,
+    "mode": "default",
+    "module_sha256": "069cf24e870db37661eb672fda118632160341aae3f0c320d91a1d2c5feb8719",
+    "observation_count": 5,
+    "refusal": "refused",
+    "repeat": 1,
+    "stderr": "",
+    "stdout": "valid|invalid:/a~1b=minimum|invalid:/a~1b=minimum,/name=minLength|invalid:=required|invalid:/a~1b=type|refused\n",
+    "stdout_sha256": "d24751c80d5ecb2421d7574efaf64db70e0579758b89a08fd619f68c3f03fb62",
+    "success": true,
+    "upstream_revision": "22c45efcdbdff4cb3ee51bead642a512d666624b"
+  },
+  {
+    "binary_sha256": "69e52462743ebd117a0b888f3b543dc7c8519d1d8c7fcaee40f29cb8c4314992",
+    "cases": [
+      {
+        "classification": "match",
+        "expected": "valid",
+        "expected_valid": true,
+        "name": "valid",
+        "observed": "valid"
+      },
+      {
+        "classification": "match",
+        "expected": "invalid:/a~1b=minimum",
+        "expected_valid": false,
+        "name": "large-integer-below",
+        "observed": "invalid:/a~1b=minimum"
+      },
+      {
+        "classification": "match",
+        "expected": "invalid:/a~1b=minimum,/name=minLength",
+        "expected_valid": false,
+        "name": "multiple-failures",
+        "observed": "invalid:/a~1b=minimum,/name=minLength"
+      },
+      {
+        "classification": "match",
+        "expected": "invalid:=required",
+        "expected_valid": false,
+        "name": "missing",
+        "observed": "invalid:=required"
+      },
+      {
+        "classification": "match",
+        "expected": "invalid:/a~1b=type",
+        "expected_valid": false,
+        "name": "wrong-type",
+        "observed": "invalid:/a~1b=type"
+      }
+    ],
+    "elapsed_seconds": 0.2340535830007866,
+    "exit": 0,
+    "first_mismatch": null,
+    "mismatch_count": 0,
+    "mode": "strict-bytecode",
+    "module_sha256": "069cf24e870db37661eb672fda118632160341aae3f0c320d91a1d2c5feb8719",
+    "observation_count": 5,
+    "refusal": "refused",
+    "repeat": 1,
+    "stderr": "",
+    "stdout": "valid|invalid:/a~1b=minimum|invalid:/a~1b=minimum,/name=minLength|invalid:=required|invalid:/a~1b=type|refused\n",
+    "stdout_sha256": "d24751c80d5ecb2421d7574efaf64db70e0579758b89a08fd619f68c3f03fb62",
+    "success": true,
+    "upstream_revision": "22c45efcdbdff4cb3ee51bead642a512d666624b"
+  },
+  {
+    "binary_sha256": "69e52462743ebd117a0b888f3b543dc7c8519d1d8c7fcaee40f29cb8c4314992",
+    "cases": [
+      {
+        "classification": "match",
+        "expected": "valid",
+        "expected_valid": true,
+        "name": "valid",
+        "observed": "valid"
+      },
+      {
+        "classification": "match",
+        "expected": "invalid:/a~1b=minimum",
+        "expected_valid": false,
+        "name": "large-integer-below",
+        "observed": "invalid:/a~1b=minimum"
+      },
+      {
+        "classification": "match",
+        "expected": "invalid:/a~1b=minimum,/name=minLength",
+        "expected_valid": false,
+        "name": "multiple-failures",
+        "observed": "invalid:/a~1b=minimum,/name=minLength"
+      },
+      {
+        "classification": "match",
+        "expected": "invalid:=required",
+        "expected_valid": false,
+        "name": "missing",
+        "observed": "invalid:=required"
+      },
+      {
+        "classification": "match",
+        "expected": "invalid:/a~1b=type",
+        "expected_valid": false,
+        "name": "wrong-type",
+        "observed": "invalid:/a~1b=type"
+      }
+    ],
+    "elapsed_seconds": 0.5070721249794587,
+    "exit": 0,
+    "first_mismatch": null,
+    "mismatch_count": 0,
+    "mode": "default",
+    "module_sha256": "069cf24e870db37661eb672fda118632160341aae3f0c320d91a1d2c5feb8719",
+    "observation_count": 640,
+    "refusal": "refused",
+    "repeat": 128,
+    "stderr": "",
+    "stdout_sha256": "0cfd66158a253a121fe60c181ae3e16be98c83455ea1121b971c7fd04267396c",
+    "success": true,
+    "upstream_revision": "22c45efcdbdff4cb3ee51bead642a512d666624b"
+  },
+  {
+    "binary_sha256": "69e52462743ebd117a0b888f3b543dc7c8519d1d8c7fcaee40f29cb8c4314992",
+    "cases": [
+      {
+        "classification": "match",
+        "expected": "valid",
+        "expected_valid": true,
+        "name": "valid",
+        "observed": "valid"
+      },
+      {
+        "classification": "match",
+        "expected": "invalid:/a~1b=minimum",
+        "expected_valid": false,
+        "name": "large-integer-below",
+        "observed": "invalid:/a~1b=minimum"
+      },
+      {
+        "classification": "match",
+        "expected": "invalid:/a~1b=minimum,/name=minLength",
+        "expected_valid": false,
+        "name": "multiple-failures",
+        "observed": "invalid:/a~1b=minimum,/name=minLength"
+      },
+      {
+        "classification": "match",
+        "expected": "invalid:=required",
+        "expected_valid": false,
+        "name": "missing",
+        "observed": "invalid:=required"
+      },
+      {
+        "classification": "match",
+        "expected": "invalid:/a~1b=type",
+        "expected_valid": false,
+        "name": "wrong-type",
+        "observed": "invalid:/a~1b=type"
+      }
+    ],
+    "elapsed_seconds": 0.2704727090022061,
+    "exit": 0,
+    "first_mismatch": null,
+    "mismatch_count": 0,
+    "mode": "strict-bytecode",
+    "module_sha256": "069cf24e870db37661eb672fda118632160341aae3f0c320d91a1d2c5feb8719",
+    "observation_count": 640,
+    "refusal": "refused",
+    "repeat": 128,
+    "stderr": "",
+    "stdout_sha256": "0cfd66158a253a121fe60c181ae3e16be98c83455ea1121b971c7fd04267396c",
+    "success": true,
+    "upstream_revision": "22c45efcdbdff4cb3ee51bead642a512d666624b"
+  }
+]

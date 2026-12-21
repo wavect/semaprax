@@ -6,6 +6,9 @@ schema vocabulary as [v4](ANNOTATIONS.md). The validator runs in SEMAPRAX.
 A separate host renderer maps byte locations to [JSON Pointers](https://www.rfc-editor.org/rfc/rfc6901)
 and attaches messages.
 
+Use the [native batch command](BATCH.md) for several documents or to
+reuse a validator interactively. It accepts raw bytes via base64.
+
 ## Check a document
 
 Set `SPX` to an absolute path to the trusted compiler. Use a private

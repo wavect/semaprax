@@ -1,3 +1,8 @@
+## Reusable JSON validators (2026-12-21)
+
+- [Validate mixed batches](scripts/json_schema/BATCH.md) with one native build per distinct schema. A prepared session can accept new document bytes without regenerating source or repeating schema transfer.
+- [AILANG XXVIII](docs/AILANG-TWENTY-EIGHTH-REVIEW.md) compares ordered failures, setup costs and repeated execution against the proposed AILANG schema module.
+
 ## JSON validation diagnostics (2026-12-21)
 
 - Run the [live diagnostic command](scripts/json_schema/DIAGNOSTICS.md) to locate multiple failures in one document. The opt-in v5 profile preserves the first code and adds indexed results, exact byte positions and compact ordered responses.

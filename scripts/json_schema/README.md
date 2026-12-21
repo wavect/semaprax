@@ -7,6 +7,8 @@ first failed rule. It has no network, filesystem or process capabilities.
 
 To check a document directly or retrieve several failures with byte offsets
 and instance pointers, use the [v5 diagnostic command](DIAGNOSTICS.md).
+For repeated validation, [prepare one or more schemas](BATCH.md) and pass
+documents directly to the resulting native validators.
 
 This experimental tool implements a bounded subset of
 [JSON Schema Draft 2020-12](https://json-schema.org/draft/2020-12).

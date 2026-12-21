@@ -707,10 +707,28 @@ class OverlayV24Tests(unittest.TestCase):
         self.assertEqual(self.wire['sha256'], digest(self.raw))
         for schema in self.codec['COMPRESSED_SCHEMAS']:
             with self.subTest(schema=schema):
-                wire = self.codec['encode_compressed_page'](self.page, schema)
+                subject = self.page
+                if schema == self.codec['V25_SCHEMA']:
+                    subject = subject | {'alias': self.digests[0].hex()}
+                wire = self.codec['encode_compressed_page'](subject, schema)
                 self.assertEqual(wire['schema'], schema)
                 decoded = self.codec['expand_compressed_page'](wire)
-                self.assertEqual(self.codec['canonical'](decoded), self.raw)
+                self.assertEqual(self.codec['canonical'](decoded), self.codec['canonical'](subject))
+
+    def test_v25_references_only_existing_digests(self):
+        encode = self.codec['try_encode_v25']
+        self.assertIsNone(encode(self.page))
+        page = self.page | {'aliases': [d.hex() for d in reversed(self.digests)]}
+        for compress in (None, zlib.compress):
+            wire = encode(page, compress)
+            self.assertEqual(self.codec['expand_compressed_page'](wire), page)
+            packed = zlib.decompress(self.codec['decode_base92'](wire['payload'].encode()))
+            self.assertIn(b'\x020001', packed)
+            for value in (b'\x020002', b'\x02000A', b'\x02000', b'\x020000'):
+                bad = packed.replace(b'\x020001', value)
+                payload = self.codec['encode_base92'](zlib.compress(bad)).decode()
+                with self.assertRaises(AssertionError):
+                    self.codec['expand_compressed_page'](wire | {'payload': payload})
 
     def test_rejects_bad_framing_stream_extent_and_logical_digest(self):
         packed = self.packed()

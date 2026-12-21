@@ -51,6 +51,12 @@ The [v5 diagnostic profile](../scripts/json_schema/DIAGNOSTICS.md) threads
 an ordinal through generated checks and isolates predicate calls. The
 offline renderer derives pointers from original document bytes. The live
 host command owns the private project and explicit compiler invocation.
+The [batch host](../scripts/json_schema/BATCH.md) groups exact schema bytes
+and rechecks the generated project through the authenticated emitter.
+Its private C driver passes borrowed documents to the emitted diagnostic
+function. Only the host interprets request framing and chooses tools.
+Ready handles name existing validators within that process and grant no
+file access or execution authority.
 
 [Graph review](../scripts/graph_review/README.md) consumes a freshly compiled
 single-module graph outside the compiler. Supplied review packets are opaque

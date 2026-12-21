@@ -1,3 +1,13 @@
+## Kernel-0 stack lowering (2026-12-21)
+
+- Proved [symbolic stack lowering](docs/COMPARISON-SEVENTEENTH-FOLLOW-UP.md)
+  and result uniqueness for finite Kernel-0 evaluations. This includes
+  local bindings, ordered call arguments, lazy boolean operators and
+  checked failure propagation (#2803, #2804, #2806, #2807).
+- Added a whole-module validation profile that checks canonical source,
+  complete Core Wasm bytes, symbolic execution and observed Node
+  results against the same function table (#2805, #2808).
+
 ## Core Wasm string literal layout (2026-12-21)
 
 - Sized initial memory for the complete interned literal table on the raw

@@ -1,0 +1,15 @@
+module kernel;
+
+@id("app.main")
+fn main() -> i64
+{
+    let b = helper(4, false);
+    if b { 42 } else { 77 }
+}
+
+@id("app.helper")
+fn helper(x: i64, y: bool) -> bool
+{
+    let z = x > 0;
+    !y && z || y == z
+}

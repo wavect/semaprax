@@ -765,6 +765,25 @@ producer did not. It is finite local executable evidence, not a universal
 Rust-to-Lean step-correspondence proof, not a proof of the checker itself, not
 an external proof-kernel judgment, and not progress beyond self-hosting rung 1.
 
+### Lowering finite evaluations to symbolic stack instructions
+
+[KernelStack](../proofs/kernel-stack/README.md) uses the same
+`Kernel0.Expr`, indexed function table, substitution and small-step rules.
+Given a finite environment evaluation, `source_steps` constructs a path
+to a value or a fault. `simulate` constructs a corresponding stack run.
+`eventual` proves that every such run agrees with an executable machine
+for all sufficiently large nesting budgets. The machine is deterministic,
+so both evaluation and stack results are unique. The source fault
+predicate identifies the failing redex. The environment and stack models
+also agree on the checked arithmetic status.
+
+These are implications from existing derivations. In particular a
+finite recursive evaluation can be checked without admitting recursion
+to the acyclic Kernel-0 termination theorem. The concrete
+[agreement check](../proofs/kernel-stack/Agreement.lean) adds exact
+source and Core Wasm byte equalities and a bounded execution with the
+observed result. The Wasm engine and Rust compiler remain trust boundaries.
+
 ## Differential testing: reference interpreter vs. the compiler's interpreter
 
 **What ran.** `src/kernel_zero/differential.rs`'s single test,

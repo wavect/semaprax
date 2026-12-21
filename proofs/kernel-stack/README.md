@@ -1,0 +1,101 @@
+# Kernel-0 lowering and complete Wasm files
+
+The general result covers every **finite evaluation derivation** of the
+[Kernel-0 syntax](../../docs/SEMANTIC-KERNEL-V1.md). It quantifies over
+the function table, binding environment, expression and initial operand
+stack. A separate validator checks concrete source and module bytes
+against that same model. The checked relation is
+[`KernelStack.Agreement`](Agreement.lean).
+
+## What is proved
+
+1. [Eval](Eval.lean) evaluates integers, booleans, variables, all checked
+   arithmetic and comparisons, unary operators, lazy connectives, conditionals,
+   lets and calls. The argument rules preserve order and stop on the first
+   fault. The model uses the [arithmetic ABI](../wasm-arithmetic/Host.lean).
+2. [Bindings](Bindings.lean) proves simultaneous closing commutes with
+   contracting the innermost binder. [Source](Source.lean) constructs
+   `Kernel0.Steps` from a closed expression to its value or a
+   `Kernel0.FaultRedex`. The existing small-step relation has no numeric
+   status. The refined evaluation carries the arithmetic code.
+3. [Lower](Lower.lean) compiles the table and proves simulation.
+   A successful evaluation pushes one value above the original operand
+   stack. A call consumes arguments in reverse stack order and enters
+   the callee with the ordinary parameter order and an empty operand
+   stack. A failure propagates through the unexecuted suffix.
+4. [Execute](Execute.lean) runs symbolic instructions independently of
+   the evaluation derivation. Every finite run gives the same answer for
+   all sufficiently large nesting budgets. This implies uniqueness of
+   both stack and environment evaluation results. [Check](Check.lean)
+   returns a derivation with each source result, including failures.
+   Exhaustion or a missing premise yields no certificate.
+5. [Encoding](Encoding.lean) assigns typed local slots, checks the
+   operand types of both branches, selects arithmetic imports and
+   comparison opcodes and encodes signed and unsigned immediates.
+   [Module](Module.lean) constructs the type table in first-use order,
+   all imports, functions, global, export, local declarations, instruction
+   bodies, depth guards and entry wrapper. [Render](Render.lean)
+   independently prints the canonical source from the same function
+   table and validated names.
+
+An accepted case establishes byte equality on both sides. The computed
+source and symbolic stack results must both equal the observed Node
+outcome. The symbolic machine has no byte decoder, host callbacks or
+physical stack. This is a proof about a reference encoding and symbolic
+execution. The Rust compiler and the engine do not acquire a general
+correctness theorem from a successful validation.
+
+## Run one check at a time
+
+Use absolute paths to a trusted SEMAPRAX CLI, Node with WebAssembly and Web
+Crypto, Lean 4.34.0, Python 3.11 or newer and an existing private scratch
+directory. Run from the repository root.
+
+```sh
+export SPX NODE LEAN
+"$PY" -I -B proofs/kernel-stack/test_reify.py -v
+"$PY" -I -B proofs/kernel-stack/test_artifacts.py -v
+"$PY" -I -B proofs/kernel-stack/test_replay.py -v
+"$PY" -I -B proofs/kernel-stack/replay.py \
+  --compiler "$SPX" --lean "$LEAN" --node "$NODE" --scratch "$SCRATCH" \
+  --verify proofs/kernel-stack/receipt.json
+```
+
+Omit `--verify` for a fresh local receipt on stdout. Binary hashes and
+tool names are part of the receipt. A locally rebuilt tool can change
+the receipt even when every program has identical semantics.
+
+For one local input add `--source /absolute/path/example.spx` and omit
+the corpus receipt. Optionally add `--artifact /absolute/path/app.wasm`
+to require exact equality with a separately held file. Replay always
+rebuilds. No receipt is written on refusal. See the [recursive
+example](cases/countdown.spx) and [lazy example](cases/lazy.spx).
+
+## Admission and evidence
+
+[Replay](replay.py) invokes `fmt --check`, `graph` and `build --target
+wasm` on one private copy. [Reification](reify.py) resolves graph-v10
+identities to typed parameters, de Bruijn slots and table ordinals.
+[Artifact validation](artifacts.py) checks the complete envelope and
+type-checks the instruction stream before running the unmodified module
+with its exact, template-checked JavaScript in Node. The Lean program
+uses literal source bytes, module bytes and observed results. It checks
+the positive cases and changed inputs by ordinary kernel reduction.
+The proof inventory disallows extra axioms beyond `propext`,
+`Classical.choice` and `Quot.sound`.
+
+The replay profile requires an ASCII scalar module with explicit stable
+IDs, a zero-argument `app.main` returning `i64` and no contracts, effects
+or ownership. The renderer supports initial let chains in each function
+with distinct local and parameter names, and a restricted identifier
+and integer spelling grammar. Arbitrarily nested lets are covered by
+the symbolic theorem. Input source is bounded to 64 KiB, the Wasm file
+to 1 MiB. Replay uses 256 units of fuel separately for rendering,
+encoding, derivation height and symbolic nesting. Those measures differ
+from the actual Wasm call-depth counter. The runtime depth-limit status
+is outside the arithmetic theorem and fails admission.
+
+The general implication assumes a finite derivation. It gives no
+termination guarantee for arbitrary recursive programs, no equivalence
+proof for parsing or graph projection, and no theorem about the real
+Wasm engine, native code, memory, effects, ownership or cleanup.

@@ -1,0 +1,364 @@
+"""Rebuild, execute and validate complete scalar Core Wasm modules against Kernel-0."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import artifacts  # noqa: E402
+from reify import reify  # noqa: E402
+
+PARTS = [
+    HERE.parent / "kernel0-lean/Kernel0.lean",
+    HERE.parent / "wasm-arithmetic/Host.lean",
+    *(
+        HERE / (name + ".lean")
+        for name in "Eval Bindings Source Lower Check Encoding Module Execute Render Agreement".split()
+    ),
+]
+CASES = "add allcmp calls choice countdown divide entry first lazy locals mixed mul neg ordered rem second signed sub".split()
+FUEL = 256
+LIMIT = 1 << 20
+
+
+def need(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def read(path, maximum=LIMIT):
+    need(path.is_file() and not path.is_symlink(), "regular file required")
+    with path.open("rb") as stream:
+        data = stream.read(maximum + 1)
+    need(0 < len(data) <= maximum, "input limit")
+    return data
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def unique(pairs):
+    need(len(dict(pairs)) == len(pairs), "duplicate field")
+    return dict(pairs)
+
+
+def run(work, *argv, timeout=60):
+    p = subprocess.run(
+        argv,
+        cwd=work,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=timeout,
+        env=dict(HOME=str(work), TMPDIR=str(work), PATH="/usr/bin:/bin", LC_ALL="C"),
+    )
+    if p.returncode or p.stderr:
+        detail = p.stderr or p.stdout
+        i = max(detail.find(b"error") - 68, 0)
+        raise ValueError(f"{Path(argv[0]).name} failed: {detail[i : i + 1000]!r}")
+    need(len(p.stdout) <= 8 * LIMIT, "command output limit")
+    return p.stdout
+
+
+def array(items):
+    return "[" + ",".join(map(str, items)) + "]"
+
+
+def term(t):
+    kind = t[0]
+    if kind == "i":
+        return f"(.intLit ({t[1]}))"
+    if kind == "b":
+        return f"(.boolLit {str(t[1]).lower()})"
+    if kind == "var":
+        return f"(.var {t[1]})"
+    if kind == "call":
+        return f"(.call {t[1]} {array(map(term, t[2]))})"
+    if kind in ("arith", "cmp"):
+        return f"(.{kind} .{t[1]} {term(t[2])} {term(t[3])})"
+    need(kind in ("and", "or", "neg", "not", "ite", "letIn"), "unknown expression")
+    return f"(.{kind} {' '.join(map(term, t[1:]))})"
+
+
+def function(fn):
+    ty = {"i64": ".int", "bool": ".bool"}
+    return (
+        "⟨"
+        + array(ty[t] for t in fn["params"])
+        + ","
+        + ty[fn["ret"]]
+        + ","
+        + term(fn["body"])
+        + "⟩"
+    )
+
+
+def alteration(raw, functions):
+    # Modify a literal or a comparison without changing the operand types.
+    for i, fn in enumerate(functions):
+        body = fn["code"]
+        pos = raw.rfind(artifacts.PROLOGUE + body)
+        need(pos >= 0, "missing framed code")
+        for j, byte in enumerate(body):
+            if byte not in (0x42, 0x41, 0x46, 0x47, 0x51, 0x52, 0x53, 0x55, 0x57, 0x59):
+                continue
+            move = int(byte in (0x42, 0x41))
+            if j + move >= len(body):
+                continue
+            index = pos + len(artifacts.PROLOGUE) + j + move
+            replacement = (
+                raw[index] ^ 1
+                if move
+                else {70: 71, 71: 70, 81: 82, 82: 81, 83: 85, 85: 83, 87: 89, 89: 87}[
+                    byte
+                ]
+            )
+            changed = raw[:index] + bytes([replacement]) + raw[index + 1 :]
+            try:
+                revised = artifacts.decode(changed)
+            except ValueError:
+                continue
+            if len(revised) == len(functions) and revised[i]["code"] != body:
+                return index, replacement
+    # Some expressions consist only of local reads and calls. Change an
+    # import name in this case, retaining its original signature.
+    return raw.index(b"spx_add") + 4, ord("z")
+
+
+def spelling(name):
+    need(
+        type(name) is str and re.fullmatch(r"[a-zA-Z0-9_.-]+", name), "unsupported name"
+    )
+    return '"' + name + '"'
+
+
+def names(fn):
+    params = array(spelling(p["name"]) for p in fn["params"])
+    locals_ = array(spelling(s["binding"]["name"]) for s in fn["body"]["statements"])
+    return (
+        "⟨"
+        + ",".join([spelling(fn["id"]), spelling(fn["name"]), params, locals_])
+        + "⟩"
+    )
+
+
+def proof(i, program, main, raw, outcome, edit, source, graph):
+    artifacts.outcome(json.dumps(outcome, separators=(",", ":")).encode())
+    if "value" in outcome:
+        expected = f".inr (.i ({outcome['value']}))"
+    else:
+        status = outcome["status"]
+        need(
+            status["domain_id"] == "semaprax.arithmetic.v1", "outside arithmetic model"
+        )
+        expected = f".inl {status['code']}"
+    j, replacement = edit
+    labels = array(names(f) for f in graph["nodes"] if f["kind"] == "function")
+    module = spelling(graph["module"])
+    return f"""
+namespace StackCase{i}
+open Kernel0 KernelStack
+set_option maxRecDepth 8192
+set_option maxHeartbeats 5000000
+def program : Program := {array(map(function, program))}
+def labels : List Names := {labels}
+def source : Bytes := {array(source)}
+def file : Bytes := {array(raw)}
+def result : Sum Nat Val := {expected}
+theorem printed : render {FUEL} {module} labels program = some source := by decide
+theorem emitted : moduleBytes program {main} {FUEL} (compileProgram program) = some file := by decide
+theorem evaluated : evaluateMain program {main} {FUEL} = some result := by decide
+theorem ran : executeMain (compileProgram program) {main} {FUEL} = some result := by decide
+theorem correct : Agreement program {main} {FUEL} {module} labels source file result :=
+  agree (by decide) printed emitted ran evaluated
+theorem refused : moduleBytes program {main} {FUEL} (compileProgram program) ≠ some (file.set {j} {replacement}) := by
+  decide
+theorem drift : render {FUEL} {module} labels program ≠ some (source ++ [10]) := by
+  decide
+#print axioms correct
+#print axioms refused
+#print axioms drift
+end StackCase{i}
+""".encode()
+
+
+def build(args, root, i, source):
+    work = root / str(i)
+    work.mkdir()
+    path = work / "case.spx"
+    path.write_bytes(source)
+    run(work, args.compiler, "fmt", path.name, "--check")
+    graph = run(work, args.compiler, "graph", path.name)
+    parsed = json.loads(graph, object_pairs_hook=unique)
+    program = reify(parsed)
+    run(work, args.compiler, "build", path.name, "--target", "wasm", "-o", "web")
+    module = work / "web/app.wasm"
+    runtime = module.with_name("semaprax.js")
+    raw = read(module)
+    js = read(runtime)
+    if args.artifact:
+        need(raw == read(args.artifact), "artifact differs from build")
+    functions, main = artifacts.parse(raw)
+    need(
+        len(functions) == len(program) and program[main]["id"] == "app.main",
+        "function inventory or entry",
+    )
+    for f, fn in zip(program, functions, strict=True):
+        need(
+            f["params"] == fn["params"] and f["ret"] == fn["ret"], "function signature"
+        )
+    outcome = artifacts.observe(args.node, work, module)
+    edit = alteration(raw, functions)
+    chunk = proof(i, program, main, raw, outcome, edit, source, parsed)
+    need(
+        read(path) == source and read(module) == raw and read(runtime) == js,
+        "build drift",
+    )
+    return chunk, dict(
+        source=sha(source),
+        graph=sha(graph),
+        module=sha(raw),
+        runtime=sha(js),
+        entry=main,
+        functions=[f["id"] for f in program],
+        outcome=outcome,
+        edit=[edit[0], raw[edit[0]], edit[1]],
+    )
+
+
+def audit(output, n):
+    names = [
+        "KernelStack." + x
+        for x in (
+            "subst_cons",
+            "call_lift",
+            "call_fault",
+            "source_steps",
+            "simulate",
+            "simulateArgs",
+            "validated",
+            "eventual",
+            "run_unique",
+            "eval_unique",
+            "agree",
+        )
+    ]
+    names += [
+        f"StackCase{i}.{name}"
+        for i in range(n)
+        for name in ("correct", "refused", "drift")
+    ]
+    inventory = {}
+    for line in output.decode().splitlines():
+        m = re.fullmatch(
+            r"'([.\w]+)' (?:does not depend on any axioms|depends on axioms: \[([^\]]+)\])",
+            line,
+        )
+        need(m and m[1] not in inventory, "unexpected Lean output: " + line[:120])
+        axioms = m[2].split(", ") if m[2] else []
+        need(
+            set(axioms) <= {"propext", "Classical.choice", "Quot.sound"},
+            "unapproved axiom",
+        )
+        inventory[m[1]] = axioms
+    need(
+        [key for key in inventory if key.startswith(("KernelStack.", "StackCase"))]
+        == names,
+        "proof inventory",
+    )
+    return inventory
+
+
+def replay(args):
+    tools = [args.compiler, args.lean, args.node, Path(sys.executable)]
+    need(
+        all(f.is_absolute() and f.is_file() for f in tools)
+        and args.scratch.is_absolute()
+        and args.scratch.is_dir(),
+        "absolute tools and scratch",
+    )
+    need(not args.artifact or args.source, "artifact requires source")
+    sources = (
+        [args.source] if args.source else [HERE / "cases" / (k + ".spx") for k in CASES]
+    )
+    inputs = [
+        *tools,
+        *PARTS,
+        HERE / "replay.py",
+        HERE / "artifacts.py",
+        HERE / "reify.py",
+        artifacts.RUNTIME,
+        *sources,
+    ]
+    if args.artifact:
+        inputs.append(args.artifact)
+
+    def pins():
+        result = {}
+        for i, path in enumerate(inputs):
+            with path.open("rb") as stream:
+                result[f"{i}:{path.name}"] = hashlib.file_digest(
+                    stream, "sha256"
+                ).hexdigest()
+        return result
+
+    prior = read(args.verify) if args.verify else None
+    ids = pins()
+    with tempfile.TemporaryDirectory(dir=args.scratch) as root:
+        work = Path(root)
+        version = run(work, args.lean, "--version").decode().strip()
+        need(version.startswith("Lean (version 4.34.0,"), "unexpected Lean")
+        chunks = list(map(read, PARTS))
+        rows = []
+        for i, path in enumerate(sources):
+            chunk, row = build(args, work, i, read(path, 65536))
+            chunks.append(chunk)
+            rows.append(row)
+        if not args.source:
+            codes = {
+                r["outcome"]["status"]["code"] for r in rows if "status" in r["outcome"]
+            }
+            need(codes == set(range(1, 9)), "failure coverage")
+        content = b"\n".join(chunks)
+        proof_file = work / "KernelStack.lean"
+        proof_file.write_bytes(content)
+        output = run(work, args.lean, "-j1", proof_file.name, timeout=420)
+        checked = audit(output, len(rows))
+        need(read(proof_file, 8 * LIMIT) == content and pins() == ids, "input drift")
+    evidence = dict(
+        schema="semaprax.kernel-stack.v1",
+        pins=ids,
+        cases=rows,
+        lean=dict(version=version, proof=sha(content), axioms=checked),
+    )
+    wire = (json.dumps(evidence, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    need(prior is None or wire == prior == read(args.verify), "stale receipt")
+    return wire
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    for name in ("compiler", "lean", "node", "scratch", "source", "artifact", "verify"):
+        parser.add_argument(
+            "--" + name,
+            type=Path,
+            required=name in ("compiler", "lean", "node", "scratch"),
+        )
+    try:
+        sys.stdout.buffer.write(replay(parser.parse_args()))
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        IndexError,
+        RecursionError,
+        subprocess.TimeoutExpired,
+    ) as exc:
+        sys.exit(f"refused: {exc}")

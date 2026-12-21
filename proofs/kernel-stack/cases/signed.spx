@@ -1,0 +1,15 @@
+module kernel;
+
+@id("app.formula")
+fn formula(n: i64, d: i64) -> i64
+{
+    let q = n / d;
+    let r = n % d;
+    q * 100 + r
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    formula(-7, 3)
+}

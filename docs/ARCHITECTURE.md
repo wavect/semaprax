@@ -294,6 +294,16 @@ model. Its validator binds the literal source and complete module before
 applying the theorem. A separate Node observer compares the shipped
 runtime with an independent Python oracle. The observer supplies finite
 evidence for the host assumptions.
+
+The [Kernel-0 stack proofs](../proofs/kernel-stack/README.md) connect
+environment evaluation, existing small steps and symbolic stack
+instructions for every finite derivation. The same compiled function
+table feeds the executable machine and a reference Core Wasm encoder.
+Lean binds complete emitted modules and canonical source bytes to that
+table in a narrower replay profile. A separate decoder and the Node
+runtime exercise the actual files. Engine behavior, general compiler
+refinement and resource accounting remain outside the symbolic proof.
+
 The [joint replay](../proofs/darwin-select/JOINT.md) uses the source
 projection and native word decoder together. The theorem shares one graph
 between a linked arm64 function and a complete Wasm module.

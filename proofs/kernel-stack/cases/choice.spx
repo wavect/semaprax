@@ -1,0 +1,13 @@
+module kernel;
+
+@id("app.choice")
+fn choice(flag: bool, x: i64, y: i64) -> bool
+{
+    if flag { x == y } else { x != y }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    if choice(false, 1, 2) { 127 } else { 128 }
+}

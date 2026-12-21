@@ -1,0 +1,19 @@
+module kernel;
+
+@id("app.one")
+fn one(x: i64) -> i64
+{
+    x - 1
+}
+
+@id("app.two")
+fn two(x: i64) -> i64
+{
+    x + 1
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    two(one(64))
+}

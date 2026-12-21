@@ -1,0 +1,17 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "json-integer"
+version = "0.1.0"
+profile = "useful-data.v1"
+
+[modules]
+entry = "json.app"
+sources = ["src/app.spx", "src/exact.spx", "src/tests.spx"]
+tests = ["json.tests"]
+
+[exports]
+web = ["json.exact.read_document"]
+
+[dependencies]
+std.data.json.scan = "=0.1.0"

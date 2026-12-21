@@ -1,0 +1,19 @@
+module pointer.tests;
+use function @id("pointer.lookup") from pointer as lookup;
+use function @id("std.data.json.scan.value_end") from std.data.json.scan as value_end;
+
+// The empty key holds an array containing {"~1":42}. ~01 means ~1.
+@id("pointer.tests.main")
+fn main() -> i64
+{
+    let document = [123u8, 34u8, 34u8, 58u8, 91u8, 123u8, 34u8, 126u8, 49u8, 34u8, 58u8, 52u8, 50u8, 125u8, 93u8, 125u8];
+    let input = array_as_slice(document);
+    let path = [47u8, 47u8, 48u8, 47u8, 126u8, 48u8, 49u8];
+    let root = [0u8; 0];
+    let bad_index = [47u8, 47u8, 48u8, 48u8];
+    let bad_escape = [47u8, 47u8, 48u8, 47u8, 126u8, 50u8];
+    let start = lookup(input, array_as_slice(path));
+    let exact = start == 11usize && value_end(input, start, 32usize) == 13usize;
+    let refused = lookup(input, array_as_slice(bad_index)) == byte_len(input) && lookup(input, array_as_slice(bad_escape)) == byte_len(input);
+    if exact && refused && lookup(input, array_as_slice(root)) == 0usize { 0 } else { 1 }
+}

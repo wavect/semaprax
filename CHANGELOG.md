@@ -1,3 +1,9 @@
+## Exact JSON integers, JSON Pointer and generated validators (2026-12-21)
+
+- Read signed JSON integers without rounding and locate nested values by decoded member names in two reusable SEMAPRAX projects.
+- [Compile bounded schemas](scripts/json_schema/README.md) into a checked, capability-free SEMAPRAX validator with a reusable error table.
+- [Compare the AILANG 1.2.0 release](docs/AILANG-EIGHTEENTH-REVIEW.md) on identical numeric inputs and distinguish decode errors from value disagreements.
+
 ## Checked comment batches and integer readers (2026-12-21)
 
 - Preview whole-line marker repairs across a bounded editor buffer. Request versioned document repairs through the opt-in language server action.

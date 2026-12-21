@@ -1,0 +1,104 @@
+module json.exact;
+use function @id("std.data.json.scan.decimal_end") from std.data.json.scan as decimal_end;
+use function @id("std.data.json.scan.is_document") from std.data.json.scan as is_document;
+use function @id("std.data.json.scan.root") from std.data.json.scan as root;
+
+@id("json.exact.byte")
+fn byte(input: borrow Slice<u8>, at: usize) -> i64
+{
+    match byte_get(input, at) { Option::Some { value } => i64_from_u8(value), Option::None {} => -1, }
+}
+
+// Reject spans starting or ending inside another lexeme. The caller still
+// validates the containing document and supplies a value position.
+@id("json.exact.boundary")
+fn boundary(code: i64, before: bool) -> bool
+{
+    match code { 9 | 10 | 13 | 32 | 44 => true, 58 | 91 => before, 93 | 125 => !before, _ => false, }
+}
+
+@id("json.exact.token")
+fn token(input: borrow Slice<u8>, start: usize, end: usize) -> bool
+{
+    start < end && end <= byte_len(input) && (start == 0usize || boundary(byte(input, start - 1usize), true)) && (end == byte_len(input) || boundary(byte(input, end), false)) && decimal_end(input, start) == end
+}
+
+// A larger magnitude cannot be cancelled by the mantissa or fit in 19
+// digits. Never multiply a large exponent or count down from its value.
+@id("json.exact.exponent")
+fn exponent(input: borrow Slice<u8>, start: usize, end: usize) -> i64
+    requires start <= end && end <= byte_len(input)
+{
+    let sign = byte(input, start);
+    let mut at = if start < end && (sign == 43 || sign == 45) { start + 1usize } else { start };
+    let limit = i64_from_usize(byte_len(input)) + 19;
+    let mut magnitude = 0;
+    while at < end && magnitude < limit {
+        let digit = byte(input, at) - 48;
+        magnitude = if digit < 0 || digit > 9 || magnitude > (limit - digit) / 10 { limit } else { magnitude * 10 + digit };
+        at = at + 1usize;
+        at < end
+    }
+    if sign == 45 { 0 - magnitude } else { magnitude }
+}
+
+@id("json.exact.convert")
+fn convert(input: borrow Slice<u8>, start: usize, end: usize, check_only: bool) -> i64
+{
+    let complete = token(input, start, end);
+    let negative = complete && byte(input, start) == 45;
+    let first = if negative { start + 1usize } else { start };
+    let mut at = if complete { first } else { end };
+    let mut last = first;
+    let mut fraction = false;
+    let mut places = 0;
+    let mut trailing = 0;
+    let mut power = 0;
+    while at < end {
+        let code = byte(input, at);
+        at = at + 1usize;
+        if code == 69 || code == 101 { power = exponent(input, at, end); at = end; } else { if code == 46 { fraction = true; } else { if fraction { places = places + 1; } if code == 48 { trailing = trailing + 1; } else { trailing = 0; last = at; } } }
+        at < end
+    }
+    // Strip every trailing zero. Any remaining negative shift is fractional.
+    let mut zeros = if last == first { 0 } else { power + (trailing - places) };
+    let mut valid = complete && zeros >= 0 && zeros <= 18;
+    // Accumulate toward MIN so the negative endpoint never needs negation.
+    let limit_digit = if negative { 8 } else { 7 };
+    let mut acc = 0;
+    at = first;
+    while valid && (at < last || zeros > 0) {
+        let code = if at < last { byte(input, at) } else { 48 };
+        if code != 46 { let digit = code - 48; valid = acc > -922337203685477580 || acc == -922337203685477580 && digit <= limit_digit; if valid { acc = acc * 10 - digit; } }
+        if at < last { at = at + 1usize; } else { zeros = zeros - 1; }
+        valid
+    }
+    if !valid { 0 } else { if check_only { 1 } else { if negative { acc } else { 0 - acc } } }
+}
+
+@id("json.exact.fits")
+fn fits(input: borrow Slice<u8>, start: usize, end: usize) -> bool
+{
+    convert(input, start, end, true) == 1
+}
+
+@id("json.exact.read")
+fn read(input: borrow Slice<u8>, start: usize, end: usize) -> i64
+    requires fits(input, start, end)
+{
+    convert(input, start, end, false)
+}
+
+@id("json.exact.document_fits")
+fn document_fits(input: borrow Slice<u8>) -> bool
+{
+    if !is_document(input) { false } else { let start = root(input); fits(input, start, decimal_end(input, start)) }
+}
+
+@id("json.exact.read_document")
+fn read_document(input: borrow Slice<u8>) -> i64
+    requires document_fits(input)
+{
+    let start = root(input);
+    read(input, start, decimal_end(input, start))
+}

@@ -84,6 +84,11 @@ and counts both sides of single and batched argument queries.
 on [integer layouts](integers/README.md) and [batched comment repairs](repairs/README.md#release-120).
 Use the release-specific setup for those captures.
 
+[Review XVIII](../../../docs/AILANG-EIGHTEENTH-REVIEW.md) probes
+[released JSON behavior](json/README.md), replays the numeric documents
+on [three local SEMAPRAX routes](../../../examples/json-integer/README.md)
+and measures the [schema error map](../../../scripts/json_schema/README.md).
+
 ## Local setup
 
 Use Python 3.11 or later with trusted, explicitly provisioned local tools.

@@ -1,0 +1,113 @@
+module pointer;
+use function @id("std.data.json.query.emit_at") from std.data.json.query as emit_at;
+use function @id("std.data.json.query.emit_len") from std.data.json.query as emit_len;
+use function @id("std.data.json.query.token_end") from std.data.json.query as token_end;
+use function @id("std.data.json.scan.first_element") from std.data.json.scan as first_element;
+use function @id("std.data.json.scan.first_member") from std.data.json.scan as first_member;
+use function @id("std.data.json.scan.is_unique") from std.data.json.scan as is_unique;
+use function @id("std.data.json.scan.kind") from std.data.json.scan as kind;
+use function @id("std.data.json.scan.member_value") from std.data.json.scan as member_value;
+use function @id("std.data.json.scan.next_element") from std.data.json.scan as next_element;
+use function @id("std.data.json.scan.next_member") from std.data.json.scan as next_member;
+use function @id("std.data.json.scan.root") from std.data.json.scan as root;
+use function @id("std.data.json.utf8.is_utf8") from std.data.json.utf8 as is_utf8;
+
+@id("pointer.code")
+fn code(input: borrow Slice<u8>, at: usize) -> i64
+{
+    match byte_get(input, at) { Option::Some { value } => i64_from_u8(value), Option::None {} => -1, }
+}
+
+// Read one decoded byte. A malformed ~ escape cannot equal a JSON key byte.
+@id("pointer.unescape")
+fn unescape(path: borrow Slice<u8>, at: usize) -> i64
+{
+    let raw = code(path, at);
+    if raw == 126 { match code(path, at + 1usize) { 48 => 126, 49 => 47, _ => -1, } } else { raw }
+}
+
+// Compare the two decoding streams without constructing either string.
+// A JSON escape can contribute several UTF-8 bytes at the same source offset.
+@id("pointer.matches")
+fn matches(input: borrow Slice<u8>, key: usize, path: borrow Slice<u8>, start: usize, end: usize) -> bool
+{
+    let mut index = key + 1usize;
+    let mut part = 0usize;
+    let mut cursor = start;
+    let mut equal = true;
+    while equal && cursor < end && code(input, index) != 34 {
+        let expected = unescape(path, cursor);
+        equal = expected >= 0 && expected == emit_at(input, index, part);
+        let last = part + 1usize == emit_len(input, index);
+        index = if last { token_end(input, index) } else { index };
+        part = if last { 0usize } else { part + 1usize };
+        cursor = cursor + if code(path, cursor) == 126 { 2usize } else { 1usize };
+        equal
+    }
+    equal && cursor == end && code(input, index) == 34
+}
+
+@id("pointer.member")
+fn member(input: borrow Slice<u8>, object: usize, path: borrow Slice<u8>, start: usize, end: usize) -> usize
+{
+    let mut key = first_member(input, object);
+    while key < byte_len(input) && !matches(input, key, path, start, end) {
+        key = next_member(input, key, 32usize);
+        key
+    }
+    if key < byte_len(input) { member_value(input, key) } else { byte_len(input) }
+}
+
+// An array has fewer elements than the document has bytes. Stop accumulating
+// as soon as the index reaches that bound, even for an arbitrarily long token.
+@id("pointer.array_index")
+fn array_index(path: borrow Slice<u8>, start: usize, end: usize, limit: usize) -> usize
+{
+    let mut valid = start < end && (code(path, start) != 48 || end == start + 1usize);
+    let mut cursor = start;
+    let mut index = 0usize;
+    while valid && cursor < end {
+        let digit = code(path, cursor) - 48;
+        valid = digit >= 0 && digit <= 9 && (index < limit / 10usize || index == limit / 10usize && usize_from_i64(digit) < limit % 10usize);
+        index = if valid { index * 10usize + usize_from_i64(digit) } else { limit };
+        cursor = cursor + 1usize;
+        valid
+    }
+    if valid { index } else { limit }
+}
+
+@id("pointer.element")
+fn element(input: borrow Slice<u8>, array: usize, path: borrow Slice<u8>, start: usize, end: usize) -> usize
+{
+    let limit = byte_len(input);
+    let mut remaining = array_index(path, start, end, limit);
+    let mut item = if remaining < limit { first_element(input, array) } else { limit };
+    while item < limit && remaining > 0usize {
+        item = next_element(input, item, 32usize);
+        remaining = remaining - 1usize;
+        item
+    }
+    item
+}
+
+// Validate even the unselected branches before exposing any location.
+// Split at literal slashes before interpreting ~0 and ~1 in object keys.
+@id("pointer.lookup")
+fn lookup(input: borrow Slice<u8>, path: borrow Slice<u8>) -> usize
+    ensures result <= byte_len(input)
+{
+    let valid = (byte_len(path) == 0usize || code(path, 0usize) == 47) && is_utf8(path) && is_unique(input);
+    let mut value = if valid { root(input) } else { byte_len(input) };
+    let mut cursor = 0usize;
+    while value < byte_len(input) && cursor < byte_len(path) {
+        let start = cursor + 1usize;
+        cursor = start;
+        while cursor < byte_len(path) && code(path, cursor) != 47 {
+            cursor = cursor + 1usize;
+            cursor
+        }
+        value = match kind(input, value) { 1 => member(input, value, path, start, cursor), 2 => element(input, value, path, start, cursor), _ => byte_len(input), };
+        value
+    }
+    value
+}

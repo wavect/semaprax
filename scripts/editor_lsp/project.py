@@ -548,6 +548,40 @@ class Project:
             self.close()
             return False
 
+    def repair_base(self, snapshot):
+        """Return a seed for proposing argument literals, never a fallback answer."""
+        require(
+            snapshot is self._last
+            and snapshot.status == "rejected"
+            and self._base is not None
+            and snapshot.base_revision == self._base.revision
+            and snapshot.paths == self._base.paths
+            and list(snapshot.sources) == list(self._base.sources)
+        )
+        return self._base
+
+    def check_insertion(self, server, snapshot, uri, offset, text):
+        """Speculatively check one insertion against all rejected overlay bytes."""
+        try:
+            base = self.repair_base(snapshot)
+            require(uri in server.docs and uri in snapshot.sources)
+            source = snapshot.sources[uri]
+            require(type(offset) is int and 0 <= offset <= len(source))
+            require(type(text) is str and 0 < len(text.encode()) <= 4096)
+            require(self.authenticate_rename(server, snapshot))
+            expected = dict(snapshot.sources)
+            expected[uri] = source[:offset] + text.encode() + source[offset:]
+            candidate = self._candidate(server, base, expected)
+            require(
+                candidate.base_revision == snapshot.base_revision
+                and list(candidate.sources) == list(expected)
+                and candidate.sources == expected
+            )
+            return candidate if candidate.status == "verified" else None
+        except _FAILURES:
+            self.close()
+            return None
+
     def check_candidate(self, server, snapshot, expected):
         """Reauthenticate even a return to disk. Never install speculative results."""
         try:

@@ -71,6 +71,44 @@ backends. A check against the prior report refuses after this change.
   build cannot earn strict success. The bounded commands run serially.
   Every row performs a separate build for each available compiled target.
 
+## Exercise higher-order interactions
+
+Use `--strength 2`, `3` or `4` to try combinations from the
+[boundary planner](PAIRS.md). For each parameter it selects the outer two
+ranks at either end of the admitted domain, skipping excluded values.
+Small products retain exact enumeration. For larger products a guided
+witness still comes first, then distinct boundary rows, then ordinary
+candidates if there is space. The controls retain their independent budget.
+
+The [three-argument provider](../../benchmarks/cross-language-v1/intent/triple-provider.spx)
+violates its contract only at `(99, true, true)`. Using the same tools as
+above, run from the repository root with fresh report paths.
+
+```sh
+set -- --compiler "$SPX" --clang "$CLANG" --node "$NODE" \
+  --source "$PWD/benchmarks/cross-language-v1/intent/triple-provider.spx" \
+  --scratch "$SCRATCH" --function triple.edge --max-cases 4 --max-controls 1
+python3 -I -B "$tool" "$@" --brief
+python3 -I -B "$tool" "$@" --strength 3 > "$REPORT"
+python3 -I -B "$tool" "$@" --strength 3 --verify "$REPORT" --brief
+```
+
+The ordinary sample is incomplete. At strength three the interpreter,
+native executable and Core Wasm agree on a failed postcondition. Both
+results exit 1 in strict mode. Changing strength invalidates a replay
+even when the two strengths would choose identical calls.
+
+`semaprax.backend-interactions.v1` and its
+`semaprax.backend-interactions-brief.v1` projection bind the planner digest,
+requested strength and first agreed candidate failure. The separate
+`witness` is the compiler's guided counterexample, if any. At each size
+up to the smaller of arity and strength, `obligations` counts distinct
+boundary assignments, `planned` counts those in candidate calls and
+`covered` counts those with at least one identical return on all three
+backends. A failed, missing or divergent observation earns no credit.
+Controls never contribute. Even complete boundary coverage of a sample
+cannot establish a successful exhaustive result.
+
 ## Interpret and replay a report
 
 `semaprax.backend-matrix.v1` binds source, driver, direct tool digests,

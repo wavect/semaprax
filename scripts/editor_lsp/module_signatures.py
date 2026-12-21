@@ -255,6 +255,20 @@ def _project_calls(project, docs, report, encoding, uri):
     return project.index(uri, encoding), sig, _sites(sources, report, doc, sig)
 
 
+def signature_help(row, signature, active):
+    params_sig, result = signature
+    labels = [f"{name}: {ty}" for name, ty in params_sig]
+    display = {
+        "label": f"{row['name']}({', '.join(labels)}) -> {result}",
+        "documentation": row["target"],
+        "parameters": [{"label": label} for label in labels],
+    }
+    value = {"signatures": [display], "activeSignature": 0}
+    if active is not None:
+        value["activeParameter"] = active
+    return value
+
+
 def answer(docs, report, encoding, uri, method, params, *, project=None):
     empty = [] if method == "textDocument/inlayHint" else None
     try:
@@ -281,17 +295,7 @@ def answer(docs, report, encoding, uri, method, params, *, project=None):
                 return None
             site, active = hit
             row = site[0]
-            params_sig, result = sig[row["target"]]
-            labels = [f"{name}: {ty}" for name, ty in params_sig]
-            signature = {
-                "label": f"{row['name']}({', '.join(labels)}) -> {result}",
-                "documentation": row["target"],
-                "parameters": [{"label": label} for label in labels],
-            }
-            value = {"signatures": [signature], "activeSignature": 0}
-            if active is not None:
-                value["activeParameter"] = active
-            return value
+            return signature_help(row, sig[row["target"]], active)
         span = params["range"]
         if type(span) is not dict or set(span) != {"start", "end"}:
             return []

@@ -146,9 +146,42 @@ Each item has one plain `textEdit` replacing only the callee name. Discard
 suggestions after any edit or project change. Read the selected function's
 contract before accepting it. A checked replacement can change the result
 or violate a precondition at run time. The server never executes or writes
-the candidate. Missing arguments and incomplete calls in a rejected
-manifest overlay receive no suggestions. See the [completion tests](../scripts/editor_lsp/test_project_completion.py)
+the candidate. See the [completion tests](../scripts/editor_lsp/test_project_completion.py)
 for edit replay, shifted IDs and refusal cases.
+
+## Missing scalar arguments
+
+When an open member has a missing argument, place the cursor just after
+the opening parenthesis or a comma, optionally after whitespace.
+Use `textDocument/signatureHelp` to see the active parameter or
+`textDocument/completion` to request one example insertion. In these
+calculator examples `▏` marks the cursor and is absent from the source.
+
+| Expression in the unsaved file | Example insertion | Active parameter |
+| --- | --- | --- |
+| `multiply(▏, 7)` | `0` | `left` |
+| `multiply(▏)` | `0, 0` | `left` |
+| `add(1, subtract(6, ▏` | `0))` | `right` |
+
+The [argument planner](../scripts/editor_lsp/project_arguments.py) uses
+the saved project's checked local names and import aliases to propose
+scalar examples. It inserts the text at one zero-width range in memory
+and rechecks the full project with **all** unsaved member changes.
+The checked candidate must resolve the same function ID at that exact
+callee token. Each inserted literal must begin at the expected argument
+position and match the actual parameter type. The displayed signature
+comes from that candidate, so it includes unsaved parameter names.
+The server checks the disk revision and open member generations again
+before replying. The rejected overlay remains unavailable for navigation
+until the editor supplies a verified replacement.
+
+The project profile admits direct calls with at most 32 explicit scalar
+parameters and up to four missing closing parentheses. New aliases absent
+from the saved project, ambiguous calls, surplus arguments, unrelated
+errors and stale inputs can yield no answer. The suggested values are
+placeholders. Review their meaning and preconditions before accepting an
+edit. The [live tests](../scripts/editor_lsp/test_project_arguments.py)
+apply a suggestion to an open buffer and verify navigation to its provider.
 
 ## Editing and rechecking
 

@@ -270,6 +270,9 @@ The [round-trip proof](../proofs/wasm-select/ROUNDTRIP.md) connects
 the model encoder to that decoder and stack machine by structural
 induction for arbitrary nested selector trees with one-byte nonnegative
 literals. It assumes the fixed wrapper and helper layout.
+The [module replay](../proofs/wasm-select/MODULE.md) decodes the complete
+file in Lean, resolves the export and connects the two reachable bodies
+to that stack model. Node validates the private entry body.
 The [literal comparison](../benchmarks/cross-language-v1/ailangcore/NUMBERS.md)
 emits a verified internal Project entry through a private Rust helper and
 executes Core Wasm with a static memory reader. These tools provide local
@@ -437,6 +440,9 @@ For [checked project completions](EDITOR-PROJECT-LSP.md#checked-callee-completio
 `project_completion.py` selects visible callees through the shared
 module planner. It rechecks each candidate overlay, shifted identities
 and call targets, then checks the disk and buffer versions before delivery.
+`project_arguments.py` tries scalar insertions in incomplete calls. The
+project recheck authenticates the argument positions, callee identity,
+disk revision and all open member versions before offering a result.
 `module_completion.py` rechecks individual alternatives against the same
 profile. `call_context.py` shares a direct inventory across byte queries.
 The opt-in `moduleReview` compiler frame also carries
@@ -529,6 +535,9 @@ executes trusted local builds with operator-selected Clang and Node.
 The [backend matrix](../scripts/verification_audit/MATRIX.md) exercises
 the same execution paths with checked calls derived from guided property
 domains. Boundary probes are separate from accepted inputs.
+`interaction_plan.py` shares a deterministic boundary planner with the
+interpreter audit. The matrix credits a projection only after all three
+backends agree on a returned value.
 The [portable suite](../scripts/verification_audit/PORTABLE.md) selects
 named roots in a standalone module, checks a private wrapper per root
 and retains each target observation. The [pair audit](../scripts/verification_audit/PAIRS.md)

@@ -10,6 +10,8 @@ const methods = new Map([
   ["byte", ["unicode.web.byte_at", 1]],
   ["offset", ["unicode.web.byte_offset", 1]],
   ["scalar_at", ["unicode.web.scalar_at", 1]],
+  ["scalar_width", ["unicode.web.scalar_width", 1]],
+  ["scalar_byte", ["unicode.web.scalar_byte", 2]],
   ["scalar_offset", ["unicode.web.scalar_offset", 1]],
   ["find", ["unicode.web.find", 2]],
   ["find_text", ["unicode.web.find_text", 2]],
@@ -46,8 +48,8 @@ function prepare(item) {
     check(encoded.length <= 256, "work-limit");
     return [id, word(item[1]), encoded];
   }
-  if (name === "find") {
-    const point = item[2];
+  if (name === "find" || name === "scalar_width" || name === "scalar_byte") {
+    const point = item[name === "find" ? 2 : 1];
     check(Number.isInteger(point) && point <= 0x10ffff && !(point >= 0xd800 && point <= 0xdfff));
   }
   return [id, ...item.slice(1).map(word)];
@@ -105,7 +107,8 @@ async function main() {
   const runtime = await binding.instantiate(raw);
   check(runtime.wasmSha256 === wasm, "invalid-package");
   const results = calls.map(([id, ...args]) => {
-    const n = runtime.call(id, input, ...args);
+    const encode = id === "unicode.web.scalar_width" || id === "unicode.web.scalar_byte";
+    const n = encode ? runtime.call(id, ...args) : runtime.call(id, input, ...args);
     check(typeof n === "bigint" && n >= -1n && n <= 0x10ffffn, "invalid-result");
     return Number(n);
   });

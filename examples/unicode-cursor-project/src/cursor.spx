@@ -1,5 +1,27 @@
 module unicode.cursor;
 use function @id("std.data.json.utf8.scalar_at") from std.data.json.utf8 as decode;
+use function @id("std.data.json.utf8.is_surrogate") from std.data.json.utf8 as is_surrogate;
+
+// Only scalar values have a shortest-form UTF-8 encoding.
+@id("unicode.scalar_width")
+fn scalar_width(point: i64) -> i64
+    ensures result == -2 || result >= 1 && result <= 4
+{
+    let invalid = point < 0 || point > 1114111 || is_surrogate(point);
+    if invalid { -2 } else { if point < 128 { 1 } else { if point < 2048 { 2 } else { if point < 65536 { 3 } else { 4 } } } }
+}
+
+@id("unicode.scalar_byte")
+fn scalar_byte(point: i64, index: i64) -> i64
+    ensures result >= -2 && result <= 255
+{
+    let size = scalar_width(point);
+    let valid = index >= 0 && index < size;
+    let remaining = if valid { size - 1 - index } else { 0 };
+    let divisor = if remaining == 0 { 1 } else { if remaining == 1 { 64 } else { if remaining == 2 { 4096 } else { 262144 } } };
+    let lead = if size == 1 { 0 } else { if size == 2 { 192 } else { if size == 3 { 224 } else { 240 } } };
+    if size < 0 { -2 } else { if !valid { -1 } else { if index == 0 { lead + point / divisor } else { 128 + point / divisor % 64 } } }
+}
 
 // Retain the answer while validating the suffix. Every valid step consumes
 // one complete shortest-form sequence. No caller-supplied offset is advanced.

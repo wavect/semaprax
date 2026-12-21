@@ -7,6 +7,8 @@ use function @id("unicode.find") from unicode.cursor as find;
 use function @id("unicode.scalar_at") from unicode.cursor as scalar_at;
 use function @id("unicode.scalar_offset") from unicode.cursor as scalar_offset;
 use function @id("unicode.width") from unicode.cursor as width;
+use function @id("unicode.scalar_width") from unicode.cursor as scalar_width;
+use function @id("unicode.scalar_byte") from unicode.cursor as scalar_byte;
 
 @id("unicode.tests.main")
 fn main() -> i64
@@ -27,5 +29,7 @@ fn main() -> i64
     let strict = count(invalid) == -2 && find(invalid, 0, 65) == -2 && byte_offset(invalid, 0) == -2 && scalar_at(invalid, 0) == -2;
     let raw = width(invalid) == 4 && byte_at(invalid, 1) == 237 && byte_at(invalid, -1) == -1 && byte_at(invalid, 9223372036854775807) == -1;
     let substring = find_text(bytes, 0, needle) == 1 && find_text(bytes, 2, needle) == -1 && find_text(invalid, 0, needle) == -2 && find_text(bytes, 0, invalid) == -2 && find_text(bytes, 0, limit_view) == -1 && find_text(bytes, 0, over_view) == -3;
-    if shape && points && raw && bounds && strict && substring { 0 } else { 1 }
+    let encoded = scalar_width(128512) == 4 && scalar_byte(128512, 0) == 240 && scalar_byte(128512, 1) == 159 && scalar_byte(128512, 2) == 152 && scalar_byte(128512, 3) == 128;
+    let rejected = scalar_byte(128512, 4) == -1 && scalar_byte(55296, -1) == -2 && scalar_width(57343) == -2 && scalar_width(1114112) == -2;
+    if shape && points && raw && bounds && strict && substring && encoded && rejected { 0 } else { 1 }
 }

@@ -5,6 +5,8 @@ use function @id("unicode.find_text") from unicode.cursor as find_text;
 use function @id("unicode.find") from unicode.cursor as find;
 use function @id("unicode.scalar_at") from unicode.cursor as scalar_at;
 use function @id("unicode.scalar_offset") from unicode.cursor as scalar_offset;
+use function @id("unicode.scalar_width") from unicode.cursor as scalar_width;
+use function @id("unicode.scalar_byte") from unicode.cursor as scalar_byte;
 
 @id("unicode.web.param")
 fn param(input: borrow Slice<u8>) -> i64
@@ -17,6 +19,18 @@ fn param(input: borrow Slice<u8>) -> i64
         i > 0usize
     }
     if byte_len(input) == 4usize { value } else { -1 }
+}
+
+@id("unicode.web.scalar_width")
+fn scalar_width_web(point: borrow Slice<u8>) -> i64
+{
+    scalar_width(param(point))
+}
+
+@id("unicode.web.scalar_byte")
+fn scalar_byte_web(point: borrow Slice<u8>, index: borrow Slice<u8>) -> i64
+{
+    scalar_byte(param(point), param(index))
 }
 
 @id("unicode.web.byte_offset")

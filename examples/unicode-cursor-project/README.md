@@ -1,10 +1,10 @@
-# Navigate Unicode text in a borrowed byte slice
+# Navigate Unicode text and encode Unicode scalars
 
 The [entry](src/app.spx) looks for the second A in `A😀A`. Starting at
 scalar 1, it finds A at scalar 2 and translates that position to byte 5.
 The emoji occupies four UTF-8 bytes and one Unicode scalar.
 
-[The cursor module](src/cursor.spx) takes `borrow Slice<u8>` and returns
+[The cursor module](src/cursor.spx) reads `borrow Slice<u8>` and returns
 `i64`. Its Unicode operations validate the whole view, even after
 finding a match. A malformed sequence anywhere gives `-2` for those operations. On valid input,
 `-1` means no match, an invalid position or an invalid code point.
@@ -32,6 +32,29 @@ of a multibyte sequence have no scalar ordinal. The scanner preserves a
 leading BOM, NUL and combining marks. It performs no normalization or
 grapheme segmentation. For instance, e followed by a combining acute accent
 counts as two scalars, while é counts as one.
+
+## Encode an integer as UTF-8
+
+The [AiLangCore text comparison](../../docs/AILANGCORE-TEXT-REVIEW.md)
+covered decoding scalar values. The inverse operation corresponds to
+AiLangCore's [fromCodePoint](https://github.com/AiLangCore/AiLang/blob/4d7b14311bff60a00511b48781fe965795a8fd64/src/std/str.aos#L34-L37).
+Two allocation-free operations accept signed 64-bit integers directly.
+
+| Stable ID | Successful result |
+| --- | --- |
+| `unicode.scalar_width(point)` | Number of bytes in the shortest UTF-8 encoding, from 1 to 4 |
+| `unicode.scalar_byte(point, index)` | Unsigned byte at the zero-based index |
+
+Both operations return `-2` for negative points, the surrogate range
+U+D800–U+DFFF or points above U+10FFFF. On a valid scalar, an invalid
+index returns `-1`. For example, scalar 128578 (🙂) produces four bytes
+`F0 9F 99 82`. Scalar zero produces the single byte `00`. Noncharacters
+and U+FEFF retain their original scalar values.
+
+The generated binding exposes `unicode.web.scalar_width` and
+`unicode.web.scalar_byte`. Pass each number as a four-byte unsigned
+little-endian array. These functions take no text argument. A malformed
+point word selects `-2`. A malformed index selects `-1` for valid points.
 
 ## Reuse the source
 
@@ -80,9 +103,12 @@ They confer no trust in the surrounding JavaScript.
 Use an exact UTF-8 `JSON.stringify([text, questions])` frame with an
 optional final LF. Text must have well-formed Unicode. A question is
 `"count"`, `"width"`, `["byte", offset]`, `["offset", ordinal]`,
-`["scalar_offset", offset]`, `["scalar_at", ordinal]` or
+`["scalar_offset", offset]`, `["scalar_at", ordinal]`,
+`["scalar_width", codePoint]`, `["scalar_byte", codePoint, index]`,
 `["find", start, codePoint]` or `["find_text", start, needle]`. A needle must be a well-formed string of at most 256 UTF-8 bytes. Supply JSON numbers in the unsigned 32-bit
-range for indices and a Unicode scalar value for the search point. The
+range for indices and a Unicode scalar value for the search or encoding
+point. The host rejects invalid scalars before calling the binding.
+Encoding questions ignore the text value and can use an empty string. The
 result for a missing position, interior byte boundary or absent match is
 `-1`. All results are exact JSON integers.
 
@@ -108,11 +134,16 @@ node "$project/verify.mjs"
 
 [The focused verifier](verify.mjs) checks the imported graph edges and
 effects, compares formatted and relocated Project queries and expects
-`SPX-T205` for a Boolean search start. It runs the Project interpreter
+`SPX-T205` for a Boolean search start or scalar byte index. It runs the Project interpreter
 and tests, builds and runs the native entry, then builds a web package
 and executes its generated JavaScript with Core Wasm. It compares the
 web operations with fatal UTF-8 decoding, code-point iteration and UTF-8
-prefix lengths. The local corpus covers valid and malformed UTF-8, including independent substring searches and exact needle-budget boundaries across the three execution routes. These include scalar boundary values,
+prefix lengths. Scalar construction is checked against `TextEncoder`
+on signed boundary fixtures. The web tests also reject every surrogate
+and feed the emitted bytes back through the compiled scalar decoder.
+The local corpus covers valid and malformed UTF-8, including independent
+substring searches and exact needle-budget boundaries across the three
+execution routes. These include scalar boundary values,
 missing matches, huge positions, overlong encodings, surrogates, truncated
 sequences and invalid suffixes after a successful prefix match.
 It also tests requests against the query host, including tampered

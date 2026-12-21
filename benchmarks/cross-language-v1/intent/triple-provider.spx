@@ -1,0 +1,10 @@
+module triple;
+
+@id("triple.edge")
+fn edge(x: i64, left: bool, right: bool) -> i64
+    requires x >= 0
+    requires x <= 100
+    ensures result == x
+{
+    if x == 99 && left && right { x + 1 } else { x }
+}

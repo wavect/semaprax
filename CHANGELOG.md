@@ -1,3 +1,9 @@
+## Three-backend interactions and complete Wasm files (2026-12-21)
+
+- Added [higher-order contract sampling](scripts/verification_audit/MATRIX.md#exercise-higher-order-interactions) across the interpreter, native executable and Core Wasm.
+- Checked [whole selector modules in Lean](proofs/wasm-select/MODULE.md), including the binding from the export to its reachable bodies.
+- Added [missing argument completion](docs/EDITOR-PROJECT-LSP.md#missing-scalar-arguments) and [UTF-8 scalar encoding](examples/unicode-cursor-project/README.md).
+
 ## Contract interactions and checked callee completion (2026-12-21)
 
 - Added [three- and four-way contract audits](scripts/verification_audit/PAIRS.md#detect-a-three-way-failure) and kept higher-order witnesses in before-and-after review.

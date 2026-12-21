@@ -41,7 +41,8 @@ function checkProject() {
   }
   assert.deepEqual(rows.get("unicode.scan").calls, ["std.data.json.utf8.scalar_at"]);
   // Project query reports cross-module edges. Check each consumer's imports.
-  for (const method of ["byte_at", "scalar_at", "byte_offset", "scalar_offset", "find", "find_text"]) {
+  for (const method of ["byte_at", "scalar_at", "byte_offset", "scalar_offset", "find", "find_text",
+    "scalar_width", "scalar_byte"]) {
     assert.equal(rows.get("unicode." + method).module, "unicode.cursor");
     assert.deepEqual(rows.get("unicode.web." + method).calls, ["unicode." + method]);
   }
@@ -68,7 +69,57 @@ function checkProject() {
   cli("build", project, "--target", "native", "-o", native);
   assert.equal(run(native, []).trim(), "0");
   checkNativeCases(copy, join(temp, "generated-cases"));
+  checkScalarPrograms(copy);
   return revision;
+}
+
+// TextEncoder would silently substitute U+FFFD for surrogates. Reject them
+// explicitly before asking it for the independent UTF-8 bytes.
+function referenceScalar(point) {
+  if (point < 0 || point > 0x10ffff || (point >= 0xd800 && point <= 0xdfff)) return null;
+  return new TextEncoder().encode(String.fromCodePoint(point));
+}
+
+const scalarCases = [0, 1, 0x7f, 0x80, 0x301, 0x7ff, 0x800, 0x20ac,
+  0xd7ff, 0xd800, 0xdbff, 0xdc00, 0xdfff, 0xe000, 0xfeff, 0xfffd, 0xffff,
+  0x10000, 0x1f642, 0x10ffff, 0x110000, 0xffffffff];
+const signedCases = [...scalarCases, -1, -(1n << 63n), (1n << 63n) - 1n];
+
+function checkScalarPrograms(copy) {
+  const entry = join(copy, "src/app.spx");
+  const header = `module unicode.app;
+use function @id("unicode.scalar_width") from unicode.cursor as scalar_width;
+use function @id("unicode.scalar_byte") from unicode.cursor as scalar_byte;
+
+@id("unicode.app.main")
+fn main() -> i64
+{
+`;
+  const bad = header + "    scalar_byte(65, true)\n}\n";
+  writeFileSync(entry, bad);
+  const error = JSON.parse(run(SPX, ["check", copy, "--json"], 1));
+  assert.equal(error.code, "SPX-T205");
+  assert.equal(error.path, "src/app.spx");
+  assert.equal(bad.slice(error.location.start, error.location.end), "true");
+  const literal = n => n === -(1n << 63n) ? "(-9223372036854775807 - 1)" : String(n);
+  for (let start = 0; start < signedCases.length; start += 10) {
+    let body = header;
+    for (const [i, point] of signedCases.slice(start, start + 10).entries()) {
+      const expected = referenceScalar(point);
+      const checks = [`scalar_width(${literal(point)}) == ${expected?.length ?? -2}`];
+      for (const index of [-(1n << 63n), -1, 0, 1, 2, 3, 4, (1n << 63n) - 1n]) {
+        const want = expected ? expected[index] ?? -1 : -2;
+        checks.push(`scalar_byte(${literal(point)}, ${literal(index)}) == ${want}`);
+      }
+      body += `    if !(${checks.join(" && ")}) { return ${start + i + 1}; }\n`;
+    }
+    writeFileSync(entry, body + "    0\n}\n");
+    cli("fmt", copy);
+    assert.equal(cli("run", copy).trim(), "0");
+    const binary = join(temp, "scalar-" + start);
+    cli("build", copy, "--target", "native", "-o", binary);
+    assert.equal(run(binary, []).trim(), "0");
+  }
 }
 
 // Generate a separate importing entry from independent scalar-array expectations.
@@ -139,6 +190,12 @@ function checkQueries(web, wasm) {
   const sample = '["Aé🙂éé",["count","width",["byte",3],["find",2,233],["offset",3]]]';
   verify(sample, [6, 12, 240, 5, 7]);
   verify(sample + "\n", [6, 12, 240, 5, 7]);
+  verify(JSON.stringify(["", [["scalar_width", 0x1f642], ["scalar_byte", 0x1f642, 3],
+    ["scalar_byte", 65, 1], ["scalar_byte", 0, 0]]]), [4, 130, -1, 0]);
+  for (const point of [-1, 1.5, 0xd800, 0xdfff, 0x110000]) {
+    verify(JSON.stringify(["x", ["count", ["scalar_width", point]]]), "invalid-question");
+    verify(JSON.stringify(["x", [["scalar_byte", point, 0]]]), "invalid-question");
+  }
   verify(JSON.stringify(["Aé🙂éé", [["find_text", 0, "é🙂"], ["find_text", 2, "é"], ["find_text", 6, ""], ["find_text", 7, ""]]]), [1, 5, 6, -1]);
   verify(JSON.stringify(["aaaa", [["find_text", 1, "aa"]]]), [1]);
   verify(JSON.stringify(["a", [["find_text", 0, "a".repeat(257)]]]), "work-limit");
@@ -258,8 +315,39 @@ async function differential() {
   expect("find_text", -3, Uint8Array.of(255), word(0), encoder.encode("a".repeat(257)));
   expect("find_text", -1, encoder.encode("abc"), new Uint8Array(3), encoder.encode("a"));
   expect("scalar_at", 0x1f600, encoder.encode("😀"), word(0));
+  const points = new Set(scalarCases);
+  for (let value = 0xd800; value <= 0xdfff; value++) points.add(value);
+  for (let value = 0; value <= 0x10ffff; value += 1021) points.add(value);
+  let roundTrips = 0;
+  for (const point of points) {
+    const expected = referenceScalar(point);
+    expect("scalar_width", expected?.length ?? -2, word(point));
+    if (expected) {
+      const output = new Uint8Array(expected.length);
+      for (let i = 0; i < output.length; i++) {
+        const value = runtime.call("unicode.web.scalar_byte", word(point), word(i));
+        assert.equal(value, BigInt(expected[i]));
+        output[i] = Number(value);
+        observations++;
+      }
+      expect("scalar_at", point, output, word(0));
+      expect("count", 1, output);
+      roundTrips++;
+    }
+    expect("scalar_byte", expected ? -1 : -2, word(point), word(expected?.length ?? 0));
+    expect("scalar_byte", expected ? -1 : -2, word(point), word(0xffffffff));
+  }
+  for (const size of [0, 1, 3, 5]) {
+    const invalid = new Uint8Array(size);
+    expect("scalar_width", -2, invalid);
+    expect("scalar_byte", -2, invalid, word(0));
+    expect("scalar_byte", -1, word(65), invalid);
+    expect("scalar_byte", -2, word(0xd800), invalid);
+  }
   const requests = checkQueries(web, wasm);
-  return { valid: values.length, malformed: bad.length, observations, requests, wasm: runtime.wasmSha256 };
+  return { valid: values.length, malformed: bad.length, observations, requests,
+    nativeAndInterpretedScalars: signedCases.length, webScalars: points.size, roundTrips,
+    wasm: runtime.wasmSha256 };
 }
 
 try {

@@ -711,6 +711,20 @@ class Server:
                     ):
                         return failure(ident, -32801, "Content modified")
                     if uri in snapshot.sources:
+                        if (
+                            snapshot.status == "rejected"
+                            and doc is not None
+                            and method
+                            in ("textDocument/signatureHelp", "textDocument/completion")
+                        ):
+                            import project_arguments
+
+                            result = project_arguments.answer(
+                                self, snapshot, uri, method, params
+                            )
+                            response = reply(ident, result)
+                            frame(response)
+                            return response
                         if snapshot.status != "verified" or not snapshot.agrees(
                             self.docs
                         ):

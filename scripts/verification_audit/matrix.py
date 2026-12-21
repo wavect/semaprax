@@ -15,6 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import backends as b  # noqa: E402
 import guided_evidence  # noqa: E402
+import interaction_plan  # noqa: E402
 from backends import check, regression, require, review  # noqa: E402
 
 MAX_CASES = 16
@@ -269,7 +270,58 @@ def prepare(compiler, work, source, function, binary, limit, controls):
         witness=witness,
         mode=mode,
     )
-    return node, probes, detail
+    return node, probes, detail, axes
+
+
+def select_interactions(axes, probes, detail, limit, strength):
+    if not axes or detail["mode"] == "empty":
+        return probes, set()
+    boundary, goals = interaction_plan.plan(axes, limit, False, strength)
+    if detail["mode"] == "complete":
+        return probes, goals
+    # Keep a compiler counterexample first. Fill any spare slots after the
+    # boundary plan with ordinary candidates, preserving order and uniqueness.
+    candidates = {}
+    if detail["witness"] is not None:
+        candidates[tuple(detail["witness"])] = None
+    for row in boundary:
+        candidates[tuple(a.render(v) for a, v in zip(axes, row, strict=True))] = None
+    for kind, args in probes:
+        if kind == "candidate":
+            candidates[tuple(args)] = None
+    selected = [("candidate", list(args)) for args in list(candidates)[:limit]]
+    return selected + [p for p in probes if p[0] == "control"], goals
+
+
+def coverage(axes, rows, goals, strength):
+    planned, covered = set(), set()
+    failure = None
+    for row in rows:
+        if row["kind"] != "candidate":
+            continue
+        args = row["arguments"]
+        values = tuple(number(a.kind, v) for a, v in zip(axes, args, strict=True))
+        hits = goals & interaction_plan.interactions(values, strength)
+        planned.update(hits)
+        decision = b.decision(row["lanes"])
+        if decision == "agreed_return":
+            covered.update(hits)
+        elif decision == "agreed_failure" and failure is None:
+            failure = dict(
+                arguments=args, outcome=row["lanes"]["interpreter"]["outcome"]
+            )
+    levels = []
+    for size in range(1, min(len(axes), strength) + 1):
+        level = {key for key in goals if len(key) == size * 2}
+        levels.append(
+            dict(
+                size=size,
+                obligations=len(level),
+                planned=len(level & planned),
+                covered=len(level & covered),
+            )
+        )
+    return dict(strength=strength, levels=levels, first_failure=failure)
 
 
 def tools(compiler, clang, node):
@@ -353,8 +405,20 @@ def decide(rows, detail):
 
 
 def audit(
-    compiler, source, scratch, clang, node, function, max_cases=8, max_controls=4
+    compiler,
+    source,
+    scratch,
+    clang,
+    node,
+    function,
+    max_cases=8,
+    max_controls=4,
+    strength=None,
 ):
+    require(
+        strength is None or (type(strength) is int and 2 <= strength <= 4),
+        "invalid strength",
+    )
     require(
         all(p.is_absolute() for p in (compiler, source, scratch, clang, node))
         and scratch.is_dir()
@@ -374,16 +438,33 @@ def audit(
     pins = tools(compiler, clang, node)
     driver = regression.file_digest(Path(__file__).resolve())
     guided_validator = regression.file_digest(Path(guided_evidence.__file__).resolve())
+    planner = Path(interaction_plan.__file__).resolve()
+    extra_tools = (
+        {}
+        if strength is None
+        else {"interaction_plan": regression.file_digest(planner)}
+    )
+    extra = {}
     with tempfile.TemporaryDirectory(dir=scratch.resolve()) as directory:
         work = Path(directory)
-        target, probes, detail = prepare(
+        target, probes, detail, axes = prepare(
             compiler, work, raw, function, pins["compiler"], max_cases, max_controls
         )
+        if strength is not None:
+            probes, goals = select_interactions(
+                axes, probes, detail, max_cases, strength
+            )
         rows = []
         for kind, args in probes:
             require(review.read(source, review.MAX_SOURCE) == raw, "source drift")
             rows.append(
                 observe(compiler, work, clang, node, raw, target, kind, args, pins)
+            )
+        if strength is not None:
+            extra = coverage(axes, rows, goals, strength)
+            require(
+                extra_tools["interaction_plan"] == regression.file_digest(planner),
+                "planner drift",
             )
     require(
         raw == review.read(source, review.MAX_SOURCE)
@@ -394,9 +475,14 @@ def audit(
         "source or tool drift",
     )
     return dict(
-        schema="semaprax.backend-matrix.v1",
+        schema="semaprax.backend-interactions.v1"
+        if extra
+        else "semaprax.backend-matrix.v1",
         authority="none",
-        tools=pins | {"matrix": driver, "guided_evidence": guided_validator},
+        tools=pins
+        | {"matrix": driver, "guided_evidence": guided_validator}
+        | extra_tools,
+        **extra,
         source=review.digest(raw),
         function=function,
         max_cases=max_cases,
@@ -408,7 +494,7 @@ def audit(
 
 
 def brief(report, raw):
-    return dict(
+    result = dict(
         schema="semaprax.backend-matrix-brief.v1",
         authority="none",
         function=report["function"],
@@ -419,6 +505,13 @@ def brief(report, raw):
         controls=sum(row["kind"] == "control" for row in report["rows"]),
         witness=report["witness"],
     )
+    if "strength" in report:
+        result.update(
+            schema="semaprax.backend-interactions-brief.v1",
+            interaction_plan=report["tools"]["interaction_plan"],
+            **{k: report[k] for k in ("strength", "levels", "first_failure")},
+        )
+    return result
 
 
 def main(argv=None):
@@ -428,6 +521,7 @@ def main(argv=None):
     parser.add_argument("--function", required=True)
     parser.add_argument("--max-cases", type=int, default=8)
     parser.add_argument("--max-controls", type=int, default=4)
+    parser.add_argument("--strength", type=int, choices=(2, 3, 4))
     parser.add_argument("--strict", action="store_true")
     parser.add_argument("--brief", action="store_true")
     parser.add_argument("--verify", type=Path)
@@ -446,6 +540,7 @@ def main(argv=None):
             args.function,
             args.max_cases,
             args.max_controls,
+            args.strength,
         )
         raw = review.encode(report)
         require(len(raw) <= review.MAX_REPORT, "report limit")

@@ -24,6 +24,53 @@ def row(result, kind="candidate"):
 
 
 class Cases(unittest.TestCase):
+    def test_interaction_selection(self):
+        for axes in ([], [inputs(0, -1)], [inputs(1, 3, [2])]):
+            observation = (
+                {"outcome": "empty_domain"} if axes and not axes[0].size else CLEAN
+            )
+            mode, probes, witness = m.plan(axes, observation, 4, 2)
+            selected, _ = m.select_interactions(
+                axes, probes, dict(mode=mode, witness=witness), 4, 4
+            )
+            self.assertEqual(selected, probes)
+        axes = [inputs(0, 100)]
+        mode, probes, _ = m.plan(axes, CLEAN, 8, 2)
+        for witness in (["39"], ["100"]):
+            chosen, _ = m.select_interactions(
+                axes, probes, dict(mode=mode, witness=witness), 8, 2
+            )
+            self.assertEqual(chosen[0], ("candidate", witness))
+            self.assertEqual(chosen[8:], probes[8:])
+            self.assertEqual(len({tuple(args) for _, args in chosen[:8]}), 8)
+        for value in (True, 1, 5, 2.0):
+            with self.assertRaisesRegex(ValueError, "strength"):
+                m.audit(None, None, None, None, None, "id", strength=value)
+
+    def test_interaction_credit_requires_all_lanes(self):
+        axes = [inputs(0, 1)] * 4
+        _, goals = m.interaction_plan.plan(axes, 1, False, 4)
+        good = row({"returned": "1"}) | dict(arguments=["0"] * 4)
+        altered = row({"returned": "1"}) | dict(arguments=["1"] * 4)
+        for lane in (
+            {"status": "missing"},
+            {"status": "observed", "outcome": {"returned": "0"}},
+        ):
+            altered["lanes"]["native"] = lane
+            summary = m.coverage(
+                axes,
+                [good, altered, good | dict(kind="control", arguments=["1"] * 4)],
+                goals,
+                4,
+            )
+            self.assertEqual([x["covered"] for x in summary["levels"]], [4, 6, 4, 1])
+            self.assertEqual([x["planned"] for x in summary["levels"]], [8, 12, 8, 2])
+            self.assertIsNone(summary["first_failure"])
+        control = altered | dict(kind="control")
+        self.assertEqual(
+            m.coverage(axes, [control], goals, 4)["levels"][-1]["planned"], 0
+        )
+
     def test_exact_product_with_exclusion_and_separate_controls(self):
         flag = m.Axis("flag", "bool", 0, 1, ())
         mode, probes, witness = m.plan([inputs(2, 4, [3]), flag], CLEAN, 4, 3)
@@ -182,6 +229,72 @@ class Cases(unittest.TestCase):
     all(os.environ.get(k) for k in ("SPX", "CLANG", "NODE")), "explicit tools required"
 )
 class Installed(unittest.TestCase):
+    def test_three_way_failure_and_replay(self):
+        provider = (
+            m.HERE.parents[1]
+            / "benchmarks/cross-language-v1/intent/triple-provider.spx"
+        )
+
+        def run(*options):
+            args = [
+                "--compiler",
+                self.compiler,
+                "--source",
+                provider,
+                "--scratch",
+                self.work,
+                "--clang",
+                self.clang,
+                "--node",
+                self.node,
+                "--function",
+                "triple.edge",
+                "--max-cases",
+                "4",
+                "--max-controls",
+                "1",
+                "--strict",
+                *options,
+            ]
+            output, errors = io.BytesIO(), io.StringIO()
+            with (
+                patch.object(sys, "stdout", io.TextIOWrapper(output)),
+                patch.object(sys, "stderr", errors),
+            ):
+                result = m.main(list(map(str, args)))
+                if result == 2:
+                    self.assertIn("evidence mismatch", errors.getvalue())
+                    self.assertEqual(output.getvalue(), b"")
+                    return None
+                self.assertEqual(result, 1, errors.getvalue())
+                return m.check.parse_json(output.getvalue())
+
+        ordinary = run()
+        self.assertEqual(ordinary["decision"], "incomplete")
+        self.assertEqual(
+            [r["decision"] for r in ordinary["rows"]],
+            ["agreed_return"] * 4 + ["agreed_failure"],
+        )
+        options = ("--strength", "3")
+        report = run(*options)
+        self.assertEqual(report["decision"], "agreed_failure")
+        self.assertIsNone(report["witness"])
+        self.assertEqual(
+            report["first_failure"],
+            dict(arguments=["99", "true", "true"], outcome=m.b.contract(2)),
+        )
+        self.assertEqual(
+            report["levels"][-1], dict(size=3, obligations=16, planned=4, covered=3)
+        )
+        receipt = self.work / "receipt.json"
+        receipt.write_bytes(m.review.encode(report))
+        replay = ("--verify", receipt, "--brief")
+        self.assertEqual(run(*options, *replay), m.brief(report, receipt.read_bytes()))
+        self.assertIsNone(run("--strength", "4", *replay))
+        report["levels"][-1]["covered"] += 1
+        receipt.write_bytes(m.review.encode(report))
+        self.assertIsNone(run(*options, *replay))
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

@@ -3,6 +3,8 @@
 Use `doctor.py` when a build host has already produced a
 [doctor observation](../../docs/DOCTOR-PROBE-V1.md#tool-profiles-unchanged).
 For diagnostics on source files use [batch triage](TRIAGE.md).
+For built Core Wasm files use the [host interface reviewer](WASM_SURFACE.md).
+To execute a trusted local web package see [public scalar batches](SCALAR_BATCH.md).
 
 ```sh
 # SPX is a trusted compiler. The ordinary CLI currently returns 1 for an

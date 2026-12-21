@@ -1,5 +1,7 @@
 # Replay AiLangCore and SEMAPRAX
 
+For the later matched application and Wasm batch measurements, see [Execution](EXECUTION.md).
+
 Read the [analysis](../../../docs/AILANGCORE-REVIEW.md) or inspect the
 [local observations](local.json). This experiment uses AiLangCore's
 [AiLang](https://github.com/AiLangCore/AiLang/blob/4d7b14311bff60a00511b48781fe965795a8fd64/README.md). The [Sunholo AILANG study](../ailang/README.md)

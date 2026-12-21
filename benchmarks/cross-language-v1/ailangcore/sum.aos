@@ -1,0 +1,28 @@
+Program {
+  Export(name=start)
+  Let(name=sum) {
+    Fn(params=n) {
+      Block {
+        If {
+          Eq { Var(name=n) Lit(value=0) }
+          Block { Return { Lit(value=0) } }
+          Block {
+            Return {
+              Add {
+                Var(name=n)
+                Call(target=sum) { Add { Var(name=n) Lit(value=-1) } }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  Let(name=start) {
+    Fn(params=args) {
+      Block {
+        Return { Call(target=sum) { Lit(value=64) } }
+      }
+    }
+  }
+}

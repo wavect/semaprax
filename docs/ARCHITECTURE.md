@@ -116,6 +116,17 @@ image. The model assumes correct extraction, block semantics, disjoint
 storage, ABI and imported call behavior. These checks are local evidence
 with no publication or compiler admission authority.
 
+[Darwin summation validation](../proofs/darwin-sum/README.md) reuses the
+Mach-O reader and frame model for a checked recursive addition. Lean owns
+the mathematical recurrence and the Z3 driver validates paths in selected
+linked images under call contracts. [Numeric review](../scripts/numeric_review/README.md)
+compares independently expected outcomes with four local execution paths.
+[Wasm surface review](../scripts/target_review/WASM_SURFACE.md) inspects
+interfaces without instantiation. The separate [scalar batch host](../scripts/target_review/SCALAR_BATCH.md)
+executes caller-selected, trusted binding code and checks the package
+and request bytes. Neither a saved reply nor a Wasm inventory chooses
+executable paths.
+
 [Edit preview](../scripts/graph_review/PREVIEW.md) regenerates both proofs
 and graphs before `proof_delta.py` aligns the obligations. Body previews
 also compare the declared relations. [Generated trials](../scripts/graph_review/TRIALS.md)

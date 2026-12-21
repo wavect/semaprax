@@ -1,3 +1,9 @@
+## Numeric conformance and batched Wasm execution (2026-12-21)
+
+- [Call one public scalar export repeatedly](scripts/target_review/SCALAR_BATCH.md) and [inspect Core Wasm interfaces](scripts/target_review/WASM_SURFACE.md).
+- Compare [integer outcomes across four execution paths](scripts/numeric_review/README.md) and [check recursive addition in linked Darwin arm64 executables](proofs/darwin-sum/README.md).
+- [Measure the same recursive computation](docs/AILANGCORE-EXECUTION-REVIEW.md) with the AiLangCore SDK and SEMAPRAX.
+
 ## Batch triage and local toolchain review (2026-12-21)
 
 - [Find every failing source](docs/DIAGNOSTIC-WRITER-V1.md#batch-triage) with `check --triage-json` and retrieve details by input index.

@@ -75,6 +75,7 @@ Audience: all documentation readers.
 - [Intent on unsaved editor diagnostics and feedback cost](INTENT-EDITOR-REVIEW.md)
 - [Intent on resident and coalesced editor diagnostics](INTENT-BURSTS-REVIEW.md)
 - [AiLangCore on SDK behavior, diagnostic batches and dependency handoff](AILANGCORE-REVIEW.md)
+- [AiLangCore on deployed execution, Wasm batches and linked arithmetic](AILANGCORE-EXECUTION-REVIEW.md)
 - [Intent on test selection, failure sites and observed coverage](INTENT-TESTS-REVIEW.md)
 - [Intent on weak contracts, integer precision and package review](INTENT-TARGETS-REVIEW.md)
 - [Intent on contract coverage, repair and evidence](INTENT-REVIEW.md)

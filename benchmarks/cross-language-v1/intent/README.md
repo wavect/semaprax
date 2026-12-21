@@ -1,5 +1,8 @@
 # Reproduce the Intent contract comparison
 
+The [fifth study](LINTING.md) compares standalone lint, checks a rename
+and measures when counts hide a regression.
+
 The [fourth study](INTERACTIONS.md) runs generated tests, counts project
 results and exercises the same named cases on three local targets.
 

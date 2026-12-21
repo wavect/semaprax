@@ -357,6 +357,11 @@ The [optional lint](LINT-V1.md) in `src/cli_driver/lint.rs` visits source
 and resolved functions only after ordinary admission.
 `src/cli_driver/lint/repair.rs` binds proposed edits to source bytes and
 checks the shifted findings on the resulting module before preview.
+Its `repair/rename.rs` submodule resolves coordinated reads before rechecking
+a [local rename](LINT-RENAME-V1.md). In the same lint directory, `usage.rs`
+joins authored spans to HIR identities and `review.rs` projects one bounded
+inventory. The external [lint comparison](../scripts/verification_audit/LINT_DELTA.md)
+rechecks two private snapshots. Neither component can publish changes.
 [Documentation lookup](DOC-PROJECTION-V1.md#exact-lookup-and-checked-references)
 in `src/doc/lookup.rs` indexes the loaded projection by ID. Comment text
 cannot add source paths or expand the authenticated project inventory.

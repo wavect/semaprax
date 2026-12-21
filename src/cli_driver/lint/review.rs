@@ -1,0 +1,198 @@
+//! One source-bound, non-executing review. The advisory CLI and the
+//! original repair policy retain their original inventory and limits.
+use super::{collect, graph, hir, repair, report, usage, ExprKind, Program, Rule, Span};
+use semaprax::audit_capsule::sha256_digest;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::Path;
+
+pub(super) enum Mode {
+    Full,
+    Brief,
+    Summary,
+    Lines,
+}
+
+const MAX_FUNCTIONS: usize = 1024;
+const MAX_FINDINGS: usize = 256;
+
+#[derive(Eq, PartialEq, Ord, PartialOrd)]
+struct Finding<'a> {
+    start: usize,
+    end: usize,
+    code: &'static str,
+    function: &'a str,
+    subject: String,
+    line: usize,
+}
+
+fn inventory<'a>(
+    program: &'a Program,
+    resolved: &hir::ResolvedProgram,
+    source: &str,
+) -> Result<(Vec<Value>, Vec<Finding<'a>>, usize), &'static str> {
+    if program.functions.len() > MAX_FUNCTIONS {
+        return Err("function_limit");
+    }
+    let by_id: BTreeMap<_, _> = resolved
+        .functions
+        .iter()
+        .map(|f| (f.id.as_str(), f))
+        .collect();
+    let mut existing = collect(program, resolved);
+    if existing.len() > MAX_FINDINGS {
+        return Err("finding_limit");
+    }
+    let mut functions = Vec::new();
+    let mut findings = Vec::new();
+    let mut incomplete = 0;
+    for f in &program.functions {
+        let id = f.stable_id.as_str();
+        let mut add = |code: &'static str, subject: String, span: Span| {
+            if findings.len() >= MAX_FINDINGS {
+                return Err("finding_limit");
+            }
+            if span.start >= span.end || source.get(span.start..span.end).is_none() {
+                return Err("invalid_location");
+            }
+            findings.push(Finding {
+                code,
+                function: id,
+                subject,
+                start: span.start,
+                end: span.end,
+                line: span.line,
+            });
+            Ok(())
+        };
+        // Associate old warnings with their enclosing authored body once.
+        let keys: Vec<_> = existing
+            .range(((f.body.span.start, 0), Rule::Discard)..)
+            .take_while(|((loc, _), _)| loc.0 < f.body.span.end)
+            .map(|(key, _)| *key)
+            .collect();
+        for key in keys {
+            let (rule, span) = existing.remove(&key).ok_or("missing_finding")?;
+            let text = source.get(span.start..span.end).ok_or("invalid_location")?;
+            let subject = if rule == Rule::Discard {
+                // Inert expressions can include long comments. Bound their keys.
+                sha256_digest(text.as_bytes())
+            } else {
+                text.to_owned()
+            };
+            add(rule.warning(span).code, subject, span)?;
+        }
+        let skipped = match usage::analyze(f, by_id.get(id).copied()) {
+            Ok(items) => {
+                for (code, subject, span) in items {
+                    add(code, subject, span)?;
+                }
+                None
+            }
+            Err(reason) => Some(reason),
+        };
+        if !f.explicit_id || skipped.is_some() {
+            incomplete += 1;
+        }
+        functions.push(json!({"id":id,"persistent":f.explicit_id,"skipped":skipped}));
+        if f.explicit_id && f.name != "main" && f.ensures.is_empty() {
+            if f.requires.is_empty() {
+                add("SPX-LINT007", "contract".into(), f.name_span)?;
+            } else {
+                add("SPX-LINT008", "ensures".into(), f.name_span)?;
+            }
+        }
+        for (phase, clauses) in [("requires", &f.requires), ("ensures", &f.ensures)] {
+            for clause in clauses {
+                if matches!(clause.kind, ExprKind::Bool(true)) {
+                    add("SPX-LINT009", phase.into(), clause.span)?;
+                }
+            }
+        }
+    }
+    if !existing.is_empty() {
+        return Err("unbound_finding");
+    }
+    findings.sort();
+    Ok((functions, findings, incomplete))
+}
+
+pub(super) fn run(path: &Path, mode: Mode) -> Result<(), u8> {
+    let source = repair::snapshot(path)?;
+    let json = matches!(mode, Mode::Full | Mode::Brief);
+    let program = semaprax::parse(&source, path).map_err(|error| report(&[error], json))?;
+    let checked = hir::analyze(&program);
+    let resolved = checked
+        .resolved
+        .as_ref()
+        .ok_or_else(|| report(&checked.diagnostics, json))?;
+    let (functions, findings, incomplete) =
+        inventory(&program, resolved, &source).map_err(|reason| {
+            eprintln!("lint review refused {reason}");
+            1u8
+        })?;
+    let mut counts = BTreeMap::new();
+    let rows: Vec<_> = findings
+        .iter()
+        .map(|f| {
+            *counts.entry(f.code).or_insert(0usize) += 1;
+            json!({
+                "code": f.code, "function": f.function, "subject": f.subject,
+                "start": f.start, "end": f.end, "line": f.line
+            })
+        })
+        .collect();
+    let warnings = checked.diagnostics.len();
+    let full = json!({"schema":"semaprax.lint-review.v1","authority":"none",
+        "source":sha256_digest(source.as_bytes()),"revision":graph::revision(&program),
+        "functions":functions,"complete":incomplete==0,"compiler_warnings":warnings,
+        "total":rows.len(),"counts":counts,"findings":rows});
+    let raw = format!("{full}\n");
+    if raw.len() > 1 << 20 {
+        eprintln!("lint review refused report_limit");
+        return Err(1);
+    }
+    let output = match mode {
+        Mode::Full => raw,
+        Mode::Summary | Mode::Lines => {
+            let mut text = format!(
+                "{} lint {warnings} compiler {incomplete} incomplete\n",
+                rows.len()
+            );
+            if matches!(mode, Mode::Lines) {
+                for f in &findings {
+                    // Never interpolate discarded source or arbitrary expressions.
+                    let label = match f.code {
+                        "SPX-LINT001" => "discarded value".into(),
+                        "SPX-LINT002" => format!("underscore read {}", f.subject),
+                        "SPX-LINT003" => format!("unused local {}", f.subject),
+                        "SPX-LINT004" => format!("unused parameter {}", f.subject),
+                        "SPX-LINT005" => format!("contract only {}", f.subject),
+                        "SPX-LINT006" => format!("never reassigned {}", f.subject),
+                        "SPX-LINT007" => "no contracts".into(),
+                        "SPX-LINT008" => "no ensures".into(),
+                        "SPX-LINT009" => format!("{} true", f.subject),
+                        _ => return Err(1),
+                    };
+                    text.push_str(&format!("{}@{} {label}\n", f.line, f.start));
+                }
+            }
+            text
+        }
+        Mode::Brief => {
+            let brief = json!({"schema":"semaprax.lint-review-brief.v1","authority":"none","source":full["source"],
+             "evidence":sha256_digest(raw.as_bytes()),"compiler_warnings":warnings,"complete":incomplete==0,
+             "functions":functions.len(),"incomplete":incomplete,"total":rows.len(),"counts":counts});
+            format!("{brief}\n")
+        }
+    };
+    if repair::snapshot(path)? != source {
+        eprintln!("lint review refused stale_source");
+        return Err(1);
+    }
+    std::io::stdout()
+        .lock()
+        .write_all(output.as_bytes())
+        .map_err(|_| 1)
+}

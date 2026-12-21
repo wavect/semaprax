@@ -1,3 +1,9 @@
+## Checked lint review and local rename previews (2026-12-21)
+
+- [Review usage and contracts](docs/LINT-V1.md#checked-review) with exact locations or compact counts.
+- [Preview a coordinated rename](docs/LINT-RENAME-V1.md) and [compare two checked files](scripts/verification_audit/LINT_DELTA.md) for new findings.
+- [Compare the live results with Intent](docs/INTENT-LINT-REVIEW.md).
+
 ## Generated test comparisons and portable suites (2026-12-21)
 
 - Get [whole or selected test counts](docs/PROJECT-TEST-SELECTION-V1.md#summary-counts) with `test --summary`.

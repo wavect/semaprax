@@ -18,6 +18,10 @@ An error suppresses the advisory pass and the verified summary. The
 ordinary `check` command, runtime behavior and project admission stay
 unchanged. No program executes and no edits are applied.
 
+Use the [checked review](#checked-review) for additional rules or
+[preview a coordinated rename](LINT-RENAME-V1.md) for a read of an
+underscore-prefixed local. Both are separate opt-in routes.
+
 ## Interpreting warnings
 
 | Code | Finding | Review action |
@@ -150,3 +154,55 @@ incompatible options exit 2.
 
 The focused [CLI regression cases](../tests/cli_check_routing_v1.rs)
 use the `lint_` filter.
+
+## Checked review
+
+```sh
+semaprax check example.spx --lint --review --lines
+semaprax check example.spx --lint --review --summary
+semaprax check example.spx --lint --review --brief --json
+semaprax check example.spx --lint --review --json
+```
+
+All four forms run the same checks over a stable standalone snapshot.
+Use the exact flag order shown. Review includes rules 001–003 above
+and adds these advisory distinctions.
+
+| Code | Finding |
+| --- | --- |
+| `SPX-LINT004` | Scalar parameter with no direct read in body or contracts. |
+| `SPX-LINT005` | Scalar parameter read only in a contract. |
+| `SPX-LINT006` | Authored mutable scalar local without a resolved assignment. |
+| `SPX-LINT007` | Explicitly identified function with neither requires nor ensures. |
+| `SPX-LINT008` | Explicitly identified function with requires alone. |
+| `SPX-LINT009` | One literal true clause, including its phase. |
+
+Rules 004–005 ignore underscore-prefixed parameters. A syntactic read
+or assignment counts even on an unreachable branch. Usage analysis
+covers scalar parameters and ordinary blocks, including nested branches
+and while statements. Unsupported bodies such as closures, unresolved
+templates and unsupported signatures skip 004–006 together. Contract
+rules still apply. Rules 007–008 exempt main. Rule 009 cannot determine
+whether another formula is a tautology or a sufficient specification.
+
+The summary gives lint, ordinary compiler warning and incomplete function
+counts. Lines adds one entry per finding in source order. In
+`17@171 contract only spec`, 17 is the one-based line and 171 the
+zero-based UTF-8 byte offset from the beginning of the file. Neither
+text form binds evidence. Use JSON for automation across revisions.
+
+Full `semaprax.lint-review.v1` JSON records source SHA-256, graph revision,
+compiler warning count, per-rule counts, functions and findings. An implicit
+ID or skipped usage analysis makes the function incomplete. Inspect
+`persistent` and `skipped` for the reason. Completeness concerns only the
+reviewed function inventory. Each finding has a code, function ID,
+one-based line, half-open byte range and subject. The subject is the
+binding name, clause kind, missing contract category or a digest of a
+discarded expression's exact bytes. Repeated occurrences remain separate.
+
+Brief `semaprax.lint-review-brief.v1` retains counts, coverage and source
+digest. Its `evidence` hashes the full JSON including its final newline.
+Both schemas carry no authority. Review refuses above 1 MiB of source,
+1,024 functions, 256 findings or 1 MiB of full JSON, even for text.
+A finding alone does not change the exit status. For a strict comparison
+use [lint delta](../scripts/verification_audit/LINT_DELTA.md).

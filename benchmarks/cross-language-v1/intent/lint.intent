@@ -1,0 +1,30 @@
+module advice version "1.0.0";
+
+function bare() returns Int { return 1; }
+
+function lower(x: Int) returns Int
+    requires x >= 0
+{ return x; }
+
+function promise(spec: Int, dead: Int, used: Int) returns Int
+    requires spec >= 0
+    ensures true
+{
+    let mutable stuck: Int = 1;
+    return used + stuck;
+}
+
+function branches(x: Int) returns Int
+    ensures result >= 0
+{
+    if x > 0 {
+        let mutable flag: Int = 1;
+        flag = 2;
+        return flag;
+    } else {
+        let mutable flag: Int = 3;
+        return flag;
+    }
+}
+
+entry function main() returns Int { return 0; }

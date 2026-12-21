@@ -228,7 +228,7 @@ fn human(result: &Value) {
     }
 }
 
-fn snapshot(path: &Path) -> Result<String, u8> {
+pub(super) fn snapshot(path: &Path) -> Result<String, u8> {
     let mut source = String::new();
     let read = std::fs::File::open(path)
         .and_then(|file| file.take(MAX_INPUT + 1).read_to_string(&mut source));
@@ -299,4 +299,10 @@ pub(super) fn run(path: &Path, json: bool, preview: Option<&str>) -> Result<(), 
     } else {
         Ok(())
     }
+}
+
+#[path = "repair/rename.rs"]
+mod rename_impl;
+pub(super) fn rename(path: &Path, preview: Option<&str>) -> Result<(), u8> {
+    rename_impl::run(path, preview)
 }

@@ -10,6 +10,10 @@ use std::path::Path;
 
 #[path = "lint/repair.rs"]
 mod repair;
+#[path = "lint/review.rs"]
+mod review;
+#[path = "lint/usage.rs"]
+mod usage;
 
 const MAX_SHOWN: usize = 64;
 const MAX_INPUT: u64 = 1 << 20;
@@ -39,6 +43,20 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         flags = &flags[..flags.len() - 1];
     }
     let fatal = match flags {
+        [flag] if flag == "--review" && json => return review::run(path, review::Mode::Full),
+        [flag, mode] if flag == "--review" && mode == "--brief" && json => {
+            return review::run(path, review::Mode::Brief)
+        }
+        [flag, mode] if flag == "--review" && mode == "--summary" && !json => {
+            return review::run(path, review::Mode::Summary)
+        }
+        [flag, mode] if flag == "--review" && mode == "--lines" && !json => {
+            return review::run(path, review::Mode::Lines)
+        }
+        [flag] if flag == "--rename-plan" && json => return repair::rename(path, None),
+        [flag, digest] if flag == "--rename-preview" && !json => {
+            return repair::rename(path, Some(digest))
+        }
         [] => false,
         [flag] if flag == "--fatal-warnings" => true,
         [flag] if flag == "--fix-plan" => return repair::run(path, json, None),

@@ -1,5 +1,8 @@
 # Standalone verification audit
 
+[Compare lint findings](LINT_DELTA.md) across two revisions to separate
+new warnings from retained findings and removed declarations.
+
 Use [boundary pairs](PAIRS.md) to exercise a parameterized provider.
 Use [portable suites](PORTABLE.md) to run named scalar tests across
 the interpreter, native executable and Core Wasm. For an attribution

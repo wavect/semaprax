@@ -89,6 +89,11 @@ Use the release-specific setup for those captures.
 on [three local SEMAPRAX routes](../../../examples/json-integer/README.md)
 and measures the [schema error map](../../../scripts/json_schema/README.md).
 
+[Review XIX](../../../docs/AILANG-NINETEENTH-REVIEW.md) compares
+[released regex decisions](regex/README.md) with generated validators,
+replays [149 external schema tests](schema-suite/README.md) and measures
+[larger validators](../../../scripts/json_schema/EXTENDED.md).
+
 ## Local setup
 
 Use Python 3.11 or later with trusted, explicitly provisioned local tools.

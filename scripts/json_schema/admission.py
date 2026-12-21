@@ -1,8 +1,11 @@
 """Admission and bounded reference resolution for the SEMAPRAX schema generator."""
 
+from decimal import Decimal, InvalidOperation
 import json
 import re
+from urllib.parse import unquote_to_bytes
 
+EXTENDED_BYTES = 65536
 MAX_BYTES = 16384
 MAX_NODES = 64
 MAX_WORK = 128
@@ -68,8 +71,19 @@ def reject_float(_):
     raise Refusal("integer-literal-required")
 
 
-def decode(raw):
-    expect(0 < len(raw) <= MAX_BYTES, "schema-size")
+def integral(text):
+    # Compare before int() so a short exponent cannot allocate a giant integer.
+    try:
+        n = Decimal(text)
+        if -(1 << 63) <= n < (1 << 63) and n == n.to_integral_value():
+            return int(n)
+    except InvalidOperation:
+        pass
+    raise Refusal("integer-literal-required")
+
+
+def decode(raw, limit=MAX_BYTES, *, extended=False):
+    expect(0 < len(raw) <= limit, "schema-size")
     # Bound nesting before entering a version-dependent recursive decoder.
     quoted = escaped = False
     depth = 0
@@ -87,7 +101,7 @@ def decode(raw):
         doc = json.loads(
             raw.decode("utf8"),
             object_pairs_hook=unique,
-            parse_float=reject_float,
+            parse_float=integral if extended else reject_float,
             parse_constant=reject_float,
         )
         json.dumps(doc, ensure_ascii=False).encode("utf8")
@@ -98,12 +112,57 @@ def decode(raw):
         raise Refusal("invalid-json") from None
 
 
+EXTRA_OBJECT = {"patternProperties", "propertyNames"}
+METADATA = {
+    "title": str,
+    "description": str,
+    "$comment": str,
+    "examples": list,
+    "readOnly": bool,
+    "writeOnly": bool,
+    "deprecated": bool,
+    "default": object,
+}
+
+
+def local_pointer(ref, path):
+    expect(
+        type(ref) is str
+        and ref.startswith("#")
+        and not re.search(r"%(?![0-9A-Fa-f]{2})|[\x00-\x20#]", ref[1:]),
+        "local-reference",
+        path,
+    )
+    try:
+        # URI fragment escaping precedes JSON Pointer interpretation. Schema
+        # locations in the graph are already escaped, so compare pointers as-is.
+        fragment = unquote_to_bytes(ref[1:]).decode()
+    except UnicodeError:
+        raise Refusal("local-reference", path) from None
+    expect(
+        (not fragment or fragment.startswith("/"))
+        and not re.search(r"~(?![01])", fragment),
+        "local-reference",
+        path,
+    )
+    return fragment
+
+
 class Schema:
-    def __init__(self, raw):
+    def __init__(self, raw, *, extended=False):
+        self.extended = extended
+        self.max_nodes, self.max_work, self.max_depth = (
+            (384, 1024, 24) if extended else (MAX_NODES, MAX_WORK, MAX_DEPTH)
+        )
+        self.patterns = {}
         self.nodes = {}
         self.edges = {}
         self.refs = {}
-        self.visit(decode(raw), "", 1)
+        self.visit(
+            decode(raw, EXTENDED_BYTES if extended else MAX_BYTES, extended=extended),
+            "",
+            1,
+        )
         for path, target in self.refs.items():
             expect(target in self.nodes, "missing-reference", pointer(path, "$ref"))
         # Check even unreachable definitions. Memoization bounds analysis of DAGs.
@@ -121,15 +180,23 @@ class Schema:
             n, d = self.cost(child, active)
             work += n
             depth = max(depth, d + 1)
-            expect(work <= MAX_WORK, "expansion", path)
-            expect(depth <= MAX_DEPTH, "depth", path)
+            expect(work <= self.max_work, "expansion", path)
+            expect(depth <= self.max_depth, "depth", path)
         active.remove(path)
         self.costs[path] = (work, depth)
         return work, depth
 
+    def pattern(self, text, path):
+        from patterns import compile_pattern
+
+        expect(type(text) is str, "pattern-type", path)
+        if text not in self.patterns:
+            expect(len(self.patterns) < 32, "pattern-count", path)
+            self.patterns[text] = compile_pattern(text, path)
+
     def visit(self, node, path, depth):
-        expect(depth <= MAX_DEPTH, "depth", path)
-        expect(len(self.nodes) < MAX_NODES, "nodes", path)
+        expect(depth <= self.max_depth, "depth", path)
+        expect(len(self.nodes) < self.max_nodes, "nodes", path)
         expect(type(node) in (bool, dict), "schema", path)
         self.nodes[path] = node
         self.edges[path] = []
@@ -144,39 +211,77 @@ class Schema:
             expect(type(key) is str and len(key.encode()) <= 64, "name", loc)
 
         kind = node.get("type")
+        types = kind if self.extended and type(kind) is list else [kind]
         if "type" in node:
             expect(
-                type(kind) is str and kind in FAMILIES, "type", pointer(path, "type")
+                1 <= len(types) <= len(FAMILIES)
+                and all(type(t) is str and t in FAMILIES for t in types)
+                and len(set(types)) == len(types),
+                "type",
+                pointer(path, "type"),
             )
-        allowed = BASE.union(FAMILIES.get(kind, ()))
+        # multipleOf still requires an explicitly integral numeric domain.
+        # Other families guard their own keywords by the instance kind.
+        families = ["object", "array", "string"] if self.extended else []
+        if self.extended:
+            families.append("integer")
+        elif kind:
+            families.append(kind)
+        allowed = set(BASE)
+        for family in families:
+            allowed.update(FAMILIES[family])
+        if self.extended:
+            allowed.update(
+                EXTRA_OBJECT
+                | METADATA.keys()
+                | {"$defs", "pattern", "unevaluatedProperties"}
+            )
+            if "integer" not in types or "number" in types:
+                allowed.remove("multipleOf")
+            for key, shape in METADATA.items():
+                if key in node:
+                    expect(
+                        shape is object or type(node[key]) is shape,
+                        "annotation",
+                        pointer(path, key),
+                    )
         if path == "":
             allowed.update(("$defs", "$schema"))
             expect(node.get("$schema", DIALECT) == DIALECT, "dialect", "/$schema")
-            defs = node.get("$defs", {})
-            expect(type(defs) is dict, "definitions", "/$defs")
+        if "$defs" in node and "$defs" in allowed:
+            defs = node["$defs"]
+            base = pointer(path, "$defs")
+            expect(type(defs) is dict, "definitions", base)
             for key, child in sorted(defs.items()):
-                loc = pointer("/$defs", key)
+                loc = pointer(base, key)
                 name(key, loc)
                 self.visit(child, loc, depth + 1)
         for k in sorted(node):
             expect(k in allowed, "keyword", pointer(path, k))
+        if "pattern" in node:
+            self.pattern(node["pattern"], pointer(path, "pattern"))
         if "$ref" in node:
             loc = pointer(path, "$ref")
-            expect(
-                not set(node).difference(("$ref", "$defs", "$schema")),
-                "reference-siblings",
-                loc,
-            )
             ref = node["$ref"]
-            expect(
-                type(ref) is str
-                and re.fullmatch(r"#/\$defs/(?:[A-Za-z0-9._-]|~[01])*", ref),
-                "local-reference",
-                loc,
-            )
-            self.refs[path] = ref[1:]
-            self.edges[path].append(ref[1:])
-            return
+            if self.extended:
+                target = local_pointer(ref, loc)
+            else:
+                expect(
+                    not set(node).difference(("$ref", "$defs", "$schema")),
+                    "reference-siblings",
+                    loc,
+                )
+                expect(
+                    type(ref) is str
+                    and re.fullmatch(r"#/\$defs/(?:[A-Za-z0-9._-]|~[01])*", ref),
+                    "local-reference",
+                    loc,
+                )
+                target = ref[1:]
+            self.refs[path] = target
+            self.edges[path].append(target)
+            if not self.extended:
+                return
         for group in GROUPS:
             if group not in node:
                 continue
@@ -212,15 +317,19 @@ class Schema:
         for k in ("not", "if", "then", "else"):
             if k in node:
                 add(pointer(path, k), node[k])
-        if kind == "object":
+        if "unevaluatedProperties" in node:
+            from evaluated import check_coverage
+
+            check_coverage(node, path)
+        if "object" in families:
             from objects import check_object
 
-            check_object(node, path, add)
-        if kind == "array":
+            check_object(node, path, add, self.pattern if self.extended else None)
+        if "array" in families:
             from arrays import check_array
 
             check_array(node, path, add)
-        for k in FAMILIES.get(kind, ()):
+        for k in (k for family in families for k in FAMILIES[family]):
             if k not in node or k in (
                 "properties",
                 "required",
@@ -233,7 +342,9 @@ class Schema:
             ):
                 continue
             n = node[k]
-            lo, hi = (-(1 << 63), (1 << 63) - 1) if kind == "integer" else (0, 65535)
+            lo, hi = (
+                (-(1 << 63), (1 << 63) - 1) if k in FAMILIES["integer"] else (0, 65535)
+            )
             expect(
                 type(n) is int and lo <= n <= hi and (k != "multipleOf" or n > 0),
                 "bound",

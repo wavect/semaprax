@@ -21,12 +21,17 @@ def check_array(node, path, add):
 
 def emit_array(gen, node, path):
     prefix = node.get("prefixItems", ())
-    yield "let mut size = 0usize;"
+    count = (
+        not gen.schema.extended or prefix or "minItems" in node or "maxItems" in node
+    )
+    if count:
+        yield "let mut size = 0usize;"
     if "contains" in node:
         yield "let mut hits = 0usize;"
     yield f"let mut cursor = {gen.use('first_element')}(input, pos);"
     yield "while cursor < byte_len(input) && err == 0 {"
-    yield "size = size + 1usize;"
+    if count:
+        yield "size = size + 1usize;"
 
     # Size counts the current element. Short arrays never visit absent positions.
     for i in range(len(prefix)):

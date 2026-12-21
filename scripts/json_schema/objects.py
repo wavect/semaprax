@@ -13,7 +13,7 @@ def tracked_names(node):
     return names
 
 
-def check_object(node, path, add):
+def check_object(node, path, add, pattern=None):
     def name(key, loc):
         expect(type(key) is str and len(key.encode()) <= 64, "name", loc)
 
@@ -31,11 +31,18 @@ def check_object(node, path, add):
 
     properties = mapping("properties")
     names(node.get("required", []), "required", pointer(path, "required"))
-    expect(
-        type(node.get("additionalProperties", True)) is bool,
-        "additional",
-        pointer(path, "additionalProperties"),
-    )
+    extra = node.get("additionalProperties", True)
+    if type(extra) is not bool:
+        loc = pointer(path, "additionalProperties")
+        expect(pattern is not None and type(extra) is dict, "additional", loc)
+        add(loc, extra)
+    if pattern is not None:
+        if "propertyNames" in node:
+            add(pointer(path, "propertyNames"), node["propertyNames"])
+        for text, child in sorted(mapping("patternProperties").items()):
+            loc = pointer(pointer(path, "patternProperties"), text)
+            pattern(text, loc)
+            add(loc, child)
     for trigger, targets in sorted(mapping("dependentRequired").items()):
         loc = pointer(pointer(path, "dependentRequired"), trigger)
         name(trigger, loc)
@@ -62,41 +69,63 @@ def emit_object(gen, node, path):
     tracked = tracked_names(node)
     names = sorted(set(properties) | tracked)
     seen = {key: f"seen{i}" for i, key in enumerate(names) if key in tracked}
-    yield "let mut size = 0usize;"
+    count = (
+        not gen.schema.extended or "minProperties" in node or "maxProperties" in node
+    )
+    if count:
+        yield "let mut size = 0usize;"
     for i, key in enumerate(names):
         # Encode user keys only as byte literals, including the empty name.
         literal = ", ".join(f"{n}u8" for n in key.encode()) or "0u8; 0"
-        yield f"let key{i} = [{literal}];"
-        yield f"let view{i} = array_as_slice(key{i});"
+        if not gen.schema.extended:
+            yield f"let key{i} = [{literal}];"
+            yield f"let view{i} = array_as_slice(key{i});"
         if key in tracked:
             yield f"let mut {seen[key]} = false;"
     yield f"let mut cursor = {gen.use('first_member')}(input, pos);"
     yield "while cursor < byte_len(input) && err == 0 {"
-    yield "size = size + 1usize;"
-    if len(names) > 1:
+    if count:
+        yield "size = size + 1usize;"
+    if "propertyNames" in node:
+        yield assign("true", gen.call(pointer(path, "propertyNames"), "cursor"))
+    dispatch = len(names) >= (5 if gen.schema.extended else 2)
+    if dispatch:
         gen.use("emit_at", "std.data.json.query")
         # A closing quote signals the empty name. An escaped quote instead
         # starts with a backslash and must compare as a decoded byte of 34.
         yield "let prefix = match byte_get(input, cursor + 1usize) { Option::Some { value: byte } => if byte == 34u8 { -1 } else { emit_at(input, cursor + 1usize, 0usize) }, Option::None {} => -1, };"
     for i, key in enumerate(names):
         first = key.encode()[0] if key else -1
-        guard = f"prefix == {first} && " if len(names) > 1 else ""
-        yield f"let hit{i} = {guard}{gen.use('key_eq')}(input, cursor, view{i});"
+        guard = f"prefix == {first} && " if dispatch else ""
+        test = (
+            gen.literal(key, "cursor")
+            if gen.schema.extended
+            else f"{gen.use('key_eq')}(input, cursor, view{i})"
+        )
+        yield f"let hit{i} = {guard}{test};"
         if key in tracked:
             yield f"{seen[key]} = {seen[key]} || hit{i};"
         if key in properties:
             value = gen.use("member_value") + "(input, cursor)"
             child = pointer(pointer(path, "properties"), key)
             yield assign(f"hit{i}", gen.call(child, value))
-    if not node.get("additionalProperties", True):
-        # Presence checks do not declare a property.
-        unknown = " && ".join(
-            f"!hit{i}" for i, key in enumerate(names) if key in properties
+    uncovered = [f"!hit{i}" for i, key in enumerate(names) if key in properties]
+    for i, text in enumerate(sorted(node.get("patternProperties", {}))):
+        child = pointer(pointer(path, "patternProperties"), text)
+        value = gen.use("member_value") + "(input, cursor)"
+        match = gen.pattern(text, "cursor")
+        yield f"let match{i} = err == 0 && {match};"
+        yield assign(f"match{i}", gen.call(child, value))
+        uncovered.append(f"!match{i}")
+    extra = node.get("additionalProperties", True)
+    if extra is not True:
+        loc = pointer(path, "additionalProperties")
+        fallback = (
+            gen.error("additionalProperties", loc)
+            if extra is False
+            else gen.call(loc, gen.use("member_value") + "(input, cursor)")
         )
-        yield assign(
-            unknown or "true",
-            gen.error("additionalProperties", pointer(path, "additionalProperties")),
-        )
+        yield assign(" && ".join(uncovered) or "true", fallback)
     yield f"cursor = {gen.use('next_member')}(input, cursor, 32usize);"
     yield "cursor < byte_len(input) && err == 0\n}"
 

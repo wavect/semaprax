@@ -1,3 +1,9 @@
+## Generated schema validators and Unicode patterns (2026-12-21)
+
+- Use the [extended profile](scripts/json_schema/EXTENDED.md) to check property names, overlapping patterns, type unions and numeric thresholds while sharing repeated rules.
+- Send only [observed failures](scripts/json_schema/RESPONSES.md) when transferring the complete error table would cost more.
+- [Compare AILANG 1.2.0](docs/AILANG-NINETEENTH-REVIEW.md) on regex matching and replay 149 independent JSON Schema instances.
+
 ## Exact JSON integers, JSON Pointer and generated validators (2026-12-21)
 
 - Read signed JSON integers without rounding and locate nested values by decoded member names in two reusable SEMAPRAX projects.

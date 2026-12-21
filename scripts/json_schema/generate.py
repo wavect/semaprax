@@ -8,8 +8,8 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from admission import MAX_BYTES, Schema, Refusal, expect  # noqa: E402
-from emit import Generator, LIMIT  # noqa: E402
+from admission import EXTENDED_BYTES, MAX_BYTES, Schema, Refusal, expect  # noqa: E402
+from emit import Generator  # noqa: E402
 from table import digest, encode, pack, unpack  # noqa: E402
 
 EXACT = HERE.parents[1] / "examples/json-integer/src/exact.spx"
@@ -49,8 +49,8 @@ fn main() -> i64
 )
 
 
-def compile_module(raw, compiler, work):
-    generator = Generator(Schema(raw))
+def compile_module(raw, compiler, work, *, extended=False):
+    generator = Generator(Schema(raw, extended=extended))
     source = generator.source()
     expect(
         compiler.is_absolute() and compiler.is_file() and work.is_absolute(), "paths"
@@ -58,7 +58,10 @@ def compile_module(raw, compiler, work):
     app = work / "app"
     src = app / "src"
     src.mkdir(parents=True)
-    (app / "semaprax.toml").write_text(MANIFEST, encoding="utf-8")
+    manifest = MANIFEST
+    if generator.schema.patterns:
+        manifest += 'std.data.json.utf8 = "^0.1.0"\n'
+    (app / "semaprax.toml").write_text(manifest, encoding="utf-8")
     (src / "app.spx").write_text(SMOKE, encoding="utf-8")
     (src / "tests.spx").write_text(
         """module schema.tests;
@@ -88,10 +91,10 @@ fn main() -> i64
         )
         expect(outcome.returncode == 0, "compiler-" + args[0])
     generated = module.read_bytes()
-    expect(len(generated) <= LIMIT, "output-limit")
+    expect(len(generated) <= generator.limit, "output-limit")
     expect((src / "exact.spx").read_bytes() == exact, "dependency-drift")
     evidence = dict(
-        protocol="semaprax.schema.v1",
+        protocol="semaprax.schema.v2" if extended else "semaprax.schema.v1",
         schema=digest(raw),
         source=digest(generated),
         integer=digest(exact),
@@ -111,16 +114,21 @@ def main():
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--compiler", required=True, type=Path)
     parser.add_argument("--scratch", required=True, type=Path)
+    parser.add_argument("--extended", action="store_true")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--table", action="store_true")
     mode.add_argument("--source", action="store_true")
     mode.add_argument("--explain", nargs=2, metavar=("BINDING", "CODE"))
     args = parser.parse_args()
     try:
-        raw = sys.stdin.buffer.read(MAX_BYTES + 1)
+        raw = sys.stdin.buffer.read(
+            (EXTENDED_BYTES if args.extended else MAX_BYTES) + 1
+        )
         expect(args.scratch.is_absolute() and args.scratch.is_dir(), "paths")
         with tempfile.TemporaryDirectory(dir=args.scratch) as root:
-            source, report = compile_module(raw, args.compiler, Path(root))
+            source, report = compile_module(
+                raw, args.compiler, Path(root), extended=args.extended
+            )
         if args.explain:
             binding, code = args.explain
             expect(

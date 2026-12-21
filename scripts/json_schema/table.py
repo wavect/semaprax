@@ -26,6 +26,9 @@ def digest(data):
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
+WIRES = {"semaprax.schema.v1": "spx.schema.1", "semaprax.schema.v2": "spx.schema.2"}
+
+
 def pack(report):
     rows = report["errors"]
     expect(rows[:3] == STANDARD, "standard-codes")
@@ -38,7 +41,7 @@ def pack(report):
     ]
     return encode(
         [
-            "spx.schema.1",
+            WIRES[report["protocol"]],
             report["binding"],
             report["schema"],
             report["source"],
@@ -53,7 +56,7 @@ def unpack(raw, binding):
     try:
         table = json.loads(raw.decode("ascii"))
         expect(
-            type(table) is list and len(table) == 6 and table[0] == "spx.schema.1",
+            type(table) is list and len(table) == 6 and table[0] in WIRES.values(),
             "table",
         )
         _, claimed, schema, source, integer, entries = table
@@ -78,7 +81,7 @@ def unpack(raw, binding):
             )
             rows.append(item)
         report = dict(
-            protocol="semaprax.schema.v1",
+            protocol=next(p for p, wire in WIRES.items() if table[0] == wire),
             schema=schema,
             source=source,
             integer=integer,

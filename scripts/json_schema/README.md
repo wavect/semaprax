@@ -11,6 +11,11 @@ This experimental tool implements a bounded subset of
 dependent fields, alternatives and a tuple. For example, `{"ids":[0]}`
 passes. `{"ids":[4]}` fails the `multipleOf` rule in a shared definition.
 
+Use the [extended profile](EXTENDED.md) for type unions, local reference
+siblings, Unicode patterns, schema-valued fallbacks, larger schemas and
+[sparse responses](RESPONSES.md). The instructions below describe the
+default v1 profile.
+
 ## Generate and integrate
 
 From the repository root set `SPX` to an absolute path to the matching

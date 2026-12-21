@@ -1,6 +1,6 @@
 """Lower admitted schemas to closed SEMAPRAX expressions. Never splice user strings."""
 
-from admission import GROUPS, expect, pointer
+from admission import FAMILIES, EXTRA_OBJECT, GROUPS, expect, pointer
 from objects import assign, emit_object
 from table import STANDARD
 
@@ -26,6 +26,27 @@ class Generator:
         self.names = {path: f"rule{i}" for i, path in enumerate(schema.nodes)}
         self.rows = [row.copy() for row in STANDARD]
         self.imports = {}
+        self.shared = {}
+        self.thresholds = False
+        self.length = False
+        self.literals = {}
+        self.originals = {}
+        self.pattern_names = {
+            text: f"pattern{i}" for i, text in enumerate(sorted(schema.patterns))
+        }
+        self.limit = 512 * 1024 if schema.extended else LIMIT
+
+    def literal(self, key, pos):
+        self.use("key_eq")
+        name = self.literals.setdefault(key, f"literal{len(self.literals)}")
+        return f"{name}(input, {pos})"
+
+    def alias(self, alias, module, original):
+        self.originals[alias] = original
+        return self.use(alias, module)
+
+    def pattern(self, text, pos):
+        return f"{self.pattern_names[text]}(input, {pos})"
 
     def use(self, name, module="std.data.json.scan"):
         self.imports[name] = module
@@ -36,6 +57,10 @@ class Generator:
         return len(self.rows) - 1
 
     def call(self, path, arg="pos"):
+        if path in self.shared:
+            target, first, stop, delta = self.shared[path]
+            call = f"{self.names[target]}(input, {arg})"
+            return f"rebase({call}, {first}, {stop}, {delta})" if first < stop else call
         return f"{self.names[path]}(input, {arg})"
 
     def count(self, node, path, suffix):
@@ -60,6 +85,8 @@ class Generator:
         if type(value) is bool:
             return f"kind(input, pos) == {5 if value else 6}"
         if type(value) is str:
+            if self.schema.extended:
+                return f"tag == 3 && {self.literal(value, 'pos')}"
             self.use("key_eq")
             return f"kind(input, pos) == 3 && key_eq(input, pos, {name})"
         self.use("fits", "json.exact")
@@ -94,7 +121,7 @@ class Generator:
                 )
                 yield assign(test, self.error(k, pointer(path, k)))
 
-    def string(self, node, path):
+    def scalar_count(self):
         # On validated strings, count escaped scalars and UTF-8 lead bytes.
         self.use("token_end", "std.data.json.query")
         yield f"let stop = {self.use('value_end')}(input, pos, 32usize) - 1usize;"
@@ -105,17 +132,79 @@ class Generator:
         yield "size = if lead { size + 1usize } else { size };"
         yield "cursor = token_end(input, cursor);"
         yield "cursor < stop\n}"
+
+    def string(self, node, path):
+        if self.schema.extended:
+            self.length = True
+            yield "let size = scalar_count(input, pos);"
+        else:
+            yield from self.scalar_count()
         yield from self.count(node, path, "Length")
+
+    def extended_body(self, node, path):
+        if "$ref" in node:
+            yield f"let target = {self.call(self.schema.refs[path])};"
+            yield "if target != 0 { return target; }"
+        types = node.get("type", [])
+        if isinstance(types, str):
+            types = [types]
+        yield f"let tag = {self.use('kind')}(input, pos);"
+        if types:
+            tests = [TAGS[t] for t in types]
+            code = self.error("type", pointer(path, "type"))
+            yield f"if !({' || '.join(tests)}) {{ return {code}; }}"
+        for family in ("object", "array", "string", "integer"):
+            if family == "integer":
+                if "integer" not in types or "number" in types:
+                    for key, op in (
+                        ("minimum", "<"),
+                        ("maximum", ">"),
+                        ("exclusiveMinimum", "<="),
+                        ("exclusiveMaximum", ">="),
+                    ):
+                        if key in node:
+                            self.thresholds = True
+                            test = f"tag == 4 && compare_number(input, pos, {constant(node[key])}) {op} 0"
+                            yield assign(test, self.error(key, pointer(path, key)))
+                    continue
+            elif not any(k in node for k in FAMILIES[family]) and not (
+                family == "object" and EXTRA_OBJECT.intersection(node)
+            ):
+                continue
+            if types == [family]:
+                yield from getattr(self, family)(node, path)
+                continue
+            yield f"err = if err == 0 && {TAGS[family]} {{"
+            yield from getattr(self, family)(node, path)
+            yield "err } else { err };"
+        if "pattern" in node:
+            matches = self.pattern(node["pattern"], "pos")
+            yield assign(
+                f"tag == 3 && !{matches}",
+                self.error("pattern", pointer(path, "pattern")),
+            )
 
     def body(self, node, path):
         if type(node) is bool:
             yield "0" if node else str(self.error("false", path))
             return
-        if "$ref" in node:
+        if "$ref" in node and not self.schema.extended:
             yield self.call(self.schema.refs[path])
             return
+        if (
+            self.schema.extended
+            and set(node) == {"type"}
+            and isinstance(node["type"], str)
+            and node["type"] != "integer"
+        ):
+            yield f"let tag = {self.use('kind')}(input, pos);"
+            code = self.error("type", pointer(path, "type"))
+            yield f"if {TAGS[node['type']]} {{ 0 }} else {{ {code} }}"
+            return
         yield "let mut err = 0;"
-        if "type" in node:
+        if self.schema.extended:
+            yield from self.extended_body(node, path)
+        elif "type" in node:
             kind = node["type"]
             yield f"let tag = {self.use('kind')}(input, pos);"
             yield assign(f"!({TAGS[kind]})", self.error("type", pointer(path, "type")))
@@ -134,7 +223,7 @@ class Generator:
             terms = []
             for i, value in enumerate(values):
                 name = f"value_{keyword}{i}"
-                if type(value) is str:
+                if type(value) is str and not self.schema.extended:
                     literal = ", ".join(f"{n}u8" for n in value.encode()) or "0u8; 0"
                     yield f"let raw_{name} = [{literal}];"
                     yield f"let {name} = array_as_slice(raw_{name});"
@@ -151,6 +240,13 @@ class Generator:
                 continue
             base = pointer(path, group)
             calls = [self.call(pointer(base, i)) for i in range(len(node[group]))]
+            if "unevaluatedProperties" in node:
+                # Coverage needs the full set of successful branches, even for
+                # anyOf. Cache each result once for both assertion and coverage.
+                for i, call in enumerate(calls):
+                    result = f"result_{group}{i}"
+                    yield f"let {result} = if err == 0 {{ {call} }} else {{ err }};"
+                    calls[i] = result
             if group == "allOf":
                 for call in calls:
                     yield assign("true", call)
@@ -168,20 +264,61 @@ class Generator:
                 self.call(pointer(path, "not")) + " == 0",
                 self.error("not", pointer(path, "not")),
             )
+        if "unevaluatedProperties" in node:
+            from evaluated import emit_coverage
+
+            yield from emit_coverage(self, node, path)
         yield "err"
 
     def source(self):
         self.use("root")
         self.use("strict_end")
         blocks = []
+        planned = None
+        if self.schema.extended and len(self.schema.nodes) > 64:
+            from sharing import plan, REBASE
+
+            self.shared, planned = plan(Generator(self.schema))
+            if self.shared:
+                blocks.append(REBASE)
         for path, node in self.schema.nodes.items():
             name = self.names[path]
             body = "\n".join(self.body(node, path))
+            if path in self.shared:
+                continue
             blocks.append(
                 f'@id("schema.generated.{name}")\nfn {name}(input: borrow Slice<u8>, pos: usize) -> i64\n{{\n{body}\n}}'
             )
+        expect(planned is None or planned == self.rows, "diagnostic-layout")
+        for key, name in self.literals.items():
+            literal = ", ".join(f"{n}u8" for n in key.encode()) or "0u8; 0"
+            blocks.append(f"""@id("schema.generated.{name}")
+fn {name}(input: borrow Slice<u8>, pos: usize) -> bool
+{{
+    let raw = [{literal}];
+    let view = array_as_slice(raw);
+    key_eq(input, pos, view)
+}}""")
+        if self.length:
+            loop = "\n".join(self.scalar_count())
+            blocks.append(f"""@id("schema.generated.scalar_count")
+fn scalar_count(input: borrow Slice<u8>, pos: usize) -> usize
+{{
+{loop}
+size
+}}""")
+        if self.thresholds:
+            from thresholds import emit_thresholds
+
+            blocks.extend(emit_thresholds(self))
+        if self.pattern_names:
+            from patterns import emit_pattern
+
+            for text, name in self.pattern_names.items():
+                blocks.extend(emit_pattern(self.schema.patterns[text], name, self))
+                expect(sum(map(len, blocks)) <= self.limit, "output-limit")
         imports = [
-            f'use function @id("{mod}.{name}") from {mod} as {name};'
+            f'use function @id("{mod}.{self.originals.get(name, name)}") from {mod} as {name};'
             for name, mod in sorted(self.imports.items())
         ]
         blocks.append("""@id("schema.generated.validate")
@@ -196,5 +333,5 @@ fn validate(input: borrow Slice<u8>) -> i64
             + "\n\n".join(blocks)
             + "\n"
         ).encode()
-        expect(len(source) <= LIMIT, "output-limit")
+        expect(len(source) <= self.limit, "output-limit")
         return source

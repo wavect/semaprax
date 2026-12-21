@@ -1,4 +1,4 @@
-"""Conservative scalar signature hints over checked module-review snapshots."""
+"""Scalar signature hints over checked module groups and manifest projects."""
 
 from bisect import bisect_right
 
@@ -70,12 +70,20 @@ def _tokens(source):
 
 def signatures(sources, report):
     _bound(sources, report)
-    tokens = [_tokens(s) for s in sources]
-    starts = [{t[1]: i for i, t in enumerate(rows)} for rows in tokens]
+    return _extract(sources, report["functions"])
+
+
+def _extract(sources, functions):
+    # Both validators order functions by document. Keep only the current
+    # provider's tokens in memory, even when the project selected --wide.
+    current = None
     result = {}
-    for f in report["functions"]:
-        rows = tokens[f["doc"]]
-        i = starts[f["doc"]].get(f["name_start"])
+    for f in functions:
+        if current != f["doc"]:
+            current = f["doc"]
+            rows = _tokens(sources[current])
+            starts = {t[1]: i for i, t in enumerate(rows)}
+        i = starts.get(f["name_start"])
         if i is None or rows[i][0] != f["name"].encode() or rows[i][2] != f["name_end"]:
             raise ValueError("invalid function name")
         i += 1
@@ -156,7 +164,7 @@ def _sites(sources, report, doc, signatures_dict):
     out = []
     # Keep unsupported nested calls as barriers. Never answer an inner
     # query with the outer signature merely because its own type is complex.
-    for ordinal, row in enumerate(report["calls"] + report["indirect"]):
+    for ordinal, row in enumerate(report["calls"] + report.get("indirect", [])):
         if row["doc"] != doc:
             continue
         i = by_start.get(row["start"])
@@ -199,6 +207,17 @@ def _sites(sources, report, doc, signatures_dict):
                 [tokens[j][1] for j in separators],
             )
         )
+    if "indirect" not in report:
+        # A project indexes direct function calls only. A nested builtin
+        # can have parentheses without a provider. Don't offer the enclosing
+        # function's signature while the cursor is inside such a call.
+        covered = {site[1] for site in out}
+        for op, close in pairs.items():
+            token, start, _ = tokens[op]
+            if op and token == b"(" and start not in covered:
+                previous = tokens[op - 1][0]
+                if previous[:1].isalpha() or previous.startswith(b"_"):
+                    out.append((None, start, tokens[close][1], None, None))
     return out
 
 
@@ -216,7 +235,27 @@ def locate(sites_list, byte_offset):
     )
 
 
-def answer(docs, report, encoding, uri, method, params):
+def _project_calls(project, docs, report, encoding, uri):
+    # Project snapshots already authenticated every member and checked the
+    # direct projection. Preserve its distinct schema and exact source seal.
+    sources = list(project.sources.values())
+    if (
+        project.status != "verified"
+        or not project.agrees(docs)
+        or report is not project.projection
+        or not isinstance(report, modules.Projection)
+        or set(report) != {"functions", "imports", "calls"}
+        or report.sources != tuple(digest(s) for s in sources)
+        or report.seal != digest(compact(dict(report)))
+    ):
+        raise ValueError("invalid project snapshot")
+    doc = list(project.sources).index(uri)
+    needed = {r["target"] for r in report["calls"] if r["doc"] == doc}
+    sig = _extract(sources, (f for f in report["functions"] if f["id"] in needed))
+    return project.index(uri, encoding), sig, _sites(sources, report, doc, sig)
+
+
+def answer(docs, report, encoding, uri, method, params, *, project=None):
     empty = [] if method == "textDocument/inlayHint" else None
     try:
         if (
@@ -226,13 +265,16 @@ def answer(docs, report, encoding, uri, method, params):
             or params["textDocument"].get("uri") != uri
         ):
             return empty
-        uris, sources, _, indexes = _snapshot(docs, report, encoding)
-        if uri not in uris:
-            return empty
-        doc = uris.index(uri)
-        index = indexes[doc]
-        sig, by_doc = inspect_calls(sources, report, [doc])
-        found = by_doc[doc]
+        if project is None:
+            uris, sources, _, indexes = _snapshot(docs, report, encoding)
+            if uri not in uris:
+                return empty
+            doc = uris.index(uri)
+            index = indexes[doc]
+            sig, by_doc = inspect_calls(sources, report, [doc])
+            found = by_doc[doc]
+        else:
+            index, sig, found = _project_calls(project, docs, report, encoding, uri)
         if method == "textDocument/signatureHelp":
             hit = locate(found, index.offset(params["position"]))
             if hit is None:

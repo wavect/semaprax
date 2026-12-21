@@ -48,6 +48,7 @@ TOKENS = {
 }
 GROUP_LIST = {"textDocument/completion", "textDocument/inlayHint"}
 GROUP_ASSISTANCE = GROUP_LIST | {"textDocument/signatureHelp"}
+PROJECT_ARGUMENTS = {"textDocument/signatureHelp", "textDocument/inlayHint"}
 LIST_METHODS = (
     GROUP_LIST
     | OUTLINE_METHODS
@@ -254,7 +255,7 @@ class Server:
             }
         if self.project and self.project.contracts:
             assistance["experimental"] = {"semapraxContractProvider": True}
-        if group:
+        if group or self.project:
             assistance["inlayHintProvider"] = True
         if "diagnostic" in text:
             obj(text["diagnostic"])
@@ -535,7 +536,11 @@ class Server:
                 return self.pull.answer(self, method, ident, obj(params))
             if self.lint_only:
                 return failure(ident, -32601, "Lint-only profile")
-            if method == "textDocument/inlayHint" and self.group is None:
+            if (
+                method == "textDocument/inlayHint"
+                and self.group is None
+                and self.project is None
+            ):
                 return failure(ident, -32601, "Module group unavailable")
             if method == "semaprax/contract" and (
                 self.project is None or not self.project.contracts
@@ -689,6 +694,7 @@ class Server:
                     method in RENAME_METHODS
                     or method in READ_METHODS
                     or method in RELATIONS
+                    or method in PROJECT_ARGUMENTS
                     or method == "textDocument/references"
                 ):
                     snapshot = self.project.read(self)
@@ -726,7 +732,19 @@ class Server:
                             return progress.packets(
                                 snapshot, self.docs, self.encoding, uri, params, ident
                             )
-                        if method in RENAME_METHODS:
+                        if method in PROJECT_ARGUMENTS:
+                            import module_signatures
+
+                            result = module_signatures.answer(
+                                self.docs,
+                                snapshot.projection,
+                                self.encoding,
+                                uri,
+                                method,
+                                params,
+                                project=snapshot,
+                            )
+                        elif method in RENAME_METHODS:
                             import project_rename
 
                             result = project_rename.answer(

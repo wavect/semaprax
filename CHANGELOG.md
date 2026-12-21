@@ -1,3 +1,10 @@
+## Wasm selector proofs, project hints and session replay (2026-12-21)
+
+- Added [Lean execution of decoded Wasm selector expressions](proofs/wasm-select/STACK.md) and checks against changed programs.
+- Added [project signature help and inlay hints](docs/EDITOR-PROJECT-LSP.md#signature-help-and-argument-hints) for checked scalar calls.
+- Added union and symmetric difference to the [multiset example](examples/sorted-multiset/README.md).
+- Added [whole-session replay](scripts/json_schema/SLOT-REPLAY.md#replay-a-complete-session) and compared [compiled schema verdicts](docs/COMPARISON-NINTH-FOLLOW-UP.md) with AILANG v1.3.0.
+
 ## Filesystem access, editor coordinates and compact replay (2026-12-21)
 
 - Added [read-only provider borrows](docs/FILESYSTEM-IO-V1.md#read-only-provider-borrows) with optional logical path restrictions.

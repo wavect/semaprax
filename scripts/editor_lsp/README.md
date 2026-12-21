@@ -120,7 +120,8 @@ A missing provider leaves an explicit pending diagnostic on its consumers.
 | `didOpen`, `didChange` | By default, complete `publishDiagnostics` for the new version, including an empty list after repair |
 | `didSave`, `didClose` | A save needs no recheck. Closing forgets the buffer and clears diagnostics |
 | `diagnostic` | Negotiated [diagnostic pulls](#pull-diagnostics) with reusable result IDs |
-| `completion`, `signatureHelp` | [Checked standalone arguments](../../docs/EDITOR-COMPLETION-LSP.md) or configured group assistance |
+| `completion`, `signatureHelp` | [Checked standalone arguments](../../docs/EDITOR-COMPLETION-LSP.md) or configured group assistance. Manifest projects also support [signature help](../../docs/EDITOR-PROJECT-LSP.md#signature-help-and-argument-hints) |
+| `inlayHint` | Parameter labels for checked scalar calls in a module group or manifest project |
 | `documentSymbol` | Nested declarations and IDs, or flat locations with container names |
 | `selectionRange`, `foldingRange` | Enclosing name and declaration ranges, or multiline declaration folds |
 | `definition`, `hover` | Exact declaration names and checked direct calls, with IDs in hover. Definition also resolves standalone bindings |

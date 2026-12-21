@@ -225,6 +225,11 @@ def _handshake(stream, output, prepare, root, packet, *, slots=False):
     )
 
 
+def expanded_frame(result):
+    """One LF-terminated array per live frame, including offline replay."""
+    return generate.encode([json.loads(item) for item in result.splitlines()])
+
+
 def _frames(
     stream, output, prepare, root, sessions, packet, mapping=None, *, slots=False
 ):
@@ -251,7 +256,7 @@ def _frames(
             rows = _documents([mapping[pin] for pin in pins], request["documents"])
         result = _process(rows, prepare, root, sessions, packet)
         if not packet:
-            result = generate.encode([json.loads(item) for item in result.splitlines()])
+            result = expanded_frame(result)
         output.write(result)
         output.flush()
     expect(not stream.read(1), "session-size")

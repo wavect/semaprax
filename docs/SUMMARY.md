@@ -93,6 +93,7 @@ Audience: all documentation readers.
 - [Direct record results, graph proofs, radix parsing and diagnostic hover](COMPARISON-SIXTH-FOLLOW-UP.md)
 - [Core Wasm selection proofs, signed output and complete references](COMPARISON-SEVENTH-FOLLOW-UP.md)
 - [Wasm wrapper execution, large call hierarchies, byte search and sorted multisets](COMPARISON-EIGHTH-FOLLOW-UP.md)
+- [Wasm expression execution, cross-file arguments, multiset counts and session replay](COMPARISON-NINTH-FOLLOW-UP.md)
 - [Resident grids, guarded division and policy comparisons](COMPARISON-THIRD-FOLLOW-UP.md)
 - [Full boundary grids, wide policies and owned indexes](COMPARISON-SECOND-FOLLOW-UP.md)
 - [Intent on generated tests, boundary inputs and portable suites](INTENT-INTERACTIONS-REVIEW.md)

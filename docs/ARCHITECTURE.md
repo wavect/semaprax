@@ -74,6 +74,9 @@ source files. It grants no execution authority and cannot certify a verdict.
 [Prepared replay](../scripts/json_schema/SLOT-REPLAY.md) checks the ordered
 setup, ready and use messages, then reuses the live slot parser before
 expanding a retained diagnostic packet.
+[Whole-session replay](../scripts/json_schema/replay_session.py) shares
+the prepared reports across frames. It checks both transcript digests
+and the expected frame count before publishing any expanded reply.
 The [optional v7 host](../scripts/json_schema/RE2.md) authenticates a
 separate operator-selected Go pattern compiler. Only a pattern goes to
 that tool. Both the host and the pure runtime validate its indexed tables.
@@ -260,6 +263,9 @@ The [reachable wrapper replay](../proofs/wasm-select/REACHABLE.md) also
 decodes the extracted wrapper and helper instructions in Lean. It executes
 the decoded programs with an expression evaluation step on the helper's
 local arguments. Python still supplies module sections and function slices.
+The [decoded expression replay](../proofs/wasm-select/STACK.md) additionally
+executes the helper expression on a Lean operand stack, including both
+the comparison instructions and the selected branches.
 The [literal comparison](../benchmarks/cross-language-v1/ailangcore/NUMBERS.md)
 emits a verified internal Project entry through a private Rust helper and
 executes Core Wasm with a static memory reader. These tools provide local
@@ -421,6 +427,8 @@ computes group-bound semantic tokens and structural ranges. `module_rename.py`
 rechecks candidate text and compares the shifted inventory before offering
 versioned edits. `module_signatures.py` reads explicit scalar declarations
 and balanced argument lists only after validating the checked inventory.
+For project signature help and parameter hints it checks the project
+snapshot, ordered source digests and projection seal separately.
 `module_completion.py` rechecks individual alternatives against the same
 profile. `call_context.py` shares a direct inventory across byte queries.
 The opt-in `moduleReview` compiler frame also carries

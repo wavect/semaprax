@@ -28,7 +28,7 @@ def line(raw):
     return item
 
 
-def expand(setup, ready, confirmation, frame, packet, pin, compiler=None):
+def prepare(setup, ready, confirmation, pin, compiler=None):
     expect(type(pin) is str and re.fullmatch(r"sha256:[0-9a-f]{64}", pin), "engine-pin")
     schemas = batch._prepared_schemas(line(setup))
     sources = build_runtime.identities()
@@ -40,16 +40,28 @@ def expand(setup, ready, confirmation, frame, packet, pin, compiler=None):
     expect(len(set(bindings)) == len(bindings), "duplicate-binding")
     expect(batch._json_object(line(ready)) == {"ready": bindings}, "stale")
     expect(batch._json_object(line(confirmation)) == {"use": bindings}, "stale")
-    rows = batch._slot_rows(line(frame), schemas)
-    lookup = {schema: report for schema, report in zip(schemas, reports, strict=True)}
+    return sources, dict(zip(schemas, reports, strict=True))
+
+
+def expand_frame(lookup, frame, packet):
+    rows = batch._slot_rows(line(frame), tuple(lookup))
     inputs = [
         (lookup[schema], lookup[schema]["binding"], document)
         for schema, document in rows
     ]
-    output = diagnostic_batch.expand_mixed(packet, inputs)
+    return diagnostic_batch.expand_mixed(packet, inputs)
+
+
+def check_inputs(sources, compiler):
     if compiler is not None:
         compiler.check()
     expect(build_runtime.identities() == sources, "dependency-drift")
+
+
+def expand(setup, ready, confirmation, frame, packet, pin, compiler=None):
+    sources, lookup = prepare(setup, ready, confirmation, pin, compiler)
+    output = expand_frame(lookup, frame, packet)
+    check_inputs(sources, compiler)
     return output
 
 

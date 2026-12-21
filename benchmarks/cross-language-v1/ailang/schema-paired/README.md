@@ -126,3 +126,31 @@ be refused by both Go and the optional compiler. The [paired runner](compare_adv
 checks prepared and ordinary sessions, ordered diagnostics and packet
 expansion. [The study](../../../../docs/AILANG-THIRTY-FIRST-REVIEW.md)
 links all four captures and explains what was timed.
+
+## Compiled session verdicts
+
+The older probes above predate the release of the library. The
+[session driver](session_replay.py) imports the bundled `std/jsonschema`
+in the Darwin arm64 AILANG v1.3.0 release and uses `compile` once per
+schema. It invokes `validateCompiled` on twelve JSON values. The same
+lexical inputs go through full and compact SEMAPRAX v6 sessions. Each
+tool must agree with the independent expected verdicts. The complete
+offline expansion must match the full live reply byte for byte.
+
+Use trusted absolute tool paths, Python 3.13 with tiktoken 0.12.0, locally
+cached cl100k_base and o200k_base encodings, a pinned v6 engine, and a
+private scratch directory. Run inside a host sandbox denying network,
+home access and writes outside private scratch.
+
+```sh
+python3 -I -B benchmarks/cross-language-v1/ailang/schema-paired/session_replay.py \
+  --engine "$ENGINE" --engine-pin "$ENGINE_PIN" --ailang "$AILANG" \
+  --scratch "$SCRATCH" > "$SCRATCH/session-replay.json"
+```
+
+The [receipt](session-replay.json) measures both directions of the
+SEMAPRAX compact session. It compares sharing a handshake with keeping
+one complete handshake alongside each separately archived packet.
+An archive can already deduplicate the handshake externally. The figures
+exclude trusted out-of-band pins and frame count, CLI setup, and expanded
+output. AILANG contributes verdicts only.

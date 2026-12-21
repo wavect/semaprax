@@ -91,6 +91,33 @@ groups or 8 MiB total. Without a token the existing 256-group limit remains.
 Append `--project-contracts` to [inspect provider signatures and exact
 contract clauses](EDITOR-PROJECT-CONTRACTS.md) at a call or import.
 
+## Signature help and argument hints
+
+Use `textDocument/signatureHelp` inside the parentheses of a checked
+direct call. Both the caller and provider may be closed. For example, in
+the calculator's `src/app.spx`, place the cursor on `7` in
+`add(multiply(6, 7), subtract(divide(4, 2), 2))`. The active signature
+is `multiply(left: i64, right: i64) -> i64`, with active parameter 1
+and documentation `calculator.multiply`. If an import uses an alias,
+the label shows that alias and the documentation keeps the provider ID.
+Calls with no arguments omit the active parameter.
+
+Request `textDocument/inlayHint` with a document URI and a half-open
+`range`. The server returns parameter labels such as `left:` and
+`right:` in source order at argument starts inside that range. The
+calculator expression above has eight hints across four calls. The
+server omits the entire list if it would exceed 4,096 hints. Each range
+uses the negotiated position encoding.
+
+The [adapter](../scripts/editor_lsp/module_signatures.py) uses the
+verified project inventory, including unsaved overlays. Both methods
+require explicit scalar parameter and result types. Unsupported calls,
+ambiguous angle brackets, trailing argument commas and stale or rejected
+snapshots can yield no assistance. The server never guesses a target
+from spelling. Neither method needs `--project-contracts`. See the
+[live and snapshot tests](../scripts/editor_lsp/test_project_signatures.py)
+for disk changes, version checks and nested calls.
+
 ## Editing and rechecking
 
 Every project lookup reauthenticates disk state through the local

@@ -10926,6 +10926,66 @@
           "kind": "function",
           "name": "log10_floor",
           "requires": 1
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn ratio_trunc(dividend: i64, divisor: i64) -> i64",
+            "    requires divisor != 0",
+            "    requires dividend != -9223372036854775807 - 1 || divisor != -1",
+            "    ensures result == dividend / divisor"
+          ],
+          "id": "std.num.ratio_trunc",
+          "kind": "function",
+          "name": "ratio_trunc",
+          "requires": 2
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn ratio_floor(dividend: i64, divisor: i64) -> i64",
+            "    requires divisor != 0",
+            "    requires dividend != -9223372036854775807 - 1 || divisor != -1",
+            "    ensures result == dividend / divisor || result == dividend / divisor - 1"
+          ],
+          "id": "std.num.ratio_floor",
+          "kind": "function",
+          "name": "ratio_floor",
+          "requires": 2
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn ratio_ceiling(dividend: i64, divisor: i64) -> i64",
+            "    requires divisor != 0",
+            "    requires dividend != -9223372036854775807 - 1 || divisor != -1",
+            "    ensures result == dividend / divisor || result == dividend / divisor + 1"
+          ],
+          "id": "std.num.ratio_ceiling",
+          "kind": "function",
+          "name": "ratio_ceiling",
+          "requires": 2
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn ratio_nearest_even(dividend: i64, divisor: i64) -> i64",
+            "    requires divisor != 0",
+            "    requires dividend != -9223372036854775807 - 1 || divisor != -1",
+            "    ensures result == dividend / divisor || result == dividend / divisor + if dividend < 0 != divisor < 0 { -1 } else { 1 }"
+          ],
+          "id": "std.num.ratio_nearest_even",
+          "kind": "function",
+          "name": "ratio_nearest_even",
+          "requires": 2
         }
       ],
       "dependency": "std.num = \"^0.1.0\"",

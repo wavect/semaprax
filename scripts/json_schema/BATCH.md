@@ -65,6 +65,35 @@ document. Document indexes refer to the current frame's binding array. The
 same limits, result framing, pin checks, refusal behavior and cleanup apply as
 in ordinary session mode. `--prepared` requires `--session`.
 
+## Send compact document groups
+
+Add `--slots` to `--session --prepared` when you control both ends of a
+single ordered stream. Send the usual setup line and read the complete
+`ready` list. Check it against your expected schema bindings in order.
+Send the same list once under `use`. For example, with two bindings the
+confirmation and first request have this shape.
+
+```json
+{"use":["<first binding>","<second binding>"]}
+{"rows":[[1,"null","{\"x\":1}"],[0,{"b64":"/w=="}],[1,""]]}
+```
+
+Confirmation has no separate response. A missing, stale or reordered
+confirmation ends the session. Each group begins with a zero-based slot
+from the confirmed list and contains one or more documents. Groups may
+repeat and frames can use any subset of slots. Results follow the input
+order across groups. The example sends four documents, including a byte
+with value 255 and a zero-length input.
+
+Write a document as a string containing its original UTF-8 text. Preserve
+escapes, duplicate keys and whitespace inside that text. Use a single
+`b64` field containing canonical padded base64 for arbitrary bytes. Never
+decode the inner document to a JSON object and serialize it again.
+Each frame carries 1–32 documents of at most 4,096 bytes each, with
+the same line and 128-frame limits as prepared mode. Validation and
+`--packet` output are unchanged. Keep the original setup, bindings and
+document bytes for replay. A frame by itself cannot identify the session.
+
 ## What the host trusts
 
 Only run with trusted absolute tool paths, a trusted system toolchain and

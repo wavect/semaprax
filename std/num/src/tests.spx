@@ -13,6 +13,10 @@ use function @id("std.num.log2_floor") from std.num as log2_floor;
 use function @id("std.num.pow") from std.num as pow;
 use function @id("std.num.is_odd") from std.num as is_odd;
 use function @id("std.num.rem_euclid") from std.num as rem_euclid;
+use function @id("std.num.ratio_ceiling") from std.num as ratio_ceiling;
+use function @id("std.num.ratio_floor") from std.num as ratio_floor;
+use function @id("std.num.ratio_nearest_even") from std.num as ratio_nearest_even;
+use function @id("std.num.ratio_trunc") from std.num as ratio_trunc;
 use function @id("std.num.sign") from std.num as sign;
 
 @id("std.num.tests.sign_and_abs")
@@ -75,6 +79,12 @@ fn decimal_structure() -> bool
     log10_floor(1) == 0 && log10_floor(9) == 0 && log10_floor(10) == 1 && log10_floor(999) == 2 && log10_floor(1000) == 3 && log10_floor(i64_max()) == 18
 }
 
+@id("std.num.tests.ratio_rounding")
+fn ratio_rounding() -> bool
+{
+    ratio_floor(-7, 2) == -4 && ratio_floor(7, -2) == -4 && ratio_ceiling(-7, -2) == 4 && ratio_ceiling(7, -2) == -3 && ratio_trunc(-7, 2) == -3 && ratio_nearest_even(-5, 2) == -2 && ratio_nearest_even(7, -2) == -4 && ratio_nearest_even(i64_min() / 2, i64_min()) == 0 && ratio_nearest_even(i64_max(), i64_min()) == -1
+}
+
 @id("std.num.tests.main")
 fn main() -> i64
 {
@@ -89,5 +99,6 @@ fn main() -> i64
     failed = failed + if digits() { 0 } else { 128 };
     failed = failed + if binary_structure() { 0 } else { 256 };
     failed = failed + if decimal_structure() { 0 } else { 512 };
+    failed = failed + if ratio_rounding() { 0 } else { 1024 };
     failed
 }

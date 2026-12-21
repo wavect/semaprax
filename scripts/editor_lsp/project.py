@@ -277,7 +277,7 @@ class Snapshot:
             "range": self.index(uri, encoding).range(site["start"], site["end"]),
         }
 
-    def search(self, query, encoding):
+    def search(self, query, encoding, *, limit=modules.MAX_RESULTS):
         needle = query.casefold()
         results = []
         for site in self.sites:
@@ -292,7 +292,7 @@ class Snapshot:
                         location=self.location(site, encoding),
                     )
                 )
-                if len(results) >= modules.MAX_RESULTS:
+                if len(results) >= limit:
                     break
         return results
 

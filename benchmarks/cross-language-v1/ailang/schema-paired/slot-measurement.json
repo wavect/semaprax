@@ -1,0 +1,95 @@
+{
+  "driver": "sha256:131f8288b32ebe96791fd279267333f0ce9614ab7e109bffaa29b37268aa7318",
+  "engine": "sha256:56eab094e07073e0b283c7622a7d1ff98d9aa6e1a7aa7852b8ea28b230cd86e9",
+  "mixed": {
+    "documents": 4,
+    "expanded_replies": {
+      "bytes": 659,
+      "cl100k_base": 193,
+      "o200k_base": 198
+    },
+    "frames": 1,
+    "original": "sha256:24c6087b2b65c08532eb80b03e240631655c367aea73c4cbc28d2a2db3e4514d",
+    "outcomes": [
+      "invalid:=document",
+      "invalid:=document",
+      "invalid:=document",
+      "valid"
+    ],
+    "packet": "sha256:ee7c08208dae1c9fee2e9c792bbdeeffe0d667e08a2f20dd5e8b2298332f1227",
+    "packet_replies": {
+      "bytes": 311,
+      "cl100k_base": 151,
+      "o200k_base": 150
+    },
+    "prepared_frame": {
+      "bytes": 333,
+      "cl100k_base": 143,
+      "o200k_base": 144
+    },
+    "prepared_requests": {
+      "bytes": 385,
+      "cl100k_base": 172,
+      "o200k_base": 173
+    },
+    "response": "sha256:d9fc078d379bffe0ee6a29ac48b11546b3b4c64285ae0e50adc1fb7be81ca068",
+    "slot_frame": {
+      "bytes": 85,
+      "cl100k_base": 43,
+      "o200k_base": 44
+    },
+    "slot_requests": {
+      "bytes": 295,
+      "cl100k_base": 153,
+      "o200k_base": 153
+    }
+  },
+  "re2": "sha256:a25fbdacf46e7c7ff6519aa19777bda706ce00312a2c138c87ca5a639194e96a",
+  "repeated": {
+    "documents": 640,
+    "expanded_replies": {
+      "bytes": 72278,
+      "cl100k_base": 15787,
+      "o200k_base": 16555
+    },
+    "frames": 128,
+    "original": "sha256:b91c36ec4ac1dff4e43af25a55baab6371710ac49902ac4ad15784e5746509f2",
+    "outcomes": [
+      "valid",
+      "valid",
+      "invalid:=pattern",
+      "invalid:=pattern",
+      "invalid:=pattern"
+    ],
+    "packet": "sha256:c693e0e14dd104e5dd86b747b01fea0ee1924f6b699ad05f5b4dea2159ddc455",
+    "packet_replies": {
+      "bytes": 22358,
+      "cl100k_base": 10795,
+      "o200k_base": 10923
+    },
+    "prepared_frame": {
+      "bytes": 322,
+      "cl100k_base": 140,
+      "o200k_base": 136
+    },
+    "prepared_requests": {
+      "bytes": 41321,
+      "cl100k_base": 17982,
+      "o200k_base": 17471
+    },
+    "response": "sha256:d4f466dc49adcb60726566a6e9c045dcaa75af8cb239b3d2588021d451aaa1c3",
+    "slot_frame": {
+      "bytes": 98,
+      "cl100k_base": 43,
+      "o200k_base": 43
+    },
+    "slot_requests": {
+      "bytes": 12733,
+      "cl100k_base": 5609,
+      "o200k_base": 5610
+    }
+  },
+  "schema": "semaprax.schema-slot-trial.v1",
+  "tokenizer": "0.12.0",
+  "validator": "sha256:65484ca5c33af78aaa4825814fdad819836cb94a69c057fc16a8be0ee4b89027"
+}

@@ -151,7 +151,33 @@ def _line(stream):
     return line[:-1]
 
 
-def _handshake(stream, output, prepare, root, packet):
+def _slot_rows(raw, schemas):
+    """Keep lexical JSON and malformed bytes intact, in caller order."""
+    groups = _json_object(raw)
+    expect(set(groups) == {"rows"}, "request")
+    groups = groups["rows"]
+    expect(type(groups) is list and 1 <= len(groups) <= 32, "batch-size")
+    rows = []
+    for group in groups:
+        expect(type(group) is list and len(group) >= 2, "request")
+        index = group[0]
+        expect(type(index) is int and 0 <= index < len(schemas), "schema-reference")
+        expect(len(rows) + len(group) - 1 <= 32, "batch-size")
+        for item in group[1:]:
+            if type(item) is str:
+                try:
+                    doc = item.encode("utf-8")
+                except UnicodeEncodeError:
+                    raise Refusal("document-encoding") from None
+                expect(len(doc) <= 4096, "document-size")
+            else:
+                expect(type(item) is dict and set(item) == {"b64"}, "request")
+                doc = _decode(item["b64"], 4096)
+            rows.append((schemas[index], doc))
+    return rows
+
+
+def _handshake(stream, output, prepare, root, packet, *, slots=False):
     line = _line(stream)
     expect(line is not None, "request")
     initial = _json_object(line)
@@ -175,17 +201,34 @@ def _handshake(stream, output, prepare, root, packet):
         session.check()
     output.write(generate.encode({"ready": bindings}))
     output.flush()
+    if slots:
+        # A slot number is meaningful only in this exact ordered handshake.
+        confirm = _line(stream)
+        expect(
+            confirm is not None and _json_object(confirm) == {"use": bindings}, "stale"
+        )
     _frames(
-        stream, output, prepare, root, sessions, packet, dict(zip(bindings, schemas))
+        stream,
+        output,
+        prepare,
+        root,
+        sessions,
+        packet,
+        dict(zip(bindings, schemas)),
+        slots=slots,
     )
 
 
-def _frames(stream, output, prepare, root, sessions, packet, mapping=None):
+def _frames(
+    stream, output, prepare, root, sessions, packet, mapping=None, *, slots=False
+):
     for _ in range(128):
         line = _line(stream)
         if line is None:
             return
-        if mapping is None:
+        if slots:
+            rows = _slot_rows(line, tuple(mapping.values()))
+        elif mapping is None:
             rows = parse_request(line)
         else:
             request = _json_object(line)
@@ -220,7 +263,14 @@ def main():
     parser.add_argument("--packet", action="store_true")
     parser.add_argument("--session", action="store_true")
     parser.add_argument("--prepared", action="store_true")
+    parser.add_argument(
+        "--slots",
+        action="store_true",
+        help="confirm ordered bindings once, then send compact document groups",
+    )
     args = parser.parse_args()
+    if args.slots and not args.prepared:
+        parser.error("--slots requires --prepared")
     if args.prepared and not args.session:
         parser.error("--prepared requires --session")
     tools = (args.compiler, args.emitter, args.cc)
@@ -253,7 +303,12 @@ def main():
             with factory as prepare:
                 if args.prepared:
                     _handshake(
-                        sys.stdin.buffer, sys.stdout.buffer, prepare, root, args.packet
+                        sys.stdin.buffer,
+                        sys.stdout.buffer,
+                        prepare,
+                        root,
+                        args.packet,
+                        slots=args.slots,
                     )
                     return 0
                 if args.session:

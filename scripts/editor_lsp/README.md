@@ -226,9 +226,15 @@ refusal and live protocol tests](test_fix_all.py).
 
 Outside project mode, `workspace/symbol` searches only currently open, unblocked standalone
 buffers. A case-insensitive substring of a name or ID selects matches.
-The empty query lists every eligible declaration up to the 256-result
-limit in URI and source order. The query limit is 4,096 UTF-8 bytes.
+An empty query matches every eligible declaration. The query limit is
+4,096 UTF-8 bytes.
 A member carries its immediate container name. No query reads a URI.
+A `partialResultToken` requests complete results in `$/progress` arrays of at
+most 64 symbols followed by an empty final result. This mode merges verified
+project, group and standalone sources in URI and position order. It refuses
+unavailable or stale snapshots, more than 4,096 matches, and responses over
+8 MiB before emitting any progress. Without the token the existing 256-result
+limit and response order remain unchanged.
 
 At a function or call, prepare a hierarchy and pass the returned item
 intact to `callHierarchy/incomingCalls` or `callHierarchy/outgoingCalls`.

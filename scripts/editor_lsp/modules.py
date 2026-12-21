@@ -363,7 +363,16 @@ def _same(a, b):
 
 
 def answer(
-    docs: dict, projection, encoding, uri, method, params, *, hierarchical=False
+    docs: dict,
+    projection,
+    encoding,
+    uri,
+    method,
+    params,
+    *,
+    hierarchical=False,
+    symbol_limit=MAX_RESULTS,
+    strict=False,
 ):
     """Return LSP results from one validated, current and ordered snapshot group."""
     empty = (
@@ -382,7 +391,16 @@ def answer(
     )
     try:
         return _answer(
-            docs, projection, encoding, uri, method, params, hierarchical, empty
+            docs,
+            projection,
+            encoding,
+            uri,
+            method,
+            params,
+            hierarchical,
+            empty,
+            symbol_limit,
+            strict,
         )
     except (
         ValueError,
@@ -393,10 +411,23 @@ def answer(
         RecursionError,
         OverflowError,
     ):
+        if strict:
+            raise ValueError("invalid module snapshot")
         return empty
 
 
-def _answer(docs, projection, encoding, uri, method, params, hierarchical, empty):
+def _answer(
+    docs,
+    projection,
+    encoding,
+    uri,
+    method,
+    params,
+    hierarchical,
+    empty,
+    symbol_limit,
+    strict,
+):
     if (
         type(docs) is not dict
         or not 2 <= len(docs) <= 16
@@ -404,9 +435,13 @@ def _answer(docs, projection, encoding, uri, method, params, hierarchical, empty
         or type(params) is not dict
         or type(hierarchical) is not bool
     ):
+        if strict:
+            raise ValueError("stale module snapshot")
         return empty
     uris = list(docs)
     if any(type(u) is not str or not u for u in uris):
+        if strict:
+            raise ValueError("stale module snapshot")
         return empty
     values = list(docs.values())
     if (
@@ -419,6 +454,8 @@ def _answer(docs, projection, encoding, uri, method, params, hierarchical, empty
         or tuple(digest(d.source) for d in values) != projection.sources
         or digest(compact(dict(projection))) != projection.seal
     ):
+        if strict:
+            raise ValueError("stale module snapshot")
         return empty
     # Revalidate the inventory, including changes to the mutable projection.
     sources = [d.source for d in values]
@@ -480,7 +517,7 @@ def _answer(docs, projection, encoding, uri, method, params, hierarchical, empty
             {"name": f["name"], "kind": 12, "location": loc(f, True)}
             for f in report["functions"]
             if query in f["name"].casefold() or query in f["id"].casefold()
-        ][:MAX_RESULTS]
+        ][:symbol_limit]
     if method in ("callHierarchy/incomingCalls", "callHierarchy/outgoingCalls"):
         incoming = method == "callHierarchy/incomingCalls"
         given = params.get("item")

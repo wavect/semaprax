@@ -6339,6 +6339,42 @@ fn log10_floor(value: i64) -> i64
     ensures result >= 0 && result <= 18
 ```
 
+### `std.num.ratio_trunc`
+
+```semaprax
+fn ratio_trunc(dividend: i64, divisor: i64) -> i64
+    requires divisor != 0
+    requires dividend != -9223372036854775807 - 1 || divisor != -1
+    ensures result == dividend / divisor
+```
+
+### `std.num.ratio_floor`
+
+```semaprax
+fn ratio_floor(dividend: i64, divisor: i64) -> i64
+    requires divisor != 0
+    requires dividend != -9223372036854775807 - 1 || divisor != -1
+    ensures result == dividend / divisor || result == dividend / divisor - 1
+```
+
+### `std.num.ratio_ceiling`
+
+```semaprax
+fn ratio_ceiling(dividend: i64, divisor: i64) -> i64
+    requires divisor != 0
+    requires dividend != -9223372036854775807 - 1 || divisor != -1
+    ensures result == dividend / divisor || result == dividend / divisor + 1
+```
+
+### `std.num.ratio_nearest_even`
+
+```semaprax
+fn ratio_nearest_even(dividend: i64, divisor: i64) -> i64
+    requires divisor != 0
+    requires dividend != -9223372036854775807 - 1 || divisor != -1
+    ensures result == dividend / divisor || result == dividend / divisor + if dividend < 0 != divisor < 0 { -1 } else { 1 }
+```
+
 ## `std.num.overflow`
 
 Package `std/num-overflow`, tier `core`, status partial. Required project profile: `scalar`. Dependency: `std.num.overflow = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.

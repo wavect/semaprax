@@ -196,8 +196,8 @@ def answer(doc, uri, encoding, method, params):
         return []
 
 
-def search(docs, encoding, params):
-    """Search supplied open snapshots only, returning at most 256 symbols."""
+def search(docs, encoding, params, *, limit=MAX_RESULTS, strict=False):
+    """Search supplied open snapshots up to the caller's limit (default 256)."""
     try:
         if (
             type(docs) is not dict
@@ -234,10 +234,10 @@ def search(docs, encoding, params):
                 if owner is not None:
                     symbol["containerName"] = owner
                 found.append((uri, node["name_start"], ident, symbol))
-                if len(found) == MAX_RESULTS:
+                if len(found) == limit:
                     return [entry[3] for entry in found]
         found.sort(key=lambda x: (x[0], x[1], x[2]))
-        return [entry[3] for entry in found[:MAX_RESULTS]]
+        return [entry[3] for entry in found[:limit]]
     except (
         AttributeError,
         ValueError,
@@ -247,4 +247,6 @@ def search(docs, encoding, params):
         RecursionError,
         OverflowError,
     ):
+        if strict:
+            raise ValueError("invalid symbol snapshot")
         return []

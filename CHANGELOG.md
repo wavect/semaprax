@@ -1,3 +1,9 @@
+## Signed ratio rounding, linked selections and agent protocols (2026-12-21)
+
+- Added signed ratio floor, ceiling, truncation and nearest-even operations to `std.num`. An [importing consumer](examples/std-num-ratio-consumer/README.md) checks exact arithmetic and precondition failures.
+- Added ordered slots to prepared schema sessions and bounded progress responses to workspace symbol searches.
+- The [fourth comparison follow-up](docs/COMPARISON-FOURTH-FOLLOW-UP.md) records token counts and validation of freshly compiled Darwin arm64 selection functions.
+
 ## Resident grids and cross-project regressions (2026-12-21)
 
 - Run finite boundary grids through one comparison compiler and replay the same full receipt with independent invocations.

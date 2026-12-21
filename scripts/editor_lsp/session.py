@@ -501,8 +501,17 @@ class Server:
 
                 query = obj(params).get("query")
                 require(type(query) is str and len(query.encode()) <= 4096)
+                partial = "partialResultToken" in params
+                token = params.get("partialResultToken")
+                if partial:
+                    require(
+                        (type(token) is int and -(1 << 31) <= token < (1 << 31))
+                        or (type(token) is str and len(token.encode()) <= 256)
+                    )
                 snapshot = self.project.read(self) if self.project else None
                 if self.project and snapshot is None:
+                    if partial:
+                        return failure(ident, -32801, "Content modified")
                     return reply(ident, [])
                 docs = {
                     key: doc
@@ -514,6 +523,73 @@ class Server:
                 for doc in docs.values():
                     if doc.outline is None:
                         doc.outline = self.worker.outline(doc.source)
+                    if partial:
+                        require(doc.outline is not None, "symbol outline unavailable")
+                if partial:
+                    import modules
+                    from wire import MAX_BODY
+
+                    # An extra item detects overflow before any progress is sent.
+                    limit = 4097
+                    found = []
+                    if self.group:
+                        live = {
+                            u: self.docs[u]
+                            for u in self.group.members
+                            if u in self.docs and not self.docs[u].blocked
+                        }
+                        require(
+                            len(live) == len(self.group.members)
+                            and self.group.projection is not None
+                        )
+                        found.extend(
+                            modules.answer(
+                                live,
+                                self.group.projection,
+                                self.encoding,
+                                None,
+                                method,
+                                params,
+                                symbol_limit=limit,
+                                strict=True,
+                            )
+                        )
+                    if snapshot:
+                        if (
+                            not snapshot.agrees(self.docs)
+                            or snapshot.status != "verified"
+                        ):
+                            return failure(ident, -32801, "Content modified")
+                        found.extend(snapshot.search(query, self.encoding, limit=limit))
+                    found.extend(
+                        relations.search(
+                            docs, self.encoding, params, limit=limit, strict=True
+                        )
+                    )
+                    require(len(found) <= 4096, "symbol result limit")
+                    found.sort(
+                        key=lambda row: (
+                            row["location"]["uri"],
+                            row["location"]["range"]["start"]["line"],
+                            row["location"]["range"]["start"]["character"],
+                            row["name"],
+                        )
+                    )
+                    packets = [
+                        dict(
+                            jsonrpc="2.0",
+                            method="$/progress",
+                            params=dict(token=token, value=found[i : i + 64]),
+                        )
+                        for i in range(0, len(found), 64)
+                    ]
+                    packets.append(reply(ident, []))
+                    # No partial inventory may escape if any frame or the total is too large.
+                    require(
+                        sum(len(frame(packet)) for packet in packets) <= MAX_BODY,
+                        "symbol response limit",
+                    )
+                    return packets
                 found = (
                     self.group.answer(self.docs, self.encoding, None, method, params)
                     if self.group

@@ -57,6 +57,9 @@ Its private C driver passes borrowed documents to the emitted diagnostic
 function. Only the host interprets request framing and chooses tools.
 Ready handles name existing validators within that process and grant no
 file access or execution authority.
+The [slot protocol](../scripts/json_schema/BATCH.md#send-compact-document-groups)
+binds positions to the ordered handshake and sends the original document
+bytes through the same admission and validation path.
 The [v6 runtime](../scripts/json_schema/RUNTIME.md) moves authenticated
 emission to installation. Only the trusted host lowers schemas into private
 plans. It checks the pinned executable and helper identities and keeps a
@@ -232,6 +235,9 @@ with a private harness and checks one arm64 function under explicit contracts.
 [Signed division](../proofs/darwin-division/README.md) extends the same local
 method to checked quotients. [Guarded division](../proofs/darwin-guarded/README.md)
 models the linked short-circuit branch with the same runtime assumptions.
+The [selection validator](../proofs/darwin-select/README.md) independently
+lowers fresh checked expression graphs and decodes whole linked leaf wrappers
+under its own restricted instruction and ABI model.
 The [literal comparison](../benchmarks/cross-language-v1/ailangcore/NUMBERS.md)
 emits a verified internal Project entry through a private Rust helper and
 executes Core Wasm with a static memory reader. These tools provide local
@@ -315,6 +321,8 @@ Its external report can select neither package content nor an upgrade.
 The [external stdio language server](../scripts/editor_lsp/README.md)
 owns private, versioned buffers. `session.py` treats URIs as
 opaque keys. `positions.py` maps negotiated positions to UTF-8 bytes.
+`session.py` merges workspace symbol progress results and checks the
+complete response budget before sending the first chunk.
 `worker.py` checks standalone snapshots independently through the bounded compiler
 session and rotates before exceeding the session budgets. A dedicated editor
 mode on that session also handles standalone outlines and call sites. On-demand handlers

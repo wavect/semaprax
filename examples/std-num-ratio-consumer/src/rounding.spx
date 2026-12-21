@@ -1,0 +1,29 @@
+module ratio.rounding;
+use function @id("std.num.ratio_ceiling") from std.num as std_ceiling;
+use function @id("std.num.ratio_floor") from std.num as std_floor;
+use function @id("std.num.ratio_nearest_even") from std.num as std_nearest_even;
+use function @id("std.num.ratio_trunc") from std.num as std_trunc;
+
+@id("ratio.ceiling")
+fn ceiling(n: i64, d: i64) -> i64
+{
+    std_ceiling(n, d)
+}
+
+@id("ratio.floor")
+fn floor(n: i64, d: i64) -> i64
+{
+    std_floor(n, d)
+}
+
+@id("ratio.nearest_even")
+fn nearest_even(n: i64, d: i64) -> i64
+{
+    std_nearest_even(n, d)
+}
+
+@id("ratio.trunc")
+fn trunc(n: i64, d: i64) -> i64
+{
+    std_trunc(n, d)
+}

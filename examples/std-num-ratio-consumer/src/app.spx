@@ -1,0 +1,13 @@
+module ratio.app;
+use function @id("ratio.ceiling") from ratio.rounding as ceiling;
+use function @id("ratio.floor") from ratio.rounding as floor;
+use function @id("ratio.nearest_even") from ratio.rounding as nearest_even;
+use function @id("ratio.trunc") from ratio.rounding as trunc;
+
+@id("ratio.app.main")
+fn main() -> i64
+{
+    let n = 7;
+    let d = -2;
+    if floor(n, d) == -4 && ceiling(n, d) == -3 && trunc(n, d) == -3 && nearest_even(n, d) == -4 { 0 } else { 1 }
+}

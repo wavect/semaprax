@@ -253,6 +253,10 @@ The [Core Wasm replay](../proofs/wasm-select/README.md) binds the same
 graph identities to fresh scalar exports. Python checks the module layout
 and helper boundaries. Lean checks expression encoding and return equality
 under the modeled wrapper. The decoder and host engine remain trusted.
+The [reachable wrapper replay](../proofs/wasm-select/REACHABLE.md) also
+decodes the extracted wrapper and helper instructions in Lean. It executes
+the decoded programs with an expression evaluation step on the helper's
+local arguments. Python still supplies module sections and function slices.
 The [literal comparison](../benchmarks/cross-language-v1/ailangcore/NUMBERS.md)
 emits a verified internal Project entry through a private Rust helper and
 executes Core Wasm with a static memory reader. These tools provide local
@@ -428,8 +432,10 @@ or use the read-only member and case preflight in `src/patch.rs`.
 `scripts/editor_lsp/navigation.py` validates the edit ranges and candidate
 digest before attaching the document version.
 Its read-only local queries reuse the compiler's checked binding inventory.
-For project references, `scripts/editor_lsp/project_reference_progress.py`
+For project references and call hierarchy, `scripts/editor_lsp/project_reference_progress.py`
 preflights the entire stream from one authenticated snapshot before dispatch.
+`project_hierarchy_progress.py` requires a current item and keeps all call
+ranges for the same peer in one group.
 `src/cli/editor_buffer/compact_source.rs` generates [compact views](CANONICAL-COMMENTS-V1.md#compact-source-views)
 and checks lexical and canonical agreement plus exact byte reconstruction.
 `src/cli/fmt.rs` reuses these checks for the [compact formatter profile](CANONICAL-COMMENTS-V1.md#compact-formatter-profile).

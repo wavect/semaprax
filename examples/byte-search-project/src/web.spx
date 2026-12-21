@@ -1,0 +1,21 @@
+module byte_search.web;
+use function @id("byte_search.find") from byte_search.search as find;
+
+@id("byte_search.web.param")
+fn param(input: borrow Slice<u8>) -> i64
+{
+    let mut index = 4usize;
+    let mut value = 0;
+    while index > 0usize {
+        index = index - 1usize;
+        value = value * 256 + match byte_get(input, index) { Option::Some { value: byte } => i64_from_u8(byte), Option::None {} => 0, };
+        index > 0usize
+    }
+    if byte_len(input) == 4usize { value } else { -1 }
+}
+
+@id("byte_search.web.find")
+fn find_web(input: borrow Slice<u8>, start: borrow Slice<u8>, needle: borrow Slice<u8>) -> i64
+{
+    find(input, param(start), needle)
+}

@@ -258,6 +258,10 @@ Results group calls by the other function's stable ID and retain every
 `fromRanges` location in source order. The item includes URI, version,
 snapshot number, ID and source digest. Edit, close or reopen invalidates
 the item. The server joins calls for an explicitly configured group or authenticated project.
+For authenticated projects, pass a `partialResultToken` with the item to
+request up to 4,096 caller or callee groups in batches of 64. Each group
+keeps all its locations. A changed project invalidates the item before
+progress begins. See the [limits and snapshot rules](../../docs/EDITOR-PROJECT-LSP.md).
 
 Semantic tokens label the declaration identifier and distinguish a direct
 use by the absence of the declaration modifier. A range includes only

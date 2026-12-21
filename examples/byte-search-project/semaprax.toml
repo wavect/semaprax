@@ -1,0 +1,14 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "byte-search"
+version = "0.1.0"
+profile = "useful-data.v1"
+
+[modules]
+entry = "byte_search.app"
+sources = ["src/app.spx", "src/search.spx", "src/tests.spx", "src/web.spx"]
+tests = ["byte_search.tests"]
+
+[exports]
+web = ["byte_search.web.find"]

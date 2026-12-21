@@ -23,9 +23,17 @@ def generation(snapshot, docs):
     )
 
 
-def answer(snapshot, docs, encoding, uri, method, params):
+class Stale(ValueError):
+    """The supplied hierarchy item no longer identifies this snapshot."""
+
+
+def answer(
+    snapshot, docs, encoding, uri, method, params, *, limit=MAX_RESULTS, strict=False
+):
     empty = None if method == "textDocument/hover" else []
     if snapshot.status != "verified" or not snapshot.agrees(docs):
+        if strict:
+            raise Stale("stale project")
         return empty
 
     def index(path):
@@ -72,6 +80,8 @@ def answer(snapshot, docs, encoding, uri, method, params):
     require(incoming or method == "callHierarchy/outgoingCalls")
     received = params.get("item")
     if type(received) is not dict or type(received.get("data")) is not dict:
+        if strict:
+            raise Stale("invalid hierarchy item")
         return []
     target = received["data"].get("id")
     if (
@@ -79,6 +89,8 @@ def answer(snapshot, docs, encoding, uri, method, params):
         or target not in snapshot.declarations
         or not _same(received, item(target))
     ):
+        if strict:
+            raise Stale("stale hierarchy item")
         return []
     groups = {}
     for site in snapshot.sites:
@@ -89,7 +101,7 @@ def answer(snapshot, docs, encoding, uri, method, params):
         other = site["caller" if incoming else "target"]
         require(site["uri"] == snapshot.declarations[site["caller"]]["uri"])
         groups.setdefault(other, []).append(location(site))
-    require(len(groups) <= MAX_RESULTS)
+    require(len(groups) <= limit, "hierarchy result limit")
     return [
         {"from" if incoming else "to": item(other), "fromRanges": ranges}
         for other, ranges in sorted(groups.items())

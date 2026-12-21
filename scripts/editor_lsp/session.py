@@ -667,7 +667,12 @@ class Server:
                     and method == "textDocument/references"
                     and "partialResultToken" in params
                 )
-                if project_reference_progress:
+                project_hierarchy_progress = bool(
+                    self.project
+                    and method in HIERARCHY
+                    and "partialResultToken" in params
+                )
+                if project_reference_progress or project_hierarchy_progress:
                     import project_reference_progress as progress
 
                     progress.token(params)
@@ -675,7 +680,7 @@ class Server:
                     "version" in identifier
                     and (doc is None or version_of(identifier) != doc.version)
                 ):
-                    if project_reference_progress:
+                    if project_reference_progress or project_hierarchy_progress:
                         return failure(ident, -32801, "Content modified")
                     return reply(ident, empty)
                 if self.project and (
@@ -686,16 +691,35 @@ class Server:
                 ):
                     snapshot = self.project.read(self)
                     if snapshot is None:
-                        if project_reference_progress:
+                        if project_reference_progress or project_hierarchy_progress:
                             return failure(ident, -32801, "Content modified")
                         return reply(ident, empty)
+                    if (
+                        project_hierarchy_progress
+                        and uri not in snapshot.sources
+                        and type(identifier.get("data")) is dict
+                        and "project" in identifier["data"]
+                    ):
+                        return failure(ident, -32801, "Content modified")
                     if uri in snapshot.sources:
                         if snapshot.status != "verified" or not snapshot.agrees(
                             self.docs
                         ):
-                            if project_reference_progress:
+                            if project_reference_progress or project_hierarchy_progress:
                                 return failure(ident, -32801, "Content modified")
                             return reply(ident, empty)
+                        if project_hierarchy_progress:
+                            import project_hierarchy_progress as hierarchy
+
+                            return hierarchy.packets(
+                                snapshot,
+                                self.docs,
+                                self.encoding,
+                                uri,
+                                method,
+                                params,
+                                ident,
+                            )
                         if project_reference_progress:
                             return progress.packets(
                                 snapshot, self.docs, self.encoding, uri, params, ident

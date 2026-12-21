@@ -81,6 +81,12 @@ Hover, document highlights and incoming and outgoing call hierarchy use
 the same checked sites. An incoming edge groups a caller's repeated
 calls and retains their ranges, including calls inside contracts.
 Request a new hierarchy item after edits, reopens or project changes.
+For incoming or outgoing calls, a `partialResultToken` streams complete
+peer groups in `$/progress` arrays of at most 64 groups, followed by an
+empty result. Repeated call ranges stay together in their peer group. The
+server reauthenticates the snapshot and validates the whole supplied item,
+preflights all frames, and refuses stale items or results exceeding 4,096
+groups or 8 MiB total. Without a token the existing 256-group limit remains.
 Append `--project-contracts` to [inspect provider signatures and exact
 contract clauses](EDITOR-PROJECT-CONTRACTS.md) at a call or import.
 

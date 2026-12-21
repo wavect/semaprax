@@ -1,0 +1,47 @@
+module multiset.sorted;
+
+@id("multiset.ordered")
+fn ordered(values: borrow Vec<i64>) -> bool
+{
+    let n = vec_len<i64>(values);
+    let mut i = 1usize;
+    let mut valid = true;
+    while i < n && valid {
+        valid = vec_get<i64>(values, i - 1usize) <= vec_get<i64>(values, i);
+        i = i + 1usize;
+        0
+    }
+    valid
+}
+
+// Each equality consumes one occurrence on each side.
+@id("multiset.select")
+fn select(left: borrow Vec<i64>, right: borrow Vec<i64>, keep_equal: bool) -> Vec<i64>
+    requires ordered(left) && ordered(right)
+    ensures vec_len<i64>(result) <= vec_len<i64>(left)
+{
+    let n = vec_len<i64>(left);
+    let m = vec_len<i64>(right);
+    let limit = if keep_equal && m < n { m } else { n };
+    let mut output = vec_with_capacity<i64>(limit);
+    let mut i = 0usize;
+    let mut j = 0usize;
+    while i < n && (!keep_equal || j < m) {
+        let x = vec_get<i64>(left, i);
+        if j < m && vec_get<i64>(right, j) < x { j = j + 1usize; } else { let equal = j < m && vec_get<i64>(right, j) == x; if equal == keep_equal { output = vec_push<i64>(output, x); } if equal { j = j + 1usize; } i = i + 1usize; }
+        0
+    }
+    output
+}
+
+@id("multiset.intersection")
+fn intersection(left: borrow Vec<i64>, right: borrow Vec<i64>) -> Vec<i64>
+{
+    select(left, right, true)
+}
+
+@id("multiset.difference")
+fn difference(left: borrow Vec<i64>, right: borrow Vec<i64>) -> Vec<i64>
+{
+    select(left, right, false)
+}

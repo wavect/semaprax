@@ -1,3 +1,9 @@
+## Wasm execution, hierarchy progress and collection examples (2026-12-21)
+
+- Added [Lean decoding and execution of five Wasm wrappers](proofs/wasm-select/REACHABLE.md) with checks for depth restoration and altered instructions.
+- Added [partial project call hierarchies](docs/EDITOR-PROJECT-LSP.md) with complete caller and callee groups.
+- Added [binary subsequence search](examples/byte-search-project/README.md) and [sorted multiset intersection and difference](examples/sorted-multiset/README.md). See the [focused comparison](docs/COMPARISON-EIGHTH-FOLLOW-UP.md).
+
 ## Core Wasm selections, signed output and editor references (2026-12-21)
 
 - Added [translation validation for five Core Wasm exports](proofs/wasm-select/README.md) using the same checked graph identities as the linked arm64 selection examples.

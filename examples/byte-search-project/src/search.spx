@@ -1,0 +1,47 @@
+module byte_search.search;
+
+@id("byte_search.matches_at")
+fn matches_at(input: borrow Slice<u8>, needle: borrow Slice<u8>, at: usize) -> bool
+{
+    let input_len = byte_len(input);
+    let needle_len = byte_len(needle);
+    let mut index = 0usize;
+    let mut same = at <= input_len && needle_len <= input_len - at;
+    while same && index < needle_len {
+        let left = match byte_get(input, at + index) { Option::Some { value } => i64_from_u8(value), Option::None {} => -1, };
+        let right = match byte_get(needle, index) { Option::Some { value } => i64_from_u8(value), Option::None {} => -1, };
+        same = left == right;
+        index = index + 1usize;
+        same && index < needle_len
+    }
+    same
+}
+
+@id("byte_search.find_valid")
+fn find_valid(input: borrow Slice<u8>, start: i64, needle: borrow Slice<u8>) -> i64
+    requires start >= 0 && start <= i64_from_usize(byte_len(input))
+    requires byte_len(needle) > 0usize && byte_len(needle) <= 256usize
+{
+    let length = byte_len(input);
+    let width = byte_len(needle);
+    let mut at = usize_from_i64(start);
+    let mut answer = -1;
+    let mut scanning = width <= length - at;
+    while scanning {
+        let found = matches_at(input, needle, at);
+        if found { answer = i64_from_usize(at); }
+        at = at + 1usize;
+        scanning = answer < 0 && at <= length && width <= length - at;
+        scanning
+    }
+    answer
+}
+
+@id("byte_search.find")
+fn find(input: borrow Slice<u8>, start: i64, needle: borrow Slice<u8>) -> i64
+    ensures result >= -2
+{
+    let length = byte_len(input);
+    let width = byte_len(needle);
+    if width > 256usize { -2 } else { if start < 0 || start > i64_from_usize(length) { -1 } else { if width == 0usize { start } else { find_valid(input, start, needle) } } }
+}

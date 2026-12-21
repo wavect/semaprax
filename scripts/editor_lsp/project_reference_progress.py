@@ -22,18 +22,23 @@ def packets(snapshot, docs, encoding, uri, params, ident):
     locations = snapshot.references(
         site, encoding, params, limit=MAX_REFERENCES, strict=True
     )
+    return preflight(locations, progress, ident)
+
+
+def preflight(rows, progress, ident):
+    """Keep each location or complete call group together in one frame."""
     output = [
         dict(
             jsonrpc="2.0",
             method="$/progress",
-            params=dict(token=progress, value=locations[i : i + CHUNK]),
+            params=dict(token=progress, value=rows[i : i + CHUNK]),
         )
-        for i in range(0, len(locations), CHUNK)
+        for i in range(0, len(rows), CHUNK)
     ]
     output.append(dict(jsonrpc="2.0", id=ident, result=[]))
     # Validate all frames and the combined budget before any can be emitted.
     remaining = MAX_BODY
     for packet in output:
         remaining -= len(frame(packet))
-        require(remaining >= 0, "reference response limit")
+        require(remaining >= 0, "project progress response limit")
     return output

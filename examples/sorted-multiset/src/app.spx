@@ -1,0 +1,14 @@
+module multiset.app;
+use function @id("multiset.intersection") from multiset.sorted as intersection;
+use function @id("multiset.difference") from multiset.sorted as difference;
+
+@id("multiset.app.main")
+fn main() -> i64
+{
+    let a = vec_push<i64>(vec_with_capacity<i64>(2usize), 21);
+    let left = vec_push<i64>(a, 21);
+    let right = vec_push<i64>(vec_with_capacity<i64>(1usize), 21);
+    let common = intersection(left, right);
+    let extra = difference(left, right);
+    vec_get<i64>(common, 0usize) + vec_get<i64>(extra, 0usize)
+}

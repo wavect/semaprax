@@ -22,20 +22,24 @@ def _receipt(reply, request, source):
     review = doc["review"]
     if status:
         require(review is None)
-        return status, (rows, None, [])
+        return status, (rows, None, []), None
     if review is None:
-        return status, (rows, None, [lint_evidence._row("SPX-LINT-UNAVAILABLE")])
+        return status, (rows, None, [lint_evidence._row("SPX-LINT-UNAVAILABLE")]), None
+    index = Index(source)
     checked, additional = lint_evidence._validate(
-        compact(review) + b"\n", source, Index(source)
+        compact(review) + b"\n", source, index
     )
     require(checked["compiler_warnings"] == len(rows))
-    return status, (rows, checked, additional)
+    return status, (rows, checked, additional), index
 
 
 class ReviewWorker(worker.Worker):
     """Share one session and its budgets with ordinary checks and projections."""
 
     def check_review(self, source: bytes) -> tuple[list, dict | None, list]:
+        return self._check_review_indexed(source)[0]
+
+    def _check_review_indexed(self, source):
         if self.closed:
             raise ValueError("worker closed")
         try:
@@ -55,13 +59,13 @@ class ReviewWorker(worker.Worker):
             if self.proc is None:
                 self.start()
             reply = self._exchange(wire)
-            status, result = _receipt(reply, request, source)
+            status, result, index = _receipt(reply, request, source)
             self.frames += 1
             self.items += 1
             self.sent += len(wire)
             self.received += len(reply)
             self.status = max(self.status, status)
-            return result
+            return result, index
         except (
             OSError,
             ValueError,

@@ -82,6 +82,28 @@ class Transport(unittest.TestCase):
         self.enterContext(patch.object(worker.launch, "reap"))
         return w
 
+    def test_index_reuse_preserves_projection_and_rejects_stale_source(self):
+        from projection import _publish_indexed, publish
+        from positions import Index
+
+        w = self.fake(compact(receipt()) + b"\n")
+        (rows, _, extra), index = w._check_review_indexed(SOURCE)
+        rows = rows + extra
+        for encoding in ("utf-16", "utf-8"):
+            with self.subTest(encoding=encoding):
+                selected = (
+                    index if index.encoding == encoding else Index(SOURCE, encoding)
+                )
+                self.assertEqual(
+                    _publish_indexed("untitled:lint", 1, SOURCE, rows, selected),
+                    publish("untitled:lint", 1, SOURCE, rows, encoding),
+                )
+        with self.assertRaises(ValueError):
+            _publish_indexed("untitled:lint", 2, SOURCE + b" ", rows, index)
+        malformed = [dict(rows[0], location=dict(start=4, end=5))]
+        with self.assertRaises(ValueError):
+            _publish_indexed("untitled:lint", 1, SOURCE, malformed, index)
+
     def test_request_counting_and_rotation(self):
         raw = compact(receipt()) + b"\n"
         for counter, limit in [

@@ -1120,6 +1120,11 @@ impl Evaluator<'_> {
             ));
         };
         if !place.projections.is_empty()
+            && !hir::owned_collection_record::projected_map_field(
+                self.declarations,
+                place,
+                &argument.ty,
+            )
             && !(hir::owned_collection_record::vector(self.declarations, &argument.ty)
                 && hir::owned_collection_record::projected_field(
                     self.declarations,

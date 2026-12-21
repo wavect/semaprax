@@ -1,5 +1,8 @@
 # Review labelled inputs against checked interfaces
 
+For more than 16 input leaves, use the separate
+[wide interface reviewer](LINKED-WIDE.md).
+
 Use this opt-in local check to ask which labelled inputs can reach each
 result field or each leaf of a named argument. The same label can be
 permitted for data and forbidden for control, or vice versa. A source

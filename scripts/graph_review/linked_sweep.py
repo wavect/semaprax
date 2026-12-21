@@ -6,6 +6,10 @@ from linked_flow import require
 
 
 def axes(doc, root, sink):
+    return _axes(doc, root, sink, 16)
+
+
+def _axes(doc, root, sink, source_limit):
     analysis = structures.Analysis(doc)
     fn = analysis.function(root)
     require(type(sink) is dict, "invalid sink")
@@ -21,7 +25,7 @@ def axes(doc, root, sink):
     for index, name in enumerate(fn["param_types"]):
         for selector in matrix.leaves(analysis.types, name):
             sources.append({"index": index, **selector})
-            require(len(sources) <= 16, "source limit")
+            require(len(sources) <= source_limit, "source limit")
     require(sources, "no source leaves")
     sinks = []
     for selector in matrix.leaves(analysis.types, typ):
@@ -66,6 +70,10 @@ class Analysis(structures.Analysis):
 def sweep(doc, root, sink, require_visit=True):
     require(type(require_visit) is bool, "invalid visit requirement")
     sources, sinks = axes(doc, root, sink)
+    return _partition(doc, root, sources, sinks, require_visit)
+
+
+def _partition(doc, root, sources, sinks, require_visit):
     analysis = Analysis(doc)
     policy = dict(
         schema="semaprax.linked-policy.v2",

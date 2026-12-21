@@ -299,11 +299,51 @@ fn unpack_legacy() -> i64 {
     let kept = take_legacy(LegacyBox { values: values, label: "discarded" });
     map_get_or(kept, "kept", 0)
 }
+@id("map.branch")
+fn branch(values: own Map<i64, i64>, edit: bool, remove: bool) -> Map<i64, i64> {
+    if edit {
+        if remove { map_remove<i64, i64>(values, 7) } else { map_set<i64, i64>(values, 7, 42) }
+    } else { values }
+}
+@id("map.borrow-count")
+fn count_keys(keys: borrow Set<i64>) -> usize { set_len<i64>(keys) }
+@id("map.borrow-fields")
+fn borrow_fields(item: borrow Collections) -> i64 {
+    let size = count_keys(item.keys);
+    if size == 1usize && set_has<i64>(item.keys, 2) {
+        i64_from_usize(map_len<i64, string>(item.values)) + string_len(read(item.values, 2))
+    } else { -1 }
+}
+@id("map.borrow-test")
+fn borrow_test() -> i64 {
+    let mut keys = set_new<i64>(1usize);
+    keys = set_insert<i64>(keys, 2);
+    let item = Collections { values: make_map(), keys: keys };
+    borrow_fields(item) + borrow_fields(item)
+}
+@id("map.set-branch")
+fn set_branch(keys: own Set<i64>, insert: bool) -> Set<i64> {
+    if insert { set_insert<i64>(keys, 7) } else { keys }
+}
+@id("map.branch-test")
+fn branch_test() -> i64 {
+    let values = map_new<i64, i64>(1usize);
+    let inserted = branch(values, true, false);
+    let same = branch(inserted, false, false);
+    let n = map_get_or<i64, i64>(same, 7, 0);
+    let empty = branch(same, true, true);
+    let keys = set_new<i64>(1usize);
+    let added = set_branch(keys, true);
+    let kept = set_branch(added, false);
+    if map_len<i64, i64>(empty) == 0usize && set_has<i64>(kept, 7) { n } else { -1 }
+}
 @id("app.main")
 fn main() -> i64 { strings() }
 "#;
 
 const CASES: &[(&str, &str)] = &[
+    ("map.borrow-test", "ok|8"),
+    ("map.branch-test", "ok|42"),
     ("map.strings", "ok|101"),
     ("map.order", "ok|102"),
     ("map.growth", "ok|104"),
@@ -344,11 +384,79 @@ fn map_set_v2_source_roundtrip_and_checked_graph() {
 }
 
 #[test]
+fn borrowed_typed_collection_fields_preserve_the_callers_record() {
+    let source = r#"module test.field_borrow;
+@id("test.data") record Data {
+    @id("test.values") values: Map<i64, i64>,
+    @id("test.keys") keys: Set<i64>,
+}
+@id("test.outer") record Outer { @id("test.inner") inner: Data, }
+@id("test.read") fn read(values: borrow Map<i64, i64>, keys: borrow Set<i64>) -> i64 {
+    if set_has<i64>(keys, 3) { map_get_or<i64, i64>(values, 3, -1) } else { -2 }
+}
+@id("test.inspect") fn inspect(item: borrow Outer) -> i64 {
+    read(item.inner.values, item.inner.keys)
+}
+@id("app.main") fn main() -> i64 {
+    let mut values = map_new<i64, i64>(1usize);
+    values = map_set<i64, i64>(values, 3, 21);
+    let mut keys = set_new<i64>(1usize);
+    keys = set_insert<i64>(keys, 3);
+    let item = Outer { inner: Data { values: values, keys: keys } };
+    inspect(item) + inspect(item)
+}
+"#;
+    let path = Path::new("field-borrow.spx");
+    let program = parse(source, path).unwrap();
+    assert!(verify::verify(&program).is_empty());
+    let canonical = format::canonical(&program);
+    let reparsed = parse(&canonical, path).unwrap();
+    assert_eq!(format::canonical(&reparsed), canonical);
+    assert_eq!(
+        graph::to_json(&program).unwrap(),
+        graph::to_json(&reparsed).unwrap()
+    );
+    let mut resolved = hir::resolve(&program).unwrap();
+    hir::validate(&resolved).unwrap();
+    let main = resolved
+        .functions
+        .iter_mut()
+        .find(|f| f.id.as_str() == "app.main")
+        .unwrap();
+    assert_eq!(
+        main.cleanup_plan.schema,
+        semaprax::cleanup_plan::CLEANUP_PLAN_SCHEMA_V7
+    );
+    main.cleanup_plan.schema = semaprax::cleanup_plan::CLEANUP_PLAN_SCHEMA_V2;
+    let refused = hir::validate(&resolved).unwrap_err();
+    assert_eq!(refused.code, "SPX-H006");
+    let fixture = Fixture::new(&canonical);
+    let result = interpreter::interpret(
+        &fixture.source,
+        "app.main",
+        &[],
+        &InterpreterOptions::default(),
+    )
+    .unwrap();
+    let envelope: Value = serde_json::from_str(&result.envelope).unwrap();
+    assert_eq!(envelope["payload"]["outcome"]["value"], "42");
+    fixture.cleanup();
+
+    let invalid = source.replace("read(item.inner.values,", "read(item.inner.keys,");
+    let diagnostics = verify::verify(&parse(&invalid, path).unwrap());
+    assert_eq!(
+        diagnostics.first().map(|d| d.code),
+        Some("SPX-T205"),
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
 fn map_set_v2_interpreter_values_order_failure_and_private_boundaries() {
     let fixture = Fixture::new(SOURCE);
     for (id, expected) in CASES {
         let options = InterpreterOptions::default();
-        let result = if *id == "map.helpers" {
+        let result = if *id == "map.helpers" || *id == "map.borrow-test" {
             // Direct String-signature helpers require the explicit internal
             // profile; the frozen ordinary interpreter must still refuse them.
             let errors = interpreter::interpret(&fixture.source, id, &[], &options).unwrap_err();

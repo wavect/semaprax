@@ -11,6 +11,12 @@ def digest(source):
 
 def publish(uri, version, source, rows, encoding):
     index = Index(source, encoding)
+    return _publish_indexed(uri, version, source, rows, index)
+
+
+def _publish_indexed(uri, version, source, rows, index):
+    # Only an index built from this exact immutable source may be reused.
+    require(type(index) is Index and index._source is source)
     fingerprint = digest(source)
     diagnostics = []
     for row in rows:

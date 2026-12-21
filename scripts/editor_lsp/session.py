@@ -3,7 +3,7 @@
 import re
 
 from positions import changes, MAX_SOURCE, TOKEN_LEGEND
-from projection import publish
+from projection import publish, _publish_indexed
 from wire import frame, read, require
 
 
@@ -392,8 +392,11 @@ class Server:
         reusable = baseline is not None and candidate == doc.source
         review = None
         additional = []
+        index = None
         if self.resident_lint and not reusable:
-            rows, review, additional = self.worker.check_review(candidate)
+            (rows, review, additional), index = self.worker._check_review_indexed(
+                candidate
+            )
         else:
             rows = self.worker.check(candidate)
             if self.lint_nonce and not any(row["severity"] == "error" for row in rows):
@@ -407,7 +410,11 @@ class Server:
                     )
         original = len(rows)
         rows = [*rows, *additional]
-        publication = publish(uri, version, candidate, rows, self.encoding)
+        publication = (
+            _publish_indexed(uri, version, candidate, rows, index)
+            if index is not None and index.encoding == self.encoding
+            else publish(uri, version, candidate, rows, self.encoding)
+        )
         for item in publication["params"]["diagnostics"][original:]:
             item["data"]["lintEpoch"] = self.epoch + 1
         frame(publication)  # Check the serialized limit before committing.

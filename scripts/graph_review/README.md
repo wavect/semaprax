@@ -5,7 +5,11 @@
 The [VS Code command](../../editors/vscode/README.md#preview-an-unsaved-proof-change)
 defaults to a fresh run and supports an opt-in private worker. See [incremental checks](INCREMENTAL.md) for the cache rules and [strength review](STRENGTH_PREVIEW.md) for checking ambiguous results even on a compatible edit.
 
-[Compare behavior under fixed contracts](BEHAVIOR_BATCH.md) or [measure pairwise test coverage](PAIR_TRIALS.md).
+[Compare behavior under fixed contracts](BEHAVIOR_BATCH.md),
+[measure pairwise test coverage](PAIR_TRIALS.md) or
+[execute a full finite boundary grid](PAIR_CAMPAIGN.md).
+You can also [attribute a mutation failure for concrete arguments](MUTATION_ARGS.md)
+and [review up to 64 classified input leaves](LINKED-WIDE.md).
 
 [Select distinguishing tests for proposed mutations](MUTANT_SUITE.md),
 [choose integer test values](PALETTE_TRIALS.md) or

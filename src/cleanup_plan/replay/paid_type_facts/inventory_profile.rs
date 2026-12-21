@@ -93,7 +93,7 @@ pub(super) fn inspect(
                 };
                 inspected.profile.owned_leaves = leaves;
                 // Preserve short-circuit order and count only comparisons
-                // which the original nested-bytes predicate actually reaches.
+                // which the nested-owned-leaf predicate actually reaches.
                 if record_depth >= 2 {
                     inspected.profile.has_nested_owned_bytes |= inventory_text::same_bytes(
                         lifecycle.as_str(),
@@ -102,6 +102,10 @@ pub(super) fn inspect(
                     )? || inventory_text::same_bytes(
                         lifecycle.as_str(),
                         STRING_DROP_LIFECYCLE_ID,
+                        payer,
+                    )? || inventory_text::same_bytes(
+                        lifecycle.as_str(),
+                        crate::map_ops::DROP_ID,
                         payer,
                     )?;
                 }

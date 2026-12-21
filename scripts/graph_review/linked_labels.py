@@ -28,6 +28,10 @@ def tools():
 
 def describe(doc, root, sink):
     sources, sinks = shared.axes(doc, root, sink)
+    return _describe(doc, root, sink, sources, sinks)
+
+
+def _describe(doc, root, sink, sources, sinks):
     functions = [root]
     if sink["kind"] == "argument" and sink["function"] != root:
         functions.append(sink["function"])

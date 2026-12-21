@@ -305,7 +305,9 @@ pub(crate) fn cleanup_shape_profile(
                 profile.has_nested_owned_bytes |= record_depth >= 2
                     && matches!(
                         lifecycle.as_str(),
-                        BYTES_DROP_LIFECYCLE_ID | STRING_DROP_LIFECYCLE_ID
+                        BYTES_DROP_LIFECYCLE_ID
+                            | STRING_DROP_LIFECYCLE_ID
+                            | crate::map_ops::DROP_ID
                     );
             }
             FieldLivenessShape::Record { fields, .. } => {

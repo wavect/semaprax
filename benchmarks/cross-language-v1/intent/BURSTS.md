@@ -35,3 +35,12 @@ for milliseconds. An unexpected extra publication, stale response, missed
 deadline or tool change can invalidate a run. Inspect failures before
 using the timing file. The offline tests reconstruct the ranged edits
 and recompute wire costs independently of elapsed time.
+
+## Position-index reuse microbenchmark
+
+Run `python3 -B benchmarks/cross-language-v1/intent/index_reuse.py` to compare
+receipt validation and diagnostic projection on identical Unicode source. It
+checks byte-for-byte response parity and deterministic index-build counts.
+The nine-sample medians isolate the local validation and publication steps.
+The old arm uses the current receipt validator followed by a separate index
+build, matching the prior double-scan shape. Compiler work is excluded.

@@ -116,6 +116,9 @@ shares a traversal across sink leaves. `linked_rules.py` applies supplied
 classifications and permissions and compares changes. `linked_labels.py`
 checks interface compatibility, binds both snapshots and validates replay.
 The policy applies only to these local reviews.
+The [wide reviewer](../scripts/graph_review/LINKED-WIDE.md) divides the
+same checked interface into groups of 16 source leaves, checks call and
+visit agreement and restores global source indexes before reporting.
 
 [Paired impact](../scripts/graph_review/IMPACT.md)
 compares both checked call graphs against a caller-supplied root inventory.
@@ -142,6 +145,10 @@ clause necessity and output multiplicity over the scalar order fragment.
 inputs. [Wrong-body trials](../scripts/graph_review/BREAK_BODY.md) use the
 existing checked graph mutation comparison before interpreting private
 copies. Neither tool decides compiler admission or authorizes edits.
+The [concrete argument driver](../scripts/graph_review/MUTATION_ARGS.md)
+compares direct execution with a private trace caller. The
+[finite campaign](../scripts/graph_review/PAIR_CAMPAIGN.md) checks each
+feasible boundary vector using the same interpreter envelope checks.
 
 [Static scalar body verification](../scripts/graph_review/BODY_PROOF.md)
 adds an optional local Z3 dependency. `body_terms.py` lowers checked
@@ -1934,6 +1941,17 @@ classifiers; source admission has its own bounded walk. Native borrowed record
 signatures carry typed aliases to canonical owned leaves, and Wasm retains the
 existing owned-byte arena carrier. [Owned String Records v1](OWNED-STRING-RECORDS-V1.md)
 owns the proposed executable profile and its focused gates.
+
+The interpreter authenticates typed Map and Set fields passed to borrowing
+helpers through `hir/owned_collection_record.rs`. Its field walk checks
+the declared owner, each stable field identity and the final type. The
+Map and Set route requires the internal text-record profile. The vector
+route retains its own root and element checks.
+Native place lookup resolves owned collection leaves through the
+full-path slot or the borrowed field alias. Native conditional results
+use the selected arm's canonical transfer. The cleanup shape profile and
+the two paid inventory profiles count nested typed collection drops
+when selecting the cleanup schema.
 
 `hir/owned_leaf_collection.rs` owns the target-neutral descriptor for the
 additive flat owned-leaf collection slice. It derives ordered field identities,

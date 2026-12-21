@@ -1,3 +1,9 @@
+## Collection ownership and cross-language regressions (2026-12-21)
+
+- Fixed interpreter borrows of typed Map and Set fields and native transfers when an `if` returns a collection. The [owned range example](benchmarks/cross-language-v1/ailangcore/OWNED_RANGE.md) checks edits and ranks across 100,000 keys.
+- Added opt-in [finite grids](scripts/graph_review/PAIR_CAMPAIGN.md), [argument-aware mutation traces](scripts/graph_review/MUTATION_ARGS.md) and [wide label policies](scripts/graph_review/LINKED-WIDE.md).
+- Reused the validated UTF-16 position index for resident diagnostics. The [comparison follow-up](docs/COMPARISON-SECOND-FOLLOW-UP.md) records response costs, the eight-byte contract checks and the remaining limits.
+
 ## Optional Go syntax for JSON Schema patterns (2026-12-21)
 
 - [Choose the v7 pattern profile](scripts/json_schema/RE2.md) to check schemas using Go flags, word boundaries, Unicode classes and larger counted repetitions. Existing requests keep their original dialect.

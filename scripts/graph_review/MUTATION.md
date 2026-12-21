@@ -1,5 +1,8 @@
 # Explicit checked-body mutation trials
 
+For a parameterized assertion, use the separate
+[concrete argument route](MUTATION_ARGS.md).
+
 This opt-in workflow asks whether explicit zero-argument assertion roots
 observe caller-supplied candidate implementation changes. It never writes
 source, discovers candidates, fabricates edits, or authorizes a gate skip.

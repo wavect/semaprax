@@ -21,6 +21,14 @@ scalars, including nested admitted records. Record identities and field identiti
 remain authenticated. Generic, resource, view and invariant-bearing records are
 outside this executable record profile; unchecked invariants are never admitted.
 
+A helper may read a typed Map or Set through a borrowed record field,
+including a nested field. The checked path must resolve to the exact
+parameter type. The caller retains the record and may read it again.
+Nested typed collection leaves participate in cleanup schema v7 selection
+under the same depth rule as owned String and Bytes leaves. A conditional
+returning a collection transfers only the selected branch's owner into
+the result slot.
+
 ```text
 @id("counts.add")
 fn add(counts:own Map<string,i64>, key:string)->Map<string,i64> {

@@ -695,6 +695,7 @@ class Server:
                     or method in READ_METHODS
                     or method in RELATIONS
                     or method in PROJECT_ARGUMENTS
+                    or method == "textDocument/completion"
                     or method == "textDocument/references"
                 ):
                     snapshot = self.project.read(self)
@@ -732,7 +733,13 @@ class Server:
                             return progress.packets(
                                 snapshot, self.docs, self.encoding, uri, params, ident
                             )
-                        if method in PROJECT_ARGUMENTS:
+                        if method == "textDocument/completion":
+                            import project_completion
+
+                            result = project_completion.answer(
+                                self, snapshot, uri, params
+                            )
+                        elif method in PROJECT_ARGUMENTS:
                             import module_signatures
 
                             result = module_signatures.answer(

@@ -2,6 +2,7 @@
 """Observe bounded boundary interactions in a checked scalar function."""
 
 import argparse
+from itertools import combinations, product
 from pathlib import Path
 import subprocess
 import sys
@@ -16,16 +17,23 @@ import guided_evidence  # noqa: E402
 check, review, regression, require = m.check, m.review, m.regression, m.require
 
 
-def interactions(row):
-    return set(enumerate(row)) | {
-        (i, row[i], j, row[j]) for i in range(len(row)) for j in range(i + 1, len(row))
+def _key(points):
+    return tuple(part for point in points for part in point)
+
+
+def interactions(row, strength=2):
+    return {
+        _key(points)
+        for size in range(1, min(len(row), strength) + 1)
+        for points in combinations(enumerate(row), size)
     }
 
 
-def plan(axes, limit, midpoints=False):
+def plan(axes, limit, midpoints=False, strength=2):
     import heapq
 
     require(1 <= limit <= 256 and 1 <= len(axes) <= 8, "invalid budget or arity")
+    require(type(strength) is int and 2 <= strength <= 4, "invalid strength")
     values = []
     for axis in axes:
         n = axis.size
@@ -35,9 +43,13 @@ def plan(axes, limit, midpoints=False):
         if midpoints:
             ranks.add((n - 1) // 2)
         values.append([axis.at(i) for i in sorted(ranks)])
-    singles = {(i, x) for i, axis in enumerate(values) for x in axis}
-    obligations = singles | {
-        (i, x, j, y) for i, x in singles for j, y in singles if i < j
+    # Generate only the requested projections. Eight five-point axes have
+    # 51,490 obligations through strength four, versus 390,625 full rows.
+    obligations = {
+        _key(zip(indices, selected, strict=True))
+        for size in range(1, min(strength, len(values)) + 1)
+        for indices in combinations(range(len(values)), size)
+        for selected in product(*(values[i] for i in indices))
     }
     remaining = set(obligations)
     chosen = []
@@ -91,15 +103,18 @@ def plan(axes, limit, midpoints=False):
                 continue
 
             def score(v):
-                hits = 0
-                for j, y in assignment.items():
-                    pair = (i, v, j, y) if i < j else (j, y, i, v)
-                    hits += pair in remaining
+                # Count only obligations completed by this new point. All
+                # assigned-only projections have identical cost for each v.
+                hits = sum(
+                    _key(sorted((*others, (i, v)))) in remaining
+                    for n in range(1, strength)
+                    for others in combinations(assignment.items(), n)
+                )
                 return (i, v) in remaining, hits, priority(i, v)
 
             assignment[i] = max(axis, key=score)
         row = tuple(assignment[i] for i in range(len(values)))
-        remaining -= interactions(row)
+        remaining.difference_update(interactions(row, strength))
         chosen.append(row)
     return chosen, obligations
 
@@ -237,7 +252,7 @@ def pins(compiler):
     return {key: regression.file_digest(path) for key, path in files.items()}
 
 
-def audit(compiler, source, scratch, function, max_cases, midpoints=False):
+def audit(compiler, source, scratch, function, max_cases, midpoints=False, strength=2):
     require(
         all(p.is_absolute() for p in (compiler, source, scratch))
         and scratch.is_dir()
@@ -251,7 +266,7 @@ def audit(compiler, source, scratch, function, max_cases, midpoints=False):
         axes, guided, nodes, _ = prepare(
             compiler, work, raw, function, tools["compiler"], max_cases
         )
-        rows, obligations = plan(axes, max_cases, midpoints)
+        rows, obligations = plan(axes, max_cases, midpoints, strength)
         observed = set()
         planned = set()
         results = []
@@ -262,7 +277,7 @@ def audit(compiler, source, scratch, function, max_cases, midpoints=False):
             result, remaining = observe(
                 compiler, work, raw, function, guided, nodes, args, remaining
             )
-            hits = interactions(row)
+            hits = interactions(row, strength)
             planned |= hits
             if result["kind"] == "returned":
                 observed |= hits
@@ -281,8 +296,10 @@ def audit(compiler, source, scratch, function, max_cases, midpoints=False):
         decision = "incomplete"
     else:
         decision = "covered"
-    return dict(
-        schema="semaprax.boundary-pairs.v1",
+    result = dict(
+        schema="semaprax.boundary-pairs.v1"
+        if strength == 2
+        else "semaprax.boundary-interactions.v1",
         authority="none",
         source=review.digest(raw),
         tools=tools,
@@ -298,6 +315,18 @@ def audit(compiler, source, scratch, function, max_cases, midpoints=False):
         rows=results,
         decision=decision,
     )
+    if strength > 2:
+        result["strength"] = strength
+        result["levels"] = [
+            dict(
+                size=n,
+                obligations=sum(len(t) == 2 * n for t in obligations),
+                planned=sum(len(t) == 2 * n for t in planned),
+                covered=sum(len(t) == 2 * n for t in observed),
+            )
+            for n in range(1, min(strength, len(axes)) + 1)
+        ]
+    return result
 
 
 def main(argv=None):
@@ -307,6 +336,7 @@ def main(argv=None):
     p.add_argument("--function", required=True)
     p.add_argument("--max-cases", type=int, default=16)
     p.add_argument("--midpoints", action="store_true")
+    p.add_argument("--strength", type=int, choices=(2, 3, 4), default=2)
     p.add_argument("--strict", action="store_true")
     p.add_argument("--brief", action="store_true")
     p.add_argument("--verify", type=Path)
@@ -314,7 +344,13 @@ def main(argv=None):
     try:
         prior = review.read(a.verify, review.MAX_REPORT) if a.verify else None
         result = audit(
-            a.compiler, a.source, a.scratch, a.function, a.max_cases, a.midpoints
+            a.compiler,
+            a.source,
+            a.scratch,
+            a.function,
+            a.max_cases,
+            a.midpoints,
+            a.strength,
         )
         raw = review.encode(result)
         require(len(raw) <= review.MAX_REPORT, "report limit")
@@ -327,7 +363,14 @@ def main(argv=None):
         if a.brief:
             raw = review.encode(
                 dict(
-                    schema="semaprax.boundary-pairs-brief.v1",
+                    schema="semaprax.boundary-pairs-brief.v1"
+                    if a.strength == 2
+                    else "semaprax.boundary-interactions-brief.v1",
+                    **(
+                        {}
+                        if a.strength == 2
+                        else {"strength": a.strength, "levels": result["levels"]}
+                    ),
                     authority="none",
                     evidence=review.digest(raw),
                     decision=result["decision"],

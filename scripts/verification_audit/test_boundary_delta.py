@@ -214,6 +214,36 @@ class Live(unittest.TestCase):
             self.assertFalse(p.stderr)
         return p.stdout
 
+    def test_three_way_repair_versus_excluding_the_failing_input(self):
+        source = (
+            Path(__file__).resolve().parents[2]
+            / "benchmarks/cross-language-v1/intent/triple.spx"
+        ).read_bytes()
+        source = source.replace(b"triple.edge", b"wide.edge")
+        self.old.write_bytes(source)
+        self.new.write_bytes(source.replace(b"x + 1", b"x"))
+        args = ("--strength", "3", "--strict")
+        raw = self.invoke(0, *args, budget=16)
+        repaired = json.loads(raw)
+        self.assertEqual((repaired["decision"], repaired["strength"]), ("repaired", 3))
+        self.assertEqual(repaired["before"]["plan"]["obligations"], 44)
+        self.assertEqual(repaired["counts"]["repaired"], 1)
+        receipt = self.work / "delta.json"
+        receipt.write_bytes(raw)
+        verify = ("--verify", str(receipt), "--max-bytes", "2048")
+        short = self.invoke(0, *args, *verify, budget=16)
+        self.assertLessEqual(len(short), 2048)
+        self.assertEqual(json.loads(short)["strength"], 3)
+        self.assertEqual(
+            json.loads(short)["examples"][0]["arguments"], ["1", "true", "false"]
+        )
+        self.invoke(2, "--strength", "4", *verify, budget=16)
+        self.new.write_bytes(source.replace(b"x >= 0", b"x >= 2"))
+        masked = json.loads(self.invoke(1, *args, budget=16))
+        self.assertEqual(masked["decision"], "masked_failure")
+        self.assertEqual(masked["counts"]["masked_failure"], 1)
+        self.assertGreater(masked["cases"], 16)
+
     def test_masking_and_full_replay(self):
         wire = self.invoke(1, "--strict")
         data = json.loads(wire)

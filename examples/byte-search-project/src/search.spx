@@ -45,3 +45,30 @@ fn find(input: borrow Slice<u8>, start: i64, needle: borrow Slice<u8>) -> i64
     let width = byte_len(needle);
     if width > 256usize { -2 } else { if start < 0 || start > i64_from_usize(length) { -1 } else { if width == 0usize { start } else { find_valid(input, start, needle) } } }
 }
+
+// Skip the whole separator after each match, including adjacent delimiters.
+@id("byte_search.field_scan")
+fn field_scan(input: borrow Slice<u8>, index: i64, delimiter: borrow Slice<u8>, count_only: bool, want_end: bool) -> i64
+    ensures result >= -3
+{
+    let width = byte_len(delimiter);
+    if width > 256usize { -2 } else { if width == 0usize { -3 } else { if !count_only && index < 0 { -1 } else { let mut start = 0; let mut ordinal = 0; let mut answer = -1; let mut scanning = true; while scanning { let cut = find_valid(input, start, delimiter); if !count_only && ordinal == index { answer = if want_end { if cut < 0 { i64_from_usize(byte_len(input)) } else { cut } } else { start }; scanning = false; } if cut < 0 { if count_only { answer = ordinal + 1; } scanning = false; } else { start = cut + i64_from_usize(width); ordinal = ordinal + 1; } scanning } answer } } }
+}
+
+@id("byte_search.field_count")
+fn field_count(input: borrow Slice<u8>, delimiter: borrow Slice<u8>) -> i64
+{
+    field_scan(input, 0, delimiter, true, false)
+}
+
+@id("byte_search.field_start")
+fn field_start(input: borrow Slice<u8>, index: i64, delimiter: borrow Slice<u8>) -> i64
+{
+    field_scan(input, index, delimiter, false, false)
+}
+
+@id("byte_search.field_end")
+fn field_end(input: borrow Slice<u8>, index: i64, delimiter: borrow Slice<u8>) -> i64
+{
+    field_scan(input, index, delimiter, false, true)
+}

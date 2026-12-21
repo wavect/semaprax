@@ -6,6 +6,23 @@ type. The selected function must be effect free with one to eight by-value
 `bool` or `i64` parameters, a scalar result of either type and a postcondition.
 Both modules must pass the [pair audit](PAIRS.md) admission checks.
 
+## Keep higher-order witnesses in scope
+
+Pass `--strength 3` or `--strength 4` on both the initial review and
+replay to use the [higher-order planner](PAIRS.md#detect-a-three-way-failure)
+for each revision. The default remains 2. Higher strengths use
+`semaprax.interaction-delta.v1` and `semaprax.interaction-delta-brief.v1`.
+Both record the requested strength, even when it exceeds the number of
+parameters. The two plans report their own totals. The driver runs
+every distinct selected input against both revisions, so changing a
+precondition cannot remove an old failing case from the comparison.
+
+For [triple.edge](../../benchmarks/cross-language-v1/intent/triple.spx),
+use strength 3 and a 16-case budget. Returning `x` on the faulty branch
+satisfies the old postcondition and yields `repaired`. Raising the lower
+bound from 0 to 2 instead excludes the witness and yields
+`masked_failure`. Neither result describes unobserved values.
+
 ## Reproduce the hidden failure
 
 Supply absolute paths for the trusted compiler and an existing private
@@ -30,7 +47,7 @@ The [review](../../docs/RATTLE-TWENTY-FIFTH-REVIEW.md) also tests a repair.
 ## What gets executed
 
 The driver checks separate private copies. For each revision it runs guided
-search and independently plans boundary pairs. `--max-cases` (1 through 256,
+search and independently plans boundary interactions. `--max-cases` (1 through 256,
 default 16) limits each search and each boundary plan separately.
 `--midpoints` adds lower median ranks to the boundary sets.
 Supply each option once and spell each limit as positive ASCII decimal
@@ -44,7 +61,7 @@ There are at most `2 × (max_cases + 3)` distinct vectors. Each concrete
 contract failure also goes through interpreter receipt verification. Guided
 reduction has its own probe limit.
 
-The full `semaprax.boundary-delta.v1` JSON records source, compiler, graph
+The default `semaprax.boundary-delta.v1` JSON records source, compiler, graph
 and tool bindings, search evidence, plan sizes, rows and counts. Each row
 holds typed interpreter evidence on both sides. A plan's `planned` counts
 scheduled interactions. Only a fresh invocation supplies evidence. Source,
@@ -132,8 +149,8 @@ entire modeled domain for a second answer.
 ## Bounded response and verification
 
 Each source is limited to 1 MiB and the full report to 4 MiB.
-`--max-bytes N` (1 through 4194304) emits a
-`semaprax.boundary-delta-brief.v1` response including its final LF. It
+`--max-bytes N` (1 through 4194304) emits a bounded response.
+The default schema is `semaprax.boundary-delta-brief.v1`. The limit includes the final LF. The brief
 keeps the full receipt digest, decision, plan sizes and every count, then
 the longest fitting prefix of whole examples in table order, with stable
 ties. Equal returns and alternatives rejected on both sides consume no

@@ -8,6 +8,42 @@ import pairs  # noqa: E402
 
 
 class BoundaryPlanning(unittest.TestCase):
+    def test_higher_order_projection_oracle(self):
+        from itertools import combinations, product
+
+        axes = [m.Axis("a", "i64", -3, 3, (-2, 0, 2))] + [
+            m.Axis(name, "bool", 0, 1, ()) for name in "bcde"
+        ]
+        # Exhaust the small fixture only. Project every complete assignment
+        # independently of the planner's obligation construction.
+        grid = list(product((-3, -1, 1, 3), *([(0, 1)] * 4)))
+        for strength in (2, 3, 4):
+
+            def project(row):
+                return {
+                    tuple(k for i in subset for k in (i, row[i]))
+                    for size in range(1, strength + 1)
+                    for subset in combinations(range(len(row)), size)
+                }
+
+            expected = set().union(*(project(row) for row in grid))
+            rows, goals = pairs.plan(axes, 256, True, strength)
+            self.assertEqual(goals, expected)
+            self.assertEqual(set().union(*(project(row) for row in rows)), expected)
+            self.assertEqual(len(set(rows)), len(rows))
+            self.assertEqual(pairs.plan(axes, 4, True, strength)[0], rows[:4])
+            self.assertTrue(all(row in grid for row in rows))
+        for strength in (True, 1, 5, 3.0):
+            with self.assertRaises(ValueError):
+                pairs.plan(axes, 2, strength=strength)
+
+    def test_fewer_parameters_than_requested_strength(self):
+        axis = m.Axis("x", "i64", 0, 10, ())
+        self.assertEqual(pairs.plan([axis], 16, True, 4), pairs.plan([axis], 16, True))
+        self.assertEqual(
+            pairs.plan([axis, m.Axis("y", "i64", 0, -1, ())], 4, True, 4), ([], set())
+        )
+
     def test_extremes_and_pairs(self):
         axes = [m.Axis("x", "i64", -100, 100, (0,)), m.Axis("b", "bool", 0, 1, ())]
         rows, obligations = pairs.plan(axes, 16)
@@ -108,6 +144,57 @@ fn main() -> i64
             capture_output=True,
             timeout=120,
         )
+
+    def test_triple_is_invisible_to_complete_pair_coverage(self):
+        import json
+
+        fixture = (
+            pairs.HERE.parents[1] / "benchmarks/cross-language-v1/intent/triple.spx"
+        )
+        self.source.write_bytes(
+            fixture.read_bytes().replace(b"triple.edge", b"wide.edge")
+        )
+        base = self.invoke("--strict")
+        self.assertEqual(base.returncode, 0, base.stderr)
+        pair = json.loads(base.stdout)
+        self.assertEqual(
+            (pair["decision"], pair["covered"], pair["obligations"]),
+            ("covered", 28, 28),
+        )
+        flags = ("--strict", "--strength", "3")
+        full = self.invoke(*flags)
+        self.assertEqual(full.returncode, 1, full.stderr)
+        report = json.loads(full.stdout)
+        self.assertEqual(report["strength"], 3)
+        self.assertEqual(report["decision"], "counterexample")
+        self.assertEqual(
+            report["guided"]["observation"]["outcome"], "no_counterexample_observed"
+        )
+        self.assertEqual([x["covered"] for x in report["levels"]], [8, 20, 15])
+        self.assertEqual(report["uncovered"], [[0, 1, 1, 1, 2, 0]])
+        self.assertEqual(report["counts"]["ensures"], 1)
+        receipt = self.work / "higher.json"
+        receipt.write_bytes(full.stdout)
+        verify = ("--brief", "--verify", str(receipt))
+        short = self.invoke(*flags, *verify)
+        self.assertEqual(short.returncode, 1, short.stderr)
+        brief = json.loads(short.stdout)
+        self.assertEqual(brief["first_failure"], ["1", "true", "false"])
+        self.assertEqual(brief["levels"], report["levels"])
+        self.assertEqual(brief["strength"], 3)
+        self.assertEqual(brief["evidence"], pairs.review.digest(full.stdout))
+        self.assertLess(len(short.stdout), len(full.stdout))
+        # Same rows for strength four on three variables. The requested
+        # strength must nevertheless be bound into the receipt.
+        changed = self.invoke("--strength", "4", *verify)
+        self.assertEqual((changed.returncode, changed.stdout), (2, b""))
+        receipt.write_bytes(full.stdout.replace(b'"covered":43', b'"covered":44'))
+        self.assertNotEqual(receipt.read_bytes(), full.stdout)
+        tamper = self.invoke(*flags, *verify)
+        self.assertEqual((tamper.returncode, tamper.stdout), (2, b""))
+        small = self.invoke("--strength", "3", "--max-cases", "2", "--strict")
+        self.assertEqual(small.returncode, 1, small.stderr)
+        self.assertEqual(json.loads(small.stdout)["decision"], "incomplete")
 
     def test_corner_failure_is_observed_and_not_credited(self):
         import json

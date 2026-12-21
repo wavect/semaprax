@@ -1,5 +1,8 @@
 module byte_search.tests;
 use function @id("byte_search.find") from byte_search.search as find;
+use function @id("byte_search.field_count") from byte_search.search as field_count;
+use function @id("byte_search.field_start") from byte_search.search as field_start;
+use function @id("byte_search.field_end") from byte_search.search as field_end;
 
 @id("byte_search.tests.main")
 fn main() -> i64
@@ -15,5 +18,7 @@ fn main() -> i64
     let max_needle = [0u8; 256];
     let too_large = [0u8; 257];
     let budget = find(input, 0, array_as_slice(max_needle)) == -1 && find(input, -1, array_as_slice(too_large)) == -2;
-    if found && boundaries && budget { 0 } else { 1 }
+    let split = field_count(input, needle) == 2 && field_start(input, 0, needle) == 0 && field_end(input, 0, needle) == 0 && field_start(input, 1, needle) == 3 && field_end(input, 1, needle) == 5;
+    let errors = field_start(input, 2, needle) == -1 && field_end(input, -1, needle) == -1 && field_count(input, empty) == -3 && field_end(input, -1, array_as_slice(too_large)) == -2;
+    if found && boundaries && budget && split && errors { 0 } else { 1 }
 }

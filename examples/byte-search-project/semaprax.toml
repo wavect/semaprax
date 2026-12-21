@@ -11,4 +11,4 @@ sources = ["src/app.spx", "src/search.spx", "src/tests.spx", "src/web.spx"]
 tests = ["byte_search.tests"]
 
 [exports]
-web = ["byte_search.web.find"]
+web = ["byte_search.field_count", "byte_search.web.field_end", "byte_search.web.field_start", "byte_search.web.find"]

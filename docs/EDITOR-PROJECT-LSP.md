@@ -118,6 +118,38 @@ from spelling. Neither method needs `--project-contracts`. See the
 [live and snapshot tests](../scripts/editor_lsp/test_project_signatures.py)
 for disk changes, version checks and nested calls.
 
+## Checked callee completion
+
+Open `src/app.spx` and request `textDocument/completion` on the name
+`multiply` in the calculator expression above. The editor offers `add`,
+`divide` and `subtract`. If an unsaved edit imports `add` as `plus` and
+updates the call, the suggestion shows `plus` and the detail field still
+identifies `calculator.add`. The provider can remain closed.
+
+The [planner](../scripts/editor_lsp/project_completion.py) accepts a cursor
+on the existing direct call name or immediately after it. It compares
+explicit scalar parameter types in order and the result type, ignoring
+parameter names. Only functions declared in the caller's file and aliases
+already imported there are visible. The server considers at most 4,096
+visible names and checks up to 16 matching alternatives in name order,
+with a cumulative 4 MiB limit on candidate project source bytes.
+
+Each proposed replacement passes a separate compiler check against the
+complete project, including all open member overlays. The planner checks
+the exact candidate source, preserved ID literals, shifted declarations
+and imports, and the expected call inventory with just one new target.
+Before returning suggestions it reauthenticates the disk base and checks
+open member versions, generations and bytes. A rejected candidate can be
+omitted. A stale base or substituted result discards the entire list.
+
+Each item has one plain `textEdit` replacing only the callee name. Discard
+suggestions after any edit or project change. Read the selected function's
+contract before accepting it. A checked replacement can change the result
+or violate a precondition at run time. The server never executes or writes
+the candidate. Missing arguments and incomplete calls in a rejected
+manifest overlay receive no suggestions. See the [completion tests](../scripts/editor_lsp/test_project_completion.py)
+for edit replay, shifted IDs and refusal cases.
+
 ## Editing and rechecking
 
 Every project lookup reauthenticates disk state through the local

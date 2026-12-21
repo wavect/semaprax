@@ -50,8 +50,8 @@ def transition(left, right):
     )
 
 
-def selection(axes, guided, budget, midpoints):
-    planned, obligations = pairs.plan(axes, budget, midpoints)
+def selection(axes, guided, budget, midpoints, strength=2):
+    planned, obligations = pairs.plan(axes, budget, midpoints, strength)
     inputs = {}
     for row in planned:
         values = tuple(axis.render(v) for axis, v in zip(axes, row, strict=True))
@@ -67,7 +67,7 @@ def selection(axes, guided, budget, midpoints):
             inputs.setdefault(values, []).append(key)
     covered = set()
     for row in planned:
-        covered.update(pairs.interactions(row))
+        covered.update(pairs.interactions(row, strength))
     return inputs, dict(
         obligations=len(obligations), planned=len(covered), cases=len(planned)
     )
@@ -105,7 +105,9 @@ def audit(
     max_cases=16,
     midpoints=False,
     challenge_results=None,
+    strength=2,
 ):
+    require(type(strength) is int and 2 <= strength <= 4, "invalid strength")
     require(
         challenge_results is None
         or (
@@ -150,7 +152,7 @@ def audit(
                 "incompatible scalar signature",
             )
             signature = current
-            selected, plan = selection(axes, guided, max_cases, midpoints)
+            selected, plan = selection(axes, guided, max_cases, midpoints, strength)
             for args, origins in selected.items():
                 inputs.setdefault(args, {})[label] = origins
             snapshots[label] = dict(
@@ -212,7 +214,7 @@ def audit(
         and pins(compiler) == tools,
         "input or tool drift",
     )
-    return dict(
+    report = dict(
         schema="semaprax.boundary-delta.v1",
         authority="none",
         proof="not_established",
@@ -227,6 +229,9 @@ def audit(
         decision=decision,
         rows=rows,
     )
+    if strength > 2:
+        report.update(schema="semaprax.interaction-delta.v1", strength=strength)
+    return report
 
 
 def example(side):
@@ -298,6 +303,10 @@ def brief(report, wire, budget):
         omitted=report["cases"] - report["counts"].get("same_return", 0),
         examples=[],
     )
+    if "strength" in report:
+        result.update(
+            schema="semaprax.interaction-delta-brief.v1", strength=report["strength"]
+        )
     if "challenges" in report:
         detail = report["challenges"]
         result["challenges"] = {k: v for k, v in detail.items() if k != "trials"}
@@ -350,6 +359,9 @@ def main(argv=None):
     parser.add_argument("--function", required=True, action=Once)
     parser.add_argument("--max-cases", type=budget(256), default=16, action=Once)
     parser.add_argument(
+        "--strength", type=budget(4), choices=(2, 3, 4), default=2, action=Once
+    )
+    parser.add_argument(
         "--challenge-results",
         type=budget(challenges.LIMIT),
         action=Once,
@@ -382,6 +394,7 @@ def main(argv=None):
             args.max_cases,
             args.midpoints,
             args.challenge_results,
+            args.strength,
         )
         wire = review.encode(report)
         require(len(wire) <= review.MAX_REPORT, "comparison exceeds report limit")

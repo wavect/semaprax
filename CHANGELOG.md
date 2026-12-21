@@ -1,3 +1,9 @@
+## Contract interactions and checked callee completion (2026-12-21)
+
+- Added [three- and four-way contract audits](scripts/verification_audit/PAIRS.md#detect-a-three-way-failure) and kept higher-order witnesses in before-and-after review.
+- Proved [round-trip execution](proofs/wasm-select/ROUNDTRIP.md) for all admitted selector trees under the modeled Wasm wrapper.
+- Added [checked callee completion](docs/EDITOR-PROJECT-LSP.md#checked-callee-completion) and [byte field splitting](examples/byte-search-project/README.md).
+
 ## Wasm selector proofs, project hints and session replay (2026-12-21)
 
 - Added [Lean execution of decoded Wasm selector expressions](proofs/wasm-select/STACK.md) and checks against changed programs.

@@ -266,6 +266,10 @@ local arguments. Python still supplies module sections and function slices.
 The [decoded expression replay](../proofs/wasm-select/STACK.md) additionally
 executes the helper expression on a Lean operand stack, including both
 the comparison instructions and the selected branches.
+The [round-trip proof](../proofs/wasm-select/ROUNDTRIP.md) connects
+the model encoder to that decoder and stack machine by structural
+induction for arbitrary nested selector trees with one-byte nonnegative
+literals. It assumes the fixed wrapper and helper layout.
 The [literal comparison](../benchmarks/cross-language-v1/ailangcore/NUMBERS.md)
 emits a verified internal Project entry through a private Rust helper and
 executes Core Wasm with a static memory reader. These tools provide local
@@ -429,6 +433,10 @@ versioned edits. `module_signatures.py` reads explicit scalar declarations
 and balanced argument lists only after validating the checked inventory.
 For project signature help and parameter hints it checks the project
 snapshot, ordered source digests and projection seal separately.
+For [checked project completions](EDITOR-PROJECT-LSP.md#checked-callee-completion),
+`project_completion.py` selects visible callees through the shared
+module planner. It rechecks each candidate overlay, shifted identities
+and call targets, then checks the disk and buffer versions before delivery.
 `module_completion.py` rechecks individual alternatives against the same
 profile. `call_context.py` shares a direct inventory across byte queries.
 The opt-in `moduleReview` compiler frame also carries
@@ -524,8 +532,9 @@ domains. Boundary probes are separate from accepted inputs.
 The [portable suite](../scripts/verification_audit/PORTABLE.md) selects
 named roots in a standalone module, checks a private wrapper per root
 and retains each target observation. The [pair audit](../scripts/verification_audit/PAIRS.md)
-uses guided domains and concrete interpreter receipts. A planned tuple
-earns coverage only when the call returns.
+uses guided domains and concrete interpreter receipts. It can project
+boundary values onto one through four axes. A planned tuple earns
+coverage only when the call returns.
 The [paired boundary review](../scripts/verification_audit/BOUNDARY-DELTA.md)
 replays the union of both revisions' plans and guided witnesses. The shared
 guided reader checks search accounting. The failure reader checks the

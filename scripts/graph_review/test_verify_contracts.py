@@ -1,0 +1,241 @@
+"""Checked source, complete Z3 discharge and concrete witness replay."""
+
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import call_inventory
+import verify_contracts as verify
+
+HERE = Path(__file__).resolve().parent
+RECURSION = HERE.parents[1] / "benchmarks/cross-language-v1/vera/recursion"
+VARIANT = (HERE / "variant-contract.spx").read_text()
+SIGNED = """module signed;
+
+@id("signed.calc")
+fn calc(x: i64) -> i64
+    requires x == -7
+    ensures result == -21
+{
+    (x / 3) * 10 + (x % 3)
+}
+
+@id("app.main")
+fn main() -> i64
+    ensures result == -21
+{
+    calc(-7)
+}
+"""
+
+
+class Selection(unittest.TestCase):
+    def test_self_and_mutual_calls(self):
+        def fn(*names):
+            return dict(
+                requires_graph=[],
+                ensures_graph=[],
+                body=[dict(kind="call", callee=name) for name in names],
+            )
+
+        self.assertTrue(verify.recursive({"a": fn("a")}))
+        self.assertTrue(verify.recursive({"a": fn("b"), "b": fn("a")}))
+        self.assertFalse(verify.recursive({"a": fn("b", "c"), "b": fn("c"), "c": fn()}))
+
+    def test_compact_never_truncates(self):
+        report = dict(
+            engine="calls",
+            functions=[],
+            templates=[],
+            variants=True,
+            status="incomplete",
+        )
+        raw = verify.review.encode(report)
+        compact = verify.render(report, True, 2048, raw)
+        self.assertEqual(json.loads(compact)["full"], verify.review.digest(raw))
+        with self.assertRaisesRegex(ValueError, "response limit"):
+            verify.render(report, True, len(compact) - 1)
+        with self.assertRaisesRegex(ValueError, "stale receipt"):
+            verify.render(report, True, 2048, compact)
+
+
+@unittest.skipUnless(
+    os.environ.get("SPX") and importlib.util.find_spec("z3"), "SPX and Z3 required"
+)
+class Installed(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.source = self.root / "input.spx"
+
+    def run_check(self, source, code=0, *extra):
+        self.source.write_text(source)
+        cmd = [
+            sys.executable,
+            "-I",
+            "-B",
+            verify.__file__,
+            "--compiler",
+            os.environ["SPX"],
+            "--source",
+            self.source,
+            "--scratch",
+            self.root,
+            *extra,
+        ]
+        p = subprocess.run(cmd, cwd=self.root, capture_output=True, timeout=120)
+        self.assertEqual(self.source.read_text(), source)
+        self.assertEqual(p.returncode, code, (p.stderr, p.stdout[-900:]))
+        if code == 2:
+            self.assertEqual(p.stdout, b"")
+            self.assertIn(b"verification refused", p.stderr)
+            return
+        self.assertEqual(p.stderr, b"")
+        data = json.loads(p.stdout)
+        self.assertEqual(p.stdout, verify.review.encode(data))
+        self.assertEqual(
+            data["status"], {0: "proved", 3: "refuted", 4: "incomplete"}[code]
+        )
+        self.assertFalse(data["runtime_limits_proved"])
+        self.assertEqual(data["authority"], "none")
+        return data
+
+    def test_variant_and_exact_replay(self):
+        ok = self.run_check(VARIANT)
+        self.assertTrue(ok["variants"])
+        self.assertEqual(ok["engine"], "calls")
+        receipt = self.root / "receipt"
+        raw = verify.review.encode(ok)
+        receipt.write_bytes(raw)
+        brief = self.run_check(
+            VARIANT, 0, "--verify", receipt, "--compact", "--max-bytes", "2048"
+        )
+        self.assertEqual(brief["full"], verify.review.digest(raw))
+        bad = VARIANT.replace("n < 0 => n", "n < 0 => 0")
+        self.run_check(bad, 2, "--verify", receipt)
+        report = self.run_check(bad, 3)
+        row = next(i for i in report["functions"] if i["id"] == "choice.step")
+        failure = next(i for i in row["obligations"] if i["status"] == "refuted")
+        self.assertLess(int(failure["args"][0]), 0)
+        self.assertEqual(failure["replay"]["mode"], "interpreter_trace")
+
+    def test_branch_and_payload_evaluation(self):
+        # The zero branch must not run the constructor's division, or the guard.
+        safe = (
+            VARIANT.replace("value: x }", "value: x / x }")
+            .replace("result == x", "result >= 0")
+            .replace("n < 0", "1 / n < 0")
+            .replace("result == 5", "result == 1")
+        )
+        self.run_check(safe)
+        # Discarded payloads must still be evaluated before selecting the wildcard.
+        bad = safe.replace("x / x", "x / (x - x)").replace(
+            "Choice::Some { value: n } if 1 / n < 0 => n, Choice::Some { value: v } => v, Choice::None {} => 0,",
+            "_ => 1,",
+        )
+        self.run_check(bad, 3)
+
+    def test_signed_calls_and_checked_failures(self):
+        result = self.run_check(SIGNED)
+        self.assertEqual(result["engine"], "calls")
+        self.assertFalse(result["variants"])
+        for operation, code in (("/", 4), ("%", 6)):
+            program = SIGNED.replace("(x / 3) * 10 + (x % 3)", f"x {operation} (x - x)")
+            fault = self.run_check(program, 3)
+            failures = [
+                o["replay"]["status"]["code"]
+                for r in fault["functions"]
+                for o in r["obligations"]
+                if o["status"] == "refuted"
+            ]
+            self.assertEqual(failures, [code, code])
+
+    def test_same_tag_merge_and_nested_match(self):
+        branches = VARIANT.replace(
+            "Choice::None {} } else", "Choice::Some { value: 0 } } else"
+        ).replace(
+            "n < 0 => n,",
+            "n < 0 => match Choice::Some { value: n } { Choice::Some { value: q } => q, _ => 0, },",
+        )
+        self.run_check(branches)
+        self.run_check(branches.replace("value: 0", "value: 1"), 3)
+
+    def test_explicit_field_order_and_mixed_types(self):
+        source = """module pair;
+
+@id("p.pair")
+variant Pair {
+    @id("p.item")
+    Item {
+        @id("p.flag")
+        flag: bool,
+        @id("p.value")
+        value: i64,
+    },
+    @id("p.empty")
+    Empty,
+}
+
+@id("app.main")
+fn main() -> i64
+    ensures result == 8
+{
+    let pair = Pair::Item { value: 8, flag: true };
+    match pair { Pair::Item { flag: yes, value: v } => if yes { v } else { 0 }, Pair::Empty {} => 0, }
+}
+"""
+        self.run_check(source)
+        # Declared field order is flag, value. Source order selects division
+        # failure before the remainder failure in the boolean field.
+        bad = source.replace("value: 8, flag: true", "value: 8 / 0, flag: 1 % 0 == 0")
+        report = self.run_check(bad, 3)
+        failed = next(
+            o for o in report["functions"][0]["obligations"] if o["status"] == "refuted"
+        )
+        self.assertEqual(failed["replay"]["status"]["code"], 4)
+
+    def test_variant_recursive_call_runs_only_in_the_selected_arm(self):
+        recursive = (
+            VARIANT.replace(
+                "ensures result == x", "requires x >= 0\n    ensures result == 0"
+            )
+            .replace("n < 0 => n,", "n > 0 => step(n - 1),")
+            .replace("result == 5", "result == 0")
+        )
+        self.assertEqual(self.run_check(recursive)["engine"], "induction")
+        self.run_check(recursive.replace("step(n - 1)", "step(n - 2)"), 3)
+
+    def test_induction_and_stuck_measure(self):
+        for name, code in (("good", 0), ("bad_step", 3), ("stuck", 4), ("mutual", 0)):
+            with self.subTest(name=name):
+                result = self.run_check((RECURSION / (name + ".spx")).read_text(), code)
+                self.assertEqual(result["engine"], "induction")
+
+    def test_unsupported_boundary(self):
+        self.run_check(
+            VARIANT.replace("value: i64", "value: string")
+            .replace("value: x }", 'value: "test" }')
+            .replace("n < 0 => n", "x < 0 => x")
+            .replace("value: v } => v", "value: v } => x"),
+            2,
+        )
+        graph, _ = verify.review.compile_snapshot(
+            Path(os.environ["SPX"]), VARIANT.encode()
+        )
+        checked = verify.review.decode(graph)
+        with self.assertRaises(ValueError):
+            call_inventory.inventory(checked)
+        node = next(n for n in checked["nodes"] if n["id"] == "choice.step")
+        node["body"]["tail"]["arms"].pop()
+        with self.assertRaisesRegex(ValueError, "missing unguarded"):
+            call_inventory.inventory(checked, variants=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

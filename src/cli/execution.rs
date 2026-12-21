@@ -11,7 +11,15 @@ pub(crate) enum ExecutionInput {
 }
 
 #[derive(Debug, Eq, PartialEq)]
+pub(crate) struct CommandPolicy {
+    pub(crate) path: PathBuf,
+    pub(crate) caps: String,
+    pub(crate) wasm: bool,
+}
+
+#[derive(Debug, Eq, PartialEq)]
 pub(crate) struct ExecutionOptions {
+    pub(crate) command_policy: Option<CommandPolicy>,
     pub(crate) input: ExecutionInput,
     pub(crate) json: bool,
     pub(crate) summary: bool,
@@ -159,6 +167,9 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut max_steps = None;
     let mut max_bytes = None;
     let mut native = false;
+    let mut wasm = false;
+    let mut caps = None;
+    let mut policy = None;
     let mut profile = None::<String>;
     let mut managed = None;
     let mut target = None;
@@ -296,6 +307,18 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                 )?);
                 index += 2;
             }
+            "--caps" if allow_source && caps.is_none() => {
+                caps = Some(option_value(args, index, command, argument)?.to_owned());
+                index += 2;
+            }
+            "--policy" if allow_source && policy.is_none() => {
+                policy = Some(PathBuf::from(option_value(args, index, command, argument)?));
+                index += 2;
+            }
+            "--wasm" if allow_source && !wasm => {
+                wasm = true;
+                index += 1;
+            }
             "--profile" if allow_source && profile.is_none() => {
                 profile = Some(option_value(args, index, command, argument)?.to_owned());
                 index += 2;
@@ -345,6 +368,22 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             }
         },
         (Some(_), Some(_)) => unreachable!("ambiguity rejected above"),
+    };
+    let command_policy = match (policy, caps) {
+        (None, None) if !wasm => None,
+        (Some(path), Some(caps))
+            if matches!(input, ExecutionInput::Source(_))
+                && profile.is_none()
+                && managed.is_none()
+                && max_bytes.is_none()
+                && !(wasm && (native || json || max_steps.is_some())) =>
+        {
+            Some(CommandPolicy { path, caps, wasm })
+        }
+        _ => {
+            eprintln!("policy execution requires run <file> --caps <effects|none> --policy <file> [--native|--wasm|--json [--max-steps N]]");
+            return Err(2);
+        }
     };
     let (fused_account, partition_account) = match profile.as_deref() {
         Some(semaprax::fused_source::PROFILE)
@@ -476,6 +515,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         None
     };
     Ok(ExecutionOptions {
+        command_policy,
         test_selection,
         input,
         json,
@@ -553,6 +593,7 @@ mod tests {
         assert_eq!(
             parse_run(&strings(&["legacy.spx"])).unwrap(),
             ExecutionOptions {
+                command_policy: None,
                 input: ExecutionInput::Source(PathBuf::from("legacy.spx")),
                 json: false,
                 summary: false,
@@ -569,6 +610,7 @@ mod tests {
         assert_eq!(
             parse_run(&[]).unwrap(),
             ExecutionOptions {
+                command_policy: None,
                 input: ExecutionInput::Project(PathBuf::from(DEFAULT_MANIFEST)),
                 json: false,
                 summary: false,
@@ -594,6 +636,7 @@ mod tests {
             ]))
             .unwrap(),
             ExecutionOptions {
+                command_policy: None,
                 input: ExecutionInput::Project(normalize_project_path(PathBuf::from(
                     "fixtures/semaprax.toml",
                 ))),
@@ -620,6 +663,7 @@ mod tests {
             ]))
             .unwrap(),
             ExecutionOptions {
+                command_policy: None,
                 input: ExecutionInput::Source(PathBuf::from("legacy.spx")),
                 json: true,
                 summary: false,
@@ -662,6 +706,7 @@ mod tests {
         assert_eq!(
             parse_test(&strings(&["fixtures/semaprax.toml", "--max-steps", "1",])).unwrap(),
             ExecutionOptions {
+                command_policy: None,
                 input: ExecutionInput::Project(normalize_project_path(PathBuf::from(
                     "fixtures/semaprax.toml",
                 ))),

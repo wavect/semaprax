@@ -31,7 +31,7 @@ def check_trace(trace, source, revision, selector, expected):
     )
 
 
-def checked_graph_only(info, nodes, root, item):
+def checked_graph_only(info, nodes, root, item, *, variants=False):
     require(
         info["schema"]
         in (
@@ -39,6 +39,7 @@ def checked_graph_only(info, nodes, root, item):
             "semaprax.graph.v14",
             "semaprax.graph.v15",
             "semaprax.graph.v34",
+            *(("semaprax.graph.v16",) if variants else ()),
         ),
         "unsupported graph schema",
     )
@@ -127,8 +128,8 @@ def checked_graph_only(info, nodes, root, item):
     )
 
 
-def replay(compiler, source, info, nodes, root, item):
-    evidence = checked_graph_only(info, nodes, root, item)
+def replay(compiler, source, info, nodes, root, item, *, variants=False):
+    evidence = checked_graph_only(info, nodes, root, item, variants=variants)
     evidence.pop("mode")
     expected = call_eval.evaluate(nodes, root, item["args"])
     node = nodes[root]
@@ -172,7 +173,7 @@ def replay(compiler, source, info, nodes, root, item):
         wire_graph, binary = review.compile_snapshot(compiler, wrapped)
         require(binary == info["compiler"], "compiler changed")
         graph = review.decode(wire_graph)
-        wrapped_nodes, _ = call_inventory.inventory(graph)
+        wrapped_nodes, _ = call_inventory.inventory(graph, variants=variants)
         require(
             selector in wrapped_nodes
             and all(

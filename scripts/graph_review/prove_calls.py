@@ -62,7 +62,6 @@ def summarize(rows, templates):
 def generate(compiler, source):
     tools = tool_ids()
     import body_proof
-    import call_proof
 
     data = review.read(source, review.MAX_SOURCE)
     raw, binary = review.compile_snapshot(compiler, data)
@@ -87,6 +86,30 @@ def generate(compiler, source):
         graph=review.digest(raw),
         source=review.digest(data),
     )
+    rows = solve_calls(compiler, data, info, nodes)
+    groups, status = summarize(rows, templates)
+    require(
+        regression.file_digest(compiler) == binary and tool_ids() == tools, "tool drift"
+    )
+    require(review.read(source, review.MAX_SOURCE) == data, "source drift")
+    return dict(
+        schema="semaprax.call-proof.v1",
+        profile="pure-bool-i64-concrete.v1",
+        authority="none",
+        status=status,
+        functions=rows,
+        templates=groups,
+        input=info,
+        tools=tools,
+        solver_limits=dict(
+            timeout_ms=body_proof.TIMEOUT_MS, rlimit=body_proof.RESOURCE_LIMIT
+        ),
+    )
+
+
+def solve_calls(compiler, data, info, nodes, *, variants=False):
+    import call_proof
+
     rows = []
     remaining = review.MAX_REPORT
     for key, node in sorted(nodes.items()):
@@ -109,29 +132,12 @@ def generate(compiler, source):
         for item in row["obligations"]:
             if item["status"] == "refuted":
                 item["replay"] = call_replay.replay(
-                    compiler, data, info, nodes, key, item
+                    compiler, data, info, nodes, key, item, variants=variants
                 )
         remaining -= len(review.encode(row))
         require(remaining >= 0, "report too large")
         rows.append(row)
-    groups, status = summarize(rows, templates)
-    require(
-        regression.file_digest(compiler) == binary and tool_ids() == tools, "tool drift"
-    )
-    require(review.read(source, review.MAX_SOURCE) == data, "source drift")
-    return dict(
-        schema="semaprax.call-proof.v1",
-        profile="pure-bool-i64-concrete.v1",
-        authority="none",
-        status=status,
-        functions=rows,
-        templates=groups,
-        input=info,
-        tools=tools,
-        solver_limits=dict(
-            timeout_ms=body_proof.TIMEOUT_MS, rlimit=body_proof.RESOURCE_LIMIT
-        ),
-    )
+    return rows
 
 
 def packed(result, digest):

@@ -765,6 +765,9 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         }
         CommandId::Run => {
             let options = cli::execution::parse_run(&args[1..])?;
+            if let Some(policy) = &options.command_policy {
+                return run_with_policy(&options, policy);
+            }
             match &options.input {
                 cli::execution::ExecutionInput::Source(path) if options.fused_account.is_some() => {
                     run_fused_source(path, &options)

@@ -1,0 +1,6 @@
+{
+  "schema": "semaprax.command-policy.v1",
+  "entry": "line.run",
+  "invocation": { "stdin": { "min": 1 }, "stdout": { "min": 2, "max": 2 } },
+  "publication": { "stdout": 64, "total": 64 }
+}

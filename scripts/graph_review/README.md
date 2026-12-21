@@ -40,6 +40,10 @@ permissions stay the same but a call route changes.
 [Validate linked countdown programs](../../proofs/darwin-countdown/README.md)
 against the native depth limit on Darwin arm64.
 
+[Verify a module with Z3](VERIFY-CONTRACTS.md) to select direct expansion
+or induction automatically. This route also checks local Copy variants,
+guarded matches and signed division and remainder.
+
 [Check recursion by induction](INDUCTION.md) for a local scalar module.
 Inspect failing measures separately from replayed program errors.
 

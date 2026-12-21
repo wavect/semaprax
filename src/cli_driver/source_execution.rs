@@ -5,6 +5,10 @@ use super::*;
 #[path = "source_execution/failure_site.rs"]
 mod failure_site;
 
+#[path = "source_execution/command_policy.rs"]
+mod command_policy;
+pub(super) use command_policy::run_with_policy;
+
 pub(super) fn run_interpret(args: &[String]) -> Result<(), u8> {
     let path = required_path(args, 1)?;
     if args[0] == "interpret" {
@@ -299,6 +303,31 @@ pub(super) fn report_source_build_success(
     }
 }
 
+fn compile_native(c_source: &str) -> Result<native_scratch::Scratch, u8> {
+    let leaf = format!("program{}", std::env::consts::EXE_SUFFIX);
+    let mut scratch = native_scratch::Scratch::create(&leaf, None).map_err(|error| {
+        report(
+            &[Diagnostic::io(
+                "SPX-I101",
+                format!("cannot create native run scratch: {error}"),
+            )],
+            false,
+        )
+    })?;
+    codegen::compile_native_executable(c_source, scratch.path())
+        .map_err(|error| report(&[error], false))?;
+    scratch.seal().map_err(|error| {
+        report(
+            &[Diagnostic::io(
+                "SPX-I101",
+                format!("cannot seal native run scratch: {error}"),
+            )],
+            false,
+        )
+    })?;
+    Ok(scratch)
+}
+
 pub(super) fn run_native_source(path: &Path, arguments: &[String]) -> Result<(), u8> {
     // Source rejection cannot acquire scratch or cleanup authority.
     let program = checked(path)?;
@@ -312,27 +341,7 @@ pub(super) fn run_native_source(path: &Path, arguments: &[String]) -> Result<(),
         codegen::emit_c(&program)
     }
     .map_err(|error| report(&[error], false))?;
-    let leaf = format!("program{}", std::env::consts::EXE_SUFFIX);
-    let mut scratch = native_scratch::Scratch::create(&leaf, None).map_err(|error| {
-        report(
-            &[Diagnostic::io(
-                "SPX-I101",
-                format!("cannot create native run scratch: {error}"),
-            )],
-            false,
-        )
-    })?;
-    codegen::compile_native_executable(&c_source, scratch.path())
-        .map_err(|error| report(&[error], false))?;
-    scratch.seal().map_err(|error| {
-        report(
-            &[Diagnostic::io(
-                "SPX-I101",
-                format!("cannot seal native run scratch: {error}"),
-            )],
-            false,
-        )
-    })?;
+    let scratch = compile_native(&c_source)?;
     let status = Command::new(scratch.path())
         .args(arguments)
         .status()

@@ -1,8 +1,9 @@
 # Cross-language benchmark laboratory (v1)
 
-This suite is the **laboratory**, not a result: the harness, the task and
-adapter inventories, the provenance binding, and the comparison/regression
-logic that issue #211 asks for.
+This suite contains the harness, task and adapter inventories, provenance
+binding and comparison logic for issue #211. The separate [SPX validation
+bank](ailang/model-bank/README.md) records two model answers and local
+public and hidden checks on one task.
 
 **What is, and is not, "Agent" here.** `run.py` (this directory's original
 harness) scores a fixed, human-written source tree through installed
@@ -13,8 +14,8 @@ alongside it) is the seam an Agent-driven run would go through: an explicit
 solver-request/response contract, a deterministic offline replay transport
 that exercises that whole path end to end with no credentials and no
 network, and a declared-but-inert live-provider transport that has never
-been executed against a real endpoint in this repository. **No result in
-this directory or in `results/` was ever produced by a real model.** See
+been executed against a real endpoint in this repository. The SPX bank
+scores saved CLI responses independently of that transport. See
 [`agent/README.md`](agent/README.md) for that seam's design and non-claims,
 and [Non-claims](#non-claims) below for the rest (timing, single-host
 evidence, and the six unimplemented languages). See
@@ -108,8 +109,8 @@ Neither a fixture pass nor a scope-inventory report satisfies those gates.
 
 ## Non-claims
 
-- **No Agent-driven result in this directory was ever produced by a real
-  model.** `agent/`'s replay transport is a deterministic, hand-authored
+- **The validation bank makes no model ranking claim.**
+  `agent/`'s replay transport is a deterministic, hand-authored
   script standing in for a model response, the same way
   `tests/documentation/cross_language_benchmark_suite.rs`'s `MockLanguage`
   stands in for a real language toolchain to pin the harness's own logic —

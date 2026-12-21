@@ -18,6 +18,12 @@ full contract in
 
 ## What is built
 
+The separate [SPX validation bank](../benchmarks/cross-language-v1/ailang/model-bank/README.md)
+records one response from each of two named models on the structured input
+task. This local exercise scores the original answers and tracks
+formatting-only recovery independently. The official live pilot and
+second-host requirements below remain open.
+
 - **A task equivalence contract.** Each task fixes input, output, measured
   boundary, official invocation, and success signal so comparisons are
   inspectable rather than asserted. The sequence-digest example shows why the

@@ -38,6 +38,8 @@ mod backend;
 mod bounded_language_command_io;
 #[path = "useful_data/bounded_language_network_io.rs"]
 mod bounded_language_network_io;
+#[path = "useful_data/command_policy_cli.rs"]
+mod command_policy_cli;
 #[path = "useful_data/bounded_stdout_transcript.rs"]
 mod bounded_stdout_transcript;
 #[path = "useful_data/byte_slice_for_runtime.rs"]

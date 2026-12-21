@@ -1,3 +1,9 @@
+## Running commands under policy and checking model answers (2026-12-21)
+
+- Added [CLI grants and budgets](docs/HOSTED-COMMAND-BUDGETS-V1.md#run-a-command-under-policy) for the interpreter, native code and Core Wasm.
+- Extended [graph contract checks](scripts/graph_review/VERIFY-CONTRACTS.md) to local variants and guarded matches with one command for calls and recursion.
+- Published [two model answers](benchmarks/cross-language-v1/ailang/model-bank/README.md) with separate raw and formatting-only scores on one SPX validation task.
+
 ## Reviewing contract repairs across backends (2026-12-21)
 
 - Added [paired backend checks](scripts/verification_audit/BACKEND-DELTA.md) for masked failures, changed contract permissions and observed repairs.

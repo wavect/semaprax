@@ -2,6 +2,9 @@
 
 [Review, observations and limits](../../../docs/AILANG-REVIEW.md)
 
+The [SPX validation bank](model-bank/README.md) scores saved model outputs
+on the structured input task with public and hidden projects.
+
 The [calendar](calendar/README.md) runs matched programs, guarded failures
 and contract checks. The [diagnostic trial](diagnostics/README.md) checks
 valid and invalid sources, including response costs for a full multi-error

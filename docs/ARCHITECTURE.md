@@ -642,6 +642,11 @@ two checked locks and binds supplied subject bytes without editing projects.
 `src/interpreter/hosted_budget.rs` meters the [hosted command API](HOSTED-COMMAND-BUDGETS-V1.md)
 inside the reference interpreter. Its observations grant no capabilities.
 
+The [graph contract checker](../scripts/graph_review/VERIFY-CONTRACTS.md)
+selects bounded expansion or simultaneous induction over compiler graphs.
+`variant_terms.py` translates local constructors and matches. Evidence
+depends on the translator and Z3 and cannot change code generation.
+
 [Contract comparison](../scripts/graph_review/CONTRACT_ORDER.md) partitions
 checked scalar predicates by relative order. [Static operation bounds](../scripts/graph_effects/README.md)
 walk expression occurrences and only provide a lower bound for normal returns.
@@ -660,6 +665,11 @@ invokes the selected audit and graph tools on generated fixtures. The
 source packet decoder returns named bytes without filesystem operations.
 `examples/diagnostic_sarif.rs` projects one
 checked source snapshot through the existing UTF-16 position index.
+
+The [SPX validation bank](../benchmarks/cross-language-v1/ailang/model-bank/README.md)
+separates provider collection from offline scoring. Its scorer runs trusted
+fixtures with the supplied compiler and records raw and formatter-assisted
+outcomes separately. It has no provider credentials or collection step.
 
 `benchmarks/cross-language-v1/supported_scope.py` owns the read-only comparison
 support projection. It reuses v3's no-follow source snapshot and fixed correction
@@ -2605,6 +2615,12 @@ normalized statuses. `src/hosted_interpreter.rs` adds Project-facing execution.
 `src/interpreter/hosted_batch.rs` admits a bounded list once, runs independent
 interpreter states in order and accounts for aggregate steps and released
 bytes. [Hosted budgets](HOSTED-COMMAND-BUDGETS-V1.md) define stop behavior.
+`src/cli_driver/source_execution/command_policy.rs` intersects explicit
+command grants with policy limits and takes one input snapshot. It gates
+transcript release for the interpreter, native executable and Core Wasm.
+The bundled Node host supplies only the command imports. For compiled
+commands with per-call limits, the CLI additionally requires a successful
+metered interpreter run and identical observable results.
 `src/interpreter/lexical_temporary.rs` retains actual completed String operands
 in precharged frame slots until their exact canonical region or exit finalizers;
 inactive flags distinguish skipped lazy operands from unknown carriers.

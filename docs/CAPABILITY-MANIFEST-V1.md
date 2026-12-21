@@ -9,6 +9,10 @@ build capabilities a verified module requires. It is read-only: no packages,
 dependencies, lockfiles, registry contact, enforcement, execution, or source
 change.
 
+For runtime grants on a checked language command, see
+[running under policy](HOSTED-COMMAND-BUDGETS-V1.md#run-a-command-under-policy).
+The operator supplies separate grants and limits. A manifest grants nothing.
+
 ## Command
 
 ```sh

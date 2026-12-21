@@ -17,6 +17,10 @@ checked arithmetic. The result is proved, a validated counterexample, or a
 distinct non-result. This is proof data, not authority to run a target or
 tests, write source, or remove a runtime guard.
 
+For checked graphs with calls, recursion, signed division and remainder
+or local variants, use the separate [graph contract checker](../scripts/graph_review/VERIFY-CONTRACTS.md).
+Those results do not enter this manifest.
+
 ## Why this exists
 
 Issue #184 asks for a useful bounded subset to receive genuine SMT proof or

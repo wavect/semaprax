@@ -1,0 +1,324 @@
+//! Exercise the real CLI and selected bool entry. The inert i64 main emits nothing.
+use crate::{piped_command, temp_dir::TempDir};
+use serde_json::{json, Value};
+use std::process::{Command, Output};
+
+const ECHO: &str = include_str!("../fixtures/command-policy/echo.spx");
+const POLICY: &str = include_str!("../fixtures/command-policy/echo.json");
+const CAPS: &str = "process.stdin.read,process.stdout.write";
+const SECRET: &[u8] = b"private sample";
+
+fn invoke(source: &str, policy: &str, caps: &str, extra: &[&str], input: &[u8]) -> Output {
+    let dir = TempDir::new("policy-cli");
+    std::fs::write(dir.join("app.spx"), source).unwrap();
+    std::fs::write(dir.join("policy.json"), policy).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_semaprax"));
+    command
+        .current_dir(&dir)
+        .args(["run", "app.spx", "--caps", caps, "--policy", "policy.json"])
+        .args(extra);
+    let output = piped_command::run(&mut command, input).0;
+    assert_eq!(
+        std::fs::read_to_string(dir.join("app.spx")).unwrap(),
+        source
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("policy.json")).unwrap(),
+        policy
+    );
+    output
+}
+
+fn receipt(source: &str, policy: &Value, caps: &str, exit: i32) -> Value {
+    let out = invoke(source, &policy.to_string(), caps, &["--json"], SECRET);
+    assert_eq!(out.status.code(), Some(exit), "{out:?}");
+    assert!(out.stderr.is_empty(), "{out:?}");
+    assert!(!out
+        .stdout
+        .windows(SECRET.len())
+        .any(|window| window == SECRET));
+    let evidence: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(evidence["schema"], "semaprax.command-run.v1");
+    assert_eq!(evidence["authority"], "none");
+    assert_eq!(evidence["entry"], "line.run");
+    evidence
+}
+
+fn policy() -> Value {
+    serde_json::from_str(POLICY).unwrap()
+}
+
+#[test]
+fn command_policy_cli_counts_minima_and_denies_before_staging() {
+    let mut p = policy();
+    let success = receipt(ECHO, &p, CAPS, 0);
+    assert_eq!(
+        success["used"],
+        json!({"args":0,"stdin":1,"stdout":2,"stderr":0})
+    );
+    assert_eq!(success["stdout_bytes"], 2 * SECRET.len());
+    assert_eq!(success, receipt(ECHO, &p, CAPS, 0));
+    p["invocation"]["stdout"] = json!({"max":1});
+    let max = receipt(ECHO, &p, CAPS, 2);
+    assert_eq!(max["outcome"], "budget_denied");
+    assert_eq!(
+        max["failure"],
+        json!({"kind":"maximum","effect":"process.stdout.write","used":1,"limit":1,"function":null})
+    );
+    assert_eq!(max["stdout_bytes"], 0);
+    p["invocation"]["stdout"] = json!({"min":3});
+    let min = receipt(ECHO, &p, CAPS, 2);
+    assert_eq!(min["failure"]["kind"], "minimum");
+    assert_eq!(min["failure"]["used"], 2);
+    assert_eq!(min["stdout_bytes"], 0);
+    p["invocation"] = json!({});
+    let denied = receipt(ECHO, &p, "process.stdin.read", 2);
+    assert_eq!(denied["failure"]["effect"], "process.stdout.write");
+    assert_eq!(denied["used"]["stdout"], 0);
+    let none = receipt(ECHO, &p, "none", 2);
+    assert_eq!(none["failure"]["effect"], "process.stdin.read");
+    assert_eq!(none["used"]["stdin"], 0);
+    p["publication"] = json!({"total":1});
+    let release = receipt(ECHO, &p, CAPS, 2);
+    assert_eq!(release["outcome"], "publication_denied");
+    assert_eq!(release["stdout_bytes"], 0);
+    assert_eq!(release["used"]["stdout"], 2);
+}
+
+#[test]
+fn command_policy_cli_nested_limits_are_fresh_and_checked() {
+    let nested = ECHO.replace("stdout_append(view)","helper(view)").replace(
+        "@id(\"line.run\")",
+        "@id(\"line.helper\")\nfn helper(view: borrow Slice<u8>) -> usize uses { process.stdout.write } { stdout_append(view) }\n\n@id(\"line.run\")",
+    );
+    let mut p = policy();
+    p["calls"] = json!([{"function":"line.helper","limits":{"stdout":{"min":1,"max":1}}}]);
+    assert_eq!(receipt(&nested, &p, CAPS, 0)["used"]["stdout"], 2);
+    for mode in ["--native", "--wasm"] {
+        let out = invoke(&nested, &p.to_string(), CAPS, &[mode], SECRET);
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        assert_eq!(out.stdout, SECRET.repeat(2));
+        assert!(out.stderr.is_empty());
+        let stale = invoke(ECHO, &p.to_string(), CAPS, &[mode], SECRET);
+        assert!(!stale.status.success());
+        assert!(stale.stdout.is_empty());
+    }
+    p["calls"][0]["limits"]["stdout"] = json!({"min":2});
+    let denied = receipt(&nested, &p, CAPS, 2);
+    assert_eq!(denied["failure"]["function"], "line.helper");
+    assert_eq!(denied["failure"]["used"], 1);
+    assert_eq!(denied["stdout_bytes"], 0);
+    for mode in ["--native", "--wasm"] {
+        let out = invoke(&nested, &p.to_string(), CAPS, &[mode], SECRET);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+        assert_eq!(out.stderr, b"SEMAPRAX language command failed\n");
+    }
+    let stale = invoke(ECHO, &p.to_string(), CAPS, &[], SECRET);
+    assert!(!stale.status.success());
+    assert!(stale.stdout.is_empty());
+}
+
+#[test]
+fn command_policy_cli_rejects_malformed_or_ambiguous_authority() {
+    let p = policy();
+    let variants = [
+        POLICY.replace("\"line.run\"", "\"line.run\",\"entry\":\"line.run\""),
+        POLICY.replace("\"min\": 1","\"min\": 1, \"min\": 1"),
+        POLICY.replace("\"min\": 1","\"min\": null"),
+        POLICY.replace("\"min\": 1","\"min\": 2, \"max\": 1"),
+        POLICY.replace("\"min\": 1","\"unknown\": 1"),
+        POLICY.replace("command-policy.v1","command-policy.v2"),
+        POLICY.replace("\"stdout\": 64","\"stdout\": null"),
+        json!({"schema":p["schema"],"entry":"line.run","invocation":[{},{},{},{}]}).to_string(),
+        json!({"schema":p["schema"],"entry":"line.run","calls":[{"function":"line.run","limits":{}},{"function":"line.run","limits":{}}]}).to_string(),
+        format!("{POLICY}{}", " ".repeat(65536)),
+    ];
+    for bad in variants {
+        let out = invoke(ECHO, &bad, CAPS, &[], SECRET);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert!(out.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("command policy refused"));
+    }
+    for caps in [
+        "",
+        "none",
+        "fs.read",
+        "process.stdin.read,process.stdin.read",
+        "process.stdin.read,",
+    ] {
+        let out = invoke(ECHO, POLICY, caps, &[], SECRET);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert!(out.stdout.is_empty());
+    }
+    for extra in [
+        &["--wasm", "--native"][..],
+        &["--wasm", "--json"],
+        &["--native", "--max-steps", "5"],
+        &["--max-bytes", "5"],
+        &["--caps", "none"],
+        &["--policy", "again"],
+        &["--", "secret"],
+    ] {
+        let out = invoke(ECHO, POLICY, CAPS, extra, SECRET);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert!(out.stdout.is_empty());
+    }
+}
+
+#[test]
+fn command_policy_cli_all_three_lanes_agree_on_release() {
+    let mut denied = policy();
+    denied["invocation"]["stdout"] = json!({"max":1});
+    let mut release = policy();
+    release["publication"] = json!({"total":1});
+    for mode in [&[][..], &["--native"], &["--wasm"]] {
+        let success = invoke(ECHO, POLICY, CAPS, mode, b"abc");
+        assert_eq!(success.status.code(), Some(0), "{success:?}");
+        assert_eq!(success.stdout, b"abcabc");
+        assert!(success.stderr.is_empty());
+        let empty = invoke(ECHO, POLICY, CAPS, mode, b"");
+        assert_eq!(empty.status.code(), Some(0), "{empty:?}");
+        for p in [&denied, &release] {
+            let out = invoke(ECHO, &p.to_string(), CAPS, mode, SECRET);
+            assert_eq!(out.status.code(), Some(2), "{out:?}");
+            assert!(out.stdout.is_empty());
+            assert_eq!(out.stderr, b"SEMAPRAX language command failed\n");
+        }
+    }
+}
+
+#[test]
+fn command_policy_cli_legacy_execution_and_option_separation() {
+    let dir = TempDir::new("command-legacy");
+    std::fs::write(
+        dir.join("plain.spx"),
+        "module plain; @id(\"app.main\") fn main() -> i64 { 7 }\n",
+    )
+    .unwrap();
+    let run = |extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .current_dir(&dir)
+            .args(["run", "plain.spx"])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    assert!(run(&[]).status.success());
+    for flags in [&["--caps", "none"][..], &["--policy", "x"], &["--wasm"]] {
+        let out = run(flags);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+}
+
+const ARGV: &str = r#"
+module test.command_budget_inputs;
+permit { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+@id("line.run")
+fn run() -> bool uses { process.args.read, process.stderr.write, process.stdout.write } {
+    let count = args_len();
+    let value = arg_utf8(0usize);
+    let raw = str_as_bytes(value);
+    let bytes = byte_range(raw, 0usize, byte_len(raw));
+    let out = stdout_append(bytes);
+    let err = stderr_append(bytes);
+    count == 1usize && out == byte_len(bytes) && err == byte_len(bytes)
+}
+@id("main") fn main() -> i64 { 0 }
+"#;
+
+#[test]
+fn command_policy_cli_argument_bytes_and_false_results_match() {
+    let caps = "process.args.read,process.stdout.write,process.stderr.write";
+    let p = json!({"schema":"semaprax.command-policy.v1","entry":"line.run",
+        "invocation":{"args":{"min":2,"max":2},"stdout":{"min":1},"stderr":{"min":1}},
+        "publication":{"total":8}});
+    for mode in [&[][..], &["--native"], &["--wasm"]] {
+        let flags = [mode, &["--", "🙂"]].concat();
+        // Stdin is ungranted, even a larger-than-capacity stream must be ignored.
+        let out = invoke(ARGV, &p.to_string(), caps, &flags, &vec![0; 65537]);
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        assert_eq!(
+            (out.stdout.as_slice(), out.stderr.as_slice()),
+            ("🙂".as_bytes(), "🙂".as_bytes())
+        );
+        let flags = [mode, &["--", "x", "y"]].concat();
+        let out = invoke(ARGV, &p.to_string(), caps, &flags, &[]);
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert_eq!(out.stdout, b"x");
+        assert_eq!(out.stderr, b"x");
+        let flags = [mode, &["--", "12345"]].concat();
+        let out = invoke(ARGV, &p.to_string(), caps, &flags, &[]);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert!(out.stdout.is_empty());
+        assert_eq!(out.stderr, b"SEMAPRAX language command failed\n");
+    }
+}
+
+#[test]
+fn command_policy_cli_wasm_checks_binary_boundaries_and_host_configuration() {
+    let p = json!({"schema":"semaprax.command-policy.v1","entry":"line.run"});
+    let input = [0xff, 0, 0x80, 0x41].repeat(8192);
+    let out = invoke(ECHO, &p.to_string(), CAPS, &["--wasm"], &input);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(out.stdout, input.repeat(2));
+    assert!(out.stderr.is_empty());
+    for bytes in [32769, 65537] {
+        let out = invoke(ECHO, &p.to_string(), CAPS, &["--wasm"], &vec![42; bytes]);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+    }
+    let out = invoke(
+        ECHO,
+        &p.to_string(),
+        "process.stdout.write",
+        &["--wasm"],
+        SECRET,
+    );
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    assert_eq!(out.stderr, b"SEMAPRAX language command failed\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn command_policy_cli_cross_check_prevents_disagreeing_release() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("policy-result");
+    let path = dir.join("node");
+    // A test double produces a correctly framed but wrong answer for echo.
+    std::fs::write(
+        &path,
+        "#!/bin/sh\n/bin/cat >/dev/null\nprintf '\\001\\001\\000\\000\\000\\000\\000\\000\\000X'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::write(dir.join("app.spx"), ECHO).unwrap();
+    for verify in [false, true] {
+        let mut p = policy();
+        if verify {
+            p["calls"] = json!([{"function":"line.run","limits":{"stdout":{"min":1}}}]);
+        }
+        std::fs::write(dir.join("policy.json"), p.to_string()).unwrap();
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_semaprax"));
+        cmd.current_dir(&dir).env("PATH", dir.as_os_str()).args([
+            "run",
+            "app.spx",
+            "--caps",
+            CAPS,
+            "--policy",
+            "policy.json",
+            "--wasm",
+        ]);
+        let out = piped_command::run(&mut cmd, b"ab").0;
+        if verify {
+            assert_eq!(out.status.code(), Some(2));
+            assert!(out.stdout.is_empty());
+            assert_eq!(out.stderr, b"SEMAPRAX language command failed\n");
+        } else {
+            assert!(out.status.success(), "{out:?}");
+            assert_eq!(out.stdout, b"X");
+        }
+    }
+}

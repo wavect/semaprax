@@ -1,7 +1,7 @@
 # Executing the scalar Wasm file
 
 [Replay](../README.md#run-one-check-at-a-time) builds one web package per
-input. Version 2 of the receipt keeps the module digest, the result, the
+input. Version 3 of the receipt keeps the module digest, the result, the
 final depth and every observed arithmetic import in invocation order.
 An event is `[slot, arguments, result]`. The signed integer values are
 lossless. A null result marks the throwing import. Slots 0 through 5
@@ -35,6 +35,9 @@ the depth failure tag 18.
    preserves the entire observation. Fuel counts nested calls and
    branches. A missing result,
    including fuel exhaustion, cannot discharge a case.
+5. [Structural simulation](SIMULATION.md) checks the source-to-instruction
+   relation for every function. It applies the general expression proof
+   to the decoded table and rules out a depth exception for certified files.
 
 ## External observations
 

@@ -4,9 +4,9 @@ The general result covers every **finite evaluation derivation** of the
 [Kernel-0 syntax](../../docs/SEMANTIC-KERNEL-V1.md). It quantifies over
 the function table, binding environment, expression and initial operand
 stack. A separate validator checks concrete source and module bytes
-against that same model. [`CoreBytes.Verified`](core/Joint.lean)
-extends [`KernelStack.Agreement`](Agreement.lean) with independent
-execution of the complete file.
+against that same model. [`Bridge.Certified`](core/Certified.lean)
+requires [symbolic agreement](Agreement.lean), [independent execution](core/Joint.lean)
+and a [structural proof](core/SIMULATION.md) for all functions and branch arms.
 
 ## What is proved
 
@@ -41,8 +41,13 @@ execution of the complete file.
 6. [Scalar Wasm execution](core/README.md) starts from the raw module
    and checks the final depth and every import event. The source,
    symbolic stack, decoded machine and Node must agree on the return
-   value or exact arithmetic fault. The universal simulation concerns
-   symbolic instructions. The decoded runs certify individual files.
+   value or exact arithmetic fault.
+7. [Decoded instruction simulation](core/SIMULATION.md) applies to any
+   function table satisfying the structural relation. It follows
+   source evaluation through calls, including a possible refusal at
+   depth 257. Concrete certificates rule out that refusal. For checked
+   call graphs whose longest path fits the runtime budget, the
+   [ranked proof](core/Ranked.lean) does so without a measured run.
 
 ## Run one check at a time
 

@@ -62,7 +62,7 @@ preserves every defined execution with any larger nesting budget.
 Together with reset independence, each witnessed execution holds for
 every incoming depth and every nesting budget at least 256.
 
-The [version 2 receipt](../proofs/kernel-stack/receipt.json) covers
+The [version 2 receipt](https://github.com/wavect/semaprax/blob/79101f40f4a3becf6b7206ab65779b68d8a0e604/proofs/kernel-stack/receipt.json) covers
 18 modules, 37 source functions and 36 observed import events.
 Ten programs returned integers. The other eight cover all eight
 arithmetic failure codes. Each case checks a source edit, a changed

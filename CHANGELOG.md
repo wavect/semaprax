@@ -1,3 +1,13 @@
+## Kernel-0 simulation on decoded Wasm (2026-12-21)
+
+- Proved [structural simulation](proofs/kernel-stack/core/SIMULATION.md)
+  across the twelve Kernel-0 expression forms for related scalar tables
+  and finite evaluations. Version 3 certificates check all functions
+  and both arms of conditionals, including unexecuted code (#2814–#2818).
+- Added a [call graph proof](proofs/kernel-stack/core/Ranked.lean) that
+  excludes a depth exception from programs with a checked entry rank
+  below 256 (#2819–#2821).
+
 ## Decoded scalar Wasm execution (2026-12-21)
 
 - Added independent Lean decoding and execution of complete scalar

@@ -33,6 +33,46 @@ class Evidence(unittest.TestCase):
                     }
                 )
 
+    def test_witness_rejects_bad_names_indices_and_hidden_terms(self):
+        for body in [
+            ("i", "0) --"),
+            ("i", False),
+            ("i", 1 << 63),
+            ("b", 1),
+            ("var", -1),
+            ("call", True, []),
+            ("call", 1, []),
+            ("cmp", "lt", ("b", True), ("b", False)),
+            ("arith", "add) --", ("i", 1), ("i", 0)),
+            ("ite", ("b", True), ("i", 7), ("bad", 0)),
+            ("letIn", ("i", 1), ("var", 1)),
+        ]:
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                r.witness.witness([dict(params=[], ret="i64", body=body)], 0)
+
+    def test_call_budget_uses_whole_table_and_syntactic_edges(self):
+        def chain(count):
+            return [dict(body=("i", 0))] + [
+                dict(body=("call", i - 1, [])) for i in range(1, count)
+            ]
+
+        self.assertIn("theorem ranked", r.ranks.witness(chain(256), 255))
+        self.assertEqual(r.ranks.witness(chain(257), 256), "")
+        self.assertIn("theorem ranked", r.ranks.witness(chain(257), 0))
+        for expr in [
+            ("call", 0, []),
+            ("ite", ("b", True), ("i", 42), ("call", 0, [])),
+            ("call", 1, [("call", 0, [])]),
+            ("and", ("b", False), ("call", 0, [])),
+        ]:
+            with self.subTest(expr=expr):
+                self.assertEqual(
+                    r.ranks.witness([dict(body=expr), dict(body=("i", 1))], 1), ""
+                )
+        for bad in [True, -1, 1, "0) --"]:
+            with self.assertRaises(ValueError):
+                r.ranks.witness([dict(body=("call", bad, []))], 0)
+
     def test_axiom_allowlist(self):
         names = [
             "KernelStack." + n
@@ -64,15 +104,55 @@ class Evidence(unittest.TestCase):
             ]
         ]
         names += [
+            "Bridge." + n
+            for n in [
+                "Runs.chain",
+                "Runs.sticky",
+                "pushI",
+                "pushB",
+                "binary",
+                "unary",
+                "compareI",
+                "compareB",
+                "invert",
+                "selectArm",
+                "localRead",
+                "localBind",
+                "callFrame",
+                "table",
+                "simulation",
+                "exported",
+                "program_sound",
+                "certify",
+                "graphBudget",
+                "stableCall",
+                "rankedCall",
+                "ranked_sound",
+            ]
+        ]
+        names += [
             "StackCase0." + n
-            for n in ["correct", "joint", "refused", "drift", "badGuard"]
+            for n in [
+                "correct",
+                "joint",
+                "structural",
+                "certified",
+                "refused",
+                "drift",
+                "badGuard",
+                "wrongLimit",
+            ]
         ]
         text = b"".join(
             f"'{name}' depends on axioms: [propext]\n".encode() for name in names
         )
         self.assertEqual(list(r.audit(text, 1)), names)
+        with self.assertRaises(ValueError):
+            r.audit(text, 1, {0})
         for bad in (
             text + text,
+            text.replace(b"Bridge.simulation", b"Bridge.trivial"),
+            text.replace(b"StackCase0.certified", b"StackCase0.untested"),
             text.replace(b"propext", b"sorryAx"),
             text.replace(b"propext", b"Lean.ofReduceBool"),
             text.split(b"'StackCase0.drift'")[0],
@@ -173,6 +253,45 @@ class Live(unittest.TestCase):
             r.run(self.work, self.lean, "-j1", test.name, timeout=140), b""
         )
 
+    def test_arithmetic_fault_keeps_nested_frame_and_prior_events(self):
+        template = (r.HERE / "cases/calls.spx").read_bytes()
+        source = (
+            template.replace(b"x - 1", b"7 / x")
+            .replace(b"x + 1", b"one(x - 1) + 1")
+            .replace(b"two(one(64))", b"two(1)")
+        )
+        self.artifact = None
+        chunk, row = r.build(self, self.work, 0, source)
+        self.assertTrue(row["ranked"])
+        self.assertEqual(
+            row["outcome"],
+            {
+                "status": {
+                    "schema": "semaprax.status.v1",
+                    "domain_id": "semaprax.arithmetic.v1",
+                    "code": 4,
+                }
+            },
+        )
+        self.assertEqual(row["depth"], 3)
+        # main -> two -> one. The pending addition never runs.
+        self.assertEqual(row["events"], [[1, [1, 1], 0], [3, [7, 0], None]])
+        test = self.work / "Nested.lean"
+        budgets = b"""
+open Bridge StackCase0
+-- A higher conservative rank is fine up to 255. A forged bound,
+-- missing entry or mismatched inventory must fail, even on this DAG.
+example : Budgeted program 2 [0,1,255] = true := by decide
+example : Budgeted program 2 [0,1,256] = false := by decide
+example : Budgeted program 2 [1,1,2] = false := by decide
+example : Budgeted program 3 [0,1,2] = false := by decide
+example : Budgeted program 2 [0,1] = false := by decide
+example : Budgeted program 2 [0,1,2,3] = false := by decide
+"""
+        test.write_bytes(b"\n".join([*map(r.read, r.PARTS), chunk, budgets]))
+        output = r.run(self.work, self.lean, "-j1", test.name, timeout=140)
+        r.audit(output, 1, {0})
+
     def test_depth_guard_boundary(self):
         template = (r.HERE / "cases/countdown.spx").read_bytes()
         probes = []
@@ -245,6 +364,7 @@ class Live(unittest.TestCase):
         self.artifact = None
         chunk, row = r.build(self, self.work, 0, source)
         self.assertEqual(row["outcome"], {"value": "18"})
+        self.assertTrue(row["ranked"])
         module = self.work / "0/web/app.wasm"
         raw = module.read_bytes()
         # Both exports target functions of the right type. Redirect only
@@ -291,7 +411,8 @@ example : runFile original 256 0 ≠ some ⟨.returned 18,0,[⟨0,[1,17],some 18
         self.assertNotEqual(proc.returncode, 0)
         log = proc.stdout + proc.stderr
         self.assertEqual(log.count(b"\nis false\n"), 6, log[-1000:])
-        self.assertEqual(log.count(b": error:"), 6, log[-1000:])
+        self.assertEqual(log.count(b": error:"), 7, log[-1000:])
+        self.assert_structural_failure(log, text, "Tampered")
         for theorem in (
             "printed",
             "emitted",
@@ -310,6 +431,79 @@ example : runFile original 256 0 ≠ some ⟨.returned 18,0,[⟨0,[1,17],some 18
                 log,
                 rf"Tampered\.lean:{number}:\d+: error: Tactic `decide` proved that the proposition".encode(),
             )
+
+    def assert_structural_failure(self, log, text, stem):
+        number = next(
+            i
+            for i, line in enumerate(text.splitlines(), 1)
+            if line.startswith(b"  Bridge.table (fs :=")
+        )
+        self.assertRegex(
+            log, rf"{stem}\.lean:{number}:\d+: error: Tactic .rfl. failed".encode()
+        )
+
+    def test_same_observations_do_not_excuse_changed_untaken_arm(self):
+        source = (r.HERE / "cases/mixed.spx").read_bytes()
+        self.artifact = None
+        chunk, row = r.build(self, self.work, 0, source)
+        original = (self.work / "0/web/app.wasm").read_bytes()
+        changed = self.compile(source.replace(b"{ 77 }", b"{ 78 }"), "other")
+        other = changed.read_bytes()
+        self.assertEqual(sum(a != b for a, b in zip(original, other, strict=True)), 1)
+        alt = r.trace.observe(self.node, self.work, changed)
+        self.assertEqual(alt, {k: row[k] for k in ("outcome", "events", "depth")})
+        self.assertEqual(alt["outcome"], {"value": "42"})
+        # Use just the layout witness and the independent execution check.
+        # The source renderer and reference encoder play no role here.
+        snippet = chunk.split(b"theorem consistent")[0] + b"end StackCase0\n"
+        self.assertEqual(snippet.count(r.array(original).encode()), 1)
+        snippet = snippet.replace(r.array(original).encode(), r.array(other).encode())
+        text = b"\n".join([*map(r.read, r.PARTS), snippet])
+        path = self.work / "Untaken.lean"
+        path.write_bytes(text)
+        proc = subprocess.run(
+            [self.lean, "-j1", path.name],
+            cwd=self.work,
+            capture_output=True,
+            timeout=140,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        log = proc.stdout + proc.stderr
+        self.assertEqual(log.count(b": error:"), 1, log[-1000:])
+        self.assert_structural_failure(log, text, "Untaken")
+
+    def test_forged_rank_does_not_discharge_skipped_call(self):
+        # The call to danger is skipped in the actual execution.
+        source = (r.HERE / "cases/lazy.spx").read_bytes()
+        self.artifact = None
+        chunk, row = r.build(self, self.work, 0, source)
+        self.assertTrue(row["ranked"])
+        self.assertEqual(row["events"], [])
+        prefix = chunk.split(b"def result :")[0]
+        self.assertEqual(prefix.count(b"def ranks : List Nat := [0, 1]"), 1)
+        prefix = prefix.replace(
+            b"def ranks : List Nat := [0, 1]", b"def ranks : List Nat := [0, 0]"
+        )
+        text = b"\n".join([*map(r.read, r.PARTS), prefix, b"end StackCase0\n"])
+        path = self.work / "Forged.lean"
+        path.write_bytes(text)
+        proc = subprocess.run(
+            [self.lean, "-j1", path.name],
+            cwd=self.work,
+            capture_output=True,
+            timeout=140,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        log = proc.stdout + proc.stderr
+        self.assertEqual(log.count(b": error:"), 1, log[-1000:])
+        number = next(
+            i
+            for i, line in enumerate(text.splitlines(), 1)
+            if line.startswith(b"theorem ranked :")
+        )
+        self.assertRegex(
+            log, rf"Forged\.lean:{number}:\d+: error: Tactic .decide. proved".encode()
+        )
 
     def test_wrong_entry_and_stale_receipt_release_nothing(self):
         source = r.HERE / "cases/entry.spx"

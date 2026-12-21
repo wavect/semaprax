@@ -12,7 +12,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import artifacts  # noqa: E402
-from core import trace  # noqa: E402
+from core import ranks, trace, witness  # noqa: E402
 from reify import reify  # noqa: E402
 
 PARTS = [
@@ -24,7 +24,7 @@ PARTS = [
     ),
     *(
         HERE / "core" / (name + ".lean")
-        for name in "Wire Numeric Machine Depth Decode Raw Fuel Joint".split()
+        for name in "Wire Numeric Machine Depth Decode Raw Fuel Joint Relation Layout Table Compose Primitives Scope Call Export Simulation Certified Budget DepthSpec Stable StableCall Ranked".split()
     ),
 ]
 CASES = "add allcmp calls choice countdown divide entry first lazy locals mixed mul neg ordered rem second signed sub".split()
@@ -178,17 +178,33 @@ def observation(row):
     )
 
 
+def rank_proof(program, main):
+    ranked = ranks.witness(program, main)
+    if not ranked:
+        return ""
+    return (
+        ranked
+        + f"""
+theorem beforeMeasurement (r : Result) (ev : Eval program [] (.call {main} []) r) :
+    ∃ o, Bridge.MatchesResult r o ∧ ∃ k, ∀ n ≥ k, ∀ d, CoreBytes.runFile file n d = some o :=
+  Bridge.ranked_sound structural hasEntry ranked ev
+#print axioms beforeMeasurement
+"""
+    )
+
+
 def proof(i, program, main, raw, row, edit, source, graph):
     outcome = row["outcome"]
     artifacts.outcome(json.dumps(outcome, separators=(",", ":")).encode())
     if "value" in outcome:
-        expected = f".inr (.i ({outcome['value']}))"
+        expected = f".inr (.i ({int(outcome['value'])}))"
     else:
         status = outcome["status"]
         need(
             status["domain_id"] == "semaprax.arithmetic.v1", "outside arithmetic model"
         )
-        expected = f".inl {status['code']}"
+        expected = f".inl {int(status['code'])}"
+    layout = witness.witness(program, main)
     j, replacement = edit
     # Change the unsigned guard comparison to the signed opcode.
     comparison = raw.index(artifacts.PROLOGUE) + artifacts.PROLOGUE.index(0x4B)
@@ -203,6 +219,8 @@ def program : Program := {array(map(function, program))}
 def labels : List Names := {labels}
 def source : Bytes := {array(source)}
 def file : Bytes := {array(raw)}
+{layout}
+{rank_proof(program, main)}
 def result : Sum Nat Val := {expected}
 def report : CoreBytes.Observation := {observation(row)}
 theorem executed : CoreBytes.runFile file {FUEL} 0 = some report := by decide
@@ -215,16 +233,22 @@ theorem correct : Agreement program {main} {FUEL} {module} labels source file re
   agree (by decide) printed emitted ran evaluated
 theorem joint : CoreBytes.Verified program {main} {FUEL} {module} labels source file result report :=
   CoreBytes.confirm correct consistent executed
+theorem certified : Bridge.Certified program {main} {FUEL} {module} labels source file result report :=
+  Bridge.certify joint structural hasEntry
 theorem refused : moduleBytes program {main} {FUEL} (compileProgram program) ≠ some (file.set {j} {replacement}) := by
   decide
 theorem drift : render {FUEL} {module} labels program ≠ some (source ++ [10]) := by
   decide
 theorem badGuard : (CoreBytes.decode (file.set {comparison} 74)).isNone = true := by decide
+theorem wrongLimit : (CoreBytes.decode (file.set {comparison - 2} 129)).isNone = true := by decide
 #print axioms correct
 #print axioms joint
+#print axioms structural
+#print axioms certified
 #print axioms refused
 #print axioms drift
 #print axioms badGuard
+#print axioms wrongLimit
 end StackCase{i}
 """.encode()
 
@@ -268,12 +292,13 @@ def build(args, root, i, source):
         runtime=sha(js),
         entry=main,
         functions=[f["id"] for f in program],
+        ranked=bool(ranks.witness(program, main)),
         **row,
         edit=[edit[0], raw[edit[0]], edit[1]],
     )
 
 
-def audit(output, n):
+def audit(output, n, ranked=()):
     names = [
         "KernelStack." + x
         for x in (
@@ -304,9 +329,46 @@ def audit(output, n):
         )
     ]
     names += [
+        "Bridge." + name
+        for name in [
+            "Runs.chain",
+            "Runs.sticky",
+            "pushI",
+            "pushB",
+            "binary",
+            "unary",
+            "compareI",
+            "compareB",
+            "invert",
+            "selectArm",
+            "localRead",
+            "localBind",
+            "callFrame",
+            "table",
+            "simulation",
+            "exported",
+            "program_sound",
+            "certify",
+            "graphBudget",
+            "stableCall",
+            "rankedCall",
+            "ranked_sound",
+        ]
+    ]
+    names += [
         f"StackCase{i}.{name}"
         for i in range(n)
-        for name in ("correct", "joint", "refused", "drift", "badGuard")
+        for name in (
+            *(["beforeMeasurement"] if i in ranked else []),
+            "correct",
+            "joint",
+            "structural",
+            "certified",
+            "refused",
+            "drift",
+            "badGuard",
+            "wrongLimit",
+        )
     ]
     inventory = {}
     for line in output.decode().splitlines():
@@ -325,7 +387,7 @@ def audit(output, n):
         [
             key
             for key in inventory
-            if key.startswith(("KernelStack.", "CoreBytes.", "StackCase"))
+            if key.startswith(("KernelStack.", "CoreBytes.", "Bridge.", "StackCase"))
         ]
         == names,
         "proof inventory",
@@ -353,6 +415,8 @@ def replay(args):
         HERE / "reify.py",
         HERE / "core/trace.py",
         trace.SCRIPT,
+        HERE / "core/witness.py",
+        HERE / "core/ranks.py",
         artifacts.RUNTIME,
         *sources,
     ]
@@ -389,10 +453,16 @@ def replay(args):
         proof_file = work / "KernelStack.lean"
         proof_file.write_bytes(content)
         output = run(work, args.lean, "-j1", proof_file.name, timeout=420)
-        checked = audit(output, len(rows))
+        ranked = {i for i, row in enumerate(rows) if row["ranked"]}
+        if not args.source:
+            need(
+                ranked == {i for i, name in enumerate(CASES) if name != "countdown"},
+                "rank coverage",
+            )
+        checked = audit(output, len(rows), ranked)
         need(read(proof_file, 8 * LIMIT) == content and pins() == ids, "input drift")
     evidence = dict(
-        schema="semaprax.kernel-stack.v2",
+        schema="semaprax.kernel-stack.v3",
         pins=ids,
         cases=rows,
         lean=dict(version=version, proof=sha(content), axioms=checked),

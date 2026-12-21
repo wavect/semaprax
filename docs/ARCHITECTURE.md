@@ -310,6 +310,13 @@ exposes the depth global for comparison. Instrumented bytes never
 enter the certificate. The arithmetic model is shared across the
 source and decoded import semantics.
 
+[Decoded instruction simulation](../proofs/kernel-stack/core/SIMULATION.md)
+relates a Kernel-0 table to actual instruction lists. The Python generator
+proposes typed slot assignments and proof constructors. Lean infers the
+operations and requires an independent decode of the file to agree,
+including branches and functions outside the execution trace. A proof
+that the Rust backend always satisfies this relation remains open.
+
 The [joint replay](../proofs/darwin-select/JOINT.md) uses the source
 projection and native word decoder together. The theorem shares one graph
 between a linked arm64 function and a complete Wasm module.

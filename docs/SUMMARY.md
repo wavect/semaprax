@@ -105,6 +105,7 @@ Audience: all documentation readers.
 - [Signed arithmetic from Kernel-0 to Core Wasm](COMPARISON-SIXTEENTH-FOLLOW-UP.md)
 - [Function tables, lazy evaluation and whole-module validation](COMPARISON-SEVENTEENTH-FOLLOW-UP.md)
 - [Executing emitted Wasm and checking import traces](COMPARISON-EIGHTEENTH-FOLLOW-UP.md)
+- [From source expressions to decoded Wasm](COMPARISON-NINETEENTH-FOLLOW-UP.md)
 - [Three-backend interactions, complete Wasm files, missing arguments and scalar encoding](COMPARISON-ELEVENTH-FOLLOW-UP.md)
 - [Higher-order contract failures, selector proofs, callee completion and byte fields](COMPARISON-TENTH-FOLLOW-UP.md)
 - [Resident grids, guarded division and policy comparisons](COMPARISON-THIRD-FOLLOW-UP.md)

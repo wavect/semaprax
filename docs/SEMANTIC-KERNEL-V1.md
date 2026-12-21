@@ -792,6 +792,20 @@ Missing results, traps and runtime depth failures cannot satisfy the
 joint arithmetic certificate. This adds a validation obligation without
 changing the Kernel-0 reduction rules.
 
+The [version 3 validator](../proofs/kernel-stack/core/SIMULATION.md)
+adds a structural relation between the source and decoded function
+tables. For a related table and finite source evaluation, the simulated
+export eventually has the same result or a depth refusal at 257.
+Certified concrete observations exclude this last case by agreement
+at a shared sufficient fuel. The structural premise must be discharged
+even for a branch skipped in the actual trace.
+An optional [rank proof](../proofs/kernel-stack/core/Ranked.lean)
+uses the original Kernel-0 `callTargets` and `CallGraphRanked`
+definitions. For a finite evaluation, a strictly decreasing rank with
+entry rank below 256 also excludes the depth exception independently
+of the measured run. This rank counts possible simultaneous calls.
+It is distinct from the syntax weights used in normalization.
+
 ## Differential testing: reference interpreter vs. the compiler's interpreter
 
 **What ran.** `src/kernel_zero/differential.rs`'s single test,

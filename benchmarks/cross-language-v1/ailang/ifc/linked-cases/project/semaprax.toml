@@ -1,0 +1,6 @@
+schema = "semaprax.project.v1"
+name = "ifc-linked-cases"
+entry = "ifc.linked.app"
+sources = ["src/app.spx", "src/leaf.spx", "src/middle.spx", "src/tests.spx"]
+web_exports = ["ifc.linked.root_first"]
+tests = ["ifc.linked.tests"]

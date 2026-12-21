@@ -60,6 +60,15 @@ same complete inventory checks. `fs_egress_policy.py` counts witness rows
 per explicit exception and compares policy limits independently of observed
 dependencies. `fs_egress.py` binds source, selection, policy and tools to a
 fresh local report. This grants no file capability or runtime authority.
+
+[Linked scalar review](../scripts/graph_review/LINKED-REVIEW.md) uses a
+separate trusted local adapter, `linked_hir.rs`, to project validated
+single-module HIR or the authenticated Project entry program. The Project
+graph supplies provenance. `linked_flow.py` follows parameter and control
+dependencies through direct calls and private function values.
+`linked_review.py` binds ordered policy decisions to fresh projections
+and tool digests. No saved projection or brief can authorize an operation.
+
 [Paired impact](../scripts/graph_review/IMPACT.md)
 compares both checked call graphs against a caller-supplied root inventory.
 Its separate interpreter runner requires full live replay and a checked

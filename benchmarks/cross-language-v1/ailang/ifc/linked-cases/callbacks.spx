@@ -1,0 +1,132 @@
+module ifc.callbacks;
+
+@id("ifc.callbacks.identity")
+fn identity(value: i64) -> i64
+{
+    value
+}
+
+@id("ifc.callbacks.constant")
+fn constant(value: i64) -> i64
+{
+    7
+}
+
+@id("ifc.callbacks.dead")
+fn dead(value: i64) -> i64
+{
+    value
+}
+
+@id("ifc.callbacks.apply")
+fn apply(callback: fn(i64) -> i64, value: i64) -> i64
+{
+    callback(value)
+}
+
+@id("ifc.callbacks.pass")
+fn pass(callback: fn(i64) -> i64) -> fn(i64) -> i64
+{
+    callback
+}
+
+@id("ifc.callbacks.choose")
+fn choose(flag: bool) -> fn(i64) -> i64
+{
+    if flag { identity } else { constant }
+}
+
+@id("ifc.callbacks.root_alias")
+fn root_alias(secret: i64) -> i64
+{
+    let callback = identity;
+    apply(callback, secret)
+}
+
+@id("ifc.callbacks.root_returned")
+fn root_returned(secret: i64) -> i64
+{
+    let callback = pass(identity);
+    apply(callback, secret)
+}
+
+@id("ifc.callbacks.root_gate")
+fn root_gate(secret: i64) -> i64
+{
+    let callback = constant;
+    apply(callback, secret)
+}
+
+@id("ifc.callbacks.root_choose")
+fn root_choose(secret: bool, value: i64) -> i64
+{
+    let callback = choose(secret);
+    apply(callback, value)
+}
+
+@id("ifc.callbacks.root_if")
+fn root_if(secret: bool) -> i64
+{
+    if secret { 1 } else { 0 }
+}
+
+@id("ifc.callbacks.root_lazy")
+fn root_lazy(secret: bool, value: i64) -> i64
+{
+    if secret && value > 0 { 1 } else { 0 }
+}
+
+@id("ifc.callbacks.root_direct_alias")
+fn root_direct_alias(secret: i64) -> i64
+{
+    let g = constant;
+    g(secret)
+}
+
+@id("ifc.callbacks.publish")
+fn publish(value: i64) -> i64
+{
+    value
+}
+
+@id("ifc.callbacks.root_selected")
+fn root_selected(secret: bool) -> i64
+{
+    publish(apply(choose(secret), 11))
+}
+
+@id("ifc.callbacks.root_selected_value")
+fn root_selected_value(secret: bool) -> i64
+{
+    publish(if secret { 1 } else { 2 })
+}
+
+@id("ifc.callbacks.root_guard")
+fn root_guard(secret: bool) -> i64
+{
+    if secret { constant(1) } else { 2 }
+}
+
+@id("ifc.callbacks.root_rhs")
+fn root_rhs(secret: bool) -> i64
+{
+    if secret && constant(1) > 0 { 1 } else { 2 }
+}
+
+@id("ifc.callbacks.clean_gate")
+fn clean_gate(unused: i64) -> i64
+{
+    root_gate(11)
+}
+
+@id("ifc.callbacks.clean_direct_alias")
+fn clean_direct_alias(unused: i64) -> i64
+{
+    root_direct_alias(11)
+}
+
+@id("ifc.callbacks.main")
+fn main() -> i64
+{
+    root_alias(1) + root_returned(2) + root_gate(3) + root_choose(true, 4) + root_if(true) + root_lazy(true, 1) + root_direct_alias(1) + root_selected(true) + root_selected_value(true) + root_guard(true) + root_rhs(true) + clean_gate(5) + clean_direct_alias(5)
+}

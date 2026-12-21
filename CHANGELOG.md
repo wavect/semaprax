@@ -1,3 +1,8 @@
+## Linked scalar flow review (2026-12-21)
+
+- [Review a returned value or call argument](scripts/graph_review/LINKED-REVIEW.md) through renamed imports, transitive helpers and private callbacks. Replay up to 64 ordered policies against one checked subject.
+- [Compare twelve AILANG and SEMAPRAX cases](docs/AILANG-TWENTY-SECOND-REVIEW.md), including ignored inputs, conditional publication and the response cost of individual and batched decisions.
+
 ## Filesystem egress review (2026-12-21)
 
 - Follow reads and writes through scalar helpers, keeping repeated calls distinct. [Check explicit flow exceptions](scripts/graph_review/FS-EGRESS.md) and flag policy widening even when the source stays unchanged.

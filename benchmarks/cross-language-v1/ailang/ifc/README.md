@@ -1,4 +1,28 @@
-# Filesystem information-flow comparison
+# Information-flow comparisons
+
+## Linked calls and callbacks
+
+[Review XXII](../../../../docs/AILANG-TWENTY-SECOND-REVIEW.md) pairs twelve
+release checks with argument policies on checked SEMAPRAX subjects.
+Build the [local adapter](../../../../scripts/graph_review/LINKED-REVIEW.md)
+and use the pinned AILANG binary below. Use Python 3.13 with tiktoken
+0.12.0 and the offline `o200k_base` cache. Use absolute paths.
+
+```sh
+D=benchmarks/cross-language-v1/ailang/ifc
+set -- --ailang "$AILANG" --scratch "$SCRATCH"
+"$PYTHON" -I -B "$D/linked.py" "$@" > "$SCRATCH/probes.json"
+"$PYTHON" -I -B "$D/linked_compare.py" "$@" --adapter "$SPX_LINKED_HIR" > "$SCRATCH/comparison.json"
+```
+
+The first command retains AILANG sources and diagnostics. The second runs
+the release checks itself, validates each decision and count, replays full
+receipts against fresh projections, and checks both batches against the
+individual results. [Local output](linked-local.json) includes the case
+order, byte and token counts, policy objects, tool pins and receipt digests.
+Comparisons across builds should allow for changed hashes and token counts.
+
+## Filesystem information-flow comparison
 
 [Review XXI](../../../../docs/AILANG-TWENTY-FIRST-REVIEW.md) compares
 release type checks with local, opt-in graph review. These are two

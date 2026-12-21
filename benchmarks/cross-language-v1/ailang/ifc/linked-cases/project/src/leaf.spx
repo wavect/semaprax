@@ -1,0 +1,19 @@
+module ifc.linked.leaf;
+
+@id("ifc.linked.first")
+fn first(left: i64, right: i64) -> i64
+{
+    left
+}
+
+@id("ifc.linked.second")
+fn second(left: i64, right: i64) -> i64
+{
+    right
+}
+
+@id("ifc.linked.gate")
+fn gate(value: i64) -> i64
+{
+    7
+}

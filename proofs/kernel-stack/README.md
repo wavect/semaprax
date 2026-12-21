@@ -59,6 +59,9 @@ and a [structural proof](core/SIMULATION.md) for all functions and branch arms.
    writer. A [single-input verifier](codec/README.md#verify-another-file)
    also compares the bytes with the Rust build and can return them
    after the source, runtime and constructive checks pass.
+10. [Resource bounds](total/README.md) derive writer success from
+    admission and numeric conditions, with no supplied encoding or
+    static-validation premise.
 
 ## Run one check at a time
 

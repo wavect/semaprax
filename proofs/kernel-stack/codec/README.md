@@ -17,6 +17,8 @@ The condition on the writer matters. This is a partial compiler. It
 can refuse because a length, index or depth exceeds a bound, the
 image fails static validation, or serialization runs out of fuel.
 The general proof does not claim that every typed program serializes.
+The [resource theorem](../total/README.md) gives sufficient conditions
+under which admission guarantees a file.
 
 ## Verify another file
 

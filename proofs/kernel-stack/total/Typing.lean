@@ -1,0 +1,36 @@
+namespace CoreBytes.StackProof
+open Kernel0 Bridge
+
+-- Count nested operations as well as straight-line instructions.
+def weight : List Op → Nat
+  | [] => 0
+  | .branch _ yes no :: ops => 1 + weight yes + weight no + weight ops
+  | _ :: ops => 1 + weight ops
+
+inductive Typed (targets : List Sig) (arity : Nat) (slots : List Nat) :
+    List Op → List Nat → List Nat → Prop where
+  | empty {s} : Typed targets arity slots [] s s
+  | join {l r s t u} (a : Typed targets arity slots l s t) (b : Typed targets arity slots r t u) :
+      Typed targets arity slots (l ++ r) s u
+  | num {s} (x : Int) : Typed targets arity slots [.c64 x] s (126 :: s)
+  | flag {s} (b : Bool) :
+      Typed targets arity slots [.c32 (if b then 1 else 0)] s (127 :: s)
+  | get {s i t} (ok : i ≠ arity) (atIndex : slots[i]? = some t) :
+      Typed targets arity slots [.get i] s (t :: s)
+  | put {s i t} (ok : arity < i) (atIndex : slots[i]? = some t) :
+      Typed targets arity slots [.setLocal i] (t :: s) s
+  | invoke {s f params t} (found : targets[f]? = some (params, some t)) :
+      Typed targets arity slots [.call f] (params.reverse ++ s) (t :: s)
+  | flip {s} : Typed targets arity slots [.simple 69] (127 :: s) (127 :: s)
+  | cmp {s} (ty : Ty) (op : CmpOp) (valid : ty = .bool → BoolEquality op) :
+      Typed targets arity slots [.simple (cmpByte ty op)] (tag ty :: tag ty :: s) (127 :: s)
+  | cond {s l r t} (a : Typed targets arity slots l [] [t]) (b : Typed targets arity slots r [] [t]) :
+      Typed targets arity slots [.branch (some t) l r] (127 :: s) (t :: s)
+
+def Above (arity : Nat) : List Op → Prop
+  | [] => True
+  | .branch _ yes no :: ops => Above arity yes ∧ Above arity no ∧ Above arity ops
+  | .setLocal i :: ops => arity < i ∧ Above arity ops
+  | _ :: ops => Above arity ops
+
+end CoreBytes.StackProof

@@ -826,6 +826,13 @@ Writer success is a premise. The proof permits refusal on profile,
 size, typing and fuel checks. The separate translation validator
 compares each complete emitted file against this construction.
 
+The [resource theorem](../proofs/kernel-stack/total/README.md) discharges
+writer success for admitted indexed programs satisfying the table, slot,
+parameter, instruction and file bounds. `CoreBytes.StackProof.emits`
+does so independently of termination. `completeProgram` adds a checked
+rank and derives agreement for all sufficiently large execution fuels.
+The numerical checks are sufficient and can conservatively refuse.
+
 ## Differential testing: reference interpreter vs. the compiler's interpreter
 
 **What ran.** `src/kernel_zero/differential.rs`'s single test,

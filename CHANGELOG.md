@@ -1,3 +1,9 @@
+## Scalar Wasm resource bounds (2026-12-21)
+
+- Proved that [source admission and numeric bounds](proofs/kernel-stack/total/README.md)
+  suffice to produce a complete file. Replayed the bounds and byte
+  comparisons on all 18 modules, with ranked execution on 17 (#2839–#2846).
+
 ## Complete scalar Wasm serialization (2026-12-21)
 
 - Proved round trips for scalar Wasm immediates, nested instructions,

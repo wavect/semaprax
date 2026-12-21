@@ -332,6 +332,11 @@ the file or a receipt. It runs the existing Node comparison on the
 private build. It never gives evidence or user-supplied bytes execution
 authority.
 
+The [resource proof](../proofs/kernel-stack/total/README.md) derives
+static acceptance and writer success for admitted scalar images under
+explicit numeric bounds. Its byte projection computes capacity and
+supplies no independent authority to publish a module.
+
 The [joint replay](../proofs/darwin-select/JOINT.md) uses the source
 projection and native word decoder together. The theorem shares one graph
 between a linked arm64 function and a complete Wasm module.

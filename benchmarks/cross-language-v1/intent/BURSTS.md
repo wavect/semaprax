@@ -1,5 +1,7 @@
 # Reproduce the six-edit study
 
+For the optimized compiler comparison, use the [first-review experiment](FIRST_REVIEW.md).
+
 Read the [analysis](../../../docs/INTENT-BURSTS-REVIEW.md) and follow
 the [earlier editor setup](EDITOR.md) for the pinned upstream builds,
 offline tokenizers and private scratch directory. Use a POSIX host

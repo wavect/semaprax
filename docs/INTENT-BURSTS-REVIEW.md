@@ -117,6 +117,51 @@ change is within SEMAPRAX. With the same six publications, resident
 checking reduced the burst from 816.11 to 11.42 ms. A client that
 requires every revision pays for all six replies.
 
+## First open with an optimized compiler
+
+A [second experiment](../benchmarks/cross-language-v1/intent/FIRST_REVIEW.md)
+rebuilt the ordinary CLI with the repository's private LLVM O1 library
+profile. The [build record and timings](../benchmarks/cross-language-v1/intent/first_review.json)
+include both binaries' identities through the pinned development archive
+and the new build manifest. Every LSP frame and token count matched the
+first experiment. The comparison reconstructed the dependent replay
+digests with the new CLI identity and required exact archive agreement.
+
+| Mode | First response (ms) | Warm edit (ms) | Burst (ms) |
+| --- | ---: | ---: | ---: |
+| Intent, repeated control | 159.70 | 152.78 | 152.64 |
+| File lint | 268.72 | 213.94 | 642.81 |
+| Resident immediate | 202.43 | 2.45 | 8.35 |
+| Push after 150 ms | 202.32 | 169.41 | 171.73 |
+| Push after 25 ms | 212.40 | 39.01 | 41.02 |
+| Short pull | 211.25 | 2.41 | 2.46 |
+| Ranges and push after 150 ms | 200.71 | 172.44 | 171.48 |
+| Ranges and short pull | 215.85 | 2.60 | 2.69 |
+
+The first immediate resident result improved by 78.21 ms. It still
+trailed Intent by 42.73 ms. Delaying push by the same 150 ms retained
+an additional cost of about 19 ms here. A client waiting for the
+answer can use an explicit pull. That choice trades the editor's
+automatic quiet period for a client-selected synchronization point.
+
+A separate probe used the compiler directly through its worker, with
+three fresh processes per build. Median durations include validation.
+
+| Build | Launch and ordinary verdict (ms) | First checked review (ms) | Repeated review (ms) |
+| --- | ---: | ---: | ---: |
+| Development | 10.65 | 231.37 | 3.58 |
+| Private optimized | 9.12 | 145.91 | 2.24 |
+
+The first review does substantial work even when a verdict has already
+warmed the compiler. Sampling the development process showed
+[canonical revision formatting](../src/graph/revision_digest.rs) entering
+the [checked renderer handoff](../src/kernel_zero/rung_two_owned_handoff.rs)
+during first use. These measurements do not assign all first-use cost
+to that component. Both builds kept the checked revision and produced
+the same review. The optimized library uses panic abort and disables
+debug assertions while retaining overflow checks. These numbers apply
+only to the tested private profile.
+
 ## Evidence and limits
 
 The driver first replays the prior study's 54 responses and checks the
@@ -160,3 +205,6 @@ for triage and immediate mode for per-revision audit.
 - [#2192](https://github.com/wavect/semaprax/issues/2192) Verify live editor burst behavior and shutdown
 - [#2193](https://github.com/wavect/semaprax/issues/2193) Measure both directions using negotiated incremental changes
 - [#2194](https://github.com/wavect/semaprax/issues/2194) Verify ranged bursts preserve the same terminal diagnostics and revision
+- [#2195](https://github.com/wavect/semaprax/issues/2195) Measure the first open with a freshly optimized compiler
+- [#2196](https://github.com/wavect/semaprax/issues/2196) Require exact editor parity across builds
+- [#2197](https://github.com/wavect/semaprax/issues/2197) Isolate the first checked review and publish the comparison

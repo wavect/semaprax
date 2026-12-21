@@ -218,6 +218,25 @@ let x = v ; e2 -> e2[x := v]                 f(v1,...,vn) -> body_f[x1:=v1,...,x
                                                reduction always terminates)
 ```
 
+For a successful signed `i64` division, the quotient `q` truncates toward
+zero. The remainder `r = n1 - q * n2` has magnitude less than `|n2|` and,
+when nonzero, the sign of `n1`. For example, `-7 / 3` yields `-2` and
+`-7 % 3` yields `-1`. Both operators fault on a zero divisor and on
+`i64::MIN` paired with `-1`, even though the mathematical remainder in the
+latter case is zero. The paper sketch below omits the fault outcome. The
+mechanization in [Kernel0.lean](../proofs/kernel0-lean/Kernel0.lean) checks
+those cases and uses `Int.tdiv` and `Int.tmod` for truncating arithmetic.
+Lean's default integer `/` and `%` previously gave the Euclidean answers
+`-3` and `2` for the same example.
+
+[Host.lean](../proofs/wasm-arithmetic/Host.lean) models the Core Wasm
+browser imports using unsigned magnitudes and explicit signs. For all
+`i64` operands, it proves that successful results fit in `i64` and that
+erasing the modeled failure code gives the same value or fault as
+`Kernel0.evalArith` and `Kernel0.evalNeg`. Separate examples check all eight
+`semaprax.arithmetic.v1` codes. The proofs assume the host's BigInt and
+exception behavior. They do not execute or verify JavaScript.
+
 Substitution `e[x := v]` is the usual capture-avoiding scalar substitution;
 Kernel-0 has no binders that could capture (`let` and parameters are the only
 binding forms, and each Fn's parameter names are distinct by the parser's

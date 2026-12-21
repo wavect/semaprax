@@ -286,6 +286,14 @@ blocks and checks the continuation after a host throws or returns.
 Translation admission implies both guard decodes. The terminal theorem
 needs only the combined source and module admission check.
 Its model excludes re-entry and writes to the depth global by the host.
+
+The [checked arithmetic profile](../proofs/wasm-arithmetic/README.md)
+reuses the module decoder and scalar frame model. It relates actual
+Kernel-0 steps to decoded arithmetic instructions and a checked import
+model. Its validator binds the literal source and complete module before
+applying the theorem. A separate Node observer compares the shipped
+runtime with an independent Python oracle. The observer supplies finite
+evidence for the host assumptions.
 The [joint replay](../proofs/darwin-select/JOINT.md) uses the source
 projection and native word decoder together. The theorem shares one graph
 between a linked arm64 function and a complete Wasm module.

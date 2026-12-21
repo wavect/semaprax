@@ -102,6 +102,7 @@ Audience: all documentation readers.
 - [Wasm guard failures and exact source binding in Lean](COMPARISON-THIRTEENTH-FOLLOW-UP.md)
 - [Repaired contracts, exact agent submissions and terminal Wasm outcomes](COMPARISON-FOURTEENTH-FOLLOW-UP.md)
 - [Sparse edits across line shifts, diagnostic recovery and recursive repairs](COMPARISON-FIFTEENTH-FOLLOW-UP.md)
+- [Signed arithmetic from Kernel-0 to Core Wasm](COMPARISON-SIXTEENTH-FOLLOW-UP.md)
 - [Three-backend interactions, complete Wasm files, missing arguments and scalar encoding](COMPARISON-ELEVENTH-FOLLOW-UP.md)
 - [Higher-order contract failures, selector proofs, callee completion and byte fields](COMPARISON-TENTH-FOLLOW-UP.md)
 - [Resident grids, guarded division and policy comparisons](COMPARISON-THIRD-FOLLOW-UP.md)

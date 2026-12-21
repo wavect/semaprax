@@ -12,8 +12,8 @@ indices so substitution needs no capture-avoidance machinery), its static
 typing judgment `HasType`, and its small-step, left-to-right, call-by-value
 operational semantics `Step`. Unlike the source document, arithmetic here is
 modeled as genuinely **partial**: `evalArith`/`evalNeg` return `none` for
-division/remainder by zero and for `i64` range overflow, and `Step` has no
-rule to fire when they do. `FaultRedex` names exactly those stuck-but-
+division/remainder by zero, `i64` range overflow, and `i64::MIN % -1`.
+`Step` has no rule to fire when they do. `FaultRedex` names exactly those stuck-but-
 intended points. **Progress** is fully proved as a real trichotomy -- value,
 steps, or `FaultRedex` -- for the whole calculus, including `Let` and `Call`;
 the scalar-and-`if` theorem remains as a smaller boundary result. A
@@ -54,23 +54,11 @@ claim about arbitrary Rust HIR. The numeric tranche telescopes this decrease
 over `Steps`: the initial potential bounds the number of real small steps.
 This fuel is unrelated to the compiler interpreter's resource accounting.
 
-Issue #188's seeded-defect audit of this file (proving the mechanized proof
-can actually reject an injected unsoundness, not only that it currently
-passes) surfaced a third real gap while choosing which real-system boundary
-to probe: `evalArith`'s `mod` case originally had no `i64::MIN`/`-1`
-exclusion, unlike `div`. Mathematically the remainder is always
-representable, so this was not a typo relative to the file's own "range
-overflow" framing -- but the real system faults there anyway
-(`i64::MIN % -1` traps on real hardware/Rust the same one shared `idiv`
-instruction that makes `i64::MIN / -1` trap, confirmed against this repo's
-own `src/kernel_zero/eval.rs::checked_rem` and an already-passing
-differential-corpus case), so the old clause was a genuine, until-now-
-unnoticed fidelity gap against Kernel-0's real fault set -- not merely
-against the source document. Fixed by naming the same `i64::MIN`/`-1` pair
-explicitly for `mod` too (see `evalArith`'s own doc comment); Progress and
-Preservation needed no proof changes at all to accept the fix, since neither
-theorem inspects `evalArith`'s formula, only its `Option` shape -- exactly
-why no existing proof obligation had ever surfaced this gap on its own.
+Issue #188's audit found that the original `mod` clause missed the
+`i64::MIN`/`-1` fault. The signed arithmetic replay (#2796) also exposed
+a difference on successful reductions with a negative dividend. Progress
+and Preservation are generic over the evaluator's `Option` result, so the
+concrete checks below exercise both fault selection and signed results.
 -/
 
 namespace Kernel0
@@ -235,7 +223,7 @@ inductive IsValue : Expr → Prop where
 
 The source document states one total-looking reduction rule, `n1 op n2 = n
 ("ordinary arithmetic")`, with no side condition. Real `i64` arithmetic is
-partial: zero divisor and range overflow have no answer. `evalArith` and
+partial: zero divisors, overflow, and `i64::MIN % -1` have no answer. `evalArith` and
 `evalNeg` return `none` exactly there, and `Step` below has **no rule** that
 fires on `none` -- this is the mechanized form of the exact gap
 `docs/SEMANTIC-KERNEL-V1.md`'s differential test found by trying to write a
@@ -247,29 +235,12 @@ def i64Min : Int := -(2 ^ 63)
 /-- `i64::MAX`. -/
 def i64Max : Int := 2 ^ 63 - 1
 
-/-- Ordinary `i64` arithmetic, made explicitly partial: `none` for a zero
-divisor (`div`/`mod`) or a result outside `i64`'s representable range
-(covers `add`/`sub`/`mul` overflow, and `i64::MIN / -1` for `div`). `mod`
-needs a *separate* explicit exclusion for the same `i64::MIN`/`-1` pair,
-found and fixed by issue #188's seeded-defect audit of this file: unlike
-`div`'s quotient (`2^63`, out of `i64` range -- `inRange` already rejects
-it with no special case needed), the mathematical remainder of any integer
-division is always representable (`|a % b| < |b| ≤ i64Max`), so `inRange`
-never rejects it and a naive `some (a % b)` here is a real, silent fidelity
-gap against the actual system: `i64::MIN % -1` faults as `RemainderOverflow`
-on real hardware/Rust (`checked_rem`'s documented `Self::MIN`/`-1` special
-case, mirroring `checked_div`'s trap on the same one shared `idiv`
-instruction, not a range check) and in this repo's own reference
-evaluator/compiler (`src/kernel_zero/eval.rs`'s `checked_rem`, exercised
-by an already-passing differential-corpus case,
-`src/kernel_zero/differential.rs`'s `(-9223372036854775807 - 1) % -1`).
-Confirmed empirically before this fix: `#eval (i64Min % (-1 : Int))`
-reduces to `0`, which is in `i64` range, so the old `some (a % b)` clause
-made this term step to `0` (a value) instead of naming it a `FaultRedex` --
-Progress/Preservation both stayed provable regardless (neither theorem
-inspects `evalArith`'s formula, only its `Option` shape), so no proof
-obligation ever surfaced this; only comparing this file's modeled fault set
-against the real system's did. -/
+/-- On `i64` operands, division truncates toward zero and any nonzero
+remainder has the dividend's sign. Lean's default integer `/` and `%` use
+Euclidean division. Use `tdiv` and `tmod` after excluding zero divisors.
+The quotient range check rejects `i64::MIN / -1`. Its corresponding
+remainder would be zero, so `mod` explicitly rejects the same pair to
+match `checked_rem` in `src/kernel_zero/eval.rs` (#188). -/
 def evalArith (op : ArithOp) (a b : Int) : Option Int :=
   let inRange (r : Int) : Option Int := if i64Min ≤ r ∧ r ≤ i64Max then some r else none
   let divRemOverflows : Bool := a = i64Min ∧ b = -1
@@ -277,8 +248,16 @@ def evalArith (op : ArithOp) (a b : Int) : Option Int :=
   | .add => inRange (a + b)
   | .sub => inRange (a - b)
   | .mul => inRange (a * b)
-  | .div => if b = 0 then none else inRange (a / b)
-  | .mod => if b = 0 then none else if divRemOverflows then none else some (a % b)
+  | .div => if b = 0 then none else inRange (a.tdiv b)
+  | .mod => if b = 0 then none else if divRemOverflows then none else some (a.tmod b)
+
+-- Keep the signed results concrete and independent of either division convention.
+example : evalArith .div 7 3 = some 2 ∧ evalArith .mod 7 3 = some 1 := by decide
+example : evalArith .div (-7) 3 = some (-2) ∧ evalArith .mod (-7) 3 = some (-1) := by decide
+example : evalArith .div 7 (-3) = some (-2) ∧ evalArith .mod 7 (-3) = some 1 := by decide
+example : evalArith .div (-7) (-3) = some 2 ∧ evalArith .mod (-7) (-3) = some (-1) := by decide
+example : evalArith .div 1 0 = none ∧ evalArith .mod 1 0 = none := by decide
+example : evalArith .div i64Min (-1) = none ∧ evalArith .mod i64Min (-1) = none := by decide
 
 /-- Unary negation, partial at `i64::MIN` (`-i64::MIN` is not representable). -/
 def evalNeg (n : Int) : Option Int :=
@@ -877,24 +856,24 @@ theorem subst_preserves_type {P : Program} (Γ1 ΓMid Γ2 : List Ty) (env : List
         -- `(l1 ++ l2)[i]?` pattern actually matches at each step.
         simp only [List.append_assoc] at hget
         by_cases h1 : i < Γ1.length
-        · rw [if_pos h1]
+        · rw [ite_eq_left h1]
           have hgoal : (Γ1 ++ Γ2)[i]? = some T := by
             rw [List.getElem?_append_left h1]
             rwa [List.getElem?_append_left h1] at hget
           exact HasType.var hgoal
-        · rw [if_neg h1]
+        · rw [ite_eq_right h1]
           have hlt2 : Γ1.length ≤ i := Nat.le_of_not_lt h1
           rw [List.getElem?_append_right hlt2] at hget
           have hlen := argsHaveTypes_length henv
           by_cases h2 : i - Γ1.length < env.length
-          · rw [dif_pos h2]
+          · rw [dite_eq_left h2]
             have h2' : i - Γ1.length < ΓMid.length := hlen ▸ h2
             rw [List.getElem?_append_left h2'] at hget
             obtain ⟨v, hv, hty⟩ := argsHaveTypes_getElem? henv (i - Γ1.length) hget
             obtain ⟨_, heq⟩ := List.getElem?_eq_some_iff.mp hv
             rw [heq]
             exact hty
-          · rw [dif_neg h2]
+          · rw [dite_eq_right h2]
             have hge : env.length ≤ i - Γ1.length := Nat.le_of_not_lt h2
             have hge' : ΓMid.length ≤ i - Γ1.length := hlen ▸ hge
             rw [List.getElem?_append_right hge'] at hget

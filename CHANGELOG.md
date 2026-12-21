@@ -1,3 +1,12 @@
+## Checked arithmetic translation (2026-12-21)
+
+- Corrected signed division and remainder in the Kernel-0 Lean model
+  for negative dividends. Both operations preserve the minimum integer
+  overflow and zero-divisor faults. The compiler already used truncation.
+- Added a [Core Wasm arithmetic proof and runtime replay](docs/COMPARISON-SIXTEENTH-FOLLOW-UP.md)
+  covering Kernel-0 reductions, first failure and subsequent export calls
+  for a restricted two-input grammar (#2796–#2799).
+
 ## Sparse edits and review correctness (2026-12-21)
 
 - Added [anchored edit packets](docs/COMPARISON-FIFTEENTH-FOLLOW-UP.md) and enabled multi-edit replay in persistent and batched proof sessions.

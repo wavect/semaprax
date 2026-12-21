@@ -6,6 +6,7 @@ import subprocess
 import unittest
 
 import native_wire
+import runtime_plan
 
 ENGINE = os.environ.get("ENGINE")
 
@@ -41,6 +42,20 @@ class RuntimeDriver(unittest.TestCase):
         result = subprocess.run([ENGINE, "--identity"], capture_output=True, timeout=30)
         self.assertEqual(result.returncode, 0)
         self.assertEqual(len(result.stdout.decode().split()), 5)
+
+    def test_bad_dfa_and_unscoped_recursion(self):
+        plan, _ = runtime_plan.lower(b'{"pattern":"^a"}')
+        # Header at 10, first row at 16, first destination at 22.
+        bad = [plan[:-1], bytes.fromhex("000a 0029 000a 0000 0000")]
+        for offset in (12, 13, 18, 22):
+            bad.append(plan[:offset] + b"\xff" + plan[offset + 1 :])
+        for raw in bad:
+            with self.subTest(raw=raw):
+                result = self.run_engine(
+                    len(raw).to_bytes(2, "big") + raw + native_wire.request([b'"a"'])
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, b"")
 
 
 if __name__ == "__main__":

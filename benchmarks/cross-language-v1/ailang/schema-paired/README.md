@@ -77,6 +77,8 @@ python3 -I -B "$D/measure_runtime.py" "$@" --compiler "$SPX" --emitter "$EMITTER
 python3 -I -B "$D/replay_runtime.py" "$@"
 python3 -I -B scripts/json_schema/verify_runtime.py --scratch "$SCRATCH" \
   --compiler "$SPX" --emitter "$EMITTER" --cc "$CLANG" --node "$NODE"
+python3 -I -B scripts/json_schema/verify_runtime.py --coverage --scratch "$SCRATCH" \
+  --compiler "$SPX" --emitter "$EMITTER" --cc "$CLANG" --node "$NODE"
 ```
 
 [Fresh processes](local-comparison.json) include one schema, a prepared
@@ -86,3 +88,11 @@ token counts. See the [replay selection](REPLAY.md), [case results](local-replay
 and [tool identities and backend cases](local-build.json) for the local
 environment. The [study](../../../../docs/AILANG-TWENTY-NINTH-REVIEW.md)
 explains the scope and timing differences.
+
+The [expanded study](../../../../docs/AILANG-THIRTIETH-REVIEW.md) retains
+the earlier captures above. Its [fourth workload](pattern_probe.py) adds
+15 regular expression cases. See [timings](coverage-comparison.json),
+[packet replay and costs](coverage-runtime.json), [354 decisions](coverage-replay.json)
+and [both backend checks](coverage-build.json). Use the same commands with
+a freshly built engine and its pin. The replay now requires every selected
+decision to execute and match.

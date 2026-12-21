@@ -63,6 +63,7 @@ Audience: all documentation readers.
 - [AILANG XXV on imported summaries, label policies and wide signatures](AILANG-TWENTY-FIFTH-REVIEW.md)
 - [AILANG XXVI on JSON Schema annotations and bundled references](AILANG-TWENTY-SIXTH-REVIEW.md)
 - [AILANG XXVII on multiple failures, exact instance paths and transfer costs](AILANG-TWENTY-SEVENTH-REVIEW.md)
+- [AILANG XXX on schema coverage, patterns and offline replies](AILANG-THIRTIETH-REVIEW.md)
 - [AILANG XXIX on new schemas without a compiler per request](AILANG-TWENTY-NINTH-REVIEW.md)
 - [AILANG XXVIII on reusable validators and paired execution](AILANG-TWENTY-EIGHTH-REVIEW.md)
 - [AILANG XVII on checked repairs and integer readers](AILANG-SEVENTEENTH-REVIEW.md)

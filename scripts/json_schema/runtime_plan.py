@@ -13,6 +13,13 @@ KEYWORDS = {
     "$schema",
     "$defs",
     "$ref",
+    "$id",
+    "$dynamicAnchor",
+    "$dynamicRef",
+    "unevaluatedItems",
+    "unevaluatedProperties",
+    "pattern",
+    "patternProperties",
     "type",
     "properties",
     "required",
@@ -50,6 +57,7 @@ class Plan:
         self.code = []
         self.pool = bytearray()
         self.literals = {}
+        self.machines = {}
         self.visits = 0
 
     def emit(self, op, rule=None, path=None, arg=0, *, literal=False):
@@ -58,11 +66,19 @@ class Plan:
             code = len(self.rows)
             self.rows.append([rule, path])
         if literal:
-            raw = render(arg).encode() + b" "
-            if raw not in self.literals:
-                self.literals[raw] = len(self.pool)
-                self.pool.extend(raw)
-            arg = self.literals[raw]
+            if op in (39, 40):
+                from runtime_pattern import encode as encode_machine
+
+                if arg not in self.machines:
+                    self.machines[arg] = len(self.pool)
+                    self.pool.extend(encode_machine(self.schema.patterns[arg]))
+                arg = self.machines[arg]
+            else:
+                raw = render(arg).encode() + b" "
+                if raw not in self.literals:
+                    self.literals[raw] = len(self.pool)
+                    self.pool.extend(raw)
+                arg = self.literals[raw]
         index = len(self.code)
         self.code.append([op, index + 1, code, arg, literal])
         expect(2 + 8 * len(self.code) + len(self.pool) <= LIMIT, "plan-size")
@@ -85,8 +101,15 @@ class Plan:
             if not node:
                 self.emit(11, "false", path)
             return
-        if "$ref" in node:
+        if path == self.schema.recursive_site:
+            # Admission only permits this as the sole rule on a direct
+            # property or items child of the root. No same-value recursion.
+            self.emit(41)
+            return
+        if path in self.schema.refs:
+            block = self.emit(38)
             self.visit(self.schema.refs[path], depth + 1)
+            self.end(block)
         types = node.get("type", [])
         if isinstance(types, str):
             types = [types]
@@ -95,7 +118,13 @@ class Plan:
 
         props = node.get("properties", {})
         extra = node.get("additionalProperties", True)
-        if props or extra is not True or "propertyNames" in node:
+        patterns = node.get("patternProperties", {})
+        if (
+            props
+            or patterns
+            or "additionalProperties" in node
+            or "propertyNames" in node
+        ):
             group = self.emit(20)
             if "propertyNames" in node:
                 arm = self.emit(25)
@@ -105,12 +134,18 @@ class Plan:
                 arm = self.emit(21, arg=name, literal=True)
                 self.visit(pointer(pointer(path, "properties"), name), depth + 1)
                 self.end(arm)
-            if extra is not True:
+            for pattern in sorted(patterns):
+                arm = self.emit(40, arg=pattern, literal=True)
+                self.visit(
+                    pointer(pointer(path, "patternProperties"), pattern), depth + 1
+                )
+                self.end(arm)
+            if "additionalProperties" in node:
                 arm = self.emit(22)
                 site = pointer(path, "additionalProperties")
                 if extra is False:
                     self.emit(11, "additionalProperties", site)
-                else:
+                elif extra is not True:
                     self.visit(site, depth + 1)
                 self.end(arm)
             self.end(group)
@@ -171,6 +206,10 @@ class Plan:
             )
         if node.get("uniqueItems") is True:
             self.emit(12, "uniqueItems", pointer(path, "uniqueItems"))
+        if "pattern" in node:
+            self.emit(
+                39, "pattern", pointer(path, "pattern"), node["pattern"], literal=True
+            )
         for op, key in ((9, "const"), (10, "enum")):
             if key in node:
                 self.emit(op, key, pointer(path, key), node[key], literal=True)
@@ -183,7 +222,9 @@ class Plan:
                 self.end(branch)
             self.end(group)
         for i in range(len(node.get("allOf", []))):
+            block = self.emit(38)
             self.visit(pointer(pointer(path, "allOf"), i), depth + 1)
+            self.end(block)
         for op, key in ((30, "anyOf"), (31, "oneOf"), (32, "not")):
             if key not in node:
                 continue
@@ -198,6 +239,14 @@ class Plan:
                 self.visit(child, depth + 1)
                 self.end(branch)
             self.end(group)
+
+        for op, key in ((36, "unevaluatedProperties"), (37, "unevaluatedItems")):
+            if key in node:
+                # Even explicit true marks all remaining members as evaluated
+                # when the parent later asks for coverage of this occurrence.
+                block = self.emit(op)
+                self.visit(pointer(path, key), depth + 1)
+                self.end(block)
 
     def finish(self):
         stop = 2 + len(self.code) * 8
@@ -217,7 +266,6 @@ def lower(raw):
         if isinstance(node, dict):
             for key in sorted(node.keys() - KEYWORDS):
                 expect(False, "runtime-keyword", pointer(path, key))
-    expect(schema.recursive_site is None, "runtime-cycle", schema.recursive_site or "")
     plan = Plan(schema)
     plan.visit("")
     return plan.finish()

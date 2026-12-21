@@ -108,21 +108,16 @@ def main():
                 row["execution_error"] = f"{type(error).__name__}: {error}"
                 counts["execution_failed"] += count
                 tally["execution_failed"] += count
-    # Pin the execution boundary as well as the fixtures. A regression that
-    # refuses an entire family must never improve the reported pass rate.
-    expected_refusals = {key for key, _ in groups if key.startswith("annotations/")} | {
-        "suite/not/8"
-    }
-    refusals = {key: row["refusal"] for key, row in records.items() if "refusal" in row}
+    # Every pinned decision must execute and match, while unknown keywords fail closed.
     success = (
         refusal_control == {"code": "keyword", "path": "/unknownKeyword"}
         and counts["selected"] == 354
-        and counts["matched"] == 147
-        and refusals.keys() == expected_refusals
-        and all(reason["code"] == "runtime-keyword" for reason in refusals.values())
+        and counts["admitted"] == 354
+        and counts["executed"] == 354
+        and counts["matched"] == 354
+        and counts["refused"] == 0
         and counts["mismatched"] == 0
         and counts["execution_failed"] == 0
-        and counts["selected"] == counts["refused"] + counts["executed"]
     )
     report = dict(
         revision=suite.REVISION,

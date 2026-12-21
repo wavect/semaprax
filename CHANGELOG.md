@@ -1,3 +1,9 @@
+## Runtime schema coverage and offline replay (2026-12-21)
+
+- [Rebuild the pinned engine](scripts/json_schema/RUNTIME.md) to use bounded Unicode patterns, overlapping property rules, evaluated locations, bundled references and direct child recursion without a compiler per request.
+- [Replay a packet offline](scripts/json_schema/RUNTIME.md#replay-a-packet-without-the-engine) from an existing request and trusted engine pin. Clients can omit separate diagnostic tables.
+- [AILANG XXX](docs/AILANG-THIRTIETH-REVIEW.md) records 354 matched decisions, four paired workloads and the cost of the new engine.
+
 ## Runtime JSON schemas (2026-12-21)
 
 - [Install a native validator once](scripts/json_schema/RUNTIME.md) and send new schemas through the batch command without invoking a compiler per schema. The existing specialization route covers a wider vocabulary.

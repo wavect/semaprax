@@ -63,6 +63,11 @@ plans. It checks the pinned executable and helper identities and keeps a
 bounded child process alive. Pure SEMAPRAX interprets the plan against
 borrowed document bytes. Reports bind the plan and engine to the original
 schema. A request cannot supply a raw plan or choose a compiler.
+The host resolves bundled resources and serializes bounded pattern machines.
+The runtime checks machine framing and replays successful branches to find
+evaluated locations. [Offline expansion](../scripts/json_schema/replay_packet.py)
+reconstructs the same plan and binding from retained input and trusted
+source files. It grants no execution authority and cannot certify a verdict.
 
 [Graph review](../scripts/graph_review/README.md) consumes a freshly compiled
 single-module graph outside the compiler. Supplied review packets are opaque

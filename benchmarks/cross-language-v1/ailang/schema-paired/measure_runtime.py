@@ -13,9 +13,11 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import measure as m  # noqa: E402
 import variants  # noqa: E402
+import pattern_probe  # noqa: E402
 import runtime_plan  # noqa: E402
 import build_runtime  # noqa: E402
 import diagnostic_batch  # noqa: E402
+import replay_packet  # noqa: E402
 
 
 def inputs(cases, pin):
@@ -90,6 +92,7 @@ def measure(a, scratch):
     for label, cases, observations in (
         ("primary", m.CASES, m.EXPECTED),
         ("variants", variants.CASES, variants.EXPECTED),
+        ("patterns", pattern_probe.CASES, pattern_probe.EXPECTED),
     ):
         request, frames, ready, refs = inputs(cases, a.engine_pin)
         times = []
@@ -100,11 +103,15 @@ def measure(a, scratch):
             assert list(map(m.observation, reports)) == observations
         _, packet = run(engine + ["--packet"], request)
         assert diagnostic_batch.expand_mixed(packet, refs) == raw
+        offline = replay_packet.expand(request, packet, a.engine_pin)
+        assert offline == raw
         row = dict(
             samples=times,
             median=statistics.median(times),
             documents=len(cases),
             request=m.digest(request),
+            request_cost=m.cost(request),
+            offline_replay=m.digest(offline),
             responses=m.digest(raw),
             expanded=m.cost(raw),
             packet=m.cost(packet),

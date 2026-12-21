@@ -1,4 +1,7 @@
 module schema.runtime;
+use function @id("std.data.json.query.scalar_at") from std.data.json.query as pattern_escaped_scalar;
+use function @id("std.data.json.utf8.scalar_at") from std.data.json.utf8 as pattern_plain_scalar;
+use function @id("std.data.json.utf8.sequence_end") from std.data.json.utf8 as pattern_sequence_end;
 use function @id("std.data.json.scan.decimal_end") from std.data.json.scan as decimal_end;
 use function @id("json.exact.read") from json.exact as read;
 use function @id("json.decimal.multiple") from json.decimal as multiple;
@@ -68,6 +71,114 @@ fn enum_contains(plan: borrow Slice<u8>, arg: usize, input: borrow Slice<u8>, po
     found
 }
 
+@id("schema.runtime.pattern_u24")
+fn pattern_u24(plan: borrow Slice<u8>, at: usize) -> i64
+{
+    byte(plan, at) * 65536 + byte(plan, at + 1usize) * 256 + byte(plan, at + 2usize)
+}
+
+@id("schema.runtime.pattern_framed")
+fn pattern_framed(plan: borrow Slice<u8>, key: usize) -> bool
+{
+    let size = byte_len(plan);
+    let mut valid = key <= size && size - key >= 6usize;
+    if valid { let stop = key + usize_from_i64(word(plan, key)); let states = byte(plan, key + 2usize); let letters = byte(plan, key + 3usize); let bounds = word(plan, key + 4usize); valid = stop >= key + 6usize && stop <= size && states >= 1 && states <= 64 && letters <= 1 && (letters == 1 || bounds == 0); let mut at = key + 6usize; let mut row = 0; while valid && row < states { valid = at <= stop && stop - at >= 3usize; if valid { let count = word(plan, at); let accept = byte(plan, at + 2usize); at = at + 3usize; valid = count >= 1 && count <= 512 && accept <= 1 && usize_from_i64(count) <= (stop - at) / 4usize; let mut n = 0; let mut previous = 0 - 1; while valid && n < count { let upper = pattern_u24(plan, at); let dest = byte(plan, at + 3usize); valid = upper > previous && upper <= if letters == 1 { 2228223 } else { 1114111 } && dest < states; previous = upper; at = at + 4usize; n = n + 1; valid } valid = valid && previous == if letters == 1 { 2228223 } else { 1114111 }; } row = row + 1; valid } valid = valid && at <= stop && usize_from_i64(bounds) == (stop - at) / 3usize && (stop - at) % 3usize == 0usize; let mut previous = 0 - 1; while valid && at < stop { let bound = pattern_u24(plan, at); valid = bound > previous && bound <= 1114112; previous = bound; at = at + 3usize; valid } }
+    valid
+}
+
+@id("schema.runtime.pattern_row")
+fn pattern_row(plan: borrow Slice<u8>, key: usize, state: i64) -> usize
+{
+    let mut at = key + 6usize;
+    let mut i = 0;
+    while i < state {
+        at = at + 3usize + usize_from_i64(word(plan, at)) * 4usize;
+        i = i + 1;
+        i < state
+    }
+    at
+}
+
+@id("schema.runtime.pattern_matches")
+fn pattern_matches(plan: borrow Slice<u8>, key: usize, input: borrow Slice<u8>, member: usize) -> bool
+{
+    let letters = byte(plan, key + 3usize) == 1;
+    let states = byte(plan, key + 2usize);
+    let bounds_at = pattern_row(plan, key, states);
+    let bounds = word(plan, key + 4usize);
+    let stop = value_end(input, member, 32usize) - 1usize;
+    let mut cursor = member + 1usize;
+    let mut state = 0;
+    while cursor < stop {
+        let escaped = byte(input, cursor) == 92;
+        let scalar = if escaped { pattern_escaped_scalar(input, cursor) } else { pattern_plain_scalar(input, cursor) };
+        let mut low = 0;
+        let mut high = bounds;
+        while low < high {
+            let mid = (low + high) / 2;
+            let right = pattern_u24(plan, bounds_at + usize_from_i64(mid) * 3usize) <= scalar;
+            low = if right { mid + 1 } else { low };
+            high = if right { high } else { mid };
+            low < high
+        }
+        let symbol = if letters && low % 2 == 1 { scalar + 1114112 } else { scalar };
+        let row = pattern_row(plan, key, state);
+        let count = word(plan, row);
+        let mut n = 0;
+        let mut at = row + 3usize;
+        while n + 1 < count && symbol > pattern_u24(plan, at) {
+            at = at + 4usize;
+            n = n + 1;
+            n + 1 < count
+        }
+        state = byte(plan, at + 3usize);
+        cursor = if escaped { token_end(input, cursor) } else { pattern_sequence_end(input, cursor) };
+        cursor < stop
+    }
+    byte(plan, pattern_row(plan, key, state) + 2usize) == 1
+}
+
+@id("schema.runtime.coverage")
+fn coverage(plan: borrow Slice<u8>, input: borrow Slice<u8>, pos: usize, start: usize, stop: usize, target: usize, index: i64) -> i64
+{
+    let mut at = start;
+    let mut outcome = 0;
+    let tag = kind(input, pos);
+    while at < stop && outcome == 0 {
+        let op = word(plan, at);
+        let end = usize_from_i64(word(plan, at + 2usize));
+        let arg = word(plan, at + 6usize);
+        if end <= at || end > stop { outcome = -100000; }
+        if outcome == 0 && op == 20 && tag == 1 { let mut arm = at + 8usize; while arm < end && outcome == 0 { let arm_op = word(plan, arm); let arm_end = usize_from_i64(word(plan, arm + 2usize)); let key = usize_from_i64(word(plan, arm + 6usize)); if arm_end <= arm || arm_end > end { outcome = -100000; } if outcome == 0 && (arm_op == 21 || arm_op == 40) { let applies = if arm_op == 21 { text(plan, key, input, target) } else { pattern_matches(plan, key, input, target) }; if applies { outcome = 1; } } if outcome == 0 && arm_op == 22 { outcome = 1; } arm = arm_end; 0 } }
+        if outcome == 0 && tag == 2 && (op == 24 || op == 27) { if op == 24 && index >= arg || op == 27 && index == arg { outcome = 1; } }
+        if outcome == 0 && tag == 2 && (op == 28 || op == 29) { let probe = walk(plan, input, target, at + 8usize, end, 0); if probe == -100000 { outcome = -100000; } if probe == 0 { outcome = 1; } }
+        if outcome == 0 && (op == 36 && tag == 1 || op == 37 && tag == 2) { outcome = 1; }
+        if outcome == 0 && (op == 38 || op == 26 && tag == 1 && lookup(plan, usize_from_i64(arg), input, pos) != byte_len(input)) { outcome = coverage(plan, input, pos, at + 8usize, end, target, index); }
+        if outcome == 0 && (op == 30 || op == 31 || op == 33) { let mut branch = at + 8usize; let mut condition = false; while branch < end && outcome == 0 { let branch_end = usize_from_i64(word(plan, branch + 2usize)); let which = word(plan, branch + 6usize); if branch_end <= branch || branch_end > end || word(plan, branch) != 34 { outcome = -100000; } if outcome == 0 { let selected = op != 33 || which == 0 || which == 1 && condition || which == 2 && !condition; if selected { let probe = walk(plan, input, pos, branch + 8usize, branch_end, 0); if probe == -100000 { outcome = -100000; } if op == 33 && which == 0 { condition = probe == 0; } if probe == 0 { outcome = coverage(plan, input, pos, branch + 8usize, branch_end, target, index); } } } branch = branch_end; 0 } }
+        at = end;
+        0
+    }
+    outcome
+}
+
+@id("schema.runtime.fallback")
+fn fallback(plan: borrow Slice<u8>, input: borrow Slice<u8>, pos: usize, start: usize, ip: usize, end: usize, state: i64) -> i64
+{
+    let object = word(plan, ip) == 36;
+    let mut cursor = if object { first_member(input, pos) } else { first_element(input, pos) };
+    let mut index = 0;
+    let mut err = state;
+    while cursor < byte_len(input) && err <= 0 && err != -100000 {
+        let covered = coverage(plan, input, pos, start, ip, cursor, index);
+        if covered == -100000 { err = -100000; }
+        if covered == 0 { let value = if object { member_value(input, cursor) } else { cursor }; err = walk(plan, input, value, ip + 8usize, end, err); }
+        cursor = if object { next_member(input, cursor, 32usize) } else { next_element(input, cursor, 32usize) };
+        index = index + 1;
+        0
+    }
+    err
+}
+
 @id("schema.runtime.framed")
 fn framed(plan: borrow Slice<u8>, stop: usize) -> bool
 {
@@ -79,9 +190,11 @@ fn framed(plan: borrow Slice<u8>, stop: usize) -> bool
         let code = word(plan, at + 4usize);
         let arg = usize_from_i64(word(plan, at + 6usize));
         let literal = op == 3 || op == 4 || op == 5 || op == 6 || op == 9 || op == 10 || op == 21 || op == 23 || op == 26 || op == 35;
-        let block = op >= 20 && op <= 27 && op != 23 || op == 33 || op == 34;
+        let block = op >= 20 && op <= 27 && op != 23 || op == 33 || op == 34 || op >= 36 && op <= 38 || op == 40 || op == 41;
         valid = end >= at + 8usize && end <= stop && (end - at) % 8usize == 0usize;
-        valid = valid && (op >= 1 && op <= 16 || op >= 20 && op <= 35);
+        valid = valid && (op >= 1 && op <= 16 || op >= 20 && op <= 41);
+        if op == 39 || op == 40 { valid = valid && arg >= stop && pattern_framed(plan, arg); }
+        if op == 41 { valid = valid && at >= 10usize && (word(plan, at - 8usize) == 21 || word(plan, at - 8usize) == 24) && end == at + 8usize && usize_from_i64(word(plan, at - 6usize)) == end; }
         valid = valid && (!literal || arg >= stop && arg < byte_len(plan));
         valid = valid && if block { code == 0 } else { (end == at + 8usize || op >= 28 && op <= 32) && code >= 3 };
         at = at + 8usize;
@@ -103,8 +216,12 @@ fn walk(plan: borrow Slice<u8>, input: borrow Slice<u8>, pos: usize, start: usiz
         let arg = word(plan, ip + 6usize);
         let a = usize_from_i64(arg);
         let family = if tag == 1 { 1 } else { if tag == 2 { 2 } else { if tag == 3 { 4 } else { if tag == 4 { 8 } else { if tag == 5 || tag == 6 { 16 } else { 32 } } } } };
-        if end > stop || op == 21 || op == 22 || op == 25 || op == 34 { err = -100000; }
+        if end > stop || op == 21 || op == 22 || op == 25 || op == 34 || op == 40 { err = -100000; }
         let mut failed = false;
+        if err != -100000 && op == 38 { err = walk(plan, input, pos, ip + 8usize, end, err); }
+        if err != -100000 && op == 41 { err = if pos > root(input) { walk(plan, input, pos, 2usize, usize_from_i64(word(plan, 0usize)), err) } else { -100000 }; }
+        if err == state && (op == 36 && tag == 1 || op == 37 && tag == 2) { err = fallback(plan, input, pos, start, ip, end, err); }
+        if op == 39 && tag == 3 { failed = !pattern_matches(plan, a, input, pos); }
         if op == 1 { failed = arg / family % 2 == 0; }
         if op == 2 { failed = tag == 4 && !integral(input, pos); }
         if op >= 3 && op <= 6 && tag == 4 { let cmp = compare(input, pos, plan, a); failed = if op == 3 { cmp < 0 } else { if op == 4 { cmp <= 0 } else { if op == 5 { cmp > 0 } else { cmp >= 0 } } }; }
@@ -121,7 +238,7 @@ fn walk(plan: borrow Slice<u8>, input: borrow Slice<u8>, pos: usize, start: usiz
         if op >= 30 && op <= 33 { let mut branch = ip + 8usize; let mut hits = 0; while branch < end && err <= 0 && err != -100000 { let next = usize_from_i64(word(plan, branch + 2usize)); let which = word(plan, branch + 6usize); if word(plan, branch) != 34 || next > end { err = -100000; } if err != -100000 && (op != 33 || which == 0) { let probe = walk(plan, input, pos, branch + 8usize, next, 0); if probe == -100000 { err = -100000; } if probe == 0 { hits = hits + 1; } } if err != -100000 && op == 33 && (which == 1 && hits == 1 || which == 2 && hits == 0) { err = walk(plan, input, pos, branch + 8usize, next, err); } branch = next; 0 } failed = op == 30 && hits == 0 || op == 31 && hits != 1 || op == 32 && hits > 0; }
         if failed && err != -100000 { err = if err < 0 { err + 1 } else { code * 4096 + i64_from_usize(pos) }; }
         if (op == 24 || op == 27) && tag == 2 { let mut item = first_element(input, pos); let mut n = 0; while item < byte_len(input) && err <= 0 && err != -100000 && (op == 24 || n <= arg) { if n >= arg { err = walk(plan, input, item, ip + 8usize, end, err); } item = next_element(input, item, 32usize); n = n + 1; 0 } }
-        if op == 20 && tag == 1 { let mut member = first_member(input, pos); while member < byte_len(input) && err <= 0 && err != -100000 { let mut arm = ip + 8usize; let mut matched = false; while arm < end && err <= 0 && err != -100000 { let arm_op = word(plan, arm); let arm_end = usize_from_i64(word(plan, arm + 2usize)); let key = usize_from_i64(word(plan, arm + 6usize)); if arm_end > end || arm_op != 21 && arm_op != 22 && arm_op != 25 { err = -100000; } if arm_op == 25 && err != -100000 { err = walk(plan, input, member, arm + 8usize, arm_end, err); } let applies = arm_op != 25 && err != -100000 && if arm_op == 21 { text(plan, key, input, member) } else { !matched }; if applies { matched = true; err = walk(plan, input, member_value(input, member), arm + 8usize, arm_end, err); } arm = arm_end; 0 } member = next_member(input, member, 32usize); 0 } }
+        if op == 20 && tag == 1 { let mut member = first_member(input, pos); while member < byte_len(input) && err <= 0 && err != -100000 { let mut arm = ip + 8usize; let mut matched = false; while arm < end && err <= 0 && err != -100000 { let arm_op = word(plan, arm); let arm_end = usize_from_i64(word(plan, arm + 2usize)); let key = usize_from_i64(word(plan, arm + 6usize)); if arm_end > end || arm_op != 21 && arm_op != 22 && arm_op != 25 && arm_op != 40 { err = -100000; } if arm_op == 25 && err != -100000 { err = walk(plan, input, member, arm + 8usize, arm_end, err); } let applies = arm_op != 25 && err != -100000 && if arm_op == 21 { text(plan, key, input, member) } else { if arm_op == 40 { pattern_matches(plan, key, input, member) } else { !matched } }; if applies { matched = true; err = walk(plan, input, member_value(input, member), arm + 8usize, arm_end, err); } arm = arm_end; 0 } member = next_member(input, member, 32usize); 0 } }
         ip = end;
         0
     }

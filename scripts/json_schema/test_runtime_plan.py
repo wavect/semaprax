@@ -15,6 +15,7 @@ import diagnostics
 import runtime_plan
 import runtime_session
 from table import digest, encode, pack, unpack
+from test_resources_v4 import bundle
 
 HERE = Path(__file__).resolve().parent
 
@@ -24,11 +25,11 @@ class AdmissionTests(unittest.TestCase):
         for raw, code, path in [
             (b'{"unknownKeyword":true}', "keyword", "/unknownKeyword"),
             (
-                b'{"$defs":{"bad":{"pattern":"a"}}}',
-                "runtime-keyword",
+                b'{"$defs":{"bad":{"pattern":"["}}}',
+                "pattern-syntax",
                 "/$defs/bad/pattern",
             ),
-            (b'{"items":{"$ref":"#"}}', "runtime-cycle", None),
+            (b'{"items":{"$ref":"#","type":"array"}}', "cycle", None),
         ]:
             with self.subTest(raw=raw), self.assertRaises(Refusal) as error:
                 runtime_plan.lower(raw)
@@ -70,6 +71,29 @@ class AdmissionTests(unittest.TestCase):
             with self.assertRaises(Refusal):
                 diagnostics.expand(raw, report, pin, doc)
 
+    def test_bound_plan_and_resources(self):
+        # Unicode classes carry the pinned letter boundaries in the data.
+        large = {
+            "allOf": [
+                {
+                    "patternProperties": {
+                        rf"^\p{{L}}{i}": True for i in range(start, start + 12)
+                    }
+                }
+                for start in (0, 12)
+            ]
+        }
+        with self.assertRaises(Refusal) as failure:
+            runtime_plan.lower(encode(large))
+        self.assertEqual(failure.exception.code, "plan-size")
+        for reference in (
+            "https://other.example/base",
+            "./missing",
+            "file:///tmp/schema",
+        ):
+            with self.subTest(reference=reference), self.assertRaises(Refusal):
+                runtime_plan.lower(encode(dict(bundle(), **{"$ref": reference})))
+
     def test_no_overwrite(self):
         with tempfile.TemporaryDirectory(dir=HERE) as name:
             path = Path(name)
@@ -84,6 +108,48 @@ class AdmissionTests(unittest.TestCase):
     os.getenv("ENGINE") and os.getenv("ENGINE_PIN"), "pinned ENGINE required"
 )
 class LiveTests(unittest.TestCase):
+    def test_descent_and_override(self):
+        resource = bundle()
+        resource["unevaluatedProperties"] = False
+        cases = [
+            (
+                b'{"type":"array","items":{"$ref":"#"}}',
+                b"[[[]],[]]",
+                b"[[1],[2]]",
+                ["/0/0", "/1/0"],
+            ),
+            (
+                b'{"type":"object","properties":{"next":{"$ref":"#"}}}',
+                b'{"next":{"next":{}}}',
+                b'{"next":{"next":0}}',
+                ["/next/next"],
+            ),
+            (encode(resource), b'{"x":0}', b'{"other":0}', ["/other"]),
+            (
+                b'{"allOf":[{"additionalProperties":true}],"unevaluatedProperties":false,"required":["x"]}',
+                b'{"x":0,"other":1}',
+                b"{}",
+                [""],
+            ),
+        ]
+        with tempfile.TemporaryDirectory(dir=HERE) as name:
+            root = Path(name)
+            with runtime_session.engine_factory(
+                Path(os.environ["ENGINE"]), os.environ["ENGINE_PIN"], root
+            ) as prepare:
+                for schema, valid, invalid, paths in cases:
+                    with self.subTest(schema=schema):
+                        session = prepare(schema, root)
+                        ok, words = session.run([valid, invalid])
+                        self.assertEqual(ok, [0])
+                        packet = diagnostics.packet(session.report, invalid, words)
+                        errors = json.loads(
+                            diagnostics.expand(
+                                packet, session.report, session.binding, invalid
+                            )
+                        )["errors"]
+                        self.assertEqual([e["instancePath"] for e in errors], paths)
+
     def test_new_schemas_and_failed_frame(self):
         def request(schema):
             return encode(
@@ -138,7 +204,7 @@ class LiveTests(unittest.TestCase):
     def test_refuse_and_cleanup(self):
         for schema, pin, error in [
             (b"{}", digest(b"wrong"), "engine-pin"),
-            (b'{"pattern":"a"}', os.environ["ENGINE_PIN"], "runtime-keyword"),
+            (b'{"pattern":"["}', os.environ["ENGINE_PIN"], "pattern-syntax"),
         ]:
             with (
                 self.subTest(error=error),

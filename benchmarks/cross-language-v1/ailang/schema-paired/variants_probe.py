@@ -11,7 +11,7 @@ CORPUS = runpy.run_path(str(Path(__file__).resolve().parent / "variants.py"))
 CASES, EXPECTED = CORPUS["CASES"], CORPUS["EXPECTED"]
 
 
-def source(upstream, repeat):
+def source(upstream, repeat, cases=CASES):
     marker = "module std/jsonschema\n"
     if upstream.count(marker) != 1:
         raise ValueError("module declaration drift")
@@ -19,7 +19,7 @@ def source(upstream, repeat):
     # driver are inserted around it in the scratch source.
     upstream = upstream.replace(marker, "module probe\nimport std/json (decode)\n", 1)
     groups = []
-    for _, schema, document, _ in CASES:
+    for _, schema, document, _ in cases:
         if not groups or groups[-1][0] != schema:
             groups.append((schema, []))
         groups[-1][1].append(document)

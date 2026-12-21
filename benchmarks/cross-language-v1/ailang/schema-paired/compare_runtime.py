@@ -13,6 +13,7 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import probe  # noqa: E402
+import pattern_probe  # noqa: E402
 from measure_runtime import m, variants, inputs  # noqa: E402
 
 
@@ -52,7 +53,11 @@ def checked(cmd, work, payload):
 def sample(a, group, repeat, cases, expected):
     request, payload, ready, _ = inputs(cases, a.engine_pin)
     options = ["--session", "--prepared"] if repeat == 128 else []
-    driver = "variants_probe.py" if group == "variants" else "probe.py"
+    driver = {
+        "variants": "variants_probe.py",
+        "patterns": "pattern_probe.py",
+        "primary": "probe.py",
+    }[group]
     timings = {"semaprax": [], "default": [], "strict-bytecode": []}
     outputs = {}
     for _ in range(3):
@@ -147,5 +152,8 @@ if __name__ == "__main__":
         primary=sample(args, "primary", 1, m.CASES, m.EXPECTED),
         repeated=sample(args, "primary", 128, m.CASES, m.EXPECTED),
         variants=sample(args, "variants", 1, variants.CASES, variants.EXPECTED),
+        patterns=sample(
+            args, "patterns", 1, pattern_probe.CASES, pattern_probe.EXPECTED
+        ),
     )
     print(json.dumps(evidence, sort_keys=True, indent=2))

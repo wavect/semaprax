@@ -63,17 +63,41 @@ locations](DIAGNOSTICS.md#which-failures-appear).
 | Required, named and additional properties, names, dependencies, property counts | Yes | Yes |
 | Tuple prefixes, residual items, match counts, size and uniqueness | Yes | Yes |
 | All, any, exactly one, negation and conditional branches | Yes | Yes |
-| Pattern and pattern properties | Refused | [Bounded patterns](EXTENDED.md) |
-| Evaluated properties and items, bundled resources and supported recursive descent | Refused | [Annotation profile](ANNOTATIONS.md) |
+| Pattern and pattern properties | [Bounded DFA](runtime_pattern.py) | [Bounded patterns](EXTENDED.md) |
+| Evaluated properties and items, bundled resources and supported recursive descent | Yes | [Annotation profile](ANNOTATIONS.md) |
 | Arbitrary external reference fetching | Refused | Refused |
 
 Both apply [admission](admission.py) and the [numeric and equality
 limits](STRUCTURAL.md). v6 also checks unused definitions. It rejects a
-recognized but excluded keyword with `runtime-keyword`, a recursive site
-with `runtime-cycle`, excessive expansion with `plan-expansion` and an
+recognized but excluded keyword with `runtime-keyword`, unsupported cycles
+with `cycle`, excessive expansion with `plan-expansion` and an
 oversized encoding with `plan-size`. Ordinary admission errors take
-precedence. Use [the compiler route](BATCH.md) explicitly for broader
-coverage.
+precedence. [Specialization](BATCH.md) has its own generated-source limits
+and can be useful when the data plan is too large. A pattern with a Unicode
+letter class carries pinned classification data in the plan.
+
+## Replay a packet without the engine
+
+Save the exact batch request locally. For a single request, use the same
+source revision and trusted engine digest at both ends.
+
+```sh
+python3 -I -B scripts/json_schema/validate_batch.py --packet \
+  --engine "$ENGINE" --engine-pin "$ENGINE_PIN" --scratch "$TMPDIR" \
+  < "$REQUEST" > "$PACKET"
+python3 -I -B scripts/json_schema/replay_packet.py --engine-pin "$ENGINE_PIN" \
+  --request "$REQUEST" < "$PACKET"
+```
+
+`REQUEST` names an absolute regular file. The second command needs neither
+an installed engine nor a scratch directory. It rebuilds the tables from the
+decoded schema bytes and local helpers and checks the ordered schema and
+document bindings before expanding the packet to NDJSON. The outer JSON
+envelope can be reformatted. Any change to the decoded inputs, order of
+distinct input pairs, engine pin or bound sources invalidates the binding.
+This verifies correspondence and framing. It cannot authenticate the sender
+or establish that the diagnostics are true. Use a trusted channel or run
+validation again when the producer is untrusted.
 
 ## Representation and trust
 
@@ -82,13 +106,25 @@ to data with at most 1,024 visits and depth 32, subject to tighter admission
 bounds. A two-byte big-endian offset locates the literal pool. Each preceding
 instruction holds four big-endian unsigned 16-bit fields giving the operation,
 absolute next sibling offset, diagnostic code and argument. Arguments can
-point into a deduplicated pool of space-terminated JSON values. The entire
+point into a deduplicated pool of space-terminated JSON values and
+length-prefixed pattern tables. The entire
 plan fits in 65,535 bytes. Only the host constructs plans. Never accept a raw
 plan from a client or expose the private native protocol as a service.
 
 [The pure SEMAPRAX function](runtime.spx) traverses the plan and borrowed
 document. Predicates have independent failure ordinals. Only selected branches
-emit diagnostics. The driver receives a two-byte plan length, plan and
+emit diagnostics. Instructions 36 and 37 replay successful annotations for
+uncovered members and elements. Instruction 38 isolates reference and
+`allOf` scopes. Instructions 39 and 40 consume a checked DFA for a string
+or a member name. Each row partitions the alphabet by ascending inclusive
+upper bounds. The table stores the destination and an acceptance flag per
+state. The optional Unicode Letter boundaries select the second alphabet.
+Instruction 41 can return to the root rule only through a direct property
+or item that consumes a child value. The scanner bounds descent to 32 levels.
+The [resource resolver](resources_v4.py) works entirely within the supplied
+schema and refuses unsupported dynamic scope changes.
+
+The driver receives a two-byte plan length, plan and
 [document batch](native_wire.py) inside a four-byte length frame. Replies
 also have a four-byte length. These are private implementation details.
 
@@ -105,5 +141,9 @@ can regenerate it with `runtime_plan.lower`, `runtime_plan.bind` and
 Replay also requires the exact documents in order. A table or packet confers
 no execution authority.
 
-See the [paired study](../../docs/AILANG-TWENTY-NINTH-REVIEW.md) for costs,
+Rebuild after a runtime source change. An older executable with its correct
+old pin still fails the embedded identity check. The expanded vocabulary
+preserves the v6 table shape. Bindings and plans are specific to their build.
+
+See the [paired study](../../docs/AILANG-THIRTIETH-REVIEW.md) for costs,
 coverage and the scope of the interpreter and Wasm checks.

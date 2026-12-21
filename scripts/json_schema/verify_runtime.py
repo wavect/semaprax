@@ -32,6 +32,21 @@ CASES = [
 ]
 
 
+COVERAGE = b'{"patternProperties":{"^x":{"pattern":"^a"}},"properties":{"a":{"contains":{"type":"integer"},"unevaluatedItems":false}},"unevaluatedProperties":false}'
+COVERAGE_CASES = [
+    (b'{"x":"apple","a":[1,2]}', []),
+    (
+        b'{"x":"bad","xx":"bad"}',
+        [
+            ("pattern", "/patternProperties/^x/pattern", 5),
+            ("pattern", "/patternProperties/^x/pattern", 16),
+        ],
+    ),
+    (b'{"a":[1,true]}', [("false", "/properties/a/unevaluatedItems", 8)]),
+    (b'{"z":0}', [("false", "/unevaluatedProperties", 5)]),
+]
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -51,10 +66,10 @@ def array(data):
     return ", ".join(f"{value}u8" for value in data)
 
 
-def entry(plan, rows):
+def entry(plan, rows, documents=CASES):
     source = 'module schema.app;\nuse function @id("schema.runtime.diagnose") from schema.runtime as diagnose;\n\n'
     evidence = []
-    for i, (document, expected) in enumerate(CASES):
+    for i, (document, expected) in enumerate(documents):
         words = []
         for keyword, path, position in expected:
             code = rows.index([keyword, path])
@@ -94,15 +109,18 @@ def main():
     parser = argparse.ArgumentParser(allow_abbrev=False)
     for name in ("compiler", "emitter", "cc", "node", "scratch"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--coverage", action="store_true")
     args = parser.parse_args()
+    coverage = vars(args).pop("coverage")
     if not all(p.is_absolute() for p in vars(args).values()):
         parser.error("all paths must be absolute")
     if not args.scratch.is_dir() or not all(
         p.is_file() for p in (args.compiler, args.emitter, args.cc, args.node)
     ):
         parser.error("scratch must be a directory and tools must be files")
-    plan, rows = runtime_plan.lower(SCHEMA)
-    source, cases = entry(plan, rows)
+    schema = COVERAGE if coverage else SCHEMA
+    plan, rows = runtime_plan.lower(schema)
+    source, cases = entry(plan, rows, COVERAGE_CASES if coverage else CASES)
     with tempfile.TemporaryDirectory(dir=args.scratch) as directory:
         work = Path(directory)
         original = build_runtime.RUNTIME.read_bytes()
@@ -136,7 +154,7 @@ def main():
     print(
         json.dumps(
             dict(
-                schema_sha256=digest(SCHEMA),
+                schema_sha256=digest(schema),
                 plan_sha256=digest(plan),
                 runtime_sha256=digest(original),
                 rows=rows,

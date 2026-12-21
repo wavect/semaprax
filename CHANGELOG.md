@@ -1,3 +1,10 @@
+## Batch triage and local toolchain review (2026-12-21)
+
+- [Find every failing source](docs/DIAGNOSTIC-WRITER-V1.md#batch-triage) with `check --triage-json` and retrieve details by input index.
+- [Verify a CLI](scripts/surface_audit/CLI_COMPAT.md) and [compare target checks](scripts/target_review/README.md).
+- Review [import contracts](scripts/capability_inventory/ADAPTERS.md) and [replay local dependencies](scripts/project_dependency_review/HANDOFF.md) after relocation.
+- [Compare the published AiLangCore SDK](docs/AILANGCORE-REVIEW.md) with its command manifest and measure diagnostic traffic.
+
 ## Resident lint and incremental editor feedback (2026-12-21)
 
 - [Check unsaved edits](scripts/editor_lsp/INTERACTIVE.md) in one compiler session with an optional delay for rapid changes.

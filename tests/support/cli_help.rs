@@ -31,10 +31,11 @@ const CHECK_LINES: &[&str] = &[
     "semaprax check <file> --lint --rename-preview <source-sha256>\n",
     "semaprax check <file.md> --examples [--run] [--json]\n",
     "semaprax check --verdict-json\n",
+    "semaprax check --triage-json\n",
     "semaprax check --brief-json\n",
     "semaprax check --fs-readonly-json\n",
     "semaprax check --edits-json [--multi] [--full]\n",
-    "semaprax check --session-json [--verdict-json|--editor-json]\n",
+    "semaprax check --session-json [--verdict-json|--triage-json|--editor-json]\n",
 ];
 
 pub(super) fn assert_catalog_prefix(help: &str) {

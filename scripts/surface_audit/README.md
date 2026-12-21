@@ -1,5 +1,7 @@
 # Live discovery and capability surface audit
 
+[Check an installed CLI](CLI_COMPAT.md) for version, help and diagnostic response drift before using batch or session modes.
+
 This standalone, read-only audit compares five explicitly selected
 `std.int.decimal` stable IDs across the checked-in catalog, live exact `help
 library <id>` responses, and a fresh `doc --json` of the source. The private

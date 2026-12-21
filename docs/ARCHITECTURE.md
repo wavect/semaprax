@@ -259,6 +259,15 @@ frame. The full route emits a canonical revision. The editor's
 [`lintReview` request](DIAGNOSTIC-WRITER-V1.md#standalone-editor-requests)
 shares the analysis with `src/cli_driver/lint/review.rs` to render the
 checked report alongside the verdict.
+[Batch triage](DIAGNOSTIC-WRITER-V1.md#batch-triage) summarizes independent
+checks by adjacent outcomes. The [file reader](../scripts/target_review/TRIAGE.md)
+binds the ordered request to explicit snapshots and verifies the selected
+response before showing details. The [compatibility probe](../scripts/surface_audit/CLI_COMPAT.md)
+tests the advertised batch interfaces against fixed cases without installing
+a compiler. Three other read-only tools review [doctor observations](../scripts/target_review/README.md),
+[adapter bindings](../scripts/capability_inventory/ADAPTERS.md) and
+[local package handoffs](../scripts/project_dependency_review/HANDOFF.md).
+These observations grant no tool, import or package authority.
 [Interactive byte edits](DIAGNOSTIC-WRITER-V1.md#interactive-byte-edits)
 retain one private source. Each replacement checks the prior raw source digest
 and UTF-8 boundaries, then parses and analyzes the reconstructed buffer.

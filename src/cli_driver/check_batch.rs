@@ -180,6 +180,53 @@ fn render_brief(source: &str) -> Result<(Response, bool), fmt::Error> {
     Ok((out, failed))
 }
 
+// Group only the projection. Every input still gets an independent analysis,
+// including distinct programs with identical first diagnostics.
+fn render_triage(sources: &[String], request: &[u8]) -> Result<(Response, bool), fmt::Error> {
+    let mut runs: Vec<(usize, serde_json::Value)> = Vec::new();
+    let mut failed = false;
+    for source in sources {
+        let (_, diagnostics) = analyze(source);
+        let errors = diagnostics.iter().filter(|d| d.severity.is_error()).count();
+        failed |= errors != 0;
+        let first = diagnostics
+            .iter()
+            .find(|d| d.severity.is_error())
+            .or_else(|| diagnostics.first());
+        let summary = if let Some(first) = first {
+            let span = first.span.map(|s| [s.start, s.end]);
+            serde_json::json!([errors, diagnostics.len() - errors, first.code, span])
+        } else {
+            serde_json::json!([])
+        };
+        if let Some((count, prior)) = runs.last_mut() {
+            if *prior == summary {
+                *count += 1;
+                continue;
+            }
+        }
+        runs.push((1, summary));
+    }
+    let mut out = Response::default();
+    let hash = semaprax::digest_hex::LowerHex(Sha256::digest(request));
+    write!(
+        out,
+        r#"{{"schema":"semaprax.check-triage.v1","request":"sha256:{hash:x}","runs":["#
+    )?;
+    for (i, (count, summary)) in runs.into_iter().enumerate() {
+        if i != 0 {
+            out.write_char(',')?;
+        }
+        write!(out, "[{count}")?;
+        for field in summary.as_array().ok_or(fmt::Error)? {
+            write!(out, ",{field}")?;
+        }
+        out.write_char(']')?;
+    }
+    out.write_str("]}\n")?;
+    Ok((out, failed))
+}
+
 // Ordinary diagnostics and the lint projection must describe one analysis.
 // A rejected source or an unavailable advisory report still has a verdict.
 fn render_lint(source: &str, request: &[u8]) -> Result<(Response, bool), fmt::Error> {
@@ -394,6 +441,7 @@ pub(super) fn selected(args: &[String]) -> bool {
             "--batch-json"
                 | "--session-json"
                 | "--verdict-json"
+                | "--triage-json"
                 | "--brief-json"
                 | "--edits-json"
                 | "--fs-readonly-json"
@@ -420,7 +468,10 @@ enum EditorRequest {
 pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let editor =
         matches!(args, [flag, mode] if flag == "--session-json" && mode == "--editor-json");
+    let triage = args.last().is_some_and(|s| s == "--triage-json");
     let (session, verdict) = match args {
+        [_] if triage => (false, false),
+        [flag, _] if flag == "--session-json" && triage => (true, false),
         _ if editor => (true, true),
         [flag] if flag == "--brief-json" => return brief(),
         [flag] if flag == "--fs-readonly-json" => return fs_readonly(),
@@ -528,7 +579,10 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
             return Err(reject("session source count exceeded"));
         }
         items_left -= sources.len();
-        let (response, rejected) = if lint {
+        let (response, rejected) = if triage {
+            render_triage(&sources, &request)
+                .map_err(|_| reject("triage response exceeds limit"))?
+        } else if lint {
             render_lint(&sources[0], &request)
                 .map_err(|_| reject("editor lint response exceeds limit"))?
         } else if modules {

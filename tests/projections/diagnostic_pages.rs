@@ -1463,3 +1463,6 @@ use function @id("lib.score") from helper as compute;
 
 #[path = "diagnostic_pages/lint_review.rs"]
 mod lint_review;
+
+#[path = "diagnostic_pages/triage.rs"]
+mod triage;

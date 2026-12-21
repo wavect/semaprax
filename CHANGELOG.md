@@ -1,3 +1,9 @@
+## Direct record results and checked graph proofs (2026-12-21)
+
+- Added direct flat Copy record results for by-value Copy variant matches, with standalone interpreter, native and Wasm checks.
+- Added a Lean evaluator for checked comparison graphs and replayed the return proofs on five linked Darwin arm64 wrappers.
+- Added signed integer parsing in bases 2 through 36 to the decimal example and opt-in diagnostic help on editor hover. The [sixth comparison follow-up](docs/COMPARISON-SIXTH-FOLLOW-UP.md) records the focused results and limits.
+
 ## Selection proofs, match results and local tools (2026-12-21)
 
 - Added scalar-indexed UTF-8 substring search to the [cursor Project](examples/unicode-cursor-project/README.md), with strict validation and an explicit needle budget.

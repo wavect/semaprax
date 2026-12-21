@@ -354,9 +354,16 @@ fn example(point: Point, value: Option<i64>) -> i64 {
   to the authenticated flat generic-owned relay above, where one `match own`
   arm reconstructs the identical owner, the [Copy variant profile](GENERAL-LOOP-MATCH-V1.md)
   admits by-value variant results, including eligible prelude instances.
-  Other aggregate results, including ordinary record constructors, still
-  receive `SPX-T258`. Construct the record with `if` or extract scalar fields
-  in the arms. Project boundary and export restrictions apply independently.
+  An ordinary by-value match over an admitted Copy variant may also
+  return a [flat Copy record](COPY-RECORD-COLLECTIONS-V1.md#element-and-operation-contract).
+  Its explicitly identified, monomorphic record declaration has one to
+  eight direct scalar fields. Every completing arm must return the same
+  type and ownership mode. The scrutinee is evaluated once. An unsuccessful
+  guard falls through in source order. Only the chosen result is evaluated.
+  A scalar scrutinee does not enable this record rule. Nested, owning or
+  generic records do not qualify. Other unsupported aggregate arm results
+  still receive `SPX-T258`. Project boundary and export restrictions apply
+  independently. See the [standalone checks](COMPARISON-SIXTH-FOLLOW-UP.md).
 
 `Option<T>` and `Result<T, E>` are ordinary compiler-owned variants from the
 authenticated versioned prelude, not hidden backend primitives. Their reserved

@@ -480,6 +480,21 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 )
             })
         };
+        let flat_record_result = |ty: &Type, mode: ParamMode| {
+            state.mode == MatchMode::Value
+                && mode == ParamMode::Value
+                && !state.needs_drop
+                && crate::source_verify::copy_record_source_admitted(self.program, ty)
+                && state.variant_name.as_ref().is_some_and(|name| {
+                    crate::loop_calls::ast_copy_variant(
+                        self.program,
+                        &Type::Named {
+                            name: name.clone(),
+                            arguments: state.variant_arguments.clone(),
+                        },
+                    )
+                })
+        };
         if let Some(value) = &arm_value {
             reject_native_unit_value(self.program, &arm.value, value, self.diagnostics);
         }
@@ -490,6 +505,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
         {
             if let Some(value) = &arm_value {
                 if value.ty != Type::Never
+                    && !flat_record_result(&value.ty, value.mode)
                     && !collection_result(&value.ty, value.mode)
                     && !crate::source_verify::declared_type::generic_variant::match_result(
                         self.functions

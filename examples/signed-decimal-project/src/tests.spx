@@ -1,4 +1,6 @@
 module decimal.tests;
+use function @id("decimal.radix_status") from decimal.parse as radix_status;
+use function @id("decimal.radix_value_or") from decimal.parse as radix_value_or;
 use function @id("decimal.status") from decimal.parse as status;
 use function @id("decimal.value_or") from decimal.parse as value_or;
 
@@ -33,5 +35,8 @@ fn main() -> i64
     let padded = value_or(array_as_slice(zeros), -1) == 7;
     let huge = [57u8; 100];
     let overflow = status(array_as_slice(huge)) == 4 && value_or(array_as_slice(huge), 42) == 42;
-    if same_value && status(a) == 0 && status(b) == 3 && missing && padded && overflow { 0 } else { 1 }
+    let hex = [45u8, 55u8, 102u8];
+    let invalid_hex = [49u8, 103u8];
+    let radix_ok = radix_status(array_as_slice(hex), 16) == 0 && radix_value_or(array_as_slice(hex), 16, 0) == -127 && radix_status(array_as_slice(invalid_hex), 16) == 3 && radix_status(a, 1) == 6;
+    if radix_ok && same_value && status(a) == 0 && status(b) == 3 && missing && padded && overflow { 0 } else { 1 }
 }

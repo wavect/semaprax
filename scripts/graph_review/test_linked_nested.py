@@ -52,8 +52,8 @@ def policy(root, **extra):
 
 class Limits(unittest.TestCase):
     def test_match_join_model(self):
-        # Unit model for joins of aggregate alternatives. The source verifier
-        # reserves direct aggregate-valued match arms (SPX-T258).
+        # Unit model for joins of aggregate alternatives. Direct flat
+        # record and variant results also run in test_direct_match.
         structures = cli.structures
         analysis = structures.Analysis(
             dict(

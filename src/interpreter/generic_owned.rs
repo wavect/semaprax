@@ -16,7 +16,12 @@ pub(super) fn match_result_is_admitted(
         if *mode == hir::ResolvedMatchMode::Value
             && expression.ownership == OwnershipMode::Value
             && scrutinee.ownership == OwnershipMode::Value
-            && crate::variant_guards::copy_variant(&program.declarations, &expression.ty)
+            && (crate::variant_guards::copy_variant(&program.declarations, &expression.ty)
+                || crate::variant_guards::flat_record_result(
+                    &program.declarations,
+                    &scrutinee.ty,
+                    &expression.ty,
+                ))
             && super::variant_admission::is_admitted_copy_scalar_variant(
                 &program.declarations,
                 &scrutinee.ty,

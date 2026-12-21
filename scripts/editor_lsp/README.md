@@ -222,6 +222,18 @@ all edits together against that version or discard the response. The
 adapter never opens the URI or writes the document. See the [negotiation,
 refusal and live protocol tests](test_fix_all.py).
 
+## Diagnostic help on hover
+
+Set `initializationOptions.semapraxDiagnosticHelpHover` to `true` to show
+compiler diagnostic help through `textDocument/hover` for standalone buffers.
+The fallback applies only when semantic hover has no answer. It uses the
+current unblocked document's exact source-bound publication, chooses the
+smallest containing diagnostic span with help, and uses the client's negotiated
+hover format. A stale version, missing help, changed publication or invalid
+position returns no fallback. Project and module-group members retain their
+existing hover behavior. The fallback provides information only and offers no repair.
+The option defaults to `false`.
+
 ## Searching and following calls
 
 Outside project mode, `workspace/symbol` searches only currently open, unblocked standalone

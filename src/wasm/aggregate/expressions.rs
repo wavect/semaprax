@@ -27,6 +27,11 @@ impl Emitter<'_> {
                 )
                 && ((expression.ownership == hir::OwnershipMode::Value
                     && (hir::is_scalar_resolved_type(&expression.ty)
+                        || crate::variant_guards::flat_record_result(
+                            &self.program.declarations,
+                            scrutinee,
+                            &expression.ty,
+                        )
                         || crate::variant_guards::copy_variant(
                             &self.program.declarations,
                             &expression.ty,

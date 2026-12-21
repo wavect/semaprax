@@ -1,4 +1,4 @@
-# Parse a signed decimal byte slice
+# Parse signed integer byte slices
 
 The [entry](src/app.spx) reads the field between the commas in `,-1,`.
 It returns `0` if parsing succeeds and the result equals `-1`.
@@ -50,6 +50,30 @@ negation, so the minimum integer never needs a positive counterpart.
 The usual [byte](../../docs/PORTABLE-INDEXED-BYTE-DATA-V1.md) and
 execution limits still apply.
 
+## Parse another radix
+
+Use `decimal.radix_status(input, radix)` and
+`decimal.radix_value_or(input, radix, fallback)` with bases 2 through 36.
+After an optional sign, the input must have at least one ASCII digit
+from `0`–`9`, `A`–`Z` or `a`–`z`. Each digit must be less than the radix.
+Letters are case-insensitive. Leading zeros are accepted. There is no
+prefix syntax, whitespace or separator handling. For example, `fF` in
+base 16 is 255 and `0xff` in base 16 has status 3.
+
+Statuses 0–5 keep their decimal meanings. Code **6** means the radix
+is outside 2–36 and takes precedence over input errors. For valid radices,
+an invalid byte takes precedence over a prior range failure. Any error
+selects the supplied fallback. The parser derives its safe negative
+accumulator threshold from the radix and signed bound. It never negates
+the minimum `i64`. Each call scans in linear time and constant space.
+
+The web exports `decimal.web.radix_status` and
+`decimal.web.radix_value_or_minus_one` accept the byte slice and a
+four-byte unsigned little-endian radix. Any other radix width selects
+invalid radix status or the fallback −1. Both slices share the 65,536-byte
+binding limit, leaving 65,532 bytes for the text. An oversized call
+fails at the adapter with code 11 before parsing.
+
 ## Reproduce the checks
 
 From the repository root, set `SPX` to an absolute path to the trusted
@@ -71,10 +95,16 @@ runs the original entry and generates additional callers in a temporary
 Project copy with the same parser. Expected results come from independent
 integer values and explicitly classified byte sequences.
 
-The interpreter, native executable and Core Wasm share 48 cases covering
+The interpreter, native executable and Core Wasm share decimal cases covering
 both endpoints and their neighbours, long digit runs, malformed inputs,
 mixed errors and fallback collisions. Interpreter and native callers try
 both `-1` and `42` as fallbacks. The web exports `decimal.status` and
 `decimal.web.value_or_minus_one` accept a `Uint8Array` and return a
 JavaScript `bigint`. Wasm also checks all 256 possible second bytes after
 `1` and three 65,536-byte inputs, for 307 cases in total.
+
+The verifier generates radix spellings with JavaScript `BigInt`. All three
+backends share 164 cases covering bases 2, 3, 10, 16, 35 and 36, invalid
+bases, signs, mixed case, fallback collisions and malformed digits after
+overflow. Wasm also checks signed boundaries and every possible second
+byte in all 35 bases, malformed radix widths and the shared input limit.

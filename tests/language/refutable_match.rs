@@ -67,6 +67,46 @@ fn nominal_aggregate_valued_match_is_rejected_before_backend_lowering() {
     assert!(hir::resolve(&program).is_err());
 }
 
+#[test]
+fn copy_variant_match_joins_flat_record_results() {
+    let source = include_str!("../../benchmarks/cross-language-v1/ailang/ifc/direct.spx.in");
+    let program = semaprax::check(source, "direct.spx").unwrap();
+    assert_eq!(format::canonical(&program), source);
+    let resolved = hir::resolve(&program).unwrap();
+    hir::validate(&resolved).unwrap();
+    let graph: serde_json::Value =
+        serde_json::from_str(&graph::to_json(&program).unwrap()).unwrap();
+    let select = graph["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["id"] == "direct.record")
+        .unwrap();
+    let tail = &select["body"]["tail"];
+    assert_eq!(tail["kind"], "match");
+    assert_eq!(tail["arms"].as_array().unwrap().len(), 2);
+    for arm in tail["arms"].as_array().unwrap() {
+        assert_eq!(arm["value"]["kind"], "construct_record");
+        assert_eq!(arm["value"]["record"], "direct.pair");
+    }
+    // The new result profile cannot admit nested record fields.
+    let nested = source
+        .replace("ok: bool,", "ok: Input,")
+        .replace("ok: true", "ok: input")
+        .replace("ok: false", "ok: input")
+        .replace(" && pair.ok == active", "");
+    let rejected = verify_diagnostics(&nested);
+    assert_eq!(
+        rejected.iter().filter(|d| d.code == "SPX-T258").count(),
+        2,
+        "{rejected:?}"
+    );
+    let mixed = source.replace("_ => Pair { value: 7, ok: false }", "_ => 0");
+    assert!(verify_diagnostics(&mixed)
+        .iter()
+        .any(|d| d.code == "SPX-T216"));
+}
+
 const CORPUS: &str = r#"
 module test.refutable_match_v1;
 

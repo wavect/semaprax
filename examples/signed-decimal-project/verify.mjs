@@ -34,12 +34,15 @@ function checkGraph() {
     assert.equal(row.persistent, true);
     assert.deepEqual(row.effects, []);
   }
-  for (const id of ["decimal.scan", "decimal.status", "decimal.value_or"]) {
+  for (const id of ["decimal.scan", "decimal.status", "decimal.value_or", "decimal.radix_digit", "decimal.radix_scan_valid", "decimal.radix_status", "decimal.radix_value_or"]) {
     assert.equal(rows.get(id).module, "decimal.parse");
   }
-  for (const id of ["decimal.app.main", "decimal.tests.main", "decimal.tests.endpoints"]) {
-    assert.deepEqual(rows.get(id).calls, ["decimal.status", "decimal.value_or"]);
+  for (const id of ["decimal.app.main", "decimal.tests.main"]) {
+    assert.deepEqual(rows.get(id).calls, ["decimal.radix_status", "decimal.radix_value_or", "decimal.status", "decimal.value_or"]);
   }
+  assert.deepEqual(rows.get("decimal.tests.endpoints").calls, ["decimal.status", "decimal.value_or"]);
+  assert.deepEqual(rows.get("decimal.web.radix_status").calls, ["decimal.radix_status"]);
+  assert.deepEqual(rows.get("decimal.web.radix_value_or_minus_one").calls, ["decimal.radix_value_or"]);
   assert.deepEqual(rows.get("decimal.web.value_or_minus_one").calls, ["decimal.value_or"]);
 
   cpSync(join(project, "src"), join(copy, "src"), { recursive: true });
@@ -90,6 +93,34 @@ add("9".repeat(256), 4);
 add("-" + "9".repeat(256), 5);
 add("9".repeat(256) + "!", 3);
 
+// Build radix spellings from independent BigInt values. Upper/lower forms and
+// invalid byte cases are explicit, not computed by the SEMAPRAX parser.
+const radixCases = [];
+function addRadix(input, radix, code, value = null) {
+  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : Uint8Array.from(input);
+  radixCases.push({ bytes, radix, code, value });
+}
+for (const radix of [2, 3, 10, 16, 35, 36]) {
+  for (const n of [min - 1n, min, min + 1n, -1n, 0n, 1n, max - 1n, max, max + 1n]) {
+    const code = n < min ? 5 : n > max ? 4 : 0;
+    const text = n.toString(radix);
+    addRadix(text, radix, code, code ? null : n);
+    addRadix(text.toUpperCase(), radix, code, code ? null : n);
+  }
+  addRadix("", radix, 1);
+  addRadix("+", radix, 2);
+  addRadix("-", radix, 2);
+  addRadix("+0001", radix, 0, 1n);
+  addRadix("-0000", radix, 0, 0n);
+  addRadix((max + 1n).toString(radix) + "!", radix, 3);
+  addRadix((min - 1n).toString(radix) + "!", radix, 3);
+}
+for (const [text, radix] of [["2", 2], ["g", 16], ["z", 35], ["0x1", 16], ["+ 1", 10], [[49, 255], 36]]) addRadix(text, radix, 3);
+for (const radix of [-1, 0, 1, 37, 4294967295]) addRadix("!", radix, 6);
+addRadix("z", 36, 0, 35n);
+addRadix("Z", 36, 0, 35n);
+addRadix("fF", 16, 0, 255n);
+
 function checkEntry(path, name) {
   assert.equal(cli("run", path), "0", name + " interpreter");
   const binary = join(temp, name);
@@ -119,6 +150,26 @@ function checkCallers() {
   }
 }
 
+function checkRadixCallers() {
+  const app = readFileSync(join(project, "src/app.spx"), "utf8");
+  const header = app.slice(0, app.indexOf("fn main()"));
+  const literal = n => n === min ? "(-9223372036854775807 - 1)" : String(n);
+  const batch = 12;
+  for (let start = 0; start < radixCases.length; start += batch) {
+    let source = header + "fn main() -> i64\n{\n";
+    for (const [i, { bytes, radix, code, value }] of radixCases.slice(start, start + batch).entries()) {
+      const data = Array.from(bytes, b => b + "u8").join(", ");
+      source += `    let data${i} = [${data}];
+    let input${i} = array_as_slice(data${i});
+    if radix_status(input${i}, ${radix}) != ${code} || radix_value_or(input${i}, ${radix}, -1) != ${literal(value ?? -1n)} || radix_value_or(input${i}, ${radix}, 42) != ${literal(value ?? 42n)} { return ${start + i + 1}; }
+`;
+    }
+    writeFileSync(entry, source + "    0\n}\n");
+    cli("fmt", copy);
+    checkEntry(copy, "radix-vectors-" + start);
+  }
+}
+
 async function checkWasm() {
   const web = join(temp, "web");
   cli("build", project, "--target", "web", "-o", web);
@@ -132,10 +183,50 @@ async function checkWasm() {
     assert.equal(runtime.call("decimal.web.value_or_minus_one", bytes), value ?? -1n, "value " + count);
   }
   for (const { bytes, code, value } of cases) expect(bytes, code, value);
+  const word = value => {
+    const raw = new Uint8Array(4);
+    new DataView(raw.buffer).setUint32(0, value, true);
+    return raw;
+  };
+  for (const { bytes, radix, code, value } of radixCases) {
+    assert.equal(runtime.call("decimal.web.radix_status", bytes, word(radix)), BigInt(code));
+    assert.equal(runtime.call("decimal.web.radix_value_or_minus_one", bytes, word(radix)), value ?? -1n);
+  }
+  for (let radix = 2; radix <= 36; radix++) {
+    for (const n of [min - 1n, min, min + 1n, max - 1n, max, max + 1n]) {
+      const bytes = new TextEncoder().encode(n.toString(radix));
+      const code = n < min ? 5n : n > max ? 4n : 0n;
+      assert.equal(runtime.call("decimal.web.radix_status", bytes, word(radix)), code);
+      assert.equal(runtime.call("decimal.web.radix_value_or_minus_one", bytes, word(radix)), code ? -1n : n);
+    }
+    for (let b = 0; b < 256; b++) {
+      const digit = b >= 48 && b <= 57 ? b - 48 : b >= 65 && b <= 90 ? b - 55 : b >= 97 && b <= 122 ? b - 87 : -1;
+      const valid = digit >= 0 && digit < radix;
+      const bytes = Uint8Array.of(49, b);
+      assert.equal(runtime.call("decimal.web.radix_status", bytes, word(radix)), valid ? 0n : 3n);
+      assert.equal(runtime.call("decimal.web.radix_value_or_minus_one", bytes, word(radix)), valid ? BigInt(radix + digit) : -1n);
+    }
+  }
+  for (const size of [0, 1, 3, 5]) {
+    assert.equal(runtime.call("decimal.web.radix_status", Uint8Array.of(49), new Uint8Array(size)), 6n);
+    assert.equal(runtime.call("decimal.web.radix_value_or_minus_one", Uint8Array.of(49), new Uint8Array(size)), -1n);
+  }
   for (let b = 0; b < 256; b++) {
     const digit = b >= 48 && b <= 57;
     expect(Uint8Array.of(49, b), digit ? 0 : 3, digit ? 10n + BigInt(b - 48) : null);
   }
+  // Both slices share the binding's 64 KiB input budget.
+  const longRadix = new Uint8Array(65536 - 4).fill(48);
+  assert.throws(() => runtime.call("decimal.web.radix_status", new Uint8Array(longRadix.length + 1), word(2)),
+    { domain: "semaprax.data-adapter.v1", code: 11 });
+  longRadix[longRadix.length - 1] = 49;
+  assert.equal(runtime.call("decimal.web.radix_status", longRadix, word(2)), 0n);
+  assert.equal(runtime.call("decimal.web.radix_value_or_minus_one", longRadix, word(2)), 1n);
+  longRadix.fill(90);
+  assert.equal(runtime.call("decimal.web.radix_status", longRadix, word(36)), 4n);
+  longRadix[longRadix.length - 1] = 255;
+  assert.equal(runtime.call("decimal.web.radix_status", longRadix, word(36)), 3n);
+  assert.equal(runtime.call("decimal.web.radix_status", longRadix, word(1)), 6n);
   const long = new Uint8Array(65536).fill(48);
   long[long.length - 1] = 49;
   expect(long, 0, 1n);
@@ -149,7 +240,8 @@ try {
   const graph = checkGraph();
   checkEntry(project, "example");
   checkCallers();
-  console.log(JSON.stringify({ graph, shared: cases.length, wasm: await checkWasm() }));
+  checkRadixCallers();
+  console.log(JSON.stringify({ graph, shared: cases.length, radix: radixCases.length, wasm: await checkWasm() }));
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

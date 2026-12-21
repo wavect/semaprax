@@ -36,7 +36,12 @@ fn convert(source: &str, id: &str) -> Option<String> {
     if format::canonical(&program) != source {
         return None;
     }
-    let errors = verify::verify(&program);
+    // The compiler now admits this profile directly. Only project a
+    // verified input and continue to validate the candidate independently.
+    if !verify::verify(&program).is_empty() {
+        return None;
+    }
+    hir::validate(&hir::resolve(&program).ok()?).ok()?;
     let function = program
         .functions
         .iter_mut()
@@ -94,15 +99,11 @@ fn convert(source: &str, id: &str) -> Option<String> {
             .iter()
             .any(|c| !c.explicit_id || c.fields.iter().any(|f| !f.explicit_id || !scalar(&f.ty)))
         || !(2..=8).contains(&arms.len())
-        || errors.len() != arms.len()
     {
         return None;
     }
-    for (arm, error) in arms.iter().zip(errors) {
-        if error.code != "SPX-T258"
-            || error.span != Some(arm.value.span)
-            || arm.guard.as_deref().is_some_and(|g| !total(g))
-        {
+    for arm in arms {
+        if arm.guard.as_deref().is_some_and(|g| !total(g)) {
             return None;
         }
         let E::ConstructRecord {

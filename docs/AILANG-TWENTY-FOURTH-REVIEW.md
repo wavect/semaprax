@@ -123,10 +123,12 @@ include the sandboxed AILANG run and local interpreter experiment.
   reached static review here. The interpreter refused the enclosing
   helper and native layout refused the field with `SPX-H007`. The
   execution probes use nested records and a scalar-payload variant.
-- [#2541](https://github.com/wavect/semaprax/issues/2541) remains open
-  for direct record-valued match arms. The [follow-up](COMPARISON-FIFTH-FOLLOW-UP.md)
-  corrects the earlier claim about all aggregates and exercises direct
-  Copy variant results. Ordinary record arms still receive `SPX-T258`.
+- [#2541](https://github.com/wavect/semaprax/issues/2541) originally tracked
+  direct record-valued match arms. The [fifth follow-up](COMPARISON-FIFTH-FOLLOW-UP.md)
+  corrected the earlier claim about all aggregates and exercised Copy
+  variant results. The [sixth](COMPARISON-SIXTH-FOLLOW-UP.md) added direct
+  flat Copy record results for ordinary by-value Copy variant matches.
+  The nested `Outer` case continues to receive `SPX-T258`.
   This review tracks the supported form
   where a scalar match controls an aggregate-valued conditional.
   [#2542](https://github.com/wavect/semaprax/issues/2542) adds scalar

@@ -1,5 +1,10 @@
 # Cross-project follow-up V
 
+This report describes [the original run](https://github.com/wavect/semaprax/tree/c055c5391fbaf8c514b916333566dcb288888734).
+The [next follow-up](COMPARISON-SIXTH-FOLLOW-UP.md) adds compiler support
+for direct flat Copy record results. The current projection helper checks
+both its input and output and no longer expects a rejected input.
+
 This follow-up checks four gaps from earlier comparisons using the local
 SEMAPRAX toolchain. The measurements below are correctness checks. They
 do not establish a speed or token advantage over another language.

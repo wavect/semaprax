@@ -184,6 +184,7 @@ class Server:
         self.phase = "start"
         self.encoding = "utf-16"
         self.hover_format = "plaintext"
+        self.diagnostic_help_hover = False
         self.sparse_tokens = False
         self.fixes = False
         self.closed_file_rename = False
@@ -211,10 +212,13 @@ class Server:
         encoding = next((e for e in encodings if e in ("utf-16", "utf-8")), "utf-16")
         options = params.get("initializationOptions")
         sparse = fix_all = direct_only = False
+        diagnostic_help_hover = False
         group = diagnostics = None
         if type(options) is dict:
             sparse = options.get("semapraxSparseTokenEdits", False)
             require(type(sparse) is bool)
+            diagnostic_help_hover = options.get("semapraxDiagnosticHelpHover", False)
+            require(type(diagnostic_help_hover) is bool)
         closed_file_rename = False
         if type(options) is dict and "semaprax" in options:
             semaprax = obj(options["semaprax"])
@@ -276,6 +280,7 @@ class Server:
         # Invalid initialization is retryable. Commit only after every
         # capability, module selector and diagnostic profile has validated.
         self.hover_format = hover_kind
+        self.diagnostic_help_hover = diagnostic_help_hover
         self.hierarchical = hierarchical
         self.fold_limit = fold_limit
         self.fixes = fixes
@@ -851,6 +856,17 @@ class Server:
                     if result is None and method in READ_METHODS:
                         result = self.outline_answer(doc, uri, method, params)
                 if method == "textDocument/hover":
+                    if (
+                        result is None
+                        and self.diagnostic_help_hover
+                        and self.project is None
+                        and (self.group is None or uri not in self.group.members)
+                    ):
+                        import diagnostic_hover
+
+                        result = diagnostic_hover.answer(
+                            doc, uri, self.encoding, params
+                        )
                     result = format_hover(result, self.hover_format)
                 response = reply(ident, result)
                 frame(response)

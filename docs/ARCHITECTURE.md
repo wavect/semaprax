@@ -125,9 +125,11 @@ visit agreement and restores global source indexes before reporting.
 `linked_wide_delta.py` compares two fresh wide reviews on identical
 interfaces and counts each shared sink change once.
 The [record match helper](../scripts/graph_review/transpose_record.rs)
-reads a rejected canonical module and prints a separate checked candidate
-for a bounded subset of flat constructors. It never grants the original
-module an executable profile or edits source.
+projects a checked canonical module into separate field matches for a
+bounded subset of flat constructors. It never edits source. Direct
+record results are admitted by the source verifier in variant match
+frames. Each backend uses `variant_guards::flat_record_result` on
+resolved declarations before using the existing aggregate destination.
 
 [Paired impact](../scripts/graph_review/IMPACT.md)
 compares both checked call graphs against a caller-supplied root inventory.
@@ -244,6 +246,9 @@ lowers fresh checked expression graphs and decodes whole linked leaf wrappers
 under its own restricted instruction and ABI model.
 The [Lean replay](../proofs/darwin-select/SEQUENCE.md) decodes the captured
 words again and checks the comparison model and returned X0 independently.
+The [checked graph replay](../proofs/darwin-select/GRAPH-PROOF.md) generates
+return theorems from a separate typed evaluator over a bounded expression
+tree. Both routes rely on trusted source binding and ISA models.
 The [literal comparison](../benchmarks/cross-language-v1/ailangcore/NUMBERS.md)
 emits a verified internal Project entry through a private Rust helper and
 executes Core Wasm with a static memory reader. These tools provide local
@@ -355,6 +360,9 @@ On rejected standalone buffers an explicit `--parse-advisory` helper may
 report discarded literals using the compiler parser. The host checks the
 trusted executable identity, source bytes and spans. These warnings do
 not enter the checked review or authorize edits.
+The optional [diagnostic hover](../scripts/editor_lsp/diagnostic_hover.py)
+uses the validated publication for the current standalone document only
+after ordinary hover providers return no result. It cannot issue an edit.
 In [resident mode](../scripts/editor_lsp/INTERACTIVE.md),
 `interactive/resident.py` checks the request digest and verdict before
 passing the embedded review to the same evidence validator. When a delay

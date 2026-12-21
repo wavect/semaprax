@@ -18,6 +18,40 @@ INPUT = FIXTURE.with_suffix(".spx.in")
 ENV = ("SPX", "SPX_TRANSPOSE", "SPX_LINKED_HIR", "SEMAPRAX_AUDIT_SCRATCH")
 MIN = -(1 << 63)
 
+MORE = """
+@id("direct.nested")
+fn nested(input: Input, enabled: bool, fallback: i64) -> Pair
+{
+    match input {
+        Input::Item { v } if enabled => Pair { value: v, ok: true },
+        _ => match input {
+            Input::Item { v } if v > 0 => Pair { value: fallback, ok: true },
+            _ => Pair { value: 7, ok: false },
+        },
+    }
+}
+
+@id("direct.unreachable")
+fn unreachable(secret: i64) -> Pair
+{
+    let known = Input::Empty {};
+    match known {
+        Input::Item { v } => Pair { value: secret, ok: true },
+        Input::Empty {} => Pair { value: 9, ok: false },
+    }
+}
+
+@id("direct.extra")
+fn extra(x: i64, present: bool, enabled: bool, expected: i64, active: bool) -> bool
+{
+    let input = if present { Input::Item { v: x } } else { Input::Empty {} };
+    let pair = nested(input, enabled, 42);
+    let fixed = unreachable(x);
+    pair.value == expected && pair.ok == active && fixed.value == 9 && !fixed.ok
+}
+
+"""
+
 
 def run(*cmd, data=None, code=0):
     p = subprocess.run(cmd, input=data, capture_output=True, timeout=60)
@@ -37,6 +71,20 @@ def corpus():
     ):
         active = present and enabled
         expected = x if active else 7
+        positive = present and x > 0
+        args = ", ".join(
+            map(
+                literal,
+                (
+                    x,
+                    present,
+                    enabled,
+                    x if active else 42 if positive else 7,
+                    active or positive,
+                ),
+            )
+        )
+        calls.append(f"    if !extra({args}) {{ failures = failures + 1; }}\n")
         # Both a true and two deliberately false assertions for each input.
         for value, flag, wanted in [
             (expected, active, True),
@@ -68,17 +116,34 @@ class Direct(unittest.TestCase):
         self.assertEqual(self.converted, FIXTURE.read_bytes())
         self.path = self.tmp / "direct.spx"
         self.path.write_bytes(self.converted)
+        self.original = self.tmp / "original.spx"
+        self.original.write_bytes(self.raw)
 
     def tearDown(self):
         self.assertEqual(INPUT.read_bytes(), self.raw)
         self.assertEqual(self.path.read_bytes(), self.converted)
+        self.assertEqual(self.original.read_bytes(), self.raw)
 
     def test_graph(self):
-        original = self.tmp / "original.spx"
-        original.write_bytes(self.raw)
-        errors = run(self.spx, "check", original, "--json", code=1).stdout.splitlines()
+        # A scalar scrutinee is still outside this profile.
+        bad = self.tmp / "scalar.spx"
+        bad.write_bytes(
+            self.raw.replace(
+                b"match input { Input::Item { v } if enabled => Pair { value: v",
+                b"match enabled { true => Pair { value: 1",
+            )
+        )
+        errors = run(self.spx, "check", bad, "--json", code=1).stdout.splitlines()
         self.assertEqual([json.loads(r)["code"] for r in errors], ["SPX-T258"] * 2)
-        self.assertEqual(original.read_bytes(), self.raw)
+        run(self.spx, "fmt", self.original, "--check")
+        original = json.loads(run(self.spx, "graph", self.original).stdout)
+        direct = next(n for n in original["nodes"] if n["id"] == "direct.record")[
+            "body"
+        ]["tail"]
+        self.assertEqual(direct["kind"], "match")
+        self.assertEqual(
+            [arm["value"]["record"] for arm in direct["arms"]], ["direct.pair"] * 2
+        )
         run(self.spx, "fmt", self.path, "--check")
         graph = json.loads(run(self.spx, "graph", self.path).stdout)
         nodes = {r["id"]: r for r in graph["nodes"]}
@@ -97,8 +162,13 @@ class Direct(unittest.TestCase):
         )
 
     def test_policy(self):
+        for path in (self.original, self.path):
+            with self.subTest(path=path):
+                self.check_policy(path)
+
+    def check_policy(self, path):
         checked = wide.linked.checked(
-            self.adapter, self.path, self.tmp, structured=True, interfaces=True
+            self.adapter, path, self.tmp, structured=True, interfaces=True
         )
         for name, flag, payload in (
             ("different", 0, 1),
@@ -159,6 +229,33 @@ class Direct(unittest.TestCase):
                 "no_violation",
             )
 
+    def test_guard_fallthrough_and_unreachable(self):
+        path = self.tmp / "extra.spx"
+        path.write_text(self.raw.decode() + MORE)
+        checked = wide.linked.checked(
+            self.adapter, path, self.tmp, structured=True, interfaces=True
+        )
+        for name, labels in [
+            ("unreachable", ["secret"]),
+            ("nested", ["tag", "v", "enabled", "fallback"]),
+        ]:
+            policy = wide.describe(checked[0], "direct." + name, dict(kind="return"))[
+                "template"
+            ]
+            policy["labels"] = [[s] for s in labels]
+            policy["allow"] = [dict(data=[], control=[]) for _ in range(2)]
+            result = wide.analyze(checked, wide.review.encode(policy))["evaluation"]
+            self.assertEqual(result["visits"], [1, 1])
+            expected = []
+            if name == "nested":
+                expected = [
+                    (sink, i, "control", labels[i])
+                    for sink in (0, 1)
+                    for i in (0, 1, 2)
+                ]
+                expected += [(1, 1, "data", "v"), (1, 3, "data", "fallback")]
+            self.assertCountEqual([tuple(r[:4]) for r in result["routes"]], expected)
+
     def test_refusals(self):
         before, target = self.raw.split(b'@id("direct.record")')
         for old, new in [
@@ -194,18 +291,96 @@ class Direct(unittest.TestCase):
         self.assertEqual(p.stderr, b"record-match: unsupported input\n")
 
     def test_backends(self):
-        source = self.tmp / "corpus.spx"
-        prefix = self.converted.decode().split('@id("direct.main")')[0]
+        for name, data in [("original", self.raw), ("converted", self.converted)]:
+            with self.subTest(form=name):
+                self.check_backends(name, data)
+
+    def check_backends(self, name, data):
+        source = self.tmp / (name + "-corpus.spx")
+        prefix = data.decode().split('@id("direct.main")')[0]
         source.write_text(
             prefix
+            + MORE
             + corpus()
             + '@id("direct.main")\nfn main() -> i64\n{\n    corpus()\n}\n'
         )
+        self.check_execution(source, name)
+
+    def test_ownership_boundary_and_lazy_selection(self):
+        declarations = """module selected;
+@id("sel.r") record R { @id("sel.r.value") value: i64, }
+"""
+        source = self.tmp / "selected.spx"
+        source.write_text(
+            declarations
+            + """
+@id("sel.main") fn main() -> i64 {
+    let input = Option<string>::None {};
+    let pair = match own input {
+        Option::Some { value: text } => R { value: string_len(text) },
+        Option::None {} => R { value: 0 },
+    };
+    pair.value
+}
+"""
+        )
+        bad = run(self.spx, "check", source, "--json", code=1).stdout.splitlines()
+        self.assertEqual([json.loads(r)["code"] for r in bad].count("SPX-T258"), 2, bad)
+        source.write_text(
+            declarations
+            + """
+@id("sel.pick") fn pick(input: Option<i64>, divisor: i64) -> R {
+    match input {
+        Option::Some { value } if value > 0 => R { value: value },
+        Option::Some { value } => R { value: 10 / divisor },
+        Option::None {} => R { value: 1 },
+    }
+}
+@id("sel.main") fn main() -> i64 {
+    let taken = pick(Option<i64>::Some { value: 5 }, 0);
+    let second = pick(Option<i64>::Some { value: 0 }, 2);
+    let missing = pick(Option<i64>::None {}, 0);
+    if taken.value == 5 && second.value == 5 && missing.value == 1 { 0 } else { 1 }
+}
+"""
+        )
+        self.check_execution(source, "lazy")
+
+    def test_field_limit_and_scalar_carriers(self):
+        types = ["i64", "i32", "u8", "usize", "bool", "char", "f32", "f64"]
+        literals = ["-19", "29i32", "255u8", "3usize", "true", "'z'", "1.5f32", "2.5"]
+
+        def wide_source(count):
+            fields = "\n".join(
+                f'@id("wide.r.f{i}") f{i}: {types[i % 8]},' for i in range(count)
+            )
+            values = ", ".join(f"f{i}: {literals[i % 8]}" for i in range(count))
+            compare = " && ".join(f"r.f{i} == {literals[i % 8]}" for i in range(count))
+            return f"""module wide;
+@id("wide.r") record R {{ {fields} }}
+@id("wide.s") variant S {{ @id("wide.s.on") On, @id("wide.s.off") Off, }}
+@id("wide.select") fn select(s:S) -> R {{
+    match s {{ S::On {{}} => R {{ {values} }}, S::Off {{}} => R {{ {values} }}, }}
+}}
+@id("wide.main") fn main() -> i64 {{
+    let r = select(S::Off {{}});
+    if {compare} {{ 0 }} else {{ 1 }}
+}}
+"""
+
+        source = self.tmp / "wide.spx"
+        source.write_text(wide_source(9))
+        bad = run(self.spx, "check", source, "--json", code=1).stdout.splitlines()
+        self.assertEqual([json.loads(r)["code"] for r in bad], ["SPX-T258"] * 2)
+        source.write_text(wide_source(8))
+        self.check_execution(source, "wide")
+
+    def check_execution(self, source, name):
         self.assertEqual(run(self.spx, "run", source).stdout, b"0\n")
-        binary = self.tmp / "native"
+        binary = self.tmp / (name + "-native")
         run(self.spx, "build", source, "--target", "native", "-o", binary)
         self.assertEqual(run(binary).stdout, b"0\n")
-        web = self.tmp / "web"
+        web = self.tmp / (name + "-web")
         run(self.spx, "build", source, "--target", "web", "-o", web)
         runner = Path(__file__).resolve().parents[1] / "verify-web.mjs"
         self.assertEqual(run("node", runner, web, "0").stdout, b"0\n")

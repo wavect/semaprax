@@ -2,6 +2,8 @@
 
 The [Lean sequence replay](SEQUENCE.md) independently checks the extracted
 words and proves the returned values of the four default fixtures.
+The [graph replay](GRAPH-PROOF.md) derives a typed expression from each
+fresh checked graph and can accept additional sources in that fragment.
 
 This experiment validates the **whole linked private wrapper** for a fresh
 checked `@id("app.select")` declaration with two `i64` value parameters and

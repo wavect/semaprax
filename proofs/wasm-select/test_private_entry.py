@@ -32,6 +32,39 @@ def graph():
 
 
 class PrivateEntryTests(unittest.TestCase):
+    def test_guard_status_depth_and_nonreturn(self):
+        samples = {
+            "entry": entry.expected_rows("4", 18),
+            "mutant": entry.expected_rows("9", 18),
+            "status": entry.expected_rows("4", 19),
+        }
+        self.assertEqual(
+            entry.validate_observations(samples), dict(entry="4", mutant="9")
+        )
+        helper, caller = samples["status"][6], samples["status"][8]
+        self.assertEqual(helper["events"], [[18, 257]])
+        self.assertEqual(caller["events"], [[19, 257]])
+        self.assertEqual(samples["entry"][-1]["after"], 0xFFFFFFFF)
+        self.assertEqual(samples["entry"][-2]["answer"], "4")
+        for row, field, wrong in (
+            (helper, "events", [[19, 257]]),
+            (caller, "events", [[19, 257], [19, 257]]),
+            (samples["entry"][6], "events", []),
+            (samples["entry"][7], "outcome", "host_exception"),
+            (samples["entry"][8], "after", 256),
+            (samples["entry"][9], "answer", "4"),
+            (samples["entry"][2], "before", True),
+            (samples["mutant"][-1], "after", 0),
+        ):
+            original = row[field]
+            row[field] = wrong
+            with self.assertRaises(ValueError):
+                entry.validate_observations(samples)
+            row[field] = original
+        samples["mutant"].pop()
+        with self.assertRaises(ValueError):
+            entry.validate_observations(samples)
+
     def test_graph_shape(self):
         doc = graph()
         self.assertEqual(entry.graph_arguments(doc), [0, 63])

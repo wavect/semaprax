@@ -1,5 +1,6 @@
 """Reconcile the direct call in the private entry with the checked graph."""
 
+import json
 from pathlib import Path
 
 import decoder as d
@@ -105,6 +106,77 @@ def expose(raw):
     return raw.replace(section(old), section(new), 1)
 
 
+STARTS = (
+    0,
+    1,
+    254,
+    255,
+    256,
+    257,
+    0x7FFFFFFF,
+    0x80000000,
+    0xFFFFFFFD,
+    0xFFFFFFFE,
+    0xFFFFFFFF,
+)
+
+
+def expected_rows(value, caller_code):
+    rows = []
+    for before in STARTS:
+        for mode in ("throw", "return"):
+            after = before
+            events = []
+            outcome = "returned"
+            if 255 <= before < 0xFFFFFFFF:
+                # The helper is reached at 255. Higher starting depths
+                # fail in the caller, except where i32 wraps to zero.
+                after = 257 if before == 255 else before + 1
+                events = [[18 if before == 255 else caller_code, after]]
+                outcome = "host_exception" if mode == "throw" else "wasm_trap"
+            rows.append(
+                dict(
+                    before=before,
+                    mode=mode,
+                    events=events,
+                    after=after,
+                    outcome=outcome,
+                    answer=None if events else value,
+                )
+            )
+    return rows
+
+
+def validate_observations(observed):
+    d.need(
+        type(observed) is dict and set(observed) == {"entry", "mutant", "status"},
+        "private observation count",
+    )
+    results = {}
+    for name, rows in observed.items():
+        d.need(
+            type(rows) is list and rows and type(rows[0]) is dict,
+            "private observations",
+        )
+        value = rows[0].get("answer")
+        d.need(
+            type(value) is str and value in {str(n) for n in range(64)},
+            "private observation range",
+        )
+        expected = expected_rows(value, 19 if name == "status" else 18)
+        # Compare JSON types too. Python compares True equal to 1.
+        d.need(
+            json.dumps(rows, sort_keys=True) == json.dumps(expected, sort_keys=True),
+            "private guard observation drift",
+        )
+        results[name] = value
+    d.need(
+        results.pop("status") == results["entry"],
+        "unexpected status-only result change",
+    )
+    return results
+
+
 def observe(args, directory, raw, row):
     graph = replay.read(directory / "graph.json", 8 << 20)
     d.need(replay.sha(graph) == row["graph_sha256"], "entry graph drift")
@@ -119,20 +191,23 @@ def observe(args, directory, raw, row):
         pass
     else:
         raise ValueError("private call mutation escaped graph check")
-    probes = {"entry": expose(raw), "mutant": expose(changed)}
+    status = raw[: pos + 19] + bytes([19]) + raw[pos + 20 :]
+    d.need(raw[pos + 19] == 18, "expected caller status")
+    try:
+        bind(status, arguments)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("private status mutation escaped graph check")
+    probes = {"entry": expose(raw), "mutant": expose(changed), "status": expose(status)}
     for name, blob in probes.items():
         (directory / (name + ".wasm")).write_bytes(blob)
     script = "observe_entry.mjs"
     (directory / script).write_bytes(
         replay.read(Path(__file__).with_name(script), 65536)
     )
-    results = replay.strict_json(replay.command(directory, args.node, script))
-    d.need(set(results) == set(probes), "private observation count")
-    for value in results.values():
-        d.need(
-            str(int(value)) == value and 0 <= int(value) < 64,
-            "private observation range",
-        )
+    observations = replay.strict_json(replay.command(directory, args.node, script))
+    results = validate_observations(observations)
     d.need(
         args.source or results["entry"] != results["mutant"],
         "ineffective entry mutation",
@@ -143,7 +218,9 @@ def observe(args, directory, raw, row):
         "mutated_module_sha256": replay.sha(changed),
         "instrumented_sha256": {k: replay.sha(v) for k, v in probes.items()},
         "results": results,
-        "restored_depths": [0, 254],
-        "guarded_depths": [255, 256],
+        "restored_depths": [n for n in STARTS if n < 255 or n == 0xFFFFFFFF],
+        "guarded_depths": [n for n in STARTS if 255 <= n < 0xFFFFFFFF],
+        "observations": observations,
+        "status_mutant_sha256": replay.sha(status),
     }
     return changed

@@ -1,5 +1,8 @@
 # Fresh Darwin arm64 selection validation
 
+The [joint replay](JOINT.md) relates five linked functions to the same
+source bytes and complete Core Wasm modules in Lean.
+
 The [Lean sequence replay](SEQUENCE.md) independently checks the extracted
 words and proves the returned values of the four default fixtures.
 The [graph replay](GRAPH-PROOF.md) derives a typed expression from each

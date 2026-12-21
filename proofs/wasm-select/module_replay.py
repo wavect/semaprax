@@ -58,6 +58,7 @@ def controls(raw):
         "main_size": main_size,
         "main_local_type": main + 2,
         "main_guard": main + 15,
+        "main_guard_limit": main + 13,
         "main_guard_status": main + 19,
         "main_literal_type": main + 24,
         "main_call_target": main + 29,
@@ -87,8 +88,32 @@ def controls(raw):
     return edits
 
 
-def module_proof(i, raw, altered, changed_call, row, edits):
+def source_proof(i, source, a, b):
+    if source is None:
+        return ""
+    # Interpolate literal bytes only. No source token is Lean syntax.
+    return f"""
+def source : SelectorModule.Bytes := {arr(source)}
+theorem sourceResult (x y : BitVec 64) (depth : BitVec 32) :
+    let g := FreshReachable.graph{i}
+    let outcome := SelectorStatus.expected (GraphExpr.evaluate g {a} {b}) depth
+    SelectorSource.simple g = true ∧ source = SelectorSource.render g {a} {b} ∧
+    SelectorModule.run file x y depth = some ⟨[.i64 (GraphExpr.evaluate g x y)], 0, x, y, 0⟩ ∧
+    SelectorStatus.run file depth = some outcome ∧
+    SelectorModule.runMain file depth = SelectorStatus.erase outcome := by
+  exact SelectorSource.bound source file FreshReachable.graph{i} {a} {b}
+    (by decide) x y depth
+#print axioms sourceResult
+example : SelectorSource.accepts (source ++ [10]) file FreshReachable.graph{i} {a} {b} = false ∧
+          SelectorSource.accepts source file FreshReachable.graph{i} {a ^ 8} {b} = false ∧
+          source ≠ SelectorSource.render (.choose .eq .x .x FreshReachable.graph{i} .x) {a} {b} := by decide
+"""
+
+
+def module_proof(i, raw, altered, changed_call, row, edits, source):
     helper, wrapper = reach.bodies(raw)
+    helper_status = raw.index(helper) + 19
+    d.need(raw.count(helper) == 1 and raw[helper_status] == 18, "helper guard location")
     refusals = "\n".join(
         f"-- {label}\nexample : SelectorModule.extract ({edit}) = none := by decide"
         for label, (edit, _) in edits.items()
@@ -122,6 +147,41 @@ theorem privateEntry :
     SelectorModule.runMain file 0 =
       some (GraphExpr.evaluate FreshReachable.graph{i} {a} {b}, 0) := by decide
 #print axioms privateEntry
+theorem privateStatus (d : BitVec 32) :
+    let answer := GraphExpr.evaluate FreshReachable.graph{i} {a} {b}
+    let outcome := if d.toNat < 255 ∨ d.toNat = 4294967295 then
+        SelectorStatus.Outcome.returned answer d
+      else if d.toNat = 255 then SelectorStatus.Outcome.failed .helper 6 18 257
+      else SelectorStatus.Outcome.failed .caller 6 18 (d + 1)
+    SelectorStatus.run file d = some outcome ∧
+      SelectorModule.runMain file d = SelectorStatus.erase outcome := by
+  have parsed : SelectorModule.extract file = some ({arr(wrapper)}, {arr(helper)}, {a}, {b}) := by decide
+  have decoded : SelectorStack.decode {arr(wrapper)} {arr(helper)} =
+      some ⟨Reachable.reset, Reachable.entry, SelectorStack.lower FreshReachable.wasm{i} .done,
+            Reachable.exit⟩ := by decide
+  have same : WasmSelect.evaluate FreshReachable.wasm{i} (BitVec.ofNat 64 {a}) (BitVec.ofNat 64 {b}) =
+      GraphExpr.evaluate FreshReachable.graph{i} {a} {b} := by decide
+  have result := SelectorStatus.classified _ _ _ _ _ _ d parsed decoded
+  dsimp only at result
+  rw [same, SelectorStatus.partition] at result
+  exact result
+#print axioms privateStatus
+-- This route starts at the independent graph, with no supplied body slice.
+-- Replacing even an unobserved constant must break the byte binding.
+theorem translation (x y : BitVec 64) (depth : BitVec 32) :
+    let outcome := SelectorStatus.expected
+      (GraphExpr.evaluate FreshReachable.graph{i} {a} {b}) depth
+    SelectorModule.run file x y depth =
+      some ⟨[.i64 (GraphExpr.evaluate FreshReachable.graph{i} x y)], 0, x, y, 0⟩ ∧
+    SelectorStatus.run file depth = some outcome ∧
+    SelectorModule.runMain file depth = SelectorStatus.erase outcome := by
+  exact SelectorTranslation.validated file FreshReachable.graph{i} {a} {b}
+    (by decide) x y depth
+#print axioms translation
+{source_proof(i, source, a, b)}
+example : SelectorTranslation.accepts altered FreshReachable.graph{i} {a} {b} = false ∧
+          SelectorTranslation.accepts changedCall FreshReachable.graph{i} {a} {b} = false ∧
+          SelectorTranslation.accepts (file.set {helper_status} 19) FreshReachable.graph{i} {a} {b} = false := by decide
 example : SelectorModule.runMain file 0 = some ({answer}, 0) ∧
           SelectorModule.runMain file 254 = some ({answer}, 254) ∧
           SelectorModule.runMain file 255 = none ∧
@@ -153,6 +213,10 @@ def one(args, directory, source, index):
             continue
         raise ValueError(f"ineffective control: {label}")
     row["module_bytes"] = len(raw)
+    literal = None
+    if args.bind_source:
+        literal = replay.read(directory / "source.spx", 16384)
+        d.need(replay.sha(literal) == row["source_sha256"], "literal source drift")
     row["module_refusals"] = {
         name: replay.sha(data) for name, (_, data) in edits.items()
     }
@@ -160,14 +224,29 @@ def one(args, directory, source, index):
         row,
         prior,
         theorem,
-        module_proof(index, raw, altered, changed_call, row, edits),
+        module_proof(index, raw, altered, changed_call, row, edits, literal),
     )
 
 
-def inventory_check(text, count):
-    head, sep, tail = text.partition("'FreshModule.Case0.returns'")
+def inventory_check(text, count, bind_source):
+    head, sep, tail = text.partition("'SelectorRoundTrip.parse_encode'")
     stack.inventory_check(head, count)
     text = sep + tail
+    for theorem in ("parse_encode", "returns"):
+        proof = re.match(
+            rf"'SelectorRoundTrip\.{theorem}' depends on axioms: \[(.*?)\]\s*",
+            text,
+            re.S,
+        )
+        d.need(
+            proof is not None
+            and all(
+                name.strip() in {"propext", "Classical.choice", "Quot.sound"}
+                for name in proof.group(1).split(",")
+            ),
+            "unexpected round trip proof inventory",
+        )
+        text = text[proof.end() :]
     for i in range(count):
         match = re.match(
             rf"'FreshModule\.Case{i}\.returns' depends on axioms: \[(.*?)\]\s*",
@@ -185,21 +264,25 @@ def inventory_check(text, count):
                 "unexpected Lean axiom: " + axiom,
             )
         text = text[match.end() :]
-        entry = re.match(
-            rf"'FreshModule\.Case{i}\.privateEntry' (?:depends on axioms: \[(.*?)\]|does not depend on any axioms)\s*",
-            text,
-            re.S,
-        )
-        d.need(entry is not None, "missing private entry theorem inventory")
-        if entry.group(1):
-            d.need(
-                all(
-                    name.strip() in {"propext", "Classical.choice", "Quot.sound"}
-                    for name in entry.group(1).split(",")
-                ),
-                "unexpected private entry axiom",
+        expected = ["privateEntry", "privateStatus", "translation"]
+        if bind_source:
+            expected.append("sourceResult")
+        for theorem in expected:
+            entry = re.match(
+                rf"'FreshModule\.Case{i}\.{theorem}' (?:depends on axioms: \[(.*?)\]|does not depend on any axioms)\s*",
+                text,
+                re.S,
             )
-        text = text[entry.end() :]
+            d.need(entry is not None, f"missing {theorem} theorem inventory")
+            if entry.group(1):
+                d.need(
+                    all(
+                        name.strip() in {"propext", "Classical.choice", "Quot.sound"}
+                        for name in entry.group(1).split(",")
+                    ),
+                    f"unexpected {theorem} axiom",
+                )
+            text = text[entry.end() :]
     d.need(not text.strip(), "unexpected Lean output")
 
 
@@ -229,8 +312,14 @@ def main():
     for name in ("compiler", "helper", "lean", "node", "scratch"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--source", type=Path, action="append")
+    parser.add_argument(
+        "--bind-source",
+        action="store_true",
+        help="also require the exact canonical selector source projection",
+    )
     parser.add_argument("--verify", type=Path)
     args = parser.parse_args()
+    args.bind_source = args.bind_source or not args.source
     sources = args.source or [DARWIN / "fixture-graph-parametric.spx"] + [
         DARWIN / "fixtures" / (x + ".spx") for x in ("min", "max", "choose", "bucket")
     ]
@@ -259,6 +348,10 @@ def main():
                 "private_entry.py",
                 "observe_entry.mjs",
                 "Module.lean",
+                "Status.lean",
+                "RoundTrip.lean",
+                "Translation.lean",
+                "Source.lean",
                 "stack_replay.py",
                 "Stack.lean",
                 "reachable_replay.py",
@@ -314,13 +407,21 @@ def main():
             + "\n"
             + replay.read(HERE / "Module.lean", 262144).decode()
             + "\n"
+            + replay.read(HERE / "Status.lean", 262144).decode()
+            + "\n"
+            + replay.read(HERE / "RoundTrip.lean", 262144).decode()
+            + "\n"
+            + replay.read(HERE / "Translation.lean", 262144).decode()
+            + "\n"
+            + replay.read(HERE / "Source.lean", 262144).decode()
+            + "\n"
             + "\n".join(modules)
         )
         (work / "Proof.lean").write_text(lean_src)
         version = replay.command(work, args.lean, "--version").decode().strip()
         d.need(version.startswith("Lean (version 4.34.0,"), "unexpected Lean")
         inventory = check_lean(work, args.lean)
-        inventory_check(inventory, len(rows))
+        inventory_check(inventory, len(rows), args.bind_source)
     d.need(
         pins == [replay.filehash(p) for p in files]
         and source_hashes == [replay.sha(replay.read(p, 262144)) for p in sources]
@@ -328,7 +429,8 @@ def main():
         "input drift",
     )
     result = {
-        "schema": "semaprax.wasm-selector-module.v2",
+        "schema": "semaprax.wasm-selector-module.v3",
+        "source_binding": "canonical-selector" if args.bind_source else "graph-only",
         "z3": z3.get_full_version(),
         "cases": rows,
         "lean": {

@@ -30,7 +30,7 @@ start section, indirect call or reachable call to the private main.
 
 ## Private entry
 
-The v2 profile also checks function 8 independently. The [graph
+The module profile also checks function 8 independently. The [graph
 check](private_entry.py) requires a nullary `app.main` whose only expression
 calls `app.select` with two i64 literals between 0 and 63. This interval
 fits one nonnegative signed LEB128 byte. The decoder in Lean checks the
@@ -44,17 +44,76 @@ Its call enters the helper with depth one and a separate temporary.
 Lean evaluates the decoded helper program and returns the checked graph
 answer with depth restored to zero. A [Node probe](observe_entry.mjs)
 adds temporary exports for function 8 and global 0 to test copies.
-It preserves the code section and checks the original and a changed call.
-At starting depths 0 and 254 both calls restore their starting depth.
-At 255 the helper hits the guard. At 256 the caller hits it first.
-Node checks failure code 18 and depth 257. Lean models a taken guard as
-a refused result and checks both starting depths on the original.
+This instrumentation changes the export section alone. The tests expose
+the original code, a changed argument and a changed caller status in three
+separate copies. None grants access to the private entry of a deployed file.
+
+The [status model](Status.lean) executes the decoded entry instructions
+and retains the frame, import index, argument and global depth of the first
+taken guard. The import receives only the argument. Frame identification
+comes from the model. The `privateStatus` theorem checks every initial
+i32 value against the independent graph and the prior result-only evaluator.
+Erasing a failure gives the prior evaluator's absent result. An invalid
+decode yields no observation in the new model.
+
+| Initial depth as unsigned i32 | Observable outcome | Final depth |
+| --- | --- | --- |
+| 0 through 254 | Graph result | Initial depth |
+| 255 | Helper calls import 6 with code 18 | 257 |
+| 256 through 4,294,967,294 | Caller calls import 6 with code 18 | Initial depth plus one |
+| 4,294,967,295 | First increment wraps, graph result returned | Initial depth |
+
+The public wrapper resets depth before use. The private entry requires
+instrumentation to observe arbitrary initial depths. The tests run eleven
+depths on each copy with both a throwing and a returning host. Every failed
+run must report one callback at the expected depth. A returning callback
+must be followed by a Wasm trap. Changing only the caller's code to 19
+leaves the helper failure at 18. Both decoders reject the changed original
+module as evidence for the production profile.
 
 All five recorded sources call `select(4, 9)`. Changing the first
 argument to 12 leaves valid Wasm with a different result in every case.
 Lean checks each changed result against the Node observation and the
 graph evaluator at the changed arguments. The source binding separately
 rejects each altered call.
+
+## Translation validation
+
+[Translation.lean](Translation.lean) lowers the independent graph grammar
+by structural recursion. It proves preservation for both arguments,
+literals and arbitrarily nested selections using six signed or equality
+comparisons. The accepted literal range is 0 through 63 even in an unused
+arm. This is the precise domain of the [byte proof](ROUNDTRIP.md).
+
+The validator takes a whole module, graph tree and two expected entry
+arguments. It decodes the module in Lean and compares the extracted wrapper
+and helper to the exact reference encoding. The `validated` theorem derives
+the exported result for all arguments and incoming depths, and the private
+status and result at every incoming depth. The theorem requires successful
+validation. It does not assert that every production program validates.
+Changing a comparison or either expected argument invalidates the binding
+even when a particular test input has the same answer.
+
+## Checking the original source bytes
+
+[Source.lean](Source.lean) specifies a closed surface grammar. Its two
+functions have fixed names, IDs, types, parameter names and whitespace.
+The selection expression may nest in either arm. Each comparison operand
+is a parameter or a literal. The main body calls the selector with two
+decimal literals. All spellings use ASCII.
+
+The default corpus requires `canonical-selector` binding. The proof takes
+the raw source file as a list of bytes, independently prints the supplied
+graph and arguments inside Lean, and requires exact equality. Its
+`sourceResult` theorem combines this equality with the translation
+validator's results for the same graph, arguments and Wasm file. An extra
+newline, a changed argument and a redundant enclosing condition fail
+the relevant equality checks. Lean never evaluates source text as code.
+
+The projection specifies the meaning of this grammar through the graph
+evaluator. It is not a proof of the Rust parser, name resolution,
+canonical formatter or type checker. The driver still checks all those
+inputs with the compiler and checks that the two graph producers agree.
 
 ## Evidence and controls
 
@@ -69,8 +128,8 @@ Sixteen controls per export exercise the version, section order,
 type signature, import name and signature, helper signature, global
 mutability, export name and index, code size and body count, helper and
 wrapper lengths, a noncanonical section length, truncation and a trailing
-section. Ten more change the entry size, local type, guard comparison
-and status, constant type, call target, local store, decrement, local
+section. Eleven more change the entry size, local type, guard comparison,
+limit and status, constant type, call target, local store, decrement, local
 load and end marker. Both Python and Lean must refuse extraction even
 for edits that preserve Wasm validity. The receipt includes the digest
 for each control. The decoder also checks the u32
@@ -91,17 +150,20 @@ Use the trusted tool paths and private scratch directory from the
   --node "$NODE" --scratch "$SCRATCH" --verify "$SCRATCH/module.json"
 ```
 
-The [recorded run](module.json) uses `semaprax.wasm-selector-module.v2`
+The [recorded run](module.json) uses `semaprax.wasm-selector-module.v3`
 and binds the fresh artifacts, controls,
 proof source, tool hashes and axiom inventory. Four files were 301 bytes
-and one was 312 bytes. Each of the five module theorems lists only
+and one was 312 bytes. Each of the five cases checks five module theorems.
+Their inventories list only
 `propext`, `Classical.choice` and `Quot.sound`. The higher Lean recursion
 and heartbeat limits apply only inside the generated namespaces for
 the complete file literals. They allow kernel reduction to traverse the
 byte lists. The default corpus must match
 the source, graph, reified AST and module digests in [stack.json](stack.json).
-An explicit `--source` selects a different canonical input for the same
-admission and theorem checks. The changed first argument flips bit 3.
+An explicit `--source` selects custom inputs. The default for custom
+inputs is `graph-only`, which retains the translation and status proofs.
+Add `--bind-source` to require the exact source projection for each custom
+input, with a 16 KiB admission bound. The changed first argument flips bit 3.
 For custom inputs it may produce the original answer. Exact receipt verification requires identical
 inputs and tools.
 

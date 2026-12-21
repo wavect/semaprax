@@ -273,8 +273,17 @@ literals. It assumes the fixed wrapper and helper layout.
 The [module replay](../proofs/wasm-select/MODULE.md) decodes the complete
 file in Lean, resolves the export and connects the two reachable bodies
 to that stack model. Lean separately decodes the private entry's direct
-call and checks its result and depth against the modeled helper. Node
-observes a copy with temporary exports of the entry and depth global.
+call and checks its result and depth against the modeled helper.
+[Status.lean](../proofs/wasm-select/Status.lean) distinguishes a decoded
+guard event from a refusal and relates both frame paths to the result model.
+[Translation.lean](../proofs/wasm-select/Translation.lean) checks exact
+body bytes against the reference lowering of the reified graph.
+[Source.lean](../proofs/wasm-select/Source.lean) additionally binds the
+literal source bytes to that graph for the closed selector grammar. Node
+observes copies with temporary exports of the entry and depth global.
+The [joint replay](../proofs/darwin-select/JOINT.md) uses the source
+projection and native word decoder together. The theorem shares one graph
+between a linked arm64 function and a complete Wasm module.
 The [literal comparison](../benchmarks/cross-language-v1/ailangcore/NUMBERS.md)
 emits a verified internal Project entry through a private Rust helper and
 executes Core Wasm with a static memory reader. These tools provide local

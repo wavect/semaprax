@@ -1,3 +1,9 @@
+## Binding selector source and guard failures to emitted Wasm (2026-12-21)
+
+- Added [Lean translation validation](docs/COMPARISON-THIRTEENTH-FOLLOW-UP.md) for whole selector modules and a canonical source subset.
+- Checked private caller and helper failure status, callback depth and wraparound across the i32 domain in the model.
+- Connected the linked Darwin arm64 and Core Wasm return proofs to the same graph and source in five [joint theorems](proofs/darwin-select/JOINT.md).
+
 ## Inspecting runtime policies and replaying paired answers (2026-12-21)
 
 - Added read-only command policy preview for three backends.

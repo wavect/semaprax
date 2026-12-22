@@ -215,6 +215,15 @@
       ]
     },
     {
+      "code": "SPX-P203",
+      "rows": [
+        {
+          "fix": "add the result after it, e.g. x",
+          "wrote": "function ends with statement `if`"
+        }
+      ]
+    },
+    {
       "code": "SPX-P220",
       "rows": [
         {

@@ -843,7 +843,15 @@ pub(super) fn declared_binding_help(declared: &Type, value: &Expr) -> Option<Str
     unknown_type_help(&declared.to_string()).map(str::to_owned)
 }
 
-/// `for item in values` over the `let mut` binding that built the vector.
+/// A `for item in values` body that replaces or consumes `values`.
+pub(super) fn traversal_source_changed(source: &str) -> String {
+    format!(
+        "the loop reads `{source}` until it ends; collect the changes in a second vector \
+         and use that one after the loop"
+    )
+}
+
+/// A mutable view or a mutable `for borrow` source.
 pub(super) const IMMUTABLE_TRAVERSAL_HELP: &str = "move the finished vector into an immutable binding \
                                                    first: `let values = building;`, then `for item in \
                                                    values { … }`";

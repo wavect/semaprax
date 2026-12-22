@@ -296,3 +296,50 @@ fn authenticated_project_replays_static_utf8_and_owned_bytes_iterator_runtime() 
     })
     .unwrap();
 }
+
+#[test]
+fn one_borrowed_call_takes_an_owned_view_and_a_text_literal() {
+    // The literal opens no loan; the owner keeps its call-long loan.
+    let body = r#"module static.mixed;
+@id("static.pair") fn pair(left: borrow str, right: borrow str) -> i64 { str_len_bytes(left) * 10 + str_len_bytes(right) }
+@id("app.main")
+fn main() -> i64 {
+    let owner = "abc";
+    let first = pair(string_as_str(owner), str"b");
+    let second = pair(str"bc", string_as_str(owner));
+    if first == 31 && second == 23 { 42 } else { 0 }
+}
+"#;
+    let program = semaprax::check(body, "mixed.spx").unwrap();
+    let canonical = semaprax::format::canonical(&program);
+    let again = semaprax::check(&canonical, "mixed.spx").unwrap();
+    assert_eq!(semaprax::format::canonical(&again), canonical);
+    assert_eq!(
+        semaprax::graph::to_json(&program).unwrap(),
+        semaprax::graph::to_json(&again).unwrap()
+    );
+    let root = TempDir::new("static-mixed");
+    let path = root.join("app.spx");
+    std::fs::write(&path, body).unwrap();
+    let result =
+        semaprax::interpreter::interpret(&path, "app.main", &[], &Default::default()).unwrap();
+    let wire: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
+    assert_eq!(wire["payload"]["outcome"]["value"], "42");
+    super::owned_collection_outcome::run_native(&program, &root);
+    super::owned_collection_outcome::run_strict_wasm(&program, &root);
+    // Next to a literal, the owner's own loan still refuses a later owning read.
+    let take = r#"@id("static.take") fn take(left: borrow str, mark: borrow str, size: i64) -> i64 { str_len_bytes(left) + str_len_bytes(mark) + size }
+"#;
+    let overlap = format!("{body}{take}").replace(
+        "if first == 31",
+        "let third = take(string_as_str(owner), str\"x\", string_len(owner)); if third == 7 && first == 31",
+    );
+    let overlapping = semaprax::check(&overlap, "mixed.spx").unwrap();
+    let found = hir::resolve(&overlapping).unwrap_err();
+    assert!(
+        found
+            .iter()
+            .any(|d| d.code == "SPX-H006" && !d.message.contains("place origin")),
+        "{found:?}"
+    );
+}

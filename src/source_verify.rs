@@ -96,6 +96,7 @@ pub(crate) use declared_type::copy_record_collection::{
     resolved_source_admitted as copy_record_resolved_source_admitted,
     source_admitted as copy_record_source_admitted,
 };
+pub(crate) use declared_type::substitute_function_type;
 pub(crate) use diagnostics::is_scalar_source_type;
 pub(crate) use record_traversal::row_loan::field_reader_proof as row_loan_field_reader_proof;
 

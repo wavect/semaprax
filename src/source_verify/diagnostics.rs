@@ -3,7 +3,7 @@
 
 use super::binding::{Availability, Binding, CheckedValue};
 use super::iterative::check_expr_with_signature_cell;
-use super::type_table::TypeTable;
+use super::type_table::{effective_record_fields, TypeTable};
 use crate::ast::program_source::ProgramSource;
 use crate::ast::{Expr, ExprKind, Function, ParamMode, Span, Type};
 use crate::diagnostic::Diagnostic;
@@ -64,6 +64,69 @@ pub(super) fn reject_aggregate_match_result(
 /// Owned String Loops v2: a `match` inside a loop condition or body admits a
 /// Copy scalar scrutinee or a variant whose every payload is a Copy scalar.
 /// HIR validation re-checks the same rule on resolved types.
+/// A mutable traversal source is admitted for `for item in values` over a
+/// `Vec` that the body never assigns. Views and `for borrow` rows freeze their
+/// owner through the binding itself and keep requiring an immutable one.
+pub(super) fn mutable_traversal_refusal(
+    program: &dyn ProgramSource,
+    binding: &Binding,
+    source: &str,
+    borrowing: bool,
+    values: &Expr,
+    body: &Expr,
+) -> Option<Diagnostic> {
+    if !binding.mutable {
+        return None;
+    }
+    let vector = matches!(&binding.ty, Type::Named { name, .. } if name == "Vec");
+    if borrowing || !vector {
+        return Some(
+            error(
+                program,
+                "SPX-T284",
+                "for traversal source must be an immutable Vec binding",
+                values.span,
+            )
+            .with_help(super::hints::IMMUTABLE_TRAVERSAL_HELP),
+        );
+    }
+    crate::loop_calls::body_assigns(body, source).then(|| {
+        error(
+            program,
+            "SPX-T284",
+            format!("for traversal source `{source}` is assigned in the loop body"),
+            values.span,
+        )
+        .with_help(super::hints::traversal_source_changed(source))
+    })
+}
+
+/// `base with { … }` repeats in a loop only for a flat Copy record: an owned
+/// base would move its unchanged leaves on every iteration.
+pub(super) fn reject_loop_record_update(
+    program: &dyn ProgramSource,
+    types: &TypeTable<'_>,
+    expression: &Expr,
+    base: &CheckedValue,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<()> {
+    if effective_record_fields(types, &base.ty).is_none()
+        || super::declared_type::copy_record_collection::reassignable(types, &base.ty)
+    {
+        return Some(());
+    }
+    diagnostics.push(error(
+        program,
+        "SPX-T252",
+        format!(
+            "record update in a loop body needs a record whose every field is a Copy scalar; this one updates `{}`",
+            base.ty
+        ),
+        expression.span,
+    ));
+    None
+}
+
 pub(super) fn reject_loop_match_scrutinee(
     program: &dyn ProgramSource,
     types: &TypeTable<'_>,

@@ -12,7 +12,7 @@ fn digest(text: &str) -> String {
     )
 }
 
-fn trim<'a>(a: &str, b: &'a str) -> (usize, usize, &'a str) {
+pub(super) fn trim<'a>(a: &str, b: &'a str) -> (usize, usize, &'a str) {
     let prefix = a
         .chars()
         .zip(b.chars())

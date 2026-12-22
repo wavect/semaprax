@@ -84,7 +84,9 @@ impl Parser {
                 break;
             }
         }
-        let mut value = self.expression_with_record_literals(7, allow_record_literals)?;
+        // Above every binary operator, and a cast applies to the negated value.
+        let mut value = self
+            .expression_with_record_literals(super::casts::UNARY_OPERAND, allow_record_literals)?;
         for (op, span) in ops.into_iter().rev() {
             let new_span = span.merge(value.span);
             if op == UnaryOp::Neg && matches!(value.kind, ExprKind::Usize(_)) {

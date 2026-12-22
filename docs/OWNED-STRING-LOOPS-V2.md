@@ -9,7 +9,7 @@ own local evidence; they do not establish hosted or public ABI support.
 ## User calls in loop bodies
 
 A `while` or `for` body may call a monomorphic user function
-whose result is a Copy scalar, flat Copy variant or `string`, and whose parameters are Copy
+whose result is a Copy scalar, flat Copy variant, `string` or `Vec<string>`, and whose parameters are Copy
 scalars or flat Copy variants, named borrowed byte slices or `str` views, exact
 compiler-owned `borrow Vec<T>` values for Copy-scalar `T`, or consumed strings.
 [Copy Record Collections v1](COPY-RECORD-COLLECTIONS-V1.md) additively admits a
@@ -21,6 +21,23 @@ left to right and transfer together at the call's commit boundary. Unused
 results settle with the iteration. Consuming an outer String without a
 recognized same-owner reopen changes loop-entry ownership and is refused
 with `SPX-T252`.
+
+A returned `Vec<string>` belongs to the iteration that called the helper. Bind
+it with `let`, read it with `vec_str_at` or pass it to a `borrow Vec<string>`
+helper. The iteration releases its strings and buffer on normal exit, `break`,
+and a later failure:
+
+```text
+while round < 3 {
+    let parts = split_words(line);
+    total = total + total_length(parts);
+    round = round + 1;
+    0
+}
+```
+
+Passing a `Vec<string>` to a consuming parameter inside a loop keeps
+`SPX-T252`, and assigning a new vector to an outer binding keeps `SPX-U105`.
 
 The source verifier, recursive oracle, HIR resolver, and independent HIR
 validator share the signature admission predicates in `src/loop_calls.rs`.
@@ -76,7 +93,7 @@ meaning. Loop-entry ownership must still equal successful body-exit ownership.
 
 The borrowed Vec case admits only the compiler-owned identity and the eight
 Copy scalars `i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64`, and `bool`.
-Owned/shared Vec parameters, Vec results, `Vec<Bytes>`, authored elements and
+Owned/shared Vec parameters, Vec results other than `Vec<string>`, `Vec<Bytes>`, authored elements and
 generic wrappers remain refused. Inside loops, use canonical compiler
 operations such as `vec_len<T>` and `vec_get<T>`; imported generic aliases do
 not become admitted intrinsics.
@@ -90,6 +107,10 @@ results with native C11 at `-O0`/`-O2` under allocation/free accounting;
 literal-only scalar cases additionally execute on the String-settling Core
 Wasm profile with repeated calls. Numeric text and nominal variants retain
 their backend-specific profiles.
+
+`tests/owned_data/owned_leaf_vec/loop_calls.rs` compares `Vec<string>` results on
+the interpreter, native C11 at `-O0`/`-O2` and Core Wasm, and checks that every
+allocation is released after success, `break` and mid-iteration failures.
 
 `tests/language/indexed_byte_loops_v2.rs` retains the exact byte-read corpus,
 guard-only nonexhaustive variants and malformed patterns, effect/allocation

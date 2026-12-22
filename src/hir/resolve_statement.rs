@@ -336,6 +336,19 @@ impl Resolver<'_, '_> {
                         && name != crate::vec_field::NAME
                         && crate::map_ops::by_generic_name(name, type_arguments).is_none()
                     {
+                        if self
+                            .source_functions()
+                            .find(|function| function.name() == name.as_str())
+                            .is_some_and(|declared| {
+                                crate::loop_calls::ast_generic_call_admitted(
+                                    declared.payload(),
+                                    type_arguments,
+                                )
+                            })
+                        {
+                            pending.extend(args.iter().rev().map(Item::Expression));
+                            continue;
+                        }
                         return Err(self.error(
                             "SPX-T252",
                             "generic calls are not yet admitted in while bodies",
@@ -454,7 +467,7 @@ impl Resolver<'_, '_> {
                         name: type_name.clone(),
                         arguments: type_arguments.clone(),
                     };
-                    if !crate::source_verify::copy_record_source_admitted(self.program, &ty)
+                    if !crate::loop_calls::ast_copy_record(self.program, &ty)
                         && !crate::source_verify::owned_leaf_source_admitted(self.program, &ty)
                     {
                         return Err(self.error(
@@ -498,12 +511,15 @@ impl Resolver<'_, '_> {
                             .map(|field| Item::Expression(&field.value)),
                     );
                 }
-                ExprKind::UpdateRecord { .. } => {
-                    return Err(self.error(
-                        "SPX-T252",
-                        "record updates are not yet admitted in while bodies",
-                        expression.span,
-                    ));
+                // HIR validation narrows the base to flat Copy records.
+                ExprKind::UpdateRecord { base, fields } => {
+                    pending.extend(
+                        fields
+                            .iter()
+                            .rev()
+                            .map(|field| Item::Expression(&field.value)),
+                    );
+                    pending.push(Item::Expression(base));
                 }
                 // Owned String Loops v2: HIR validation narrows the
                 // scrutinee to Copy scalars and Copy-payload variants.

@@ -145,6 +145,11 @@ pub(crate) fn editor_preview(source: &str, canonical: &str) -> serde_json::Value
     preview::buffer(source, canonical)
 }
 
+/// The one byte range that differs from the canonical text, and its new text.
+pub(crate) fn editor_edit<'a>(source: &str, canonical: &'a str) -> (usize, usize, &'a str) {
+    preview::trim(source, canonical)
+}
+
 /// Format or check every selected file. Diagnostics are reported through
 /// `report`, which returns the exit status for a failed run.
 pub(crate) fn run(

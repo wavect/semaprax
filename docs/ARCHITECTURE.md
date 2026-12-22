@@ -426,6 +426,13 @@ The [dependency review](../scripts/project_dependency_review/README.md)
 builds optional v2 impact paths from compiler-checked supplied subjects.
 Its external report can select neither package content nor an upgrade.
 
+The [installed language server](LANGUAGE-SERVER-V1.md) is `src/cli/lsp.rs`.
+`lsp/wire.rs` bounds the frames, `lsp/text.rs` converts UTF-16 positions and
+`file:` URIs, `lsp/project.rs` reads the listed sources of a project and
+`lsp/features.rs` answers requests from the documentation model.
+`src/editor_sites/reference.rs` resolves the name under a cursor from the
+syntax tree. The server has no write, process or network access.
+
 The [external stdio language server](../scripts/editor_lsp/README.md)
 owns private, versioned buffers. `session.py` treats URIs as
 opaque keys. `positions.py` maps negotiated positions to UTF-8 bytes.

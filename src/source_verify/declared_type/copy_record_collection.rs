@@ -30,6 +30,17 @@ pub(in crate::source_verify) fn reassignable(types: &TypeTable<'_>, ty: &Type) -
     }
 }
 
+/// Records a loop body may build or replace: owned-leaf and explicit Copy
+/// records as before, plus every flat Copy record.
+pub(in crate::source_verify) fn loop_record_admitted(types: &TypeTable<'_>, ty: &Type) -> bool {
+    super::owned_leaf_collection::copy_or_leaf_admitted(types, ty) || reassignable(types, ty)
+}
+
+/// Records whose fields a loop body may read.
+pub(in crate::source_verify) fn loop_projection_admitted(types: &TypeTable<'_>, ty: &Type) -> bool {
+    loop_record_admitted(types, ty) || super::collection_record::admitted(ty, types)
+}
+
 pub(crate) fn declaration_admitted(declaration: &crate::ast::TypeDeclaration) -> bool {
     declaration.explicit_id
         && declaration.type_parameters.is_empty()

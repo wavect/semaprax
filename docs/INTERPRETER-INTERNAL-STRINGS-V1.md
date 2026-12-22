@@ -44,9 +44,10 @@ argument or result is added to the command or report grammar.
 
 Only the transitive internal function inventory is widened: alongside its
 previously admitted signatures, it admits direct `string` parameters with
-the ordinary by-value declaration mode and direct `string` results. Explicit
-identities, effect exclusion, monomorphism, and every existing expression
-admission check remain required. This is not generic, aggregate-String,
+the ordinary by-value declaration mode and direct `string` results. Effect
+exclusion, monomorphism, and every existing expression admission check remain
+required; internal functions
+[need no explicit identity](INTERPRETER-V1.md#functions-without-id). This is not generic, aggregate-String,
 mutable-borrow, import, unsafe, or effectful-call support.
 
 The ordinary verifier and validated HIR remain the source of meaning. The

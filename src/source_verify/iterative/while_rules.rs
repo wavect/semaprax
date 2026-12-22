@@ -381,6 +381,15 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         && name != crate::vec_field::NAME
                         && crate::map_ops::by_generic_name(name, type_arguments).is_none()
                     {
+                        if self.functions.get(name.as_str()).is_some_and(|declared| {
+                            crate::loop_calls::ast_generic_call_admitted(
+                                declared.payload(),
+                                type_arguments,
+                            )
+                        }) {
+                            frames.push(Frame::CallNext { args, next: 0 });
+                            continue;
+                        }
                         self.diagnostics.push(error(
                             self.program,
                             "SPX-T252",
@@ -539,7 +548,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         name: type_name.clone(),
                         arguments: type_arguments.clone(),
                     };
-                    if crate::source_verify::declared_type::owned_leaf_collection::copy_or_leaf_admitted(
+                    if crate::source_verify::declared_type::copy_record_collection::loop_record_admitted(
                         self.types, &ty,
                     ) {
                         frames.push(Frame::FieldsNext { fields, next: 0 });
@@ -575,14 +584,11 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         results.push(Err(()));
                     }
                 }
-                ExprKind::UpdateRecord { .. } => {
-                    self.diagnostics.push(error(
-                        self.program,
-                        "SPX-T252",
-                        "record updates are not yet admitted in while bodies",
-                        expression.span,
-                    ));
-                    results.push(Err(()));
+                // The typed update frame narrows the base to flat Copy records.
+                ExprKind::UpdateRecord { base, fields } => {
+                    frames.push(Frame::JoinAll(2));
+                    frames.push(Frame::FieldsNext { fields, next: 0 });
+                    frames.push(Frame::Expression(base));
                 }
                 // Owned String Loops v2: a match is scanned like any
                 // branch; the verifier's typed scrutinee rule and HIR

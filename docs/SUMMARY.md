@@ -247,6 +247,7 @@ Audience: all documentation readers.
 - [Bounded authoring help](CLI-HELP-V5.md)
 - [Checked task/profile help](CLI-HELP-V6.md)
 - [Find a library API by intent](CLI-HELP-V7.md)
+- [Language server](LANGUAGE-SERVER-V1.md)
 - [Create a checked module from stdin](EDITOR-CREATE-V1.md)
 - [Check entry expressions and batches](EDITOR-SKETCH-V1.md)
 - [Review rejected drafts](EDITOR-SKETCH-V1.md#review-a-batch)

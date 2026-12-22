@@ -45,6 +45,8 @@ mod installed_diagnostics;
 mod installed_envelope;
 #[path = "projections/installed_guidance.rs"]
 mod installed_guidance;
+#[path = "projections/language_server.rs"]
+mod language_server;
 #[path = "support/node_probe.rs"]
 mod node_probe;
 #[path = "projections/openapi_generation.rs"]

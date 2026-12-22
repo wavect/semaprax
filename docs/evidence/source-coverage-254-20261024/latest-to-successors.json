@@ -245,12 +245,16 @@
     },
     {
       "source": "src/cleanup_plan/replay.rs",
-      "length": 326930,
-      "sha256": "895d337ea268c3a94f269429a15204a421a3b9006ca18f6fcf67d16d74e1d63d",
+      "length": 326989,
+      "sha256": "2fa695e796cbb58d081451d09b647e2c974b125ec7152c774239d5d135aaf00c",
       "checkpoint_length": 326264,
       "checkpoint_sha256": "cc999fb9034687101cb5d34db54ed4ea58289ac6d9f9f7fae9f53e693231f74a",
       "archive": "e/cc999fb9034687101cb5d34db54ed4ea58289ac6d9f9f7fae9f53e693231f74a",
       "inverse": [
+        [
+          "        let expected_ownership =\n            if matches!(expression.ty, ResolvedType::Bytes | ResolvedType::String) {\n                OwnershipMode::Own\n            } else {\n                OwnershipMode::Value\n            };\n",
+          "        let expected_ownership = if expression.ty == ResolvedType::Bytes {\n            OwnershipMode::Own\n        } else {\n            OwnershipMode::Value\n        };\n"
+        ],
         [
           "                                frames,\n                                Frame::CallArgument {\n                                    expression,\n                                    params,\n                                    args,\n                                    index: 0,\n                                    states\n",
           "                                frames,\n                                Frame::CallArgument {\n                                    expression,\n                                    params: params.into(),\n                                    args,\n                                    index: 0,\n                                    states\n"

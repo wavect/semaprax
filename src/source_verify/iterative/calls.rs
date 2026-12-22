@@ -828,13 +828,9 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
         };
         reject_native_unit_value(self.program, base, &base_value, self.diagnostics);
         if self.loop_depth != 0
-            && !crate::source_verify::declared_type::owned_leaf_collection::copy_or_leaf_admitted(
+            && !crate::source_verify::declared_type::copy_record_collection::loop_projection_admitted(
                 self.types,
                 &base_value.ty,
-            )
-            && !crate::source_verify::declared_type::collection_record::admitted(
-                &base_value.ty,
-                self.types,
             )
         {
             self.diagnostics.push(error(

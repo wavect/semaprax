@@ -133,7 +133,7 @@ fn walk(
                         // the authored body is resolved at
                         // `.value.s2.body.s1.value` behind the item binding at
                         // `.value.s2.body.s0`. The source is admitted only as
-                        // an immutable binding (`SPX-T284`), so it reaches the
+                        // a named binding (`SPX-T284`), so it reaches the
                         // lowering as the place argument of the `vec_len`
                         // call. Naming the authored paths is what keeps this
                         // reconstruction independent of the HIR while still

@@ -4,7 +4,9 @@
 use crate::ast::{Expr, ParamMode, Span, Statement, Type};
 use crate::diagnostic::Diagnostic;
 use crate::source_verify::binding::{Availability, Binding};
-use crate::source_verify::diagnostics::{error, is_scalar_source_type, reject_native_unit_value};
+use crate::source_verify::diagnostics::{
+    error, is_scalar_source_type, mutable_traversal_refusal, reject_native_unit_value,
+};
 use crate::source_verify::loans::{
     activate_local_loan, has_active_overlapping_loan, local_borrow_origin,
     mark_value_sources_moved, merge_moved, release_dead_local_loans,
@@ -836,22 +838,24 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 && !borrowing,
         );
         if let Some(source) = source {
-            if self.scopes[block_scope]
+            let refusal = self.scopes[block_scope]
                 .bindings
                 .get(source)
-                .is_some_and(|binding| binding.mutable)
-            {
-                self.diagnostics.push(
-                    error(
+                .and_then(|binding| {
+                    mutable_traversal_refusal(
                         self.program,
-                        "SPX-T284",
-                        "for traversal source must be an immutable Vec binding",
-                        values.span,
+                        binding,
+                        source,
+                        borrowing,
+                        values,
+                        body,
                     )
-                    .with_help(crate::source_verify::hints::IMMUTABLE_TRAVERSAL_HELP),
-                );
+                });
+            if let Some(refusal) = refusal {
+                self.diagnostics.push(refusal);
+            } else {
+                let _ = self.reject_for_body_in_scope(body, source, byte_entry_scope);
             }
-            let _ = self.reject_for_body_in_scope(body, source, byte_entry_scope);
         }
         let baseline = consuming.then(|| self.scopes[block_scope].bindings.clone());
         let owned_record_item = element.as_ref().is_some_and(|element| {
@@ -1154,7 +1158,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     self.program, "SPX-T284",
                     format!("for traversal source `{source}` cannot be consumed or mutated in the loop body"),
                     statements[index].child(1).map_or(Span::default(), |body| body.span),
-                ));
+                ).with_help(crate::source_verify::hints::traversal_source_changed(source)));
             }
         }
         self.advance_block_statement(

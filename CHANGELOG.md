@@ -5,12 +5,54 @@
   the language tour and handbook, and shortened the agent quick reference
   (#2870).
 
+## Project overview (2026-12-22)
+
+- Added [`semaprax doc <project> --max-bytes N`](docs/DOC-PROJECTION-V1.md#budgeted-overview),
+  one overview of modules, signatures, effects and contracts. A small budget
+  drops detail in a fixed order and names what is missing (#2898).
+
+## Installed language server (2026-12-22)
+
+- Added [`semaprax lsp`](docs/LANGUAGE-SERVER-V1.md): diagnostics, formatting,
+  hover, definition and document symbols from the installed binary (#2897).
+
 ## Text in Option and Result (2026-12-22)
 
 - Admitted [`Option<string>` and `Result` types carrying
   `string`](docs/OWNED-PRELUDE-STRINGS-V1.md), so functions can return error
   messages. Matching can move the text out, and `?` propagates it, on the
   interpreter, native C11 and Core Wasm (#2863).
+
+## Copy records and generic calls in loops (2026-12-22)
+
+- Loop bodies now admit [generic calls over Copy scalars, `with` updates, and
+  construction of generic, wide and unidentified Copy
+  records](docs/WHILE-LOOPS-V1.md#copy-records-and-generic-calls) (#2880,
+  #2877).
+
+## Loops over a mutable vector (2026-12-22)
+
+- `for item in values` now accepts a [`let mut`
+  vector](docs/OWNED-BOUNDED-VEC-FOR-TRAVERSAL-V1.md#mutable-sources) that the
+  loop body neither assigns nor moves (#2879).
+
+## Functions without an identity in the interpreter (2026-12-22)
+
+- `semaprax run` and `interpret` now [call functions written without
+  `@id`](docs/INTERPRETER-V1.md#functions-without-id), as `--native` does.
+  Selecting, recording or exporting a function still needs its explicit
+  identity (#2878).
+
+## Text helpers in loops (2026-12-22)
+
+## Text helpers in loops and mixed text arguments (2026-12-22)
+
+- Loop bodies may call helpers that return
+  [`Vec<string>`](docs/OWNED-STRING-LOOPS-V2.md#user-calls-in-loop-bodies);
+  each iteration releases its vector (#2873).
+- One borrowed call may take
+  [an owned string view and a text literal](docs/STATIC-BORROWED-UTF8-LITERALS-V1.md)
+  together (#2871).
 
 ## Diagnostics that point the right way (2026-12-22)
 

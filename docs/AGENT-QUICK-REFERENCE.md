@@ -28,7 +28,9 @@ The installed compiler prints this page verbatim with
 3. For one declaration, ask `semaprax context <file> <stable-id> --depth 1
    --filters contracts,ownership --max-bytes 4096` and check `truncation`
    ([Agent Context v2](AGENT-CONTEXT-V2.md)).
-4. In a Project, first locate a declaration with `semaprax query
+4. In an unfamiliar Project, start with `semaprax doc <project-dir>
+   --max-bytes 4096`: modules, signatures, effects and contracts within the
+   budget; an `omitted:` line names dropped detail. Locate a declaration with `semaprax query
    <project-dir> --id <stable-id>`; use `--calls <stable-id>` for callers. Then
    request a bounded neighborhood with `semaprax context <project-dir>
    <stable-id> --direction both --depth 1 --max-bytes 2048 --max-nodes 16`.
@@ -74,6 +76,8 @@ fn main() -> i64
 - One `module dotted.name;` per file, first.
 - Give every declaration an `@id("dotted.stable.name")`. Without it the
   compiler warns `SPX-S103`; a function rename then changes its identity.
+  `run` calls such a function; `interpret --function`, failure-site and trace
+  reports, Projects and exports need the explicit `@id`.
 - The entry point is exactly `fn main() -> i64`. There is no other signature.
 - Return types have no ownership qualifier: write `-> string` or `-> Vec<T>`,
   never `-> own string` or `-> own Vec<T>` (`SPX-P106`). In function signatures,
@@ -139,21 +143,21 @@ fn main() -> i64
 
 ## Scalars and literals
 
-- `i64`: `42`, `-1`; default, checked overflow.
+- `i64`: `42`; default, checked overflow.
 - `i32`: `42i32`; no implicit widening.
 - `u8`: `255u8`.
 - `usize`: `3usize`; lengths and indices.
 - `f64`, `f32`: `1.5`, `1.5f32`.
-- `bool`: `true`, `false`; `&&`, `||`, `!`.
+- `bool`: `true`, `false`.
 - `char`: `'a'`, `'\n'`, `'\u{2603}'`.
 - `string`: `"text"`; owned UTF-8; compares by content and byte order.
 - `str`: `str"text"` is static borrowed UTF-8; or `string_as_str(binding)`.
 - `[u8; N]`: `[97u8, 98u8]`; `array_as_slice(binding)` gives `Slice<u8>`.
 - `Bytes`, `Slice<u8>`: no literal; owned bytes and borrowed view.
 
-`n: usize` needs `n < 5usize` (`SPX-T208`). Join strings with `+`. `n as f64`,
-`x as i64` (truncates) and `b as char` are checked and never wrap; the operand's
-type must be declared ([Casts](CASTS-V1.md)).
+`n: usize` needs `n < 5usize` (`SPX-T208`). Join strings with `+`. Casts such as
+`x as i64` (truncates) are checked, never wrap and need a declared operand type
+([Casts](CASTS-V1.md)).
 
 ## Control flow, mutation, contracts, effects
 
@@ -242,19 +246,23 @@ fn main() -> i64
   admit Copy-scalar operations, string literals and `string_*` calls. User
   calls declare read-only input effects; take Copy scalars, flat Copy variants,
   borrowed byte slices, named `str`, compiler-owned `borrow Vec<T>` of Copy
-  scalars or consumed strings; and return scalars, flat Copy variants or
-  strings. Each iteration releases its strings. Matches over Copy scalars or
+  scalars or consumed strings; and return scalars, flat Copy variants,
+  strings or `Vec<string>`. Each iteration releases what it owns. Matches over Copy scalars or
   Copy-scalar-payload variants may yield strings or flat Copy variants, and
   such variants may be constructed there.
   [Copy record collections](COPY-RECORD-COLLECTIONS-V1.md) add flat Copy record
-  construction, projection and private by-value helpers. Other aggregates need
+  construction, projection and private by-value helpers.
+  [Any record of Copy scalars](WHILE-LOOPS-V1.md#copy-records-and-generic-calls)
+  can be built and updated: `p = p with { x: i };`. Other aggregates need
   admission; moving an outer owner is `SPX-T252`. Conditions settle temporary
   Strings before selection
   ([condition lifetime](STRING-CONDITION-LIFETIMES-V1.md)). Copy variant guards
   admit checked bool calls/blocks and case/wildcard/or patterns, need an
   unguarded fallback and cannot consume an outer owner
-  ([guard profile](GENERAL-LOOP-MATCH-V1.md)). Spell `vec_*<T>` in loops;
-  imported generic aliases are `SPX-T252`.
+  ([guard profile](GENERAL-LOOP-MATCH-V1.md)). Generic calls such as
+  `best = larger<i64>(i, best, i > best);` need Copy-scalar type arguments,
+  parameters and result. For vectors spell `vec_*<T>`; other generic calls are
+  `SPX-T252`.
 - Bindings are immutable unless `let mut`; parameters are immutable. Assignment
   is a statement (`x += 1;`, `point.x = 5;`). Replacing a `let mut` string
   releases the old owner after the RHS succeeds; active views prevent it
@@ -952,8 +960,9 @@ A `Vec<string>` is read with `vec_str_at(names, i)` (no type argument, returns a
 `str` view), not `vec_get` or `for`; own a copy with
 `string_from_utf8(str_as_bytes(vec_str_at(names, i)))`.
 
-`for item in values { body }` borrows an immutable `Vec<T>` binding of the eight
-Copy scalars, snapshots the length and freezes `values`; the body result is
+`for item in values { body }` borrows a named `Vec<T>` binding of the eight Copy
+scalars, snapshots the length and freezes `values` (a `let mut` vector qualifies
+while the body neither assigns nor moves it, else `SPX-T284`); the body result is
 discarded and the item immutable. Computed iterables, owned elements and
 consuming traversal are outside this form
 ([Vec For Traversal v1](OWNED-BOUNDED-VEC-FOR-TRAVERSAL-V1.md)).
@@ -1179,8 +1188,8 @@ Convert bytes with `u8_from_i64` then `char_from_u8`, code points with
 | payload in or-pattern|SPX-M105|Payload-free only; split payload arms|
 | String/int/invalid Vec|`SPX-T001`/`SPX-T281`|String/scalars; explicit Copy Vec<T>; authenticated imports|
 | bad [modules]|SPX-J100|2–16 sorted sources; one bounded nonentry test module: entry="app", sources=["a.spx","b.spx"], tests=["app.tests"] [Manifest](PACKAGE-MANIFEST-V1.md)|
-| generic while call|SPX-T252|vec_len<T>; imported generic aliases closed [While](WHILE-LOOPS-V1.md)|
-| rejected while helper|SPX-T252|Borrow compiler Copy-scalar Vec<T>; return scalar/flat Copy variant/string|
+| generic while call|SPX-T252|`f<i64>(x)` with a Copy-scalar signature, or vec_len<T> [While](WHILE-LOOPS-V1.md)|
+| rejected while helper|SPX-T252|Borrow compiler Copy-scalar Vec<T>; return scalar/flat Copy variant/string/Vec<string>|
 | outer owner changes in while|SPX-T252|Keep outer ownership|
 | Bytes+usize renewal/input views|`SPX-T252`/`SPX-T265`|Pure nongeneric call; whole same-type owner return; whole named independent Slice/str borrows [renewal hook](IO-LINES-V1.md#cursor-transitions), executable gate pending|
 | Vec capacity >8192|SPX-T282|Reduce vec_with_capacity<T>; Vec cap [Vec](OWNED-BOUNDED-VEC-V1.md)|

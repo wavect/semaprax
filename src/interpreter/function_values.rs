@@ -275,6 +275,7 @@ pub(super) fn evaluate_with_detail<'a>(
         resumption: crate::interpreter::resumable::Resumption::Refused,
         semantic: Default::default(),
         string_condition_reads: Default::default(),
+        self_tail: Default::default(),
         checked_allocation: None,
     };
     let outcome = evaluator.evaluate_entry(entry, arguments);

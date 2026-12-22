@@ -270,7 +270,7 @@ Outcomes:
   `steps_used == budget`, and exhausted evaluations are fail-closed capacity
   facts, never language statuses;
 - `{"kind":"call_depth_exceeded"}` at the fixed call-depth ceiling of 256
-  SPX frames.
+  SPX frames. A [self tail call](SELF-TAIL-CALLS-V1.md) reuses its frame.
 
 Evaluation runs on a dedicated fixed-size-stack thread so the depth ceiling
 is reachable without native stack exhaustion; this changes nothing about the

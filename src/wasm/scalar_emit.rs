@@ -344,6 +344,9 @@ pub(super) fn emit_with_control(
                     control,
                 )?;
             }
+            if control.emit_self_tail(output, expr) {
+                return Ok(());
+            }
             output.push(0x10);
             let execution = instance.as_ref().map_or_else(
                 || FunctionExecutionId::Monomorphic(callee.clone()),

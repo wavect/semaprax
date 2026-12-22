@@ -585,8 +585,9 @@ fn run_source_command(
         (None, ResolvedEvaluationOutcome::CallDepthExceeded) => {
             if !options.json {
                 eprintln!(
-                    "single-file execution exceeded the {}-frame call-depth limit",
-                    interpreter::MAX_CALL_DEPTH
+                    "single-file execution exceeded the {}-frame call-depth limit\n{}",
+                    interpreter::MAX_CALL_DEPTH,
+                    interpreter::CALL_DEPTH_HELP
                 );
             }
             Err(1)
@@ -766,8 +767,9 @@ pub(super) fn publish_interpretation(envelope: &str) -> Result<(), u8> {
         }
         Some("call_depth_exceeded") => {
             eprintln!(
-                "single-file execution exceeded the {}-frame call-depth limit",
-                interpreter::MAX_CALL_DEPTH
+                "single-file execution exceeded the {}-frame call-depth limit\n{}",
+                interpreter::MAX_CALL_DEPTH,
+                interpreter::CALL_DEPTH_HELP
             );
             Err(1)
         }
@@ -857,8 +859,9 @@ pub(super) fn publish_interpreted_stdout(
         ResolvedEvaluationOutcome::CallDepthExceeded => {
             if !json {
                 eprintln!(
-                    "single-file execution exceeded the {}-frame call-depth limit",
-                    interpreter::MAX_CALL_DEPTH
+                    "single-file execution exceeded the {}-frame call-depth limit\n{}",
+                    interpreter::MAX_CALL_DEPTH,
+                    interpreter::CALL_DEPTH_HELP
                 );
             }
             Err(1)

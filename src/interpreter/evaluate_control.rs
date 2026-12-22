@@ -320,6 +320,11 @@ impl Evaluator<'_> {
                 if values.len() != function.params.len() {
                     return Err(Flow::Guard("argument arity mismatch"));
                 }
+                if environment.self_tail.as_deref().is_some_and(|sites| {
+                    sites.contains(&(expression as *const ResolvedExpr as usize))
+                }) {
+                    return Err(Flow::Lexical(lexical_control::ExitFlow::SelfTail(values)));
+                }
                 self.call_frame(function, values, depth + 1)
             }
             _ => unreachable!("call expression dispatched by exact kind"),

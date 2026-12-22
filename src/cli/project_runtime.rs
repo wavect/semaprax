@@ -119,7 +119,10 @@ pub(crate) fn execute_held(
                     project::ProjectExecutionOutcome::FuelExhausted => {
                         "project execution exhausted its step budget".to_owned()
                     }
-                    _ => "project execution exceeded its call-depth bound".to_owned(),
+                    _ => format!(
+                        "project execution exceeded its call-depth bound\n{}",
+                        semaprax::interpreter::CALL_DEPTH_HELP
+                    ),
                 };
                 eprint!("{line}\n{}", failure_text(execution.failure()));
             }

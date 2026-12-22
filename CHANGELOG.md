@@ -19,6 +19,13 @@
   graph, verifiers and backends are unchanged. Corrected handbook statements
   about `else if` and expression statements.
 
+## Deep self tail calls (2026-12-22)
+
+- [Direct self tail calls](docs/SELF-TAIL-CALLS-V1.md) in scalar functions
+  without effects or `ensures` no longer stop at 256 frames on the interpreter,
+  native C11 or Core Wasm. The limit failure now names tail position and `while`
+  (#2895).
+
 ## Casts (2026-12-22)
 
 - Admitted [`value as T`](docs/CASTS-V1.md) as the checked conversion functions.

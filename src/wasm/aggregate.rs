@@ -90,6 +90,7 @@ use crate::variant_layout::{VariantLayout, VariantLayoutCache, VariantTarget};
 mod box_ops;
 mod row_loan;
 mod scalar_shape;
+mod self_tail;
 pub(super) mod string_runtime;
 mod string_slot;
 mod variant_equality;
@@ -3209,6 +3210,7 @@ fn emit_function_profile(
         lexical_resume: None,
         iterator_true_match: None,
         status_exit_extra_depth: 1,
+        self_tail: Vec::new(),
         try_target_enabled: false,
         failure_expression: None,
         host_output,
@@ -3224,6 +3226,7 @@ fn emit_function_profile(
     };
     frame.enter(emitter.output);
     emitter.call_depth_admission()?;
+    let restarts = emitter.enter_self_tail();
     emitter.semantic_charge()?;
     for contract in &function.requires {
         let condition = emitter.emit_expr(contract)?;
@@ -3237,7 +3240,7 @@ fn emit_function_profile(
     }
     if plan.has_try {
         emitter.output.extend([0x02, 0x40]);
-        emitter.status_exit_extra_depth = 2;
+        emitter.status_exit_extra_depth += 1;
         emitter.try_target_enabled = true;
     }
     let result = emitter.emit_expr(&function.body)?;
@@ -3247,7 +3250,7 @@ fn emit_function_profile(
         emitter.output.extend([0x41, 0x01, 0x21]);
         write_u32(emitter.output, result_staged);
         emitter.output.push(0x0b);
-        emitter.status_exit_extra_depth = 1;
+        emitter.status_exit_extra_depth -= 1;
         emitter.output.push(0x20);
         write_u32(emitter.output, result_staged);
         emitter.output.extend([0x45, 0x04, 0x40, 0x00, 0x0b]);
@@ -3268,6 +3271,9 @@ fn emit_function_profile(
             emitter.failure_expression = None;
         }
         emitter.emit_success_cleanup(&function.cleanup_plan)?;
+    }
+    if restarts {
+        emitter.leave_self_tail();
     }
     frame.check_minima(emitter.output, plan.status);
     let caller = if is_aggregate(program, &function.return_type)? {
@@ -3429,6 +3435,7 @@ struct Emitter<'a> {
     lexical_resume: Option<crate::cleanup_plan::BlockId>,
     iterator_true_match: Option<ExpressionId>,
     status_exit_extra_depth: u32,
+    self_tail: Vec<&'a ResolvedExpr>,
     try_target_enabled: bool,
     failure_expression: Option<ExpressionId>,
     host_output: Option<super::host_output::Globals>,
@@ -6265,6 +6272,9 @@ impl Emitter<'_> {
             }
         }
         self.apply_call_commit(&expr.id)?;
+        if self.self_tail.iter().any(|site| site.id == expr.id) {
+            return self.emit_self_tail(expr, &values);
+        }
         for value in &values {
             match value {
                 Value::Bottom => return Err(error("Never cannot be passed through a call ABI")),

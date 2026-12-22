@@ -1085,7 +1085,7 @@ module test.interpreter_depth;
 
 @id("depth.down")
 fn down(value: i64) -> i64 {
-    if value <= 0 { 0 } else { down(value - 1) }
+    if value <= 0 { 0 } else { 1 + down(value - 1) }
 }
 
 @id("app.main")

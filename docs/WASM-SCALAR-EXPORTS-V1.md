@@ -204,7 +204,8 @@ therefore never exposed as an unclassified Wasm trap by the generated runtime.
 Every exported function, and every function it can reach, also carries
 call-depth admission (issue #293 P2-2): a private live-frame counter global,
 incremented at each function's entry before its own preconditions and
-decremented on its one normal-return path. A call one frame past the fixed
+decremented on its one normal-return path. A
+[self tail call](SELF-TAIL-CALLS-V1.md) reuses its frame. A call one frame past the fixed
 ceiling (256, identical to the interpreter's `MAX_CALL_DEPTH` and the native
 C11 backend's `SPX_MAX_CALL_DEPTH`) calls `spx_contract_fail` with the same
 wire value the aggregate builder's own call-depth admission uses, then traps

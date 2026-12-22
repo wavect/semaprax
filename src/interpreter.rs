@@ -181,6 +181,9 @@ pub const MAX_STEPS_LIMIT: usize = 160_000_000;
 /// never a language status.
 pub const MAX_CALL_DEPTH: usize = 256;
 
+/// What a caller can write instead; native C11 prints the same line.
+pub const CALL_DEPTH_HELP: &str = "  help: a direct self call in tail position has no frame limit in a scalar function without effects or `ensures`; otherwise use a `while` loop";
+
 /// Fixed cumulative logical UTF-8 materialization count for one retained
 /// Project-v10 evaluation. Callers cannot widen this interpreter capacity.
 pub const MAX_OWNED_UTF8_LOGICAL_ALLOCATIONS: u64 = 4_096;
@@ -3363,6 +3366,7 @@ fn execute_prepared_hosted_command(
         resumption: resumable::Resumption::Refused,
         semantic: Default::default(),
         string_condition_reads: Default::default(),
+        self_tail: Default::default(),
         checked_allocation: None,
     };
     let mut evaluated = evaluator.call_frame(prepared.entry, Vec::new(), 0);
@@ -3652,6 +3656,7 @@ fn normalize_byte_range(code: u32) -> NormalizedStatus {
 /// their suffix in structural order, so the index never needs to search or
 /// rebuild the retained prefix.
 struct Environment {
+    self_tail: call_frame::SelfTailSites,
     slot_function: Option<usize>,
     slot_views: bool,
     control: Option<Box<lexical_control::FrameControl>>,
@@ -3667,6 +3672,7 @@ impl From<Vec<(ValueId, Value)>> for Environment {
             .map(|(index, (id, _))| (id.clone(), index))
             .collect();
         Self {
+            self_tail: None,
             slot_function: None,
             slot_views: false,
             control: None,
@@ -3791,6 +3797,7 @@ struct Evaluator<'a> {
     resumption: resumable::Resumption,
     semantic: semantic_work::SemanticMeter,
     string_condition_reads: BTreeSet<hir::ExpressionId>,
+    self_tail: HashMap<usize, call_frame::SelfTailSites>,
     checked_allocation: Option<checked_allocation::Invocation<'a>>,
 }
 
@@ -3844,6 +3851,7 @@ impl Evaluator<'_> {
             resumption: resumable::Resumption::Refused,
             semantic: Default::default(),
             string_condition_reads: Default::default(),
+            self_tail: Default::default(),
             checked_allocation: None,
         }
     }
@@ -5256,6 +5264,7 @@ fn main() -> i64 { 0 }
                 resumption: resumable::Resumption::Refused,
                 semantic: Default::default(),
                 string_condition_reads: Default::default(),
+                self_tail: Default::default(),
                 checked_allocation: None,
             };
             let outcome = evaluator.call_frame(
@@ -5348,6 +5357,7 @@ fn inspect(value: borrow Either<Bytes, Bytes>) -> i64 {
                 resumption: resumable::Resumption::Refused,
                 semantic: Default::default(),
                 string_condition_reads: Default::default(),
+                self_tail: Default::default(),
                 checked_allocation: None,
             };
             let outcome = evaluator.call_frame(

@@ -1945,6 +1945,10 @@ fn emit_resolved_module_internal(
             body.push(wasm_type(ty)?);
         }
         scalar_call_admission::emit_admission(&mut body, depth_global_index);
+        let self_tail = hir::self_tail::sites(function);
+        if !self_tail.is_empty() {
+            body.extend_bytes(&[0x03, 0x40]); // loop: self tail calls restart here
+        }
         for contract in &function.requires {
             emit_expr(
                 &mut body,
@@ -1963,7 +1967,11 @@ fn emit_resolved_module_internal(
             &function_indexes,
             &layout,
             result_local,
+            &self_tail,
         )?;
+        if !self_tail.is_empty() {
+            body.push(0x0b);
+        }
         for contract in &function.ensures {
             emit_expr(
                 &mut body,

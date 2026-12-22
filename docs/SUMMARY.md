@@ -326,6 +326,7 @@ Audience: all documentation readers.
 - [Call Sugar v1](CALL-SUGAR-V1.md)
 - [List Syntax v1](LIST-SYNTAX-V1.md)
 - [Casts v1](CASTS-V1.md)
+- [Self Tail Calls v1](SELF-TAIL-CALLS-V1.md)
 - [Integer Numeric Profile v2](INTEGER-NUMERIC-PROFILE-V2.md)
 - [Byte Widening v1](BYTE-WIDENING-V1.md)
 - [Byte Conversions v1](BYTE-CONVERSIONS-V1.md)

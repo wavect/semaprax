@@ -896,6 +896,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         instance: Option<&hir::FunctionInstanceId>,
         args: &[ResolvedExpr],
     ) -> Result<CValue, Diagnostic> {
+        if self.self_tail.contains(&expr.id) {
+            return self.emit_self_tail(expr, args);
+        }
         struct PendingCall<'a> {
             expr: &'a ResolvedExpr,
             args: &'a [ResolvedExpr],

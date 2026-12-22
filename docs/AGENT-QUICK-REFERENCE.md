@@ -724,8 +724,9 @@ fn main() -> i64
   effects select the CLI route; `stdin_read` needs native `useful-data-command.v1`.
 - Network and filesystem calls require exact capabilities and an injected
   provider. I/O rules are in `help language detail:io`.
-- Interpreter and native recursion stop at 256 frames with a capacity report
-  without a language status or signal. Raw Wasm traps at its engine stack limit.
+- Recursion stops at 256 frames on every engine with a capacity report. A direct
+  self call in tail position has no limit in a scalar function without effects or
+  `ensures` ([Self Tail Calls](SELF-TAIL-CALLS-V1.md)); otherwise use `while`.
 
 ## Compiler-owned functions
 

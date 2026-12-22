@@ -124,7 +124,8 @@ fn main() -> i64
   normal result is Copy scalar. Binding that match with `let` still crosses a
   value boundary and refuses. This source extension is pending qualification.
 - Source blocks, delimiters, unary chains, and expression trees may nest at
-  most 128 levels; `SPX-P207` asks you to extract a named helper.
+  most 128 levels; `SPX-P207` asks you to extract a named helper. Each `+` of
+  a flat sum nests one level and each `else if` two; use a loop or a `match`.
 - Canonical layout puts the function body's `{` on its own line and each
   statement on its own line; `if`, `match`, and record literals stay on one
   line. Let `fmt` do it.

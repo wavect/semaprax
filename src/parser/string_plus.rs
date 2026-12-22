@@ -39,8 +39,12 @@ pub(super) struct Strings {
     /// The result type token of each function name of this file. `None` when
     /// its declarations disagree.
     results: BTreeMap<String, Option<usize>>,
+    /// The token after `fn name` of each function name. `None` when declared
+    /// more than once.
+    functions: BTreeMap<String, Option<usize>>,
     /// The token closing the innermost block around each token.
     closes: Vec<usize>,
+    /// The scopes of each name in the current function, ordered by `from`.
     names: BTreeMap<String, Vec<Scope>>,
 }
 
@@ -54,6 +58,7 @@ fn word(tokens: &[Token], index: usize) -> Option<&str> {
 impl Strings {
     pub(super) fn inventory(tokens: &[Token]) -> Self {
         let mut results: BTreeMap<String, Option<usize>> = BTreeMap::new();
+        let mut functions = BTreeMap::new();
         let mut bound = BTreeSet::new();
         for index in 0..tokens.len() {
             let Some(name) = word(tokens, index) else {
@@ -61,6 +66,10 @@ impl Strings {
             };
             let before = index.checked_sub(1).and_then(|before| word(tokens, before));
             if before == Some("fn") {
+                functions
+                    .entry(name.to_owned())
+                    .and_modify(|known| *known = None)
+                    .or_insert(Some(index + 1));
                 let result = result_type(tokens, index + 1);
                 let string =
                     |at: Option<usize>| at.is_some_and(|at| word(tokens, at) == Some("string"));
@@ -94,13 +103,37 @@ impl Strings {
         }
         Self {
             results,
+            functions,
             closes,
             names: BTreeMap::new(),
         }
     }
 
     fn declare(&mut self, name: &str, scope: Scope) {
-        self.names.entry(name.to_owned()).or_default().push(scope);
+        let scopes = self.names.entry(name.to_owned()).or_default();
+        // A parse that rewinds declares again; otherwise this appends.
+        let mut at = scopes.len();
+        while at > 0 && scopes[at - 1].from > scope.from {
+            at -= 1;
+        }
+        scopes.insert(at, scope);
+    }
+
+    /// End the scopes of `name` that start at `from`.
+    pub(super) fn end_scope(&mut self, name: &str, from: usize, until: usize) {
+        for scope in self.names.get_mut(name).into_iter().flatten().rev() {
+            if scope.from < from {
+                break;
+            }
+            if scope.from == from {
+                scope.until = until;
+            }
+        }
+    }
+
+    /// The token after `fn name` in the only declaration of `name`.
+    pub(super) fn declaration(&self, name: &str) -> Option<usize> {
+        *self.functions.get(name)?
     }
 
     /// The innermost declaration of `name` that covers `cursor`.
@@ -108,8 +141,8 @@ impl Strings {
         self.names
             .get(name)?
             .iter()
-            .filter(|scope| scope.from <= cursor && cursor <= scope.until)
-            .max_by_key(|scope| scope.from)
+            .rev()
+            .find(|scope| scope.from <= cursor && cursor <= scope.until)
     }
 
     pub(super) fn declared(&self, name: &str, cursor: usize) -> Option<&Type> {
@@ -171,6 +204,8 @@ impl Parser {
     /// Record the parameters and `result` for the contract clauses at the
     /// cursor. The body declares its own names again.
     pub(super) fn declare_contract_names(&mut self, params: &[Param], result: &Type) {
+        // No scope of an earlier function reaches this one.
+        self.strings.names.clear();
         let until = (self.cursor..self.tokens.len())
             .find(|index| word(&self.tokens, *index) == Some("fn"))
             .unwrap_or(self.tokens.len());

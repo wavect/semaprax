@@ -196,12 +196,12 @@ impl Parser {
             self.bump();
             if self.at_if_let() {
                 let nested_start = self.bump().span;
-                let nested = self.if_let(nested_start)?;
+                let nested = self.below(1, |parser| parser.if_let(nested_start))?;
                 valueless |= nested.valueless;
                 nested.value
             } else if self.at_keyword("if") {
                 let nested_start = self.bump().span;
-                self.if_expression(nested_start)?
+                self.below(1, |parser| parser.if_expression(nested_start))?
             } else {
                 let (branch, omitted) = self.if_let_branch("`else`")?;
                 valueless |= omitted;

@@ -101,6 +101,8 @@ pub(super) struct OpenChain {
     /// The condition of the open branch's arm; `None` while `else` is open.
     condition: Option<Expr>,
     branch_start: Span,
+    /// `Levels::descent` outside the chain.
+    descent: usize,
 }
 
 impl Parser {
@@ -129,6 +131,7 @@ impl Parser {
             arm_start: start,
             condition: Some(condition),
             branch_start,
+            descent: self.levels.descent,
         })
     }
 
@@ -140,6 +143,7 @@ impl Parser {
         chain: &mut OpenChain,
         contents: Result<BlockContents, Diagnostic>,
     ) -> Result<Option<IfItem>, Diagnostic> {
+        let descent = std::mem::replace(&mut self.levels.descent, chain.descent);
         let description = if chain.condition.is_some() {
             "`if` condition"
         } else {
@@ -170,9 +174,12 @@ impl Parser {
         self.bump();
         if self.at_keyword("if") {
             chain.arm_start = self.bump().span;
+            self.levels.descent = descent;
+            self.descend(2)?;
             chain.condition = Some(self.expression_with_record_literals(0, false)?);
             chain.branch_start = self.open_branch("`if` condition")?;
         } else {
+            self.levels.descent = descent;
             chain.branch_start = self.open_branch("`else`")?;
         }
         Ok(None)

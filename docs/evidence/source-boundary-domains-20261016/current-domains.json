@@ -1881,7 +1881,6 @@
         "src/hir/collection_outcome/nested/tests.rs",
         "src/hir/collection_outcome/owned.rs",
         "src/hir/collection_outcome/owned/tests.rs",
-        "src/hir/collection_outcome/prelude_string.rs",
         "src/hir/collection_outcome/stream_input.rs",
         "src/hir/collection_outcome/stream_input/flat_tests.rs",
         "src/hir/collection_outcome/stream_input/tests.rs",
@@ -2734,7 +2733,6 @@
         "src/hir/collection_outcome/nested.rs",
         "src/hir/collection_outcome/nested/profile.rs",
         "src/hir/collection_outcome/owned.rs",
-        "src/hir/collection_outcome/prelude_string.rs",
         "src/hir/collection_outcome/stream_input.rs",
         "src/hir/copy_discard.rs",
         "src/hir/declaration_index/flags/paid.rs",
@@ -3246,9 +3244,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "d4fd580d53366dc6a54708da2dd5c78419de412d1186a06d440a8dac5a66ac9c",
-      "full_raw_sha256": "54977e042c46d42a6ae44b68d6b32aafb9922c2b6ff021140ec99f9ae954aaf2",
-      "full_authenticated_production_sha256": "775716fe9f743f7da2c028ca4f6d14c27ec096ca2b742ce20c036c99511048b1"
+      "full_manifest_sha256": "f5cab6e4ac532ab4cc1bdf5fb46a84c6ef6535479dd15bf1ddc4f49691666eb1",
+      "full_raw_sha256": "08dedf441c82b02c3d5dcb83b33ee97be95f776967a6fcb2325a571aa0eed44b",
+      "full_authenticated_production_sha256": "0acee37da977df0db96871eb2863162f11f28a8e7890073f3771f536f63e4cdc"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -4171,7 +4169,6 @@
         "src/hir/collection_outcome/nested.rs",
         "src/hir/collection_outcome/nested/profile.rs",
         "src/hir/collection_outcome/owned.rs",
-        "src/hir/collection_outcome/prelude_string.rs",
         "src/hir/collection_outcome/stream_input.rs",
         "src/hir/copy_discard.rs",
         "src/hir/copy_record_collection.rs",
@@ -4345,7 +4342,6 @@
         "src/hir/selected_function.rs",
         "src/hir/selected_fused_candidate.rs",
         "src/hir/selected_fused_candidate/resolution.rs",
-        "src/hir/self_tail.rs",
         "src/hir/static_text.rs",
         "src/hir/static_text/backing.rs",
         "src/hir/static_text/origin.rs",
@@ -4541,9 +4537,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "43786f0a374fbc5a72135d7822feeaf5cf1bab8b6a0496587e9faaa7714a67ed",
-      "full_raw_sha256": "1091113699954abe73dcc4d445dcd33a7c4bc97a94f1c69f2a4d4e9d31a3ed87",
-      "full_authenticated_production_sha256": "2cb59edcb94f8d8b89c251635d4927653d30ac48704b39061b27e30126c65158"
+      "full_manifest_sha256": "ac838703b2e02da7a373a2a8113ecab94538300ffde183d222c5ed7bbf37fbd3",
+      "full_raw_sha256": "3d44fc2305435b5c6be924c0b81b82fc6782db46509edb5521d4c348ad1742d0",
+      "full_authenticated_production_sha256": "004ef9837aeb887e8399e65b40d974f0494a88f2a323003e493174e54c79bccb"
     }
   }
 }

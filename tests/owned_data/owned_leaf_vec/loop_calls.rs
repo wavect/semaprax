@@ -51,6 +51,10 @@ const HELPERS: &str = r#"module app.loop_calls;
  }
  out
 }
+@id("calls.both") fn both(left:own Vec<string>,right:own Vec<string>)->i64 {
+ let total=size(left)+size(right);
+ total
+}
 "#;
 
 fn source(body: &str) -> String {
@@ -205,6 +209,29 @@ fn text_elements_are_direct_call_operands_in_loops_on_every_engine() {
     run(
         " let mut total=0;\n while total<9 {\n  let kept=make(2);\n  total=total+str_len_bytes(vec_str_at(kept,2usize));\n  0\n }\n 42",
         Some(("semaprax.vec.v1", 2, "14")),
+    );
+}
+
+#[test]
+fn string_vectors_move_into_calls_in_loops_on_every_engine() {
+    // A named vector, a direct result and two vectors in one call.
+    run(
+        r#" let mut total=0;
+ let mut round=0;
+ while round<20 {
+  let parts=words(str"ab cde f");
+  let line=joined(parts,str"-");
+  total=total+string_len(line)+both(make(1),make(2));
+  round=round+1;
+  0
+ }
+ if total==420 {42}else{0}"#,
+        None,
+    );
+    // The second argument fails after the first vector is staged.
+    run(
+        " let mut round=1;\n while round<9 {\n  let made=make(2);\n  let got=both(made,make(round));\n  round=round+1;\n  0\n }\n 42",
+        Some(("semaprax.contract.v1", 1, "9")),
     );
 }
 

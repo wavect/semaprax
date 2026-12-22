@@ -36,8 +36,11 @@ while round < 3 {
 }
 ```
 
-Passing a `Vec<string>` to a consuming parameter inside a loop keeps
-`SPX-T252`, and assigning a new vector to an outer binding keeps `SPX-U105`.
+A vector made in the iteration may also move into an `own Vec<string>`
+parameter, by name or directly from the helper that made it, as in
+`std.text.ops.join(split(line, comma), dash)`. The callee then releases it.
+Consuming a vector that was bound before the loop keeps `SPX-T252`, and
+assigning a new vector to an outer binding keeps `SPX-U105`.
 
 A text element or literal is a direct operand of the borrowed readers and of
 `string_from_str`: `str_len_bytes(vec_str_at(parts, i))` needs no `let`.
@@ -96,7 +99,7 @@ meaning. Loop-entry ownership must still equal successful body-exit ownership.
 
 The borrowed Vec case admits only the compiler-owned identity and the eight
 Copy scalars `i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64`, and `bool`.
-Owned/shared Vec parameters, Vec results other than `Vec<string>`, `Vec<Bytes>`, authored elements and
+Owned/shared Vec parameters and Vec results other than `Vec<string>`, `Vec<Bytes>`, authored elements and
 generic wrappers remain refused. Inside loops, use canonical compiler
 operations such as `vec_len<T>` and `vec_get<T>`; imported generic aliases do
 not become admitted intrinsics.

@@ -280,7 +280,7 @@ fn main() -> i64
   Loop bodies need no final value; `fmt` prints the discarded `0`. While bodies admit Copy-scalar operations,
   string literals and `string_*` calls. User calls declare read-only input
   effects, take Copy scalars or flat Copy variants, borrowed byte slices, named `str`, exact compiler-owned
-  `borrow Vec<T>` for Copy-scalar `T`, or consumed strings, and return scalars,
+  `borrow Vec<T>` for Copy-scalar `T`, or consumed strings and `Vec<string>`, and return scalars,
   flat Copy variants, strings or `Vec<string>`. Each iteration releases what it owns. Matches over
   Copy scalars or variants with only Copy scalar payloads may yield strings or
   flat Copy variants. Construct Copy-scalar variants directly, including match

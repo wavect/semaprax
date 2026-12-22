@@ -2,6 +2,9 @@
 
 - `str_len_bytes(vec_str_at(items, i))` and `string_from_str(vec_str_at(items, i))`
   work directly in loop bodies (#2906).
+- A `Vec<string>` made in an iteration may move into an
+  [`own Vec<string>` parameter](docs/OWNED-STRING-LOOPS-V2.md#user-calls-in-loop-bodies)
+  (#2907).
 - Admitted [`for name in names`](docs/RANGE-FOR-V1.md#for-over-a-string-vector)
   over a `Vec<string>`; each element is a `str` view (#2902).
 

@@ -90,6 +90,7 @@ impl HirValidator<'_> {
                         expression.ty,
                         ResolvedType::String | ResolvedType::StringMap
                     ) || crate::map_ops::is_collection(&expression.ty)
+                        || crate::loop_calls::resolved_string_vec(&expression.ty)
                         || (matches!(expression.ty, ResolvedType::Nominal { .. })
                             && crate::loop_calls::resolved_match_scrutinee_admitted(
                                 &self.program.declarations,
@@ -591,13 +592,14 @@ impl HirValidator<'_> {
                             }
                         } else if parameter.ownership != OwnershipMode::Own
                             || parameter.ty == ResolvedType::String
+                            || crate::loop_calls::resolved_string_vec(&parameter.ty)
                             || crate::hir::owned_leaf_collection::layout(
                                 &self.program.declarations,
                                 &parameter.ty,
                             )
                             .is_some()
                         {
-                            // Loop Calls v1: a consumed String argument is an
+                            // Loop Calls v1: a consumed String or Vec<string> is an
                             // ordinary body operand; replay authenticates the
                             // move and the region releases what it leaves.
                             pending.push(argument);

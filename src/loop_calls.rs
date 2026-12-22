@@ -7,7 +7,7 @@
 //! that consumes a body-local `string`, or returns a new `string`, settles
 //! like any other owned call in that region: its staged arguments transfer
 //! at the call's commit boundary and an unconsumed result is released when
-//! the iteration ends. A returned `Vec<string>` settles the same way: its
+//! the iteration ends. A consumed or returned `Vec<string>` settles the same way: its
 //! elements and buffer are one owner in the region. Exact compiler-owned
 //! Copy-scalar Vec parameters may be borrowed without transferring their
 //! owner. Declared read-only input effects are allowed. A consumed outer
@@ -33,6 +33,7 @@ pub(crate) fn ast_param_admitted(program: &dyn ProgramSource, mode: ParamMode, t
         }
         ParamMode::Own => {
             *ty == Type::String
+                || ast_string_vec(ty)
                 || crate::map_ops::ast_collection(ty)
                 || crate::source_verify::owned_leaf_source_admitted(program, ty)
         }
@@ -46,6 +47,17 @@ pub(crate) fn ast_param_admitted(program: &dyn ProgramSource, mode: ParamMode, t
         }
         ParamMode::Shared => false,
     }
+}
+
+/// `Vec<string>`: one owner whose elements and buffer settle together.
+fn ast_string_vec(ty: &Type) -> bool {
+    matches!(ty, Type::Named { name, arguments }
+        if name == "Vec" && arguments.as_slice() == [Type::String])
+}
+
+/// The resolved twin of [`ast_string_vec`].
+pub(crate) fn resolved_string_vec(ty: &ResolvedType) -> bool {
+    crate::vec_ops::resolved_vec_matches(ty, &ResolvedType::String)
 }
 
 /// The view subset reusable by whole-record owner renewal. Admission here
@@ -84,8 +96,7 @@ pub(crate) fn ast_result_admitted(program: &dyn ProgramSource, ty: &Type) -> boo
         || crate::source_verify::copy_record_source_admitted(program, ty)
         || crate::source_verify::owned_leaf_source_admitted(program, ty)
         || crate::map_ops::ast_collection(ty)
-        || matches!(ty, Type::Named { name, arguments }
-            if name == "Vec" && arguments.as_slice() == [Type::String])
+        || ast_string_vec(ty)
 }
 
 /// The resolved twin of [`ast_param_admitted`].
@@ -103,6 +114,7 @@ pub(crate) fn resolved_param_admitted(
         }
         OwnershipMode::Own => {
             *ty == ResolvedType::String
+                || resolved_string_vec(ty)
                 || crate::map_ops::is_collection(ty)
                 || crate::hir::owned_leaf_collection::layout(declarations, ty).is_some()
         }
@@ -128,9 +140,7 @@ pub(crate) fn resolved_result_admitted(
         || resolved_match_scrutinee_admitted(declarations, ty)
         || crate::hir::owned_leaf_collection::copy_or_leaf_admitted(declarations, ty)
         || crate::map_ops::is_collection(ty)
-        || matches!(ty, ResolvedType::Nominal { declaration, arguments }
-            if declaration.as_str() == crate::prelude::VEC_ID
-                && arguments.as_slice() == [ResolvedType::String])
+        || resolved_string_vec(ty)
 }
 
 /// Owned String Loops v2: a `match` in a loop body is cleanup-inert when its

@@ -166,7 +166,9 @@ fn a_computed_source_stays_refused_and_a_mutable_text_is_only_read() {
         assert_eq!(stdout, "4");
     }
     let body = "let mut text = \"ab\"; for p in text { text = text + \"x\"; } seen";
-    let errors = verify::verify(&parse(&program(body), Path::new("for-mutable.spx")).unwrap());
+    // The loan rule belongs to HIR, which `check` and `run` always analyze.
+    let changed = parse(&program(body), Path::new("for-mutable.spx")).unwrap();
+    let errors = hir::analyze(&changed).diagnostics;
     assert!(
         errors.iter().any(|item| item.code == "SPX-H006"),
         "{errors:?}"

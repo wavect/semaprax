@@ -381,6 +381,8 @@ fn runtime_status_arithmetic_explanation_preserves_machine_envelopes() {
     assert_eq!(before, inventory(&fixture.root));
 }
 
+#[path = "developer_loop/affected.rs"]
+mod affected;
 #[path = "developer_loop/selection.rs"]
 mod selection;
 

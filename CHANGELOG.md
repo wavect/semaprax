@@ -1,3 +1,8 @@
+## Run only affected tests (2026-12-23)
+
+- `semaprax test --affected-by <stable-id>` runs the named cases that can reach
+  a declaration and says how many it left out (#2948).
+
 ## Short MCP tool list (2026-12-22)
 
 - `semaprax mcp` lists [nine tools](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md)

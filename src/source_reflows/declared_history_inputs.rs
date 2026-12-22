@@ -66,8 +66,8 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             env!("CARGO_MANIFEST_DIR"),
             "/docs/evidence/declared-history-inputs-20261105/part-5.json"
         )),
-        32713,
-        "41b5a112011ceb4462010c36dddce67035a9ccbf6928b0de244a0f770f468480",
+        34812,
+        "9a0c5217e95d0dfbbc5596b329329e38f1f95040cf71dd7f19b63fa85db395e5",
     ),
     (
         "docs/evidence/declared-history-inputs-20261105/part-6.json",
@@ -112,7 +112,7 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             "/docs/evidence/declared-history-inputs-20261105/part-10.json"
         )),
         135257,
-        "f3595d908b70c5353fc2939dda8aa23441426487ebfd00e045975fe22dcf9521",
+        "b4249643d777b39bebf24f4baa0824af3ca9e4e28f55f7ecfa9422b87ce2e359",
     ),
     (
         "docs/evidence/declared-history-inputs-20261105/part-11.json",

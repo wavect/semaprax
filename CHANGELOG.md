@@ -31,9 +31,14 @@
 
 ## Text helpers in loops (2026-12-22)
 
+## Text helpers in loops and mixed text arguments (2026-12-22)
+
 - Loop bodies may call helpers that return
   [`Vec<string>`](docs/OWNED-STRING-LOOPS-V2.md#user-calls-in-loop-bodies);
   each iteration releases its vector (#2873).
+- One borrowed call may take
+  [an owned string view and a text literal](docs/STATIC-BORROWED-UTF8-LITERALS-V1.md)
+  together (#2871).
 
 ## Diagnostics that point the right way (2026-12-22)
 

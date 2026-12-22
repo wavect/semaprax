@@ -7359,7 +7359,7 @@ fn starts_with(value: borrow str, prefix: borrow str) -> bool
 
 ## `std.text.ops`
 
-Package `std/text-ops`, tier `alloc`, status partial. Required project profile: `owned-data-api.v1`. Dependency: `std.text.ops = "^0.1.0"`. Targets: `interpreter`, `native-c11`.
+Package `std/text-ops`, tier `alloc`, status partial. Required project profile: `owned-data-api.v1`. Dependency: `std.text.ops = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
 
 ### `std.text.ops.ends_with`
 

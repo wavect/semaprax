@@ -41,6 +41,8 @@ mod legacy_string_admission_v1;
 mod legacy_vec_admission_v1;
 #[path = "wasm/owned.rs"]
 mod owned;
+#[path = "wasm/owned_vec_web_v1.rs"]
+mod owned_vec_web_v1;
 #[path = "wasm/readme_web_package_commands.rs"]
 mod readme_web_package_commands;
 #[path = "wasm/scalar_browser_ci_contract.rs"]

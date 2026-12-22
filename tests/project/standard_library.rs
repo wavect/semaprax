@@ -47,6 +47,8 @@ mod environment;
 mod formatting;
 #[path = "standard_library/logging.rs"]
 mod logging;
+#[path = "standard_library/owned_vec_web.rs"]
+mod owned_vec_web;
 #[path = "standard_library/package_registry.rs"]
 mod package_registry;
 #[path = "standard_library/pattern_conformance.rs"]
@@ -492,7 +494,7 @@ fn pattern_executes_on_all_three_backends() {
 }
 
 #[test]
-fn text_ops_execute_on_admitted_backends() {
+fn text_ops_execute_on_all_three_backends() {
     run_examples_and_conformance(
         packages()
             .into_iter()

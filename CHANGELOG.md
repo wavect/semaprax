@@ -1,3 +1,11 @@
+## Text functions on Core Wasm (2026-12-22)
+
+- `std.text.ops` now targets Core Wasm, and `build <file> --target web` admits
+  programs with `Vec<string>` or flat owned-leaf rows. Scalar-only `Vec`
+  packages keep [`SPX-W131`](docs/WASM-SCALAR-EXPORTS-V1.md) (#2875).
+- Fixed a Core Wasm trap in recursive functions: an inner call to the same
+  `byte_range` site no longer invalidates the outer call's range.
+
 ## Diagnostics that point the right way (2026-12-22)
 
 - `vec_get<string>` and `for` over a string vector now name `vec_str_at`,

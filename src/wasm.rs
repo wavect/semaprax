@@ -50,6 +50,7 @@ pub mod output_parent;
 mod owned;
 mod owned_data_exports;
 mod owned_data_public;
+mod owned_vec_web;
 pub(crate) mod partition_package;
 pub(crate) mod process_io;
 mod public_generic_provider;
@@ -2111,13 +2112,17 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
         ));
     }
     let wasm_bytes = emit_resolved_module(&resolved)?;
-    web_import_inventory::admit(&wasm_bytes, !owned_plans.is_empty())?;
+    let uses_owned_vec = web_import_inventory::admit(&wasm_bytes, !owned_plans.is_empty())?;
     let runtime_exports = owned_plans
         .iter()
         .map(owned::OwnedPlan::runtime_json)
         .collect::<Vec<_>>()
         .join(",");
-    let runtime = numeric_conversions::runtime(&resolved)
+    let mut runtime = numeric_conversions::runtime(&resolved);
+    if uses_owned_vec {
+        runtime = owned_vec_web::splice(&runtime);
+    }
+    let runtime = runtime
         .replace(
             "__SEMAPRAX_OWNED_EXPORTS__",
             &format!("Object.freeze({{{runtime_exports}}})"),

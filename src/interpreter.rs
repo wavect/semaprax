@@ -3815,6 +3815,9 @@ impl Evaluator<'_> {
         Ok(())
     }
 
+    /// The compiler itself evaluates through here (the formatter's checked
+    /// handoff), so only a caller that runs the user's program attaches an
+    /// observer.
     fn new_prepared<'a>(
         admitted: FunctionLookup<'a>,
         closure_functions: BTreeMap<hir::ExpressionId, ResolvedFunction>,
@@ -3850,7 +3853,7 @@ impl Evaluator<'_> {
             semantic: Default::default(),
             string_condition_reads: Default::default(),
             checked_allocation: None,
-            observer: observation::recorder(),
+            observer: None,
         }
     }
 

@@ -93,7 +93,7 @@ fn step_profile_covers_projects_and_command_programs() {
     assert_eq!(functions.len(), 5, "{stderr}");
 
     let command = write_temp(
-        "module tool;\npermit { process.args.read, process.stdout.write };\n@id(\"app.main\")\nfn main() -> i64\n    uses { process.args.read }\n{ if args_len() == 1usize { 7 } else { 3 } }\n",
+        "module tool;\npermit { process.args.read, process.stdout.write }\n@id(\"app.main\")\nfn main() -> i64\n    uses { process.args.read }\n{ if args_len() == 1usize { 7 } else { 3 } }\n",
     );
     let file = command.to_str().unwrap();
     let plain = cli(&["run", file, "--", "x"]);

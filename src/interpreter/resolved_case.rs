@@ -360,6 +360,7 @@ fn evaluate_resolved_i64_function_traced(
                     0,
                     cancellation,
                 );
+                evaluator.observer = super::observation::recorder();
                 let evaluated = evaluator.call_frame(entry, Vec::new(), 0);
                 let outcome = match evaluated {
                     Ok(Value::Int(value)) => PreparedResolvedEvaluationOutcome::ReturnedI64(value),

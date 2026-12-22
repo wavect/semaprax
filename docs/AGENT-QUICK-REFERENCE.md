@@ -266,6 +266,9 @@ fn main() -> i64
 - `const LIMIT: i64 = 10;` declares a module constant; `fn log(n: i64) { … }`
   needs no result type and yields `0`
   ([Declaration Sugar](DECLARATION-SUGAR-V1.md)).
+- `match name { "a" | "b" => 1, _ => 0, }` matches text; `apply(|x| x * 3, 5)`
+  takes its types from `apply`; a method may take a bare `self`
+  ([Call Sugar](CALL-SUGAR-V1.md)).
 - A `while` condition must be `bool` and is checked before every iteration.
   Loop bodies need no final value; `fmt` prints the discarded `0`. While bodies admit Copy-scalar operations,
   string literals and `string_*` calls. User calls declare read-only input
@@ -1297,12 +1300,12 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 | assign immutable|SPX-U101|let mut|
 | bool main|SPX-T104|i64; CLI 0 succeeds|
 | reuse after own|SPX-O101|Callee borrow or fresh value|
-| struct/enum/pub/const|SPX-P104|record/variant; no visibility; return values|
+| struct/enum/static|SPX-P104|record/variant/const|
 | missing arm comma|SPX-P106|Arm commas; last field/case comma optional|
 | ternary expression|SPX-P106|if c { a } else { b }|
 | break / continue without semicolon|SPX-P106|Use break; or continue; in the nearest enclosing loop|
 | x as i64|SPX-P106|Named checked conversion/suffix|
-| Rust/JS closure|SPX-P201|fn(x: i64) -> i64 { x + 1 }|
+| Rust/JS closure outside a call|SPX-P201|fn(x: i64) -> i64 { x + 1 }|
 | use std::io;|SPX-G170|Built-ins need no import; std.*: Project dependency + stable-ID import|
 | resolved-core builder ledger refusal|`SPX-G171`|Preserve behavior/caps; record source, requested/remaining/floor and compiler stage. Reduce source or optimize its compiler owner. Ledger bytes are not RSS/peak; do not infer unknowns.|
 | factory import lacks exact type|SPX-G172|Directly import exact/nested exposed type identities (help); inference grants no import authority|

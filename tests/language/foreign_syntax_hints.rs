@@ -357,7 +357,10 @@ fn foreign_declaration_keywords_name_the_local_form() {
             "record Name",
         ),
         ("enum E {\n    @id(\"m.e.a\")\n    A,\n}\n", "variant Name"),
-        ("pub fn f() -> i64\n{\n    1\n}\n", "no visibility keyword"),
+        (
+            "export fn f() -> i64\n{\n    1\n}\n",
+            "no visibility keyword",
+        ),
         ("static LIMIT: i64 = 10;\n", "const NAME: i64 = value;"),
     ];
     for (declaration, expected_help) in cases {
@@ -621,8 +624,8 @@ fn mutable_parameters_show_the_local_copy() {
 
 #[test]
 fn foreign_function_and_conditional_starters_have_contextual_help() {
-    for starter in ["func", "function", "def", "pub", "public", "export"] {
-        let prefix = if matches!(starter, "pub" | "public" | "export") {
+    for starter in ["func", "function", "def", "public", "export"] {
+        let prefix = if matches!(starter, "public" | "export") {
             format!("{starter} fn")
         } else {
             starter.to_owned()

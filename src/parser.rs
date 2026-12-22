@@ -27,16 +27,19 @@ mod interface;
 mod lazy_run;
 mod lexical_exit;
 mod lookahead;
+mod member_sugar;
 mod pattern_sugar;
 mod patterns;
 mod prefix_atoms;
 mod prelude_constructor;
 mod return_flow;
 pub(crate) mod session_protocol;
+mod short_closures;
 mod signed_minimum;
 mod statement_if;
 mod static_text;
 mod string_plus;
+mod text_match;
 mod types;
 mod vec_constructor;
 use types::expression_path;
@@ -58,6 +61,8 @@ pub struct Parser {
     own_short_names: prelude_constructor::OwnNames,
     /// Names and functions this file declares as strings.
     strings: string_plus::Strings,
+    /// The class whose method is being parsed, for a bare `self`.
+    class_self: Option<crate::ast::Type>,
 }
 
 impl Parser {
@@ -95,6 +100,7 @@ impl Parser {
                 ));
             }
             let stable_id = self.stable_id_attribute()?;
+            self.skip_visibility();
             if self.at_keyword("agent") {
                 agents.push(self.agent(&module, &mut functions, stable_id)?);
             } else if self.at_keyword("resource") {
@@ -668,8 +674,12 @@ impl Parser {
                 return Err(self.error_here("SPX-P106", "expected `}` after class members"));
             }
             let member_id = self.stable_id_attribute()?;
+            self.skip_method_visibility();
             if self.at_keyword("fn") {
-                let method = self.function(module, member_id)?;
+                self.class_self = Some(Self::class_type(&name, &type_parameters));
+                let method = self.function(module, member_id);
+                self.class_self = None;
+                let method = method?;
                 if let Some(yields) = &method.yields {
                     // Resumable Effects v1 (issue #204): deferred scope --
                     // a class method's `yields` clause would also need
@@ -738,6 +748,13 @@ impl Parser {
             loop {
                 let (param_name, span) = self.ident("parameter name")?;
                 self.reject_mut_parameter(&param_name, span)?;
+                if let Some(param) = self.bare_self(&param_name, span) {
+                    params.push(param);
+                    if !self.take(&TokenKind::Comma) {
+                        break;
+                    }
+                    continue;
+                }
                 self.expect(&TokenKind::Colon, "`:` after parameter name")?;
                 let mode = if self.at_keyword("own") {
                     self.bump();
@@ -886,6 +903,7 @@ impl Parser {
             TokenKind::Minus | TokenKind::Bang => self.unary_atom(token, allow_record_literals),
             TokenKind::LParen => self.parenthesized_atom(token.span),
             TokenKind::LBrace => self.block_after_open(token.span),
+            TokenKind::Pipe | TokenKind::OrOr => self.short_closure(token),
             _ => self.literal_atom(token),
         }
     }
@@ -1466,6 +1484,9 @@ impl Parser {
         let mode = self.contextual_match_mode()?;
         let scrutinee = self.expression_with_record_literals(0, false)?;
         self.expect(&TokenKind::LBrace, "`{` before match arms")?;
+        if self.at_text_arm() {
+            return self.text_match(start, mode, scrutinee, arm_value);
+        }
         let mut arms = Vec::new();
         while !self.at(&TokenKind::RBrace) {
             if self.at(&TokenKind::Eof) {

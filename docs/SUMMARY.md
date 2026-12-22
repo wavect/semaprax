@@ -322,6 +322,7 @@ Audience: all documentation readers.
 - [Pattern and Literal Sugar v1](PATTERN-SUGAR-V1.md)
 - [String Plus v1](STRING-PLUS-V1.md)
 - [Declaration Sugar v1](DECLARATION-SUGAR-V1.md)
+- [Call Sugar v1](CALL-SUGAR-V1.md)
 - [Integer Numeric Profile v2](INTEGER-NUMERIC-PROFILE-V2.md)
 - [Byte Widening v1](BYTE-WIDENING-V1.md)
 - [Byte Conversions v1](BYTE-CONVERSIONS-V1.md)

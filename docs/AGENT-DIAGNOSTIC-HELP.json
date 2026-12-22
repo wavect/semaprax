@@ -150,8 +150,8 @@
       "code": "SPX-P104",
       "rows": [
         {
-          "fix": "record/variant; no visibility; return values",
-          "wrote": "struct/enum/pub/const"
+          "fix": "record/variant/const",
+          "wrote": "struct/enum/static"
         }
       ]
     },
@@ -210,7 +210,7 @@
       "rows": [
         {
           "fix": "fn(x: i64) -> i64 { x + 1 }",
-          "wrote": "Rust/JS closure"
+          "wrote": "Rust/JS closure outside a call"
         }
       ]
     },

@@ -12,6 +12,11 @@
   graph, verifiers and backends are unchanged. Corrected handbook statements
   about `else if` and expression statements.
 
+## Text matches, short closures and bare self (2026-12-22)
+
+- Admitted [`match` over text, `|x| value` arguments, bare `self` and
+  `pub`](docs/CALL-SUGAR-V1.md) as existing forms.
+
 ## Constants and functions without a result (2026-12-22)
 
 - Admitted [`const NAME: T = value;` and functions without a result

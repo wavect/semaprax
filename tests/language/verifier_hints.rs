@@ -1203,3 +1203,48 @@ fn vec_get_on_a_string_vector_names_vec_str_at() {
     );
     assert!(diagnostics(&suggested).is_empty());
 }
+
+#[test]
+fn map_insert_names_map_set_and_reports_nothing_else_about_the_call() {
+    let insert = "m = map_insert<string, i64>(m, \"a\", 1);";
+    let looped = format!("for i in 0..2 {{ {insert} }}");
+    for body in [insert, looped.as_str()] {
+        let source = main_with(&format!(
+            "let mut m = map_new(4usize); {body} map_get_or(m, \"a\", 0) - 1"
+        ));
+        let found = diagnostics(&source);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].code, "SPX-T203");
+        assert!(
+            help(&found[0]).contains("`map_set(map, key, value)`"),
+            "{found:?}"
+        );
+        let suggested = source.replace("map_insert", "map_set");
+        assert!(diagnostics(&suggested).is_empty());
+    }
+}
+
+#[test]
+fn for_over_a_string_vector_names_the_indexed_form() {
+    for head in ["for name in names", "for borrow name in names"] {
+        let found = only(
+            &main_with(&format!(
+                "let names = vec_of<string>(\"a\"); {head} {{ 0 }} 0"
+            )),
+            "SPX-T284",
+        );
+        assert!(
+            help(&found).contains(
+                "for i in 0usize..vec_len<string>(names) { let item = vec_str_at(names, i);"
+            ),
+            "{found}"
+        );
+    }
+    let suggested = main_with(
+        "let names = vec_of<string>(\"a\", \"bb\"); let mut total = 0usize; \
+         for i in 0usize..vec_len<string>(names) { let item = vec_str_at(names, i); \
+         let bytes = str_as_bytes(item); total = total + byte_len(bytes); } \
+         if total == 3usize { 0 } else { 1 }",
+    );
+    assert!(diagnostics(&suggested).is_empty());
+}

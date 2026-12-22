@@ -785,9 +785,25 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             _ => None,
         });
         if (!consuming && source.is_none()) || element.is_none() {
-            self.diagnostics.push(error(self.program, "SPX-T284",
-                if consuming { "for own traversal requires an owned Iter<T> for an admitted scalar, Bytes, or owned-record T" }
-                else { "for traversal requires a simple immutable binding of exact Vec<T> for a Copy scalar T" }, values.span));
+            let refusal = error(
+                self.program,
+                "SPX-T284",
+                if consuming {
+                    "for own traversal requires an owned Iter<T> for an admitted scalar, Bytes, or owned-record T"
+                } else {
+                    "for traversal requires a simple immutable binding of exact Vec<T> for a Copy scalar T"
+                },
+                values.span,
+            );
+            self.diagnostics.push(if consuming {
+                refusal
+            } else {
+                crate::source_verify::hints::string_traversal(
+                    refusal,
+                    actual.as_ref().map(|actual| &actual.ty),
+                    source,
+                )
+            });
         }
         if consuming {
             if !self.allow_moves {

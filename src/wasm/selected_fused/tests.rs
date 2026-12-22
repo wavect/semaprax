@@ -67,6 +67,7 @@ fn selected_capacity(producer: &str, rows: u32, width: u64) -> ProgramCapacitySu
         condition: Box::new(F::Empty),
         body: Box::new(F::BytesCopy {
             site: producer.to_owned(),
+            operation: "bytes_copy",
             conservative_payload_bytes: width,
         }),
     };

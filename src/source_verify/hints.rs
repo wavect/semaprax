@@ -978,6 +978,12 @@ fn authoring_repair_help(code: &str, message: &str) -> Option<&'static str> {
         "SPX-M104" if message.starts_with("invalid or duplicate pattern binding `") => Some(
             "use a valid alias unique in this scope; `result` is reserved. For a payload, keep the field name and write `field: fresh_alias`, then use that alias in the arm; `fresh_alias` is an example, so check it is unused",
         ),
+        "SPX-T267" if message.ends_with(" is reachable from a while condition or body") => Some(
+            "allocate the buffer once before the loop, pass it to the helper and refill it with `buffer = bytes_set(buffer, index, byte)`; dropping a buffer does not refund the allocation budget, so an allocating call cannot repeat",
+        ),
+        "SPX-T267" if message.contains(" path reaches ") || message.contains(" path admits ") => Some(
+            "every reachable allocating call is charged its full bound, and dropping a buffer does not refund it; allocate one buffer and reuse it across the calls, or give `bytes_zeroed_bounded` a smaller literal bound",
+        ),
         "SPX-T269" if message.starts_with("stdout_write path reaches ")
             || message.starts_with("stderr_write path reaches ") => Some(
             "construct bounded output first, then publish once per stream on each path with stdout_write or stderr_write; keep the selected profile's byte limits",

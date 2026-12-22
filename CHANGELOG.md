@@ -29,6 +29,12 @@
   Test functions accept [`assert(condition);` and
   `assert_eq(a, b);`](docs/PROJECT-TEST-CASES-V1.md#assertions) (#2893).
 
+## Exact edits on diagnostics (2026-12-22)
+
+- `check <file> --json` attaches a [checked `fix`](docs/DIAGNOSTIC-EDITS-V1.md)
+  to diagnostics with one certain edit, and `fix <file> --apply` applies them.
+  Edits that extend `permit` or assign an identity need `--accept` (#2894).
+
 ## Text in Option and Result (2026-12-22)
 
 - Admitted [`Option<string>` and `Result` types carrying

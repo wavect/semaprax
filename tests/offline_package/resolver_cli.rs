@@ -154,6 +154,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax fmt --compact <file.spx> [--check [--json|--edits]]\n", ""),
         ("semaprax doc <file|project> --max-bytes N [--module <source-path>]\n", ""),
         ("semaprax doc <file|project> (--id <persistent-id>|--links) [--module <source-path>] [--max-bytes N] [--json]\n", ""),
+        ("semaprax fix <file> --apply <source-sha256> [--accept <identity|permit>]\n", ""),
         ("semaprax check --batch-json\n", ""),
         ("semaprax check <semaprax.toml> --overlay [--compare-cold] --json\n", ""),
         ("semaprax check <semaprax.toml> --overlay-session [--compare-cold] [--brief] --json\n", ""),

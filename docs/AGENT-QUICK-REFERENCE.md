@@ -1304,6 +1304,9 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 
 ## Habits from other languages: diagnostic index
 
+`check <file> --json` attaches a [checked `fix`](DIAGNOSTIC-EDITS-V1.md) where one
+edit is certain; `fix <file> --apply <source-sha256>` applies them.
+
 | You wrote|Code|Fix|
 | ---|---|---|
 | vec_of missing type/reserved name/oversized expansion|SPX-P220|Use vec_of<T>(items), one admitted type and existing bounds; vec_of is reserved|

@@ -18,6 +18,8 @@ mod session;
 mod suggest;
 mod triage;
 
+pub(crate) use suggest::attach;
+
 const LABEL: &str = "editor.spx";
 
 pub(crate) fn run(args: &[String]) -> Result<(), u8> {

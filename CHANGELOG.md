@@ -1,3 +1,9 @@
+## Programs that print (2026-12-22)
+
+- A file that permits only `process.stdout.write` runs with `run --native` and
+  `build --target native`, and may use records and helpers with text parameters
+  ([Println](docs/PRINTLN-V1.md#engines), #2929).
+
 ## Contract changes in assurance-diff (2026-12-22)
 
 - `semaprax assurance-diff` lists every added, removed and changed `requires` and

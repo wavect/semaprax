@@ -66,10 +66,18 @@ The [transcript rules](BOUNDED-STDOUT-TRANSCRIPT-V1.md#static-admission-and-boun
 apply unchanged. One path writes once, outside loops, so a second `println`
 reports `SPX-T269`. Join the lines first: `println(first + "\n" + second)`.
 
-`run --native` accepts `println` where it accepts `stdout_write`: in
-[command-line programs](TEXT-TOOLKIT-V1.md#command-line-programs), whose
-permits include more than `process.stdout.write`. A file that permits only
-`process.stdout.write` runs on the interpreter and declares no records. Core Wasm packages refuse the
-owned text exactly as they refuse the explicit form.
+## Engines
 
-The owning gate is `language::println`.
+A file that permits only `process.stdout.write` runs in the
+[command-line profile](TEXT-TOOLKIT-V1.md#command-line-programs) on the
+interpreter and with `run --native` or `build --target native`, so records
+and helpers with text parameters work. It takes no arguments. After
+its output it prints the value of `main` on its own line, like a program without
+permits, and exits with 0. With a further command permit, the value of `main`
+is the exit status instead.
+
+Core Wasm packages refuse programs that print, in either form. They would need
+an entry point that publishes the staged bytes to the page or to Node, and
+lowering of the owned text that `println` builds.
+
+The owning gates are `language::println` and `language::printing_programs`.

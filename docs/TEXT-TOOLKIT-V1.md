@@ -113,9 +113,10 @@ Cleanup replay compares such functions factored by cleanup state
 
 A single `.spx` file whose `permit` set is a nonempty subset of
 `fs.read`, `process.args.read`, `process.stderr.write`, and
-`process.stdout.write` — anything except exactly `process.stdout.write`,
-which keeps the [stdout transcript](BOUNDED-STDOUT-TRANSCRIPT-V1.md)
-behavior — is a command-line program:
+`process.stdout.write` is a command-line program. A file that permits exactly
+`process.stdout.write` runs in the same profile on both engines, but takes no
+arguments, prints the value of `main` after its output and exits with 0
+([Println](PRINTLN-V1.md#engines)). For the others:
 
 - `semaprax run <file> [--native] -- <arg>...` passes the arguments after
   `--` to `args_len()` and `arg_utf8(i)`. A built program

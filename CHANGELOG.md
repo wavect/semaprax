@@ -11,6 +11,12 @@
   and constructors without type arguments where the source declares the type.
   Canonical text keeps the explicit form.
 
+## Everyday text functions (2026-12-22)
+
+- Added the Partial `std.text.ops` package: suffix test, counting,
+  replacement, ASCII case mapping, repetition, padding, trimming, field
+  access, `split` and `join`, written in SEMAPRAX.
+
 ## Paired file generation (2026-12-21)
 
 - Added [direct packet and file measurements](benchmarks/cross-language-v1/ailang/model-bank/suite/paired/transport/compact/direct/README.md)

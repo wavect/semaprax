@@ -1,0 +1,14 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "std-text-ops"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "std.text.ops.examples"
+sources = ["src/examples.spx", "src/ops.spx", "src/tests.spx"]
+tests = ["std.text.ops.tests"]
+
+[exports]
+web = []

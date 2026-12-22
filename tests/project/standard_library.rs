@@ -492,6 +492,16 @@ fn pattern_executes_on_all_three_backends() {
 }
 
 #[test]
+fn text_ops_execute_on_admitted_backends() {
+    run_examples_and_conformance(
+        packages()
+            .into_iter()
+            .filter(|package| package.module == "std.text.ops")
+            .collect(),
+    );
+}
+
+#[test]
 fn every_library_module_is_self_contained_when_vendored() {
     let scratch = temporary("vendored");
     for package in packages() {
@@ -1091,6 +1101,40 @@ fn package_manifest_links_the_json_decoder() {
         assert!(snapshot
             .workspace_manifest()
             .contains("dependencies/std.data.json.dec/0.1.0/dec.spx"));
+        Ok(())
+    })
+    .unwrap();
+    let _ = std::fs::remove_dir_all(scratch);
+}
+
+#[test]
+fn package_manifest_links_std_text_ops_into_a_consumer_loop() {
+    let scratch = temporary("manifest-text-ops-dependency");
+    std::fs::create_dir_all(scratch.join("src")).unwrap();
+    std::fs::write(
+        scratch.join("semaprax.toml"),
+        "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"ops-consumer\"\nversion = \"0.1.0\"\nprofile = \"owned-data-api.v1\"\n\n[modules]\nentry = \"consumer.ops\"\nsources = [\"src/ops.spx\", \"src/tests.spx\"]\ntests = [\"consumer.tests\"]\n\n[exports]\nweb = []\n\n[dependencies]\nstd.text.ops = \"=0.1.0\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        scratch.join("src/tests.spx"),
+        "module consumer.tests;\n\n@id(\"consumer.tests.main\")\nfn main() -> i64\n{\n    0\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        scratch.join("src/ops.spx"),
+        "module consumer.ops;\nuse function @id(\"std.text.ops.to_ascii_upper\") from std.text.ops as upper;\n\n@id(\"consumer.main\")\nfn main() -> i64\n{\n    let line = str\"ab\";\n    let mut index = 0;\n    let mut total = 0;\n    while index < 32 {\n        let loud = upper(line);\n        total = total + string_len(loud);\n        index = index + 1;\n        0\n    }\n    if total == 64 { 0 } else { 1 }\n}\n",
+    )
+    .unwrap();
+
+    project::with_authenticated_project(&scratch.join("semaprax.toml"), |snapshot| {
+        snapshot.check()?;
+        let options = project::ProjectExecutionOptions::default();
+        let zero = &project::ProjectExecutionOutcome::Returned(0);
+        assert_eq!(snapshot.execute_entry(&options)?.outcome(), zero);
+        assert!(snapshot
+            .workspace_manifest()
+            .contains("dependencies/std.text.ops/0.1.0/ops.spx"));
         Ok(())
     })
     .unwrap();

@@ -168,6 +168,25 @@ are not yet linked by Project builds. A source file may still vendor a library
 module explicitly. `std.bytes` requires the `useful-data.v1` profile and
 `std.text` requires `useful-text-consumer.v1`.
 
+### Everyday text functions
+
+`std.text.ops` is an additive Partial alloc package beside the frozen borrowed
+`std.text` surface. It provides `ends_with`, non-overlapping `count`,
+`replace_all`, `to_ascii_lower`, `to_ascii_upper`, `repeat`, `pad_start`,
+`pad_end`, `trim_start`, `trim_end`, `field_count`, `field`, `split` and `join`.
+Consume it through `[dependencies] std.text.ops = "^0.1.0"` with the
+`owned-data-api.v1` profile; it adds no public host ABI. Targets are the
+interpreter and native C11; Core Wasm is not claimed.
+
+Offsets and size limits are UTF-8 bytes; padding width counts Unicode scalar
+values. Case mapping and trimming are ASCII only. An empty needle or
+separator, a field index out of range, a repeat result above 65,536 bytes and
+a split above 8,192 fields are precondition failures. Owned results are built
+from whole UTF-8 slices joined by halving, without byte buffers, so the
+functions stay callable in `while` loops; `split` returns a `Vec<string>` and
+is refused there (`SPX-T252`). The
+[package guide](../std/text-ops/README.md) states the rest.
+
 ### Exact unsigned decimal integers
 
 `std.int.decimal` is an additive Partial alloc package for unrestricted digit

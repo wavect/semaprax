@@ -127,6 +127,10 @@ fn run_examples_and_conformance_on_compiler_stack(selected: Vec<PackageMetadata>
                         );
                     }
                 }
+                // A package that claims no Core Wasm target stops at native.
+                if !package.targets.iter().any(|target| target == "core-wasm") {
+                    return Ok(());
+                }
                 if package.module == "std.text" {
                     assert_text_interpreter_conformance(snapshot);
                     run_text_package_native_conformance(snapshot, &scratch)?;

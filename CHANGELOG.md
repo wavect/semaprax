@@ -1,3 +1,9 @@
+## Failure detail (2026-12-22)
+
+- `semaprax run <file>` now [names the failed contract clause, its function,
+  arguments and position](docs/INTERPRETER-V1.md#locate-a-failed-contract) on
+  standard error (#2892).
+
 ## Text in Option and Result (2026-12-22)
 
 - Admitted [`Option<string>` and `Result` types carrying

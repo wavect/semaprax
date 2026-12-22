@@ -96,6 +96,19 @@ Refusals exit 1 with no report. Invalid CLI options exit 2. A match
 preserves the original return or failure status and grants no repair,
 proof or publication authority. See the [focused regressions](../tests/interpreter_v1/failure_site.rs).
 
+`semaprax run <file>` prints the same facts for people on standard error,
+after its status line:
+
+```text
+  contract: requires x > 0 in trace.inner
+  arguments: x = 0, valid = true
+  source: trace.spx:4:34
+```
+
+Clause text and argument lists longer than 4096 bytes are cut, with the
+number of omitted bytes. Standard output, exit codes and `run --json` do not
+change. Runs with `--policy` or `--profile` keep only their status.
+
 ## Optional contract trace
 
 ```sh

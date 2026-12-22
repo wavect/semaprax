@@ -126,6 +126,7 @@ impl Facts<'_> {
         }
         Ok(Interpretation {
             envelope,
+            failure: None,
             returned: self.outcome.kind == OUTCOME_RETURNED,
         })
     }

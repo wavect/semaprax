@@ -343,19 +343,14 @@ fn failure_text(failure: Option<&project::ProjectContractFailure>) -> String {
     let Some(failure) = failure else {
         return String::new();
     };
-    let arguments = if failure.arguments.is_empty() {
-        "none".to_owned()
-    } else {
+    super::super::source_execution::contract_detail::lines(
+        failure.phase,
+        &failure.clause,
+        &failure.function_id,
         failure
             .arguments
             .iter()
-            .map(|argument| format!("{} = {}", argument.name, argument.value))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    format!(
-        "  contract: {} {} in {}\n  arguments: {arguments}\n",
-        failure.phase, failure.clause, failure.function_id
+            .map(|argument| (argument.name.as_str(), argument.value.as_str())),
     )
 }
 

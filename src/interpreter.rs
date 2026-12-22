@@ -625,6 +625,9 @@ fn parse_float_argument(
 pub struct Interpretation {
     pub envelope: String,
     pub returned: bool,
+    /// The violated clause and call frame of a contract failure, for human
+    /// reports. The envelope does not carry it.
+    pub failure: Option<ContractFailureDetail>,
 }
 
 /// Deterministic facts from evaluating one already-validated resolved entry.
@@ -2281,6 +2284,7 @@ fn interpret_on_current_thread(
     Ok(Interpretation {
         returned: outcome.kind == OUTCOME_RETURNED,
         envelope,
+        failure: evaluated.failure,
     })
 }
 
@@ -3073,9 +3077,17 @@ pub(crate) fn evaluate_resolved_stdout_transcript(
     }
     hir::analyze_byte_data_capacity(program).map_err(|diagnostic| vec![diagnostic])?;
     scan_closure(entry_id, &admitted, program)?;
-    let (evaluated, steps_used, mut transcript) =
-        evaluate_resolved_entry(entry, &[], &admitted, program, max_steps, true);
-    let outcome = match evaluated {
+    let evaluated = function_values::evaluate_with_detail(
+        entry,
+        &[],
+        &admitted,
+        program,
+        max_steps,
+        true,
+        Utf8MaterializationBudget::UnlimitedLegacy,
+    );
+    let mut transcript = evaluated.transcript;
+    let outcome = match evaluated.outcome {
         Ok(Value::Int(value)) => ResolvedEvaluationOutcome::ReturnedI64(value),
         Ok(_) => ResolvedEvaluationOutcome::GuardError(
             "hosted zero-argument i64 entry returned a non-i64 value".to_owned(),
@@ -3102,9 +3114,9 @@ pub(crate) fn evaluate_resolved_stdout_transcript(
     Ok((
         ResolvedEvaluation {
             outcome,
-            steps_used,
+            steps_used: evaluated.steps,
             max_steps,
-            failure: None,
+            failure: evaluated.failure,
         },
         transcript,
     ))

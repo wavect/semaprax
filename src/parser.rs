@@ -30,6 +30,7 @@ mod lazy_run;
 mod lexical_exit;
 mod list_syntax;
 mod lookahead;
+mod map_syntax;
 mod member_sugar;
 mod no_result;
 mod pattern_sugar;
@@ -941,12 +942,16 @@ impl Parser {
     ) -> Result<Expr, Diagnostic> {
         loop {
             if self.at(&TokenKind::LBracket) {
-                if let Some(read) = self.index_read(&expression)? {
+                let read = match self.index_read(&expression)? {
+                    None => self.map_read(&expression)?,
+                    read => read,
+                };
+                if let Some(read) = read {
                     expression = read;
                     continue;
                 }
             }
-            let type_arguments = if self.at(&TokenKind::Lt)
+            let mut type_arguments = if self.at(&TokenKind::Lt)
                 && matches!(&expression.kind, ExprKind::Var(_))
                 && (self.looks_like_generic_variant_qualifier()
                     || self.looks_like_generic_function_call()
@@ -1085,7 +1090,7 @@ impl Parser {
             }
 
             if self.take(&TokenKind::LParen) {
-                let ExprKind::Var(name) = expression.kind else {
+                let ExprKind::Var(mut name) = expression.kind else {
                     return Err(
                         self.error_previous("SPX-P202", "only named functions can be called")
                     );
@@ -1103,6 +1108,7 @@ impl Parser {
                     .expect(&TokenKind::RParen, "`)` after call arguments")?
                     .span;
                 let span = expression.span.merge(end);
+                self.map_call(&mut name, &mut type_arguments, &mut args, span)?;
                 expression = if name == "vec_of" {
                     self.vec_constructor(type_arguments, args, span)?
                 } else if let Some(write) = (name == println::NAME)
@@ -1320,6 +1326,7 @@ impl Parser {
 
     fn assign_statement(&mut self) -> Result<Statement, Diagnostic> {
         let (name, name_span) = self.ident("assignable binding name")?;
+        self.refuse_traversed(&name, name_span)?;
         if self.at(&TokenKind::LBracket) {
             return self.index_assignment(name, name_span);
         }

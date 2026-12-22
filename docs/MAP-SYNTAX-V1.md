@@ -1,0 +1,98 @@
+# Map Syntax v1
+
+Status: implemented parse-level normalization with focused local source, graph, interpreter, native C11 and Core Wasm evidence.
+
+Audience: language users, agent authors, and compiler contributors.
+
+These spellings normalize in the parser to the functions of
+[String Collections v2](STRING-COLLECTIONS-V2.md). They add no runtime
+operation. Canonical text prints the explicit form.
+
+| Written | Normalized to |
+| --- | --- |
+| `m[key]` | `if map_has<K, V>(m, key) { map_get_or<K, V>(m, key, …) } else { map_value_at<K, V>(m, map_len<K, V>(m)) }` |
+| `m[key] = value;` | `m = map_set<K, V>(m, key, value);` |
+| `for (key, value) in m { … }` | the indexed `while` over `map_key_at` and `map_value_at` |
+| `for key in m { … }` | the same loop without the value |
+| `map_insert(m, key, value)` | `map_set<K, V>(m, key, value)` |
+| `map_contains(m, key)`, `map_contains_key(m, key)` | `map_has<K, V>(m, key)` |
+| `map_len(m)` and every other `map_*` call without type arguments | the same call with the types `m` declares |
+| `let m: Map<K, V> = map_new(n);` | `map_new<K, V>(n)` |
+
+```semaprax
+module app.words;
+
+@id("app.main")
+fn main() -> i64
+{
+    let words: Vec<string> = ["b", "a", "b"];
+    let mut counts = map_new<string, i64>(16usize);
+    for word in words {
+        if map_has(counts, word) {
+            counts[word] = counts[word] + 1;
+        } else {
+            counts[word] = 1;
+        }
+    }
+    let mut total = 0;
+    for (word, count) in counts {
+        total += string_len(word) * count;
+    }
+    total * 10 + counts["b"]
+}
+```
+
+This returns `32`.
+
+## Where it applies
+
+The map must be a parameter or local whose map type the source spells: a
+declared `Map<K, V>`, a `map_*` call that returns the map, a call to a function
+of the same file that declares a map result, or another such name. Nothing is
+inferred from a later use. A function of the file, or an import, that is named
+`map_insert`, `map_contains` or `map_contains_key` keeps its own meaning.
+
+## A missing key
+
+`m[key]` fails when `m` has no such key, with code 2 of the status domain of
+the map: `semaprax.map.v1` for `Map<string, i64>` and `semaprax.map.v2` for
+every other map. This is the failure of an index outside the map, as `v[i]`
+fails outside a vector. Use `map_get_or(m, key, default)` where a missing key is
+expected.
+
+`m[key] = value;` inserts or replaces. It fails with code 1 when a new key
+exceeds the capacity.
+
+## Operands
+
+The key and the value are evaluated once, left to right. `map_set` takes the
+map first, so when an operand reads the same map the parser binds the operands
+to fresh names before the call. This admits `m[key] = m[key] + 1;`.
+
+Where a map takes a `string`, a `str` view is copied with `string_from_str`.
+This applies to keys and values in all of the forms above and in `map_*` calls.
+
+## Traversal
+
+Entries come in the order of the map: ascending UTF-8 bytes for `string` keys,
+numeric order for `i64`, and `false` before `true`. The loop does not consume
+the map. `key` and `value` are copies, so the body may consume them. `_` skips
+one of them.
+
+The body cannot assign the map it visits (`SPX-T284`), and it cannot move it
+(`SPX-T252`). Every other value and every other map can change. A failure in
+the body releases the key, the value and all maps.
+
+## Refused forms
+
+| Written | Code | Write |
+| --- | --- | --- |
+| `m[key] += n;` and other compound assignments | `SPX-P106` | `m = map_add(m, key, n);` inserts a missing key; `m[key] = m[key] + n;` needs it |
+| `f(x)[key]`, `r.map[key]`, `for (k, v) in f(x)` | `SPX-P106`, `SPX-T284` | bind it: `let m: Map<K, V> = …;` |
+| `m[key]` in a contract | `SPX-P106` | `map_has(m, key)` and `map_get_or(m, key, default)` |
+| `map_new<K, V>()` | `SPX-T204` | pass the capacity: `map_new<K, V>(64usize)` |
+
+A compound assignment is refused because other languages disagree about a
+missing key: some insert it and some fail.
+
+The owning gate is `language::map_syntax`.

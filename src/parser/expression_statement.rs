@@ -194,6 +194,10 @@ impl Parser {
                 block.trailing_if = None;
                 continue;
             }
+            if self.map_assignment(&mut block.statements)? {
+                block.trailing_if = None;
+                continue;
+            }
             let statement = if self.at_keyword("let") {
                 self.let_statement()?
             } else if self.at_assign_statement() {

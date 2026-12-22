@@ -865,10 +865,13 @@ no args: stderr usage, exit 2. Bind `arg_utf8(i)` before forwarding; copy with
 ## String-keyed maps
 
 `Map<string, i64>` counts or sums by text key. Create it with `let mut counts
-= map_new(capacity);` and update it with `counts
-= map_add(counts, key, delta);` (insert, or add to the value) and `counts =
-map_set(counts, key, value);`, in straight-line code, loop bodies, and `if`
-branches. Entries stay in ascending bytewise key order; visit them by index.
+= map_new<string, i64>(capacity);`. Then `counts[key] = value;` inserts or
+replaces, `counts = map_add(counts, key, delta);` inserts or adds, and
+`counts[key]` reads. A missing key stops the program; use
+`map_get_or(counts, key, 0)` where it is expected. `for (key, value) in counts
+{ … }` and `for key in counts { … }` visit copies in ascending key order; the
+body cannot assign `counts` (`SPX-T284`). There is no `counts[key] += n`
+([Map Syntax](MAP-SYNTAX-V1.md)).
 
 | Function | Signature |
 | --- | --- |
@@ -912,12 +915,11 @@ fn main() -> i64
   monomorphic record fields; `borrow` parameters permit reads. Collections
   are never Copy. Invariant-bearing or generic records stay outside this profile.
 - `Map<K,V>` keys are `string`, `i64`, `bool`; values are String or any Copy
-  scalar. Generic calls require `<K,V>`: `map_new<i64,string>(8usize)`,
-  `map_set<i64,string>(map,1,"one")`, `map_remove<i64,string>(map,1)`.
-  Generic `map_get_or`, `map_has`, `map_len`, `map_key_at`, `map_value_at`
-  take the same type arguments. `map_add<K,i64>` adds with checked overflow.
-  Calls without type arguments keep the `Map<string,i64>` API, including
-  `map_remove(map,key)`.
+  scalar. `map_new<i64,string>(8usize)` spells them, or the declaration does:
+  `let mut m: Map<i64,string> = map_new(8usize);`. Other calls take them from a
+  parameter or local declared as a map: `m = map_set(m,1,"one");`,
+  `m = map_remove(m,1);`, `map_has(m,1)`. `fmt` prints the explicit calls.
+  `map_add` needs `i64` values and checks overflow.
 - `Set<K>` uses `set_new<K>(capacity)`, `set_insert<K>(set,key)`,
   `set_remove<K>(set,key)`, `set_has<K>(set,key)`, `set_len<K>(set)`,
   `set_key_at<K>(set,index)`. Mutations consume and return the collection;
@@ -931,8 +933,8 @@ fn main() -> i64
 - A new key beyond the capacity, an index at or past `map_len`, a capacity
   above 65,536, and an overflowing `map_add` fail with `semaprax.map.v1`
   codes 1-4.
-- Maps iterate in key order. Rank by repeated scans, so
-  "ties by key" is "ties by index". String `<`, `<=`, `>`, `>=` compare unsigned UTF-8 bytes.
+- Rank entries by repeated scans; the first of equal values has the smallest
+  key. String `<`, `<=`, `>`, `>=` compare unsigned UTF-8 bytes.
   [String Collections v1](STRING-COLLECTIONS-V1.md) owns the rules.
 
 ## Lists and iterators

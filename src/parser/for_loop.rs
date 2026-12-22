@@ -33,6 +33,24 @@ pub(super) fn parse(
     if consuming || borrowing {
         parser.bump();
     }
+    if !consuming && !borrowing && parser.at(&TokenKind::LParen) {
+        let items = parser.entry_pattern()?;
+        parser.keyword("in")?;
+        let values = parser.expression_with_record_literals(0, false)?;
+        let Some(map) = parser.traversed_map(&values) else {
+            return Err(Diagnostic::error(
+                "SPX-T284",
+                "`for (key, value)` visits a named map whose type is declared",
+                values.span,
+            )
+            .at_path(&parser.path)
+            .with_help(
+                "bind the map first: `let entries: Map<K, V> = …;`; count positions of a list \
+                 with `for i in 0usize..vec_len<T>(items)` and read `items[i]`",
+            ));
+        };
+        return parser.map_for(statements, start, &items, map, &values);
+    }
     let (item, item_span) = parser.ident("loop item binding")?;
     let index = if borrowing && parser.at_keyword("at") {
         parser.bump();
@@ -58,6 +76,11 @@ pub(super) fn parse(
                 values,
                 text,
             );
+        }
+    }
+    if !consuming && !borrowing {
+        if let Some(map) = parser.traversed_map(&values) {
+            return parser.map_for(statements, start, &[(item, item_span)], map, &values);
         }
     }
     if !consuming && !borrowing && super::vec_for::admits(parser, &values) {

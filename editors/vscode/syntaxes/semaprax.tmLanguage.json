@@ -86,11 +86,11 @@
         },
         {
           "name": "keyword.control.semaprax",
-          "match": "\\b(if|else|elif|elseif|match|while|for|in|at|unsafe|with|yield)\\b"
+          "match": "\\b(if|else|elif|elseif|match|while|loop|for|in|at|unsafe|with|yield)\\b"
         },
         {
           "name": "storage.modifier.semaprax",
-          "match": "\\b(let|mut|own|borrow|shared|rust|model|effect)\\b"
+          "match": "\\b(let|const|mut|own|borrow|shared|rust|model|effect)\\b"
         },
         {
           "name": "keyword.other.contract.semaprax",

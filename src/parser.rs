@@ -16,6 +16,7 @@ pub(crate) mod agent_embedded_tests;
 mod agent_tests;
 mod agents;
 mod closures;
+mod declaration_sugar;
 mod depth;
 mod entry;
 mod expression_statement;

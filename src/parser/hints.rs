@@ -49,8 +49,9 @@ const CALL_PATTERN_HELP: &str =
 const TUPLE_HELP: &str = "tuples are not admitted; declare a `record` with named fields";
 const MODULE_HELP: &str = "a file starts with `module dotted.name;`, then its `@id`-annotated \
                            declarations";
-const RETURN_TYPE_HELP: &str = "every function declares its result type after `->`; there is no \
-                                unit or implicit result, so return `i64` or `bool`";
+const RETURN_TYPE_HELP: &str =
+    "a function whose body ends with a value declares its type after `->`; \
+                                return `i64` or `bool`, or end the body with `;`";
 const UNIT_TYPE_HELP: &str =
     "there is no unit type; return `i64` (conventionally `0`) or `bool` instead of `()`";
 const LET_VALUE_HELP: &str =
@@ -203,7 +204,7 @@ impl Parser {
                 "declarations are reachable through their `@id`; there is no visibility keyword"
             }
             "const" | "static" | "let" | "var" => {
-                "there are no module-level values; declare `fn name() -> i64 { value }` and call it"
+                "a module-level value is `const NAME: i64 = value;`"
             }
             "trait" => {
                 "`class Child : Parent` inherits methods and `protocol` declares method requirements"

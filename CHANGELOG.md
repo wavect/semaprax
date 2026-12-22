@@ -5,6 +5,11 @@
   graph, verifiers and backends are unchanged. Corrected handbook statements
   about `else if` and expression statements.
 
+## Constants and functions without a result (2026-12-22)
+
+- Admitted [`const NAME: T = value;` and functions without a result
+  type](docs/DECLARATION-SUGAR-V1.md) as ordinary functions.
+
 ## String plus (2026-12-22)
 
 - Admitted [`a + b` and `text += more`](docs/STRING-PLUS-V1.md) for strings as

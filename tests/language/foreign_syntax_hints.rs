@@ -358,7 +358,7 @@ fn foreign_declaration_keywords_name_the_local_form() {
         ),
         ("enum E {\n    @id(\"m.e.a\")\n    A,\n}\n", "variant Name"),
         ("pub fn f() -> i64\n{\n    1\n}\n", "no visibility keyword"),
-        ("const LIMIT: i64 = 10;\n", "fn name() -> i64 { value }"),
+        ("static LIMIT: i64 = 10;\n", "const NAME: i64 = value;"),
     ];
     for (declaration, expected_help) in cases {
         let source = format!(

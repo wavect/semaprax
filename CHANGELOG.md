@@ -5,6 +5,12 @@
   graph, verifiers and backends are unchanged. Corrected handbook statements
   about `else if` and expression statements.
 
+## List syntax (2026-12-22)
+
+- Admitted [`v[i]`, `v[i] = x` and `[a, b]`](docs/LIST-SYNTAX-V1.md) as
+  `vec_get`, `vec_set` and `vec_of` where the source declares the element type.
+  Bounds failures are those of the functions. Byte arrays keep their meaning.
+
 ## String plus (2026-12-22)
 
 - Admitted [`a + b` and `text += more`](docs/STRING-PLUS-V1.md) for strings as

@@ -200,8 +200,8 @@
           "wrote": "fn f() or -> ()"
         },
         {
-          "fix": "byte_get(array_as_slice(a), 0usize) (Option<u8>)",
-          "wrote": "a[0]"
+          "fix": "byte_get(array_as_slice(a), 0usize) (Option<u8>); let v: Vec<T> = … then v[0]",
+          "wrote": "a[0] on bytes or an undeclared list"
         }
       ]
     },
@@ -374,8 +374,8 @@
       "code": "SPX-T250",
       "rows": [
         {
-          "fix": "string_concat(\"a\", \"b\")",
-          "wrote": "\"a\" + \"b\""
+          "fix": "\"n=\" + string_from_i64(5)",
+          "wrote": "\"n=\" + 5"
         }
       ]
     },
@@ -404,8 +404,8 @@
       "code": "SPX-T262",
       "rows": [
         {
-          "fix": "Byte arrays; Vec<i64> otherwise",
-          "wrote": "array literal"
+          "fix": "let v: Vec<f64> = [1.5]; or vec_of<f64>(1.5); bytes [1u8, 2u8]",
+          "wrote": "list literal of undeclared type"
         }
       ]
     },

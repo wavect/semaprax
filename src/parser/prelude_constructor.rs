@@ -15,7 +15,7 @@ use crate::ast::{
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
 
-use super::Parser;
+use super::{list_syntax::vec_element, Parser};
 
 const SHORT_NAMES: [&str; 4] = ["Some", "None", "Ok", "Err"];
 /// Which of [`SHORT_NAMES`] a file declares.
@@ -90,21 +90,32 @@ impl Parser {
             .is_some_and(|index| self.own_short_names[index])
     }
 
-    /// Supply `expected` to the constructors in the tail positions of `root`.
-    pub(super) fn expect_constructors(&self, root: &mut Expr, expected: &Type) {
+    /// Supply `expected` to the constructors and list literals in the tail
+    /// positions of `root`.
+    pub(super) fn expect_constructors(
+        &mut self,
+        root: &mut Expr,
+        expected: &Type,
+    ) -> Result<(), Diagnostic> {
+        if matches!(expected, Type::ArrayU8(_)) {
+            return self.refuse_list_as_bytes(root);
+        }
         let Type::Named {
             name: type_name,
             arguments,
         } = expected
         else {
-            return;
+            return Ok(());
         };
         if arguments.is_empty() {
-            return;
+            return Ok(());
         }
         let mut pending = vec![root];
         while let Some(value) = pending.pop() {
             self.expand_short_constructor(value, type_name);
+            if let Some(element) = vec_element(expected) {
+                self.expect_list(value, element)?;
+            }
             match &mut value.kind {
                 ExprKind::Block { tail, .. } => pending.push(tail),
                 ExprKind::If {
@@ -133,6 +144,7 @@ impl Parser {
                 _ => {}
             }
         }
+        Ok(())
     }
 
     fn expand_short_constructor(&self, value: &mut Expr, expected: &str) {
@@ -267,12 +279,17 @@ impl Parser {
     }
 
     /// Record the declared result for `return` operands of this body.
-    pub(super) fn expect_return(&self, value: &mut Expr, kind: LexicalExitKind) {
+    pub(super) fn expect_return(
+        &mut self,
+        value: &mut Expr,
+        kind: LexicalExitKind,
+    ) -> Result<(), Diagnostic> {
         if kind == LexicalExitKind::Return {
-            if let Some(expected) = &self.return_type {
-                self.expect_constructors(value, expected);
+            if let Some(expected) = self.return_type.clone() {
+                self.expect_constructors(value, &expected)?;
             }
         }
+        Ok(())
     }
 }
 

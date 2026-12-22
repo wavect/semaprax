@@ -1040,6 +1040,11 @@ fn main() -> i64
 }
 ```
 
+`[19, 23]`, `values[0]` and `values[i] = 5;` are short for `vec_of<i64>`,
+`vec_get<T>` and `vec_set<T>` where the source declares the element type:
+`let v: Vec<f64> = [1.5];`. An index is a `usize`; `[1u8]` stays a byte array.
+`fmt` prints the explicit form ([List Syntax](LIST-SYNTAX-V1.md)).
+
 `vec_sort<T>(values)` consumes and returns a Copy-scalar vector in ascending
 order; use `values = vec_sort<T>(values)` for a mutable binding. Capacity and
 length stay unchanged. Floats use IEEE total order, including signed zeros and
@@ -1305,9 +1310,9 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 | explicit fused source account or selection refused|SPX-F130|Use the exact source-only fused-construction-v1 shape with main() -> i64 and explicit managed bytes 1..=1073741824; refusal has no ordinary fallback|
 | output exists|SPX-I307|Fresh --output; no overwrite; remove only confirmed own artifacts|
 | f()? in main|SPX-T218|Result-only; main matches|
-| array literal|SPX-T262|Byte arrays; Vec<i64> otherwise|
+| list literal of undeclared type|SPX-T262|let v: Vec<f64> = [1.5]; or vec_of<f64>(1.5); bytes [1u8, 2u8]|
 | fn f() or -> ()|`SPX-P106`, `SPX-P105`|Result type required; no unit|
-| a[0]|SPX-P106|byte_get(array_as_slice(a), 0usize) (Option<u8>)|
+| a[0] on bytes or an undeclared list|SPX-P106|byte_get(array_as_slice(a), 0usize) (Option<u8>); let v: Vec<T> = … then v[0]|
 | Some(1), None with undeclared type|`SPX-T203`, `SPX-T202`|let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }|
 | s.len() on string|SPX-T203|string_len(s); only classes have methods|
 | str_as_bytes/nested string_as_str|`SPX-T263`, `SPX-T266`|Named String: str_as_bytes(string_as_str(text)); bind loop-carried slices beforehand|

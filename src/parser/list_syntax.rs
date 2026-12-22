@@ -1,0 +1,391 @@
+//! `v[i]`, `v[i] = x` and `[a, b]`: parse-level spellings of `vec_get<T>`,
+//! `vec_set<T>` and `vec_of<T>` (`docs/LIST-SYNTAX-V1.md`).
+//!
+//! The explicit forms need the element type, so a spelling is accepted only
+//! where the source declares it: the vector's own declaration, a declared
+//! `let` type, a declared function result, or an unsuffixed integer literal,
+//! which is always `i64`. Nothing is inferred from later uses. A literal that
+//! starts with a `u8` literal stays the byte array it always was, and an empty
+//! `[]` stays one unless its place declares a `Vec<T>`.
+
+use crate::ast::{Expr, ExprKind, Span, Statement, Type, UnaryOp};
+use crate::diagnostic::Diagnostic;
+use crate::lexer::TokenKind;
+use crate::vec_ops::{by_name, string_slot, VecOp, GET_NAME, SET_NAME};
+
+use super::{hints, Parser};
+
+/// A bracket literal of the current function whose place may still declare
+/// its element type.
+struct Literal {
+    span: Span,
+    /// The element type is known, from the first element or from the place.
+    typed: bool,
+    /// What an empty byte-array literal means where a `Vec<T>` is declared.
+    /// Built while parsing, so generated names keep their source order.
+    empty: Option<Expr>,
+}
+
+#[derive(Default)]
+pub(super) struct Lists {
+    literals: Vec<Literal>,
+    /// The element type the enclosing `let` or function result declares.
+    expected: Option<Type>,
+}
+
+/// The element type of `Vec<T>`.
+pub(super) fn vec_element(ty: &Type) -> Option<&Type> {
+    match ty {
+        Type::Named { name, arguments } if name == "Vec" => match arguments.as_slice() {
+            [element] => Some(element),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+impl Parser {
+    /// Declare what the enclosing place expects; the previous expectation is
+    /// returned so the caller can restore it.
+    pub(super) fn expect_list_type(&mut self, declared: Option<&Type>) -> Option<Type> {
+        let expected = declared.and_then(vec_element).cloned();
+        std::mem::replace(&mut self.lists.expected, expected)
+    }
+
+    pub(super) fn restore_list_type(&mut self, expected: Option<Type>) {
+        self.lists.expected = expected;
+    }
+
+    /// A literal whose `[` was consumed.
+    pub(super) fn bracket_literal(&mut self, start: Span) -> Result<Expr, Diagnostic> {
+        if self.at(&TokenKind::RBracket) {
+            return self.empty_literal(start);
+        }
+        if !self.in_function_body || matches!(self.current().kind, TokenKind::Uint8(_)) {
+            return self.byte_array_literal(start);
+        }
+        let mut items = Vec::new();
+        loop {
+            items.push(self.expression(0)?);
+            if self.at(&TokenKind::Semicolon) {
+                return Err(self
+                    .error_here("SPX-T262", "only `u8` literals repeat as `[value; count]`")
+                    .with_help(hints::ARRAY_LITERAL_HELP));
+            }
+            if !self.take(&TokenKind::Comma) || self.at(&TokenKind::RBracket) {
+                break;
+            }
+        }
+        let end = self
+            .expect(&TokenKind::RBracket, "`]` after list literal")?
+            .span;
+        let span = start.merge(end);
+        let typed = is_integer_literal(&items[0]);
+        let literal = self.vec_constructor(vec![Type::I64], items, span)?;
+        self.lists.literals.push(Literal {
+            span,
+            typed,
+            empty: None,
+        });
+        Ok(literal)
+    }
+
+    fn empty_literal(&mut self, start: Span) -> Result<Expr, Diagnostic> {
+        let returned = self.cursor >= 2
+            && matches!(&self.tokens[self.cursor - 2].kind, TokenKind::Ident(word) if word == "return");
+        let array = self.byte_array_literal(start)?;
+        let expected = if returned {
+            self.return_type.as_ref().and_then(vec_element).cloned()
+        } else {
+            self.lists.expected.clone()
+        };
+        // Only a literal that ends its place can be the declared value.
+        let ends = matches!(
+            self.current().kind,
+            TokenKind::Semicolon | TokenKind::RBrace
+        );
+        if let Some(element) = expected.filter(|_| ends && self.in_function_body) {
+            let empty = self.vec_constructor(vec![element], Vec::new(), array.span)?;
+            self.lists.literals.push(Literal {
+                span: array.span,
+                typed: true,
+                empty: Some(empty),
+            });
+        }
+        Ok(array)
+    }
+
+    /// `value` stands where the source declares a `Vec` of `element`.
+    pub(super) fn expect_list(
+        &mut self,
+        value: &mut Expr,
+        element: &Type,
+    ) -> Result<(), Diagnostic> {
+        // A second parse of the same body records its literals again.
+        let mut found = false;
+        for literal in &mut self.lists.literals {
+            if literal.span == value.span {
+                found = true;
+                literal.typed = true;
+                if let Some(empty) = literal.empty.take() {
+                    *value = empty;
+                }
+            }
+        }
+        let ExprKind::VecConstructor {
+            element: current,
+            count,
+            value: block,
+        } = &mut value.kind
+        else {
+            return Ok(());
+        };
+        if !found || current == element {
+            return Ok(());
+        }
+        let clones = *count as usize + 2;
+        let paid = crate::ast::vec_constructor::type_backing_bytes(element)
+            .and_then(|bytes| bytes.checked_add(std::mem::size_of::<Type>()))
+            .and_then(|bytes| bytes.checked_mul(clones))
+            .is_some_and(|bytes| self.reserve_constructor_bytes(bytes));
+        if !paid {
+            return Err(self.error_previous(
+                "SPX-P220",
+                "list literal expansion exceeds the active source budget",
+            ));
+        }
+        current.clone_from(element);
+        let ExprKind::Block { statements, .. } = &mut block.kind else {
+            unreachable!("a constructor expands to a block");
+        };
+        for statement in statements {
+            if let Statement::Let { value, .. } = statement {
+                if let ExprKind::Call { type_arguments, .. } = &mut value.kind {
+                    type_arguments[0].clone_from(element);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `[1, 2]` where a byte array is declared keeps the byte-array refusal.
+    pub(super) fn refuse_list_as_bytes(&self, value: &Expr) -> Result<(), Diagnostic> {
+        if !matches!(value.kind, ExprKind::VecConstructor { .. })
+            || !self.lists.literals.iter().any(|one| one.span == value.span)
+        {
+            return Ok(());
+        }
+        Err(Diagnostic::error(
+            "SPX-T262",
+            "fixed byte-array elements must be `u8` literals",
+            value.span,
+        )
+        .at_path(&self.path)
+        .with_help(hints::ARRAY_LITERAL_HELP))
+    }
+
+    /// Every literal of the finished function needs a known element type.
+    pub(super) fn settle_lists(&mut self) -> Result<(), Diagnostic> {
+        let literals = std::mem::take(&mut self.lists.literals);
+        match literals.iter().find(|literal| !literal.typed) {
+            Some(literal) => Err(Diagnostic::error(
+                "SPX-T262",
+                "the element type of this list literal is not declared",
+                literal.span,
+            )
+            .at_path(&self.path)
+            .with_help(hints::ARRAY_LITERAL_HELP)),
+            None => Ok(()),
+        }
+    }
+
+    /// The element type of a value whose vector type the source spells.
+    pub(super) fn list_element(&mut self, value: &Expr) -> Option<Type> {
+        match &value.kind {
+            ExprKind::VecConstructor { element, .. } => Some(element.clone()),
+            ExprKind::Var(name) => self.strings.element(name, self.cursor).cloned(),
+            ExprKind::Call {
+                name,
+                type_arguments,
+                ..
+            } => match type_arguments.as_slice() {
+                [element] if by_name(name).is_some_and(returns_the_vector) => Some(element.clone()),
+                [] => self
+                    .declared_result(name)
+                    .as_ref()
+                    .and_then(vec_element)
+                    .cloned(),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The declared `Vec` result of a function of this file.
+    fn declared_result(&mut self, name: &str) -> Option<Type> {
+        let at = self.strings.returns(&self.tokens, name, "Vec")?;
+        let cursor = std::mem::replace(&mut self.cursor, at);
+        let result = self.ty().ok();
+        self.cursor = cursor;
+        result
+    }
+
+    /// `name[index]` where `name` is a vector of a declared element type.
+    pub(super) fn index_read(&mut self, base: &Expr) -> Result<Option<Expr>, Diagnostic> {
+        let ExprKind::Var(name) = &base.kind else {
+            return Ok(None);
+        };
+        let Some(element) = self.strings.element(name, self.cursor).cloned() else {
+            return Ok(None);
+        };
+        if element == Type::Bytes {
+            return Err(self
+                .error_here("SPX-P106", "an index does not read owned elements")
+                .with_help(format!(
+                    "copy the element with `vec_clone_at<Bytes>({name}, index)`"
+                )));
+        }
+        let (index, end) = self.bracket_index()?;
+        let (name, type_arguments) = match element {
+            Type::String => (string_slot::NAME, Vec::new()),
+            element => (GET_NAME, vec![element]),
+        };
+        Ok(Some(Expr {
+            kind: ExprKind::Call {
+                name: name.to_owned(),
+                type_arguments,
+                args: vec![base.clone(), index],
+            },
+            span: base.span.merge(end),
+        }))
+    }
+
+    /// `[index]`. An unsuffixed literal can only be meant as a `usize`; every
+    /// other index keeps its own type and is checked like the call argument.
+    fn bracket_index(&mut self) -> Result<(Expr, Span), Diagnostic> {
+        self.bump();
+        let mut index = self.expression(0)?;
+        if let ExprKind::Int(value) = index.kind {
+            if let Ok(value) = u64::try_from(value) {
+                index.kind = ExprKind::Usize(value);
+            }
+        }
+        let end = self.expect(&TokenKind::RBracket, "`]` after index")?.span;
+        Ok((index, end))
+    }
+
+    /// Whether the statement at the cursor is `name[…] =` or `name[…] op=`.
+    pub(super) fn at_index_assignment(&self) -> bool {
+        let mut depth = 0usize;
+        for index in self.cursor + 1..self.tokens.len() {
+            match self.tokens[index].kind {
+                TokenKind::LBracket => depth += 1,
+                TokenKind::RBracket if depth == 1 => {
+                    return self
+                        .tokens
+                        .get(index + 1)
+                        .is_some_and(|token| token.kind == TokenKind::Eq)
+                        || self.compound_operator(index + 1).is_some();
+                }
+                TokenKind::Semicolon | TokenKind::Eof => return false,
+                _ if depth == 0 => return false,
+                TokenKind::RBracket => depth -= 1,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// `name[index] = value;` is `name = vec_set<T>(name, index, value);`.
+    pub(super) fn index_assignment(
+        &mut self,
+        name: String,
+        name_span: Span,
+    ) -> Result<Statement, Diagnostic> {
+        let Some(element) = self.strings.element(&name, self.cursor).cloned() else {
+            return Err(self
+                .error_here(
+                    "SPX-P106",
+                    "index assignment requires a list whose element type is declared",
+                )
+                .with_help(hints::INDEX_HELP));
+        };
+        if matches!(element, Type::String | Type::Bytes) {
+            let ty = if element == Type::String {
+                "string"
+            } else {
+                "Bytes"
+            };
+            return Err(self
+                .error_here(
+                    "SPX-P106",
+                    "index assignment does not replace owned elements",
+                )
+                .with_help(format!(
+                    "write `{name} = vec_replace<{ty}>({name}, index, value);`"
+                )));
+        }
+        let (index, _) = self.bracket_index()?;
+        if self.compound_operator(self.cursor).is_some() {
+            return Err(self
+                .error_here("SPX-P106", "compound assignment does not take an index")
+                .with_help(format!(
+                    "read first: `let next = {name}[index] + value; {name}[index] = next;`"
+                )));
+        }
+        self.expect(&TokenKind::Eq, "`=` in assignment")?;
+        let value = self.expression(0)?;
+        let end = self
+            .expect(&TokenKind::Semicolon, "`;` after assignment")?
+            .span;
+        let span = name_span.merge(end);
+        Ok(Statement::Assign {
+            value: Expr {
+                kind: ExprKind::Call {
+                    name: SET_NAME.to_owned(),
+                    type_arguments: vec![element],
+                    args: vec![
+                        Expr {
+                            kind: ExprKind::Var(name.clone()),
+                            span: name_span,
+                        },
+                        index,
+                        value,
+                    ],
+                },
+                span,
+            },
+            name,
+            name_span,
+            field: None,
+            span,
+        })
+    }
+}
+
+fn is_integer_literal(value: &Expr) -> bool {
+    match &value.kind {
+        ExprKind::Int(_) => true,
+        ExprKind::Unary {
+            op: UnaryOp::Neg,
+            value,
+        } => matches!(value.kind, ExprKind::Int(_)),
+        _ => false,
+    }
+}
+
+/// Operations whose result is a `Vec` of their one type argument.
+fn returns_the_vector(op: VecOp) -> bool {
+    matches!(
+        op,
+        VecOp::WithCapacity
+            | VecOp::Push
+            | VecOp::ReserveExact
+            | VecOp::Set
+            | VecOp::Clear
+            | VecOp::Sort
+            | VecOp::Replace
+            | VecOp::ReserveOwned
+            | VecOp::SortOwned
+    )
+}

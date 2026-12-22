@@ -63,7 +63,9 @@ pub(super) fn validate_whole_assignment(
             value.span,
         ));
     }
-    if (value.ownership != OwnershipMode::Value || !is_scalar_resolved_type(&value.ty))
+    if (value.ownership != OwnershipMode::Value
+        || !(is_scalar_resolved_type(&value.ty)
+            || crate::hir::copy_record_collection::reassignable(&resolver.declarations, &value.ty)))
         && !crate::string_ops::replacement::admitted(target, value)
         && !scoped_collection_assignment(resolver, execution, target, value)
         && !crate::vec_ops::is_same_owner_reassignment_hir_source(
@@ -79,7 +81,7 @@ pub(super) fn validate_whole_assignment(
     {
         return Err(resolver.error(
             "SPX-U105",
-            "explicit mutation v1 supports only scalar Copy values",
+            crate::hir::copy_record_collection::REASSIGNMENT_REFUSAL,
             value.span,
         ));
     }

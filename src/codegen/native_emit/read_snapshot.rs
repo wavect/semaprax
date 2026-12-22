@@ -35,13 +35,17 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         })
     }
 
-    /// A checked Copy scalar, or a record or class whose fields are all such
-    /// values (Field Mutation v1 stores into a direct scalar field of one).
+    /// A checked Copy scalar, a record or class whose fields are all such
+    /// values (Field Mutation v1 stores into a direct scalar field of one), or
+    /// a variant whose payloads are all Copy scalars (whole-value assignment
+    /// replaces one).
     fn is_copy_value(&self, ty: &ResolvedType) -> Result<bool, Diagnostic> {
         if hir::is_scalar_resolved_type(ty) || matches!(ty, ResolvedType::ArrayU8(_)) {
             return Ok(true);
         }
-        if self.program.is_payload_free_variant(ty) {
+        if self.program.is_payload_free_variant(ty)
+            || hir::copy_record_collection::reassignable(&self.program.declarations, ty)
+        {
             return Ok(true);
         }
         if record_declaration_id(self.program, ty)?.is_none() {

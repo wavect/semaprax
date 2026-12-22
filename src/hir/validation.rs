@@ -3958,7 +3958,7 @@ impl<'a> HirValidator<'a> {
                         None => {
                             validator.require_type(&target.ty, &assigned.ty, "assignment")?;
                             if (target.ownership != OwnershipMode::Value
-                                || !crate::hir::is_scalar_resolved_type(&target.ty))
+                                || !validator.is_reassignable_copy(&target.ty, assigned))
                                 && !crate::string_ops::replacement::admitted(binding, assigned)
                                 && !owner_renewal::assignment_is_admitted(
                                     validator.program,
@@ -3968,7 +3968,7 @@ impl<'a> HirValidator<'a> {
                                 )
                             {
                                 return Err(hir_error(
-                                    "explicit mutation v1 supports only scalar Copy values",
+                                    crate::hir::copy_record_collection::REASSIGNMENT_REFUSAL,
                                 ));
                             }
                         }
@@ -6831,7 +6831,7 @@ impl<'a> HirValidator<'a> {
                                 None => {
                                     self.require_type(&target.ty, &assigned.ty, "assignment")?;
                                     if (target.ownership != OwnershipMode::Value
-                                        || !crate::hir::is_scalar_resolved_type(&target.ty))
+                                        || !self.is_reassignable_copy(&target.ty, assigned))
                                         && !crate::string_ops::replacement::admitted(
                                             binding, assigned,
                                         )
@@ -6843,7 +6843,7 @@ impl<'a> HirValidator<'a> {
                                         )
                                     {
                                         return Err(hir_error(
-                                            "explicit mutation v1 supports only scalar Copy values",
+                                            crate::hir::copy_record_collection::REASSIGNMENT_REFUSAL,
                                         ));
                                     }
                                 }

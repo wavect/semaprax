@@ -9,6 +9,27 @@ pub(in crate::source_verify) fn admitted(types: &TypeTable<'_>, ty: &Type) -> bo
     arguments.is_empty() && types.declaration(name).is_some_and(declaration_admitted)
 }
 
+/// The source twin of `hir::copy_record_collection::reassignable`.
+pub(in crate::source_verify) fn reassignable(types: &TypeTable<'_>, ty: &Type) -> bool {
+    let Type::Named { name, arguments } = ty else {
+        return false;
+    };
+    let Some(declaration) = types.declaration(name) else {
+        return false;
+    };
+    let scalar = |field: &crate::ast::FieldDeclaration| {
+        TypeTable::substitute_variant_type(declaration, arguments, &field.ty)
+            .is_some_and(|ty| crate::source_verify::is_scalar_source_type(&ty))
+    };
+    match &declaration.kind {
+        TypeDeclarationKind::Record { fields } => !fields.is_empty() && fields.iter().all(scalar),
+        TypeDeclarationKind::Variant { cases } => {
+            cases.iter().all(|case| case.fields.iter().all(scalar))
+        }
+        TypeDeclarationKind::Resource { .. } | TypeDeclarationKind::Class { .. } => false,
+    }
+}
+
 pub(crate) fn declaration_admitted(declaration: &crate::ast::TypeDeclaration) -> bool {
     declaration.explicit_id
         && declaration.type_parameters.is_empty()

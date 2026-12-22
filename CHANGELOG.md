@@ -34,6 +34,13 @@
   rounding and magnitude on the interpreter, native C11 and Core Wasm. See
   [Numeric Functions v1](docs/NUMERIC-FUNCTIONS-V1.md).
 
+## Copy record and variant reassignment (2026-12-22)
+
+- `let mut` locals holding a flat Copy record, or a variant with only Copy
+  scalar payloads, can now be [replaced whole](docs/EXPLICIT-MUTATION-V1.md#copy-aggregate-reassignment)
+  in straight-line code and loop bodies. `SPX-U105` names the admitted
+  shapes (#2853).
+
 ## Paired file generation (2026-12-21)
 
 - Added [direct packet and file measurements](benchmarks/cross-language-v1/ailang/model-bank/suite/paired/transport/compact/direct/README.md)

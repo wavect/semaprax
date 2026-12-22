@@ -4,6 +4,15 @@ use super::{
     HirValidator, ResolvedExpr, ResolvedType,
 };
 impl HirValidator<'_> {
+    /// Whole-value assignment replaces a Copy scalar, or a record or variant
+    /// made only of them; neither owns anything to release. A yielded
+    /// response stays limited to scalar targets.
+    pub(super) fn is_reassignable_copy(&self, ty: &ResolvedType, assigned: &ResolvedExpr) -> bool {
+        crate::hir::is_scalar_resolved_type(ty)
+            || (!matches!(assigned.kind, crate::hir::ResolvedExprKind::Yield { .. })
+                && crate::hir::copy_record_collection::reassignable(&self.program.declarations, ty))
+    }
+
     /// Field Mutation v1 oracle check: the targeted field must exist on a
     /// record/class base, stay a direct scalar Copy field, and match the
     /// assigned value's type exactly.

@@ -149,12 +149,12 @@ fn point_x(point: Point, ignored: i64) -> i64 { point.x }
 fn main() -> i64 { let mut p = Point { x: 1, y: 2 }; point_x(p, { p.x = 30; 0 }) }
 "#;
 
-enum Expected {
+pub(super) enum Expected {
     Value(i64),
     AdditionOverflow,
 }
 
-fn checked(source: &str) -> semaprax::ast::Program {
+pub(super) fn checked(source: &str) -> semaprax::ast::Program {
     let program = parse(source, Path::new("mutation-read-order.spx")).unwrap();
     let diagnostics = verify::verify(&program);
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
@@ -269,7 +269,7 @@ if(!failed)throw Error('missing expected addition overflow');
     );
 }
 
-fn all_backends(source: &str, entry: &str, expected: Expected) {
+pub(super) fn all_backends(source: &str, entry: &str, expected: Expected) {
     let program = checked(source);
     interpreter_lane(&program, entry, &expected);
     native_lane(&program, entry, &expected);

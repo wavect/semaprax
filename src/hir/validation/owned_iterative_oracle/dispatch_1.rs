@@ -884,7 +884,7 @@ macro_rules! owned_dispatch_1 {
                         None => {
                             $this.require_type(&target.ty, &assigned.ty, "assignment")?;
                             if (target.ownership != OwnershipMode::Value
-                                || !crate::hir::is_scalar_resolved_type(&target.ty))
+                                || !$this.is_reassignable_copy(&target.ty, assigned))
                                 && !crate::string_ops::replacement::admitted(binding, assigned)
                                 && !owner_renewal::assignment_is_admitted(
                                     $this.$program,
@@ -894,7 +894,7 @@ macro_rules! owned_dispatch_1 {
                                 )
                             {
                                 return Err(hir_error(
-                                    "explicit mutation v1 supports only scalar Copy values",
+                                    crate::hir::copy_record_collection::REASSIGNMENT_REFUSAL,
                                 ));
                             }
                         }

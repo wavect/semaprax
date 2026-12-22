@@ -1,3 +1,11 @@
+## Contract changes in assurance-diff (2026-12-22)
+
+- `semaprax assurance-diff` lists every added, removed and changed `requires` and
+  `ensures` clause with its text, and every profile except `report-only` fails
+  on a lost or changed guarantee. The report is now
+  [`semaprax.assurance-policy-delta.v2`](docs/ASSURANCE-POLICY-V1.md#source-bound-contract-delta-evaluate_source_delta)
+  (#2919).
+
 ## Guidance matches the short spellings (2026-12-22)
 
 - New projects get [scaffold capsule v9](docs/PROJECT-SCAFFOLD-V9.md), whose

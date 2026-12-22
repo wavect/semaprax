@@ -186,6 +186,15 @@ pub fn generate(
     source_path: &Path,
     options: &AssuranceManifestOptions,
 ) -> Result<String, Vec<Diagnostic>> {
+    generate_with_program(source_path, options).map(|(envelope, _)| envelope)
+}
+
+/// [`generate`], also returning the checked program the envelope describes, so
+/// a caller needing source facts the envelope omits cannot read other bytes.
+pub(crate) fn generate_with_program(
+    source_path: &Path,
+    options: &AssuranceManifestOptions,
+) -> Result<(String, crate::ast::Program), Vec<Diagnostic>> {
     let canonical_source_path = patch::canonical_source_path(source_path)?;
     let snapshot = patch::read_source_snapshot(&canonical_source_path)?;
     let program = crate::parse(snapshot.source(), source_path).map_err(|error| vec![error])?;
@@ -235,7 +244,7 @@ pub fn generate(
         )]);
     }
     patch::validate_source_unchanged(&canonical_source_path, source_path, &snapshot, &revision)?;
-    Ok(envelope)
+    Ok((envelope, program))
 }
 
 /// Reject a malformed or inconsistent obligation/assumption set before any

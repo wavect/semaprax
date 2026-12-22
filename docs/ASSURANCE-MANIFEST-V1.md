@@ -386,11 +386,12 @@ A change that is purely cosmetic (whitespace, comment text, declaration
 order in the source file, note: NOT identifier renames — see "Known
 limitations") does not change any obligation `id` and does not change the
 manifest bytes beyond `source.revision`/`source.sha256`, which always change
-with the source regardless. A change to a `requires`/`ensures` clause's
-condition, a parameter's ownership mode, or the set of admitted functions
-changes exactly the `id`s of the obligations it touches, following
-`graph::revision`'s own existing source-hash semantics for what counts as a
-formatting-only change versus a semantic one.
+with the source regardless. Adding or removing a `requires`/`ensures` clause,
+a parameter, or a function adds or removes the obligation `id`s it owns. A
+clause's `id` holds its position, not its condition: rewriting the condition in
+place changes no `id`, so neither the obligations nor `delta` show it. The
+[source-bound contract delta](ASSURANCE-POLICY-V1.md#source-bound-contract-delta-evaluate_source_delta)
+compares the clause texts.
 
 ## Drift and fail-closed replay
 

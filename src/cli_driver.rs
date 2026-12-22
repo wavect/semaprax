@@ -152,6 +152,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
     use cli::help::CommandId;
     match command_id {
         CommandId::Dev => hot_reload::run(&args[1..], host.and_then(|host| host.source_agent_dev)),
+        CommandId::Lsp => cli::lsp::run(&args[1..]),
         CommandId::EditorBuffer => cli::editor_buffer::run(&args[1..]),
         CommandId::SourceLive => {
             let host = require_private_host(host, "source-live")?;

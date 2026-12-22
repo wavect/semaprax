@@ -64,7 +64,7 @@ pub(super) fn library_index() -> String {
     output
 }
 
-pub(super) fn library_entry(query: &str) -> Result<String, String> {
+pub(crate) fn library_entry(query: &str) -> Result<String, String> {
     let catalog: serde_json::Value =
         serde_json::from_str(LIBRARY_INDEX).expect("generated standard-library JSON must parse");
     let modules = catalog["modules"]

@@ -239,6 +239,7 @@ Use the [agent quick reference](docs/AGENT-QUICK-REFERENCE.md),
 [language shapes catalog](docs/LANGUAGE-SHAPES-CATALOG.md) as compact context.
 The [VS Code extension](editors/vscode/README.md) adds `.spx` highlighting.
 Other editors can start [`semaprax lsp`](docs/LANGUAGE-SERVER-V1.md).
+MCP clients can start [`semaprax mcp`](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md#register-the-server).
 
 ## Agents as programs, not just prompts
 

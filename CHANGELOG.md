@@ -50,6 +50,13 @@
   `let mut` one. Fields no longer need an `@id`; the record does, and the
   refusal says so (#2901).
 
+## The MCP server teaches, checks, runs and tests (2026-12-22)
+
+- `semaprax mcp [root]` starts the MCP server of a project, and the server has
+  six new [language tools](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md#language-tools):
+  `language_help`, `library_help`, `check_source`, `run_source`,
+  `check_project` and `test_project` (#2921).
+
 ## Contract changes in assurance-diff (2026-12-22)
 
 - `semaprax assurance-diff` lists every added, removed and changed `requires` and

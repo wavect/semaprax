@@ -7,7 +7,7 @@ pub(crate) mod library;
 mod reference_links;
 mod shapes;
 mod usages;
-use library::library_help;
+pub(crate) use library::library_help;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(usize)]
@@ -222,7 +222,7 @@ static COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: CommandId::ProjectCandidateGitPublish, canonical: "project-candidate-git-publish", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax project-candidate-git-publish <manifest> <capsule.json> <approved-candidate-digest> <host-policy.json>"] },
     CommandSpec { id: CommandId::ServeWorkspace, canonical: "serve-workspace", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax serve-workspace <manifest> <host-policy.json>"] },
     CommandSpec { id: CommandId::ServeWorkspaceMcp, canonical: "serve-workspace-mcp", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax serve-workspace-mcp <manifest> <host-policy.json>"] },
-    CommandSpec { id: CommandId::Service, canonical: "service", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax service <project> [--mcp]"] },
+    CommandSpec { id: CommandId::Service, canonical: "service", aliases: &["mcp"], availability: Availability::Public, global: true, usages: &["semaprax service <project> [--mcp]", "semaprax mcp [root]"] },
     CommandSpec { id: CommandId::ServeImage, canonical: "serve-image", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax serve-image <manifest>"] },
     CommandSpec { id: CommandId::ServeCandidates, canonical: "serve-candidates", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax serve-candidates <manifest>"] },
     CommandSpec { id: CommandId::ServeTestCandidates, canonical: "serve-test-candidates", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax serve-test-candidates <manifest>"] },
@@ -379,8 +379,7 @@ const BANNER: &str = "SEMAPRAX — Meaning in. Verified machine code out.\n";
 /// `semaprax help language all`. The bytes are the repository document;
 /// `tests/documentation.rs` checks its code blocks against this compiler.
 pub(crate) const LANGUAGE_REFERENCE: &str = include_str!("../../docs/AGENT-QUICK-REFERENCE.md");
-/// A bounded starting point for authoring with the installed compiler.
-const AUTHORING_GUIDE: &str = include_str!("../../docs/AGENT-AUTHORING-GUIDE.md");
+pub(crate) const AUTHORING_GUIDE: &str = include_str!("../../docs/AGENT-AUTHORING-GUIDE.md");
 /// The deterministic diagnostic index generated and pinned by the quick
 /// reference documentation gate.
 const DIAGNOSTIC_INDEX: &str = include_str!("../../docs/AGENT-DIAGNOSTIC-HELP.json");
@@ -411,7 +410,7 @@ const LANGUAGE_TOPICS: &[(&str, &str)] = &[
     ("specifications", "Where the rules live"),
 ];
 
-fn language_topics() -> String {
+pub(crate) fn language_topics() -> String {
     let width = LANGUAGE_TOPICS
         .iter()
         .map(|(selector, _)| selector.len())
@@ -1006,6 +1005,7 @@ mod tests {
         "serve-workspace",
         "serve-workspace-mcp",
         "service",
+        "mcp",
         "serve-image",
         "serve-candidates",
         "serve-test-candidates",

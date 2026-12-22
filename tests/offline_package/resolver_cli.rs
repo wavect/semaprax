@@ -163,6 +163,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax fix <file> --apply <source-sha256> [--accept <identity|permit>]\n", ""),
         ("semaprax check --batch-json\n", ""),
         ("semaprax lsp\n", ""),
+        ("semaprax mcp [root]\n", ""),
         ("semaprax check <semaprax.toml> --overlay [--compare-cold] --json\n", ""),
         ("semaprax check <semaprax.toml> --overlay-session [--compare-cold] [--brief] --json\n", ""),
         ("semaprax resolve [<dir>|semaprax.toml] --target <native64|wasm32> --cache <dir> --review <baseline-manifest> --baseline-cache <dir> [--strict] [--max-bytes N]\n", ""),

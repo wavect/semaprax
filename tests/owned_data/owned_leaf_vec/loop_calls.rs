@@ -186,6 +186,28 @@ fn neighbouring_vector_loop_calls_stay_refused() {
     }
 }
 
+#[test]
+fn text_elements_are_direct_call_operands_in_loops_on_every_engine() {
+    run(
+        r#" let items=make(3);
+ let mut total=0;
+ let mut i=0usize;
+ while i<vec_len<string>(items) {
+  total=total+str_len_bytes(vec_str_at(items,i));
+  let copy=string_from_str(vec_str_at(items,i));
+  if str_starts_with(vec_str_at(items,i),str"it") {total=total+string_len(copy);}
+  i=i+1usize;
+  0
+ }
+ if total==24 {42}else{0}"#,
+        None,
+    );
+    run(
+        " let mut total=0;\n while total<9 {\n  let kept=make(2);\n  total=total+str_len_bytes(vec_str_at(kept,2usize));\n  0\n }\n 42",
+        Some(("semaprax.vec.v1", 2, "14")),
+    );
+}
+
 const TRAVERSE: &str = r#" let names=words(str"ab cde f");
  let mut total=0;
  for name in names {

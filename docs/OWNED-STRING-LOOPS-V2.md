@@ -39,6 +39,9 @@ while round < 3 {
 Passing a `Vec<string>` to a consuming parameter inside a loop keeps
 `SPX-T252`, and assigning a new vector to an outer binding keeps `SPX-U105`.
 
+A text element or literal is a direct operand of the borrowed readers and of
+`string_from_str`: `str_len_bytes(vec_str_at(parts, i))` needs no `let`.
+
 The source verifier, recursive oracle, HIR resolver, and independent HIR
 validator share the signature admission predicates in `src/loop_calls.rs`.
 Each `while` body undergoes ordinary type and ownership checking; failures

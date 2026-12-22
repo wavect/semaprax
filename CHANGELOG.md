@@ -1,5 +1,7 @@
 ## Text vectors in loops (2026-12-22)
 
+- `str_len_bytes(vec_str_at(items, i))` and `string_from_str(vec_str_at(items, i))`
+  work directly in loop bodies (#2906).
 - Admitted [`for name in names`](docs/RANGE-FOR-V1.md#for-over-a-string-vector)
   over a `Vec<string>`; each element is a `str` view (#2902).
 

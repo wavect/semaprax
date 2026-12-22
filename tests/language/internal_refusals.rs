@@ -91,14 +91,8 @@ fn too_many_borrows_name_the_function_and_a_split_compiles() {
 
 #[test]
 fn text_reads_in_loops_name_the_call_and_a_bound_view() {
-    advises(
-        &refused(
-            "let mut t = 0; for i in 0..3 { t += str_len_bytes(str\"abc\"); } t",
-            "str_len_bytes(str\"abc\")",
-        ),
-        "let text = str\"abc\"; str_len_bytes(text)",
-        "let mut t = 0; for i in 0..3 { t += { let text = str\"abc\"; str_len_bytes(text) }; } t",
-    );
+    // A literal is read directly.
+    compiles("let mut t = 0; for i in 0..3 { t += str_len_bytes(str\"abc\"); } t");
     advises(
         &refused(
             "let item = Item { name: \"a\" }; let mut t = 0; for i in 0..3 { let text = string_from_str(string_as_str(item.name)); t += string_len(text); } t",
@@ -156,13 +150,6 @@ fn a_str_name_with_two_sources_names_its_value() {
 }
 
 #[test]
-fn a_loop_match_whose_arms_all_leave_names_the_match() {
-    advises(
-        &refused(
-            "let mut total = 0; for i in 0..3 { let option = Option<i64>::Some { value: i }; match option { Some(v) => { continue; }, None => { break; }, } } total",
-            "match option",
-        ),
-        "match option { Some(v) => { total += v; 0 }, None => { break; }, }",
-        "let mut total = 0; for i in 0..3 { let option = Option<i64>::Some { value: i }; match option { Some(v) => { total += v; 0 }, None => { break; }, } } total",
-    );
+fn a_loop_match_whose_arms_all_leave_the_loop_compiles() {
+    compiles("let mut total = 0; for i in 0..3 { let option = Option<i64>::Some { value: i }; match option { Some(v) => { continue; }, None => { break; }, } } total");
 }

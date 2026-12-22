@@ -7,6 +7,9 @@
   (#2919).
 - Added `assurance-diff --strict`, which exits 1 when `ci_status` is `fail`; the
   default exit code stays 0 (#2928).
+- The [assurance manifest](docs/ASSURANCE-MANIFEST-V1.md#obligation-derivation)
+  and `assurance-policy` now cover the `requires` and `ensures` clauses of class
+  methods (#2928).
 
 ## Guidance matches the short spellings (2026-12-22)
 

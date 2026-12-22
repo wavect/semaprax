@@ -30,7 +30,7 @@ const NDJSON_USAGE: &str = concat!(
     "```\nGuide: docs/BOUNDED-NDJSON-FRAMING-V1.md\n",
 );
 
-pub(super) fn library_help(query: Option<&str>) -> Result<String, String> {
+pub(crate) fn library_help(query: Option<&str>) -> Result<String, String> {
     match query {
         None => Ok(library_index()),
         Some("all") => Ok(LIBRARY_CATALOG.to_owned()),

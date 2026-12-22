@@ -7,6 +7,7 @@ use semaprax::project::with_authenticated_project;
 use semaprax::semantic_service_mcp::serve_semantic_workspace_mcp;
 use semaprax::semantic_service_transport::serve_semantic_workspace_stdio;
 
+use super::mcp_tools::ProjectTools;
 use super::project::{is_project_manifest, resolve_positional};
 
 pub(crate) struct ServiceOptions {
@@ -20,6 +21,23 @@ pub(crate) fn parse(args: &[String]) -> Result<ServiceOptions, u8> {
         [project, flag] if flag == "--mcp" => (project, true),
         _ => return usage(),
     };
+    select(project, mcp)
+}
+
+/// `semaprax mcp [root]` is `semaprax service <root> --mcp`; the current
+/// directory is the default because MCP hosts start servers there.
+pub(crate) fn parse_mcp(args: &[String]) -> Result<ServiceOptions, u8> {
+    match args {
+        [] => select(".", true),
+        [root] => select(root, true),
+        _ => {
+            eprintln!("mcp accepts at most one [root]");
+            Err(2)
+        }
+    }
+}
+
+fn select(project: &str, mcp: bool) -> Result<ServiceOptions, u8> {
     if project.is_empty() || project.starts_with('-') {
         return usage();
     }
@@ -35,13 +53,19 @@ pub(crate) fn run(options: ServiceOptions, report: impl Fn(&[Diagnostic]) -> u8)
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     // End the authenticated loader lifetime before stdio starts. The retained
-    // revision is fully owned, so no request or EOF settlement can reopen a
-    // startup Project path.
+    // revision is fully owned, so no service request or EOF settlement can
+    // reopen a startup Project path. Only `check_project` and `test_project`
+    // read this same manifest again.
     let revision =
         with_authenticated_project(&options.manifest, |snapshot| Ok(snapshot.retain_revision()))
             .map_err(|errors| report(&errors))?;
     let result = if options.mcp {
-        serve_semantic_workspace_mcp(stdin.lock(), stdout.lock(), revision)
+        serve_semantic_workspace_mcp(
+            stdin.lock(),
+            stdout.lock(),
+            revision,
+            Some(Box::new(ProjectTools::new(options.manifest))),
+        )
     } else {
         serve_semantic_workspace_stdio(stdin.lock(), stdout.lock(), revision)
     };
@@ -101,6 +125,11 @@ mod tests {
             &["fixtures", "extra"][..],
         ] {
             assert!(parse(&strings(malformed)).is_err(), "{malformed:?}");
+        }
+        let alias = parse_mcp(&strings(&["fixtures/semaprax.toml"])).unwrap();
+        assert!(alias.mcp);
+        for malformed in [&["--mcp"][..], &["fixtures", "extra"][..], &[""][..]] {
+            assert!(parse_mcp(&strings(malformed)).is_err(), "{malformed:?}");
         }
     }
 }

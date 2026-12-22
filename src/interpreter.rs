@@ -2101,23 +2101,78 @@ fn interpret_on_current_thread(
     profile: SourceProfile,
     mode: EntryMode,
 ) -> Result<Interpretation, Vec<Diagnostic>> {
-    let canonical_source_path = patch::canonical_source_path(source_path)?;
-    let snapshot = match profile {
+    let held = HeldSource::read(source_path, profile, mode)?;
+    interpret_source_on_current_thread(
+        source_path,
+        held.snapshot.source(),
+        Some(&held),
+        Utf8MaterializationBudget::UnlimitedLegacy,
+        function_token,
+        arguments,
+        options,
+        profile,
+        mode,
+    )
+}
+
+/// The file an evaluation read, rechecked before its result is returned.
+struct HeldSource {
+    canonical_path: std::path::PathBuf,
+    snapshot: patch::SourceSnapshot,
+}
+
+impl HeldSource {
+    fn read(
+        source_path: &Path,
+        profile: SourceProfile,
+        mode: EntryMode,
+    ) -> Result<Self, Vec<Diagnostic>> {
+        let canonical_path = patch::canonical_source_path(source_path)?;
+        let snapshot = read_held_snapshot(&canonical_path, profile, mode)?;
+        Ok(Self {
+            canonical_path,
+            snapshot,
+        })
+    }
+}
+
+fn read_held_snapshot(
+    canonical_source_path: &Path,
+    profile: SourceProfile,
+    mode: EntryMode,
+) -> Result<patch::SourceSnapshot, Vec<Diagnostic>> {
+    match profile {
         SourceProfile::Legacy if mode == EntryMode::FailureSite => {
             patch::read_source_snapshot_bounded(
-                &canonical_source_path,
+                canonical_source_path,
                 failure_site::MAX_SOURCE,
                 "SPX-F104",
-            )?
+            )
         }
-        SourceProfile::Legacy => patch::read_source_snapshot(&canonical_source_path)?,
+        SourceProfile::Legacy => patch::read_source_snapshot(canonical_source_path),
         SourceProfile::InternalStrings => patch::read_source_snapshot_bounded(
-            &canonical_source_path,
+            canonical_source_path,
             internal_strings::MAX_SOURCE_BYTES,
             "SPX-F104",
-        )?,
-    };
-    let program = parse(snapshot.source(), source_path).map_err(|error| vec![error])?;
+        ),
+    }
+}
+
+/// Evaluate `source`. With no held file the text is the caller's own, so there
+/// is nothing on disk to recheck and `source_path` is only a label.
+#[allow(clippy::too_many_arguments)]
+fn interpret_source_on_current_thread(
+    source_path: &Path,
+    source: &str,
+    held: Option<&HeldSource>,
+    text_budget: Utf8MaterializationBudget,
+    function_token: &str,
+    arguments: &[String],
+    options: &InterpreterOptions,
+    profile: SourceProfile,
+    mode: EntryMode,
+) -> Result<Interpretation, Vec<Diagnostic>> {
+    let program = parse(source, source_path).map_err(|error| vec![error])?;
     let diagnostics = verify::verify(&program);
     if diagnostics.iter().any(|item| item.severity.is_error()) {
         return Err(diagnostics);
@@ -2179,7 +2234,7 @@ fn interpret_on_current_thread(
         &resolved,
         options.max_steps,
         false,
-        Utf8MaterializationBudget::UnlimitedLegacy,
+        text_budget,
     );
     let steps_used = evaluated.steps;
     let outcome = match evaluated.outcome {
@@ -2192,6 +2247,13 @@ fn interpret_on_current_thread(
                 return Err(vec![guard_error(
                     "unexpected cancellation in legacy source evaluation",
                 )]);
+            }
+            Flow::Utf8MaterializationLimitExceeded { .. } if held.is_none() => {
+                return Err(vec![Diagnostic::io(
+                    "SPX-F104",
+                    "the run built more owned text than its byte budget",
+                )
+                .with_help("build less text, or raise the byte budget")]);
             }
             Flow::Utf8MaterializationLimitExceeded { .. } => {
                 return Err(vec![guard_error(
@@ -2206,7 +2268,7 @@ fn interpret_on_current_thread(
     };
     if mode == EntryMode::FailureSite {
         let report = failure_site::Facts {
-            source: snapshot.source(),
+            source,
             revision: &revision,
             function: function_token,
             arguments: &parsed_arguments,
@@ -2216,16 +2278,18 @@ fn interpret_on_current_thread(
             failure: evaluated.failure,
         }
         .render()?;
-        patch::validate_source_unchanged_bounded(
-            &canonical_source_path,
-            source_path,
-            &snapshot,
-            &revision,
-            failure_site::MAX_SOURCE,
-        )?;
+        if let Some(held) = held {
+            patch::validate_source_unchanged_bounded(
+                &held.canonical_path,
+                source_path,
+                &held.snapshot,
+                &revision,
+                failure_site::MAX_SOURCE,
+            )?;
+        }
         return Ok(report);
     }
-    let digest = source_digest(snapshot.source());
+    let digest = source_digest(source);
     let path_text = source_path.display().to_string();
     let arguments_json = parsed_arguments
         .iter()
@@ -2274,26 +2338,27 @@ fn interpret_on_current_thread(
             "interpret output exceeds the max-bytes budget; refusing to truncate".to_owned(),
         )]);
     }
-    match profile {
-        SourceProfile::Legacy => patch::validate_source_unchanged(
-            &canonical_source_path,
+    match (profile, held) {
+        (_, None) => {}
+        (SourceProfile::Legacy, Some(held)) => patch::validate_source_unchanged(
+            &held.canonical_path,
             source_path,
-            &snapshot,
+            &held.snapshot,
             &revision,
         )?,
-        SourceProfile::InternalStrings => {
+        (SourceProfile::InternalStrings, Some(held)) => {
             // Preserve F104 for observable capacity growth. The subsequent
             // identity/revision recheck remains bounded and fail-closed if
             // the source changes again between these two reads.
             patch::read_source_snapshot_bounded(
-                &canonical_source_path,
+                &held.canonical_path,
                 internal_strings::MAX_SOURCE_BYTES,
                 "SPX-F104",
             )?;
             patch::validate_source_unchanged_bounded(
-                &canonical_source_path,
+                &held.canonical_path,
                 source_path,
-                &snapshot,
+                &held.snapshot,
                 &revision,
                 internal_strings::MAX_SOURCE_BYTES,
             )?;
@@ -3556,6 +3621,8 @@ enum Utf8MaterializationBudget {
         used_materializations: u64,
         used_bytes: u64,
     },
+    /// Bytes of owned text one caller-supplied source may still build.
+    Bytes(u64),
 }
 
 impl Utf8MaterializationBudget {
@@ -3568,7 +3635,7 @@ impl Utf8MaterializationBudget {
 
     fn usage(self) -> (u64, u64) {
         match self {
-            Self::UnlimitedLegacy => (0, 0),
+            Self::UnlimitedLegacy | Self::Bytes(_) => (0, 0),
             Self::Fixed {
                 used_materializations,
                 used_bytes,
@@ -3577,6 +3644,16 @@ impl Utf8MaterializationBudget {
     }
 
     fn charge(&mut self, byte_len: usize) -> Result<(), Flow> {
+        if let Self::Bytes(remaining) = self {
+            let attempted_bytes = u64::try_from(byte_len).unwrap_or(u64::MAX);
+            *remaining = remaining.checked_sub(attempted_bytes).ok_or(
+                Flow::Utf8MaterializationLimitExceeded {
+                    attempted_materializations: 1,
+                    attempted_bytes,
+                },
+            )?;
+            return Ok(());
+        }
         let Self::Fixed {
             used_materializations,
             used_bytes,

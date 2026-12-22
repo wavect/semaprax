@@ -13,14 +13,98 @@ This protocol gives an MCP client access to one already authenticated
 Persistent Incremental Semantic Workspace Service v1. Run:
 
 ```text
+semaprax mcp [root]
 semaprax service <project> --mcp
 ```
 
-`<project>` is one explicit Project directory or `semaprax.toml`. Startup reads
-and authenticates that Project exactly once. After startup, no MCP method or
-tool can select or reopen a host path. The optional `--mcp` suffix is the only
-new CLI grammar; `semaprax service <project>` retains its exact JSON-RPC service
-transport.
+Both start the same server. `<project>` is one explicit Project directory or
+`semaprax.toml`; `[root]` accepts the same and defaults to the current
+directory. Startup reads and authenticates that Project, so it must check
+when the server starts. The `service__` and `workspace__` tools work on this
+retained snapshot and never reopen a host path. Only
+[`check_project` and `test_project`](#language-tools) read the same Project
+from disk again. No method or tool can select another path.
+`semaprax service <project>` retains its exact JSON-RPC service transport.
+
+## Register the server
+
+Use the absolute path of the project, because a client may start the server in
+another directory. If `semaprax` is not on the client's `PATH`, use its
+absolute path too. These formats follow each client's own documentation, read
+on 2026-12-22; no client was started to test them.
+
+[Claude Code](https://code.claude.com/docs/en/mcp):
+
+```sh
+claude mcp add semaprax -- semaprax mcp /absolute/path/to/project
+```
+
+[Codex](https://learn.chatgpt.com/docs/extend/mcp?surface=cli), in
+`~/.codex/config.toml`, or `.codex/config.toml` in a trusted project:
+
+```toml
+[mcp_servers.semaprax]
+command = "semaprax"
+args = ["mcp", "/absolute/path/to/project"]
+```
+
+[VS Code](https://code.visualstudio.com/docs/copilot/reference/mcp-configuration),
+in `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "semaprax": {
+      "type": "stdio",
+      "command": "semaprax",
+      "args": ["mcp", "/absolute/path/to/project"]
+    }
+  }
+}
+```
+
+## Language tools
+
+These six tools come first in `tools/list`. They need no canonical JSON and
+answer with plain text, the same text the command line prints. Each has the
+annotation `readOnlyHint: true`.
+
+| Tool | Arguments | Answer |
+| --- | --- | --- |
+| `language_help` | `topic?`, `max_bytes?` | `semaprax help language [topic]`; `codes` or an `SPX-` code selects `help diagnostic` |
+| `library_help` | `query?`, `max_bytes?` | `semaprax help library [query]` |
+| `check_source` | `source` | `verified` and any warnings, or the rows of `semaprax check` with position `source.spx:line:column` |
+| `run_source` | `source`, `max_steps?`, `max_bytes?` | `returned <value>` of `main` |
+| `check_project` | none | `verified project <name>`, or the rows of `semaprax check` |
+| `test_project` | `max_steps?` | The report of `semaprax test` |
+
+| Limit | Value |
+| --- | --- |
+| Source text | 262,144 bytes |
+| `max_steps` | 1 through 20,000,000; default 1,000,000; `test_project` applies it to each test |
+| `max_bytes` of `run_source` | 1 through 67,108,864, the default; counts every byte of owned text the run builds |
+| `max_bytes` of the help tools | 256 through 65,536, default 16,384 |
+| Topic or query | 256 bytes |
+| Any answer | 65,536 bytes |
+
+A longer help text, or a longer list of diagnostics, keeps whole lines and
+ends with a line that names the full size.
+
+Diagnostics, a failed run or test, an unknown topic, and wrong or oversized
+arguments return `isError: true` with the reason as text, so a model can
+correct its call. An unknown tool name or `arguments` that are not an object
+return the JSON-RPC error `-32602`.
+
+`run_source` evaluates effect-free modules only. A module with a `permit` is
+refused with `SPX-F102`, also when it only writes to standard output. The step
+budget bounds the work and `max_bytes` bounds the text; either refusal ends the
+run and keeps the session. `test_project` has only the step budget, as
+`semaprax test` does.
+
+`check_project` and `test_project` use the authenticated loader of `check` and
+`test`. It reads `semaprax.toml` and the inputs it lists. It refuses `..`,
+absolute source entries, and links in the root, its parents or its sources.
+None of the six tools writes a file, starts a process or opens a connection.
 
 ## Framing and lifecycle
 
@@ -89,7 +173,8 @@ branch and separate from historical hosted results.
 
 ## Closed tool inventory
 
-By default `tools/list` has one page and returns these tools in this order:
+By default `tools/list` has one page. After the six [language tools](#language-tools)
+it returns these tools in this order:
 
 | MCP tool | Existing service method | Exact arguments |
 | --- | --- | --- |
@@ -195,7 +280,8 @@ schemas, digests, revision checks, or refresh rollback behavior.
 
 ## Authority and compatibility
 
-The facade creates no filesystem, process, network, home, secret, key, Git,
+Apart from the two Project reads named under [language tools](#language-tools),
+the facade creates no filesystem, process, network, home, secret, key, Git,
 commit, publication, deployment, socket, listener, watcher, scheduling,
 cancellation, multi-client, or durable-state authority. Caller-owned refresh
 bytes can replace only the in-memory retained generation after full core
@@ -208,6 +294,12 @@ protocol schema. It reuses only the independent Persistent Semantic Workspace
 Service Transport v1 method boundary.
 
 ## Focused evidence
+
+`tests/workspace/mcp_language_tools.rs` drives the language tools through
+`semaprax mcp` over real standard input and output: discovery, a success and a
+failure of each tool, equality with the command line, oversized and malformed
+input, and path escapes through arguments, the manifest and links.
+
 
 `tests/workspace/persistent_semantic_service_mcp.rs`, registered in the existing
 Workspace harness, covers the lifecycle gate, exact tool catalogue, retained

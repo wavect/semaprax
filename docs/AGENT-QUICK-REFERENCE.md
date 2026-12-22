@@ -41,8 +41,9 @@ The installed compiler prints this page verbatim with
    topics`, `semaprax help language <topic>`, `semaprax help diagnostic
    <SPX-code>`, or `semaprax help shapes <kind|stable-id|path#stable-id>`.
    For libraries, start with `semaprax help library`, then request an exact
-   module, name or stable ID. Search the guide with `semaprax help language
-   find:<word>:0` and request the next page only when needed. Use `help all`,
+   module, name or stable ID, or search with `semaprax help language
+   find:<word>:0`; `author:find:<word>:0` searches authoring routes. Request
+   the next page only when needed. Use `help all`,
    `help language all` or `help library all` for an explicit full export.
 
 The source-only `fused-construction-v1` opt-in is `run <file> --profile
@@ -99,7 +100,8 @@ fn main() -> i64
   guard is a statement boundary: with a normal arm use exact `else { 0 }`
   (its `;` is optional before another statement or the tail). A final `;`
   before `}` is `SPX-P106`; a next item starting with an operator or `(` is
-  `SPX-T312`, so bind it with `let`. Binding or extending a guard, a nonzero,
+  before `}` is `SPX-P106`; a next item starting with an operator is
+  `SPX-T312` and one starting with `(` is `SPX-P202`, so bind it with `let`. Binding or extending a guard, a nonzero,
   bool, owning or borrowed normal arm, or an exit through initializers,
   arguments, aggregate fields, return operands, closures, unsafe or yields
   functions is `SPX-T312`. A direct `match …;` statement may carry an exit when
@@ -168,9 +170,8 @@ Conversions: widening `i64_from_u8`, `i64_from_i32`, `usize_from_u8`; checked
 `u8_from_i64`; `char_from_u8` takes any byte value (not code points);
 `char_from_i64` (`core.num.char_from_i64`) takes `0..=0x10FFFF` except
 `0xD800..=0xDFFF`, NUL included (qualification pending). Out of range:
-`semaprax.convert.v1` code 1. Integer widening and checked integer conversions
-run on the interpreter, native and Core Wasm; float conversions and
-`string_from_str` retain `SPX-W116`. `%` supports i64, i32, u8 and usize; a
+`semaprax.convert.v1` code 1. Conversions run on the interpreter, native and
+Core Wasm; public Wasm exports refuse float ones (`SPX-W116`). `%` supports i64, i32, u8 and usize; a
 zero divisor fails and signed `MIN % -1` is a remainder overflow.
 
 ```semaprax
@@ -352,7 +353,8 @@ fn main() -> i64
   value); parameters need `own` or `borrow`; `?` propagates the same error
   type. Not in loops, fields or Project signatures
   ([Owned Prelude Strings](OWNED-PRELUDE-STRINGS-V1.md)).
-- If a Copy generic rejects `usize` or `u8` (`SPX-T223`), carry the value
+- If a Copy generic rejects `usize` or `u8` (type `SPX-T223`, function
+  `SPX-T225`), carry the value
   as `i64` with the named conversions; a `usize` above `i64::MAX` fails them.
 - `record … with { field: value }` is immutable update. Record construction
   must name every field (`SPX-T213`).
@@ -455,8 +457,8 @@ fn main() -> i64
 - An `own T` parameter consumes its argument, so using it again is `SPX-O101`.
   A `borrow T` parameter reads it. Resources declare `drop trivial;` or
   `drop import "host.symbol";`.
-- Single-file `run` rejects resource declarations with `SPX-B104`; use `check`,
-  a project's native or Wasm build, or `run <file> --native`.
+- `check` and plain `run` accept resource declarations; native lowering
+  (`build`, `run --native`) rejects them with `SPX-B104`, Wasm with `SPX-W111`.
 
 ## Session protocols
 
@@ -551,14 +553,14 @@ author:static-utf8` and the
 `str_byte_at(text,index)` returns `Option<u8>`; match `Some`, then `i64_from_u8`.
 `std.bytes.get_or`: `useful-data.v1` (`help library std.bytes.get_or`).
 
-Use `string_format` for literal templates: `"id={}"`. See
-`help language author:literal-format` for fields, scope and pending gates.
+`string_format("id={}", n)` fills literal templates:
+`help language author:literal-format`, pending gates there.
 
 `text: string` transfers ownership; `text: own string` is `SPX-O002`. Pass
 `string_as_str(text)` to `text: borrow str` before consuming `text`. Compute
 owning reads before borrowing: in
 `helper(string_as_str(text), string_len(text))` the read overlaps the view
-(`SPX-H006`), so bind it first.
+(`SPX-H006`); bind it first.
 
 ```semaprax
 module app.bytes;
@@ -597,7 +599,7 @@ fn main() -> i64
   such as `TupleI64I64` ([Tuples](TUPLES-V1.md)).
 - `a + b` and `text += more` join strings and consume both
   ([String Plus](STRING-PLUS-V1.md)), as `string_concat` does.
-- `string_as_str` borrows a named `let` binding for `borrow str` or
+- `string_as_str` borrows a named binding for `borrow str` or
   `str_as_bytes`; literals and calls are `SPX-T266`.
 - `string_take(name)` moves a live named String once its views end; computed
   or projected operands and contracts refuse
@@ -608,12 +610,12 @@ fn main() -> i64
 - `string_from_utf8(input: borrow Slice<u8>) -> string` (`core.string.from_utf8`)
   copies strict UTF-8 into a detached owner, keeping NUL/BOM/noncharacters.
   Malformed input: `semaprax.convert.v1` code 1. Public ABI, capabilities and
-  closed adapter admission remain unchanged.
+  closed adapter admission are unchanged.
 - `bytes_zeroed_bounded(requested, 131072usize)` allocates `requested` bytes.
   Operand two is a literal <=131072 (`SPX-T271`), charged in full. A larger
   request fails before allocation: `semaprax.byte-buffer.v1` code 2
   (`capacity_exceeded`). Bind before filling; allocate outside bounded loops.
-  Physical exhaustion remains fail-stop.
+  Physical exhaustion is fail-stop.
 - Buffer chains: `bytes_zeroed` requires a literal `usize` capacity;
   `bytes_set` takes the prior link, `usize` index, and byte. A bound chain
   freezes for borrowed reads. Re-opening a named binding is `SPX-T271`; a
@@ -650,7 +652,8 @@ fn main() -> i64
 - `println(text)` writes a `string` or `str` and a newline
   ([Println](PRINTLN-V1.md)). It needs the same permit and effect and counts as
   the one write per path: `println(first + "\n" + second)`.
-- Single-file `run` interprets `main`; `--native` selects C11. `--json`,
+- `run` interprets `main`; `--native` selects C11, but refuses a file that
+  permits only stdout (`SPX-B103`). `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
   `process.stdout.write` selects transcripts (above: `banana!0`). Args/file/stderr
   effects select the CLI route; `stdin_read` needs native `useful-data-command.v1`.
@@ -1261,8 +1264,8 @@ fn order_status(paid: bool) -> string
 - Bodies: `let`, `if`/`else`, `match` (`A {} | B {}` joins payload-free
   cases), `==` on enums, arithmetic, comparisons, `&&` `||` `!`, `string_len` (bytes),
   `string_len_chars`, `string_is_empty`, `string_contains`,
-  `string_starts_with`, `string_concat`, `string_from_i64`, and helper
-  functions. No `i64` to `f64` cast: use a recursive helper. Errors:
+  `string_starts_with`, `string_concat`, `string_from_i64`, `string_from_char`,
+  `str_*` views over `string_as_str`, and helper functions. No `i64` to `f64` cast: use a recursive helper. Errors:
   `SPX-WA102` type, `SPX-WA103` expression, `SPX-WA105` uncalled function.
 - Unique key: `fn customer_key(email: string) -> string { email }` (any
   scalar; join fields with `string_concat`).

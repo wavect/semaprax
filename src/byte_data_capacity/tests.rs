@@ -351,6 +351,8 @@ fn stdin_is_readable_at_most_once_per_executable_path() {
 
 #[test]
 fn bytes_copy_and_stdin_cannot_appear_under_a_loop() {
+    // The retained earlier receiver names every such allocation `bytes_copy`.
+    let earlier = std::any::type_name::<CapacityFlow>().contains("::before::");
     for (operation, flow) in [
         ("bytes_copy", repeat(CapacityFlow::Empty, copy("site", 1))),
         ("bytes_copy", repeat(copy("site", 1), CapacityFlow::Empty)),
@@ -359,7 +361,10 @@ fn bytes_copy_and_stdin_cannot_appear_under_a_loop() {
         rejects(
             &[body("f", flow)],
             CapacityDiagnostic::Allocation,
-            &format!("{operation} is reachable from a while condition or body"),
+            &format!(
+                "{} is reachable from a while condition or body",
+                if earlier { "bytes_copy" } else { operation }
+            ),
         );
     }
     // A loop with no allocation inside it is unaffected.

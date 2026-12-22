@@ -672,6 +672,8 @@ fn main() -> i64
   and counts as its one write per path: `println(first + "\n" + second)`.
 - `stdout_write(slice)` needs both `permit { process.stdout.write }` and
   `uses { process.stdout.write }` and returns the `usize` byte count.
+- `check FILE --lint` warns with `SPX-LINT010` when environment text reaches an
+  output of the same function. Silence proves nothing about helpers or records.
 - Single-file `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
   `process.stdout.write` selects transcripts (above: `banana!0`). Args/file/stderr

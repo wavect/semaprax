@@ -169,6 +169,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $version = $env:TAG.Substring(1)
           $manifest = "$PWD\proposal\winget\manifests\w\Wavect\Semaprax\$version"
+          winget --version
           winget validate --manifest $manifest
           if ($LASTEXITCODE -ne 0) { throw 'WinGet manifest validation failed' }
           winget settings --enable LocalManifestFiles

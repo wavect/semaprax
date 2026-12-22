@@ -45,8 +45,8 @@ BREW_TARGETS = {
 }
 
 DESCRIPTION = "Systems language: meaning in, verified machine code out"
-# Keep the header and ManifestVersion on a schema the Windows 2025 runner ships.
-WINGET_SCHEMA = "1.12.0"
+# Schema 1.6 supports nested portable aliases on older Windows Server clients.
+WINGET_SCHEMA = "1.6.0"
 WINGET_MIN_OS = "10.0.17763.0"
 WINGET_TARGET = "x86_64-pc-windows-msvc"
 

@@ -281,6 +281,7 @@ fn emit_native_prelude_inner(
     let owned_str_views =
         string_views::program_uses_string_as_str(program, strings.include_instances);
     let needs_borrowed_str = command_carriers
+        || owned_str_views
         || strings.command_carriers
         || program_uses_borrowed_str(program, strings.include_instances);
     native_runtime::StatusRuntimeProfile {

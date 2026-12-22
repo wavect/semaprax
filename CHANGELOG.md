@@ -1,3 +1,9 @@
+## Printing a string from native command programs (2026-12-22)
+
+- `run --native` and native builds now compile
+  `stdout_write(str_as_bytes(string_as_str(text)))` in command-line programs.
+  The generated C lacked the owned text view helper (#2910).
+
 ## Reserved type names (2026-12-22)
 
 - Declaring a type named like a built-in one, such as `variant List`, still

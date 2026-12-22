@@ -147,6 +147,10 @@ the manifest's `web_exports` already selects the surface.
 | `examples/json-pointer` | Locate a nested JSON value and measure its original token | `semaprax run examples/json-pointer` → `2` | [JSON Pointer](json-pointer/README.md) |
 | `examples/integer-columns` | Read a signed field from each interleaved record | `semaprax run examples/integer-columns` → `42` | [Integer columns](integer-columns/README.md) |
 | `examples/bounded-deque` | Use a ring buffer as a queue or stack with checked capacity | `semaprax run examples/bounded-deque` → `42` | [Bounded deque](bounded-deque/README.md) |
+| `examples/base64url-project` | Encode and validate unpadded Base64url | `semaprax check examples/base64url-project` | [Base64url](base64url-project/README.md) |
+| `examples/byte-search-project` | Find byte sequences and split binary fields | `semaprax check examples/byte-search-project` | [Byte search](byte-search-project/README.md) |
+| `examples/sorted-multiset` | Combine sorted integer vectors while preserving multiplicities | `semaprax check examples/sorted-multiset` | [Sorted multisets](sorted-multiset/README.md) |
+| `examples/std-num-ratio-consumer` | Import four signed ratio rounding functions from `std.num` | `semaprax check examples/std-num-ratio-consumer` | [Ratio rounding](std-num-ratio-consumer/README.md) |
 | `examples/ratio-rounding-project` | Round signed ratios with four integer policies | `semaprax test examples/ratio-rounding-project/semaprax.toml` → `project tests passed` | [Rounding](ratio-rounding-project/README.md) |
 | `examples/signed-decimal-project` | Distinguish invalid syntax and out-of-range signed integers | `semaprax test examples/signed-decimal-project/semaprax.toml` → `project tests passed (1 named cases)` | [Signed decimal](signed-decimal-project/README.md) |
 | `examples/unicode-cursor-project` | Validate UTF-8, translate byte and scalar offsets and search by code point | `semaprax test examples/unicode-cursor-project/semaprax.toml` → `project tests passed` | [Unicode cursor](unicode-cursor-project/README.md) |

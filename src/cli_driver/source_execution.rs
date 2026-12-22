@@ -257,7 +257,7 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
         "native" => {
             let destination = cli::build::SourceNativeOutput::prepare(output)
                 .map_err(|error| report(&[error], options.json))?;
-            let c_source = if semaprax::source_command::selects(&program.permits) {
+            let c_source = if semaprax::source_command::runs_as_command(&program.permits) {
                 codegen::emit_c_with_source_command(&program)
             } else {
                 codegen::emit_c(&program)
@@ -419,7 +419,7 @@ pub(super) fn run_native_source(path: &Path, arguments: &[String]) -> Result<(),
     if !command && !arguments.is_empty() {
         return Err(refuse_program_arguments());
     }
-    let c_source = if command {
+    let c_source = if semaprax::source_command::runs_as_command(&program.permits) {
         codegen::emit_c_with_source_command(&program)
     } else {
         codegen::emit_c(&program)
@@ -493,14 +493,20 @@ pub(super) fn run_interpreted_source(
     if !options.arguments.is_empty() {
         return Err(refuse_program_arguments());
     }
-    if program.permits == ["process.stdout.write"] {
+    if semaprax::source_command::prints_only(&program.permits) {
         let resolved = hir::resolve(&program).map_err(|errors| report(&errors, options.json))?;
-        let hosted = hosted_interpreter::execute_stdout_transcript(
+        let hosted = hosted_interpreter::execute_source_command(
             &resolved,
             &entry,
+            &[],
+            None,
             interpreter_options.max_steps,
         )
         .map_err(|errors| report(&errors, options.json))?;
+        let hosted = hosted_interpreter::HostedStdoutTranscript {
+            evaluation: hosted.evaluation,
+            transcript: hosted.stdout,
+        };
         let detail = contract_detail::single_file(path, &text, hosted.evaluation.failure.as_ref());
         return publish_interpreted_stdout(hosted, &interpreter_options, options.json, &detail);
     }
@@ -1110,6 +1116,9 @@ pub(super) fn status_meaning(domain: &str, code: u64) -> &'static str {
         ("semaprax.text.v1", 3) => " (file text is not valid UTF-8)",
         ("semaprax.convert.v1", 1) => " (conversion out of range)",
         ("semaprax.convert.v1", 2) => " (conversion of NaN)",
+        ("semaprax.command-output.v1", 1) => {
+            " (one run may write at most 65536 bytes to stdout and stderr together)"
+        }
         ("semaprax.string-format.v1", 1) => " (checked literal formatting failed)",
         ("semaprax.filesystem.v1", 1) => " (invalid relative file path)",
         ("semaprax.filesystem.v1", 2) => " (file not found)",

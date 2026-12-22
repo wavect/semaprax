@@ -18,8 +18,10 @@ text prints the function.
 - **Checked.** A value that does not fit fails as it does in the function.
   `300 as u8` never wraps, unlike in C or Rust.
 - **Declared types only.** The operand is a literal, a declared or counted name,
-  arithmetic over those, or a call whose result type is declared. For any other
-  operand `SPX-P106` asks for a typed binding.
+  arithmetic over those, or a call whose result type is declared, compiler
+  functions included. A traversal `at` index is a `usize` and the item of a loop
+  over a declared scalar `Vec<T>` is a `T`. For any other operand, such as a
+  `match` payload binding, `SPX-P106` asks for a typed binding.
 - A cast to the operand's own type changes nothing. Any other pair is refused.
 - `as` binds tighter than `*` and looser than unary `-`.
 

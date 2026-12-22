@@ -20,6 +20,24 @@
 - `!`, `-` and `~` before a negated literal minimum are no longer dropped:
   `- -9223372036854775808` now fails with the negation overflow status.
 
+## Short MCP tool list (2026-12-22)
+
+- `semaprax mcp` lists [nine tools](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md)
+  in about 3 KB instead of 28 in 11 KB; `--all-tools` lists all (#2942).
+
+## MCP server starts without a valid project (2026-12-22)
+
+- `semaprax mcp` starts when the project is missing or does not check. Workspace
+  tools [return the diagnostics](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md)
+  until it does (#2941).
+
+## Four gaps between the language rules and the compiler (2026-12-22)
+
+- `let x: Option<u8> = byte_get(…);` and `str_byte_at` compile; `x as T` accepts
+  compiler function results, traversal indices and scalar loop items.
+- Guarded or-patterns over payload-free cases are documented and checked on
+  every engine; the conversion spec matches Core Wasm (#2949).
+
 ## One-command install first (2026-12-22)
 
 - The README leads with the installers; the install pages pin v0.12.0, and a
@@ -97,6 +115,15 @@
 - `SPX-U102`, `SPX-T205` and `SPX-T232` name the declaration that set the expected
   type, in the text output, as the optional member `related` of `check --json` and in
   the [language server](docs/DIAGNOSTIC-WRITER-V1.md#related-locations) (#2925).
+
+## Programs that print (2026-12-22)
+
+- A file that permits only `process.stdout.write` runs with `run --native` and
+  `build --target native`, and may use records and helpers with text parameters
+  ([Println](docs/PRINTLN-V1.md#engines), #2929).
+- `println`, `stdout_write` and `stderr_write` may
+  [repeat](docs/PRINTLN-V1.md#repeated-writes) on one path and in loop bodies,
+  with 65,536 bytes per run (#2930).
 
 ## Contract changes in assurance-diff (2026-12-22)
 

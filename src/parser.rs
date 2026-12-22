@@ -39,6 +39,7 @@ mod patterns;
 mod prefix_atoms;
 mod prelude_constructor;
 mod println;
+mod repeated_writes;
 mod return_flow;
 pub(crate) mod session_protocol;
 mod short_closures;
@@ -165,8 +166,8 @@ impl Parser {
             return Err(self.error_here("SPX-P101", "a module must declare at least one function"));
         }
         self.declare_tuples(&module, &module_uses, &mut types, module_span)?;
-        let program = depth::validate_program(Program {
-            path: self.path,
+        let mut program = depth::validate_program(Program {
+            path: std::mem::take(&mut self.path),
             module,
             module_uses,
             permits,
@@ -178,6 +179,7 @@ impl Parser {
             agents,
             functions,
         })?;
+        self.repeated_writes(&mut program);
         Ok((program, self.tokens))
     }
 

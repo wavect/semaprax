@@ -8,10 +8,11 @@
 use std::fmt::Write as _;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use semaprax::diagnostic::Diagnostic;
 use semaprax::interpreter::{source_entry, InterpreterOptions};
-use semaprax::project::{with_authenticated_project, ProjectExecutionOptions};
+use semaprax::project::{with_authenticated_project, ProjectExecutionOptions, ProjectRevision};
 use semaprax::semantic_service_mcp::{McpToolAnswer, SemanticServiceMcpHost};
 use semaprax::{hir, parse};
 use serde_json::{json, Map, Value};
@@ -32,7 +33,10 @@ const HELP_BYTES: usize = 16 << 10;
 /// The name of a source argument in diagnostics.
 const LABEL: &str = "source.spx";
 
-const INSTRUCTIONS: &str = "Single-client server for the one Project it was started with. Read language_help before writing SEMAPRAX source and check_source after. check_project and test_project read that Project from disk again; the service__ and workspace__ tools use the snapshot read at startup. No tool writes files, starts processes, uses the network or accepts a path to read.";
+const DEFECT: &str = "internal compiler failure; the session continues";
+const CUT_ROWS: &str = "fix the first entries and call again";
+
+const INSTRUCTIONS: &str = "Single-client server for the one Project it was started with. Read language_help before writing SEMAPRAX source and check_source after. check_project and test_project read that Project from disk again; the workspace tools keep one snapshot of it. No tool writes files, starts processes, uses the network or accepts a path to read.";
 
 /// `Ok` is a success; `Err` sets the tool error flag.
 type Answer = Result<String, String>;
@@ -52,7 +56,20 @@ impl ProjectTools {
             snapshot.check()?;
             Ok(format!("verified project {}", snapshot.manifest().name()))
         })
-        .map_err(|errors| rows(&errors))
+        .map_err(|errors| self.refusal(errors))
+    }
+
+    /// The loader's rows. A directory without a manifest gets the next step,
+    /// because the server runs there too.
+    fn refusal(&self, mut errors: Vec<Diagnostic>) -> String {
+        let missing = std::fs::symlink_metadata(&self.manifest)
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+        if let Some(error) = errors.first_mut().filter(|_| missing) {
+            error.help = Some(
+                "this directory holds no `semaprax.toml`; add a project here and call again, the server needs no restart".to_owned(),
+            );
+        }
+        rows(&errors)
     }
 
     fn test(&self, arguments: &Arguments) -> Answer {
@@ -62,7 +79,7 @@ impl ProjectTools {
             .map_err(|error| rows(&[error]))?;
         let execution =
             with_authenticated_project(&self.manifest, |snapshot| snapshot.execute_test(&options))
-                .map_err(|errors| rows(&errors))?;
+                .map_err(|errors| self.refusal(errors))?;
         match super::project_runtime::test_text(&execution) {
             (true, text) => Ok(text),
             (false, text) => Err(text),
@@ -123,6 +140,20 @@ impl SemanticServiceMcpHost for ProjectTools {
         INSTRUCTIONS
     }
 
+    fn open_project(&self) -> Result<Arc<ProjectRevision>, String> {
+        catch_unwind(AssertUnwindSafe(|| {
+            with_authenticated_project(&self.manifest, |snapshot| Ok(snapshot.retain_revision()))
+        }))
+        .map_err(|_| DEFECT.to_owned())?
+        .map_err(|errors| {
+            let text = format!(
+                "the workspace opens when the Project checks\n{}",
+                self.refusal(errors)
+            );
+            bounded(text, MAX_ANSWER, CUT_ROWS)
+        })
+    }
+
     fn call(&self, name: &str, arguments: &Arguments) -> Option<McpToolAnswer> {
         let accepted: &[&str] = match name {
             "language_help" => &["topic", "max_bytes"],
@@ -145,11 +176,11 @@ impl SemanticServiceMcpHost for ProjectTools {
                 _ => self.test(arguments),
             }
         }))
-        .unwrap_or_else(|_| Err("internal compiler failure; the session continues".to_owned()));
+        .unwrap_or_else(|_| Err(DEFECT.to_owned()));
         let is_error = answer.is_err();
         let text = answer.unwrap_or_else(|error| error);
         Some(McpToolAnswer {
-            text: bounded(text, MAX_ANSWER, "fix the first entries and call again"),
+            text: bounded(text, MAX_ANSWER, CUT_ROWS),
             is_error,
         })
     }

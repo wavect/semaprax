@@ -109,6 +109,11 @@ impl Parser {
                     }
                 } else if self.take(&TokenKind::ColonColon) {
                     let (case_name, case_span) = self.ident("variant case name in match pattern")?;
+                    if let Some(pattern) =
+                        self.positional_pattern(Some((&name, token.span)), (&case_name, case_span))?
+                    {
+                        return Ok(pattern);
+                    }
                     // A payload-free case pattern may omit `{}`.
                     if !self.at(&TokenKind::LBrace) {
                         return Ok(MatchPattern::Variant {
@@ -151,6 +156,10 @@ impl Parser {
                         fields,
                         span: token.span.merge(end),
                     }
+                } else if let Some(pattern) =
+                    self.positional_pattern(None, (&name, token.span))?
+                {
+                    pattern
                 } else {
                     // Refutable Match v1: an irrefutable whole-scrutinee
                     // binding arm.

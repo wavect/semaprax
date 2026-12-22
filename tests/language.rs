@@ -26,6 +26,8 @@ mod native_probe;
 mod node_probe;
 #[path = "support/plain_graph.rs"]
 mod plain_graph;
+#[path = "language/prelude_shorthand.rs"]
+mod prelude_shorthand;
 #[path = "language/probes.rs"]
 mod probes;
 #[path = "support/report.rs"]
@@ -121,6 +123,8 @@ mod ownership_control_flow;
 mod payload_free_variants;
 #[path = "language/property_widen.rs"]
 mod property_widen;
+#[path = "language/range_for.rs"]
+mod range_for;
 #[path = "language/record_invariants.rs"]
 mod record_invariants;
 #[path = "language/record_patterns.rs"]

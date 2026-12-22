@@ -5,12 +5,17 @@ use crate::ast::{Expr, LetSyntax, Span, Statement};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 impl Parser {
-    pub(super) fn scalar_statement(&mut self, value: Expr) -> Result<IfItem, Diagnostic> {
+    pub(super) fn scalar_statement(
+        &mut self,
+        value: Expr,
+        optional_tail: bool,
+    ) -> Result<IfItem, Diagnostic> {
         if !self.at(&TokenKind::Semicolon) {
             return Ok(IfItem::Value(value));
         }
         let end = self.bump().span;
-        if self.at(&TokenKind::RBrace) || self.at(&TokenKind::Eof) {
+        // A block that needs no value may end with `f(x);`.
+        if (self.at(&TokenKind::RBrace) && !optional_tail) || self.at(&TokenKind::Eof) {
             return Err(self.expression_statement(&value));
         }
         Ok(IfItem::Statement(Statement::Let {
@@ -153,16 +158,20 @@ impl Parser {
                 block.statements.push(statement);
                 block.trailing_if = Some(checkpoint);
             }
-            statement_if::IfItem::Value(tail) => match self.scalar_statement(tail)? {
-                statement_if::IfItem::Statement(statement) => {
-                    block.statements.push(statement);
-                    block.trailing_if = None;
+            statement_if::IfItem::Value(tail) => {
+                // A terminated exit guard still needs a following item.
+                let last = block.optional_tail && !tail.contains_lexical_exit();
+                match self.scalar_statement(tail, last)? {
+                    statement_if::IfItem::Statement(statement) => {
+                        block.statements.push(statement);
+                        block.trailing_if = None;
+                    }
+                    statement_if::IfItem::Value(tail) => {
+                        let statements = std::mem::take(&mut block.statements);
+                        return self.block_tail_end(statements, tail).map(Some);
+                    }
                 }
-                statement_if::IfItem::Value(tail) => {
-                    let statements = std::mem::take(&mut block.statements);
-                    return self.block_tail_end(statements, tail).map(Some);
-                }
-            },
+            }
         }
         Ok(None)
     }
@@ -189,19 +198,18 @@ impl Parser {
             } else if self.at_keyword("while") {
                 self.while_statement()?
             } else if self.at_keyword("for") {
-                for_loop::parse(self)?
+                for_loop::parse(self, &mut block.statements)?;
+                block.trailing_if = None;
+                continue;
             } else {
                 if self.at(&TokenKind::RBrace) {
                     break;
                 }
-                if let Some(diagnostic) = self
-                    .foreign_statement()
-                    .or_else(|| self.compound_assignment())
-                {
+                if let Some(diagnostic) = self.foreign_statement() {
                     return Err(diagnostic);
                 }
                 let value = self.expression(0)?;
-                match self.scalar_statement(value)? {
+                match self.scalar_statement(value, block.optional_tail)? {
                     statement_if::IfItem::Statement(statement) => statement,
                     statement_if::IfItem::Value(value) => {
                         let statements = std::mem::take(&mut block.statements);
@@ -223,10 +231,7 @@ impl Parser {
             }
             return Err(self.error_here("SPX-P203", "block requires a final value expression"));
         }
-        if let Some(diagnostic) = self
-            .foreign_statement()
-            .or_else(|| self.compound_assignment())
-        {
+        if let Some(diagnostic) = self.foreign_statement() {
             return Err(diagnostic);
         }
         let tail = self.expression(0)?;

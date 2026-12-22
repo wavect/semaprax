@@ -302,7 +302,7 @@ fn statement_if_runs_identically_on_the_interpreter_and_native_c() {
     }
 }
 
-const NODE_RUNNER: &str = r#"import { readFile } from "node:fs/promises";
+pub(super) const NODE_RUNNER: &str = r#"import { readFile } from "node:fs/promises";
 const bytes = await readFile(process.argv[2]);
 const SPX_MIN = -(2n ** 63n), SPX_MAX = 2n ** 63n - 1n;
 const bounded = (value) => {
@@ -366,11 +366,12 @@ fn a_statement_if_cannot_end_a_block_that_needs_a_value() {
 
 #[test]
 fn statement_if_keeps_the_statement_rules_inside_its_branches() {
-    // An expression statement stays refused inside a branch.
-    let diagnostic = rejection(
-        "module t;\n@id(\"main\")\nfn main() -> i64\n{\n    let x = 0;\n    if x == 0 { string_len(\"a\"); }\n    x\n}\n",
-    );
-    assert_eq!(diagnostic.code, "SPX-P106");
+    // A branch yields no value, so it may end with an expression statement.
+    let source = "module t;\n@id(\"main\")\nfn main() -> i64\n{\n    let x = 0;\n    if x == 0 { string_len(\"a\"); }\n    x\n}\n";
+    let program = semaprax::check(source, "statement-if.spx").unwrap();
+    let canonical = format::canonical(&program);
+    assert!(canonical.contains("if x == 0 { string_len(\"a\"); }"));
+    assert_eq!(run(source, false), "0");
     // An intermediate valued scalar if is a checked scalar discard.
     let program = semaprax::check(
         "module t; @id(\"main\") fn main()->i64 { let x=0; if x==0 { true } else { false }; x }",

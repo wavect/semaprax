@@ -96,20 +96,7 @@ fn main() -> i64
 }
 
 #[test]
-fn for_and_loop_point_at_while() {
-    let range = rejection(
-        "module habit.loops;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut t = 0;\n    for i in 0..3 { t = t + i; }\n    t\n}\n",
-    );
-    assert_eq!(range.code, "SPX-P105");
-    assert!(
-        range.message.contains("range") || range.message.contains("`for`"),
-        "{range}"
-    );
-    assert!(
-        help(&range).contains("while") || help(&range).contains("range"),
-        "{range}"
-    );
-
+fn loop_points_at_while() {
     let loope = rejection(
         "module habit.loops;\n@id(\"app.main\")\nfn main() -> i64\n{\n    loop { 1 }\n}\n",
     );
@@ -255,25 +242,11 @@ fn trailing_expression_semicolon_is_never_silently_rewritten() {
 }
 
 #[test]
-fn while_body_without_a_continuation_names_the_rule() {
-    let diagnostic = rejection(
-        r#"
-module habit.wh;
-@id("app.main")
-fn main() -> i64
-{
-    let mut i = 0;
-    while i < 3 {
-        i = i + 1;
-    }
-    i
-}
-"#,
-    );
-    assert_eq!(diagnostic.code, "SPX-P203");
-    assert!(
-        help(&diagnostic).contains("value is discarded"),
-        "{diagnostic}"
+fn while_body_needs_no_final_value() {
+    admitted_lexical(
+        &main_body("let mut i=0;while i<3 {i=i+1;}i"),
+        "3",
+        "valueless-while-body",
     );
 }
 
@@ -313,12 +286,15 @@ fn empty_function_body_names_the_rule() {
 }
 
 #[test]
-fn inner_block_help_wins_over_the_enclosing_body() {
+fn an_inner_block_never_takes_the_enclosing_body_help() {
     let diagnostic = rejection(
-        "module habit.nested;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut i = 0;\n    while i < 1 { i = 1; }\n    i\n}\n",
+        "module habit.nested;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut i = 0;\n    while i < 1 { i = match i { _ => {} , }; }\n    i\n}\n",
     );
     assert_eq!(diagnostic.code, "SPX-P203");
-    assert!(help(&diagnostic).contains("`while` body"), "{diagnostic}");
+    assert!(
+        help(&diagnostic).contains("a value block inside it"),
+        "{diagnostic}"
+    );
 }
 
 #[test]
@@ -357,7 +333,7 @@ fn missing_else_names_the_expression_rule() {
 #[test]
 fn call_shaped_pattern_shows_the_field_spelling() {
     let diagnostic = rejection(
-        "module habit.pat;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let sample = [1u8];\n    let view = array_as_slice(sample);\n    match byte_get(view, 0usize) { Some(b) => 1, None => 0, }\n}\n",
+        "module habit.pat;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let sample = [1u8];\n    let view = array_as_slice(sample);\n    match byte_get(view, 0usize) { Some(1u8) => 1, None => 0, }\n}\n",
     );
     assert_eq!(diagnostic.code, "SPX-P106");
     assert_eq!(diagnostic.message, "expected `=>` after match pattern");
@@ -449,13 +425,11 @@ fn missing_trailing_comma_names_the_rule_for_fields_and_arms() {
 }
 
 #[test]
-fn compound_assignment_shows_the_plain_form() {
-    let diagnostic = rejection(
-        "module habit.compound;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut x = 1;\n    x += 1;\n    x\n}\n",
-    );
-    assert_eq!(diagnostic.code, "SPX-P201");
-    assert_eq!(diagnostic.message, "compound assignment is not admitted");
-    assert!(help(&diagnostic).contains("x = x + …;"), "{diagnostic}");
+fn compound_assignment_is_the_plain_form() {
+    let source = main_body("let mut x=1;x+=4;x");
+    admitted_lexical(&source, "5", "compound-assignment");
+    let program = semaprax::check(&source, "habit.spx").unwrap();
+    assert!(semaprax::format::canonical(&program).contains("x = x + 4;"));
 }
 
 #[test]
@@ -612,11 +586,6 @@ fn operators_and_statements_from_other_languages_name_the_admitted_form() {
             "    println(\"hi\");\n    0",
             "SPX-T203",
             "stdout_write(str_as_bytes(view))",
-        ),
-        (
-            "    let v = vec_with_capacity<i64>(1usize);\n    for x in v { let y = x; }\n    0",
-            "SPX-P203",
-            "end the `for` body",
         ),
     ];
     for (body, code, expected_help) in cases {

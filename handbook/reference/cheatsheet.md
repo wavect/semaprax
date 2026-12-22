@@ -66,8 +66,9 @@ Run `semaprax help all` for the full list, or see the
 | Bindings | `let x = 1;` immutable; `let mut n = 0;` then `n = n + 1;` | [Essentials](../language/essentials.md) |
 | Number types | `i64` (default), `i32`, `u8`, `usize`, `f64`, `f32`; suffix `5i32`, `3usize`; operators never mix types | [Types](../language/types.md) |
 | Other scalars | `bool`, `char` (`'a'`), `string` (owned UTF-8), `str` (borrowed view) | [Ownership](../language/ownership.md) |
-| Conditional | `if c { a } else { b }`; always an expression, no `else if` | [Essentials](../language/essentials.md) |
-| Loop on a condition | `while cond { ...; 0 }`; `break;` leaves the loop and `continue;` checks `cond` again | [Loops](../language/loops.md) |
+| Conditional | `if c { a } else { b }`; `else if` works; a statement `if` needs no `else` | [Essentials](../language/essentials.md) |
+| Count | `for i in 0..n { total += i; }` | [Loops](../language/loops.md) |
+| Loop on a condition | `while cond { ... }`; `break;` leaves the loop and `continue;` checks `cond` again | [Loops](../language/loops.md) |
 | Loop over a vector | `for item in values { ...; 0 }` over an immutable `Vec` binding | [Loops](../language/loops.md) |
 | Consume an iterator | `for own item in it { ... }`; `match own` on `IterStep` | [Loops](../language/loops.md) |
 | Record | `record P { @id("p.x") x: i64, }`; build `P { x: 1 }`; update `p with { x: 2 }` | [Types](../language/types.md) |

@@ -295,7 +295,8 @@ mod ast {
     });
     codec_struct!(FieldTarget { name, span });
     codec_enum!(LetSyntax {
-        0 => Authored, 1 => StatementIf(syntax), 2 => BranchTail, 3 => ExpressionStatement
+        0 => Authored, 1 => StatementIf(syntax), 2 => BranchTail, 3 => ExpressionStatement,
+        4 => RangeFor
     });
     codec_struct!(StatementIfSyntax {
         branches,
@@ -598,6 +599,7 @@ mod tests {
         roundtrip(&LetSyntax::Authored);
         roundtrip(&LetSyntax::BranchTail);
         roundtrip(&LetSyntax::ExpressionStatement);
+        roundtrip(&LetSyntax::RangeFor);
         roundtrip(&LetSyntax::StatementIf(StatementIfSyntax {
             branches: vec![
                 BranchTail::Absent,

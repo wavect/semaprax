@@ -1,0 +1,162 @@
+//! Project the parser-normalized range `for` back to `for i in a..b { … }`.
+use super::{ExprFormatFrame as Frame, FormatFrameStack, Statement};
+use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax};
+use std::collections::HashMap;
+
+pub(super) struct RangeFor<'a> {
+    pub item: &'a str,
+    pub first: &'a Expr,
+    pub limit: &'a Expr,
+    pub body: &'a Expr,
+    /// The authored statements, without the item binding and the step.
+    pub statements: &'a [Statement],
+    pub tail: &'a Expr,
+}
+
+/// Statements one normalized range loop occupies in its block.
+pub(super) const WIDTH: usize = 3;
+
+fn minted<'a>(statement: &'a Statement, mutability: bool) -> Option<(&'a str, &'a Expr)> {
+    match statement {
+        Statement::Let {
+            syntax: LetSyntax::RangeFor,
+            name,
+            mutable,
+            declared: None,
+            value,
+            ..
+        } if *mutable == mutability => Some((name, value)),
+        _ => None,
+    }
+}
+
+fn reads(expression: &Expr, name: &str) -> bool {
+    matches!(&expression.kind, ExprKind::Var(read) if read == name)
+}
+
+/// The step literal `parser::for_loop` mints for these bounds.
+fn steps(step: &Expr, first: &Expr, limit: &Expr) -> bool {
+    let expected = [&first.kind, &limit.kind]
+        .into_iter()
+        .find_map(|bound| match bound {
+            ExprKind::Usize(_) => Some(ExprKind::Usize(1)),
+            ExprKind::Int32(_) => Some(ExprKind::Int32(1)),
+            ExprKind::Uint8(_) => Some(ExprKind::Uint8(1)),
+            _ => None,
+        })
+        .unwrap_or(ExprKind::Int(1));
+    step.kind == expected
+}
+
+/// Authenticate the complete normal form. Anything else, such as a program
+/// transformation that changed the step, prints as its ordinary statements.
+pub(super) fn prepare(statements: &[Statement]) -> Option<RangeFor<'_>> {
+    let [counter, limit, repeat, ..] = statements else {
+        return None;
+    };
+    let (counter, first) = minted(counter, true)?;
+    let (limit_name, limit) = minted(limit, false)?;
+    let Statement::While {
+        condition, body, ..
+    } = repeat
+    else {
+        return None;
+    };
+    let ExprKind::Binary {
+        op: BinaryOp::Lt,
+        left,
+        right,
+    } = &condition.kind
+    else {
+        return None;
+    };
+    let ExprKind::Block { statements, tail } = &body.kind else {
+        return None;
+    };
+    let [binding, advance, statements @ ..] = statements.as_slice() else {
+        return None;
+    };
+    let (item, current) = minted(binding, false)?;
+    let Statement::Assign {
+        name,
+        field: None,
+        value,
+        ..
+    } = advance
+    else {
+        return None;
+    };
+    let ExprKind::Binary {
+        op: BinaryOp::Add,
+        left: previous,
+        right: step,
+    } = &value.kind
+    else {
+        return None;
+    };
+    (reads(left, counter)
+        && reads(right, limit_name)
+        && reads(current, counter)
+        && name == counter
+        && reads(previous, counter)
+        && steps(step, first, limit)
+        && !super::contains_record_construction(first)
+        && !super::contains_record_construction(limit))
+    .then_some(RangeFor {
+        item,
+        first,
+        limit,
+        body,
+        statements,
+        tail,
+    })
+}
+
+/// Queue the inline rendering of a prepared loop and what follows it.
+pub(super) fn begin<'a>(
+    frames: &mut FormatFrameStack<Frame<'a>>,
+    range: &RangeFor<'a>,
+    lengths: Option<&mut HashMap<(usize, u8), usize>>,
+    block: &'a [Statement],
+) {
+    if let Some(lengths) = lengths {
+        measure_erased(block, lengths);
+    }
+    frames.push(Frame::RangeBody(range.body));
+    frames.push(Frame::Expr(range.limit, 0));
+    frames.push(Frame::Fields(&[], 0, ".."));
+    frames.push(Frame::Expr(range.first, 0));
+}
+
+/// Omitted normalization nodes occupy zero source bytes.
+fn measure_erased(block: &[Statement], lengths: &mut HashMap<(usize, u8), usize>) {
+    let mut erase = |root: &Expr| {
+        lengths.insert((root as *const Expr as usize, 0), 0);
+        if let ExprKind::Binary { op, left, right } = &root.kind {
+            let precedence = op.precedence();
+            for (operand, precedence) in [(left, precedence), (right, precedence + 1)] {
+                lengths.insert((operand.as_ref() as *const Expr as usize, precedence), 0);
+            }
+        }
+    };
+    let Statement::While {
+        condition, body, ..
+    } = &block[2]
+    else {
+        unreachable!("prepared range loop");
+    };
+    erase(condition);
+    let ExprKind::Block { statements, .. } = &body.kind else {
+        unreachable!("prepared range loop");
+    };
+    erase(statements[0].value());
+    erase(statements[1].value());
+}
+
+/// The braces and authored items of the loop body.
+pub(super) fn open_body<'a>(frames: &mut FormatFrameStack<Frame<'a>>, body: &'a Expr) {
+    let ExprKind::Block { statements, tail } = &body.kind else {
+        unreachable!("prepared range loop");
+    };
+    frames.push(Frame::Block(&statements[2..], Some(tail), 0));
+}

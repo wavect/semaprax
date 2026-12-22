@@ -1,3 +1,16 @@
+## Range loops and compound assignment (2026-12-22)
+
+- Admitted [`for i in a..b`, `x += e` and loop bodies without a final
+  value](docs/RANGE-FOR-V1.md). They normalize to existing statements, so the
+  graph, verifiers and backends are unchanged. Corrected handbook statements
+  about `else if` and expression statements.
+
+## Option and Result shorthand (2026-12-22)
+
+- Admitted [`Some(x)`, `None`, `Ok(v)`, `Err(e)`](docs/PRELUDE-SHORTHAND-V1.md)
+  and constructors without type arguments where the source declares the type.
+  Canonical text keeps the explicit form.
+
 ## Paired file generation (2026-12-21)
 
 - Added [direct packet and file measurements](benchmarks/cross-language-v1/ailang/model-bank/suite/paired/transport/compact/direct/README.md)

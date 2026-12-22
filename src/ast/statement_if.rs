@@ -8,6 +8,8 @@ pub enum LetSyntax {
     BranchTail,
     /// Parser-minted scalar expression statement, normalized to an immutable let.
     ExpressionStatement,
+    /// Parser-minted counter, limit, or item binding of a range `for`.
+    RangeFor,
 }
 
 /// Only the parser mints this marker. It carries no alternate expression tree.

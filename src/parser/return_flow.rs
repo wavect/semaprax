@@ -91,7 +91,7 @@ impl Parser {
                 match self.statement_if_after_condition(guard_start, condition)? {
                     statement_if::IfItem::Statement(statement) => statements.push(statement),
                     statement_if::IfItem::Value(value) => {
-                        let value = match self.scalar_statement(value)? {
+                        let value = match self.scalar_statement(value, false)? {
                             statement_if::IfItem::Statement(statement) => {
                                 statements.push(statement);
                                 continue;
@@ -122,7 +122,7 @@ impl Parser {
                 // ordinary postfix/binary tail grammar; it is parsed once.
                 let value = self.postfix(value, true)?;
                 let value = self.binary_continuation(value, 0, true)?;
-                let value = match self.scalar_statement(value)? {
+                let value = match self.scalar_statement(value, false)? {
                     statement_if::IfItem::Statement(statement) => {
                         statements.push(statement);
                         continue;
@@ -148,19 +148,17 @@ impl Parser {
             } else if self.at_keyword("while") {
                 self.while_statement()?
             } else if self.at_keyword("for") {
-                for_loop::parse(self)?
+                for_loop::parse(self, &mut statements)?;
+                continue;
             } else {
                 if self.at(&TokenKind::RBrace) {
                     break;
                 }
-                if let Some(diagnostic) = self
-                    .foreign_statement()
-                    .or_else(|| self.compound_assignment())
-                {
+                if let Some(diagnostic) = self.foreign_statement() {
                     return Err(diagnostic);
                 }
                 let value = self.expression(0)?;
-                match self.scalar_statement(value)? {
+                match self.scalar_statement(value, false)? {
                     statement_if::IfItem::Statement(statement) => statement,
                     statement_if::IfItem::Value(value) => {
                         if require_return {
@@ -183,10 +181,7 @@ impl Parser {
         if self.at(&TokenKind::RBrace) {
             return Err(self.error_here("SPX-P203", "block requires a final value expression"));
         }
-        if let Some(diagnostic) = self
-            .foreign_statement()
-            .or_else(|| self.compound_assignment())
-        {
+        if let Some(diagnostic) = self.foreign_statement() {
             return Err(diagnostic);
         }
         let value = self.expression(0)?;

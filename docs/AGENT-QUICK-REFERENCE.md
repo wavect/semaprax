@@ -256,9 +256,12 @@ fn main() -> i64
   needs no `else` and no branch value, in loop bodies too; `fmt` keeps that
   statement spelling and any explicit `else`. The block still ends with its
   own final expression.
+- `for i in 0..n { total += i; }` counts in `i64`; write `0usize..vec_len<T>(v)`
+  for `usize`. Bounds are evaluated once. `break;` and `continue;` work, `..=`
+  does not. `+=`, `-=`, `*=`, `/=`, `%=` are plain assignments
+  ([Range For](RANGE-FOR-V1.md)).
 - A `while` condition must be `bool` and is checked before every iteration.
-  Its body still needs a final expression, but that value is discarded; the
-  condition controls repetition. While bodies admit Copy-scalar operations,
+  Loop bodies need no final value; `fmt` prints the discarded `0`. While bodies admit Copy-scalar operations,
   string literals and `string_*` calls. User calls declare read-only input
   effects, take Copy scalars or flat Copy variants, borrowed byte slices, named `str`, exact compiler-owned
   `borrow Vec<T>` for Copy-scalar `T`, or consumed strings, and return scalars,
@@ -368,9 +371,11 @@ fn main() -> i64
 - Give every field and case its own `@id`. Cases without payload are
   written `Name,` in declarations and `Type::Name {}` elsewhere;
   the `{}` may be omitted (`Type::Name`) and `fmt` writes it back.
-- Construct a generic variant as `Option<i64>::Some { value: v }`; match it
-  as `Option::Some { value: v } => …`. `Some(v)` is invalid. Generic calls
-  spell type arguments, as in `identity<i64>(4)`.
+- Where the function result or `let x: T` declares the type, write `Some(v)`,
+  `None`, `Ok(v)` or `Err(e)`; elsewhere `Option<i64>::Some { value: v }`.
+  Patterns take `Some(v) =>` and `None =>`. `fmt` prints the explicit form
+  ([Prelude Shorthand](PRELUDE-SHORTHAND-V1.md)). Generic calls spell type
+  arguments, as in `identity<i64>(4)`.
 - If a Copy generic rejects `usize` or `u8` (`SPX-T223`), carry the value
   as `i64` and use the named integer conversions. `usize` must be at most
   9223372036854775807 (`i64::MAX`) to round-trip; larger values fail conversion.
@@ -1167,24 +1172,6 @@ module app.habit;
 @id("app.main")
 fn main() -> i64
 {
-    let mut i = 0;
-    while i < 3 {
-        i = i + 1;
-    }
-    i
-}
-```
-
-A `while` body needs a final expression: add `0` as its last line. The
-condition before the body controls repetition; the body value is discarded.
-
-<!-- expect: SPX-P203 -->
-```semaprax
-module app.habit;
-
-@id("app.main")
-fn main() -> i64
-{
     let mut x = 0;
     if x == 0 { x = 1; }
 }
@@ -1192,22 +1179,6 @@ fn main() -> i64
 
 Statement `if` may omit `else` and branch values. The enclosing function
 still needs its result: add `x` after the `if` as the block's tail expression.
-
-<!-- expect: SPX-P106 -->
-```semaprax
-module app.habit;
-
-@id("app.main")
-fn main() -> i64
-{
-    let sample = [1u8, 2u8];
-    let view = array_as_slice(sample);
-    match byte_get(view, 0usize) { Some(b) => 1, None => 0, }
-}
-```
-
-Patterns spell the variant and its fields:
-`Option::Some { value: b } => 1, Option::None {} => 0,`.
 
 <!-- expect: SPX-T232 -->
 ```semaprax
@@ -1285,13 +1256,12 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 | vec_of missing type/reserved name/oversized expansion|SPX-P220|Use vec_of<T>(items), one admitted type and existing bounds; vec_of is reserved|
 | forged constructor/generated owner capture|SPX-T318|Reparse canonical vec_of source; use an explicit Vec chain to read intermediate owners|
 | native cleanup refusal postcheck|SPX-B104|Check cleanup; String-condition scalar match “parent is not canonical”: backend bug|
-| for range|SPX-P106|while; mut counter; discard tail|
+| `0..=n`|SPX-P105|0..n + 1|
 | return; without a value|SPX-P106|return 42; or the tail expression 42|
-| assignment loop|SPX-P203|Scalar tail, e.g. 0|
 | local named result|`SPX-S109`, `SPX-T201`|Rename binding/uses to outcome; result denotes return only in ensures|
 | owned/aggregate/borrowed statement result|SPX-T315|Bind explicitly; intermediate Copy scalar expr; admitted|
 | tuple|SPX-P106|Declare a record|
-| Option::Some { value: 1 }|SPX-T221|Option<i64>::Some { value: 1 }|
+| Option::Some { value: 1 } with undeclared type|SPX-T221|let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }|
 | index + 1 when index: usize|SPX-T208|Default i64; index + 1usize|
 | unsuffixed i32|SPX-T232|Suffix: 5i32|
 | 4i64|SPX-P003|Write 4 (default i64); suffixes: i32/u8/usize|
@@ -1311,7 +1281,6 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 | reuse after own|SPX-O101|Callee borrow or fresh value|
 | struct/enum/pub/const|SPX-P104|record/variant; no visibility; return values|
 | missing arm comma|SPX-P106|Arm commas; last field/case comma optional|
-| compound assign|SPX-P201|x = x + 1|
 | ternary expression|SPX-P106|if c { a } else { b }|
 | break / continue without semicolon|SPX-P106|Use break; or continue; in the nearest enclosing loop|
 | x as i64|SPX-P106|Named checked conversion/suffix|
@@ -1327,7 +1296,7 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 | array literal|SPX-T262|Byte arrays; Vec<i64> otherwise|
 | fn f() or -> ()|`SPX-P106`, `SPX-P105`|Result type required; no unit|
 | a[0]|SPX-P106|byte_get(array_as_slice(a), 0usize) (Option<u8>)|
-| Some(1), None|`SPX-T203`, `SPX-T202`|Option<i64>::Some { value: 1 }, Option<i64>::None {}|
+| Some(1), None with undeclared type|`SPX-T203`, `SPX-T202`|let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }|
 | s.len() on string|SPX-T203|string_len(s); only classes have methods|
 | str_as_bytes/nested string_as_str|`SPX-T263`, `SPX-T266`|Named String: str_as_bytes(string_as_str(text)); bind loop-carried slices beforehand|
 | Bytes allocation capacity: loop/cycle, per-value or full-path bound|SPX-T267|Follow the diagnostic's named limit; reduce complete allocation/input-read demand or per-value capacity. Keep Bytes allocation/copy and allocating calls out of ordinary while/cycles; nonallocating updates may fill a live owner where equivalent. Drops do not refund cumulative limits. Separate finite scratch/fused routes need their own proof/profile and qualification; help grants no admission. [Bytes](OWNED-BOUNDED-BYTE-BUFFER-V1.md)|

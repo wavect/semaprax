@@ -28,6 +28,7 @@ mod lexical_exit;
 mod lookahead;
 mod patterns;
 mod prefix_atoms;
+mod prelude_constructor;
 mod return_flow;
 pub(crate) mod session_protocol;
 mod signed_minimum;
@@ -48,6 +49,10 @@ pub struct Parser {
     discards: statement_if::DiscardNames,
     explicit_lexical_exits: bool,
     constructor_bytes: usize,
+    /// The declared result of the function body being parsed.
+    return_type: Option<crate::ast::Type>,
+    /// Prelude short names this file declares for itself.
+    own_short_names: prelude_constructor::OwnNames,
 }
 
 impl Parser {
@@ -795,7 +800,10 @@ impl Parser {
             }
         }
         self.in_function_body = true;
-        let body = self.function_return_body()?;
+        self.return_type = Some(return_type.clone());
+        let mut body = self.function_return_body()?;
+        self.return_type = None;
+        self.expect_constructors(&mut body, &return_type);
         self.in_function_body = false;
         let end = body.span;
         let function = Function {
@@ -911,6 +919,15 @@ impl Parser {
                         .expect(&TokenKind::RBrace, "`}` after variant payload")?
                         .span;
                     (fields, end)
+                } else if let Some(field) = self
+                    .at(&TokenKind::LParen)
+                    .then(|| prelude_constructor::payload_field(&type_name, &case_name))
+                    .flatten()
+                {
+                    self.bump();
+                    let value = self.expression(0)?;
+                    let end = self.expect(&TokenKind::RParen, "`)` after payload")?.span;
+                    (vec![prelude_constructor::positional(field, value)], end)
                 } else {
                     (Vec::new(), case_span)
                 };
@@ -1045,7 +1062,7 @@ impl Parser {
                 continue;
             }
 
-            if self.take(&TokenKind::Dot) {
+            if !self.at_range_dots() && self.take(&TokenKind::Dot) {
                 expression = self.dot_suffix(expression)?;
                 continue;
             }
@@ -1172,7 +1189,10 @@ impl Parser {
             None
         };
         self.expect(&TokenKind::Eq, "`=` in local binding")?;
-        let value = self.expression(0)?;
+        let mut value = self.expression(0)?;
+        if let Some(declared) = &declared {
+            self.expect_constructors(&mut value, declared);
+        }
         let end = self
             .expect(&TokenKind::Semicolon, "`;` after local binding")?
             .span;
@@ -1191,7 +1211,9 @@ impl Parser {
         if !matches!(&self.current().kind, TokenKind::Ident(_)) {
             return false;
         }
-        if self.tokens.get(self.cursor + 1).map(|token| &token.kind) == Some(&TokenKind::Eq) {
+        if self.tokens.get(self.cursor + 1).map(|token| &token.kind) == Some(&TokenKind::Eq)
+            || self.compound_operator(self.cursor + 1).is_some()
+        {
             return true;
         }
         // Field Mutation v1: `<binding>.<field> = ...`. Deeper chains also
@@ -1207,7 +1229,7 @@ impl Parser {
             match self.tokens.get(index + 2).map(|token| &token.kind) {
                 Some(TokenKind::Eq) => return true,
                 Some(TokenKind::Dot) => index += 2,
-                _ => return false,
+                _ => return self.compound_operator(index + 2).is_some(),
             }
         }
         false
@@ -1249,8 +1271,31 @@ impl Parser {
         } else {
             None
         };
+        // `x += value` is exactly `x = x + (value)`, and prints that way.
+        let compound = self.compound_operator(self.cursor);
+        if compound.is_some() {
+            self.bump();
+        }
         self.expect(&TokenKind::Eq, "`=` in assignment")?;
-        let value = self.expression(0)?;
+        let mut value = self.expression(0)?;
+        if let Some(op) = compound {
+            let target = Expr {
+                kind: ExprKind::Var(name.clone()),
+                span: name_span,
+            };
+            let target = match &field {
+                Some(field) => Expr {
+                    span: name_span.merge(field.span),
+                    kind: ExprKind::Project {
+                        base: Box::new(target),
+                        field: field.name.clone(),
+                        field_span: field.span,
+                    },
+                },
+                None => target,
+            };
+            value = for_loop::binary(op, target, value);
+        }
         let end = self
             .expect(&TokenKind::Semicolon, "`;` after assignment")?
             .span;
@@ -1269,7 +1314,7 @@ impl Parser {
     fn while_statement(&mut self) -> Result<Statement, Diagnostic> {
         let start = self.keyword("while")?.span;
         let condition = self.expression_with_record_literals(0, false)?;
-        let body = self.block("`while` body")?;
+        let body = self.loop_body("`while` body")?;
         let span = start.merge(body.span);
         Ok(Statement::While {
             condition: Box::new(condition),
@@ -1439,6 +1484,7 @@ impl Parser {
             });
             self.expect(&TokenKind::Comma, "`,` after match arm")?;
         }
+        self.settle_none_arms(&mut arms);
         let end = self
             .expect(&TokenKind::RBrace, "`}` after match arms")?
             .span;

@@ -81,11 +81,10 @@ when needed, always left to right.
 ## Bind a value
 
 `let count = 3;` makes an immutable binding. `let mut count = 3;` lets you
-assign again with `count = count + 1;`. Parameters are immutable. There is no
-`+=`, and a second `let` with the same name is an error (`SPX-T209`).
+assign again with `count = count + 1;` or `count += 1;`. Parameters are
+immutable. A second `let` with the same name is an error (`SPX-T209`).
 
-To ignore a result, bind it to `_`: `let _ = work(1);`. A bare `work(1);` is a
-syntax error.
+To ignore a result, write the call as a statement: `work(1);`.
 
 ## Choose a value with if
 
@@ -102,9 +101,9 @@ fn main() -> i64
 }
 ```
 
-`if` is an expression and always has an `else`. Both branches have the same
-type. For a third case, nest an `if` inside the `else` block. There is no
-`else if`.
+As a value, `if` always has an `else` and both branches have the same type.
+`else if` chains work, and `fmt` prints them as nested blocks. As a statement,
+`if ready { count += 1; }` needs neither `else` nor a value.
 
 ## Repeat with while
 
@@ -126,9 +125,9 @@ fn main() -> i64
 }
 ```
 
-The condition after `while` is checked before every pass. A normally
-completing body ends with a value that `while` discards. Ending a body with an
-assignment is `SPX-P203`. Use `break;` to leave the nearest loop and
+The condition after `while` is checked before every pass. The body may end with
+a value, which `while` discards, or without one. To count, write
+`for next in 1..4 { total += next; }`; the upper limit is excluded. Use `break;` to leave the nearest loop and
 `continue;` to advance it. See [Loops](loops.md) for `for` and the loop limits.
 
 ## Pick a case with match

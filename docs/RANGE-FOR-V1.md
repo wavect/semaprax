@@ -1,0 +1,67 @@
+# Range For v1
+
+Status: implemented parse-level projection with focused local source, graph, interpreter, native C11 and Core Wasm evidence.
+
+Audience: language users, agent authors, and compiler contributors.
+
+Three spellings that agents carry over from other languages are admitted with
+the meaning of statements the language already had. No semantic AST node, HIR
+statement, graph schema, cleanup rule or backend primitive is added.
+
+## Range `for`
+
+```text
+for i in first..limit { body }
+```
+
+runs `body` with `i` bound to `first`, `first + 1`, … while the value is below
+`limit`. An empty or reversed range runs zero times. The parser normalizes it to
+
+```text
+let mut _if1 = first;
+let _if2 = limit;
+while _if1 < _if2 { let i = _if1; _if1 = _if1 + 1; body }
+```
+
+- Both bounds are evaluated once, left to right, before the first iteration.
+  Changing a variable that `limit` read does not change the range.
+- `i` is an immutable binding of the loop body.
+- The counter advances before the body. `continue` therefore cannot skip the
+  step, and the step cannot overflow because the counter is below `limit`.
+- The generated names follow the `_if<n>` rule of
+  [Language Ergonomics v1](LANGUAGE-ERGONOMICS-V1.md) and skip every identifier
+  in the file.
+
+The step has the type of an integer literal written as a bound: `0usize..n`,
+`0i32..n` and `0u8..n` count in that type, and any other range counts in `i64`.
+Bounds of another type keep the ordinary operand diagnostic. A range over two
+`usize` expressions therefore needs a literal bound.
+
+The body has the admitted profile and refusals of a
+[`while` body](WHILE-LOOPS-V1.md). `a..=b` is refused (`SPX-P105`); write
+`a..b + 1`. Ranges are loop headers only, not values.
+
+## Compound assignment
+
+`x += e;`, `-=`, `*=`, `/=` and `%=` mean `x = x + (e);` and so on, for a local
+binding or one direct field (`point.x += 1;`). Arithmetic stays checked and
+`SPX-U101` still requires `let mut`. Canonical text prints the plain assignment.
+Strings have no `+`; use `string_concat`.
+
+## Bodies without a final value
+
+The value of a `while` or `for` body is discarded, so the body may end without
+one. The parser supplies the `0` that source previously had to spell, and
+canonical text prints it. A loop body or a statement `if` branch may also end
+with an expression statement such as `f(x);`. Function bodies and value blocks
+still need a final value (`SPX-P203`).
+
+## Canonical form
+
+`LetSyntax::RangeFor` marks the three generated bindings. The formatter prints
+`for i in a..b { … }` only after matching the complete normal form, including
+the step. A transformation that changes any generated part prints the ordinary
+statements instead, so the projection never hides a changed program. Canonical
+source is idempotent and comments keep their place.
+
+The owning gate is `language::range_for`.

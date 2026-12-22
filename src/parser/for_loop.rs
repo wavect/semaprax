@@ -1,11 +1,30 @@
-//! Parsing the two source-level bounded traversal spellings.
+//! Parsing the bounded traversal spellings and the range `for` normalization.
+//!
+//! `for i in a..b { body }` is parse-level sugar for three ordinary statements
+//! that every later stage already admits:
+//!
+//! ```text
+//! let mut _if1 = a;
+//! let _if2 = b;
+//! while _if1 < _if2 { let i = _if1; _if1 = _if1 + 1; body }
+//! ```
+//!
+//! Both bounds are evaluated once, left to right. The counter advances before
+//! the body, so `continue` cannot skip the step, and it cannot overflow because
+//! it is below the limit when it advances.
 
-use crate::ast::{Statement, TraversalIndex};
+use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement, TraversalIndex};
 use crate::diagnostic::Diagnostic;
+use crate::lexer::TokenKind;
 
 use super::Parser;
 
-pub(super) fn parse(parser: &mut Parser) -> Result<Statement, Diagnostic> {
+/// Append one parsed `for` to its block: one traversal statement, or the three
+/// statements of a normalized range loop.
+pub(super) fn parse(
+    parser: &mut Parser,
+    statements: &mut Vec<Statement>,
+) -> Result<(), Diagnostic> {
     let start = parser.keyword("for")?.span;
     let consuming = parser.at_keyword("own");
     let borrowing = !consuming && parser.at_keyword("borrow");
@@ -21,12 +40,15 @@ pub(super) fn parse(parser: &mut Parser) -> Result<Statement, Diagnostic> {
         None
     };
     parser.keyword("in")?;
-    let values = parser
-        .expression_with_record_literals(0, false)
-        .map_err(|diagnostic| parser.range_for_hint(diagnostic))?;
-    let body = parser.block("`for` body")?;
+    let values = parser.expression_with_record_literals(0, false)?;
+    if !consuming && !borrowing && parser.at_range_dots() {
+        parser.bump();
+        parser.bump();
+        return range(parser, statements, start, (item, item_span), values);
+    }
+    let body = parser.loop_body("`for` body")?;
     let span = start.merge(body.span);
-    Ok(if consuming {
+    statements.push(if consuming {
         Statement::ForOwn {
             item,
             item_span,
@@ -51,5 +73,142 @@ pub(super) fn parse(parser: &mut Parser) -> Result<Statement, Diagnostic> {
             body: Box::new(body),
             span,
         }
-    })
+    });
+    Ok(())
+}
+
+fn range(
+    parser: &mut Parser,
+    statements: &mut Vec<Statement>,
+    start: Span,
+    (item, item_span): (String, Span),
+    first: Expr,
+) -> Result<(), Diagnostic> {
+    if parser.at(&TokenKind::Eq) {
+        return Err(parser
+            .error_here("SPX-P105", "inclusive ranges `a..=b` are not admitted")
+            .with_help("write the exclusive limit: `for i in a..b + 1 { … }`"));
+    }
+    let limit = parser.expression_with_record_literals(0, false)?;
+    let counter_name = parser.discard_name();
+    let limit_name = parser.discard_name();
+    let (first_span, limit_span) = (first.span, limit.span);
+    // The step takes the literal type a bound spells; other bounds are `i64`.
+    let step = [&first.kind, &limit.kind]
+        .into_iter()
+        .find_map(|bound| match bound {
+            ExprKind::Usize(_) => Some(ExprKind::Usize(1)),
+            ExprKind::Int32(_) => Some(ExprKind::Int32(1)),
+            ExprKind::Uint8(_) => Some(ExprKind::Uint8(1)),
+            _ => None,
+        })
+        .unwrap_or(ExprKind::Int(1));
+    let mut body = parser.loop_body("`for` body")?;
+    let span = start.merge(body.span);
+    let var = |name: &str, span| Expr {
+        kind: ExprKind::Var(name.to_owned()),
+        span,
+    };
+    let binding = |name: &str, name_span, mutable, value| Statement::Let {
+        syntax: LetSyntax::RangeFor,
+        name: name.to_owned(),
+        name_span,
+        mutable,
+        declared: None,
+        value,
+        span,
+    };
+    let ExprKind::Block {
+        statements: items, ..
+    } = &mut body.kind
+    else {
+        unreachable!("loop bodies always parse as blocks");
+    };
+    let advance = Statement::Assign {
+        name: counter_name.clone(),
+        name_span: first_span,
+        field: None,
+        value: binary(
+            BinaryOp::Add,
+            var(&counter_name, first_span),
+            Expr {
+                kind: step,
+                span: first_span,
+            },
+        ),
+        span,
+    };
+    let current = binding(&item, item_span, false, var(&counter_name, first_span));
+    items.splice(0..0, [current, advance]);
+    let condition = binary(
+        BinaryOp::Lt,
+        var(&counter_name, first_span),
+        var(&limit_name, limit_span),
+    );
+    statements.push(binding(&counter_name, first_span, true, first));
+    statements.push(binding(&limit_name, limit_span, false, limit));
+    statements.push(Statement::While {
+        condition: Box::new(condition),
+        body: Box::new(body),
+        span,
+    });
+    Ok(())
+}
+
+pub(super) fn binary(op: BinaryOp, left: Expr, right: Expr) -> Expr {
+    Expr {
+        span: left.span.merge(right.span),
+        kind: ExprKind::Binary {
+            op,
+            left: Box::new(left),
+            right: Box::new(right),
+        },
+    }
+}
+
+impl Parser {
+    /// `..` lexes as two dots; a projection never follows one dot by another.
+    pub(super) fn at_range_dots(&self) -> bool {
+        self.at(&TokenKind::Dot)
+            && self
+                .tokens
+                .get(self.cursor + 1)
+                .is_some_and(|token| token.kind == TokenKind::Dot)
+    }
+
+    /// A loop body discards its value, so its final expression is optional and
+    /// normalizes to the `0` agents previously wrote by hand.
+    pub(super) fn loop_body(&mut self, description: &str) -> Result<Expr, Diagnostic> {
+        let start = self
+            .expect(&TokenKind::LBrace, &format!("`{{` before {description}"))?
+            .span;
+        let (statements, tail, end) = self
+            .block_contents(true)
+            .map_err(|diagnostic| Self::attach_block_help(diagnostic, description))?;
+        let span = start.merge(end);
+        let tail = tail.unwrap_or_else(|| super::statement_if::zero_at_end(span));
+        Ok(Expr {
+            kind: ExprKind::Block {
+                statements,
+                tail: Box::new(tail),
+            },
+            span,
+        })
+    }
+
+    /// The operator of `x += …` when `cursor` is at it.
+    pub(super) fn compound_operator(&self, cursor: usize) -> Option<BinaryOp> {
+        let op = match self.tokens.get(cursor).map(|token| &token.kind)? {
+            TokenKind::Plus => BinaryOp::Add,
+            TokenKind::Minus => BinaryOp::Sub,
+            TokenKind::Star => BinaryOp::Mul,
+            TokenKind::Slash => BinaryOp::Div,
+            TokenKind::Percent => BinaryOp::Rem,
+            _ => return None,
+        };
+        self.tokens
+            .get(cursor + 1)
+            .is_some_and(|token| token.kind == TokenKind::Eq)
+            .then_some(op)
+    }
 }

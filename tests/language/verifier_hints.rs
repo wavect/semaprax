@@ -197,7 +197,7 @@ fn generic_call_with_unsupported_inference_expression_shows_the_call_shape() {
 #[test]
 fn generic_variant_without_type_arguments_shows_the_constructor_shape() {
     let diagnostic = only(
-        "module habit.variant;\n@id(\"habit.f\")\nfn f() -> Option<i64>\n{\n    Option::Some { value: 1 }\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
+        "module habit.variant;\n@id(\"habit.f\")\nfn f() -> i64\n{\n    let loose = Option::Some { value: 1 };\n    0\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
         "SPX-T221",
     );
     assert!(
@@ -408,7 +408,7 @@ fn owned_string_into_stdout_write_names_the_conversion() {
 #[test]
 fn variant_shorthand_constructors_show_the_typed_spelling() {
     let some = only(
-        "module habit.some;\n@id(\"habit.f\")\nfn f(flag: bool) -> Option<i64>\n{\n    if flag { Some(1) } else { Option<i64>::None {} }\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
+        "module habit.some;\n@id(\"habit.f\")\nfn f() -> i64\n{\n    let loose = Some(1);\n    0\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
         "SPX-T203",
     );
     assert_eq!(some.message, "unknown function `Some`");
@@ -418,7 +418,7 @@ fn variant_shorthand_constructors_show_the_typed_spelling() {
     );
 
     let none = only(
-        "module habit.none;\n@id(\"habit.f\")\nfn f() -> Option<i64>\n{\n    None\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
+        "module habit.none;\n@id(\"habit.f\")\nfn f() -> i64\n{\n    let loose = None;\n    0\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
         "SPX-T202",
     );
     assert!(help(&none).contains("Option<i64>::None {}"), "{none}");

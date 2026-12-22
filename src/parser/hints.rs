@@ -35,18 +35,17 @@ const PRINT_NAMES: [&str; 6] = ["print", "println", "printf", "puts", "console_l
 const PRINT_HELP: &str = "there is no print routine; bind the text, then `let view = \
                           string_as_str(text); let written = stdout_write(str_as_bytes(view));` \
                           under `permit { process.stdout.write }` and `uses { process.stdout.write }`";
-const WHILE_BODY_HELP: &str = "end the `while` body with a final expression; its value is \
-                               discarded because the condition controls repetition";
-const FOR_BODY_HELP: &str = "end the `for` body with a final expression, such as `0`; its value \
-                             is discarded";
 const BRANCH_HELP: &str =
     "a statement `if` yields no value, so the enclosing block still ends with \
                            a final expression after it; to make the `if` the value, end every \
                            branch with a value and add an `else` branch";
+const LOOP_VALUE_BLOCK_HELP: &str =
+    "a loop body may omit its final value, but a value block inside it \
+                                    still ends with a final expression";
 const FUNCTION_BODY_HELP: &str = "end the function with a value expression or `return value;`; returning guards use `if condition { return value; }`; a terminal exhaustive `match` may use block arms that explicitly return on every path; loop and closure returns remain refused";
 const MISSING_ELSE_HELP: &str = "`if` is an expression and always has an `else` branch";
 const CALL_PATTERN_HELP: &str =
-    "variant patterns name the case and its fields: `Option::Some { value: v }`, not `Some(v)`";
+    "variant patterns name the case and its fields: `Option::Some { value: v }`, or `Some(v)` with one plain binding";
 const TUPLE_HELP: &str = "tuples are not admitted; declare a `record` with named fields";
 const MODULE_HELP: &str = "a file starts with `module dotted.name;`, then its `@id`-annotated \
                            declarations";
@@ -95,28 +94,6 @@ impl Parser {
         self.keyword("module")
             .map(drop)
             .map_err(|diagnostic| diagnostic.with_help(MODULE_HELP))
-    }
-
-    /// A range's second dot otherwise looks like a missing projected field.
-    /// Keep the established foreign-loop diagnostic without intercepting an
-    /// admitted vector traversal or unrelated expression errors.
-    /// Range `for` loops are a distinct subset: they remain P105 with a
-    /// range-specific hint, while generic `for`/`loop` stay P106.
-    pub(super) fn range_for_hint(&self, mut diagnostic: Diagnostic) -> Diagnostic {
-        if diagnostic.code == "SPX-P105"
-            && self
-                .cursor
-                .checked_sub(2)
-                .and_then(|index| self.tokens.get(index..self.cursor))
-                .is_some_and(|tokens| tokens.iter().all(|token| token.kind == TokenKind::Dot))
-        {
-            diagnostic.message = std::borrow::Cow::Owned(
-                "range `for` loops are not admitted; use `while`".to_owned(),
-            );
-            diagnostic.with_help(LOOP_HELP)
-        } else {
-            diagnostic
-        }
     }
 
     /// `return <expr>`, `for <name> …`, or `loop {` where a statement or the
@@ -181,8 +158,7 @@ impl Parser {
             return diagnostic;
         }
         let help = match description {
-            "`while` body" => WHILE_BODY_HELP,
-            "`for` body" => FOR_BODY_HELP,
+            "`while` body" | "`for` body" => LOOP_VALUE_BLOCK_HELP,
             "`if` condition" | "`else`" => BRANCH_HELP,
             "function body" => FUNCTION_BODY_HELP,
             _ => return diagnostic,
@@ -235,38 +211,6 @@ impl Parser {
             _ => return None,
         };
         Some(self.error_here("SPX-P104", "expected `fn`").with_help(help))
-    }
-
-    /// `x += 1;` and friends where a statement was expected.
-    pub(super) fn compound_assignment(&self) -> Option<Diagnostic> {
-        let TokenKind::Ident(name) = &self.current().kind else {
-            return None;
-        };
-        let operator = match self.tokens.get(self.cursor + 1).map(|token| &token.kind)? {
-            TokenKind::Plus => "+",
-            TokenKind::Minus => "-",
-            TokenKind::Star => "*",
-            TokenKind::Slash => "/",
-            TokenKind::Percent => "%",
-            _ => return None,
-        };
-        let follows_eq = matches!(
-            self.tokens.get(self.cursor + 2).map(|token| &token.kind),
-            Some(TokenKind::Eq)
-        );
-        follows_eq.then(|| {
-            Diagnostic::error(
-                "SPX-P201",
-                "compound assignment is not admitted",
-                self.tokens[self.cursor + 1]
-                    .span
-                    .merge(self.tokens[self.cursor + 2].span),
-            )
-            .at_path(&self.path)
-            .with_help(format!(
-                "write `{name} = {name} {operator} …;`; assignment is a statement with a plain `=`"
-            ))
-        })
     }
 
     /// `()` where a type was expected.

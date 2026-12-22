@@ -20,6 +20,7 @@ impl Parser {
     fn from_tokens(tokens: Vec<Token>, path: String) -> Result<Self, Diagnostic> {
         let mut generic_closes = super::lookahead::generic_closes(&tokens);
         reject_token_nesting(&tokens, &mut generic_closes, &path)?;
+        let own_short_names = super::prelude_constructor::own_names(&tokens);
         Ok(Self {
             tokens,
             generic_closes,
@@ -30,6 +31,8 @@ impl Parser {
             discards: Default::default(),
             explicit_lexical_exits: false,
             constructor_bytes: 0,
+            return_type: None,
+            own_short_names,
         })
     }
 

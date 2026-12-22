@@ -5,7 +5,7 @@ use super::*;
 /// Renders one statement of a multi-line block body. Unsafe boundary
 /// statements open their own indented braces; their ordinary block bodies
 /// recurse through this same helper.
-pub(super) fn write_block_statement(
+fn write_block_statement(
     output: &mut impl std::fmt::Write,
     statement: &Statement,
     depth: usize,
@@ -105,4 +105,42 @@ pub(super) fn write_traversal_header(
         write!(output, " at {}", index.name).unwrap();
     }
     write!(output, " in ").unwrap();
+}
+
+/// Renders the statements and tail of a block body at `depth`, with the
+/// comments that lead or trail each of them.
+pub(super) fn write_block_items(
+    output: &mut impl std::fmt::Write,
+    statements: &[Statement],
+    tail: &Expr,
+    depth: usize,
+    placement: &comments::Placement,
+) {
+    let mut index = 0;
+    while let Some(statement) = statements.get(index) {
+        let start = statement_span(statement).start;
+        placement.leading(output, start, depth);
+        if let Some(range) = range_for::prepare(&statements[index..]) {
+            write_indent(output, depth);
+            write!(output, "for {} in ", range.item).unwrap();
+            write_expr(output, range.first, 0);
+            write!(output, "..").unwrap();
+            write_expr(output, range.limit, 0);
+            writeln!(output, " {{").unwrap();
+            write_block_items(output, range.statements, range.tail, depth + 1, placement);
+            placement.closing(output, range.body.span.end.saturating_sub(1), depth + 1);
+            write_indent(output, depth);
+            writeln!(output, "}}").unwrap();
+            index += range_for::WIDTH;
+        } else {
+            write_block_statement(output, statement, depth, placement);
+            index += 1;
+        }
+        placement.trailing(output, start, depth);
+    }
+    placement.leading(output, tail.span.start, depth);
+    write_indent(output, depth);
+    write_expr(output, tail, 0);
+    writeln!(output).unwrap();
+    placement.trailing(output, tail.span.start, depth);
 }

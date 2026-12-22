@@ -86,7 +86,8 @@ fn main() -> i64
 - A case without data is matched as `Shape::Dot {}`, never bare `Dot`.
 - A `match` over a variant must cover every case. Add a case and the compiler
   lists each `match` to update.
-- `Some(v)` is not a pattern. Write `Option::Some { value: v }`.
+- `Some(v)`, `None`, `Ok(v)` and `Err(e)` are short patterns. `fmt` prints
+  `Option::Some { value: v }`.
 - Arms produce numbers, bools, and calls, not new records or variants
   (`SPX-T258`). Match out the scalars first, then build the value with `if`.
 - A missing comma between arms is a syntax error. The last arm needs a comma.

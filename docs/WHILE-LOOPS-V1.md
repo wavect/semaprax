@@ -22,9 +22,8 @@ and `unsafe` boundaries. It produces no value; statements never do.
 ## Syntax and canonical form
 
 The condition excludes record literals exactly like `if` conditions. The body
-is an ordinary block, and because every block in SEMAPRAX requires a final
-value expression (`SPX-P203` otherwise), an admitted while body ends with a
-value expression whose value the loop discards:
+is an ordinary block whose final value the loop discards. A body may omit that
+value, which normalizes to `0` ([Range For v1](RANGE-FOR-V1.md)):
 
 ```text
 while remaining > 0 {

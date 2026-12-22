@@ -159,6 +159,10 @@
       "code": "SPX-P105",
       "rows": [
         {
+          "fix": "0..n + 1",
+          "wrote": "`0..=n`"
+        },
+        {
           "fix": "Result type required; no unit",
           "wrote": "fn f() or -> ()"
         }
@@ -167,10 +171,6 @@
     {
       "code": "SPX-P106",
       "rows": [
-        {
-          "fix": "while; mut counter; discard tail",
-          "wrote": "for range"
-        },
         {
           "fix": "return 42; or the tail expression 42",
           "wrote": "return; without a value"
@@ -209,21 +209,8 @@
       "code": "SPX-P201",
       "rows": [
         {
-          "fix": "x = x + 1",
-          "wrote": "compound assign"
-        },
-        {
           "fix": "fn(x: i64) -> i64 { x + 1 }",
           "wrote": "Rust/JS closure"
-        }
-      ]
-    },
-    {
-      "code": "SPX-P203",
-      "rows": [
-        {
-          "fix": "Scalar tail, e.g. 0",
-          "wrote": "assignment loop"
         }
       ]
     },
@@ -276,8 +263,8 @@
       "code": "SPX-T202",
       "rows": [
         {
-          "fix": "Option<i64>::Some { value: 1 }, Option<i64>::None {}",
-          "wrote": "Some(1), None"
+          "fix": "let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }",
+          "wrote": "Some(1), None with undeclared type"
         }
       ]
     },
@@ -289,8 +276,8 @@
           "wrote": "record method"
         },
         {
-          "fix": "Option<i64>::Some { value: 1 }, Option<i64>::None {}",
-          "wrote": "Some(1), None"
+          "fix": "let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }",
+          "wrote": "Some(1), None with undeclared type"
         },
         {
           "fix": "string_len(s); only classes have methods",
@@ -360,8 +347,8 @@
       "code": "SPX-T221",
       "rows": [
         {
-          "fix": "Option<i64>::Some { value: 1 }",
-          "wrote": "Option::Some { value: 1 }"
+          "fix": "let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }",
+          "wrote": "Option::Some { value: 1 } with undeclared type"
         }
       ]
     },

@@ -411,6 +411,11 @@ fn zero(span: Span) -> Expr {
     }
 }
 
+/// The `0` of a loop body that ends without a value.
+pub(super) fn zero_at_end(body: Span) -> Expr {
+    zero(point(body))
+}
+
 /// The last byte of `span`, where a synthesised value is reported.
 fn point(span: Span) -> Span {
     Span {

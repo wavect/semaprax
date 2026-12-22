@@ -295,13 +295,40 @@ fn block_sequence(body: &Expr) -> Option<Sequence> {
     let ExprKind::Block { statements, tail } = &body.kind else {
         return None;
     };
-    let mut items: Vec<Item> = statements.iter().map(statement_item).collect();
+    let mut items = statement_items(statements);
     items.push(leaf(tail.span));
     Some(Sequence {
         items,
         open: body.span.start,
         close: Some(body.span.end.saturating_sub(1)),
     })
+}
+
+/// One item per authored statement; a normalized range `for` is one item.
+fn statement_items(statements: &[Statement]) -> Vec<Item> {
+    let mut items = Vec::with_capacity(statements.len() + 1);
+    let mut index = 0;
+    while let Some(statement) = statements.get(index) {
+        if let Some(range) = super::range_for::prepare(&statements[index..]) {
+            let mut inner = statement_items(range.statements);
+            inner.push(leaf(range.tail.span));
+            let span = super::statement_span(statement);
+            items.push(Item {
+                start: span.start,
+                end: span.end,
+                body: Some(Sequence {
+                    items: inner,
+                    open: range.body.span.start,
+                    close: Some(range.body.span.end.saturating_sub(1)),
+                }),
+            });
+            index += super::range_for::WIDTH;
+        } else {
+            items.push(statement_item(statement));
+            index += 1;
+        }
+    }
+    items
 }
 
 fn statement_item(statement: &Statement) -> Item {

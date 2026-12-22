@@ -30,11 +30,13 @@ mod kernel_zero_tokens;
 #[path = "format/literals.rs"]
 mod literals;
 pub(crate) use literals::canonical_borrowed_utf8_literal;
+#[path = "format/range_for.rs"]
+mod range_for;
 #[path = "format/session_protocol.rs"]
 mod session_protocol;
 #[path = "format/statement_if.rs"]
 mod statement_if;
-use block_statement::write_block_statement;
+use block_statement::write_block_items;
 use capacity::{
     legacy_canonical_temporary_bytes, legacy_expr_temporary_bytes, write_expr_measured,
 };
@@ -54,6 +56,7 @@ enum ExprFormatFrame<'a> {
     BlockNext(&'a [Statement], Option<&'a Expr>, usize),
     BlockNextAfterUnsafe(&'a [Statement], Option<&'a Expr>, usize),
     WhileBody(&'a Expr),
+    RangeBody(&'a Expr),
     BlockNextAfterWhile(&'a [Statement], Option<&'a Expr>, usize),
     StatementIf(
         &'a Expr,
@@ -986,6 +989,14 @@ fn write_format_frames(
             }
             Frame::Block(statements, tail, index) => {
                 if let Some(statement) = statements.get(index) {
+                    if let Some(range) = range_for::prepare(&statements[index..]) {
+                        write!(output, "for {} in ", range.item).unwrap();
+                        let next = index + range_for::WIDTH;
+                        frames.push(Frame::BlockNextAfterWhile(statements, tail, next));
+                        let erased = lengths.as_deref_mut();
+                        range_for::begin(&mut frames, &range, erased, &statements[index..]);
+                        continue;
+                    }
                     if let Some((value, syntax)) = statement_if::prepare(statement) {
                         frames.push(Frame::BlockNextAfterWhile(statements, tail, index + 1));
                         frames.push(Frame::StatementIf(
@@ -1074,6 +1085,12 @@ fn write_format_frames(
             Frame::WhileBody(body) => {
                 output.write_char(' ').unwrap();
                 frames.push(Frame::Expr(body, 0));
+            }
+            Frame::RangeBody(body) => {
+                let measured = lengths.is_some();
+                statement_if::begin_measure(&mut frames, measured, body, output.bytes + 1);
+                output.write_str(" { ").unwrap();
+                range_for::open_body(&mut frames, body);
             }
             Frame::BlockNextAfterWhile(statements, tail, index) => {
                 if tail.is_some() || index != statements.len() {
@@ -1457,29 +1474,7 @@ fn write_indent(output: &mut impl std::fmt::Write, depth: usize) {
     }
 }
 
-/// Renders the statements and tail of a block body at `depth`, with the
-/// comments that lead or trail each of them.
-fn write_block_items(
-    output: &mut impl std::fmt::Write,
-    statements: &[Statement],
-    tail: &Expr,
-    depth: usize,
-    placement: &comments::Placement,
-) {
-    for statement in statements {
-        let start = statement_start(statement);
-        placement.leading(output, start, depth);
-        write_block_statement(output, statement, depth, placement);
-        placement.trailing(output, start, depth);
-    }
-    placement.leading(output, tail.span.start, depth);
-    write_indent(output, depth);
-    write_expr(output, tail, 0);
-    writeln!(output).unwrap();
-    placement.trailing(output, tail.span.start, depth);
-}
-
-fn statement_start(statement: &Statement) -> usize {
+fn statement_span(statement: &Statement) -> crate::ast::Span {
     match statement {
         Statement::Let { span, .. }
         | Statement::Assign { span, .. }
@@ -1487,6 +1482,6 @@ fn statement_start(statement: &Statement) -> usize {
         | Statement::While { span, .. }
         | Statement::For { span, .. }
         | Statement::ForBorrow { span, .. }
-        | Statement::ForOwn { span, .. } => span.start,
+        | Statement::ForOwn { span, .. } => *span,
     }
 }

@@ -50,6 +50,25 @@
   measured against hand-written
   C](benchmarks/native-loops-v1/README.md) record the effect (#2916).
 
+## Printing a string from native command programs (2026-12-22)
+
+- `run --native` and native builds now compile
+  `stdout_write(str_as_bytes(string_as_str(text)))` in command-line programs.
+  The generated C lacked the owned text view helper (#2910).
+
+## Reserved type names (2026-12-22)
+
+- Declaring a type named like a built-in one, such as `variant List`, still
+  reports `SPX-S113`; the help now proposes a free name such as `MyList`
+  (#2904).
+
+## Printing text (2026-12-22)
+
+- Added [`println(text)`](docs/PRINTLN-V1.md) for a `string` or `str`. It
+  normalizes to `stdout_write`, so the effect and permit stay required, and
+  the help shows the exact `permit` and `uses` lines, also when a set already
+  exists (#2903).
+
 ## Project overview (2026-12-22)
 
 - Added [`semaprax doc <project> --max-bytes N`](docs/DOC-PROJECTION-V1.md#budgeted-overview),

@@ -35,6 +35,7 @@ mod pattern_sugar;
 mod patterns;
 mod prefix_atoms;
 mod prelude_constructor;
+mod println;
 mod return_flow;
 pub(crate) mod session_protocol;
 mod short_closures;
@@ -1095,6 +1096,11 @@ impl Parser {
                 let span = expression.span.merge(end);
                 expression = if name == "vec_of" {
                     self.vec_constructor(type_arguments, args, span)?
+                } else if let Some(write) = (name == println::NAME)
+                    .then(|| self.println(&args, span))
+                    .flatten()
+                {
+                    write
                 } else {
                     Expr {
                         kind: ExprKind::Call {

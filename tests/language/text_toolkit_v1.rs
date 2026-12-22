@@ -529,6 +529,37 @@ fn command_line_programs_receive_arguments_files_and_exit_status() {
     fixture.cleanup();
 }
 
+/// A byte view fused straight into the write needs the owned String view
+/// helper although no local binds the view.
+#[test]
+fn command_line_programs_print_a_string_through_a_fused_view() {
+    for (setup, view) in [
+        (
+            "let text = \"n=\" + string_from_usize(args_len());",
+            "string_as_str(text)",
+        ),
+        ("let text = arg_utf8(0usize);", "text"),
+    ] {
+        let fixture = Fixture::new(&format!(
+            "module app.fused;\npermit {{ process.args.read, process.stdout.write }}\n@id(\"app.main\")\nfn main() -> i64\n    uses {{ process.args.read, process.stdout.write }}\n{{\n    {setup}\n    let written = stdout_write(str_as_bytes({view}));\n    if written == 3usize {{ 0 }} else {{ 1 }}\n}}\n"
+        ));
+        let expected = (0, "n=2".to_owned(), String::new());
+        assert_eq!(
+            run(&fixture, false, &["--", "n=2", "b"]),
+            expected,
+            "{setup}"
+        );
+        if command_available("clang") {
+            assert_eq!(
+                run(&fixture, true, &["--", "n=2", "b"]),
+                expected,
+                "{setup}"
+            );
+        }
+        fixture.cleanup();
+    }
+}
+
 #[test]
 fn command_line_profile_admits_only_its_closed_authority() {
     // The byte-oriented `file_read` keeps its injected-provider profiles; a

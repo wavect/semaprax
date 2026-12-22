@@ -147,6 +147,8 @@ mod ownership_control_flow;
 mod payload_free_variants;
 #[path = "language/project_missing_import.rs"]
 mod project_missing_import;
+#[path = "language/println.rs"]
+mod println;
 #[path = "language/property_widen.rs"]
 mod property_widen;
 #[path = "language/range_for.rs"]

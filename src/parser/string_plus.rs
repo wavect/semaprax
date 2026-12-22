@@ -55,6 +55,8 @@ pub(super) struct Strings {
     /// The token closing the innermost block around each token.
     closes: Vec<usize>,
     names: BTreeMap<String, Vec<Scope>>,
+    /// The file declares its own `println`, which keeps its meaning.
+    pub(super) declares_println: bool,
 }
 
 fn word(tokens: &[Token], index: usize) -> Option<&str> {
@@ -68,11 +70,13 @@ impl Strings {
     pub(super) fn inventory(tokens: &[Token]) -> Self {
         let mut results: BTreeMap<String, Option<usize>> = BTreeMap::new();
         let mut bound = BTreeSet::new();
+        let mut declares_println = false;
         for index in 0..tokens.len() {
             let Some(name) = word(tokens, index) else {
                 continue;
             };
             let before = index.checked_sub(1).and_then(|before| word(tokens, before));
+            declares_println |= name == super::println::NAME && before == Some("fn");
             if before == Some("fn") {
                 let result = result_type(tokens, index + 1);
                 let string =
@@ -95,6 +99,7 @@ impl Strings {
         }
         let mut introduced = bound.clone();
         introduced.extend(results.keys().cloned());
+        declares_println |= bound.contains(super::println::NAME);
         results.retain(|name, _| !bound.contains(name));
         let mut closes = vec![tokens.len(); tokens.len()];
         let mut open = vec![tokens.len()];
@@ -112,6 +117,7 @@ impl Strings {
             introduced,
             closes,
             names: BTreeMap::new(),
+            declares_println,
         }
     }
 
@@ -208,10 +214,11 @@ impl Parser {
     /// Record a local for the rest of its block.
     pub(super) fn declare_local(&mut self, name: &str, declared: Option<&Type>, value: &Expr) {
         let ty = declared.cloned().or_else(|| {
-            match self.certain_text(value) {
-                Some(Text::Owned) => return Some(Type::String),
-                Some(Text::View) => return Some(Type::Str),
-                None => {}
+            if self.is_string_text(value) {
+                return Some(Type::String);
+            }
+            if self.is_str_text(value) {
+                return Some(Type::Str);
             }
             let list = self.list_element(value).map(|element| Type::Named {
                 name: "Vec".to_owned(),
@@ -289,7 +296,7 @@ impl Parser {
         }
     }
 
-    fn certainly_string(&self, value: &Expr) -> bool {
+    pub(super) fn certainly_string(&self, value: &Expr) -> bool {
         self.certain_text(value) == Some(Text::Owned)
     }
 

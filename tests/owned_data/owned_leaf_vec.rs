@@ -13,6 +13,8 @@ mod field_unique;
 mod if_handoff;
 #[path = "owned_leaf_vec/loop_renewal.rs"]
 mod loop_renewal;
+#[path = "owned_leaf_vec/nested_vec.rs"]
+mod nested_vec;
 #[path = "owned_leaf_vec/record_traversal.rs"]
 mod record_traversal;
 #[path = "owned_leaf_vec/sort_keys.rs"]

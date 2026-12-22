@@ -1,3 +1,9 @@
+## Nested vectors (2026-12-22)
+
+- Admitted [`Vec<Vec<T>>`](docs/NESTED-VEC-V1.md) for Copy scalars on every
+  engine, with `vec_cell` and `vec_row_len` reads. `for item in items` over a
+  record vector now names `for borrow item in items` (#2886).
+
 ## Diagnostics that point the right way (2026-12-22)
 
 - `vec_get<string>` and `for` over a string vector now name `vec_str_at`,

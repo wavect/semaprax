@@ -6684,6 +6684,8 @@ impl Emitter<'_> {
             | crate::vec_ops::VecOp::SortOwned
             | crate::vec_ops::VecOp::SortBy
             | crate::vec_ops::VecOp::UniqueBy
+            | crate::vec_ops::VecOp::Cell
+            | crate::vec_ops::VecOp::RowLen
             | crate::vec_ops::VecOp::UpdateField => {
                 Err(error("owned-leaf Vec operation has no admitted element"))
             }

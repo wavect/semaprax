@@ -291,6 +291,7 @@ fn call(
                     "an uncatalogued Vec operation shape",
                 )),
                 V::Get => reads("an owned Vec element read"),
+                V::Cell | V::RowLen => reads("a nested Vec row read"),
                 V::Push
                 | V::Len
                 | V::Capacity

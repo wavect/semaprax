@@ -1082,6 +1082,12 @@ A `Vec<string>` is read with `vec_str_at(names, i)`, not `vec_get` or
 `for i in 0usize..vec_len<string>(names) { let name = vec_str_at(names, i); }`.
 `string_from_utf8(str_as_bytes(vec_str_at(names, i)))` makes an owned copy.
 
+A table is a `Vec<Vec<T>>` for a Copy scalar `T`. Each call spells the row type:
+`vec_cell<Vec<i64>>(grid, r, c)` reads a cell, `vec_row_len<Vec<i64>>(grid, r)`
+gives a row's length, and `grid = vec_replace<Vec<i64>>(grid, r, row)` replaces
+a row. `vec_clone_at<Vec<i64>>(grid, r)` copies a row out to change it. See
+[Nested Vec v1](NESTED-VEC-V1.md).
+
 `for item in values { body }` borrow-traverses a simple immutable
 `Vec<T>` binding, where `T` is one of the eight Copy scalars. It snapshots the
 length once, visits elements in ascending index order, and freezes `values`.

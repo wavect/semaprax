@@ -1,3 +1,9 @@
+## One-command install first (2026-12-22)
+
+- The README leads with the installers; the install pages pin v0.12.0, and a
+  test compares every pin with the newest release in `packaging/channels.json`
+  (#2927).
+
 ## Every diagnostic code has an answer (2026-12-22)
 
 - `explain` and [`help diagnostic`](docs/INSTALLED-DIAGNOSTICS-V1.md) print a

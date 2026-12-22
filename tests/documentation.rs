@@ -26,6 +26,8 @@ mod diagnostic_advice;
 mod diagnostic_extractor;
 #[path = "documentation/performance_benchmark_suite.rs"]
 mod performance_benchmark_suite;
+#[path = "documentation/release_pins.rs"]
+mod release_pins;
 #[cfg(feature = "unstable-workflow-profiling")]
 #[path = "documentation/workflow_profile.rs"]
 mod workflow_profile;

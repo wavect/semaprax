@@ -53,9 +53,9 @@ depth, including inside `if`, `match` and nested loops, is refused, and so is a
 move. Names are compared without scopes, so a body-local binding that reuses the
 source name and is assigned is refused too. Both refusals are `SPX-T284` and
 advise collecting the changes in a second vector. Reads, borrows, `break`,
-`continue`, and assignment before or after the loop are ordinary. A mutable
-`Slice<u8>` view and a mutable `for borrow` source stay refused, because their
-traversals freeze an owner through the binding.
+`continue`, and assignment before or after the loop are ordinary. A `for borrow`
+source follows the same rule. A mutable `Slice<u8>` view stays refused, because
+its traversal freezes an owner through the binding.
 
 ## Lowering and compatibility
 

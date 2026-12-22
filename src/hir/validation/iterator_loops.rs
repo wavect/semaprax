@@ -427,7 +427,8 @@ impl HirValidator<'_> {
                             // expression replay authenticates its immutable loan.
                             // It cannot retain the borrowed input across iterations.
                             let input = &args[0];
-                            let named_view = matches!(&input.kind, ResolvedExprKind::Place(place) if place.projections.is_empty());
+                            let named_view = matches!(&input.kind, ResolvedExprKind::Place(place) if place.projections.is_empty())
+                                || matches!(input.kind, ResolvedExprKind::VecFieldRead { .. });
                             let owner_view = matches!(&input.kind, ResolvedExprKind::BorrowPlace { operation, place }
                                 if operation.as_str() == crate::byte_ops::STRING_AS_STR_ID && place.projections.is_empty());
                             if input.ty != ResolvedType::Str
@@ -435,7 +436,7 @@ impl HirValidator<'_> {
                                 || !(named_view || owner_view)
                             {
                                 return Err(hir_error(
-                                    "loop string_from_str requires a named borrowed-str input",
+                                    "loop string_from_str requires a named or record-field borrowed-str input",
                                 ));
                             }
                             // Do not skip the inline view: ordinary loop/view

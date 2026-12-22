@@ -14,8 +14,15 @@ for borrow row in rows { body }
 for borrow row at index in rows { body }
 ```
 
-`rows` is one immutable, available named binding with type `Vec<R>` and owning
-or shared-borrow mode. `R` is an existing admitted explicit monomorphic flat
+`for row in rows { body }` means the first form when `rows` is a parameter or
+local whose type the source spells as a `Vec` of a plain nominal type: an
+annotation, a typed `vec_*<R>` call, or a function of the same file. The parser
+normalizes it and canonical source prints `for borrow`. Annotate the result of
+an imported function, or write `for borrow`.
+
+`rows` is one available named binding with type `Vec<R>` and owning
+or shared-borrow mode. It may be `let mut` when the body never assigns or moves
+it (`SPX-T284`). `R` is an existing admitted explicit monomorphic flat
 Copy record, or an existing flat owned-leaf record. This route adds no record
 layout, vector capacity, runtime meter, allocation exemption or refund.
 Nested records, generic rows, primitive owned vectors, computed/projected

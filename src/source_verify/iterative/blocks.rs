@@ -842,14 +842,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 .bindings
                 .get(source)
                 .and_then(|binding| {
-                    mutable_traversal_refusal(
-                        self.program,
-                        binding,
-                        source,
-                        borrowing,
-                        values,
-                        body,
-                    )
+                    mutable_traversal_refusal(self.program, binding, source, values, body)
                 });
             if let Some(refusal) = refusal {
                 self.diagnostics.push(refusal);

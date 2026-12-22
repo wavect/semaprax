@@ -47,6 +47,9 @@ pub(super) fn parse(
         return range(parser, statements, start, (item, item_span), values);
     }
     let body = parser.loop_body("`for` body")?;
+    // Records are lent, never copied out of their vector: `for item in items`
+    // over a declared record vector is the scoped row traversal.
+    let borrowing = borrowing || !consuming && lends_rows(parser, &values);
     let span = start.merge(body.span);
     statements.push(if consuming {
         Statement::ForOwn {
@@ -167,6 +170,15 @@ fn range(
         span,
     });
     Ok(())
+}
+
+/// Whether `values` is a name the source declares as a `Vec` of one plain
+/// nominal type. A nominal that is not an admitted record gets the same
+/// refusal under either traversal.
+fn lends_rows(parser: &Parser, values: &Expr) -> bool {
+    matches!(&values.kind, ExprKind::Var(name)
+        if matches!(parser.strings.element(name, parser.cursor),
+            Some(Type::Named { arguments, .. }) if arguments.is_empty()))
 }
 
 /// `limit + 1`, folded for a literal. The sum of any other limit is checked

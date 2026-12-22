@@ -1,3 +1,10 @@
+## Vectors of owned records (2026-12-22)
+
+- `for item in items` now visits a [`Vec` of records with `string` or `Bytes`
+  fields](docs/SCOPED-RECORD-VEC-TRAVERSAL-V2.md#source-and-ownership), also a
+  `let mut` one. Fields no longer need an `@id`; the record does, and the
+  refusal says so (#2901).
+
 ## Project overview (2026-12-22)
 
 - Added [`semaprax doc <project> --max-bytes N`](docs/DOC-PROJECTION-V1.md#budgeted-overview),

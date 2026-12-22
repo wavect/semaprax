@@ -20,6 +20,7 @@ use crate::ast::{
 use crate::diagnostic::Diagnostic;
 
 pub(super) mod members;
+pub(super) mod record_elements;
 
 /// A single file of a multi-file project checked on its own. Both diagnostics
 /// are correct and both leave an agent editing one project module without a
@@ -163,11 +164,15 @@ pub(super) fn vector_element(
     span: Span,
 ) -> Diagnostic {
     if op != crate::vec_ops::VecOp::Get || type_arguments != [Type::String] {
-        return error(
+        let refusal = error(
             program,
             "SPX-T281",
             format!("vector operation `{name}` requires one explicit admitted type argument"),
             span,
+        );
+        return with_optional_help(
+            refusal,
+            record_elements::help(program, type_arguments.first()),
         );
     }
     let values = match args.first().map(|arg| &arg.kind) {
@@ -200,6 +205,18 @@ pub(super) fn string_traversal(
                 "`for` does not visit `string` elements; index the vector instead: \
                  `for i in 0usize..vec_len<string>({values}) {{ let item = vec_str_at({values}, i); \
                  ... }}`, where `item` is a `str` view"
+            ))
+        }
+        // The parser lends rows only for a vector whose type the source spells.
+        Some(Type::Named { name, arguments })
+            if name == "Vec"
+                && matches!(arguments.as_slice(), [Type::Named { arguments, .. }] if arguments.is_empty()) =>
+        {
+            let values = source.unwrap_or("values");
+            diagnostic.with_help(format!(
+                "visit records with `for borrow item in {values} {{ ... }}` and read their fields \
+                 as `item.field`; a record with its own `@id` and at most two `string` or `Bytes` \
+                 fields qualifies"
             ))
         }
         _ => diagnostic,

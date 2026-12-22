@@ -246,7 +246,7 @@ def render_formula(tag, archives, include_linux=False):
 def _winget_header(kind):
     return (
         "# Created by scripts/channel-manifests.py from the published release; do not edit by hand.\n"
-        f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.{kind.lower()}.{WINGET_SCHEMA}.schema.json\n\n"
+        f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.{kind}.{WINGET_SCHEMA}.schema.json\n\n"
     )
 
 

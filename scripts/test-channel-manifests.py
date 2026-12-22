@@ -191,7 +191,7 @@ class Winget(unittest.TestCase):
     def test_schema_headers_match_the_windows_runner_schema(self):
         for name, manifest in self.manifests().items():
             with self.subTest(name=name):
-                kind = manifest.split("ManifestType: ")[1].splitlines()[0].lower()
+                kind = manifest.split("ManifestType: ")[1].splitlines()[0]
                 self.assertEqual(
                     manifest.splitlines()[1],
                     f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.{kind}.1.12.0.schema.json",

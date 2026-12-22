@@ -81,7 +81,16 @@ fn valid_owned_byte_record_matches_select_and_pin_graph_v21() {
         "\"cleanup\":{\"kind\":\"cleanup_plan\",\"schema\":\"semaprax.cleanup-plan.v5\""
     ));
     assert_eq!(
+        graph.matches(r#""result_ownership_mode":"value""#).count(),
+        2
+    );
+    assert_eq!(
         digest(&graph),
+        "84e17b5a5b4b9e563f54d4e9fa8b8897aa40150498557b4bd3cf9fc015e8d23a"
+    );
+    // Only the two result keys changed when v21 stopped emitting duplicate keys.
+    assert_eq!(
+        digest(&graph.replace(r#""result_ownership_mode":"#, r#""ownership_mode":"#)),
         "fcf29b7104c8f5eac440e282dcf5d564b13de9eabbcfc9fbe28f710a47cabb80"
     );
 }

@@ -690,6 +690,45 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
 fn current_source(path: &str, row: &serde_json::Value) -> String {
     const NATIVE: &str = "crates/semaprax-native-rust-interop-builder/src/implementation/tests/ledger_capacity/source_inventory.rs";
     const ACTUAL: &str = include_str!("../../crates/semaprax-native-rust-interop-builder/src/implementation/tests/ledger_capacity/source_inventory.rs");
+    const PRIOR: &str = include_str!("../../e/d6b89a848e4a41888a3dfeae92e5739909661e4eb05ddb64e2741ca3d960b251");
+    const ACTUAL_SHA: &str = "cd57dbfc487a1ae4af292d155dc7d4ff5211d2f848146a9cdbef3533c34cae1b";
+    const PRIOR_SHA: &str = "d6b89a848e4a41888a3dfeae92e5739909661e4eb05ddb64e2741ca3d960b251";
+    if path != NATIVE
+        || row["length"].as_u64() != Some(ACTUAL.len() as u64)
+        || row["sha256"].as_str() != Some(ACTUAL_SHA)
+    {
+        return current_source_before_member_hints(path, row);
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let authenticate = || {
+        assert_eq!(joint_reader::read(&root.join(NATIVE), ACTUAL.len(), ACTUAL_SHA, 2_097_152).unwrap(), ACTUAL);
+        assert_eq!(joint_reader::read(&root.join("e/cd57dbfc487a1ae4af292d155dc7d4ff5211d2f848146a9cdbef3533c34cae1b"), ACTUAL.len(), ACTUAL_SHA, 2_097_152).unwrap(), ACTUAL);
+    };
+    authenticate();
+    let edits = joint_reader::read(&root.join("e/75fd2493698ec2b02b8f8d3dc01d21790da8f64e2045e8c08a9e77c9aaeab564"), 1695, "75fd2493698ec2b02b8f8d3dc01d21790da8f64e2045e8c08a9e77c9aaeab564", 2_097_152).unwrap();
+    let edits: Vec<(usize, usize, String, String)> = serde_json::from_str(&edits).unwrap();
+    assert_eq!(edits.len(), 6);
+    let mut restored = ACTUAL.to_owned();
+    let mut next = restored.len();
+    for (lo, hi, after, before) in edits.into_iter().rev() {
+        assert!(lo <= hi && hi <= next);
+        assert_eq!(restored.get(lo..hi), Some(after.as_str()));
+        restored.replace_range(lo..hi, &before);
+        assert!(restored.len() <= 2_097_152);
+        next = lo;
+    }
+    assert_eq!(restored, PRIOR, "whole previous native source inventory");
+    let mut prior_row = row.clone();
+    prior_row["length"] = (PRIOR.len() as u64).into();
+    prior_row["sha256"] = PRIOR_SHA.into();
+    assert_eq!(current_source_before_member_hints(path, &prior_row), PRIOR);
+    authenticate();
+    ACTUAL.to_owned()
+}
+
+fn current_source_before_member_hints(path: &str, row: &serde_json::Value) -> String {
+    const NATIVE: &str = "crates/semaprax-native-rust-interop-builder/src/implementation/tests/ledger_capacity/source_inventory.rs";
+    const ACTUAL: &str = include_str!("../../e/d6b89a848e4a41888a3dfeae92e5739909661e4eb05ddb64e2741ca3d960b251");
     const PRIOR: &str = include_str!("../../e/04162d3e9e7b6a35e5d1c1262e6ff76bc53efd5f236b1aa4834c61d7d5e9811f");
     const ACTUAL_SHA: &str = "d6b89a848e4a41888a3dfeae92e5739909661e4eb05ddb64e2741ca3d960b251";
     const PRIOR_SHA: &str = "04162d3e9e7b6a35e5d1c1262e6ff76bc53efd5f236b1aa4834c61d7d5e9811f";
@@ -701,7 +740,6 @@ fn current_source(path: &str, row: &serde_json::Value) -> String {
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let authenticate = || {
-        assert_eq!(joint_reader::read(&root.join(NATIVE), ACTUAL.len(), ACTUAL_SHA, 2_097_152).unwrap(), ACTUAL);
         assert_eq!(joint_reader::read(&root.join("e/d6b89a848e4a41888a3dfeae92e5739909661e4eb05ddb64e2741ca3d960b251"), ACTUAL.len(), ACTUAL_SHA, 2_097_152).unwrap(), ACTUAL);
     };
     authenticate();

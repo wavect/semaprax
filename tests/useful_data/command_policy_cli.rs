@@ -96,7 +96,7 @@ fn command_policy_cli_nested_limits_are_fresh_and_checked() {
     assert_eq!(receipt(&nested, &p, CAPS, 0)["used"]["stdout"], 2);
     for mode in ["--native", "--wasm"] {
         let out = invoke(&nested, &p.to_string(), CAPS, &[mode], SECRET);
-        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        assert_eq!(out.status.code(), Some(0), "mode {mode:?} {out:?}");
         assert_eq!(out.stdout, SECRET.repeat(2));
         assert!(out.stderr.is_empty());
         let stale = invoke(ECHO, &p.to_string(), CAPS, &[mode], SECRET);
@@ -174,7 +174,7 @@ fn command_policy_cli_all_three_lanes_agree_on_release() {
     release["publication"] = json!({"total":1});
     for mode in [&[][..], &["--native"], &["--wasm"]] {
         let success = invoke(ECHO, POLICY, CAPS, mode, b"abc");
-        assert_eq!(success.status.code(), Some(0), "{success:?}");
+        assert_eq!(success.status.code(), Some(0), "mode {mode:?} {success:?}");
         assert_eq!(success.stdout, b"abcabc");
         assert!(success.stderr.is_empty());
         let empty = invoke(ECHO, POLICY, CAPS, mode, b"");
@@ -238,7 +238,7 @@ fn command_policy_cli_argument_bytes_and_false_results_match() {
         let flags = [mode, &["--", "🙂"]].concat();
         // Stdin is ungranted, even a larger-than-capacity stream must be ignored.
         let out = invoke(ARGV, &p.to_string(), caps, &flags, &vec![0; 65537]);
-        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        assert_eq!(out.status.code(), Some(0), "mode {mode:?} {out:?}");
         assert_eq!(
             (out.stdout.as_slice(), out.stderr.as_slice()),
             ("🙂".as_bytes(), "🙂".as_bytes())

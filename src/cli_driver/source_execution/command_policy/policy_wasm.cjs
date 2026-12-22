@@ -1,7 +1,7 @@
 // Trusted adapter for one compiler-emitted LineV1 command. The only input is
 // the private Rust pipe. Never instantiate modules supplied by a source file.
 "use strict";
-const fs = require("node:fs");
+const { buffer } = require("node:stream/consumers");
 const MAX = 65536;
 const check = ok => { if (!ok) throw new Error("invalid command frame"); };
 
@@ -133,8 +133,8 @@ function run(frame) {
   return answer;
 }
 
-try {
-  process.stdout.write(run(fs.readFileSync(0)));
-} catch {
-  process.exitCode = 2;
-}
+// Let Node handle platform-specific pipe reads and wait for EOF before
+// decoding. Rust can write the lengths, module and input in separate chunks.
+buffer(process.stdin)
+  .then(frame => process.stdout.write(run(frame)))
+  .catch(() => { process.exitCode = 2; });

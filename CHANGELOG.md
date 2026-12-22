@@ -1,3 +1,8 @@
+## Fields of temporaries without an identity (2026-12-22)
+
+- The interpreter reads `f(p).x` when the record or class has no `@id`, as the
+  native build does (#2909).
+
 ## Missing Project imports (2026-12-22)
 
 - `check` reports an import that its provider no longer declares at the `use`

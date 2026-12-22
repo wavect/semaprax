@@ -1,3 +1,8 @@
+## Text vectors in loops (2026-12-22)
+
+- Admitted [`for name in names`](docs/RANGE-FOR-V1.md#for-over-a-string-vector)
+  over a `Vec<string>`; each element is a `str` view (#2902).
+
 ## Project overview (2026-12-22)
 
 - Added [`semaprax doc <project> --max-bytes N`](docs/DOC-PROJECTION-V1.md#budgeted-overview),

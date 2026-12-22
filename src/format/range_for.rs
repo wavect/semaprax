@@ -1,4 +1,5 @@
-//! Project the parser-normalized range `for` back to `for i in a..b { … }`.
+//! Project the parser-normalized range and vector loops back to
+//! `for i in a..b { … }` and `for name in names { … }`.
 use super::{ExprFormatFrame as Frame, FormatFrameStack, Statement};
 use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax};
 use std::collections::HashMap;
@@ -6,15 +7,15 @@ use std::collections::HashMap;
 pub(super) struct RangeFor<'a> {
     pub item: &'a str,
     pub first: &'a Expr,
-    pub limit: &'a Expr,
+    /// The exclusive limit of a range; `None` for a vector loop.
+    pub limit: Option<&'a Expr>,
     pub body: &'a Expr,
     /// The authored statements, without the item binding and the step.
     pub statements: &'a [Statement],
     pub tail: &'a Expr,
+    /// Statements the normalized loop occupies in its block.
+    pub width: usize,
 }
-
-/// Statements one normalized range loop occupies in its block.
-pub(super) const WIDTH: usize = 3;
 
 fn minted<'a>(statement: &'a Statement, mutability: bool) -> Option<(&'a str, &'a Expr)> {
     match statement {
@@ -30,7 +31,7 @@ fn minted<'a>(statement: &'a Statement, mutability: bool) -> Option<(&'a str, &'
     }
 }
 
-fn reads(expression: &Expr, name: &str) -> bool {
+pub(super) fn reads(expression: &Expr, name: &str) -> bool {
     matches!(&expression.kind, ExprKind::Var(read) if read == name)
 }
 
@@ -94,9 +95,16 @@ pub(super) fn prepare(statements: &[Statement]) -> Option<RangeFor<'_>> {
     else {
         return None;
     };
+    let (source, end) = if reads(current, counter) {
+        (first, Some(limit))
+    } else {
+        (
+            super::vec_for::source(first, limit, current, counter)?,
+            None,
+        )
+    };
     (reads(left, counter)
         && reads(right, limit_name)
-        && reads(current, counter)
         && name == counter
         && reads(previous, counter)
         && steps(step, first, limit)
@@ -104,11 +112,12 @@ pub(super) fn prepare(statements: &[Statement]) -> Option<RangeFor<'_>> {
         && !super::contains_record_construction(limit))
     .then_some(RangeFor {
         item,
-        first,
-        limit,
+        first: source,
+        limit: end,
         body,
         statements,
         tail,
+        width: 3,
     })
 }
 
@@ -120,11 +129,17 @@ pub(super) fn begin<'a>(
     block: &'a [Statement],
 ) {
     if let Some(lengths) = lengths {
-        measure_erased(block, lengths);
+        if range.limit.is_some() {
+            measure_erased(block, lengths);
+        } else {
+            super::vec_for::measure_erased(block, lengths);
+        }
     }
     frames.push(Frame::RangeBody(range.body));
-    frames.push(Frame::Expr(range.limit, 0));
-    frames.push(Frame::Fields(&[], 0, ".."));
+    if let Some(limit) = range.limit {
+        frames.push(Frame::Expr(limit, 0));
+        frames.push(Frame::Fields(&[], 0, ".."));
+    }
     frames.push(Frame::Expr(range.first, 0));
 }
 

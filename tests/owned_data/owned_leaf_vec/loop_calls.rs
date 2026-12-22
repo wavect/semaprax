@@ -42,6 +42,15 @@ const HELPERS: &str = r#"module app.loop_calls;
  }
  total
 }
+@id("calls.joined") fn joined(parts:own Vec<string>,separator:borrow str)->string {
+ let mut out="";
+ for part in parts {
+  if str_len_bytes(part)==0 {continue;}
+  out=string_concat(out,string_from_str(part));
+  out=string_concat(out,string_from_str(separator));
+ }
+ out
+}
 "#;
 
 fn source(body: &str) -> String {
@@ -55,7 +64,11 @@ fn run(body: &str, failure: Option<(&str, u32, &str)>) {
     let path = root.join("app.spx");
     std::fs::write(&path, source(body)).unwrap();
     let ast = semaprax::check(&source(body), &path).expect("admitted loop call");
-    let result = interpreter::interpret(&path, "app.main", &[], &Default::default()).unwrap();
+    // `semaprax run` retries helpers that return `string` on this profile.
+    let options = Default::default();
+    let result = interpreter::interpret(&path, "app.main", &[], &options)
+        .or_else(|_| interpreter::internal_strings::interpret(&path, "app.main", &[], &options))
+        .unwrap();
     let wire: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
     let outcome = &wire["payload"]["outcome"];
     if let Some((domain, code, _)) = failure {
@@ -154,10 +167,10 @@ fn neighbouring_vector_loop_calls_stay_refused() {
             "let mut i=0; while i<2 {let made=helper(); i=i+1; 0} 42",
             "SPX-T252",
         ),
-        // A consumed vector parameter is not a loop call.
+        // Consuming a vector that lives across iterations.
         (
             "fn helper(items:own Vec<string>)->i64 {1}",
-            "let mut i=0; while i<2 {let made=make(1); i=i+helper(made); 0} 42",
+            "let made=make(1); let mut i=0; while i<2 {i=i+helper(made); 0} 42",
             "SPX-T252",
         ),
         // Replacing an outer vector is not admitted.
@@ -171,4 +184,53 @@ fn neighbouring_vector_loop_calls_stay_refused() {
         let found = semaprax::check(&text, "refused.spx").unwrap_err();
         assert!(found.iter().any(|d| d.code == code), "{found:?}");
     }
+}
+
+const TRAVERSE: &str = r#" let names=words(str"ab cde f");
+ let mut total=0;
+ for name in names {
+  if name==str"cde" {continue;}
+  let more: Vec<string> = make(2);
+  for other in more {
+   total+=str_len_bytes(name)*str_len_bytes(other);
+   if total>20 {break;}
+  }
+ }
+ let none=make(0);
+ for name in none { total+=str_len_bytes(name)+1000; }
+ if total==24 && size(names)==6 {42}else{0}"#;
+
+#[test]
+fn for_visits_the_elements_of_a_string_vector_on_every_engine() {
+    run(TRAVERSE, None);
+}
+
+#[test]
+fn string_vector_traversal_round_trips_and_is_the_indexed_loop() {
+    let ast = semaprax::check(&source(TRAVERSE), "traverse.spx").unwrap();
+    let canonical = format::canonical(&ast);
+    for head in [
+        "for name in names {",
+        "for other in more {",
+        "for part in parts {",
+    ] {
+        assert!(canonical.contains(head), "{canonical}");
+    }
+    let again = semaprax::check(&canonical, "traverse.spx").unwrap();
+    assert_eq!(format::canonical(&again), canonical);
+    assert_eq!(
+        graph::to_json(&ast).unwrap(),
+        graph::to_json(&again).unwrap()
+    );
+    let calls = graph::to_json(&ast).unwrap();
+    assert!(calls.contains("\"callee\":\"core.vec.str-at\""));
+    // A comment inside the body keeps its place.
+    let noted = canonical.replace(
+        "for name in names {",
+        "for name in names {\n        // each word",
+    );
+    let program = semaprax::parse(&noted, std::path::Path::new("traverse.spx")).unwrap();
+    let (_, comments) = semaprax::lexer::lex_with_comments(&noted, "traverse.spx").unwrap();
+    let printed = format::comments::canonical_with_comments(&program, &comments);
+    assert!(printed.contains("// each word"), "{printed}");
 }

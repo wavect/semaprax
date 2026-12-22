@@ -46,6 +46,9 @@ pub(super) fn parse(
         parser.bump();
         return range(parser, statements, start, (item, item_span), values);
     }
+    if !consuming && !borrowing && super::vec_for::admits(parser, &values) {
+        return super::vec_for::parse(parser, statements, start, (item, item_span), values);
+    }
     let body = parser.loop_body("`for` body")?;
     let span = start.merge(body.span);
     statements.push(if consuming {

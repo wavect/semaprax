@@ -36,6 +36,8 @@ mod range_for;
 mod session_protocol;
 #[path = "format/statement_if.rs"]
 mod statement_if;
+#[path = "format/vec_for.rs"]
+mod vec_for;
 use block_statement::write_block_items;
 use capacity::{
     legacy_canonical_temporary_bytes, legacy_expr_temporary_bytes, write_expr_measured,
@@ -991,7 +993,7 @@ fn write_format_frames(
                 if let Some(statement) = statements.get(index) {
                     if let Some(range) = range_for::prepare(&statements[index..]) {
                         write!(output, "for {} in ", range.item).unwrap();
-                        let next = index + range_for::WIDTH;
+                        let next = index + range.width;
                         frames.push(Frame::BlockNextAfterWhile(statements, tail, next));
                         let erased = lengths.as_deref_mut();
                         range_for::begin(&mut frames, &range, erased, &statements[index..]);

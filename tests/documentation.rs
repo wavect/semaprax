@@ -10,6 +10,10 @@ mod archived_sources;
 #[path = "documentation/held_auth_sources.rs"]
 mod held_auth_sources;
 
+#[path = "documentation/agent_cli.rs"]
+mod agent_cli;
+#[path = "documentation/agent_entry_files.rs"]
+mod agent_entry_files;
 #[path = "documentation/benchmark_fixtures.rs"]
 mod benchmark_fixtures;
 #[path = "documentation/benchmark_project_equivalence.rs"]

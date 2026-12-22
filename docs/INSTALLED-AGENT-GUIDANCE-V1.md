@@ -53,8 +53,18 @@ The CLI adapters are:
 
 ```text
 semaprax skills get <agent|language|graph|stdlib|packages|effects>
+semaprax skills get language --text
 semaprax query --capabilities
 ```
+
+`--text` is admitted for `language` alone and prints the short Markdown skill
+[`skills/semaprax/SKILL.md`](../skills/semaprax/SKILL.md) instead of the JSON
+envelope. That file and [`llms.txt`](../llms.txt) (copied to
+[`handbook/llms.txt`](../handbook/llms.txt) for the documentation site) are
+generated from `help language` output; `tests/documentation.rs` fails when they
+drift and compiles the skill's examples. Regenerate them with
+`cargo test --locked -p semaprax --test documentation -- --ignored
+regenerate_agent_entry_files`.
 
 Each successful CLI command writes the exact bytes returned by the
 corresponding library constructor. The grammar accepts no skill aliases,

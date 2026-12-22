@@ -1,3 +1,8 @@
+## Agent entry files (2026-12-22)
+
+- Added generated `llms.txt` and a language `SKILL.md`, also printed by
+  [`skills get language --text`](docs/INSTALLED-AGENT-GUIDANCE-V1.md) (#2922).
+
 ## Guidance matches the short spellings (2026-12-22)
 
 - New projects get [scaffold capsule v9](docs/PROJECT-SCAFFOLD-V9.md), whose

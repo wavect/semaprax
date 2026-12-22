@@ -140,6 +140,8 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
     // before comparing every byte with the previous full catalog.
     for (current, previous) in [
         ("semaprax run <file> --caps <effects|none> --policy <file> [--policy-preview] [--native|--wasm|[--json] [--max-steps N]] [-- <arg>...]\n", ""),
+        ("semaprax run <file> --caps <effects|none> --policy <file> --record <new-file> [--json] [--max-steps N] [-- <arg>...]\n", ""),
+        ("semaprax run <file> --caps <effects|none> --policy <file> --replay <file> [--json]\n", ""),
         ("semaprax query <project> references (--id <stable-id>|--at <source-path> <byte-offset>) [--max-bytes N] [--after <cursor>] [--json]\n", ""),
         ("semaprax query <project> --inspect-project [--kind <kind>[,<kind>]] [--name <text>] [--id <prefix>] [--effect <effect>] [--calls <stable-id>] [--called-by <stable-id>] [--json]\n", ""),
         (

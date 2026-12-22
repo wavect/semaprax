@@ -721,6 +721,8 @@ two checked locks and binds supplied subject bytes without editing projects.
 inside the reference interpreter. Its observations grant no capabilities.
 `src/filesystem_provider/allowlist.rs` holds the directory handles, the budgets
 and the refusal reason for file reads on that route.
+`src/interpreter/command_journal.rs` records or replays its charged operations.
+The CLI owns the recording file format.
 
 The [graph contract checker](../scripts/graph_review/VERIFY-CONTRACTS.md)
 selects bounded expansion or simultaneous induction over compiler graphs.

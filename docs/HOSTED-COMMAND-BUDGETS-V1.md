@@ -167,9 +167,72 @@ budget. The host also needs directory-relative opens that do not follow links.
 They exist on Unix hosts. On any other host, such as Windows, every run with
 `fs.read` is refused rather than checked by pathname.
 
-The hosted Rust route is `execute_language_command_with_file_reads` with a
+The hosted Rust route is `execute_language_command_with_access` with a
 `FileReadAllowlist`. The [file regressions](../tests/useful_data/command_policy_files.rs)
 try each escape, including a component that is swapped while reads run.
+
+### Record and replay a run
+
+`--record <new-file>` writes everything the run took from its host.
+`--replay <file>` runs the program again without that host.
+
+```sh
+semaprax run cat.spx --caps process.args.read,process.stdout.write,fs.read --policy policy.json --record run.json -- data/in/a.txt
+semaprax run cat.spx --caps process.args.read,process.stdout.write,fs.read --policy policy.json --replay run.json
+```
+
+> **A recording contains data.** It holds the arguments, all of stdin, the
+> contents of every file the program read and the output it staged, even when
+> the policy withheld that output. The policy itself is present only as a
+> digest. Treat the file like the data it came from.
+
+On success or failure of the program, the first command leaves one JSON object
+of schema `semaprax.command-recording.v1`:
+
+| Field | Contents |
+| --- | --- |
+| `source_digest`, `policy_digest` | `sha256:` digests as in a preview |
+| `granted` | The granted effects |
+| `max_steps` | The interpreter fuel |
+| `arguments`, `stdin` | The input snapshot |
+| `calls` | Every admitted operation in order, with its operands |
+| `result` | The `semaprax.command-run.v1` receipt, including the counts |
+
+Each call is an object with one key: `args_len`, `arg_utf8`, `stdin_read`,
+`stdout_write`, `stderr_write` or `file_read`. A `file_read` holds its path,
+the most bytes the policy left for it, and either the bytes or the
+[filesystem status](FILESYSTEM-IO-V1.md) of the read. Stdin, paths, contents
+and output are lowercase hexadecimal, since they need not be UTF-8. Equal
+inputs give equal recordings, without a time or a host name.
+
+The host creates the file before it reads any input. It refuses a name that
+exists, including a symbolic link, and lets only the owner read or write the
+file. A run that is not admitted leaves no file. A recording holds at most
+4,096 calls with 2 MiB of paths, contents and output, and its file at most
+8 MiB. A run beyond that is refused, releases nothing and leaves no file.
+
+A replay takes arguments, stdin and fuel from the recording, so it accepts
+neither application arguments nor `--max-steps`. It does not read stdin and
+opens no allowed directory. It requires the same grants and the same policy
+bytes, applies every limit again, and answers a file read only from the
+recording. The recording is untrusted input: unknown fields, invalid paths and
+excess sizes are refused. It is not signed, so it proves nothing about the
+original run.
+
+The source may differ, which makes a recording a regression test. The replay
+stops at the first call whose name or operands differ. It also fails when the
+program ends before the last recorded call or with another result. It then
+exits 2 and releases no output. Stderr names the position, counted from zero,
+and the two operations, never their data. With `--json` the receipt has the
+outcome `replay_differs`. Every replay receipt has a `replay` object with the
+number of matched `calls`, `source_changed`, and a `difference` that is null or
+gives `call`, `recorded` and `actual`. A null name stands for the end of that
+side. Step counts are recorded but not compared.
+
+Both flags use the interpreter. They refuse `--native`, `--wasm` and
+`--policy-preview`. Recording needs owner-only file creation and is refused
+outside Unix hosts. The [replay regressions](../tests/useful_data/command_policy_replay.rs)
+cover differences at each position, repeated failures and damaged files.
 
 ### Policy file
 

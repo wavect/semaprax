@@ -68,6 +68,7 @@ pub(crate) mod byte_partition;
 mod call_frame;
 mod checked_allocation;
 mod closures;
+pub mod command_journal;
 mod command_state;
 pub(crate) mod construction_fusion;
 pub mod contract_trace;
@@ -3128,7 +3129,13 @@ pub(crate) fn evaluate_resolved_language_command(
     max_steps: usize,
 ) -> Result<(CommandEvaluation, Vec<u8>, Vec<u8>), Vec<Diagnostic>> {
     let (evaluation, stdout, stderr, _) = evaluate_language_command_inner(
-        program, entry_id, arguments, stdin, max_steps, None, None,
+        program,
+        entry_id,
+        arguments,
+        stdin,
+        max_steps,
+        None,
+        HostedExtras::default(),
     )?;
     Ok((evaluation, stdout, stderr))
 }
@@ -3140,7 +3147,7 @@ pub(crate) fn evaluate_resolved_language_command_budgeted(
     stdin: &[u8],
     max_steps: usize,
     budget: hosted_budget::HostedCommandBudget,
-    files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
+    extras: HostedExtras<'_>,
 ) -> Result<
     (
         CommandEvaluation,
@@ -3157,7 +3164,7 @@ pub(crate) fn evaluate_resolved_language_command_budgeted(
         stdin,
         max_steps,
         Some(budget),
-        files,
+        extras,
     )?;
     Ok((
         evaluation,
@@ -3174,7 +3181,7 @@ fn evaluate_language_command_inner(
     stdin: &[u8],
     max_steps: usize,
     budget: Option<hosted_budget::HostedCommandBudget>,
-    files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
+    extras: HostedExtras<'_>,
 ) -> Result<
     (
         CommandEvaluation,
@@ -3191,11 +3198,18 @@ fn evaluate_language_command_inner(
         stdin,
         max_steps,
         budget.as_ref(),
-        files.is_some(),
+        extras.files.is_some(),
     )?;
     execute_prepared_hosted_command(
-        program, &prepared, arguments, stdin, max_steps, budget, files,
+        program, &prepared, arguments, stdin, max_steps, budget, extras,
     )
+}
+
+/// What one budgeted run may reach beside its immutable input snapshot.
+#[derive(Default)]
+pub(crate) struct HostedExtras<'a> {
+    pub(crate) files: Option<&'a mut dyn crate::filesystem_provider::FileProvider>,
+    pub(crate) journal: Option<command_journal::CommandJournal>,
 }
 
 struct PreparedHostedCommand<'a> {
@@ -3338,7 +3352,7 @@ fn execute_prepared_hosted_command(
     stdin: &[u8],
     max_steps: usize,
     budget: Option<hosted_budget::HostedCommandBudget>,
-    files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
+    extras: HostedExtras<'_>,
 ) -> Result<
     (
         CommandEvaluation,
@@ -3359,10 +3373,12 @@ fn execute_prepared_hosted_command(
         // A closure for the same trait-object lifetime reason as
         // `source_command`.
         #[allow(clippy::redundant_closure)]
-        filesystem: files.map(|provider| filesystem::FileState::new(provider)),
+        filesystem: extras
+            .files
+            .map(|provider| filesystem::FileState::new(provider)),
         environment: None,
         process: None,
-        hosted_budget: budget.map(hosted_budget::Meter::new),
+        hosted_budget: budget.map(|spec| hosted_budget::Meter::new(spec, extras.journal)),
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&prepared.admitted),
@@ -3831,7 +3847,13 @@ struct Evaluator<'a> {
 use function_values::{evaluate_resolved_entry, evaluate_resolved_entry_with_utf8_budget};
 
 impl Evaluator<'_> {
-    fn charge_hosted_effect(&mut self, effect: hosted_budget::CommandEffect) -> Result<(), Flow> {
+    /// Charge one command operation, then record it or compare it with the
+    /// recording. `call` runs only for a journaled command.
+    fn charge_hosted_effect(
+        &mut self,
+        effect: hosted_budget::CommandEffect,
+        call: impl FnOnce() -> command_journal::JournalCall,
+    ) -> Result<(), Flow> {
         if let Some(meter) = self
             .command_input
             .as_mut()
@@ -3840,6 +3862,11 @@ impl Evaluator<'_> {
             meter
                 .charge(effect)
                 .map_err(|()| Flow::Guard("hosted command budget exhausted"))?;
+            if let Some(journal) = meter.journal() {
+                journal
+                    .call(call())
+                    .map_err(|_| Flow::Guard("hosted command journal stopped the run"))?;
+            }
         }
         Ok(())
     }

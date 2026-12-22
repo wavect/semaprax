@@ -109,7 +109,7 @@ pub fn execute_language_command_batch(
             &input.stdin,
             item_steps,
             Some(budget.clone()),
-            None,
+            HostedExtras::default(),
         )?;
         remaining = remaining
             .checked_sub(evaluation.steps_used)

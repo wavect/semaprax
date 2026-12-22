@@ -1,3 +1,10 @@
+## Record and replay of a command (2026-12-22)
+
+- `run --caps --policy` can now [record a run and replay
+  it](docs/HOSTED-COMMAND-BUDGETS-V1.md#record-and-replay-a-run) without the
+  host. A replay stops at the first call that differs. Recordings contain the
+  data the program read (#2900).
+
 ## File reads under a command policy (2026-12-22)
 
 - `run --caps fs.read --policy` can now [read files below named

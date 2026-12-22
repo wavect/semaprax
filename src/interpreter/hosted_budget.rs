@@ -173,6 +173,7 @@ pub(super) struct Meter {
     failure: Option<BudgetFailure>,
     events: Vec<BudgetEvent>,
     dropped: u64,
+    journal: Option<super::command_journal::CommandJournal>,
 }
 impl Meter {
     pub(super) fn validate(spec: &HostedCommandBudget) -> bool {
@@ -184,7 +185,13 @@ impl Meter {
                 .iter()
                 .all(|(id, limits)| !id.is_empty() && id.len() <= 4096 && limits.valid())
     }
-    pub(super) fn new(spec: HostedCommandBudget) -> Self {
+    pub(super) fn journal(&self) -> Option<&super::command_journal::CommandJournal> {
+        self.journal.as_ref()
+    }
+    pub(super) fn new(
+        spec: HostedCommandBudget,
+        journal: Option<super::command_journal::CommandJournal>,
+    ) -> Self {
         let frame = Frame {
             function: None,
             limits: spec.invocation.clone(),
@@ -196,6 +203,7 @@ impl Meter {
             failure: None,
             events: Vec::new(),
             dropped: 0,
+            journal,
         }
     }
     pub(super) fn enter(&mut self, id: &str) -> bool {

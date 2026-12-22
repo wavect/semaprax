@@ -10,6 +10,7 @@ use std::path::Path;
 use super::{
     validate_path, FileFailure, FileProvider, MAX_FILE_BYTES, MAX_OPERATIONS, MAX_TOTAL_BYTES,
 };
+use crate::interpreter::command_journal::CommandJournal;
 
 #[cfg(unix)]
 type Directory = super::ScopedFileProvider;
@@ -31,7 +32,9 @@ pub enum FileReadDenial {
 }
 
 pub struct FileReadAllowlist {
-    directories: Vec<(Vec<u8>, Directory)>,
+    /// No directory is held in a replay.
+    directories: Vec<(Vec<u8>, Option<Directory>)>,
+    journal: Option<CommandJournal>,
     max_reads: usize,
     max_bytes: usize,
     reads: usize,
@@ -71,14 +74,42 @@ impl FileReadAllowlist {
         max_bytes: usize,
     ) -> Result<Self, FileFailure> {
         Self::validate(directories, max_reads, max_bytes)?;
-        Ok(Self {
-            directories: open_directories(root, directories)?,
+        let held = open_directories(root, directories)?;
+        Ok(Self::new(directories, held, max_reads, max_bytes))
+    }
+
+    /// The same names and limits without any host access. Every admitted read
+    /// takes its answer from the journal that `follow` attaches.
+    pub fn replay(
+        directories: &[String],
+        max_reads: usize,
+        max_bytes: usize,
+    ) -> Result<Self, FileFailure> {
+        Self::validate(directories, max_reads, max_bytes)?;
+        let held = directories.iter().map(|_| None).collect();
+        Ok(Self::new(directories, held, max_reads, max_bytes))
+    }
+
+    fn new(
+        names: &[String],
+        held: Vec<Option<Directory>>,
+        max_reads: usize,
+        max_bytes: usize,
+    ) -> Self {
+        let names = names.iter().map(|name| name.as_bytes().to_vec());
+        Self {
+            directories: names.zip(held).collect(),
+            journal: None,
             max_reads,
             max_bytes,
             reads: 0,
             bytes: 0,
             denial: None,
-        })
+        }
+    }
+
+    pub(crate) fn follow(&mut self, journal: CommandJournal) {
+        self.journal = Some(journal);
     }
 
     pub fn reads(&self) -> usize {
@@ -109,19 +140,16 @@ impl FileReadAllowlist {
 fn open_directories(
     root: &Path,
     directories: &[String],
-) -> Result<Vec<(Vec<u8>, Directory)>, FileFailure> {
+) -> Result<Vec<Option<Directory>>, FileFailure> {
     let root = Directory::open_read_root(root)?;
     directories
         .iter()
-        .map(|name| {
-            let name = name.as_bytes();
-            Ok((name.to_vec(), root.subdirectory(name)?))
-        })
+        .map(|name| root.subdirectory(name.as_bytes()).map(Some))
         .collect()
 }
 
 #[cfg(not(unix))]
-fn open_directories(_: &Path, _: &[String]) -> Result<Vec<(Vec<u8>, Directory)>, FileFailure> {
+fn open_directories(_: &Path, _: &[String]) -> Result<Vec<Option<Directory>>, FileFailure> {
     Err(FileFailure::AuthorityDenied)
 }
 
@@ -151,7 +179,14 @@ impl FileProvider for FileReadAllowlist {
             return Err(FileFailure::CapacityExceeded);
         }
         let limit = max.min(self.max_bytes - self.bytes);
-        let result = directory.read(rest, limit);
+        let mut read = || match directory {
+            Some(directory) => directory.read(rest, limit),
+            None => Err(FileFailure::AuthorityDenied),
+        };
+        let result = match &self.journal {
+            Some(journal) => journal.file_read(path, limit, read),
+            None => read(),
+        };
         match &result {
             Err(FileFailure::InvalidFileType) => return self.deny(FileReadDenial::Scope),
             Err(FileFailure::CapacityExceeded) if limit < max => {

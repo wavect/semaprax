@@ -133,7 +133,7 @@ fn main() -> i64
 - `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9` (own arm, no `|`)
   and literals `0xff`, `1_000` work. `if let` mixes with `else if` and admits
   exits; for `while let` write `loop { if let Some(v) = o { … } else { break; } }`. `const LIMIT: i64 = 10;` is a module
-  constant. `match name
+  constant without calls. `match name
   { "a" | "b" => 1, _ => 0, }` matches text, `apply(|x| x * 3, 5)` takes its
   types from `apply`, and a method may take a bare `self`.
 - A `while` condition is a `bool`, checked before every iteration. Loop bodies

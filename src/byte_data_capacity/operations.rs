@@ -47,3 +47,31 @@ pub(super) fn named(
     }
     names.into_iter().collect::<Vec<_>>().join(", ")
 }
+
+/// Builds one copy node for the controls that run against both this receiver
+/// and the retained earlier one, whose node has no operation name.
+#[cfg(test)]
+pub(crate) trait CopyNode {
+    fn copy_node(site: &str, conservative_payload_bytes: u64) -> Self;
+}
+
+#[cfg(test)]
+impl CopyNode for CapacityFlow {
+    fn copy_node(site: &str, conservative_payload_bytes: u64) -> Self {
+        Self::BytesCopy {
+            site: site.to_owned(),
+            operation: "bytes_copy",
+            conservative_payload_bytes,
+        }
+    }
+}
+
+#[cfg(test)]
+impl CopyNode for super::before::CapacityFlow {
+    fn copy_node(site: &str, conservative_payload_bytes: u64) -> Self {
+        Self::BytesCopy {
+            site: site.to_owned(),
+            conservative_payload_bytes,
+        }
+    }
+}

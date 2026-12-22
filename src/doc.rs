@@ -10,6 +10,7 @@
 //! comments that describe each declaration.
 
 pub mod lookup;
+pub mod overview;
 pub mod project;
 
 use std::fmt::Write as _;

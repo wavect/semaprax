@@ -3,7 +3,7 @@ use std::process::ExitCode;
 mod authoring;
 mod diagnostic_index;
 mod language_details;
-mod library;
+pub(crate) mod library;
 mod reference_links;
 mod shapes;
 mod usages;
@@ -14,6 +14,7 @@ use library::library_help;
 pub(crate) enum CommandId {
     Dev,
     EditorBuffer,
+    Lsp,
     Check,
     Graph,
     Explore,
@@ -176,7 +177,7 @@ static COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: CommandId::Compact, canonical: "compact", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax compact graph|agent-definition <file> [--encoding text|binary|model-text] [--replay <encoded>]", "semaprax compact context <file> <stable-id> [--max-bytes N] [--encoding text|binary|model-text] [--replay <encoded>]", "semaprax compact task-context <file> <stable-id> [--goal text] [--priority N] [--reason text] [--seed stable-id [--priority N] [--reason text]]... [--revision digest] [--tokenizer byte-v1|lexical-v1] [--max-bytes N] [--max-tokens N] [--encoding text|binary|model-text] [--replay <encoded>]", "semaprax compact api-surface <project> [--encoding text|binary|model-text] [--replay <encoded>]", "semaprax compact candidate-diff <project> <capsule> [--encoding text|binary|model-text] [--replay <encoded>]"] },
     CommandSpec { id: CommandId::Graph, canonical: "graph", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax graph <file>", "semaprax graph --batch-json"] },
     CommandSpec { id: CommandId::Explore, canonical: "explore", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax explore <manifest> [--target <id> --depth <n>] [--candidate-capsule <path> --expect-candidate <digest>] --format html|json|markdown|svg --output <path>"] },
-    CommandSpec { id: CommandId::Doc, canonical: "doc", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax doc <file|project> [--module <source-path>] [--json]", "semaprax doc <file|project> (--id <persistent-id>|--links) [--module <source-path>] [--max-bytes N] [--json]"] },
+    CommandSpec { id: CommandId::Doc, canonical: "doc", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax doc <file|project> [--module <source-path>] [--json]", "semaprax doc <file|project> --max-bytes N [--module <source-path>]", "semaprax doc <file|project> (--id <persistent-id>|--links) [--module <source-path>] [--max-bytes N] [--json]"] },
     CommandSpec { id: CommandId::JsonCodec, canonical: "json-codec", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax json-codec <project> --source <module-path> --type <record-id> --output <new-file> [--profile <selector>] [--max-string-bytes <1..64>] [--max-array-items <1..256>]", "semaprax json-codec <project> --plan <plan-json> --output <new-bundle>"] },
     CommandSpec { id: CommandId::Verify, canonical: "verify", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax verify <file> <patch.spatch> <evidence.json>", "semaprax verify <root> <patch.wspatch>|<proposal.json> <evidence.json>", "semaprax verify <definition.json> <profile.json> <graph.json>", "semaprax verify <manifest> <image.json>"] },
     CommandSpec { id: CommandId::Agent, canonical: "agent", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax agent inspect <definition.json> [--profile]", "semaprax agent run <definition.json> <task.json> <transcript.json> [--evidence|--trace]", "semaprax agent replay <definition.json> <task.json> <transcript.json> <evidence.json>", "semaprax agent skill [--require-schema <schema>]"] },
@@ -305,6 +306,7 @@ static COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: CommandId::PatchWithEvidenceV2, canonical: "patch-with-evidence-v2", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax patch-with-evidence-v2 <file> <patch.spatch> <evidence.json>"] },
     CommandSpec { id: CommandId::Repairs, canonical: "repairs", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax repairs <file> assign-function-id <automatic-function-id>"] },
     CommandSpec { id: CommandId::Repair, canonical: "repair", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax repair <file> <repair-id> --persistent-id <persistent-id>"] },
+    CommandSpec { id: CommandId::Lsp, canonical: "lsp", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax lsp"] },
     CommandSpec { id: CommandId::Version, canonical: "version", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax version [--json]"] },
     CommandSpec { id: CommandId::VersionFlag, canonical: "--version", aliases: &["-V"], availability: Availability::Public, global: true, usages: &["semaprax --version"] },
     CommandSpec { id: CommandId::Harness, canonical: "harness", aliases: &[], availability: Availability::Private, global: true, usages: &["semaprax-full harness <verb> [args]  (status explain resolve adopt trust revoke inspect run context exec recover decide endpoints skills bridge report conformance bench)"] },
@@ -905,7 +907,6 @@ pub(crate) fn scoped(name: &str, private: bool) -> Option<String> {
 pub(crate) fn canonical_command_names() -> std::collections::BTreeSet<&'static str> {
     COMMANDS.iter().map(|spec| spec.canonical).collect()
 }
-
 pub(crate) fn usage_recovery_hint(args: &[String], private: bool) -> Option<String> {
     let command = args.first()?;
     if command == "help" || requests_help(&args[1..]) || selected(command, private).is_none() {
@@ -926,11 +927,9 @@ pub(crate) fn requests_help(operands: &[String]) -> bool {
 /// result, which is never a CLI usage error and so never earns the hint.
 static PROGRAM_EXIT_STATUS: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
-
 pub(crate) fn mark_program_exit_status() {
     PROGRAM_EXIT_STATUS.store(true, std::sync::atomic::Ordering::SeqCst);
 }
-
 pub(crate) fn finish(outcome: Result<(), u8>, recovery_hint: Option<String>) -> ExitCode {
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
@@ -958,6 +957,7 @@ mod tests {
         "native-authority-check",
         "dev",
         "editor-buffer",
+        "lsp",
         "explore",
         "patch-receipt",
         "harness",
@@ -1410,7 +1410,7 @@ mod tests {
                 concat!(
                 "SPX-T252\n",
                 "wrote: generic while call\n",
-                "fix: vec_len<T>; imported generic aliases closed [While](WHILE-LOOPS-V1.md)\n",
+                "fix: `f<i64>(x)` with a Copy-scalar signature, or vec_len<T> [While](WHILE-LOOPS-V1.md)\n",
                 "\n",
                 "wrote: rejected while helper\n",
                 "fix: Borrow compiler Copy-scalar Vec<T>; return scalar/flat Copy variant/string\n",

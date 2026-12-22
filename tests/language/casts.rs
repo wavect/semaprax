@@ -105,7 +105,7 @@ fn casts_out_of_range_fail_checked() {
     for statements in [
         "let n = 256;\n    n as u8 as i64",
         "let n = -1;\n    n as usize as i64",
-        "let n = 1e300;\n    n as i64",
+        "let n = 10000000000000000000.0;\n    n as i64",
         "let n = 55296;\n    if n as char == 'a' { 1 } else { 0 }",
     ] {
         let source = body(statements);

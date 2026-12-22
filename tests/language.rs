@@ -49,6 +49,8 @@ mod temp_dir;
 #[path = "support/temp_source.rs"]
 mod temp_source;
 
+#[path = "language/automatic_callees.rs"]
+mod automatic_callees;
 #[path = "language/borrowed_str_equality.rs"]
 mod borrowed_str_equality;
 #[path = "language/borrowed_text_byte_at.rs"]
@@ -193,6 +195,10 @@ mod text_toolkit_v1;
 mod u8_scalars;
 #[path = "language/variants_semantics.rs"]
 mod variants_semantics;
+#[path = "language/loop_copy_values.rs"]
+mod loop_copy_values;
+#[path = "language/for_mutable_source.rs"]
+mod for_mutable_source;
 #[path = "language/vec_for_traversal.rs"]
 mod vec_for_traversal;
 #[path = "language/verifier_hints.rs"]

@@ -559,9 +559,9 @@ fn rust_and_python_habits_in_bodies_name_the_admitted_form() {
             "Result::Ok { value: v } => v",
         ),
         (
-            main("    let mut v = vec_with_capacity<i64>(1usize);\n    v = vec_push<i64>(v, 1);\n    for x in v { 0 }\n    0"),
+            main("    let mut v = vec_with_capacity<i64>(1usize);\n    v = vec_push<i64>(v, 1);\n    for x in v { v = vec_clear<i64>(v); }\n    0"),
             "SPX-T284",
-            "`let values = building;`",
+            "collect the changes in a second vector and use that one after the loop",
         ),
     ];
     for (source, code, expected_help) in cases {
@@ -1250,14 +1250,14 @@ fn for_over_a_string_vector_names_the_indexed_form() {
 }
 
 #[test]
-fn a_callee_without_an_identity_is_named_by_the_interpreter() {
-    use semaprax::interpreter::{interpret, InterpreterOptions};
+fn a_callee_without_an_identity_is_named_by_the_contract_trace() {
+    use semaprax::interpreter::{contract_trace, InterpreterOptions};
 
     let source = "module habit.id;\nfn helper(v: i64) -> i64\n{\n    v\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    helper(1)\n}\n";
     let path = std::env::temp_dir().join(format!("spx-hint-id-{}.spx", std::process::id()));
     std::fs::write(&path, source).unwrap();
     let run = |selection: &str| {
-        interpret(&path, selection, &[], &InterpreterOptions::default()).map(|_| ())
+        contract_trace::run(&path, selection, &InterpreterOptions::default()).map(|_| ())
     };
     let called = run("app.main").expect_err("the callee has no identity");
     assert_eq!(called[0].code, "SPX-F102");

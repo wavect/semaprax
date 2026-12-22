@@ -572,7 +572,7 @@ pub(super) fn generic_function_arguments_are_forwarded(
         })
 }
 
-pub(super) fn substitute_function_type(
+pub(crate) fn substitute_function_type(
     function: &Function,
     arguments: &[Type],
     template: &Type,

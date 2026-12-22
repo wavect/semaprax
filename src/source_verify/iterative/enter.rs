@@ -1260,9 +1260,9 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 if self.loop_depth != 0 && !rooted_string_view
                     && source_place(base, &self.scopes[scope].bindings, self.types).is_some_and(
                         |place| {
-                            !crate::source_verify::declared_type::owned_leaf_collection::copy_or_leaf_admitted(
+                            !crate::source_verify::declared_type::copy_record_collection::loop_projection_admitted(
                                 self.types, &place.ty,
-                            ) && !crate::source_verify::declared_type::collection_record::admitted(&place.ty, self.types)
+                            )
                         },
                     )
                 {

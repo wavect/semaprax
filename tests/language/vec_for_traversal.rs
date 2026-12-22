@@ -205,7 +205,7 @@ fn vec_for_preserves_source_and_lowers_all_copy_scalars() {
 }
 
 #[test]
-fn vec_for_rejects_non_binding_mutable_and_nested_sources_stably() {
+fn vec_for_rejects_non_binding_changed_and_nested_sources_stably() {
     let computed = SOURCE.replacen(
         "for item in values",
         "for item in vec_clear<i64>(values)",
@@ -224,7 +224,14 @@ fn vec_for_rejects_non_binding_mutable_and_nested_sources_stably() {
         .iter()
         .any(|d| d.code == "SPX-T284"));
 
+    // #2879: a mutable source is admitted until the body replaces it.
     let mutable = SOURCE.replacen("let values = building", "let mut values = building", 1);
+    assert!(verify::verify(&parsed(&mutable)).is_empty());
+    let mutable = mutable.replacen(
+        "let seen = item;",
+        "values = vec_with_capacity<i64>(1usize);",
+        1,
+    );
     let mutable = parsed(&mutable);
     assert!(verify::verify(&mutable)
         .iter()

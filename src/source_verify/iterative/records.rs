@@ -461,6 +461,19 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             return Ok(());
         };
         reject_native_unit_value(self.program, base, &base_value, self.diagnostics);
+        if self.loop_depth != 0
+            && crate::source_verify::diagnostics::reject_loop_record_update(
+                self.program,
+                self.types,
+                expression,
+                &base_value,
+                self.diagnostics,
+            )
+            .is_none()
+        {
+            self.values.push(None);
+            return Ok(());
+        }
         if crate::source_verify::declared_type::collection_record::admitted(
             &base_value.ty,
             self.types,

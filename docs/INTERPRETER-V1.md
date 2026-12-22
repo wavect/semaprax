@@ -7,16 +7,33 @@ Audience: language users, tool authors, and compiler contributors.
 `semaprax interpret` runs one selected function from a verified single-file
 module. It reads checked HIR and needs no native or Wasm toolchain. The
 function must have an explicit ID, be monomorphic and effect-free, and use the
-admitted scalar boundary. This is a deterministic, read-only development aid,
-not target execution, a debugger, JIT/AOT compilation, hot reload, or source
-mutation. The [completion matrix](COMPLETION-MATRIX.md) owns its product status.
+admitted scalar boundary. Functions it calls need no `@id`. This is a
+deterministic, read-only development aid, not target execution, a debugger,
+JIT/AOT compilation, hot reload, or source mutation. The
+[completion matrix](COMPLETION-MATRIX.md) owns its product status.
 
 Default `semaprax run <file>` selects the verified declaration named `main`
 and forwards its persistent identity to pure, stdout, and source-command
 execution. A renamed helper retaining `app.main` cannot replace that entry.
 The source-run entry seam admits an automatically assigned identity for that
 exact `main`; explicit `interpret --function` and retained-call admission keep
-their explicit-identity requirement. Internal helper admission is unchanged.
+their explicit-identity requirement.
+
+### Functions without `@id`
+
+Default `run`, `interpret` and `interpret-strings` call functions written
+without `@id`, with the result `run --native` gives. The evaluator uses the
+revision's automatic identity only to find the callee; the envelope names the
+selected entry and no callee. The callee still needs an admitted signature and
+body.
+
+An explicit identity is still required to select a function with `--function`,
+and for every reachable function on routes that record, export or replay
+identities: `--failure-site`, `--contract-trace`, Project execution, Project
+test cases, Project command-line programs, public API evaluation, retained
+calls and resumable evaluation. They refuse with `SPX-F102`
+(`automatic_identity` for the selection, `unsupported_callee` for a callee)
+and name the function and the `@id` to add.
 
 ## Command
 
@@ -139,7 +156,8 @@ The selected function must have an explicit stable identity, be monomorphic,
 declare no effects, take only by-value direct parameters of the admitted
 scalar types and return one direct scalar value. Mixed scalar signatures
 are admitted. The closure scan checks every reachable callee against the
-internal admission rules, including the bounded carrier rules below.
+internal admission rules, including the bounded carrier rules below. A callee
+may have an [automatic identity](#functions-without-id).
 Anything else fails the whole command closed (`SPX-F102`)
 with exactly one closed reason: `automatic_identity`,
 `generic_function`, `declared_effects`, `unsupported_parameter_mode`,

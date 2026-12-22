@@ -16,7 +16,9 @@ new builtin identity, or runtime allocation operation.
 
 A direct literal can initialize an immutable borrowed-text local, be retained
 through existing immutable local aliases, and be passed to an admitted
-synchronous borrowed-text parameter. Named `str_as_bytes` views use the existing
+synchronous borrowed-text parameter. One call may mix literals with views of
+owned strings, as in `count(string_as_str(text), str",")`: a literal opens no
+loan, and the owner keeps its call-long loan. Named `str_as_bytes` views use the existing
 checked range and loan rules. These descriptor-only operations can occur inside
 an otherwise admitted loop. Ordinary borrowed results, aggregate storage,
 mutable aliases, callbacks, suspension, and view escape remain closed.

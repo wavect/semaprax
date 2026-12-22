@@ -188,8 +188,8 @@
           "wrote": "break / continue without semicolon"
         },
         {
-          "fix": "Named checked conversion/suffix",
-          "wrote": "x as i64"
+          "fix": "Suffix literals; let n: i64 = …; n as f64",
+          "wrote": "x as i32, or x of undeclared type"
         },
         {
           "fix": "fn f() -> i64 { 1 }; omit the type only without a value",
@@ -379,11 +379,11 @@
       "code": "SPX-T252",
       "rows": [
         {
-          "fix": "vec_len<T>; imported generic aliases closed [While](WHILE-LOOPS-V1.md)",
+          "fix": "`f<i64>(x)` with a Copy-scalar signature, or vec_len<T> [While](WHILE-LOOPS-V1.md)",
           "wrote": "generic while call"
         },
         {
-          "fix": "Borrow compiler Copy-scalar Vec<T>; return scalar/flat Copy variant/string",
+          "fix": "Borrow compiler Copy-scalar Vec<T>; return scalar/flat Copy variant/string/Vec<string>",
           "wrote": "rejected while helper"
         },
         {

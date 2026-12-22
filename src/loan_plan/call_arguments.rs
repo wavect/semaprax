@@ -1,5 +1,11 @@
 use super::{record_vec_borrow, OwnershipMode, ResolvedExpr, ResolvedExprKind};
 
+/// A static text literal owns no place: its bytes outlive every call, so a
+/// borrowed parameter that receives it opens no loan.
+fn is_static_text(argument: &ResolvedExpr) -> bool {
+    matches!(argument.kind, ResolvedExprKind::BorrowedUtf8Literal(_))
+}
+
 // Native loans use the same exact place origins and CFG interval as ordinary
 // borrowed calls. The declared parameter mode is authoritative; a named owned
 // argument remains an owned Place node while the invocation borrows it.
@@ -24,6 +30,7 @@ pub(super) fn borrowed_call_arguments<'a>(
             let target = program.resolve_call_target(callee, instance.as_ref());
             args.iter()
                 .enumerate()
+                .filter(|(_, argument)| !is_static_text(argument))
                 .filter(|(index, argument)| {
                     (crate::vec_ops::string_slot::inspect(expression).is_some() && *index == 0)
                         || crate::vec_ops::field_unique::borrowed_source(expression, *index)
@@ -54,6 +61,7 @@ pub(super) fn borrowed_call_arguments<'a>(
             call.args
                 .iter()
                 .enumerate()
+                .filter(|(_, argument)| !is_static_text(argument))
                 .filter(|(index, _)| {
                     target.is_some_and(|i| {
                         i.parameters
@@ -90,6 +98,9 @@ pub(super) fn borrowed_call_arguments_paid<'a>(
         } => {
             let target = program.resolve_call_target(callee, instance.as_ref());
             for (index, argument) in args.iter().enumerate() {
+                if is_static_text(argument) {
+                    continue;
+                }
                 if (super::paid_predicates::string_slot(expression).is_some() && index == 0)
                     || crate::vec_ops::field_unique::borrowed_source(expression, index)
                     || record_vec_borrow::argument(program, expression, index, argument)
@@ -124,6 +135,9 @@ pub(super) fn borrowed_call_arguments_paid<'a>(
                 .flat_map(|i| &i.imports)
                 .find(|i| i.id == call.import);
             for (index, argument) in call.args.iter().enumerate() {
+                if is_static_text(argument) {
+                    continue;
+                }
                 if target.is_some_and(|i| {
                     i.parameters
                         .get(index)

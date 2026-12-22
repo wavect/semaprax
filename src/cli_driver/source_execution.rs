@@ -337,6 +337,32 @@ fn compile_native(c_source: &str) -> Result<native_scratch::Scratch, u8> {
     Ok(scratch)
 }
 
+/// Run the selected input. A step profile goes to stderr after the program's
+/// own output, so stdout and the exit status stay those of an ordinary run.
+pub(super) fn run_selected_input(options: &cli::execution::ExecutionOptions) -> Result<(), u8> {
+    use cli::execution::ExecutionInput;
+    let run = || match &options.input {
+        ExecutionInput::Source(path) if options.fused_account.is_some() => {
+            run_fused_source(path, options)
+        }
+        ExecutionInput::Source(path) if options.native => {
+            run_native_source(path, &options.arguments)
+        }
+        ExecutionInput::Source(path) => run_interpreted_source(path, options),
+        ExecutionInput::Project(manifest_path) => {
+            cli::project_runtime::execute_held("run", manifest_path, options)
+        }
+    };
+    let Some(limit) = options.step_profile else {
+        return run();
+    };
+    let (result, observed) = interpreter::observation::observe(false, run);
+    if let Some(profile) = observed.step_profile(limit) {
+        eprint!("{profile}");
+    }
+    result
+}
+
 pub(super) fn run_native_source(path: &Path, arguments: &[String]) -> Result<(), u8> {
     // Source rejection cannot acquire scratch or cleanup authority.
     let program = checked(path)?;

@@ -145,6 +145,7 @@ pub(crate) fn evaluate_profile(
         string_condition_reads: Default::default(),
         self_tail: Default::default(),
         checked_allocation: None,
+        observer: crate::interpreter::observation::recorder(),
     };
     let evaluated = evaluator.call_frame(entry, Vec::new(), 0);
     // Settlement releases invocation transients before the result is

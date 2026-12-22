@@ -277,6 +277,7 @@ pub(super) fn evaluate_with_detail<'a>(
         string_condition_reads: Default::default(),
         self_tail: Default::default(),
         checked_allocation: None,
+        observer: crate::interpreter::observation::recorder(),
     };
     let outcome = evaluator.evaluate_entry(entry, arguments);
     let utf8_usage = evaluator.utf8_materialization_budget.usage();

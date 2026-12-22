@@ -258,6 +258,8 @@ mod source_protocol_law;
 mod standard_library;
 #[path = "project/std_mem.rs"]
 mod std_mem;
+#[path = "project/test_coverage.rs"]
+mod test_coverage;
 #[path = "project/v10_recipe_consumer.rs"]
 mod v10_recipe_consumer;
 #[path = "project/v1_ci_contract.rs"]

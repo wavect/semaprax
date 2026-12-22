@@ -3,7 +3,7 @@ module kernel;
 @id("app.spin")
 fn spin() -> i64
 {
-    spin()
+    spin() + 1
 }
 
 @id("app.main")

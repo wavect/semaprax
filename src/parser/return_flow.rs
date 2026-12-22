@@ -158,6 +158,10 @@ impl Parser {
                     value.expect("value tail"),
                 ));
             }
+            if self.at_tuple_statement() {
+                self.tuple_statement(&mut statements)?;
+                continue;
+            }
             let statement = if self.at_keyword("let") {
                 self.let_statement()?
             } else if self.at_assign_statement() {
@@ -320,6 +324,18 @@ impl Parser {
         false
     }
 
+    /// `return (…)`, such as a returned tuple, unless the file declares the
+    /// name `return` and this could be a call of it.
+    fn returns_parenthesized(&self, index: usize) -> bool {
+        let kind = |index: usize| self.tokens.get(index).map(|token| &token.kind);
+        matches!(kind(index), Some(TokenKind::Ident(name)) if name == "return")
+            && kind(index + 1) == Some(&TokenKind::LParen)
+            && index
+                .checked_sub(1)
+                .is_none_or(|before| kind(before) != Some(&TokenKind::Dot))
+            && !self.introduces("return")
+    }
+
     /// Preserve existing uses of the ordinary identifier `return`, including
     /// calls and arithmetic. Only formerly refused adjacent operands opt in.
     pub(super) fn starts_return(&self, index: usize) -> bool {
@@ -330,6 +346,9 @@ impl Parser {
                 .is_some_and(|token| token.kind == TokenKind::Minus)
         {
             return self.unary_return_statement(index);
+        }
+        if self.returns_parenthesized(index) {
+            return true;
         }
         matches!(self.tokens.get(index).map(|token| &token.kind), Some(TokenKind::Ident(name)) if name == "return")
             && matches!(

@@ -1174,6 +1174,8 @@ fn project_overlay_wire_contract_is_closed_and_bounded() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[path = "cli_check_routing_v1/diagnostic_edits.rs"]
+mod diagnostic_edits;
 #[path = "cli_check_routing_v1/editor_project.rs"]
 mod editor_project;
 #[path = "cli_check_routing_v1/editor_session.rs"]

@@ -635,9 +635,9 @@ fn doc_overview_drops_detail_in_a_fixed_order_within_its_budget() {
     // Every budget yields a prefix of the documented order, or no output.
     let mut last = complete.len();
     let mut seen = std::collections::BTreeSet::new();
-    for budget in (1..complete.len()).rev() {
-        let text = overview(budget);
-        assert!(text.len() <= last);
+    while last > 1 {
+        let text = overview(last - 1);
+        assert!(text.len() < last);
         last = text.len();
         let Some(line) = text.lines().last() else {
             break;

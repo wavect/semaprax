@@ -63,6 +63,7 @@ mod output_profile;
 mod owned_strings;
 mod resource_strings;
 mod scope_anchors;
+mod str_char_at;
 mod string_collections;
 mod string_ops;
 mod string_ordering;
@@ -115,6 +116,7 @@ pub(in crate::codegen) use owned_carrier::is_native_owned_vec_type;
 mod native_scratch;
 #[cfg(all(test, any(unix, windows)))]
 mod scratch_tests;
+mod self_tail;
 mod semantic_work;
 pub(crate) use semantic_work::{
     NativeSemanticMetering, SEMANTIC_EVENT_CAPACITY, SEMANTIC_FUEL_STATUS_DOMAIN,
@@ -368,6 +370,7 @@ fn emit_native_prelude_inner(
         } else {
             NATIVE_BORROWED_STR_RUNTIME_C
         });
+        str_char_at::emit_runtime(output, program);
     }
     if owned_str_views {
         output.push_str(if strings.length_delimited {
@@ -1885,6 +1888,7 @@ fn emit_function_with_limits(
     emitter.line("}");
     emitter.line("++spx_ctx->call_depth;");
     emitter.line("spx_call_entered = true;");
+    emitter.enter_self_tail();
     emitter.semantic_metered = semantic_ordinal.is_some();
     emitter.semantic_charge(
         crate::cleanup_plan::ExecutionBoundaryKind::FunctionEntry,
@@ -2311,6 +2315,8 @@ struct CEmitter<'a, O: COutput> {
     output_profile: NativeOutputProfile,
     owned_str_views: bool,
     semantic_metered: bool,
+    /// Self tail calls lowered as a jump to `spx_self_tail`.
+    self_tail: BTreeSet<ExpressionId>,
     owned_strings: Option<owned_strings::OwnedStrings>,
     try_target_enabled: bool,
     string_owner_moves: BTreeSet<hir::ExpressionId>,

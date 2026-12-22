@@ -3,7 +3,7 @@ module kernel;
 @id("app.count")
 fn count(n: i64, acc: i64) -> i64
 {
-    if n <= 0 { acc } else { count(n - 1, acc + n) }
+    if n <= 0 { acc } else { count(n - 1, acc) + n }
 }
 
 @id("app.main")

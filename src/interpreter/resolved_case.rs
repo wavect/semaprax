@@ -204,6 +204,7 @@ pub(crate) fn evaluate_resolved_profile_i64_entry(
         steps_used: evaluated.steps_used,
         max_steps: evaluated.max_steps,
         failure: evaluated.failure,
+        decision: evaluated.decision,
     })
 }
 
@@ -342,11 +343,13 @@ fn evaluate_resolved_i64_function_traced(
 
     let closure_functions =
         super::closures::checked_functions(program).map_err(|error| vec![error])?;
+    let observed = super::observation::current();
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("semaprax-resolved-evaluate".to_owned())
             .stack_size(EVALUATION_STACK_BYTES)
             .spawn_scoped(scope, || {
+                super::observation::adopt(observed);
                 if let Some((limit, bytes)) = trace_limit {
                     super::contract_trace::begin(limit, bytes);
                 }
@@ -358,7 +361,10 @@ fn evaluate_resolved_i64_function_traced(
                     0,
                     cancellation,
                 );
+                evaluator.observer = super::observation::recorder();
+                super::test_decision::begin(entry);
                 let evaluated = evaluator.call_frame(entry, Vec::new(), 0);
+                let decision = super::test_decision::finish(&evaluated);
                 let outcome = match evaluated {
                     Ok(Value::Int(value)) => PreparedResolvedEvaluationOutcome::ReturnedI64(value),
                     Ok(_) => PreparedResolvedEvaluationOutcome::GuardError(
@@ -396,6 +402,7 @@ fn evaluate_resolved_i64_function_traced(
                     events: Vec::new(),
                     dropped_events: 0,
                     failure: evaluator.failure_detail.take(),
+                    decision,
                 };
                 let trace = trace_limit.map(|_| super::contract_trace::finish());
                 (result, trace)

@@ -42,10 +42,14 @@ mod probes;
 mod report_support;
 #[path = "language/resolved_expr_children.rs"]
 mod resolved_expr_children;
+#[path = "language/self_tail_calls.rs"]
+mod self_tail_calls;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 #[path = "support/temp_source.rs"]
 mod temp_source;
+#[path = "language/test_assertions.rs"]
+mod test_assertions;
 
 #[path = "language/automatic_callees.rs"]
 mod automatic_callees;
@@ -79,6 +83,8 @@ mod explicit_mutation;
 mod field_mutation;
 #[path = "language/floating_point_scalars.rs"]
 mod floating_point_scalars;
+#[path = "language/for_mutable_source.rs"]
+mod for_mutable_source;
 #[path = "language/foreign_syntax_hints.rs"]
 mod foreign_syntax_hints;
 #[path = "language/general_loop_match.rs"]
@@ -107,6 +113,8 @@ mod interpreter_scalar_widen;
 mod list_syntax;
 #[path = "language/loop_command_input_v1.rs"]
 mod loop_command_input_v1;
+#[path = "language/loop_copy_values.rs"]
+mod loop_copy_values;
 #[path = "language/map_collections_v2.rs"]
 mod map_collections_v2;
 #[path = "language/match_mode_graph_v21.rs"]
@@ -187,16 +195,16 @@ mod string_replacement;
 mod string_scalars;
 #[path = "language/structural_list_match.rs"]
 mod structural_list_match;
+#[path = "language/text_for.rs"]
+mod text_for;
 #[path = "language/text_toolkit_v1.rs"]
 mod text_toolkit_v1;
+#[path = "language/tuples.rs"]
+mod tuples;
 #[path = "language/u8_scalars.rs"]
 mod u8_scalars;
 #[path = "language/variants_semantics.rs"]
 mod variants_semantics;
-#[path = "language/loop_copy_values.rs"]
-mod loop_copy_values;
-#[path = "language/for_mutable_source.rs"]
-mod for_mutable_source;
 #[path = "language/vec_for_traversal.rs"]
 mod vec_for_traversal;
 #[path = "language/verifier_hints.rs"]

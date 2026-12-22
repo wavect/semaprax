@@ -113,6 +113,19 @@ Refusals exit 1 with no report. Invalid CLI options exit 2. A match
 preserves the original return or failure status and grants no repair,
 proof or publication authority. See the [focused regressions](../tests/interpreter_v1/failure_site.rs).
 
+`semaprax run <file>` prints the same facts for people on standard error,
+after its status line:
+
+```text
+  contract: requires x > 0 in trace.inner
+  arguments: x = 0, valid = true
+  source: trace.spx:4:34
+```
+
+Clause text and argument lists longer than 4096 bytes are cut, with the
+number of omitted bytes. Standard output, exit codes and `run --json` do not
+change. Runs with `--policy` or `--profile` keep only their status.
+
 ## Optional contract trace
 
 ```sh
@@ -145,6 +158,32 @@ were dropped. An observed execution failure exits 1. Use the
 `--strict --reached` to reject missing or truncated observations and replay
 the report. This line is outside the ordinary interpretation envelope and
 has no independent proof or commit authority.
+
+## Step profile
+
+```sh
+semaprax run <file|project> --step-profile N
+```
+
+This counts interpreter steps per function, a deterministic measure of work
+without timing noise. After the program's own output, stderr receives the total
+and the `N` most expensive functions (1 through 1000):
+
+```text
+step profile: 1520 steps in 3 functions
+      1400 steps       20 calls  app.inner
+       110 steps        1 calls  app.main
+omitted: 1 functions, 10 steps
+```
+
+A step counts for the function whose contract or body is evaluated, not for its
+caller; argument evaluation counts for the caller. The counts add up to
+`steps_used`. Rows are ordered by steps and then identity. Instances of one
+generic function share a row, and a closure has its own. Stdout, the exit
+status, `--json` output and `--max-steps` accounting are those of a run without
+the option. A run that fails or exhausts its budget still prints the profile of
+the steps it used; a program that never starts prints none. Steps are not time
+on any backend. `--native`, `--caps` and `--profile` are refused.
 
 ## Admission model
 
@@ -286,9 +325,12 @@ Outcomes:
   evaluation finishes; each expression node, statement, and contract clause
   consumes exactly one step (library default 1,000,000), exhaustion pins
   `steps_used == budget`, and exhausted evaluations are fail-closed capacity
-  facts, never language statuses;
+  facts, never language statuses. For a person, `run` without `--json` repeats
+  an effect-free evaluation with a larger budget (20,000,000 steps, or four
+  times the given one, up to 160,000,000) and names the steps it needs. Runs
+  with effects are not repeated and name only the budget;
 - `{"kind":"call_depth_exceeded"}` at the fixed call-depth ceiling of 256
-  SPX frames.
+  SPX frames. A [self tail call](SELF-TAIL-CALLS-V1.md) reuses its frame.
 
 Evaluation runs on a dedicated fixed-size-stack thread so the depth ceiling
 is reachable without native stack exhaustion; this changes nothing about the

@@ -70,6 +70,12 @@ const PACKAGES: &[BundledPackage] = &[
         dependencies: &[],
     },
     BundledPackage {
+        name: "std.crypto",
+        path: "dependencies/std.crypto/0.1.0/crypto.spx",
+        source: include_str!("../../std/crypto/src/crypto.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
         name: "std.data.csv",
         path: "dependencies/std.data.csv/0.1.0/csv.spx",
         source: include_str!("../../std/data-csv/src/csv.spx"),

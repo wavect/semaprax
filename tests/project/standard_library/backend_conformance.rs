@@ -6,10 +6,10 @@ use semaprax::{codegen, project, wasm};
 use super::filesystem_v3;
 use super::{
     assert_text_interpreter_conformance, compile_c, decimal, environment, filesystem,
-    filesystem_v2, formatting, interpreter_i64, io_lines, json_cursors, logging, path_normalize,
-    pattern_conformance, process, root, run_and_capture_i64, run_collections_backend_conformance,
-    run_text_package_native_conformance, run_text_package_wasm_conformance, temporary, testing,
-    wasm_host, PackageMetadata,
+    filesystem_v2, formatting, interpreter_i64, io_lines, json_cursors, logging, owned_vec_web,
+    path_normalize, pattern_conformance, process, root, run_and_capture_i64,
+    run_collections_backend_conformance, run_text_package_native_conformance,
+    run_text_package_wasm_conformance, temporary, testing, wasm_host, PackageMetadata,
 };
 
 // The CLI compiles on one explicit 16 MiB worker (`cli_driver::CLI_STACK_BYTES`)
@@ -271,6 +271,12 @@ fn run_examples_and_conformance_on_compiler_stack(selected: Vec<PackageMetadata>
                     } else {
                         interpreter_tests_value
                     };
+                    if package.module == "std.text.ops" {
+                        // Owned String and Vec imports run on the generated Web
+                        // loader itself, so this lane also covers its runtime.
+                        owned_vec_web::run(&scratch, role, &module_bytes, expected_value);
+                        continue;
+                    }
                     let wasm_path = scratch.join(format!("{}-{role}.wasm", package.directory));
                     std::fs::write(&wasm_path, module_bytes).unwrap();
                     let script = scratch.join(format!("{}-{role}.mjs", package.directory));

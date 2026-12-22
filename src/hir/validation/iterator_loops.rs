@@ -94,6 +94,7 @@ impl HirValidator<'_> {
                             &self.program.declarations,
                             &expression.ty,
                         )
+                        || crate::loop_calls::resolved_string_vec(&expression.ty)
                         || (matches!(expression.ty, ResolvedType::Nominal { .. })
                             && crate::loop_calls::resolved_match_scrutinee_admitted(
                                 &self.program.declarations,
@@ -356,6 +357,8 @@ impl HirValidator<'_> {
                                 argument.ty != *ty || if *ty == ResolvedType::Str {
                                     argument.ownership != OwnershipMode::Borrow
                                     || !(matches!(&argument.kind, ResolvedExprKind::Place(place) if place.projections.is_empty())
+                                        || crate::vec_ops::string_slot::inspect(argument).is_some()
+                                        || matches!(argument.kind, ResolvedExprKind::BorrowedUtf8Literal(_))
                                         || matches!(&argument.kind, ResolvedExprKind::BorrowPlace { operation, place }
                                             if operation.as_str() == crate::byte_ops::STRING_AS_STR_ID
                                                 && (place.projections.is_empty()
@@ -376,7 +379,8 @@ impl HirValidator<'_> {
                             argument.ty != ResolvedType::Str
                                 || matches!(
                                     argument.kind,
-                                    ResolvedExprKind::VecFieldRead { .. }
+                                    ResolvedExprKind::Call { .. }
+                                        | ResolvedExprKind::VecFieldRead { .. }
                                         | ResolvedExprKind::BorrowPlace { .. }
                                 )
                         }));
@@ -429,7 +433,8 @@ impl HirValidator<'_> {
                             let input = &args[0];
                             let named_view = matches!(&input.kind, ResolvedExprKind::Place(place) if place.projections.is_empty());
                             let owner_view = matches!(&input.kind, ResolvedExprKind::BorrowPlace { operation, place }
-                                if operation.as_str() == crate::byte_ops::STRING_AS_STR_ID && place.projections.is_empty());
+                                if operation.as_str() == crate::byte_ops::STRING_AS_STR_ID && place.projections.is_empty())
+                                || crate::vec_ops::string_slot::inspect(input).is_some();
                             if input.ty != ResolvedType::Str
                                 || input.ownership != OwnershipMode::Borrow
                                 || !(named_view || owner_view)
@@ -605,13 +610,14 @@ impl HirValidator<'_> {
                             }
                         } else if parameter.ownership != OwnershipMode::Own
                             || parameter.ty == ResolvedType::String
+                            || crate::loop_calls::resolved_string_vec(&parameter.ty)
                             || crate::hir::owned_leaf_collection::layout(
                                 &self.program.declarations,
                                 &parameter.ty,
                             )
                             .is_some()
                         {
-                            // Loop Calls v1: a consumed String argument is an
+                            // Loop Calls v1: a consumed String or Vec<string> is an
                             // ordinary body operand; replay authenticates the
                             // move and the region releases what it leaves.
                             pending.push(argument);

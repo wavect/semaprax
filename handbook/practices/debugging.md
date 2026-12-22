@@ -73,7 +73,7 @@ semaprax repair app.spx <repair-id> --persistent-id my.namespace.main
 | You wrote | Code | Fix |
 | --- | --- | --- |
 | `return;` without a value | `SPX-P106` | Supply a result such as `return 42;`. |
-| `let t = (1, 2);` | `SPX-P106` | No tuples; declare a `record` |
+| `let t = ((1, 2), 3);` | `SPX-P106` | No nested tuples; declare a `record` |
 | `i = i + 1` on an immutable `i` | `SPX-U101` | `let mut i = ...` |
 | `let x = 1; let x = ...` | `SPX-T209` | No shadowing; new name |
 | `index + 1` with `index: usize` | `SPX-T208` | `index + 1usize` (no mixed types) |

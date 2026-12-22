@@ -103,3 +103,43 @@ fn bounded_native_allocation_checks_before_allocator_and_preserves_poisoned_resu
         );
     }
 }
+
+/// One refusal per budget rule: it names the operation the program uses, says
+/// why a released buffer does not help, and its advice is an admitted program.
+#[test]
+fn bounded_allocation_refusals_name_the_used_operation() {
+    let helper = "module budget;\n@id(\"budget.fill\") fn fill(n:usize)->i64{let buffer=bytes_zeroed_bounded(n,131072usize);let view=bytes_as_slice(buffer);i64_from_usize(byte_len(view))}\n@id(\"budget.main\") fn main()->i64{";
+    let refusal = |body: &str| {
+        let errors = semaprax::check(&format!("{helper}{body}}}\n"), "budget.spx").unwrap_err();
+        let error = errors
+            .into_iter()
+            .find(|error| error.code == "SPX-T267")
+            .expect("allocation budget refusal");
+        assert!(error.help.as_deref().unwrap().contains("does not refund"));
+        error.message.into_owned()
+    };
+    let calls = |count: usize| vec!["fill(4usize)"; count].join("+");
+    assert_eq!(
+        refusal("let mut i=0;let mut t=0;while i<3{t=t+fill(4usize);i=i+1;0}t"),
+        "bytes_zeroed_bounded is reachable from a while condition or body"
+    );
+    assert_eq!(
+        refusal(&calls(17)),
+        "bytes_zeroed_bounded path admits 2228224 payload bytes; limit is 2097152"
+    );
+    // Two operations on one path are both named.
+    assert_eq!(
+        refusal(&format!(
+            "let extra=bytes_zeroed(1usize);{}+i64_from_usize(byte_len(bytes_as_slice(extra)))",
+            calls(16)
+        )),
+        "bytes_zeroed, bytes_zeroed_bounded path admits 2097153 payload bytes; limit is 2097152"
+    );
+    semaprax::check(&format!("{helper}{}}}\n", calls(16)), "budget.spx").unwrap();
+    // The advice: one buffer, allocated before the loop and refilled in it.
+    semaprax::check(
+        "module budget;\n@id(\"budget.main\") fn main()->i64{let mut buffer=bytes_zeroed_bounded(4usize,131072usize);let mut at=0usize;while at<4usize{buffer=bytes_set(buffer,at,7u8);at=at+1usize;0}i64_from_usize(byte_len(bytes_as_slice(buffer)))}\n",
+        "budget.spx",
+    )
+    .unwrap();
+}

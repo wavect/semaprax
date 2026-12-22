@@ -441,6 +441,17 @@ fn layout_case(
             // IterStep reserves one canonical eight-byte item-bits slot for
             // every admitted scalar, independent of the scalar's load width.
             (8, 8, VariantFieldValueKind::Copy)
+        } else if compiler_iterator_item && crate::vec_ops::resolved_copy_vec(&concrete_ty) {
+            // One row of a nested vector: the ordinary scalar Vec carrier.
+            (
+                if target == VariantTarget::Native64 {
+                    40
+                } else {
+                    8
+                },
+                8,
+                VariantFieldValueKind::OwnedVec,
+            )
         } else if compiler_iterator_item
             && crate::hir::owned_leaf_collection::runtime_element(
                 &program.declarations,

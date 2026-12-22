@@ -53,6 +53,7 @@ mod owned_try;
 mod post_transitions;
 mod process_io;
 mod provider_lowering;
+mod range_activation;
 mod static_text_profile;
 mod string_replacement;
 pub(super) use static_text_profile::{
@@ -90,6 +91,7 @@ use crate::variant_layout::{VariantLayout, VariantLayoutCache, VariantTarget};
 mod box_ops;
 mod row_loan;
 mod scalar_shape;
+mod self_tail;
 pub(super) mod string_runtime;
 mod string_slot;
 mod variant_equality;
@@ -300,6 +302,7 @@ struct FunctionPlan {
     literal_format_scratch: HashMap<ExpressionId, [u32; 3]>,
     literal_format_args: HashMap<ExpressionId, Vec<Option<u32>>>,
     range_scratch: Option<RangeScratch>,
+    range_reentry: Option<range_activation::Parameters>,
     copy_record_scratch: Option<[u32; 14]>,
     owned_leaf_scratch: HashMap<ExpressionId, u32>,
     row_loans: row_loan::Plan,
@@ -583,6 +586,7 @@ impl FunctionPlan {
             literal_format_scratch: HashMap::new(),
             literal_format_args: HashMap::new(),
             range_scratch,
+            range_reentry: None,
             copy_record_scratch,
             owned_leaf_scratch: HashMap::new(),
             row_loans: row_loan::Plan::default(),
@@ -629,6 +633,7 @@ impl FunctionPlan {
             )?;
         }
         plan.collect_row_loans(program, function, &mut frame)?;
+        plan.plan_range_reentry(program, function, &mut frame)?;
         plan.frame_size = frame.finish()?;
         Ok(plan)
     }
@@ -3058,6 +3063,7 @@ fn emit_function_profile(
     let mut plan =
         FunctionPlan::build_profile(program, function, variant_layouts, standalone_strings)?;
     let frame = command_budget::Frame::plan(&mut plan, function, command_limits)?;
+    let saved_ranges = range_activation::Saved::plan(&mut plan, range_bindings)?;
     let mut body = Vec::new();
     write_u32(&mut body, plan.local_types.len() as u32);
     for ty in &plan.local_types {
@@ -3209,6 +3215,7 @@ fn emit_function_profile(
         lexical_resume: None,
         iterator_true_match: None,
         status_exit_extra_depth: 1,
+        self_tail: Vec::new(),
         try_target_enabled: false,
         failure_expression: None,
         host_output,
@@ -3223,7 +3230,10 @@ fn emit_function_profile(
         string_owner_moves: None,
     };
     frame.enter(emitter.output);
+    saved_ranges.enter(emitter.output);
+    emitter.rehome_range_parameters()?;
     emitter.call_depth_admission()?;
+    let restarts = emitter.enter_self_tail();
     emitter.semantic_charge()?;
     for contract in &function.requires {
         let condition = emitter.emit_expr(contract)?;
@@ -3237,7 +3247,7 @@ fn emit_function_profile(
     }
     if plan.has_try {
         emitter.output.extend([0x02, 0x40]);
-        emitter.status_exit_extra_depth = 2;
+        emitter.status_exit_extra_depth += 1;
         emitter.try_target_enabled = true;
     }
     let result = emitter.emit_expr(&function.body)?;
@@ -3247,7 +3257,7 @@ fn emit_function_profile(
         emitter.output.extend([0x41, 0x01, 0x21]);
         write_u32(emitter.output, result_staged);
         emitter.output.push(0x0b);
-        emitter.status_exit_extra_depth = 1;
+        emitter.status_exit_extra_depth -= 1;
         emitter.output.push(0x20);
         write_u32(emitter.output, result_staged);
         emitter.output.extend([0x45, 0x04, 0x40, 0x00, 0x0b]);
@@ -3268,6 +3278,9 @@ fn emit_function_profile(
             emitter.failure_expression = None;
         }
         emitter.emit_success_cleanup(&function.cleanup_plan)?;
+    }
+    if restarts {
+        emitter.leave_self_tail();
     }
     frame.check_minima(emitter.output, plan.status);
     let caller = if is_aggregate(program, &function.return_type)? {
@@ -3310,6 +3323,7 @@ fn emit_function_profile(
     }
     drop(emitter);
     frame.restore(&mut body);
+    saved_ranges.restore(&mut body);
     // Every entered frame incremented the call-depth counter exactly once in
     // `call_depth_admission`, refused or not, so this decrement is
     // unconditional too (see `call_admission`'s module documentation).
@@ -3429,6 +3443,7 @@ struct Emitter<'a> {
     lexical_resume: Option<crate::cleanup_plan::BlockId>,
     iterator_true_match: Option<ExpressionId>,
     status_exit_extra_depth: u32,
+    self_tail: Vec<&'a ResolvedExpr>,
     try_target_enabled: bool,
     failure_expression: Option<ExpressionId>,
     host_output: Option<super::host_output::Globals>,
@@ -6265,6 +6280,9 @@ impl Emitter<'_> {
             }
         }
         self.apply_call_commit(&expr.id)?;
+        if self.self_tail.iter().any(|site| site.id == expr.id) {
+            return self.emit_self_tail(expr, &values);
+        }
         for value in &values {
             match value {
                 Value::Bottom => return Err(error("Never cannot be passed through a call ABI")),
@@ -6684,6 +6702,8 @@ impl Emitter<'_> {
             | crate::vec_ops::VecOp::SortOwned
             | crate::vec_ops::VecOp::SortBy
             | crate::vec_ops::VecOp::UniqueBy
+            | crate::vec_ops::VecOp::Cell
+            | crate::vec_ops::VecOp::RowLen
             | crate::vec_ops::VecOp::UpdateField => {
                 Err(error("owned-leaf Vec operation has no admitted element"))
             }
@@ -6971,9 +6991,14 @@ impl Emitter<'_> {
             self.validate_byte_slice(&values[0]);
             return self.emit_indexed_byte_get(expr, &values);
         }
+        if op == crate::str_ops::StrOp::CharAt {
+            return self.emit_str_char_at(expr, &values);
+        }
         let local = self.plan.expr_scalar(expr)?;
         match op {
-            crate::str_ops::StrOp::ByteAt => unreachable!("byte read returned above"),
+            crate::str_ops::StrOp::ByteAt | crate::str_ops::StrOp::CharAt => {
+                unreachable!("indexed read returned above")
+            }
             crate::str_ops::StrOp::LenBytes | crate::str_ops::StrOp::IsEmpty => {
                 self.get_scalar(&values[0]);
                 self.output.push(0xa7); // i32.wrap_i64: aggregate carrier length
@@ -7203,76 +7228,10 @@ impl Emitter<'_> {
         self.output.extend([0x7d, 0x21]);
         write_u32(self.output, scratch.length);
 
-        let descriptor_offset = self
-            .plan
-            .range_descriptors
-            .get(&expr.id)
-            .copied()
-            .ok_or_else(|| error("byte range has no invocation-local descriptor slot"))?;
-        let descriptor = Pointer {
-            local: self.plan.frame_base,
-            offset: descriptor_offset,
-        };
-        let binding = self
-            .range_bindings
-            .and_then(|bindings| {
-                bindings
-                    .iter()
-                    .find(|(expression, _)| expression == &expr.id)
-                    .map(|(_, binding)| *binding)
-            })
-            .ok_or_else(|| error("byte range has no private descriptor binding"))?;
-        self.emit_pointer(descriptor);
-        self.output.push(0x22);
-        write_u32(self.output, scratch.descriptor);
-        self.output.push(0x41);
-        write_i64(self.output, i64::from(binding.identity));
-        self.output.extend([0x36, 0x02, 0x00]);
-        self.emit_pointer(Pointer {
-            local: descriptor.local,
-            offset: descriptor.offset + 4,
-        });
-        self.output.push(0x20);
-        write_u32(self.output, scratch.descriptor);
-        self.output.extend([0x36, 0x02, 0x00]);
-        for (offset, local) in [
-            (8_u32, scratch.ultimate),
-            (16_u32, scratch.offset),
-            (24_u32, scratch.length),
-        ] {
-            self.emit_pointer(Pointer {
-                local: descriptor.local,
-                offset: descriptor.offset + offset,
-            });
-            self.output.push(0x20);
-            write_u32(self.output, local);
-            self.output.extend([0x37, 0x03, 0x00]);
-        }
-        for (local, global) in [
-            (scratch.ultimate, binding.ultimate_global),
-            (scratch.offset, binding.offset_global),
-            (scratch.length, binding.length_global),
-        ] {
-            self.output.push(0x20);
-            write_u32(self.output, local);
-            self.output.push(0x24);
-            write_u32(self.output, global);
-        }
-
         let local = self.plan.expr_scalar(expr)?;
-        self.output.push(0x20);
-        write_u32(self.output, scratch.descriptor);
-        self.output.extend([0x41, 0x03, 0x76, 0x41]); // ptr / 8
-        write_i64(self.output, i64::from(RANGE_DESCRIPTOR_POINTER_MASK));
-        self.output.extend([0x71, 0x41]);
-        write_i64(self.output, i64::from(binding.identity << 16));
-        self.output.push(0x41);
-        write_i64(self.output, i64::from(RANGE_DESCRIPTOR_TAG));
-        self.output.extend([0x72, 0x72, 0xad, 0x42, 0x20, 0x86]);
-        self.output.push(0x20);
-        write_u32(self.output, scratch.length);
-        self.output.extend([0x84, 0x21]);
-        write_u32(self.output, local);
+        self.write_range_descriptor(&expr.id)?;
+        self.bind_range(&expr.id)?;
+        self.set_range_carrier(&expr.id, local)?;
         Ok(Value::Scalar {
             local,
             ty: ResolvedType::SliceU8,

@@ -46,6 +46,28 @@ folded. The sum is checked when the loop starts, so a limit that already is the
 largest value of its type fails as an overflow. As a literal it is refused
 (`SPX-P105`).
 
+## `for` over a string vector
+
+```text
+for name in names { body }
+```
+
+reads each element of a `Vec<string>` name as a borrowed `str`, in order. The
+vector stays usable after the loop. The parser normalizes it to
+
+```text
+let mut _if1 = 0usize;
+let _if2 = vec_len<string>(names);
+while _if1 < _if2 { let name = vec_str_at(names, _if1); _if1 = _if1 + 1usize; body }
+```
+
+`names` must be a parameter or local whose type the source spells: an
+annotation, `vec_of<string>(…)`, or a function of the same file. A vector from an
+imported function needs `let names: Vec<string> = split(line, comma);`. Other
+sources, such as a direct call, keep `SPX-T284` with help that shows this form.
+Use `string_from_str(name)` for an owned copy. The length is read once. The owning
+gate is `owned_leaf_vec::loop_calls` in the `owned_data` harness.
+
 ## Compound assignment
 
 `x += e;`, `-=`, `*=`, `/=` and `%=` mean `x = x + (e);` and so on, for a local
@@ -64,7 +86,7 @@ still need a final value (`SPX-P203`).
 ## Canonical form
 
 `LetSyntax::RangeFor` marks the three generated bindings. The formatter prints
-`for i in a..b { … }` only after matching the complete normal form, including
+`for i in a..b { … }` or `for name in names { … }` only after matching the complete normal form, including
 the step. A transformation that changes any generated part prints the ordinary
 statements instead, so the projection never hides a changed program. Canonical
 source is idempotent and comments keep their place.

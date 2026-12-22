@@ -11,8 +11,10 @@ pub(crate) fn execute_held(
     options: &super::execution::ExecutionOptions,
 ) -> Result<(), u8> {
     let defaults = project::ProjectExecutionOptions::default();
+    // With `--coverage`, `--max-bytes` bounds the printed coverage report.
+    let envelope_bytes = options.max_bytes.filter(|_| !options.coverage);
     let execution_options = project::ProjectExecutionOptions::new(
-        options.max_bytes.unwrap_or(defaults.max_bytes),
+        envelope_bytes.unwrap_or(defaults.max_bytes),
         options.max_steps.unwrap_or(defaults.max_steps),
     )
     .map_err(|error| report(&[error], options.json))?;
@@ -46,7 +48,8 @@ pub(crate) fn execute_held(
             Ok(())
         };
     }
-    let (execution, command_note) =
+    let mut needed_steps = None;
+    let (execution, command_note, coverage) =
         project::with_authenticated_project(manifest_path, |snapshot| {
             let command_note = if command == "run"
                 && matches!(
@@ -75,12 +78,40 @@ pub(crate) fn execute_held(
             } else {
                 None
             };
+            if options.coverage {
+                let (execution, coverage) = snapshot.retain_revision().execute_test_with_coverage(
+                    &execution_options,
+                    options.max_bytes.unwrap_or(project::DEFAULT_COVERAGE_BYTES),
+                )?;
+                return Ok((execution, command_note, Some(coverage)));
+            }
             let execution = match command {
                 "run" => snapshot.execute_entry(&execution_options),
                 "test" => snapshot.execute_test(&execution_options),
                 _ => unreachable!("validated project execution command"),
             }?;
-            Ok((execution, command_note))
+            // An entry run is effect-free and deterministic: measure what it needs.
+            if command == "run"
+                && !options.json
+                && matches!(
+                    execution.outcome(),
+                    project::ProjectExecutionOutcome::FuelExhausted
+                )
+            {
+                if let Some(steps) = super::step_budget::measurement(execution_options.max_steps) {
+                    let limits =
+                        project::ProjectExecutionOptions::new(execution_options.max_bytes, steps)
+                            .map_err(|error| vec![error])?;
+                    let measured = semaprax::interpreter::observation::unobserved(|| {
+                        snapshot.execute_entry(&limits)
+                    })?;
+                    needed_steps = Some(match measured.outcome() {
+                        project::ProjectExecutionOutcome::FuelExhausted => Err(steps),
+                        _ => Ok(measured.steps_used()),
+                    });
+                }
+            }
+            Ok((execution, command_note, None))
         })
         .map_err(|errors| {
             let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
@@ -116,16 +147,27 @@ pub(crate) fn execute_held(
                         "project execution failed with language status {}",
                         project_status_text(status)
                     ),
-                    project::ProjectExecutionOutcome::FuelExhausted => {
-                        "project execution exhausted its step budget".to_owned()
-                    }
-                    _ => "project execution exceeded its call-depth bound".to_owned(),
+                    project::ProjectExecutionOutcome::FuelExhausted => super::step_budget::refusal(
+                        "project",
+                        execution_options.max_steps,
+                        needed_steps,
+                    ),
+                    _ => format!(
+                        "project execution exceeded its call-depth bound\n{}",
+                        semaprax::interpreter::CALL_DEPTH_HELP
+                    ),
                 };
                 eprint!("{line}\n{}", failure_text(execution.failure()));
             }
             Err(1)
         }
-        ("test", _) => report_test(&execution, options.json, options.summary),
+        ("test", _) => {
+            let result = report_test(&execution, options.json, options.summary);
+            if let Some(coverage) = coverage {
+                print!("{coverage}");
+            }
+            result
+        }
         _ => unreachable!("validated project execution command"),
     }
 }
@@ -281,18 +323,20 @@ fn report_test(execution: &project::ProjectExecution, json: bool, summary: bool)
     let mut report = String::new();
     if main_failed {
         report.push_str(&format!(
-            "failed {}: {}\n{}",
+            "failed {}: {}\n{}{}",
             execution.stable_id(),
             outcome_text(execution.outcome()),
-            failure_text(execution.failure())
+            failure_text(execution.failure()),
+            decision_text(execution.decision())
         ));
     }
     for case in cases.iter().filter(|case| !case.passed()) {
         report.push_str(&format!(
-            "failed {}: {}\n{}",
+            "failed {}: {}\n{}{}",
             case.stable_id(),
             outcome_text(case.outcome()),
-            failure_text(case.failure())
+            failure_text(case.failure()),
+            decision_text(case.decision())
         ));
     }
     let failure_count = if main_failed {
@@ -337,25 +381,52 @@ fn outcome_text(outcome: &project::ProjectExecutionOutcome) -> String {
     }
 }
 
+/// The condition that ended a failing test and both sides of its comparison,
+/// or nothing when no single condition decided the result.
+fn decision_text(decision: Option<&project::ProjectTestDecision>) -> String {
+    use super::super::source_execution::contract_detail::{bounded, MAX_TEXT_BYTES};
+    use semaprax::diagnostic::terminal_field;
+    let Some(decision) = decision else {
+        return String::new();
+    };
+    let condition = bounded(&decision.condition, MAX_TEXT_BYTES);
+    let mut report = format!(
+        "  condition: {} was {} at {}:{}:{}\n",
+        terminal_field(&condition),
+        decision.value,
+        terminal_field(&decision.path),
+        decision.line,
+        decision.column
+    );
+    if let Some(comparison) = &decision.comparison {
+        report.push_str(&format!(
+            "  values: left = {}, right = {}",
+            terminal_field(&comparison.left),
+            terminal_field(&comparison.right)
+        ));
+        if let Some(part) = &comparison.part {
+            let part = bounded(part, MAX_TEXT_BYTES);
+            report.push_str(&format!(" in {}", terminal_field(&part)));
+        }
+        report.push('\n');
+    }
+    report
+}
+
 /// Two indented lines naming the violated clause and the call's arguments, or
 /// nothing when the outcome carries no contract detail.
 fn failure_text(failure: Option<&project::ProjectContractFailure>) -> String {
     let Some(failure) = failure else {
         return String::new();
     };
-    let arguments = if failure.arguments.is_empty() {
-        "none".to_owned()
-    } else {
+    super::super::source_execution::contract_detail::lines(
+        failure.phase,
+        &failure.clause,
+        &failure.function_id,
         failure
             .arguments
             .iter()
-            .map(|argument| format!("{} = {}", argument.name, argument.value))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    format!(
-        "  contract: {} {} in {}\n  arguments: {arguments}\n",
-        failure.phase, failure.clause, failure.function_id
+            .map(|argument| (argument.name.as_str(), argument.value.as_str())),
     )
 }
 

@@ -36,7 +36,7 @@ runnable examples is in `semaprax help language mistakes-code`.
 | --- | --- | --- |
 | `SPX-P003` | `9223372036854775808` or `-(9223372036854775808)` | Write the minimum as one literal: `-9223372036854775808` |
 | `SPX-P104` | `struct`, `enum`, `static` | `record`, `variant`, `const` |
-| `SPX-P105`, `SPX-P106` | tuples, `a[0]` on a byte array, `c ? a : b`, a match arm without `,` | Declare a record, read with `byte_get(...)`, use `if`, and end every arm with `,`. |
+| `SPX-P105`, `SPX-P106` | nested tuples, `a[0]` on a byte array, `c ? a : b`, a match arm without `,` | Declare a record, read with `byte_get(...)`, use `if`, and end every arm with `,`. |
 | `SPX-P106` | `return;` without a value or `break` or `continue` without a semicolon | Write `return value;`, `break;`, or `continue;` in an admitted statement position. |
 | `SPX-T312`, `SPX-T313` | Exit across a value boundary or loop exit outside a loop | Use a direct statement guard or block tail. Put `break;` and `continue;` in their enclosing loop. |
 | `SPX-P130` | `own fn` with parameters | An owning closure takes none |

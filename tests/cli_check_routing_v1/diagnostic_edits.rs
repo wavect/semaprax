@@ -1,0 +1,230 @@
+//! Checked edits on `check <file> --json` rows and `fix <file> --apply`.
+use super::*;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+fn digest(source: &str) -> String {
+    let hex: String = Sha256::digest(source.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("sha256:{hex}")
+}
+
+fn rows(root: &Path, source: &str) -> Vec<Value> {
+    fs::write(root.join("app.spx"), source).unwrap();
+    let output = cli(root, &["app.spx", "--json"]);
+    assert!(output.stderr.is_empty());
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+fn fix(root: &Path, tail: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .args(["fix", "app.spx", "--apply"])
+        .args(tail)
+        .current_dir(root)
+        .output()
+        .unwrap()
+}
+
+/// Rebuild the candidate from the wire form alone, as a consumer would.
+fn rebuild(source: &str, fix: &Value) -> String {
+    assert_eq!(fix["source_sha256"], digest(source));
+    let mut text = source.to_owned();
+    for edit in fix["edits"].as_array().unwrap().iter().rev() {
+        let at = |key: &str| usize::try_from(edit[key].as_u64().unwrap()).unwrap();
+        text.replace_range(
+            at("start")..at("end"),
+            edit["replacement"].as_str().unwrap(),
+        );
+    }
+    assert_eq!(fix["candidate_sha256"], digest(&text));
+    text
+}
+
+const HEAD: &str = "module demo.app;\n\n";
+const ADD: &str =
+    "@id(\"demo.add\")\nfn add(count: i64, step: i64) -> i64 {\n    count + step\n}\n\n";
+
+fn main_with(body: &str) -> String {
+    format!("{HEAD}{ADD}@id(\"demo.main\")\nfn main() -> i64 {{\n{body}}}\n")
+}
+
+#[test]
+fn diagnostic_edits_are_exact_and_fix_applies_them() {
+    let root = fixture();
+    let exit = |word: &str| {
+        main_with(&format!(
+            "    let mut i = 0;\n    while i < 9 {{\n        i = i + 1;\n        if i > 3 {{ {word} }}\n    }}\n    i\n"
+        ))
+    };
+    let cases = [
+        (
+            "SPX-T202",
+            main_with("    add(1, 2)\n").replace("count + step", "conut + step"),
+            main_with("    add(1, 2)\n"),
+        ),
+        (
+            "SPX-T203",
+            main_with("    ad(1, 2)\n"),
+            main_with("    add(1, 2)\n"),
+        ),
+        (
+            "SPX-U101",
+            main_with("    let sum = 0;\n    sum = add(1, 2);\n    sum\n"),
+            main_with("    let mut sum = 0;\n    sum = add(1, 2);\n    sum\n"),
+        ),
+        ("SPX-P106", exit("break"), exit("break;")),
+        ("SPX-P106", exit("continue"), exit("continue;")),
+    ];
+    for (code, before, after) in cases {
+        let found = rows(&root, &before);
+        assert_eq!(found[0]["code"], code, "{before}");
+        assert_eq!(found[0]["fix"]["review"], Value::Null, "{found:?}");
+        assert_eq!(rebuild(&before, &found[0]["fix"]), after);
+
+        let output = fix(&root, &[&digest(&before)]);
+        assert!(output.status.success());
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["schema"], "semaprax.fix-apply.v1");
+        assert_eq!(report["status"], "applied");
+        assert_eq!(report["applied"], json!([code]));
+        assert_eq!(report["remaining"]["errors"], 0);
+        assert_eq!(report["candidate_sha256"], digest(&after));
+        assert_eq!(fs::read_to_string(root.join("app.spx")).unwrap(), after);
+    }
+}
+
+fn clock(permit: &str, tick: &str, main: &str) -> String {
+    format!(
+        "{HEAD}{permit}@id(\"demo.clock\")\nfn clock() -> i64\n    uses {{ clock.read }}\n{{\n    1\n}}\n\n\
+         @id(\"demo.tick\")\nfn tick() -> i64{tick}{{\n    clock()\n}}\n\n\
+         @id(\"demo.main\")\nfn main() -> i64{main}{{\n    tick()\n}}\n"
+    )
+}
+
+#[test]
+fn diagnostic_edits_follow_effects_and_hold_back_permits() {
+    const PERMIT: &str = "permit { clock.read }\n\n";
+    const USES: &str = "\n    uses { clock.read }\n";
+    let root = fixture();
+    // The caller of the repaired function needs the effect too.
+    let before = clock(PERMIT, " ", " ");
+    let found = rows(&root, &before);
+    assert_eq!(found[0]["code"], "SPX-E102");
+    assert_eq!(found[0]["fix"]["review"], Value::Null);
+    assert_eq!(
+        rebuild(&before, &found[0]["fix"]),
+        clock(PERMIT, USES, USES)
+    );
+
+    // An existing set is extended in place.
+    let other = "permit { clock.read, demo.other }\n\n";
+    let before = clock(other, "\n    uses { demo.other }\n", USES);
+    let found = rows(&root, &before);
+    let fixed = found
+        .iter()
+        .find(|row| row["message"].as_str().unwrap().contains("to `tick`"))
+        .unwrap();
+    assert!(rebuild(&before, &fixed["fix"]).contains("uses { demo.other, clock.read }"));
+
+    // Widening the module's authority is offered, marked, and never default.
+    let before = clock("", USES, USES);
+    let after = clock(PERMIT, USES, USES);
+    let found = rows(&root, &before);
+    assert_eq!(found[0]["code"], "SPX-E101");
+    assert_eq!(found[0]["fix"]["review"], "permit");
+    let hash = digest(&before);
+    for tail in [&[hash.as_str()][..], &[&hash, "--accept", "identity"][..]] {
+        let output = fix(&root, tail);
+        assert!(output.status.success());
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["status"], "unchanged");
+        assert_eq!(report["needs_review"][0]["review"], "permit");
+        assert_eq!(fs::read_to_string(root.join("app.spx")).unwrap(), before);
+    }
+    assert!(fix(&root, &[&hash, "--accept", "permit"]).status.success());
+    assert_eq!(fs::read_to_string(root.join("app.spx")).unwrap(), after);
+
+    // A missing `uses` whose module lacks the permit inherits the marking.
+    let before = clock("", " ", " ");
+    let found = rows(&root, &before);
+    // The first row is `clock`, which declares the effect itself.
+    assert_eq!(found[1]["code"], "SPX-E102");
+    assert_eq!(found[1]["fix"]["review"], "permit");
+    assert_eq!(rebuild(&before, &found[1]["fix"]), after);
+}
+
+#[test]
+fn diagnostic_edits_name_identities_only_on_request() {
+    let root = fixture();
+    let after = main_with("    add(1, 2)\n");
+    let before = after.replace("@id(\"demo.add\")\n", "");
+    let after = after.replace("demo.add", "demo.app.add");
+    let found = rows(&root, &before);
+    assert_eq!(found[0]["code"], "SPX-S103");
+    assert_eq!(found[0]["fix"]["review"], "identity");
+    assert_eq!(rebuild(&before, &found[0]["fix"]), after);
+    let hash = digest(&before);
+    assert!(fix(&root, &[&hash]).status.success());
+    assert_eq!(fs::read_to_string(root.join("app.spx")).unwrap(), before);
+    assert!(fix(&root, &[&hash, "--accept", "identity"])
+        .status
+        .success());
+    assert_eq!(fs::read_to_string(root.join("app.spx")).unwrap(), after);
+}
+
+#[test]
+fn diagnostic_edits_are_withheld_when_not_certain() {
+    let root = fixture();
+    let keys = |row: &Value| row.as_object().unwrap().len();
+    for before in [
+        // Two equally near names.
+        main_with("    let total = 1;\n    let totas = 2;\n    totax\n"),
+        // Names that differ only in a digit.
+        main_with("    let row1 = 1;\n    row2\n"),
+        // The near name has the wrong type, so the edit adds an error.
+        main_with("    let flag = true;\n    flga + 1\n"),
+        // A parameter has no `let` to change.
+        main_with("    add(1, 2)\n").replace("    count + step", "    count = 1;\n    count + step"),
+        // The exit fix exposes an unrelated type error.
+        main_with("    let mut i = 0;\n    while i < 9 {\n        i = i + 1;\n        if i > 3 { break }\n    }\n    true\n"),
+    ] {
+        for row in rows(&root, &before) {
+            assert!(row.get("fix").is_none(), "{before}\n{row}");
+            assert_eq!(keys(&row), 6);
+        }
+        let output = fix(&root, &[&digest(&before)]);
+        assert!(output.status.success());
+        assert_eq!(fs::read_to_string(root.join("app.spx")).unwrap(), before);
+    }
+}
+
+#[test]
+fn diagnostic_edits_refuse_stale_bytes_and_open_grammar() {
+    let root = fixture();
+    let before = main_with("    ad(1, 2)\n");
+    fs::write(root.join("app.spx"), format!("{before}// later\n")).unwrap();
+    let hash = digest(&before);
+    let stale = fix(&root, &[&hash]);
+    assert_eq!(stale.status.code(), Some(1));
+    assert!(stale.stdout.is_empty());
+    assert!(String::from_utf8(stale.stderr)
+        .unwrap()
+        .contains("stale_source"));
+    for tail in [
+        &[][..],
+        &["sha256:0"][..],
+        &[&hash, "--accept"][..],
+        &[&hash, "--accept", "all"][..],
+    ] {
+        assert_eq!(fix(&root, tail).status.code(), Some(2), "{tail:?}");
+    }
+    assert!(fs::read_to_string(root.join("app.spx"))
+        .unwrap()
+        .ends_with("// later\n"));
+}

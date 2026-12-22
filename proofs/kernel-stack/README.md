@@ -114,6 +114,9 @@ encoding, derivation height, symbolic nesting and decoded execution.
 Those measures differ from the actual Wasm call-depth counter.
 The runtime depth-limit status
 is outside the arithmetic theorem and fails admission.
+The model lowers every call to a call. The compiler now lowers a
+[direct self tail call](../../docs/SELF-TAIL-CALLS-V1.md) to a loop,
+so replay refuses such a module.
 
 The unranked simulation assumes a finite derivation. It gives no
 termination guarantee for arbitrary recursive programs, no equivalence

@@ -25,6 +25,17 @@ const STRING_CALLS: [&str; 8] = [
     "string_trim",
 ];
 
+const VIEW_CALLS: [&str; 2] = ["string_as_str", "vec_str_at"];
+
+/// What the source certainly declares a value to be.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Text {
+    /// An owned `string`.
+    Owned,
+    /// A `borrow str` view.
+    View,
+}
+
 /// The token range in which a name is declared, and what it is declared as.
 struct Scope {
     from: usize,
@@ -39,6 +50,8 @@ pub(super) struct Strings {
     /// The result type token of each function name of this file. `None` when
     /// its declarations disagree.
     results: BTreeMap<String, Option<usize>>,
+    /// Every name this file introduces as a function, local, alias or field.
+    introduced: BTreeSet<String>,
     /// The token closing the innermost block around each token.
     closes: Vec<usize>,
     names: BTreeMap<String, Vec<Scope>>,
@@ -80,6 +93,8 @@ impl Strings {
                 bound.insert(name.to_owned());
             }
         }
+        let mut introduced = bound.clone();
+        introduced.extend(results.keys().cloned());
         results.retain(|name, _| !bound.contains(name));
         let mut closes = vec![tokens.len(); tokens.len()];
         let mut open = vec![tokens.len()];
@@ -94,6 +109,7 @@ impl Strings {
         }
         Self {
             results,
+            introduced,
             closes,
             names: BTreeMap::new(),
         }
@@ -114,10 +130,6 @@ impl Strings {
 
     pub(super) fn declared(&self, name: &str, cursor: usize) -> Option<&Type> {
         self.scope(name, cursor).map(|scope| &scope.ty)
-    }
-
-    fn is_string(&self, name: &str, cursor: usize) -> bool {
-        self.declared(name, cursor) == Some(&Type::String)
     }
 
     /// The element type of a name declared as `Vec<T>`.
@@ -196,15 +208,29 @@ impl Parser {
     /// Record a local for the rest of its block.
     pub(super) fn declare_local(&mut self, name: &str, declared: Option<&Type>, value: &Expr) {
         let ty = declared.cloned().or_else(|| {
-            if self.certainly_string(value) {
-                return Some(Type::String);
+            match self.certain_text(value) {
+                Some(Text::Owned) => return Some(Type::String),
+                Some(Text::View) => return Some(Type::Str),
+                None => {}
             }
             let list = self.list_element(value).map(|element| Type::Named {
                 name: "Vec".to_owned(),
                 arguments: vec![element],
             });
-            list.or_else(|| self.scalar_type(value))
+            list.or_else(|| self.scalar_type(value)).or_else(|| {
+                // `+` joins only names whose own initializer is a string.
+                let word = self.certain_type(value).filter(|word| word != "string");
+                word.as_deref().map(word_type)
+            })
         });
+        self.declare_type(name, ty);
+    }
+
+    pub(super) fn declare_known(&mut self, name: &str, known: Option<&str>) {
+        self.declare_type(name, known.map(word_type));
+    }
+
+    fn declare_type(&mut self, name: &str, ty: Option<Type>) {
         if let Some(ty) = ty {
             let scope = Scope {
                 from: self.cursor,
@@ -213,6 +239,34 @@ impl Parser {
             };
             self.strings.declare(name, scope);
         }
+    }
+
+    /// Whether this file introduces `name` as anything.
+    pub(super) fn introduces(&self, name: &str) -> bool {
+        self.strings.introduced.contains(name)
+    }
+
+    /// The declared type of `name` when one word spells it.
+    pub(super) fn known_name(&self, name: &str) -> Option<String> {
+        let word = self.strings.declared(name, self.cursor)?.to_string();
+        (!word.contains(['<', '(', '['])).then_some(word)
+    }
+
+    /// The result of a call without type arguments when one word spells it.
+    pub(super) fn known_call(&self, name: &str) -> Option<String> {
+        if STRING_CALLS.contains(&name) {
+            return Some("string".to_owned());
+        }
+        let Some(Some(at)) = self.strings.results.get(name) else {
+            return self.scalar_result(name, &[]).map(|ty| ty.to_string());
+        };
+        let longer = matches!(
+            self.tokens.get(at + 1).map(|token| &token.kind),
+            Some(TokenKind::Lt | TokenKind::Dot | TokenKind::LParen)
+        );
+        word(&self.tokens, *at)
+            .filter(|_| !longer)
+            .map(str::to_owned)
     }
 
     /// `left op right`, with string `+` spelled as the call it means.
@@ -236,21 +290,45 @@ impl Parser {
     }
 
     fn certainly_string(&self, value: &Expr) -> bool {
+        self.certain_text(value) == Some(Text::Owned)
+    }
+
+    /// The text `value` certainly is from what the source spells.
+    pub(super) fn certain_text(&self, value: &Expr) -> Option<Text> {
         match &value.kind {
-            ExprKind::String(_) => true,
-            ExprKind::Var(name) => self.strings.is_string(name, self.cursor),
+            ExprKind::String(_) => Some(Text::Owned),
+            ExprKind::BorrowedUtf8Literal(_) => Some(Text::View),
+            ExprKind::Var(name) => match self.strings.declared(name, self.cursor)? {
+                Type::String => Some(Text::Owned),
+                Type::Str => Some(Text::View),
+                _ => None,
+            },
             ExprKind::Call {
                 name,
                 type_arguments,
                 ..
-            } => {
-                type_arguments.is_empty()
-                    && (STRING_CALLS.contains(&name.as_str())
-                        || self.strings.returns(&self.tokens, name, "string").is_some())
+            } if type_arguments.is_empty() => {
+                if VIEW_CALLS.contains(&name.as_str()) {
+                    return Some(Text::View);
+                }
+                (STRING_CALLS.contains(&name.as_str())
+                    || self.strings.returns(&self.tokens, name, "string").is_some())
+                .then_some(Text::Owned)
             }
-            _ => false,
+            _ => None,
         }
     }
+}
+
+/// The type one word spells.
+fn word_type(word: &str) -> Type {
+    super::casts::scalar_word(word).unwrap_or_else(|| match word {
+        "string" => Type::String,
+        _ => Type::Named {
+            name: word.to_owned(),
+            arguments: Vec::new(),
+        },
+    })
 }
 
 fn certainly_scalar(value: &Expr) -> bool {

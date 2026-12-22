@@ -80,6 +80,7 @@ fn element<'a>(ty: &'a T, admission: &mut Admission<'_>) -> Result<Option<&'a T>
         admission,
     )? && (crate::iterator_ops::resolved_element_is_admitted(element)
         || *element == T::String
+        || crate::vec_ops::resolved_copy_vec(element)
         || matches!(element, T::Nominal { arguments, .. } if arguments.is_empty())))
     .then_some(element))
 }

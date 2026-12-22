@@ -5,6 +5,17 @@
   the language tour and handbook, and shortened the agent quick reference
   (#2870).
 
+
+## Text vectors in loops (2026-12-22)
+
+- `str_len_bytes(vec_str_at(items, i))` and `string_from_str(vec_str_at(items, i))`
+  work directly in loop bodies (#2906).
+- A `Vec<string>` made in an iteration may move into an
+  [`own Vec<string>` parameter](docs/OWNED-STRING-LOOPS-V2.md#user-calls-in-loop-bodies)
+  (#2907).
+- Admitted [`for name in names`](docs/RANGE-FOR-V1.md#for-over-a-string-vector)
+  over a `Vec<string>`; each element is a `str` view (#2902).
+
 ## Project overview (2026-12-22)
 
 - Added [`semaprax doc <project> --max-bytes N`](docs/DOC-PROJECTION-V1.md#budgeted-overview),
@@ -15,6 +26,32 @@
 
 - Added [`semaprax lsp`](docs/LANGUAGE-SERVER-V1.md): diagnostics, formatting,
   hover, definition and document symbols from the installed binary (#2897).
+
+## Test coverage (2026-12-22)
+
+- Added [`semaprax test --coverage`](docs/PROJECT-TEST-CASES-V1.md#coverage),
+  which lists functions and branches the tests did not run, by file and line,
+  within `--max-bytes` (#2896).
+
+## Step counts per function (2026-12-22)
+
+- Added [`semaprax run <file|project> --step-profile N`](docs/INTERPRETER-V1.md#step-profile),
+  the `N` functions with the most interpreter steps, on stderr (#2899).
+
+## Failure detail (2026-12-22)
+
+- `semaprax run <file>` now [names the failed contract clause, its function,
+  arguments and position](docs/INTERPRETER-V1.md#locate-a-failed-contract) on
+  standard error (#2892).
+- Failed Project tests show the deciding condition and both compared values.
+  Test functions accept [`assert(condition);` and
+  `assert_eq(a, b);`](docs/PROJECT-TEST-CASES-V1.md#assertions) (#2893).
+
+## Exact edits on diagnostics (2026-12-22)
+
+- `check <file> --json` attaches a [checked `fix`](docs/DIAGNOSTIC-EDITS-V1.md)
+  to diagnostics with one certain edit, and `fix <file> --apply` applies them.
+  Edits that extend `permit` or assign an identity need `--accept` (#2894).
 
 ## Text in Option and Result (2026-12-22)
 
@@ -47,6 +84,7 @@
 
 ## Text helpers in loops and mixed text arguments (2026-12-22)
 
+
 - Loop bodies may call helpers that return
   [`Vec<string>`](docs/OWNED-STRING-LOOPS-V2.md#user-calls-in-loop-bodies);
   each iteration releases its vector (#2873).
@@ -54,12 +92,37 @@
   [an owned string view and a text literal](docs/STATIC-BORROWED-UTF8-LITERALS-V1.md)
   together (#2871).
 
+## Nested vectors (2026-12-22)
+
+- Admitted [`Vec<Vec<T>>`](docs/NESTED-VEC-V1.md) for Copy scalars on every
+  engine, with `vec_cell` and `vec_row_len` reads. `for item in items` over a
+  record vector now names `for borrow item in items` (#2886).
+
+## Text functions on Core Wasm (2026-12-22)
+
+- `std.text.ops` now targets Core Wasm, and `build <file> --target web` admits
+  programs with `Vec<string>` or flat owned-leaf rows. Scalar-only `Vec`
+  packages keep [`SPX-W131`](docs/WASM-SCALAR-EXPORTS-V1.md) (#2875).
+- Fixed a Core Wasm trap in recursive functions: an inner call to the same
+  `byte_range` site no longer invalidates the outer call's range.
+
 ## Diagnostics that point the right way (2026-12-22)
 
+- `SPX-T267` names the byte operations the program really uses and explains
+  that [dropping a buffer does not refund the budget](docs/OWNED-BOUNDED-BYTE-BUFFER-V1.md).
+  The limits are unchanged (#2872).
+- A `run` that exhausts its interpreter steps names the
+  [`--max-steps` value it needs](docs/INTERPRETER-V1.md) (#2876).
 - `vec_get<string>` and `for` over a string vector now name `vec_str_at`,
   `map_insert` names `map_set` without a second loop error, and the interpreter
   names a called function that lacks `@id`. Codes and admission are unchanged
   (#2874, #2856, #2869).
+
+## Loops over the characters of a text (2026-12-22)
+
+- Admitted [`for ch in text`](docs/TEXT-FOR-V1.md) over the Unicode scalars of a
+  `string` or `borrow str`, and added the checked `str_char_at(view, offset)`
+  on the interpreter, C11 and Core Wasm (#2884).
 
 ## Range loops and compound assignment (2026-12-22)
 
@@ -67,6 +130,13 @@
   value](docs/RANGE-FOR-V1.md). They normalize to existing statements, so the
   graph, verifiers and backends are unchanged. Corrected handbook statements
   about `else if` and expression statements.
+
+## Deep self tail calls (2026-12-22)
+
+- [Direct self tail calls](docs/SELF-TAIL-CALLS-V1.md) in scalar functions
+  without effects or `ensures` no longer stop at 256 frames on the interpreter,
+  native C11 or Core Wasm. The limit failure now names tail position and `while`
+  (#2895).
 
 ## Casts (2026-12-22)
 
@@ -88,6 +158,12 @@
   `vec_get`, `vec_set` and `vec_of` where the source declares the element type.
   Bounds failures are those of the functions. Byte arrays keep their meaning.
 
+## Tuples (2026-12-22)
+
+- Admitted [`(a, b)` types, values, `t.0` and `let (a, b) = …`](docs/TUPLES-V1.md)
+  for two to four scalars or strings. Canonical text shows an ordinary record
+  named after the element types. `return (…);` is now a return (#2887).
+
 ## String plus (2026-12-22)
 
 - Admitted [`a + b` and `text += more`](docs/STRING-PLUS-V1.md) for strings as
@@ -107,6 +183,9 @@
 
 ## Everyday text functions (2026-12-22)
 
+- Added the Partial `std.crypto` package: SHA-256, HMAC-SHA-256, hex encoding
+  and digest comparison, written in SEMAPRAX. It is not audited and no constant
+  timing is claimed (#2890).
 - Added the Partial `std.text.ops` package: suffix test, counting,
   replacement, ASCII case mapping, repetition, padding, trimming, field
   access, `split` and `join`, written in SEMAPRAX.

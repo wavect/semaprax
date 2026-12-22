@@ -57,7 +57,7 @@ fn conversion(from: &Type, to: &Type) -> Option<&'static [&'static str]> {
     })
 }
 
-fn scalar_word(word: &str) -> Option<Type> {
+pub(super) fn scalar_word(word: &str) -> Option<Type> {
     SCALARS
         .iter()
         .find(|(name, _)| *name == word)
@@ -159,7 +159,7 @@ impl Parser {
         })
     }
 
-    fn scalar_result(&self, name: &str, type_arguments: &[Type]) -> Option<Type> {
+    pub(super) fn scalar_result(&self, name: &str, type_arguments: &[Type]) -> Option<Type> {
         if name == crate::vec_ops::GET_NAME {
             return type_arguments.first().cloned();
         }

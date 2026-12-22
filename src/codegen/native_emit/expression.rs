@@ -87,6 +87,16 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     &temporary,
                 )?;
             }
+            crate::str_ops::StrOp::CharAt => {
+                let jump = self.operation_failure_jump()?;
+                self.line(&format!(
+                    "if (!spx_str_char_at_v1({}, {}, &{temporary})) {{ if (!spx_status_record_adapter(spx_ctx, \"{}\", UINT32_C({}), SPX_STATUS_CLASS_ADAPTER, SPX_RETRYABILITY_FALSE, &spx_status)) spx_runtime_invariant_failure(\"text offset status could not be recorded\"); {jump} }}",
+                    arguments[0].code,
+                    arguments[1].code,
+                    crate::string_ops::CONVERT_STATUS_DOMAIN,
+                    crate::string_ops::CONVERT_OUT_OF_RANGE_CODE,
+                ));
+            }
             crate::str_ops::StrOp::LenBytes => self.line(&format!(
                 "{temporary} = spx_str_len_bytes({});",
                 arguments[0].code
@@ -896,6 +906,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         instance: Option<&hir::FunctionInstanceId>,
         args: &[ResolvedExpr],
     ) -> Result<CValue, Diagnostic> {
+        if self.self_tail.contains(&expr.id) {
+            return self.emit_self_tail(expr, args);
+        }
         struct PendingCall<'a> {
             expr: &'a ResolvedExpr,
             args: &'a [ResolvedExpr],

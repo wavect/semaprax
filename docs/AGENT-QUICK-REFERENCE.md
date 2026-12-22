@@ -35,6 +35,8 @@ The installed compiler prints this page verbatim with
    request a bounded neighborhood with `semaprax context <project-dir>
    <stable-id> --direction both --depth 1 --max-bytes 2048 --max-nodes 16`.
    Use `--json` only when you need exact revision and relationship fields.
+   After an edit, `semaprax test <project-dir> --coverage` lists functions and
+   branches no test ran.
 5. Ask for narrow help: `semaprax help <command>`, `semaprax help language
    topics`, `semaprax help language <topic>`, `semaprax help diagnostic
    <SPX-code>`, or `semaprax help shapes <kind|stable-id|path#stable-id>`.
@@ -103,8 +105,8 @@ fn main() -> i64
   its normal result is Copy scalar (qualification pending). Nothing follows an
   unconditional exit. `continue` advances a source `for` exactly once; both
   target the nearest loop (`SPX-T313`). `return` keeps the declared result type
-  and owning transfer (`SPX-T103`/`SPX-O104`). Tuples and public unit/bottom
-  values remain closed. See `help language author:lexical-exits`.
+  and owning transfer (`SPX-T103`/`SPX-O104`). Public unit/bottom values
+  remain closed. See `help language author:lexical-exits`.
 - Source blocks, delimiters, unary chains, and expression trees may nest at
   most 128 levels; `SPX-P207` asks you to extract a named helper.
 - Let `fmt` lay out the file. The canonical form also spells out the short
@@ -235,6 +237,9 @@ fn main() -> i64
   `0usize..vec_len<T>(v)` for `usize`. Bounds are evaluated once; `a..=b`
   includes `b`. `+=`, `-=`, `*=`, `/=`, `%=` assign
   ([Range For](RANGE-FOR-V1.md)).
+- `for ch in text { … }` visits each `char` of a `string` or `borrow str` name
+  without consuming it. Read `string_len(text)` before the loop, not in it
+  ([Text For](TEXT-FOR-V1.md)).
 - `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9`
   and literals `0xff`, `1_000` work; there is no `while let`
   ([Pattern Sugar](PATTERN-SUGAR-V1.md)). `const LIMIT: i64 = 10;` is a module
@@ -246,7 +251,7 @@ fn main() -> i64
   admit Copy-scalar operations, string literals and `string_*` calls. User
   calls declare read-only input effects; take Copy scalars, flat Copy variants,
   borrowed byte slices, named `str`, compiler-owned `borrow Vec<T>` of Copy
-  scalars or consumed strings; and return scalars, flat Copy variants,
+  scalars or consumed strings and `Vec<string>`; and return scalars, flat Copy variants,
   strings or `Vec<string>`. Each iteration releases what it owns. Matches over Copy scalars or
   Copy-scalar-payload variants may yield strings or flat Copy variants, and
   such variants may be constructed there.
@@ -606,6 +611,9 @@ fn main() -> i64
 }
 ```
 
+- `fn pair() -> (i64, i64) { (1, 2) }`, `let (a, b) = pair();`, `t.0` and
+  `(a, b) = (b, a);` work for 2 to 4 scalars or strings. `fmt` prints a record
+  such as `TupleI64I64` ([Tuples](TUPLES-V1.md)).
 - `a + b` and `text += more` join strings and consume both
   ([String Plus](STRING-PLUS-V1.md)), as `string_concat` does.
 - `string_as_str` borrows a named `let` binding for `borrow str` or
@@ -665,8 +673,9 @@ fn main() -> i64
   effects select the CLI route; `stdin_read` needs native `useful-data-command.v1`.
 - Network and filesystem calls require exact capabilities and an injected
   provider. I/O rules are in `help language detail:io`.
-- Interpreter and native recursion stop at 256 frames with a capacity report
-  without a language status or signal. Raw Wasm traps at its engine stack limit.
+- Recursion stops at 256 frames on every engine with a capacity report. A direct
+  self call in tail position has no limit in a scalar function without effects or
+  `ensures` ([Self Tail Calls](SELF-TAIL-CALLS-V1.md)); otherwise use `while`.
 
 ## Compiler-owned functions
 
@@ -697,6 +706,7 @@ fn main() -> i64
 | `byte_len` | `(v: borrow Slice<u8>) -> usize` |
 | `byte_get` | `(v: borrow Slice<u8>, i: usize) -> Option<u8>` |
 | `str_byte_at` | `(s: borrow str, i: usize) -> Option<u8>` |
+| `str_char_at` | `(s: borrow str, offset: usize) -> char` checked byte offset |
 | `byte_range` | `(v: borrow Slice<u8>, start: usize, end: usize) -> Slice<u8>` |
 | `bytes_copy` | `(v: borrow Slice<u8>) -> Bytes` |
 | `bytes_zeroed` | `(count: usize) -> Bytes` literal capacity |
@@ -956,9 +966,18 @@ immutable binding before traversing it.
 order, floats by IEEE total order; owned payloads such as Bytes are rejected
 ([Copy Scalar Sort v1](COPY-SCALAR-SORT-V1.md)).
 
-A `Vec<string>` is read with `vec_str_at(names, i)` (no type argument, returns a
-`str` view), not `vec_get` or `for`; own a copy with
-`string_from_utf8(str_as_bytes(vec_str_at(names, i)))`.
+`for name in names { … }` reads each element of a `Vec<string>` as a `str` view
+([Range For](RANGE-FOR-V1.md)). `names` is a parameter or local with a spelled
+type; annotate the result of an imported function:
+`let names: Vec<string> = split(line, comma);`. `vec_str_at(names, i)` reads one
+element, takes no type argument, and replaces `vec_get`.
+`string_from_str(vec_str_at(names, i))` makes an owned copy.
+
+A table is a `Vec<Vec<T>>` for a Copy scalar `T`. Each call spells the row type:
+`vec_cell<Vec<i64>>(grid, r, c)` reads a cell, `vec_row_len<Vec<i64>>(grid, r)`
+gives a row's length, and `grid = vec_replace<Vec<i64>>(grid, r, row)` replaces
+a row. `vec_clone_at<Vec<i64>>(grid, r)` copies a row out to change it. See
+[Nested Vec v1](NESTED-VEC-V1.md).
 
 `for item in values { body }` borrows a named `Vec<T>` binding of the eight Copy
 scalars, snapshots the length and freezes `values` (a `let mut` vector qualifies
@@ -1132,6 +1151,9 @@ Convert bytes with `u8_from_i64` then `char_from_u8`, code points with
 
 ## Habits from other languages: diagnostic index
 
+`check <file> --json` attaches a [checked `fix`](DIAGNOSTIC-EDITS-V1.md) where one
+edit is certain; `fix <file> --apply <source-sha256>` applies them.
+
 | You wrote|Code|Fix|
 | ---|---|---|
 | vec_of missing type/reserved name/oversized expansion|SPX-P220|Use vec_of<T>(items), one admitted type and existing bounds; vec_of is reserved|
@@ -1141,7 +1163,7 @@ Convert bytes with `u8_from_i64` then `char_from_u8`, code points with
 | return; without a value|SPX-P106|return 42; or the tail expression 42|
 | local named result|`SPX-S109`, `SPX-T201`|Rename binding/uses to outcome; result denotes return only in ensures|
 | owned/aggregate/borrowed statement result|SPX-T315|Bind explicitly; intermediate Copy scalar expr; admitted|
-| tuple|SPX-P106|Declare a record|
+| tuple of unknown element types|SPX-P106|let t: (i64, i64) = (x, y); nested or 5+: declare a record|
 | Option::Some { value: 1 } with undeclared type|SPX-T221|let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }|
 | index + 1 when index: usize|SPX-T208|Default i64; index + 1usize|
 | unsuffixed i32|SPX-T232|Suffix: 5i32|
@@ -1329,7 +1351,9 @@ Unsupported aggregates stay local or need an admitting profile.
 H006, 4096 loan points: extract admitted helpers; other causes differ.
 
 Test `main`: 0 succeeds; each `@id` fn test_<name>() -> i64 runs separately.
-Failures: ID/outcome, contract clause/arguments. Projects interpret; v26/v28
+In those, `assert(cond);` and `assert_eq(a, b);` return their position when
+false; end with `0`, then `fmt`. Elsewhere use `requires`/`ensures`.
+Failures: ID/outcome, clause/arguments, both compared values. Projects interpret; v26/v28
 need authenticated native roots: `semaprax test <project> --target native`.
 [Bounds](PROJECT-NATIVE-TEST-V1.md); [cases](PROJECT-TEST-CASES-V1.md).
 

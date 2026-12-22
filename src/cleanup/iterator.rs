@@ -19,6 +19,8 @@ pub(crate) fn variant_record_field(
         && field.as_str() == crate::iterator_ops::ITEM_ID
         && crate::iterator_ops::element(container) == Some(ty)
         && matches!(ty, ResolvedType::Nominal { .. })
+        // A nested-vector row is one Vec leaf, not a record of leaves.
+        && !crate::vec_ops::resolved_copy_vec(ty)
         && crate::hir::owned_leaf_collection::runtime_element(program.declarations(), ty))
 }
 
@@ -100,6 +102,14 @@ pub(crate) fn variant_leaf_identity<'a>(
             }
             _ => None,
         });
+    }
+    if crate::vec_ops::resolved_copy_vec(ty)
+        && crate::iterator_ops::step_shape(program.declarations(), container)
+        && case.as_str() == crate::iterator_ops::YIELD_ID
+        && field.as_str() == crate::iterator_ops::ITEM_ID
+        && crate::iterator_ops::element(container) == Some(ty)
+    {
+        return Some(LeafIdentity::Compiler(CompilerDeclaration::VecDrop));
     }
     (crate::iterator_ops::is_step(container)
         && case.as_str() == crate::iterator_ops::YIELD_ID

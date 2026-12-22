@@ -178,7 +178,8 @@ pub(super) fn report_fixable(source: &str, path: &Path, errors: &[Diagnostic], j
             report_all(std::slice::from_ref(error), json);
             continue;
         };
-        let mut row = error.json();
+        let mut row = String::new();
+        let _ = error.write_json_row(&mut row);
         row.pop();
         // As in `report_all`, a closed stream keeps the compiler's status.
         let _ = std::io::Write::write_all(

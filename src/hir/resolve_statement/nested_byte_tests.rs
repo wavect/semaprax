@@ -178,6 +178,7 @@ fn nested_byte_actual_resolver_keeps_ancestry_local_and_entry_scope_fixed() {
                 help: Some(
                     "remove the unreachable code or put it on a non-returning guard path".into()
                 ),
+                related: Vec::new(),
             }
         );
     }

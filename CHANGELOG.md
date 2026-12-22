@@ -1,3 +1,9 @@
+## Related locations in type errors (2026-12-22)
+
+- `SPX-U102`, `SPX-T205` and `SPX-T232` name the declaration that set the expected
+  type, in the text output, as the optional member `related` of `check --json` and in
+  the [language server](docs/DIAGNOSTIC-WRITER-V1.md#related-locations) (#2925).
+
 ## Contract changes in assurance-diff (2026-12-22)
 
 - `semaprax assurance-diff` lists every added, removed and changed `requires` and

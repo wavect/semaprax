@@ -113,7 +113,8 @@ def check_output(code, data, err, source=None):
             footer = item
         else:
             require(
-                set(item) == {"code", "severity", "message", "path", "location", "help"}
+                set(item) - {"related"}
+                == {"code", "severity", "message", "path", "location", "help"}
                 and type(item["code"]) is str
                 and item["code"].startswith("SPX-")
                 and item["severity"] in ("error", "warning")

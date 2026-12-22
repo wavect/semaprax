@@ -212,6 +212,7 @@ pub fn execute_entry_source(
                          source; report it against the compiler"
                             .to_owned(),
                     ),
+                    related: Vec::new(),
                 }]
             })?
         })
@@ -269,6 +270,7 @@ pub fn execute_entry_source(
                      source; report it against the compiler"
                         .to_owned(),
                 ),
+                related: Vec::new(),
             }],
             max_steps,
         ),

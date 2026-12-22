@@ -28,6 +28,26 @@ const EDIT_STATUS: &str = "workspace__status_brief";
 const EDIT_APPLY: &str = "workspace__refresh_edits_brief";
 const EDIT_RECEIPT: &str = "workspace__refresh_receipt";
 
+/// The result of one host tool. `is_error` is the tool-level error flag that
+/// lets a model read the text and correct its call.
+pub struct McpToolAnswer {
+    pub text: String,
+    pub is_error: bool,
+}
+
+/// Tools the embedding host answers itself, listed before the service tools.
+/// The session stays free of host authority; an implementation owns whatever
+/// it reads. Edit-only sessions neither list nor dispatch these tools.
+pub trait SemanticServiceMcpHost {
+    fn tools(&self) -> Vec<Value>;
+    fn instructions(&self) -> &str;
+    /// `None` when `name` is not one of `tools`.
+    fn call(&self, name: &str, arguments: &Map<String, Value>) -> Option<McpToolAnswer>;
+    /// Load the one Project of an on-demand session, or say why it cannot be
+    /// served. Called again on each service tool call until it succeeds.
+    fn open_project(&self) -> Result<Arc<ProjectRevision>, String>;
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Lifecycle {
     New,
@@ -35,18 +55,47 @@ enum Lifecycle {
     Ready,
 }
 
-/// MCP owns no host adapter. The Project path has already been consumed by the
-/// caller; subsequent calls can supply bytes but cannot name filesystem paths.
+/// MCP owns no host adapter. The caller or its host selects the Project;
+/// calls can supply bytes but cannot name filesystem paths.
 pub struct SemanticWorkspaceMcpSession {
-    inner: SemanticWorkspaceStdioSession,
+    /// `None` until an on-demand session has loaded its Project.
+    inner: Option<SemanticWorkspaceStdioSession>,
     lifecycle: Lifecycle,
     edits_only: bool,
+    /// Serve only the three edit tools of the service beside the host's tools.
+    brief: bool,
+    host: Option<Box<dyn SemanticServiceMcpHost>>,
 }
 
 impl SemanticWorkspaceMcpSession {
     pub fn open(
         revision: Arc<ProjectRevision>,
     ) -> Result<Self, Vec<crate::diagnostic::Diagnostic>> {
+        Ok(Self {
+            inner: Some(Self::open_service(revision)?),
+            lifecycle: Lifecycle::New,
+            edits_only: false,
+            brief: false,
+            host: None,
+        })
+    }
+
+    /// Start without a Project. The first service tool call that can load it
+    /// through `host` opens the workspace, which then stays open.
+    #[must_use]
+    pub fn on_demand(host: Box<dyn SemanticServiceMcpHost>) -> Self {
+        Self {
+            inner: None,
+            lifecycle: Lifecycle::New,
+            edits_only: false,
+            brief: false,
+            host: Some(host),
+        }
+    }
+
+    fn open_service(
+        revision: Arc<ProjectRevision>,
+    ) -> Result<SemanticWorkspaceStdioSession, Vec<crate::diagnostic::Diagnostic>> {
         let mut inner = SemanticWorkspaceStdioSession::open(revision)?;
         // Construction is the service-open boundary. This fixed private call
         // cannot select a path or alter the retained generation; MCP initialize
@@ -63,15 +112,52 @@ impl SemanticWorkspaceMcpSession {
                 "semantic workspace MCP could not open its retained service",
             )]);
         }
-        Ok(Self {
-            inner,
-            lifecycle: Lifecycle::New,
-            edits_only: false,
-        })
+        Ok(inner)
     }
 
-    pub fn service(&self) -> &crate::project::SemanticWorkspaceService {
-        self.inner.service()
+    /// The open workspace, or the text that explains why there is none.
+    fn workspace(&mut self) -> Result<&mut SemanticWorkspaceStdioSession, String> {
+        if self.inner.is_none() {
+            // Edit-only sessions hide the host's tools, not its Project.
+            let host = self.host.as_deref().ok_or("no Project was selected")?;
+            let opened = Self::open_service(host.open_project()?).map_err(|errors| {
+                let rows: Vec<_> = errors.iter().map(ToString::to_string).collect();
+                rows.join("\n")
+            })?;
+            self.inner = Some(opened);
+        }
+        self.inner
+            .as_mut()
+            .ok_or_else(|| "no open workspace".to_owned())
+    }
+
+    #[must_use]
+    pub fn with_host(mut self, host: Box<dyn SemanticServiceMcpHost>) -> Self {
+        self.host = Some(host);
+        self
+    }
+
+    /// List and dispatch the host's tools and the three edit tools only.
+    #[must_use]
+    pub fn brief(mut self) -> Self {
+        self.brief = true;
+        self
+    }
+
+    /// Whether the service offers its three edit tools instead of all.
+    fn edit_tools_only(&self) -> bool {
+        self.edits_only || self.brief
+    }
+
+    fn active_host(&self) -> Option<&dyn SemanticServiceMcpHost> {
+        self.host.as_deref().filter(|_| !self.edits_only)
+    }
+
+    /// `None` until an on-demand session has loaded its Project.
+    pub fn service(&self) -> Option<&crate::project::SemanticWorkspaceService> {
+        self.inner
+            .as_ref()
+            .map(SemanticWorkspaceStdioSession::service)
     }
 
     pub fn handle_frame(&mut self, frame: &[u8]) -> Option<Vec<u8>> {
@@ -108,7 +194,7 @@ impl SemanticWorkspaceMcpSession {
                 -32000,
                 "SPX-G548: semantic service MCP initialization is not complete".into(),
             )),
-            "tools/list" => list_tools(&params, self.edits_only),
+            "tools/list" => list_tools(&params, self.edit_tools_only(), self.active_host()),
             "tools/call" => return Some(self.call(&id, &params)),
             _ => Err((-32601, "method not found".into())),
         };
@@ -154,11 +240,15 @@ impl SemanticWorkspaceMcpSession {
             self.edits_only = true;
         }
         self.lifecycle = Lifecycle::AwaitingInitialized;
+        let instructions = match self.active_host() {
+            Some(host) => format!("Protocol schema: {SEMANTIC_SERVICE_MCP_SCHEMA}. {}", host.instructions()),
+            None => format!("Protocol schema: {SEMANTIC_SERVICE_MCP_SCHEMA}. Authority-free single-client semantic service. Startup reads exactly one Project; tools have no filesystem, process, network, commit, publication, or path-selection authority."),
+        };
         Ok(json!({
             "protocolVersion": SEMANTIC_SERVICE_MCP_PROTOCOL_VERSION,
             "capabilities": capabilities,
             "serverInfo": {"name": "semaprax-semantic-service", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": format!("Protocol schema: {SEMANTIC_SERVICE_MCP_SCHEMA}. Authority-free single-client semantic service. Startup reads exactly one Project; tools have no filesystem, process, network, commit, publication, or path-selection authority.")
+            "instructions": instructions,
         }))
     }
 
@@ -166,24 +256,37 @@ impl SemanticWorkspaceMcpSession {
         if let Err((code, message)) = checked_parameters(params, &["name", "arguments"]) {
             return rpc_error(id, code, &message);
         }
-        let method = match params
-            .get("name")
-            .and_then(Value::as_str)
-            .and_then(|name| tool_method(name, self.edits_only))
-        {
-            Some(method) => method,
-            None => return rpc_error(id, -32602, "unknown semantic service tool name"),
-        };
+        let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+        let method = tool_method(name, self.edit_tools_only());
+        let host = self
+            .active_host()
+            .filter(|host| host.tools().iter().any(|tool| tool["name"] == name));
+        if method.is_none() && host.is_none() {
+            return rpc_error(id, -32602, "unknown semantic service tool name");
+        }
+        let empty = Map::new();
         let arguments = match params.get("arguments") {
-            Some(Value::Object(arguments)) => arguments.clone(),
-            None => Map::new(),
+            Some(Value::Object(arguments)) => arguments,
+            None => &empty,
             _ => return rpc_error(id, -32602, "arguments must be an object"),
+        };
+        if let Some(McpToolAnswer { text, is_error }) =
+            host.and_then(|host| host.call(name, arguments))
+        {
+            return text_result(id, &text, is_error);
+        }
+        let Some(method) = method else {
+            return rpc_error(id, -32602, "unknown semantic service tool name");
         };
         let forwarded =
             json!({"jsonrpc":"2.0","id":0,"method":method,"params":arguments}).to_string();
         if forwarded.len() > MAX_SEMANTIC_SERVICE_REQUEST_BYTES {
             return rpc_error(id, -32602, "forwarded request exceeds service byte limit");
         }
+        let inner = match self.workspace() {
+            Ok(inner) => inner,
+            Err(text) => return text_result(id, &text, true),
+        };
         let mut output = Vec::new();
         if output
             .try_reserve_exact(MAX_SEMANTIC_SERVICE_MCP_RESPONSE_BYTES)
@@ -191,7 +294,7 @@ impl SemanticWorkspaceMcpSession {
         {
             return rpc_error(id, -32000, "SPX-G549: MCP response reservation failed");
         }
-        let response = self.inner.handle_frame(forwarded.as_bytes()).unwrap_or_else(|| {
+        let response = inner.handle_frame(forwarded.as_bytes()).unwrap_or_else(|| {
             b"{\"jsonrpc\":\"2.0\",\"id\":0,\"error\":{\"code\":-32000,\"message\":\"service returned no response\"}}".to_vec()
         });
         let is_error = serde_json::from_slice::<Value>(&response)
@@ -211,23 +314,20 @@ impl SemanticWorkspaceMcpSession {
     }
 }
 
+fn text_result(id: &Value, text: &str, is_error: bool) -> Vec<u8> {
+    rpc_result(
+        id,
+        json!({"content":[{"type":"text","text":text}],"isError":is_error}),
+    )
+}
+
 /// Serve LF-delimited MCP frames. EOF is the only session termination method;
-/// there is no socket, watcher, path reopen, or background lifecycle.
+/// there is no socket, watcher, or background lifecycle.
 pub fn serve_semantic_workspace_mcp<R: BufRead, W: Write>(
     mut input: R,
     mut output: W,
-    revision: Arc<ProjectRevision>,
+    mut session: SemanticWorkspaceMcpSession,
 ) -> io::Result<()> {
-    let mut session = SemanticWorkspaceMcpSession::open(revision).map_err(|diagnostics| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            diagnostics
-                .first()
-                .map_or("service MCP open failed", |diagnostic| {
-                    diagnostic.message.as_ref()
-                }),
-        )
-    })?;
     loop {
         let Some(frame) = read_frame(&mut input)? else {
             return Ok(());
@@ -259,7 +359,11 @@ fn decode(frame: &[u8]) -> Result<Request, (i64, String)> {
     Request::from_members(object, "id must be a bounded string or integer")
 }
 
-fn list_tools(params: &Map<String, Value>, edits_only: bool) -> RpcResult {
+fn list_tools(
+    params: &Map<String, Value>,
+    edits_only: bool,
+    host: Option<&dyn SemanticServiceMcpHost>,
+) -> RpcResult {
     checked_parameters(params, &["cursor"])?;
     if params.contains_key("cursor") {
         return Err((
@@ -267,7 +371,8 @@ fn list_tools(params: &Map<String, Value>, edits_only: bool) -> RpcResult {
             "semantic service tool catalogue has one page".into(),
         ));
     }
-    let listed = if edits_only { edit_tools() } else { tools() };
+    let mut listed = host.map(SemanticServiceMcpHost::tools).unwrap_or_default();
+    listed.extend(if edits_only { edit_tools() } else { tools() });
     Ok(json!({"tools": listed}))
 }
 

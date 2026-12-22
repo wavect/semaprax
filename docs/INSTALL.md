@@ -290,7 +290,7 @@ stdout. Invocation errors exit `2` and compiler or execution failures exit `1`.
 | --- | --- | --- |
 | `zsh: command not found: semaprax` (or `sh: semaprax: command not found`) | Cargo's binary directory is not on `PATH`, or the install never ran. | Follow [Put Cargo's binary directory on your PATH](#put-cargos-binary-directory-on-your-path), open a new shell, and check `command -v semaprax`. |
 | Global help on stdout, empty stderr, exit `2` | No subcommand was given. | Pick a subcommand from `semaprax --help`, or read the [CLI user guide](CLI-GUIDE.md). |
-| `failed profile: an explicit offline profile is required; use --profile <id>` with exit `1` | `doctor` ran without an offline tool profile. It never discovers or runs tools ambiently. | Pass `--profile <id>` naming an admitted offline profile; the report lists which required checks stay unavailable. |
+| `failed profile: offline profile `<id>` is unavailable on this host` with exit `1` | `doctor --profile` named a profile; this compiler admits none. | Run `semaprax doctor` without `--profile`; it reports each capability and runs no tool. |
 | `new: cannot create project first-semaprax: an entry already exists` | The destination already exists. `new` never replaces or writes into an existing entry. | Choose a fresh destination name, or remove the entry yourself. |
 | ``unknown command `chekc`; did you mean `check`?`` | A misspelled command name. The suggestion compares only names already visible in that binary's catalog; see [capability-aware CLI typo guidance](CLI-HELP-V2.md). | Run the suggested name. |
 | `error[SPX-I001]: cannot read missing.spx: No such file or directory (os error 2)` | The source path does not exist, usually because the shell is in the wrong directory. | Check the working directory and the path. Paths are resolved relative to the process working directory. |
@@ -325,10 +325,17 @@ project-scaffold requires --name project-name
 hint: run `semaprax project-scaffold --help` for usage
 ```
 
-`doctor` without an offline profile (exit `1`, report on stdout):
+`doctor` on a working installation (exit `0`); this row of its stdout report
+says the core works, and each missing optional tool is a `note` row:
 
 ```text
-failed profile: an explicit offline profile is required; use --profile <id>
+ok core: check, fmt, test and run need no external tool
+```
+
+`doctor` with a profile (exit `1`, report on stdout):
+
+```text
+failed profile: offline profile `<id>` is unavailable on this host; valid profile ids: none (this compiler admits no offline profile); run `semaprax doctor` without --profile
 ```
 
 A misspelling, whose global help still goes to stdout:

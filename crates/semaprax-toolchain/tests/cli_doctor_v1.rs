@@ -357,8 +357,8 @@ fn complete_version_tokens_preserve_numeric_threshold_and_channel_policy() {
 #[cfg(unix)]
 fn assert_offline_profile_failure(stdout: &[u8], selector: Option<&str>) {
     let detail = match selector {
-        None => "an explicit offline profile is required; use --profile <id>",
-        Some("fixture-v1") => "offline profile `fixture-v1` is unavailable on this host",
+        None => None,
+        Some("fixture-v1") => Some("offline profile `fixture-v1` is unavailable on this host; valid profile ids: none (this compiler admits no offline profile); run `semaprax doctor` without --profile"),
         Some(_) => panic!("unexpected fixture selector"),
     };
     let version = env!("CARGO_PKG_VERSION");
@@ -368,6 +368,15 @@ fn assert_offline_profile_failure(stdout: &[u8], selector: Option<&str>) {
         "debug"
     } else {
         "release"
+    };
+    let Some(detail) = detail else {
+        // Without a profile the tools are located, never run.
+        let report = String::from_utf8(stdout.to_vec()).unwrap();
+        assert!(report.contains("\"id\":\"core\",\"required\":true,\"status\":\"ok\""));
+        for id in ["native-c", "web", "rust"] {
+            assert!(report.contains(&format!("\"id\":\"{id}\",\"required\":false")));
+        }
+        return;
     };
     let expected = format!(
         "{{\"schema\":\"semaprax.doctor.v1\",\"target\":\"all\",\"checks\":[\
@@ -454,7 +463,7 @@ fn real_cli_requires_offline_profile_without_path_or_home_fallback() {
                 .env("RUSTUP_TOOLCHAIN", home)
                 .env("RUSTUP_AUTO_INSTALL", "1");
             let output = command.output().unwrap();
-            assert_eq!(output.status.code(), Some(1));
+            assert_eq!(output.status.code(), Some(i32::from(selector.is_some())));
             assert!(output.stderr.is_empty());
             assert_offline_profile_failure(&output.stdout, selector);
             assert!(std::fs::read_dir(root.join("probe"))

@@ -848,7 +848,7 @@ fn pattern_collision_explains_alias_without_replacing_the_outer_binding() {
 
 #[test]
 fn transcript_repeated_writes_explain_bounded_publication() {
-    let source = "module habit.publish; permit { process.stdout.write } @id(\"app.main\") fn main() -> i64 uses { process.stdout.write } { let text = \"hi\"; let bytes = str_as_bytes(string_as_str(text)); let first = stdout_write(bytes); let second = stdout_write(bytes); 0 }";
+    let source = "module habit.publish; permit { process.stdout.write } @id(\"app.main\") fn main() -> i64 { 0 } @id(\"habit.publish\") fn publish() -> i64 uses { process.stdout.write } { let text = \"hi\"; let bytes = str_as_bytes(string_as_str(text)); let first = stdout_write(bytes); let second = stdout_write(bytes); 0 }";
     let diagnostic = only(source, "SPX-T269");
     assert_eq!(
         diagnostic.message,

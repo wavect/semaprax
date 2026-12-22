@@ -1,5 +1,7 @@
 //! Ordinary profile selection is not authority. The separate provisioned
 //! collector reports its opaque settled observation without activating discovery.
+use std::path::{Path, PathBuf};
+
 use super::{
     append_tool_checks, base_checks, parse, report, validate_host_fact, Check, DoctorError,
     DoctorHost, DoctorOutcome, DoctorTarget,
@@ -9,7 +11,16 @@ pub trait OfflineProfileHost {
     fn os(&self) -> &str;
     fn arch(&self) -> &str;
     fn acquire(&self, selector: &str) -> Result<AdmittedProfile<'_>, DoctorError>;
+    /// Where a tool is installed, for the report without a profile. It never
+    /// runs the tool.
+    fn locate(&self, _tool: &str) -> Option<PathBuf> {
+        None
+    }
 }
+
+/// The profile identifiers this compiler admits, as the refusals list them.
+pub(super) const VALID_PROFILES: &str =
+    "valid profile ids: none (this compiler admits no offline profile); run `semaprax doctor` without --profile";
 
 /// Holds one admission for the complete report, including every tool check.
 /// A selector string alone never constructs a production admission.
@@ -33,9 +44,31 @@ impl OfflineProfileHost for RealOfflineProfileHost {
         // Deliberately no environment, cwd, filesystem, registry or process
         // discovery. This ordinary CLI route has no provisioner-owned handoff.
         Err(DoctorError::new(format!(
-            "offline profile `{selector}` is unavailable on this host"
+            "offline profile `{selector}` is unavailable on this host; {VALID_PROFILES}"
         )))
     }
+
+    fn locate(&self, tool: &str) -> Option<PathBuf> {
+        // A file-presence lookup over absolute `PATH` entries: nothing is
+        // opened or executed, and relative entries are ignored.
+        let file = format!("{tool}{}", std::env::consts::EXE_SUFFIX);
+        std::env::split_paths(&std::env::var_os("PATH")?)
+            .filter(|directory| directory.is_absolute())
+            .map(|directory| directory.join(&file))
+            .find(|candidate| is_executable(candidate))
+    }
+}
+
+#[cfg(unix)]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path)
+        .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_executable(path: &Path) -> bool {
+    path.is_file()
 }
 
 pub(super) fn validate_selector(selector: &str) -> Result<(), DoctorError> {
@@ -83,11 +116,7 @@ pub fn inspect_profile(
     let arch = host.arch();
     let mut checks = base_checks(os, arch, release_build)?;
     let Some(selector) = selector else {
-        unavailable(
-            &mut checks,
-            target,
-            "an explicit offline profile is required; use --profile <id>",
-        );
+        readiness(&mut checks, host, target);
         return Ok(report(target, json, &checks));
     };
     let admitted = match host.acquire(selector) {
@@ -117,6 +146,49 @@ pub fn inspect_profile(
     ));
     append_tool_checks(&mut checks, admitted.host.as_ref(), target);
     Ok(report(target, json, &checks))
+}
+
+/// The report without a profile: what works, per capability. Only the core
+/// compiler is required; a missing tool is a note naming its fix.
+fn readiness(checks: &mut Vec<Check>, host: &dyn OfflineProfileHost, target: DoctorTarget) {
+    checks.push(Check::ok(
+        "core",
+        "check, fmt, test and run need no external tool",
+    ));
+    let mut tool = |id, name, found: &str, missing: &str| {
+        checks.push(match host.locate(name) {
+            Some(path) => {
+                Check::optional(id, true, format!("{name} at {} {found}", path.display()))
+            }
+            None => Check::optional(id, false, missing),
+        });
+    };
+    // The contributor default is what an ordinary `doctor` runs, so it covers
+    // every capability rather than the compiler's own build tool alone.
+    if target != DoctorTarget::Web {
+        tool(
+            "native-c",
+            "clang",
+            "(not executed)",
+            "`build --target native` needs Clang; install it and put `clang` on PATH",
+        );
+    }
+    if target != DoctorTarget::Native {
+        tool(
+            "web",
+            "node",
+            "(not executed; version 22 or newer is required)",
+            "Wasm builds work without it; to run Web output install Node.js 22 or newer and put `node` on PATH",
+        );
+    }
+    if matches!(target, DoctorTarget::Contributor | DoctorTarget::All) {
+        tool(
+            "rust",
+            "rustc",
+            "(not executed)",
+            "only contributors building the compiler need Rust 1.88 or newer; install it with rustup",
+        );
+    }
 }
 
 fn unavailable(checks: &mut Vec<Check>, target: DoctorTarget, reason: &str) {

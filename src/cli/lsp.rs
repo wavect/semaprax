@@ -367,12 +367,14 @@ impl<W: Write> Server<W> {
         let rows = match (self.project(uri), held) {
             (Some(Ok(project)), _) => return self.check_project(uri, &project),
             (_, None) => Vec::new(),
-            (Some(Err(errors)), Some(text)) => rows(&errors, &text),
+            (Some(Err(errors)), Some(text)) => rows(&errors, &text, |_| None),
             (None, Some(text)) => {
                 let label = "editor.spx";
+                let locate =
+                    |path: Option<&str>| (path == Some(label)).then_some((uri, text.as_str()));
                 match semaprax::check_with_diagnostics(&text, label) {
-                    Ok((_, warnings)) => rows(&warnings, &text),
-                    Err(errors) => rows(&errors, &text),
+                    Ok((_, warnings)) => rows(&warnings, &text, locate),
+                    Err(errors) => rows(&errors, &text, locate),
                 }
             }
         };
@@ -396,7 +398,12 @@ impl<W: Write> Server<W> {
                 .collect::<Vec<_>>();
             placed += own.len();
             if !refused {
-                reports.push((source.uri.clone(), rows(&own, &source.text)));
+                let locate = |path: Option<&str>| {
+                    let mut sources = project.sources.iter();
+                    let source = sources.find(|source| path == Some(source.relative.as_str()))?;
+                    Some((source.uri.as_str(), source.text.as_str()))
+                };
+                reports.push((source.uri.clone(), rows(&own, &source.text, locate)));
             }
         }
         if placed < errors.len() {
@@ -410,7 +417,7 @@ impl<W: Write> Server<W> {
             };
             let other = errors.iter().filter(known).map(|error| {
                 let at = error.path.as_deref().unwrap_or("project");
-                let mut row = row(error, "");
+                let mut row = row(error, "", |_| None);
                 let text = row["message"].as_str().unwrap_or_default();
                 row["message"] = json!(format!("{at}: {text}"));
                 row
@@ -435,12 +442,21 @@ fn folders(params: &Value) -> Vec<PathBuf> {
         .collect()
 }
 
-fn rows(diagnostics: &[Diagnostic], text: &str) -> Vec<Value> {
+/// `locate` gives the URI and text of the document a related location is in.
+fn rows<'a>(
+    diagnostics: &[Diagnostic],
+    text: &str,
+    locate: impl Fn(Option<&str>) -> Option<(&'a str, &'a str)>,
+) -> Vec<Value> {
     let diagnostics = diagnostics.iter().take(MAX_DIAGNOSTICS);
-    diagnostics.map(|item| row(item, text)).collect()
+    diagnostics.map(|item| row(item, text, &locate)).collect()
 }
 
-fn row(diagnostic: &Diagnostic, text: &str) -> Value {
+fn row<'a>(
+    diagnostic: &Diagnostic,
+    text: &str,
+    locate: impl Fn(Option<&str>) -> Option<(&'a str, &'a str)>,
+) -> Value {
     let (start, end) = diagnostic
         .span
         .map_or((0, 0), |span| (span.start, span.end));
@@ -453,10 +469,22 @@ fn row(diagnostic: &Diagnostic, text: &str) -> Value {
         Severity::Error => 1,
         Severity::Warning => 2,
     };
-    json!({
+    let mut row = json!({
         "range": text::range(text, start, end), "severity": severity,
         "code": diagnostic.code, "source": "semaprax", "message": message,
-    })
+    });
+    let related: Vec<Value> = diagnostic
+        .shown_related()
+        .filter_map(|item| {
+            let (uri, text) = locate(item.path.as_deref())?;
+            let range = text::range(text, item.span.start, item.span.end);
+            Some(json!({"location": {"uri": uri, "range": range}, "message": item.label}))
+        })
+        .collect();
+    if !related.is_empty() {
+        row["relatedInformation"] = Value::Array(related);
+    }
+    row
 }
 
 fn notice(message: &str) -> Value {

@@ -20,6 +20,10 @@ parsing. Canonical text prints the function.
   function and calls it: `LIMIT()`.
 - The value uses literals, operators and constants declared above it. It has no
   block and no initialization at startup: each use evaluates the expression.
+- A call in the value is refused with `SPX-P106`, also of a compiler function or
+  a method: a called function could use the constant again, which never ends, and
+  each use would repeat the call. Write `fn NAME() -> T { … }` and call `NAME()`.
+  An earlier constant may be written `OTHER` or `OTHER()`.
 - A constant may limit a loop range: `for i in 0..LIMIT`.
 - The name belongs to the constant in the whole file. A local, loop variable or
   parameter with that name, a forward reference, and a constant used as a match

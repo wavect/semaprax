@@ -2,7 +2,7 @@
 //! the ownership transfers at each call boundary.
 
 use crate::ast::{Expr, Function, ImportResult, ParamMode, Type};
-use crate::diagnostic::Diagnostic;
+use crate::diagnostic::{Diagnostic, RelatedLocation};
 use crate::source_verify::arguments::{
     check_argument_ownership, release_borrowed_bytes_call_loans,
 };
@@ -20,6 +20,12 @@ use crate::source_verify::IterativeVerifier;
 mod calls_before_components;
 #[cfg(test)]
 mod calls_before_extended;
+
+/// The authored declaration of the parameter an argument was checked against.
+fn parameter_site(function: &Function, index: usize) -> RelatedLocation {
+    let param = &function.params[index];
+    RelatedLocation::declared(&param.name, param.span).owned_by(&function.stable_id)
+}
 
 impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
     #[allow(clippy::too_many_arguments)]
@@ -162,18 +168,26 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             && actual.ty != param.ty
                             && !self.recovery.explains(argument, &param.ty)
                     }) {
-                        self.diagnostics.push(hints::with_optional_help(
-                            error(
-                                self.program,
-                                "SPX-T205",
-                                format!(
-                                    "argument `{}` to `{name}` expects {}, received {}",
-                                    param.name,
-                                    type_name(self.program, self.types, &param.ty),
-                                    type_name(self.program, self.types, &actual.ty)
-                                ),
-                                argument.span,
+                        let mut diagnostic = error(
+                            self.program,
+                            "SPX-T205",
+                            format!(
+                                "argument `{}` to `{name}` expects {}, received {}",
+                                param.name,
+                                type_name(self.program, self.types, &param.ty),
+                                type_name(self.program, self.types, &actual.ty)
                             ),
+                            argument.span,
+                        );
+                        if let Some(function) = specialized
+                            .as_ref()
+                            .and_then(VerifierFunctionSignature::source_function)
+                        {
+                            diagnostic =
+                                diagnostic.with_related(parameter_site(function.payload(), index));
+                        }
+                        self.diagnostics.push(hints::with_optional_help(
+                            diagnostic,
                             hints::argument_view_help(name, &param.ty, &actual.ty),
                         ));
                     }
@@ -593,7 +607,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     && actual.ty != param.ty
                     && !self.recovery.explains(argument, &param.ty)
             }) {
-                self.diagnostics.push(error(
+                let diagnostic = error(
                     self.program,
                     "SPX-T205",
                     format!(
@@ -604,7 +618,9 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         actual.as_ref().expect("type checked above").ty
                     ),
                     argument.span,
-                ));
+                );
+                self.diagnostics
+                    .push(diagnostic.with_related(parameter_site(method, index + 1)));
             }
             check_argument_ownership(
                 self.program,

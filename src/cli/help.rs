@@ -7,7 +7,7 @@ pub(crate) mod library;
 mod reference_links;
 mod shapes;
 mod usages;
-use library::library_help;
+pub(crate) use library::library_help;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(usize)]
@@ -193,7 +193,7 @@ static COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: CommandId::Audit, canonical: "audit", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax audit inspect <capsule.json>", "semaprax audit verify <capsule.json> <objects-dir> [--require-role <role>]... [--revoke <identity>]... [--trust-log <log-id>]... [--trust-roster <path.json>] [--min-checkpoint-size <n>] [--now <unix-seconds>]", "semaprax audit diff <capsule-a.json> <capsule-b.json>"] },
     CommandSpec { id: CommandId::Workflow, canonical: "workflow", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax workflow inspect <workflow.json>", "semaprax workflow validate <workflow.json>", "semaprax workflow checkpoint <checkpoint.json>", "semaprax workflow dispatch <policy.json> <request.json>"] },
     CommandSpec { id: CommandId::Registry, canonical: "registry", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax registry search <registry.json> <query>", "semaprax registry add <registry.json> <package> <range>", "semaprax registry lock <registry.json> <template.json> [--raw]", "semaprax registry fetch <registry.json> <package> <version> [--raw]", "semaprax registry verify <registry.json> <snapshot-evidence.json>", "semaprax registry verify <registry.json> <template.json> <lock-evidence.json>", "semaprax registry publish <registry.json> <entry.json>"] },
-    CommandSpec { id: CommandId::Add, canonical: "add", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax add <dir>|semaprax.toml <package> <range>"] },
+    CommandSpec { id: CommandId::Add, canonical: "add", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax add <dir>|semaprax.toml <package> <range> [--external]"] },
     CommandSpec { id: CommandId::Fetch, canonical: "fetch", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax fetch <cache-dir> <subject.json>...", "semaprax fetch --lock <lock.json> <cache-dir> <subject.json>..."] },
     CommandSpec { id: CommandId::ProjectImage, canonical: "project-image", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax project-image <manifest>"] },
     CommandSpec { id: CommandId::ProjectImageStore, canonical: "project-image-store", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax project-image-store <manifest> <store-root>"] },
@@ -222,7 +222,7 @@ static COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: CommandId::ProjectCandidateGitPublish, canonical: "project-candidate-git-publish", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax project-candidate-git-publish <manifest> <capsule.json> <approved-candidate-digest> <host-policy.json>"] },
     CommandSpec { id: CommandId::ServeWorkspace, canonical: "serve-workspace", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax serve-workspace <manifest> <host-policy.json>"] },
     CommandSpec { id: CommandId::ServeWorkspaceMcp, canonical: "serve-workspace-mcp", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax serve-workspace-mcp <manifest> <host-policy.json>"] },
-    CommandSpec { id: CommandId::Service, canonical: "service", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax service <project> [--mcp]"] },
+    CommandSpec { id: CommandId::Service, canonical: "service", aliases: &["mcp"], availability: Availability::Public, global: true, usages: &["semaprax service <project> [--mcp]", "semaprax mcp [root] [--all-tools]"] },
     CommandSpec { id: CommandId::ServeImage, canonical: "serve-image", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax serve-image <manifest>"] },
     CommandSpec { id: CommandId::ServeCandidates, canonical: "serve-candidates", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax serve-candidates <manifest>"] },
     CommandSpec { id: CommandId::ServeTestCandidates, canonical: "serve-test-candidates", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax serve-test-candidates <manifest>"] },
@@ -379,8 +379,7 @@ const BANNER: &str = "SEMAPRAX — Meaning in. Verified machine code out.\n";
 /// `semaprax help language all`. The bytes are the repository document;
 /// `tests/documentation.rs` checks its code blocks against this compiler.
 pub(crate) const LANGUAGE_REFERENCE: &str = include_str!("../../docs/AGENT-QUICK-REFERENCE.md");
-/// A bounded starting point for authoring with the installed compiler.
-const AUTHORING_GUIDE: &str = include_str!("../../docs/AGENT-AUTHORING-GUIDE.md");
+pub(crate) const AUTHORING_GUIDE: &str = include_str!("../../docs/AGENT-AUTHORING-GUIDE.md");
 /// The deterministic diagnostic index generated and pinned by the quick
 /// reference documentation gate.
 const DIAGNOSTIC_INDEX: &str = include_str!("../../docs/AGENT-DIAGNOSTIC-HELP.json");
@@ -411,7 +410,7 @@ const LANGUAGE_TOPICS: &[(&str, &str)] = &[
     ("specifications", "Where the rules live"),
 ];
 
-fn language_topics() -> String {
+pub(crate) fn language_topics() -> String {
     let width = LANGUAGE_TOPICS
         .iter()
         .map(|(selector, _)| selector.len())
@@ -1006,6 +1005,7 @@ mod tests {
         "serve-workspace",
         "serve-workspace-mcp",
         "service",
+        "mcp",
         "serve-image",
         "serve-candidates",
         "serve-test-candidates",
@@ -1392,8 +1392,8 @@ mod tests {
             t269,
             concat!(
                 "SPX-T269\n",
-                "wrote: direct output repeats per path / is loop-reachable\n",
-                "fix: Build bounded output; publish once outside loops/cycles; default stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB\n",
+                "wrote: writes in a loop condition, a call cycle or a file whose main does not print\n",
+                "fix: println may repeat when main prints, also in a loop body; otherwise write once per path; stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB\n",
             )
         );
         for (code, expected) in [

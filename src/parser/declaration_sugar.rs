@@ -44,7 +44,7 @@ pub(super) fn normalize(tokens: Vec<Token>, path: &str) -> Result<Vec<Token>, Di
         }
         let body = bodies.peek();
         if open.is_empty() && is_constant(&tokens, index) {
-            let end = constant_tokens(&tokens, index, path)?;
+            let end = constant_tokens(&tokens, index, &declared, path)?;
             output.push(word("fn", token.span));
             output.push(tokens[index + 1].clone());
             let after = end_of(tokens[index + 1].span);
@@ -178,7 +178,12 @@ fn constants(tokens: &[Token]) -> BTreeSet<String> {
 }
 
 /// The index of the `;` closing a constant whose shape is admitted.
-fn constant_tokens(tokens: &[Token], start: usize, path: &str) -> Result<usize, Diagnostic> {
+fn constant_tokens(
+    tokens: &[Token],
+    start: usize,
+    declared: &BTreeSet<String>,
+    path: &str,
+) -> Result<usize, Diagnostic> {
     let refuse = |index: usize, message: &str| {
         let span = tokens[index.min(tokens.len() - 1)].span;
         Err(Diagnostic::error("SPX-P106", message, span)
@@ -198,10 +203,56 @@ fn constant_tokens(tokens: &[Token], start: usize, path: &str) -> Result<usize, 
             | TokenKind::RBrace
             | TokenKind::At
             | TokenKind::Eof => return refuse(index, "expected a constant value"),
+            TokenKind::LParen if assigned => {
+                if let Some(callee) = called(tokens, index) {
+                    let name = ident(tokens, callee).unwrap_or_default();
+                    if !declared.contains(name) {
+                        return Err(call_in_constant(tokens, start, callee).at_path(path));
+                    }
+                }
+            }
             _ => {}
         }
     }
     refuse(tokens.len(), "expected a constant value")
+}
+
+/// The name called by the `(` at `open`, also through type arguments. Another
+/// `(` groups an operand. The words before `{` are refused at that brace.
+fn called(tokens: &[Token], open: usize) -> Option<usize> {
+    let mut before = open.checked_sub(1)?;
+    if kind(tokens, before) == Some(&TokenKind::Gt) {
+        let mut depth = 0usize;
+        loop {
+            match kind(tokens, before)? {
+                TokenKind::Gt => depth += 1,
+                TokenKind::Lt => depth -= 1,
+                TokenKind::Ident(_) | TokenKind::Comma => {}
+                _ => return None,
+            }
+            before = before.checked_sub(1)?;
+            if depth == 0 {
+                break;
+            }
+        }
+    }
+    let word = ident(tokens, before)?;
+    (!matches!(word, "if" | "match" | "fn")).then_some(before)
+}
+
+/// Each use evaluates the value again, and a called function could use the
+/// constant, so a call belongs in a function that shows it.
+fn call_in_constant(tokens: &[Token], start: usize, callee: usize) -> Diagnostic {
+    let name = ident(tokens, start + 1).unwrap_or_default();
+    let called = ident(tokens, callee).unwrap_or_default();
+    Diagnostic::error(
+        "SPX-P106",
+        format!("constant `{name}` cannot call `{called}`"),
+        tokens[callee].span,
+    )
+    .with_help(format!(
+        "a constant uses literals, operators and earlier constants; write a function without parameters, `fn {name}() -> … {{ … }}`, and call `{name}()`"
+    ))
 }
 
 fn declared_name(tokens: &[Token], end: usize) -> Option<String> {

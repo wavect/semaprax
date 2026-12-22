@@ -459,7 +459,7 @@ pub(super) fn nearest_variant_case_name(
         .flatten()
 }
 
-/// Levenshtein distance over bytes, bounded to 64-byte operands by the caller.
+/// Levenshtein distance over bytes; `right` is at most 64 bytes.
 pub(crate) fn edit_distance(left: &[u8], right: &[u8]) -> usize {
     let mut previous = [0usize; 65];
     let mut current = [0usize; 65];
@@ -1089,9 +1089,8 @@ pub(super) fn moved_resource_help(ty: &Type, name: &str) -> String {
     }
 }
 
-/// Presentation-only guidance for exact compiler-authored refusal families.
-/// These strings explain admitted syntax; they do not fabricate a fresh name,
-/// a flow witness, source-edit authority, or a larger execution profile.
+/// Presentation-only guidance for exact refusal families: no fabricated name,
+/// flow witness, source-edit authority, or larger execution profile.
 fn authoring_repair_help(code: &str, message: &str) -> Option<&'static str> {
     match code {
         "SPX-M104" if message.starts_with("invalid or duplicate pattern binding `") => Some(
@@ -1107,11 +1106,14 @@ fn authoring_repair_help(code: &str, message: &str) -> Option<&'static str> {
             || message.starts_with("stderr_write path reaches ") => Some(
             "construct bounded output first, then publish once per stream on each path with stdout_write or stderr_write; keep the selected profile's byte limits. `println` is one such write: join the lines first, as in `println(first + \"\\n\" + second)`",
         ),
+        "SPX-T269" if message.starts_with("legacy transcript writes and runtime-bounded appends ") => Some(
+            "use `stdout_append` and `stderr_append` for every write of this path, or `println(text);` for lines",
+        ),
         "SPX-T269" if message == "transcript output is reachable from a while condition" => Some(
             "keep transcript publication out of the while condition; compute the condition without output and publish bounded output once after the loop",
         ),
         "SPX-T269" if message == "a while body may contain only direct runtime-bounded append output" => Some(
-            "build output within the selected profile's bounds and publish once after the loop; direct runtime-bounded append is a separate admitted shape, and an indirect writer is not that shape",
+            "write in the loop body itself, as `println(text);` there does, or build the output within the selected profile's bounds and publish it once after the loop; a loop body cannot call a function that writes",
         ),
         "SPX-T269" if message == "transcript-write executable closure is cyclic" => Some(
             "keep transcript writers out of cyclic call closures; construct output within the selected profile's bounds and publish once from an acyclic caller",

@@ -150,7 +150,8 @@ def checked_example(status, out, err, expected):
     errors = []
     for row in records:
         require(
-            set(row) == {"path", "severity", "code", "location", "message", "help"}
+            set(row) - {"related"}
+            == {"path", "severity", "code", "location", "message", "help"}
             and row["path"] == "example.spx"
             and row["severity"] in ("error", "warning")
             and type(row["code"]) is str

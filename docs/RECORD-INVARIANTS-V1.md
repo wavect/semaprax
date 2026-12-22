@@ -97,9 +97,17 @@ In a plain value `match` over a variant, `|` may join case patterns of the
 scrutinee's own variant whose cases carry no payload. Each alternative covers
 its case for exhaustiveness. Rejected shapes keep stable diagnostics: a payload
 alternative is `SPX-M105`, a duplicate or already-covered case `SPX-M102`, a
-foreign case `SPX-M103`, a mixed literal/case or-pattern or a guard `SPX-T254`
-(its help names the admitted forms), and an explicit `match own`/`match borrow`
-`SPX-O117`. The HIR keeps one arm whose pattern is an `or_pattern` of
+foreign case `SPX-M103`, a mixed literal/case or-pattern `SPX-T254` (its help
+names the admitted forms), and an explicit `match own`/`match borrow`
+`SPX-O117`.
+
+Such an arm may carry a `bool` guard under the
+[General Loop Match guard rules](GENERAL-LOOP-MATCH-V1.md#guards-and-coverage),
+in or outside loops: the guard runs once, after one of the cases matched; false
+falls through to later arms in order; a guarded arm adds no coverage. The owning
+gate is `language::payload_free_variants`.
+
+The HIR keeps one arm whose pattern is an `or_pattern` of
 field-less `variant_pattern` alternatives (Graph v16, as for every refutable
 node). The cleanup plan and its independent replay test one `VariantCase`
 decision per alternative, all selecting the arm's single entry block; the

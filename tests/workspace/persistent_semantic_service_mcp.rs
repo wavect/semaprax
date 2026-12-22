@@ -83,6 +83,7 @@ fn lifecycle_catalogue_and_tools_share_the_retained_authority_free_generation() 
     let mut session = SemanticWorkspaceMcpSession::open(std::sync::Arc::clone(&revision)).unwrap();
     let before = session
         .service()
+        .unwrap()
         .active_generation()
         .workspace_revision()
         .to_owned();
@@ -285,7 +286,11 @@ fn lifecycle_catalogue_and_tools_share_the_retained_authority_free_generation() 
         true
     );
     assert_eq!(
-        session.service().active_generation().workspace_revision(),
+        session
+            .service()
+            .unwrap()
+            .active_generation()
+            .workspace_revision(),
         before
     );
 
@@ -387,6 +392,7 @@ fn refresh_edits_tool_is_discoverable_and_matches_full_refresh() {
     );
     let before = incremental
         .service()
+        .unwrap()
         .active_generation()
         .workspace_revision()
         .to_owned();
@@ -441,6 +447,7 @@ fn refresh_edits_tool_is_discoverable_and_matches_full_refresh() {
     assert_eq!(
         incremental
             .service()
+            .unwrap()
             .active_generation()
             .workspace_revision(),
         after
@@ -459,6 +466,7 @@ fn refresh_edits_tool_is_discoverable_and_matches_full_refresh() {
     assert_eq!(
         incremental
             .service()
+            .unwrap()
             .active_generation()
             .workspace_revision(),
         after
@@ -476,6 +484,7 @@ fn refresh_edits_tool_refuses_malformed_ranges_without_changing_status() {
     initialize(&mut session);
     let before = session
         .service()
+        .unwrap()
         .active_generation()
         .workspace_revision()
         .to_owned();
@@ -503,7 +512,11 @@ fn refresh_edits_tool_refuses_malformed_ranges_without_changing_status() {
             "SPX-G548"
         );
         assert_eq!(
-            session.service().active_generation().workspace_revision(),
+            session
+                .service()
+                .unwrap()
+                .active_generation()
+                .workspace_revision(),
             before
         );
     }
@@ -554,6 +567,7 @@ fn brief_refresh_catalog_and_receipt_recover_full_result() {
     );
     let before = brief
         .service()
+        .unwrap()
         .active_generation()
         .workspace_revision()
         .to_owned();
@@ -681,7 +695,11 @@ fn brief_refresh_catalog_and_receipt_recover_full_result() {
             expected
         );
         assert_eq!(
-            brief.service().active_generation().workspace_revision(),
+            brief
+                .service()
+                .unwrap()
+                .active_generation()
+                .workspace_revision(),
             after
         );
     }

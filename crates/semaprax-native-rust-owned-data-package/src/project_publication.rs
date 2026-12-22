@@ -14,19 +14,27 @@ mod tests;
 
 use semaprax_native_rust_interop_platform as platform;
 
+/// The root files of an application starter.
 const ROOT_NAMES: [&str; 3] = ["README.md", "AGENTS.md", "semaprax.toml"];
-const SERVICE_ROOT_NAMES: [&str; 6] = [
+const CALCULATOR_ROOT_NAMES: [&str; 4] = ["README.md", "AGENTS.md", "semaprax.toml", ".gitignore"];
+const SERVICE_ROOT_NAMES: [&str; 7] = [
     "README.md",
     "AGENTS.md",
     "semaprax.toml",
     "service-config.schema.json",
     "service.config.json",
     "service-host-adapter-request.json",
+    ".gitignore",
 ];
 const CALCULATOR_SOURCE_NAMES: [&str; 3] = ["app.spx", "core.spx", "tests.spx"];
 const LIBRARY_SOURCE_NAMES: [&str; 3] = ["examples.spx", "lib.spx", "tests.spx"];
-const SOURCE_COMMAND_FILE_TEXT_ROOT_NAMES: [&str; 4] =
-    ["README.md", "AGENTS.md", "semaprax.toml", "digits"];
+const SOURCE_COMMAND_FILE_TEXT_ROOT_NAMES: [&str; 5] = [
+    "README.md",
+    "AGENTS.md",
+    "semaprax.toml",
+    "digits",
+    ".gitignore",
+];
 const SOURCE_COMMAND_FILE_TEXT_SOURCE_NAMES: [&str; 2] = ["app.spx", "tests.spx"];
 
 #[derive(Clone, Copy)]
@@ -47,14 +55,16 @@ enum SourceInventory {
 }
 
 enum RootInventory {
-    Basic(Box<platform::PreparedDiscardInventory<3>>),
-    Service(Box<platform::PreparedDiscardInventory<6>>),
-    SourceCommandFileText(Box<platform::PreparedDiscardInventory<4>>),
+    Application(Box<platform::PreparedDiscardInventory<3>>),
+    Basic(Box<platform::PreparedDiscardInventory<4>>),
+    Service(Box<platform::PreparedDiscardInventory<7>>),
+    SourceCommandFileText(Box<platform::PreparedDiscardInventory<5>>),
 }
 
 impl RootInventory {
     fn file(&self, name: &str) -> Result<&platform::HeldRegularFile, NewProjectAuthorityError> {
         match self {
+            Self::Application(files) => files.file(name),
             Self::Basic(files) => files.file(name),
             Self::Service(files) => files.file(name),
             Self::SourceCommandFileText(files) => files.file(name),
@@ -64,6 +74,7 @@ impl RootInventory {
 
     fn settle_for_publish(&mut self) -> Result<(), NewProjectAuthorityError> {
         match self {
+            Self::Application(files) => files.settle_for_publish(),
             Self::Basic(files) => files.settle_for_publish(),
             Self::Service(files) => files.settle_for_publish(),
             Self::SourceCommandFileText(files) => files.settle_for_publish(),
@@ -169,6 +180,9 @@ impl NewProjectAuthority {
         let files = application::inventory(paths)?;
         let mut authority =
             Self::create_for_template(parent, output, stage, TemplateInventory::Calculator)?;
+        authority.root = RootInventory::Application(Box::new(
+            platform::prepare_discard_inventory(ROOT_NAMES.map(OsStr::new)).map_err(map_invalid)?,
+        ));
         authority.source_files = SourceInventory::Application(files);
         Ok(authority)
     }
@@ -208,7 +222,7 @@ impl NewProjectAuthority {
                 ))
             }
             _ => RootInventory::Basic(Box::new(
-                platform::prepare_discard_inventory(ROOT_NAMES.map(OsStr::new))
+                platform::prepare_discard_inventory(CALCULATOR_ROOT_NAMES.map(OsStr::new))
                     .map_err(map_invalid)?,
             )),
         };
@@ -295,7 +309,7 @@ impl NewProjectAuthority {
         // The root and source inventories have different arities, so each
         // branch names its own inventory instead of sharing one tuple.
         match (relative_path, &mut self.source_files) {
-            ("README.md" | "AGENTS.md" | "semaprax.toml", _) => {
+            ("README.md" | "AGENTS.md" | "semaprax.toml" | ".gitignore", _) => {
                 write_root(&self.stage, &mut self.root, relative_path, bytes)
             }
             (
@@ -395,6 +409,7 @@ impl NewProjectAuthority {
                 "src/app.spx",
                 "src/core.spx",
                 "src/tests.spx",
+                ".gitignore",
             ],
             SourceInventory::Library(_) => &[
                 "README.md",
@@ -403,6 +418,7 @@ impl NewProjectAuthority {
                 "src/examples.spx",
                 "src/lib.spx",
                 "src/tests.spx",
+                ".gitignore",
             ],
             SourceInventory::Service(_) => &[
                 "README.md",
@@ -414,6 +430,7 @@ impl NewProjectAuthority {
                 "service-config.schema.json",
                 "service.config.json",
                 "service-host-adapter-request.json",
+                ".gitignore",
             ],
             SourceInventory::SourceCommandFileText(_) => &[
                 "README.md",
@@ -422,6 +439,7 @@ impl NewProjectAuthority {
                 "src/app.spx",
                 "src/tests.spx",
                 "digits",
+                ".gitignore",
             ],
         };
         if files
@@ -481,10 +499,12 @@ impl NewProjectAuthority {
             }
         }
         if matches!(self.source_files, SourceInventory::Service(_)) {
-            for (index, name) in SERVICE_ROOT_NAMES.iter().enumerate().skip(3) {
+            for (index, name) in SERVICE_ROOT_NAMES[..6].iter().enumerate().skip(3) {
                 authenticate_file(self.root.file(name)?, files[index + 3].1)?;
             }
         }
+        // Every built-in template ends with its ignore file.
+        authenticate_file(self.root.file(".gitignore")?, files[files.len() - 1].1)?;
         match &self.source_files {
             SourceInventory::Application(_) => unreachable!("handled above"),
             SourceInventory::Calculator(source_files) | SourceInventory::Service(source_files) => {
@@ -507,15 +527,17 @@ impl NewProjectAuthority {
             }
         }
         match &self.root {
+            RootInventory::Application(_) => unreachable!("handled above"),
             RootInventory::Basic(root) => {
                 let mut scan = platform::prepare_inventory_entries_exact(
                     [
                         OsStr::new("README.md"),
                         OsStr::new("AGENTS.md"),
                         OsStr::new("semaprax.toml"),
+                        OsStr::new(".gitignore"),
                         OsStr::new("src"),
                     ],
-                    3,
+                    4,
                 )
                 .map_err(map_invalid)?;
                 platform::inventory_entries_exact_prepared(
@@ -525,6 +547,7 @@ impl NewProjectAuthority {
                         root.file("README.md").map_err(map_changed)?,
                         root.file("AGENTS.md").map_err(map_changed)?,
                         root.file("semaprax.toml").map_err(map_changed)?,
+                        root.file(".gitignore").map_err(map_changed)?,
                     ],
                     [source],
                 )
@@ -539,9 +562,10 @@ impl NewProjectAuthority {
                         OsStr::new("service-config.schema.json"),
                         OsStr::new("service.config.json"),
                         OsStr::new("service-host-adapter-request.json"),
+                        OsStr::new(".gitignore"),
                         OsStr::new("src"),
                     ],
-                    6,
+                    7,
                 )
                 .map_err(map_invalid)?;
                 platform::inventory_entries_exact_prepared(
@@ -556,6 +580,7 @@ impl NewProjectAuthority {
                         root.file("service.config.json").map_err(map_changed)?,
                         root.file("service-host-adapter-request.json")
                             .map_err(map_changed)?,
+                        root.file(".gitignore").map_err(map_changed)?,
                     ],
                     [source],
                 )
@@ -568,9 +593,10 @@ impl NewProjectAuthority {
                         OsStr::new("AGENTS.md"),
                         OsStr::new("semaprax.toml"),
                         OsStr::new("digits"),
+                        OsStr::new(".gitignore"),
                         OsStr::new("src"),
                     ],
-                    4,
+                    5,
                 )
                 .map_err(map_invalid)?;
                 platform::inventory_entries_exact_prepared(
@@ -581,6 +607,7 @@ impl NewProjectAuthority {
                         root.file("AGENTS.md").map_err(map_changed)?,
                         root.file("semaprax.toml").map_err(map_changed)?,
                         root.file("digits").map_err(map_changed)?,
+                        root.file(".gitignore").map_err(map_changed)?,
                     ],
                     [source],
                 )
@@ -717,7 +744,7 @@ impl NewProjectAuthority {
             }
         }
         match &self.root {
-            RootInventory::Basic(_) => {
+            RootInventory::Application(_) => {
                 let mut scan = platform::prepare_inventory_entries_exact(
                     [
                         OsStr::new("README.md"),
@@ -736,6 +763,27 @@ impl NewProjectAuthority {
                 )
                 .map_err(map_changed)?;
             }
+            RootInventory::Basic(_) => {
+                let ignore = hold_matching(&self.stage, OsStr::new(".gitignore"), files[6].1)?;
+                let mut scan = platform::prepare_inventory_entries_exact(
+                    [
+                        OsStr::new("README.md"),
+                        OsStr::new("AGENTS.md"),
+                        OsStr::new("semaprax.toml"),
+                        OsStr::new(".gitignore"),
+                        OsStr::new("src"),
+                    ],
+                    4,
+                )
+                .map_err(map_invalid)?;
+                platform::inventory_entries_exact_prepared(
+                    &mut scan,
+                    &self.stage,
+                    [&readme, &agents, &manifest, &ignore],
+                    [source],
+                )
+                .map_err(map_changed)?;
+            }
             RootInventory::Service(_) => {
                 let schema = hold_matching(
                     &self.stage,
@@ -749,6 +797,7 @@ impl NewProjectAuthority {
                     OsStr::new("service-host-adapter-request.json"),
                     files[8].1,
                 )?;
+                let ignore = hold_matching(&self.stage, OsStr::new(".gitignore"), files[9].1)?;
                 let mut scan = platform::prepare_inventory_entries_exact(
                     [
                         OsStr::new("README.md"),
@@ -757,36 +806,41 @@ impl NewProjectAuthority {
                         OsStr::new("service-config.schema.json"),
                         OsStr::new("service.config.json"),
                         OsStr::new("service-host-adapter-request.json"),
+                        OsStr::new(".gitignore"),
                         OsStr::new("src"),
                     ],
-                    6,
+                    7,
                 )
                 .map_err(map_invalid)?;
                 platform::inventory_entries_exact_prepared(
                     &mut scan,
                     &self.stage,
-                    [&readme, &agents, &manifest, &schema, &config, &request],
+                    [
+                        &readme, &agents, &manifest, &schema, &config, &request, &ignore,
+                    ],
                     [source],
                 )
                 .map_err(map_changed)?;
             }
             RootInventory::SourceCommandFileText(_) => {
                 let digits = hold_matching(&self.stage, OsStr::new("digits"), files[5].1)?;
+                let ignore = hold_matching(&self.stage, OsStr::new(".gitignore"), files[6].1)?;
                 let mut scan = platform::prepare_inventory_entries_exact(
                     [
                         OsStr::new("README.md"),
                         OsStr::new("AGENTS.md"),
                         OsStr::new("semaprax.toml"),
                         OsStr::new("digits"),
+                        OsStr::new(".gitignore"),
                         OsStr::new("src"),
                     ],
-                    4,
+                    5,
                 )
                 .map_err(map_invalid)?;
                 platform::inventory_entries_exact_prepared(
                     &mut scan,
                     &self.stage,
-                    [&readme, &agents, &manifest, &digits],
+                    [&readme, &agents, &manifest, &digits, &ignore],
                     [source],
                 )
                 .map_err(map_changed)?;
@@ -805,6 +859,9 @@ fn write_root(
     bytes: &[u8],
 ) -> Result<(), platform::Error> {
     match root {
+        RootInventory::Application(files) => {
+            platform::write_file_new_prepared(stage, files, name, bytes, 0o600)
+        }
         RootInventory::Basic(files) => {
             platform::write_file_new_prepared(stage, files, name, bytes, 0o600)
         }
@@ -859,6 +916,14 @@ impl Drop for NewProjectAuthority {
             .is_ok()
         }) {
             match &self.root {
+                RootInventory::Application(root) => {
+                    let _ = platform::discard_owned_stage_prepared(
+                        &self.parent,
+                        &self.stage,
+                        &self.stage_name,
+                        root,
+                    );
+                }
                 RootInventory::Basic(root) => {
                     let _ = platform::discard_owned_stage_prepared(
                         &self.parent,

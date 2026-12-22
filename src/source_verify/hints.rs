@@ -22,6 +22,7 @@ use crate::diagnostic::Diagnostic;
 pub(super) mod members;
 mod nested_vec;
 pub(super) mod record_elements;
+mod text_methods;
 
 /// A single file of a multi-file project checked on its own. Both diagnostics
 /// are correct and both leave an agent editing one project module without a
@@ -657,33 +658,9 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
         return Some(format!("scalars have no methods; write `{call}`"));
     }
     let (family, replacement) = match receiver {
-        Type::String => (
-            "strings",
-            match method {
-                "len" | "length" | "size" | "byte_len" => Some("string_len(s)"),
-                "chars" | "char_count" | "len_chars" | "count" => Some("string_len_chars(s)"),
-                "is_empty" | "empty" => Some("string_is_empty(s)"),
-                "contains" | "includes" | "find" | "index_of" => Some("string_contains(s, needle)"),
-                "starts_with" | "has_prefix" => Some("string_starts_with(s, prefix)"),
-                "concat" | "push_str" | "append" | "add" | "join" => Some("string_concat(a, b)"),
-                "as_str" | "borrow" | "view" => Some("string_as_str(binding)"),
-                "as_bytes" | "bytes" | "to_bytes" => {
-                    Some("let view = string_as_str(s); str_as_bytes(view)")
-                }
-                _ => None,
-            },
-        ),
-        Type::Str => (
-            "borrowed `str` views",
-            match method {
-                "len" | "length" | "size" | "len_bytes" => Some("str_len_bytes(s)"),
-                "is_empty" | "empty" => Some("str_is_empty(s)"),
-                "contains" | "includes" | "find" => Some("str_contains(s, needle)"),
-                "starts_with" | "has_prefix" => Some("str_starts_with(s, prefix)"),
-                "as_bytes" | "bytes" => Some("str_as_bytes(s)"),
-                _ => None,
-            },
-        ),
+        Type::String | Type::Str => {
+            return Some(text_methods::help(*receiver == Type::String, method));
+        }
         Type::SliceU8 | Type::Bytes | Type::ArrayU8(_) => (
             "byte values",
             match method {
@@ -695,6 +672,9 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
                 _ => None,
             },
         ),
+        Type::Named { name, arguments } if name == "Vec" && arguments.len() == 1 => {
+            return Some(text_methods::vector_help(&arguments[0].to_string(), method));
+        }
         Type::Named { .. } => {
             return Some(
                 "records and variants have no methods; call a function with the value as an \

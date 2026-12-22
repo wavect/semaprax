@@ -125,6 +125,8 @@ mod map_collections_v2;
 mod match_mode_graph_v21;
 #[path = "language/match_modes_syntax.rs"]
 mod match_modes_syntax;
+#[path = "language/method_calls.rs"]
+mod method_calls;
 #[path = "language/native_if_string_temporaries.rs"]
 mod native_if_string_temporaries;
 #[path = "language/option_try_semantics.rs"]

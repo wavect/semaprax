@@ -96,19 +96,6 @@ fn main() -> i64
 }
 
 #[test]
-fn loop_points_at_while() {
-    let loope = rejection(
-        "module habit.loops;\n@id(\"app.main\")\nfn main() -> i64\n{\n    loop { 1 }\n}\n",
-    );
-    assert_eq!(loope.code, "SPX-P106");
-    assert!(loope.message.contains("`while`"), "{loope}");
-    assert!(
-        help(&loope).contains("condition controls repetition"),
-        "{loope}"
-    );
-}
-
-#[test]
 fn a_binding_named_return_still_parses() {
     let program = parse(
         "module habit.ident;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let return = 41;\n    return + 1\n}\n",
@@ -547,16 +534,6 @@ fn operators_and_statements_from_other_languages_name_the_admitted_form() {
             "`fn(x: i64) -> i64 { x + 1 }`",
         ),
         ("    let a = [1, 2, 3];\n    0", "SPX-T262", "`Vec`"),
-        (
-            "    let o = Option<i64>::Some { value: 1 };\n    if let Option::Some { value: v } = o { v } else { 0 }",
-            "SPX-P106",
-            "there is no `if let`",
-        ),
-        (
-            "    let x = 2;\n    match x { 0..=5 => 1, _ => 0, }",
-            "SPX-P106",
-            "guard the arm",
-        ),
         (
             "    let s = format!(\"{}\", 1);\n    0",
             "SPX-P106",

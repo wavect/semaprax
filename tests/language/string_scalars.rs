@@ -135,12 +135,12 @@ fn string_operator_diagnostics_are_stable() {
         r#"
 module test.string_arith;
 @id("app.main")
-fn main() -> i64 { if "a" + "b" == "ab" { 7 } else { 8 } }
+fn main() -> i64 { if "a" - "b" == "ab" { 7 } else { 8 } }
 "#,
     );
     assert!(
         arithmetic.iter().any(|item| item.code == "SPX-T250"),
-        "string concatenation via + must be rejected: {arithmetic:?}"
+        "string arithmetic must be rejected: {arithmetic:?}"
     );
 
     let ordering = diagnostics(

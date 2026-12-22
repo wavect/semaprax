@@ -399,7 +399,7 @@ That prints `42`, and the example's own condition checks that the original
 
 ## Strings
 
-Use named functions, rather than operators, to compare or join `string` values.
+Join `string` values with `+` or the named function it stands for.
 
 From [examples/string_ops.spx](../examples/string_ops.spx):
 

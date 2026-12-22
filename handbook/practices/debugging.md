@@ -82,7 +82,7 @@ semaprax repair app.spx <repair-id> --persistent-id my.namespace.main
 | `let x = 1; let x = ...` | `SPX-T209` | No shadowing; new name |
 | `index + 1` with `index: usize` | `SPX-T208` | `index + 1usize` (no mixed types) |
 | `let a: i32 = 5` | `SPX-T232` | `5i32` (literals default to `i64`) |
-| `"a" + "b"` | `SPX-T250` | `string_concat("a", "b")` |
+| `"n=" + 5` | `SPX-T250` | `"n=" + string_from_i64(5)` |
 | `Some(1)` / `None` | `SPX-T203` | `Option<i64>::Some { value: 1 }` / `Option<i64>::None {}` |
 | `Some(b) =>` in a pattern | `SPX-P106` | `Option::Some { value: b } =>` |
 | `f("abc")` for `borrow str` | `SPX-T205` | Bind, then `f(string_as_str(s))` |

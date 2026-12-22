@@ -91,7 +91,8 @@ fn main() -> i64
 - Arms produce numbers, bools, and calls, not new records or variants
   (`SPX-T258`). Match out the scalars first, then build the value with `if`.
 - A missing comma between arms is a syntax error. The last arm needs a comma.
-- `if let` does not exist. Use `match`.
+- `if let Some(v) = o { … } else { … }` is a short `match`; `while let` does not
+  exist. Integer ranges such as `0..=9` are patterns.
 
 Matching a call result in `main` needs `semaprax run file.spx --native`. The
 default interpreter reports `SPX-F102`.

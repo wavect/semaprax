@@ -699,7 +699,7 @@ pub(super) fn with_optional_help(diagnostic: Diagnostic, help: Option<String>) -
 
 /// `"a" + "b"`: string concatenation spelled as an operator.
 pub(super) const STRING_OPERATOR_HELP: &str =
-    "join strings with `string_concat(a, b)`, which consumes both; strings compare with `==`, `!=`, `<`, `<=`, `>`, and `>=` (UTF-8 byte order)";
+    "join strings with `string_concat(a, b)`, which consumes both; `+` joins only text the source declares as `string`, so convert numbers with `string_from_i64(n)`; strings compare with `==`, `!=`, `<`, `<=`, `>`, and `>=` (UTF-8 byte order)";
 /// `result` is the postcondition value, not an admitted local name.
 pub(super) const RESULT_NAME_HELP: &str = "`result` names the function's return value only in \
     `ensures`; rename a local binding to `outcome` and update its uses";

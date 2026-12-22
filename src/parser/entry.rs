@@ -21,6 +21,7 @@ impl Parser {
         let mut generic_closes = super::lookahead::generic_closes(&tokens);
         reject_token_nesting(&tokens, &mut generic_closes, &path)?;
         let own_short_names = super::prelude_constructor::own_names(&tokens);
+        let strings = super::string_plus::Strings::inventory(&tokens);
         Ok(Self {
             tokens,
             generic_closes,
@@ -33,6 +34,7 @@ impl Parser {
             constructor_bytes: 0,
             return_type: None,
             own_short_names,
+            strings,
         })
     }
 

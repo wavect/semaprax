@@ -544,7 +544,7 @@ fn rust_and_python_habits_in_bodies_name_the_admitted_form() {
         format!("module habit.v;\n@id(\"app.main\")\nfn main() -> i64\n{{\n{body}\n}}\n")
     };
     let cases = [
-        (main("    let s = \"a\" + \"b\";\n    0"), "SPX-T250", "string_concat(a, b)"),
+        (main("    let s = \"a\" + 1;\n    0"), "SPX-T250", "string_concat(a, b)"),
         (main("    let x = 1;\n    let x = x + 1;\n    x"), "SPX-T209", "no shadowing"),
         (main("    let a: i32 = 5;\n    0"), "SPX-T232", "`5i32`"),
         (main("    let s: String = \"abc\";\n    0"), "SPX-T232", "owned text is `string`"),

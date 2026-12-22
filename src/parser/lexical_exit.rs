@@ -34,6 +34,15 @@ impl Parser {
                 TokenKind::Ident(name) if matches!(name.as_str(), "while" | "for") => {
                     loop_seen = true
                 }
+                TokenKind::Ident(name)
+                    if name == "loop"
+                        && self
+                            .tokens
+                            .get(index + 1)
+                            .is_some_and(|token| token.kind == TokenKind::LBrace) =>
+                {
+                    loop_seen = true
+                }
                 _ if self.starts_return(index) => returning = true,
                 TokenKind::Eof => break,
                 _ => {}

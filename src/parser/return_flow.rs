@@ -72,6 +72,25 @@ impl Parser {
                 let end = self.return_end()?;
                 return Ok(block(start.merge(end), statements, value));
             }
+            if self.at_if_let() {
+                match self.if_let_item(false)? {
+                    Ok(statement) => {
+                        statements.push(statement);
+                        continue;
+                    }
+                    Err(value) => {
+                        if require_return {
+                            return Err(self.required_guard_return());
+                        }
+                        let (_, value, end) = self.block_tail_end(Vec::new(), value)?;
+                        return Ok(block(
+                            start.merge(end),
+                            statements,
+                            value.expect("value tail"),
+                        ));
+                    }
+                }
+            }
             if self.at_keyword("if") {
                 let guard_start = self.keyword("if")?.span;
                 let condition = self.expression_with_record_literals(0, false)?;
@@ -145,7 +164,7 @@ impl Parser {
                 self.assign_statement()?
             } else if self.at_unsafe_statement() {
                 self.unsafe_statement()?
-            } else if self.at_keyword("while") {
+            } else if self.at_keyword("while") || self.at_loop() {
                 self.while_statement()?
             } else if self.at_keyword("for") {
                 for_loop::parse(self, &mut statements)?;

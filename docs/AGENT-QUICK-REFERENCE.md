@@ -260,6 +260,9 @@ fn main() -> i64
   for `usize`. Bounds are evaluated once. `break;` and `continue;` work, `..=`
   does not. `+=`, `-=`, `*=`, `/=`, `%=` are plain assignments
   ([Range For](RANGE-FOR-V1.md)).
+- `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9`
+  and integers `0xff` or `1_000` are accepted; `fmt` prints the explicit form
+  ([Pattern Sugar](PATTERN-SUGAR-V1.md)). There is no `while let`.
 - A `while` condition must be `bool` and is checked before every iteration.
   Loop bodies need no final value; `fmt` prints the discarded `0`. While bodies admit Copy-scalar operations,
   string literals and `string_*` calls. User calls declare read-only input
@@ -637,6 +640,8 @@ fn main() -> i64
 }
 ```
 
+- `a + b` and `text += more` join strings and consume both
+  ([String Plus](STRING-PLUS-V1.md)).
 - `string_concat` returns an owner. `string_as_str` borrows a plain `let`
   binding for `borrow str` or `str_as_bytes`. Literals and calls trigger `SPX-T266`.
 - `string_take(name)` transfers and retires a live named String after overlapping
@@ -1271,7 +1276,7 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 | unsuffixed i32|SPX-T232|Suffix: 5i32|
 | 4i64|SPX-P003|Write 4 (default i64); suffixes: i32/u8/usize|
 | i64 max+1 / parenthesized MIN negation|SPX-P003|Literal: -9223372036854775808/-2147483648i32; spaces trivia, parens separate; -MIN/MIN÷-1 overflow|
-| "a" + "b"|SPX-T250|string_concat("a", "b")|
+| "n=" + 5|SPX-T250|"n=" + string_from_i64(5)|
 | literal/String as str arg|SPX-T205|Static str"text"; or bind String and pass string_as_str(s)|
 | exit guard has nonzero/owning/view normal arm or is bound|SPX-T312|Bare statement guard; exact else { 0 }; move useful work after it|
 | conversion type error|SPX-T205|i64_from_f64(3.0) or usize_from_i64(1)|

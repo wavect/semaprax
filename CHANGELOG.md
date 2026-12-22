@@ -5,6 +5,17 @@
   graph, verifiers and backends are unchanged. Corrected handbook statements
   about `else if` and expression statements.
 
+## String plus (2026-12-22)
+
+- Admitted [`a + b` and `text += more`](docs/STRING-PLUS-V1.md) for strings as
+  `string_concat`. Contracts and mixed operands keep `SPX-T250`.
+
+## Familiar loops, patterns and integers (2026-12-22)
+
+- Admitted [`loop`, `if let`, integer range patterns and hexadecimal, octal,
+  binary or grouped integers](docs/PATTERN-SUGAR-V1.md). Canonical text keeps
+  the explicit form.
+
 ## Option and Result shorthand (2026-12-22)
 
 - Admitted [`Some(x)`, `None`, `Ok(v)`, `Err(e)`](docs/PRELUDE-SHORTHAND-V1.md)

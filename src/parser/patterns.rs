@@ -32,7 +32,7 @@ impl Parser {
         Ok(MatchPattern::Or { alternatives, span })
     }
 
-    fn match_pattern_atom(&mut self) -> Result<MatchPattern, Diagnostic> {
+    pub(super) fn match_pattern_atom(&mut self) -> Result<MatchPattern, Diagnostic> {
         // Refutable Match v1: negative integer literals fold their sign at
         // parse time so patterns stay exact constants like expression
         // literals. Signed Minimum Literals v1 admits `-9223372036854775808`

@@ -162,7 +162,7 @@ variants is in [Matching](matching.md).
 | `break;` or `continue;` outside a loop | `SPX-T313` | Put the exit in the loop it targets. |
 | `x as i64` | `SPX-P106` | No casts. Keep one type and suffix literals. |
 | `c ? a : b` | `SPX-P106` | `if c { a } else { b }` |
-| `"a" + "b"` | `SPX-T250` | `string_concat("a", "b")` |
+| `"n=" + 5` | `SPX-T250` | `"n=" + string_from_i64(5)` |
 | `struct`, `enum`, `pub`, `const` | `SPX-P104` | `record`, `variant`; no visibility keyword. |
 | `fn main() -> bool` | `SPX-T104` | `main` returns `i64`. Use `0` for success. |
 | tuples, `()`, `fn f()` | `SPX-P106` | Declare a `record`; every function returns a value. |

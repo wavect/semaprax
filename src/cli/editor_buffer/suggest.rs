@@ -1,6 +1,6 @@
 //! Closed, read-only repair suggestions. No edits leave the process before
 //! the entire candidate passes the same check as the original buffer.
-use semaprax::lexer::{lex, lex_with_comments, TokenKind};
+use semaprax::lexer::lex_with_comments;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -24,33 +24,6 @@ struct Edit {
     end: usize,
     text: String,
     code: String,
-}
-
-fn concatenation(fragment: &str) -> Option<String> {
-    let tokens = lex(fragment, super::LABEL).ok()?;
-    let [a, plus, b, eof] = tokens.as_slice() else {
-        return None;
-    };
-    if !matches!(
-        (&a.kind, &plus.kind, &b.kind, &eof.kind),
-        (
-            TokenKind::String(_),
-            TokenKind::Plus,
-            TokenKind::String(_),
-            TokenKind::Eof
-        )
-    ) || a.span.start != 0
-        || b.span.end != fragment.len()
-        || !fragment[a.span.end..plus.span.start].trim().is_empty()
-        || !fragment[plus.span.end..b.span.start].trim().is_empty()
-    {
-        return None;
-    }
-    Some(format!(
-        "string_concat({}, {})",
-        &fragment[..a.span.end],
-        &fragment[b.span.start..]
-    ))
 }
 
 fn comment_marker(source: &str, start: usize, end: usize) -> Option<Edit> {
@@ -142,7 +115,6 @@ fn propose(source: &str, row: &semaprax::diagnostic::Diagnostic) -> Option<Edit>
             start = end;
             suffix.to_owned()
         }
-        "SPX-T250" => concatenation(part)?,
         _ => return None,
     };
     Some(Edit {

@@ -73,8 +73,9 @@ const USE_HELP: &str = "`use` imports one declaration of a project module: `use 
 /// `[1, 2, 3]`: array literals hold only bytes.
 pub(super) const ARRAY_LITERAL_HELP: &str = "array literals hold bytes: `[1u8, 2u8]`; a list of other \
                                              values is a `Vec`: `vec_push<i64>(vec_with_capacity<i64>(3usize), 1)`";
-const IF_LET_HELP: &str = "there is no `if let` or `while let`; `match` the value: `match o { \
-                           Option::Some { value: v } => v, Option::None {} => 0, }`";
+const IF_LET_HELP: &str =
+    "there is no `while let`; use `loop { if let Some(v) = o { … } else { break; } }` \
+                           or `match` the value";
 const RANGE_PATTERN_HELP: &str = "range patterns are not admitted; bind the value and guard the \
                                   arm: `n if n >= 0 && n <= 5 => …,`";
 /// `i++` or `i--`: increment operators from C-family languages.

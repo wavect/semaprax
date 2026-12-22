@@ -521,7 +521,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         ));
                     }
                     VerifierCallTarget::LiteralFormat
-                } else if let Some(op) = crate::string_ops::by_name(name) {
+                } else if let Some(op) = crate::string_ops::by_call(name, args.len()) {
                     // Compiler-owned string operations verify through
                     // the ordinary monomorphic machinery with one
                     // synthetic signature; consuming arguments use the

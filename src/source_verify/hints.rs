@@ -258,6 +258,7 @@ fn nearest_function_name(
         crate::string_ops::StringOp::BITWISE
             .iter()
             .chain(&crate::string_ops::StringOp::FLOAT_FUNCTIONS)
+            .chain(&crate::string_ops::StringOp::INTEGER_FUNCTIONS)
             .map(|op| op.name().to_owned()),
     );
     candidates.extend(

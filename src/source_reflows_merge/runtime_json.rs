@@ -468,8 +468,8 @@ fn main043_before_successors(
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let data = main043_raw_file(
         &root.join("docs/evidence/source-coverage-254-20261024/latest-to-successors.json"),
-        1706902,
-        "c75d3c24ecbefb4da7751cce8ca9239cdea3d55bba330565dea838ccda675cae",
+        1707032,
+        "1706605b29262d4d45f2e6159514b917b81e0db7d6a02409f34d7024cbd4df17",
     )
     .unwrap();
     assert_eq!(

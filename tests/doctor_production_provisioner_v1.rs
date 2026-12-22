@@ -145,6 +145,8 @@ impl Sources {
                 [
                     read(repository, "src/cli_driver.rs"),
                     read(repository, "src/cli_driver/check_batch.rs"),
+                    read(repository, "src/cli_driver/doc_examples.rs"),
+                    read(repository, "src/cli_driver/graph_batch.rs"),
                     read(repository, "src/cli_driver/help_dispatch.rs"),
                 ]
                 .join("\n"),
@@ -175,12 +177,29 @@ impl Sources {
                 .join("\n"),
                 read(repository, "src/cli_driver/context_dispatch.rs"),
                 read(repository, "src/cli_driver/hot_reload.rs"),
+                read(repository, "src/cli_driver/lint.rs"),
+                read(repository, "src/cli_driver/lint/repair.rs"),
+                read(repository, "src/cli_driver/lint/review.rs"),
+                read(repository, "src/cli_driver/lint/usage.rs"),
                 read(repository, "src/cli_driver/options.rs"),
                 read(repository, "src/cli_driver/options/tests.rs"),
                 read(repository, "src/cli_driver/report_options.rs"),
+                read(repository, "src/cli_driver/report_options/guided.rs"),
                 read(repository, "src/cli_driver/report_options/tests.rs"),
                 [
                     read(repository, "src/cli_driver/source_execution.rs"),
+                    read(
+                        repository,
+                        "src/cli_driver/source_execution/failure_site.rs",
+                    ),
+                    read(
+                        repository,
+                        "src/cli_driver/source_execution/command_policy.rs",
+                    ),
+                    read(
+                        repository,
+                        "src/cli_driver/source_execution/command_policy/policy_wasm.rs",
+                    ),
                     read(
                         repository,
                         "src/cli_driver/source_execution/diagnostic_pages.rs",
@@ -190,10 +209,29 @@ impl Sources {
                         "src/cli_driver/source_execution/fused_profile.rs",
                     ),
                     read(repository, "src/cli_driver/source_execution/matrix.rs"),
+                    read(
+                        repository,
+                        "src/cli_driver/source_execution/project_goals.rs",
+                    ),
                     read(repository, "src/cli/fused_profile.rs"),
                     read(repository, "src/fused_source.rs"),
                 ]
                 .join("\n"),
+                read(repository, "src/cli_driver/project_overlay.rs"),
+                read(repository, "src/cli_driver/project_overlay/editor.rs"),
+                read(
+                    repository,
+                    "src/cli_driver/project_overlay/editor/session.rs",
+                ),
+                read(repository, "src/cli_driver/project_overlay/session.rs"),
+                read(
+                    repository,
+                    "src/cli_driver/project_overlay/session/brief.rs",
+                ),
+                read(
+                    repository,
+                    "src/cli_driver/project_overlay/session/patches.rs",
+                ),
                 read(repository, "src/cli_driver/project_scaffold_options.rs"),
                 read(repository, "src/cli_driver/supply_chain.rs"),
                 read(repository, "src/cli_driver/persistence_dispatch.rs"),

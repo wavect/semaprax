@@ -3,12 +3,16 @@
   "rows": [
     {
       "source": "crates/semaprax-native-rust-interop-builder/src/implementation/tests/ledger_capacity/source_inventory.rs",
-      "length": 250650,
-      "sha256": "293e2edab5b6be1387487033dbbf82f589f048ecd39d7f445218dc014300f685",
+      "length": 250729,
+      "sha256": "cd57dbfc487a1ae4af292d155dc7d4ff5211d2f848146a9cdbef3533c34cae1b",
       "checkpoint_length": 209317,
       "checkpoint_sha256": "3ddaeebfec59463ae0c78e955c06dffca9865357cd347d6036b538dc9e671b28",
       "archive": "e/3ddaeebfec59463ae0c78e955c06dffca9865357cd347d6036b538dc9e671b28",
       "inverse": [
+        [
+          "            include_str!(\"../../../../../src/source_verify/hints/members.rs\"),\n",
+          ""
+        ],
         [
           "            include_str!(\"../../../../../src/diagnostic/refusal_tests.rs\"),\n            include_str!(\"../../../../../src/workspace_report.rs\"),\n",
           "            include_str!(\"../../../../../src/diagnostic/refusal_tests.rs\"),\n            include_str!(\"../../../../../src/diagnostic/positions.rs\"),\n            include_str!(\"../../../../../src/workspace_report.rs\"),\n"

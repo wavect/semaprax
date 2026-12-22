@@ -98,6 +98,7 @@ fn cli_and_editor_surfaces_route_changed_with_their_own_gates_in_fixed_order() {
             "src/cli/help/authoring/tasks/derive.rs",
             "src/cli/help/diagnostic_index.rs",
             "src/cli_driver/report_options.rs",
+            "src/cli_driver/report_options/guided.rs",
             "src/main.rs",
         ],
     );

@@ -1,3 +1,9 @@
+## Contract lock for Projects (2026-12-22)
+
+- `semaprax lock --contracts --write` records every contract in
+  `semaprax.contracts.lock`; `--verify` fails when one differs, and `check` warns
+  ([Contract Lock v1](docs/CONTRACT-LOCK-V1.md), #2935).
+
 ## Nested loops over vectors (2026-12-22)
 
 - [`for` over a vector](docs/OWNED-BOUNDED-VEC-FOR-TRAVERSAL-V1.md#nested-loops)

@@ -432,6 +432,7 @@ Audience: all documentation readers.
 - [Package Manifest v2: explicit native law sources](PACKAGE-MANIFEST-V2.md)
 - [Native Law Declarations v1](NATIVE-LAW-DECLARATIONS-V1.md)
 - [Project Lock v1](PROJECT-LOCK-V1.md)
+- [Contract Lock v1](CONTRACT-LOCK-V1.md)
 - [List and rerun selected project tests](PROJECT-TEST-SELECTION-V1.md)
 - [Project Test Cases and Runtime Failure Report v1](PROJECT-TEST-CASES-V1.md)
 - [Project Native Tests v1](PROJECT-NATIVE-TEST-V1.md)

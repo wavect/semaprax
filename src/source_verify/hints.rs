@@ -187,7 +187,8 @@ pub(super) fn vector_element(
     ))
 }
 
-/// `for` over a string vector: name the indexed form that is admitted.
+/// `for` over a string vector or text the parser could not recognize: name the
+/// form that is admitted.
 pub(super) fn string_traversal(
     diagnostic: Diagnostic,
     actual: Option<&Type>,
@@ -202,6 +203,10 @@ pub(super) fn string_traversal(
                  ... }}`, where `item` is a `str` view"
             ))
         }
+        Some(Type::String | Type::Str) => diagnostic.with_help(
+            "bind the text to a name first: `let text: string = ...; for ch in text { ... }` \
+             visits its Unicode scalars",
+        ),
         _ => diagnostic,
     }
 }
@@ -342,6 +347,7 @@ fn nearest_function_name(
             crate::str_ops::STARTS_WITH_NAME,
             crate::str_ops::CONTAINS_NAME,
             crate::str_ops::BYTE_AT_NAME,
+            crate::str_ops::CHAR_AT_NAME,
             crate::host_io_ops::STDOUT_WRITE_NAME,
             crate::command_io_ops::ARGS_LEN_NAME,
             crate::command_io_ops::ARG_UTF8_NAME,

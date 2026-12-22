@@ -1,20 +1,22 @@
-//! Project the parser-normalized range `for` back to `for i in a..b { … }`.
+//! Project the parser-normalized range and text loops back to
+//! `for i in a..b { … }` and `for ch in text { … }`.
 use super::{ExprFormatFrame as Frame, FormatFrameStack, Statement};
+use crate::ast::text_for::TextFor;
 use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax};
 use std::collections::HashMap;
 
 pub(super) struct RangeFor<'a> {
     pub item: &'a str,
     pub first: &'a Expr,
-    pub limit: &'a Expr,
+    /// The exclusive limit of a range; `None` for a text loop.
+    pub limit: Option<&'a Expr>,
     pub body: &'a Expr,
     /// The authored statements, without the item binding and the step.
     pub statements: &'a [Statement],
     pub tail: &'a Expr,
+    /// Statements the normalized loop occupies in its block.
+    pub width: usize,
 }
-
-/// Statements one normalized range loop occupies in its block.
-pub(super) const WIDTH: usize = 3;
 
 fn minted<'a>(statement: &'a Statement, mutability: bool) -> Option<(&'a str, &'a Expr)> {
     match statement {
@@ -51,6 +53,63 @@ fn steps(step: &Expr, first: &Expr, limit: &Expr) -> bool {
 /// Authenticate the complete normal form. Anything else, such as a program
 /// transformation that changed the step, prints as its ordinary statements.
 pub(super) fn prepare(statements: &[Statement]) -> Option<RangeFor<'_>> {
+    range(statements).or_else(|| text(statements))
+}
+
+fn text(statements: &[Statement]) -> Option<RangeFor<'_>> {
+    let (items, width) = match scope(statements.first()?) {
+        Some(items) => (items, 1),
+        None => (statements.get(..3)?, 3),
+    };
+    let (
+        Statement::While {
+            condition, body, ..
+        },
+        bindings,
+    ) = items.split_last()?
+    else {
+        return None;
+    };
+    let ExprKind::Block { statements, tail } = &body.kind else {
+        return None;
+    };
+    let (form, first) = TextFor::authenticate(bindings, condition, statements.get(..2)?)?;
+    if form.view.is_some() != (width == 1) || super::contains_record_construction(first) {
+        return None;
+    }
+    let (item, _) = minted(&statements[0], false)?;
+    Some(RangeFor {
+        item,
+        first,
+        limit: None,
+        body,
+        statements: &statements[2..],
+        tail,
+        width,
+    })
+}
+
+/// The statements of the generated `if true { … }` around a text loop.
+fn scope(statement: &Statement) -> Option<&[Statement]> {
+    let (value, syntax) = super::statement_if::prepare(statement)?;
+    let ExprKind::If {
+        condition,
+        then_branch,
+        ..
+    } = &value.kind
+    else {
+        return None;
+    };
+    let ExprKind::Block { statements, .. } = &then_branch.kind else {
+        return None;
+    };
+    (condition.kind == ExprKind::Bool(true)
+        && syntax.branches() == [crate::ast::BranchTail::Absent]
+        && syntax.alternative().is_none())
+    .then_some(statements)
+}
+
+fn range(statements: &[Statement]) -> Option<RangeFor<'_>> {
     let [counter, limit, repeat, ..] = statements else {
         return None;
     };
@@ -105,10 +164,11 @@ pub(super) fn prepare(statements: &[Statement]) -> Option<RangeFor<'_>> {
     .then_some(RangeFor {
         item,
         first,
-        limit,
+        limit: Some(limit),
         body,
         statements,
         tail,
+        width: 3,
     })
 }
 
@@ -120,11 +180,17 @@ pub(super) fn begin<'a>(
     block: &'a [Statement],
 ) {
     if let Some(lengths) = lengths {
-        measure_erased(block, lengths);
+        if range.limit.is_some() {
+            measure_erased(block, lengths);
+        } else {
+            measure_erased_text(block, range.body, lengths);
+        }
     }
     frames.push(Frame::RangeBody(range.body));
-    frames.push(Frame::Expr(range.limit, 0));
-    frames.push(Frame::Fields(&[], 0, ".."));
+    if let Some(limit) = range.limit {
+        frames.push(Frame::Expr(limit, 0));
+        frames.push(Frame::Fields(&[], 0, ".."));
+    }
     frames.push(Frame::Expr(range.first, 0));
 }
 
@@ -151,6 +217,59 @@ fn measure_erased(block: &[Statement], lengths: &mut HashMap<(usize, u8), usize>
     };
     erase(statements[0].value());
     erase(statements[1].value());
+}
+
+/// Every generated node of a text loop; the visible source overwrites its own
+/// entries when it is printed.
+fn measure_erased_text(
+    block: &[Statement],
+    body: &Expr,
+    lengths: &mut HashMap<(usize, u8), usize>,
+) {
+    let mut erase = |root: &Expr| {
+        lengths.extend(
+            super::rendered_expr_lengths(root, 0)
+                .into_keys()
+                .map(|key| (key, 0)),
+        );
+    };
+    let mut scoped = None;
+    let items = scope(&block[0]).map_or(block, |items| {
+        scoped = Some(block[0].value());
+        items
+    });
+    for statement in items {
+        match statement {
+            Statement::While { condition, .. } => {
+                erase(condition);
+                break;
+            }
+            _ => erase(statement.value()),
+        }
+    }
+    let ExprKind::Block { statements, .. } = &body.kind else {
+        unreachable!("prepared text loop");
+    };
+    erase(statements[0].value());
+    erase(statements[1].value());
+    let Some(value) = scoped else { return };
+    lengths.insert((value as *const Expr as usize, 0), 0);
+    let ExprKind::If {
+        condition,
+        then_branch,
+        else_branch,
+    } = &value.kind
+    else {
+        unreachable!("prepared text scope");
+    };
+    lengths.insert((condition.as_ref() as *const Expr as usize, 0), 0);
+    for branch in [then_branch, else_branch] {
+        lengths.insert((branch.as_ref() as *const Expr as usize, 0), 0);
+        let ExprKind::Block { tail, .. } = &branch.kind else {
+            unreachable!("prepared text scope");
+        };
+        lengths.insert((tail.as_ref() as *const Expr as usize, 0), 0);
+    }
 }
 
 /// The braces and authored items of the loop body.

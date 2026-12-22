@@ -319,6 +319,7 @@ Audience: all documentation readers.
 - [Language ergonomics (statement `if`)](LANGUAGE-ERGONOMICS-V1.md)
 - [Statement If Canonical Source v1](STATEMENT-IF-CANONICAL-V1.md)
 - [Range For v1](RANGE-FOR-V1.md)
+- [Text For v1](TEXT-FOR-V1.md)
 - [Prelude Shorthand v1](PRELUDE-SHORTHAND-V1.md)
 - [Owned Prelude Strings v1](OWNED-PRELUDE-STRINGS-V1.md)
 - [Pattern and Literal Sugar v1](PATTERN-SUGAR-V1.md)

@@ -65,6 +65,12 @@
   names a called function that lacks `@id`. Codes and admission are unchanged
   (#2874, #2856, #2869).
 
+## Loops over the characters of a text (2026-12-22)
+
+- Admitted [`for ch in text`](docs/TEXT-FOR-V1.md) over the Unicode scalars of a
+  `string` or `borrow str`, and added the checked `str_char_at(view, offset)`
+  on the interpreter, C11 and Core Wasm (#2884).
+
 ## Range loops and compound assignment (2026-12-22)
 
 - Admitted [`for i in a..b`, `a..=b`, `x += e` and loop bodies without a final

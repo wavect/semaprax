@@ -6981,9 +6981,14 @@ impl Emitter<'_> {
             self.validate_byte_slice(&values[0]);
             return self.emit_indexed_byte_get(expr, &values);
         }
+        if op == crate::str_ops::StrOp::CharAt {
+            return self.emit_str_char_at(expr, &values);
+        }
         let local = self.plan.expr_scalar(expr)?;
         match op {
-            crate::str_ops::StrOp::ByteAt => unreachable!("byte read returned above"),
+            crate::str_ops::StrOp::ByteAt | crate::str_ops::StrOp::CharAt => {
+                unreachable!("indexed read returned above")
+            }
             crate::str_ops::StrOp::LenBytes | crate::str_ops::StrOp::IsEmpty => {
                 self.get_scalar(&values[0]);
                 self.output.push(0xa7); // i32.wrap_i64: aggregate carrier length

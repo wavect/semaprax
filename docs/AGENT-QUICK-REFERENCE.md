@@ -267,6 +267,9 @@ fn main() -> i64
   for `usize`. Bounds are evaluated once. `1..=n` includes `n`; `break;` and
   `continue;` work. `+=`, `-=`, `*=`, `/=`, `%=` are plain assignments
   ([Range For](RANGE-FOR-V1.md)).
+- `for ch in text { … }` visits each `char` of a `string` or `borrow str` name
+  without consuming it. Read `string_len(text)` before the loop, not in it
+  ([Text For](TEXT-FOR-V1.md)).
 - `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9`
   and integers `0xff` or `1_000` are accepted; `fmt` prints the explicit form
   ([Pattern Sugar](PATTERN-SUGAR-V1.md)). There is no `while let`.
@@ -770,6 +773,7 @@ fn main() -> i64
 | `byte_len` | `(v: borrow Slice<u8>) -> usize` |
 | `byte_get` | `(v: borrow Slice<u8>, i: usize) -> Option<u8>` |
 | `str_byte_at` | `(s: borrow str, i: usize) -> Option<u8>` |
+| `str_char_at` | `(s: borrow str, offset: usize) -> char` checked byte offset |
 | `byte_range` | `(v: borrow Slice<u8>, start: usize, end: usize) -> Slice<u8>` |
 | `bytes_copy` | `(v: borrow Slice<u8>) -> Bytes` |
 | `bytes_zeroed` | `(count: usize) -> Bytes` literal capacity |

@@ -360,6 +360,33 @@ impl Parser {
         }
     }
 
+    /// `if true { … }` around parser-generated statements: a lexical scope that
+    /// `break`, `continue` and `return` may leave.
+    pub(super) fn lexical_scope(&mut self, statements: Vec<Statement>, span: Span) -> Statement {
+        let condition = Expr {
+            kind: ExprKind::Bool(true),
+            span: Span {
+                end: span.start,
+                ..span
+            },
+        };
+        let arm = Arm {
+            start: span,
+            condition,
+            body: Branch {
+                statements,
+                tail: None,
+                span,
+            },
+        };
+        let syntax = LetSyntax::StatementIf(StatementIfSyntax {
+            branches: vec![BranchTail::Absent],
+            alternative: None,
+        });
+        let expression = self.assemble(vec![arm], None, false);
+        self.discard(span, expression, None, syntax)
+    }
+
     fn discard(
         &mut self,
         start: Span,

@@ -25,6 +25,17 @@ const STRING_CALLS: [&str; 8] = [
     "string_trim",
 ];
 
+const VIEW_CALLS: [&str; 2] = ["string_as_str", "vec_str_at"];
+
+/// What the source certainly declares a value to be.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Text {
+    /// An owned `string`.
+    Owned,
+    /// A `borrow str` view.
+    View,
+}
+
 /// The token range in which a name is declared, and what it is declared as.
 struct Scope {
     from: usize,
@@ -121,10 +132,6 @@ impl Strings {
         self.scope(name, cursor).map(|scope| &scope.ty)
     }
 
-    fn is_string(&self, name: &str, cursor: usize) -> bool {
-        self.declared(name, cursor) == Some(&Type::String)
-    }
-
     /// The element type of a name declared as `Vec<T>`.
     pub(super) fn element(&self, name: &str, cursor: usize) -> Option<&Type> {
         vec_element(self.declared(name, cursor)?)
@@ -201,8 +208,10 @@ impl Parser {
     /// Record a local for the rest of its block.
     pub(super) fn declare_local(&mut self, name: &str, declared: Option<&Type>, value: &Expr) {
         let ty = declared.cloned().or_else(|| {
-            if self.certainly_string(value) {
-                return Some(Type::String);
+            match self.certain_text(value) {
+                Some(Text::Owned) => return Some(Type::String),
+                Some(Text::View) => return Some(Type::Str),
+                None => {}
             }
             let list = self.list_element(value).map(|element| Type::Named {
                 name: "Vec".to_owned(),
@@ -281,19 +290,32 @@ impl Parser {
     }
 
     fn certainly_string(&self, value: &Expr) -> bool {
+        self.certain_text(value) == Some(Text::Owned)
+    }
+
+    /// The text `value` certainly is from what the source spells.
+    pub(super) fn certain_text(&self, value: &Expr) -> Option<Text> {
         match &value.kind {
-            ExprKind::String(_) => true,
-            ExprKind::Var(name) => self.strings.is_string(name, self.cursor),
+            ExprKind::String(_) => Some(Text::Owned),
+            ExprKind::BorrowedUtf8Literal(_) => Some(Text::View),
+            ExprKind::Var(name) => match self.strings.declared(name, self.cursor)? {
+                Type::String => Some(Text::Owned),
+                Type::Str => Some(Text::View),
+                _ => None,
+            },
             ExprKind::Call {
                 name,
                 type_arguments,
                 ..
-            } => {
-                type_arguments.is_empty()
-                    && (STRING_CALLS.contains(&name.as_str())
-                        || self.strings.returns(&self.tokens, name, "string").is_some())
+            } if type_arguments.is_empty() => {
+                if VIEW_CALLS.contains(&name.as_str()) {
+                    return Some(Text::View);
+                }
+                (STRING_CALLS.contains(&name.as_str())
+                    || self.strings.returns(&self.tokens, name, "string").is_some())
+                .then_some(Text::Owned)
             }
-            _ => false,
+            _ => None,
         }
     }
 }

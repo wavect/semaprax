@@ -398,7 +398,10 @@ fn program_uses_byte_data(program: &ResolvedProgram) -> bool {
         }
         if let ResolvedExprKind::Call { callee, .. } = &expression.kind {
             if crate::byte_ops::by_id(callee.as_str()).is_some()
-                || callee.as_str() == crate::str_ops::BYTE_AT_ID
+                || matches!(
+                    crate::str_ops::by_id(callee.as_str()),
+                    Some(crate::str_ops::StrOp::ByteAt | crate::str_ops::StrOp::CharAt)
+                )
             {
                 return true;
             }

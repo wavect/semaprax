@@ -991,7 +991,7 @@ fn write_format_frames(
                 if let Some(statement) = statements.get(index) {
                     if let Some(range) = range_for::prepare(&statements[index..]) {
                         write!(output, "for {} in ", range.item).unwrap();
-                        let next = index + range_for::WIDTH;
+                        let next = index + range.width;
                         frames.push(Frame::BlockNextAfterWhile(statements, tail, next));
                         let erased = lengths.as_deref_mut();
                         range_for::begin(&mut frames, &range, erased, &statements[index..]);

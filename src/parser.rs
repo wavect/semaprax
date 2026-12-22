@@ -37,6 +37,7 @@ mod signed_minimum;
 mod statement_if;
 mod static_text;
 mod string_plus;
+mod text_for;
 mod types;
 mod vec_constructor;
 use types::expression_path;

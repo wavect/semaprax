@@ -177,6 +177,8 @@ mod string_replacement;
 mod string_scalars;
 #[path = "language/structural_list_match.rs"]
 mod structural_list_match;
+#[path = "language/text_for.rs"]
+mod text_for;
 #[path = "language/text_toolkit_v1.rs"]
 mod text_toolkit_v1;
 #[path = "language/u8_scalars.rs"]

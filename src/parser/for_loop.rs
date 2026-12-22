@@ -46,6 +46,18 @@ pub(super) fn parse(
         parser.bump();
         return range(parser, statements, start, (item, item_span), values);
     }
+    if !consuming && !borrowing {
+        if let Some(text) = parser.certain_text(&values) {
+            return super::text_for::parse(
+                parser,
+                statements,
+                start,
+                (item, item_span),
+                values,
+                text,
+            );
+        }
+    }
     let body = parser.loop_body("`for` body")?;
     let span = start.merge(body.span);
     statements.push(if consuming {

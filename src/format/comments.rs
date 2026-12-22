@@ -304,7 +304,7 @@ fn block_sequence(body: &Expr) -> Option<Sequence> {
     })
 }
 
-/// One item per authored statement; a normalized range `for` is one item.
+/// One item per authored statement; a normalized range or text `for` is one item.
 fn statement_items(statements: &[Statement]) -> Vec<Item> {
     let mut items = Vec::with_capacity(statements.len() + 1);
     let mut index = 0;
@@ -322,7 +322,7 @@ fn statement_items(statements: &[Statement]) -> Vec<Item> {
                     close: Some(range.body.span.end.saturating_sub(1)),
                 }),
             });
-            index += super::range_for::WIDTH;
+            index += range.width;
         } else {
             items.push(statement_item(statement));
             index += 1;

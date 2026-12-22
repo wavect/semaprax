@@ -506,6 +506,7 @@ fn string_signature_views_match_all_materialized_descriptors_at_zero_identity_bu
         StrOp::StartsWith,
         StrOp::Contains,
         StrOp::ByteAt,
+        StrOp::CharAt,
     ] {
         let owned = crate::str_ops::resolved_params(operation);
         assert_static_signature(CallParameters::Str(operation), &owned);

@@ -25,11 +25,22 @@ const STRING_CALLS: [&str; 8] = [
     "string_trim",
 ];
 
-/// The token range in which a declared name is, or is not, a string.
+const VIEW_CALLS: [&str; 2] = ["string_as_str", "vec_str_at"];
+
+/// What the source certainly declares a name or value to be.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Text {
+    /// An owned `string`.
+    Owned,
+    /// A `borrow str` view.
+    View,
+}
+
+/// The token range in which a declared name is, or is not, text.
 struct Scope {
     from: usize,
     until: usize,
-    string: bool,
+    text: Option<Text>,
 }
 
 /// What a file declares about strings, keyed by token positions so a parse that
@@ -87,22 +98,20 @@ impl Strings {
         }
     }
 
-    fn declare(&mut self, name: &str, from: usize, until: usize, string: bool) {
-        self.names.entry(name.to_owned()).or_default().push(Scope {
-            from,
-            until,
-            string,
-        });
+    fn declare(&mut self, name: &str, from: usize, until: usize, text: Option<Text>) {
+        self.names
+            .entry(name.to_owned())
+            .or_default()
+            .push(Scope { from, until, text });
     }
 
-    fn is_string(&self, name: &str, cursor: usize) -> bool {
-        self.names.get(name).is_some_and(|scopes| {
-            scopes
-                .iter()
-                .filter(|scope| scope.from <= cursor && cursor <= scope.until)
-                .max_by_key(|scope| scope.from)
-                .is_some_and(|scope| scope.string)
-        })
+    fn text(&self, name: &str, cursor: usize) -> Option<Text> {
+        self.names
+            .get(name)?
+            .iter()
+            .filter(|scope| scope.from <= cursor && cursor <= scope.until)
+            .max_by_key(|scope| scope.from)?
+            .text
     }
 }
 
@@ -143,19 +152,19 @@ impl Parser {
         let until = self.strings.closes[self.cursor];
         for (name, ty) in params {
             self.strings
-                .declare(name, self.cursor, until, *ty == Type::String);
+                .declare(name, self.cursor, until, declared_text(ty));
         }
     }
 
     /// Record a local for the rest of its block.
     pub(super) fn declare_local(&mut self, name: &str, declared: Option<&Type>, value: &Expr) {
-        let string = match declared {
-            Some(ty) => *ty == Type::String,
-            None => self.certainly_string(value),
+        let text = match declared {
+            Some(ty) => declared_text(ty),
+            None => self.certain_text(value),
         };
-        if string {
+        if text.is_some() {
             let until = self.strings.closes[self.cursor];
-            self.strings.declare(name, self.cursor, until, true);
+            self.strings.declare(name, self.cursor, until, text);
         }
     }
 
@@ -180,20 +189,37 @@ impl Parser {
     }
 
     fn certainly_string(&self, value: &Expr) -> bool {
+        self.certain_text(value) == Some(Text::Owned)
+    }
+
+    /// The text `value` certainly is from what the source spells.
+    pub(super) fn certain_text(&self, value: &Expr) -> Option<Text> {
         match &value.kind {
-            ExprKind::String(_) => true,
-            ExprKind::Var(name) => self.strings.is_string(name, self.cursor),
+            ExprKind::String(_) => Some(Text::Owned),
+            ExprKind::BorrowedUtf8Literal(_) => Some(Text::View),
+            ExprKind::Var(name) => self.strings.text(name, self.cursor),
             ExprKind::Call {
                 name,
                 type_arguments,
                 ..
-            } => {
-                type_arguments.is_empty()
-                    && (STRING_CALLS.contains(&name.as_str())
-                        || self.strings.functions.contains(name))
+            } if type_arguments.is_empty() => {
+                if VIEW_CALLS.contains(&name.as_str()) {
+                    Some(Text::View)
+                } else {
+                    (STRING_CALLS.contains(&name.as_str()) || self.strings.functions.contains(name))
+                        .then_some(Text::Owned)
+                }
             }
-            _ => false,
+            _ => None,
         }
+    }
+}
+
+fn declared_text(ty: &Type) -> Option<Text> {
+    match ty {
+        Type::String => Some(Text::Owned),
+        Type::Str => Some(Text::View),
+        _ => None,
     }
 }
 

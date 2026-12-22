@@ -63,6 +63,7 @@ mod output_profile;
 mod owned_strings;
 mod resource_strings;
 mod scope_anchors;
+mod str_char_at;
 mod string_collections;
 mod string_ops;
 mod string_ordering;
@@ -368,6 +369,7 @@ fn emit_native_prelude_inner(
         } else {
             NATIVE_BORROWED_STR_RUNTIME_C
         });
+        str_char_at::emit_runtime(output, program);
     }
     if owned_str_views {
         output.push_str(if strings.length_delimited {

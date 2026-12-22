@@ -237,10 +237,10 @@ pub(super) fn emit_with_control(
                         )?;
                     }
                     match op {
-                        crate::str_ops::StrOp::ByteAt => {
+                        crate::str_ops::StrOp::ByteAt | crate::str_ops::StrOp::CharAt => {
                             return Err(Diagnostic::io(
                                 "SPX-W119",
-                                "borrowed byte indexing requires the aggregate Wasm lane",
+                                "borrowed text indexing requires the aggregate Wasm lane",
                             ))
                         }
                         crate::str_ops::StrOp::LenBytes => {

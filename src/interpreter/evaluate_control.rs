@@ -113,6 +113,12 @@ impl Evaluator<'_> {
                             )),
                             _ => Err(Flow::Guard("ill-typed borrowed string byte read")),
                         },
+                        crate::str_ops::StrOp::CharAt => match values.as_slice() {
+                            [Value::BorrowedStr(text), Value::Usize(offset)] => {
+                                string_operations::char_at(text.bytes.as_ref(), *offset)
+                            }
+                            _ => Err(Flow::Guard("ill-typed borrowed string scalar read")),
+                        },
                         crate::str_ops::StrOp::LenBytes => borrowed_text(&values[0])
                             .map(|value| Value::Int(value.len() as i64))
                             .ok_or(Flow::Guard("ill-typed borrowed string operand")),

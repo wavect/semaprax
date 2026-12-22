@@ -254,6 +254,7 @@ pub(super) fn cases() -> Vec<(CompilerDeclaration, &'static str)> {
         ),
         (C::StrOperation(S::Contains), crate::str_ops::CONTAINS_ID),
         (C::StrOperation(S::ByteAt), crate::str_ops::BYTE_AT_ID),
+        (C::StrOperation(S::CharAt), crate::str_ops::CHAR_AT_ID),
         (
             C::HostIoOperation(crate::host_io_ops::HostIoOp::StdoutWrite),
             crate::host_io_ops::HostIoOp::StdoutWrite.id(),

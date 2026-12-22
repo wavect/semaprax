@@ -180,6 +180,7 @@ fn every_closed_intrinsic_keeps_legacy_projection_and_ignored_type_argument_orde
             StrOp::StartsWith,
             StrOp::Contains,
             StrOp::ByteAt,
+            StrOp::CharAt,
         ]
         .into_iter()
         .map(Params::Str),

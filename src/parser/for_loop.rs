@@ -13,7 +13,7 @@
 //! the body, so `continue` cannot skip the step, and it cannot overflow because
 //! it is below the limit when it advances. `a..=b` is `a..b + 1`.
 
-use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement, TraversalIndex};
+use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement, TraversalIndex, Type};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 
@@ -110,6 +110,13 @@ fn range(
             .with_help("use a `while` loop that ends with `break`")
         })?;
     }
+    let counted = match step {
+        ExprKind::Usize(_) => Type::Usize,
+        ExprKind::Int32(_) => Type::I32,
+        ExprKind::Uint8(_) => Type::U8,
+        _ => Type::I64,
+    };
+    parser.declare_parameters(std::iter::once((item.as_str(), &counted)));
     let mut body = parser.loop_body("`for` body")?;
     let span = start.merge(body.span);
     let var = |name: &str, span| Expr {

@@ -19,6 +19,10 @@
   graph, verifiers and backends are unchanged. Corrected handbook statements
   about `else if` and expression statements.
 
+## Casts (2026-12-22)
+
+- Admitted [`value as T`](docs/CASTS-V1.md) as the checked conversion functions.
+
 ## Text matches, short closures and bare self (2026-12-22)
 
 - Admitted [`match` over text, `|x| value` arguments, bare `self` and

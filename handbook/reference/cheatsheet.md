@@ -91,7 +91,7 @@ Run `semaprax help all` for the full list, or see the
 | Standard library | `[dependencies] std.core = "^0.1.0"` then `use function @id("std.core.min") ...` | [Standard library](stdlib.md) |
 
 Common syntax errors include `return;` without a value, a missing semicolon
-after a loop exit, `else if`, `x += 1`, tuples, `a[0]`, `"a" + "b"`,
+after a loop exit, `else if`, `x += 1`, nested tuples, `a[0]`, `"a" + "b"`,
 `Some(1)`, `i++`, `as` casts, and macros. The fix for each is in
 [Diagnostics](diagnostics.md).
 

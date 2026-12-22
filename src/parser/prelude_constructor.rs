@@ -15,7 +15,7 @@ use crate::ast::{
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
 
-use super::Parser;
+use super::{tuples, Parser};
 
 const SHORT_NAMES: [&str; 4] = ["Some", "None", "Ok", "Err"];
 /// Which of [`SHORT_NAMES`] a file declares.
@@ -91,7 +91,7 @@ impl Parser {
     }
 
     /// Supply `expected` to the constructors in the tail positions of `root`.
-    pub(super) fn expect_constructors(&self, root: &mut Expr, expected: &Type) {
+    pub(super) fn expect_constructors(&mut self, root: &mut Expr, expected: &Type) {
         let Type::Named {
             name: type_name,
             arguments,
@@ -99,12 +99,13 @@ impl Parser {
         else {
             return;
         };
-        if arguments.is_empty() {
+        if arguments.is_empty() && !tuples::is_name(type_name) {
             return;
         }
         let mut pending = vec![root];
         while let Some(value) = pending.pop() {
             self.expand_short_constructor(value, type_name);
+            self.expect_tuple(value, type_name);
             match &mut value.kind {
                 ExprKind::Block { tail, .. } => pending.push(tail),
                 ExprKind::If {
@@ -267,10 +268,10 @@ impl Parser {
     }
 
     /// Record the declared result for `return` operands of this body.
-    pub(super) fn expect_return(&self, value: &mut Expr, kind: LexicalExitKind) {
+    pub(super) fn expect_return(&mut self, value: &mut Expr, kind: LexicalExitKind) {
         if kind == LexicalExitKind::Return {
-            if let Some(expected) = &self.return_type {
-                self.expect_constructors(value, expected);
+            if let Some(expected) = self.return_type.clone() {
+                self.expect_constructors(value, &expected);
             }
         }
     }

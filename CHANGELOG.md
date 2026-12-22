@@ -17,6 +17,12 @@
 - Admitted [`const NAME: T = value;` and functions without a result
   type](docs/DECLARATION-SUGAR-V1.md) as ordinary functions.
 
+## Tuples (2026-12-22)
+
+- Admitted [`(a, b)` types, values, `t.0` and `let (a, b) = …`](docs/TUPLES-V1.md)
+  for two to four scalars or strings. Canonical text shows an ordinary record
+  named after the element types. `return (…);` is now a return (#2887).
+
 ## String plus (2026-12-22)
 
 - Admitted [`a + b` and `text += more`](docs/STRING-PLUS-V1.md) for strings as

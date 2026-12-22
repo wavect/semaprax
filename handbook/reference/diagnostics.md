@@ -36,7 +36,7 @@ runnable examples is in `semaprax help language mistakes-code`.
 | --- | --- | --- |
 | `SPX-P003` | `9223372036854775808` or `-(9223372036854775808)` | Write the minimum as one literal: `-9223372036854775808` |
 | `SPX-P104` | `struct`, `enum`, `pub`, `const` | `record`, `variant`; there is no visibility keyword |
-| `SPX-P105`, `SPX-P106` | `else if`, `for i in 0..n`, tuples, `f(x);`, `a[0]`, `fn f()`, `c ? a : b`, `as`, a last field or arm without `,` | Use nested `else { if ... }`, `while`, a record, `let _ = f(x);`, `byte_get(...)`, or `if`. End every field and arm with `,`. |
+| `SPX-P105`, `SPX-P106` | `else if`, `for i in 0..n`, nested tuples, `f(x);`, `a[0]`, `fn f()`, `c ? a : b`, `as`, a last field or arm without `,` | Use nested `else { if ... }`, `while`, a record, `let _ = f(x);`, `byte_get(...)`, or `if`. End every field and arm with `,`. |
 | `SPX-P106` | `return;` without a value or `break` or `continue` without a semicolon | Write `return value;`, `break;`, or `continue;` in an admitted statement position. |
 | `SPX-T312`, `SPX-T313` | Exit across a value boundary or loop exit outside a loop | Use a direct statement guard or block tail. Put `break;` and `continue;` in their enclosing loop. |
 | `SPX-P130` | `own fn` with parameters | An owning closure takes none |

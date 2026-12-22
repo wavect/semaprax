@@ -18,6 +18,7 @@ impl Parser {
     }
 
     fn from_tokens(tokens: Vec<Token>, path: String) -> Result<Self, Diagnostic> {
+        let (tokens, tuples) = super::tuples::normalize(tokens);
         let tokens = super::declaration_sugar::normalize(tokens, &path)?;
         let mut generic_closes = super::lookahead::generic_closes(&tokens);
         reject_token_nesting(&tokens, &mut generic_closes, &path)?;
@@ -36,6 +37,7 @@ impl Parser {
             return_type: None,
             own_short_names,
             strings,
+            tuples,
         })
     }
 

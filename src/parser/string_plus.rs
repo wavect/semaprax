@@ -6,7 +6,7 @@
 //! changes meaning. Contracts keep the operator refusal, because concatenation
 //! allocates and consumes.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{btree_map::Entry, BTreeMap};
 
 use crate::ast::{BinaryOp, Expr, ExprKind, Type};
 use crate::lexer::{Token, TokenKind};
@@ -25,19 +25,21 @@ const STRING_CALLS: [&str; 8] = [
     "string_trim",
 ];
 
-/// The token range in which a declared name is, or is not, a string.
+/// The token range in which a declared name has a type the source shows.
 struct Scope {
     from: usize,
     until: usize,
-    string: bool,
+    /// The type as one word, or `None` when it is not one.
+    ty: Option<String>,
 }
 
-/// What a file declares about strings, keyed by token positions so a parse that
+/// What a file declares about types, keyed by token positions so a parse that
 /// rewinds the cursor sees the same facts.
 #[derive(Default)]
 pub(super) struct Strings {
-    /// Functions of this file that return `string` under every declaration.
-    functions: BTreeSet<String>,
+    /// The one-word result types of this file's functions. A name declared
+    /// twice, or also as something else, has none.
+    functions: BTreeMap<String, Option<String>>,
     /// The token closing the innermost block around each token.
     closes: Vec<usize>,
     names: BTreeMap<String, Vec<Scope>>,
@@ -49,26 +51,29 @@ impl Strings {
             Some(TokenKind::Ident(word)) => Some(word.as_str()),
             _ => None,
         };
-        let mut functions = BTreeSet::new();
-        let mut other = BTreeSet::new();
+        let mut functions = BTreeMap::new();
         for index in 0..tokens.len() {
             let Some(name) = word(index) else { continue };
             let before = index.checked_sub(1).and_then(word);
             if before == Some("fn") {
-                if returns_string(tokens, index + 1) {
-                    functions.insert(name.to_owned());
-                } else {
-                    other.insert(name.to_owned());
+                let result = result_word(tokens, index + 1);
+                match functions.entry(name.to_owned()) {
+                    Entry::Vacant(entry) => {
+                        entry.insert(result);
+                    }
+                    Entry::Occupied(mut entry) if *entry.get() != result => {
+                        entry.insert(None);
+                    }
+                    Entry::Occupied(_) => {}
                 }
             } else if matches!(before, Some("let" | "mut" | "as"))
                 || tokens
                     .get(index + 1)
                     .is_some_and(|token| token.kind == TokenKind::Colon)
             {
-                other.insert(name.to_owned());
+                functions.insert(name.to_owned(), None);
             }
         }
-        functions.retain(|name| !other.contains(name));
         let mut closes = vec![tokens.len(); tokens.len()];
         let mut open = vec![tokens.len()];
         for (index, token) in tokens.iter().enumerate().rev() {
@@ -87,29 +92,28 @@ impl Strings {
         }
     }
 
-    fn declare(&mut self, name: &str, from: usize, until: usize, string: bool) {
-        self.names.entry(name.to_owned()).or_default().push(Scope {
-            from,
-            until,
-            string,
-        });
+    fn declare(&mut self, name: &str, from: usize, until: usize, ty: Option<String>) {
+        self.names
+            .entry(name.to_owned())
+            .or_default()
+            .push(Scope { from, until, ty });
     }
 
-    fn is_string(&self, name: &str, cursor: usize) -> bool {
-        self.names.get(name).is_some_and(|scopes| {
-            scopes
-                .iter()
-                .filter(|scope| scope.from <= cursor && cursor <= scope.until)
-                .max_by_key(|scope| scope.from)
-                .is_some_and(|scope| scope.string)
-        })
+    fn known(&self, name: &str, cursor: usize) -> Option<&str> {
+        self.names
+            .get(name)?
+            .iter()
+            .filter(|scope| scope.from <= cursor && cursor <= scope.until)
+            .max_by_key(|scope| scope.from)?
+            .ty
+            .as_deref()
     }
 }
 
-/// Whether the signature after a function name is `(…) -> string`.
-fn returns_string(tokens: &[Token], open: usize) -> bool {
+/// The one-word result type of the signature after a function name.
+fn result_word(tokens: &[Token], open: usize) -> Option<String> {
     if tokens.get(open).map(|token| &token.kind) != Some(&TokenKind::LParen) {
-        return false;
+        return None;
     }
     let mut depth = 0usize;
     for (index, token) in tokens.iter().enumerate().skip(open) {
@@ -118,19 +122,27 @@ fn returns_string(tokens: &[Token], open: usize) -> bool {
             TokenKind::RParen => {
                 depth -= 1;
                 if depth == 0 {
-                    return tokens.get(index + 1).map(|token| &token.kind)
-                        == Some(&TokenKind::Arrow)
-                        && matches!(
-                            tokens.get(index + 2).map(|token| &token.kind),
-                            Some(TokenKind::Ident(word)) if word == "string"
-                        );
+                    let kind = |offset: usize| tokens.get(index + offset).map(|token| &token.kind);
+                    return match (kind(1), kind(2), kind(3)) {
+                        (_, _, Some(TokenKind::Lt | TokenKind::Dot | TokenKind::LParen)) => None,
+                        (Some(TokenKind::Arrow), Some(TokenKind::Ident(word)), _) => {
+                            Some(word.clone())
+                        }
+                        _ => None,
+                    };
                 }
             }
-            TokenKind::LBrace | TokenKind::RBrace | TokenKind::Eof => return false,
+            TokenKind::LBrace | TokenKind::RBrace | TokenKind::Eof => return None,
             _ => {}
         }
     }
-    false
+    None
+}
+
+/// A type without arguments, as the one word that names it.
+fn type_word(ty: &Type) -> Option<String> {
+    let word = ty.to_string();
+    (!word.contains(['<', '(', '['])).then_some(word)
 }
 
 impl Parser {
@@ -143,20 +155,44 @@ impl Parser {
         let until = self.strings.closes[self.cursor];
         for (name, ty) in params {
             self.strings
-                .declare(name, self.cursor, until, *ty == Type::String);
+                .declare(name, self.cursor, until, type_word(ty));
         }
     }
 
     /// Record a local for the rest of its block.
     pub(super) fn declare_local(&mut self, name: &str, declared: Option<&Type>, value: &Expr) {
-        let string = match declared {
-            Some(ty) => *ty == Type::String,
-            None => self.certainly_string(value),
+        let known = match declared {
+            Some(ty) => type_word(ty),
+            None if self.certainly_string(value) => Some("string".to_owned()),
+            // `+` joins only names whose own initializer is a string.
+            None => self.certain_type(value).filter(|word| word != "string"),
         };
-        if string {
+        self.declare_known(name, known);
+    }
+
+    pub(super) fn declare_known(&mut self, name: &str, known: Option<String>) {
+        if known.is_some() {
             let until = self.strings.closes[self.cursor];
-            self.strings.declare(name, self.cursor, until, true);
+            self.strings.declare(name, self.cursor, until, known);
         }
+    }
+
+    /// Whether this file introduces `name` as anything.
+    pub(super) fn introduces(&self, name: &str) -> bool {
+        self.strings.functions.contains_key(name)
+    }
+
+    pub(super) fn known_name(&self, name: &str) -> Option<&str> {
+        self.strings.known(name, self.cursor)
+    }
+
+    /// The declared result of a call to a compiler function that returns a
+    /// string or to a function of this file.
+    pub(super) fn known_call(&self, name: &str) -> Option<&str> {
+        if STRING_CALLS.contains(&name) {
+            return Some("string");
+        }
+        self.strings.functions.get(name)?.as_deref()
     }
 
     /// `left op right`, with string `+` spelled as the call it means.
@@ -182,16 +218,12 @@ impl Parser {
     fn certainly_string(&self, value: &Expr) -> bool {
         match &value.kind {
             ExprKind::String(_) => true,
-            ExprKind::Var(name) => self.strings.is_string(name, self.cursor),
+            ExprKind::Var(name) => self.known_name(name) == Some("string"),
             ExprKind::Call {
                 name,
                 type_arguments,
                 ..
-            } => {
-                type_arguments.is_empty()
-                    && (STRING_CALLS.contains(&name.as_str())
-                        || self.strings.functions.contains(name))
-            }
+            } => type_arguments.is_empty() && self.known_call(name) == Some("string"),
             _ => false,
         }
     }

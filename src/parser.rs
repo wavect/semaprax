@@ -37,6 +37,7 @@ mod signed_minimum;
 mod statement_if;
 mod static_text;
 mod string_plus;
+mod tuples;
 mod types;
 mod vec_constructor;
 use types::expression_path;
@@ -58,6 +59,8 @@ pub struct Parser {
     own_short_names: prelude_constructor::OwnNames,
     /// Names and functions this file declares as strings.
     strings: string_plus::Strings,
+    /// Tuple shapes this file uses.
+    tuples: tuples::Tuples,
 }
 
 impl Parser {
@@ -67,7 +70,7 @@ impl Parser {
 
     pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
         self.module_header()?;
-        let (module, _) = self.qualified_ident("module name")?;
+        let (module, module_span) = self.qualified_ident("module name")?;
         self.take(&TokenKind::Semicolon);
         let mut module_uses = Vec::new();
         while self.at_keyword("use") {
@@ -139,6 +142,7 @@ impl Parser {
         if functions.is_empty() {
             return Err(self.error_here("SPX-P101", "a module must declare at least one function"));
         }
+        self.declare_tuples(&module, &module_uses, &mut types, module_span)?;
         let program = depth::validate_program(Program {
             path: self.path,
             module,

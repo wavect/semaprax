@@ -7,7 +7,7 @@
 use crate::ast::{BinaryOp, Expr, ExprKind, Type, UnaryOp};
 use crate::diagnostic::Diagnostic;
 
-use super::{hints, Parser};
+use super::{hints, list_syntax::vec_element, Parser};
 
 const SCALARS: [(&str, Type); 8] = [
     ("i64", Type::I64),
@@ -57,6 +57,29 @@ fn conversion(from: &Type, to: &Type) -> Option<&'static [&'static str]> {
     })
 }
 
+/// The scalar result of a compiler function outside [`SIZES`] and [`COUNTS`]
+/// whose name does not start with it; some take it from their type arguments.
+fn compiler_result(name: &str, type_arguments: &[Type]) -> Option<Type> {
+    let ty = match name {
+        "vec_capacity" | "vec_row_len" | "set_len" | "stdout_write" | "stderr_write"
+        | "stdout_append" | "stderr_append" => Type::Usize,
+        "str_char_at" => Type::Char,
+        "vec_cell" => vec_element(type_arguments.first()?)?.clone(),
+        "box_get" => type_arguments.first()?.clone(),
+        "map_get_or" | "map_value_at" => match type_arguments {
+            [] => Type::I64,
+            [_, value] => value.clone(),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    is_scalar(&ty).then_some(ty)
+}
+
+pub(super) fn is_scalar(ty: &Type) -> bool {
+    SCALARS.iter().any(|(_, scalar)| scalar == ty)
+}
+
 pub(super) fn scalar_word(word: &str) -> Option<Type> {
     SCALARS
         .iter()
@@ -76,6 +99,7 @@ impl Parser {
     /// and looser than a unary one.
     pub(super) fn casts(&mut self, mut value: Expr) -> Result<Expr, Diagnostic> {
         while self.at_keyword("as") {
+            self.raise(1)?;
             self.bump();
             let (word, span) = self.ident("type after `as`")?;
             let refuse = |message: String, help: &str| {
@@ -145,10 +169,7 @@ impl Parser {
             },
             ExprKind::Var(name) => {
                 let declared = self.strings.declared(name, self.cursor)?;
-                return SCALARS
-                    .iter()
-                    .any(|(_, scalar)| scalar == declared)
-                    .then(|| declared.clone());
+                return is_scalar(declared).then(|| declared.clone());
             }
             ExprKind::Call {
                 name,
@@ -168,6 +189,11 @@ impl Parser {
         }
         if COUNTS.contains(&name) {
             return Some(Type::I64);
+        }
+        if !self.introduces(name) {
+            if let Some(ty) = compiler_result(name, type_arguments) {
+                return Some(ty);
+            }
         }
         if let Some((_, ty)) = SCALARS
             .iter()

@@ -271,6 +271,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             owned_iterator_items: Vec::new(),
             fused_producer: None,
             row_loan_sites: std::collections::BTreeSet::new(),
+            mutable_sites: HashMap::new(),
         }
     }
 }

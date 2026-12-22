@@ -1,12 +1,15 @@
 //! Explicit grants and bounds for the Language Command I/O entry, independent
 //! of the ambient source-command adapter and of the manifest inventory.
 use super::{checked_with_text, cli, compile_native, report};
-use cli::execution::{CommandPolicy, ExecutionInput, ExecutionOptions};
+use cli::execution::{CommandJournalFile, CommandPolicy, ExecutionInput, ExecutionOptions};
 use semaprax::audit_capsule::sha256_digest;
+use semaprax::filesystem_provider::{FileReadAllowlist, FileReadDenial};
 use semaprax::hosted_interpreter::{
     self as host, BudgetFailureKind, CommandEffect, CommandEffectLimits, EffectLimit,
-    HostedCommandBudget, HostedCommandInput, HostedPolicyCommandResult, HostedPublicationPolicy,
+    HostedCommandAccess, HostedCommandBudget, HostedCommandInput, HostedCommandResult,
+    HostedPolicyCommandResult, HostedPublicationPolicy,
 };
+use semaprax::interpreter::command_journal::{CommandJournal, JournalStop};
 use semaprax::interpreter::{CommandEvaluationOutcome, InterpreterOptions};
 use semaprax::{codegen, hir, wasm};
 use serde::Deserialize;
@@ -15,13 +18,18 @@ use std::io::{Read, Write};
 
 #[path = "command_policy/policy_wasm.rs"]
 mod policy_wasm;
+#[path = "command_policy/recording.rs"]
+mod recording;
+use recording::Recording;
 
-const EFFECTS: [&str; 4] = [
+const EFFECTS: [&str; 5] = [
     "process.args.read",
     "process.stdin.read",
     "process.stdout.write",
     "process.stderr.write",
+    FILE_READ,
 ];
+const FILE_READ: &str = "fs.read";
 const MAX_INPUT: usize = 65536;
 const MAX_POLICY: usize = 65536;
 
@@ -57,6 +65,16 @@ struct Release {
     total: Option<usize>,
 }
 
+/// Directories below the working directory that the program may read from. All
+/// three fields are required: the file states every bound it grants.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Files {
+    directories: Vec<String>,
+    max_reads: usize,
+    max_bytes: usize,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Policy {
@@ -68,11 +86,13 @@ struct Policy {
     calls: Vec<Frame>,
     #[serde(default)]
     publication: Release,
+    files: Option<Files>,
 }
 
 struct Plan {
     policy_bytes: Vec<u8>,
-    granted: [bool; 4],
+    granted: [bool; 5],
+    files: Option<Files>,
     entry: String,
     budget: HostedCommandBudget,
     publication: HostedPublicationPolicy,
@@ -83,8 +103,8 @@ fn refuse(message: &str) -> u8 {
     2
 }
 
-fn grants(input: &str) -> Result<[bool; 4], u8> {
-    let mut granted = [false; 4];
+fn grants(input: &str) -> Result<[bool; 5], u8> {
+    let mut granted = [false; 5];
     if input != "none" {
         for name in input.split(',') {
             let i = EFFECTS
@@ -100,7 +120,7 @@ fn grants(input: &str) -> Result<[bool; 4], u8> {
 }
 
 impl Limits {
-    fn bind(self, caps: [bool; 4]) -> Result<CommandEffectLimits, u8> {
+    fn bind(self, caps: [bool; 5]) -> Result<CommandEffectLimits, u8> {
         let one = |limit: Limit, granted: bool| {
             if limit.max.is_some_and(|max| max < limit.min)
                 || (!granted && (limit.min != 0 || limit.max.unwrap_or(0) != 0))
@@ -131,6 +151,15 @@ fn named(value: &Value, root: bool) -> bool {
                 field.as_array().is_some_and(|rows| {
                     rows.len() <= 256 && rows.iter().all(|row| row.is_object() && named(row, false))
                 })
+            } else if root && key == "files" {
+                field.as_object().is_some_and(|files| {
+                    files.iter().all(|(key, field)| match field {
+                        Value::Array(rows) => {
+                            key == "directories" && rows.iter().all(Value::is_string)
+                        }
+                        field => field.is_number(),
+                    })
+                })
             } else {
                 named(field, false)
             }
@@ -160,6 +189,14 @@ fn plan(options: &CommandPolicy) -> Result<Plan, u8> {
     if policy.schema != "semaprax.command-policy.v1" || policy.entry.is_empty() {
         return Err(refuse("policy schema or entry"));
     }
+    if caps[4] != policy.files.is_some() {
+        return Err(refuse("fs.read and the files allowlist require each other"));
+    }
+    if policy.files.as_ref().is_some_and(|files| {
+        FileReadAllowlist::validate(&files.directories, files.max_reads, files.max_bytes).is_err()
+    }) {
+        return Err(refuse("invalid files allowlist"));
+    }
     let mut budget = HostedCommandBudget {
         invocation: policy.invocation.bind(caps)?,
         ..HostedCommandBudget::default()
@@ -184,6 +221,7 @@ fn plan(options: &CommandPolicy) -> Result<Plan, u8> {
     Ok(Plan {
         policy_bytes: bytes,
         granted: caps,
+        files: policy.files,
         entry: policy.entry,
         budget,
         publication,
@@ -198,17 +236,37 @@ pub(crate) fn run_with_policy(
         return Err(refuse("single source required"));
     };
     let plan = plan(policy)?;
+    // A replay takes its arguments, stdin and fuel from the recording, and each
+    // passes the checks below like live input.
+    let mut replayed = match &policy.journal {
+        Some(CommandJournalFile::Replay(path)) => Some(Recording::load(
+            path,
+            &sha256_digest(&plan.policy_bytes),
+            plan.granted,
+        )?),
+        _ => None,
+    };
+    let (arguments, max_steps) = match &replayed {
+        Some(recording) => (&recording.arguments, Some(recording.max_steps)),
+        None => (&options.arguments, options.max_steps),
+    };
+    let arguments = arguments.clone();
     let limits = &plan.budget.invocation;
-    if !options.arguments.is_empty() && limits.arguments_read.maximum == Some(0) {
+    if !arguments.is_empty() && limits.arguments_read.maximum == Some(0) {
         return Err(refuse(
             "arguments require a positive process.args.read grant",
         ));
     }
-    let arg_bytes = options.arguments.iter().map(String::len).sum::<usize>();
-    if options.arguments.len() > 16 || arg_bytes > MAX_INPUT {
+    let arg_bytes = arguments.iter().map(String::len).sum::<usize>();
+    if arguments.len() > 16 || arg_bytes > MAX_INPUT {
         return Err(refuse("argument snapshot exceeds profile"));
     }
     let allow_stdin = limits.stdin_read.maximum != Some(0);
+    // The compiled command profiles carry no file budget, so they refuse here
+    // instead of running with a weaker rule.
+    if plan.files.is_some() && (options.native || policy.wasm) {
+        return Err(refuse("fs.read requires the interpreter"));
+    }
     if policy.preview && !path.is_file() {
         return Err(refuse("expected a regular source file for preview"));
     }
@@ -234,11 +292,8 @@ pub(crate) fn run_with_policy(
     };
 
     let defaults = InterpreterOptions::default();
-    let fuel = InterpreterOptions::new(
-        defaults.max_bytes,
-        options.max_steps.unwrap_or(defaults.max_steps),
-    )
-    .map_err(|error| report(&[error], options.json))?;
+    let fuel = InterpreterOptions::new(defaults.max_bytes, max_steps.unwrap_or(defaults.max_steps))
+        .map_err(|error| report(&[error], options.json))?;
     // The emitters above perform target-specific admission entirely in memory.
     // Stop before input acquisition, frame cross-checks, scratch or tool access.
     if policy.preview {
@@ -249,9 +304,10 @@ pub(crate) fn run_with_policy(
                 semaprax::interpreter::hosted_budget::preview_command_budget(
                     &program,
                     &plan.entry,
-                    &options.arguments,
+                    &arguments,
                     fuel.max_steps,
                     &plan.budget,
+                    plan.files.is_some(),
                 )
                 .map_err(|errors| report(&errors, options.json))?;
                 "interpreter"
@@ -266,12 +322,37 @@ pub(crate) fn run_with_policy(
             uses_interpreter.then_some(fuel.max_steps),
         );
     }
+    let source_digest = sha256_digest(text.as_bytes());
     drop(text);
+    // Hold every allowed directory before the first input is acquired.
+    let mut files = match &plan.files {
+        None => None,
+        Some(files) => Some(
+            if replayed.is_some() {
+                FileReadAllowlist::replay(&files.directories, files.max_reads, files.max_bytes)
+            } else {
+                FileReadAllowlist::open(
+                    std::path::Path::new("."),
+                    &files.directories,
+                    files.max_reads,
+                    files.max_bytes,
+                )
+            }
+            .map_err(|_| refuse("cannot hold the allowed directories"))?,
+        ),
+    };
+    // Created before the first input, and removed again unless the run settles.
+    let target = match &policy.journal {
+        Some(CommandJournalFile::Record(path)) => Some(recording::Target::create(path)?),
+        _ => None,
+    };
     let mut input = HostedCommandInput {
-        arguments: options.arguments.clone(),
+        arguments,
         stdin: Vec::new(),
     };
-    if allow_stdin {
+    if let Some(recording) = &mut replayed {
+        input.stdin = recording.take_stdin();
+    } else if allow_stdin {
         let capacity = MAX_INPUT - arg_bytes;
         std::io::stdin()
             .lock()
@@ -299,7 +380,8 @@ pub(crate) fn run_with_policy(
             .map_err(|errors| report(&errors, false))?;
             if !checked.result.completed {
                 cli::help::mark_program_exit_status();
-                return publish(checked, false);
+                let (_, status) = receipt(&checked, None);
+                return publish(&checked.result.command, None, status);
             }
             Some(checked)
         };
@@ -328,17 +410,96 @@ pub(crate) fn run_with_policy(
         }
         return actual.release();
     }
-    let output = host::execute_language_command_with_publication_policy(
+    let journal = match &mut replayed {
+        Some(recording) => Some(CommandJournal::replay(recording.take_calls()?)),
+        None => target.is_some().then(CommandJournal::record),
+    };
+    let output = host::execute_language_command_with_access(
         &program,
         &plan.entry,
         &input,
         fuel.max_steps,
         plan.budget,
         &plan.publication,
+        HostedCommandAccess {
+            files: files.as_mut(),
+            journal: journal.clone(),
+        },
     )
     .map_err(|errors| report(&errors, options.json))?;
     cli::help::mark_program_exit_status();
-    publish(output, options.json)
+    let (mut receipt, status) = receipt(&output, files.as_ref().zip(plan.files.as_ref()));
+    let command = output.result.command;
+    if let (Some(target), Some(journal)) = (target, &journal) {
+        if journal.stop().is_some() {
+            return Err(refuse("the run exceeds the bounds of a recording"));
+        }
+        target.write(&Recording::new(
+            source_digest,
+            sha256_digest(&plan.policy_bytes),
+            plan.granted,
+            fuel.max_steps,
+            input.arguments,
+            input.stdin,
+            journal.calls(),
+            receipt.clone(),
+        ))?;
+    } else if let (Some(recording), Some(journal)) = (&replayed, &journal) {
+        let difference = difference(journal, &receipt, &recording.result);
+        if let Some(difference) = &difference {
+            receipt["outcome"] = json!("replay_differs");
+            receipt["stdout_bytes"] = json!(0);
+            receipt["stderr_bytes"] = json!(0);
+            if !options.json {
+                // Names and a position only: operands may hold recorded data.
+                let name = |side: &str| difference[side].as_str().unwrap_or("end").to_owned();
+                eprintln!(
+                    "command replay differs at call {}: recorded {}, program {}",
+                    difference["call"],
+                    name("recorded"),
+                    name("actual")
+                );
+                return Err(2);
+            }
+        }
+        let status = if difference.is_some() { 2 } else { status };
+        receipt["replay"] = json!({
+            "calls": journal.completed(),
+            "source_changed": source_digest != recording.source_digest,
+            "difference": difference
+        });
+        return publish(&command, options.json.then_some(&receipt), status);
+    }
+    publish(&command, options.json.then_some(&receipt), status)
+}
+
+/// The first call that left the recording. A run that matched every call may
+/// still end early or with another result. Steps are not compared, because a
+/// changed source may take another number of them.
+fn difference(journal: &CommandJournal, receipt: &Value, recorded: &Value) -> Option<Value> {
+    let (call, recorded, actual) = match (journal.stop(), journal.unreached()) {
+        (
+            Some(JournalStop::Differs {
+                call,
+                recorded,
+                actual,
+            }),
+            _,
+        ) => (call, recorded, Some(actual)),
+        (_, Some(name)) => (journal.completed(), Some(name), None),
+        _ => {
+            let settled = |receipt: &Value| {
+                let mut receipt = receipt.clone();
+                receipt.as_object_mut().map(|fields| fields.remove("steps"));
+                receipt
+            };
+            if settled(receipt) == settled(recorded) {
+                return None;
+            }
+            (journal.completed(), None, None)
+        }
+    };
+    Some(json!({"call":call,"recorded":recorded,"actual":actual}))
 }
 
 fn preview_limits(limits: &CommandEffectLimits) -> Value {
@@ -375,7 +536,7 @@ fn preview(
         .map(|(function, limits)| json!({"function":function,"limits":preview_limits(limits)}))
         .collect();
     let publication = plan.publication;
-    let summary = json!({
+    let mut summary = json!({
         "schema":"semaprax.command-policy-preview.v1",
         "authority":"none",
         "source_digest":sha256_digest(source.as_bytes()),
@@ -396,19 +557,44 @@ fn preview(
             "total":publication.max_total_bytes
         }
     });
+    if let Some(files) = &plan.files {
+        summary["files"] = json!({
+            "directories": files.directories.len(),
+            "max_reads": files.max_reads,
+            "max_bytes": files.max_bytes
+        });
+    }
     writeln!(std::io::stdout().lock(), "{summary}").map_err(|_| 2u8)
 }
 
-fn publish(output: HostedPolicyCommandResult, as_json: bool) -> Result<(), u8> {
-    let result = output.result;
-    let command = result.command;
+/// A refused read reports like a denied channel. It names no path, because the
+/// program chose it and the operator may forward this receipt.
+fn file_failure(files: &FileReadAllowlist, limits: &Files) -> Option<Value> {
+    let (kind, used, limit) = match files.denial()? {
+        FileReadDenial::Scope => ("scope", files.reads(), limits.max_reads),
+        FileReadDenial::Operations => ("maximum", files.reads(), limits.max_reads),
+        FileReadDenial::Bytes => ("maximum_bytes", files.bytes(), limits.max_bytes),
+    };
+    Some(json!({"kind":kind,"function":null,"effect":FILE_READ,"used":used,"limit":limit}))
+}
+
+/// The content-free summary of a settled run, and its exit status.
+fn receipt(
+    output: &HostedPolicyCommandResult,
+    files: Option<(&FileReadAllowlist, &Files)>,
+) -> (Value, u8) {
+    let file_failure = files.and_then(|(files, limits)| file_failure(files, limits));
+    let result = &output.result;
+    let command = &result.command;
     let (outcome, status) = match command.evaluation.outcome {
         CommandEvaluationOutcome::ReturnedBool(true) => ("true", 0),
         CommandEvaluationOutcome::ReturnedBool(false) => ("false", 1),
         CommandEvaluationOutcome::LanguageFailure(_) => ("language_failure", 2),
         CommandEvaluationOutcome::FuelExhausted => ("fuel_exhausted", 2),
         CommandEvaluationOutcome::CallDepthExceeded => ("depth_exceeded", 2),
-        CommandEvaluationOutcome::GuardError(_) if result.budget.failure.is_some() => {
+        CommandEvaluationOutcome::GuardError(_)
+            if result.budget.failure.is_some() || file_failure.is_some() =>
+        {
             ("budget_denied", 2)
         }
         CommandEvaluationOutcome::GuardError(_) if output.publication_failure.is_some() => {
@@ -416,31 +602,40 @@ fn publish(output: HostedPolicyCommandResult, as_json: bool) -> Result<(), u8> {
         }
         CommandEvaluationOutcome::GuardError(_) => ("guard_failure", 2),
     };
-    if as_json {
-        let failure = result.budget.failure.map(|f| {
-            let kind = match f.kind {
-                BudgetFailureKind::Maximum => "maximum",
-                BudgetFailureKind::Minimum => "minimum",
-                BudgetFailureKind::CounterOverflow => "counter_overflow",
-            };
-            let effect = match f.effect {
-                CommandEffect::ArgumentsRead => EFFECTS[0],
-                CommandEffect::StdinRead => EFFECTS[1],
-                CommandEffect::StdoutWrite => EFFECTS[2],
-                CommandEffect::StderrWrite => EFFECTS[3],
-            };
-            json!({"kind":kind,"function":f.function,"effect":effect,"used":f.used,"limit":f.limit})
-        });
-        let [args, stdin, stdout, stderr] = result.budget.used;
-        let receipt = json!({
-            "schema":"semaprax.command-run.v1","authority":"none","entry":result.entry_id,
-            "outcome":outcome,"steps":command.evaluation.steps_used,
-            "used":{"args":args,"stdin":stdin,"stdout":stdout,"stderr":stderr},
-            "failure":failure,
-            "stdout_bytes":command.stdout.len(),"stderr_bytes":command.stderr.len()
-        });
+    let failure = result.budget.failure.as_ref().map(|f| {
+        let kind = match f.kind {
+            BudgetFailureKind::Maximum => "maximum",
+            BudgetFailureKind::Minimum => "minimum",
+            BudgetFailureKind::CounterOverflow => "counter_overflow",
+        };
+        let effect = match f.effect {
+            CommandEffect::ArgumentsRead => EFFECTS[0],
+            CommandEffect::StdinRead => EFFECTS[1],
+            CommandEffect::StdoutWrite => EFFECTS[2],
+            CommandEffect::StderrWrite => EFFECTS[3],
+        };
+        json!({"kind":kind,"function":f.function,"effect":effect,"used":f.used,"limit":f.limit})
+    });
+    let [args, stdin, stdout, stderr] = result.budget.used;
+    let mut receipt = json!({
+        "schema":"semaprax.command-run.v1","authority":"none","entry":result.entry_id,
+        "outcome":outcome,"steps":command.evaluation.steps_used,
+        "used":{"args":args,"stdin":stdin,"stdout":stdout,"stderr":stderr},
+        "failure":failure.or(file_failure),
+        "stdout_bytes":command.stdout.len(),"stderr_bytes":command.stderr.len()
+    });
+    if let Some((files, _)) = files {
+        receipt["used"]["files"] = json!(files.reads());
+        receipt["used"]["file_bytes"] = json!(files.bytes());
+    }
+    (receipt, status)
+}
+
+/// Release the receipt when one is given, and otherwise the transcripts.
+fn publish(command: &HostedCommandResult, receipt: Option<&Value>, status: u8) -> Result<(), u8> {
+    if let Some(receipt) = receipt {
         writeln!(std::io::stdout().lock(), "{receipt}").map_err(|_| 2u8)?;
-    } else if result.completed {
+    } else if status < 2 {
         std::io::stderr()
             .lock()
             .write_all(&command.stderr)

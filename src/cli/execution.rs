@@ -13,12 +13,20 @@ pub(crate) enum ExecutionInput {
     Project(PathBuf),
 }
 
+/// The recording of a policy run: a file to create, or one to follow.
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum CommandJournalFile {
+    Record(PathBuf),
+    Replay(PathBuf),
+}
+
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) struct CommandPolicy {
     pub(crate) path: PathBuf,
     pub(crate) caps: String,
     pub(crate) wasm: bool,
     pub(crate) preview: bool,
+    pub(crate) journal: Option<CommandJournalFile>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -181,6 +189,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut caps = None;
     let mut policy = None;
     let mut preview = false;
+    let mut journal = None;
     let mut profile = None::<String>;
     let mut managed = None;
     let mut target = None;
@@ -349,6 +358,16 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                 preview = true;
                 index += 1;
             }
+            "--record" if allow_source && journal.is_none() => {
+                let path = PathBuf::from(option_value(args, index, command, argument)?);
+                journal = Some(CommandJournalFile::Record(path));
+                index += 2;
+            }
+            "--replay" if allow_source && journal.is_none() => {
+                let path = PathBuf::from(option_value(args, index, command, argument)?);
+                journal = Some(CommandJournalFile::Replay(path));
+                index += 2;
+            }
             "--wasm" if allow_source && !wasm => {
                 wasm = true;
                 index += 1;
@@ -404,23 +423,33 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         (Some(_), Some(_)) => unreachable!("ambiguity rejected above"),
     };
     let command_policy = match (policy, caps) {
-        (None, None) if !wasm && !preview => None,
+        (None, None) if !wasm && !preview && journal.is_none() => None,
         (Some(path), Some(caps))
             if matches!(input, ExecutionInput::Source(_))
                 && profile.is_none()
                 && managed.is_none()
                 && max_bytes.is_none()
-                && !(wasm && (native || json || max_steps.is_some())) =>
+                && !(wasm && (native || json || max_steps.is_some()))
+                // A replay takes its arguments and its fuel from the file.
+                && match &journal {
+                    None => true,
+                    Some(CommandJournalFile::Record(_)) => !(native || wasm || preview),
+                    Some(CommandJournalFile::Replay(_)) => {
+                        !(native || wasm || preview || max_steps.is_some())
+                            && arguments.is_empty()
+                    }
+                } =>
         {
             Some(CommandPolicy {
                 path,
                 caps,
                 wasm,
                 preview,
+                journal,
             })
         }
         _ => {
-            eprintln!("policy execution requires run <file> --caps <effects|none> --policy <file> [--policy-preview] [--native|--wasm|[--json] [--max-steps N]]");
+            eprintln!("policy execution requires run <file> --caps <effects|none> --policy <file> [--policy-preview|--record <new-file>|--replay <file>] [--native|--wasm|[--json] [--max-steps N]]; --record and --replay use the interpreter, and --replay takes no arguments or --max-steps");
             return Err(2);
         }
     };

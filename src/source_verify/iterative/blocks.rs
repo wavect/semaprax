@@ -2,7 +2,7 @@
 //! loop-invariance checks a `while` body must satisfy.
 
 use crate::ast::{Expr, ParamMode, Span, Statement, Type};
-use crate::diagnostic::Diagnostic;
+use crate::diagnostic::{Diagnostic, RelatedLocation};
 use crate::source_verify::binding::{Availability, Binding};
 use crate::source_verify::diagnostics::{
     error, is_scalar_source_type, mutable_traversal_refusal, reject_native_unit_value,
@@ -207,7 +207,8 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                         )
                                     ),
                                     value.span,
-                                ),
+                                )
+                                .with_related(RelatedLocation::declared(name, *name_span)),
                                 help,
                             ));
                             }
@@ -255,6 +256,9 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         self.scopes[block_scope].local_borrow_count += 1;
                     }
                     self.recovery.clear(block_scope, name);
+                    if *mutable {
+                        self.mutable_sites.insert(name, *name_span);
+                    }
                     self.scopes[block_scope].bindings.insert(
                         name.clone(),
                         Binding {
@@ -500,7 +504,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             }
                             if let Some(actual) = &actual {
                                 if mutable && actual.ty != binding_ty && !direct_yield {
-                                    self.diagnostics.push(error(
+                                    let mut diagnostic = error(
                                         self.program,
                                         "SPX-U102",
                                         format!(
@@ -508,7 +512,12 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                             actual.ty, binding_ty
                                         ),
                                         value.span,
-                                    ));
+                                    );
+                                    if let Some(site) = self.mutable_sites.get(name.as_str()) {
+                                        diagnostic = diagnostic
+                                            .with_related(RelatedLocation::declared(name, *site));
+                                    }
+                                    self.diagnostics.push(diagnostic);
                                 }
                                 if mutable
                                     && (actual.mode != ParamMode::Value

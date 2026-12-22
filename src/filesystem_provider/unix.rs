@@ -34,6 +34,32 @@ impl ScopedFileProvider {
         Ok(Self { root, access })
     }
 
+    /// A read-only root for an allowlist. Unlike `open` this admits `.`, which
+    /// holds the working directory without resolving its pathname again.
+    pub(super) fn open_read_root(root: &Path) -> Result<Self, FileFailure> {
+        let root = fs::open(root, directory_flags(), Mode::empty()).map_err(io_failure)?;
+        Ok(Self {
+            root,
+            access: FileAccess::ReadOnly,
+        })
+    }
+
+    /// A narrower scope below this one, opened without following links.
+    pub(super) fn subdirectory(&self, path: &[u8]) -> Result<Self, FileFailure> {
+        let (parent, name) = self.parent(path)?;
+        let root = fs::openat(
+            &parent,
+            OsStr::from_bytes(&name),
+            directory_flags(),
+            Mode::empty(),
+        )
+        .map_err(io_failure)?;
+        Ok(Self {
+            root,
+            access: self.access,
+        })
+    }
+
     fn parent(&self, path: &[u8]) -> Result<(OwnedFd, Vec<u8>), FileFailure> {
         validate_path(path)?;
         let mut parts = path.split(|byte| *byte == b'/').peekable();

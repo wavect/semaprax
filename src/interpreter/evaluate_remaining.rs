@@ -191,7 +191,9 @@ impl Evaluator<'_> {
                     if !call.args.is_empty() {
                         return Err(Flow::Guard("invalid args_len arity"));
                     }
-                    self.charge_hosted_effect(hosted_budget::CommandEffect::ArgumentsRead)?;
+                    self.charge_hosted_effect(hosted_budget::CommandEffect::ArgumentsRead, || {
+                        command_journal::JournalCall::ArgsLen
+                    })?;
                     let input = self.command_input.as_ref().ok_or(Flow::Guard(
                         "args_len reached an evaluator without command input",
                     ))?;
@@ -208,7 +210,10 @@ impl Evaluator<'_> {
                         Value::Usize(value) => usize::try_from(value).ok(),
                         _ => return Err(Flow::Guard("ill-typed arg_utf8 index")),
                     };
-                    self.charge_hosted_effect(hosted_budget::CommandEffect::ArgumentsRead)?;
+                    let requested = index.map_or(u64::MAX, |index| index as u64);
+                    self.charge_hosted_effect(hosted_budget::CommandEffect::ArgumentsRead, || {
+                        command_journal::JournalCall::ArgUtf8 { index: requested }
+                    })?;
                     let bytes = index
                         .and_then(|index| {
                             self.command_input
@@ -239,7 +244,9 @@ impl Evaluator<'_> {
                     if !call.args.is_empty() {
                         return Err(Flow::Guard("invalid stdin_read arity"));
                     }
-                    self.charge_hosted_effect(hosted_budget::CommandEffect::StdinRead)?;
+                    self.charge_hosted_effect(hosted_budget::CommandEffect::StdinRead, || {
+                        command_journal::JournalCall::StdinRead
+                    })?;
                     let input = self.command_input.as_ref().ok_or(Flow::Guard(
                         "stdin_read reached an evaluator without command input",
                     ))?;
@@ -298,10 +305,22 @@ impl Evaluator<'_> {
                     let Value::BorrowedSlice(value) = value else {
                         return Err(Flow::Guard("ill-typed command output operand"));
                     };
-                    self.charge_hosted_effect(match call.operation {
-                        Operation::StdoutAppend => hosted_budget::CommandEffect::StdoutWrite,
-                        _ => hosted_budget::CommandEffect::StderrWrite,
-                    })?;
+                    let to_stdout = matches!(call.operation, Operation::StdoutAppend);
+                    self.charge_hosted_effect(
+                        if to_stdout {
+                            hosted_budget::CommandEffect::StdoutWrite
+                        } else {
+                            hosted_budget::CommandEffect::StderrWrite
+                        },
+                        || {
+                            let bytes = value.bytes().to_vec();
+                            if to_stdout {
+                                command_journal::JournalCall::StdoutWrite(bytes)
+                            } else {
+                                command_journal::JournalCall::StderrWrite(bytes)
+                            }
+                        },
+                    )?;
                     let bytes = value.bytes();
                     let stdout_length = self.stdout_transcript.as_ref().map_or(0, Vec::len);
                     let stderr_length = self.stderr_transcript.as_ref().map_or(0, Vec::len);

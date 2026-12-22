@@ -20,6 +20,12 @@ prints the explicit form.
   followed by `if guard`. The last arm is `_` without a guard.
 - A repeated literal is refused with `SPX-P206`.
 - A scrutinee other than a name is evaluated once into a fresh binding.
+- Up to 32 arms become a plain `if` chain. More arms without guards are split
+  in halves that first compare the texts of the earlier half, so a flat `match`
+  does not reach the nesting bound. One `match` compares at most 256 texts; more
+  is refused with `SPX-P207`.
+- With a guard on any arm the chain is never split, because a guard runs at
+  most once. Each arm then takes two of the 128 nesting levels.
 
 ## Short closures
 
@@ -29,6 +35,7 @@ prints the explicit form.
 - Anywhere else the types are unknown and `SPX-P201` names the `fn` form. Write
   the `fn` form when an earlier argument of the same call is a short closure.
 - Captures follow the ordinary closure rules.
+- A parameter has its type only inside the closure.
 
 ## `self` and `pub`
 
@@ -37,4 +44,4 @@ prints the explicit form.
 - `pub` is dropped before a declaration or method. Declarations are reachable
   through their identity, so there is nothing to export.
 
-The owning gate is `language::call_sugar`.
+The owning gates are `language::call_sugar` and `language::flat_chains`.

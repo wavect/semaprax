@@ -72,19 +72,40 @@ static uint64_t spx_host_command_stderr_write_v1(
 /// continues to call `emit_language_command_runtime`, keeping its C projection
 /// unchanged while this profile gains fallible cumulative append semantics.
 pub(super) fn emit_line_command_runtime(output: &mut impl COutput) {
+    output.push_str("#define SPX_COMMAND_OUTPUT_CAPACITY_V1 UINT64_C(65536)\n");
+    output.push_str(APPEND_STATUS_C);
     output.push_str(
-        r##"#define SPX_COMMAND_OUTPUT_CAPACITY_V1 UINT64_C(65536)
-#define SPX_COMMAND_OUTPUT_STATUS_DOMAIN_V1 "semaprax.command-output.v1"
-#define SPX_COMMAND_OUTPUT_CAPACITY_FAILURE_V1 UINT32_C(1)
-
-struct spx_command_output_staging_v1 {
+        r##"struct spx_command_output_staging_v1 {
     uint64_t stdout_length;
     uint64_t stderr_length;
     uint8_t stdout_bytes[SPX_COMMAND_OUTPUT_CAPACITY_V1];
     uint8_t stderr_bytes[SPX_COMMAND_OUTPUT_CAPACITY_V1];
 };
 
-static __attribute__((unused)) spx_status_token spx_host_command_output_append_v1(
+"##,
+    );
+    output.push_str(APPEND_RUNTIME_C);
+}
+
+/// Emit the append helpers beside the single-write runtime of a single-file
+/// command, whose staging carrier they share.
+pub(super) fn emit_command_append_runtime(output: &mut impl COutput) {
+    output.push_str(APPEND_STATUS_C);
+    // A text may be longer than the whole budget. The budget check below it
+    // reports that as the checked status, as the interpreter does.
+    output.push_str(&APPEND_RUNTIME_C.replacen(
+        "spx_slice_u8_require_valid(value);",
+        "spx_slice_u8_require_shape(value);",
+        1,
+    ));
+}
+
+const APPEND_STATUS_C: &str = r##"#define SPX_COMMAND_OUTPUT_STATUS_DOMAIN_V1 "semaprax.command-output.v1"
+#define SPX_COMMAND_OUTPUT_CAPACITY_FAILURE_V1 UINT32_C(1)
+
+"##;
+
+const APPEND_RUNTIME_C: &str = r##"static __attribute__((unused)) spx_status_token spx_host_command_output_append_v1(
     struct spx_context *spx_ctx,
     spx_slice_u8_v1 value,
     bool stderr_channel,
@@ -145,9 +166,7 @@ static __attribute__((unused)) spx_status_token spx_host_command_stderr_append_v
     return spx_host_command_output_append_v1(spx_ctx, value, true, result_out);
 }
 
-"##,
-    );
-}
+"##;
 
 pub(super) fn emit_runtime(output: &mut impl COutput) {
     output.push_str(

@@ -53,7 +53,7 @@ semaprax resolve . --target wasm32 --cache cache --verify
 
 | Step | What it does |
 | --- | --- |
-| `add` | Adds one `[dependencies]` row. Touches nothing else. |
+| `add` | Adds one `[dependencies]` row. Touches nothing else. Refuses (`SPX-J121`) a name or range `check` could not resolve; `--external` declares an ordinary package. |
 | `fetch` | Replays each Subject-v3 file and stores it as `<digest>.json`. `--lock <lock.json>` also checks the files against that lock. Up to 64 subjects. |
 | `resolve` | Selects versions only from that cache and pins the result per target (`native64` or `wasm32`). The cache directory must exist (`SPX-J126`). |
 

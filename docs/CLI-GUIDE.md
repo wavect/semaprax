@@ -271,12 +271,14 @@ that exercise that function.
 Declare and stage dependencies without any implicit network access:
 
 ```sh
-semaprax add . examples.meaning ^1.0.0
+semaprax add . examples.meaning ^1.0.0 --external
 semaprax fetch cache vendor/examples.meaning-1.0.0.subject.json
 semaprax resolve . --target native64 --cache cache --write
 ```
 
-`add` updates the manifest's dependency table. `fetch` verifies each named
+`add` updates the manifest's dependency table; it refuses a name or range that
+`check` could not resolve unless `--external` declares an ordinary package.
+`fetch` verifies each named
 Subject-v3 envelope and files it by digest. `resolve` selects only from that
 explicit cache; none of these commands discovers a registry. See
 [Unified CLI v1](UNIFIED-CLI-V1.md) for exact inputs and refusal codes.

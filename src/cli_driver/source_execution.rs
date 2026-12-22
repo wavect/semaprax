@@ -178,7 +178,8 @@ pub(super) fn report_fixable(source: &str, path: &Path, errors: &[Diagnostic], j
             report_all(std::slice::from_ref(error), json);
             continue;
         };
-        let mut row = error.json();
+        let mut row = String::new();
+        let _ = error.write_json_row(&mut row);
         row.pop();
         // As in `report_all`, a closed stream keeps the compiler's status.
         let _ = std::io::Write::write_all(
@@ -256,7 +257,7 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
         "native" => {
             let destination = cli::build::SourceNativeOutput::prepare(output)
                 .map_err(|error| report(&[error], options.json))?;
-            let c_source = if semaprax::source_command::selects(&program.permits) {
+            let c_source = if semaprax::source_command::runs_as_command(&program.permits) {
                 codegen::emit_c_with_source_command(&program)
             } else {
                 codegen::emit_c(&program)
@@ -418,7 +419,7 @@ pub(super) fn run_native_source(path: &Path, arguments: &[String]) -> Result<(),
     if !command && !arguments.is_empty() {
         return Err(refuse_program_arguments());
     }
-    let c_source = if command {
+    let c_source = if semaprax::source_command::runs_as_command(&program.permits) {
         codegen::emit_c_with_source_command(&program)
     } else {
         codegen::emit_c(&program)
@@ -492,14 +493,20 @@ pub(super) fn run_interpreted_source(
     if !options.arguments.is_empty() {
         return Err(refuse_program_arguments());
     }
-    if program.permits == ["process.stdout.write"] {
+    if semaprax::source_command::prints_only(&program.permits) {
         let resolved = hir::resolve(&program).map_err(|errors| report(&errors, options.json))?;
-        let hosted = hosted_interpreter::execute_stdout_transcript(
+        let hosted = hosted_interpreter::execute_source_command(
             &resolved,
             &entry,
+            &[],
+            None,
             interpreter_options.max_steps,
         )
         .map_err(|errors| report(&errors, options.json))?;
+        let hosted = hosted_interpreter::HostedStdoutTranscript {
+            evaluation: hosted.evaluation,
+            transcript: hosted.stdout,
+        };
         let detail = contract_detail::single_file(path, &text, hosted.evaluation.failure.as_ref());
         return publish_interpreted_stdout(hosted, &interpreter_options, options.json, &detail);
     }
@@ -845,50 +852,56 @@ pub(super) fn publish_interpretation(
     detail: &str,
     exhausted: impl FnOnce() -> String,
 ) -> Result<(), u8> {
+    match interpretation_text(envelope, detail, exhausted) {
+        Ok(Ok(value)) => {
+            println!("{value}");
+            Ok(())
+        }
+        Ok(Err(failure)) => {
+            eprintln!("{failure}");
+            Err(1)
+        }
+        Err(error) => Err(report(&[error], false)),
+    }
+}
+
+/// The returned value, or the text of a run that did not return one.
+pub(crate) fn interpretation_text(
+    envelope: &str,
+    detail: &str,
+    exhausted: impl FnOnce() -> String,
+) -> Result<Result<String, String>, Diagnostic> {
     let parsed: serde_json::Value = serde_json::from_str(envelope).map_err(|error| {
-        report(
-            &[Diagnostic::io(
-                "SPX-F106",
-                format!("interpreter returned an invalid execution envelope: {error}"),
-            )],
-            false,
+        Diagnostic::io(
+            "SPX-F106",
+            format!("interpreter returned an invalid execution envelope: {error}"),
         )
     })?;
     let outcome = &parsed["payload"]["outcome"];
     match outcome["kind"].as_str() {
-        Some("returned") => {
-            println!("{}", outcome["value"].as_str().unwrap_or(""));
-            Ok(())
-        }
+        Some("returned") => Ok(Ok(outcome["value"].as_str().unwrap_or("").to_owned())),
         Some("failed") => {
             let status = &outcome["status"];
             let domain = status["domain_id"].as_str().unwrap_or("unknown");
             let code = status["code"].as_u64().unwrap_or(0);
-            eprint!(
+            let mut text = format!(
                 "single-file execution failed with language status {}/{domain}/{code}{}\n{detail}",
                 status["schema"].as_str().unwrap_or("semaprax.status.v1"),
                 status_meaning(domain, code)
             );
-            Err(1)
+            // The caller ends the text with its own line break.
+            text.truncate(text.trim_end_matches('\n').len());
+            Ok(Err(text))
         }
-        Some("fuel_exhausted") => {
-            eprintln!("{}", exhausted());
-            Err(1)
-        }
-        Some("call_depth_exceeded") => {
-            eprintln!(
-                "single-file execution exceeded the {}-frame call-depth limit\n{}",
-                interpreter::MAX_CALL_DEPTH,
-                interpreter::CALL_DEPTH_HELP
-            );
-            Err(1)
-        }
-        _ => Err(report(
-            &[Diagnostic::io(
-                "SPX-F106",
-                "interpreter envelope has an unknown outcome",
-            )],
-            false,
+        Some("fuel_exhausted") => Ok(Err(exhausted())),
+        Some("call_depth_exceeded") => Ok(Err(format!(
+            "single-file execution exceeded the {}-frame call-depth limit\n{}",
+            interpreter::MAX_CALL_DEPTH,
+            interpreter::CALL_DEPTH_HELP
+        ))),
+        _ => Err(Diagnostic::io(
+            "SPX-F106",
+            "interpreter envelope has an unknown outcome",
         )),
     }
 }
@@ -1103,6 +1116,9 @@ pub(super) fn status_meaning(domain: &str, code: u64) -> &'static str {
         ("semaprax.text.v1", 3) => " (file text is not valid UTF-8)",
         ("semaprax.convert.v1", 1) => " (conversion out of range)",
         ("semaprax.convert.v1", 2) => " (conversion of NaN)",
+        ("semaprax.command-output.v1", 1) => {
+            " (one run may write at most 65536 bytes to stdout and stderr together)"
+        }
         ("semaprax.string-format.v1", 1) => " (checked literal formatting failed)",
         ("semaprax.filesystem.v1", 1) => " (invalid relative file path)",
         ("semaprax.filesystem.v1", 2) => " (file not found)",

@@ -140,3 +140,74 @@ fn casts_need_a_declared_type_and_a_known_conversion() {
         assert!(diagnostic.help.is_some(), "{diagnostic}");
     }
 }
+
+/// Compiler functions with a declared scalar result and the binders of
+/// vector loops are declared types too.
+const DECLARED: &str = r#"module test.declared;
+
+@id("rows")
+record Row {
+    @id("rows.price")
+    price: i64,
+}
+
+@id("main")
+fn main() -> i64
+{
+    let mut grid = vec_with_capacity<Vec<i64>>(1usize);
+    grid = vec_push<Vec<i64>>(grid, vec_of<i64>(3, 4));
+    let width = vec_row_len<Vec<i64>>(grid, 0usize) as i64;
+    let cell = vec_cell<Vec<i64>>(grid, 0usize, 1usize) as usize;
+    let rows = vec_of<Row>(Row { price: 5 }, Row { price: 7 });
+    let mut total = 0;
+    for borrow row at index in rows {
+        total += row.price * 10 + index as i64;
+    }
+    let sizes = vec_of<usize>(2usize, 6usize);
+    for size in sizes {
+        total += size as i64;
+    }
+    let mut counts = map_new(2usize);
+    counts = map_add(counts, "a", 9);
+    let count = map_get_or(counts, "a", 0) as usize;
+    let text = str"z";
+    let code = str_char_at(text, 0usize) == 'z';
+    total + width * 1000 + cell as i64 * 10000 + count as i64 * 100000 + if code { 1 } else { 0 }
+}
+"#;
+
+#[test]
+fn casts_of_compiler_results_and_loop_binders_run() {
+    let sugar = program(DECLARED);
+    let errors = verify::verify(&sugar);
+    assert!(errors.is_empty(), "{errors:?}");
+    let canonical = format::canonical(&sugar);
+    assert!(!canonical.contains(" as "), "{canonical}");
+    assert_eq!(
+        graph::to_json(&sugar).unwrap(),
+        graph::to_json(&program(&canonical)).unwrap()
+    );
+    let interpreted = run(DECLARED, false);
+    assert!(interpreted.status.success(), "{interpreted:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&interpreted.stdout).trim(),
+        "942130"
+    );
+    if command_available("clang") {
+        let native = run(DECLARED, true);
+        assert!(native.status.success(), "{native:?}");
+        assert_eq!(native.stdout, interpreted.stdout);
+    }
+}
+
+#[test]
+fn casts_of_undeclared_binders_stay_refused() {
+    for statements in [
+        "let o: Option<i64> = Some(1);\n    match o { Some(v) => v as usize, None => 0usize, };\n    0",
+        "let m = map_new<i64, string>(1usize);\n    map_get_or<i64, string>(m, 1, \"a\") as i64",
+        "let names = vec_of<string>(\"a\");\n    let mut t = 0;\n    for name in names { t += name as i64; }\n    t",
+    ] {
+        let error = parse(&body(statements), Path::new("casts.spx")).unwrap_err();
+        assert_eq!(error.code, "SPX-P106", "{statements}");
+    }
+}

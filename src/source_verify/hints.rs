@@ -20,6 +20,7 @@ use crate::ast::{
 use crate::diagnostic::Diagnostic;
 
 pub(super) mod members;
+mod nested_vec;
 pub(super) mod record_elements;
 
 /// A single file of a multi-file project checked on its own. Both diagnostics
@@ -171,7 +172,7 @@ pub(super) fn vector_element(
         Some(ExprKind::Var(values)) => values.as_str(),
         _ => "values",
     };
-    if let Some(diagnostic) = nested_element(program, name, op, type_arguments, values, span) {
+    if let Some(diagnostic) = nested_vec::element(program, name, op, type_arguments, values, span) {
         return diagnostic;
     }
     if op != crate::vec_ops::VecOp::Get || type_arguments != [Type::String] {
@@ -197,60 +198,6 @@ pub(super) fn vector_element(
          argument and returns a `str` view; for an owned copy write \
          `string_from_utf8(str_as_bytes(vec_str_at({values}, i)))`"
     ))
-}
-
-/// A vector operation on rows that reads or orders them another way.
-fn nested_element(
-    program: &dyn ProgramSource,
-    name: &str,
-    op: crate::vec_ops::VecOp,
-    type_arguments: &[Type],
-    values: &str,
-    span: Span,
-) -> Option<Diagnostic> {
-    use crate::vec_ops::VecOp;
-    let [element] = type_arguments else {
-        return None;
-    };
-    let (message, help) = if crate::vec_ops::ast_copy_vec(element) {
-        let row = element.to_string();
-        match op {
-            VecOp::Get => (
-                format!("vector operation `{name}` reads Copy elements only, not a `{row}` row"),
-                format!(
-                    "read one cell with `vec_cell<{row}>({values}, row, column)`; for an owned \
-                     copy of the row write `vec_clone_at<{row}>({values}, row)`"
-                ),
-            ),
-            VecOp::Set => (
-                format!("vector operation `{name}` stores Copy elements only, not a `{row}` row"),
-                format!("replace a whole row with `vec_replace<{row}>({values}, row, new_row)`"),
-            ),
-            VecOp::ReserveExact => (
-                format!("vector operation `{name}` admits Copy elements only, not a `{row}` row"),
-                format!("reserve more rows with `vec_reserve_owned<{row}>({values}, additional)`"),
-            ),
-            _ => return None,
-        }
-    } else if matches!(op, VecOp::Cell | VecOp::RowLen)
-        && crate::vec_ops::ast_element_is_admitted(element)
-    {
-        let cell = element.to_string();
-        (
-            format!("vector operation `{name}` takes the row type, not the cell type `{cell}`"),
-            format!("write `{name}<Vec<{cell}>>(...)` on a `Vec<Vec<{cell}>>`"),
-        )
-    } else if matches!(element, Type::Named { name, .. } if name == "Vec") {
-        (
-            format!("vector operation `{name}` requires one explicit admitted type argument"),
-            "a nested vector is `Vec<Vec<T>>` for one Copy scalar `T`; for deeper or owned \
-             rows keep one flat `Vec` and compute the index"
-                .to_owned(),
-        )
-    } else {
-        return None;
-    };
-    Some(error(program, "SPX-T281", message, span).with_help(help))
 }
 
 /// `for` over text or a vector that is not a plain traversal: name the
@@ -512,7 +459,7 @@ pub(super) fn nearest_variant_case_name(
         .flatten()
 }
 
-/// Levenshtein distance over bytes, bounded to 64-byte operands by the caller.
+/// Levenshtein distance over bytes; `right` is at most 64 bytes.
 pub(crate) fn edit_distance(left: &[u8], right: &[u8]) -> usize {
     let mut previous = [0usize; 65];
     let mut current = [0usize; 65];
@@ -1142,9 +1089,8 @@ pub(super) fn moved_resource_help(ty: &Type, name: &str) -> String {
     }
 }
 
-/// Presentation-only guidance for exact compiler-authored refusal families.
-/// These strings explain admitted syntax; they do not fabricate a fresh name,
-/// a flow witness, source-edit authority, or a larger execution profile.
+/// Presentation-only guidance for exact refusal families: no fabricated name,
+/// flow witness, source-edit authority, or larger execution profile.
 fn authoring_repair_help(code: &str, message: &str) -> Option<&'static str> {
     match code {
         "SPX-M104" if message.starts_with("invalid or duplicate pattern binding `") => Some(
@@ -1160,11 +1106,14 @@ fn authoring_repair_help(code: &str, message: &str) -> Option<&'static str> {
             || message.starts_with("stderr_write path reaches ") => Some(
             "construct bounded output first, then publish once per stream on each path with stdout_write or stderr_write; keep the selected profile's byte limits. `println` is one such write: join the lines first, as in `println(first + \"\\n\" + second)`",
         ),
+        "SPX-T269" if message.starts_with("legacy transcript writes and runtime-bounded appends ") => Some(
+            "use `stdout_append` and `stderr_append` for every write of this path, or `println(text);` for lines",
+        ),
         "SPX-T269" if message == "transcript output is reachable from a while condition" => Some(
             "keep transcript publication out of the while condition; compute the condition without output and publish bounded output once after the loop",
         ),
         "SPX-T269" if message == "a while body may contain only direct runtime-bounded append output" => Some(
-            "build output within the selected profile's bounds and publish once after the loop; direct runtime-bounded append is a separate admitted shape, and an indirect writer is not that shape",
+            "write in the loop body itself, as `println(text);` there does, or build the output within the selected profile's bounds and publish it once after the loop; a loop body cannot call a function that writes",
         ),
         "SPX-T269" if message == "transcript-write executable closure is cyclic" => Some(
             "keep transcript writers out of cyclic call closures; construct output within the selected profile's bounds and publish once from an acyclic caller",

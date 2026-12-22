@@ -324,7 +324,8 @@ impl<'a> HirValidator<'a> {
                     function,
                     &FunctionExecutionId::Monomorphic(function.id.clone()),
                     Some(&mut scratch),
-                )?;
+                )
+                .map_err(|refusal| refusal.refused_at(function.body.span))?;
             }
         }
         let mut instance_ids = BTreeSet::new();
@@ -403,7 +404,8 @@ impl<'a> HirValidator<'a> {
             self.validate_function(
                 &instance.function,
                 &FunctionExecutionId::Generic(instance.id.clone()),
-            )?;
+            )
+            .map_err(|refusal| refusal.refused_at(instance.function.body.span))?;
         }
         let expected_byte_roots =
             derive_byte_slice_provenance(&self.program.functions, &self.program.declarations)?;
@@ -3906,7 +3908,8 @@ impl<'a> HirValidator<'a> {
                         iterator_loops::reopen_step(&mut scope, &binding.id)?;
                     } else if crate::string_ops::is_same_owner_concat_hir(assigned, &binding.id) {
                         scope = assigned_scope;
-                        iterator_loops::reopen_string(&mut scope, &binding.id)?;
+                        iterator_loops::reopen_string(&mut scope, &binding.id)
+                            .map_err(|refusal| refusal.refused_at(assigned.span))?;
                     } else if crate::string_ops::replacement::admitted(binding, assigned) {
                         if scope
                             .get(&binding.id)
@@ -3918,7 +3921,8 @@ impl<'a> HirValidator<'a> {
                         }
                         scope = assigned_scope;
                         validator.mark_value_sources_moved(assigned, &mut scope)?;
-                        string_replacement::reopen(&mut scope, &binding.id)?;
+                        string_replacement::reopen(&mut scope, &binding.id)
+                            .map_err(|refusal| refusal.refused_at(assigned.span))?;
                     }
                     let target = scope.get(&binding.id).cloned();
                     let Some(target) = target else {
@@ -6784,10 +6788,12 @@ impl<'a> HirValidator<'a> {
                                 stdin_stream::reopen_reader(&mut block_scope, &binding.id)?;
                             }
                             if crate::string_ops::is_same_owner_concat_hir(assigned, &binding.id) {
-                                iterator_loops::reopen_string(&mut block_scope, &binding.id)?;
+                                iterator_loops::reopen_string(&mut block_scope, &binding.id)
+                                    .map_err(|refusal| refusal.refused_at(assigned.span))?;
                             } else if crate::string_ops::replacement::admitted(binding, assigned) {
                                 self.mark_value_sources_moved(assigned, &mut block_scope)?;
-                                string_replacement::reopen(&mut block_scope, &binding.id)?;
+                                string_replacement::reopen(&mut block_scope, &binding.id)
+                                    .map_err(|refusal| refusal.refused_at(assigned.span))?;
                             }
                             let target = block_scope.get(&binding.id).cloned();
                             let Some(target) = target else {

@@ -102,7 +102,7 @@ semaprax repair app.spx <repair-id> --persistent-id my.namespace.main
 | `SPX-J102 cannot inspect ... semaprax.toml` | No manifest in that directory. |
 | `SPX-J102` on `fmt` | A path alias. Use the real path. |
 | `unknown command ...; did you mean ...?` | Use the suggested command. |
-| `doctor`: `failed profile: an explicit offline profile is required` | Expected. Pass `--profile <id>`. See [Targets](../projects/targets.md#check-the-environment). |
+| `doctor`: `failed profile: offline profile … is unavailable` | No profile ids are admitted yet. Run `doctor` without `--profile`. See [Targets](../projects/targets.md#check-the-environment). |
 
 Every rejected command prints `hint: run semaprax <command> --help`. Use it.
 

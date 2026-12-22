@@ -4,6 +4,63 @@
   `semaprax.contracts.lock`; `--verify` fails when one differs, and `check` warns
   ([Contract Lock v1](docs/CONTRACT-LOCK-V1.md), #2935).
 
+## Short MCP tool list (2026-12-22)
+
+- `semaprax mcp` lists [nine tools](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md)
+  in about 3 KB instead of 28 in 11 KB; `--all-tools` lists all (#2942).
+
+## MCP server starts without a valid project (2026-12-22)
+
+- `semaprax mcp` starts when the project is missing or does not check. Workspace
+  tools [return the diagnostics](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md)
+  until it does (#2941).
+
+## Four gaps between the language rules and the compiler (2026-12-22)
+
+- `let x: Option<u8> = byte_get(…);` and `str_byte_at` compile; `x as T` accepts
+  compiler function results, traversal indices and scalar loop items.
+- Guarded or-patterns over payload-free cases are documented and checked on
+  every engine; the conversion spec matches Core Wasm (#2949).
+
+## One-command install first (2026-12-22)
+
+- The README leads with the installers; the install pages pin v0.12.0, and a
+  test compares every pin with the newest release in `packaging/channels.json`
+  (#2927).
+
+## Every diagnostic code has an answer (2026-12-22)
+
+- `explain` and [`help diagnostic`](docs/INSTALLED-DIAGNOSTICS-V1.md) print a
+  curated fix or the code's message templates and compiler area; `SPX-E101`,
+  `SPX-E102` and `SPX-J121` are curated (#2924).
+
+## Agent entry files (2026-12-22)
+
+- Added generated `llms.txt` and a language `SKILL.md`, also printed by
+  [`skills get language --text`](docs/INSTALLED-AGENT-GUIDANCE-V1.md) (#2922).
+
+## Record and replay of a command (2026-12-22)
+
+- `run --caps --policy` can now [record a run and replay
+  it](docs/HOSTED-COMMAND-BUDGETS-V1.md#record-and-replay-a-run) without the
+  host. A replay stops at the first call that differs. Recordings contain the
+  data the program read (#2900).
+
+## File reads under a command policy (2026-12-22)
+
+- `run --caps fs.read --policy` can now [read files below named
+  directories](docs/HOSTED-COMMAND-BUDGETS-V1.md#limit-file-reads-to-named-directories),
+  within a read and a byte budget. Paths outside them, `..` and symbolic links
+  are refused alike. Interpreter only (#2905).
+
+## Language help topics within their limit (2026-12-22)
+
+- `help language control-flow`, `records` and `strings` are within 5,000 bytes
+  again; loop body rules moved to `help language detail:loops` (#2933).
+- The quick reference now matches the compiler on library search, the exit-guard
+  `(` diagnostic, conversions on Core Wasm, `SPX-T225`, resource declarations,
+  `run --native` with stdout only, and Web app text functions.
+
 ## Nested loops over vectors (2026-12-22)
 
 - [`for` over a vector](docs/OWNED-BOUNDED-VEC-FOR-TRAVERSAL-V1.md#nested-loops)
@@ -16,6 +73,34 @@
   fields](docs/SCOPED-RECORD-VEC-TRAVERSAL-V2.md#source-and-ownership), also a
   `let mut` one. Fields no longer need an `@id`; the record does, and the
   refusal says so (#2901).
+
+## The MCP server teaches, checks, runs and tests (2026-12-22)
+
+- `semaprax mcp [root]` starts the MCP server of a project, and the server has
+  six new [language tools](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md#language-tools):
+  `language_help`, `library_help`, `check_source`, `run_source`,
+  `check_project` and `test_project` (#2921).
+
+## Constants call no function (2026-12-22)
+
+- `const A: i64 = five();` is refused with `SPX-P106` and help, as
+  [Declaration Sugar](docs/DECLARATION-SUGAR-V1.md#constants) states. A constant and a
+  function that used each other passed `check` and never ended (#2932).
+
+## Related locations in type errors (2026-12-22)
+
+- `SPX-U102`, `SPX-T205` and `SPX-T232` name the declaration that set the expected
+  type, in the text output, as the optional member `related` of `check --json` and in
+  the [language server](docs/DIAGNOSTIC-WRITER-V1.md#related-locations) (#2925).
+
+## Programs that print (2026-12-22)
+
+- A file that permits only `process.stdout.write` runs with `run --native` and
+  `build --target native`, and may use records and helpers with text parameters
+  ([Println](docs/PRINTLN-V1.md#engines), #2929).
+- `println`, `stdout_write` and `stderr_write` may
+  [repeat](docs/PRINTLN-V1.md#repeated-writes) on one path and in loop bodies,
+  with 65,536 bytes per run (#2930).
 
 ## Contract changes in assurance-diff (2026-12-22)
 
@@ -32,10 +117,17 @@
 
 ## Guidance matches the short spellings (2026-12-22)
 
+- `semaprax add` refuses a dependency `check` could not resolve (unknown name or
+  unsatisfiable `std.*` range) and leaves the manifest untouched; `--external`
+  declares an ordinary package (#2920).
+- `semaprax doctor` without `--profile` reports readiness per capability and
+  exits 0 on a working core; missing tools are notes (#2926).
 - New projects get [scaffold capsule v9](docs/PROJECT-SCAFFOLD-V9.md), whose
   guide no longer denies range `for` or casts; v8 stays replayable. Corrected
   the language tour and handbook, and shortened the agent quick reference
   (#2870).
+- The generated calculator test calls the project's `add`, and new projects
+  carry a `.gitignore` for build output (#2918).
 
 
 ## Text vectors in loops (2026-12-22)
@@ -106,6 +198,25 @@
   now refuse a final `if`, `match` or `if let` that has a value, and
   `return value;`. An operator after a final value `if let` applies to it. A
   final `return;` and a contract with a record literal are accepted (#2912).
+
+## Located internal refusals (2026-12-22)
+
+- `SPX-H006` refusals that checked source can reach now [name the file and
+  position](docs/HUMAN-DIAGNOSTICS-V1.md#internal-refusals-of-checked-source),
+  and the common ones show a form that compiles (#2917).
+
+## Postfix `?` in an early return (2026-12-22)
+
+- `return Ok(half(n)? + 1);` now compiles in [every block that may
+  return](docs/LEXICAL-STRUCTURED-EXITS-V1.md#propagation-in-a-returned-value),
+  also after a loop with its own exits (#2888).
+
+## Long flat source (2026-12-22)
+
+- A flat [text `match`](docs/CALL-SUGAR-V1.md#text-matches) now takes up to
+  256 texts. Long `+`, `else if`, `else if let` and postfix chains end in
+  `SPX-P207` instead of a stack overflow. Short closures and `+` no longer
+  parse in quadratic time (#2913).
 
 ## Project overview (2026-12-22)
 

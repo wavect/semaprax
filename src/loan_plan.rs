@@ -53,7 +53,7 @@ mod directory_access;
 mod funded_flat;
 #[cfg(test)]
 mod funded_flat_legacy;
-mod guidance;
+pub(crate) mod guidance;
 #[cfg(test)]
 mod legacy_adjacency;
 mod lexical_exit;

@@ -56,7 +56,7 @@ pub(crate) fn source_text(source: &str, span: Span) -> Option<String> {
 }
 
 /// Detail for a single-file run, or nothing when no clause failed.
-pub(super) fn single_file(
+pub(crate) fn single_file(
     path: &Path,
     source: &str,
     failure: Option<&ContractFailureDetail>,

@@ -50,6 +50,10 @@ mod catalog_normalizer_oracle;
 mod command_frames;
 #[path = "useful_data/command_policy_cli.rs"]
 mod command_policy_cli;
+#[path = "useful_data/command_policy_files.rs"]
+mod command_policy_files;
+#[path = "useful_data/command_policy_replay.rs"]
+mod command_policy_replay;
 #[path = "useful_data/command_v1.rs"]
 mod command_v1;
 #[path = "useful_data/command_v2.rs"]

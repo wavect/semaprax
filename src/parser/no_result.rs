@@ -55,9 +55,13 @@ impl Parser {
         Ok(())
     }
 
-    /// `return value;` needs a declared result; `return;` carries the `0`.
+    /// `return value;` needs a declared result. `return;` carries the `0`, and a
+    /// failed `assert` its position; no authored number has a token of no width.
     pub(super) fn refuse_returned_value(&self) -> Result<(), Diagnostic> {
-        if self.no_result.is_none() || self.at_inserted_zero() {
+        let token = self.current();
+        let inserted =
+            matches!(token.kind, TokenKind::Int(_)) && token.span.start == token.span.end;
+        if self.no_result.is_none() || inserted {
             return Ok(());
         }
         Err(self

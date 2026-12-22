@@ -140,6 +140,8 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
     // before comparing every byte with the previous full catalog.
     for (current, previous) in [
         ("semaprax run <file> --caps <effects|none> --policy <file> [--policy-preview] [--native|--wasm|[--json] [--max-steps N]] [-- <arg>...]\n", ""),
+        ("semaprax run <file> --caps <effects|none> --policy <file> --record <new-file> [--json] [--max-steps N] [-- <arg>...]\n", ""),
+        ("semaprax run <file> --caps <effects|none> --policy <file> --replay <file> [--json]\n", ""),
         ("semaprax query <project> references (--id <stable-id>|--at <source-path> <byte-offset>) [--max-bytes N] [--after <cursor>] [--json]\n", ""),
         ("semaprax query <project> --inspect-project [--kind <kind>[,<kind>]] [--name <text>] [--id <prefix>] [--effect <effect>] [--calls <stable-id>] [--called-by <stable-id>] [--json]\n", ""),
         (
@@ -162,6 +164,8 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax fix <file> --apply <source-sha256> [--accept <identity|permit>]\n", ""),
         ("semaprax check --batch-json\n", ""),
         ("semaprax lsp\n", ""),
+        ("semaprax skills get language --text\n", ""),
+        ("semaprax mcp [root] [--all-tools]\n", ""),
         ("semaprax check <semaprax.toml> --overlay [--compare-cold] --json\n", ""),
         ("semaprax check <semaprax.toml> --overlay-session [--compare-cold] [--brief] --json\n", ""),
         ("semaprax resolve [<dir>|semaprax.toml] --target <native64|wasm32> --cache <dir> --review <baseline-manifest> --baseline-cache <dir> [--strict] [--max-bytes N]\n", ""),
@@ -201,6 +205,10 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         (
             "semaprax check <file> --diagnostics runs [--code <SPX-code>] [--after <cursor>]\n",
             "",
+        ),
+        (
+            "semaprax add <dir>|semaprax.toml <package> <range> [--external]\n",
+            "semaprax add <dir>|semaprax.toml <package> <range>\n",
         ),
     ] {
         assert_eq!(stdout.matches(current).count(), 1);

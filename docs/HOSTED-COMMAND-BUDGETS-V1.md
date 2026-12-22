@@ -35,8 +35,9 @@ printf abc | semaprax "$@" --wasm
 The two options must appear together on `run` for one source file.
 They select an explicit persistent `() -> bool` entry in place of
 ordinary source execution. They cannot select a project, another
-execution profile, `--max-bytes`, or any filesystem, environment,
-process-launch or network provider. The read-only capability manifest
+execution profile, `--max-bytes`, or any environment, process-launch or
+network provider. [File reads](#limit-file-reads-to-named-directories) need
+their own grant and allowlist. The read-only capability manifest
 remains an inventory. It cannot grant an operation.
 
 Use `--caps none` for no grants or a comma-separated list without spaces
@@ -51,6 +52,7 @@ semantic input or stage output, including a zero-length write.
 | `process.stdin.read` | `stdin` | Read the command input |
 | `process.stdout.write` | `stdout` | Write or append output |
 | `process.stderr.write` | `stderr` | Write or append error output |
+| `fs.read` | [`files`](#limit-file-reads-to-named-directories) | Read one file below an allowed directory |
 
 Pass application arguments after `--`. The host refuses supplied arguments
 without a positive argument allowance. It disconnects stdin when stdin
@@ -107,6 +109,130 @@ inputs afresh. A successful preview makes no claim about tool availability,
 the size of unread stdin, actual operation counts or settlement. For example,
 a declared channel can be ungranted when no positive bound requires it.
 Trying to use that channel during execution still fails.
+
+### Limit file reads to named directories
+
+Grant `fs.read` and name the directories in a root `files` object. The grant
+and the object require each other, and all three fields are mandatory.
+
+```json
+{
+  "schema": "semaprax.command-policy.v1",
+  "entry": "line.run",
+  "files": { "directories": ["config", "data/in"], "max_reads": 4, "max_bytes": 4096 }
+}
+```
+
+`semaprax run cat.spx --caps process.args.read,process.stdout.write,fs.read
+--policy policy.json -- data/in/a.txt` then lets the program call `file_read`
+on files at any depth below those directories. Its module permits exactly
+`fs.read` and the four command effects.
+
+- `directories` lists up to 64 distinct paths below the working directory.
+  They follow the [provider path grammar](FILESYSTEM-IO-V1.md#path-and-payload-bounds):
+  relative, with no empty, `.` or `..` component. An empty list allows nothing.
+- `max_reads` counts reads that the policy did not refuse, including one of a
+  missing file. The profile ceiling is 64.
+- `max_bytes` counts the bytes returned. The profile ceiling is 1,048,576. One
+  read still returns at most 65,536 bytes.
+
+A program path selects a directory by whole components, so `data` never
+matches `data-private/x`. The host opens each allowed directory once, before
+it acquires any input, and keeps the handle. It resolves the rest of a path
+from that handle one component at a time and never follows a symbolic link.
+There is no separate check that a swapped link could outrun, and renaming an
+allowed directory does not redirect it.
+
+These reads are refused, and always in the same way: a path outside every
+allowed directory, an absolute path, one with an empty, `.` or `..` component,
+one with a symbolic link anywhere below the allowed directory (even a link that
+stays inside), and one that names a directory or another special file. The
+command exits 2 with the fixed failure message and releases no output, as for
+any denied channel. `--json` reports `budget_denied` with a `failure` whose
+`effect` is `fs.read` and whose `kind` is `scope`, `maximum` for the read count
+or `maximum_bytes`. It never names the path, and the host never looks at a
+file outside the allowlist, so a refusal cannot tell whether one exists. A
+missing file below an allowed directory is an ordinary language failure. The
+receipt adds `used.files` and `used.file_bytes`, and a preview adds `files`
+with the directory count and both limits.
+
+Only `file_read` and `file_read_text` are admitted. `file_stat`, `file_list`
+and every write stay refused, and `calls` cannot limit files per function.
+The allowlist decides by name: a hard link or a mount below an allowed
+directory belongs to that directory. Keep untrusted writers out of it.
+
+The interpreter is the only backend with this grant. `--native` and `--wasm`
+refuse it before running anything, because their command profiles have no file
+budget. The host also needs directory-relative opens that do not follow links.
+They exist on Unix hosts. On any other host, such as Windows, every run with
+`fs.read` is refused rather than checked by pathname.
+
+The hosted Rust route is `execute_language_command_with_access` with a
+`FileReadAllowlist`. The [file regressions](../tests/useful_data/command_policy_files.rs)
+try each escape, including a component that is swapped while reads run.
+
+### Record and replay a run
+
+`--record <new-file>` writes everything the run took from its host.
+`--replay <file>` runs the program again without that host.
+
+```sh
+semaprax run cat.spx --caps process.args.read,process.stdout.write,fs.read --policy policy.json --record run.json -- data/in/a.txt
+semaprax run cat.spx --caps process.args.read,process.stdout.write,fs.read --policy policy.json --replay run.json
+```
+
+> **A recording contains data.** It holds the arguments, all of stdin, the
+> contents of every file the program read and the output it staged, even when
+> the policy withheld that output. The policy itself is present only as a
+> digest. Treat the file like the data it came from.
+
+On success or failure of the program, the first command leaves one JSON object
+of schema `semaprax.command-recording.v1`:
+
+| Field | Contents |
+| --- | --- |
+| `source_digest`, `policy_digest` | `sha256:` digests as in a preview |
+| `granted` | The granted effects |
+| `max_steps` | The interpreter fuel |
+| `arguments`, `stdin` | The input snapshot |
+| `calls` | Every admitted operation in order, with its operands |
+| `result` | The `semaprax.command-run.v1` receipt, including the counts |
+
+Each call is an object with one key: `args_len`, `arg_utf8`, `stdin_read`,
+`stdout_write`, `stderr_write` or `file_read`. A `file_read` holds its path,
+the most bytes the policy left for it, and either the bytes or the
+[filesystem status](FILESYSTEM-IO-V1.md) of the read. Stdin, paths, contents
+and output are lowercase hexadecimal, since they need not be UTF-8. Equal
+inputs give equal recordings, without a time or a host name.
+
+The host creates the file before it reads any input. It refuses a name that
+exists, including a symbolic link, and lets only the owner read or write the
+file. A run that is not admitted leaves no file. A recording holds at most
+4,096 calls with 2 MiB of paths, contents and output, and its file at most
+8 MiB. A run beyond that is refused, releases nothing and leaves no file.
+
+A replay takes arguments, stdin and fuel from the recording, so it accepts
+neither application arguments nor `--max-steps`. It does not read stdin and
+opens no allowed directory. It requires the same grants and the same policy
+bytes, applies every limit again, and answers a file read only from the
+recording. The recording is untrusted input: unknown fields, invalid paths and
+excess sizes are refused. It is not signed, so it proves nothing about the
+original run.
+
+The source may differ, which makes a recording a regression test. The replay
+stops at the first call whose name or operands differ. It also fails when the
+program ends before the last recorded call or with another result. It then
+exits 2 and releases no output. Stderr names the position, counted from zero,
+and the two operations, never their data. With `--json` the receipt has the
+outcome `replay_differs`. Every replay receipt has a `replay` object with the
+number of matched `calls`, `source_changed`, and a `difference` that is null or
+gives `call`, `recorded` and `actual`. A null name stands for the end of that
+side. Step counts are recorded but not compared.
+
+Both flags use the interpreter. They refuse `--native`, `--wasm` and
+`--policy-preview`. Recording needs owner-only file creation and is refused
+outside Unix hosts. The [replay regressions](../tests/useful_data/command_policy_replay.rs)
+cover differences at each position, repeated failures and damaged files.
 
 ### Policy file
 

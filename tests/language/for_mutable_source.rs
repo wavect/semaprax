@@ -3,6 +3,8 @@
 //! interpreter, native C11 and Core Wasm.
 
 use super::copy_try_engines::{engines_fail, engines_return};
+use super::probes::{interpret_main, native_cli};
+use crate::backend_tools::command_available;
 use semaprax::{format, hir, parse, verify};
 use std::path::Path;
 
@@ -155,7 +157,14 @@ fn a_computed_source_stays_refused_and_a_mutable_text_is_only_read() {
     let body = "for p in vec_clear<i64>(found) { seen = seen + p; } seen";
     assert!(!refusals(&program(body)).is_empty(), "{body}");
     let body = "let mut text = \"ab\"; for p in text { seen = seen + 1; } seen + string_len(text)";
-    engines_return(&program(body), body, 4);
+    // `text_for` runs mutable texts on Core Wasm; the host used here has no text.
+    let outcome = interpret_main(&program(body), body)["payload"]["outcome"].clone();
+    assert_eq!(outcome["value"], "4", "{outcome}");
+    if command_available("clang") {
+        let (success, stdout, stderr) = native_cli(&program(body), body);
+        assert!(success, "{stderr}");
+        assert_eq!(stdout, "4");
+    }
     let body = "let mut text = \"ab\"; for p in text { text = text + \"x\"; } seen";
     let errors = verify::verify(&parse(&program(body), Path::new("for-mutable.spx")).unwrap());
     assert!(

@@ -130,7 +130,7 @@ fn casts_need_a_declared_type_and_a_known_conversion() {
         ("let n = 1;\n    n as i32", "from `i64` to `i32`"),
         ("let n = 1;\n    n as string", "is not a numeric conversion"),
         (
-            "let x = if true { 1 } else { 2 };\n    x as f64;\n    0",
+            "let x = match 1 { 1 => 1, _ => 2, };\n    x as f64;\n    0",
             "is not declared here",
         ),
     ] {

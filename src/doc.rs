@@ -218,7 +218,8 @@ fn param_text(param: &Param) -> String {
     )
 }
 
-fn contract_text(expr: &Expr) -> String {
+/// The canonical one-line text of one `requires`/`ensures` clause.
+pub(crate) fn contract_text(expr: &Expr) -> String {
     let mut output = String::new();
     write_record_literal_delimited_expr(&mut output, expr);
     output

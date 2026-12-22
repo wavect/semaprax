@@ -31,7 +31,8 @@ verifies it before evaluating its entrypoint in the bounded
 ## A first program
 
 One file defines one module. A function names its result type, and its last
-expression returns the value. This core language has no `return` statement.
+expression returns the value. A function may also finish early with
+`return value;` ([Acyclic Guard Returns](ACYCLIC-GUARD-RETURNS-V1.md)).
 The entrypoint below returns an `i64`.
 
 From [examples/meaning.spx](../examples/meaning.spx):

@@ -186,21 +186,13 @@ impl Parser {
                 let statements = std::mem::take(&mut block.statements);
                 return Ok(Some((statements, Some(tail), end)));
             }
-            if self.at_if_let() {
-                match self.if_let_item(block.optional_tail)? {
-                    Ok(statement) => {
-                        block.statements.push(statement);
-                        block.trailing_if = None;
-                        continue;
-                    }
-                    Err(value) => {
-                        let statements = std::mem::take(&mut block.statements);
-                        return self.block_tail_end(statements, value).map(Some);
-                    }
-                }
-            }
             if self.at_keyword("if") {
                 return Ok(None);
+            }
+            if self.at_tuple_statement() {
+                self.tuple_statement(&mut block.statements)?;
+                block.trailing_if = None;
+                continue;
             }
             let statement = if self.at_keyword("let") {
                 self.let_statement()?
@@ -258,6 +250,9 @@ impl Parser {
     ) -> Result<BlockContents, Diagnostic> {
         if self.take(&TokenKind::Semicolon) {
             return Err(self.expression_statement(&tail));
+        }
+        if self.at_implied_zero() {
+            return Err(self.forgotten_result());
         }
         let end = self.expect(&TokenKind::RBrace, "`}` after block")?.span;
         Ok((statements, Some(tail), end))

@@ -85,6 +85,22 @@ impl Evaluator<'_> {
                 bytes: Arc::<[u8]>::from(bytes).into(),
             }));
         }
+        if let Value::Vec(row) = value {
+            // A row copy keeps its length and capacity; its scalars are Copy.
+            let mut values = Vec::new();
+            values.try_reserve_exact(row.capacity).map_err(|_| {
+                Flow::Failure(normalize_vec(crate::vec_ops::ALLOCATION_FAILURE_CODE))
+            })?;
+            for value in &row.values {
+                values.push(super::copy_scalar(value).ok_or(Flow::Guard("forged nested Vec row"))?);
+            }
+            return Ok(Value::Vec(Arc::new(OwnedVecValue {
+                element: row.element.clone(),
+                values,
+                capacity: row.capacity,
+                generation: 1,
+            })));
+        }
         if let Value::String(value) = value {
             self.charge_utf8_materialization(value.len())?;
             let mut copy = String::new();

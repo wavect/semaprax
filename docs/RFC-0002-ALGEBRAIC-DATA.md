@@ -367,7 +367,9 @@ fn example(point: Point, value: Option<i64>) -> i64 {
 
 `Option<T>` and `Result<T, E>` are ordinary compiler-owned variants from the
 authenticated versioned prelude, not hidden backend primitives. Their reserved
-names and stable IDs cannot be redeclared by source. Only direct `i64`/`bool`
+names and stable IDs cannot be redeclared by source: the verifier, HIR, proofs and
+backends recognize prelude types by name, so shadowing one is refused with
+`SPX-S113` and the help proposes a free name such as `MyList`. Only direct `i64`/`bool`
 arguments are admitted today. Postfix `?` is implemented only for these
 direct-scalar Copy instances: `Result<T, E>` into `Result<U, E>` with exact
 `E`, and `Option<T>` into `Option<U>`. Result-only programs retain CleanupPlan

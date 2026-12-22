@@ -36,6 +36,8 @@ pub(crate) fn source_wrapper(program: &dyn ProgramSource, function: &Function) -
         | VecOp::SortBy
         | VecOp::StrAt
         | VecOp::UniqueBy
+        | VecOp::Cell
+        | VecOp::RowLen
         | VecOp::UpdateField => return None,
     };
     if function.params.len() != expected.len()

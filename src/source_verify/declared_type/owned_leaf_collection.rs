@@ -25,6 +25,7 @@ pub(crate) fn declaration_admitted(declaration: &crate::ast::TypeDeclaration) ->
 
 pub(in crate::source_verify) fn admitted(types: &TypeTable<'_>, element: &Type) -> bool {
     *element == Type::String
+        || crate::vec_ops::ast_copy_vec(element)
         || matches!(element, Type::Named { name, arguments }
             if arguments.is_empty()
             && types.declaration(name).is_some_and(declaration_admitted))
@@ -35,7 +36,9 @@ pub(in crate::source_verify) fn admits_operation(
     op: crate::vec_ops::VecOp,
     element: &Type,
 ) -> bool {
-    op.admits_owned_leaf() && admitted(types, element)
+    op.admits_owned_leaf()
+        && op.admits_row(crate::vec_ops::ast_copy_vec(element))
+        && admitted(types, element)
 }
 
 pub(in crate::source_verify) fn copy_or_leaf_admitted(
@@ -61,6 +64,7 @@ pub(in crate::source_verify) fn vec_operation_admitted(
 
 pub(crate) fn source_admitted(program: &dyn ProgramSource, element: &Type) -> bool {
     *element == Type::String
+        || crate::vec_ops::ast_copy_vec(element)
         || matches!(element, Type::Named { name, arguments }
             if arguments.is_empty()
             && program.types().iter().any(|item| item.name == *name && declaration_admitted(item)))
@@ -71,6 +75,7 @@ pub(crate) fn resolved_source_admitted(
     element: &crate::hir::ResolvedType,
 ) -> bool {
     *element == crate::hir::ResolvedType::String
+        || crate::vec_ops::resolved_copy_vec(element)
         || matches!(element, crate::hir::ResolvedType::Nominal { declaration, arguments }
             if arguments.is_empty()
             && program.types().iter().any(|item|
@@ -108,6 +113,7 @@ pub(in crate::source_verify) fn clone_capacity_flow(
     }
     let count = match element {
         Type::String => 0,
+        _ if crate::vec_ops::ast_copy_vec(element) => 0,
         Type::Named { name, .. } => {
             let TypeDeclarationKind::Record { fields } = &types.declaration(name)?.kind else {
                 return None;

@@ -200,6 +200,8 @@ impl Consumer {
             | VecOp::SortOwned
             | VecOp::StrAt
             | VecOp::UniqueBy
+            | VecOp::Cell
+            | VecOp::RowLen
             | VecOp::UpdateField => Self::VecOwnedLeafOnly,
         }
     }

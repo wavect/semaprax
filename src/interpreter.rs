@@ -98,11 +98,13 @@ mod nested_owned;
 pub(crate) mod network;
 pub(crate) mod process;
 pub mod source_entry;
+mod test_decision;
 use command_state::CommandInputState;
 #[cfg(test)]
 mod byte_traversal_peak_tests;
 #[cfg(test)]
 mod fused_row_backing;
+pub mod observation;
 mod owned_box;
 mod owned_buffer;
 mod owned_try;
@@ -144,6 +146,7 @@ pub(crate) use resolved_case::{
 use scalar_profile::{is_admitted_resolved_scalar, pattern_value_matches};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::{path::Path, sync::Arc};
+pub use test_decision::{TestComparison, TestDecision};
 
 use crate::digest_hex::payload_digest as domain_digest;
 
@@ -180,6 +183,9 @@ pub const MAX_STEPS_LIMIT: usize = 160_000_000;
 /// Fixed call-depth ceiling; exceeding it is an interpreter-capacity outcome,
 /// never a language status.
 pub const MAX_CALL_DEPTH: usize = 256;
+
+/// What a caller can write instead; native C11 prints the same line.
+pub const CALL_DEPTH_HELP: &str = "  help: a direct self call in tail position has no frame limit in a scalar function without effects or `ensures`; otherwise use a `while` loop";
 
 /// Fixed cumulative logical UTF-8 materialization count for one retained
 /// Project-v10 evaluation. Callers cannot widen this interpreter capacity.
@@ -626,6 +632,9 @@ fn parse_float_argument(
 pub struct Interpretation {
     pub envelope: String,
     pub returned: bool,
+    /// The violated clause and call frame of a contract failure, for human
+    /// reports. The envelope does not carry it.
+    pub failure: Option<ContractFailureDetail>,
 }
 
 /// Deterministic facts from evaluating one already-validated resolved entry.
@@ -642,6 +651,9 @@ pub struct ResolvedEvaluation {
     /// The violated clause and call frame when `outcome` is a contract failure
     /// observed by an evaluator that records frame detail.
     pub failure: Option<ContractFailureDetail>,
+    /// The condition that ended the entry with a nonzero result, when the
+    /// evaluator observed one.
+    pub decision: Option<TestDecision>,
 }
 
 /// Closed outcomes for the zero-argument `i64` resolved-entry profile.
@@ -879,6 +891,7 @@ pub(crate) fn evaluate_resolved_zero_arg_i64(
         steps_used: evaluated.steps_used,
         max_steps: evaluated.max_steps,
         failure: evaluated.failure,
+        decision: evaluated.decision,
     })
 }
 
@@ -2051,10 +2064,12 @@ fn interpret_worker(
     let source_path = source_path.to_path_buf();
     let function_token = function_token.to_owned();
     let arguments = arguments.to_vec();
+    let observed = observation::current();
     let stack = std::thread::Builder::new()
         .name("semaprax-interpret".to_owned())
         .stack_size(EVALUATION_STACK_BYTES)
         .spawn(move || {
+            observation::adopt(observed);
             interpret_on_current_thread(
                 &source_path,
                 &function_token,
@@ -2287,6 +2302,7 @@ fn interpret_on_current_thread(
     Ok(Interpretation {
         returned: outcome.kind == OUTCOME_RETURNED,
         envelope,
+        failure: evaluated.failure,
     })
 }
 
@@ -2737,6 +2753,9 @@ fn scan_closure(
                 // builds its own, exactly as for a scalar result.
                 let owned_byte_variant = (is_admitted_resolved_scalar(&expression.ty)
                     || expression.ty == ResolvedType::String
+                    // Every arm exits, so no value joins.
+                    || (*mode == hir::ResolvedMatchMode::Value
+                        && expression.ty == ResolvedType::Never)
                     || hir::collection_outcome::match_join(declarations, expression))
                     && variant_pattern_is_admitted(declarations, *mode, &scrutinee.ty, arms);
                 let agg = nested_owned::bc_match(declarations, *mode, &scrutinee.ty, arms);
@@ -3079,9 +3098,17 @@ pub(crate) fn evaluate_resolved_stdout_transcript(
     }
     hir::analyze_byte_data_capacity(program).map_err(|diagnostic| vec![diagnostic])?;
     scan_closure(entry_id, &admitted, program)?;
-    let (evaluated, steps_used, mut transcript) =
-        evaluate_resolved_entry(entry, &[], &admitted, program, max_steps, true);
-    let outcome = match evaluated {
+    let evaluated = function_values::evaluate_with_detail(
+        entry,
+        &[],
+        &admitted,
+        program,
+        max_steps,
+        true,
+        Utf8MaterializationBudget::UnlimitedLegacy,
+    );
+    let mut transcript = evaluated.transcript;
+    let outcome = match evaluated.outcome {
         Ok(Value::Int(value)) => ResolvedEvaluationOutcome::ReturnedI64(value),
         Ok(_) => ResolvedEvaluationOutcome::GuardError(
             "hosted zero-argument i64 entry returned a non-i64 value".to_owned(),
@@ -3108,9 +3135,10 @@ pub(crate) fn evaluate_resolved_stdout_transcript(
     Ok((
         ResolvedEvaluation {
             outcome,
-            steps_used,
+            steps_used: evaluated.steps,
             max_steps,
-            failure: None,
+            failure: evaluated.failure,
+            decision: None,
         },
         transcript,
     ))
@@ -3369,7 +3397,9 @@ fn execute_prepared_hosted_command(
         resumption: resumable::Resumption::Refused,
         semantic: Default::default(),
         string_condition_reads: Default::default(),
+        self_tail: Default::default(),
         checked_allocation: None,
+        observer: observation::recorder(),
     };
     let mut evaluated = evaluator.call_frame(prepared.entry, Vec::new(), 0);
     let budget_report = evaluator
@@ -3658,6 +3688,7 @@ fn normalize_byte_range(code: u32) -> NormalizedStatus {
 /// their suffix in structural order, so the index never needs to search or
 /// rebuild the retained prefix.
 struct Environment {
+    self_tail: call_frame::SelfTailSites,
     slot_function: Option<usize>,
     slot_views: bool,
     control: Option<Box<lexical_control::FrameControl>>,
@@ -3673,6 +3704,7 @@ impl From<Vec<(ValueId, Value)>> for Environment {
             .map(|(index, (id, _))| (id.clone(), index))
             .collect();
         Self {
+            self_tail: None,
             slot_function: None,
             slot_views: false,
             control: None,
@@ -3797,7 +3829,9 @@ struct Evaluator<'a> {
     resumption: resumable::Resumption,
     semantic: semantic_work::SemanticMeter,
     string_condition_reads: BTreeSet<hir::ExpressionId>,
+    self_tail: HashMap<usize, call_frame::SelfTailSites>,
     checked_allocation: Option<checked_allocation::Invocation<'a>>,
+    observer: Option<Box<observation::Recorder>>,
 }
 
 use function_values::{evaluate_resolved_entry, evaluate_resolved_entry_with_utf8_budget};
@@ -3816,6 +3850,9 @@ impl Evaluator<'_> {
         Ok(())
     }
 
+    /// The compiler itself evaluates through here (the formatter's checked
+    /// handoff), so only a caller that runs the user's program attaches an
+    /// observer.
     fn new_prepared<'a>(
         admitted: FunctionLookup<'a>,
         closure_functions: BTreeMap<hir::ExpressionId, ResolvedFunction>,
@@ -3850,7 +3887,9 @@ impl Evaluator<'_> {
             resumption: resumable::Resumption::Refused,
             semantic: Default::default(),
             string_condition_reads: Default::default(),
+            self_tail: Default::default(),
             checked_allocation: None,
+            observer: None,
         }
     }
 
@@ -3866,11 +3905,17 @@ impl Evaluator<'_> {
             });
         }
         self.steps += 1;
+        if let Some(observer) = &mut self.observer {
+            observer.step();
+        }
         Ok(())
     }
 
     fn begin_expression(&mut self, expression: &ResolvedExpr, depth: usize) -> Result<(), Flow> {
         self.charge()?;
+        if let Some(observer) = &mut self.observer {
+            observer.expression(&expression.id);
+        }
         if self.trace_limit == 0 {
             return Ok(());
         }
@@ -4150,17 +4195,18 @@ impl Evaluator<'_> {
             .as_mut()
             .and_then(|state| state.hosted_budget.as_mut())
             .is_some_and(|meter| meter.enter(function.id.as_str()));
-        let result = if self.trace_limit == 0 {
-            self.call_frame_inner(function, values, depth)
-        } else {
-            let function_id = self.intern_trace_identity(function.id.as_str());
-            let previous_function = self.current_function.replace(function_id);
-            let previous_phase = self.trace_phase;
-            let result = self.call_frame_inner(function, values, depth);
-            self.current_function = previous_function;
-            self.trace_phase = previous_phase;
+        let result = self.observe_frame(function.id.as_str(), |evaluator| {
+            if evaluator.trace_limit == 0 {
+                return evaluator.call_frame_inner(function, values, depth);
+            }
+            let function_id = evaluator.intern_trace_identity(function.id.as_str());
+            let previous_function = evaluator.current_function.replace(function_id);
+            let previous_phase = evaluator.trace_phase;
+            let result = evaluator.call_frame_inner(function, values, depth);
+            evaluator.current_function = previous_function;
+            evaluator.trace_phase = previous_phase;
             result
-        };
+        });
         if selected
             && self
                 .command_input
@@ -5262,7 +5308,9 @@ fn main() -> i64 { 0 }
                 resumption: resumable::Resumption::Refused,
                 semantic: Default::default(),
                 string_condition_reads: Default::default(),
+                self_tail: Default::default(),
                 checked_allocation: None,
+                observer: None,
             };
             let outcome = evaluator.call_frame(
                 inspect,
@@ -5354,7 +5402,9 @@ fn inspect(value: borrow Either<Bytes, Bytes>) -> i64 {
                 resumption: resumable::Resumption::Refused,
                 semantic: Default::default(),
                 string_condition_reads: Default::default(),
+                self_tail: Default::default(),
                 checked_allocation: None,
+                observer: None,
             };
             let outcome = evaluator.call_frame(
                 inspect,

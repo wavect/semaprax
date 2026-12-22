@@ -176,7 +176,9 @@ module explicitly. `std.bytes` requires the `useful-data.v1` profile and
 `pad_end`, `trim_start`, `trim_end`, `field_count`, `field`, `split` and `join`.
 Consume it through `[dependencies] std.text.ops = "^0.1.0"` with the
 `owned-data-api.v1` profile; it adds no public host ABI. Targets are the
-interpreter and native C11; Core Wasm is not claimed.
+interpreter, native C11 and Core Wasm. A project's public Web or npm export
+must have a contract-free, acyclic closure (`SPX-J113`), so an export cannot
+call these functions yet; a standalone `build <file> --target web` can.
 
 Offsets and size limits are UTF-8 bytes; padding width counts Unicode scalar
 values. Case mapping and trimming are ASCII only. An empty needle or
@@ -186,6 +188,19 @@ from whole UTF-8 slices joined by halving, without byte buffers, so the
 functions stay callable in `while` loops; `split` returns a `Vec<string>` and
 is refused there (`SPX-T252`). The
 [package guide](../std/text-ops/README.md) states the rest.
+
+### SHA-256 and HMAC-SHA-256
+
+`std.crypto` is a Partial alloc package written in SEMAPRAX. It provides
+`sha256` and `hmac_sha256` over `borrow Slice<u8>`, the `Digest` record of eight
+32-bit words, `equal`, `digest_byte`, `matches_hex`, `to_hex` and `hex`.
+Consume it through `[dependencies] std.crypto = "^0.1.0"` with the
+`owned-data-api.v1` profile. Targets are the interpreter, native C11 and Core
+Wasm. Its conformance covers the FIPS 180 example messages, the padding
+boundaries and the RFC 4231 HMAC-SHA-256 cases.
+
+It is not an audited cryptographic module and no operation is claimed to run in
+constant time. The [package guide](../std/crypto/README.md) states the rest.
 
 ### Exact unsigned decimal integers
 

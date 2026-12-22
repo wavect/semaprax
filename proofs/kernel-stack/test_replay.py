@@ -343,7 +343,8 @@ example : Budgeted program 2 [0,1,2,3] = false := by decide
             row = r.trace.observe(self.node, self.work, path)
             self.assertEqual(row["outcome"], observed)
             self.assertEqual(row["depth"], 257 if n == 255 else 0)
-            self.assertEqual(len(row["events"]), 2 * n + (n == 255))
+            # Additions follow the returns, so a refusal records none.
+            self.assertEqual(len(row["events"]), n + 1 if n == 255 else 2 * n)
             if n == 255:
                 self.assertEqual(row["events"][-1], [6, [18], None])
                 self.assertEqual(

@@ -18,22 +18,29 @@ impl Evaluator<'_> {
                 match op {
                     BinaryOp::And => match lhs {
                         Value::Bool(false) => Ok(Value::Bool(false)),
-                        Value::Bool(true) => match self.evaluate(right, environment, depth)? {
-                            Value::Bool(rhs) => Ok(Value::Bool(rhs)),
-                            _ => Err(Flow::Guard("ill-typed conjunction operand")),
-                        },
+                        Value::Bool(true) => {
+                            test_decision::begin_right_operand(depth);
+                            match self.evaluate(right, environment, depth)? {
+                                Value::Bool(rhs) => Ok(Value::Bool(rhs)),
+                                _ => Err(Flow::Guard("ill-typed conjunction operand")),
+                            }
+                        }
                         _ => Err(Flow::Guard("ill-typed conjunction operand")),
                     },
                     BinaryOp::Or => match lhs {
                         Value::Bool(true) => Ok(Value::Bool(true)),
-                        Value::Bool(false) => match self.evaluate(right, environment, depth)? {
-                            Value::Bool(rhs) => Ok(Value::Bool(rhs)),
-                            _ => Err(Flow::Guard("ill-typed disjunction operand")),
-                        },
+                        Value::Bool(false) => {
+                            test_decision::begin_right_operand(depth);
+                            match self.evaluate(right, environment, depth)? {
+                                Value::Bool(rhs) => Ok(Value::Bool(rhs)),
+                                _ => Err(Flow::Guard("ill-typed disjunction operand")),
+                            }
+                        }
                         _ => Err(Flow::Guard("ill-typed disjunction operand")),
                     },
                     _ => {
                         let rhs = self.evaluate(right, environment, depth)?;
+                        test_decision::compared(expression, *op, &lhs, &rhs, depth);
                         self.combine_completed(expression, lhs, rhs, environment)
                     }
                 }
@@ -54,12 +61,15 @@ impl Evaluator<'_> {
                 then_branch,
                 else_branch,
             } => {
-                let branch = match self.evaluate(condition, environment, depth)? {
-                    Value::Bool(true) => then_branch,
-                    Value::Bool(false) => else_branch,
-                    _ => return Err(Flow::Guard("non-boolean condition")),
+                test_decision::begin_condition(depth);
+                let Value::Bool(value) = self.evaluate(condition, environment, depth)? else {
+                    return Err(Flow::Guard("non-boolean condition"));
                 };
-                self.evaluate(branch, environment, depth)
+                let decision = test_decision::end_condition(expression, value, depth);
+                let branch = if value { then_branch } else { else_branch };
+                let result = self.evaluate(branch, environment, depth);
+                test_decision::left_branch(decision, &result);
+                result
             }
             _ => unreachable!("conditional expression dispatched by exact kind"),
         }
@@ -112,6 +122,12 @@ impl Evaluator<'_> {
                                     .copied(),
                             )),
                             _ => Err(Flow::Guard("ill-typed borrowed string byte read")),
+                        },
+                        crate::str_ops::StrOp::CharAt => match values.as_slice() {
+                            [Value::BorrowedStr(text), Value::Usize(offset)] => {
+                                string_operations::char_at(text.bytes.as_ref(), *offset)
+                            }
+                            _ => Err(Flow::Guard("ill-typed borrowed string scalar read")),
                         },
                         crate::str_ops::StrOp::LenBytes => borrowed_text(&values[0])
                             .map(|value| Value::Int(value.len() as i64))
@@ -319,6 +335,11 @@ impl Evaluator<'_> {
                 }
                 if values.len() != function.params.len() {
                     return Err(Flow::Guard("argument arity mismatch"));
+                }
+                if environment.self_tail.as_deref().is_some_and(|sites| {
+                    sites.contains(&(expression as *const ResolvedExpr as usize))
+                }) {
+                    return Err(Flow::Lexical(lexical_control::ExitFlow::SelfTail(values)));
                 }
                 self.call_frame(function, values, depth + 1)
             }

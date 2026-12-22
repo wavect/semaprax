@@ -31,6 +31,8 @@ diagnostic lines. Ordinary ASCII and Unicode path characters stay readable.
 
 Use the unchanged `Diagnostic::json()` interface for automation. Its `path`,
 `location`, and `help` fields keep their existing values and null behavior.
+`check <file> --json` may append one optional member,
+[`fix`](DIAGNOSTIC-EDITS-V1.md), after them.
 Human-readable locations only describe a path. Rendering one does not read or
 navigate to it, grant filesystem authority, or authenticate current source bytes.
 

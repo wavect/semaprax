@@ -35,6 +35,7 @@ fn old_flow(flow: &CapacityFlow) -> before::CapacityFlow {
         CapacityFlow::BytesCopy {
             site,
             conservative_payload_bytes,
+            ..
         } => Old::BytesCopy {
             site: site.clone(),
             conservative_payload_bytes: *conservative_payload_bytes,

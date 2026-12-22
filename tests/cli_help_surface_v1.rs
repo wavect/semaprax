@@ -417,7 +417,7 @@ fn standalone_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
             .windows(b"\nwrote: ".len())
             .filter(|window| *window == b"\nwrote: ")
             .count(),
-        9
+        8
     );
     assert!(p106.stdout.len() <= 1_024);
     let missing_diagnostic = help_output(&["help", "diagnostic", "spx-t208"]);

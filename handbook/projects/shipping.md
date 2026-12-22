@@ -212,7 +212,11 @@ semaprax region-report app.spx
 
 `assurance-policy` checks each obligation against a profile
 (`require-static`, `allow-runtime-guard`, `allow-test-evidence`,
-`report-only`). `assurance-diff` shows what a candidate changes.
+`report-only`). `assurance-diff` shows what a candidate changes, including
+every added, removed or changed `requires` and `ensures` clause with its text.
+Except under `report-only`, it reports `"ci_status":"fail"` when a guarantee was
+removed or changed, or a requirement was added or changed. Read that field: the
+exit code stays 0.
 `properties` generates bounded inputs from contracts and evaluates them
 (scalar, effect-free functions only). `project-proof-check` runs an external
 Lean or Z3 you name by absolute path against a project law; it needs

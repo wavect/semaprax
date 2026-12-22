@@ -64,8 +64,10 @@ const LOADER_MODULE: &str = "env";
 /// `env` function the generated loader supplies on the branch it will take.
 ///
 /// `owned_branch` is true exactly when the package carries owned exports,
-/// which is when the loader also links the owned-ABI imports.
-pub(super) fn admit(bytes: &[u8], owned_branch: bool) -> Result<(), Diagnostic> {
+/// which is when the loader also links the owned-ABI imports. The result is
+/// true when the package needs the runtime text of [`super::owned_vec_web`].
+pub(super) fn admit(bytes: &[u8], owned_branch: bool) -> Result<bool, Diagnostic> {
+    let mut uses_owned_vec = false;
     for payload in Parser::new(0).parse_all(bytes) {
         let payload = payload.map_err(malformed)?;
         let Payload::ImportSection(section) = payload else {
@@ -73,16 +75,19 @@ pub(super) fn admit(bytes: &[u8], owned_branch: bool) -> Result<(), Diagnostic> 
         };
         for import in section.into_imports() {
             let import = import.map_err(malformed)?;
+            let owned_vec = super::owned_vec_web::IMPORT_NAMES.contains(&import.name);
+            uses_owned_vec |= owned_vec;
             let supplied = import.module == LOADER_MODULE
                 && matches!(import.ty, TypeRef::Func(_))
-                && (LOADER_BASE_IMPORTS.contains(&import.name)
+                && (owned_vec
+                    || LOADER_BASE_IMPORTS.contains(&import.name)
                     || (owned_branch && super::owned::IMPORT_NAMES.contains(&import.name)));
             if !supplied {
                 return Err(unsupported(import.module, import.name, import.ty));
             }
         }
     }
-    Ok(())
+    Ok(uses_owned_vec)
 }
 
 fn kind(ty: TypeRef) -> &'static str {
@@ -105,7 +110,7 @@ fn unsupported(module: &str, name: &str, ty: TypeRef) -> Diagnostic {
         ),
     )
     .with_help(
-        "the generated browser loader supplies only a fixed inventory of checked-arithmetic, byte and String-toolkit, collection-check and owned-ABI imports; imports outside it, such as the Vec imports env.spx_vec_*, are refused on this route; run the program with `semaprax run` or build a native target instead",
+        "the generated browser loader supplies only a fixed inventory of checked-arithmetic, byte and String-toolkit, collection-check, owned-ABI and owned-payload Vec (such as Vec<string>) imports; imports outside it, such as the scalar-only Vec imports env.spx_vec_* without a version, are refused on this route; run the program with `semaprax run` or build a native target instead",
     )
 }
 
@@ -226,6 +231,23 @@ mod tests {
                 "{}",
                 error.message
             );
+        }
+    }
+
+    #[test]
+    fn owned_payload_vec_imports_select_the_spliced_runtime() {
+        let bytes = module_with(&[("env", "spx_vec_leaf_push_v1", true)]);
+        assert!(admit(&bytes, false).unwrap());
+        assert!(!admit(&module_with(&[("env", "spx_add", true)]), false).unwrap());
+        let foreign = module_with(&[("host", "spx_vec_leaf_push_v1", true)]);
+        assert_eq!(refusal(&foreign, false).code, "SPX-W131");
+        for refused in [
+            "spx_vec_record_push_v2",
+            "spx_vec_sort_by_v1",
+            "spx_vec_push",
+        ] {
+            let bytes = module_with(&[("env", refused, true)]);
+            assert_eq!(refusal(&bytes, false).code, "SPX-W131");
         }
     }
 

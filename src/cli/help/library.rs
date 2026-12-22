@@ -56,10 +56,10 @@ pub(super) fn library_index() -> String {
     }
     writeln!(
         output,
-        "\nExact lookup: semaprax help library <module|name|stable-id>"
+        "\nLookup: semaprax help library <module|name|stable-id>"
     )
     .expect("writing to a string cannot fail");
-    writeln!(output, "Full catalog: semaprax help library all")
+    writeln!(output, "Catalog: semaprax help library all")
         .expect("writing to a string cannot fail");
     output
 }

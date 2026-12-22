@@ -115,12 +115,13 @@ final expression after it. When a statement `if` is the last item of such a
 block, the diagnostic is the one the value grammar always produced for that
 text: `SPX-P104` (``expected `else` ``) for `if c { 42 }`, and `SPX-P203`
 with a help naming both fixes for `if c { x = 1; }`. Expression statements
-inside a branch (`f(x);`) stay `SPX-P106`.
+inside a branch (`f(x);`) stayed `SPX-P106` in this profile;
+[Range For v1](RANGE-FOR-V1.md) now admits them.
 
 ## Conversions v1
 
-There are no casts: `x as f64` stays `SPX-P106`, and its help names the
-functions below. They are compiler-owned and reserved like the `string_*`
+[Casts v1](CASTS-V1.md) later added `x as f64` as a spelling of the functions
+below. They are compiler-owned and reserved like the `string_*`
 names (declaring one is `SPX-S113`); each call resolves to an ordinary
 monomorphic call with the stable identity below, so no prelude byte, graph
 schema version, or earlier program's projection changes.

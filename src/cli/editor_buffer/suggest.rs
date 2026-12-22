@@ -4,13 +4,14 @@ use semaprax::lexer::lex_with_comments;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+pub(crate) mod attach;
 pub(super) mod markers;
 
 pub(super) const MAX_BUFFER: usize = 256 * 1024;
 const MAX_ROUNDS: usize = 12;
 const MAX_EDITS: usize = 128;
 
-pub(super) fn digest(value: &str) -> bool {
+pub(crate) fn digest(value: &str) -> bool {
     value.strip_prefix("sha256:").is_some_and(|hex| {
         hex.len() == 64
             && hex

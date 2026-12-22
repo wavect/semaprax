@@ -23,6 +23,27 @@ fn main() -> i64
 }
 "#;
 
+/// Every digit count edge: zero, one and two digits, both signs, both limits.
+const LIMITS: &str = r#"
+module test.numeric_limits;
+
+@id("numeric_text.check")
+fn check() -> i64
+{
+    let text = string_from_i64(0) + "," + string_from_i64(9) + "," + string_from_i64(10) + "," + string_from_i64(-1) + "," + string_from_i64(-10) + "," + string_from_i64(100200);
+    let low = string_from_i64(-9223372036854775808);
+    let high = string_from_i64(9223372036854775807);
+    let sizes = string_from_usize(0usize) + "," + string_from_usize(1000usize) + "," + string_from_usize(18446744073709551615usize);
+    if text == "0,9,10,-1,-10,100200" && low == "-9223372036854775808" && high == "9223372036854775807" && sizes == "0,1000,18446744073709551615" { 7 } else { 9 }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    check()
+}
+"#;
+
 #[test]
 fn numeric_text_calls_round_trip_and_bind_reserved_identities() {
     let program = parse(SOURCE, Path::new("numeric-text.spx")).unwrap();
@@ -67,13 +88,15 @@ fn numeric_text_argument_types_are_exact_and_names_are_reserved() {
 
 #[test]
 fn reference_interpreter_renders_signed_and_portable_size_values() {
-    let interpreted = crate::probes::interpret_canonical(SOURCE, "numeric_text.check");
-    assert!(
-        interpreted.envelope.contains("\"kind\":\"returned\"")
-            && interpreted.envelope.contains("\"value\":\"7\""),
-        "{}",
-        interpreted.envelope
-    );
+    for source in [SOURCE, LIMITS] {
+        let interpreted = crate::probes::interpret_canonical(source, "numeric_text.check");
+        assert!(
+            interpreted.envelope.contains("\"kind\":\"returned\"")
+                && interpreted.envelope.contains("\"value\":\"7\""),
+            "{}",
+            interpreted.envelope
+        );
+    }
 }
 
 #[test]
@@ -100,6 +123,12 @@ fn native_numeric_text_helpers_are_gated_and_execute() {
             String::from_utf8_lossy(&output.stderr)
         );
         assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "7");
+        let limits = parse(LIMITS, Path::new("numeric-limits.spx")).unwrap();
+        crate::probes::assert_native_main_exit_at_o0_o2(
+            &codegen::emit_c(&limits).unwrap(),
+            "numeric-limits",
+            7,
+        );
     }
 }
 
@@ -108,16 +137,17 @@ fn core_wasm_numeric_text_operations_execute_in_node() {
     if !command_available("node") {
         return;
     }
-    let program = parse(SOURCE, Path::new("numeric-text-wasm.spx")).unwrap();
-    let bytes = wasm::emit_module(&program).unwrap();
-    wasmparser::Validator::new().validate_all(&bytes).unwrap();
-    let text = String::from_utf8_lossy(&bytes);
-    assert!(text.contains("spx_string_from_i64"));
-    assert!(text.contains("spx_string_from_usize"));
+    for source in [SOURCE, LIMITS] {
+        let program = parse(source, Path::new("numeric-text-wasm.spx")).unwrap();
+        let bytes = wasm::emit_module(&program).unwrap();
+        wasmparser::Validator::new().validate_all(&bytes).unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("spx_string_from_i64"));
+        assert!(text.contains("spx_string_from_usize"));
 
-    let output = crate::node_probe::run_node_probe(
-        &bytes,
-        r#"import { readFile } from "node:fs/promises";
+        let output = crate::node_probe::run_node_probe(
+            &bytes,
+            r#"import { readFile } from "node:fs/promises";
 const bytes = await readFile(process.argv[2]);
 const strings = new Map(); let next = 1;
 const handle = value => { const id = next++; strings.set(id, value); return BigInt(id); };
@@ -139,12 +169,13 @@ const result=instance.exports.semaprax_main();
 if(result!==7n)throw Error(`unexpected result ${result}`);
 console.log(result.toString());
 "#,
-        &[],
-    );
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "7");
+            &[],
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "7");
+    }
 }

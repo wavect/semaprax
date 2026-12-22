@@ -102,6 +102,12 @@ before reading its payload and retains the existing cumulative invocation
 budget. Internal forwarding does not mint a new root or extend its lifetime.
 Pure foreign-Str programs retain their existing emitted runtime bytes.
 
+Generated C checks the UTF-8 of a view where it enters or is produced. Reads of
+a `borrow str` parameter through `str_as_bytes`, `str_byte_at`, `str_len_bytes`
+and `str_is_empty` rely on that check and do not walk the text again, so an
+indexed loop takes linear time. Aliases, closure captures and the comparison
+and search operations still check each operand.
+
 The reference interpreter also searches the exact authenticated view extent.
 It uses the standard byte-preserving String search without constructing a
 length-sized prefix table; foreign-root and cumulative invocation admission

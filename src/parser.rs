@@ -15,6 +15,7 @@ pub(crate) mod agent_embedded_tests;
 #[path = "parser/agent_tests.rs"]
 mod agent_tests;
 mod agents;
+mod assertions;
 mod casts;
 mod closures;
 mod declaration_sugar;
@@ -30,10 +31,12 @@ mod lexical_exit;
 mod list_syntax;
 mod lookahead;
 mod member_sugar;
+mod no_result;
 mod pattern_sugar;
 mod patterns;
 mod prefix_atoms;
 mod prelude_constructor;
+mod println;
 mod return_flow;
 pub(crate) mod session_protocol;
 mod short_closures;
@@ -41,9 +44,12 @@ mod signed_minimum;
 mod statement_if;
 mod static_text;
 mod string_plus;
+mod text_for;
 mod text_match;
+mod tuples;
 mod types;
 mod vec_constructor;
+mod vec_for;
 use types::expression_path;
 mod yields;
 pub struct Parser {
@@ -56,6 +62,10 @@ pub struct Parser {
     /// Names already given to statement-`if` discards in this file.
     discards: statement_if::DiscardNames,
     explicit_lexical_exits: bool,
+    /// Where the function being parsed omits its result type.
+    no_result: Option<Span>,
+    /// The token after a final statement `if` that discards a branch value.
+    discarded_end: usize,
     constructor_bytes: usize,
     /// The declared result of the function body being parsed.
     return_type: Option<crate::ast::Type>,
@@ -66,6 +76,8 @@ pub struct Parser {
     /// The class whose method is being parsed, for a bare `self`.
     class_self: Option<crate::ast::Type>,
     lists: list_syntax::Lists,
+    /// Tuple shapes this file uses.
+    tuples: tuples::Tuples,
 }
 
 impl Parser {
@@ -75,7 +87,7 @@ impl Parser {
 
     pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
         self.module_header()?;
-        let (module, _) = self.qualified_ident("module name")?;
+        let (module, module_span) = self.qualified_ident("module name")?;
         self.take(&TokenKind::Semicolon);
         let mut module_uses = Vec::new();
         while self.at_keyword("use") {
@@ -148,6 +160,7 @@ impl Parser {
         if functions.is_empty() {
             return Err(self.error_here("SPX-P101", "a module must declare at least one function"));
         }
+        self.declare_tuples(&module, &module_uses, &mut types, module_span)?;
         let program = depth::validate_program(Program {
             path: self.path,
             module,
@@ -784,7 +797,11 @@ impl Parser {
             }
         }
         self.expect(&TokenKind::RParen, "`)` after parameters")?;
-        self.expect(&TokenKind::Arrow, "`->` before return type")?;
+        let arrow = self
+            .expect(&TokenKind::Arrow, "`->` before return type")?
+            .span;
+        // Only `declaration_sugar` inserts an arrow without a width here.
+        self.no_result = (arrow.start == arrow.end).then_some(arrow);
         let return_type = self.ty()?;
 
         let effects = if self.at_keyword("uses") {
@@ -1088,6 +1105,11 @@ impl Parser {
                 let span = expression.span.merge(end);
                 expression = if name == "vec_of" {
                     self.vec_constructor(type_arguments, args, span)?
+                } else if let Some(write) = (name == println::NAME)
+                    .then(|| self.println(&args, span))
+                    .flatten()
+                {
+                    write
                 } else {
                     Expr {
                         kind: ExprKind::Call {

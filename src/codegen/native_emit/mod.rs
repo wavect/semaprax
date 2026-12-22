@@ -63,6 +63,7 @@ mod output_profile;
 mod owned_strings;
 mod resource_strings;
 mod scope_anchors;
+mod str_char_at;
 mod string_collections;
 mod string_ops;
 mod string_ordering;
@@ -115,6 +116,7 @@ pub(in crate::codegen) use owned_carrier::is_native_owned_vec_type;
 mod native_scratch;
 #[cfg(all(test, any(unix, windows)))]
 mod scratch_tests;
+mod self_tail;
 mod semantic_work;
 pub(crate) use semantic_work::{
     NativeSemanticMetering, SEMANTIC_EVENT_CAPACITY, SEMANTIC_FUEL_STATUS_DOMAIN,
@@ -281,6 +283,7 @@ fn emit_native_prelude_inner(
     let owned_str_views =
         string_views::program_uses_string_as_str(program, strings.include_instances);
     let needs_borrowed_str = command_carriers
+        || owned_str_views
         || strings.command_carriers
         || program_uses_borrowed_str(program, strings.include_instances);
     native_runtime::StatusRuntimeProfile {
@@ -368,6 +371,7 @@ fn emit_native_prelude_inner(
         } else {
             NATIVE_BORROWED_STR_RUNTIME_C
         });
+        str_char_at::emit_runtime(output, program);
     }
     if owned_str_views {
         output.push_str(if strings.length_delimited {
@@ -1343,17 +1347,25 @@ static __attribute__((unused)) char *spx_string_from_char(uint32_t scalar) {
 }
 "#;
 
-const NATIVE_NUMERIC_TEXT_RUNTIME_C: &str = r#"static __attribute__((unused)) char *spx_string_from_i64(int64_t value) {
-    char text[21];
-    int written = snprintf(text, sizeof text, "%lld", (long long)value);
-    if (written < 1 || written >= (int)sizeof text) spx_runtime_invariant_failure("i64 text rendering failed");
-    return spx_string_from_literal(text, (uint64_t)written);
+// Digits are written directly: a `snprintf` call dominated loops that render numbers.
+const NATIVE_NUMERIC_TEXT_RUNTIME_C: &str = r#"static __attribute__((unused)) char *spx_string_from_digits(
+    uint64_t magnitude, bool negative
+) {
+    char text[20];
+    size_t start = sizeof text;
+    do {
+        text[--start] = (char)('0' + (int)(magnitude % UINT64_C(10)));
+        magnitude /= UINT64_C(10);
+    } while (magnitude != UINT64_C(0));
+    if (negative) text[--start] = '-';
+    return spx_string_from_literal(text + start, (uint64_t)(sizeof text - start));
+}
+static __attribute__((unused)) char *spx_string_from_i64(int64_t value) {
+    bool negative = value < INT64_C(0);
+    return spx_string_from_digits(negative ? UINT64_C(0) - (uint64_t)value : (uint64_t)value, negative);
 }
 static __attribute__((unused)) char *spx_string_from_usize(uint64_t value) {
-    char text[21];
-    int written = snprintf(text, sizeof text, "%llu", (unsigned long long)value);
-    if (written < 1 || written >= (int)sizeof text) spx_runtime_invariant_failure("usize text rendering failed");
-    return spx_string_from_literal(text, (uint64_t)written);
+    return spx_string_from_digits(value, false);
 }
 "#;
 
@@ -1885,6 +1897,7 @@ fn emit_function_with_limits(
     emitter.line("}");
     emitter.line("++spx_ctx->call_depth;");
     emitter.line("spx_call_entered = true;");
+    emitter.enter_self_tail();
     emitter.semantic_metered = semantic_ordinal.is_some();
     emitter.semantic_charge(
         crate::cleanup_plan::ExecutionBoundaryKind::FunctionEntry,
@@ -2311,6 +2324,8 @@ struct CEmitter<'a, O: COutput> {
     output_profile: NativeOutputProfile,
     owned_str_views: bool,
     semantic_metered: bool,
+    /// Self tail calls lowered as a jump to `spx_self_tail`.
+    self_tail: BTreeSet<ExpressionId>,
     owned_strings: Option<owned_strings::OwnedStrings>,
     try_target_enabled: bool,
     string_owner_moves: BTreeSet<hir::ExpressionId>,

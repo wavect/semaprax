@@ -57,6 +57,7 @@ pub(crate) mod function_value_inventory;
 pub(crate) mod fused_construction;
 mod generic_inference;
 mod hints;
+pub(crate) use hints::edit_distance;
 pub(crate) use hints::has_unique_library_function;
 use hints::is_foreign_function;
 mod iterative;

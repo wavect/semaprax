@@ -5,6 +5,9 @@ use super::*;
 #[path = "source_execution/failure_site.rs"]
 mod failure_site;
 
+#[path = "source_execution/contract_detail.rs"]
+pub(crate) mod contract_detail;
+
 #[path = "source_execution/command_policy.rs"]
 mod command_policy;
 pub(super) use command_policy::run_with_policy;
@@ -138,6 +141,51 @@ fn checked_with_text(path: &Path, json: bool) -> Result<(semaprax::ast::Program,
 
 pub(super) fn load(path: &Path) -> Result<semaprax::ast::Program, Vec<Diagnostic>> {
     load_with_text(path).map(|(program, _)| program)
+}
+
+/// Read once, so attached fixes bind to the bytes that were checked.
+pub(super) fn load_checked(
+    path: &Path,
+    json: bool,
+) -> Result<(semaprax::ast::Program, String), u8> {
+    let source = std::fs::read_to_string(path).map_err(|error| {
+        report(
+            &[Diagnostic::io(
+                "SPX-I001",
+                format!("cannot read {}: {error}", path.display()),
+            )],
+            json,
+        )
+    })?;
+    match parse(&source, path) {
+        Ok(program) => Ok((program, source)),
+        Err(error) => {
+            report_fixable(&source, path, &[error], json);
+            Err(1)
+        }
+    }
+}
+
+/// `report_all`, with an additive `fix` member on each JSON row whose exact
+/// edit was checked. Rows without one keep their original bytes.
+pub(super) fn report_fixable(source: &str, path: &Path, errors: &[Diagnostic], json: bool) {
+    if !json {
+        return report_all(errors, json);
+    }
+    let fixes = cli::editor_buffer::attach::attach(source, path, errors);
+    for (error, fix) in errors.iter().zip(fixes) {
+        let Some(fix) = fix else {
+            report_all(std::slice::from_ref(error), json);
+            continue;
+        };
+        let mut row = error.json();
+        row.pop();
+        // As in `report_all`, a closed stream keeps the compiler's status.
+        let _ = std::io::Write::write_all(
+            &mut std::io::stdout().lock(),
+            format!("{row},\"fix\":{fix}}}\n").as_bytes(),
+        );
+    }
 }
 
 fn load_with_text(path: &Path) -> Result<(semaprax::ast::Program, String), Vec<Diagnostic>> {
@@ -337,6 +385,32 @@ fn compile_native(c_source: &str) -> Result<native_scratch::Scratch, u8> {
     Ok(scratch)
 }
 
+/// Run the selected input. A step profile goes to stderr after the program's
+/// own output, so stdout and the exit status stay those of an ordinary run.
+pub(super) fn run_selected_input(options: &cli::execution::ExecutionOptions) -> Result<(), u8> {
+    use cli::execution::ExecutionInput;
+    let run = || match &options.input {
+        ExecutionInput::Source(path) if options.fused_account.is_some() => {
+            run_fused_source(path, options)
+        }
+        ExecutionInput::Source(path) if options.native => {
+            run_native_source(path, &options.arguments)
+        }
+        ExecutionInput::Source(path) => run_interpreted_source(path, options),
+        ExecutionInput::Project(manifest_path) => {
+            cli::project_runtime::execute_held("run", manifest_path, options)
+        }
+    };
+    let Some(limit) = options.step_profile else {
+        return run();
+    };
+    let (result, observed) = interpreter::observation::observe(false, run);
+    if let Some(profile) = observed.step_profile(limit) {
+        eprint!("{profile}");
+    }
+    result
+}
+
 pub(super) fn run_native_source(path: &Path, arguments: &[String]) -> Result<(), u8> {
     // Source rejection cannot acquire scratch or cleanup authority.
     let program = checked(path)?;
@@ -397,7 +471,7 @@ pub(super) fn run_interpreted_source(
     // canonical `semaprax.interpret.v1` profile is deliberately effect-free.
     // Preliminary loading and verification publish through the requested
     // diagnostic mode so that `run --json` never falls back to human text.
-    let program = checked_for_output(path, options.json)?;
+    let (program, text) = checked_with_text(path, options.json)?;
     // Persistent identities survive renames; default execution follows the
     // verified declaration named main and then forwards its exact identity.
     let entry = program
@@ -407,7 +481,13 @@ pub(super) fn run_interpreted_source(
         .map_or_else(|| "app.main".to_owned(), |main| main.stable_id.clone());
     if semaprax::source_command::selects(&program.permits) {
         let resolved = hir::resolve(&program).map_err(|errors| report(&errors, options.json))?;
-        return run_source_command(&resolved, &entry, options, &interpreter_options);
+        return run_source_command(
+            &resolved,
+            &entry,
+            options,
+            &interpreter_options,
+            |failure| contract_detail::single_file(path, &text, failure),
+        );
     }
     if !options.arguments.is_empty() {
         return Err(refuse_program_arguments());
@@ -420,28 +500,48 @@ pub(super) fn run_interpreted_source(
             interpreter_options.max_steps,
         )
         .map_err(|errors| report(&errors, options.json))?;
-        return publish_interpreted_stdout(hosted, &interpreter_options, options.json);
+        let detail = contract_detail::single_file(path, &text, hosted.evaluation.failure.as_ref());
+        return publish_interpreted_stdout(hosted, &interpreter_options, options.json, &detail);
     }
 
     // The canonical profile keeps its pinned closed boundary; a program it
     // refuses whose closure fits the internal String profile (user functions
     // that take or return `string`) runs there instead. Refusal by both
     // reports the canonical profile's diagnostics.
+    let interpret = |limits: &interpreter::InterpreterOptions| {
+        interpreter::source_entry::interpret(path, &entry, limits).or_else(|errors| {
+            interpreter::source_entry::interpret_internal_strings(path, &entry, limits)
+                .map_err(|_| errors)
+        })
+    };
     let interpretation =
-        match interpreter::source_entry::interpret(path, &entry, &interpreter_options) {
-            Ok(interpretation) => interpretation,
-            Err(errors) => interpreter::source_entry::interpret_internal_strings(
-                path,
-                &entry,
-                &interpreter_options,
-            )
-            .map_err(|_| report(&errors, options.json))?,
-        };
+        interpret(&interpreter_options).map_err(|errors| report(&errors, options.json))?;
     if options.json {
         println!("{}", interpretation.envelope);
         return interpretation.returned.then_some(()).ok_or(1);
     }
-    publish_interpretation(&interpretation.envelope)
+    let detail = contract_detail::single_file(path, &text, interpretation.failure.as_ref());
+    let budget = interpreter_options.max_steps;
+    publish_interpretation(&interpretation.envelope, &detail, || {
+        let needed = cli::step_budget::measurement(budget).and_then(|steps| {
+            let limits =
+                interpreter::InterpreterOptions::new(interpreter_options.max_bytes, steps).ok()?;
+            let measured: serde_json::Value = serde_json::from_str(
+                &interpreter::observation::unobserved(|| interpret(&limits))
+                    .ok()?
+                    .envelope,
+            )
+            .ok()?;
+            let fuel = &measured["payload"]["fuel"];
+            let used = usize::try_from(fuel["steps_used"].as_u64()?).ok()?;
+            Some(if fuel["exhausted"] == true {
+                Err(steps)
+            } else {
+                Ok(used)
+            })
+        });
+        cli::step_budget::refusal("single-file", budget, needed)
+    })
 }
 
 fn refuse_program_arguments() -> u8 {
@@ -460,6 +560,7 @@ fn run_source_command(
     entry: &str,
     options: &cli::execution::ExecutionOptions,
     interpreter_options: &interpreter::InterpreterOptions,
+    contract_detail: impl Fn(Option<&interpreter::ContractFailureDetail>) -> String,
 ) -> Result<(), u8> {
     use interpreter::ResolvedEvaluationOutcome;
 
@@ -568,25 +669,30 @@ fn run_source_command(
         }
         (None, ResolvedEvaluationOutcome::LanguageFailure(status)) => {
             if !options.json {
-                eprintln!(
-                    "single-file execution failed with language status {}{}",
+                eprint!(
+                    "single-file execution failed with language status {}{}\n{}",
                     status.to_json(),
-                    status_meaning(status.domain_id(), u64::from(status.code()))
+                    status_meaning(status.domain_id(), u64::from(status.code())),
+                    contract_detail(hosted.evaluation.failure.as_ref())
                 );
             }
             Err(1)
         }
         (None, ResolvedEvaluationOutcome::FuelExhausted) => {
             if !options.json {
-                eprintln!("single-file execution exhausted its step budget");
+                eprintln!(
+                    "{}",
+                    cli::step_budget::refusal("single-file", hosted.evaluation.max_steps, None)
+                );
             }
             Err(1)
         }
         (None, ResolvedEvaluationOutcome::CallDepthExceeded) => {
             if !options.json {
                 eprintln!(
-                    "single-file execution exceeded the {}-frame call-depth limit",
-                    interpreter::MAX_CALL_DEPTH
+                    "single-file execution exceeded the {}-frame call-depth limit\n{}",
+                    interpreter::MAX_CALL_DEPTH,
+                    interpreter::CALL_DEPTH_HELP
                 );
             }
             Err(1)
@@ -733,7 +839,12 @@ fn read_bounded_file(path: &Path, max_bytes: usize, label: &str) -> Result<Vec<u
     Ok(bytes)
 }
 
-pub(super) fn publish_interpretation(envelope: &str) -> Result<(), u8> {
+/// `exhausted` renders the refusal of a run that spent its step budget.
+pub(super) fn publish_interpretation(
+    envelope: &str,
+    detail: &str,
+    exhausted: impl FnOnce() -> String,
+) -> Result<(), u8> {
     let parsed: serde_json::Value = serde_json::from_str(envelope).map_err(|error| {
         report(
             &[Diagnostic::io(
@@ -753,21 +864,22 @@ pub(super) fn publish_interpretation(envelope: &str) -> Result<(), u8> {
             let status = &outcome["status"];
             let domain = status["domain_id"].as_str().unwrap_or("unknown");
             let code = status["code"].as_u64().unwrap_or(0);
-            eprintln!(
-                "single-file execution failed with language status {}/{domain}/{code}{}",
+            eprint!(
+                "single-file execution failed with language status {}/{domain}/{code}{}\n{detail}",
                 status["schema"].as_str().unwrap_or("semaprax.status.v1"),
                 status_meaning(domain, code)
             );
             Err(1)
         }
         Some("fuel_exhausted") => {
-            eprintln!("single-file execution exhausted its step budget");
+            eprintln!("{}", exhausted());
             Err(1)
         }
         Some("call_depth_exceeded") => {
             eprintln!(
-                "single-file execution exceeded the {}-frame call-depth limit",
-                interpreter::MAX_CALL_DEPTH
+                "single-file execution exceeded the {}-frame call-depth limit\n{}",
+                interpreter::MAX_CALL_DEPTH,
+                interpreter::CALL_DEPTH_HELP
             );
             Err(1)
         }
@@ -785,6 +897,7 @@ pub(super) fn publish_interpreted_stdout(
     hosted: hosted_interpreter::HostedStdoutTranscript,
     options: &interpreter::InterpreterOptions,
     json: bool,
+    detail: &str,
 ) -> Result<(), u8> {
     use interpreter::ResolvedEvaluationOutcome;
 
@@ -840,8 +953,8 @@ pub(super) fn publish_interpreted_stdout(
         }
         ResolvedEvaluationOutcome::LanguageFailure(status) => {
             if !json {
-                eprintln!(
-                    "single-file execution failed with language status {}{}",
+                eprint!(
+                    "single-file execution failed with language status {}{}\n{detail}",
                     status.to_json(),
                     status_meaning(status.domain_id(), u64::from(status.code()))
                 );
@@ -850,15 +963,19 @@ pub(super) fn publish_interpreted_stdout(
         }
         ResolvedEvaluationOutcome::FuelExhausted => {
             if !json {
-                eprintln!("single-file execution exhausted its step budget");
+                eprintln!(
+                    "{}",
+                    cli::step_budget::refusal("single-file", hosted.evaluation.max_steps, None)
+                );
             }
             Err(1)
         }
         ResolvedEvaluationOutcome::CallDepthExceeded => {
             if !json {
                 eprintln!(
-                    "single-file execution exceeded the {}-frame call-depth limit",
-                    interpreter::MAX_CALL_DEPTH
+                    "single-file execution exceeded the {}-frame call-depth limit\n{}",
+                    interpreter::MAX_CALL_DEPTH,
+                    interpreter::CALL_DEPTH_HELP
                 );
             }
             Err(1)
@@ -918,17 +1035,14 @@ pub(super) fn run_assurance(
         let base_path = required_path(args, 1)?;
         let candidate_path = required_path(args, 2)?;
         let (options, profile, as_of) = assurance_diff_options(args)?;
-        let base_envelope = assurance_manifest::generate(&base_path, &options)
-            .map_err(|errors| report(&errors, false))?;
-        let candidate_envelope = assurance_manifest::generate(&candidate_path, &options)
-            .map_err(|errors| report(&errors, false))?;
-        let policy_report = assurance_policy::evaluate_delta(
-            &base_envelope,
-            &candidate_envelope,
+        let policy_report = assurance_policy::evaluate_source_delta(
+            &base_path,
+            &candidate_path,
+            &options,
             as_of.as_deref(),
             profile,
         )
-        .map_err(|error| report(&[error], false))?;
+        .map_err(|errors| report(&errors, false))?;
         print!("{policy_report}");
         return Ok(());
     }

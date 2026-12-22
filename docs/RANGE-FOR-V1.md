@@ -32,9 +32,10 @@ while _if1 < _if2 { let i = _if1; _if1 = _if1 + 1; body }
   [Language Ergonomics v1](LANGUAGE-ERGONOMICS-V1.md) and skip every identifier
   in the file.
 
-The step has the type of an integer literal written as a bound: `0usize..n`,
-`0i32..n` and `0u8..n` count in that type, and any other range counts in `i64`.
-Bounds of another type keep the ordinary operand diagnostic. A range over two
+The step has the type of an integer literal written as a bound, negated or not:
+`0usize..n`, `-3i32..n` and `0u8..n` count in that type, and any other range
+counts in `i64`. Bounds of another type keep the ordinary operand diagnostic,
+with help to suffix the literal bound. A range over two
 `usize` expressions therefore needs a literal bound.
 
 The body has the admitted profile and refusals of a
@@ -45,6 +46,28 @@ values.
 folded. The sum is checked when the loop starts, so a limit that already is the
 largest value of its type fails as an overflow. As a literal it is refused
 (`SPX-P105`).
+
+## `for` over a string vector
+
+```text
+for name in names { body }
+```
+
+reads each element of a `Vec<string>` name as a borrowed `str`, in order. The
+vector stays usable after the loop. The parser normalizes it to
+
+```text
+let mut _if1 = 0usize;
+let _if2 = vec_len<string>(names);
+while _if1 < _if2 { let name = vec_str_at(names, _if1); _if1 = _if1 + 1usize; body }
+```
+
+`names` must be a parameter or local whose type the source spells: an
+annotation, `vec_of<string>(…)`, or a function of the same file. A vector from an
+imported function needs `let names: Vec<string> = split(line, comma);`. Other
+sources, such as a direct call, keep `SPX-T284` with help that shows this form.
+Use `string_from_str(name)` for an owned copy. The length is read once. The owning
+gate is `owned_leaf_vec::loop_calls` in the `owned_data` harness.
 
 ## Compound assignment
 
@@ -64,7 +87,7 @@ still need a final value (`SPX-P203`).
 ## Canonical form
 
 `LetSyntax::RangeFor` marks the three generated bindings. The formatter prints
-`for i in a..b { … }` only after matching the complete normal form, including
+`for i in a..b { … }` or `for name in names { … }` only after matching the complete normal form, including
 the step. A transformation that changes any generated part prints the ordinary
 statements instead, so the projection never hides a changed program. Canonical
 source is idempotent and comments keep their place.

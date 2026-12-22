@@ -545,6 +545,14 @@ fn evaluate_numeric_function(
     Ok(Value::Int(value))
 }
 
+/// `str_char_at`: an offset that starts no scalar is the checked conversion
+/// failure that native C and Core Wasm select too.
+pub(super) fn char_at(bytes: &[u8], offset: u64) -> Result<Value, Flow> {
+    crate::str_ops::char_at(bytes, offset)
+        .map(|scalar| Value::Char(u32::from(scalar)))
+        .ok_or_else(|| convert_failure(crate::string_ops::CONVERT_OUT_OF_RANGE_CODE))
+}
+
 fn convert_failure(code: u32) -> Flow {
     Flow::Failure(
         NormalizedStatus::try_new(

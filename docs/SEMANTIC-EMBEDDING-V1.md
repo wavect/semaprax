@@ -169,10 +169,9 @@ Two real language limits, confirmed this session while auditing the JSON
 family (#63), constrain what an embedding API can expose to *checked*
 SEMAPRAX source (as opposed to this Rust host API):
 
-- **There is no numeric cast in SEMAPRAX.** No `as`-style conversion
-  operator exists between numeric types; none of `docs/AGENT-QUICK-
-  REFERENCE.md`, the language tour, or RFC 0001 name one, and there is no
-  syntax for it in the grammar.
+- **Numeric conversions are explicit and limited.** [Casts v1](CASTS-V1.md)
+  spells the named conversion functions; none of them reinterprets a float's
+  bits.
 - **No workspace Project profile admits `f64` as a parameter or a return
   type.** `docs/STANDARD-LIBRARY-V1.md`'s `std.data.json.token` row states
   this precisely: `f64` literals, arithmetic, and comparison are admitted
@@ -185,16 +184,15 @@ SEMAPRAX source (as opposed to this Rust host API):
 **What this costs a checked-source-facing embedding effect (not built by
 this tranche, but the real constraint any future one must design around):**
 an embedding vector could not cross a Project boundary as `Vec<f64>` or
-`Vec<f32>` return values, and — because there is no cast — a SEMAPRAX
-program could not itself convert a returned encoded value into a float
+`Vec<f32>` return values, and — because no conversion reinterprets bits — a
+SEMAPRAX program could not itself convert a returned encoded value into a float
 either. A future effect boundary exposing this capability to checked
 source would have to encode each component as something Project *does*
 admit today (`i64`/`i32`/`u8`/`bool`/`char`, or `Bytes`/`String`): for
 example, each `f32` component's raw 4-byte IEEE-754 bit pattern carried as
 `u8`/`Bytes`, or a fixed-point integer scaling scheme the effect's own
-contract defines and documents (not a generic float encoding, since
-generic float-to-fixed-point conversion is itself the missing numeric
-cast). This module deliberately does not attempt that encoding: it is a
+contract defines and documents (not a generic float encoding).
+This module deliberately does not attempt that encoding: it is a
 Rust-host-only API today, not wired into any checked-source effect
 boundary, and designing that wire format is future work for whichever
 tranche does that wiring, informed by this exact constraint.

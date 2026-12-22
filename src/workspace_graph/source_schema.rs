@@ -309,6 +309,9 @@ fn select<'a>(
             return Some(hir::OwnershipMode::Value);
         }
         if *element == hir::ResolvedType::String && operation.admits_owned_leaf()
+            || crate::vec_ops::resolved_copy_vec(element)
+                && operation.admits_owned_leaf()
+                && operation.admits_row(true)
             || *element == hir::ResolvedType::Bytes
                 && crate::vec_ops::resolved_operation_element_is_admitted(operation, element)
         {

@@ -131,9 +131,19 @@ After that check, legacy Web builds also reject with `SPX-W131`, before output
 creation, any module with an import outside the inventory the generated
 loader links on the branch it selects: `env` functions from the checked
 arithmetic, byte and String-toolkit set always, plus the owned-ABI imports only
-when the package has owned exports. The unversioned `env.spx_vec_*` Vec imports
-are the current example; such builds previously reported success with a
-package their own loader could not instantiate, and now refuse.
+when the package has owned exports. The unversioned `env.spx_vec_*` imports of
+a program whose vectors hold only scalars are the current example.
+Programs with a `Vec<string>` or flat owned-leaf rows import the versioned
+owned-payload family instead, and the builder adds
+`src/wasm/owned_vec_runtime.js` to their loader. It implements construction,
+push, length, capacity, indexed borrow, clone, replace, reserve, sort, clear
+and consuming iteration, with the element limits and `semaprax.vec.v1` status
+codes of the other engines, and raises the live-owner ceiling from 16 to
+65,536. Packages without that family keep their loader bytes. Rows of two
+`Bytes` and one scalar, explicit sort keys, field uniqueness and field updates
+still refuse with `SPX-W131`.
+A program with Strings but no record, class, variant or String-toolkit call keeps
+the older `SPX-W116` refusal, with or without a `Vec<string>`.
 Aggregate String builds use the private carrier adapter specified by
 [owned String variants v1](OWNED-STRING-VARIANTS-V1.md).
 The separate explicit [internal String Web profile](WASM-INTERNAL-STRINGS-WEB-V1.md)
@@ -204,7 +214,8 @@ therefore never exposed as an unclassified Wasm trap by the generated runtime.
 Every exported function, and every function it can reach, also carries
 call-depth admission (issue #293 P2-2): a private live-frame counter global,
 incremented at each function's entry before its own preconditions and
-decremented on its one normal-return path. A call one frame past the fixed
+decremented on its one normal-return path. A
+[self tail call](SELF-TAIL-CALLS-V1.md) reuses its frame. A call one frame past the fixed
 ceiling (256, identical to the interpreter's `MAX_CALL_DEPTH` and the native
 C11 backend's `SPX_MAX_CALL_DEPTH`) calls `spx_contract_fail` with the same
 wire value the aggregate builder's own call-depth admission uses, then traps

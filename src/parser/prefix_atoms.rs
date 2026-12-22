@@ -110,8 +110,8 @@ impl Parser {
     #[inline(never)]
     pub(super) fn parenthesized_atom(&mut self, start: Span) -> Result<Expr, Diagnostic> {
         let inner = self.expression(0)?;
-        if let Some(diagnostic) = self.tuple_literal() {
-            return Err(diagnostic);
+        if self.at(&TokenKind::Comma) {
+            return self.tuple_literal(start, inner);
         }
         let end = self
             .expect(&TokenKind::RParen, "`)` after expression")?

@@ -103,6 +103,10 @@ semaprax run examples/meaning.spx
 By default, single-file `run` evaluates `@id("app.main")` in the bounded
 reference interpreter, not a generated executable. Set `--max-steps` and
 `--max-bytes` to control limits and `--json` for machine-readable results.
+`--step-profile N` prints the `N` functions with the most interpreter steps to
+stderr ([step profile](INTERPRETER-V1.md#step-profile)).
+When the step budget runs out, the message names the `--max-steps` value the
+program needs, if a few seconds suffice to measure it.
 Choose `--native` to run the generated C11 executable. The exact
 `permit { process.stdout.write }` profile uses bounded stdout publication.
 A file that permits `fs.read`, `process.args.read`, or `process.stderr.write`
@@ -195,10 +199,14 @@ scripts or when working from another directory:
 ```sh
 semaprax check semaprax.toml
 semaprax test semaprax.toml
+semaprax test semaprax.toml --coverage
 semaprax run semaprax.toml
 semaprax build semaprax.toml --target web -o dist/web
 semaprax lock semaprax.toml
 ```
+
+`--coverage` lists the functions and branches the tests did not run, by file
+and line ([coverage](PROJECT-TEST-CASES-V1.md#coverage)).
 
 For the native-only Project v26 and v28 source-command profiles, the ordinary
 interpreter test route retains `SPX-F102`. Use the explicit native target to

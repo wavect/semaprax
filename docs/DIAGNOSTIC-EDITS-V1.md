@@ -1,0 +1,86 @@
+# Diagnostic Edits v1
+
+Status: implemented for standalone source files with focused local CLI evidence.
+
+Audience: coding agents, CLI users, editor authors, and compiler contributors.
+
+`semaprax check <file> --json` attaches an exact edit to a diagnostic when one
+fix is certain. `semaprax fix <file> --apply` applies those edits.
+
+## The `fix` member
+
+The member is additive and optional. It follows `help`, and a row without a
+certain fix keeps its original bytes. Human output is unchanged.
+
+```json
+{"source_sha256":"sha256:…","candidate_sha256":"sha256:…","review":null,
+ "edits":[{"start":81,"end":86,"replacement":"count"}]}
+```
+
+- `edits` use half-open UTF-8 byte offsets in the checked file, sorted and
+  separated. Apply all of them, from last to first, to the bytes whose SHA-256
+  is `source_sha256`. The result has the digest `candidate_sha256`.
+- `review` is `null`, `"permit"` or `"identity"`. The last two need a decision.
+- Fixes of different rows are independent proposals. After applying one, check
+  again before using another.
+
+## What is offered
+
+| Diagnostic | Edit | Review |
+| --- | --- | --- |
+| `SPX-E102` missing effect | Add it to `uses` of the function, and of callers that then need it. | `permit` if the module lacks the permit |
+| `SPX-E101` unpermitted effect | Add it to the module's `permit`. | `permit` |
+| `SPX-T202`, `SPX-T203` misspelled value or function | Replace it with the only name one slip away. | none |
+| `SPX-U101` assignment to an immutable `let` | Insert `mut`. | none |
+| `SPX-P106` after `break` or `continue` | Insert `;`. | none |
+| `SPX-P124` agent without `@id` | Insert `@id("module.name")`. | none |
+| `SPX-S103`, `SPX-S108` automatic identity | Insert `@id("module.name")`. | `identity` |
+| Diagnostics of the [checked suggestions](CANONICAL-COMMENTS-V1.md#checked-repair-suggestions) | The same edit. | none |
+
+A slip is one inserted, deleted, changed or swapped character. The new name has
+at least three characters. Names that differ only in digits, and ties between
+two near names, get no edit.
+
+Every fix is checked before it is offered. The compiler checks the edited text;
+the diagnostic must be gone and no error may be added. An error that the edit
+exposes must itself have a certain edit, which joins the same fix. Otherwise the
+row has no `fix`. This says nothing about whether the program does what you
+intended.
+
+Files over 256 KiB, directories, projects and `--lint` get no `fix`. One `check`
+spends at most 32 candidate checks, so later rows of a file with many errors can
+lack a fix until earlier ones are applied.
+
+## Applying
+
+```sh
+semaprax fix app.spx --apply sha256:<source_sha256>
+semaprax fix app.spx --apply sha256:<source_sha256> --accept permit
+```
+
+The command refuses a file whose bytes do not match the digest, derives the
+edits again, and applies them one at a time with a new check after each. It
+takes no edits from the caller. Before replacing the file it compares the bytes
+again. This detects drift; it is not a lock.
+
+A fix that needs review is skipped and listed unless `--accept` names its kind.
+Extending `permit` gives the module authority, so read the effect first.
+
+Output is one `semaprax.fix-apply.v1` JSON line: `status` (`applied` or
+`unchanged`), both digests, the `applied` codes in order, `needs_review` rows
+with `code` and `review`, and `remaining` error and warning counts. A delivered
+report exits 0 even if errors remain. A stale digest or a failed read or write
+exits 1, and malformed arguments exit 2.
+
+[Installed fix plans](INSTALLED-FIX-PLAN-V1.md), lint plans and their schemas
+are unchanged.
+
+## Evidence
+
+`tests/cli_check_routing_v1/diagnostic_edits.rs` rebuilds candidates from the
+JSON alone, and covers application, held-back reviews, withheld edits, stale
+bytes and the closed grammar:
+
+```sh
+cargo test --locked -p semaprax --test cli_check_routing_v1 -- diagnostic_edits
+```

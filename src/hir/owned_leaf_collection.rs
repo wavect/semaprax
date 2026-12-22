@@ -337,6 +337,7 @@ pub(crate) fn clone_byte_flow(site: &str, count: usize) -> crate::byte_data_capa
         (0..count)
             .map(|index| crate::byte_data_capacity::CapacityFlow::BytesCopy {
                 site: format!("{site}.owned-clone.{index}"),
+                operation: "vec_clone_at",
                 conservative_payload_bytes: crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES,
             })
             .collect(),

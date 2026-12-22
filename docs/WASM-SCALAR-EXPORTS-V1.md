@@ -131,9 +131,19 @@ After that check, legacy Web builds also reject with `SPX-W131`, before output
 creation, any module with an import outside the inventory the generated
 loader links on the branch it selects: `env` functions from the checked
 arithmetic, byte and String-toolkit set always, plus the owned-ABI imports only
-when the package has owned exports. The unversioned `env.spx_vec_*` Vec imports
-are the current example; such builds previously reported success with a
-package their own loader could not instantiate, and now refuse.
+when the package has owned exports. The unversioned `env.spx_vec_*` imports of
+a program whose vectors hold only scalars are the current example.
+Programs with a `Vec<string>` or flat owned-leaf rows import the versioned
+owned-payload family instead, and the builder adds
+`src/wasm/owned_vec_runtime.js` to their loader. It implements construction,
+push, length, capacity, indexed borrow, clone, replace, reserve, sort, clear
+and consuming iteration, with the element limits and `semaprax.vec.v1` status
+codes of the other engines, and raises the live-owner ceiling from 16 to
+65,536. Packages without that family keep their loader bytes. Rows of two
+`Bytes` and one scalar, explicit sort keys, field uniqueness and field updates
+still refuse with `SPX-W131`.
+A program with Strings but no record, class, variant or String-toolkit call keeps
+the older `SPX-W116` refusal, with or without a `Vec<string>`.
 Aggregate String builds use the private carrier adapter specified by
 [owned String variants v1](OWNED-STRING-VARIANTS-V1.md).
 The separate explicit [internal String Web profile](WASM-INTERNAL-STRINGS-WEB-V1.md)

@@ -105,6 +105,8 @@ reference interpreter, not a generated executable. Set `--max-steps` and
 `--max-bytes` to control limits and `--json` for machine-readable results.
 `--step-profile N` prints the `N` functions with the most interpreter steps to
 stderr ([step profile](INTERPRETER-V1.md#step-profile)).
+When the step budget runs out, the message names the `--max-steps` value the
+program needs, if a few seconds suffice to measure it.
 Choose `--native` to run the generated C11 executable. The exact
 `permit { process.stdout.write }` profile uses bounded stdout publication.
 A file that permits `fs.read`, `process.args.read`, or `process.stderr.write`

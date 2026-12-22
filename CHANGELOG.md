@@ -91,8 +91,21 @@
   engine, with `vec_cell` and `vec_row_len` reads. `for item in items` over a
   record vector now names `for borrow item in items` (#2886).
 
+## Text functions on Core Wasm (2026-12-22)
+
+- `std.text.ops` now targets Core Wasm, and `build <file> --target web` admits
+  programs with `Vec<string>` or flat owned-leaf rows. Scalar-only `Vec`
+  packages keep [`SPX-W131`](docs/WASM-SCALAR-EXPORTS-V1.md) (#2875).
+- Fixed a Core Wasm trap in recursive functions: an inner call to the same
+  `byte_range` site no longer invalidates the outer call's range.
+
 ## Diagnostics that point the right way (2026-12-22)
 
+- `SPX-T267` names the byte operations the program really uses and explains
+  that [dropping a buffer does not refund the budget](docs/OWNED-BOUNDED-BYTE-BUFFER-V1.md).
+  The limits are unchanged (#2872).
+- A `run` that exhausts its interpreter steps names the
+  [`--max-steps` value it needs](docs/INTERPRETER-V1.md) (#2876).
 - `vec_get<string>` and `for` over a string vector now name `vec_str_at`,
   `map_insert` names `map_set` without a second loop error, and the interpreter
   names a called function that lacks `@id`. Codes and admission are unchanged

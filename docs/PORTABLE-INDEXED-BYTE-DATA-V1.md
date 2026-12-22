@@ -313,6 +313,13 @@ inline roots, and recursive inline ranges remain refused. Ordinary while
 bodies retain their existing named-slice rule. No carrier, cap, or graph schema
 changes, and canonical source keeps the explicit composed operations.
 
+On Core Wasm a range descriptor is authenticated against one private tuple per
+`byte_range` site. A function that can reach itself saves the tuples of its own
+sites on entry and restores them on every exit. It also validates each range it
+received as a parameter against the caller's tuple and moves it to a site of its
+own frame before it creates a range. Recursion over ranges therefore keeps every
+live range valid; other functions are emitted unchanged.
+
 Graph v17 is mandatory if the reachable resolved program contains any of the
 four new types, an array literal, a byte-data operation, or a byte-slice
 provenance fact. V17 serializes `N`, root kind and identity, offset/length

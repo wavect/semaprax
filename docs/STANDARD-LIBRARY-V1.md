@@ -176,7 +176,9 @@ module explicitly. `std.bytes` requires the `useful-data.v1` profile and
 `pad_end`, `trim_start`, `trim_end`, `field_count`, `field`, `split` and `join`.
 Consume it through `[dependencies] std.text.ops = "^0.1.0"` with the
 `owned-data-api.v1` profile; it adds no public host ABI. Targets are the
-interpreter and native C11; Core Wasm is not claimed.
+interpreter, native C11 and Core Wasm. A project's public Web or npm export
+must have a contract-free, acyclic closure (`SPX-J113`), so an export cannot
+call these functions yet; a standalone `build <file> --target web` can.
 
 Offsets and size limits are UTF-8 bytes; padding width counts Unicode scalar
 values. Case mapping and trimming are ASCII only. An empty needle or

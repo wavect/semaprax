@@ -178,8 +178,9 @@ mutable reference, public Project/FFI/WIT/Component representation, or productio
 support. `std.iter` remains absent pending its independent library contract.
 Core-Wasm execution of this profile runs through private hosts that supply the
 `env.spx_vec_*` imports. The generated legacy scalar Web loader does not supply
-them, so legacy `build --target web` refuses Vec programs with `SPX-W131` before
-output creation under the
+them, so legacy `build --target web` refuses these programs with `SPX-W131`
+before output creation. Programs with owned-leaf vectors such as `Vec<string>`
+import a versioned family that the loader does supply; both follow the
 [scalar export Wasm rule](WASM-SCALAR-EXPORTS-V1.md#wasm-and-binding-abi).
 
 Owned Bytes vectors, [consuming iterators](OWNING-ITERATORS-V1.md),

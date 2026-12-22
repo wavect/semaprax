@@ -37,6 +37,7 @@ fn call(site: &str, callee: &str) -> CapacityFlow {
 fn copy(site: &str, conservative_payload_bytes: u64) -> CapacityFlow {
     CapacityFlow::BytesCopy {
         site: site.to_owned(),
+        operation: "bytes_copy",
         conservative_payload_bytes,
     }
 }
@@ -354,15 +355,15 @@ fn stdin_is_readable_at_most_once_per_executable_path() {
 
 #[test]
 fn bytes_copy_and_stdin_cannot_appear_under_a_loop() {
-    for flow in [
-        repeat(CapacityFlow::Empty, copy("site", 1)),
-        repeat(copy("site", 1), CapacityFlow::Empty),
-        repeat(CapacityFlow::Empty, stdin("site", 1)),
+    for (operation, flow) in [
+        ("bytes_copy", repeat(CapacityFlow::Empty, copy("site", 1))),
+        ("bytes_copy", repeat(copy("site", 1), CapacityFlow::Empty)),
+        ("stdin_read", repeat(CapacityFlow::Empty, stdin("site", 1))),
     ] {
         rejects(
             &[body("f", flow)],
             CapacityDiagnostic::Allocation,
-            "bytes_copy is reachable from a while condition or body",
+            &format!("{operation} is reachable from a while condition or body"),
         );
     }
     // A loop with no allocation inside it is unaffected.

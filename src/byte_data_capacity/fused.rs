@@ -56,6 +56,7 @@ pub(super) fn validate(
             CapacityFlow::BytesCopy {
                 site,
                 conservative_payload_bytes,
+                ..
             } if site == producer => {
                 found += 1;
                 if !unconditional || *conservative_payload_bytes != width {

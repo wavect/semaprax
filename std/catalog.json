@@ -13198,7 +13198,8 @@
       "status": "partial",
       "targets": [
         "interpreter",
-        "native-c11"
+        "native-c11",
+        "core-wasm"
       ],
       "tier": "alloc"
     },

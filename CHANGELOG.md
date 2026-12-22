@@ -1,3 +1,10 @@
+## Diagnostics that point the right way (2026-12-22)
+
+- `vec_get<string>` and `for` over a string vector now name `vec_str_at`,
+  `map_insert` names `map_set` without a second loop error, and the interpreter
+  names a called function that lacks `@id`. Codes and admission are unchanged
+  (#2874, #2856, #2869).
+
 ## Range loops and compound assignment (2026-12-22)
 
 - Admitted [`for i in a..b`, `x += e` and loop bodies without a final

@@ -1248,3 +1248,30 @@ fn for_over_a_string_vector_names_the_indexed_form() {
     );
     assert!(diagnostics(&suggested).is_empty());
 }
+
+#[test]
+fn a_callee_without_an_identity_is_named_by_the_interpreter() {
+    use semaprax::interpreter::{interpret, InterpreterOptions};
+
+    let source = "module habit.id;\nfn helper(v: i64) -> i64\n{\n    v\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    helper(1)\n}\n";
+    let path = std::env::temp_dir().join(format!("spx-hint-id-{}.spx", std::process::id()));
+    std::fs::write(&path, source).unwrap();
+    let run = |selection: &str| {
+        interpret(&path, selection, &[], &InterpreterOptions::default()).map(|_| ())
+    };
+    let called = run("app.main").expect_err("the callee has no identity");
+    assert_eq!(called[0].code, "SPX-F102");
+    assert!(
+        called[0].message.contains("function `helper` has no `@id`"),
+        "{called:?}"
+    );
+    assert!(
+        help(&called[0]).contains("@id(\"habit.id.helper\")"),
+        "{called:?}"
+    );
+
+    let fixed = source.replace("fn helper", "@id(\"habit.id.helper\")\nfn helper");
+    std::fs::write(&path, fixed).unwrap();
+    run("app.main").expect("the suggested identity is admitted");
+    std::fs::remove_file(&path).unwrap();
+}

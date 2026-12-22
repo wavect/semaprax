@@ -6,6 +6,7 @@
 //! retains ownership of the final held-input recheck.
 
 pub(super) mod cases;
+mod coverage;
 mod report;
 mod selection;
 
@@ -18,6 +19,7 @@ pub use cases::{
     ProjectContractArgument, ProjectContractFailure, ProjectTestCase, SkippedTestCase,
     TEST_CASE_PREFIX,
 };
+pub use coverage::DEFAULT_COVERAGE_BYTES;
 #[cfg(test)]
 use report::render;
 use report::render_full;

@@ -103,6 +103,8 @@ semaprax run examples/meaning.spx
 By default, single-file `run` evaluates `@id("app.main")` in the bounded
 reference interpreter, not a generated executable. Set `--max-steps` and
 `--max-bytes` to control limits and `--json` for machine-readable results.
+`--step-profile N` prints the `N` functions with the most interpreter steps to
+stderr ([step profile](INTERPRETER-V1.md#step-profile)).
 Choose `--native` to run the generated C11 executable. The exact
 `permit { process.stdout.write }` profile uses bounded stdout publication.
 A file that permits `fs.read`, `process.args.read`, or `process.stderr.write`
@@ -160,10 +162,12 @@ Render the module's documentation from the same checked facts:
 ```sh
 semaprax doc examples/meaning.spx
 semaprax doc examples/meaning.spx --json
+semaprax doc examples/calculator-project --max-bytes 4096
 ```
 
 `doc` renders checked declarations, signatures, contracts, effects, and source
 comments. `--json` returns the same facts as a `semaprax.doc.v1` document.
+`--max-bytes` prints one overview of the project within that budget.
 See [Documentation projection](DOC-PROJECTION-V1.md) for the exact schema.
 
 Replay an evidence capsule without granting it write authority. Its `schema`
@@ -193,10 +197,14 @@ scripts or when working from another directory:
 ```sh
 semaprax check semaprax.toml
 semaprax test semaprax.toml
+semaprax test semaprax.toml --coverage
 semaprax run semaprax.toml
 semaprax build semaprax.toml --target web -o dist/web
 semaprax lock semaprax.toml
 ```
+
+`--coverage` lists the functions and branches the tests did not run, by file
+and line ([coverage](PROJECT-TEST-CASES-V1.md#coverage)).
 
 For the native-only Project v26 and v28 source-command profiles, the ordinary
 interpreter test route retains `SPX-F102`. Use the explicit native target to

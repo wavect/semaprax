@@ -103,6 +103,7 @@ use command_state::CommandInputState;
 mod byte_traversal_peak_tests;
 #[cfg(test)]
 mod fused_row_backing;
+pub mod observation;
 mod owned_box;
 mod owned_buffer;
 mod owned_try;
@@ -2051,10 +2052,12 @@ fn interpret_worker(
     let source_path = source_path.to_path_buf();
     let function_token = function_token.to_owned();
     let arguments = arguments.to_vec();
+    let observed = observation::current();
     let stack = std::thread::Builder::new()
         .name("semaprax-interpret".to_owned())
         .stack_size(EVALUATION_STACK_BYTES)
         .spawn(move || {
+            observation::adopt(observed);
             interpret_on_current_thread(
                 &source_path,
                 &function_token,
@@ -3370,6 +3373,7 @@ fn execute_prepared_hosted_command(
         semantic: Default::default(),
         string_condition_reads: Default::default(),
         checked_allocation: None,
+        observer: observation::recorder(),
     };
     let mut evaluated = evaluator.call_frame(prepared.entry, Vec::new(), 0);
     let budget_report = evaluator
@@ -3798,6 +3802,7 @@ struct Evaluator<'a> {
     semantic: semantic_work::SemanticMeter,
     string_condition_reads: BTreeSet<hir::ExpressionId>,
     checked_allocation: Option<checked_allocation::Invocation<'a>>,
+    observer: Option<Box<observation::Recorder>>,
 }
 
 use function_values::{evaluate_resolved_entry, evaluate_resolved_entry_with_utf8_budget};
@@ -3851,6 +3856,7 @@ impl Evaluator<'_> {
             semantic: Default::default(),
             string_condition_reads: Default::default(),
             checked_allocation: None,
+            observer: observation::recorder(),
         }
     }
 
@@ -3866,11 +3872,17 @@ impl Evaluator<'_> {
             });
         }
         self.steps += 1;
+        if let Some(observer) = &mut self.observer {
+            observer.step();
+        }
         Ok(())
     }
 
     fn begin_expression(&mut self, expression: &ResolvedExpr, depth: usize) -> Result<(), Flow> {
         self.charge()?;
+        if let Some(observer) = &mut self.observer {
+            observer.expression(&expression.id);
+        }
         if self.trace_limit == 0 {
             return Ok(());
         }
@@ -4150,17 +4162,18 @@ impl Evaluator<'_> {
             .as_mut()
             .and_then(|state| state.hosted_budget.as_mut())
             .is_some_and(|meter| meter.enter(function.id.as_str()));
-        let result = if self.trace_limit == 0 {
-            self.call_frame_inner(function, values, depth)
-        } else {
-            let function_id = self.intern_trace_identity(function.id.as_str());
-            let previous_function = self.current_function.replace(function_id);
-            let previous_phase = self.trace_phase;
-            let result = self.call_frame_inner(function, values, depth);
-            self.current_function = previous_function;
-            self.trace_phase = previous_phase;
+        let result = self.observe_frame(function.id.as_str(), |evaluator| {
+            if evaluator.trace_limit == 0 {
+                return evaluator.call_frame_inner(function, values, depth);
+            }
+            let function_id = evaluator.intern_trace_identity(function.id.as_str());
+            let previous_function = evaluator.current_function.replace(function_id);
+            let previous_phase = evaluator.trace_phase;
+            let result = evaluator.call_frame_inner(function, values, depth);
+            evaluator.current_function = previous_function;
+            evaluator.trace_phase = previous_phase;
             result
-        };
+        });
         if selected
             && self
                 .command_input
@@ -5263,6 +5276,7 @@ fn main() -> i64 { 0 }
                 semantic: Default::default(),
                 string_condition_reads: Default::default(),
                 checked_allocation: None,
+                observer: None,
             };
             let outcome = evaluator.call_frame(
                 inspect,
@@ -5355,6 +5369,7 @@ fn inspect(value: borrow Either<Bytes, Bytes>) -> i64 {
                 semantic: Default::default(),
                 string_condition_reads: Default::default(),
                 checked_allocation: None,
+                observer: None,
             };
             let outcome = evaluator.call_frame(
                 inspect,

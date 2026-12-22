@@ -11,8 +11,10 @@ pub(crate) fn execute_held(
     options: &super::execution::ExecutionOptions,
 ) -> Result<(), u8> {
     let defaults = project::ProjectExecutionOptions::default();
+    // With `--coverage`, `--max-bytes` bounds the printed coverage report.
+    let envelope_bytes = options.max_bytes.filter(|_| !options.coverage);
     let execution_options = project::ProjectExecutionOptions::new(
-        options.max_bytes.unwrap_or(defaults.max_bytes),
+        envelope_bytes.unwrap_or(defaults.max_bytes),
         options.max_steps.unwrap_or(defaults.max_steps),
     )
     .map_err(|error| report(&[error], options.json))?;
@@ -46,7 +48,7 @@ pub(crate) fn execute_held(
             Ok(())
         };
     }
-    let (execution, command_note) =
+    let (execution, command_note, coverage) =
         project::with_authenticated_project(manifest_path, |snapshot| {
             let command_note = if command == "run"
                 && matches!(
@@ -75,12 +77,19 @@ pub(crate) fn execute_held(
             } else {
                 None
             };
+            if options.coverage {
+                let (execution, coverage) = snapshot.retain_revision().execute_test_with_coverage(
+                    &execution_options,
+                    options.max_bytes.unwrap_or(project::DEFAULT_COVERAGE_BYTES),
+                )?;
+                return Ok((execution, command_note, Some(coverage)));
+            }
             let execution = match command {
                 "run" => snapshot.execute_entry(&execution_options),
                 "test" => snapshot.execute_test(&execution_options),
                 _ => unreachable!("validated project execution command"),
             }?;
-            Ok((execution, command_note))
+            Ok((execution, command_note, None))
         })
         .map_err(|errors| {
             let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
@@ -125,7 +134,13 @@ pub(crate) fn execute_held(
             }
             Err(1)
         }
-        ("test", _) => report_test(&execution, options.json, options.summary),
+        ("test", _) => {
+            let result = report_test(&execution, options.json, options.summary);
+            if let Some(coverage) = coverage {
+                print!("{coverage}");
+            }
+            result
+        }
         _ => unreachable!("validated project execution command"),
     }
 }

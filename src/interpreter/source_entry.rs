@@ -38,10 +38,12 @@ fn execute(
     let path = source_path.to_path_buf();
     let entry = entry_id.to_owned();
     let options = *options;
+    let observed = super::observation::current();
     let thread = std::thread::Builder::new()
         .name("semaprax-source-entry".to_owned())
         .stack_size(super::EVALUATION_STACK_BYTES)
         .spawn(move || {
+            super::observation::adopt(observed);
             super::interpret_on_current_thread(
                 &path,
                 &entry,

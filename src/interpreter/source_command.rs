@@ -123,6 +123,7 @@ pub(crate) fn evaluate_resolved_source_command(
         semantic: Default::default(),
         string_condition_reads: Default::default(),
         checked_allocation: None,
+        observer: crate::interpreter::observation::recorder(),
     };
     let evaluated = evaluator.call_frame(entry, Vec::new(), 0);
     if let Some(files) = evaluator

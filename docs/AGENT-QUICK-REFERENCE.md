@@ -767,6 +767,8 @@ fn main() -> i64
 | `i64_bit_and`, `i64_bit_or`, `i64_bit_xor` | `(a: i64, b: i64) -> i64`; there are no bit operators |
 | `i64_bit_not` | `(value: i64) -> i64` |
 | `i64_shl`, `i64_shr`, `i64_ushr` | `(value: i64, count: i64) -> i64` left / arithmetic right / logical right; a count outside `0..=63` fails with `semaprax.convert.v1` code 1 |
+| `i64_min`, `i64_max` | `(a: i64, b: i64) -> i64` |
+| `i64_abs` | `(value: i64) -> i64`; the minimum value fails with `semaprax.arithmetic.v1` code 8 |
 | `f64_sqrt`, `f64_floor`, `f64_ceil`, `f64_trunc`, `f64_abs` | `(value: f64) -> f64`; never fails; the root of a negative value is NaN |
 | `box_new<T>` | `(value: T) -> Box<T>` for an explicit admitted Copy scalar |
 | `box_get<T>` | `(value: borrow Box<T>) -> T` Copy read |
@@ -1044,6 +1046,11 @@ fn main() -> i64
 }
 ```
 
+`[19, 23]`, `values[0]` and `values[i] = 5;` are short for `vec_of<i64>`,
+`vec_get<T>` and `vec_set<T>` where the source declares the element type:
+`let v: Vec<f64> = [1.5];`. An index is a `usize`; `[1u8]` stays a byte array.
+`fmt` prints the explicit form ([List Syntax](LIST-SYNTAX-V1.md)).
+
 `vec_sort<T>(values)` consumes and returns a Copy-scalar vector in ascending
 order; use `values = vec_sort<T>(values)` for a mutable binding. Capacity and
 length stay unchanged. Floats use IEEE total order, including signed zeros and
@@ -1314,9 +1321,9 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 | explicit fused source account or selection refused|SPX-F130|Use the exact source-only fused-construction-v1 shape with main() -> i64 and explicit managed bytes 1..=1073741824; refusal has no ordinary fallback|
 | output exists|SPX-I307|Fresh --output; no overwrite; remove only confirmed own artifacts|
 | f()? in main|SPX-T218|Result-only; main matches|
-| array literal|SPX-T262|Byte arrays; Vec<i64> otherwise|
+| list literal of undeclared type|SPX-T262|let v: Vec<f64> = [1.5]; or vec_of<f64>(1.5); bytes [1u8, 2u8]|
 | fn f() { 1 }|`SPX-P106`, `SPX-P105`|fn f() -> i64 { 1 }; omit the type only without a value|
-| a[0]|SPX-P106|byte_get(array_as_slice(a), 0usize) (Option<u8>)|
+| a[0] on bytes or an undeclared list|SPX-P106|byte_get(array_as_slice(a), 0usize) (Option<u8>); let v: Vec<T> = … then v[0]|
 | Some(1), None with undeclared type|`SPX-T203`, `SPX-T202`|let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }|
 | s.len() on string|SPX-T203|string_len(s); only classes have methods|
 | str_as_bytes/nested string_as_str|`SPX-T263`, `SPX-T266`|Named String: str_as_bytes(string_as_str(text)); bind loop-carried slices beforehand|

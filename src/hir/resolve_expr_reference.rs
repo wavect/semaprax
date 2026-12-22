@@ -277,7 +277,7 @@ impl Resolver<'_, '_> {
                         id,
                     );
                 }
-                if let Some(op) = crate::string_ops::by_name(name)
+                if let Some(op) = crate::string_ops::by_call(name, args.len())
                     .filter(|_| crate::map_ops::by_generic_name(name, type_arguments).is_none())
                 {
                     // Oracle parity: the recursive-reference resolver admits string operations exactly like the iterative resolver.

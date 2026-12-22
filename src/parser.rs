@@ -26,6 +26,7 @@ mod hints;
 mod interface;
 mod lazy_run;
 mod lexical_exit;
+mod list_syntax;
 mod lookahead;
 mod member_sugar;
 mod pattern_sugar;
@@ -59,10 +60,11 @@ pub struct Parser {
     return_type: Option<crate::ast::Type>,
     /// Prelude short names this file declares for itself.
     own_short_names: prelude_constructor::OwnNames,
-    /// Names and functions this file declares as strings.
+    /// Names and functions this file declares as strings or lists.
     strings: string_plus::Strings,
     /// The class whose method is being parsed, for a bare `self`.
     class_self: Option<crate::ast::Type>,
+    lists: list_syntax::Lists,
 }
 
 impl Parser {
@@ -810,6 +812,7 @@ impl Parser {
         let follows = self.session_protocol_follows_clause()?.map(Box::new);
         let mut requires = Vec::new();
         let mut ensures = Vec::new();
+        self.declare_contract_names(&params, &return_type);
         loop {
             if self.at_keyword("requires") {
                 self.bump();
@@ -824,9 +827,11 @@ impl Parser {
         self.in_function_body = true;
         self.declare_parameters(params.iter().map(|param| (param.name.as_str(), &param.ty)));
         self.return_type = Some(return_type.clone());
+        self.expect_list_type(Some(&return_type));
         let mut body = self.function_return_body()?;
         self.return_type = None;
-        self.expect_constructors(&mut body, &return_type);
+        self.expect_constructors(&mut body, &return_type)?;
+        self.settle_lists()?;
         self.in_function_body = false;
         let end = body.span;
         let function = Function {
@@ -896,7 +901,7 @@ impl Parser {
     fn prefix_atom(&mut self, allow_record_literals: bool) -> Result<Expr, Diagnostic> {
         let token = self.bump().clone();
         match token.kind {
-            TokenKind::LBracket => self.byte_array_literal(token.span),
+            TokenKind::LBracket => self.bracket_literal(token.span),
             TokenKind::Ident(value) => {
                 self.identifier_atom(value, token.span, allow_record_literals)
             }
@@ -914,6 +919,12 @@ impl Parser {
         allow_record_literals: bool,
     ) -> Result<Expr, Diagnostic> {
         loop {
+            if self.at(&TokenKind::LBracket) {
+                if let Some(read) = self.index_read(&expression)? {
+                    expression = read;
+                    continue;
+                }
+            }
             let type_arguments = if self.at(&TokenKind::Lt)
                 && matches!(&expression.kind, ExprKind::Var(_))
                 && (self.looks_like_generic_variant_qualifier()
@@ -1213,9 +1224,12 @@ impl Parser {
             None
         };
         self.expect(&TokenKind::Eq, "`=` in local binding")?;
-        let mut value = self.expression(0)?;
+        let outer = self.expect_list_type(declared.as_ref());
+        let value = self.expression(0);
+        self.restore_list_type(outer);
+        let mut value = value?;
         if let Some(declared) = &declared {
-            self.expect_constructors(&mut value, declared);
+            self.expect_constructors(&mut value, declared)?;
         }
         let end = self
             .expect(&TokenKind::Semicolon, "`;` after local binding")?
@@ -1238,6 +1252,7 @@ impl Parser {
         }
         if self.tokens.get(self.cursor + 1).map(|token| &token.kind) == Some(&TokenKind::Eq)
             || self.compound_operator(self.cursor + 1).is_some()
+            || self.at_index_assignment()
         {
             return true;
         }
@@ -1279,6 +1294,9 @@ impl Parser {
 
     fn assign_statement(&mut self) -> Result<Statement, Diagnostic> {
         let (name, name_span) = self.ident("assignable binding name")?;
+        if self.at(&TokenKind::LBracket) {
+            return self.index_assignment(name, name_span);
+        }
         // Field Mutation v1 admits exactly one direct field level; deeper
         // place chains stay outside the slice.
         let field = if self.take(&TokenKind::Dot) {

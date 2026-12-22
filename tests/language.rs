@@ -97,6 +97,8 @@ mod integer_profiles;
 mod interop_scalar_widen;
 #[path = "language/interpreter_scalar_widen.rs"]
 mod interpreter_scalar_widen;
+#[path = "language/list_syntax.rs"]
+mod list_syntax;
 #[path = "language/loop_command_input_v1.rs"]
 mod loop_command_input_v1;
 #[path = "language/map_collections_v2.rs"]

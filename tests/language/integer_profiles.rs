@@ -428,6 +428,9 @@ fn numeric_function_calls_bind_their_graph_and_refuse_forged_operands() {
         ("f64_ceil(4.0)", "f64_ceil"),
         ("f64_trunc(4.0)", "f64_trunc"),
         ("f64_abs(4.0)", "f64_abs"),
+        ("i64_min(4, 4)", "i64_min"),
+        ("i64_max(4, 4)", "i64_max"),
+        ("i64_abs(4)", "i64_abs"),
     ] {
         let program = checked_program(&format!(
             "module test.forged; @id(\"app.main\") fn main() -> i64 {{ let value = {call}; 0 }}"
@@ -459,5 +462,7 @@ fn numeric_function_calls_bind_their_graph_and_refuse_forged_operands() {
 mod bitwise;
 #[path = "integer_profiles/float_functions.rs"]
 mod float_functions;
+#[path = "integer_profiles/ordering.rs"]
+mod ordering;
 #[path = "integer_profiles/unicode_scalar.rs"]
 mod unicode_scalar;

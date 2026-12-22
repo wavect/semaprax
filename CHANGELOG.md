@@ -22,6 +22,12 @@
 - Admitted [`const NAME: T = value;` and functions without a result
   type](docs/DECLARATION-SUGAR-V1.md) as ordinary functions.
 
+## List syntax (2026-12-22)
+
+- Admitted [`v[i]`, `v[i] = x` and `[a, b]`](docs/LIST-SYNTAX-V1.md) as
+  `vec_get`, `vec_set` and `vec_of` where the source declares the element type.
+  Bounds failures are those of the functions. Byte arrays keep their meaning.
+
 ## String plus (2026-12-22)
 
 - Admitted [`a + b` and `text += more`](docs/STRING-PLUS-V1.md) for strings as
@@ -47,6 +53,9 @@
 
 ## Numeric functions (2026-12-22)
 
+- Added `i64_min`, `i64_max` and `i64_abs` on the same backends. `i64_abs` of
+  the minimum value fails with the checked negation overflow. The nullary
+  `std.num` constants `i64_min()` and `i64_max()` keep their names.
 - Added bitwise `i64` functions, checked shifts and exact `f64` square root,
   rounding and magnitude on the interpreter, native C11 and Core Wasm. See
   [Numeric Functions v1](docs/NUMERIC-FUNCTIONS-V1.md).

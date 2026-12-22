@@ -521,6 +521,11 @@ fn evaluate_numeric_function(
         (StringOp::I64BitOr, [Value::Int(a), Value::Int(b)]) => a | b,
         (StringOp::I64BitXor, [Value::Int(a), Value::Int(b)]) => a ^ b,
         (StringOp::I64BitNot, [Value::Int(value)]) => !value,
+        (StringOp::I64Min, [Value::Int(a), Value::Int(b)]) => *a.min(b),
+        (StringOp::I64Max, [Value::Int(a), Value::Int(b)]) => *a.max(b),
+        (StringOp::I64Abs, [Value::Int(value)]) => value
+            .checked_abs()
+            .ok_or_else(|| Flow::Failure(normalize_arithmetic(StatusCase::NegationOverflow)))?,
         (_, [Value::Int(value), Value::Int(count)]) if op.is_shift() => {
             crate::string_ops::numeric::shift(op, *value, *count)
                 .ok_or_else(|| convert_failure(crate::string_ops::CONVERT_OUT_OF_RANGE_CODE))?

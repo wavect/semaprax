@@ -44,7 +44,7 @@ pub(super) fn check_function_declarations<'p>(
             ));
         }
         if function.name() == crate::literal_format::NAME
-            || crate::string_ops::by_name(function.name()).is_some()
+            || crate::string_ops::reserves(function.payload())
             || crate::map_ops::by_name(function.name()).is_some()
         {
             diagnostics.push(error(

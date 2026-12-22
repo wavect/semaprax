@@ -87,14 +87,41 @@ pub(super) fn emit_scalar(
             local_get(output, count);
             numeric_opcode(output, op)?;
         }
+        StringOp::I64Min | StringOp::I64Max | StringOp::I64Abs => {
+            for index in (0..op.arity()).rev() {
+                local_set(output, layout.wide_scratch[index]);
+            }
+            if op == StringOp::I64Abs {
+                local_get(output, layout.wide_scratch[0]);
+                output.push(0x42);
+                write_i64(output, i64::MIN);
+                output.push(0x51); // i64.eq
+                super::emit_arithmetic_failure_if(output, super::aggregate::STATUS_NEG_OVERFLOW);
+            }
+            for index in operand_reads(op) {
+                local_get(output, layout.wide_scratch[*index]);
+            }
+            numeric_opcode(output, op)?;
+        }
         _ if op.is_numeric_function() => numeric_opcode(output, op)?,
         _ => return Err(crate::string_ops::text_toolkit_wasm_refusal(op)),
     }
     Ok(())
 }
 
-/// The one Core Wasm instruction of a numeric function whose operands are on
-/// the stack; the caller has already checked a shift count.
+/// The operands [`numeric_opcode`] expects on the stack, by position.
+pub(super) fn operand_reads(op: StringOp) -> &'static [usize] {
+    match op {
+        StringOp::I64Min | StringOp::I64Max => &[0, 1, 0, 1],
+        StringOp::I64Abs => &[0, 0, 0],
+        _ if op.arity() == 1 => &[0],
+        _ => &[0, 1],
+    }
+}
+
+/// The Core Wasm instructions of a numeric function whose [`operand_reads`]
+/// are on the stack; the caller has already checked a shift count and the
+/// operand of `i64_abs`.
 pub(super) fn numeric_opcode(output: &mut impl ByteOutput, op: StringOp) -> Result<(), Diagnostic> {
     match op {
         StringOp::I64BitAnd => output.push(0x83),
@@ -109,6 +136,12 @@ pub(super) fn numeric_opcode(output: &mut impl ByteOutput, op: StringOp) -> Resu
         StringOp::F64Floor => output.push(0x9c),
         StringOp::F64Trunc => output.push(0x9d),
         StringOp::F64Sqrt => output.push(0x9f),
+        StringOp::I64Min => output.extend_bytes(&[0x53, 0x1b]), // i64.lt_s; select
+        StringOp::I64Max => output.extend_bytes(&[0x55, 0x1b]), // i64.gt_s; select
+        // value - 2 * (value & (value >> 63))
+        StringOp::I64Abs => {
+            output.extend_bytes(&[0x42, 0x3f, 0x87, 0x83, 0x42, 0x01, 0x86, 0x7d]);
+        }
         _ => return Err(crate::string_ops::text_toolkit_wasm_refusal(op)),
     }
     Ok(())

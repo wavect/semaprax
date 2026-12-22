@@ -37,6 +37,7 @@ impl Parser {
             own_short_names,
             strings,
             class_self: None,
+            lists: Default::default(),
         })
     }
 

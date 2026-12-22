@@ -32,8 +32,18 @@ impl super::Emitter<'_> {
             self.failure_expression = saved;
             result?;
         }
-        for value in &values {
-            self.get_scalar(value);
+        if op == StringOp::I64Abs {
+            self.get_scalar(&values[0]);
+            self.output.push(0x42);
+            write_i64(self.output, i64::MIN);
+            self.output.push(0x51); // i64.eq
+            let saved = self.failure_expression.replace(expression.id.clone());
+            let result = self.fail_if(super::STATUS_NEG_OVERFLOW);
+            self.failure_expression = saved;
+            result?;
+        }
+        for index in crate::wasm::numeric_conversions::operand_reads(op) {
+            self.get_scalar(&values[*index]);
         }
         crate::wasm::numeric_conversions::numeric_opcode(self.output, op)?;
         let local = self.plan.expr_scalar(expression)?;

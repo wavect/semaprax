@@ -13,6 +13,11 @@ const NEW_TOOLS: [&str; 6] = [
     "check_project",
     "test_project",
 ];
+const EDIT_TOOLS: [&str; 3] = [
+    "workspace__status_brief",
+    "workspace__refresh_edits_brief",
+    "workspace__refresh_receipt",
+];
 const GOOD: &str =
     "module app;\n@id(\"app.main\")\nfn main() -> i64 { let mut n: i64 = 0; while n < 41 { n = n + 1; } n + 1 }\n";
 
@@ -129,13 +134,18 @@ fn names(listed: &Value) -> Vec<&str> {
 fn language_tools_are_listed_first_small_and_read_only() {
     let directory = TempDir::new("mcp-language-list");
     let root = project(&directory);
-    let mut alias = Session::alias(&root);
+    let mut brief = Session::alias(&root);
+    let mut alias = Session::start(
+        semaprax().arg("mcp").arg(&root).arg("--all-tools"),
+        json!({}),
+    );
     let mut service = Session::start(semaprax().arg("service").arg(&root).arg("--mcp"), json!({}));
     // `mcp` without a root serves the current directory.
     let mut here = Session::start(semaprax().arg("mcp").current_dir(&root), json!({}));
     let listed = alias.ask("tools/list", json!({}));
     assert_eq!(listed, service.ask("tools/list", json!({})));
-    assert_eq!(listed, here.ask("tools/list", json!({})));
+    let short = brief.ask("tools/list", json!({}));
+    assert_eq!(short, here.ask("tools/list", json!({})));
     let instructions = alias.initialized["result"]["instructions"]
         .as_str()
         .unwrap();
@@ -143,6 +153,25 @@ fn language_tools_are_listed_first_small_and_read_only() {
 
     assert_eq!(names(&listed).len(), 28);
     assert_eq!(names(&listed)[..6], NEW_TOOLS);
+    assert_eq!(names(&short), [&NEW_TOOLS[..], &EDIT_TOOLS].concat());
+    // Both catalogues describe a tool in the same words.
+    for tool in short["result"]["tools"].as_array().unwrap() {
+        assert!(listed["result"]["tools"].as_array().unwrap().contains(tool));
+    }
+    let bytes = short.to_string().len();
+    assert!(bytes <= 3100, "{bytes}");
+    // A tool that is not listed cannot be called by name, and every listed
+    // tool can.
+    for name in names(&listed) {
+        let answer = brief.ask("tools/call", json!({"name":name}));
+        if names(&short).contains(&name) {
+            assert!(answer["result"]["isError"].is_boolean(), "{answer}");
+        } else {
+            assert_eq!(answer["error"]["code"], -32602, "{answer}");
+        }
+    }
+    alias.succeeds("workspace__status", json!({}));
+    service.succeeds("workspace__status", json!({}));
     let new = &listed["result"]["tools"].as_array().unwrap()[..6];
     for tool in new {
         assert_eq!(tool["annotations"]["readOnlyHint"], true);
@@ -151,6 +180,7 @@ fn language_tools_are_listed_first_small_and_read_only() {
     // Every client pays for this text in each session.
     let bytes: usize = new.iter().map(|tool| tool.to_string().len()).sum();
     assert!(bytes <= 1800, "{bytes}");
+    brief.stop();
     alias.stop();
     service.stop();
     here.stop();
@@ -160,7 +190,7 @@ fn language_tools_are_listed_first_small_and_read_only() {
         semaprax().arg("mcp").arg(&root),
         json!({"experimental":{"semaprax.edit-tools.v1":{"only":true}}}),
     );
-    assert_eq!(names(&edits.ask("tools/list", json!({}))).len(), 3);
+    assert_eq!(names(&edits.ask("tools/list", json!({}))), EDIT_TOOLS);
     let refused = edits.ask("tools/call", json!({"name":"check_project"}));
     assert_eq!(refused["error"]["code"], -32602);
     edits.stop();
@@ -345,6 +375,91 @@ fn tree(root: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
     files
 }
 
+/// A new session on `root` refuses to load the project, whatever asks for it.
+fn refuses_to_open(root: &Path, secret: &str) {
+    let mut session = Session::alias(root);
+    for name in ["workspace__status_brief", "check_project", "test_project"] {
+        let text = session.fails(name, json!({}));
+        assert!(text.contains("error[SPX-"), "{text}");
+        assert!(!text.contains(secret), "{text}");
+    }
+    session.succeeds("check_source", json!({"source":GOOD}));
+    session.stop();
+}
+
+#[test]
+fn a_directory_without_a_project_is_served_until_one_appears() {
+    let directory = TempDir::new("mcp-language-empty");
+    let made = project(&directory);
+    let root = made.parent().unwrap().join("later");
+    std::fs::create_dir(&root).unwrap();
+    let mut session = Session::start(semaprax().arg("mcp").current_dir(&root), json!({}));
+    session.succeeds("language_help", json!({}));
+    session.succeeds("library_help", json!({}));
+    session.succeeds("check_source", json!({"source":GOOD}));
+    session.succeeds("run_source", json!({"source":GOOD}));
+    for name in ["check_project", "test_project", "workspace__status_brief"] {
+        let text = session.fails(name, json!({}));
+        assert!(text.contains("holds no `semaprax.toml`"), "{text}");
+    }
+    assert!(tree(&root).is_empty());
+    let refused = semaprax()
+        .arg("service")
+        .arg(&root)
+        .arg("--mcp")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!refused.status.success() && refused.stdout.is_empty());
+
+    for (path, bytes) in tree(&made) {
+        let copy = root.join(path.strip_prefix(&made).unwrap());
+        std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        std::fs::write(copy, bytes).unwrap();
+    }
+    session.succeeds("check_project", json!({}));
+    session.succeeds("test_project", json!({}));
+    session.succeeds("workspace__status_brief", json!({}));
+    session.stop();
+}
+
+#[test]
+fn a_broken_project_opens_once_it_checks_and_then_stays_open() {
+    let directory = TempDir::new("mcp-language-broken");
+    let root = project(&directory);
+    let core = root.join("src/core.spx");
+    let saved = std::fs::read_to_string(&core).unwrap();
+    let broken = format!("{saved}\n@id(\"demo.broken\")\nfn broken() -> bool {{ 3 }}\n");
+    std::fs::write(&core, &broken).unwrap();
+    let edit_only = json!({"experimental":{"semaprax.edit-tools.v1":{"only":true}}});
+    let mut session = Session::alias(&root);
+    let mut edits = Session::start(semaprax().arg("mcp").arg(&root), edit_only);
+
+    session.succeeds("run_source", json!({"source":GOOD}));
+    let rows = session.fails("check_project", json!({}));
+    let text = session.fails("workspace__status_brief", json!({}));
+    assert!(text.contains("core.spx") && text.ends_with(&rows), "{text}");
+    assert_eq!(names(&edits.ask("tools/list", json!({}))).len(), 3);
+    assert_eq!(edits.fails("workspace__status_brief", json!({})), text);
+    for name in ["check_project", "check_source", "workspace__status"] {
+        let refused = edits.ask("tools/call", json!({"name":name}));
+        assert_eq!(refused["error"]["code"], -32602, "{name}");
+    }
+
+    std::fs::write(&core, &saved).unwrap();
+    let opened = session.succeeds("workspace__status_brief", json!({}));
+    assert_eq!(edits.succeeds("workspace__status_brief", json!({})), opened);
+    // The open workspace keeps its snapshot; only the project tools read again.
+    std::fs::write(&core, &broken).unwrap();
+    assert_eq!(
+        session.succeeds("workspace__status_brief", json!({})),
+        opened
+    );
+    session.fails("check_project", json!({}));
+    session.stop();
+    edits.stop();
+}
+
 #[test]
 fn project_tools_follow_the_disk_and_never_leave_the_root() {
     let directory = TempDir::new("mcp-language-project");
@@ -406,6 +521,7 @@ fn project_tools_follow_the_disk_and_never_leave_the_root() {
             let text = session.fails(name, json!({}));
             assert!(!text.contains(secret), "{text}");
         }
+        refuses_to_open(&root, secret);
     }
     std::fs::write(&manifest, &listed).unwrap();
     session.succeeds("check_project", json!({}));
@@ -418,9 +534,14 @@ fn project_tools_follow_the_disk_and_never_leave_the_root() {
         symlink(&outside, &core).unwrap();
         let text = session.fails("check_project", json!({}));
         assert!(!text.contains(secret), "{text}");
+        refuses_to_open(&root, secret);
         std::fs::remove_file(&core).unwrap();
         std::fs::write(&core, &saved).unwrap();
         session.succeeds("check_project", json!({}));
+
+        let link = root.parent().unwrap().join("link");
+        symlink(&root, &link).unwrap();
+        refuses_to_open(&link, secret);
 
         let moved = root.parent().unwrap().join("moved");
         std::fs::rename(root.join("src"), &moved).unwrap();
@@ -428,14 +549,20 @@ fn project_tools_follow_the_disk_and_never_leave_the_root() {
         for name in ["check_project", "test_project"] {
             session.fails(name, json!({}));
         }
+        refuses_to_open(&root, secret);
     }
     session.stop();
 }
 
 #[test]
-fn the_alias_refuses_flags_and_directories_without_a_project() {
+fn the_alias_refuses_flags_and_files_that_are_no_manifest() {
     let directory = TempDir::new("mcp-language-alias");
-    for arguments in [&["mcp", "--mcp"][..], &["mcp", "a", "b"], &["mcp", "."]] {
+    for arguments in [
+        &["mcp", "--mcp"][..],
+        &["mcp", "a", "b"],
+        &["mcp", "app.spx"],
+        &["mcp", "--all-tools", "."],
+    ] {
         let refused = semaprax()
             .args(arguments)
             .current_dir(directory.path())
@@ -449,5 +576,5 @@ fn the_alias_refuses_flags_and_directories_without_a_project() {
     let help = semaprax().args(["help", "mcp"]).output().unwrap();
     assert!(String::from_utf8(help.stdout)
         .unwrap()
-        .contains("semaprax mcp [root]"));
+        .contains("semaprax mcp [root] [--all-tools]"));
 }

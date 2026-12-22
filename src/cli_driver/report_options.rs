@@ -805,6 +805,7 @@ pub(super) fn assurance_diff_options(
         assurance_manifest::AssuranceManifestOptions,
         assurance_policy::PolicyProfile,
         Option<String>,
+        bool,
     ),
     u8,
 > {
@@ -819,7 +820,7 @@ pub(super) fn assurance_diff_options(
         let option = args[index].as_str();
         if !matches!(
             option,
-            "--profile" | "--max-bytes" | "--max-obligations" | "--as-of"
+            "--profile" | "--max-bytes" | "--max-obligations" | "--as-of" | "--strict"
         ) {
             eprintln!("unknown assurance-diff option `{option}`");
             return Err(2);
@@ -827,6 +828,10 @@ pub(super) fn assurance_diff_options(
         if !seen.insert(option.to_owned()) {
             eprintln!("duplicate assurance-diff option `{option}`");
             return Err(2);
+        }
+        if option == "--strict" {
+            index += 1;
+            continue;
         }
         let value = args.get(index + 1).ok_or_else(|| {
             eprintln!("assurance-diff option `{option}` requires a value");
@@ -850,7 +855,7 @@ pub(super) fn assurance_diff_options(
             eprintln!("{error}");
             2
         })?;
-    Ok((options, profile, as_of))
+    Ok((options, profile, as_of, seen.contains("--strict")))
 }
 
 pub(super) fn simd_report_options(args: &[String]) -> Result<simd_report::SimdReportOptions, u8> {

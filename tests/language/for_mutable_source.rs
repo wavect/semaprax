@@ -151,11 +151,15 @@ fn a_vector_may_move_into_a_return_from_the_loop() {
 }
 
 #[test]
-fn mutable_views_and_computed_sources_stay_refused() {
-    for body in [
-        "for p in vec_clear<i64>(found) { seen = seen + p; } seen",
-        "let mut text = \"ab\"; for p in text { seen = seen + 1; } seen",
-    ] {
-        assert!(!refusals(&program(body)).is_empty(), "{body}");
-    }
+fn a_computed_source_stays_refused_and_a_mutable_text_is_only_read() {
+    let body = "for p in vec_clear<i64>(found) { seen = seen + p; } seen";
+    assert!(!refusals(&program(body)).is_empty(), "{body}");
+    let body = "let mut text = \"ab\"; for p in text { seen = seen + 1; } seen + string_len(text)";
+    engines_return(&program(body), body, 4);
+    let body = "let mut text = \"ab\"; for p in text { text = text + \"x\"; } seen";
+    let errors = verify::verify(&parse(&program(body), Path::new("for-mutable.spx")).unwrap());
+    assert!(
+        errors.iter().any(|item| item.code == "SPX-H006"),
+        "{errors:?}"
+    );
 }

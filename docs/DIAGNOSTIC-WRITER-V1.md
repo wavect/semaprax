@@ -183,7 +183,9 @@ Use `--verdict-json` when a caller wants complete diagnostics but has no
 use for a canonical revision. The LF-terminated `semaprax.check-verdict.v1`
 object contains `request`, the lowercase `sha256:` digest of all stdin bytes,
 and `items` in input order. Each item is `[exit, diagnostic, ...]` with
-unmodified JSON diagnostics in ordinary order. Warnings are retained even on
+the JSON diagnostics in ordinary order. This route, `--fs-readonly-json` and
+sessions omit the optional `fix` and `related` members of a row; request
+`--batch-json` or `check --json` for them. Warnings are retained even on
 exit 0. No success footer is rendered. Changing even insignificant JSON
 whitespace changes the request digest. Request limits and exit codes match
 `--batch-json`.

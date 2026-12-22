@@ -559,6 +559,15 @@ fn check_batch_response_limit_never_publishes_a_prefix() {
     assert!(String::from_utf8_lossy(&result.stderr).contains("response exceeds"));
 }
 
+/// A batch row without the optional members that compact routes leave out.
+fn plain(row: &Value) -> Value {
+    let mut row = row.clone();
+    let members = row.as_object_mut().unwrap();
+    members.remove("fix");
+    members.remove("related");
+    row
+}
+
 #[test]
 fn check_batch_verdict_exact_request_and_diagnostic_parity() {
     use sha2::{Digest, Sha256};
@@ -595,7 +604,7 @@ fn check_batch_verdict_exact_request_and_diagnostic_parity() {
                     .unwrap()
                     .iter()
                     .filter(|row| row["status"] != "verified")
-                    .cloned(),
+                    .map(plain),
             );
             assert_eq!(reply["items"][i], Value::Array(rows));
         }
@@ -1088,7 +1097,11 @@ fn fs_readonly_policy_is_bounded_and_checks_the_whole_module() {
         assert_eq!(report["status"], "invalid");
         let batch = batch_check(serde_json::to_string(&[source]).unwrap().as_bytes());
         let other: Value = serde_json::from_slice(&batch.stdout).unwrap();
-        assert_eq!(report["diagnostics"], other["items"][0]["rows"]);
+        let rows = other["items"][0]["rows"].as_array().unwrap();
+        assert_eq!(
+            report["diagnostics"],
+            Value::Array(rows.iter().map(plain).collect())
+        );
     }
     for bytes in [vec![0xff], vec![b'a'; 262145]] {
         let out = check_input(&["--fs-readonly-json"], &bytes);

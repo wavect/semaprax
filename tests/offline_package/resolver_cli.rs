@@ -44,6 +44,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax agent run <definition.json> <task.json> <transcript.json> [--evidence|--trace]\n", ""),
         ("semaprax agent replay <definition.json> <task.json> <transcript.json> <evidence.json>\n", ""),
         ("semaprax skills get <agent|language|graph|stdlib|packages|effects>\n", ""),
+        ("semaprax skills get language --text\n", ""),
         ("semaprax query --capabilities\n", ""),
         ("semaprax explain <SPX-CODE> [--json]\n", ""),
         ("semaprax fix --plan\n", ""),

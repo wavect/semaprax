@@ -31,9 +31,9 @@ pub(super) fn derive(
     if layout == ScaffoldLayout::Current {
         current = current
             .replace("- A function body ends with a value expression or an admitted terminal return. There\n  is no range `for`, cast, tuple, or unit value. For the admitted statement-tail\n  `return`, `break`, and `continue` profile, read `semaprax help language author:lexical-exits`.",
-                     "- A function body ends with a value expression or an admitted terminal return;\n  `fn log(n: i64) { ... }` declares no result. There is no tuple or unit value.\n  For the admitted statement-tail `return`, `break`, and `continue` profile,\n  read `semaprax help language author:lexical-exits`.\n- Short spellings work and `semaprax fmt` prints the explicit form: `for i in a..b`\n  and `a..=b`, `x += 1`, `n as f64`, `\"a\" + \"b\"`, `Some(v)`, `Ok(v)`, `[1, 2]`,\n  `v[i]` and `const`. Each keeps the profile rules of its explicit form.")
+                     "- A function body ends with a value expression or an admitted terminal return;\n  `fn log(n: i64) { ... }` declares no result. There is no unit value.\n  For the admitted statement-tail `return`, `break`, and `continue` profile,\n  read `semaprax help language author:lexical-exits`.\n- Short spellings work and `semaprax fmt` prints the explicit form: `for i in a..b`\n  and `a..=b`, `x += 1`, `n as f64`, `\"a\" + \"b\"`, `Some(v)`, `Ok(v)`, `[1, 2]`,\n  `v[i]` and `const`. Each keeps the profile rules of its explicit form.")
             .replace("A `while` condition decides whether to loop; its body ends with a tail expression.",
-                     "A `while` or `for` body may end without a value.");
+                     "A `while` condition decides whether to loop; a `while` or `for` body may end\n  without a value.");
     }
     guide.bytes = current.into_bytes();
     guide.sha256 = ordinary_sha256(&guide.bytes);

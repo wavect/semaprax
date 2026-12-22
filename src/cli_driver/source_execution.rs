@@ -1034,20 +1034,20 @@ pub(super) fn run_assurance(
     if command_id == CommandId::AssuranceDiff {
         let base_path = required_path(args, 1)?;
         let candidate_path = required_path(args, 2)?;
-        let (options, profile, as_of) = assurance_diff_options(args)?;
-        let base_envelope = assurance_manifest::generate(&base_path, &options)
-            .map_err(|errors| report(&errors, false))?;
-        let candidate_envelope = assurance_manifest::generate(&candidate_path, &options)
-            .map_err(|errors| report(&errors, false))?;
-        let policy_report = assurance_policy::evaluate_delta(
-            &base_envelope,
-            &candidate_envelope,
+        let (options, profile, as_of, strict) = assurance_diff_options(args)?;
+        let policy_report = assurance_policy::evaluate_source_delta(
+            &base_path,
+            &candidate_path,
+            &options,
             as_of.as_deref(),
             profile,
         )
-        .map_err(|error| report(&[error], false))?;
+        .map_err(|errors| report(&errors, false))?;
         print!("{policy_report}");
-        return Ok(());
+        // Anything but an explicit pass fails the opt-in strict exit code.
+        let passed = serde_json::from_str::<serde_json::Value>(&policy_report)
+            .is_ok_and(|report| report["ci_status"] == "pass");
+        return if strict && !passed { Err(1) } else { Ok(()) };
     }
     let path = required_path(args, 1)?;
     let (options, profile) = assurance_policy_options(args)?;

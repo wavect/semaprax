@@ -83,7 +83,7 @@ fn misspelled_declared_function_suggests_the_declaration() {
 
 #[test]
 fn print_family_points_at_stdout_write() {
-    for name in ["print", "println", "printf", "puts", "console_log", "echo"] {
+    for name in ["print", "printf", "puts", "console_log", "echo"] {
         let diagnostic = only(
             &format!(
                 "module habit.print;\n@id(\"app.main\")\nfn main() -> i64\n{{\n    let n = {name}(\"hi\");\n    0\n}}\n"
@@ -95,6 +95,34 @@ fn print_family_points_at_stdout_write() {
             "{name}: {diagnostic}"
         );
     }
+}
+
+#[test]
+fn reserved_type_names_propose_a_free_name() {
+    for (declarations, expected) in [
+        ("variant List { Nil, Cons { head: i64 } }", "`MyList`"),
+        (
+            "record MyList { a: i64, }\nvariant List { Nil, Cons { head: i64 } }",
+            "`MyList2`",
+        ),
+        ("variant Option { Some, None }", "`MyOption`"),
+        ("record Vec { a: i64, }", "`MyVec`"),
+    ] {
+        let source = format!("module habit.own;\n{declarations}\n@id(\"app.main\")\nfn main() -> i64\n{{\n    0\n}}\n");
+        let found = diagnostics(&source);
+        let refusal = found
+            .iter()
+            .find(|diagnostic| diagnostic.code == "SPX-S113")
+            .unwrap_or_else(|| panic!("{declarations}: {found:?}"));
+        assert!(help(refusal).contains(expected), "{refusal}");
+    }
+    // The proposed name works.
+    let renamed = "module habit.own;\n@id(\"own.list\")\nvariant MyList { @id(\"own.nil\") Nil, @id(\"own.cons\") Cons { @id(\"own.head\") head: i64, }, }\n@id(\"app.main\")\nfn main() -> i64\n{\n    match MyList::Cons { head: 3 } { MyList::Cons { head } => head, MyList::Nil => 0, }\n}\n";
+    assert!(
+        diagnostics(renamed).is_empty(),
+        "{:?}",
+        diagnostics(renamed)
+    );
 }
 
 #[test]

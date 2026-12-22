@@ -100,6 +100,22 @@ impl Diagnostic {
         self
     }
 
+    /// Place an internal refusal of checked source. The first position wins, so
+    /// the innermost stage that knows one decides. An empty message belongs to
+    /// a resource ledger, which owns its own report, and stays untouched.
+    pub(crate) fn refused_at(mut self, span: Span) -> Self {
+        if self.code == "SPX-H006"
+            && self.span.is_none()
+            && !self.message.is_empty()
+            && span.start < span.end
+            && span.line != 0
+            && span.column != 0
+        {
+            self.span = Some(span);
+        }
+        self
+    }
+
     pub fn json(&self) -> String {
         let location = self.span.map_or_else(
             || "null".to_owned(),

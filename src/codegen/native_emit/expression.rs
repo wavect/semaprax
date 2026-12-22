@@ -78,7 +78,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         let temporary = self.temporary(&op.return_type())?;
         match op {
             crate::str_ops::StrOp::ByteAt => {
-                self.str_byte_check(&args[0], &arguments[0].code);
+                if !self.str_operand_is_checked(&args[0]) {
+                    self.line(&format!("spx_str_require_valid({});", arguments[0].code));
+                }
                 self.emit_option_byte_read(
                     result_type,
                     &arguments[0].code,
@@ -97,6 +99,12 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     crate::string_ops::CONVERT_OUT_OF_RANGE_CODE,
                 ));
             }
+            crate::str_ops::StrOp::LenBytes if self.str_operand_is_checked(&args[0]) => self.line(
+                &format!("{temporary} = (int64_t)({}).len;", arguments[0].code),
+            ),
+            crate::str_ops::StrOp::IsEmpty if self.str_operand_is_checked(&args[0]) => self.line(
+                &format!("{temporary} = ({}).len == UINT64_C(0);", arguments[0].code),
+            ),
             crate::str_ops::StrOp::LenBytes => self.line(&format!(
                 "{temporary} = spx_str_len_bytes({});",
                 arguments[0].code

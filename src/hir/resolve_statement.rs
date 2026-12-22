@@ -151,9 +151,11 @@ impl Resolver<'_, '_> {
     /// calls, strings, unsafe boundaries, generic calls, non-scalar calls)
     /// is rejected fail-closed outside the admitted per-iteration lifetime profile.
     /// Computed String conditions have a separate per-iteration cleanup region.
+    #[cfg(test)]
     pub(super) fn reject_while_disallowed(&self, expression: &Expr) -> Result<(), Diagnostic> {
         self.reject_while_disallowed_scoped(expression, None)
     }
+    #[cfg(test)]
     pub(super) fn reject_while_disallowed_scoped(
         &self,
         expression: &Expr,
@@ -172,6 +174,19 @@ impl Resolver<'_, '_> {
         expression: &Expr,
         execution: Option<&FunctionExecutionId>,
         byte_scope: Option<&BTreeMap<String, Binding>>,
+    ) -> Result<(), Diagnostic> {
+        self.reject_loop_disallowed(expression, execution, byte_scope, None)
+    }
+
+    /// `scope` holds the bindings at the enclosing loop. With it, a nested
+    /// `for` over anything but a byte view is scanned like a nested `while`;
+    /// its own schedule authenticates the source and lowers it.
+    pub(super) fn reject_loop_disallowed(
+        &self,
+        expression: &Expr,
+        execution: Option<&FunctionExecutionId>,
+        byte_scope: Option<&BTreeMap<String, Binding>>,
+        scope: Option<&BTreeMap<String, Binding>>,
     ) -> Result<(), Diagnostic> {
         if execution
             .and_then(FunctionExecutionId::monomorphic_declaration)
@@ -251,6 +266,20 @@ impl Resolver<'_, '_> {
                     {
                         // Same left-to-right pre-scan order as While. Never
                         // skip an inner subtree or its unsafe/call/alloc gates.
+                        pending.push(Item::Expression(body));
+                        pending.push(Item::Expression(values));
+                        continue;
+                    }
+                    Statement::For { values, body, .. }
+                    | Statement::ForBorrow { values, body, .. }
+                        if byte_scope.is_none()
+                            && scope.is_some_and(|scope| {
+                                matches!(&values.kind, ExprKind::Var(name)
+                                if scope.get(name).is_none_or(|source| {
+                                    source.ty != crate::hir::ResolvedType::SliceU8
+                                }))
+                            }) =>
+                    {
                         pending.push(Item::Expression(body));
                         pending.push(Item::Expression(values));
                         continue;

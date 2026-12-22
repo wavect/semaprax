@@ -39,6 +39,11 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     pending.push(Item::Expr(body));
                 }
                 Item::Statement(
+                    Statement::For { values, body, .. } | Statement::ForBorrow { values, body, .. },
+                ) if self.nested_vector_source(byte_entry_scope, values) => {
+                    pending.push(Item::Expr(body));
+                }
+                Item::Statement(
                     Statement::For { span, .. }
                     | Statement::ForBorrow { span, .. }
                     | Statement::ForOwn { span, .. },
@@ -187,6 +192,13 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     Statement::For { values, body, .. }
                         if byte_entry_scope
                             .is_some_and(|scope| self.nested_byte_source(scope, values)) =>
+                    {
+                        frames.push(Frame::Expression(body));
+                        continue;
+                    }
+                    Statement::For { values, body, .. }
+                    | Statement::ForBorrow { values, body, .. }
+                        if self.nested_vector_source(byte_entry_scope, values) =>
                     {
                         frames.push(Frame::Expression(body));
                         continue;

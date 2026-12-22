@@ -228,14 +228,13 @@ work. Supported uses include construction, named field reads, direct scalar
 field stores and immutable `with` updates. Internal calls can pass Copy
 records under their own signature checks. The selected entry remains scalar.
 
-Scalar field reads on temporary values, including method results such as
-`counter.bumped(1).value`, require a flat Copy record or class. For classes
-the interpreter checks an explicit declaration identity, no generic
-parameters or arguments, one through eight direct scalar fields, and
+Scalar field reads on temporary values, including function and method results
+such as `f(p).x`, require a flat Copy record or class, with or without `@id`.
+The interpreter checks no generic parameters or arguments, one through eight direct scalar fields, and
 by-value ownership of the base and result. The selected field identity
 and type must match the declaration. Even one nested sibling excludes the
 class from this temporary read profile (`SPX-F102`, `record_projection`).
-The class check is local to expression evaluation. Collection element
+The check is local to expression evaluation. Collection element
 admission stays unchanged.
 
 An update evaluates its base once and evaluates replacements from left to
@@ -280,7 +279,8 @@ body and become its result, rebuilt in the enclosing return type. Every
 `ensures` clause then checks that result, exactly as after a normal
 completion. A failed clause selects the contract status.
 
-A named operand stays readable after `?`. A loop may call a function that
+`?` may also occur in the value of an early `return`. A named operand stays
+readable after `?`. A loop may call a function that
 uses `?`, but `?` inside a `while` condition or body is still rejected with
 `SPX-T252`. The verifier also rejects `?` in contracts, `?` next to a live
 owner and other payload types (`SPX-T218`). The owned `Result<Bytes, E>`

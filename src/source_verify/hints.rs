@@ -20,6 +20,7 @@ use crate::ast::{
 use crate::diagnostic::Diagnostic;
 
 pub(super) mod members;
+pub(super) mod record_elements;
 
 /// A single file of a multi-file project checked on its own. Both diagnostics
 /// are correct and both leave an agent editing one project module without a
@@ -44,9 +45,13 @@ const PRINT_FAMILY: [&str; 8] = [
     "write",
 ];
 const PRINT_HELP: &str =
-    "there is no print routine; write bytes with `let view = string_as_str(text); \
-                          let written = stdout_write(str_as_bytes(view));` under `permit { \
+    "print one line with `println(text);`, or exact bytes with `let view = string_as_str(text); \
+                          let written = stdout_write(str_as_bytes(view));`, under `permit { \
                           process.stdout.write }` and `uses { process.stdout.write }`";
+/// `println(x)` that did not normalize: its argument is not visibly a text.
+const PRINTLN_HELP: &str = "`println` prints one `string` or `str` whose type this file spells: \
+                            `let text: string = …;` then `println(text);`; print a number with \
+                            `println(string_from_i64(n));`";
 
 /// Compiler-bundled standard-library functions are discoverable without a
 /// checkout through `semaprax help library <name>`. Keep this lookup bound to the
@@ -170,11 +175,15 @@ pub(super) fn vector_element(
         return diagnostic;
     }
     if op != crate::vec_ops::VecOp::Get || type_arguments != [Type::String] {
-        return error(
+        let refusal = error(
             program,
             "SPX-T281",
             format!("vector operation `{name}` requires one explicit admitted type argument"),
             span,
+        );
+        return with_optional_help(
+            refusal,
+            record_elements::help(program, type_arguments.first()),
         );
     }
     error(
@@ -274,10 +283,14 @@ pub(super) fn string_traversal(
                      `vec_row_len<{row}>({values}, row)` and \
                      `vec_cell<{row}>({values}, row, column)`"
                 )),
-                [Type::Named { .. }] => diagnostic.with_help(format!(
-                    "visit records with `for borrow item in {values} {{ ... }}` and read their \
-                     fields as `item.field`; bind {values} with `let` first if it is mutable"
-                )),
+                // The parser lends rows only for a vector whose type the source spells.
+                [Type::Named { arguments, .. }] if arguments.is_empty() => {
+                    diagnostic.with_help(format!(
+                        "visit records with `for borrow item in {values} {{ ... }}` and read \
+                         their fields as `item.field`; a record with its own `@id` and at most \
+                         two `string` or `Bytes` fields qualifies"
+                    ))
+                }
                 _ => diagnostic,
             }
         }
@@ -327,6 +340,9 @@ pub(super) fn unknown_function(
         format!("unknown function `{name}`"),
         span,
     );
+    if name == "println" {
+        return diagnostic.with_help(PRINTLN_HELP);
+    }
     if PRINT_FAMILY.contains(&name) {
         return diagnostic.with_help(PRINT_HELP);
     }
@@ -497,7 +513,7 @@ pub(super) fn nearest_variant_case_name(
 }
 
 /// Levenshtein distance over bytes, bounded to 64-byte operands by the caller.
-fn edit_distance(left: &[u8], right: &[u8]) -> usize {
+pub(crate) fn edit_distance(left: &[u8], right: &[u8]) -> usize {
     let mut previous = [0usize; 65];
     let mut current = [0usize; 65];
     for (index, slot) in previous.iter_mut().take(right.len() + 1).enumerate() {
@@ -571,6 +587,28 @@ pub(super) fn literal_suffix_help(expected: &Type, left: &Expr, right: &Expr) ->
     }
     Some(format!(
         "integer literals are `i64` unless suffixed; write `{literal}{suffix}` to match the `{expected}` operand"
+    ))
+}
+
+/// The bounds of a range `for`, held in two parser-named locals, differ in type.
+pub(super) fn range_bound_help<'a>(
+    left: &Expr,
+    right: &Expr,
+    mut types: impl Iterator<Item = &'a Type>,
+) -> Option<String> {
+    let bound = |side: &Expr| matches!(&side.kind, ExprKind::Var(name) if name.starts_with("_if"));
+    if !bound(left) || !bound(right) {
+        return None;
+    }
+    let suffix = types.find_map(|ty| match ty {
+        Type::I32 => Some("i32"),
+        Type::U8 => Some("u8"),
+        Type::Usize => Some("usize"),
+        _ => None,
+    })?;
+    Some(format!(
+        "both bounds of a range have one type and an unsuffixed literal is `i64`; suffix the \
+         literal bound, as in `0{suffix}..n`"
     ))
 }
 
@@ -975,9 +1013,28 @@ pub(super) fn unpermitted_effect_ref(
         ),
         function.payload().span,
     )
-    .with_help(format!(
-        "add `permit {{ {effect} }}` at module level, below the `module` line"
-    ))
+    .with_help(permit_line(program, effect))
+}
+
+/// A file has one `permit` line and a function one `uses` clause, so a second
+/// effect extends the existing set.
+fn extended_set(keyword: &str, declared: &[String], effect: &str) -> String {
+    let mut effects: Vec<&str> = declared.iter().map(String::as_str).collect();
+    let old = effects.join(", ");
+    effects.push(effect);
+    effects.sort_unstable();
+    format!(
+        "replace `{keyword} {{ {old} }}` with `{keyword} {{ {} }}`",
+        effects.join(", ")
+    )
+}
+
+fn permit_line(program: &dyn ProgramSource, effect: &str) -> String {
+    if program.permits().is_empty() {
+        format!("add `permit {{ {effect} }}` at module level, below the `module` line")
+    } else {
+        extended_set("permit", program.permits(), effect)
+    }
 }
 
 /// A call needs an effect its caller does not declare. Name both edits, so
@@ -1016,11 +1073,16 @@ pub(super) fn missing_effect_ref(
     caller: &crate::ast::program_source::FunctionRef<'_>,
     span: Span,
 ) -> Diagnostic {
-    let uses = format!("add `uses {{ {effect} }}` on its own line between the signature and `{{`");
+    let declared = &caller.payload().effects;
+    let uses = if declared.is_empty() {
+        format!("add `uses {{ {effect} }}` on its own line between the signature and `{{`")
+    } else {
+        extended_set("uses", declared, effect)
+    };
     let help = if program.permits().iter().any(|permit| permit == effect) {
         uses
     } else {
-        format!("{uses}, and `permit {{ {effect} }}` at module level, below the `module` line")
+        format!("{uses}, and {}", permit_line(program, effect))
     };
     error(
         program,
@@ -1048,6 +1110,13 @@ pub(super) fn equality_types_help(
     } else {
         left_type
     };
+    if matches!((left_type, &right.kind), (Type::Str, ExprKind::String(_))) {
+        return Some(
+            "a `borrow str` compares with a static view, as in `if s == str\"text\" { … }`; a \
+             `match` over text literals takes a `string` value, as in a parameter `s: string`"
+                .to_owned(),
+        );
+    }
     Some(match literal_suffix_help(typed_side, left, right) {
         Some(suffix) => format!("comparing `{left_type}` with `{right_type}`: {suffix}"),
         None => format!(
@@ -1089,7 +1158,7 @@ fn authoring_repair_help(code: &str, message: &str) -> Option<&'static str> {
         ),
         "SPX-T269" if message.starts_with("stdout_write path reaches ")
             || message.starts_with("stderr_write path reaches ") => Some(
-            "construct bounded output first, then publish once per stream on each path with stdout_write or stderr_write; keep the selected profile's byte limits",
+            "construct bounded output first, then publish once per stream on each path with stdout_write or stderr_write; keep the selected profile's byte limits. `println` is one such write: join the lines first, as in `println(first + \"\\n\" + second)`",
         ),
         "SPX-T269" if message == "transcript output is reachable from a while condition" => Some(
             "keep transcript publication out of the while condition; compute the condition without output and publish bounded output once after the loop",

@@ -1,0 +1,33 @@
+module bench.byte_scan;
+
+@id("bench.words")
+fn words(text: borrow str) -> i64
+{
+    let view = str_as_bytes(text);
+    let mut count = 0;
+    let mut inside = false;
+    for byte in view {
+        let letter = byte != 32u8 && byte != 10u8;
+        if letter && !inside { count = count + 1; }
+        inside = letter;
+        0
+    }
+    count
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut text = "";
+    for i in 0..500 {
+        text = string_concat(text, "the quick  brown fox\njumps over a lazy dog ");
+        0
+    }
+    let view = string_as_str(text);
+    let mut total = 0;
+    for round in 0..12000 {
+        total = (total + words(view) + round) % 1000003;
+        0
+    }
+    total
+}

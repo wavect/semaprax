@@ -1,0 +1,31 @@
+module bench.vector_sum;
+
+@id("bench.sum")
+fn sum(values: borrow Vec<i64>) -> i64
+{
+    let mut total = 0;
+    for value in values {
+        total = total + value;
+        0
+    }
+    total
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut building = vec_with_capacity<i64>(4096usize);
+    let mut seed = 7;
+    for i in 0..4096 {
+        seed = (seed * 1103 + 12345) % 65536;
+        building = vec_push<i64>(building, seed);
+        0
+    }
+    let values = building;
+    let mut total = 0;
+    for round in 0..60000 {
+        total = (total + sum(values) + round) % 1000003;
+        0
+    }
+    total
+}

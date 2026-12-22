@@ -113,7 +113,8 @@ compiler pass proves for the current module, and only when this tranche can
 state precisely which guarantee that fact carries:
 
 - **`precondition` / `postcondition`.** One obligation per `requires` /
-  `ensures` clause on an admitted function. `wasm::emit_contract_guard`
+  `ensures` clause on an admitted function or class method. A method's
+  obligations use its own `@id` and the same locators (#2928). `wasm::emit_contract_guard`
   compiles every such clause into a trapping runtime check on every admitted
   backend (native, Wasm, and the tree-walking interpreter all reject a
   violated clause at the call boundary), and RFC 0001 lists "cheap static
@@ -192,6 +193,12 @@ state precisely which guarantee that fact carries:
   `no_model_checker_invoked` nonclaim stands. Legal order is not recorded as
   authority. A program without a declaration derives nothing here, so its
   envelope bytes are unchanged.
+
+Class method clauses (#2928) add obligations of existing kinds and leave the
+schema, kinds and record fields unchanged, so the envelope stays v1. A program
+without a class method clause keeps its envelope bytes, and an older envelope
+still replays. Comparing an envelope from an older producer with a new one lists
+these obligations as `added`; regenerate the base instead.
 
 `ownership_result` is derived once per resolved ordinary function, including
 scalar results: HIR validation checks the body type and ownership against the
@@ -386,11 +393,12 @@ A change that is purely cosmetic (whitespace, comment text, declaration
 order in the source file, note: NOT identifier renames — see "Known
 limitations") does not change any obligation `id` and does not change the
 manifest bytes beyond `source.revision`/`source.sha256`, which always change
-with the source regardless. A change to a `requires`/`ensures` clause's
-condition, a parameter's ownership mode, or the set of admitted functions
-changes exactly the `id`s of the obligations it touches, following
-`graph::revision`'s own existing source-hash semantics for what counts as a
-formatting-only change versus a semantic one.
+with the source regardless. Adding or removing a `requires`/`ensures` clause,
+a parameter, or a function adds or removes the obligation `id`s it owns. A
+clause's `id` holds its position, not its condition: rewriting the condition in
+place changes no `id`, so neither the obligations nor `delta` show it. The
+[source-bound contract delta](ASSURANCE-POLICY-V1.md#source-bound-contract-delta-evaluate_source_delta)
+compares the clause texts.
 
 ## Drift and fail-closed replay
 
@@ -587,3 +595,9 @@ already supply such a record through `options.external_records`.
   materialized instances do not get separately inferred result or cleanup
   obligations here. `architecture_law` remains reserved in this single-file
   profile; the additive Project report evaluates explicit revision-bound claims.
+- **Class methods carry fewer kinds than functions.** A class method receives
+  `precondition`, `postcondition`, `ownership_result` and, where it applies,
+  `resource_cleanup`. Its parameters, matches and effects derive no
+  `ownership_parameter`, `exhaustiveness` or `effect` obligation here, although
+  the compiler checks them. [Project Assurance Manifest
+  v1](PROJECT-ASSURANCE-MANIFEST-V1.md) records them.

@@ -88,7 +88,8 @@ fn main() -> i64
   `unsafe`) and one final expression without `;`, which is its value. Loop
   bodies and statement `if` branches need none. Intermediate Copy scalars admit
   `expr;`; other discarded results need a binding (`SPX-T315`).
-  `fn log(n: i64) { … }` declares no result and yields `0`.
+  `fn log(n: i64) { … }` declares no result; its body ends without a value or
+  with `;`.
 - A function may also end with `return value;`, guard with
   `if condition { return value; }`, or end in a `match` whose block arms all
   return ([acyclic returns](ACYCLIC-GUARD-RETURNS-V1.md)). The
@@ -240,8 +241,9 @@ fn main() -> i64
 - `for ch in text { … }` visits each `char` of a `string` or `borrow str` name
   without consuming it. Read `string_len(text)` before the loop, not in it
   ([Text For](TEXT-FOR-V1.md)).
-- `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9`
-  and literals `0xff`, `1_000` work; there is no `while let`
+- `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9` (own arm, no `|`)
+  and literals `0xff`, `1_000` work. `if let` mixes with `else if` and admits
+  exits; for `while let` write `loop { if let Some(v) = o { … } else { break; } }`
   ([Pattern Sugar](PATTERN-SUGAR-V1.md)). `const LIMIT: i64 = 10;` is a module
   constant ([Declaration Sugar](DECLARATION-SUGAR-V1.md)). `match name
   { "a" | "b" => 1, _ => 0, }` matches text, `apply(|x| x * 3, 5)` takes its
@@ -367,7 +369,7 @@ fn main() -> i64
 - `Option<string>` and `Result<i64, string>` carry messages; any Copy scalar may
   pair with `string`. Read with `match own` (or `match borrow` for a named
   value); parameters need `own` or `borrow`; `?` propagates the same error
-  type. Not in loops, fields or Project signatures
+  type, also inside `return Ok(f(n)?);`. Not in loops, fields or Project signatures
   ([Owned Prelude Strings](OWNED-PRELUDE-STRINGS-V1.md)).
 - If a Copy generic rejects `usize` or `u8` (`SPX-T223`), carry the value
   as `i64` and use the named integer conversions. `usize` must be at most
@@ -441,6 +443,8 @@ fn main() -> i64
 `SPX-H006` loan-work refusal names the function: split into helpers, not files
 or higher limits. For loop named-slice refusals, bind the view before the
 helper call and pass its name; keep its owner alive through last use.
+A named view keeps its string borrowed until its block ends: before
+`s = s + "x"`, read it as `let n = { let view = string_as_str(s); f(view) };`.
 
 ```semaprax
 module app.resources;
@@ -665,6 +669,9 @@ fn main() -> i64
 }
 ```
 
+- `println(text)` writes a `string` or `str` and a newline
+  ([Println](PRINTLN-V1.md)). It needs the permit and effect of `stdout_write`
+  and counts as its one write per path: `println(first + "\n" + second)`.
 - `stdout_write(slice)` needs both `permit { process.stdout.write }` and
   `uses { process.stdout.write }` and returns the `usize` byte count.
 - Single-file `run` interprets `main`; `--native` selects C11. `--json`,
@@ -982,7 +989,8 @@ a row. `vec_clone_at<Vec<i64>>(grid, r)` copies a row out to change it. See
 `for item in values { body }` borrows a named `Vec<T>` binding of the eight Copy
 scalars, snapshots the length and freezes `values` (a `let mut` vector qualifies
 while the body neither assigns nor moves it, else `SPX-T284`); the body result is
-discarded and the item immutable. Computed iterables, owned elements and
+discarded and the item immutable. Loops over vectors nest in each other, in
+`while` and in range loops. Computed iterables, owned elements and
 consuming traversal are outside this form
 ([Vec For Traversal v1](OWNED-BOUNDED-VEC-FOR-TRAVERSAL-V1.md)).
 `break`/`continue` use the
@@ -997,7 +1005,10 @@ item mutation/shadowing and mixed source-for nesting are refused. Executable
 qualification is pending
 ([Byte Slice For v2](BORROWED-BYTE-SLICE-FOR-TRAVERSAL-V2.md)).
 
-`for borrow row at index in rows { body }` is a scoped row view, `at index`
+`for item in items { sum += item.price; }` reads a `Vec` of records in place;
+`item.name` of a `string` field is a `str` view. The record needs its own `@id`.
+
+`for borrow row at index in rows { body }` is that scoped row view, `at index`
 optional (qualification pending): `help language detail:record-traversal` and
 `help language author:record-traversal`.
 
@@ -1208,6 +1219,8 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | Bytes allocation capacity: loop/cycle, per-value or full-path bound|SPX-T267|Follow the diagnostic's named limit; reduce complete allocation/input-read demand or per-value capacity. Keep Bytes allocation/copy and allocating calls out of ordinary while/cycles; nonallocating updates may fill a live owner where equivalent. Drops do not refund cumulative limits. Separate finite scratch/fused routes need their own proof/profile and qualification; help grants no admission. [Bytes](OWNED-BOUNDED-BYTE-BUFFER-V1.md)|
 | direct output repeats per path / is loop-reachable|SPX-T269|Build bounded output; publish once outside loops/cycles; default stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB|
 | string_as_str("literal")|SPX-T266|let s = "literal"; string_as_str(s)|
+| variant List, record Option or another built-in type name|SPX-S113|Rename it, e.g. MyList; a type cannot contain itself, so a sequence is a Vec<T>|
+| println(4)|SPX-T203|println(string_from_i64(4)); give other values a type: let text: string = …|
 | payload/generic ==|SPX-T207|Match; == only payload-free/nongeneric variants|
 | invalid/duplicate pattern binding|SPX-M104|Fresh unique local; result is reserved; record/variant payloads: field: fresh_alias; keep field names unchanged|
 | payload in or-pattern|SPX-M105|Payload-free only; split payload arms|
@@ -1574,8 +1587,8 @@ public generic ABI and shared ownership remain outside [Box v1](OWNED-BOUNDED-BO
 ### Scoped record traversal details
 
 `for borrow row at index in rows { body }` adds a scoped field-only row view
-for an immutable named vector of an admitted Copy record or flat owned-leaf
-record. Omit `at index` when no index is needed. Scalars copy; `row.text` and
+for a named vector, unchanged by the body, of an admitted Copy record or flat
+owned-leaf record. Omit `at index` when no index is needed. Scalars copy; `row.text` and
 `row.bytes` borrow their stored String/Bytes until the iteration ends. The whole
 vector stays frozen through the loop, including Copy-only reads. A flat
 owned-leaf row may also be lent whole, only as a direct argument to an ordinary
@@ -1584,6 +1597,11 @@ Copy scalar fields and returns a Value Copy scalar; every other use of the row s
 is pending; see `help language author:record-traversal`,
 [Scoped Record Vec Traversal v2](SCOPED-RECORD-VEC-TRAVERSAL-V2.md) and
 [Scoped Record Row Loan v1](SCOPED-RECORD-ROW-LOAN-V1.md).
+
+`for item in items` means the same for a parameter or local with a spelled type;
+`fmt` prints `for borrow item in items`. The vector may be `let mut`. The record
+needs its own `@id`, its fields only for use by another module. One to eight
+fields are admitted, at most two of them `string` or `Bytes`.
 
 ### Earlier-row field queries
 

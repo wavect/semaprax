@@ -105,6 +105,8 @@ mod i32_scalars;
 mod indexed_byte_loops_v2;
 #[path = "language/integer_profiles.rs"]
 mod integer_profiles;
+#[path = "language/internal_refusals.rs"]
+mod internal_refusals;
 #[path = "language/interop_scalar_widen.rs"]
 mod interop_scalar_widen;
 #[path = "language/interpreter_scalar_widen.rs"]
@@ -145,6 +147,10 @@ mod ownership;
 mod ownership_control_flow;
 #[path = "language/payload_free_variants.rs"]
 mod payload_free_variants;
+#[path = "language/println.rs"]
+mod println;
+#[path = "language/project_missing_import.rs"]
+mod project_missing_import;
 #[path = "language/property_widen.rs"]
 mod property_widen;
 #[path = "language/range_for.rs"]
@@ -159,6 +165,8 @@ mod record_vec_traversal;
 mod records_semantics;
 #[path = "language/records_syntax.rs"]
 mod records_syntax;
+#[path = "language/refused_spelling_help.rs"]
+mod refused_spelling_help;
 #[path = "language/refutable_match.rs"]
 mod refutable_match;
 #[path = "language/resource_lifecycle.rs"]

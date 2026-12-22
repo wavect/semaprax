@@ -73,7 +73,6 @@ pub(super) fn check(
             program,
             scope.get(name)?,
             name,
-            borrowing,
             values,
             body,
         )

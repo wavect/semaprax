@@ -20,6 +20,7 @@ parsing. Canonical text prints the function.
   function and calls it: `LIMIT()`.
 - The value uses literals, operators and constants declared above it. It has no
   block and no initialization at startup: each use evaluates the expression.
+- A constant may limit a loop range: `for i in 0..LIMIT`.
 - The name belongs to the constant in the whole file. A local, loop variable or
   parameter with that name, a forward reference, and a constant used as a match
   pattern are refused with `SPX-P106`. A record field may share the name.
@@ -27,8 +28,12 @@ parsing. Canonical text prints the function.
 
 ## Functions without a result
 
-- The body must end without a value. If it ends with one, the missing result
-  type stays an error, so a forgotten `-> i64` is never hidden.
+- The body must end without a value. If its last item is a value, also in only
+  one branch of a final `if`, the missing result type stays an error
+  (`SPX-P106`), so a forgotten `-> i64` is never hidden. The arms of a `match`
+  are values. End the item with `;` to discard its value: `match n { … };`.
+- `return;` leaves the function, also as the last statement. `return 5;` is
+  refused with `SPX-P106`.
 - The call yields `0`. Call it as a statement, `log(3);`.
 - `main` may use this form and then returns `0`.
 - There is no unit type, and closures still declare their result.

@@ -1,7 +1,6 @@
 //! Reconstruct each scoped Vec field read from ordinary explicit declarations.
 use super::{
-    DeclarationId, DeclarationIndex, DeclarationKind, IdentityOrigin, ResolvedFieldDeclaration,
-    ResolvedType,
+    DeclarationId, DeclarationIndex, DeclarationKind, ResolvedFieldDeclaration, ResolvedType,
 };
 
 pub(crate) struct Field<'a> {
@@ -62,7 +61,6 @@ pub(crate) fn checked_record_layout<'a>(
         let fact = index.declaration(&field.id)?;
         if field.index as usize != position
             || fact.kind != DeclarationKind::Field
-            || fact.identity_origin != IdentityOrigin::Explicit
             || fact.owner.as_ref() != Some(declaration)
             || fact.name != field.name
         {

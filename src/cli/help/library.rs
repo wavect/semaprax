@@ -54,13 +54,9 @@ pub(super) fn library_index() -> String {
             .expect("generated standard-library module must have an identity");
         writeln!(output, "  {id}").expect("writing to a string cannot fail");
     }
-    writeln!(
-        output,
-        "\nExact lookup: semaprax help library <module|name|stable-id>"
-    )
-    .expect("writing to a string cannot fail");
-    writeln!(output, "Full catalog: semaprax help library all")
+    writeln!(output, "\nsemaprax help library <module|name|stable-id>")
         .expect("writing to a string cannot fail");
+    writeln!(output, "semaprax help library all").expect("writing to a string cannot fail");
     output
 }
 

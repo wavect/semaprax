@@ -17,12 +17,7 @@ pub(in crate::loan_plan) fn inspect_counted<'a>(
         length,
         row_index,
         authored,
-    }) = prefix(region, |element| {
-        crate::hir::copy_record_collection::admitted(program.declarations(), element)
-            || crate::hir::owned_leaf_collection::layout(program.declarations(), element)
-                .is_some_and(|layout| layout.fields.is_some())
-    })
-    .map_err(|()| fail())?
+    }) = prefix(region, |element| record_element(program, element)).map_err(|()| fail())?
     else {
         return Ok(None);
     };
@@ -32,6 +27,13 @@ pub(in crate::loan_plan) fn inspect_counted<'a>(
     let mut allowed = cfg_directory::Set::new(work.allocation.ok_or_else(storage::marker)?)?;
     let mut pending = Vec::new();
     storage::push(&mut pending, authored, work.allocation)?;
+    let mut rows = Vec::new();
+    let outermost = RowIds {
+        region: &region.id,
+        length,
+        row_index,
+    };
+    storage::push(&mut rows, outermost, work.allocation)?;
     while let Some(expression) = pending.pop() {
         charge(work)?;
         match &expression.kind {
@@ -49,7 +51,10 @@ pub(in crate::loan_plan) fn inspect_counted<'a>(
                             || vector.ownership != source.ownership
                             || !matches!(&vector.kind, ResolvedExprKind::Place(place) if place == owner)
                             || read_element != element
-                            || !field_index(*origin, index, row_index)
+                            || (!rows
+                                .iter()
+                                .any(|row| field_index(*origin, index, row.row_index))
+                                && !enclosing_row(index, &rows, counter))
                             || crate::hir::vec_field::field(program.declarations(), element, field)
                                 .and_then(|selected| selected.result_type(*bytes))
                                 .as_ref()
@@ -75,9 +80,13 @@ pub(in crate::loan_plan) fn inspect_counted<'a>(
                             || vector.ownership != source.ownership
                             || !matches!(&vector.kind, ResolvedExprKind::Place(place) if place == owner)
                             || loan.element != *element
-                            || loan.traversal != region.id
-                            || loan.bound != length.id
-                            || !place_is(index, row_index)
+                            || (!rows.iter().any(|row| {
+                                loan.traversal == *row.region
+                                    && loan.bound == row.length.id
+                                    && place_is(index, row.row_index)
+                            }) && (rows.iter().any(|row| {
+                                loan.traversal == *row.region || loan.bound == row.length.id
+                            }) || !enclosing_row(index, &rows, counter)))
                             || expression.ty != *element
                             || expression.ownership != OwnershipMode::Borrow
                         {
@@ -111,7 +120,8 @@ pub(in crate::loan_plan) fn inspect_counted<'a>(
                             || !matches!(&vector.kind, ResolvedExprKind::Place(place) if place == owner)
                             || (callee.as_str() == crate::vec_ops::GET_ID
                                 && (args.len() != 2
-                                    || !place_is(&args[1], row_index)
+                                    || (!rows.iter().any(|row| place_is(&args[1], row.row_index))
+                                        && !enclosing_row(&args[1], &rows, counter))
                                     || !crate::hir::copy_record_collection::admitted(
                                         program.declarations(),
                                         element,
@@ -132,7 +142,22 @@ pub(in crate::loan_plan) fn inspect_counted<'a>(
             | ResolvedExprKind::VecConstructor { statements, .. } => {
                 if matches!(statements.first(), Some(ResolvedStatement::Let { binding, .. }) if binding.name == "#for-borrow-length")
                 {
-                    return Err(fail());
+                    // Independently reconstruct the nested traversal; its own
+                    // freeze proof covers the rest of its region.
+                    let nested = prefix(expression, |element| record_element(program, element))
+                        .map_err(|()| fail())?
+                        .ok_or_else(fail)?;
+                    if nested.owner.root == owner.root {
+                        if nested.owner != owner || nested.element != element {
+                            return Err(fail());
+                        }
+                        let nested = RowIds {
+                            region: &expression.id,
+                            length: nested.length,
+                            row_index: nested.row_index,
+                        };
+                        storage::push(&mut rows, nested, work.allocation)?;
+                    }
                 }
                 if statements.iter().any(|statement| matches!(statement, ResolvedStatement::Assign { binding, .. } if binding.id == owner.root || binding.id == counter.id || binding.id == row_index.id || binding.id == length.id)) { return Err(fail()); }
             }

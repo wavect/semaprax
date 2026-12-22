@@ -27,7 +27,10 @@ impl Parser {
         self.expect(&TokenKind::Arrow, "`->` after closure parameters")?;
         let return_type = self.ty()?;
         self.declare_parameters(params.iter().map(|param| (param.name.as_str(), &param.ty)));
-        let body = self.block("closure body")?;
+        let no_result = self.no_result.take();
+        let body = self.block("closure body");
+        self.no_result = no_result;
+        let body = body?;
         let span = start.merge(body.span);
         Ok(Expr {
             kind: ExprKind::Closure {

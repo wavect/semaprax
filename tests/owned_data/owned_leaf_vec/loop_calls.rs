@@ -31,6 +31,11 @@ const HELPERS: &str = r#"module app.loop_calls;
  while i<count { out=vec_push<string>(out,"item"); i=i+1; 0 }
  out
 }
+@id("calls.row") fn row(value:i64)->Vec<i64> requires value<4 {
+ let mut out=vec_with_capacity<i64>(2usize);
+ out=vec_push<i64>(out,value);
+ out
+}
 @id("calls.size") fn size(items:borrow Vec<string>)->i64 {
  let mut total=0;
  let mut i=0usize;
@@ -162,13 +167,26 @@ fn string_vector_loop_calls_round_trip_with_equal_graphs() {
     );
 }
 
+/// Nested vectors build their rows in loops, so a helper may return `Vec<i64>`.
+#[test]
+fn scalar_vector_results_settle_every_iteration_on_every_engine() {
+    run(
+        " let mut total=0;\n let mut i=0;\n while i<4 {\n  let kept=row(1);\n  let next=row(i);\n  total=total+vec_get<i64>(kept,0usize)+vec_get<i64>(next,0usize);\n  i=i+1;\n  if total==100 {break;}\n  0\n }\n total+32",
+        None,
+    );
+    run(
+        " let mut i=0;\n while i<9 {\n  let kept=row(1);\n  let next=row(i);\n  i=i+1;\n  0\n }\n 42",
+        Some(("semaprax.contract.v1", 1, "9")),
+    );
+}
+
 #[test]
 fn neighbouring_vector_loop_calls_stay_refused() {
     for (helper, body, code) in [
-        // Other vector elements keep the closed result profile.
+        // Consuming a scalar vector that lives across iterations.
         (
-            "fn helper()->Vec<i64> {vec_with_capacity<i64>(1usize)}",
-            "let mut i=0; while i<2 {let made=helper(); i=i+1; 0} 42",
+            "fn helper(items:own Vec<i64>)->i64 {1}",
+            "let made=vec_with_capacity<i64>(1usize); let mut i=0; while i<2 {i=i+helper(made); 0} 42",
             "SPX-T252",
         ),
         // Consuming a vector that lives across iterations.

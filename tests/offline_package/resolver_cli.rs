@@ -140,6 +140,8 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
     // before comparing every byte with the previous full catalog.
     for (current, previous) in [
         ("semaprax run <file> --caps <effects|none> --policy <file> [--policy-preview] [--native|--wasm|[--json] [--max-steps N]] [-- <arg>...]\n", ""),
+        ("semaprax run <file> --caps <effects|none> --policy <file> --record <new-file> [--json] [--max-steps N] [-- <arg>...]\n", ""),
+        ("semaprax run <file> --caps <effects|none> --policy <file> --replay <file> [--json]\n", ""),
         ("semaprax query <project> references (--id <stable-id>|--at <source-path> <byte-offset>) [--max-bytes N] [--after <cursor>] [--json]\n", ""),
         ("semaprax query <project> --inspect-project [--kind <kind>[,<kind>]] [--name <text>] [--id <prefix>] [--effect <effect>] [--calls <stable-id>] [--called-by <stable-id>] [--json]\n", ""),
         (
@@ -153,9 +155,14 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax fmt <dir>|semaprax.toml --check --batch\n", ""),
         ("semaprax fmt --compact <file.spx> [--check [--json|--edits]]\n", ""),
         ("semaprax doc <file|project> --max-bytes N [--module <source-path>]\n", ""),
+        (
+            "semaprax assurance-diff <base-file> <candidate-file> --profile <require-static|allow-runtime-guard|allow-test-evidence|report-only> [--as-of YYYY-MM-DD] [--max-bytes N] [--max-obligations N] [--strict]\n",
+            "semaprax assurance-diff <base-file> <candidate-file> --profile <require-static|allow-runtime-guard|allow-test-evidence|report-only> [--as-of YYYY-MM-DD] [--max-bytes N] [--max-obligations N]\n",
+        ),
         ("semaprax doc <file|project> (--id <persistent-id>|--links) [--module <source-path>] [--max-bytes N] [--json]\n", ""),
         ("semaprax fix <file> --apply <source-sha256> [--accept <identity|permit>]\n", ""),
         ("semaprax check --batch-json\n", ""),
+        ("semaprax lsp\n", ""),
         ("semaprax check <semaprax.toml> --overlay [--compare-cold] --json\n", ""),
         ("semaprax check <semaprax.toml> --overlay-session [--compare-cold] [--brief] --json\n", ""),
         ("semaprax resolve [<dir>|semaprax.toml] --target <native64|wasm32> --cache <dir> --review <baseline-manifest> --baseline-cache <dir> [--strict] [--max-bytes N]\n", ""),

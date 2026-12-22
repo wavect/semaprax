@@ -1,0 +1,23 @@
+module bench.string_building;
+
+@id("bench.build")
+fn build(count: i64) -> i64
+{
+    let mut text = "";
+    for i in 0..count {
+        text = string_concat(text, string_from_i64(i));
+        0
+    }
+    string_len(text)
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut total = 0;
+    for round in 0..4000 {
+        total = total + build(1000 + round % 2);
+        0
+    }
+    total
+}

@@ -283,6 +283,7 @@ fn emit_native_prelude_inner(
     let owned_str_views =
         string_views::program_uses_string_as_str(program, strings.include_instances);
     let needs_borrowed_str = command_carriers
+        || owned_str_views
         || strings.command_carriers
         || program_uses_borrowed_str(program, strings.include_instances);
     native_runtime::StatusRuntimeProfile {
@@ -1346,17 +1347,25 @@ static __attribute__((unused)) char *spx_string_from_char(uint32_t scalar) {
 }
 "#;
 
-const NATIVE_NUMERIC_TEXT_RUNTIME_C: &str = r#"static __attribute__((unused)) char *spx_string_from_i64(int64_t value) {
-    char text[21];
-    int written = snprintf(text, sizeof text, "%lld", (long long)value);
-    if (written < 1 || written >= (int)sizeof text) spx_runtime_invariant_failure("i64 text rendering failed");
-    return spx_string_from_literal(text, (uint64_t)written);
+// Digits are written directly: a `snprintf` call dominated loops that render numbers.
+const NATIVE_NUMERIC_TEXT_RUNTIME_C: &str = r#"static __attribute__((unused)) char *spx_string_from_digits(
+    uint64_t magnitude, bool negative
+) {
+    char text[20];
+    size_t start = sizeof text;
+    do {
+        text[--start] = (char)('0' + (int)(magnitude % UINT64_C(10)));
+        magnitude /= UINT64_C(10);
+    } while (magnitude != UINT64_C(0));
+    if (negative) text[--start] = '-';
+    return spx_string_from_literal(text + start, (uint64_t)(sizeof text - start));
+}
+static __attribute__((unused)) char *spx_string_from_i64(int64_t value) {
+    bool negative = value < INT64_C(0);
+    return spx_string_from_digits(negative ? UINT64_C(0) - (uint64_t)value : (uint64_t)value, negative);
 }
 static __attribute__((unused)) char *spx_string_from_usize(uint64_t value) {
-    char text[21];
-    int written = snprintf(text, sizeof text, "%llu", (unsigned long long)value);
-    if (written < 1 || written >= (int)sizeof text) spx_runtime_invariant_failure("usize text rendering failed");
-    return spx_string_from_literal(text, (uint64_t)written);
+    return spx_string_from_digits(value, false);
 }
 "#;
 

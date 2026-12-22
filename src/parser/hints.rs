@@ -32,8 +32,8 @@ const EXPRESSION_STATEMENT_HELP: &str = "a block is statements followed by exact
 const IF_STATEMENT_HELP: &str = "a final value expression has no trailing `;`; an intermediate Copy scalar `if ... else ...` may use `;` before another item. Keep break/continue/return in statement guards, never in a `let` initializer";
 /// `println("…");` as a statement: the habit is printing, not the statement.
 const PRINT_NAMES: [&str; 6] = ["print", "println", "printf", "puts", "console_log", "echo"];
-const PRINT_HELP: &str = "there is no print routine; bind the text, then `let view = \
-                          string_as_str(text); let written = stdout_write(str_as_bytes(view));` \
+const PRINT_HELP: &str = "print one line with `println(text);`, or exact bytes with `let view = \
+                          string_as_str(text); let written = stdout_write(str_as_bytes(view));`, \
                           under `permit { process.stdout.write }` and `uses { process.stdout.write }`";
 const BRANCH_HELP: &str =
     "a statement `if` yields no value, so the enclosing block still ends with \
@@ -48,7 +48,7 @@ const CALL_PATTERN_HELP: &str =
     "variant patterns name the case and its fields: `Option::Some { value: v }`, or `Some(v)` with one plain binding";
 const MODULE_HELP: &str = "a file starts with `module dotted.name;`, then its `@id`-annotated \
                            declarations";
-const RETURN_TYPE_HELP: &str =
+pub(super) const RETURN_TYPE_HELP: &str =
     "a function whose body ends with a value declares its type after `->`; \
                                 return `i64` or `bool`, or end the body with `;`";
 const UNIT_TYPE_HELP: &str =
@@ -65,7 +65,9 @@ pub(super) const CAST_HELP: &str =
 const BREAK_HELP: &str =
     "use `break;` or `continue;` as an unlabeled exit in the nearest enclosing loop";
 /// `|x| …` or `|| …` where an expression was expected: closure syntax.
-pub(super) const CLOSURE_HELP: &str = "an anonymous function is `fn(x: i64) -> i64 { x + 1 }`; parameter and result types are required";
+pub(super) const CLOSURE_HELP: &str = "`|x| …` is read only as an argument of a function declared once \
+    at the top level of this file, with no `<`, `>` or `|` in an earlier argument; elsewhere, such as for \
+    a method, write `fn(x: i64) -> i64 { x + 1 }` with its parameter and result types";
 const USE_HELP: &str = "`use` imports one declaration of a project module: `use function \
                         @id(\"stable.id\") from other.module as name;`; compiler-owned functions such \
                         as `string_concat` need no import";
@@ -75,14 +77,20 @@ pub(super) const ARRAY_LITERAL_HELP: &str = "a byte array is `[1u8, 2u8]`; any o
 const IF_LET_HELP: &str =
     "there is no `while let`; use `loop { if let Some(v) = o { … } else { break; } }` \
                            or `match` the value";
-const RANGE_PATTERN_HELP: &str = "range patterns are not admitted; bind the value and guard the \
-                                  arm: `n if n >= 0 && n <= 5 => …,`";
+const RANGE_PATTERN_HELP: &str = "a range pattern is `0..=9` or `0..9` with integer literals; for \
+                                  other bounds guard the arm: `n if n >= low && n <= high => …,`";
+const RANGE_ALTERNATIVE_HELP: &str =
+    "a range pattern cannot be an alternative of `|`; give each its \
+                                      own arm: `1 => value, 3..=5 => value,`";
+const LOCAL_CONSTANT_HELP: &str = "a constant is declared outside functions; write \
+                                   `let NAME: i64 = value;` here, or move `const NAME: i64 = value;` \
+                                   above this function";
 /// `i++` or `i--`: increment operators from C-family languages.
 pub(super) const INCREMENT_HELP: &str =
     "there is no `++` or `--`; write `i = i + 1;` with `i` declared `let mut`";
 const MACRO_HELP: &str = "there are no macros; build text with `string_concat(a, b)` and \
-                          `string_from_i64(n)`, and print with `stdout_write` (`semaprax help \
-                          language strings`)";
+                          `string_from_i64(n)`, and print a line with `println(text);` \
+                          (`semaprax help language strings`)";
 pub(super) const INDEX_HELP: &str = "`name[index]` reads a named `Vec<T>` whose declaration spells `T`: \
                           `let name: Vec<T> = …;`; read a byte with `byte_get(view, index)`, which \
                           returns `Option<u8>`, after `array_as_slice(array)` or `bytes_as_slice(bytes)`";
@@ -107,6 +115,22 @@ impl Parser {
             return None;
         };
         let next = self.tokens.get(self.cursor + 1).map(|token| &token.kind)?;
+        // A use of a constant arrives as a call with an empty-span `()`.
+        if self.inserted_call(self.cursor + 1)
+            && (self.compound_operator(self.cursor + 3).is_some()
+                || self
+                    .tokens
+                    .get(self.cursor + 3)
+                    .is_some_and(|token| token.kind == TokenKind::Eq))
+        {
+            return Some(
+                self.error_here("SPX-P106", format!("cannot assign to constant `{word}`"))
+                    .with_help(format!(
+                        "copy it into a local with another name and assign that: \
+                         `let mut current = {word};`"
+                    )),
+            );
+        }
         if matches!(word.as_str(), "break" | "continue")
             && matches!(next, TokenKind::Semicolon | TokenKind::RBrace)
         {
@@ -120,6 +144,9 @@ impl Parser {
         let (message, help) = match word.as_str() {
             "return" => (RETURN_MESSAGE, RETURN_HELP),
             "for" | "loop" => (LOOP_MESSAGE, LOOP_HELP),
+            "const" | "static" if matches!(next, TokenKind::Ident(_)) => {
+                ("there is no local constant", LOCAL_CONSTANT_HELP)
+            }
             _ => return None,
         };
         let begins_operand = matches!(
@@ -292,6 +319,19 @@ impl Parser {
                 return prefix;
             }
         }
+        if self.inserted_call(self.cursor) {
+            if let Some(TokenKind::Ident(name)) =
+                self.tokens.get(self.cursor - 1).map(|token| &token.kind)
+            {
+                return diagnostic.with_help(format!(
+                    "`{name}` is a module constant and keeps its name in the whole file; rename \
+                     the constant or this `{name}`"
+                ));
+            }
+        }
+        if description == "`=>` after match pattern" && self.in_range_alternative() {
+            return diagnostic.with_help(RANGE_ALTERNATIVE_HELP);
+        }
         if self.at(&TokenKind::LBracket) {
             return diagnostic.with_help(INDEX_HELP);
         }
@@ -364,6 +404,36 @@ impl Parser {
                 diagnostic.with_help(CONDITION_ASSIGN_HELP)
             }
             _ => diagnostic,
+        }
+    }
+
+    /// The `(` that `declaration_sugar` inserts after a use of a constant.
+    fn inserted_call(&self, cursor: usize) -> bool {
+        self.tokens.get(cursor).is_some_and(|token| {
+            token.kind == TokenKind::LParen && token.span.start == token.span.end
+        })
+    }
+
+    /// `1 | 2..=4` stops at the dots and `2..=4 | 7` at the `|`.
+    fn in_range_alternative(&self) -> bool {
+        let at_bar = self.at(&TokenKind::Pipe);
+        if !at_bar && !self.at_range_dots() {
+            return false;
+        }
+        let mut earlier = self.tokens[..self.cursor]
+            .iter()
+            .rev()
+            .map(|token| &token.kind)
+            .take_while(|kind| {
+                !matches!(
+                    kind,
+                    TokenKind::Comma | TokenKind::LBrace | TokenKind::FatArrow
+                )
+            });
+        if at_bar {
+            earlier.any(|kind| *kind == TokenKind::Dot)
+        } else {
+            earlier.any(|kind| *kind == TokenKind::Pipe)
         }
     }
 

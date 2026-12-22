@@ -15,6 +15,46 @@
 - Added generated `llms.txt` and a language `SKILL.md`, also printed by
   [`skills get language --text`](docs/INSTALLED-AGENT-GUIDANCE-V1.md) (#2922).
 
+## Record and replay of a command (2026-12-22)
+
+- `run --caps --policy` can now [record a run and replay
+  it](docs/HOSTED-COMMAND-BUDGETS-V1.md#record-and-replay-a-run) without the
+  host. A replay stops at the first call that differs. Recordings contain the
+  data the program read (#2900).
+
+## File reads under a command policy (2026-12-22)
+
+- `run --caps fs.read --policy` can now [read files below named
+  directories](docs/HOSTED-COMMAND-BUDGETS-V1.md#limit-file-reads-to-named-directories),
+  within a read and a byte budget. Paths outside them, `..` and symbolic links
+  are refused alike. Interpreter only (#2905).
+
+## Nested loops over vectors (2026-12-22)
+
+- [`for` over a vector](docs/OWNED-BOUNDED-VEC-FOR-TRAVERSAL-V1.md#nested-loops)
+  now works inside other vector loops, `while` and range loops, for Copy scalars
+  and for records (#2911).
+
+## Vectors of owned records (2026-12-22)
+
+- `for item in items` now visits a [`Vec` of records with `string` or `Bytes`
+  fields](docs/SCOPED-RECORD-VEC-TRAVERSAL-V2.md#source-and-ownership), also a
+  `let mut` one. Fields no longer need an `@id`; the record does, and the
+  refusal says so (#2901).
+
+## Contract changes in assurance-diff (2026-12-22)
+
+- `semaprax assurance-diff` lists every added, removed and changed `requires` and
+  `ensures` clause with its text, and every profile except `report-only` fails
+  on a lost or changed guarantee. The report is now
+  [`semaprax.assurance-policy-delta.v2`](docs/ASSURANCE-POLICY-V1.md#source-bound-contract-delta-evaluate_source_delta)
+  (#2919).
+- Added `assurance-diff --strict`, which exits 1 when `ci_status` is `fail`; the
+  default exit code stays 0 (#2928).
+- The [assurance manifest](docs/ASSURANCE-MANIFEST-V1.md#obligation-derivation)
+  and `assurance-policy` now cover the `requires` and `ensures` clauses of class
+  methods (#2928).
+
 ## Guidance matches the short spellings (2026-12-22)
 
 - New projects get [scaffold capsule v9](docs/PROJECT-SCAFFOLD-V9.md), whose
@@ -32,6 +72,77 @@
   (#2907).
 - Admitted [`for name in names`](docs/RANGE-FOR-V1.md#for-over-a-string-vector)
   over a `Vec<string>`; each element is a `str` view (#2902).
+
+## Fields of temporaries without an identity (2026-12-22)
+
+- The interpreter reads `f(p).x` when the record or class has no `@id`, as the
+  native build does (#2909).
+
+## Missing Project imports (2026-12-22)
+
+- `check` reports an import that its provider no longer declares at the `use`
+  line, with a close declared identity if there is one, instead of an unlocated
+  private layout refusal (#2908).
+
+## Help for refused spellings (2026-12-22)
+
+- Refusals for a range bound of another type, a range inside `|`, a local or
+  assigned constant, a constant that names a variant case, malformed digits, a
+  text `match` over `borrow str` and a short closure outside a top-level call
+  now name a form that compiles. `for i in -3i32..n` counts in `i32` (#2915).
+
+## Native loop cost (2026-12-22)
+
+- Generated C no longer rechecks the UTF-8 of a [`borrow str`
+  parameter](docs/OWNED-STRING-BORROWED-VIEW-V1.md#native-owned-extent-and-foreign-ingress-repair)
+  on every read and writes decimal digits without `snprintf`. [Seven programs
+  measured against hand-written
+  C](benchmarks/native-loops-v1/README.md) record the effect (#2916).
+
+## Printing a string from native command programs (2026-12-22)
+
+- `run --native` and native builds now compile
+  `stdout_write(str_as_bytes(string_as_str(text)))` in command-line programs.
+  The generated C lacked the owned text view helper (#2910).
+
+## Reserved type names (2026-12-22)
+
+- Declaring a type named like a built-in one, such as `variant List`, still
+  reports `SPX-S113`; the help now proposes a free name such as `MyList`
+  (#2904).
+
+## Printing text (2026-12-22)
+
+- Added [`println(text)`](docs/PRINTLN-V1.md) for a `string` or `str`. It
+  normalizes to `stdout_write`, so the effect and permit stay required, and
+  the help shows the exact `permit` and `uses` lines, also when a set already
+  exists (#2903).
+
+## Complete `if let` and constant range limits (2026-12-22)
+
+- [`if let`](docs/PATTERN-SUGAR-V1.md) now admits `break`, `continue` and
+  `return`, mixes with `else if`, gives its value as the last item of a branch,
+  and discards a branch value of any type. A [constant](docs/DECLARATION-SUGAR-V1.md#constants)
+  may limit a range: `for i in 0..LIMIT` (#2914).
+
+## Shorthand never changes a value (2026-12-22)
+
+- [Functions without a result type](docs/DECLARATION-SUGAR-V1.md#functions-without-a-result)
+  now refuse a final `if`, `match` or `if let` that has a value, and
+  `return value;`. An operator after a final value `if let` applies to it. A
+  final `return;` and a contract with a record literal are accepted (#2912).
+
+## Located internal refusals (2026-12-22)
+
+- `SPX-H006` refusals that checked source can reach now [name the file and
+  position](docs/HUMAN-DIAGNOSTICS-V1.md#internal-refusals-of-checked-source),
+  and the common ones show a form that compiles (#2917).
+
+## Postfix `?` in an early return (2026-12-22)
+
+- `return Ok(half(n)? + 1);` now compiles in [every block that may
+  return](docs/LEXICAL-STRUCTURED-EXITS-V1.md#propagation-in-a-returned-value),
+  also after a loop with its own exits (#2888).
 
 ## Project overview (2026-12-22)
 

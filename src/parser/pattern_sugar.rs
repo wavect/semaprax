@@ -2,8 +2,8 @@
 //! `match`, a guarded binding, and `while true`.
 
 use crate::ast::{
-    BinaryOp, Expr, ExprKind, LetSyntax, MatchArm, MatchMode, MatchPattern, PatternLiteral, Span,
-    Statement, UnaryOp,
+    BinaryOp, Expr, ExprKind, MatchArm, MatchMode, MatchPattern, PatternLiteral, Span, Statement,
+    UnaryOp,
 };
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
@@ -11,24 +11,13 @@ use crate::lexer::TokenKind;
 use super::for_loop::binary;
 use super::Parser;
 
-/// An `if let` chain and whether some branch omitted its final value.
-struct IfLet {
-    value: Expr,
-    valueless: bool,
-}
+const IF_LET_VALUE_HELP: &str =
+    "end every `if let` branch with a value, or add the result after it";
 
 impl Parser {
     /// `loop {`: `loop` stays an ordinary identifier everywhere else.
     pub(super) fn at_loop(&self) -> bool {
         self.at_keyword("loop") && self.next_is(&TokenKind::LBrace)
-    }
-
-    pub(super) fn at_if_let(&self) -> bool {
-        self.at_keyword("if")
-            && matches!(
-                self.tokens.get(self.cursor + 1).map(|token| &token.kind),
-                Some(TokenKind::Ident(word)) if word == "let"
-            )
     }
 
     fn next_is(&self, kind: &TokenKind) -> bool {
@@ -131,127 +120,75 @@ impl Parser {
         Ok((MatchPattern::Binding { name, span }, Some(guard)))
     }
 
-    /// `if let` where a value is required.
+    /// `if let` where a value is required. A block item takes the statement
+    /// `if` route instead.
     pub(super) fn if_let_expression(&mut self, start: Span) -> Result<Expr, Diagnostic> {
-        let parsed = self.if_let(start)?;
-        if parsed.valueless {
-            return Err(self.if_let_needs_value(parsed.value.span));
+        let (pattern, scrutinee) = self.if_let_header()?;
+        let then_branch = self.if_let_branch("`if let` value")?;
+        if !self.at_keyword("else") {
+            return Err(self.if_let_needs_value(then_branch.span));
         }
-        Ok(parsed.value)
+        self.bump();
+        let else_branch = if self.at_keyword("if") {
+            let nested_start = self.bump().span;
+            self.if_expression(nested_start)?
+        } else {
+            self.if_let_branch("`else`")?
+        };
+        Ok(self.if_let_match(start, pattern, scrutinee, then_branch, else_branch))
     }
 
-    /// `if let` as a block item: the block's final value when `}` follows and
-    /// every branch has one, otherwise a statement whose value is discarded.
-    pub(super) fn if_let_item(
-        &mut self,
-        optional_tail: bool,
-    ) -> Result<Result<Statement, Expr>, Diagnostic> {
-        let start = self.keyword("if")?.span;
-        let IfLet { value, valueless } = self.if_let(start)?;
-        let ends = self.at(&TokenKind::RBrace);
-        if ends && !valueless && !optional_tail {
-            return Ok(Err(value));
-        }
-        if ends && !optional_tail {
-            return Err(self.if_let_needs_value(value.span));
-        }
-        self.take(&TokenKind::Semicolon);
-        let span = value.span;
-        Ok(Ok(Statement::Let {
-            syntax: LetSyntax::Authored,
-            name: self.discard_name(),
-            name_span: start,
-            mutable: false,
-            declared: None,
-            value,
-            span,
-        }))
+    fn if_let_branch(&mut self, description: &str) -> Result<Expr, Diagnostic> {
+        self.block(description).map_err(|diagnostic| {
+            if diagnostic.code == "SPX-P203" && diagnostic.help.is_none() {
+                diagnostic.with_help(IF_LET_VALUE_HELP)
+            } else {
+                diagnostic
+            }
+        })
     }
 
     fn if_let_needs_value(&self, span: Span) -> Diagnostic {
         Diagnostic::error("SPX-P203", "block requires a final value expression", span)
             .at_path(&self.path)
-            .with_help("end every `if let` branch with a value, or add the result after it")
+            .with_help(IF_LET_VALUE_HELP)
     }
 
-    fn if_let(&mut self, start: Span) -> Result<IfLet, Diagnostic> {
+    /// `let pattern = scrutinee` up to the branch.
+    pub(super) fn if_let_header(&mut self) -> Result<(MatchPattern, Expr), Diagnostic> {
         self.keyword("let")?;
         let pattern = self.match_pattern()?;
         self.expect(&TokenKind::Eq, "`=` after `if let` pattern")?;
         let scrutinee = self.expression_with_record_literals(0, false)?;
-        let (then, mut valueless) = self.if_let_branch("`if let` value")?;
-        let otherwise = if !self.at_keyword("else") {
-            valueless = true;
-            Expr {
-                kind: ExprKind::Block {
-                    statements: Vec::new(),
-                    tail: Box::new(Expr {
-                        kind: ExprKind::Int(0),
-                        span: then.span,
-                    }),
-                },
-                span: then.span,
-            }
-        } else {
-            self.bump();
-            if self.at_if_let() {
-                let nested_start = self.bump().span;
-                let nested = self.if_let(nested_start)?;
-                valueless |= nested.valueless;
-                nested.value
-            } else if self.at_keyword("if") {
-                let nested_start = self.bump().span;
-                self.if_expression(nested_start)?
-            } else {
-                let (branch, omitted) = self.if_let_branch("`else`")?;
-                valueless |= omitted;
-                branch
-            }
-        };
+        Ok((pattern, scrutinee))
+    }
+
+    /// `match scrutinee { pattern => then, _ => otherwise, }`
+    pub(super) fn if_let_match(
+        &self,
+        start: Span,
+        pattern: MatchPattern,
+        scrutinee: Expr,
+        then_branch: Expr,
+        otherwise: Expr,
+    ) -> Expr {
         let end = otherwise.span;
-        let pattern = self.bare_none(pattern);
         let arm = |pattern: MatchPattern, value: Expr| MatchArm {
             span: pattern.span().merge(value.span),
             pattern,
             guard: None,
             value,
         };
-        Ok(IfLet {
-            value: Expr {
-                kind: ExprKind::Match {
-                    mode: MatchMode::Value,
-                    scrutinee: Box::new(scrutinee),
-                    arms: vec![
-                        arm(pattern, then),
-                        arm(MatchPattern::Wildcard { span: end }, otherwise),
-                    ],
-                },
-                span: start.merge(end),
+        Expr {
+            span: start.merge(end),
+            kind: ExprKind::Match {
+                mode: MatchMode::Value,
+                scrutinee: Box::new(scrutinee),
+                arms: vec![
+                    arm(self.bare_none(pattern), then_branch),
+                    arm(MatchPattern::Wildcard { span: end }, otherwise),
+                ],
             },
-            valueless,
-        })
-    }
-
-    /// A branch block whose final value may be missing; it then ends with `0`.
-    fn if_let_branch(&mut self, description: &str) -> Result<(Expr, bool), Diagnostic> {
-        let start = self
-            .expect(&TokenKind::LBrace, &format!("`{{` after {description}"))?
-            .span;
-        let (statements, tail, end) = self.block_contents(true)?;
-        let omitted = tail.is_none();
-        let tail = tail.unwrap_or(Expr {
-            kind: ExprKind::Int(0),
-            span: end,
-        });
-        Ok((
-            Expr {
-                kind: ExprKind::Block {
-                    statements,
-                    tail: Box::new(tail),
-                },
-                span: start.merge(end),
-            },
-            omitted,
-        ))
+        }
     }
 }

@@ -13,6 +13,9 @@ const MINUTE: i64 = 60;
 @id("limits.hour")
 const HOUR: i64 = (MINUTE + 0) * MINUTE; // seconds
 
+@id("limits.count")
+const COUNT: i64 = 3;
+
 @id("limits.label")
 const LABEL: string = "total";
 
@@ -35,8 +38,26 @@ fn touch(n: i64)
 @id("decl.unit")
 fn unit(n: i64) -> ()
 {
-    match n { 0 => 1, _ => 2, }
+    match n { 0 => 1, _ => 2, };
 }
+
+@id("decl.branches")
+fn branches(n: i64)
+    requires (Cell { MINUTE: n }).MINUTE >= 0
+{
+    let mut seen = 0;
+    if n == 0 { touch(n); } else if n == 1 { seen += n; }
+}
+
+@id("decl.leave")
+fn leave(n: i64)
+{
+    let seen = n;
+    return;
+}
+
+@id("decl.either")
+fn either(n: i64) { if n > 2 { return; } else { return; } }
 
 @id("decl.empty")
 fn empty() {}
@@ -45,11 +66,17 @@ fn empty() {}
 fn main() -> i64
 {
     let mut total = 0;
-    for i in 0..3 {
+    for i in 0..COUNT {
         touch(i);
         total += MINUTE;
     }
+    for i in COUNT..=COUNT {
+        total += i - COUNT;
+    }
     unit(4);
+    branches(0);
+    leave(1);
+    either(3);
     empty();
     let cell = Cell { MINUTE: HOUR };
     if LABEL + "!" == "total!" && total < HOUR { cell.MINUTE + MINUTE() } else { 0 }
@@ -158,11 +185,65 @@ fn constants_refuse_reuse_patterns_and_forward_references() {
     }
 }
 
-/// A forgotten result type is still an error when the body has a value.
+/// A forgotten result type is an error whenever the last item is a value, also
+/// in one branch. A final `;` discards the value on purpose.
 #[test]
 fn a_value_still_needs_its_result_type() {
-    let source = module("@id(\"f\")\nfn f(a: i64)\n{\n    a + 1\n}", "    f(1)");
-    let diagnostic = parse(&source, Path::new("decl.spx")).unwrap_err();
-    assert_eq!(diagnostic.code, "SPX-P106");
-    assert_eq!(diagnostic.message, "expected `->` before return type");
+    let parsed = |body: &str| {
+        let declarations = format!(
+            "@id(\"s\")\nfn some(v: i64) -> Option<i64> {{ Some(v) }}\n@id(\"f\")\nfn f(a: i64)\n{{\n    let o = some(a);\n    {body}\n}}"
+        );
+        parse(&module(&declarations, "    f(1)"), Path::new("decl.spx"))
+    };
+    for value in [
+        "a + 1",
+        "if a < 0 { 0 - a } else { a }",
+        "if a < 0 { 0 - a }",
+        "if a < 0 { let b = a; } else { a }",
+        "if a < 0 { if a < 5 { a } }",
+        "if a < 0 { return; } if a > 5 { 1 } else { 2 }",
+        "match a { 0 => 1, _ => 2, }",
+        "match match a { 0 => 1, _ => 2, } { 1 => 3, _ => 4, }",
+        "if let Some(v) = o { v } else { 2 }",
+        "if let Some(v) = o { v }",
+        "if let Some(v) = o { let b = v; } else if a > 1 { 1 } else { 2 }",
+        "{ a }",
+    ] {
+        let diagnostic = parsed(value).expect_err(value);
+        assert_eq!(diagnostic.code, "SPX-P106", "{value}: {diagnostic}");
+        assert_eq!(diagnostic.message, "expected `->` before return type");
+        assert!(diagnostic.help.is_some(), "{value}: {diagnostic}");
+    }
+    for discarded in [
+        "if a < 0 { 0 - a } else { a };",
+        "if a < 0 { 0 - a };",
+        "match a { 0 => 1, _ => 2, };",
+        "if let Some(v) = o { v } else { 2 };",
+        "if a < 0 { let b = a; }",
+        "for i in 0..a { i }",
+    ] {
+        let program = parsed(discarded).expect(discarded);
+        assert!(verify::verify(&program).is_empty(), "{discarded}");
+    }
+}
+
+#[test]
+fn a_function_without_a_result_returns_no_value() {
+    for body in [
+        "return 5;",
+        "if a > 3 { return 5; }",
+        "return 0;",
+        "for i in 0..a { return i; }",
+    ] {
+        let source = module(
+            &format!("@id(\"f\")\nfn f(a: i64)\n{{\n    {body}\n}}"),
+            "    f(1)",
+        );
+        let diagnostic = parse(&source, Path::new("decl.spx")).expect_err(body);
+        assert_eq!(diagnostic.code, "SPX-P106", "{body}: {diagnostic}");
+        assert!(
+            diagnostic.message.contains("cannot return a value"),
+            "{body}: {diagnostic}"
+        );
+    }
 }

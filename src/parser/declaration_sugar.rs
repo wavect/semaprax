@@ -8,6 +8,9 @@
 //! return;                       return 0;
 //! ```
 //!
+//! The parser refuses a final value before the inserted `0`, and a `return`
+//! with a value, so a forgotten result type is never hidden.
+//!
 //! Both spellings were refused before, so no accepted program changes. Files
 //! that use neither keep their tokens untouched. Inserted tokens carry an empty
 //! span beside the source they complete.
@@ -80,11 +83,7 @@ pub(super) fn normalize(tokens: Vec<Token>, path: &str) -> Result<Vec<Token>, Di
             }
             let token = &tokens[index];
             if index == body.end {
-                let before = start_of(token.span);
-                if body.ends_with_match {
-                    output.push(at(TokenKind::Semicolon, before));
-                }
-                output.push(at(TokenKind::Int(0), before));
+                output.push(at(TokenKind::Int(0), start_of(token.span)));
             } else if index > body.signature
                 && matches!(&token.kind, TokenKind::Ident(word) if word == "return")
                 && kind(&tokens, index + 1) == Some(&TokenKind::Semicolon)
@@ -236,7 +235,9 @@ fn constant_use(
     if introduces || (next == Some(&TokenKind::Colon) && inside == Some(&TokenKind::LParen)) {
         return refuse(format!("`{name}` is already a constant"), LOCAL_HELP);
     }
-    if matches!(before, Some(TokenKind::Dot))
+    // One dot projects a field; two are a range, whose limit is a value.
+    let ranged = index >= 2 && kind(tokens, index - 2) == Some(&TokenKind::Dot);
+    if (matches!(before, Some(TokenKind::Dot)) && !ranged)
         || matches!(
             next,
             Some(TokenKind::Colon | TokenKind::LParen | TokenKind::ColonColon)
@@ -271,7 +272,6 @@ struct Body {
     resume: usize,
     /// The `}` before which the final `0` belongs.
     end: usize,
-    ends_with_match: bool,
 }
 
 fn valueless_functions(tokens: &[Token]) -> Vec<Body> {
@@ -302,6 +302,19 @@ fn matching(tokens: &[Token], start: usize) -> Option<usize> {
     None
 }
 
+/// Whether the `}` at `end` closes a body rather than a value in a contract,
+/// which an operator, another clause or the body itself follows.
+fn closes_body(tokens: &[Token], end: usize) -> bool {
+    match kind(tokens, end + 1) {
+        Some(TokenKind::Eof | TokenKind::At | TokenKind::RBrace) => true,
+        Some(TokenKind::Ident(word)) => !matches!(
+            word.as_str(),
+            "else" | "requires" | "ensures" | "with" | "as"
+        ),
+        _ => false,
+    }
+}
+
 fn valueless_function(tokens: &[Token], open: usize) -> Option<Body> {
     if kind(tokens, open) != Some(&TokenKind::LParen) {
         return None;
@@ -324,17 +337,23 @@ fn valueless_function(tokens: &[Token], open: usize) -> Option<Body> {
     if ident(tokens, start) == Some("uses") {
         start = matching(tokens, start + 1)? + 1;
     }
-    while kind(tokens, start)? != &TokenKind::LBrace {
-        if matches!(
-            kind(tokens, start),
-            Some(TokenKind::Semicolon | TokenKind::At | TokenKind::Eof)
-        ) {
-            return None;
+    let end = loop {
+        match kind(tokens, start)? {
+            TokenKind::LBrace => {
+                let end = matching(tokens, start)?;
+                if closes_body(tokens, end) {
+                    break end;
+                }
+                start = end;
+            }
+            TokenKind::LParen | TokenKind::LBracket => start = matching(tokens, start)?,
+            TokenKind::Semicolon | TokenKind::At | TokenKind::Eof => return None,
+            _ => {}
         }
         start += 1;
-    }
-    let end = matching(tokens, start)?;
-    // A body that ends with a value needs its result type written.
+    };
+    // A body that ends with a value needs its result type written. After a
+    // `}` the parser decides: it refuses a value followed by the inserted `0`.
     let last = kind(tokens, end - 1)?;
     if !matches!(
         last,
@@ -346,31 +365,5 @@ fn valueless_function(tokens: &[Token], open: usize) -> Option<Body> {
         signature,
         resume,
         end,
-        ends_with_match: *last == TokenKind::RBrace && ends_with_match(tokens, start, end),
     })
-}
-
-/// Whether the last statement of a body is an unterminated `match`.
-fn ends_with_match(tokens: &[Token], start: usize, end: usize) -> bool {
-    let mut statement = start + 1;
-    let mut index = start + 1;
-    while index < end {
-        match tokens[index].kind {
-            TokenKind::LParen | TokenKind::LBrace | TokenKind::LBracket => {
-                let Some(close) = matching(tokens, index) else {
-                    return false;
-                };
-                let block = tokens[index].kind == TokenKind::LBrace;
-                index = close + 1;
-                if block && index < end && ident(tokens, index) != Some("else") {
-                    statement = index;
-                }
-                continue;
-            }
-            TokenKind::Semicolon => statement = index + 1,
-            _ => {}
-        }
-        index += 1;
-    }
-    ident(tokens, statement) == Some("match")
 }

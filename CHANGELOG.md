@@ -69,6 +69,20 @@
   the help shows the exact `permit` and `uses` lines, also when a set already
   exists (#2903).
 
+## Complete `if let` and constant range limits (2026-12-22)
+
+- [`if let`](docs/PATTERN-SUGAR-V1.md) now admits `break`, `continue` and
+  `return`, mixes with `else if`, gives its value as the last item of a branch,
+  and discards a branch value of any type. A [constant](docs/DECLARATION-SUGAR-V1.md#constants)
+  may limit a range: `for i in 0..LIMIT` (#2914).
+
+## Shorthand never changes a value (2026-12-22)
+
+- [Functions without a result type](docs/DECLARATION-SUGAR-V1.md#functions-without-a-result)
+  now refuse a final `if`, `match` or `if let` that has a value, and
+  `return value;`. An operator after a final value `if let` applies to it. A
+  final `return;` and a contract with a record literal are accepted (#2912).
+
 ## Project overview (2026-12-22)
 
 - Added [`semaprax doc <project> --max-bytes N`](docs/DOC-PROJECTION-V1.md#budgeted-overview),

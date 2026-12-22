@@ -31,6 +31,7 @@ mod lexical_exit;
 mod list_syntax;
 mod lookahead;
 mod member_sugar;
+mod no_result;
 mod pattern_sugar;
 mod patterns;
 mod prefix_atoms;
@@ -61,6 +62,10 @@ pub struct Parser {
     /// Names already given to statement-`if` discards in this file.
     discards: statement_if::DiscardNames,
     explicit_lexical_exits: bool,
+    /// Where the function being parsed omits its result type.
+    no_result: Option<Span>,
+    /// The token after a final statement `if` that discards a branch value.
+    discarded_end: usize,
     constructor_bytes: usize,
     /// The declared result of the function body being parsed.
     return_type: Option<crate::ast::Type>,
@@ -792,7 +797,11 @@ impl Parser {
             }
         }
         self.expect(&TokenKind::RParen, "`)` after parameters")?;
-        self.expect(&TokenKind::Arrow, "`->` before return type")?;
+        let arrow = self
+            .expect(&TokenKind::Arrow, "`->` before return type")?
+            .span;
+        // Only `declaration_sugar` inserts an arrow without a width here.
+        self.no_result = (arrow.start == arrow.end).then_some(arrow);
         let return_type = self.ty()?;
 
         let effects = if self.at_keyword("uses") {

@@ -88,7 +88,8 @@ fn main() -> i64
   `unsafe`) and one final expression without `;`, which is its value. Loop
   bodies and statement `if` branches need none. Intermediate Copy scalars admit
   `expr;`; other discarded results need a binding (`SPX-T315`).
-  `fn log(n: i64) { … }` declares no result and yields `0`.
+  `fn log(n: i64) { … }` declares no result; its body ends without a value or
+  with `;`.
 - A function may also end with `return value;`, guard with
   `if condition { return value; }`, or end in a `match` whose block arms all
   return ([acyclic returns](ACYCLIC-GUARD-RETURNS-V1.md)). The
@@ -241,7 +242,8 @@ fn main() -> i64
   without consuming it. Read `string_len(text)` before the loop, not in it
   ([Text For](TEXT-FOR-V1.md)).
 - `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9` (own arm, no `|`)
-  and literals `0xff`, `1_000` work; there is no `while let`
+  and literals `0xff`, `1_000` work. `if let` mixes with `else if` and admits
+  exits; for `while let` write `loop { if let Some(v) = o { … } else { break; } }`
   ([Pattern Sugar](PATTERN-SUGAR-V1.md)). `const LIMIT: i64 = 10;` is a module
   constant ([Declaration Sugar](DECLARATION-SUGAR-V1.md)). `match name
   { "a" | "b" => 1, _ => 0, }` matches text, `apply(|x| x * 3, 5)` takes its

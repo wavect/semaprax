@@ -1348,6 +1348,7 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 | Bytes allocation capacity: loop/cycle, per-value or full-path bound|SPX-T267|Follow the diagnostic's named limit; reduce complete allocation/input-read demand or per-value capacity. Keep Bytes allocation/copy and allocating calls out of ordinary while/cycles; nonallocating updates may fill a live owner where equivalent. Drops do not refund cumulative limits. Separate finite scratch/fused routes need their own proof/profile and qualification; help grants no admission. [Bytes](OWNED-BOUNDED-BYTE-BUFFER-V1.md)|
 | direct output repeats per path / is loop-reachable|SPX-T269|Build bounded output; publish once outside loops/cycles; default stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB|
 | string_as_str("literal")|SPX-T266|let s = "literal"; string_as_str(s)|
+| variant List, record Option or another built-in type name|SPX-S113|Rename it, e.g. MyList; a type cannot contain itself, so a sequence is a Vec<T>|
 | println(4)|SPX-T203|println(string_from_i64(4)); give other values a type: let text: string = …|
 | payload/generic ==|SPX-T207|Match; == only payload-free/nongeneric variants|
 | invalid/duplicate pattern binding|SPX-M104|Fresh unique local; result is reserved; record/variant payloads: field: fresh_alias; keep field names unchanged|

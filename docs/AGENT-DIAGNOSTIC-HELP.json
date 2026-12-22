@@ -238,6 +238,15 @@
       ]
     },
     {
+      "code": "SPX-S113",
+      "rows": [
+        {
+          "fix": "Rename it, e.g. MyList; a type cannot contain itself, so a sequence is a Vec<T>",
+          "wrote": "variant List, record Option or another built-in type name"
+        }
+      ]
+    },
+    {
       "code": "SPX-T001",
       "rows": [
         {

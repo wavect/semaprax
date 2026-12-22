@@ -1,3 +1,9 @@
+## Reserved type names (2026-12-22)
+
+- Declaring a type named like a built-in one, such as `variant List`, still
+  reports `SPX-S113`; the help now proposes a free name such as `MyList`
+  (#2904).
+
 ## Printing text (2026-12-22)
 
 - Added [`println(text)`](docs/PRINTLN-V1.md) for a `string` or `str`. It

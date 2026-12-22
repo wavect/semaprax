@@ -1,3 +1,11 @@
+## Native loop cost (2026-12-22)
+
+- Generated C no longer rechecks the UTF-8 of a [`borrow str`
+  parameter](docs/OWNED-STRING-BORROWED-VIEW-V1.md#native-owned-extent-and-foreign-ingress-repair)
+  on every read and writes decimal digits without `snprintf`. [Seven programs
+  measured against hand-written
+  C](benchmarks/native-loops-v1/README.md) record the effect (#2916).
+
 ## Project overview (2026-12-22)
 
 - Added [`semaprax doc <project> --max-bytes N`](docs/DOC-PROJECTION-V1.md#budgeted-overview),

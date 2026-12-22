@@ -6,19 +6,27 @@ use crate::hir::{self, ResolvedExpr, ResolvedExprKind, ResolvedType};
 use super::super::{CEmitter, COutput, CValue};
 
 impl<O: COutput> CEmitter<'_, O> {
-    // Only a direct immutable String-as-Str local carries this positive bit.
-    // Its producer emitted the full UTF-8 check before the local was published.
-    // Aliases, mutable values, projected inputs and foreign parameters keep
-    // their full check. Scope restoration and assignments revoke these facts.
-    pub(super) fn str_byte_check(&mut self, expression: &ResolvedExpr, code: &str) {
-        let checked = expression.ty == ResolvedType::Str
-            && matches!(&expression.kind, ResolvedExprKind::Place(place)
-                if place.projections.is_empty()
-                    && self.resource_text_views.get(&place.root) == Some(&true)
-                    && !self.mutable_bindings.contains(&place.root));
-        if !checked {
-            self.line(&format!("spx_str_require_valid({code});"));
-        }
+    /// A view whose complete UTF-8 check already ran and cannot have changed.
+    ///
+    /// Two immutable direct bindings qualify. A local bound to `string_as_str`
+    /// carries a positive bit, because its producer emitted the check. A `borrow
+    /// str` parameter was checked by the call-depth-zero entry guard when the
+    /// host supplied it, and by its producer when generated code did. Aliases,
+    /// closure captures, mutable and projected values keep their full check.
+    pub(super) fn str_is_checked(&self, place: &hir::Place) -> bool {
+        place.projections.is_empty()
+            && !self.mutable_bindings.contains(&place.root)
+            && (self.resource_text_views.get(&place.root) == Some(&true)
+                || self
+                    .function
+                    .params
+                    .iter()
+                    .any(|param| param.id == place.root && param.ty == ResolvedType::Str))
+    }
+
+    pub(super) fn str_operand_is_checked(&self, expression: &ResolvedExpr) -> bool {
+        expression.ty == ResolvedType::Str
+            && matches!(&expression.kind, ResolvedExprKind::Place(place) if self.str_is_checked(place))
     }
 
     pub(super) fn emit_str_as_bytes_view(
@@ -29,6 +37,7 @@ impl<O: COutput> CEmitter<'_, O> {
     ) -> Result<(), crate::diagnostic::Diagnostic> {
         let source_code = if source.ty == ResolvedType::String {
             let text = self.temporary(&ResolvedType::Str)?;
+            // This constructor makes the complete UTF-8 check itself.
             self.line(&format!("{text} = spx_string_as_str({});", source.code));
             text
         } else {
@@ -39,7 +48,12 @@ impl<O: COutput> CEmitter<'_, O> {
             }
             source.code.clone()
         };
-        self.line(&format!("spx_str_require_valid({source_code});"));
+        let checked = source.ty == ResolvedType::String
+            || matches!(&expression.kind, ResolvedExprKind::BorrowPlace { place, .. }
+                if self.str_is_checked(place));
+        if !checked {
+            self.line(&format!("spx_str_require_valid({source_code});"));
+        }
         self.line(&format!(
             "{destination} = (spx_slice_u8_v1) {{ .ptr = ({}).len == UINT64_C(0) ? NULL : (const uint8_t *)({}).data, .len = ({}).len }};",
             source_code, source_code, source_code

@@ -59,7 +59,7 @@ fn main() -> i64
 }
 ```
 
-A range such as `0..=5` is not a pattern. Use a guard.
+A range such as `0..=5` is a pattern too.
 
 ## Match a variant
 

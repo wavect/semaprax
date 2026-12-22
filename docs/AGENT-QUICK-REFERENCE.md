@@ -257,8 +257,8 @@ fn main() -> i64
   statement spelling and any explicit `else`. The block still ends with its
   own final expression.
 - `for i in 0..n { total += i; }` counts in `i64`; write `0usize..vec_len<T>(v)`
-  for `usize`. Bounds are evaluated once. `break;` and `continue;` work, `..=`
-  does not. `+=`, `-=`, `*=`, `/=`, `%=` are plain assignments
+  for `usize`. Bounds are evaluated once. `1..=n` includes `n`; `break;` and
+  `continue;` work. `+=`, `-=`, `*=`, `/=`, `%=` are plain assignments
   ([Range For](RANGE-FOR-V1.md)).
 - `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9`
   and integers `0xff` or `1_000` are accepted; `fmt` prints the explicit form
@@ -1274,7 +1274,6 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 | vec_of missing type/reserved name/oversized expansion|SPX-P220|Use vec_of<T>(items), one admitted type and existing bounds; vec_of is reserved|
 | forged constructor/generated owner capture|SPX-T318|Reparse canonical vec_of source; use an explicit Vec chain to read intermediate owners|
 | native cleanup refusal postcheck|SPX-B104|Check cleanup; String-condition scalar match “parent is not canonical”: backend bug|
-| `0..=n`|SPX-P105|0..n + 1|
 | function ends with statement `if`|SPX-P203|add the result after it, e.g. x|
 | return; without a value|SPX-P106|return 42; or the tail expression 42|
 | local named result|`SPX-S109`, `SPX-T201`|Rename binding/uses to outcome; result denotes return only in ensures|

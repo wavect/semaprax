@@ -147,10 +147,10 @@ mod refutable_match;
 mod resource_lifecycle;
 #[path = "language/result_try_semantics.rs"]
 mod result_try_semantics;
-#[path = "language/schema_scalar_widen.rs"]
-mod schema_scalar_widen;
 #[path = "language/scalar_match_records.rs"]
 mod scalar_match_records;
+#[path = "language/schema_scalar_widen.rs"]
+mod schema_scalar_widen;
 #[path = "language/signed_minimum_literals.rs"]
 mod signed_minimum_literals;
 #[path = "language/stable_id_nul.rs"]

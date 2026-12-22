@@ -38,15 +38,20 @@ Bounds of another type keep the ordinary operand diagnostic. A range over two
 `usize` expressions therefore needs a literal bound.
 
 The body has the admitted profile and refusals of a
-[`while` body](WHILE-LOOPS-V1.md). `a..=b` is refused (`SPX-P105`); write
-`a..b + 1`. Ranges are loop headers only, not values.
+[`while` body](WHILE-LOOPS-V1.md). Ranges are loop headers only, not
+values.
+
+`a..=b` means `a..b + 1`, which is also its canonical text; a literal limit is
+folded. The sum is checked when the loop starts, so a limit that already is the
+largest value of its type fails as an overflow. As a literal it is refused
+(`SPX-P105`).
 
 ## Compound assignment
 
 `x += e;`, `-=`, `*=`, `/=` and `%=` mean `x = x + (e);` and so on, for a local
 binding or one direct field (`point.x += 1;`). Arithmetic stays checked and
 `SPX-U101` still requires `let mut`. Canonical text prints the plain assignment.
-Strings have no `+`; use `string_concat`.
+For strings, see [String Plus v1](STRING-PLUS-V1.md).
 
 ## Bodies without a final value
 

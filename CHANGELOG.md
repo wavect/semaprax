@@ -7,7 +7,7 @@
 
 ## Range loops and compound assignment (2026-12-22)
 
-- Admitted [`for i in a..b`, `x += e` and loop bodies without a final
+- Admitted [`for i in a..b`, `a..=b`, `x += e` and loop bodies without a final
   value](docs/RANGE-FOR-V1.md). They normalize to existing statements, so the
   graph, verifiers and backends are unchanged. Corrected handbook statements
   about `else if` and expression statements.

@@ -83,6 +83,8 @@ mod explicit_mutation;
 mod field_mutation;
 #[path = "language/floating_point_scalars.rs"]
 mod floating_point_scalars;
+#[path = "language/for_mutable_source.rs"]
+mod for_mutable_source;
 #[path = "language/foreign_syntax_hints.rs"]
 mod foreign_syntax_hints;
 #[path = "language/general_loop_match.rs"]
@@ -111,6 +113,8 @@ mod interpreter_scalar_widen;
 mod list_syntax;
 #[path = "language/loop_command_input_v1.rs"]
 mod loop_command_input_v1;
+#[path = "language/loop_copy_values.rs"]
+mod loop_copy_values;
 #[path = "language/map_collections_v2.rs"]
 mod map_collections_v2;
 #[path = "language/match_mode_graph_v21.rs"]
@@ -201,10 +205,6 @@ mod tuples;
 mod u8_scalars;
 #[path = "language/variants_semantics.rs"]
 mod variants_semantics;
-#[path = "language/loop_copy_values.rs"]
-mod loop_copy_values;
-#[path = "language/for_mutable_source.rs"]
-mod for_mutable_source;
 #[path = "language/vec_for_traversal.rs"]
 mod vec_for_traversal;
 #[path = "language/verifier_hints.rs"]

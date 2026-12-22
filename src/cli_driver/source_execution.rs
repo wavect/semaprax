@@ -524,8 +524,8 @@ pub(super) fn run_interpreted_source(
     let budget = interpreter_options.max_steps;
     publish_interpretation(&interpretation.envelope, &detail, || {
         // A step profile records one evaluation, so it is not repeated.
-        let measurement = cli::step_budget::measurement(budget)
-            .filter(|_| options.step_profile.is_none());
+        let measurement =
+            cli::step_budget::measurement(budget).filter(|_| options.step_profile.is_none());
         let needed = measurement.and_then(|steps| {
             let limits =
                 interpreter::InterpreterOptions::new(interpreter_options.max_bytes, steps).ok()?;

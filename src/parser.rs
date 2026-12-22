@@ -875,7 +875,9 @@ impl Parser {
         minimum_precedence: u8,
         allow_record_literals: bool,
     ) -> Result<Expr, Diagnostic> {
-        left = self.casts(left)?;
+        if minimum_precedence < casts::UNARY_OPERAND {
+            left = self.casts(left)?;
+        }
         while let Some(op) = self.binary_op() {
             let precedence = op.precedence();
             if precedence < minimum_precedence {

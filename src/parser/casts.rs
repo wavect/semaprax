@@ -20,6 +20,9 @@ const SCALARS: [(&str, Type); 8] = [
     ("bool", Type::Bool),
 ];
 
+/// The minimum precedence that parses only the operand of a unary operator.
+pub(super) const UNARY_OPERAND: u8 = 8;
+
 const COUNTS: [&str; 6] = [
     "string_len",
     "string_len_chars",
@@ -129,6 +132,7 @@ impl Parser {
             ExprKind::Float64(_) => Type::F64,
             ExprKind::Float32(_) => Type::F32,
             ExprKind::Char(_) => Type::Char,
+            ExprKind::Bool(_) => Type::Bool,
             ExprKind::Unary {
                 op: UnaryOp::Neg,
                 value,

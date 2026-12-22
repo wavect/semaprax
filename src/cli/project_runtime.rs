@@ -280,6 +280,13 @@ fn project_selection(
     Ok(output)
 }
 
+fn skipped_note(skipped: &project::SkippedTestCase) -> String {
+    format!(
+        "note: `{}` is not a test case: {}; a case is `fn test_<name>() -> i64` with an `@id` and no parameters",
+        skipped.name, skipped.reason
+    )
+}
+
 /// The human test report. `main` and every named case must return zero; each
 /// failing closure is listed by stable identity with its outcome, and a
 /// contract failure adds the violated clause and the call's arguments.
@@ -291,10 +298,7 @@ fn report_test(execution: &project::ProjectExecution, json: bool, summary: bool)
     let cases = execution.cases();
     if !json && !summary {
         for skipped in execution.skipped_cases() {
-            eprintln!(
-                "note: `{}` is not a test case: {}; a case is `fn test_<name>() -> i64` with an `@id` and no parameters",
-                skipped.name, skipped.reason
-            );
+            eprintln!("{}", skipped_note(skipped));
         }
     }
     let failed_cases = cases.iter().filter(|case| !case.passed()).count();
@@ -320,6 +324,42 @@ fn report_test(execution: &project::ProjectExecution, json: bool, summary: bool)
     if json {
         return Err(1);
     }
+    eprint!("{}", failure_report(execution, main_failed, failed_cases));
+    Err(1)
+}
+
+/// The human text of one test execution and whether it passed, as `test`
+/// prints it, for a caller that owns another output channel.
+pub(crate) fn test_text(execution: &project::ProjectExecution) -> (bool, String) {
+    let mut text = String::new();
+    for skipped in execution.skipped_cases() {
+        text.push_str(&skipped_note(skipped));
+        text.push('\n');
+    }
+    let main_failed = !matches!(
+        execution.outcome(),
+        project::ProjectExecutionOutcome::Returned(0)
+    );
+    let cases = execution.cases();
+    let failed_cases = cases.iter().filter(|case| !case.passed()).count();
+    let passed = !main_failed && failed_cases == 0;
+    if passed {
+        text.push_str(&format!(
+            "project tests passed ({} named cases)\n",
+            cases.len()
+        ));
+    } else {
+        text.push_str(&failure_report(execution, main_failed, failed_cases));
+    }
+    (passed, text)
+}
+
+fn failure_report(
+    execution: &project::ProjectExecution,
+    main_failed: bool,
+    failed_cases: usize,
+) -> String {
+    let cases = execution.cases();
     let mut report = String::new();
     if main_failed {
         report.push_str(&format!(
@@ -353,8 +393,7 @@ fn report_test(execution: &project::ProjectExecution, json: bool, summary: bool)
             ""
         }
     ));
-    eprint!("{report}");
-    Err(1)
+    report
 }
 
 fn project_status_text(status: &semaprax::conformance::NormalizedStatus) -> String {

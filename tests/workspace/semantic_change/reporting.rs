@@ -62,6 +62,7 @@ fn assert_complete_report_equality(
             path,
             span,
             help,
+            related,
         } = actual;
         let Diagnostic {
             code: expected_code,
@@ -70,6 +71,7 @@ fn assert_complete_report_equality(
             path: expected_path,
             span: expected_span,
             help: expected_help,
+            related: expected_related,
         } = expected;
         assert_eq!(code, expected_code);
         assert_eq!(severity, expected_severity);
@@ -94,6 +96,7 @@ fn assert_complete_report_equality(
             ),
         );
         assert_eq!(help.as_deref(), expected_help.as_deref());
+        assert_eq!(related, expected_related);
     }
 }
 

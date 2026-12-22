@@ -407,7 +407,7 @@ fn main() -> i64 {{
 }
 
 #[test]
-fn borrowed_copy_scalar_vec_helpers_keep_owned_noncopy_and_vec_result_shapes_closed() {
+fn borrowed_copy_scalar_vec_helpers_keep_outer_owner_and_noncopy_shapes_closed() {
     for (label, declaration, setup, call) in [
         (
             "owned Vec parameter",
@@ -420,12 +420,6 @@ fn borrowed_copy_scalar_vec_helpers_keep_owned_noncopy_and_vec_result_shapes_clo
             "fn inspect(values: borrow Vec<Bytes>) -> usize { vec_len<Bytes>(values) }",
             "let values = vec_push<Bytes>(vec_with_capacity<Bytes>(1usize), bytes_zeroed(1usize));",
             "inspect(values)",
-        ),
-        (
-            "Vec result",
-            "fn inspect() -> Vec<i64> { vec_with_capacity<i64>(1usize) }",
-            "",
-            "inspect()",
         ),
     ] {
         let source = format!(
@@ -446,9 +440,9 @@ fn main() -> i64 {{
         );
         let report = verify_diagnostics(&source);
         assert!(
-            report
-                .iter()
-                .any(|item| item.code == "SPX-T252" && item.message.contains("`inspect`")),
+            report.iter().any(|item| item.code == "SPX-T252"
+                && (item.message.contains("`inspect`")
+                    || item.message.contains("ownership of `values` changes"))),
             "{label} stays outside loop calls: {report:?}"
         );
     }

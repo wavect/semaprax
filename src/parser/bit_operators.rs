@@ -151,7 +151,10 @@ impl Parser {
                     .with_help(LOGICAL_SHIFT_HELP));
             }
         }
+        let height = std::mem::take(&mut self.levels.height);
         let right = self.expression_with_record_literals(op.level() + 1, allow_record_literals)?;
+        self.levels.height = self.levels.height.max(height);
+        self.raise(1)?;
         self.bit_operation(left, op, right)
     }
 

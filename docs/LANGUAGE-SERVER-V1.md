@@ -22,7 +22,7 @@ vim.lsp.enable('semaprax')
 | --- | --- |
 | `initialize`, `shutdown`, `exit` | The exit status is 0 after `shutdown` and 1 otherwise. |
 | `textDocument/didOpen`, `didChange`, `didClose`, `didSave` | Each change carries the complete text. |
-| `textDocument/publishDiagnostics` | The diagnostics of `semaprax check`, with their help after `help:`. A burst of edits is checked once. |
+| `textDocument/publishDiagnostics` | The diagnostics of `semaprax check`, with their help after `help:` and [related locations](DIAGNOSTIC-WRITER-V1.md#related-locations) in `relatedInformation`. A burst of edits is checked once. |
 | `textDocument/formatting` | One edit to canonical source with comments kept, as `semaprax fmt` writes it. |
 | `textDocument/hover` | The declaration with its `@id`, effects and contracts, then its leading comments. |
 | `textDocument/definition` | The declaration of a function, type, case, field, method, parameter or local name, or of a persistent ID in `@id("...")`. |

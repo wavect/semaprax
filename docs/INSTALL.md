@@ -12,7 +12,7 @@ commands that `main` has gained; run `semaprax help all` on the build you
 installed. The newest published release is always at
 [github.com/wavect/semaprax/releases/latest](https://github.com/wavect/semaprax/releases/latest);
 this page names exact tags only where it gives release-bound commands, and
-[v0.10.1](https://github.com/wavect/semaprax/releases/tag/v0.10.1) is the tag its
+[v0.12.0](https://github.com/wavect/semaprax/releases/tag/v0.12.0) is the tag its
 examples use. Install from a release archive for a fixed published build, or
 from source for the newest local build. Then follow the [quickstart](QUICKSTART.md) to run a calculator project. For
 command syntax, use the [CLI guide](CLI-GUIDE.md). For feature status and
@@ -20,7 +20,7 @@ evidence, use the [completion matrix](COMPLETION-MATRIX.md).
 
 ## Install the published toolchain
 
-The v0.10.1 release publishes both per-user installers and native archives for
+The v0.12.0 release publishes both per-user installers and native archives for
 Apple Silicon and Intel macOS, x86-64 and ARM64 GNU/Linux, and x86-64 Windows.
 
 ```sh
@@ -45,7 +45,7 @@ There are two builds. Release archives rename the full build:
 | --- | --- | --- |
 | `semaprax` | Standalone source install (`cargo install --locked --path .` also installs `semapraxd`) | Common commands: `new`, `fmt`, `check`, `run`, `test`, `graph`, `build`, and `doctor`. |
 | `semaprax-full` | Source checkout only | Common commands plus private host and publication operations. Its `new` uses staged publication. |
-| `semaprax` in a release archive | A published [release](https://github.com/wavect/semaprax/releases), for example [v0.10.1](https://github.com/wavect/semaprax/releases/tag/v0.10.1) | The full build, renamed when packaged. It ships beside `semapraxd`. |
+| `semaprax` in a release archive | A published [release](https://github.com/wavect/semaprax/releases), for example [v0.12.0](https://github.com/wavect/semaprax/releases/tag/v0.12.0) | The full build, renamed when packaged. It ships beside `semapraxd`. |
 
 The full toolchain is unpublished (`publish = false`), so build it from a
 checkout. Both binaries accept the common commands, including `doctor`. The
@@ -96,7 +96,7 @@ The first command installs the standalone `semaprax` and the `semapraxd` daemon
 (the root package declares both binaries; add `--bin semaprax` to install only
 the CLI). The second installs only `semaprax-full`, the full build under its own
 name. Without a checkout, `cargo install --locked --git
-https://github.com/wavect/semaprax --tag v0.10.1 semaprax` installs the v0.10.1
+https://github.com/wavect/semaprax --tag v0.12.0 semaprax` installs the v0.12.0
 standalone `semaprax` and `semapraxd`; the full build installs the same way with
 `semaprax-toolchain --bin semaprax-full`. `--locked` uses the recorded dependencies. Cargo may fetch them while
 installing; a later SEMAPRAX build does not fetch dependencies.
@@ -134,17 +134,17 @@ command -v semaprax
 ## Route 2: install from a release archive
 
 Pick the tag from the [latest release](https://github.com/wavect/semaprax/releases/latest)
-page, then use that exact tag for every download. The example below uses [v0.10.1](https://github.com/wavect/semaprax/releases/tag/v0.10.1). It
+page, then use that exact tag for every download. The example below uses [v0.12.0](https://github.com/wavect/semaprax/releases/tag/v0.12.0). It
 provides one archive per admitted host, `SHA256SUMS`, a per-host
 `release-attestation-<target>.json`, and release provenance:
 
 | Host | Archive |
 | --- | --- |
-| Linux x86-64 (glibc 2.35 or newer for v0.10.1) | `semaprax-v0.10.1-x86_64-unknown-linux-gnu.tar.gz` |
-| Apple Silicon macOS (11.0 or newer) | `semaprax-v0.10.1-aarch64-apple-darwin.tar.gz` |
-| Intel macOS | `semaprax-v0.10.1-x86_64-apple-darwin.tar.gz` |
-| Linux ARM64 (glibc 2.35 or newer) | `semaprax-v0.10.1-aarch64-unknown-linux-gnu.tar.gz` |
-| Windows x86-64 | `semaprax-v0.10.1-x86_64-pc-windows-msvc.zip` |
+| Linux x86-64 (glibc 2.35 or newer for v0.12.0) | `semaprax-v0.12.0-x86_64-unknown-linux-gnu.tar.gz` |
+| Apple Silicon macOS (11.0 or newer) | `semaprax-v0.12.0-aarch64-apple-darwin.tar.gz` |
+| Intel macOS | `semaprax-v0.12.0-x86_64-apple-darwin.tar.gz` |
+| Linux ARM64 (glibc 2.35 or newer) | `semaprax-v0.12.0-aarch64-unknown-linux-gnu.tar.gz` |
+| Windows x86-64 | `semaprax-v0.12.0-x86_64-pc-windows-msvc.zip` |
 
 GitHub's automatic "Source code" downloads are repository snapshots, not these
 archives. Each archive contains `semaprax`, the `semapraxd` daemon, `LICENSE`,
@@ -153,11 +153,11 @@ archives. Each archive contains `semaprax`, the `semapraxd` daemon, `LICENSE`,
 `SHA256SUMS`, then verify just that archive against its own line, and unpack it:
 
 ```sh
-BASE=https://github.com/wavect/semaprax/releases/download/v0.10.1
-curl -fLO "$BASE/semaprax-v0.10.1-aarch64-apple-darwin.tar.gz"
+BASE=https://github.com/wavect/semaprax/releases/download/v0.12.0
+curl -fLO "$BASE/semaprax-v0.12.0-aarch64-apple-darwin.tar.gz"
 curl -fLO "$BASE/SHA256SUMS"
-grep " semaprax-v0.10.1-aarch64-apple-darwin.tar.gz$" SHA256SUMS | shasum -a 256 -c -
-tar -xzf semaprax-v0.10.1-aarch64-apple-darwin.tar.gz
+grep " semaprax-v0.12.0-aarch64-apple-darwin.tar.gz$" SHA256SUMS | shasum -a 256 -c -
+tar -xzf semaprax-v0.12.0-aarch64-apple-darwin.tar.gz
 ```
 
 `SHA256SUMS` lists every host's archive. Handing the unfiltered file to the
@@ -290,7 +290,7 @@ stdout. Invocation errors exit `2` and compiler or execution failures exit `1`.
 | --- | --- | --- |
 | `zsh: command not found: semaprax` (or `sh: semaprax: command not found`) | Cargo's binary directory is not on `PATH`, or the install never ran. | Follow [Put Cargo's binary directory on your PATH](#put-cargos-binary-directory-on-your-path), open a new shell, and check `command -v semaprax`. |
 | Global help on stdout, empty stderr, exit `2` | No subcommand was given. | Pick a subcommand from `semaprax --help`, or read the [CLI user guide](CLI-GUIDE.md). |
-| `failed profile: an explicit offline profile is required; use --profile <id>` with exit `1` | `doctor` ran without an offline tool profile. It never discovers or runs tools ambiently. | Pass `--profile <id>` naming an admitted offline profile; the report lists which required checks stay unavailable. |
+| `failed profile: offline profile `<id>` is unavailable on this host` with exit `1` | `doctor --profile` named a profile; this compiler admits none. | Run `semaprax doctor` without `--profile`; it reports each capability and runs no tool. |
 | `new: cannot create project first-semaprax: an entry already exists` | The destination already exists. `new` never replaces or writes into an existing entry. | Choose a fresh destination name, or remove the entry yourself. |
 | ``unknown command `chekc`; did you mean `check`?`` | A misspelled command name. The suggestion compares only names already visible in that binary's catalog; see [capability-aware CLI typo guidance](CLI-HELP-V2.md). | Run the suggested name. |
 | `error[SPX-I001]: cannot read missing.spx: No such file or directory (os error 2)` | The source path does not exist, usually because the shell is in the wrong directory. | Check the working directory and the path. Paths are resolved relative to the process working directory. |
@@ -325,10 +325,17 @@ project-scaffold requires --name project-name
 hint: run `semaprax project-scaffold --help` for usage
 ```
 
-`doctor` without an offline profile (exit `1`, report on stdout):
+`doctor` on a working installation (exit `0`); this row of its stdout report
+says the core works, and each missing optional tool is a `note` row:
 
 ```text
-failed profile: an explicit offline profile is required; use --profile <id>
+ok core: check, fmt, test and run need no external tool
+```
+
+`doctor` with a profile (exit `1`, report on stdout):
+
+```text
+failed profile: offline profile `<id>` is unavailable on this host; valid profile ids: none (this compiler admits no offline profile); run `semaprax doctor` without --profile
 ```
 
 A misspelling, whose global help still goes to stdout:

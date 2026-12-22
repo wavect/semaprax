@@ -6,13 +6,24 @@ use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 
 use super::for_loop::binary;
+use super::lazy_run::join;
 use super::Parser;
 
 const LAST_ARM_HELP: &str = "end a `match` over text with `_ => value,`";
 
-/// One comparison arm: its condition and value.
+/// Up to this many arms or alternatives stay a plain chain. More are split in
+/// halves, so a flat `match` never nests in proportion to its length.
+const CHAIN: usize = 32;
+
+/// Splitting repeats comparisons, and checking a function costs more than
+/// proportionally to the comparisons in it.
+const MAX_TEXTS: usize = 256;
+
+/// One comparison arm.
 struct TextArm {
-    condition: Expr,
+    start: Span,
+    texts: Vec<(String, Span)>,
+    guard: Option<Expr>,
     value: Expr,
 }
 
@@ -46,10 +57,10 @@ impl Parser {
             _ => (self.discard_name(), Some(scrutinee.span)),
         };
         let mut arms = Vec::new();
+        let mut count = 0;
         let mut seen = std::collections::BTreeSet::new();
         while !self.at_wildcard() {
             let arm_start = self.current().span;
-            let mut condition: Option<Expr> = None;
             let mut spelled = Vec::new();
             loop {
                 let token = self.current().clone();
@@ -59,48 +70,47 @@ impl Parser {
                         .with_help(LAST_ARM_HELP));
                 };
                 self.bump();
-                let equal = binary(
-                    BinaryOp::Eq,
-                    Expr {
-                        kind: ExprKind::Var(name.clone()),
-                        span: token.span,
-                    },
-                    Expr {
-                        kind: ExprKind::String(text.clone()),
-                        span: token.span,
-                    },
-                );
+                count += 1;
+                if count > MAX_TEXTS {
+                    return Err(Diagnostic::error(
+                        "SPX-P207",
+                        format!("a `match` compares at most {MAX_TEXTS} text literals"),
+                        token.span,
+                    )
+                    .at_path(&self.path)
+                    .with_help("split the `match` into named helper functions"));
+                }
                 spelled.push((text, token.span));
-                condition = Some(match condition {
-                    Some(condition) => binary(BinaryOp::Or, condition, equal),
-                    None => equal,
-                });
                 if !self.take(&TokenKind::Pipe) {
                     break;
                 }
             }
-            let mut condition = condition.expect("an arm has one literal");
-            let guarded = self.at_keyword("if");
-            if guarded {
+            let guard = if self.at_keyword("if") {
                 self.bump();
-                condition = binary(BinaryOp::And, condition, self.expression(0)?);
-            }
-            for (text, span) in spelled {
-                if seen.contains(&text) {
+                Some(self.expression(0)?)
+            } else {
+                None
+            };
+            for (text, span) in &spelled {
+                if seen.contains(text) {
                     return Err(Diagnostic::error(
                         "SPX-P206",
                         format!("the text {text:?} is already matched above"),
-                        span,
+                        *span,
                     )
                     .at_path(&self.path));
                 }
-                if !guarded {
-                    seen.insert(text);
+                if guard.is_none() {
+                    seen.insert(text.clone());
                 }
             }
             let value = self.text_arm_value(&mut arm_value)?;
-            condition.span = arm_start.merge(condition.span);
-            arms.push(TextArm { condition, value });
+            arms.push(TextArm {
+                start: arm_start,
+                texts: spelled,
+                guard,
+                value,
+            });
         }
         self.bump();
         if self.at_keyword("if") {
@@ -113,18 +123,15 @@ impl Parser {
             .expect(&TokenKind::RBrace, "`}` after the final `_` arm")?
             .span;
         let span = start.merge(end);
-        let mut chain = last;
-        for arm in arms.into_iter().rev() {
-            let nested = Expr {
-                span: arm.condition.span.merge(chain.span),
-                kind: ExprKind::If {
-                    condition: Box::new(arm.condition),
-                    then_branch: Box::new(arm.value),
-                    else_branch: Box::new(chain),
-                },
-            };
-            chain = block(Vec::new(), nested);
-        }
+        let split = arms.iter().all(|arm| arm.guard.is_none());
+        self.raise(
+            2 * if split {
+                arms.len().min(CHAIN)
+            } else {
+                arms.len()
+            },
+        )?;
+        let chain = select(&name, arms, last);
         let ExprKind::Block { tail, .. } = chain.kind else {
             unreachable!("every link is a block");
         };
@@ -159,6 +166,53 @@ impl Parser {
             _ => block(Vec::new(), value),
         })
     }
+}
+
+/// The first arm that matches, else `last`. A guard must run at most once, so
+/// only arms without guards are split.
+fn select(name: &str, mut arms: Vec<TextArm>, last: Expr) -> Expr {
+    if arms.len() <= CHAIN || arms.iter().any(|arm| arm.guard.is_some()) {
+        return arms.into_iter().rev().fold(last, |chain, arm| {
+            let mut condition = any_of(name, &arm.texts);
+            if let Some(guard) = arm.guard {
+                condition = binary(BinaryOp::And, condition, guard);
+            }
+            condition.span = arm.start.merge(condition.span);
+            choose(condition, arm.value, chain)
+        });
+    }
+    let rest = arms.split_off(arms.len() / 2);
+    let texts: Vec<_> = arms.iter().flat_map(|arm| arm.texts.clone()).collect();
+    // The condition already holds, so the first half needs no last test.
+    let final_arm = arms.pop().expect("half of a long chain");
+    choose(
+        any_of(name, &texts),
+        select(name, arms, final_arm.value),
+        select(name, rest, last),
+    )
+}
+
+/// `name == text || …`
+fn any_of(name: &str, texts: &[(String, Span)]) -> Expr {
+    let terms = texts.iter().map(|(text, span)| {
+        let side = |kind| Expr { kind, span: *span };
+        let value = side(ExprKind::Var(name.to_owned()));
+        let equal = binary(BinaryOp::Eq, value, side(ExprKind::String(text.clone())));
+        (equal, 0)
+    });
+    join(terms.collect(), BinaryOp::Or, CHAIN).0
+}
+
+fn choose(condition: Expr, then_branch: Expr, else_branch: Expr) -> Expr {
+    let nested = Expr {
+        span: condition.span.merge(else_branch.span),
+        kind: ExprKind::If {
+            condition: Box::new(condition),
+            then_branch: Box::new(then_branch),
+            else_branch: Box::new(else_branch),
+        },
+    };
+    block(Vec::new(), nested)
 }
 
 fn block(statements: Vec<Statement>, tail: Expr) -> Expr {

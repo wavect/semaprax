@@ -76,6 +76,7 @@ impl Parser {
     /// and looser than a unary one.
     pub(super) fn casts(&mut self, mut value: Expr) -> Result<Expr, Diagnostic> {
         while self.at_keyword("as") {
+            self.raise(1)?;
             self.bump();
             let (word, span) = self.ident("type after `as`")?;
             let refuse = |message: String, help: &str| {

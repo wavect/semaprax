@@ -3511,9 +3511,12 @@ one-page tool discovery, and the closed tools listed in the MCP specification.
 An explicit edit-only initialization restricts both discovery and dispatch to
 brief status, brief edits and latest receipt reads for that session.
 Tool results preserve the complete inner service response as bounded text.
-`src/cli/service.rs` selects this facade only through the exact optional
-`--mcp` suffix after the startup Project. MCP tools cannot select or reopen host
-paths and add no authority. Frozen Project Agent Transport v5 and its distinct
+`src/cli/service.rs` selects this facade through the exact optional `--mcp`
+suffix after the startup Project, or through the `mcp` alias. The service tools
+cannot select or reopen host paths and add no authority. An embedding host can
+add tools through `SemanticServiceMcpHost`; `src/cli/mcp_tools.rs` uses it for
+help, `check_source`, `run_source`, `check_project` and `test_project`. The
+last two read only the startup Project again, through the authenticated loader. Frozen Project Agent Transport v5 and its distinct
 MCP adapter are neither imported nor changed. See [Persistent Semantic
 Workspace Service MCP v1](PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md).
 

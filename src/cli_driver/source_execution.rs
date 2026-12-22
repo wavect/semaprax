@@ -178,7 +178,8 @@ pub(super) fn report_fixable(source: &str, path: &Path, errors: &[Diagnostic], j
             report_all(std::slice::from_ref(error), json);
             continue;
         };
-        let mut row = error.json();
+        let mut row = String::new();
+        let _ = error.write_json_row(&mut row);
         row.pop();
         // As in `report_all`, a closed stream keeps the compiler's status.
         let _ = std::io::Write::write_all(
@@ -845,50 +846,56 @@ pub(super) fn publish_interpretation(
     detail: &str,
     exhausted: impl FnOnce() -> String,
 ) -> Result<(), u8> {
+    match interpretation_text(envelope, detail, exhausted) {
+        Ok(Ok(value)) => {
+            println!("{value}");
+            Ok(())
+        }
+        Ok(Err(failure)) => {
+            eprintln!("{failure}");
+            Err(1)
+        }
+        Err(error) => Err(report(&[error], false)),
+    }
+}
+
+/// The returned value, or the text of a run that did not return one.
+pub(crate) fn interpretation_text(
+    envelope: &str,
+    detail: &str,
+    exhausted: impl FnOnce() -> String,
+) -> Result<Result<String, String>, Diagnostic> {
     let parsed: serde_json::Value = serde_json::from_str(envelope).map_err(|error| {
-        report(
-            &[Diagnostic::io(
-                "SPX-F106",
-                format!("interpreter returned an invalid execution envelope: {error}"),
-            )],
-            false,
+        Diagnostic::io(
+            "SPX-F106",
+            format!("interpreter returned an invalid execution envelope: {error}"),
         )
     })?;
     let outcome = &parsed["payload"]["outcome"];
     match outcome["kind"].as_str() {
-        Some("returned") => {
-            println!("{}", outcome["value"].as_str().unwrap_or(""));
-            Ok(())
-        }
+        Some("returned") => Ok(Ok(outcome["value"].as_str().unwrap_or("").to_owned())),
         Some("failed") => {
             let status = &outcome["status"];
             let domain = status["domain_id"].as_str().unwrap_or("unknown");
             let code = status["code"].as_u64().unwrap_or(0);
-            eprint!(
+            let mut text = format!(
                 "single-file execution failed with language status {}/{domain}/{code}{}\n{detail}",
                 status["schema"].as_str().unwrap_or("semaprax.status.v1"),
                 status_meaning(domain, code)
             );
-            Err(1)
+            // The caller ends the text with its own line break.
+            text.truncate(text.trim_end_matches('\n').len());
+            Ok(Err(text))
         }
-        Some("fuel_exhausted") => {
-            eprintln!("{}", exhausted());
-            Err(1)
-        }
-        Some("call_depth_exceeded") => {
-            eprintln!(
-                "single-file execution exceeded the {}-frame call-depth limit\n{}",
-                interpreter::MAX_CALL_DEPTH,
-                interpreter::CALL_DEPTH_HELP
-            );
-            Err(1)
-        }
-        _ => Err(report(
-            &[Diagnostic::io(
-                "SPX-F106",
-                "interpreter envelope has an unknown outcome",
-            )],
-            false,
+        Some("fuel_exhausted") => Ok(Err(exhausted())),
+        Some("call_depth_exceeded") => Ok(Err(format!(
+            "single-file execution exceeded the {}-frame call-depth limit\n{}",
+            interpreter::MAX_CALL_DEPTH,
+            interpreter::CALL_DEPTH_HELP
+        ))),
+        _ => Err(Diagnostic::io(
+            "SPX-F106",
+            "interpreter envelope has an unknown outcome",
         )),
     }
 }

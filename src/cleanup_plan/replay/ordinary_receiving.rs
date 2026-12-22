@@ -87,6 +87,7 @@ macro_rules! refuse_into {
                         path: None,
                         span: None,
                         help: None,
+                        related: Vec::new(),
                     });
                 } else {
                     $slot.error = Some(Diagnostic {
@@ -96,6 +97,7 @@ macro_rules! refuse_into {
                         path: None,
                         span: None,
                         help: None,
+                        related: Vec::new(),
                     });
                 }
             }

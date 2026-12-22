@@ -323,8 +323,8 @@ mod install_guide {
     const GLOBAL_HELP_BANNER: &str = "SEMAPRAX — Meaning in. Verified machine code out.\n";
 
     const DOCTOR_WITHOUT_PROFILE_REPORT: &str = "semaprax doctor (contributor)\n";
-    const DOCTOR_WITHOUT_PROFILE_FAILURE: &str =
-        "failed profile: an explicit offline profile is required; use --profile <id>\n";
+    const DOCTOR_WITHOUT_PROFILE_CORE: &str =
+        "ok core: check, fmt, test and run need no external tool\n";
 
     const TYPO_SUGGESTION_STDERR: &str = "unknown command `chekc`; did you mean `check`?\n";
 
@@ -465,7 +465,7 @@ use the unpublished semaprax-full toolchain CLI\n"
         let fixture = super::Fixture::new("install-guide-failures");
 
         for quoted in [
-            DOCTOR_WITHOUT_PROFILE_FAILURE,
+            DOCTOR_WITHOUT_PROFILE_CORE,
             TYPO_SUGGESTION_STDERR,
             MISSING_GRAPH_OPERAND_STDERR,
             UNSUPPORTED_TARGET_STDERR,
@@ -485,7 +485,7 @@ use the unpublished semaprax-full toolchain CLI\n"
             MISSING_GRAPH_OPERAND_STDERR,
             UNSUPPORTED_TARGET_STDERR,
             MISSING_SCAFFOLD_NAME_STDERR,
-            DOCTOR_WITHOUT_PROFILE_FAILURE,
+            DOCTOR_WITHOUT_PROFILE_CORE,
             TYPO_SUGGESTION_STDERR,
         ] {
             assert!(
@@ -500,13 +500,13 @@ use the unpublished semaprax-full toolchain CLI\n"
         assert!(empty.stderr.is_empty());
         assert!(stdout(&empty).starts_with(GLOBAL_HELP_BANNER));
 
-        // `doctor` is admitted by the standalone compiler and requires an
-        // explicit offline profile; it never discovers or runs a tool.
+        // `doctor` is admitted by the standalone compiler. Without a profile
+        // it reports each capability and passes when the core works.
         let doctor = standalone(&fixture.root, &["doctor"]);
-        assert_eq!(doctor.status.code(), Some(1));
+        assert_eq!(doctor.status.code(), Some(0));
         assert!(stderr(&doctor).is_empty());
         assert!(stdout(&doctor).starts_with(DOCTOR_WITHOUT_PROFILE_REPORT));
-        assert!(stdout(&doctor).contains(DOCTOR_WITHOUT_PROFILE_FAILURE));
+        assert!(stdout(&doctor).contains(DOCTOR_WITHOUT_PROFILE_CORE));
 
         let scoped = standalone(&fixture.root, &["doctor", "--help"]);
         assert_eq!(scoped.status.code(), Some(0));

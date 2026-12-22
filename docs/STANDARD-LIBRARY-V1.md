@@ -187,6 +187,19 @@ functions stay callable in `while` loops; `split` returns a `Vec<string>` and
 is refused there (`SPX-T252`). The
 [package guide](../std/text-ops/README.md) states the rest.
 
+### SHA-256 and HMAC-SHA-256
+
+`std.crypto` is a Partial alloc package written in SEMAPRAX. It provides
+`sha256` and `hmac_sha256` over `borrow Slice<u8>`, the `Digest` record of eight
+32-bit words, `equal`, `digest_byte`, `matches_hex`, `to_hex` and `hex`.
+Consume it through `[dependencies] std.crypto = "^0.1.0"` with the
+`owned-data-api.v1` profile. Targets are the interpreter, native C11 and Core
+Wasm. Its conformance covers the FIPS 180 example messages, the padding
+boundaries and the RFC 4231 HMAC-SHA-256 cases.
+
+It is not an audited cryptographic module and no operation is claimed to run in
+constant time. The [package guide](../std/crypto/README.md) states the rest.
+
 ### Exact unsigned decimal integers
 
 `std.int.decimal` is an additive Partial alloc package for unrestricted digit

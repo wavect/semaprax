@@ -41,6 +41,7 @@ fn declared_owners() -> Vec<(&'static str, Owner)> {
         ("std.bytes", Test("byte_spans::byte_spans_execute_on_all_three_backends")),
         ("std.collections", Test("collections_mem_text_backend_audit::collections_mem_text_execute_on_all_three_backends")),
         ("std.core", Test("core_num_backend_audit::core_num_random_time_test_execute_on_all_three_backends")),
+        ("std.crypto", Test("crypto_executes_on_all_three_backends")),
         ("std.data.csv", Test("data_encoding_backend_audit::data_encoding_url_path_execute_on_all_three_backends")),
         ("std.data.json", Test("data_encoding_backend_audit::data_encoding_url_path_execute_on_all_three_backends")),
         ("std.data.json.dec", Test("json_cursors::json_cursors_decode_execute_on_all_three_backends")),

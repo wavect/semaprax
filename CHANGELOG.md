@@ -36,6 +36,9 @@
 
 ## Everyday text functions (2026-12-22)
 
+- Added the Partial `std.crypto` package: SHA-256, HMAC-SHA-256, hex encoding
+  and digest comparison, written in SEMAPRAX. It is not audited and no constant
+  timing is claimed (#2890).
 - Added the Partial `std.text.ops` package: suffix test, counting,
   replacement, ASCII case mapping, repetition, padding, trimming, field
   access, `split` and `join`, written in SEMAPRAX.

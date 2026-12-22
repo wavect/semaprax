@@ -7,6 +7,7 @@
     {"directory": "bytes", "module": "std.bytes", "tier": "core", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
     {"directory": "collections", "module": "std.collections", "tier": "alloc", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
     {"directory": "core", "module": "std.core", "tier": "core", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
+    {"directory": "crypto", "module": "std.crypto", "tier": "alloc", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial", "api": ["std.crypto.digest", "std.crypto.digest_byte", "std.crypto.equal", "std.crypto.hex", "std.crypto.hmac_sha256", "std.crypto.matches_hex", "std.crypto.sha256", "std.crypto.to_hex"]},
     {"directory": "data-csv", "module": "std.data.csv", "tier": "portable", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
     {"directory": "data-json", "module": "std.data.json", "tier": "portable", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
     {"directory": "data-json-dec", "module": "std.data.json.dec", "tier": "alloc", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},

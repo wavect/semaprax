@@ -64,6 +64,43 @@ pub(super) fn reject_aggregate_match_result(
 /// Owned String Loops v2: a `match` inside a loop condition or body admits a
 /// Copy scalar scrutinee or a variant whose every payload is a Copy scalar.
 /// HIR validation re-checks the same rule on resolved types.
+/// A mutable traversal source is admitted for `for item in values` over a
+/// `Vec` that the body never assigns. Views and `for borrow` rows freeze their
+/// owner through the binding itself and keep requiring an immutable one.
+pub(super) fn mutable_traversal_refusal(
+    program: &dyn ProgramSource,
+    binding: &Binding,
+    source: &str,
+    borrowing: bool,
+    values: &Expr,
+    body: &Expr,
+) -> Option<Diagnostic> {
+    if !binding.mutable {
+        return None;
+    }
+    let vector = matches!(&binding.ty, Type::Named { name, .. } if name == "Vec");
+    if borrowing || !vector {
+        return Some(
+            error(
+                program,
+                "SPX-T284",
+                "for traversal source must be an immutable Vec binding",
+                values.span,
+            )
+            .with_help(super::hints::IMMUTABLE_TRAVERSAL_HELP),
+        );
+    }
+    crate::loop_calls::body_assigns(body, source).then(|| {
+        error(
+            program,
+            "SPX-T284",
+            format!("for traversal source `{source}` is assigned in the loop body"),
+            values.span,
+        )
+        .with_help(super::hints::traversal_source_changed(source))
+    })
+}
+
 pub(super) fn reject_loop_match_scrutinee(
     program: &dyn ProgramSource,
     types: &TypeTable<'_>,

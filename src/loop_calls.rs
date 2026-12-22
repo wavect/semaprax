@@ -17,6 +17,22 @@ use crate::ast::{ParamMode, Type, TypeDeclarationKind};
 use crate::hir::{OwnershipMode, ResolvedType};
 use crate::source_verify::is_scalar_source_type;
 
+/// Whether a traversal body assigns `source` at any depth. `for item in source`
+/// reads one length snapshot and then the vector on every iteration, so a
+/// mutable source is admitted only when nothing in the body replaces it. Names
+/// are compared without scopes: a body-local shadow of `source` is refused too.
+pub(crate) fn body_assigns(body: &crate::ast::Expr, source: &str) -> bool {
+    let mut assigned = false;
+    body.visit_all_nodes(&mut |expression| {
+        if let crate::ast::ExprKind::Block { statements, .. } = &expression.kind {
+            assigned |= statements.iter().any(|statement| {
+                matches!(statement, crate::ast::Statement::Assign { name, .. } if name == source)
+            });
+        }
+    });
+    assigned
+}
+
 /// Loop-body parameters include Copy scalars, flat Copy variants and the flat Copy
 /// records of `docs/COPY-RECORD-COLLECTIONS-V1.md`, alongside the admitted borrowed
 /// views, collection carriers and consumed owners below. Each additive profile

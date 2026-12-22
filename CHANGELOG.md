@@ -1,3 +1,9 @@
+## Loops over a mutable vector (2026-12-22)
+
+- `for item in values` now accepts a [`let mut`
+  vector](docs/OWNED-BOUNDED-VEC-FOR-TRAVERSAL-V1.md#mutable-sources) that the
+  loop body neither assigns nor moves (#2879).
+
 ## Functions without an identity in the interpreter (2026-12-22)
 
 - `semaprax run` and `interpret` now [call functions written without

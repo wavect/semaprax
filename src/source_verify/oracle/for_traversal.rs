@@ -68,16 +68,17 @@ pub(super) fn check(
             source,
         ));
     }
-    if source.is_some_and(|name| scope.get(name).is_some_and(|binding| binding.mutable)) {
-        diagnostics.push(
-            error(
-                program,
-                "SPX-T284",
-                "for traversal source must be an immutable Vec binding",
-                values.span,
-            )
-            .with_help(crate::source_verify::hints::IMMUTABLE_TRAVERSAL_HELP),
-        );
+    if let Some(refusal) = source.and_then(|name| {
+        crate::source_verify::diagnostics::mutable_traversal_refusal(
+            program,
+            scope.get(name)?,
+            name,
+            borrowing,
+            values,
+            body,
+        )
+    }) {
+        diagnostics.push(refusal);
     }
     let source_name = source.map(str::to_owned);
     let _ = reject_while_disallowed_oracle(program, body, functions, types, diagnostics);
@@ -238,7 +239,7 @@ pub(super) fn check(
                                     "SPX-T284",
                                     format!("for traversal source `{source}` cannot be consumed or mutated in the loop body"),
                                     body.span,
-                                ));
+                                ).with_help(crate::source_verify::hints::traversal_source_changed(&source)));
         }
     }
 }

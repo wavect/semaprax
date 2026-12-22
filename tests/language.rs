@@ -185,6 +185,8 @@ mod text_toolkit_v1;
 mod u8_scalars;
 #[path = "language/variants_semantics.rs"]
 mod variants_semantics;
+#[path = "language/for_mutable_source.rs"]
+mod for_mutable_source;
 #[path = "language/vec_for_traversal.rs"]
 mod vec_for_traversal;
 #[path = "language/verifier_hints.rs"]

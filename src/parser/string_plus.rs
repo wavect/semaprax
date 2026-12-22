@@ -267,11 +267,10 @@ impl Parser {
                 name: "Vec".to_owned(),
                 arguments: vec![element],
             });
-            list.or_else(|| self.scalar_type(value)).or_else(|| {
-                // `+` joins only names whose own initializer is a string.
-                let word = self.certain_type(value).filter(|word| word != "string");
-                word.as_deref().map(word_type)
-            })
+            // A `string` taken from a tuple counts too, so the `let` a
+            // destructuring prints declares what the destructuring declared.
+            list.or_else(|| self.scalar_type(value))
+                .or_else(|| self.certain_type(value).as_deref().map(word_type))
         });
         self.declare_type(name, ty);
     }

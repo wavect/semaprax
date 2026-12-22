@@ -65,7 +65,8 @@ introduces the name `return` itself keeps reading this as a call.
 The value is evaluated once, elements left to right, before any name is bound
 or assigned. A name of the list is therefore not in scope in the value, and a
 swap reads both old values. Taking a `string` element moves it out of the
-tuple; taking it twice reports `SPX-O109`.
+tuple; taking it twice reports `SPX-O109`. A loop may follow, and the taken
+text may be its source: `let (name, n) = split(line); for ch in name { … }`.
 
 ## Outside this profile
 

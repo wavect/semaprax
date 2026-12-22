@@ -302,3 +302,54 @@ fn a_function_named_return_keeps_its_calls() {
     let own = "module test.ret;\n@id(\"app.main\")\nfn main() -> i64\n{\n    if 1 < 2 {\n        return (3 + 4) * 2;\n    }\n    0\n}\n";
     engines_return(own, "return", 14);
 }
+
+/// Interpreter and native C agree, and canonical text means the same program.
+fn owned_engines_return(source: &str, expected: &str) {
+    canonical(source);
+    let output = run_cli(source, "owned tuples", false);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{source}\n{stderr}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), expected);
+    if command_available("clang") {
+        let (success, stdout, stderr) = native_cli(source, "owned tuples");
+        assert!(success, "{source}\n{stderr}");
+        assert_eq!(stdout, expected, "{source}");
+    }
+}
+
+fn split_main(statements: &str) -> String {
+    format!(
+        "module test.loops;\n@id(\"l.pair\")\nfn pair(n: i64) -> (string, i64)\n{{\n    (\"ab\", n)\n}}\n\
+         @id(\"l.once\")\nfn once(n: i64) -> i64\n{{\n    let (s, k): (string, i64) = pair(n);\n    let mut t = 0;\n    for c in s {{\n        t += 1;\n        return 5;\n    }}\n    t + k\n}}\n\
+         @id(\"app.main\")\nfn main() -> i64\n{{\n    {statements}\n}}\n"
+    )
+}
+
+/// The text a tuple held can be looped over, and so can any other text after a
+/// part of the tuple was moved (#2953).
+#[test]
+fn text_from_a_tuple_can_be_looped_over() {
+    for (statements, expected) in [
+        ("let (s, k) = pair(3); let mut t = 0; for c in s { t += k; } t", "6"),
+        ("let (s, k): (string, i64) = pair(3); let mut t = 0; for c in s { if c == 'b' { break; } t += k; } t", "3"),
+        ("let p = pair(3); let s = p.0; let mut t = 0; for c in s { t += p.1; } t + string_len(s)", "8"),
+        ("let (s, k) = pair(1); let u = \"xyz\"; let mut t = k; for c in u { t += 1; } t + string_len(s)", "6"),
+        ("let c = true; let (s, k) = (if c { \"abc\" } else { \"d\" }, 2); let mut t = 0; for ch in s { t += k; } t", "6"),
+        ("once(1)", "5"),
+    ] {
+        owned_engines_return(&split_main(statements), expected);
+    }
+    // Moving a part inside the loop still changes the loop's ownership.
+    let moved = split_main(
+        "let p = pair(3); let mut t = 0; while t < 1 { let s = p.0; t += string_len(s); } t",
+    );
+    assert!(verify::verify(&program(&moved))
+        .iter()
+        .any(|error| error.code == "SPX-T252"));
+    let twice = split_main(
+        "let p = pair(3); let s = p.0; let mut t = 0; for c in s { let again = p.0; t += 1; } t",
+    );
+    assert!(verify::verify(&program(&twice))
+        .iter()
+        .any(|error| error.severity.is_error()));
+}

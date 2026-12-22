@@ -587,7 +587,8 @@ fn current1042_named_native_path(path: &str) -> std::path::PathBuf {
 fn current_manifest_source(row: &serde_json::Value) -> String {
     const SOURCE: &str = "Cargo.toml";
     const ACTUAL: &str = include_str!("../../Cargo.toml");
-    const ACTUAL_SHA: &str = "2571258134b3cd9617ecdc257ea57b07f3628b828d42544ade400b06b3751063";
+    const ACTUAL_SHA: &str = "50f31eaa718b1c79562e88144dd00d01056a74613482627b33aee9f3f0d43a20";
+    const PRE_013_SHA: &str = "2571258134b3cd9617ecdc257ea57b07f3628b828d42544ade400b06b3751063";
     const PRE_012_SHA: &str = "5b769859c699bef968ff2fac533f1609de66f78376d580ef41f0d16658e77ae4";
     const PRE_DEPS_SHA: &str = "97ce1b93573c836ca113b4f8199e8697d8fa5912636244529be29816a1c1c153";
     const PRE_RELEASE_SHA: &str = "55c5dd013caef3a3a8925644d23dae12a017df5014e2a868e42f30992495877e";
@@ -620,9 +621,12 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
     let serde_after = r#"serde_json = "=1.0.157""#;
     let serde_before = r#"serde_json = "=1.0.154""#;
     let version = r#"version = "0.11.0""#;
-    let current_version = r#"version = "0.12.0""#;
+    let current_version = r#"version = "0.13.0""#;
+    let v012 = r#"version = "0.12.0""#;
     assert_eq!(ACTUAL.matches(current_version).count(), 1);
-    let pre_012 = ACTUAL.replacen(current_version, version, 1);
+    let pre_013 = ACTUAL.replacen(current_version, v012, 1);
+    assert_eq!(format!("{:x}", semaprax::digest_hex::LowerHex(Sha256::digest(pre_013.as_bytes()))), PRE_013_SHA);
+    let pre_012 = pre_013.replacen(v012, version, 1);
     assert_eq!(format!("{:x}", semaprax::digest_hex::LowerHex(Sha256::digest(pre_012.as_bytes()))), PRE_012_SHA);
     let mut pre_deps = pre_012.clone();
     for (after, before) in [
@@ -658,6 +662,7 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
     assert_eq!(restored, PRIOR);
     let known = [
         (ACTUAL, ACTUAL_SHA),
+        (pre_013.as_str(), PRE_013_SHA),
         (pre_012.as_str(), PRE_012_SHA),
         (pre_deps.as_str(), PRE_DEPS_SHA),
         (pre_release.as_str(), PRE_RELEASE_SHA),

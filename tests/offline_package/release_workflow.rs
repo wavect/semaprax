@@ -191,9 +191,9 @@ fn release_automation_checks_version_surfaces_and_renders_only_one_changelog_buc
     for exact in [
         title.as_str(),
         "## Changes",
-        "Inspect unsaved source with `semaprax editor-buffer`",
-        "Reduce and replay property counterexamples with the `property_witness` example.",
-        "Refresh the agent skill bundle and version-bound native and Wasm fixtures.",
+        "Replay multiple edits in persistent and batched proof sessions.",
+        "Round signed ratios with four integer rounding policies in `std.num`.",
+        "Correct the encoding of string pointers at signed LEB128 boundaries.",
         "These archives are not notarized",
         "SHA-256 checksums alone are integrity facts, not signatures",
     ] {
@@ -203,6 +203,7 @@ fn release_automation_checks_version_surfaces_and_renders_only_one_changelog_buc
     // release: a renderer that walked past its section would pick that up
     // first.
     for other in [
+        "## 0.12.0",
         "## 0.11.0",
         "## 0.10.1",
         "## 0.9.0",

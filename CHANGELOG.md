@@ -2757,6 +2757,28 @@ format: `Unreleased` then release buckets, grouped by impact.
 
 ## Unreleased
 
+## 0.13.0 — 2026-12-22
+
+### Editor and agent tools
+
+- Replay multiple edits in persistent and batched proof sessions.
+- Clear stale diagnostics when an editor buffer loses synchronization.
+- Distinguish nested calls with different arguments when checking recursive repairs.
+
+### Libraries and examples
+
+- Round signed ratios with four integer rounding policies in `std.num`.
+- Search and split binary fields, work with sorted multisets, and validate
+  unpadded Base64url in the new example projects.
+- Reuse a prepared JSON validator across documents. The runtime batch command
+  can also accept new schemas within its supported subset.
+
+### Execution
+
+- Apply per-call operation budgets in standalone native and Wasm commands.
+- Size Core Wasm memory for the entire string literal table.
+- Correct the encoding of string pointers at signed LEB128 boundaries.
+
 ## 0.12.0 — 2026-12-21
 
 ### Editor and agent tools

@@ -1108,7 +1108,8 @@ A `Vec<string>` is read with `vec_str_at(names, i)`, not `vec_get` or
 
 `for item in values { body }` borrow-traverses a named `Vec<T>` binding, where
 `T` is one of the eight Copy scalars. A `let mut` vector qualifies while the body
-neither assigns nor moves it (`SPX-T284` otherwise). It snapshots the
+neither assigns nor moves it (`SPX-T284` otherwise). Loops over vectors nest in
+each other, in `while` and in range loops. It snapshots the
 length once, visits elements in ascending index order, and freezes `values`.
 The body result is discarded. Keep the item immutable; do not move, mutate, or
 reassign the vector inside the body. Computed iterable expressions, owned elements,

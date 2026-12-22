@@ -57,6 +57,26 @@ advise collecting the changes in a second vector. Reads, borrows, `break`,
 source follows the same rule. A mutable `Slice<u8>` view stays refused, because
 its traversal freezes an owner through the binding.
 
+### Nested loops
+
+A `for` over a vector may stand in the body of another vector `for`, a `while`
+or a range loop, to any depth the ordinary nesting bound allows:
+
+```spx
+for x in left {
+    for y in right { sum += x * y; }
+}
+```
+
+Each loop reads its own length snapshot when it starts, and `break` and
+`continue` belong to the innermost one. The inner source may be the outer one.
+Loop bodies still cannot create a vector (`SPX-T283`). Every enclosing traversal
+freezes its own vector: no nested body may assign or move it. An item name must
+be fresh, so an inner loop cannot reuse the outer name (`SPX-T209`). Record vectors nest the same
+way ([Scoped Record Vec Traversal v2](SCOPED-RECORD-VEC-TRAVERSAL-V2.md)). A
+nested `for own`, and byte loops mixed with vector loops, stay refused
+(`SPX-T284`).
+
 ## Lowering and compatibility
 
 The resolver lowers the admitted source form to the already checked HIR
@@ -114,7 +134,9 @@ Together those focused selectors establish:
   Core Wasm (`tests/language/for_mutable_source.rs`);
 - stable rejection of assigned, moved or non-simple sources, unsupported element
   types, attempts to consume or rebind the source, item reassignment, and
-  nested traversal.
+  nested consuming or mixed byte traversal; and
+- nested scalar and record traversal with exact settlement on every engine
+  (`tests/owned_data/owned_leaf_vec/nested_loops.rs`).
 
 The mature-product completion rows stay Partial because the general iterator
 and lifetime goals remain open, not because this released traversal lacks

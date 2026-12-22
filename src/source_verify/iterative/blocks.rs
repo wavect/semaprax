@@ -811,6 +811,20 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 )
             });
         }
+        if !consuming
+            && !borrowing
+            && actual
+                .as_ref()
+                .is_some_and(|actual| actual.ty == Type::SliceU8)
+            && self.loop_local_byte_source(values)
+        {
+            self.diagnostics.push(error(
+                self.program,
+                "SPX-T284",
+                "a byte view is traversed inside another loop only when every enclosing `for` reads bytes and the view exists before the outermost one",
+                values.span,
+            ));
+        }
         if consuming {
             if !self.allow_moves {
                 self.diagnostics.push(error(

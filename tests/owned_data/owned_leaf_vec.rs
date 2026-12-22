@@ -17,6 +17,8 @@ mod item_vectors;
 mod loop_calls;
 #[path = "owned_leaf_vec/loop_renewal.rs"]
 mod loop_renewal;
+#[path = "owned_leaf_vec/nested_loops.rs"]
+mod nested_loops;
 #[path = "owned_leaf_vec/record_traversal.rs"]
 mod record_traversal;
 #[path = "owned_leaf_vec/sort_keys.rs"]

@@ -58,7 +58,7 @@ fn row_escape_carrier_transfer_shadow_and_index_assignment_are_refused() {
         ),
         ("for borrow row at rows in rows { 0 } 0", "SPX-T209"),
         (
-            "for borrow row in rows { for borrow nested in rows {0} 0 } 0",
+            "for borrow row in rows { for own nested in rows {0} 0 } 0",
             "SPX-T284",
         ),
     ] {

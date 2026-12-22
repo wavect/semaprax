@@ -330,7 +330,7 @@ fn prepare<'expr>(
             item_span,
         ));
     }
-    resolver.reject_while_disallowed(body)?;
+    resolver.reject_loop_disallowed(body, None, None, Some(&scope))?;
     let source = ResolvedBinding {
         id: source_binding.id.clone(),
         name: name.clone(),

@@ -26,7 +26,14 @@ it (`SPX-T284`). `R` is an existing admitted explicit monomorphic flat
 Copy record, or an existing flat owned-leaf record. This route adds no record
 layout, vector capacity, runtime meter, allocation exemption or refund.
 Nested records, generic rows, primitive owned vectors, computed/projected
-iterables and nested `for` statements remain refused.
+iterables and nested `for own` statements remain refused.
+
+Vector traversals nest, also over the same vector. The row of every enclosing
+traversal stays readable and lendable in the inner one. Each traversal keeps its
+own freeze; the freeze proof of an outer region reconstructs each nested region
+over the same owner and accepts exactly that region's row index beside its own.
+An inner region accepts an index from outside itself only as a named place; the
+row replay then requires it to be the row index of an enclosing traversal.
 
 The loop snapshots length once, then visits indices `0..length` in ascending
 order. Empty vectors execute no body. The optional index is an immutable
@@ -54,7 +61,7 @@ Statement-tail `break` and `continue` additionally use the selective
 views settle before `continue` advances the authenticated index exactly once;
 `break` ends the loop freeze before ordinary root use resumes. The focused
 backend checks cover both exits and the owning source checks retain the
-existing nested-for refusal.
+remaining nested-for refusals.
 
 ## Independent proof and representation
 

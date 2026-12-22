@@ -1,3 +1,9 @@
+## Nested loops over vectors (2026-12-22)
+
+- [`for` over a vector](docs/OWNED-BOUNDED-VEC-FOR-TRAVERSAL-V1.md#nested-loops)
+  now works inside other vector loops, `while` and range loops, for Copy scalars
+  and for records (#2911).
+
 ## Vectors of owned records (2026-12-22)
 
 - `for item in items` now visits a [`Vec` of records with `string` or `Bytes`

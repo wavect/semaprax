@@ -78,7 +78,7 @@ pub(super) fn schedule<'expr>(
     if bytes::admits(source_binding) {
         resolver.reject_while_disallowed_in_scope(body, None, byte_entry.or(Some(&scope)))?;
     } else {
-        resolver.reject_while_disallowed(body)?;
+        resolver.reject_loop_disallowed(body, None, None, Some(&scope))?;
     }
     let source = ResolvedBinding {
         id: source_binding.id.clone(),

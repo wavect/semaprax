@@ -1064,6 +1064,11 @@ fn main() -> i64
 `vec_push` does. A push beyond capacity fails at run time, so reserve enough
 capacity up front or use `vec_reserve_exact<T>(v, additional)`.
 
+A `Vec<string>` is read with `vec_str_at(names, i)`, not `vec_get` or
+`for item in names`. It takes no type argument and returns a `str` view:
+`for i in 0usize..vec_len<string>(names) { let name = vec_str_at(names, i); }`.
+`string_from_utf8(str_as_bytes(vec_str_at(names, i)))` makes an owned copy.
+
 `for item in values { body }` borrow-traverses a simple immutable
 `Vec<T>` binding, where `T` is one of the eight Copy scalars. It snapshots the
 length once, visits elements in ascending index order, and freezes `values`.

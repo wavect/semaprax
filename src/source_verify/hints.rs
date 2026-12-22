@@ -153,6 +153,40 @@ struct StandardFunction {
     signature: String,
 }
 
+/// `vec_get<string>`: the type argument is present; the operation is wrong.
+pub(super) fn vector_element(
+    program: &dyn ProgramSource,
+    name: &str,
+    op: crate::vec_ops::VecOp,
+    type_arguments: &[Type],
+    args: &[Expr],
+    span: Span,
+) -> Diagnostic {
+    if op != crate::vec_ops::VecOp::Get || type_arguments != [Type::String] {
+        return error(
+            program,
+            "SPX-T281",
+            format!("vector operation `{name}` requires one explicit admitted type argument"),
+            span,
+        );
+    }
+    let values = match args.first().map(|arg| &arg.kind) {
+        Some(ExprKind::Var(values)) => values.as_str(),
+        _ => "values",
+    };
+    error(
+        program,
+        "SPX-T281",
+        format!("vector operation `{name}` reads Copy elements only, not `string`"),
+        span,
+    )
+    .with_help(format!(
+        "read a `Vec<string>` element with `vec_str_at({values}, i)`, which takes no type \
+         argument and returns a `str` view; for an owned copy write \
+         `string_from_utf8(str_as_bytes(vec_str_at({values}, i)))`"
+    ))
+}
+
 /// Foreign spellings of an operation the language provides under another name.
 fn foreign_function_help(name: &str) -> Option<&'static str> {
     match name {

@@ -614,12 +614,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                 && !crate::vec_ops::source_parameter_is_admitted_ref(self.program, self.current, op, ty)
                         })
                     {
-                        self.diagnostics.push(error(
-                            self.program,
-                            "SPX-T281",
-                            format!("vector operation `{name}` requires one explicit admitted type argument"),
-                            expression.span,
-                        ));
+                        self.diagnostics.push(hints::vector_element(self.program, name, op, type_arguments, args, expression.span));
                     }
                     if args.len() != op.arity() {
                         self.diagnostics.push(error(

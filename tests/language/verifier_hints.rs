@@ -1177,3 +1177,29 @@ fn member_patterns_select_only_the_matched_payload_and_preserve_binders() {
     let record = member_source(MEMBER_RECORD, &format!("{MEMBER_LOCAL} match p {{ Dimensions {{ widht: w, height: h, weight: k }} => w + h + k, }}"));
     member_repair(&record, "SPX-M104", "widht", "field", "width");
 }
+
+fn main_with(body: &str) -> String {
+    format!("module habit.form;\n@id(\"app.main\")\nfn main() -> i64\n{{\n{body}\n}}\n")
+}
+
+#[test]
+fn vec_get_on_a_string_vector_names_vec_str_at() {
+    let found = only(
+        &main_with(
+            "let parts = vec_of<string>(\"a\"); let part = vec_get<string>(parts, 0usize); 0",
+        ),
+        "SPX-T281",
+    );
+    assert_eq!(
+        found.message,
+        "vector operation `vec_get` reads Copy elements only, not `string`"
+    );
+    assert!(help(&found).contains("`vec_str_at(parts, i)`"), "{found}");
+
+    let suggested = main_with(
+        "let parts = vec_of<string>(\"a\"); \
+         let owned = string_from_utf8(str_as_bytes(vec_str_at(parts, 0usize))); \
+         string_len(owned) - 1",
+    );
+    assert!(diagnostics(&suggested).is_empty());
+}

@@ -1,3 +1,9 @@
+## Web packages hold as many strings as the program needs (2026-12-23)
+
+- Web packages no longer stop at 16 live strings. The build
+  [derives the limit](docs/WASM-SCALAR-EXPORTS-V1.md#live-owned-values) from
+  the program, up to 65,536 values and 64 MiB (#2952).
+
 ## Short MCP tool list (2026-12-22)
 
 - `semaprax mcp` lists [nine tools](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md)

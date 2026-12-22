@@ -1,3 +1,8 @@
+## Language help topics within their limit (2026-12-22)
+
+- `help language control-flow`, `records` and `strings` are within 5,000 bytes
+  again; loop body rules moved to `help language detail:loops` (#2933).
+
 ## Nested loops over vectors (2026-12-22)
 
 - [`for` over a vector](docs/OWNED-BOUNDED-VEC-FOR-TRAVERSAL-V1.md#nested-loops)

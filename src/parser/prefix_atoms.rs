@@ -68,6 +68,7 @@ impl Parser {
     ) -> Result<Expr, Diagnostic> {
         let mut ops: Vec<(UnaryOp, crate::ast::Span)> = Vec::new();
         let mut current_token = token;
+        let mut minimum = None;
         loop {
             let op = if matches!(current_token.kind, TokenKind::Minus) {
                 UnaryOp::Neg
@@ -75,7 +76,8 @@ impl Parser {
                 UnaryOp::Not
             };
             if op == UnaryOp::Neg && self.at_signed_minimum() {
-                return self.signed_minimum_literal(current_token.span);
+                minimum = Some(self.signed_minimum_literal(current_token.span)?);
+                break;
             }
             ops.push((op, current_token.span));
             if self.at(&TokenKind::Minus) || self.at(&TokenKind::Bang) {
@@ -85,9 +87,12 @@ impl Parser {
             }
         }
         // Above every binary operator, and a cast applies to the negated value.
-        let mut value = self.below(ops.len(), |parser| {
-            parser
-                .expression_with_record_literals(super::casts::UNARY_OPERAND, allow_record_literals)
+        let mut value = self.below(ops.len(), |parser| match minimum {
+            Some(literal) => Ok(literal),
+            None => parser.expression_with_record_literals(
+                super::casts::UNARY_OPERAND,
+                allow_record_literals,
+            ),
         })?;
         for (op, span) in ops.into_iter().rev() {
             let new_span = span.merge(value.span);

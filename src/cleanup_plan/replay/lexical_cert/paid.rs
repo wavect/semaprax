@@ -1,8 +1,8 @@
 //! Complete certificate algorithm; legacy parent remains independent.
 use super::{
-    block_exists, lexical_hir, loop_index, BTreeMap, BTreeSet, BlockId, CleanupPlace,
-    CleanupResultSource, CleanupTerminator, ControlTarget, Domain, EdgeCondition, Entry,
-    ExitContinuation, ExitTargetId, FunctionExecutionId, LexicalAuth, LexicalExitKind,
+    block_exists, lexical_hir, loop_index, residual_escape, BTreeMap, BTreeSet, BlockId,
+    CleanupPlace, CleanupResultSource, CleanupTerminator, ControlTarget, Domain, EdgeCondition,
+    Entry, ExitContinuation, ExitTargetId, FunctionExecutionId, LexicalAuth, LexicalExitKind,
     LoopLatchKind, OwnershipMode, ReplayBudget, ResolvedFunction, StatusLane, StorageId,
     UNRESOLVED_NORMAL_END,
 };
@@ -898,9 +898,12 @@ fn validate_normal_ends(
             continue;
         }
         for exit in &plan.exits {
-            if matches!(exit.continuation, ExitContinuation::Continue(_))
-                && exit.leaves_regions == [region.id]
+            let ExitContinuation::Continue(edge) = exit.continuation else {
+                continue;
+            };
+            if exit.leaves_regions == [region.id]
                 && domains[exit.from.0 as usize].is_none()
+                && !residual_escape(function, &plan.edges[edge.0 as usize], budget)?
             {
                 return Err(permit.refuse(Refusal::Certificate(
                     CertificateRefusal::AbruptOnlyRegionHasANormalScopeExit,
@@ -924,6 +927,7 @@ fn validate_normal_ends(
                     budget.selected()
                 )
                 && !lexical_edges.contains(&edge.id)
+                && !residual_escape(function, edge, budget)?
             {
                 return Err(permit.refuse(Refusal::Certificate(
                     CertificateRefusal::AbruptOnlyRegionFlowEscapesWithoutALexicalExit,

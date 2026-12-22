@@ -179,6 +179,51 @@ fn find(n: i64) -> Option<i64>
     if n > 0 { Option<i64>::Some { value: n * 2 } } else { Option<i64>::None {} }
 }
 
+// Each `return` follows a loop exit, so it stays a structured exit whose
+// block has no normal end; every `?` in it leaves one or two blocks.
+@id("try.early")
+fn early(n: i64, pick: i64) -> Result<i64, i64>
+    ensures n < 100
+{
+    let mut i = 0;
+    while i < 5 {
+        i = i + 1;
+        if i == pick {
+            return Result<i64, i64>::Ok { value: 0 - i };
+        }
+        0
+    }
+    if pick == 6 {
+        return Result<i64, i64>::Ok { value: half(n)? * 10 + half(n + 2)? };
+    }
+    if pick == 7 {
+        if n < 0 {
+            return half(half(n)?);
+        } else {
+            let h = half(n)?;
+            return Result<i64, i64>::Ok { value: h + half(h)? };
+        }
+    }
+    Result<i64, i64>::Ok { value: i }
+}
+
+@id("try.early_option")
+fn early_option(n: i64, stop: i64) -> Option<i64>
+{
+    let mut i = 0;
+    while i < 5 {
+        i = i + 1;
+        if i == stop {
+            return Option<i64>::Some { value: i };
+        }
+        0
+    }
+    if n != 7 {
+        return Option<i64>::Some { value: find(find(n)?)? };
+    }
+    Option<i64>::None {}
+}
+
 @id("try.found")
 fn found(a: i64, b: i64) -> Option<bool>
     ensures a < 100
@@ -314,6 +359,30 @@ fn nested_positions_and_lexical_exits_agree() {
     agree("folded(9)", 2898);
 }
 
+#[test]
+fn an_early_return_value_may_propagate() {
+    agree("show(early(8, 3))", -3);
+    agree("show(early(8, 6))", 45);
+    agree("show(early(7, 6))", -1007);
+    agree("show(early(8, 7))", 6);
+    agree("show(early(6, 7))", -1003);
+    agree("show(early(5, 7))", -1005);
+    agree("show(early(0 - 8, 7))", -2);
+    agree("show(early(0 - 7, 7))", -993);
+    agree("show(early(0 - 6, 7))", -997);
+    agree("show(early(7, 9))", 5);
+    let seen = |call: &str| {
+        format!(
+            "match early_option({call}) {{ Option::Some {{ value }} => value, \
+             Option::None {{}} => 0 - 1, }}"
+        )
+    };
+    agree(&seen("3, 2"), 2);
+    agree(&seen("3, 9"), 12);
+    agree(&seen("0, 9"), -1);
+    agree(&seen("7, 9"), -1);
+}
+
 /// Interpreter and native select the same failure.
 fn fail_alike(expression: &str, domain: &str, code: u64, native: &str) {
     engines_fail(&program(expression), expression, domain, code, native);
@@ -348,6 +417,8 @@ fn failures_and_postconditions_on_the_residual_agree() {
         // `ensures` checks an early `Err` and `None`, not only completion.
         ("show(guarded(51))", 2, "in try.guarded"),
         ("show(after_exit(101))", 2, "ensures n < 100"),
+        ("show(early(101, 6))", 2, "ensures n < 100"),
+        ("show(early(100, 7))", 2, "ensures n < 100"),
         (found(100, 0).as_str(), 2, "ensures a < 100"),
         ("show(guarded(0 - 100))", 1, "requires n > 0 - 100"),
     ] {

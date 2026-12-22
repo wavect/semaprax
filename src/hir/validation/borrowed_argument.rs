@@ -2,19 +2,8 @@
 
 use super::*;
 
-pub(super) fn hir_diagnostic_at_span(
-    mut diagnostic: Diagnostic,
-    span: crate::ast::Span,
-) -> Diagnostic {
-    if diagnostic.code == "SPX-H006"
-        && diagnostic.span.is_none()
-        && span.start < span.end
-        && span.line != 0
-        && span.column != 0
-    {
-        diagnostic.span = Some(span);
-    }
-    diagnostic
+pub(super) fn hir_diagnostic_at_span(diagnostic: Diagnostic, span: crate::ast::Span) -> Diagnostic {
+    diagnostic.refused_at(span)
 }
 
 pub(super) fn hir_error_at_span(span: crate::ast::Span, message: impl Into<String>) -> Diagnostic {

@@ -1,6 +1,50 @@
 //! Recovery context for the unchanged per-function checked-work refusal.
 
-use crate::{diagnostic::Diagnostic, hir::ResolvedFunction};
+use crate::{
+    diagnostic::Diagnostic,
+    hir::{ResolvedExpr, ResolvedFunction, ResolvedProgram},
+};
+
+/// Place a planner refusal of checked source at the argument that has no owner
+/// to borrow from, or else at the function it was planning.
+pub(crate) fn place_refusal(
+    program: &ResolvedProgram,
+    function: &ResolvedFunction,
+    mut refusal: Diagnostic,
+) -> Diagnostic {
+    if refusal.message == "borrowed call lacks an exact place origin" {
+        if let Some(argument) = unplaced_argument(program, function) {
+            refusal = refusal.refused_at(argument.span);
+        }
+        if refusal.help.is_none() {
+            refusal = refusal.with_help(
+                "a borrowed argument must be a name, a field path or a view of one: bind the value with `let` and pass the name",
+            );
+        }
+    }
+    if refusal.message == "function exceeds 256 shared loans" && refusal.help.is_none() {
+        refusal = refusal.with_help(
+            "every borrowed call and view in one function counts; move part of the body into a helper function that takes the borrowed values",
+        );
+    }
+    refusal.refused_at(function.body.span)
+}
+
+fn unplaced_argument<'a>(
+    program: &ResolvedProgram,
+    function: &'a ResolvedFunction,
+) -> Option<&'a ResolvedExpr> {
+    let mut pending = vec![&function.body];
+    while let Some(expression) = pending.pop() {
+        for (_, argument) in super::borrowed_call_arguments(program, expression) {
+            if super::expression_place(argument).is_none() {
+                return Some(argument);
+            }
+        }
+        super::push_children(expression, &mut pending);
+    }
+    None
+}
 
 pub(super) fn work_limit(mut diagnostic: Diagnostic, function: &ResolvedFunction) -> Diagnostic {
     if diagnostic.code != "SPX-H006"

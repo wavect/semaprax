@@ -105,6 +105,8 @@ mod i32_scalars;
 mod indexed_byte_loops_v2;
 #[path = "language/integer_profiles.rs"]
 mod integer_profiles;
+#[path = "language/internal_refusals.rs"]
+mod internal_refusals;
 #[path = "language/interop_scalar_widen.rs"]
 mod interop_scalar_widen;
 #[path = "language/interpreter_scalar_widen.rs"]

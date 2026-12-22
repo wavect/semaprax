@@ -369,7 +369,7 @@ fn main() -> i64
 - `Option<string>` and `Result<i64, string>` carry messages; any Copy scalar may
   pair with `string`. Read with `match own` (or `match borrow` for a named
   value); parameters need `own` or `borrow`; `?` propagates the same error
-  type. Not in loops, fields or Project signatures
+  type, also inside `return Ok(f(n)?);`. Not in loops, fields or Project signatures
   ([Owned Prelude Strings](OWNED-PRELUDE-STRINGS-V1.md)).
 - If a Copy generic rejects `usize` or `u8` (`SPX-T223`), carry the value
   as `i64` and use the named integer conversions. `usize` must be at most
@@ -443,6 +443,8 @@ fn main() -> i64
 `SPX-H006` loan-work refusal names the function: split into helpers, not files
 or higher limits. For loop named-slice refusals, bind the view before the
 helper call and pass its name; keep its owner alive through last use.
+A named view keeps its string borrowed until its block ends: before
+`s = s + "x"`, read it as `let n = { let view = string_as_str(s); f(view) };`.
 
 ```semaprax
 module app.resources;

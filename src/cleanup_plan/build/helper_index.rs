@@ -335,9 +335,10 @@ pub(crate) fn build_program_plans(
     capacity_observation::staged(&plans);
     for function in &program.functions {
         let execution = crate::hir::FunctionExecutionId::Monomorphic(function.id.clone());
-        plans.push(observe_finished_plan(lexical_control::build_with_index(
-            program, function, &execution, &index,
-        )?));
+        plans.push(observe_finished_plan(
+            lexical_control::build_with_index(program, function, &execution, &index)
+                .map_err(|refusal| refusal.refused_at(function.body.span))?,
+        ));
         #[cfg(test)]
         capacity_observation::staged(&plans);
         #[cfg(test)]
@@ -345,12 +346,10 @@ pub(crate) fn build_program_plans(
     }
     for instance in &program.function_instances {
         let execution = crate::hir::FunctionExecutionId::Generic(instance.id.clone());
-        plans.push(observe_finished_plan(lexical_control::build_with_index(
-            program,
-            &instance.function,
-            &execution,
-            &index,
-        )?));
+        plans.push(observe_finished_plan(
+            lexical_control::build_with_index(program, &instance.function, &execution, &index)
+                .map_err(|refusal| refusal.refused_at(instance.function.body.span))?,
+        ));
         #[cfg(test)]
         capacity_observation::staged(&plans);
         #[cfg(test)]

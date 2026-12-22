@@ -1,10 +1,11 @@
 //! Independent in-memory standalone checks sharing only process initialization.
-use super::cli::editor_buffer::{session_inventory, Inventory};
+use super::cli::editor_buffer::{attach::attach, session_inventory, Inventory};
 use semaprax::diagnostic::Severity;
 use semaprax::{graph, hir, parse};
 use sha2::{Digest, Sha256};
 use std::fmt::{self, Write as _};
 use std::io::{self, BufRead as _, Read as _, Write as _};
+use std::path::Path;
 
 const REQUEST: usize = 1 << 20;
 const SOURCE: usize = 256 << 10;
@@ -295,11 +296,24 @@ fn render(
                 r#"{{"index":{index},"source":"sha256:{hash:x}","rows":["#
             )?;
         }
+        // The rows a single `check --json` prints; a verdict stays compact.
+        let mut fixes = if verdict_request.is_some() {
+            Vec::new()
+        } else {
+            attach(source, Path::new("probe.spx"), &diagnostics)
+        }
+        .into_iter();
         for (i, diagnostic) in diagnostics.iter().enumerate() {
             if i != 0 || verdict_request.is_some() {
                 out.write_char(',')?;
             }
-            diagnostic.write_json(&mut out)?;
+            if let Some(fix) = fixes.next().flatten() {
+                let mut row = diagnostic.json();
+                row.pop();
+                write!(out, "{row},\"fix\":{fix}}}")?;
+            } else {
+                diagnostic.write_json(&mut out)?;
+            }
         }
         if verdict_request.is_some() {
             out.write_char(']')?;

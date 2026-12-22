@@ -70,9 +70,11 @@ fn main() -> i64
   `unsafe`) and one final expression without `;`, which is its value. Loop
   bodies and statement `if` branches need none. Intermediate Copy scalars admit
   `expr;`; other discarded results need a binding (`SPX-T315`).
-  `fn log(n: i64) { … }` declares no result and yields `0`.
+  `fn log(n: i64) { … }` declares no result; its body ends without a value or
+  with `;`.
 - Source blocks, delimiters, unary chains, and expression trees may nest at
-  most 128 levels; `SPX-P207` asks you to extract a named helper.
+  most 128 levels; `SPX-P207` asks you to extract a named helper. Each `+` of
+  a flat sum nests one level and each `else if` two; use a loop or a `match`.
 - Let `fmt` lay out the file. The canonical form also spells out the short
   forms below.
 
@@ -128,16 +130,20 @@ fn main() -> i64
   includes `b`. `+=`, `-=`, `*=`, `/=`, `%=` assign.
 - `for ch in text { … }` visits each `char` of a `string` or `borrow str` name
   without consuming it. Read `string_len(text)` before the loop, not in it.
-- `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9`
-  and literals `0xff`, `1_000` work; there is no `while let`. `const LIMIT: i64 = 10;` is a module
+- `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9` (own arm, no `|`)
+  and literals `0xff`, `1_000` work. `if let` mixes with `else if` and admits
+  exits; for `while let` write `loop { if let Some(v) = o { … } else { break; } }`. `const LIMIT: i64 = 10;` is a module
   constant. `match name
   { "a" | "b" => 1, _ => 0, }` matches text, `apply(|x| x * 3, 5)` takes its
   types from `apply`, and a method may take a bare `self`.
-- Bindings are immutable unless `let mut`; parameters are immutable. Assignment
-  is a statement (`x += 1;`, `point.x = 5;`). Replacing a `let mut` string
-  releases the old owner after the RHS succeeds; active views prevent it.
-- Contracts are `requires`/`ensures` lines between the signature and the body;
-  `result` names the return value. They are checked at run time.
+- A `while` condition is a `bool`, checked before every iteration. Loop bodies
+  admit a bounded profile of operations, calls and aggregates: see
+  `help language detail:loops`. Moving an outer owner there is `SPX-T252`.
+- Bindings and parameters are immutable unless `let mut`. Assignment is a
+  statement (`x += 1;`, `point.x = 5;`). Replacing a `let mut` string releases
+  the old owner after the RHS succeeds; active views prevent it.
+- `requires`/`ensures` lines sit between signature and body; `result` names
+  the return value. They are checked at run time.
 - Effects: the module lists `permit { … }`, and every function that performs
   or calls into an effect declares `uses { … }`. Missing `permit` is
   `SPX-E101`; a missing `uses` is `SPX-E102`.

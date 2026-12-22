@@ -67,6 +67,36 @@ fn assert_silent(contracts: &Value) {
 }
 
 #[test]
+fn strict_exits_nonzero_only_when_the_status_is_fail() {
+    let base = write_temp(&add("    ensures result == left", "left"));
+    let broken = write_temp(&add("    ensures true", "left"));
+    let run = |candidate: &std::path::Path, options: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .arg("assurance-diff")
+            .args([&*base, candidate])
+            .args(options)
+            .output()
+            .unwrap()
+    };
+    for profile in STRICT {
+        let plain = run(&broken, &["--profile", profile]);
+        let strict = run(&broken, &["--strict", "--profile", profile]);
+        assert_eq!(plain.status.code(), Some(0));
+        assert_eq!(strict.status.code(), Some(1));
+        assert_eq!(strict.stdout, plain.stdout);
+        assert!(strict.stderr.is_empty());
+        let same = run(&base, &["--profile", profile, "--strict"]);
+        assert_eq!(same.status.code(), Some(0));
+    }
+    let reported = run(&broken, &["--profile", "report-only", "--strict"]);
+    assert_eq!(reported.status.code(), Some(0));
+
+    let twice = run(&base, &["--strict", "--profile", "report-only", "--strict"]);
+    assert_eq!(twice.status.code(), Some(2));
+    assert!(twice.stdout.is_empty());
+}
+
+#[test]
 fn a_guarantee_replaced_by_true_is_reported_and_fails() {
     let contracts = judged(
         &add("    ensures result == left + right", "left + right"),

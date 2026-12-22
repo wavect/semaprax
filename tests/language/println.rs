@@ -68,8 +68,8 @@ fn println_is_the_explicit_write() {
     );
 }
 
-/// A single file that permits only stdout runs on the interpreter; the
-/// command-line profile runs on both engines.
+/// A program that only prints adds `main`'s value; a command-line program
+/// exits with it.
 #[test]
 fn println_prints_the_same_bytes_on_the_interpreter_and_native_c() {
     let run = |source: &str, native| {
@@ -84,10 +84,10 @@ fn println_prints_the_same_bytes_on_the_interpreter_and_native_c() {
         "process.stdout.write",
         "    println(\"n=\" + \"4\");\n    0",
     );
-    let (code, stdout, stderr) = run(&only_stdout, false);
-    assert_eq!((code, stdout.as_str()), (Some(0), "n=4\n0\n"), "{stderr}");
     for native in [false, true] {
         if !native || command_available("clang") {
+            let (code, stdout, stderr) = run(&only_stdout, native);
+            assert_eq!((code, stdout.as_str()), (Some(0), "n=4\n0\n"), "{stderr}");
             let (code, stdout, stderr) = run(PRINT, native);
             assert_eq!((code, stdout.as_str()), (Some(3), "n=4\n"), "{stderr}");
         }
@@ -175,11 +175,10 @@ fn println_stays_closed_for_other_types_and_repeated_writes() {
         let help = found[0].help.as_deref().unwrap();
         assert!(help.contains("println(string_from_i64(n));"), "{help}");
     }
-    let twice = main_with(
-        "process.stdout.write",
-        "    println(\"a\");\n    println(\"b\");\n    0",
-    );
-    let found = errors(&twice);
+    // A program whose `main` prints may repeat (`printing_programs`); a file
+    // without such a `main` keeps one write per path.
+    let twice = "module test.p;\npermit { process.stdout.write }\n@id(\"p.two\")\nfn two() -> i64\n    uses { process.stdout.write }\n{\n    println(\"a\");\n    println(\"b\");\n    0\n}\n@id(\"main\")\nfn main() -> i64\n{\n    0\n}\n";
+    let found = errors(twice);
     assert_eq!(found[0].code, "SPX-T269", "{found:?}");
     let help = found[0].help.as_deref().unwrap();
     assert!(help.contains("println(first + \"\\n\" + second)"), "{help}");

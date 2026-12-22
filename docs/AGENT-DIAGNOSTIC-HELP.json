@@ -10,6 +10,24 @@
       ]
     },
     {
+      "code": "SPX-E101",
+      "rows": [
+        {
+          "fix": "`permit { clock.read }` below the `module` line, listing every effect used",
+          "wrote": "effect in `uses` without module `permit`"
+        }
+      ]
+    },
+    {
+      "code": "SPX-E102",
+      "rows": [
+        {
+          "fix": "`uses { clock.read }` between signature and `{`, in each caller up to main, plus module `permit`",
+          "wrote": "effectful call without `uses`"
+        }
+      ]
+    },
+    {
       "code": "SPX-F102",
       "rows": [
         {
@@ -94,6 +112,15 @@
         {
           "fix": "2–16 sorted sources; one bounded nonentry test module: entry=\"app\", sources=[\"a.spx\",\"b.spx\"], tests=[\"app.tests\"] [Manifest](PACKAGE-MANIFEST-V1.md)",
           "wrote": "bad [modules]"
+        }
+      ]
+    },
+    {
+      "code": "SPX-J121",
+      "rows": [
+        {
+          "fix": "Bundled std.* = \"^0.1.0\" (`help library` lists names; `add` does not check them); others need [dependency-sources]",
+          "wrote": "dependency `std.text = \"^9.9.9\"` or unknown name"
         }
       ]
     },
@@ -462,8 +489,8 @@
       "code": "SPX-T269",
       "rows": [
         {
-          "fix": "Build bounded output; publish once outside loops/cycles; default stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB",
-          "wrote": "direct output repeats per path / is loop-reachable"
+          "fix": "println may repeat when main prints, also in a loop body; otherwise write once per path; stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB",
+          "wrote": "writes in a loop condition, a call cycle or a file whose main does not print"
         }
       ]
     },

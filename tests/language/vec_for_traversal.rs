@@ -217,7 +217,7 @@ fn vec_for_rejects_non_binding_changed_and_nested_sources_stably() {
 
     let nested = SOURCE.replacen(
         "let seen = item; 0usize",
-        "let seen = item; for inner in values { let copy = inner; 0usize } 0usize",
+        "let seen = item; for own inner in values { let copy = inner; 0usize } 0usize",
         1,
     );
     assert!(verify::verify(&parsed(&nested))

@@ -723,6 +723,10 @@ execute selected external programs and require separate scratch space.
 two checked locks and binds supplied subject bytes without editing projects.
 `src/interpreter/hosted_budget.rs` meters the [hosted command API](HOSTED-COMMAND-BUDGETS-V1.md)
 inside the reference interpreter. Its observations grant no capabilities.
+`src/filesystem_provider/allowlist.rs` holds the directory handles, the budgets
+and the refusal reason for file reads on that route.
+`src/interpreter/command_journal.rs` records or replays its charged operations.
+The CLI owns the recording file format.
 
 The [graph contract checker](../scripts/graph_review/VERIFY-CONTRACTS.md)
 selects bounded expansion or simultaneous induction over compiler graphs.
@@ -3507,9 +3511,14 @@ one-page tool discovery, and the closed tools listed in the MCP specification.
 An explicit edit-only initialization restricts both discovery and dispatch to
 brief status, brief edits and latest receipt reads for that session.
 Tool results preserve the complete inner service response as bounded text.
-`src/cli/service.rs` selects this facade only through the exact optional
-`--mcp` suffix after the startup Project. MCP tools cannot select or reopen host
-paths and add no authority. Frozen Project Agent Transport v5 and its distinct
+`src/cli/service.rs` selects this facade through the exact optional `--mcp`
+suffix after the startup Project, or through the `mcp` alias. The service tools
+cannot select or reopen host paths and add no authority. An embedding host can
+add tools through `SemanticServiceMcpHost`; `src/cli/mcp_tools.rs` uses it for
+help, `check_source`, `run_source`, `check_project` and `test_project`. The
+last two read only the startup Project again, through the authenticated loader.
+The `mcp` session starts without a Project and opens the workspace through the
+same loader on the first service tool call that can load it. Frozen Project Agent Transport v5 and its distinct
 MCP adapter are neither imported nor changed. See [Persistent Semantic
 Workspace Service MCP v1](PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md).
 

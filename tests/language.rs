@@ -57,6 +57,8 @@ mod automatic_callees;
 mod borrowed_str_equality;
 #[path = "language/borrowed_text_byte_at.rs"]
 mod borrowed_text_byte_at;
+#[path = "language/byte_option_annotation.rs"]
+mod byte_option_annotation;
 #[path = "language/byte_slice_for_traversal.rs"]
 mod byte_slice_for_traversal;
 #[path = "language/byte_widening.rs"]
@@ -81,6 +83,8 @@ mod copy_try_engines;
 mod explicit_mutation;
 #[path = "language/field_mutation.rs"]
 mod field_mutation;
+#[path = "language/flat_chains.rs"]
+mod flat_chains;
 #[path = "language/floating_point_scalars.rs"]
 mod floating_point_scalars;
 #[path = "language/for_mutable_source.rs"]
@@ -105,6 +109,8 @@ mod i32_scalars;
 mod indexed_byte_loops_v2;
 #[path = "language/integer_profiles.rs"]
 mod integer_profiles;
+#[path = "language/internal_refusals.rs"]
+mod internal_refusals;
 #[path = "language/interop_scalar_widen.rs"]
 mod interop_scalar_widen;
 #[path = "language/interpreter_scalar_widen.rs"]
@@ -145,6 +151,8 @@ mod ownership;
 mod ownership_control_flow;
 #[path = "language/payload_free_variants.rs"]
 mod payload_free_variants;
+#[path = "language/printing_programs.rs"]
+mod printing_programs;
 #[path = "language/println.rs"]
 mod println;
 #[path = "language/project_missing_import.rs"]

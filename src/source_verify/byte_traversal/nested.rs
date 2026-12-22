@@ -76,6 +76,41 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     && binding.traversal_row.is_none()
             })
     }
+    /// Whether a `for` inside a loop body may traverse `source` as a vector.
+    /// The inner statement checks its own source when it is entered, so this
+    /// scan only keeps byte views apart: they nest in byte loops alone.
+    pub(in crate::source_verify) fn nested_vector_source(
+        &self,
+        byte_entry_scope: Option<usize>,
+        source: &Expr,
+    ) -> bool {
+        let view = |name: &String| {
+            self.scopes
+                .last()
+                .and_then(|scope| scope.bindings.get(name))
+                .is_some_and(|binding| binding.ty == Type::SliceU8)
+        };
+        byte_entry_scope.is_none() && !matches!(&source.kind, ExprKind::Var(name) if view(name))
+    }
+    /// A byte view declared inside a loop body, which the scan above cannot
+    /// recognize by name, still may not start a traversal there.
+    pub(in crate::source_verify) fn loop_local_byte_source(&self, source: &Expr) -> bool {
+        let inside = self
+            .frames
+            .iter()
+            .rev()
+            .take_while(|frame| !matches!(frame, VerifierFrame::ResumeClosure { .. }))
+            .any(|frame| {
+                matches!(
+                    frame,
+                    VerifierFrame::ResumeForBody { .. } | VerifierFrame::ResumeWhileBody { .. }
+                )
+            });
+        inside
+            && !self
+                .active_byte_entry_scope()
+                .is_some_and(|scope| self.nested_byte_source(scope, source))
+    }
 }
 
 #[cfg(test)]

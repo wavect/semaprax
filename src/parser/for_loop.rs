@@ -63,7 +63,30 @@ pub(super) fn parse(
     if !consuming && !borrowing && super::vec_for::admits(parser, &values) {
         return super::vec_for::parse(parser, statements, start, (item, item_span), values);
     }
+    // A cast names the binder: the traversal index counts in `usize` and an
+    // item of a declared scalar vector has its element type.
+    let element = match &values.kind {
+        ExprKind::Var(name) if !consuming => parser
+            .strings
+            .element(name, parser.cursor)
+            .filter(|ty| super::casts::is_scalar(ty))
+            .cloned(),
+        _ => None,
+    };
+    let binders = element
+        .as_ref()
+        .map(|ty| (item.as_str(), ty))
+        .into_iter()
+        .chain(
+            index
+                .as_ref()
+                .map(|index| (index.name.as_str(), &Type::Usize)),
+        );
+    parser.declare_parameters(binders);
     let body = parser.loop_body("`for` body")?;
+    // Records are lent, never copied out of their vector: `for item in items`
+    // over a declared record vector is the scoped row traversal.
+    let borrowing = borrowing || !consuming && lends_rows(parser, &values);
     let span = start.merge(body.span);
     statements.push(if consuming {
         Statement::ForOwn {
@@ -192,6 +215,15 @@ fn range(
         span,
     });
     Ok(())
+}
+
+/// Whether `values` is a name the source declares as a `Vec` of one plain
+/// nominal type. A nominal that is not an admitted record gets the same
+/// refusal under either traversal.
+fn lends_rows(parser: &Parser, values: &Expr) -> bool {
+    matches!(&values.kind, ExprKind::Var(name)
+        if matches!(parser.strings.element(name, parser.cursor),
+            Some(Type::Named { arguments, .. }) if arguments.is_empty()))
 }
 
 /// `limit + 1`, folded for a literal. The sum of any other limit is checked

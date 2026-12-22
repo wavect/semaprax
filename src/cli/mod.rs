@@ -22,6 +22,7 @@ pub(crate) mod help;
 pub(crate) mod json_codec;
 pub(crate) mod lsp;
 pub(crate) mod manifest_hint;
+pub(crate) mod mcp_tools;
 pub(crate) mod new_project;
 pub(crate) mod package;
 pub(crate) mod package_lock;

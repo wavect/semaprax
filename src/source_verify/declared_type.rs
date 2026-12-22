@@ -357,7 +357,10 @@ pub(super) fn check_declared_type(
                     ),
                     span,
                 ),
-                super::hints::generic_scalar_argument_help(name, arguments),
+                (name == "Vec")
+                    .then(|| super::hints::record_elements::help(program, arguments.first()))
+                    .flatten()
+                    .or_else(|| super::hints::generic_scalar_argument_help(name, arguments)),
             ));
         }
         pending.extend(arguments.iter().rev());

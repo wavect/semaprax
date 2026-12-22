@@ -69,7 +69,8 @@ private descriptor with additive owning version `semaprax.row-loan.v1`:
 | `args` | Exactly the whole-Vec place and the row-index place, in order. |
 
 Validation replays every descriptor against its direct call slot, the
-innermost traversal region reconstructed by the freeze proof, the region's
+enclosing traversal region whose row index it names, as reconstructed by the
+freeze proof, the region's
 owner place, element, bound and row index, the callee's parameter identity,
 ownership and type, and the helper proof. An unbound, forged, stale, displaced
 or nested descriptor fails closed. Resolution produces descriptors only for

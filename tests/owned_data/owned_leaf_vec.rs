@@ -11,10 +11,14 @@ mod field_reads;
 mod field_unique;
 #[path = "owned_leaf_vec/if_handoff.rs"]
 mod if_handoff;
+#[path = "owned_leaf_vec/item_vectors.rs"]
+mod item_vectors;
 #[path = "owned_leaf_vec/loop_calls.rs"]
 mod loop_calls;
 #[path = "owned_leaf_vec/loop_renewal.rs"]
 mod loop_renewal;
+#[path = "owned_leaf_vec/nested_loops.rs"]
+mod nested_loops;
 #[path = "owned_leaf_vec/nested_vec.rs"]
 mod nested_vec;
 #[path = "owned_leaf_vec/record_traversal.rs"]

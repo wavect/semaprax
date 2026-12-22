@@ -27,7 +27,7 @@ term and, where useful, where to learn more.
 | Declaration | A definition that introduces a named thing: function, type, field, law. |
 | Diagnostic | A compiler message with a stable `SPX-...` code. See [Diagnostics](diagnostics.md). |
 | Digest | A hash identifying exact bytes. A digest is never permission by itself. |
-| Doctor | `semaprax doctor`, the offline toolchain report. It never searches `PATH`. |
+| Doctor | `semaprax doctor`, the offline toolchain report. It runs no tool unless an admitted profile selects one. |
 | Draft | A candidate that is not finished, stored so you can resume it. |
 | Effect | An operation category a function declares with `uses`, such as `process.stdout.write`. A module allows effects with `permit`. |
 | Entry point | The function where execution starts: `fn main() -> i64`. |

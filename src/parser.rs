@@ -37,6 +37,7 @@ mod patterns;
 mod prefix_atoms;
 mod prelude_constructor;
 mod println;
+mod repeated_writes;
 mod return_flow;
 pub(crate) mod session_protocol;
 mod short_closures;
@@ -56,6 +57,7 @@ pub struct Parser {
     tokens: Vec<Token>,
     generic_closes: Vec<lookahead::GenericClose>,
     type_depth: usize,
+    levels: depth::Levels,
     in_function_body: bool,
     cursor: usize,
     path: String,
@@ -161,8 +163,8 @@ impl Parser {
             return Err(self.error_here("SPX-P101", "a module must declare at least one function"));
         }
         self.declare_tuples(&module, &module_uses, &mut types, module_span)?;
-        let program = depth::validate_program(Program {
-            path: self.path,
+        let mut program = depth::validate_program(Program {
+            path: std::mem::take(&mut self.path),
             module,
             module_uses,
             permits,
@@ -174,6 +176,7 @@ impl Parser {
             agents,
             functions,
         })?;
+        self.repeated_writes(&mut program);
         Ok((program, self.tokens))
     }
 
@@ -752,6 +755,7 @@ impl Parser {
         module: &str,
         stable_id: Option<String>,
     ) -> Result<Function, Diagnostic> {
+        self.levels = depth::Levels::default();
         let start = self.current().span;
         self.keyword("fn")?;
         let (name, name_span) = self.ident("function name")?;
@@ -881,8 +885,12 @@ impl Parser {
         minimum_precedence: u8,
         allow_record_literals: bool,
     ) -> Result<Expr, Diagnostic> {
-        let left = self.prefix(allow_record_literals)?;
-        self.binary_continuation(left, minimum_precedence, allow_record_literals)
+        let outer = std::mem::take(&mut self.levels.height);
+        let value = self.prefix(allow_record_literals).and_then(|left| {
+            self.binary_continuation(left, minimum_precedence, allow_record_literals)
+        });
+        self.levels.height = self.levels.height.max(outer);
+        value
     }
 
     /// Continue a binary expression whose left operand is already parsed.
@@ -901,11 +909,14 @@ impl Parser {
                 break;
             }
             self.bump();
+            let height = std::mem::take(&mut self.levels.height);
             let right =
                 self.expression_with_record_literals(precedence + 1, allow_record_literals)?;
             left = if matches!(op, BinaryOp::And | BinaryOp::Or) && self.binary_op() == Some(op) {
-                self.lazy_run(left, op, right, allow_record_literals)?
+                self.lazy_run((left, height), op, right, allow_record_literals)?
             } else {
+                self.levels.height = self.levels.height.max(height);
+                self.raise(1)?;
                 self.operation(left, op, right)
             };
         }
@@ -939,7 +950,10 @@ impl Parser {
         mut expression: Expr,
         allow_record_literals: bool,
     ) -> Result<Expr, Diagnostic> {
-        loop {
+        for link in 0usize.. {
+            if link > 0 {
+                self.raise(1)?;
+            }
             if self.at(&TokenKind::LBracket) {
                 if let Some(read) = self.index_read(&expression)? {
                     expression = read;
@@ -1494,7 +1508,7 @@ impl Parser {
         // writes the nested spelling and graphs are unchanged.
         let else_branch = if self.at_keyword("if") {
             let nested_start = self.bump().span;
-            let nested = self.if_expression(nested_start)?;
+            let nested = self.below(2, |parser| parser.if_expression(nested_start))?;
             Expr {
                 span: nested.span,
                 kind: ExprKind::Block {

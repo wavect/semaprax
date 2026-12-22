@@ -103,7 +103,11 @@ impl HirValidator<'_> {
             }
             _ => Err(hir_error(
                 "borrowed-str local must be an exact alias or authenticated owning String view",
-            )),
+            )
+            .with_help(
+                "a `str` name must view one source; use each view inside its own branch: `if ready { size(string_as_str(name)) } else { size(str\"none\") }`",
+            )
+            .refused_at(value.span)),
         }
     }
 }

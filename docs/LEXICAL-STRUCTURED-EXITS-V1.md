@@ -9,7 +9,8 @@ strict Core Wasm.
 This tranche admits unlabeled `break;`, `continue;` and `return value;` over the
 already admitted carrier families. It adds no residual protocol, comparator,
 ambient capability, label, closure escape or new generic/aggregate family.
-`?` retains its existing independently specified restrictions.
+`?` retains its existing independently specified restrictions; its residual path
+inside an exit-only block is specified [below](#propagation-in-a-returned-value).
 
 ## Source and typed flow
 
@@ -201,6 +202,19 @@ Every other return operand retains the loop's existing executable admission,
 and every operand retains ordinary expression/type/ownership and lexical-target
 validation. Source and independent HIR must both reject a closed loop operation
 hidden inside `return`, even though the returned expression executes at most once.
+
+## Propagation in a returned value
+
+`return Result<i64, i64>::Ok { value: half(n)? };` is admitted wherever the same
+`return` and the same `?` are. The block around the `return` has no normal end,
+and a failing `?` inside it is a second abrupt way out: it settles nothing,
+leaves every scope up to the function root and joins the one epilogue that all
+residual paths share, so each `ensures` clause still checks its result.
+
+Replay admits that escape from an exit-only region for one edge shape alone: an
+unconditional edge into the root region, from a block whose only entry is the
+failure edge of a `?` found in the typed body. Every other escape keeps its
+`SPX-H006` refusal. `?` in a loop body stays refused with `SPX-T252`.
 
 ## Finite cleanup proof
 

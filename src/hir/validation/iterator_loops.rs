@@ -37,8 +37,21 @@ impl HirValidator<'_> {
         owned_item: Option<&ResolvedBinding>,
         finite_scratch: Option<&crate::finite_byte_scratch::ResolvedScratch<'_>>,
     ) -> Result<(), Diagnostic> {
+        let mut at = expression.span;
+        self.visit_iterator_body(expression, owned_item, finite_scratch, &mut at)
+            .map_err(|refusal| refusal.refused_at(at))
+    }
+    /// `at` is the expression under inspection, so any refusal names it.
+    fn visit_iterator_body(
+        &self,
+        expression: &ResolvedExpr,
+        owned_item: Option<&ResolvedBinding>,
+        finite_scratch: Option<&crate::finite_byte_scratch::ResolvedScratch<'_>>,
+        at: &mut crate::ast::Span,
+    ) -> Result<(), Diagnostic> {
         let mut pending = field_scope::Pending::new(expression, owned_item.is_some());
         while let Some(expression) = pending.pop() {
+            *at = expression.span;
             match &expression.kind {
                 ResolvedExprKind::LexicalExit {
                     kind: crate::ast::LexicalExitKind::Return,
@@ -370,7 +383,8 @@ impl HirValidator<'_> {
                                 } else { argument.ownership != OwnershipMode::Value }
                             })
                         {
-                            return Err(hir_error("loop text reads require exact immutable named borrowed-str inputs"));
+                            return Err(hir_error("loop text reads require exact immutable named borrowed-str inputs")
+                                .with_help("bind each text first and pass its name: `let text = str\"abc\"; str_len_bytes(text)`"));
                         }
                         // Full expression replay authenticates each binding and
                         // immutable borrowed-str origin; these closed readers
@@ -431,7 +445,8 @@ impl HirValidator<'_> {
                             // expression replay authenticates its immutable loan.
                             // It cannot retain the borrowed input across iterations.
                             let input = &args[0];
-                            let named_view = matches!(&input.kind, ResolvedExprKind::Place(place) if place.projections.is_empty());
+                            let named_view = matches!(&input.kind, ResolvedExprKind::Place(place) if place.projections.is_empty())
+                                || matches!(input.kind, ResolvedExprKind::VecFieldRead { .. });
                             let owner_view = matches!(&input.kind, ResolvedExprKind::BorrowPlace { operation, place }
                                 if operation.as_str() == crate::byte_ops::STRING_AS_STR_ID && place.projections.is_empty())
                                 || crate::vec_ops::string_slot::inspect(input).is_some();
@@ -440,7 +455,10 @@ impl HirValidator<'_> {
                                 || !(named_view || owner_view)
                             {
                                 return Err(hir_error(
-                                    "loop string_from_str requires a named borrowed-str input",
+                                    "loop string_from_str requires a named or record-field borrowed-str input",
+                                )
+                                .with_help(
+                                    "bind the view first and copy the name: `let view = string_as_str(item.name); let text = string_from_str(view);`",
                                 ));
                             }
                             // Do not skip the inline view: ordinary loop/view
@@ -714,6 +732,9 @@ impl HirValidator<'_> {
                     {
                         return Err(hir_error(
                             "while loop match is outside the Copy-scrutinee profile",
+                        )
+                        .with_help(
+                            "match a Copy scalar or a variant with only Copy scalar payloads, and give at least one arm a value: `match option { Some(v) => { total += v; 0 }, None => { break; }, }`",
                         ));
                     }
                     for arm in arms.iter().rev() {
@@ -796,9 +817,12 @@ pub(super) fn reopen_string(scope: &mut dyn ScopeWrite, id: &ValueId) -> Result<
         || !(matches!(target.ty, ResolvedType::String | ResolvedType::StringMap)
             || crate::map_ops::is_collection(&target.ty))
     {
-        return Err(hir_error(
-            "string append did not consume its unique String owner",
-        ));
+        let refusal = hir_error("string append did not consume its unique String owner");
+        return Err(if target.active_loans.is_empty() {
+            refusal
+        } else {
+            refusal.with_help(string_replacement::VIEW_HELP)
+        });
     }
     target.availability = Availability::Available;
     target.moved_places.clear();

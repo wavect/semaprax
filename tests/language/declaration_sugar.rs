@@ -185,6 +185,46 @@ fn constants_refuse_reuse_patterns_and_forward_references() {
     }
 }
 
+/// A called function could use the constant, which would never end, and every
+/// use would call it again. An equal function shows both.
+#[test]
+fn a_constant_value_calls_nothing_but_earlier_constants() {
+    let five = "@id(\"five\")\nfn five() -> i64 { 5 }";
+    let cycle = "@id(\"five\")\nfn five() -> i64 { A + 1 }";
+    for (declarations, called) in [
+        (format!("{five}\nconst A: i64 = five();"), "five"),
+        (format!("const A: i64 = five();\n{cycle}"), "five"),
+        (format!("const A: i64 = 1 + (2 * five());\n{five}"), "five"),
+        ("const A: i64 = pick<i64>(4);".to_owned(), "pick"),
+        (
+            "const A: i64 = string_len(\"abc\");".to_owned(),
+            "string_len",
+        ),
+        ("const A: i64 = \"abc\".len();".to_owned(), "len"),
+        ("const A: i64 = B();\nconst B: i64 = 1;".to_owned(), "B"),
+        ("const A: i64 = A();".to_owned(), "A"),
+    ] {
+        let source = module(&declarations, "    A");
+        let diagnostic = parse(&source, Path::new("decl.spx")).expect_err(&declarations);
+        assert_eq!(diagnostic.code, "SPX-P106", "{diagnostic}");
+        assert_eq!(
+            diagnostic.message,
+            format!("constant `A` cannot call `{called}`")
+        );
+        let help = diagnostic.help.as_deref().unwrap_or_default();
+        assert!(help.contains("fn A() -> "), "{diagnostic}");
+    }
+    let admitted = "const A: i64 = 2;\nconst B: i64 = (A() + A) * (3 - 1);\nconst C: bool = B > (A) && A < (B);\nconst D: f64 = 1.5 * (2.0);";
+    let source = module(admitted, "    if C && D > 2.0 { B } else { 0 }");
+    let output = crate::probes::run_cli(&source, "constant-operators", false);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "8");
+}
+
 /// A forgotten result type is an error whenever the last item is a value, also
 /// in one branch. A final `;` discards the value on purpose.
 #[test]

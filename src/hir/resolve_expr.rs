@@ -1459,15 +1459,17 @@ impl Resolver<'_, '_> {
                             Statement::While {
                                 condition, body, ..
                             } => {
-                                self.reject_while_disallowed_in_scope(
+                                self.reject_loop_disallowed(
                                     condition,
                                     Some(function),
                                     byte_ancestry.entry(),
+                                    Some(&scope),
                                 )?;
-                                self.reject_while_disallowed_in_scope(
+                                self.reject_loop_disallowed(
                                     body,
                                     Some(function),
                                     byte_ancestry.entry(),
+                                    Some(&scope),
                                 )?;
                                 frames.push(Frame::BlockWhileCondition {
                                     span,

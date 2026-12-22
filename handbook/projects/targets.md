@@ -148,15 +148,17 @@ Specs: [Hot Reload Watcher v1](https://github.com/wavect/semaprax/blob/f76d70a56
 ## Check the environment
 
 ```sh
-semaprax doctor                      # versions and OS
+semaprax doctor                      # readiness per capability
 semaprax doctor --profile <id>       # probe tools through an admitted offline profile
 semaprax doctor --target native|web|all --json
 ```
 
-`doctor` never discovers tools on `PATH`. Without `--profile` it reports
-`failed profile: an explicit offline profile is required` and lists tools
-(`clang`, `node`, `rust`) as not probed. That is expected. If a native build
-fails with `SPX-B101 failed to start clang`, install Clang and put it on `PATH`.
+Without `--profile`, `doctor` reports the core compiler, the native C compiler
+(`clang`) and Web/Wasm tools (`node`), and exits `0` when the core works. A
+missing optional tool is a `note` with its fix. It only checks that the file is
+on `PATH`; it runs nothing and checks no version. No offline profile ids are
+admitted yet, so `--profile <id>` exits `1`. If a native build fails with
+`SPX-B101 failed to start clang`, install Clang and put it on `PATH`.
 
 ## Richer data, commands, resources
 

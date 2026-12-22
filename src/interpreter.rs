@@ -68,6 +68,7 @@ pub(crate) mod byte_partition;
 mod call_frame;
 mod checked_allocation;
 mod closures;
+pub mod command_journal;
 mod command_state;
 pub(crate) mod construction_fusion;
 pub mod contract_trace;
@@ -2101,23 +2102,78 @@ fn interpret_on_current_thread(
     profile: SourceProfile,
     mode: EntryMode,
 ) -> Result<Interpretation, Vec<Diagnostic>> {
-    let canonical_source_path = patch::canonical_source_path(source_path)?;
-    let snapshot = match profile {
+    let held = HeldSource::read(source_path, profile, mode)?;
+    interpret_source_on_current_thread(
+        source_path,
+        held.snapshot.source(),
+        Some(&held),
+        Utf8MaterializationBudget::UnlimitedLegacy,
+        function_token,
+        arguments,
+        options,
+        profile,
+        mode,
+    )
+}
+
+/// The file an evaluation read, rechecked before its result is returned.
+struct HeldSource {
+    canonical_path: std::path::PathBuf,
+    snapshot: patch::SourceSnapshot,
+}
+
+impl HeldSource {
+    fn read(
+        source_path: &Path,
+        profile: SourceProfile,
+        mode: EntryMode,
+    ) -> Result<Self, Vec<Diagnostic>> {
+        let canonical_path = patch::canonical_source_path(source_path)?;
+        let snapshot = read_held_snapshot(&canonical_path, profile, mode)?;
+        Ok(Self {
+            canonical_path,
+            snapshot,
+        })
+    }
+}
+
+fn read_held_snapshot(
+    canonical_source_path: &Path,
+    profile: SourceProfile,
+    mode: EntryMode,
+) -> Result<patch::SourceSnapshot, Vec<Diagnostic>> {
+    match profile {
         SourceProfile::Legacy if mode == EntryMode::FailureSite => {
             patch::read_source_snapshot_bounded(
-                &canonical_source_path,
+                canonical_source_path,
                 failure_site::MAX_SOURCE,
                 "SPX-F104",
-            )?
+            )
         }
-        SourceProfile::Legacy => patch::read_source_snapshot(&canonical_source_path)?,
+        SourceProfile::Legacy => patch::read_source_snapshot(canonical_source_path),
         SourceProfile::InternalStrings => patch::read_source_snapshot_bounded(
-            &canonical_source_path,
+            canonical_source_path,
             internal_strings::MAX_SOURCE_BYTES,
             "SPX-F104",
-        )?,
-    };
-    let program = parse(snapshot.source(), source_path).map_err(|error| vec![error])?;
+        ),
+    }
+}
+
+/// Evaluate `source`. With no held file the text is the caller's own, so there
+/// is nothing on disk to recheck and `source_path` is only a label.
+#[allow(clippy::too_many_arguments)]
+fn interpret_source_on_current_thread(
+    source_path: &Path,
+    source: &str,
+    held: Option<&HeldSource>,
+    text_budget: Utf8MaterializationBudget,
+    function_token: &str,
+    arguments: &[String],
+    options: &InterpreterOptions,
+    profile: SourceProfile,
+    mode: EntryMode,
+) -> Result<Interpretation, Vec<Diagnostic>> {
+    let program = parse(source, source_path).map_err(|error| vec![error])?;
     let diagnostics = verify::verify(&program);
     if diagnostics.iter().any(|item| item.severity.is_error()) {
         return Err(diagnostics);
@@ -2179,7 +2235,7 @@ fn interpret_on_current_thread(
         &resolved,
         options.max_steps,
         false,
-        Utf8MaterializationBudget::UnlimitedLegacy,
+        text_budget,
     );
     let steps_used = evaluated.steps;
     let outcome = match evaluated.outcome {
@@ -2192,6 +2248,13 @@ fn interpret_on_current_thread(
                 return Err(vec![guard_error(
                     "unexpected cancellation in legacy source evaluation",
                 )]);
+            }
+            Flow::Utf8MaterializationLimitExceeded { .. } if held.is_none() => {
+                return Err(vec![Diagnostic::io(
+                    "SPX-F104",
+                    "the run built more owned text than its byte budget",
+                )
+                .with_help("build less text, or raise the byte budget")]);
             }
             Flow::Utf8MaterializationLimitExceeded { .. } => {
                 return Err(vec![guard_error(
@@ -2206,7 +2269,7 @@ fn interpret_on_current_thread(
     };
     if mode == EntryMode::FailureSite {
         let report = failure_site::Facts {
-            source: snapshot.source(),
+            source,
             revision: &revision,
             function: function_token,
             arguments: &parsed_arguments,
@@ -2216,16 +2279,18 @@ fn interpret_on_current_thread(
             failure: evaluated.failure,
         }
         .render()?;
-        patch::validate_source_unchanged_bounded(
-            &canonical_source_path,
-            source_path,
-            &snapshot,
-            &revision,
-            failure_site::MAX_SOURCE,
-        )?;
+        if let Some(held) = held {
+            patch::validate_source_unchanged_bounded(
+                &held.canonical_path,
+                source_path,
+                &held.snapshot,
+                &revision,
+                failure_site::MAX_SOURCE,
+            )?;
+        }
         return Ok(report);
     }
-    let digest = source_digest(snapshot.source());
+    let digest = source_digest(source);
     let path_text = source_path.display().to_string();
     let arguments_json = parsed_arguments
         .iter()
@@ -2274,26 +2339,27 @@ fn interpret_on_current_thread(
             "interpret output exceeds the max-bytes budget; refusing to truncate".to_owned(),
         )]);
     }
-    match profile {
-        SourceProfile::Legacy => patch::validate_source_unchanged(
-            &canonical_source_path,
+    match (profile, held) {
+        (_, None) => {}
+        (SourceProfile::Legacy, Some(held)) => patch::validate_source_unchanged(
+            &held.canonical_path,
             source_path,
-            &snapshot,
+            &held.snapshot,
             &revision,
         )?,
-        SourceProfile::InternalStrings => {
+        (SourceProfile::InternalStrings, Some(held)) => {
             // Preserve F104 for observable capacity growth. The subsequent
             // identity/revision recheck remains bounded and fail-closed if
             // the source changes again between these two reads.
             patch::read_source_snapshot_bounded(
-                &canonical_source_path,
+                &held.canonical_path,
                 internal_strings::MAX_SOURCE_BYTES,
                 "SPX-F104",
             )?;
             patch::validate_source_unchanged_bounded(
-                &canonical_source_path,
+                &held.canonical_path,
                 source_path,
-                &snapshot,
+                &held.snapshot,
                 &revision,
                 internal_strings::MAX_SOURCE_BYTES,
             )?;
@@ -3155,8 +3221,15 @@ pub(crate) fn evaluate_resolved_language_command(
     stdin: &[u8],
     max_steps: usize,
 ) -> Result<(CommandEvaluation, Vec<u8>, Vec<u8>), Vec<Diagnostic>> {
-    let (evaluation, stdout, stderr, _) =
-        evaluate_language_command_inner(program, entry_id, arguments, stdin, max_steps, None)?;
+    let (evaluation, stdout, stderr, _) = evaluate_language_command_inner(
+        program,
+        entry_id,
+        arguments,
+        stdin,
+        max_steps,
+        None,
+        HostedExtras::default(),
+    )?;
     Ok((evaluation, stdout, stderr))
 }
 
@@ -3167,6 +3240,7 @@ pub(crate) fn evaluate_resolved_language_command_budgeted(
     stdin: &[u8],
     max_steps: usize,
     budget: hosted_budget::HostedCommandBudget,
+    extras: HostedExtras<'_>,
 ) -> Result<
     (
         CommandEvaluation,
@@ -3183,6 +3257,7 @@ pub(crate) fn evaluate_resolved_language_command_budgeted(
         stdin,
         max_steps,
         Some(budget),
+        extras,
     )?;
     Ok((
         evaluation,
@@ -3199,6 +3274,7 @@ fn evaluate_language_command_inner(
     stdin: &[u8],
     max_steps: usize,
     budget: Option<hosted_budget::HostedCommandBudget>,
+    extras: HostedExtras<'_>,
 ) -> Result<
     (
         CommandEvaluation,
@@ -3215,8 +3291,18 @@ fn evaluate_language_command_inner(
         stdin,
         max_steps,
         budget.as_ref(),
+        extras.files.is_some(),
     )?;
-    execute_prepared_hosted_command(program, &prepared, arguments, stdin, max_steps, budget)
+    execute_prepared_hosted_command(
+        program, &prepared, arguments, stdin, max_steps, budget, extras,
+    )
+}
+
+/// What one budgeted run may reach beside its immutable input snapshot.
+#[derive(Default)]
+pub(crate) struct HostedExtras<'a> {
+    pub(crate) files: Option<&'a mut dyn crate::filesystem_provider::FileProvider>,
+    pub(crate) journal: Option<command_journal::CommandJournal>,
 }
 
 struct PreparedHostedCommand<'a> {
@@ -3270,6 +3356,7 @@ fn prepare_hosted_command<'a>(
     stdin: &[u8],
     max_steps: usize,
     budget: Option<&hosted_budget::HostedCommandBudget>,
+    file_reads: bool,
 ) -> Result<PreparedHostedCommand<'a>, Vec<Diagnostic>> {
     if budget
         .as_ref()
@@ -3282,12 +3369,21 @@ fn prepare_hosted_command<'a>(
     hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
     validate_hosted_input(arguments, stdin, max_steps)?;
 
-    let required_effects = [
+    // Canonical permit order. Only a caller that supplies a file provider also
+    // admits a module that permits `fs.read`.
+    let command_effects = [
+        crate::filesystem_ops::READ_EFFECT,
         crate::command_io_ops::ARGS_READ_EFFECT,
         crate::command_io_ops::STDERR_WRITE_EFFECT,
         crate::command_io_ops::STDIN_READ_EFFECT,
         crate::host_io_ops::STDOUT_WRITE_EFFECT,
     ];
+    let reads_files = file_reads
+        && program
+            .permits
+            .iter()
+            .any(|permit| permit == crate::filesystem_ops::READ_EFFECT);
+    let required_effects = &command_effects[usize::from(!reads_files)..];
     if program.permits.as_slice() != required_effects {
         return Err(vec![selection_error(
             REASON_UNSUPPORTED_CALLEE,
@@ -3349,6 +3445,7 @@ fn execute_prepared_hosted_command(
     stdin: &[u8],
     max_steps: usize,
     budget: Option<hosted_budget::HostedCommandBudget>,
+    extras: HostedExtras<'_>,
 ) -> Result<
     (
         CommandEvaluation,
@@ -3366,10 +3463,15 @@ fn execute_prepared_hosted_command(
         stdin: Arc::from(stdin),
         stdin_consumed: false,
         network: None,
-        filesystem: None,
+        // A closure for the same trait-object lifetime reason as
+        // `source_command`.
+        #[allow(clippy::redundant_closure)]
+        filesystem: extras
+            .files
+            .map(|provider| filesystem::FileState::new(provider)),
         environment: None,
         process: None,
-        hosted_budget: budget.map(hosted_budget::Meter::new),
+        hosted_budget: budget.map(|spec| hosted_budget::Meter::new(spec, extras.journal)),
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&prepared.admitted),
@@ -3402,6 +3504,13 @@ fn execute_prepared_hosted_command(
         observer: observation::recorder(),
     };
     let mut evaluated = evaluator.call_frame(prepared.entry, Vec::new(), 0);
+    if let Some(files) = evaluator
+        .command_input
+        .as_mut()
+        .and_then(|input| input.filesystem.take())
+    {
+        files.settle();
+    }
     let budget_report = evaluator
         .command_input
         .as_mut()
@@ -3556,6 +3665,8 @@ enum Utf8MaterializationBudget {
         used_materializations: u64,
         used_bytes: u64,
     },
+    /// Bytes of owned text one caller-supplied source may still build.
+    Bytes(u64),
 }
 
 impl Utf8MaterializationBudget {
@@ -3568,7 +3679,7 @@ impl Utf8MaterializationBudget {
 
     fn usage(self) -> (u64, u64) {
         match self {
-            Self::UnlimitedLegacy => (0, 0),
+            Self::UnlimitedLegacy | Self::Bytes(_) => (0, 0),
             Self::Fixed {
                 used_materializations,
                 used_bytes,
@@ -3577,6 +3688,16 @@ impl Utf8MaterializationBudget {
     }
 
     fn charge(&mut self, byte_len: usize) -> Result<(), Flow> {
+        if let Self::Bytes(remaining) = self {
+            let attempted_bytes = u64::try_from(byte_len).unwrap_or(u64::MAX);
+            *remaining = remaining.checked_sub(attempted_bytes).ok_or(
+                Flow::Utf8MaterializationLimitExceeded {
+                    attempted_materializations: 1,
+                    attempted_bytes,
+                },
+            )?;
+            return Ok(());
+        }
         let Self::Fixed {
             used_materializations,
             used_bytes,
@@ -3837,7 +3958,13 @@ struct Evaluator<'a> {
 use function_values::{evaluate_resolved_entry, evaluate_resolved_entry_with_utf8_budget};
 
 impl Evaluator<'_> {
-    fn charge_hosted_effect(&mut self, effect: hosted_budget::CommandEffect) -> Result<(), Flow> {
+    /// Charge one command operation, then record it or compare it with the
+    /// recording. `call` runs only for a journaled command.
+    fn charge_hosted_effect(
+        &mut self,
+        effect: hosted_budget::CommandEffect,
+        call: impl FnOnce() -> command_journal::JournalCall,
+    ) -> Result<(), Flow> {
         if let Some(meter) = self
             .command_input
             .as_mut()
@@ -3846,6 +3973,11 @@ impl Evaluator<'_> {
             meter
                 .charge(effect)
                 .map_err(|()| Flow::Guard("hosted command budget exhausted"))?;
+            if let Some(journal) = meter.journal() {
+                journal
+                    .call(call())
+                    .map_err(|_| Flow::Guard("hosted command journal stopped the run"))?;
+            }
         }
         Ok(())
     }

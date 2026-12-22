@@ -7,7 +7,7 @@ pub(crate) mod library;
 mod reference_links;
 mod shapes;
 mod usages;
-use library::library_help;
+pub(crate) use library::library_help;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(usize)]
@@ -183,7 +183,7 @@ static COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: CommandId::Agent, canonical: "agent", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax agent inspect <definition.json> [--profile]", "semaprax agent run <definition.json> <task.json> <transcript.json> [--evidence|--trace]", "semaprax agent replay <definition.json> <task.json> <transcript.json> <evidence.json>", "semaprax agent skill [--require-schema <schema>]"] },
     CommandSpec { id: CommandId::SourceLive, canonical: "source-live", aliases: &[], availability: Availability::Private, global: true, usages: &["semaprax-full source-live run <config.json> <checkpoint-dir> --opencode <absolute-executable> --scratch <empty-absolute-dir>", "semaprax-full source-live resume <config.json> <checkpoint-dir> --opencode <absolute-executable> --scratch <empty-absolute-dir>", "semaprax-full source-live migrate <old-config.json> <old-checkpoint-dir> <new-config.json> <new-checkpoint-dir> <function-id> <steps> --opencode <absolute-executable> --scratch <empty-absolute-dir>", "semaprax-full source-live repair run <repair-config.json> <checkpoint-dir>", "semaprax-full source-live repair resume <repair-config.json> <checkpoint-dir>"] },
     CommandSpec { id: CommandId::NativeAuthorityCheck, canonical: "native-authority-check", aliases: &[], availability: Availability::Private, global: true, usages: &["semaprax-full native-authority-check <plan-file> <crate-file> <cargo> <rustc> <target> <strict|sandbox|trusted> <opaque|audited-assertion> <build|dispatch> [--effect name]... [--grant name]... [--require name]... [--json]"] },
-    CommandSpec { id: CommandId::Skills, canonical: "skills", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax skills get <agent|language|graph|stdlib|packages|effects>"] },
+    CommandSpec { id: CommandId::Skills, canonical: "skills", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax skills get <agent|language|graph|stdlib|packages|effects>", "semaprax skills get language --text"] },
     CommandSpec { id: CommandId::Explain, canonical: "explain", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax explain <SPX-CODE> [--json]"] },
     CommandSpec { id: CommandId::Fix, canonical: "fix", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax fix --plan", "semaprax fix <file> assign-function-id <automatic-function-id> --plan", "semaprax fix <file> --apply <source-sha256> [--accept <identity|permit>]"] },
     CommandSpec { id: CommandId::Query, canonical: "query", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax query --capabilities", "semaprax query <file|project> [--kind <kind>[,<kind>]] [--name <text>] [--id <prefix>] [--effect <effect>] [--calls <stable-id>] [--called-by <stable-id>] [--json]", "semaprax query <project> --inspect-project [--kind <kind>[,<kind>]] [--name <text>] [--id <prefix>] [--effect <effect>] [--calls <stable-id>] [--called-by <stable-id>] [--json]", "semaprax query <project> declarations [--kind <kind>[,<kind>]] [--name <text>] [--id <prefix>] [--effect <effect>] [--calls <stable-id>] [--called-by <stable-id>] [--offset N] [--limit N] [--revision digest]", "semaprax query <project> symbol <stable-id> [--revision digest]", "semaprax query <project> references (--id <stable-id>|--at <source-path> <byte-offset>) [--max-bytes N] [--after <cursor>] [--json]", "semaprax query <project> context <declaration|capability> <target> [--direction forward|reverse|both] [--depth N] [--max-bytes N] [--max-nodes N] [--revision digest]", "semaprax query <project> impact <declaration|capability> <target> [--depth N] [--max-bytes N] [--max-nodes N] [--revision digest]", "semaprax query <project> available-operations <stable-id> [--revision digest]"] },
@@ -193,7 +193,7 @@ static COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: CommandId::Audit, canonical: "audit", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax audit inspect <capsule.json>", "semaprax audit verify <capsule.json> <objects-dir> [--require-role <role>]... [--revoke <identity>]... [--trust-log <log-id>]... [--trust-roster <path.json>] [--min-checkpoint-size <n>] [--now <unix-seconds>]", "semaprax audit diff <capsule-a.json> <capsule-b.json>"] },
     CommandSpec { id: CommandId::Workflow, canonical: "workflow", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax workflow inspect <workflow.json>", "semaprax workflow validate <workflow.json>", "semaprax workflow checkpoint <checkpoint.json>", "semaprax workflow dispatch <policy.json> <request.json>"] },
     CommandSpec { id: CommandId::Registry, canonical: "registry", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax registry search <registry.json> <query>", "semaprax registry add <registry.json> <package> <range>", "semaprax registry lock <registry.json> <template.json> [--raw]", "semaprax registry fetch <registry.json> <package> <version> [--raw]", "semaprax registry verify <registry.json> <snapshot-evidence.json>", "semaprax registry verify <registry.json> <template.json> <lock-evidence.json>", "semaprax registry publish <registry.json> <entry.json>"] },
-    CommandSpec { id: CommandId::Add, canonical: "add", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax add <dir>|semaprax.toml <package> <range>"] },
+    CommandSpec { id: CommandId::Add, canonical: "add", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax add <dir>|semaprax.toml <package> <range> [--external]"] },
     CommandSpec { id: CommandId::Fetch, canonical: "fetch", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax fetch <cache-dir> <subject.json>...", "semaprax fetch --lock <lock.json> <cache-dir> <subject.json>..."] },
     CommandSpec { id: CommandId::ProjectImage, canonical: "project-image", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax project-image <manifest>"] },
     CommandSpec { id: CommandId::ProjectImageStore, canonical: "project-image-store", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax project-image-store <manifest> <store-root>"] },
@@ -222,7 +222,7 @@ static COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: CommandId::ProjectCandidateGitPublish, canonical: "project-candidate-git-publish", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax project-candidate-git-publish <manifest> <capsule.json> <approved-candidate-digest> <host-policy.json>"] },
     CommandSpec { id: CommandId::ServeWorkspace, canonical: "serve-workspace", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax serve-workspace <manifest> <host-policy.json>"] },
     CommandSpec { id: CommandId::ServeWorkspaceMcp, canonical: "serve-workspace-mcp", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax serve-workspace-mcp <manifest> <host-policy.json>"] },
-    CommandSpec { id: CommandId::Service, canonical: "service", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax service <project> [--mcp]"] },
+    CommandSpec { id: CommandId::Service, canonical: "service", aliases: &["mcp"], availability: Availability::Public, global: true, usages: &["semaprax service <project> [--mcp]", "semaprax mcp [root] [--all-tools]"] },
     CommandSpec { id: CommandId::ServeImage, canonical: "serve-image", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax serve-image <manifest>"] },
     CommandSpec { id: CommandId::ServeCandidates, canonical: "serve-candidates", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax serve-candidates <manifest>"] },
     CommandSpec { id: CommandId::ServeTestCandidates, canonical: "serve-test-candidates", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax serve-test-candidates <manifest>"] },
@@ -236,7 +236,7 @@ static COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: CommandId::New, canonical: "new", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax new <destination> [--name project-name] [--template calculator|library|service|stdin-stream-text|stdin-stream-data|stdin-stream-collection-record|source-command-file-text]", "semaprax-full new <fresh-directory> --from <project> --codec-plan <plan-json> --command-profile <exact-profile> [--command-path <declared-path> --command-source <source-file>]"] },
     CommandSpec { id: CommandId::ProjectScaffold, canonical: "project-scaffold", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax project-scaffold --name project-name [--template calculator|library|service|stdin-stream-text|stdin-stream-data|stdin-stream-collection-record|source-command-file-text] [--layout frozen|tables|current]"] },
     CommandSpec { id: CommandId::Build, canonical: "build", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax build <file> --profile fused-construction-v1 --managed-bytes N --target native|wasm [-o|--output fresh-path] [--json]", "semaprax build <file> [--target native] [-o|--output path] [--json]", "semaprax build <file> --target native-callable --function stable-id [-o|--output path] [--json]", "semaprax build <file> --target web|wasm [--profile internal-strings-v1|text-toolkit-v1] [--export stable-id ...] [-o|--output path] [--json]", "semaprax build [<dir>|semaprax.toml|--manifest-path path] [--target native|web|wasm|npm|oci|rust] [-o|--output path] [--json]", "semaprax build <file> --profile byte-partition-v1 --target native|wasm [-o|--output path] [--json]"] },
-    CommandSpec { id: CommandId::Run, canonical: "run", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax run <file> --profile fused-construction-v1 --managed-bytes N [--json] [--max-steps N|--native]", "semaprax run <file> [--json] [--max-steps N] [--max-bytes N] [--native] [-- <arg>...]", "semaprax run [<dir>|semaprax.toml|--manifest-path path] [--json] [--max-steps N] [--max-bytes N]", "semaprax run [<file>|<dir>|semaprax.toml|--manifest-path path] --step-profile N [--json] [--max-steps N] [--max-bytes N] [-- <arg>...]", "semaprax run <file> --profile byte-partition-v1 --managed-bytes N [--json]", "semaprax run <file> --caps <effects|none> --policy <file> [--policy-preview] [--native|--wasm|[--json] [--max-steps N]] [-- <arg>...]"] },
+    CommandSpec { id: CommandId::Run, canonical: "run", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax run <file> --profile fused-construction-v1 --managed-bytes N [--json] [--max-steps N|--native]", "semaprax run <file> [--json] [--max-steps N] [--max-bytes N] [--native] [-- <arg>...]", "semaprax run [<dir>|semaprax.toml|--manifest-path path] [--json] [--max-steps N] [--max-bytes N]", "semaprax run [<file>|<dir>|semaprax.toml|--manifest-path path] --step-profile N [--json] [--max-steps N] [--max-bytes N] [-- <arg>...]", "semaprax run <file> --profile byte-partition-v1 --managed-bytes N [--json]", "semaprax run <file> --caps <effects|none> --policy <file> [--policy-preview] [--native|--wasm|[--json] [--max-steps N]] [-- <arg>...]", "semaprax run <file> --caps <effects|none> --policy <file> --record <new-file> [--json] [--max-steps N] [-- <arg>...]", "semaprax run <file> --caps <effects|none> --policy <file> --replay <file> [--json]"] },
     CommandSpec { id: CommandId::NetworkRun, canonical: "network-run", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax network-run [<dir>|semaprax.toml|--manifest-path path] --fixture fixture.json [--arg UTF8]... [--stdin path] [--max-steps N]"] },
     CommandSpec { id: CommandId::Test, canonical: "test", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax test [<dir>|semaprax.toml|--manifest-path path] [--json] [--max-steps N] [--max-bytes N] [--target interpreter]", "semaprax test [<dir>|semaprax.toml|--manifest-path path] [--json] --target native [--native-timeout-ms N] [--native-max-output-bytes N] [--native-timing]", "semaprax test [<dir>|semaprax.toml|--manifest-path path] --target native-collection-record-pure.v1 [--json] [--native-timeout-ms N] [--native-max-output-bytes N]", "semaprax test [<dir>|semaprax.toml|--manifest-path path] --list|--case <stable-id>... (--json [--brief]|--lines) [--if-revision <revision>] [--max-steps N] [--max-bytes N]", "semaprax test [<dir>|semaprax.toml|--manifest-path path] --summary [--case <stable-id>... [--if-revision <revision>]] [--max-steps N] [--max-bytes N]", "semaprax test [<dir>|semaprax.toml|--manifest-path path] --coverage [--summary] [--max-steps N] [--max-bytes N]"] },
     CommandSpec { id: CommandId::Fmt, canonical: "fmt", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax fmt <file>|<dir>|semaprax.toml [--check [--json|--edits]]", "semaprax fmt --manifest <semaprax.toml> [--check [--json|--edits]]", "semaprax fmt <dir>|semaprax.toml --check --batch", "semaprax fmt --compact <file.spx> [--check [--json|--edits]]"] },
@@ -283,7 +283,7 @@ static COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: CommandId::Resolve, canonical: "resolve", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax resolve [<dir>|semaprax.toml] --target <native64|wasm32> --cache <dir> [--write|--verify] [--max-bytes N]", "semaprax resolve [<dir>|semaprax.toml] --target <native64|wasm32> --cache <dir> --review <baseline-manifest> --baseline-cache <dir> [--strict] [--max-bytes N]"] },
     CommandSpec { id: CommandId::RegionReport, canonical: "region-report", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax region-report <file> [--max-bytes N]"] },
     CommandSpec { id: CommandId::AssurancePolicy, canonical: "assurance-policy", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax assurance-policy <file> --profile <require-static|allow-runtime-guard|allow-test-evidence|report-only> [--max-bytes N] [--max-obligations N]"] },
-    CommandSpec { id: CommandId::AssuranceDiff, canonical: "assurance-diff", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax assurance-diff <base-file> <candidate-file> --profile <require-static|allow-runtime-guard|allow-test-evidence|report-only> [--as-of YYYY-MM-DD] [--max-bytes N] [--max-obligations N]"] },
+    CommandSpec { id: CommandId::AssuranceDiff, canonical: "assurance-diff", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax assurance-diff <base-file> <candidate-file> --profile <require-static|allow-runtime-guard|allow-test-evidence|report-only> [--as-of YYYY-MM-DD] [--max-bytes N] [--max-obligations N] [--strict]"] },
     CommandSpec { id: CommandId::AssuranceManifest, canonical: "assurance-manifest", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax assurance-manifest <file> [--max-bytes N] [--max-obligations N]"] },
     CommandSpec { id: CommandId::ProjectAssuranceManifest, canonical: "project-assurance-manifest", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax project-assurance-manifest <manifest> [--max-bytes N] [--max-obligations N] [--forbid-reaches <claim-id> <from-id> <to-id>]...", "semaprax project-assurance-manifest <semaprax.toml> --goal-catalog --json", "semaprax project-assurance-manifest <semaprax.toml> --goals [--strict] --json"] },
     CommandSpec { id: CommandId::ProjectProofCheck, canonical: "project-proof-check", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax project-proof-check <absolute-manifest> --tool lean|z3 --executable <absolute-path> --version-line <exact-version> --host-profile trusted-local|confined (--law <stable-id> | --source <project-path> --declaration <stable-id> --ensures <index>)", "semaprax project-proof-check <absolute-manifest> --workflow summary|detail --law <selected-id> --tool lean|z3 --executable <absolute-path> --version-line <exact-version> --host-profile trusted-local [--source <project-path> --declaration <stable-id> --ensures <index>] [--offset <n> --limit <n> --max-bytes <n>] [--show-witness-values]"] },
@@ -379,8 +379,7 @@ const BANNER: &str = "SEMAPRAX — Meaning in. Verified machine code out.\n";
 /// `semaprax help language all`. The bytes are the repository document;
 /// `tests/documentation.rs` checks its code blocks against this compiler.
 pub(crate) const LANGUAGE_REFERENCE: &str = include_str!("../../docs/AGENT-QUICK-REFERENCE.md");
-/// A bounded starting point for authoring with the installed compiler.
-const AUTHORING_GUIDE: &str = include_str!("../../docs/AGENT-AUTHORING-GUIDE.md");
+pub(crate) const AUTHORING_GUIDE: &str = include_str!("../../docs/AGENT-AUTHORING-GUIDE.md");
 /// The deterministic diagnostic index generated and pinned by the quick
 /// reference documentation gate.
 const DIAGNOSTIC_INDEX: &str = include_str!("../../docs/AGENT-DIAGNOSTIC-HELP.json");
@@ -411,7 +410,7 @@ const LANGUAGE_TOPICS: &[(&str, &str)] = &[
     ("specifications", "Where the rules live"),
 ];
 
-fn language_topics() -> String {
+pub(crate) fn language_topics() -> String {
     let width = LANGUAGE_TOPICS
         .iter()
         .map(|(selector, _)| selector.len())
@@ -471,7 +470,7 @@ pub(crate) fn diagnostic_entry(query: &str) -> Result<String, String> {
     let entries = index["entries"]
         .as_array()
         .expect("generated diagnostic-help JSON must contain entries");
-    diagnostic_index::response(query, entries)
+    diagnostic_index::answer(query, entries)
 }
 
 /// The generated standard-library catalog, printed by `semaprax help library all`.
@@ -1006,6 +1005,7 @@ mod tests {
         "serve-workspace",
         "serve-workspace-mcp",
         "service",
+        "mcp",
         "serve-image",
         "serve-candidates",
         "serve-test-candidates",
@@ -1352,7 +1352,7 @@ mod tests {
 
         let codes = diagnostic_entry("codes").unwrap();
         assert!(
-            codes.starts_with("Common diagnostic codes:\n  SPX-P106 SPX-H006 SPX-T252 SPX-T203 ")
+            codes.starts_with("Common diagnostic codes:\n  SPX-P106 SPX-H006 SPX-T203 SPX-T252 ")
         );
         assert!(codes.ends_with("All: semaprax help language mistakes-index\n"));
         assert_eq!(codes.lines().count(), 4);
@@ -1392,8 +1392,8 @@ mod tests {
             t269,
             concat!(
                 "SPX-T269\n",
-                "wrote: direct output repeats per path / is loop-reachable\n",
-                "fix: Build bounded output; publish once outside loops/cycles; default stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB\n",
+                "wrote: writes in a loop condition, a call cycle or a file whose main does not print\n",
+                "fix: println may repeat when main prints, also in a loop body; otherwise write once per path; stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB\n",
             )
         );
         for (code, expected) in [

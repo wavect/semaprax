@@ -39,7 +39,7 @@ semaprax resolve . --target wasm32 --cache cache --verify
 
 | Step | What it does |
 | --- | --- |
-| `add` | Adds one `[dependencies]` row. Touches nothing else. |
+| `add` | Adds one `[dependencies]` row. Touches nothing else. Refuses (`SPX-J121`) a name or range `check` could not resolve; `--external` declares an ordinary package. |
 | `fetch` | Replays each Subject-v3 file and stores it as `<digest>.json`. `--lock <lock.json>` also checks the files against that lock. Up to 64 subjects. |
 | `resolve` | Selects versions only from that cache and pins the result per target (`native64` or `wasm32`). The cache directory must exist (`SPX-J126`). |
 
@@ -203,7 +203,7 @@ same protocol. Specs:
 
 ```sh
 semaprax assurance-policy app.spx --profile require-static
-semaprax assurance-diff base.spx candidate.spx --profile require-static
+semaprax assurance-diff base.spx candidate.spx --profile require-static --strict
 semaprax assurance-manifest app.spx
 semaprax project-assurance-manifest semaprax.toml
 semaprax properties app.spx --max-cases 64 --seed 11
@@ -215,8 +215,8 @@ semaprax region-report app.spx
 `report-only`). `assurance-diff` shows what a candidate changes, including
 every added, removed or changed `requires` and `ensures` clause with its text.
 Except under `report-only`, it reports `"ci_status":"fail"` when a guarantee was
-removed or changed, or a requirement was added or changed. Read that field: the
-exit code stays 0.
+removed or changed, or a requirement was added or changed. The exit code stays 0
+unless you add `--strict`, which exits 1 on `fail`.
 `properties` generates bounded inputs from contracts and evaluates them
 (scalar, effect-free functions only). `project-proof-check` runs an external
 Lean or Z3 you name by absolute path against a project law; it needs

@@ -79,13 +79,24 @@ The default output is the exact LF-terminated `to_text()` projection:
 {CODE}: installed {NAMESPACE} diagnostic ({N} static source occurrence[s]); emitted message and help are site-specific.
 ```
 
-New code-specific guidance may follow that first line for a newly admitted
-code. `SPX-T310` additionally gives the literal `vec_field<Row>(rows, index,
-"field")` shape, named-carrier and usize-index requirements, and borrowed view
-lifetime. Its explanation object includes `code_specific_guidance` with operand,
-result and repair details. Codes without such guidance retain their original
-concise projection and omit that optional JSON member. Guidance grants no repair
-or execution authority and remains bound to fresh derivation and exact replay.
+A short card follows that line, the same one `help diagnostic <code>` prints
+for a code outside the curated index:
+
+- the curated `wrote:` / `fix:` rows of the
+  [quick reference](AGENT-QUICK-REFERENCE.md), where the code has them;
+- otherwise the required shape and repair for `SPX-T310`, `SPX-T311`,
+  `SPX-T319` and `SPX-T320`, whose explanation objects also carry
+  `code_specific_guidance`;
+- otherwise `No curated advice for this code.`, the compiler areas, and at most
+  three message templates.
+
+Areas and templates come from `docs/DIAGNOSTIC-SOURCE-INDEX.json`, which
+`tests/documentation.rs` regenerates from the Rust sources and pins; regenerate
+it with `cargo test --locked -p semaprax --test documentation -- --ignored
+regenerate_diagnostic_source_index`. The extraction is textual: a message built
+away from its code is not found, and the card says so. Templates keep their
+`{placeholders}`. Guidance grants no repair or execution authority and remains
+bound to fresh derivation and exact replay.
 
 `--json` prints `to_json()` byte for byte. Missing or extra operands and
 unknown options are CLI grammar errors with status 2. A well-formed but absent

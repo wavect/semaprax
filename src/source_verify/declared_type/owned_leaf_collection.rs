@@ -9,7 +9,6 @@ pub(crate) fn declaration_admitted(declaration: &crate::ast::TypeDeclaration) ->
     if !declaration.explicit_id
         || !declaration.type_parameters.is_empty()
         || !(1..=8).contains(&fields.len())
-        || fields.iter().any(|field| !field.explicit_id)
     {
         return false;
     }

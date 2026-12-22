@@ -63,7 +63,9 @@ The complete executable closure is analyzed target-independently:
   resource/aggregate boundaries remain closed.
 
 Sequential calls sum, alternatives take their maximum, and calls include the
-callee summary. Because every admitted invocation starts with an empty
+callee summary. A single file whose `main` prints may repeat its writes: they
+become the status-bearing `stdout_append` instead of `stdout_write`
+([Println](PRINTLN-V1.md#repeated-writes)). Because every admitted invocation starts with an empty
 65,536-byte transcript and can execute at most one write of an already bounded
 slice, the operation is semantically infallible and never truncates. Invalid
 source shapes or an excessive/cyclic/loop-reachable output plan use `SPX-T269`;

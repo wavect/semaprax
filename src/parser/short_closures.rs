@@ -37,7 +37,11 @@ impl Parser {
             return Err(self.closure_arity(&token, parameters.len()));
         }
         self.declare_parameters(params.iter().map(|param| (param.name.as_str(), &param.ty)));
+        let from = self.cursor;
         let value = self.expression(0)?;
+        for param in &params {
+            self.strings.end_scope(&param.name, from, self.cursor);
+        }
         let body = match value.kind {
             ExprKind::Block { .. } => value,
             _ => Expr {
@@ -78,7 +82,7 @@ impl Parser {
         let TokenKind::Ident(callee) = &self.tokens.get(open.checked_sub(1)?)?.kind else {
             return None;
         };
-        let start = parameter_type(&self.tokens, callee, index)?;
+        let start = parameter_type(&self.tokens, self.strings.declaration(callee)?, index)?;
         // Read the declared type where it stands, then return.
         let cursor = std::mem::replace(&mut self.cursor, start);
         let declared = self.ty();
@@ -116,19 +120,15 @@ fn argument_position(tokens: &[Token], at: usize) -> Option<(usize, usize)> {
     None
 }
 
-/// Where the type of parameter `wanted` starts in the only declaration of
-/// `name`.
-fn parameter_type(tokens: &[Token], name: &str, wanted: usize) -> Option<usize> {
-    let word = |index: usize, expected: &str| matches!(tokens.get(index).map(|token| &token.kind), Some(TokenKind::Ident(word)) if word == expected);
-    let mut declarations =
-        (0..tokens.len()).filter(|index| word(*index, "fn") && word(index + 1, name));
-    let start = declarations.next()? + 2;
-    if declarations.next().is_some() || tokens.get(start)?.kind != TokenKind::LParen {
+/// Where the type of parameter `wanted` starts in the parameter list that
+/// opens at `start`.
+fn parameter_type(tokens: &[Token], start: usize, wanted: usize) -> Option<usize> {
+    if tokens.get(start)?.kind != TokenKind::LParen {
         return None;
     }
     let (mut depth, mut commas) = (0usize, 0usize);
-    for index in start..tokens.len() {
-        match tokens[index].kind {
+    for (index, token) in tokens.iter().enumerate().skip(start) {
+        match token.kind {
             TokenKind::LParen | TokenKind::Lt => depth += 1,
             TokenKind::RParen | TokenKind::Gt => {
                 depth = depth.checked_sub(1)?;

@@ -24,6 +24,8 @@ pub(crate) struct OwnedField {
 }
 
 /// Positions are declaration positions, never owner IDs or physical handles.
+/// The record declares its own `@id`; a field may keep its automatic identity,
+/// as in Copy-record collections, because no layout position depends on it.
 /// `fields == None` denotes primitive String or a Copy-scalar Vec row; its
 /// sole leaf has position zero and `owned_fields[0]` names which one.
 #[derive(Clone, Copy)]
@@ -108,9 +110,7 @@ pub(super) fn record_layout<'a>(
     let mut scalar_count = 0;
     for (position, field) in fields.iter().enumerate() {
         let declared_field = index.declaration(&field.id)?;
-        if declared_field.kind != DeclarationKind::Field
-            || declared_field.identity_origin != IdentityOrigin::Explicit
-        {
+        if declared_field.kind != DeclarationKind::Field {
             return None;
         }
         let kind = match field.ty {
@@ -179,9 +179,7 @@ pub(crate) fn layout_with_work<'a>(
         let Some(declared_field) = index.declaration(&field.id, work)? else {
             return Ok(None);
         };
-        if declared_field.kind != DeclarationKind::Field
-            || declared_field.identity_origin != IdentityOrigin::Explicit
-        {
+        if declared_field.kind != DeclarationKind::Field {
             return Ok(None);
         }
         let kind = match field.ty {

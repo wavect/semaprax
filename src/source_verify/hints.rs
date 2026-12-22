@@ -20,6 +20,7 @@ use crate::ast::{
 use crate::diagnostic::Diagnostic;
 
 pub(super) mod members;
+mod nested_vec;
 pub(super) mod record_elements;
 
 /// A single file of a multi-file project checked on its own. Both diagnostics
@@ -171,7 +172,7 @@ pub(super) fn vector_element(
         Some(ExprKind::Var(values)) => values.as_str(),
         _ => "values",
     };
-    if let Some(diagnostic) = nested_element(program, name, op, type_arguments, values, span) {
+    if let Some(diagnostic) = nested_vec::element(program, name, op, type_arguments, values, span) {
         return diagnostic;
     }
     if op != crate::vec_ops::VecOp::Get || type_arguments != [Type::String] {
@@ -197,60 +198,6 @@ pub(super) fn vector_element(
          argument and returns a `str` view; for an owned copy write \
          `string_from_utf8(str_as_bytes(vec_str_at({values}, i)))`"
     ))
-}
-
-/// A vector operation on rows that reads or orders them another way.
-fn nested_element(
-    program: &dyn ProgramSource,
-    name: &str,
-    op: crate::vec_ops::VecOp,
-    type_arguments: &[Type],
-    values: &str,
-    span: Span,
-) -> Option<Diagnostic> {
-    use crate::vec_ops::VecOp;
-    let [element] = type_arguments else {
-        return None;
-    };
-    let (message, help) = if crate::vec_ops::ast_copy_vec(element) {
-        let row = element.to_string();
-        match op {
-            VecOp::Get => (
-                format!("vector operation `{name}` reads Copy elements only, not a `{row}` row"),
-                format!(
-                    "read one cell with `vec_cell<{row}>({values}, row, column)`; for an owned \
-                     copy of the row write `vec_clone_at<{row}>({values}, row)`"
-                ),
-            ),
-            VecOp::Set => (
-                format!("vector operation `{name}` stores Copy elements only, not a `{row}` row"),
-                format!("replace a whole row with `vec_replace<{row}>({values}, row, new_row)`"),
-            ),
-            VecOp::ReserveExact => (
-                format!("vector operation `{name}` admits Copy elements only, not a `{row}` row"),
-                format!("reserve more rows with `vec_reserve_owned<{row}>({values}, additional)`"),
-            ),
-            _ => return None,
-        }
-    } else if matches!(op, VecOp::Cell | VecOp::RowLen)
-        && crate::vec_ops::ast_element_is_admitted(element)
-    {
-        let cell = element.to_string();
-        (
-            format!("vector operation `{name}` takes the row type, not the cell type `{cell}`"),
-            format!("write `{name}<Vec<{cell}>>(...)` on a `Vec<Vec<{cell}>>`"),
-        )
-    } else if matches!(element, Type::Named { name, .. } if name == "Vec") {
-        (
-            format!("vector operation `{name}` requires one explicit admitted type argument"),
-            "a nested vector is `Vec<Vec<T>>` for one Copy scalar `T`; for deeper or owned \
-             rows keep one flat `Vec` and compute the index"
-                .to_owned(),
-        )
-    } else {
-        return None;
-    };
-    Some(error(program, "SPX-T281", message, span).with_help(help))
 }
 
 /// `for` over text or a vector that is not a plain traversal: name the

@@ -173,6 +173,7 @@ pub(crate) fn evaluate_resolved_source_command(
             steps_used: evaluator.steps,
             max_steps,
             failure: evaluator.failure_detail.take(),
+            decision: None,
         },
         stdout,
         stderr,

@@ -98,6 +98,7 @@ mod nested_owned;
 pub(crate) mod network;
 pub(crate) mod process;
 pub mod source_entry;
+mod test_decision;
 use command_state::CommandInputState;
 #[cfg(test)]
 mod byte_traversal_peak_tests;
@@ -144,6 +145,7 @@ pub(crate) use resolved_case::{
 use scalar_profile::{is_admitted_resolved_scalar, pattern_value_matches};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::{path::Path, sync::Arc};
+pub use test_decision::{TestComparison, TestDecision};
 
 use crate::digest_hex::payload_digest as domain_digest;
 
@@ -644,6 +646,9 @@ pub struct ResolvedEvaluation {
     /// The violated clause and call frame when `outcome` is a contract failure
     /// observed by an evaluator that records frame detail.
     pub failure: Option<ContractFailureDetail>,
+    /// The condition that ended the entry with a nonzero result, when the
+    /// evaluator observed one.
+    pub decision: Option<TestDecision>,
 }
 
 /// Closed outcomes for the zero-argument `i64` resolved-entry profile.
@@ -881,6 +886,7 @@ pub(crate) fn evaluate_resolved_zero_arg_i64(
         steps_used: evaluated.steps_used,
         max_steps: evaluated.max_steps,
         failure: evaluated.failure,
+        decision: evaluated.decision,
     })
 }
 
@@ -3117,6 +3123,7 @@ pub(crate) fn evaluate_resolved_stdout_transcript(
             steps_used: evaluated.steps,
             max_steps,
             failure: evaluated.failure,
+            decision: None,
         },
         transcript,
     ))

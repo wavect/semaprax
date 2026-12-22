@@ -15,8 +15,8 @@ use crate::interpreter::{self, ResolvedEvaluation, ResolvedEvaluationOutcome, DE
 
 use super::{ProjectExecutionCancellation, ProjectRevision};
 pub use cases::{
-    ProjectContractArgument, ProjectContractFailure, ProjectTestCase, SkippedTestCase,
-    TEST_CASE_PREFIX,
+    ProjectContractArgument, ProjectContractFailure, ProjectTestCase, ProjectTestComparison,
+    ProjectTestDecision, SkippedTestCase, TEST_CASE_PREFIX,
 };
 #[cfg(test)]
 use report::render;
@@ -90,6 +90,7 @@ pub struct ProjectExecution {
     steps_used: usize,
     max_steps: usize,
     failure: Option<ProjectContractFailure>,
+    decision: Option<ProjectTestDecision>,
     cases: Vec<ProjectTestCase>,
     skipped_cases: Vec<SkippedTestCase>,
     envelope: String,
@@ -137,6 +138,11 @@ impl ProjectExecution {
     /// failure the evaluator could attribute.
     pub const fn failure(&self) -> Option<&ProjectContractFailure> {
         self.failure.as_ref()
+    }
+
+    /// The condition that ended a failing test closure's `main`.
+    pub const fn decision(&self) -> Option<&ProjectTestDecision> {
+        self.decision.as_ref()
     }
 
     /// The individually executed `test_` cases of the test module, ordered by
@@ -348,6 +354,7 @@ pub(super) fn execute_cancellable(
             steps_used: evaluated.steps_used,
             max_steps: evaluated.max_steps,
             failure: evaluated.failure,
+            decision: evaluated.decision,
         },
         cases,
         options,
@@ -378,6 +385,11 @@ fn finish(
             )
         })
         .map(|detail| cases::contract_failure(snapshot, detail));
+    let decision = evaluated
+        .decision
+        .as_ref()
+        .filter(|_| role == ProjectExecutionRole::Test)
+        .and_then(|decision| cases::test_decision(snapshot, entry_id, decision));
     let outcome = match evaluated.outcome {
         ResolvedEvaluationOutcome::ReturnedI64(value) => ProjectExecutionOutcome::Returned(value),
         ResolvedEvaluationOutcome::LanguageFailure(status) => {
@@ -414,6 +426,7 @@ fn finish(
         steps_used: evaluated.steps_used,
         max_steps: evaluated.max_steps,
         failure,
+        decision,
         cases,
         skipped_cases,
         envelope,

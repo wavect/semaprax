@@ -19,6 +19,7 @@ impl Parser {
 
     fn from_tokens(tokens: Vec<Token>, path: String) -> Result<Self, Diagnostic> {
         let tokens = super::declaration_sugar::normalize(tokens, &path)?;
+        let tokens = super::assertions::normalize(tokens, &path)?;
         let mut generic_closes = super::lookahead::generic_closes(&tokens);
         reject_token_nesting(&tokens, &mut generic_closes, &path)?;
         let own_short_names = super::prelude_constructor::own_names(&tokens);

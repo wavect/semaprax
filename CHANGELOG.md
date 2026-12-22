@@ -3,6 +3,9 @@
 - `semaprax run <file>` now [names the failed contract clause, its function,
   arguments and position](docs/INTERPRETER-V1.md#locate-a-failed-contract) on
   standard error (#2892).
+- Failed Project tests show the deciding condition and both compared values.
+  Test functions accept [`assert(condition);` and
+  `assert_eq(a, b);`](docs/PROJECT-TEST-CASES-V1.md#assertions) (#2893).
 
 ## Text in Option and Result (2026-12-22)
 

@@ -281,18 +281,20 @@ fn report_test(execution: &project::ProjectExecution, json: bool, summary: bool)
     let mut report = String::new();
     if main_failed {
         report.push_str(&format!(
-            "failed {}: {}\n{}",
+            "failed {}: {}\n{}{}",
             execution.stable_id(),
             outcome_text(execution.outcome()),
-            failure_text(execution.failure())
+            failure_text(execution.failure()),
+            decision_text(execution.decision())
         ));
     }
     for case in cases.iter().filter(|case| !case.passed()) {
         report.push_str(&format!(
-            "failed {}: {}\n{}",
+            "failed {}: {}\n{}{}",
             case.stable_id(),
             outcome_text(case.outcome()),
-            failure_text(case.failure())
+            failure_text(case.failure()),
+            decision_text(case.decision())
         ));
     }
     let failure_count = if main_failed {
@@ -335,6 +337,38 @@ fn outcome_text(outcome: &project::ProjectExecutionOutcome) -> String {
             "call-depth bound exceeded".to_owned()
         }
     }
+}
+
+/// The condition that ended a failing test and both sides of its comparison,
+/// or nothing when no single condition decided the result.
+fn decision_text(decision: Option<&project::ProjectTestDecision>) -> String {
+    use super::super::source_execution::contract_detail::{bounded, MAX_TEXT_BYTES};
+    use semaprax::diagnostic::terminal_field;
+    let Some(decision) = decision else {
+        return String::new();
+    };
+    let condition = bounded(&decision.condition, MAX_TEXT_BYTES);
+    let mut report = format!(
+        "  condition: {} was {} at {}:{}:{}\n",
+        terminal_field(&condition),
+        decision.value,
+        terminal_field(&decision.path),
+        decision.line,
+        decision.column
+    );
+    if let Some(comparison) = &decision.comparison {
+        report.push_str(&format!(
+            "  values: left = {}, right = {}",
+            terminal_field(&comparison.left),
+            terminal_field(&comparison.right)
+        ));
+        if let Some(part) = &comparison.part {
+            let part = bounded(part, MAX_TEXT_BYTES);
+            report.push_str(&format!(" in {}", terminal_field(&part)));
+        }
+        report.push('\n');
+    }
+    report
 }
 
 /// Two indented lines naming the violated clause and the call's arguments, or

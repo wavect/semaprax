@@ -1482,7 +1482,9 @@ Unsupported aggregates stay local or need an admitting profile.
 H006, 4096 loan points: extract admitted helpers; other causes differ.
 
 Test `main`: 0 succeeds; each `@id` fn test_<name>() -> i64 runs separately.
-Failures: ID/outcome, contract clause/arguments. Projects interpret; v26/v28
+In those, `assert(cond);` and `assert_eq(a, b);` return their position when
+false; end with `0`, then `fmt`. Elsewhere use `requires`/`ensures`.
+Failures: ID/outcome, clause/arguments, both compared values. Projects interpret; v26/v28
 need authenticated native roots: `semaprax test <project> --target native`.
 [Bounds](PROJECT-NATIVE-TEST-V1.md); [cases](PROJECT-TEST-CASES-V1.md).
 

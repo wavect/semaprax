@@ -46,6 +46,8 @@ mod resolved_expr_children;
 mod temp_dir;
 #[path = "support/temp_source.rs"]
 mod temp_source;
+#[path = "language/test_assertions.rs"]
+mod test_assertions;
 
 #[path = "language/borrowed_str_equality.rs"]
 mod borrowed_str_equality;

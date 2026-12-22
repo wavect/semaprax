@@ -204,6 +204,7 @@ pub(crate) fn evaluate_resolved_profile_i64_entry(
         steps_used: evaluated.steps_used,
         max_steps: evaluated.max_steps,
         failure: evaluated.failure,
+        decision: evaluated.decision,
     })
 }
 
@@ -358,7 +359,9 @@ fn evaluate_resolved_i64_function_traced(
                     0,
                     cancellation,
                 );
+                super::test_decision::begin(entry);
                 let evaluated = evaluator.call_frame(entry, Vec::new(), 0);
+                let decision = super::test_decision::finish(&evaluated);
                 let outcome = match evaluated {
                     Ok(Value::Int(value)) => PreparedResolvedEvaluationOutcome::ReturnedI64(value),
                     Ok(_) => PreparedResolvedEvaluationOutcome::GuardError(
@@ -396,6 +399,7 @@ fn evaluate_resolved_i64_function_traced(
                     events: Vec::new(),
                     dropped_events: 0,
                     failure: evaluator.failure_detail.take(),
+                    decision,
                 };
                 let trace = trace_limit.map(|_| super::contract_trace::finish());
                 (result, trace)

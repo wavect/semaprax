@@ -17,6 +17,10 @@ fn invoke(source: &str, policy: &str, caps: &str, extra: &[&str], input: &[u8]) 
         .current_dir(&dir)
         .args(["run", "app.spx", "--caps", caps, "--policy", "policy.json"])
         .args(extra);
+    if extra.contains(&"--wasm") {
+        // This would prevent Node startup if host preload options leaked.
+        command.env("NODE_OPTIONS", "--require=./nonexistent-preload.cjs");
+    }
     let output = piped_command::run(&mut command, input).0;
     assert_eq!(
         std::fs::read_to_string(dir.join("app.spx")).unwrap(),

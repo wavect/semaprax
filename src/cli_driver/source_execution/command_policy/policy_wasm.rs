@@ -20,9 +20,17 @@ pub(super) fn execute(
     };
     // Resolve the operator's Node installation without forwarding NODE_OPTIONS,
     // a user's preload hooks, home directory or other ambient configuration.
-    let mut child = Command::new("node")
+    let mut command = Command::new("node");
+    command
         .env_clear()
-        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default());
+    // Windows may need the system directory for process startup. Keep the
+    // rest of the environment cleared, including Node's preload options.
+    #[cfg(windows)]
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        command.env("SystemRoot", root);
+    }
+    let mut child = command
         .args(["--input-type=commonjs", "--eval", RUNNER])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

@@ -36,6 +36,7 @@ fn call(site: &str, callee: &str) -> CapacityFlow {
 fn copy(site: &str, bytes: u64) -> CapacityFlow {
     CapacityFlow::BytesCopy {
         site: site.to_owned(),
+        operation: "bytes_copy",
         conservative_payload_bytes: bytes,
     }
 }

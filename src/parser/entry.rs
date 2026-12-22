@@ -29,6 +29,7 @@ impl Parser {
             tokens,
             generic_closes,
             type_depth: 0,
+            levels: Default::default(),
             in_function_body: false,
             cursor: 0,
             path,
@@ -123,16 +124,7 @@ fn reject_token_nesting(
             || open.len() > super::depth::MAX_SOURCE_NESTING
             || unary_chain > super::depth::MAX_SOURCE_NESTING
         {
-            return Err(Diagnostic::error(
-                "SPX-P207",
-                format!(
-                    "source nesting depth exceeds the admitted maximum ({})",
-                    super::depth::MAX_SOURCE_NESTING
-                ),
-                token.span,
-            )
-            .at_path(path)
-            .with_help("split the expression or block into named helper functions"));
+            return Err(super::depth::exceeded(token.span, path));
         }
         previous_is_ident = matches!(token.kind, TokenKind::Ident(_));
     }

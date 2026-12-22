@@ -109,7 +109,8 @@ fn main() -> i64
   and owning transfer (`SPX-T103`/`SPX-O104`). Public unit/bottom values
   remain closed. See `help language author:lexical-exits`.
 - Source blocks, delimiters, unary chains, and expression trees may nest at
-  most 128 levels; `SPX-P207` asks you to extract a named helper.
+  most 128 levels; `SPX-P207` asks you to extract a named helper. Each `+` of
+  a flat sum nests one level and each `else if` two; use a loop or a `match`.
 - Let `fmt` lay out the file. The canonical form also spells out the short
   forms below.
 

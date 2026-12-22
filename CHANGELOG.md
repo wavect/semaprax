@@ -144,6 +144,13 @@
   return](docs/LEXICAL-STRUCTURED-EXITS-V1.md#propagation-in-a-returned-value),
   also after a loop with its own exits (#2888).
 
+## Long flat source (2026-12-22)
+
+- A flat [text `match`](docs/CALL-SUGAR-V1.md#text-matches) now takes up to
+  256 texts. Long `+`, `else if`, `else if let` and postfix chains end in
+  `SPX-P207` instead of a stack overflow. Short closures and `+` no longer
+  parse in quadratic time (#2913).
+
 ## Project overview (2026-12-22)
 
 - Added [`semaprax doc <project> --max-bytes N`](docs/DOC-PROJECTION-V1.md#budgeted-overview),

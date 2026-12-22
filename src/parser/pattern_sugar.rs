@@ -131,7 +131,7 @@ impl Parser {
         self.bump();
         let else_branch = if self.at_keyword("if") {
             let nested_start = self.bump().span;
-            self.if_expression(nested_start)?
+            self.below(1, |parser| parser.if_expression(nested_start))?
         } else {
             self.if_let_branch("`else`")?
         };

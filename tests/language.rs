@@ -81,6 +81,8 @@ mod copy_try_engines;
 mod explicit_mutation;
 #[path = "language/field_mutation.rs"]
 mod field_mutation;
+#[path = "language/flat_chains.rs"]
+mod flat_chains;
 #[path = "language/floating_point_scalars.rs"]
 mod floating_point_scalars;
 #[path = "language/for_mutable_source.rs"]

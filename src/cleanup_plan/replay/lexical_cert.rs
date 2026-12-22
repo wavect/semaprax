@@ -841,6 +841,66 @@ pub(super) fn loop_branch(
     }
 }
 
+/// A failing postfix `?` leaves its scopes as abruptly as `return` does, but
+/// joins the shared root epilogue instead of owning a certified exit. Admit
+/// only an edge into the root region from a block that is entered solely by the
+/// failure edge of a `?` found in the typed body.
+fn residual_escape(
+    function: &ResolvedFunction,
+    edge: &crate::cleanup_plan::CleanupEdge,
+    budget: &mut ReplayBudget,
+) -> Result<bool, Diagnostic> {
+    let plan = &function.cleanup_plan;
+    if edge.condition != EdgeCondition::Always || plan.blocks[edge.to.0 as usize].region.0 != 0 {
+        return Ok(false);
+    }
+    budget.charge(function, plan.edges.len(), "postfix residual entries")?;
+    let mut entries = plan.edges.iter().filter(|entry| entry.to == edge.from);
+    let (Some(entry), None) = (entries.next(), entries.next()) else {
+        return Ok(false);
+    };
+    match &entry.condition {
+        EdgeCondition::VariantCase {
+            scrutinee,
+            case,
+            matches: false,
+        } if [crate::prelude::RESULT_OK_ID, crate::prelude::OPTION_SOME_ID]
+            .contains(&case.as_str()) =>
+        {
+            is_try_operand(function, &function.body, scrutinee, 0, budget)
+        }
+        _ => Ok(false),
+    }
+}
+
+fn is_try_operand(
+    function: &ResolvedFunction,
+    expression: &ResolvedExpr,
+    operand_id: &ExpressionId,
+    depth: usize,
+    budget: &mut ReplayBudget,
+) -> Result<bool, Diagnostic> {
+    budget.charge(function, 1, "postfix residual operand")?;
+    if depth > lexical_hir::MAX_SCAN_DEPTH {
+        return Ok(false);
+    }
+    if let ResolvedExprKind::Try { operand, .. } | ResolvedExprKind::TryOption { operand, .. } =
+        &expression.kind
+    {
+        if operand.id == *operand_id {
+            return Ok(true);
+        }
+    }
+    let mut index = 0;
+    while let Some(child) = replay_expression_child(expression, index) {
+        if is_try_operand(function, child, operand_id, depth + 1, budget)? {
+            return Ok(true);
+        }
+        index += 1;
+    }
+    Ok(false)
+}
+
 /// Normal scope ends are real scope exits; a provisional end must be an
 /// abrupt-only region whose ordinary subtree has no normal continuation or
 /// escape. Proof fragments complete scopes already entered by authored flow and
@@ -929,9 +989,12 @@ fn validate_normal_ends(
             continue;
         }
         for exit in &plan.exits {
-            if matches!(exit.continuation, ExitContinuation::Continue(_))
-                && exit.leaves_regions == [region.id]
+            let ExitContinuation::Continue(edge) = exit.continuation else {
+                continue;
+            };
+            if exit.leaves_regions == [region.id]
                 && domains[exit.from.0 as usize].is_none()
+                && !residual_escape(function, &plan.edges[edge.0 as usize], budget)?
             {
                 return Err(fail("abrupt-only region has a normal scope exit"));
             }
@@ -941,6 +1004,7 @@ fn validate_normal_ends(
                 && storage::chain_contains(function, edge.from, region.id, budget.selected())?
                 && !storage::chain_contains(function, edge.to, region.id, budget.selected())?
                 && !lexical_edges.contains(&edge.id)
+                && !residual_escape(function, edge, budget)?
             {
                 return Err(fail(
                     "abrupt-only region flow escapes without a lexical exit",

@@ -1,3 +1,9 @@
+## Postfix `?` in an early return (2026-12-22)
+
+- `return Ok(half(n)? + 1);` now compiles in [every block that may
+  return](docs/LEXICAL-STRUCTURED-EXITS-V1.md#propagation-in-a-returned-value),
+  also after a loop with its own exits (#2888).
+
 ## Project overview (2026-12-22)
 
 - Added [`semaprax doc <project> --max-bytes N`](docs/DOC-PROJECTION-V1.md#budgeted-overview),

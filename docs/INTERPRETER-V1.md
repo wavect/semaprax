@@ -241,7 +241,8 @@ body and become its result, rebuilt in the enclosing return type. Every
 `ensures` clause then checks that result, exactly as after a normal
 completion. A failed clause selects the contract status.
 
-A named operand stays readable after `?`. A loop may call a function that
+`?` may also occur in the value of an early `return`. A named operand stays
+readable after `?`. A loop may call a function that
 uses `?`, but `?` inside a `while` condition or body is still rejected with
 `SPX-T252`. The verifier also rejects `?` in contracts, `?` next to a live
 owner and other payload types (`SPX-T218`). The owned `Result<Bytes, E>`

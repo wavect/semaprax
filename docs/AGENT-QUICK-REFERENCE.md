@@ -398,7 +398,7 @@ fn main() -> i64
 - Return messages with `Result<i64, string>` or `Option<string>`; any Copy scalar
   may pair with `string`. Read them with `match own value { Ok(v) => …, Err(e) => …, }`,
   or `match borrow` for a named value; parameters need `own` or `borrow`. `?`
-  propagates the same error type. Not in loops, fields or Project signatures
+  propagates the same error type, also inside `return Ok(f(n)?);`. Not in loops, fields or Project signatures
   ([Owned Prelude Strings](OWNED-PRELUDE-STRINGS-V1.md)).
 - If a Copy generic rejects `usize` or `u8` (`SPX-T223`), carry the value
   as `i64` and use the named integer conversions. `usize` must be at most

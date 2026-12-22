@@ -8,6 +8,17 @@
 use super::{Lexer, Token, TokenKind};
 use crate::diagnostic::Diagnostic;
 
+/// The fix for digits followed by a letter or `_` that completes no literal.
+pub(super) fn malformed_help(digits: &str, next: Option<char>) -> &'static str {
+    match (digits, next) {
+        (_, Some('_')) => "`_` separates two digits, one at a time, as in `1_000`",
+        ("0", Some('b' | 'o' | 'x')) => {
+            "`0b` takes the digits 0 and 1, `0o` 0 to 7 and `0x` 0 to 9 and a to f, as in `0b10`"
+        }
+        _ => "an unsuffixed integer is `i64`: write `4` instead of `4i64`; explicit integer suffixes are `i32`, `u8`, and `usize`",
+    }
+}
+
 impl Lexer<'_> {
     /// Consume the rest of a radix-prefixed or grouped integer whose first
     /// digit was just read, or leave the cursor alone and return `None`.

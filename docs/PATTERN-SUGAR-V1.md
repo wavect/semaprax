@@ -22,7 +22,8 @@ admits. Canonical text prints the explicit form.
 - `if let None = v` names the empty case unless the file declares its own `None`.
 - Range bounds are integer literals of one type. An empty range, a mixed type,
   an open end or a `char` bound is refused with `SPX-P206`. An arm's own guard
-  runs after both bounds hold. Ranges do not combine with `|`.
+  runs after both bounds hold. Ranges do not combine with `|`;
+  the help asks for one arm per alternative.
 - `_` separates two digits. Out-of-range values keep the codes of the decimal
   spelling. Floating-point literals do not group digits.
 - `while let` is not admitted.

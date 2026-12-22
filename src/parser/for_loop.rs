@@ -13,7 +13,9 @@
 //! the body, so `continue` cannot skip the step, and it cannot overflow because
 //! it is below the limit when it advances. `a..=b` is `a..b + 1`.
 
-use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement, TraversalIndex, Type};
+use crate::ast::{
+    BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement, TraversalIndex, Type, UnaryOp,
+};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 
@@ -104,9 +106,17 @@ fn range(
     let counter_name = parser.discard_name();
     let limit_name = parser.discard_name();
     let (first_span, limit_span) = (first.span, limit.span);
-    // The step takes the literal type a bound spells; other bounds are `i64`.
+    // The step takes the literal type a bound spells, negated or not; other
+    // bounds are `i64`.
     let step = [&first.kind, &limit.kind]
         .into_iter()
+        .map(|bound| match bound {
+            ExprKind::Unary {
+                op: UnaryOp::Neg,
+                value,
+            } => &value.kind,
+            _ => bound,
+        })
         .find_map(|bound| match bound {
             ExprKind::Usize(_) => Some(ExprKind::Usize(1)),
             ExprKind::Int32(_) => Some(ExprKind::Int32(1)),

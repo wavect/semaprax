@@ -497,7 +497,7 @@ pub(super) fn nearest_variant_case_name(
 }
 
 /// Levenshtein distance over bytes, bounded to 64-byte operands by the caller.
-fn edit_distance(left: &[u8], right: &[u8]) -> usize {
+pub(crate) fn edit_distance(left: &[u8], right: &[u8]) -> usize {
     let mut previous = [0usize; 65];
     let mut current = [0usize; 65];
     for (index, slot) in previous.iter_mut().take(right.len() + 1).enumerate() {
@@ -571,6 +571,28 @@ pub(super) fn literal_suffix_help(expected: &Type, left: &Expr, right: &Expr) ->
     }
     Some(format!(
         "integer literals are `i64` unless suffixed; write `{literal}{suffix}` to match the `{expected}` operand"
+    ))
+}
+
+/// The bounds of a range `for`, held in two parser-named locals, differ in type.
+pub(super) fn range_bound_help<'a>(
+    left: &Expr,
+    right: &Expr,
+    mut types: impl Iterator<Item = &'a Type>,
+) -> Option<String> {
+    let bound = |side: &Expr| matches!(&side.kind, ExprKind::Var(name) if name.starts_with("_if"));
+    if !bound(left) || !bound(right) {
+        return None;
+    }
+    let suffix = types.find_map(|ty| match ty {
+        Type::I32 => Some("i32"),
+        Type::U8 => Some("u8"),
+        Type::Usize => Some("usize"),
+        _ => None,
+    })?;
+    Some(format!(
+        "both bounds of a range have one type and an unsuffixed literal is `i64`; suffix the \
+         literal bound, as in `0{suffix}..n`"
     ))
 }
 
@@ -1048,6 +1070,13 @@ pub(super) fn equality_types_help(
     } else {
         left_type
     };
+    if matches!((left_type, &right.kind), (Type::Str, ExprKind::String(_))) {
+        return Some(
+            "a `borrow str` compares with a static view, as in `if s == str\"text\" { … }`; a \
+             `match` over text literals takes a `string` value, as in a parameter `s: string`"
+                .to_owned(),
+        );
+    }
     Some(match literal_suffix_help(typed_side, left, right) {
         Some(suffix) => format!("comparing `{left_type}` with `{right_type}`: {suffix}"),
         None => format!(

@@ -145,6 +145,8 @@ mod ownership;
 mod ownership_control_flow;
 #[path = "language/payload_free_variants.rs"]
 mod payload_free_variants;
+#[path = "language/project_missing_import.rs"]
+mod project_missing_import;
 #[path = "language/property_widen.rs"]
 mod property_widen;
 #[path = "language/range_for.rs"]
@@ -159,6 +161,8 @@ mod record_vec_traversal;
 mod records_semantics;
 #[path = "language/records_syntax.rs"]
 mod records_syntax;
+#[path = "language/refused_spelling_help.rs"]
+mod refused_spelling_help;
 #[path = "language/refutable_match.rs"]
 mod refutable_match;
 #[path = "language/resource_lifecycle.rs"]

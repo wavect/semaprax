@@ -240,7 +240,7 @@ fn main() -> i64
 - `for ch in text { … }` visits each `char` of a `string` or `borrow str` name
   without consuming it. Read `string_len(text)` before the loop, not in it
   ([Text For](TEXT-FOR-V1.md)).
-- `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9`
+- `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9` (own arm, no `|`)
   and literals `0xff`, `1_000` work; there is no `while let`
   ([Pattern Sugar](PATTERN-SUGAR-V1.md)). `const LIMIT: i64 = 10;` is a module
   constant ([Declaration Sugar](DECLARATION-SUGAR-V1.md)). `match name

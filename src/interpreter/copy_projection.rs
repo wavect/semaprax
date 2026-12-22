@@ -8,18 +8,17 @@ pub(super) fn admitted(program: &ResolvedProgram, expression: &ResolvedExpr) -> 
     };
     base.ownership == OwnershipMode::Value
         && expression.ownership == OwnershipMode::Value
-        && hir::copy_record_collection::fields(&program.declarations, &base.ty)
-            .or_else(|| class_fields(&program.declarations, &base.ty))
-            .is_some_and(|fields| {
-                fields
-                    .iter()
-                    .any(|item| item.id == *field && item.ty == expression.ty)
-            })
+        && flat_fields(&program.declarations, &base.ty).is_some_and(|fields| {
+            fields
+                .iter()
+                .any(|item| item.id == *field && item.ty == expression.ty)
+        })
 }
 
-// Keep class admission local to a scalar read. The separate collection
-// profile only accepts records, even with an identical field layout.
-fn class_fields<'a>(
+// Keep this admission local to a scalar read; the collection profile accepts
+// only identified records. Identities are internal to one evaluation, so a
+// record or class written without `@id` reads like any other (#2909).
+fn flat_fields<'a>(
     index: &'a hir::DeclarationIndex,
     ty: &ResolvedType,
 ) -> Option<&'a [hir::ResolvedFieldDeclaration]> {
@@ -31,8 +30,10 @@ fn class_fields<'a>(
         return None;
     };
     let owner = index.declaration(declaration)?;
-    if owner.kind != hir::DeclarationKind::Class
-        || owner.identity_origin != hir::IdentityOrigin::Explicit
+    if !matches!(
+        owner.kind,
+        hir::DeclarationKind::Record | hir::DeclarationKind::Class
+    ) || owner.identity_origin == hir::IdentityOrigin::CompilerOwned
         || !arguments.is_empty()
         || !index.type_parameters(declaration)?.is_empty()
     {

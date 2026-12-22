@@ -32,9 +32,10 @@ while _if1 < _if2 { let i = _if1; _if1 = _if1 + 1; body }
   [Language Ergonomics v1](LANGUAGE-ERGONOMICS-V1.md) and skip every identifier
   in the file.
 
-The step has the type of an integer literal written as a bound: `0usize..n`,
-`0i32..n` and `0u8..n` count in that type, and any other range counts in `i64`.
-Bounds of another type keep the ordinary operand diagnostic. A range over two
+The step has the type of an integer literal written as a bound, negated or not:
+`0usize..n`, `-3i32..n` and `0u8..n` count in that type, and any other range
+counts in `i64`. Bounds of another type keep the ordinary operand diagnostic,
+with help to suffix the literal bound. A range over two
 `usize` expressions therefore needs a literal bound.
 
 The body has the admitted profile and refusals of a

@@ -24,6 +24,24 @@
 - Admitted [`for name in names`](docs/RANGE-FOR-V1.md#for-over-a-string-vector)
   over a `Vec<string>`; each element is a `str` view (#2902).
 
+## Fields of temporaries without an identity (2026-12-22)
+
+- The interpreter reads `f(p).x` when the record or class has no `@id`, as the
+  native build does (#2909).
+
+## Missing Project imports (2026-12-22)
+
+- `check` reports an import that its provider no longer declares at the `use`
+  line, with a close declared identity if there is one, instead of an unlocated
+  private layout refusal (#2908).
+
+## Help for refused spellings (2026-12-22)
+
+- Refusals for a range bound of another type, a range inside `|`, a local or
+  assigned constant, a constant that names a variant case, malformed digits, a
+  text `match` over `borrow str` and a short closure outside a top-level call
+  now name a form that compiles. `for i in -3i32..n` counts in `i32` (#2915).
+
 ## Project overview (2026-12-22)
 
 - Added [`semaprax doc <project> --max-bytes N`](docs/DOC-PROJECTION-V1.md#budgeted-overview),

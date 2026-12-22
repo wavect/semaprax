@@ -1,3 +1,9 @@
+## Located internal refusals (2026-12-22)
+
+- `SPX-H006` refusals that checked source can reach now [name the file and
+  position](docs/HUMAN-DIAGNOSTICS-V1.md#internal-refusals-of-checked-source),
+  and the common ones show a form that compiles (#2917).
+
 ## Postfix `?` in an early return (2026-12-22)
 
 - `return Ok(half(n)? + 1);` now compiles in [every block that may

@@ -447,11 +447,16 @@ impl<'v, 'p> Resolver<'v, 'p> {
             .filter(|(_, function)| function.payload().type_parameters.is_empty())
             .count();
         let mut functions = Vec::with_capacity(function_count);
+        let program = self.program;
         for (_, function) in self.function_cells[..self.program.functions().len()]
             .iter()
             .filter(|(_, function)| function.payload().type_parameters.is_empty())
         {
-            let (resolved, cost, reused) = self.resolve_or_reuse_function(function)?;
+            let (resolved, cost, reused) =
+                self.resolve_or_reuse_function(function)
+                    .map_err(|refusal| {
+                        refused_in(program, refusal.refused_at(function.payload().span))
+                    })?;
             if reused {
                 self.function_work.reused += 1;
             }
@@ -520,13 +525,18 @@ impl<'v, 'p> Resolver<'v, 'p> {
             self.fused_producer,
             &resolved,
         )?;
-        initial_loan_plans::attach(&mut resolved)?;
+        initial_loan_plans::attach(&mut resolved)
+            .map_err(|refusal| refused_in(program, refusal))?;
         let inventories = staged!(
             HirCleanupInventories,
             resolved
                 .functions
                 .iter()
-                .map(|function| crate::cleanup::build_inventory(&resolved, function))
+                .map(|function| {
+                    crate::cleanup::build_inventory(&resolved, function).map_err(|refusal| {
+                        refused_in(program, refusal.refused_at(function.body.span))
+                    })
+                })
                 .collect::<Result<Vec<_>, _>>()
         )?;
         for (function, inventory) in resolved.functions.iter_mut().zip(inventories) {
@@ -550,7 +560,8 @@ impl<'v, 'p> Resolver<'v, 'p> {
         staged!(
             HirCleanupPlans,
             crate::cleanup_plan::attach_program_plans(&mut resolved)
-        )?;
+        )
+        .map_err(|refusal| refused_in(program, refusal))?;
         staged!(
             HirYieldProfiles,
             (|| {
@@ -602,7 +613,23 @@ impl<'v, 'p> Resolver<'v, 'p> {
                     &resolved,
                 )
             }
-        )?;
+        )
+        .map_err(|refusal| {
+            // Cleanup replay names its function instead of carrying a position.
+            let named = resolved.functions.iter().find(|function| {
+                refusal.span.is_none()
+                    && refusal
+                        .message
+                        .contains(&format!("function `{}`", function.id))
+            });
+            refused_in(
+                program,
+                match named {
+                    Some(function) => refusal.refused_at(function.body.span),
+                    None => refusal,
+                },
+            )
+        })?;
         Ok((resolved, self.function_work))
     }
 

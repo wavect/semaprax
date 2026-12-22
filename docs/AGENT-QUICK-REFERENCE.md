@@ -474,6 +474,8 @@ fn main() -> i64
 `SPX-H006` loan-work refusal names the function: split into helpers, not files
 or higher limits. For loop named-slice refusals, bind the view before the
 helper call and pass its name; keep its owner alive through last use.
+A named view keeps its string borrowed until its block ends: before
+`s = s + "x"`, read it as `let n = { let view = string_as_str(s); f(view) };`.
 
 ```semaprax
 module app.resources;

@@ -29,6 +29,15 @@ use super::nodes::{
 };
 use super::{validate, Binding, Resolver};
 
+/// A placed internal refusal also names the file, like any source diagnostic.
+fn refused_in(program: &dyn super::ProgramSource, refusal: Diagnostic) -> Diagnostic {
+    if refusal.code == "SPX-H006" && refusal.span.is_some() && refusal.path.is_none() {
+        refusal.at_path(program.path())
+    } else {
+        refusal
+    }
+}
+
 include!("resolve_program_methods.rs");
 
 #[cfg(test)]

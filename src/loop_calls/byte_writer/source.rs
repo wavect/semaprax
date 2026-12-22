@@ -204,7 +204,7 @@ pub(super) fn prove_with_cursor<'a>(
                                 {
                                     return None;
                                 }
-                            } else if let Some(op) = crate::string_ops::by_name(name) {
+                            } else if let Some(op) = crate::string_ops::by_call(name, args.len()) {
                                 if !text_operation(op) {
                                     return None;
                                 }

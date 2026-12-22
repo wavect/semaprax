@@ -42,6 +42,16 @@ For library functions you import, see [Standard library](stdlib.md).
 | `bytes_as_slice` | `(b: borrow Bytes) -> Slice<u8>` |
 | `array_as_slice` | `(a: borrow [u8; N]) -> Slice<u8>` |
 
+## Numbers
+
+| Function | Signature |
+| --- | --- |
+| `i64_min`, `i64_max` | `(a: i64, b: i64) -> i64` |
+| `i64_abs` | `(value: i64) -> i64`; the minimum value fails at run time |
+
+`semaprax help language builtins` also lists the bitwise, shift and `f64`
+functions.
+
 ## Vectors, iterators and boxes
 
 `T` is one of the eight Copy scalars (`i64`, `i32`, `u8`, `usize`, `f64`, `f32`,

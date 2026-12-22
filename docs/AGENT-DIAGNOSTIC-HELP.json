@@ -150,18 +150,14 @@
       "code": "SPX-P104",
       "rows": [
         {
-          "fix": "record/variant; no visibility; return values",
-          "wrote": "struct/enum/pub/const"
+          "fix": "record/variant/const",
+          "wrote": "struct/enum/static"
         }
       ]
     },
     {
       "code": "SPX-P105",
       "rows": [
-        {
-          "fix": "0..n + 1",
-          "wrote": "`0..=n`"
-        },
         {
           "fix": "fn f() -> i64 { 1 }; omit the type only without a value",
           "wrote": "fn f() { 1 }"
@@ -192,16 +188,16 @@
           "wrote": "break / continue without semicolon"
         },
         {
-          "fix": "Named checked conversion/suffix",
-          "wrote": "x as i64"
+          "fix": "Suffix literals; let n: i64 = …; n as f64",
+          "wrote": "x as i32, or x of undeclared type"
         },
         {
           "fix": "fn f() -> i64 { 1 }; omit the type only without a value",
           "wrote": "fn f() { 1 }"
         },
         {
-          "fix": "byte_get(array_as_slice(a), 0usize) (Option<u8>)",
-          "wrote": "a[0]"
+          "fix": "byte_get(array_as_slice(a), 0usize) (Option<u8>); let v: Vec<T> = … then v[0]",
+          "wrote": "a[0] on bytes or an undeclared list"
         }
       ]
     },
@@ -210,7 +206,7 @@
       "rows": [
         {
           "fix": "fn(x: i64) -> i64 { x + 1 }",
-          "wrote": "Rust/JS closure"
+          "wrote": "Rust/JS closure outside a call"
         }
       ]
     },
@@ -404,8 +400,8 @@
       "code": "SPX-T262",
       "rows": [
         {
-          "fix": "Byte arrays; Vec<i64> otherwise",
-          "wrote": "array literal"
+          "fix": "let v: Vec<f64> = [1.5]; or vec_of<f64>(1.5); bytes [1u8, 2u8]",
+          "wrote": "list literal of undeclared type"
         }
       ]
     },

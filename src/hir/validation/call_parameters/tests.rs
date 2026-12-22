@@ -493,12 +493,13 @@ fn string_signature_views_match_all_materialized_descriptors_at_zero_identity_bu
         .chain(additions)
         .chain(StringOp::BITWISE)
         .chain(StringOp::FLOAT_FUNCTIONS)
+        .chain(StringOp::INTEGER_FUNCTIONS)
     {
         let owned = crate::string_ops::resolved_params(operation);
         assert_static_signature(CallParameters::String(operation), &owned);
         count += 1;
     }
-    assert_eq!(count, 49);
+    assert_eq!(count, 52);
     use crate::str_ops::StrOp;
     for operation in [
         StrOp::LenBytes,

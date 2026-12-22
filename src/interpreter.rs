@@ -103,6 +103,7 @@ use command_state::CommandInputState;
 mod byte_traversal_peak_tests;
 #[cfg(test)]
 mod fused_row_backing;
+pub mod observation;
 mod owned_box;
 mod owned_buffer;
 mod owned_try;
@@ -289,7 +290,8 @@ fn selection_error(reason: &str, detail: String) -> Diagnostic {
     })
 }
 
-/// A reachable callee written without `@id`. The reason stays
+/// A reachable callee written without `@id` on a route that records or exports
+/// function identities. The reason stays
 /// `unsupported_callee`; the message and help name the missing identity.
 fn reject_callee(
     expression: &ResolvedExpr,
@@ -313,8 +315,8 @@ fn reject_callee(
         ),
     )
     .with_help(format!(
-        "add `@id(\"{id}\")` on the line before `fn {name}`; only the entry `main` may omit it \
-         in the interpreter (`semaprax run <file> --native` needs no identity)"
+        "add `@id(\"{id}\")` on the line before `fn {name}`; this route records or exports \
+         function identities (`semaprax run <file>` needs none)"
     ))]
 }
 
@@ -2050,10 +2052,12 @@ fn interpret_worker(
     let source_path = source_path.to_path_buf();
     let function_token = function_token.to_owned();
     let arguments = arguments.to_vec();
+    let observed = observation::current();
     let stack = std::thread::Builder::new()
         .name("semaprax-interpret".to_owned())
         .stack_size(EVALUATION_STACK_BYTES)
         .spawn(move || {
+            observation::adopt(observed);
             interpret_on_current_thread(
                 &source_path,
                 &function_token,
@@ -2150,6 +2154,11 @@ fn interpret_on_current_thread(
     // The source boundary remains scalar/borrow-only on both entry routes.
     let mut admitted = admitted_resolved_functions_with_profile(&resolved, profile);
     source_entry::include_entry(&mut admitted, entry, automatic_main);
+    // A failure-site report names the failing function by its identity, so
+    // that route keeps every reachable identity explicit.
+    if mode != EntryMode::FailureSite {
+        source_entry::include_automatic_callees(&mut admitted, &resolved, profile);
+    }
     scan_closure(entry.id.as_str(), &admitted, &resolved)?;
     let evaluated = function_values::evaluate_with_detail(
         entry,
@@ -2983,22 +2992,7 @@ fn admitted_resolved_functions_with_profile(
                         || hir::record_invariants::is_synthesized(&declaration.name)
                 })
         })
-        .filter(|function| match profile {
-            SourceProfile::Legacy => {
-                resolved_signature_is_admitted(function, &program.declarations)
-                    // Shared data admission also serves additive host profiles;
-                    // direct String signatures require the explicit source profile.
-                    && function.return_type != ResolvedType::String
-                    && function
-                        .params
-                        .iter()
-                        .all(|parameter| parameter.ty != ResolvedType::String)
-            }
-            SourceProfile::InternalStrings => {
-                function.effects.is_empty()
-                    && internal_strings::signature_is_admitted(function, &program.declarations)
-            }
-        })
+        .filter(|function| profile_signature_is_admitted(function, program, profile))
         .map(|function| (function.id.as_str(), function))
         .collect::<BTreeMap<_, _>>();
     if matches!(profile, SourceProfile::Legacy) {
@@ -3014,6 +3008,29 @@ fn admitted_resolved_functions_with_profile(
         );
     }
     admitted
+}
+
+fn profile_signature_is_admitted(
+    function: &ResolvedFunction,
+    program: &hir::ResolvedProgram,
+    profile: SourceProfile,
+) -> bool {
+    match profile {
+        SourceProfile::Legacy => {
+            resolved_signature_is_admitted(function, &program.declarations)
+                // Shared data admission also serves additive host profiles;
+                // direct String signatures require the explicit source profile.
+                && function.return_type != ResolvedType::String
+                && function
+                    .params
+                    .iter()
+                    .all(|parameter| parameter.ty != ResolvedType::String)
+        }
+        SourceProfile::InternalStrings => {
+            function.effects.is_empty()
+                && internal_strings::signature_is_admitted(function, &program.declarations)
+        }
+    }
 }
 
 pub(crate) fn evaluate_resolved_stdout_transcript(
@@ -3041,15 +3058,7 @@ pub(crate) fn evaluate_resolved_stdout_transcript(
     let admitted = program
         .functions
         .iter()
-        .filter(|function| {
-            program
-                .declarations
-                .declaration(&function.id)
-                .is_some_and(|declaration| {
-                    declaration.identity_origin == hir::IdentityOrigin::Explicit
-                        || source_entry::resolved_main(program, function, entry_id)
-                })
-        })
+        .filter(|function| source_entry::identity_is_admitted(program, function, entry_id))
         .filter(|function| {
             resolved_data_signature_is_admitted(function, &program.declarations)
                 && function
@@ -3364,6 +3373,7 @@ fn execute_prepared_hosted_command(
         semantic: Default::default(),
         string_condition_reads: Default::default(),
         checked_allocation: None,
+        observer: observation::recorder(),
     };
     let mut evaluated = evaluator.call_frame(prepared.entry, Vec::new(), 0);
     let budget_report = evaluator
@@ -3792,6 +3802,7 @@ struct Evaluator<'a> {
     semantic: semantic_work::SemanticMeter,
     string_condition_reads: BTreeSet<hir::ExpressionId>,
     checked_allocation: Option<checked_allocation::Invocation<'a>>,
+    observer: Option<Box<observation::Recorder>>,
 }
 
 use function_values::{evaluate_resolved_entry, evaluate_resolved_entry_with_utf8_budget};
@@ -3845,6 +3856,7 @@ impl Evaluator<'_> {
             semantic: Default::default(),
             string_condition_reads: Default::default(),
             checked_allocation: None,
+            observer: observation::recorder(),
         }
     }
 
@@ -3860,11 +3872,17 @@ impl Evaluator<'_> {
             });
         }
         self.steps += 1;
+        if let Some(observer) = &mut self.observer {
+            observer.step();
+        }
         Ok(())
     }
 
     fn begin_expression(&mut self, expression: &ResolvedExpr, depth: usize) -> Result<(), Flow> {
         self.charge()?;
+        if let Some(observer) = &mut self.observer {
+            observer.expression(&expression.id);
+        }
         if self.trace_limit == 0 {
             return Ok(());
         }
@@ -4144,17 +4162,18 @@ impl Evaluator<'_> {
             .as_mut()
             .and_then(|state| state.hosted_budget.as_mut())
             .is_some_and(|meter| meter.enter(function.id.as_str()));
-        let result = if self.trace_limit == 0 {
-            self.call_frame_inner(function, values, depth)
-        } else {
-            let function_id = self.intern_trace_identity(function.id.as_str());
-            let previous_function = self.current_function.replace(function_id);
-            let previous_phase = self.trace_phase;
-            let result = self.call_frame_inner(function, values, depth);
-            self.current_function = previous_function;
-            self.trace_phase = previous_phase;
+        let result = self.observe_frame(function.id.as_str(), |evaluator| {
+            if evaluator.trace_limit == 0 {
+                return evaluator.call_frame_inner(function, values, depth);
+            }
+            let function_id = evaluator.intern_trace_identity(function.id.as_str());
+            let previous_function = evaluator.current_function.replace(function_id);
+            let previous_phase = evaluator.trace_phase;
+            let result = evaluator.call_frame_inner(function, values, depth);
+            evaluator.current_function = previous_function;
+            evaluator.trace_phase = previous_phase;
             result
-        };
+        });
         if selected
             && self
                 .command_input
@@ -5257,6 +5276,7 @@ fn main() -> i64 { 0 }
                 semantic: Default::default(),
                 string_condition_reads: Default::default(),
                 checked_allocation: None,
+                observer: None,
             };
             let outcome = evaluator.call_frame(
                 inspect,
@@ -5349,6 +5369,7 @@ fn inspect(value: borrow Either<Bytes, Bytes>) -> i64 {
                 semantic: Default::default(),
                 string_condition_reads: Default::default(),
                 checked_allocation: None,
+                observer: None,
             };
             let outcome = evaluator.call_frame(
                 inspect,

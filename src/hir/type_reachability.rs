@@ -589,6 +589,9 @@ pub(crate) fn is_admitted_owned_string_variant(
     else {
         return false;
     };
+    if super::collection_outcome::prelude_string_instance(declaration, arguments) {
+        return true;
+    }
     if !arguments.is_empty()
         || matches!(
             declaration.as_str(),

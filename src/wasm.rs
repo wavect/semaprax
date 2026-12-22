@@ -2070,6 +2070,17 @@ fn emit_resolved_module_internal(
     }
     Ok(module.into_vec())
 }
+/// `Option<string>` and the admitted `Result` twins always take the aggregate
+/// lowering, whose Web runtime supplies the String imports.
+fn uses_owned_prelude_string(program: &ResolvedProgram) -> Result<bool, Diagnostic> {
+    let layouts = VariantLayoutCache::build(program, VariantTarget::Wasm32)?;
+    let found = layouts.layouts().any(|layout| {
+        matches!(&layout.instance, ResolvedType::Nominal { declaration, arguments }
+            if hir::collection_outcome::prelude_string_instance(declaration, arguments))
+    });
+    Ok(found)
+}
+
 pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     reject_native_rust_imports(program)?;
     let resolved = hir::resolve(program).map_err(|diagnostics| {
@@ -2101,6 +2112,7 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     if uses_strings
         && !has_authored_aggregate
         && !aggregate::text_toolkit::program_uses_toolkit(&resolved)
+        && !uses_owned_prelude_string(&resolved)?
     {
         return Err(Diagnostic::io(
             "SPX-W116",

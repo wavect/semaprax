@@ -249,7 +249,10 @@ fn call(
                 | S::F64Floor
                 | S::F64Ceil
                 | S::F64Trunc
-                | S::F64Abs => Ok(()),
+                | S::F64Abs
+                | S::I64Min
+                | S::I64Max
+                | S::I64Abs => Ok(()),
             };
         }
         if let Some(operation) = crate::byte_ops::by_id(callee.as_str()) {

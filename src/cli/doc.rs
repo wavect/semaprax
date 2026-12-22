@@ -12,6 +12,8 @@ pub(crate) struct DocOptions {
     pub(crate) json: bool,
     pub(crate) module: Option<String>,
     query: Option<Query>,
+    /// `--max-bytes` without a query selects the budgeted overview.
+    overview: bool,
     max_bytes: usize,
 }
 
@@ -83,8 +85,9 @@ pub(crate) fn parse(args: &[String]) -> Result<DocOptions, u8> {
         eprintln!("{USAGE}");
         2
     })?;
-    if max_bytes.is_some() && query.is_none() {
-        eprintln!("--max-bytes requires --id or --links");
+    let overview = max_bytes.is_some() && query.is_none();
+    if overview && json {
+        eprintln!("doc --max-bytes prints a text overview; omit --json, or omit --max-bytes for the complete JSON document");
         return Err(2);
     }
     Ok(DocOptions {
@@ -92,6 +95,7 @@ pub(crate) fn parse(args: &[String]) -> Result<DocOptions, u8> {
         json,
         module,
         query,
+        overview,
         max_bytes: max_bytes.unwrap_or(lookup::DEFAULT_BYTES),
     })
 }
@@ -123,11 +127,13 @@ pub(crate) fn run(options: DocOptions, report: impl Fn(&[Diagnostic]) -> u8) -> 
             return publish(result);
         }
         let output = semaprax::project::with_authenticated_project(&input, |snapshot| {
-            doc::project::render(
-                &snapshot.retain_revision(),
-                options.module.as_deref(),
-                options.json,
-            )
+            let revision = snapshot.retain_revision();
+            let module = options.module.as_deref();
+            if options.overview {
+                doc::overview::project(&revision, module, options.max_bytes)
+            } else {
+                doc::project::render(&revision, module, options.json)
+            }
         })
         .map_err(|diagnostics| report(&diagnostics))?;
         print!("{output}");
@@ -159,7 +165,14 @@ pub(crate) fn run(options: DocOptions, report: impl Fn(&[Diagnostic]) -> u8) -> 
     if diagnostics.iter().any(|item| item.severity.is_error()) {
         return Err(report(&diagnostics));
     }
-    let output = if options.json {
+    let output = if options.overview {
+        doc::overview::file(
+            &options.input.to_string_lossy(),
+            doc::document(&program, &comments),
+            options.max_bytes,
+        )
+        .map_err(|diagnostics| report(&diagnostics))?
+    } else if options.json {
         doc::json(&program, &comments)
     } else {
         doc::markdown(&program, &comments)

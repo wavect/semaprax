@@ -61,15 +61,7 @@ pub(crate) fn evaluate_resolved_source_command(
     let admitted = program
         .functions
         .iter()
-        .filter(|function| {
-            program
-                .declarations
-                .declaration(&function.id)
-                .is_some_and(|declaration| {
-                    declaration.identity_origin == hir::IdentityOrigin::Explicit
-                        || super::source_entry::resolved_main(program, function, entry_id)
-                })
-        })
+        .filter(|function| super::source_entry::identity_is_admitted(program, function, entry_id))
         .filter(|function| internal_strings::signature_is_admitted(function, &program.declarations))
         .map(|function| (function.id.as_str(), function))
         .collect::<BTreeMap<_, _>>();
@@ -131,6 +123,7 @@ pub(crate) fn evaluate_resolved_source_command(
         semantic: Default::default(),
         string_condition_reads: Default::default(),
         checked_allocation: None,
+        observer: crate::interpreter::observation::recorder(),
     };
     let evaluated = evaluator.call_frame(entry, Vec::new(), 0);
     if let Some(files) = evaluator

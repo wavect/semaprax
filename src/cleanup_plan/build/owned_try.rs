@@ -221,29 +221,15 @@ impl PlanBuilder<'_> {
         }
         let source_arguments = result_arguments(&operand.ty, result)?;
         let target_arguments = result_arguments(residual_type, result)?;
-        let admitted_source = matches!(
-            source_arguments,
-            [
-                ResolvedType::Bytes,
-                ResolvedType::Bytes
-                    | ResolvedType::I64
-                    | ResolvedType::I32
-                    | ResolvedType::U8
-                    | ResolvedType::Usize
-                    | ResolvedType::Char
-                    | ResolvedType::F32
-                    | ResolvedType::F64
-                    | ResolvedType::Bool
-            ]
-        ) || matches!(source_arguments, [success, ResolvedType::Bytes]
-                if crate::hir::is_scalar_resolved_type(success));
-        let admitted_target = matches!(target_arguments, [ResolvedType::Bytes, _])
-            || matches!(target_arguments, [success, ResolvedType::Bytes]
-                if crate::hir::is_scalar_resolved_type(success));
-        let exact_owned = admitted_source
-            && source_arguments.get(1) == target_arguments.get(1)
-            && (source_arguments == target_arguments
-                || (source_arguments.get(1) == Some(&ResolvedType::Bytes) && admitted_target));
+        let exact_owned =
+            crate::hir::admitted_owned_byte_prelude_instance(result, source_arguments)
+                && crate::hir::admitted_owned_byte_prelude_instance(result, target_arguments)
+                && source_arguments.get(1) == target_arguments.get(1)
+                && (source_arguments == target_arguments
+                    || matches!(
+                        source_arguments.get(1),
+                        Some(ResolvedType::Bytes | ResolvedType::String)
+                    ));
         if source_arguments.len() != 2
             || target_arguments.len() != 2
             || (!exact_owned

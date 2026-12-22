@@ -31,11 +31,15 @@ The installed compiler prints this page verbatim with
 3. For one declaration, ask `semaprax context <file> <stable-id> --depth 1
    --filters contracts,ownership --max-bytes 4096`. Check `truncation` before
    relying on the result. [Agent Context v2](AGENT-CONTEXT-V2.md) defines it.
-4. In a Project, first locate a declaration with `semaprax query
+4. In an unfamiliar Project, start with `semaprax doc <project-dir>
+   --max-bytes 4096`: modules, signatures, effects and contracts within the
+   budget; an `omitted:` line names dropped detail. Locate a declaration with `semaprax query
    <project-dir> --id <stable-id>`; use `--calls <stable-id>` for callers. Then
    request a bounded neighborhood with `semaprax context <project-dir>
    <stable-id> --direction both --depth 1 --max-bytes 2048 --max-nodes 16`.
    Use `--json` only when you need exact revision and relationship fields.
+   After an edit, `semaprax test <project-dir> --coverage` lists functions and
+   branches no test ran.
 5. Ask for narrow help: `semaprax help <command>`, `semaprax help language
    topics`, `semaprax help language <topic>`, `semaprax help diagnostic
    <SPX-code>`, or `semaprax help shapes <kind|stable-id|path#stable-id>`.
@@ -83,6 +87,8 @@ fn main() -> i64
 - One `module dotted.name;` per file, first.
 - Give every declaration an `@id("dotted.stable.name")`. Without it the
   compiler warns `SPX-S103`; a function rename then changes its identity.
+  `run` calls such a function; `interpret --function`, failure-site and trace
+  reports, Projects and exports need the explicit `@id`.
 - The entry point is exactly `fn main() -> i64`. There is no other signature.
 - Return types have no ownership qualifier: write `-> string` or `-> Vec<T>`,
   never `-> own string` or `-> own Vec<T>` (`SPX-P106`). In function signatures,
@@ -174,8 +180,9 @@ fn main() -> i64
 - `Bytes`, `Slice<u8>`: no literal; owned bytes and borrowed byte view.
 
 `n: usize` needs `n < 5usize` (`SPX-T208`). Join strings
-with `string_concat`. No `as`; use `f64_from_i64`, `i64_from_f64` (truncates),
-`usize_from_i64` or `i64_from_usize`.
+with `+`. `n as f64`, `x as i64` (truncates), `i as usize` and `b as char` are
+checked and never wrap; the operand's type must be declared
+([Casts](CASTS-V1.md)).
 
 ## Control flow, mutation, contracts, effects
 
@@ -257,8 +264,8 @@ fn main() -> i64
   statement spelling and any explicit `else`. The block still ends with its
   own final expression.
 - `for i in 0..n { total += i; }` counts in `i64`; write `0usize..vec_len<T>(v)`
-  for `usize`. Bounds are evaluated once. `break;` and `continue;` work, `..=`
-  does not. `+=`, `-=`, `*=`, `/=`, `%=` are plain assignments
+  for `usize`. Bounds are evaluated once. `1..=n` includes `n`; `break;` and
+  `continue;` work. `+=`, `-=`, `*=`, `/=`, `%=` are plain assignments
   ([Range For](RANGE-FOR-V1.md)).
 - `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9`
   and integers `0xff` or `1_000` are accepted; `fmt` prints the explicit form
@@ -266,6 +273,9 @@ fn main() -> i64
 - `const LIMIT: i64 = 10;` declares a module constant; `fn log(n: i64) { … }`
   needs no result type and yields `0`
   ([Declaration Sugar](DECLARATION-SUGAR-V1.md)).
+- `match name { "a" | "b" => 1, _ => 0, }` matches text; `apply(|x| x * 3, 5)`
+  takes its types from `apply`; a method may take a bare `self`
+  ([Call Sugar](CALL-SUGAR-V1.md)).
 - A `while` condition must be `bool` and is checked before every iteration.
   Loop bodies need no final value; `fmt` prints the discarded `0`. While bodies admit Copy-scalar operations,
   string literals and `string_*` calls. User calls declare read-only input
@@ -383,6 +393,11 @@ fn main() -> i64
   Patterns take `Some(v) =>` and `None =>`. `fmt` prints the explicit form
   ([Prelude Shorthand](PRELUDE-SHORTHAND-V1.md)). Generic calls spell type
   arguments, as in `identity<i64>(4)`.
+- Return messages with `Result<i64, string>` or `Option<string>`; any Copy scalar
+  may pair with `string`. Read them with `match own value { Ok(v) => …, Err(e) => …, }`,
+  or `match borrow` for a named value; parameters need `own` or `borrow`. `?`
+  propagates the same error type. Not in loops, fields or Project signatures
+  ([Owned Prelude Strings](OWNED-PRELUDE-STRINGS-V1.md)).
 - If a Copy generic rejects `usize` or `u8` (`SPX-T223`), carry the value
   as `i64` and use the named integer conversions. `usize` must be at most
   9223372036854775807 (`i64::MAX`) to round-trip; larger values fail conversion.
@@ -765,6 +780,8 @@ fn main() -> i64
 | `i64_bit_and`, `i64_bit_or`, `i64_bit_xor` | `(a: i64, b: i64) -> i64`; there are no bit operators |
 | `i64_bit_not` | `(value: i64) -> i64` |
 | `i64_shl`, `i64_shr`, `i64_ushr` | `(value: i64, count: i64) -> i64` left / arithmetic right / logical right; a count outside `0..=63` fails with `semaprax.convert.v1` code 1 |
+| `i64_min`, `i64_max` | `(a: i64, b: i64) -> i64` |
+| `i64_abs` | `(value: i64) -> i64`; the minimum value fails with `semaprax.arithmetic.v1` code 8 |
 | `f64_sqrt`, `f64_floor`, `f64_ceil`, `f64_trunc`, `f64_abs` | `(value: f64) -> f64`; never fails; the root of a negative value is NaN |
 | `box_new<T>` | `(value: T) -> Box<T>` for an explicit admitted Copy scalar |
 | `box_get<T>` | `(value: borrow Box<T>) -> T` Copy read |
@@ -1042,6 +1059,11 @@ fn main() -> i64
 }
 ```
 
+`[19, 23]`, `values[0]` and `values[i] = 5;` are short for `vec_of<i64>`,
+`vec_get<T>` and `vec_set<T>` where the source declares the element type:
+`let v: Vec<f64> = [1.5];`. An index is a `usize`; `[1u8]` stays a byte array.
+`fmt` prints the explicit form ([List Syntax](LIST-SYNTAX-V1.md)).
+
 `vec_sort<T>(values)` consumes and returns a Copy-scalar vector in ascending
 order; use `values = vec_sort<T>(values)` for a mutable binding. Capacity and
 length stay unchanged. Floats use IEEE total order, including signed zeros and
@@ -1274,7 +1296,6 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 | vec_of missing type/reserved name/oversized expansion|SPX-P220|Use vec_of<T>(items), one admitted type and existing bounds; vec_of is reserved|
 | forged constructor/generated owner capture|SPX-T318|Reparse canonical vec_of source; use an explicit Vec chain to read intermediate owners|
 | native cleanup refusal postcheck|SPX-B104|Check cleanup; String-condition scalar match “parent is not canonical”: backend bug|
-| `0..=n`|SPX-P105|0..n + 1|
 | function ends with statement `if`|SPX-P203|add the result after it, e.g. x|
 | return; without a value|SPX-P106|return 42; or the tail expression 42|
 | local named result|`SPX-S109`, `SPX-T201`|Rename binding/uses to outcome; result denotes return only in ensures|
@@ -1298,12 +1319,12 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 | assign immutable|SPX-U101|let mut|
 | bool main|SPX-T104|i64; CLI 0 succeeds|
 | reuse after own|SPX-O101|Callee borrow or fresh value|
-| struct/enum/pub/const|SPX-P104|record/variant; no visibility; return values|
+| struct/enum/static|SPX-P104|record/variant/const|
 | missing arm comma|SPX-P106|Arm commas; last field/case comma optional|
 | ternary expression|SPX-P106|if c { a } else { b }|
 | break / continue without semicolon|SPX-P106|Use break; or continue; in the nearest enclosing loop|
-| x as i64|SPX-P106|Named checked conversion/suffix|
-| Rust/JS closure|SPX-P201|fn(x: i64) -> i64 { x + 1 }|
+| x as i32, or x of undeclared type|SPX-P106|Suffix literals; let n: i64 = …; n as f64|
+| Rust/JS closure outside a call|SPX-P201|fn(x: i64) -> i64 { x + 1 }|
 | use std::io;|SPX-G170|Built-ins need no import; std.*: Project dependency + stable-ID import|
 | resolved-core builder ledger refusal|`SPX-G171`|Preserve behavior/caps; record source, requested/remaining/floor and compiler stage. Reduce source or optimize its compiler owner. Ledger bytes are not RSS/peak; do not infer unknowns.|
 | factory import lacks exact type|SPX-G172|Directly import exact/nested exposed type identities (help); inference grants no import authority|
@@ -1312,9 +1333,9 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 | explicit fused source account or selection refused|SPX-F130|Use the exact source-only fused-construction-v1 shape with main() -> i64 and explicit managed bytes 1..=1073741824; refusal has no ordinary fallback|
 | output exists|SPX-I307|Fresh --output; no overwrite; remove only confirmed own artifacts|
 | f()? in main|SPX-T218|Result-only; main matches|
-| array literal|SPX-T262|Byte arrays; Vec<i64> otherwise|
+| list literal of undeclared type|SPX-T262|let v: Vec<f64> = [1.5]; or vec_of<f64>(1.5); bytes [1u8, 2u8]|
 | fn f() { 1 }|`SPX-P106`, `SPX-P105`|fn f() -> i64 { 1 }; omit the type only without a value|
-| a[0]|SPX-P106|byte_get(array_as_slice(a), 0usize) (Option<u8>)|
+| a[0] on bytes or an undeclared list|SPX-P106|byte_get(array_as_slice(a), 0usize) (Option<u8>); let v: Vec<T> = … then v[0]|
 | Some(1), None with undeclared type|`SPX-T203`, `SPX-T202`|let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }|
 | s.len() on string|SPX-T203|string_len(s); only classes have methods|
 | str_as_bytes/nested string_as_str|`SPX-T263`, `SPX-T266`|Named String: str_as_bytes(string_as_str(text)); bind loop-carried slices beforehand|

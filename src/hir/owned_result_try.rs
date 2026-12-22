@@ -10,8 +10,9 @@ pub(super) fn is_exact_owned_instance(operand: &ResolvedType, residual: &Resolve
     else {
         return false;
     };
+    let owned = |ty: &ResolvedType| matches!(ty, ResolvedType::Bytes | ResolvedType::String);
     let payload = |ty: &ResolvedType| {
-        *ty == ResolvedType::Bytes
+        owned(ty)
             || crate::hir::is_scalar_resolved_type(ty)
             || matches!(ty, ResolvedType::TypeParameter { .. })
     };
@@ -27,14 +28,14 @@ pub(super) fn is_exact_owned_instance(operand: &ResolvedType, residual: &Resolve
         && matches!((arguments.as_slice(), residual_arguments.as_slice()),
             ([ok, error], [residual_ok, residual_error])
                 if error == residual_error
-                    && (*ok == ResolvedType::Bytes || *error == ResolvedType::Bytes)
-                    && (*residual_ok == ResolvedType::Bytes || *residual_error == ResolvedType::Bytes)
+                    && (owned(ok) || owned(error))
+                    && (owned(residual_ok) || owned(residual_error))
                     && payload(ok) && payload(error) && payload(residual_ok))
 }
 
 pub(super) fn ownership_for(operand: &ResolvedType, residual: &ResolvedType) -> OwnershipMode {
     if is_exact_owned_instance(operand, residual)
-        && matches!(operand, ResolvedType::Nominal { arguments, .. } if arguments[0] == ResolvedType::Bytes)
+        && matches!(operand, ResolvedType::Nominal { arguments, .. } if matches!(arguments[0], ResolvedType::Bytes | ResolvedType::String))
     {
         OwnershipMode::Own
     } else {

@@ -15,6 +15,7 @@ pub(crate) mod agent_embedded_tests;
 #[path = "parser/agent_tests.rs"]
 mod agent_tests;
 mod agents;
+mod casts;
 mod closures;
 mod declaration_sugar;
 mod depth;
@@ -26,17 +27,21 @@ mod hints;
 mod interface;
 mod lazy_run;
 mod lexical_exit;
+mod list_syntax;
 mod lookahead;
+mod member_sugar;
 mod pattern_sugar;
 mod patterns;
 mod prefix_atoms;
 mod prelude_constructor;
 mod return_flow;
 pub(crate) mod session_protocol;
+mod short_closures;
 mod signed_minimum;
 mod statement_if;
 mod static_text;
 mod string_plus;
+mod text_match;
 mod types;
 mod vec_constructor;
 use types::expression_path;
@@ -56,8 +61,11 @@ pub struct Parser {
     return_type: Option<crate::ast::Type>,
     /// Prelude short names this file declares for itself.
     own_short_names: prelude_constructor::OwnNames,
-    /// Names and functions this file declares as strings.
+    /// Names and functions this file declares as strings or lists.
     strings: string_plus::Strings,
+    /// The class whose method is being parsed, for a bare `self`.
+    class_self: Option<crate::ast::Type>,
+    lists: list_syntax::Lists,
 }
 
 impl Parser {
@@ -95,6 +103,7 @@ impl Parser {
                 ));
             }
             let stable_id = self.stable_id_attribute()?;
+            self.skip_visibility();
             if self.at_keyword("agent") {
                 agents.push(self.agent(&module, &mut functions, stable_id)?);
             } else if self.at_keyword("resource") {
@@ -668,8 +677,12 @@ impl Parser {
                 return Err(self.error_here("SPX-P106", "expected `}` after class members"));
             }
             let member_id = self.stable_id_attribute()?;
+            self.skip_method_visibility();
             if self.at_keyword("fn") {
-                let method = self.function(module, member_id)?;
+                self.class_self = Some(Self::class_type(&name, &type_parameters));
+                let method = self.function(module, member_id);
+                self.class_self = None;
+                let method = method?;
                 if let Some(yields) = &method.yields {
                     // Resumable Effects v1 (issue #204): deferred scope --
                     // a class method's `yields` clause would also need
@@ -738,6 +751,13 @@ impl Parser {
             loop {
                 let (param_name, span) = self.ident("parameter name")?;
                 self.reject_mut_parameter(&param_name, span)?;
+                if let Some(param) = self.bare_self(&param_name, span) {
+                    params.push(param);
+                    if !self.take(&TokenKind::Comma) {
+                        break;
+                    }
+                    continue;
+                }
                 self.expect(&TokenKind::Colon, "`:` after parameter name")?;
                 let mode = if self.at_keyword("own") {
                     self.bump();
@@ -793,6 +813,7 @@ impl Parser {
         let follows = self.session_protocol_follows_clause()?.map(Box::new);
         let mut requires = Vec::new();
         let mut ensures = Vec::new();
+        self.declare_contract_names(&params, &return_type);
         loop {
             if self.at_keyword("requires") {
                 self.bump();
@@ -807,9 +828,11 @@ impl Parser {
         self.in_function_body = true;
         self.declare_parameters(params.iter().map(|param| (param.name.as_str(), &param.ty)));
         self.return_type = Some(return_type.clone());
+        self.expect_list_type(Some(&return_type));
         let mut body = self.function_return_body()?;
         self.return_type = None;
-        self.expect_constructors(&mut body, &return_type);
+        self.expect_constructors(&mut body, &return_type)?;
+        self.settle_lists()?;
         self.in_function_body = false;
         let end = body.span;
         let function = Function {
@@ -852,6 +875,9 @@ impl Parser {
         minimum_precedence: u8,
         allow_record_literals: bool,
     ) -> Result<Expr, Diagnostic> {
+        if minimum_precedence < casts::UNARY_OPERAND {
+            left = self.casts(left)?;
+        }
         while let Some(op) = self.binary_op() {
             let precedence = op.precedence();
             if precedence < minimum_precedence {
@@ -879,13 +905,14 @@ impl Parser {
     fn prefix_atom(&mut self, allow_record_literals: bool) -> Result<Expr, Diagnostic> {
         let token = self.bump().clone();
         match token.kind {
-            TokenKind::LBracket => self.byte_array_literal(token.span),
+            TokenKind::LBracket => self.bracket_literal(token.span),
             TokenKind::Ident(value) => {
                 self.identifier_atom(value, token.span, allow_record_literals)
             }
             TokenKind::Minus | TokenKind::Bang => self.unary_atom(token, allow_record_literals),
             TokenKind::LParen => self.parenthesized_atom(token.span),
             TokenKind::LBrace => self.block_after_open(token.span),
+            TokenKind::Pipe | TokenKind::OrOr => self.short_closure(token),
             _ => self.literal_atom(token),
         }
     }
@@ -896,6 +923,12 @@ impl Parser {
         allow_record_literals: bool,
     ) -> Result<Expr, Diagnostic> {
         loop {
+            if self.at(&TokenKind::LBracket) {
+                if let Some(read) = self.index_read(&expression)? {
+                    expression = read;
+                    continue;
+                }
+            }
             let type_arguments = if self.at(&TokenKind::Lt)
                 && matches!(&expression.kind, ExprKind::Var(_))
                 && (self.looks_like_generic_variant_qualifier()
@@ -1195,9 +1228,12 @@ impl Parser {
             None
         };
         self.expect(&TokenKind::Eq, "`=` in local binding")?;
-        let mut value = self.expression(0)?;
+        let outer = self.expect_list_type(declared.as_ref());
+        let value = self.expression(0);
+        self.restore_list_type(outer);
+        let mut value = value?;
         if let Some(declared) = &declared {
-            self.expect_constructors(&mut value, declared);
+            self.expect_constructors(&mut value, declared)?;
         }
         let end = self
             .expect(&TokenKind::Semicolon, "`;` after local binding")?
@@ -1220,6 +1256,7 @@ impl Parser {
         }
         if self.tokens.get(self.cursor + 1).map(|token| &token.kind) == Some(&TokenKind::Eq)
             || self.compound_operator(self.cursor + 1).is_some()
+            || self.at_index_assignment()
         {
             return true;
         }
@@ -1261,6 +1298,9 @@ impl Parser {
 
     fn assign_statement(&mut self) -> Result<Statement, Diagnostic> {
         let (name, name_span) = self.ident("assignable binding name")?;
+        if self.at(&TokenKind::LBracket) {
+            return self.index_assignment(name, name_span);
+        }
         // Field Mutation v1 admits exactly one direct field level; deeper
         // place chains stay outside the slice.
         let field = if self.take(&TokenKind::Dot) {
@@ -1466,6 +1506,9 @@ impl Parser {
         let mode = self.contextual_match_mode()?;
         let scrutinee = self.expression_with_record_literals(0, false)?;
         self.expect(&TokenKind::LBrace, "`{` before match arms")?;
+        if self.at_text_arm() {
+            return self.text_match(start, mode, scrutinee, arm_value);
+        }
         let mut arms = Vec::new();
         while !self.at(&TokenKind::RBrace) {
             if self.at(&TokenKind::Eof) {

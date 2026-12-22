@@ -1,4 +1,35 @@
-## Text helpers in loops and mixed text arguments (2026-12-22)
+## Project overview (2026-12-22)
+
+- Added [`semaprax doc <project> --max-bytes N`](docs/DOC-PROJECTION-V1.md#budgeted-overview),
+  one overview of modules, signatures, effects and contracts. A small budget
+  drops detail in a fixed order and names what is missing (#2898).
+
+## Test coverage (2026-12-22)
+
+- Added [`semaprax test --coverage`](docs/PROJECT-TEST-CASES-V1.md#coverage),
+  which lists functions and branches the tests did not run, by file and line,
+  within `--max-bytes` (#2896).
+
+## Step counts per function (2026-12-22)
+
+- Added [`semaprax run <file|project> --step-profile N`](docs/INTERPRETER-V1.md#step-profile),
+  the `N` functions with the most interpreter steps, on stderr (#2899).
+
+## Text in Option and Result (2026-12-22)
+
+- Admitted [`Option<string>` and `Result` types carrying
+  `string`](docs/OWNED-PRELUDE-STRINGS-V1.md), so functions can return error
+  messages. Matching can move the text out, and `?` propagates it, on the
+  interpreter, native C11 and Core Wasm (#2863).
+
+## Functions without an identity in the interpreter (2026-12-22)
+
+- `semaprax run` and `interpret` now [call functions written without
+  `@id`](docs/INTERPRETER-V1.md#functions-without-id), as `--native` does.
+  Selecting, recording or exporting a function still needs its explicit
+  identity (#2878).
+
+## Text helpers in loops (2026-12-22)
 
 - Loop bodies may call helpers that return
   [`Vec<string>`](docs/OWNED-STRING-LOOPS-V2.md#user-calls-in-loop-bodies);
@@ -16,15 +47,30 @@
 
 ## Range loops and compound assignment (2026-12-22)
 
-- Admitted [`for i in a..b`, `x += e` and loop bodies without a final
+- Admitted [`for i in a..b`, `a..=b`, `x += e` and loop bodies without a final
   value](docs/RANGE-FOR-V1.md). They normalize to existing statements, so the
   graph, verifiers and backends are unchanged. Corrected handbook statements
   about `else if` and expression statements.
+
+## Casts (2026-12-22)
+
+- Admitted [`value as T`](docs/CASTS-V1.md) as the checked conversion functions.
+
+## Text matches, short closures and bare self (2026-12-22)
+
+- Admitted [`match` over text, `|x| value` arguments, bare `self` and
+  `pub`](docs/CALL-SUGAR-V1.md) as existing forms.
 
 ## Constants and functions without a result (2026-12-22)
 
 - Admitted [`const NAME: T = value;` and functions without a result
   type](docs/DECLARATION-SUGAR-V1.md) as ordinary functions.
+
+## List syntax (2026-12-22)
+
+- Admitted [`v[i]`, `v[i] = x` and `[a, b]`](docs/LIST-SYNTAX-V1.md) as
+  `vec_get`, `vec_set` and `vec_of` where the source declares the element type.
+  Bounds failures are those of the functions. Byte arrays keep their meaning.
 
 ## String plus (2026-12-22)
 
@@ -51,6 +97,9 @@
 
 ## Numeric functions (2026-12-22)
 
+- Added `i64_min`, `i64_max` and `i64_abs` on the same backends. `i64_abs` of
+  the minimum value fails with the checked negation overflow. The nullary
+  `std.num` constants `i64_min()` and `i64_max()` keep their names.
 - Added bitwise `i64` functions, checked shifts and exact `f64` square root,
   rounding and magnitude on the interpreter, native C11 and Core Wasm. See
   [Numeric Functions v1](docs/NUMERIC-FUNCTIONS-V1.md).

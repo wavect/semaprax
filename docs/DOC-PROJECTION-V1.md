@@ -72,6 +72,36 @@ regressions are in `tests/projections/doc_projection.rs`. Standalone schema and
 renderings remain compatible. This route creates no workspace generation and
 provides no publication authority.
 
+## Budgeted overview
+
+```sh
+semaprax doc examples/calculator-project --max-bytes 4096
+```
+
+This is the first call for an unfamiliar project. It prints plain text: the
+project name and revision, then each module with its path, and one line per
+declaration with its identity, canonical header, members and effects. Contracts
+follow on their own lines. `(entry)` and `(tests)` mark the two module roles.
+A single source file and `--module <source-path>` work too.
+
+`--max-bytes N` is an integer from 1 through 1048576 and covers all of stdout.
+If the complete overview does not fit, detail is dropped for the whole
+overview, one class at a time, in this order:
+
+1. descriptions (leading comments)
+2. contracts (`requires`, `ensures`, record invariants)
+3. members (fields, cases, imports, protocol methods)
+4. effects (`uses` and `permits`)
+5. signatures; kind and name remain
+6. declarations; a count per module remains
+
+The last line then names the dropped classes and the budget the complete
+overview needs. If the module list alone does not fit, the command prints
+nothing to stdout and reports `SPX-V213` with the smallest working budget.
+Equal inputs and budgets give equal bytes. The overview is text only; `--json`
+with `--max-bytes` and no query is refused. Native law sources appear as
+`laws <path>` lines.
+
 ## Exact lookup and checked references
 
 ```sh
@@ -81,9 +111,10 @@ semaprax doc examples/calculator-project --links --max-bytes 8192
 ```
 
 Choose exactly one of `--id <persistent-id>` and `--links`. Both print one
-complete JSON line. An explicit `--json` is optional. Only these queries
-accept `--max-bytes N`, a decimal integer from 1 through 1048576. The default
-4096 bytes include final LF. Each option can appear once.
+complete JSON line. An explicit `--json` is optional. They accept
+`--max-bytes N`, a decimal integer from 1 through 1048576. The default 4096
+bytes include final LF. Without a query, `--max-bytes` selects the
+[overview](#budgeted-overview). Each option can appear once.
 
 `--id` returns `semaprax.doc-lookup.v1` for one exact, explicit identity.
 The `declaration` contains its module, path, ID, persistence, kind, name,

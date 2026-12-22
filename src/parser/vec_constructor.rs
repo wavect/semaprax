@@ -4,7 +4,7 @@ use crate::ast::{Expr, ExprKind, LetSyntax, Span, Statement, Type};
 use crate::diagnostic::Diagnostic;
 
 impl Parser {
-    fn reserve_constructor_bytes(&mut self, bytes: usize) -> bool {
+    pub(super) fn reserve_constructor_bytes(&mut self, bytes: usize) -> bool {
         let Some(total) = self
             .constructor_bytes
             .checked_add(bytes)

@@ -1,4 +1,5 @@
-//! Compiler-owned `i64` bitwise and exact `f64` functions
+//! Compiler-owned `i64` bitwise, ordering and magnitude functions and exact
+//! `f64` functions
 //! (`docs/NUMERIC-FUNCTIONS-V1.md`).
 //!
 //! They share the String operation table only for dispatch, exactly like the
@@ -29,8 +30,13 @@ impl StringOp {
         Self::F64Abs,
     ];
 
+    /// `i64` ordering and checked magnitude.
+    pub(crate) const INTEGER_FUNCTIONS: [Self; 3] = [Self::I64Min, Self::I64Max, Self::I64Abs];
+
     pub(crate) fn is_numeric_function(self) -> bool {
-        Self::BITWISE.contains(&self) || Self::FLOAT_FUNCTIONS.contains(&self)
+        Self::BITWISE.contains(&self)
+            || Self::FLOAT_FUNCTIONS.contains(&self)
+            || Self::INTEGER_FUNCTIONS.contains(&self)
     }
 
     /// A shift fails with the checked `semaprax.convert.v1` code 1 when its
@@ -45,16 +51,22 @@ impl StringOp {
         self.is_integer_conversion() || self.is_numeric_function()
     }
 
+    /// Operations whose Core Wasm lowering reads an operand more than once.
+    pub(crate) fn needs_wasm_scratch(self) -> bool {
+        self.selects_convert_status() || Self::INTEGER_FUNCTIONS.contains(&self)
+    }
+
     /// Operations that can select the additive Wasm conversion wire status.
     pub(crate) fn selects_convert_status(self) -> bool {
         self.is_integer_conversion() || self.is_shift()
     }
 }
 
-fn all() -> impl Iterator<Item = StringOp> {
+pub(super) fn all() -> impl Iterator<Item = StringOp> {
     StringOp::BITWISE
         .into_iter()
         .chain(StringOp::FLOAT_FUNCTIONS)
+        .chain(StringOp::INTEGER_FUNCTIONS)
 }
 
 pub(super) fn by_name(name: &str) -> Option<StringOp> {

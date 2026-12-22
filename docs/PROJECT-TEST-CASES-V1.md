@@ -90,6 +90,32 @@ the status object. For example, `semaprax.arithmetic.v1` code 4 appends
 ` (division by zero)`. Contract detail lines and machine-readable
 `--json` envelopes retain their existing formats.
 
+## Coverage
+
+`semaprax test --coverage` runs the same suite, prints the ordinary result and
+then what the tests did not reach:
+
+```text
+coverage: 3 of 4 functions called; 5 of 7 branches run in them
+src/core.spx:12:4 demo.unused: never called
+src/core.spx:21:12 demo.clamp: else branch not run
+```
+
+Functions are those of every declared source except the test module. A
+function that never ran is one row, and its branches are not counted. In a
+function that ran, the branches are both sides of each `if` (`omitted else`
+when none is written), match arms, loop bodies and closure bodies. Loops and
+other forms that normalize to these appear as what they normalize to. The
+instances of a generic function share its rows. Short-circuit operands, `?`
+and contract clauses are not counted.
+
+Rows are ordered by path, line and column. `--max-bytes N` bounds the coverage
+text (default 4096); when rows do not fit, the last line gives their number.
+The record is made by the reference interpreter and changes no result, step
+count or exit status. Without the option, output is unchanged. It combines
+with `--summary`, `--max-steps` and `--max-bytes`; `--json`, case selection
+and native targets are refused.
+
 ## Contract-failure detail
 
 When evaluation ends in a violated `requires` or `ensures` clause, the

@@ -8,10 +8,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ast::{BinaryOp, Expr, ExprKind, Type};
+use crate::ast::{BinaryOp, Expr, ExprKind, Param, Type};
 use crate::lexer::{Token, TokenKind};
 
-use super::{lazy_run, Parser};
+use super::{lazy_run, list_syntax::vec_element, Parser};
 
 const CONCAT: &str = "string_concat";
 const STRING_CALLS: [&str; 8] = [
@@ -25,50 +25,62 @@ const STRING_CALLS: [&str; 8] = [
     "string_trim",
 ];
 
-/// The token range in which a declared name is, or is not, a string.
+/// The token range in which a name is declared, and what it is declared as.
 struct Scope {
     from: usize,
     until: usize,
-    string: bool,
+    ty: Type,
 }
 
-/// What a file declares about strings, keyed by token positions so a parse that
-/// rewinds the cursor sees the same facts.
+/// What a file declares about strings and lists, keyed by token positions so a
+/// parse that rewinds the cursor sees the same facts.
 #[derive(Default)]
 pub(super) struct Strings {
-    /// Functions of this file that return `string` under every declaration.
-    functions: BTreeSet<String>,
+    /// The result type token of each function name of this file. `None` when
+    /// its declarations disagree.
+    results: BTreeMap<String, Option<usize>>,
     /// The token closing the innermost block around each token.
     closes: Vec<usize>,
     names: BTreeMap<String, Vec<Scope>>,
 }
 
+fn word(tokens: &[Token], index: usize) -> Option<&str> {
+    match tokens.get(index).map(|token| &token.kind) {
+        Some(TokenKind::Ident(word)) => Some(word),
+        _ => None,
+    }
+}
+
 impl Strings {
     pub(super) fn inventory(tokens: &[Token]) -> Self {
-        let word = |index: usize| match tokens.get(index).map(|token| &token.kind) {
-            Some(TokenKind::Ident(word)) => Some(word.as_str()),
-            _ => None,
-        };
-        let mut functions = BTreeSet::new();
-        let mut other = BTreeSet::new();
+        let mut results: BTreeMap<String, Option<usize>> = BTreeMap::new();
+        let mut bound = BTreeSet::new();
         for index in 0..tokens.len() {
-            let Some(name) = word(index) else { continue };
-            let before = index.checked_sub(1).and_then(word);
+            let Some(name) = word(tokens, index) else {
+                continue;
+            };
+            let before = index.checked_sub(1).and_then(|before| word(tokens, before));
             if before == Some("fn") {
-                if returns_string(tokens, index + 1) {
-                    functions.insert(name.to_owned());
-                } else {
-                    other.insert(name.to_owned());
-                }
+                let result = result_type(tokens, index + 1);
+                let string =
+                    |at: Option<usize>| at.is_some_and(|at| word(tokens, at) == Some("string"));
+                results
+                    .entry(name.to_owned())
+                    .and_modify(|known| {
+                        if !(string(*known) && string(result)) {
+                            *known = None;
+                        }
+                    })
+                    .or_insert(result);
             } else if matches!(before, Some("let" | "mut" | "as"))
                 || tokens
                     .get(index + 1)
                     .is_some_and(|token| token.kind == TokenKind::Colon)
             {
-                other.insert(name.to_owned());
+                bound.insert(name.to_owned());
             }
         }
-        functions.retain(|name| !other.contains(name));
+        results.retain(|name, _| !bound.contains(name));
         let mut closes = vec![tokens.len(); tokens.len()];
         let mut open = vec![tokens.len()];
         for (index, token) in tokens.iter().enumerate().rev() {
@@ -81,35 +93,50 @@ impl Strings {
             }
         }
         Self {
-            functions,
+            results,
             closes,
             names: BTreeMap::new(),
         }
     }
 
-    fn declare(&mut self, name: &str, from: usize, until: usize, string: bool) {
-        self.names.entry(name.to_owned()).or_default().push(Scope {
-            from,
-            until,
-            string,
-        });
+    fn declare(&mut self, name: &str, scope: Scope) {
+        self.names.entry(name.to_owned()).or_default().push(scope);
+    }
+
+    /// The innermost declaration of `name` that covers `cursor`.
+    fn scope(&self, name: &str, cursor: usize) -> Option<&Scope> {
+        self.names
+            .get(name)?
+            .iter()
+            .filter(|scope| scope.from <= cursor && cursor <= scope.until)
+            .max_by_key(|scope| scope.from)
+    }
+
+    pub(super) fn declared(&self, name: &str, cursor: usize) -> Option<&Type> {
+        self.scope(name, cursor).map(|scope| &scope.ty)
     }
 
     fn is_string(&self, name: &str, cursor: usize) -> bool {
-        self.names.get(name).is_some_and(|scopes| {
-            scopes
-                .iter()
-                .filter(|scope| scope.from <= cursor && cursor <= scope.until)
-                .max_by_key(|scope| scope.from)
-                .is_some_and(|scope| scope.string)
-        })
+        self.declared(name, cursor) == Some(&Type::String)
+    }
+
+    /// The element type of a name declared as `Vec<T>`.
+    pub(super) fn element(&self, name: &str, cursor: usize) -> Option<&Type> {
+        vec_element(self.declared(name, cursor)?)
+    }
+
+    /// The token of the declared result type of a function of this file, when
+    /// it starts with `ty`.
+    pub(super) fn returns(&self, tokens: &[Token], name: &str, ty: &str) -> Option<usize> {
+        let at = (*self.results.get(name)?)?;
+        (word(tokens, at) == Some(ty)).then_some(at)
     }
 }
 
-/// Whether the signature after a function name is `(…) -> string`.
-fn returns_string(tokens: &[Token], open: usize) -> bool {
+/// The token after `(…) ->` in the signature after a function name.
+fn result_type(tokens: &[Token], open: usize) -> Option<usize> {
     if tokens.get(open).map(|token| &token.kind) != Some(&TokenKind::LParen) {
-        return false;
+        return None;
     }
     let mut depth = 0usize;
     for (index, token) in tokens.iter().enumerate().skip(open) {
@@ -118,19 +145,16 @@ fn returns_string(tokens: &[Token], open: usize) -> bool {
             TokenKind::RParen => {
                 depth -= 1;
                 if depth == 0 {
-                    return tokens.get(index + 1).map(|token| &token.kind)
-                        == Some(&TokenKind::Arrow)
-                        && matches!(
-                            tokens.get(index + 2).map(|token| &token.kind),
-                            Some(TokenKind::Ident(word)) if word == "string"
-                        );
+                    return (tokens.get(index + 1).map(|token| &token.kind)
+                        == Some(&TokenKind::Arrow))
+                    .then_some(index + 2);
                 }
             }
-            TokenKind::LBrace | TokenKind::RBrace | TokenKind::Eof => return false,
+            TokenKind::LBrace | TokenKind::RBrace | TokenKind::Eof => return None,
             _ => {}
         }
     }
-    false
+    None
 }
 
 impl Parser {
@@ -141,21 +165,53 @@ impl Parser {
         params: impl Iterator<Item = (&'a str, &'a Type)>,
     ) {
         let until = self.strings.closes[self.cursor];
-        for (name, ty) in params {
-            self.strings
-                .declare(name, self.cursor, until, *ty == Type::String);
+        self.declare_names(params, until);
+    }
+
+    /// Record the parameters and `result` for the contract clauses at the
+    /// cursor. The body declares its own names again.
+    pub(super) fn declare_contract_names(&mut self, params: &[Param], result: &Type) {
+        let until = (self.cursor..self.tokens.len())
+            .find(|index| word(&self.tokens, *index) == Some("fn"))
+            .unwrap_or(self.tokens.len());
+        let names = params.iter().map(|param| (param.name.as_str(), &param.ty));
+        self.declare_names(names.chain([("result", result)]), until);
+    }
+
+    fn declare_names<'a>(
+        &mut self,
+        names: impl Iterator<Item = (&'a str, &'a Type)>,
+        until: usize,
+    ) {
+        for (name, ty) in names {
+            let scope = Scope {
+                from: self.cursor,
+                until,
+                ty: ty.clone(),
+            };
+            self.strings.declare(name, scope);
         }
     }
 
     /// Record a local for the rest of its block.
     pub(super) fn declare_local(&mut self, name: &str, declared: Option<&Type>, value: &Expr) {
-        let string = match declared {
-            Some(ty) => *ty == Type::String,
-            None => self.certainly_string(value),
-        };
-        if string {
-            let until = self.strings.closes[self.cursor];
-            self.strings.declare(name, self.cursor, until, true);
+        let ty = declared.cloned().or_else(|| {
+            if self.certainly_string(value) {
+                return Some(Type::String);
+            }
+            let list = self.list_element(value).map(|element| Type::Named {
+                name: "Vec".to_owned(),
+                arguments: vec![element],
+            });
+            list.or_else(|| self.scalar_type(value))
+        });
+        if let Some(ty) = ty {
+            let scope = Scope {
+                from: self.cursor,
+                until: self.strings.closes[self.cursor],
+                ty,
+            };
+            self.strings.declare(name, scope);
         }
     }
 
@@ -190,7 +246,7 @@ impl Parser {
             } => {
                 type_arguments.is_empty()
                     && (STRING_CALLS.contains(&name.as_str())
-                        || self.strings.functions.contains(name))
+                        || self.strings.returns(&self.tokens, name, "string").is_some())
             }
             _ => false,
         }

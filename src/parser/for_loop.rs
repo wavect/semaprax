@@ -11,9 +11,9 @@
 //!
 //! Both bounds are evaluated once, left to right. The counter advances before
 //! the body, so `continue` cannot skip the step, and it cannot overflow because
-//! it is below the limit when it advances.
+//! it is below the limit when it advances. `a..=b` is `a..b + 1`.
 
-use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement, TraversalIndex};
+use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement, TraversalIndex, Type};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 
@@ -84,12 +84,8 @@ fn range(
     (item, item_span): (String, Span),
     first: Expr,
 ) -> Result<(), Diagnostic> {
-    if parser.at(&TokenKind::Eq) {
-        return Err(parser
-            .error_here("SPX-P105", "inclusive ranges `a..=b` are not admitted")
-            .with_help("write the exclusive limit: `for i in a..b + 1 { … }`"));
-    }
-    let limit = parser.expression_with_record_literals(0, false)?;
+    let inclusive = parser.take(&TokenKind::Eq);
+    let mut limit = parser.expression_with_record_literals(0, false)?;
     let counter_name = parser.discard_name();
     let limit_name = parser.discard_name();
     let (first_span, limit_span) = (first.span, limit.span);
@@ -103,6 +99,24 @@ fn range(
             _ => None,
         })
         .unwrap_or(ExprKind::Int(1));
+    if inclusive {
+        limit = after(limit, &step).map_err(|span| {
+            Diagnostic::error(
+                "SPX-P105",
+                "an inclusive range cannot end at the largest value of its type",
+                span,
+            )
+            .at_path(&parser.path)
+            .with_help("use a `while` loop that ends with `break`")
+        })?;
+    }
+    let counted = match step {
+        ExprKind::Usize(_) => Type::Usize,
+        ExprKind::Int32(_) => Type::I32,
+        ExprKind::Uint8(_) => Type::U8,
+        _ => Type::I64,
+    };
+    parser.declare_parameters(std::iter::once((item.as_str(), &counted)));
     let mut body = parser.loop_body("`for` body")?;
     let span = start.merge(body.span);
     let var = |name: &str, span| Expr {
@@ -153,6 +167,26 @@ fn range(
         span,
     });
     Ok(())
+}
+
+/// `limit + 1`, folded for a literal. The sum of any other limit is checked
+/// when the loop starts.
+fn after(limit: Expr, step: &ExprKind) -> Result<Expr, Span> {
+    let span = limit.span;
+    let kind = match &limit.kind {
+        ExprKind::Int(value) => value.checked_add(1).map(ExprKind::Int),
+        ExprKind::Int32(value) => value.checked_add(1).map(ExprKind::Int32),
+        ExprKind::Usize(value) => value.checked_add(1).map(ExprKind::Usize),
+        ExprKind::Uint8(value) => value.checked_add(1).map(ExprKind::Uint8),
+        _ => {
+            let one = Expr {
+                kind: step.clone(),
+                span,
+            };
+            return Ok(binary(BinaryOp::Add, limit, one));
+        }
+    };
+    kind.map(|kind| Expr { kind, span }).ok_or(span)
 }
 
 pub(super) fn binary(op: BinaryOp, left: Expr, right: Expr) -> Expr {

@@ -37,6 +37,6 @@ in the file. A lone `None` arm stays a whole-value binding, as before. No
 previously accepted program changes meaning.
 
 Canonical text always prints the explicit form, so the graph, the verifiers and
-every backend see constructors they already admit. The admitted element types of
-`Option` and `Result` are unchanged. The owning gate is
-`language::prelude_shorthand`.
+every backend see constructors they already admit. The shorthand adds no element
+types; [Owned Prelude Strings v1](OWNED-PRELUDE-STRINGS-V1.md) lists the
+`string` payloads. The owning gate is `language::prelude_shorthand`.

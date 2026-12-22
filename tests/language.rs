@@ -18,6 +18,10 @@
 
 #[path = "support/backend_tools.rs"]
 mod backend_tools;
+#[path = "language/call_sugar.rs"]
+mod call_sugar;
+#[path = "language/casts.rs"]
+mod casts;
 #[path = "language/declaration_sugar.rs"]
 mod declaration_sugar;
 #[path = "support/native_names.rs"]
@@ -43,6 +47,8 @@ mod temp_dir;
 #[path = "support/temp_source.rs"]
 mod temp_source;
 
+#[path = "language/automatic_callees.rs"]
+mod automatic_callees;
 #[path = "language/borrowed_str_equality.rs"]
 mod borrowed_str_equality;
 #[path = "language/borrowed_text_byte_at.rs"]
@@ -97,6 +103,8 @@ mod integer_profiles;
 mod interop_scalar_widen;
 #[path = "language/interpreter_scalar_widen.rs"]
 mod interpreter_scalar_widen;
+#[path = "language/list_syntax.rs"]
+mod list_syntax;
 #[path = "language/loop_command_input_v1.rs"]
 mod loop_command_input_v1;
 #[path = "language/map_collections_v2.rs"]
@@ -115,6 +123,8 @@ mod owned_bounded_box_v1;
 mod owned_bounded_vec_v1;
 #[path = "language/owned_byte_buffer_v1.rs"]
 mod owned_byte_buffer_v1;
+#[path = "language/owned_prelude_strings.rs"]
+mod owned_prelude_strings;
 #[path = "language/owned_result_variants.rs"]
 mod owned_result_variants;
 #[path = "language/owned_string_loops_v1.rs"]
@@ -147,10 +157,10 @@ mod refutable_match;
 mod resource_lifecycle;
 #[path = "language/result_try_semantics.rs"]
 mod result_try_semantics;
-#[path = "language/schema_scalar_widen.rs"]
-mod schema_scalar_widen;
 #[path = "language/scalar_match_records.rs"]
 mod scalar_match_records;
+#[path = "language/schema_scalar_widen.rs"]
+mod schema_scalar_widen;
 #[path = "language/signed_minimum_literals.rs"]
 mod signed_minimum_literals;
 #[path = "language/stable_id_nul.rs"]

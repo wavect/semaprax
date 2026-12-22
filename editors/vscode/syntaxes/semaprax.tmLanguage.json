@@ -90,7 +90,7 @@
         },
         {
           "name": "storage.modifier.semaprax",
-          "match": "\\b(let|const|mut|own|borrow|shared|rust|model|effect)\\b"
+          "match": "\\b(let|const|pub|mut|own|borrow|shared|rust|model|effect)\\b"
         },
         {
           "name": "keyword.other.contract.semaprax",

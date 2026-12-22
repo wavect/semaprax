@@ -32,6 +32,8 @@ mod failure_site;
 mod report_support;
 #[path = "interpreter_v1/retained_call.rs"]
 mod retained_call;
+#[path = "interpreter_v1/step_profile.rs"]
+mod step_profile;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
 #[path = "support/temp_source.rs"]
@@ -1174,7 +1176,7 @@ fn main() -> i64 { make_y() }
     assert!(interpretation.returned);
     assert!(interpretation.envelope.contains("\"value\":\"2\""));
 
-    // Callees outside the profile poison an otherwise admitted entry.
+    // Callees are admitted by signature and body, not by selection rules.
     let mixed_callees = r#"
 module test.interpreter_callees;
 
@@ -1195,17 +1197,15 @@ fn main() -> i64 { 0 }
     let path = write_temp(mixed_callees);
     let envelope = interpret_case(&path, "mixed.entry", &[]).expect("admitted callee chain");
     assert!(envelope.contains("\"value\":\"2\""));
-    let errors = interpreter::interpret(
-        &path,
-        "calls_automatic",
-        &[],
-        &InterpreterOptions::default(),
-    )
-    .expect_err("callee with automatic identity is rejected");
+    // A callee may have an automatic identity; selecting it may not.
+    let envelope = interpret_case(&path, "mixed.calls-automatic", &[]).expect("automatic callee");
+    assert!(envelope.contains("\"value\":\"0\""));
+    let errors = interpreter::interpret(&path, "unannotated", &[], &InterpreterOptions::default())
+        .expect_err("a selected automatic identity is rejected");
     assert!(
         errors
             .iter()
-            .any(|item| item.code == "SPX-F102" && item.message.contains("unsupported_callee")),
+            .any(|item| item.code == "SPX-F102" && item.message.contains("automatic_identity")),
         "{errors:?}"
     );
 }

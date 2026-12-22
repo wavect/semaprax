@@ -807,15 +807,20 @@ impl Evaluator<'_> {
                 }
                 update_owned_record(self.declarations, &expression.ty, base, replacements)
             }
-            ResolvedExprKind::Try { .. } => self.evaluate_owned_try(expression, environment, depth),
+            ResolvedExprKind::Try { operand, .. }
+                if operand.ownership == hir::OwnershipMode::Own =>
+            {
+                self.evaluate_owned_try(expression, environment, depth)
+            }
+            ResolvedExprKind::Try { .. } | ResolvedExprKind::TryOption { .. } => {
+                self.evaluate_copy_try(expression, environment, depth)
+            }
             ResolvedExprKind::Project { .. } => {
                 self.evaluate_copy_projection(expression, environment, depth)
             }
-            ResolvedExprKind::Upcast { .. }
-            | ResolvedExprKind::TryOption { .. }
-            | ResolvedExprKind::NativeRustImportCall(_) => Err(Flow::Guard(
-                "aggregate/import/match/try shape reached evaluation",
-            )),
+            ResolvedExprKind::Upcast { .. } | ResolvedExprKind::NativeRustImportCall(_) => Err(
+                Flow::Guard("aggregate/import/match shape reached evaluation"),
+            ),
             ResolvedExprKind::Binary { .. }
             | ResolvedExprKind::If { .. }
             | ResolvedExprKind::Call { .. }

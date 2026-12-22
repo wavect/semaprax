@@ -125,16 +125,15 @@ class Direct(unittest.TestCase):
         self.assertEqual(self.original.read_bytes(), self.raw)
 
     def test_graph(self):
-        # A scalar scrutinee is still outside this profile.
-        bad = self.tmp / "scalar.spx"
-        bad.write_bytes(
+        # A scalar scrutinee joins the same flat record.
+        scalar = self.tmp / "scalar.spx"
+        scalar.write_bytes(
             self.raw.replace(
                 b"match input { Input::Item { v } if enabled => Pair { value: v",
                 b"match enabled { true => Pair { value: 1",
             )
         )
-        errors = run(self.spx, "check", bad, "--json", code=1).stdout.splitlines()
-        self.assertEqual([json.loads(r)["code"] for r in errors], ["SPX-T258"] * 2)
+        run(self.spx, "check", scalar)
         run(self.spx, "fmt", self.original, "--check")
         original = json.loads(run(self.spx, "graph", self.original).stdout)
         direct = next(n for n in original["nodes"] if n["id"] == "direct.record")[

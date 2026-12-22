@@ -159,10 +159,6 @@
       "code": "SPX-P105",
       "rows": [
         {
-          "fix": "0..n + 1",
-          "wrote": "`0..=n`"
-        },
-        {
           "fix": "fn f() -> i64 { 1 }; omit the type only without a value",
           "wrote": "fn f() { 1 }"
         }

@@ -257,8 +257,8 @@ fn main() -> i64
   statement spelling and any explicit `else`. The block still ends with its
   own final expression.
 - `for i in 0..n { total += i; }` counts in `i64`; write `0usize..vec_len<T>(v)`
-  for `usize`. Bounds are evaluated once. `break;` and `continue;` work, `..=`
-  does not. `+=`, `-=`, `*=`, `/=`, `%=` are plain assignments
+  for `usize`. Bounds are evaluated once. `1..=n` includes `n`; `break;` and
+  `continue;` work. `+=`, `-=`, `*=`, `/=`, `%=` are plain assignments
   ([Range For](RANGE-FOR-V1.md)).
 - `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9`
   and integers `0xff` or `1_000` are accepted; `fmt` prints the explicit form
@@ -297,8 +297,9 @@ fn main() -> i64
   `SPX-E101`; a missing `uses` is `SPX-E102`.
 - `match` on scalars needs a final catch-all arm (`_` or a binding) without a
   guard, else `SPX-T257`.
-- Match arms cannot yield nominal aggregates. `SPX-T258` means to use `if` to
-  construct the record/variant, or extract scalars first. Arms and `if`
+- A by-value `match` on a scalar or Copy variant may yield a flat Copy record
+  (1-8 scalar fields) or a Copy variant. For other aggregates `SPX-T258` means
+  to construct with `if`, or extract scalars first. Arms and `if`
   branches may yield `string`: `match level { 0 => "low", _ => "high", }`,
   `let text = if ok { a } else { b };`, or an `if` passed straight to
   `string_concat`. Only the selected branch runs; the other's text is never
@@ -1288,7 +1289,6 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 | vec_of missing type/reserved name/oversized expansion|SPX-P220|Use vec_of<T>(items), one admitted type and existing bounds; vec_of is reserved|
 | forged constructor/generated owner capture|SPX-T318|Reparse canonical vec_of source; use an explicit Vec chain to read intermediate owners|
 | native cleanup refusal postcheck|SPX-B104|Check cleanup; String-condition scalar match “parent is not canonical”: backend bug|
-| `0..=n`|SPX-P105|0..n + 1|
 | function ends with statement `if`|SPX-P203|add the result after it, e.g. x|
 | return; without a value|SPX-P106|return 42; or the tail expression 42|
 | local named result|`SPX-S109`, `SPX-T201`|Rename binding/uses to outcome; result denotes return only in ensures|

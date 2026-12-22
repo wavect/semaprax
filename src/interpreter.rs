@@ -31,7 +31,9 @@
 //! `Result<Bytes, i64|bool>`/`Result<i64|bool, Bytes>` instances, are admitted
 //! only inside that resolved closure. Their explicit `match own`/`match borrow`
 //! forms preserve unique ownership without widening the public interpreter
-//! boundary. Other aggregate construction/projection/
+//! boundary. Postfix `?` runs over Copy `Result`/`Option` with `i64` or `bool`
+//! payloads and over the owned-byte `Result` instances above. Other aggregate
+//! construction/projection/
 //! update, variant construction or matching, postfix `?`, import calls,
 //! generic calls, place projections, strings at the boundary, and
 //! backend-unlowerable scalar
@@ -70,6 +72,7 @@ mod command_state;
 pub(crate) mod construction_fusion;
 pub mod contract_trace;
 mod copy_projection;
+mod copy_try;
 pub(crate) mod hosted_batch;
 pub mod hosted_budget;
 pub mod partition_source;
@@ -2746,8 +2749,9 @@ fn scan_closure(
                     Ok(())
                 }
             }
-            ResolvedExprKind::Try { .. }
-                if owned_try::scan_is_admitted(declarations, expression) =>
+            ResolvedExprKind::Try { .. } | ResolvedExprKind::TryOption { .. }
+                if copy_try::is_admitted(expression)
+                    || owned_try::scan_is_admitted(declarations, expression) =>
             {
                 Ok(())
             }
@@ -3494,8 +3498,8 @@ fn borrowed_text(value: &Value) -> Option<&str> {
 enum Flow {
     Lexical(lexical_control::ExitFlow),
     Failure(NormalizedStatus),
-    /// Function-local early return synthesized by an authenticated owned
-    /// postfix `?`. `call_frame_inner` catches it before postconditions.
+    /// Function-local early return synthesized by an authenticated Copy or
+    /// owned postfix `?`. `call_frame_inner` catches it before postconditions.
     Residual(Value),
     Exhausted,
     DepthExceeded,

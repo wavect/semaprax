@@ -200,13 +200,15 @@ fn a_changed_normal_form_prints_its_ordinary_statements() {
 
 #[test]
 fn unsupported_ranges_and_operators_stay_located_diagnostics() {
-    let inclusive = parse(
-        &main_body("    for i in 0..=3 {\n    }\n    1"),
-        Path::new("t.spx"),
-    )
-    .unwrap_err();
-    assert_eq!(inclusive.code, "SPX-P105");
-    assert!(inclusive.help.as_deref().unwrap().contains("a..b + 1"));
+    for limit in ["9223372036854775807", "2147483647i32", "255u8"] {
+        let inclusive = parse(
+            &main_body(&format!("    for i in 0..={limit} {{\n    }}\n    1")),
+            Path::new("t.spx"),
+        )
+        .unwrap_err();
+        assert_eq!(inclusive.code, "SPX-P105");
+        assert!(inclusive.help.as_deref().unwrap().contains("`while` loop"));
+    }
     // Bounds of different types are refused where the range was written.
     let mixed = program(&main_body(
         "    let mut t = 0;\n    for i in 0..3usize {\n        t += 1;\n    }\n    t",
@@ -224,4 +226,45 @@ fn unsupported_ranges_and_operators_stay_located_diagnostics() {
     assert!(verify::verify(&immutable)
         .iter()
         .any(|error| error.code == "SPX-U101"));
+}
+
+#[test]
+fn an_inclusive_range_is_the_exclusive_range_past_its_limit() {
+    let source = main_body(
+        "    let n = 4;\n    let mut t = 0;\n    for i in 1..=n {\n        t += i;\n    }\n    for i in 1..=3 {\n        t = t * 10 + i;\n    }\n    for i in 250u8..=254u8 {\n        t += i64_from_u8(i);\n    }\n    for i in 3..=2 {\n        t = 0;\n    }\n    for i in -2..=-1 {\n        t += i;\n    }\n    t",
+    );
+    let sugar = program(&source);
+    let errors = verify::verify(&sugar);
+    assert!(errors.is_empty(), "{errors:?}");
+    let canonical = format::canonical(&sugar);
+    for header in ["in 1..n + 1 {", "in 1..4 {", "in 250u8..255u8 {"] {
+        assert!(canonical.contains(header), "{header}\n{canonical}");
+    }
+    let explicit = program(&canonical);
+    assert_eq!(format::canonical(&explicit), canonical);
+    assert_eq!(
+        graph::to_json(&sugar).unwrap(),
+        graph::to_json(&explicit).unwrap()
+    );
+    // 10, then 10123, then + 1260, then - 3.
+    assert_eq!(run(&source, false), "11380");
+    if command_available("clang") {
+        assert_eq!(run(&source, true), "11380");
+    }
+}
+
+/// A limit at the top of its type fails checked; it never wraps to an empty loop.
+#[test]
+fn an_inclusive_limit_at_the_maximum_fails_checked() {
+    let source = main_body(
+        "    let n = 9223372036854775807;\n    for i in 1..=n {\n        break;\n    }\n    1",
+    );
+    assert!(verify::verify(&program(&source)).is_empty());
+    for native in [false, true] {
+        if native && !command_available("clang") {
+            continue;
+        }
+        let output = crate::probes::run_cli(&source, "range-for-maximum", native);
+        assert!(!output.status.success(), "native={native}");
+    }
 }

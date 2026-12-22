@@ -618,6 +618,7 @@ fn real_expression_routes_keep_complete_hir_wire_graph_plans_and_diagnostics_aga
                 column: 17
             }),
             help: None,
+            related: Vec::new(),
         }]
     );
     let increment = "index = index + 1usize;";
@@ -643,6 +644,7 @@ fn real_expression_routes_keep_complete_hir_wire_graph_plans_and_diagnostics_aga
         path: None,
         span: None,
         help: None,
+        related: Vec::new(),
     }]);
     use hir::resolve_statement::text_reference as reference;
     reference::assert_canonical_iterator_reference_source();

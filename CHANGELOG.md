@@ -57,6 +57,18 @@
   `language_help`, `library_help`, `check_source`, `run_source`,
   `check_project` and `test_project` (#2921).
 
+## Constants call no function (2026-12-22)
+
+- `const A: i64 = five();` is refused with `SPX-P106` and help, as
+  [Declaration Sugar](docs/DECLARATION-SUGAR-V1.md#constants) states. A constant and a
+  function that used each other passed `check` and never ended (#2932).
+
+## Related locations in type errors (2026-12-22)
+
+- `SPX-U102`, `SPX-T205` and `SPX-T232` name the declaration that set the expected
+  type, in the text output, as the optional member `related` of `check --json` and in
+  the [language server](docs/DIAGNOSTIC-WRITER-V1.md#related-locations) (#2925).
+
 ## Contract changes in assurance-diff (2026-12-22)
 
 - `semaprax assurance-diff` lists every added, removed and changed `requires` and

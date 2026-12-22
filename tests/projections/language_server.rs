@@ -399,6 +399,16 @@ fn language_server_checks_open_text_against_project_files() {
     assert_eq!(report[0]["code"], "SPX-T205");
     let argument = source.lines().nth(line).unwrap().find("2), 2").unwrap();
     assert_eq!(report[0]["range"], span(line, argument, argument + 1));
+    // It names the parameter in the other, unsaved document.
+    let column = edited.lines().nth(declared).unwrap().find("right").unwrap();
+    let related = &report[0]["relatedInformation"];
+    assert_eq!(related.as_array().unwrap().len(), 1);
+    assert_eq!(related[0]["message"], "`right` is declared here");
+    assert_eq!(related[0]["location"]["uri"], core);
+    assert_eq!(
+        related[0]["location"]["range"]["start"],
+        json!({"line": declared, "character": column})
+    );
     // Closing it returns to the saved text. Nothing was written.
     session.tell(
         "textDocument/didClose",

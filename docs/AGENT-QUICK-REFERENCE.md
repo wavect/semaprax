@@ -246,7 +246,7 @@ fn main() -> i64
   and literals `0xff`, `1_000` work. `if let` mixes with `else if` and admits
   exits; for `while let` write `loop { if let Some(v) = o { … } else { break; } }`
   ([Pattern Sugar](PATTERN-SUGAR-V1.md)). `const LIMIT: i64 = 10;` is a module
-  constant ([Declaration Sugar](DECLARATION-SUGAR-V1.md)). `match name
+  constant without calls ([Declaration Sugar](DECLARATION-SUGAR-V1.md)). `match name
   { "a" | "b" => 1, _ => 0, }` matches text, `apply(|x| x * 3, 5)` takes its
   types from `apply`, and a method may take a bare `self`
   ([Call Sugar](CALL-SUGAR-V1.md)).

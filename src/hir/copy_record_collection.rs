@@ -78,6 +78,37 @@ pub(crate) fn admitted(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
     fields(index, ty).is_some()
 }
 
+pub(crate) const REASSIGNMENT_REFUSAL: &str = "whole-value assignment supports only Copy scalars, and Copy records or variants whose every field is a Copy scalar";
+
+/// Copy Aggregate Reassignment (`docs/EXPLICIT-MUTATION-V1.md`): a record with
+/// at least one field, or a variant, whose every direct field is a Copy scalar
+/// after type substitution. Classes, nested aggregates and the field-less
+/// compiler-owned carriers (`Vec`, `Box`, `Iter`, `List`) are not admitted.
+pub(crate) fn reassignable(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return false;
+    };
+    let scalar = |field: &ResolvedFieldDeclaration| match &field.ty {
+        ResolvedType::TypeParameter { index, .. } => arguments
+            .get(*index as usize)
+            .is_some_and(super::is_scalar_resolved_type),
+        ty => super::is_scalar_resolved_type(ty),
+    };
+    match index.declaration(declaration).map(|item| item.kind) {
+        Some(DeclarationKind::Record) => index
+            .record_fields(declaration)
+            .is_some_and(|fields| !fields.is_empty() && fields.iter().all(scalar)),
+        Some(DeclarationKind::Variant) => index
+            .variant_cases(declaration)
+            .is_some_and(|cases| cases.iter().all(|case| case.fields.iter().all(scalar))),
+        _ => false,
+    }
+}
+
 pub(crate) fn is_vec(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
     matches!(ty, ResolvedType::Nominal { declaration, arguments }
         if declaration.as_str() == crate::prelude::VEC_ID

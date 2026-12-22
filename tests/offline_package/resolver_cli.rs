@@ -196,6 +196,10 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "semaprax check <file> --diagnostics runs [--code <SPX-code>] [--after <cursor>]\n",
             "",
         ),
+        (
+            "semaprax add <dir>|semaprax.toml <package> <range> [--external]\n",
+            "semaprax add <dir>|semaprax.toml <package> <range>\n",
+        ),
     ] {
         assert_eq!(stdout.matches(current).count(), 1);
         stdout = stdout.replacen(current, previous, 1);

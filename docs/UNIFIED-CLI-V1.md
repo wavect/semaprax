@@ -244,7 +244,7 @@ any route runs.
 ## `semaprax add`
 
 ```sh
-semaprax add <dir>|semaprax.toml <package> <range>
+semaprax add <dir>|semaprax.toml <package> <range> [--external]
 ```
 
 `add` appends one `[dependencies]` row to a Package Manifest v1 table manifest
@@ -254,7 +254,16 @@ re-parses the result before its one write, so a rejected package identity or
 range surfaces as the manifest's own `SPX-J100` and the file is untouched. A
 frozen `semaprax.project.v*` manifest has no `[dependencies]` table and is
 rejected with `SPX-J127`, which names `project-scaffold --layout tables`; a
-dependency already present is also `SPX-J127`. `add` fetches, resolves,
+dependency already present is also `SPX-J127`.
+
+`add` writes no row that `check` would refuse: the name must be a bundled
+`std.*` package whose range admits 0.1.0, or an ordinary package already listed
+under `[dependency-sources]`. Anything else is `SPX-J121`, with the nearest
+bundled name or the available version, and the file is untouched.
+`--external` declares an ordinary package before its subjects exist, so that
+`fetch` and `resolve` can select it; `check` accepts it once
+`[dependency-sources]` lists it. The flag never admits an unknown `std.*` name
+or an unsatisfiable bundled range. `add` fetches, resolves,
 and contacts nothing; the next steps stay explicit (`fetch`, then `resolve`).
 
 ## `semaprax fetch`

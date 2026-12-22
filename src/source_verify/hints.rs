@@ -496,8 +496,8 @@ pub(super) fn nearest_variant_case_name(
         .flatten()
 }
 
-/// Levenshtein distance over bytes, bounded to 64-byte operands by the caller.
-fn edit_distance(left: &[u8], right: &[u8]) -> usize {
+/// Levenshtein distance over bytes; `right` is at most 64 bytes.
+pub(crate) fn edit_distance(left: &[u8], right: &[u8]) -> usize {
     let mut previous = [0usize; 65];
     let mut current = [0usize; 65];
     for (index, slot) in previous.iter_mut().take(right.len() + 1).enumerate() {

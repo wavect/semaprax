@@ -3,10 +3,10 @@ use super::digest;
 use crate::source_reflows_merge::main_e177_final_inputs::{
     declared_history_inputs, ProjectionInvocation,
 };
-const CURRENT_LENGTH: usize = 2366537;
+const CURRENT_LENGTH: usize = 2366603;
 const SUPERSEDED_CURRENT_LENGTH: usize = 2336970;
 const PRIOR_CURRENT_LENGTH: usize = 2283501;
-const CURRENT_SHA: &str = "b7053db058d75bbe56f9ec02c5681d401a0de8115ef1c27ee5d9668b43873fa7";
+const CURRENT_SHA: &str = "216d01266c9850fbddfd5ff15f493440f8b9beac12b11eda4199338909ac6564";
 const SUPERSEDED_CURRENT_SHA: &str =
     "ad72070c326f26dbd7d3a77f6fafa3a2d3e7a7a2742da33ff9e5a34c21777013";
 const PRIOR_CURRENT_SHA: &str = "d93d71610738c60a5a728f8ffd5a5168f05e272ec048fc3a0b9b579c01c82d29";
@@ -100,7 +100,7 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
     ("src/workspace_graph/expected_projection/held_projection.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/held_projection.rs")), 23251, "768b1e9a56f574c07ced64477ef9bd92ab5eefe70d8b20111bcf3906383d86bb"),
     ("src/workspace_graph/expected_projection/call_carriers.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers.rs")), 24858, "8a015ce328f793cfe6c27eb4e726ad0fd02ba3069e0afb7f04c7dd294882c272"),
     ("src/workspace_graph/expected_projection/call_carriers_joint.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_joint.rs")), 57247, "18a1bc5732de95d7db69083a665f491fc0d4ee6da476c920b1a23dc194f85edd"),
-    ("src/workspace_graph/expected_projection/call_carriers_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_tests.rs")), 53639, "8e4392620fddd82a84bdfeab2886f1c663aa50c608502ba090f3dbe710a3b711"),
+    ("src/workspace_graph/expected_projection/call_carriers_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_tests.rs")), 53705, "82ca5627ca53c1e185ac6fc68937139eab3b8d005b5de46cdf9f6de1ced030cc"),
     ("src/workspace_graph/expected_projection/call_carriers_inverse.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_inverse.rs")), 13783, "8e58f15499b882c8fc5f46bc5ae76b9a472994ce9133c226295d30b078e42de0"),
     ("src/workspace_graph/expected_projection/call_carriers_original.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_original.rs")), 23610, "b1ce4d28f8364aed9967eba52699cd95968799b29779cb68eee71a4b7ef8fde3"),
     ("src/workspace_graph/expected_projection/call_carriers_historical_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_historical_tests.rs")), 30577, "30ee9b7d27da7985809d73823ad6b2297548873c76731723659b4464c9c49170"),
@@ -165,6 +165,7 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
 // consume their archives, after the complete live join has been verified.
 #[rustfmt::skip]
 const BEFORE_PROJECTION_REFRESH: &[(&str, usize, &str)] = &[
+    ("src/workspace_graph/expected_projection/call_carriers_tests.rs", 53639, "8e4392620fddd82a84bdfeab2886f1c663aa50c608502ba090f3dbe710a3b711"),
     ("src/workspace_graph/tests.rs", 69130, "c8ea169d80af23c627b95bdfed494f827558a19998415b21ba1c0e2ab912cffd"),
     ("src/hir/inspection/paid_nul/tests.rs", 44961, "20fec806bb107987ad6ce9b739ff9af0039b8e31d76295ad61631f6147d7b62b"),
     ("src/workspace_graph/expected_projection/borrowed_imports/tests/full.rs", 29594, "04214dc37fb912d136d52daeb5b56cd63a88035e97b5c80be4bd31e2300b3d23"),

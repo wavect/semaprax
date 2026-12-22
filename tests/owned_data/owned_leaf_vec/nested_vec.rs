@@ -185,7 +185,7 @@ fn nested_vec_refusals_name_a_form_that_runs() {
 }
 
 #[test]
-fn nested_vec_owned_record_traversal_help_names_the_borrow_form() {
+fn owned_records_are_traversed_with_and_without_borrow() {
     let source = |head: &str| {
         format!(
             r#"module app.items;
@@ -212,15 +212,6 @@ fn main() -> i64
 "#
         )
     };
-    let errors = semaprax::check(&source("item"), "items.spx").unwrap_err();
-    let refusal = errors
-        .iter()
-        .find(|error| error.code == "SPX-T284")
-        .unwrap();
-    let help = refusal.help.as_deref().unwrap();
-    assert!(
-        help.contains("`for borrow item in items { ... }`"),
-        "{help}"
-    );
+    run(&source("item"), None, "none");
     run(&source("borrow item"), None, "none");
 }

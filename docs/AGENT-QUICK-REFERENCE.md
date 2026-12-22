@@ -1118,6 +1118,12 @@ type; annotate the result of an imported function:
 element, takes no type argument, and replaces `vec_get`.
 `string_from_str(vec_str_at(names, i))` makes an owned copy.
 
+A table is a `Vec<Vec<T>>` for a Copy scalar `T`. Each call spells the row type:
+`vec_cell<Vec<i64>>(grid, r, c)` reads a cell, `vec_row_len<Vec<i64>>(grid, r)`
+gives a row's length, and `grid = vec_replace<Vec<i64>>(grid, r, row)` replaces
+a row. `vec_clone_at<Vec<i64>>(grid, r)` copies a row out to change it. See
+[Nested Vec v1](NESTED-VEC-V1.md).
+
 `for item in values { body }` borrow-traverses a named `Vec<T>` binding, where
 `T` is one of the eight Copy scalars. A `let mut` vector qualifies while the body
 neither assigns nor moves it (`SPX-T284` otherwise). It snapshots the

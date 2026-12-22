@@ -15,6 +15,8 @@ mod if_handoff;
 mod loop_calls;
 #[path = "owned_leaf_vec/loop_renewal.rs"]
 mod loop_renewal;
+#[path = "owned_leaf_vec/nested_vec.rs"]
+mod nested_vec;
 #[path = "owned_leaf_vec/record_traversal.rs"]
 mod record_traversal;
 #[path = "owned_leaf_vec/sort_keys.rs"]

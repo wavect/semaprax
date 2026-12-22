@@ -194,6 +194,8 @@ impl Emitter<'_> {
             | VecOp::SortOwned
             | VecOp::SortBy
             | VecOp::UniqueBy
+            | VecOp::Cell
+            | VecOp::RowLen
             | VecOp::UpdateField => Err(error(
                 "owned record Vec operation is outside the admitted profile",
             )),

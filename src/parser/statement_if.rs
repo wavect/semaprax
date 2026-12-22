@@ -473,20 +473,13 @@ impl Parser {
                 ..span
             },
         };
-        let arm = Arm {
-            start: span,
-            condition,
-            body: Branch {
-                statements,
-                tail: None,
-                span,
-            },
+        let body = Branch {
+            statements,
+            tail: None,
+            ends_with_value: false,
+            span,
         };
-        let syntax = LetSyntax::StatementIf(StatementIfSyntax {
-            branches: vec![BranchTail::Absent],
-            alternative: None,
-        });
-        let expression = self.assemble(vec![arm], None, false);
+        let (expression, syntax) = self.assemble(vec![(span, condition, body)], None, false);
         self.discard(span, expression, None, syntax)
     }
 

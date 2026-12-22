@@ -35,8 +35,7 @@ fn call(site: &str, callee: &str) -> CapacityFlow {
 }
 
 fn copy(site: &str, conservative_payload_bytes: u64) -> CapacityFlow {
-    use crate::byte_data_capacity::operations::CopyNode;
-    CapacityFlow::copy_node(site, conservative_payload_bytes)
+    CapacityFlow::from((site, conservative_payload_bytes))
 }
 
 fn stdin(site: &str, conservative_payload_bytes: u64) -> CapacityFlow {

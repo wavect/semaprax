@@ -6,6 +6,56 @@ fn is_static_text(argument: &ResolvedExpr) -> bool {
     matches!(argument.kind, ResolvedExprKind::BorrowedUtf8Literal(_))
 }
 
+/// Record every argument that `expression` borrows or only reads.
+pub(super) fn insert_reads(
+    program: &dyn crate::cleanup::ReplayContext,
+    expression: &ResolvedExpr,
+    reads: &mut std::collections::BTreeSet<crate::hir::ExpressionId>,
+) {
+    let borrowed = borrowed_call_arguments(program, expression).into_iter();
+    let borrowed = borrowed.map(|(_, argument)| argument);
+    reads.extend(
+        borrowed
+            .chain(read_vectors(program, expression))
+            .map(|argument| argument.id.clone()),
+    );
+}
+
+/// Whole owned vectors that a compiler vector operation only reads, such as
+/// `names` in `vec_len<string>(names)`. The read creates no loan, and it may
+/// overlap a shared one; it neither moves nor changes the vector.
+pub(super) fn read_vectors<'a>(
+    program: &'a dyn crate::cleanup::ReplayContext,
+    expression: &'a ResolvedExpr,
+) -> impl Iterator<Item = &'a ResolvedExpr> {
+    let call = match &expression.kind {
+        ResolvedExprKind::Call {
+            callee,
+            type_arguments,
+            instance: None,
+            args,
+            ..
+        } => crate::vec_ops::by_id(callee.as_str())
+            .zip(type_arguments.first())
+            .map(|(op, element)| (op, element, args)),
+        _ => None,
+    };
+    call.into_iter().flat_map(move |(op, element, args)| {
+        args.iter()
+            .enumerate()
+            .filter_map(move |(index, argument)| {
+                (op.param_ownership_for(index, element) == OwnershipMode::Borrow
+                    && matches!(&argument.kind, ResolvedExprKind::Place(place)
+                    if place.projections.is_empty())
+                    && crate::hir::owned_collection_record::vector(
+                        program.declarations(),
+                        &argument.ty,
+                    ))
+                .then_some(argument)
+            })
+    })
+}
+
 // Native loans use the same exact place origins and CFG interval as ordinary
 // borrowed calls. The declared parameter mode is authoritative; a named owned
 // argument remains an owned Place node while the invocation borrows it.

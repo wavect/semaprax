@@ -65,6 +65,12 @@ pub(super) fn parse(
     if !consuming && !borrowing && super::vec_for::admits(parser, &values) {
         return super::vec_for::parse(parser, statements, start, (item, item_span), values);
     }
+    if let ExprKind::Var(name) = &values.kind {
+        let element = parser.strings.element(name, parser.cursor).cloned();
+        if let Some(element) = element.filter(super::casts::is_scalar) {
+            parser.declare_parameters(std::iter::once((item.as_str(), &element)));
+        }
+    }
     let body = parser.loop_body("`for` body")?;
     // Records are lent, never copied out of their vector: `for item in items`
     // over a declared record vector is the scoped row traversal.

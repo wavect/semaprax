@@ -13,7 +13,7 @@ use crate::lexer::{Token, TokenKind};
 
 use super::{lazy_run, list_syntax::vec_element, Parser};
 
-const CONCAT: &str = "string_concat";
+pub(super) const CONCAT: &str = "string_concat";
 const STRING_CALLS: [&str; 8] = [
     CONCAT,
     "string_from_char",
@@ -139,6 +139,11 @@ impl Strings {
             at -= 1;
         }
         scopes.insert(at, scope);
+    }
+
+    /// The token closing the block that `open` opens.
+    pub(super) fn closing(&self, open: usize) -> usize {
+        self.closes.get(open).copied().unwrap_or(self.closes.len())
     }
 
     /// End the scopes of `name` that start at `from`.

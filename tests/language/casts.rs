@@ -140,3 +140,35 @@ fn casts_need_a_declared_type_and_a_known_conversion() {
         assert!(diagnostic.help.is_some(), "{diagnostic}");
     }
 }
+
+/// Loop items, `Some` payloads and tuple elements have a type the source
+/// spells (#2955).
+#[test]
+fn casts_read_items_payloads_and_tuple_elements() {
+    let source = "module test.items;\n@id(\"i.found\")\nfn found(n: i64) -> Option<i64>\n{\n    if n > 0 { Some(n) } else { None }\n}\n@id(\"i.mean\")\nfn mean(values: borrow Vec<i64>) -> f64\n{\n    let mut sum = 0.0;\n    for x in values {\n        sum += x as f64;\n    }\n    sum / vec_len<i64>(values) as f64\n}\n@id(\"main\")\nfn main() -> i64\n{\n    let t = (3, 2.5);\n    let kept: Option<i64> = Some(4);\n    let v = [1, 2, 6];\n    let mut total = mean(v) as i64;\n    if let Some(x) = found(5) {\n        total += (x as f64 * 2.0) as i64;\n    }\n    if let Some(y) = kept {\n        total += y as usize as i64 * 100;\n    }\n    total + (t.0 as f64 * t.1) as i64 * 1000\n}\n";
+    let sugar = program(source);
+    let errors = verify::verify(&sugar);
+    assert!(errors.is_empty(), "{errors:?}");
+    let text = format::canonical(&sugar);
+    let explicit = program(&text);
+    assert_eq!(format::canonical(&explicit), text);
+    assert_eq!(
+        graph::to_json(&sugar).unwrap(),
+        graph::to_json(&explicit).unwrap()
+    );
+    for native in [false, true] {
+        if native && !command_available("clang") {
+            continue;
+        }
+        let output = run(source, native);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "native={native}: {stderr}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "7413");
+    }
+    // An outer name of another type is not the payload.
+    let other = body(
+        "let x = 1.5;\n    let o: Option<bool> = Some(true);\n    if let Some(x) = o { x as i64 } else { 0 }",
+    );
+    let refused = parse(&other, Path::new("casts.spx")).unwrap_err();
+    assert!(refused.message.contains("from `bool`"), "{refused}");
+}

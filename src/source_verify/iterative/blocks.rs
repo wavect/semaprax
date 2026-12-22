@@ -30,12 +30,17 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
         {
             if let Some(binding) = self.scopes[scope].bindings.get(name) {
                 if binding.ty == Type::String && binding.availability != Availability::Available {
-                    self.diagnostics.push(error(
-                        self.program,
-                        "SPX-O101",
-                        "String replacement starts with an unavailable owner",
-                        *name_span,
-                    ));
+                    self.diagnostics.push(
+                        error(
+                            self.program,
+                            "SPX-O101",
+                            "String replacement starts with an unavailable owner",
+                            *name_span,
+                        )
+                        .with_help(format!(
+                            "`{name}` was moved before this assignment, which releases its old text; replace it in one statement, as in `{name} = {name} + \"x\";`, or read it before through `string_from_str(string_as_str({name}))`"
+                        )),
+                    );
                 }
             }
         }

@@ -166,6 +166,9 @@ impl Parser {
                 | TokenKind::Bang
                 | TokenKind::Tilde
         );
+        // `return (…)` is an exit wherever the file has no such function, so it
+        // must not pass as a call of one.
+        let begins_operand = begins_operand || word == "return" && self.starts_return(self.cursor);
         begins_operand.then(|| self.error_here("SPX-P106", message).with_help(help))
     }
 

@@ -353,3 +353,43 @@ fn text_from_a_tuple_can_be_looped_over() {
         .iter()
         .any(|error| error.severity.is_error()));
 }
+
+/// An assigned name keeps its text until the assignment releases it (#2955).
+#[test]
+fn strings_can_be_swapped() {
+    for (statements, expected) in [
+        ("let mut a = \"ab\"; let mut b = \"xyz\"; (a, b) = (b, a); string_len(a) * 10 + string_len(b)", "32"),
+        ("let mut a = \"ab\"; let mut n = 0; for i in 0..3 { (a, n) = (a + \"-\", n + string_len(a)); } string_len(a) * 10 + n", "59"),
+        ("let mut a = \"ab\"; let mut b = \"x\"; (a, b) = (b + a, a); string_len(a) * 10 + string_len(b)", "32"),
+    ] {
+        owned_engines_return(&split_main(statements), expected);
+    }
+    let moved = split_main("let mut a = \"ab\"; let t = a + \"x\"; a = t; string_len(a)");
+    let errors = verify::verify(&program(&moved));
+    let refusal = errors
+        .iter()
+        .find(|error| error.code == "SPX-O101")
+        .unwrap();
+    assert!(refusal
+        .help
+        .as_deref()
+        .unwrap_or_default()
+        .contains("string_as_str(a)"));
+}
+
+#[test]
+fn a_parenthesized_return_leaves_a_loop() {
+    for (body, expected) in [
+        ("for i in 0..9 { if i == n { return (i + 1) * 2; } } 0", 8),
+        (
+            "let mut i = 0; while i < 9 { i += 1; if i > n { return (i, 1).0; } } 0",
+            4,
+        ),
+    ] {
+        let source = format!(
+            "module test.ret;\n@id(\"r.f\")\nfn f(n: i64) -> i64\n{{\n    {body}\n}}\n@id(\"r.g\")\nfn g(n: i64) -> (i64, i64)\n{{\n    for i in 0..n {{ if i == 2 {{ return (i, n); }} }}\n    (0, 0)\n}}\n@id(\"app.main\")\nfn main() -> i64\n{{\n    f(3) + g(3).0 * 100 + g(1).1\n}}\n"
+        );
+        canonical(&source);
+        engines_return(&source, body, expected + 200);
+    }
+}

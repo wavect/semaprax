@@ -1,3 +1,14 @@
+
+## Text vectors in loops (2026-12-22)
+
+- `str_len_bytes(vec_str_at(items, i))` and `string_from_str(vec_str_at(items, i))`
+  work directly in loop bodies (#2906).
+- A `Vec<string>` made in an iteration may move into an
+  [`own Vec<string>` parameter](docs/OWNED-STRING-LOOPS-V2.md#user-calls-in-loop-bodies)
+  (#2907).
+- Admitted [`for name in names`](docs/RANGE-FOR-V1.md#for-over-a-string-vector)
+  over a `Vec<string>`; each element is a `str` view (#2902).
+
 ## Project overview (2026-12-22)
 
 - Added [`semaprax doc <project> --max-bytes N`](docs/DOC-PROJECTION-V1.md#budgeted-overview),
@@ -65,6 +76,7 @@
 ## Text helpers in loops (2026-12-22)
 
 ## Text helpers in loops and mixed text arguments (2026-12-22)
+
 
 - Loop bodies may call helpers that return
   [`Vec<string>`](docs/OWNED-STRING-LOOPS-V2.md#user-calls-in-loop-bodies);

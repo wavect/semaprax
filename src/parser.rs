@@ -47,6 +47,7 @@ mod text_match;
 mod tuples;
 mod types;
 mod vec_constructor;
+mod vec_for;
 use types::expression_path;
 mod yields;
 pub struct Parser {

@@ -283,7 +283,7 @@ fn main() -> i64
   Loop bodies need no final value; `fmt` prints the discarded `0`. While bodies admit Copy-scalar operations,
   string literals and `string_*` calls. User calls declare read-only input
   effects, take Copy scalars or flat Copy variants, borrowed byte slices, named `str`, exact compiler-owned
-  `borrow Vec<T>` for Copy-scalar `T`, or consumed strings, and return scalars,
+  `borrow Vec<T>` for Copy-scalar `T`, or consumed strings and `Vec<string>`, and return scalars,
   flat Copy variants, strings or `Vec<string>`. Each iteration releases what it owns. Matches over
   Copy scalars or variants with only Copy scalar payloads may yield strings or
   flat Copy variants. Construct Copy-scalar variants directly, including match
@@ -1111,10 +1111,12 @@ fn main() -> i64
 `vec_push` does. A push beyond capacity fails at run time, so reserve enough
 capacity up front or use `vec_reserve_exact<T>(v, additional)`.
 
-A `Vec<string>` is read with `vec_str_at(names, i)`, not `vec_get` or
-`for item in names`. It takes no type argument and returns a `str` view:
-`for i in 0usize..vec_len<string>(names) { let name = vec_str_at(names, i); }`.
-`string_from_utf8(str_as_bytes(vec_str_at(names, i)))` makes an owned copy.
+`for name in names { … }` reads each element of a `Vec<string>` as a `str` view
+([Range For](RANGE-FOR-V1.md)). `names` is a parameter or local with a spelled
+type; annotate the result of an imported function:
+`let names: Vec<string> = split(line, comma);`. `vec_str_at(names, i)` reads one
+element, takes no type argument, and replaces `vec_get`.
+`string_from_str(vec_str_at(names, i))` makes an owned copy.
 
 `for item in values { body }` borrow-traverses a named `Vec<T>` binding, where
 `T` is one of the eight Copy scalars. A `let mut` vector qualifies while the body

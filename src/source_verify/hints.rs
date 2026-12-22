@@ -188,7 +188,7 @@ pub(super) fn vector_element(
 }
 
 /// `for` over a string vector or text the parser could not recognize: name the
-/// form that is admitted.
+/// forms that are admitted.
 pub(super) fn string_traversal(
     diagnostic: Diagnostic,
     actual: Option<&Type>,
@@ -198,7 +198,8 @@ pub(super) fn string_traversal(
         Some(Type::Named { name, arguments }) if name == "Vec" && arguments == &[Type::String] => {
             let values = source.unwrap_or("values");
             diagnostic.with_help(format!(
-                "`for` does not visit `string` elements; index the vector instead: \
+                "`for item in {values} {{ ... }}` reads `str` views of a name whose type the \
+                 source spells, as in `let {values}: Vec<string> = ...;`; the indexed form is \
                  `for i in 0usize..vec_len<string>({values}) {{ let item = vec_str_at({values}, i); \
                  ... }}`, where `item` is a `str` view"
             ))

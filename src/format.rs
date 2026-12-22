@@ -36,6 +36,8 @@ mod range_for;
 mod session_protocol;
 #[path = "format/statement_if.rs"]
 mod statement_if;
+#[path = "format/vec_for.rs"]
+mod vec_for;
 use block_statement::write_block_items;
 use capacity::{
     legacy_canonical_temporary_bytes, legacy_expr_temporary_bytes, write_expr_measured,

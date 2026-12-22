@@ -1229,7 +1229,7 @@ fn for_over_a_string_vector_names_the_indexed_form() {
     for head in ["for name in names", "for borrow name in names"] {
         let found = only(
             &main_with(&format!(
-                "let names = vec_of<string>(\"a\"); {head} {{ 0 }} 0"
+                "let names = if true {{ vec_of<string>(\"a\") }} else {{ vec_of<string>(\"b\") }}; {head} {{ 0 }} 0"
             )),
             "SPX-T284",
         );
@@ -1239,6 +1239,7 @@ fn for_over_a_string_vector_names_the_indexed_form() {
             ),
             "{found}"
         );
+        assert!(help(&found).contains("let names: Vec<string> = ...;"));
     }
     let suggested = main_with(
         "let names = vec_of<string>(\"a\", \"bb\"); let mut total = 0usize; \

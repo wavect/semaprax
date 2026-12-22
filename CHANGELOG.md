@@ -1,3 +1,11 @@
+## Updates and reads on one path (2026-12-23)
+
+- `if hot { v.push(x); }` needs no `else` [outside a
+  loop](docs/VEC-LOOP-RENEWAL-V1.md#updates-on-one-path-outside-loops), whatever
+  owner was named after the vector. Text functions, `==` and `!=` may read a
+  `string` while [a view of it](docs/SHARED-LOAN-PLAN-V1.md) is in use. A move
+  or change on either path stays refused (#2951).
+
 ## Text contracts on Core Wasm (2026-12-22)
 
 - `requires` and `ensures` that read a `string` release their copies on

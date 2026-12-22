@@ -560,10 +560,9 @@ author:static-utf8` and the
 `help language author:literal-format`, pending gates there.
 
 `text: string` transfers ownership; `text: own string` is `SPX-O002`. Pass
-`string_as_str(text)` to `text: borrow str` before consuming `text`. Compute
-owning reads before borrowing: in
-`helper(string_as_str(text), string_len(text))` the read overlaps the view
-(`SPX-H006`); bind it first.
+`string_as_str(text)` to `text: borrow str` before consuming `text`. Reads such
+as `string_len(text)`, `string_contains(text, n)` and `text == n` may stand
+beside a live view; a move or change of `text` may not.
 
 ```semaprax
 module app.bytes;

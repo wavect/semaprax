@@ -159,6 +159,8 @@ mod project_missing_import;
 mod property_widen;
 #[path = "language/range_for.rs"]
 mod range_for;
+#[path = "language/reads_beside_views.rs"]
+mod reads_beside_views;
 #[path = "language/record_invariants.rs"]
 mod record_invariants;
 #[path = "language/record_patterns.rs"]

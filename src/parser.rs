@@ -31,6 +31,7 @@ mod lexical_exit;
 mod list_syntax;
 mod lookahead;
 mod member_sugar;
+mod method_calls;
 mod no_result;
 mod pattern_sugar;
 mod patterns;
@@ -579,6 +580,9 @@ impl Parser {
         // The declaration span stays the braced body; each clause keeps its
         // own expression span.
         let mut invariants = Vec::new();
+        if self.at_keyword("requires") {
+            self.declare_clause_names(fields.iter().map(|field| (field.name.as_str(), &field.ty)));
+        }
         while self.at_keyword("requires") {
             self.bump();
             invariants.push(self.expression_with_record_literals(0, false)?);
@@ -1180,6 +1184,12 @@ impl Parser {
                     span: start.merge(end),
                 });
             }
+            let span = start.merge(end);
+            if method_type_arguments.is_empty() {
+                if let Some(known) = self.known_method(&expression, &field, &args, span) {
+                    return Ok(known);
+                }
+            }
             return Ok(Expr {
                 kind: ExprKind::MethodCall {
                     receiver: Box::new(expression),
@@ -1188,7 +1198,7 @@ impl Parser {
                     type_arguments: method_type_arguments,
                     args,
                 },
-                span: start.merge(end),
+                span,
             });
         }
         if !method_type_arguments.is_empty() {

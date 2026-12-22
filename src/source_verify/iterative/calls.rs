@@ -432,13 +432,17 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             return Ok(());
         };
         if !class_arguments.is_empty() {
-            self.diagnostics.push(error(
-                self.program,
-                "SPX-T203",
-                format!(
-                    "method `{method}` on generic class `{class_name}` is not supported in this slice"
+            let vector = class_name == "Vec";
+            self.diagnostics.push(hints::with_optional_help(
+                error(
+                    self.program,
+                    "SPX-T203",
+                    format!(
+                        "method `{method}` on generic class `{class_name}` is not supported in this slice"
+                    ),
+                    expression.span,
                 ),
-                expression.span,
+                hints::method_receiver_help(&receiver_value.ty, method).filter(|_| vector),
             ));
             self.values.push(None);
             return Ok(());

@@ -329,6 +329,7 @@ Audience: all documentation readers.
 - [Declaration Sugar v1](DECLARATION-SUGAR-V1.md)
 - [Call Sugar v1](CALL-SUGAR-V1.md)
 - [List Syntax v1](LIST-SYNTAX-V1.md)
+- [Method Calls v1](METHOD-CALLS-V1.md)
 - [Casts v1](CASTS-V1.md)
 - [Self Tail Calls v1](SELF-TAIL-CALLS-V1.md)
 - [Integer Numeric Profile v2](INTEGER-NUMERIC-PROFILE-V2.md)

@@ -620,6 +620,10 @@ fn main() -> i64
   such as `TupleI64I64` ([Tuples](TUPLES-V1.md)).
 - `a + b` and `text += more` join strings and consume both
   ([String Plus](STRING-PLUS-V1.md)), as `string_concat` does.
+- `s.contains(x)`, `s.starts_with(x)`, `s.is_empty()`, `s.as_str()`,
+  `s.to_string()`, `v.len()`, `v.is_empty()` and `v.push(x);` work where the
+  source spells `string`, `str` or `Vec<T>` ([Method Calls](METHOD-CALLS-V1.md)).
+  A text has no `len`: `string_len(s)` is bytes, `string_len_chars(s)` characters.
 - `string_as_str` borrows a named `let` binding for `borrow str` or
   `str_as_bytes`; literals and calls are `SPX-T266`.
 - `string_take(name)` moves a live named String once overlapping views end;
@@ -1211,7 +1215,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | fn f() { 1 }|`SPX-P106`, `SPX-P105`|fn f() -> i64 { 1 }; omit the type only without a value|
 | a[0] on bytes or an undeclared list|SPX-P106|byte_get(array_as_slice(a), 0usize) (Option<u8>); let v: Vec<T> = … then v[0]|
 | Some(1), None with undeclared type|`SPX-T203`, `SPX-T202`|let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }|
-| s.len() on string|SPX-T203|string_len(s); only classes have methods|
+| s.len() on string|SPX-T203|string_len(s) counts bytes, string_len_chars(s) characters; see Method Calls|
 | str_as_bytes/nested string_as_str|`SPX-T263`, `SPX-T266`|Named String: str_as_bytes(string_as_str(text)); bind loop-carried slices beforehand|
 | Bytes allocation capacity: loop/cycle, per-value or full-path bound|SPX-T267|Follow the diagnostic's named limit; reduce complete allocation/input-read demand or per-value capacity. Keep Bytes allocation/copy and allocating calls out of ordinary while/cycles; nonallocating updates may fill a live owner where equivalent. Drops do not refund cumulative limits. Separate finite scratch/fused routes need their own proof/profile and qualification; help grants no admission. [Bytes](OWNED-BOUNDED-BYTE-BUFFER-V1.md)|
 | direct output repeats per path / is loop-reachable|SPX-T269|Build bounded output; publish once outside loops/cycles; default stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB|

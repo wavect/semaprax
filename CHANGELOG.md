@@ -1,3 +1,10 @@
+## Method calls on text and vectors (2026-12-22)
+
+- Admitted [`text.contains(x)`, `is_empty`, `starts_with`, `as_str` and
+  `to_string`, `v.len()`, `v.is_empty()` and `v.push(x);`](docs/METHOD-CALLS-V1.md)
+  where the source spells the type. `len`, `find` and `trim` of a text and `get`
+  stay refused, because languages differ; the help names each choice (#2937).
+
 ## Record and replay of a command (2026-12-22)
 
 - `run --caps --policy` can now [record a run and replay

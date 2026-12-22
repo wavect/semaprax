@@ -189,11 +189,19 @@ impl Parser {
     /// Record the parameters and `result` for the contract clauses at the
     /// cursor. The body declares its own names again.
     pub(super) fn declare_contract_names(&mut self, params: &[Param], result: &Type) {
+        let names = params.iter().map(|param| (param.name.as_str(), &param.ty));
+        self.declare_clause_names(names.chain([("result", result)]));
+    }
+
+    /// Record the names the clauses at the cursor may read.
+    pub(super) fn declare_clause_names<'a>(
+        &mut self,
+        names: impl Iterator<Item = (&'a str, &'a Type)>,
+    ) {
         let until = (self.cursor..self.tokens.len())
             .find(|index| word(&self.tokens, *index) == Some("fn"))
             .unwrap_or(self.tokens.len());
-        let names = params.iter().map(|param| (param.name.as_str(), &param.ty));
-        self.declare_names(names.chain([("result", result)]), until);
+        self.declare_names(names, until);
     }
 
     fn declare_names<'a>(

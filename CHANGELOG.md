@@ -1,3 +1,9 @@
+## Every diagnostic code has an answer (2026-12-22)
+
+- `explain` and [`help diagnostic`](docs/INSTALLED-DIAGNOSTICS-V1.md) print a
+  curated fix or the code's message templates and compiler area; `SPX-E101`,
+  `SPX-E102` and `SPX-J121` are curated (#2924).
+
 ## Agent entry files (2026-12-22)
 
 - Added generated `llms.txt` and a language `SKILL.md`, also printed by

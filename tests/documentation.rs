@@ -20,6 +20,10 @@ mod benchmark_fixtures;
 mod benchmark_project_equivalence;
 #[path = "documentation/cross_language_benchmark_suite.rs"]
 mod cross_language_benchmark_suite;
+#[path = "documentation/diagnostic_advice.rs"]
+mod diagnostic_advice;
+#[path = "documentation/diagnostic_extractor.rs"]
+mod diagnostic_extractor;
 #[path = "documentation/performance_benchmark_suite.rs"]
 mod performance_benchmark_suite;
 #[cfg(feature = "unstable-workflow-profiling")]

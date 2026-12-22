@@ -1173,6 +1173,9 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | literal/String as str arg|SPX-T205|Static str"text"; or bind String and pass string_as_str(s)|
 | exit guard has nonzero/owning/view normal arm or is bound|SPX-T312|Bare statement guard; exact else { 0 }; move useful work after it|
 | conversion type error|SPX-T205|i64_from_f64(3.0) or usize_from_i64(1)|
+| effect in `uses` without module `permit`|SPX-E101|`permit { clock.read }` below the `module` line, listing every effect used|
+| effectful call without `uses`|SPX-E102|`uses { clock.read }` between signature and `{`, in each caller up to main, plus module `permit`|
+| dependency `std.text = "^9.9.9"` or unknown name|SPX-J121|Bundled std.* = "^0.1.0" (`help library` lists names; `add` does not check them); others need [dependency-sources]|
 | excess conversion args|SPX-T204|One: f64_from_i64(1)|
 | float Map key/Set element|SPX-T274|Keys string/i64/bool; values String/Copy|
 | implicit helper ownership|SPX-O001|own/borrow; results move|

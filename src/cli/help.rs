@@ -471,7 +471,7 @@ pub(crate) fn diagnostic_entry(query: &str) -> Result<String, String> {
     let entries = index["entries"]
         .as_array()
         .expect("generated diagnostic-help JSON must contain entries");
-    diagnostic_index::response(query, entries)
+    diagnostic_index::answer(query, entries)
 }
 
 /// The generated standard-library catalog, printed by `semaprax help library all`.

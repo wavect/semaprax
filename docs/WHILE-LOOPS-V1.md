@@ -91,6 +91,29 @@ additionally admits concrete Copy-scalar constructors within those loops.
 construction and projection of a flat Copy record, and private calls that take
 or return one by value.
 
+### Copy records and generic calls
+
+The refusals of generic calls, record updates and most record construction
+guarded the zero-cleanup rule below: an owned operand or field needs an edge
+that releases it on every iteration. Values made only of Copy scalars need none.
+A loop body or condition therefore also admits:
+
+- a call of a declared generic function whose type arguments, instantiated
+  by-value parameters and result are Copy scalars, with at most the read-only
+  input effects other loop calls may use: `best = larger<i64>(i, best, i > best);`;
+- construction, field reads, by-value passing and return of a flat Copy record,
+  meaning a record with at least one field whose every field is a Copy scalar
+  after type substitution, also when it is generic, has more than eight fields
+  or has no `@id`; and
+- `value with { field: next }` over such a record.
+
+Operands are scanned like any other loop expression, evaluation stays left to
+right, and an update completes before the binding is replaced. These keep
+`SPX-T252`: generic calls with an owned, borrowed or `own` parameter or an owned
+result, calls whose type arguments are abstract inside a template, updates of
+records with owned or nested fields, methods, and classes. `Vec<R>` elements keep
+the narrower record shape of their own profile.
+
 [IO Lines v1](IO-LINES-V1.md#cursor-transitions) owns the additive same-owner
 renewal of an explicitly identified one-`Bytes`-plus-`usize` record. Its
 OPT-702 source extension permits independent whole named `Slice<u8>`/`str`

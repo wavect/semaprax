@@ -1410,7 +1410,7 @@ mod tests {
                 concat!(
                 "SPX-T252\n",
                 "wrote: generic while call\n",
-                "fix: vec_len<T>; imported generic aliases closed [While](WHILE-LOOPS-V1.md)\n",
+                "fix: `f<i64>(x)` with a Copy-scalar signature, or vec_len<T> [While](WHILE-LOOPS-V1.md)\n",
                 "\n",
                 "wrote: rejected while helper\n",
                 "fix: Borrow compiler Copy-scalar Vec<T>; return scalar/flat Copy variant/string\n",

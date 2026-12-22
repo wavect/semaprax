@@ -1,3 +1,10 @@
+## Copy records and generic calls in loops (2026-12-22)
+
+- Loop bodies now admit [generic calls over Copy scalars, `with` updates, and
+  construction of generic, wide and unidentified Copy
+  records](docs/WHILE-LOOPS-V1.md#copy-records-and-generic-calls) (#2880,
+  #2877).
+
 ## Loops over a mutable vector (2026-12-22)
 
 - `for item in values` now accepts a [`let mut`

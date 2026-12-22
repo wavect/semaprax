@@ -1250,14 +1250,14 @@ fn for_over_a_string_vector_names_the_indexed_form() {
 }
 
 #[test]
-fn a_callee_without_an_identity_is_named_by_the_interpreter() {
-    use semaprax::interpreter::{interpret, InterpreterOptions};
+fn a_callee_without_an_identity_is_named_by_the_contract_trace() {
+    use semaprax::interpreter::{contract_trace, InterpreterOptions};
 
     let source = "module habit.id;\nfn helper(v: i64) -> i64\n{\n    v\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    helper(1)\n}\n";
     let path = std::env::temp_dir().join(format!("spx-hint-id-{}.spx", std::process::id()));
     std::fs::write(&path, source).unwrap();
     let run = |selection: &str| {
-        interpret(&path, selection, &[], &InterpreterOptions::default()).map(|_| ())
+        contract_trace::run(&path, selection, &InterpreterOptions::default()).map(|_| ())
     };
     let called = run("app.main").expect_err("the callee has no identity");
     assert_eq!(called[0].code, "SPX-F102");

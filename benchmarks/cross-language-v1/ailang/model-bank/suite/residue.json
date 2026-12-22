@@ -1,0 +1,22 @@
+{
+  "prompt_sha256": "a45ae772c7075e3876b3a08e4bf6ef44f872a8d3f768f32958b482d662a5710c",
+  "rows": [
+    {
+      "answer": "module bench.validation.candidate;\n\n@id(\"bench.validation.validate\")\nfn validate(x: i64, m: i64, fallback: i64) -> i64\n{\n    if m <= 0 { fallback } else { if (x % m) < 0 { (x % m) + m } else { x % m } }\n}",
+      "input_tokens": 975,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 876,
+      "status": "answered",
+      "transport": "claude-cli"
+    },
+    {
+      "answer": "module bench.validation.candidate;\n\n@id(\"bench.validation.validate\")\nfn validate(x: i64, m: i64, fallback: i64) -> i64\n{\n    if m <= 0 { fallback } else { if x % m < 0 { x % m + m } else { x % m } }\n}",
+      "input_tokens": 954,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 273,
+      "status": "answered",
+      "transport": "claude-cli"
+    }
+  ],
+  "schema": "semaprax.spx-bank.v1"
+}

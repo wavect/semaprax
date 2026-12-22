@@ -1,0 +1,222 @@
+# Verify a module with calls, recursion or Copy variants
+
+[verify_contracts.py](verify_contracts.py) checks every explicit function
+and concrete generic instance of a supported module. It runs the compiler
+on private copies, uses the resulting typed graph to construct Z3
+obligations and emits a single read-only report. Use it when code calls
+a helper, contains a recursive group or selects among tagged alternatives.
+
+## A checked example
+
+In [the example](variant-contract.spx), zero constructs `Choice::None`.
+A nonzero argument constructs `Choice::Some` with that value. A guard
+selects the first arm for negative payloads. The function promises to
+return its argument for every signed 64-bit input. Both this function
+and its caller must pass.
+
+Use an absolute trusted compiler path in `SPX`, an absolute path in
+`PYTHON` to an isolated environment with `z3-solver==5.5.0.0` and an existing private
+directory in `TMPDIR`. The command does not install dependencies. From
+the repository root run the following separately.
+
+```sh
+D=scripts/graph_review
+set -- --compiler "$SPX" --scratch "$TMPDIR" --source "$D/variant-contract.spx"
+"$PYTHON" -I -B "$D/verify_contracts.py" "$@" > "$TMPDIR/choice.json"
+"$PYTHON" -I -B "$D/verify_contracts.py" "$@" \
+  --verify "$TMPDIR/choice.json" --compact --max-bytes 2048
+```
+
+Replace `if n < 0 => n` with `if n < 0 => 0` in a private copy. The old
+receipt must be refused. A fresh check should exit 3 with a negative input
+and a replayed postcondition failure for `choice.step`.
+
+## Variant parameters and results
+
+Run the same commands with [variant-calls.spx](variant-calls.spx) as the
+source. The verifier automatically selects [`variant_calls`](variant_calls.py)
+for an acyclic module with a variant in an ordinary function signature.
+Here `make` returns a `Choice`, `step` accepts it, and `main` calls both.
+Each function is also checked independently. Although `main` only constructs
+`Some(5)`, the verifier must cover `None` and every signed payload of `Some`
+when checking `step`. Changing the negative arm to return zero exposes a
+failure that the example caller cannot reach.
+
+Each variant input gets a symbolic tag and a typed slot for every declared
+payload field. An unsigned tag outside the case range denotes the last
+case, so every bit pattern denotes a valid case and every case is reachable.
+Only a matching arm can access its case's slots. Preconditions may restrict
+that domain. The checker separately verifies that their conjunction admits
+some input. Conditionals and matches select a result's tag and payloads
+together. The solver checks the safety of every executed argument and
+payload expression, including discarded fields, and of every reached guard.
+Concrete replay evaluates fields and arguments from left to right and
+checks the first failing operation against the interpreter trace.
+
+Variant witnesses in `args` carry the declaration ID, case ID and active
+field IDs with scalar literal strings. For example, a witness for `step`
+can be `{"variant":"choice.type","case":"choice.some","fields":{"choice.value":"-1"}}`.
+The interpreter CLI takes scalar arguments. For a variant signature the
+verifier builds a fresh zero-argument wrapper using validated literals and
+checked names, checks the original graph functions and variant layouts
+again, and requires exact trace agreement (`interpreter_wrapper`). A
+variant return is discarded by a wildcard match after the call completes.
+Any mismatch refuses the report.
+
+## Induction over variant payloads
+
+The [inductive example](variant-induction.spx) accepts every nonnegative
+i64 Tick and the nullary Idle constructor. Its entry calls the function at
+64. The ordinary expansion engine leaves this example incomplete. Use the
+explicit induction option to check the recursive step independently of
+the number of runtime calls.
+
+```sh
+D=scripts/graph_review
+set -- --compiler "$SPX" --scratch "$TMPDIR" --source "$D/variant-induction.spx" --variant-induction
+"$PYTHON" -I -B "$D/verify_contracts.py" "$@" > "$TMPDIR/inductive.json"
+"$PYTHON" -I -B "$D/verify_contracts.py" "$@" --verify "$TMPDIR/inductive.json" --compact --max-bytes 2048
+```
+
+The [inductive lowerer](induct_variants.py) requires a recursive module
+with a Copy variant in a function signature. Contracts must be call-free.
+It gives each call site its own symbolic result. A function's parameters
+and all the abstract results together may occupy 64 scalar slots including
+tags and inactive fields. Each case used for ranking may carry at most one
+i64. The following steps apply to each function.
+
+1. Establish that the admitted input set is nonempty. Check argument
+   evaluation, callee preconditions and body safety for arbitrary abstract
+   results. This conservative step can leave a safe body incomplete.
+2. Derive when each call is selected from its guarded safety expression.
+   The rank is a tuple in parameter order. Each i64 contributes itself.
+   A variant contributes the selected integer field, or zero when absent.
+   Ignore Boolean parameters. On every selected recursive edge the caller
+   and callee tuples must have equal positive length, have only nonnegative
+   values and decrease lexicographically.
+3. Use each selected callee's postconditions to check the caller's
+   guarantees. A summary is conditional until all mutually reachable
+   functions and their transitive dependencies pass. Unreachable arms,
+   including their summaries, cannot constrain the result.
+4. Decode any solver countermodel back into source arguments. An abstract
+   return can be permitted by a weak summary yet never occur. Only a
+   concrete fault confirmed by graph evaluation and an interpreter trace
+   earns a refutation. Failed descent leaves the proof incomplete.
+
+Try changing `n - 1` to `n - 0` for a rejected rank, or to `n - 2` for a
+replayed precondition violation on Tick(1). The latter occurs outside the
+even starting value used by main. The eight-frame limit in this engine
+applies to replay per function. Successful induction does not establish
+runtime fuel or stack sufficiency. It leaves all compiled guards intact.
+
+## Bounded self-recursion with variant signatures
+
+Use the [first example's commands](#a-checked-example) without
+`--variant-induction` and with [variant-recursion.spx](variant-recursion.spx).
+The `variant_recursion` engine checks `down` independently for `Idle` and
+every admitted `Tick` payload. At seven, the guarded arm takes seven steps
+before the zero case returns. This fits the limit of eight simultaneous
+frames per function, including the first call. The full report records
+this bound in `limits.frames_per_function`.
+
+The checker expands calls in fresh binding environments, including each
+frame's preconditions and postconditions. At the next self-call it still
+checks the arguments, then marks the call unsafe to execute within the
+bound. The placeholder result cannot establish safety even when discarded.
+Guards, match arms and lazy operands preserve their execution conditions.
+Proof requires that no admitted execution reaches this boundary.
+
+Try these edits separately in a private copy.
+
+- Changing `t <= 7` to `t <= 8` or `n - 1` to `n - 0` yields exit 4.
+  Concrete evaluation reaches the limit. The `incomplete` body row records
+  the input and `recursion limit`, without a fault trace. This leaves
+  termination open. Other solver or expansion limits can also stop proof.
+- Changing `n - 1` to `n - 2` yields exit 3. From three, the interpreter
+  reaches one and then minus one, violating the nested precondition. The
+  replay includes every frame and repeated call site. Only a concrete
+  fault before the cutoff with a matching interpreter trace earns a
+  refutation. When a body can fail, the checker tries a second query for
+  an input that avoids expansion cutoffs in the selected branches. For
+  example, if every positive Tick loops but Idle divides by zero, replay
+  exposes the Idle fault. This preference cannot discharge an obligation.
+  An inconclusive search or a cutoff before a later obligation can still
+  leave other failures unexplored.
+
+This profile accepts direct self-calls in bodies. It refuses mutual
+cycles, calls in contracts and self-calls that pass every parameter
+unchanged as its own argument. The latter is a syntactic check. A changed
+argument expression alone gives no evidence of progress. The inventory
+counts call sites toward the 128-obligation limit. Expanded trees are
+limited to 32 simultaneous frames overall and 512 expressions per root.
+
+## What the proof covers
+
+- Acyclic modules use [bounded direct call expansion](CALL_PROOF.md).
+  The checker expands argument evaluation, preconditions, body and
+  postconditions. Concrete generic instances use the existing call profile.
+- Recursive variant signatures use bounded expansion by default. Choose
+  `--variant-induction` explicitly to request a proof by payload descent.
+- Recursive modules with scalar signatures use
+  [simultaneous induction](INDUCTION.md), including
+  checks for strict descent and closure over each recursive group. A
+  nondecreasing argument can block this proof without demonstrating
+  nontermination. The checker selects its engine from the checked call
+  graph before solving and never retries an inconclusive proof under a
+  weaker rule.
+- All engines use signed 64-bit bitvectors for `i64` and typed booleans.
+  Division truncates toward zero and remainder follows the dividend's
+  sign. Both operations check zero divisors and the minimum integer with
+  divisor minus one. Only executed operands and branches need to be safe.
+- With scalar signatures, the [local variant translation](variant_terms.py)
+  handles ordinary Copy variants with `i64` or `bool` payloads. A
+  constructor or nested conditional selects one leaf exactly once. Each
+  field of that leaf is evaluated in order even if the match ignores it.
+  Other leaves' payload expressions cannot execute. Each case tests the
+  selected leaf against its own constructors. Arm bindings use checked
+  field and local identities. A guard is reachable only after its pattern
+  matches. Failed guards fall through in source order. The translator
+  checks unguarded coverage independently and rejects missing cases.
+- A direct scalar counterexample must reproduce on the original input and a
+  fresh compiler-checked wrapper with a matching contract trace. Generic
+  and recursive evidence follow their respective engine rules. Graph,
+  source, compiler, solver library, Python bindings and review tools are
+  bound into the full report.
+
+## Limits and result handling
+
+There are at most 32 callable/template rows and 128 obligations. Both
+variant profiles admit up to 16 cases, 16 fields per case and 32 arms per
+match. The local translation admits 16 constructor leaves per selection.
+The existing scalar expression,
+expansion, interpreter and solver limits also apply. The local variant
+profile handles immutable aliases, constructor branches with no preliminary
+statements, whole case patterns with named scalar bindings, wildcards,
+guards and scalar match results. The signature profile accepts at most four
+parameters with 64 total input slots per function, counting each scalar,
+tag and field separately. It also handles forwarded values, variant-valued
+branches and matches in preconditions and postconditions. This profile
+refuses generic templates. Both profiles exclude
+owned payloads, payloads other than `i64` and `bool`, generic or recursive
+variant types, and or-patterns.
+
+| Exit | Result | Interpretation |
+| --- | --- | --- |
+| 0 | `proved` | All selected function obligations hold within the graph model |
+| 2 | Refusal | Invalid input, stale evidence, tool drift, unsupported shape or insufficient output budget. No partial output |
+| 3 | `refuted` | A concrete checked failure with replay evidence |
+| 4 | `incomplete` | An unsupported obligation, solver limit, missing guarantee, empty domain or unresolved induction obligation prevented proof |
+
+The full schema is `semaprax.graph-contract-check.v1`.
+`--verify` regenerates the entire report before comparing exact bytes.
+`--compact` emits `semaprax.compact-graph-contract-check.v1` with the full
+digest and the selected engine's compact rows. It cannot replace a full
+receipt. The [live tests](test_verify_contracts.py) exercise proofs,
+arithmetic failures, recursive counterexamples, stale evidence and
+unsupported inputs.
+
+This optional checker trusts the compiler graph, symbolic translation
+and Z3. It supplies no production certificate and proves no finite runtime
+fuel or stack budget. The compiler's [Bounded SMT Discharge v1](../../docs/SMT-DISCHARGE-V1.md)
+and assurance manifest retain their original linear-arithmetic admission
+rules. Neither execution guards nor source files change.

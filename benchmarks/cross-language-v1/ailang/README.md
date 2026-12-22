@@ -2,6 +2,9 @@
 
 [Review, observations and limits](../../../docs/AILANG-REVIEW.md)
 
+The [SPX validation bank](model-bank/README.md) scores saved model outputs
+on the structured input task with public and hidden projects.
+
 The [calendar](calendar/README.md) runs matched programs, guarded failures
 and contract checks. The [diagnostic trial](diagnostics/README.md) checks
 valid and invalid sources, including response costs for a full multi-error
@@ -79,6 +82,26 @@ and replay against independently constructed candidates.
 The [sixteenth review](../../../docs/AILANG-SIXTEENTH-REVIEW.md)
 compares [signature help, parameter hints and completion](assistance/README.md)
 and counts both sides of single and batched argument queries.
+
+[Review XVII](../../../docs/AILANG-SEVENTEENTH-REVIEW.md) checks v1.2.0
+on [integer layouts](integers/README.md) and [batched comment repairs](repairs/README.md#release-120).
+Use the release-specific setup for those captures.
+
+[Review XVIII](../../../docs/AILANG-EIGHTEENTH-REVIEW.md) probes
+[released JSON behavior](json/README.md), replays the numeric documents
+on [three local SEMAPRAX routes](../../../examples/json-integer/README.md)
+and measures the [schema error map](../../../scripts/json_schema/README.md).
+
+[Review XIX](../../../docs/AILANG-NINETEENTH-REVIEW.md) compares
+[released regex decisions](regex/README.md) with generated validators,
+replays [149 external schema tests](schema-suite/README.md) and measures
+[larger validators](../../../scripts/json_schema/EXTENDED.md).
+
+[Review XX](../../../docs/AILANG-TWENTIETH-REVIEW.md) measures
+[derived JSON equality](equality/README.md) on the released executable.
+It checks the same pairs against the
+[structural validator](../../../scripts/json_schema/STRUCTURAL.md)
+and [301 more external instances](structural-suite/README.md).
 
 ## Local setup
 

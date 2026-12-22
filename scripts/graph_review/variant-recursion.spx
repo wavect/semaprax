@@ -1,0 +1,27 @@
+module countdown;
+
+@id("clock.type")
+variant Clock {
+    @id("clock.tick")
+    Tick {
+        @id("clock.count")
+        count: i64,
+    },
+    @id("clock.idle")
+    Idle,
+}
+
+@id("clock.down")
+fn down(clock: Clock) -> Clock
+    requires match clock { Clock::Tick { count: t } => t >= 0 && t <= 7, Clock::Idle {} => true, }
+    ensures match result { Clock::Tick { count: r } => r == 0, Clock::Idle {} => true, }
+{
+    match clock { Clock::Tick { count: n } if n > 0 => down(Clock::Tick { count: n - 1 }), Clock::Tick { count: v } => Clock::Tick { count: v }, Clock::Idle {} => Clock::Idle {}, }
+}
+
+@id("app.main")
+fn main() -> i64
+    ensures result == 0
+{
+    match (down(Clock::Tick { count: 3 })) { Clock::Tick { count: v } => v, Clock::Idle {} => 1, }
+}

@@ -886,3 +886,294 @@ fn pattern_duplicate_alias_and_reserved_result_keep_complete_primary_diagnostics
         assert!(diagnostics(&corrected).is_empty(), "{corrected}");
     }
 }
+
+fn unresolved_call(name: &str, declarations: &str) -> Diagnostic {
+    let source = format!(
+        "module habit.lookup;\n{declarations}@id(\"app.main\") fn main() -> i64 {{ {name}(1) }}\n"
+    );
+    let error = only(&source, "SPX-T203");
+    assert_eq!(error.message, format!("unknown function `{name}`"));
+    assert_eq!(error.path.as_deref(), Some("habit.spx"));
+    let span = error.span.unwrap();
+    assert_eq!(&source[span.start..span.end], format!("{name}(1)"));
+    error
+}
+
+#[test]
+fn ambiguous_catalog_call_shows_qualified_ids_before_a_near_local_name() {
+    let error = unresolved_call(
+        "index_of",
+        "@id(\"habit.index\") fn index_ox(v: i64) -> i64 { v }\n",
+    );
+    let hint = help(&error);
+    assert!(hint.contains("2 library matches"), "{hint}");
+    let first = hint.find("`std.bytes.index_of` in `std.bytes`").unwrap();
+    let second = hint.find("`std.env.index-of` in `std.env`").unwrap();
+    assert!(first < second);
+    assert!(hint.contains("semaprax help library index_of"));
+    assert!(!hint.contains("index_ox"));
+    assert!(!hint.contains("use function"));
+    let four = unresolved_call("at_is", "");
+    assert!(help(&four).contains("4 library matches"));
+    assert_eq!(help(&four).matches("` in `").count(), 4);
+}
+
+#[test]
+fn catalog_import_keeps_dependency_distinct_from_provider() {
+    let diagnostic = unresolved_call("csv_record_field_into", "");
+    let hint = help(&diagnostic);
+    assert!(hint.contains("[dependencies] std.data.csv = \"^0.1.0\""));
+    assert!(hint.contains("[package] profile = \"useful-data.v2\""));
+    assert!(hint.contains("@id(\"std.data.csv.record-field-into\") from std.data.csv.decode as csv_record_field_into;"));
+}
+
+#[test]
+fn catalog_typo_requires_one_spelling_and_owner_after_local_resolution() {
+    for name in ["canonicaliz", "canonicalizze", "canonicalizx"] {
+        let diagnostic = unresolved_call(name, "");
+        let hint = help(&diagnostic);
+        assert!(
+            hint.contains("did you mean `canonicalize` in `std.int.decimal`?"),
+            "{name}: {hint}"
+        );
+        assert!(hint.contains("semaprax help library std.int.decimal.canonicalize"));
+        assert!(!hint.contains("use function"));
+    }
+    let one = "@id(\"habit.local\") fn canonicalizz(v: i64) -> i64 { v }\n";
+    assert_eq!(
+        help(&unresolved_call("canonicaliz", one)),
+        "did you mean `canonicalizz`?"
+    );
+    let two = format!("{one}@id(\"habit.other\") fn canonicalizy(v: i64) -> i64 {{ v }}\n");
+    assert!(help(&unresolved_call("canonicaliz", &two)).starts_with("declare `canonicaliz`"));
+    // Two spellings (be/le), one spelling with two owners, and a distant name.
+    for name in ["read_u16_xe", "decoded_token_e", "canonicalizxx"] {
+        let diagnostic = unresolved_call(name, "");
+        assert!(
+            help(&diagnostic).starts_with("declare `"),
+            "{name}: {diagnostic}"
+        );
+    }
+}
+
+#[test]
+fn unknown_type_help_avoids_conflicting_declarations() {
+    fn module(declarations: &str, ty: &str) -> String {
+        format!("module habit.types;\n{declarations}\n@id(\"shape.read\") fn read(input: {ty}) -> i64 {{ 1 }}\n@id(\"app.main\") fn main() -> i64 {{ 0 }}\n")
+    }
+    for (ty, name, hint) in [
+        ("String", "String", "owned text is `string`"),
+        ("Int", "Int", "`i64` (the literal default)"),
+        ("Json", "Json", "std.data.json.scan"),
+        ("JSON", "JSON", "semaprax json-codec"),
+        ("json.Json", "json.Json", "use type @id"),
+        ("data.Widget<i64>", "data.Widget", "use type @id"),
+        (
+            "Widget<i64>",
+            "Widget",
+            "generic type with matching parameters",
+        ),
+    ] {
+        let diagnostic = only(&module("", ty), "SPX-T001");
+        assert_eq!(diagnostic.message, format!("unknown type `{name}`"));
+        assert!(help(&diagnostic).contains(hint), "{diagnostic}");
+        assert!(!help(&diagnostic).contains("resource"));
+    }
+
+    // Local spellings remain available. No hint overrides successful lookup.
+    for (declarations, ty) in [
+        ("", "i64"),
+        (
+            r#"@id("shape.json") record Json { @id("shape.json.x") x: i64, }"#,
+            "Json",
+        ),
+        (
+            r#"@id("shape.widget") record Widget<T> { @id("shape.widget.x") x: T, }"#,
+            "Widget<i64>",
+        ),
+    ] {
+        let source = module(declarations, ty);
+        let program = semaprax::check(&source, "habit.spx").unwrap();
+        let canonical = semaprax::format::canonical(&program);
+        let again = semaprax::check(&canonical, "habit.spx").unwrap();
+        assert_eq!(
+            semaprax::graph::to_json(&program).unwrap(),
+            semaprax::graph::to_json(&again).unwrap()
+        );
+    }
+}
+
+#[test]
+fn unknown_type_in_generic_scope_retains_parameter_diagnostic() {
+    let source = r#"module habit.parameters;
+@id("shape.pair") record Pair<T> {
+    @id("shape.pair.key") key: T,
+    @id("shape.pair.value") value: Json,
+}
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let found = diagnostics(source);
+    assert!(!found.iter().any(|d| d.code == "SPX-T001"));
+    assert!(
+        found.iter().any(|d| d.code == "SPX-T220"
+            && d.message == "`Json` is not an in-scope type parameter"
+            && d.help.is_none()),
+        "{found:?}"
+    );
+}
+
+// The same spelling can exist on an unrelated owner or in a sibling case.
+// A correction must survive verification, canonical printing, and graph export.
+fn member_source(declarations: &str, body: &str) -> String {
+    format!(
+        "module habit.members;\n{declarations}\n@id(\"app.main\") fn main() -> i64 {{ {body} }}\n"
+    )
+}
+
+fn checked_member(source: &str) {
+    let path = Path::new("habit.spx");
+    let program = parse(source, path).unwrap();
+    let errors = verify::verify(&program);
+    assert!(errors.is_empty(), "{source}\n{errors:?}");
+    let printed = semaprax::format::canonical(&program);
+    let parsed = parse(&printed, path).unwrap();
+    assert_eq!(printed, semaprax::format::canonical(&parsed));
+    let graph = semaprax::graph::to_json(&parsed).unwrap();
+    assert!(graph.contains("app.main"));
+}
+
+fn member_repair(source: &str, code: &str, typo: &str, kind: &str, name: &str) {
+    let diagnostic = only(source, code);
+    let span = diagnostic.span.unwrap();
+    assert!(source[span.start..span.end].contains(typo), "{diagnostic}");
+    assert_eq!(diagnostic.path.as_deref(), Some("habit.spx"));
+    assert_eq!(
+        help(&diagnostic),
+        format!("did you mean the {kind} `{name}`?")
+    );
+    checked_member(&source.replacen(typo, name, 1));
+}
+
+const MEMBER_CLASS: &str = r#"
+@id("base") class Base {
+   @id("base.width") width: i64,
+   @id("base.distance") fn distance(self: Base) -> i64 { self.width }
+   @id("base.height") fn height(self: Base) -> i64 { self.width }
+   @id("base.weight") fn weight(self: Base) -> i64 { self.width }
+}
+@id("child") class Child : Base {
+   @id("child.size") size: i64,
+   @id("child.height") fn height(self: Child) -> i64 { self.size }
+}
+@id("other") class Other {
+   @id("other.length") length: i64,
+   @id("other.balance") fn balance(self: Other) -> i64 { self.length }
+}"#;
+
+#[test]
+fn member_methods_are_receiver_scoped_and_override_aware() {
+    let source = |expr: &str| {
+        member_source(
+            MEMBER_CLASS,
+            &format!("let child = Child {{ width: 3, size: 2 }}; child.{expr}"),
+        )
+    };
+    member_repair(
+        &source("distanec()"),
+        "SPX-T203",
+        "distanec",
+        "method",
+        "distance",
+    );
+    member_repair(&source("heght()"), "SPX-T203", "heght", "method", "height");
+    member_repair(&source("widht"), "SPX-T214", "widht", "field", "width");
+    for method in ["deight()", "balanc()", &format!("{}()", "h".repeat(65))] {
+        let diagnostic = only(&source(method), "SPX-T203");
+        assert!(diagnostic.help.is_none(), "{diagnostic}");
+    }
+}
+
+const MEMBER_RECORD: &str = r#"
+@id("dims") record Dimensions {
+    @id("dims.width") width: i64,
+    @id("dims.height") height: i64,
+    @id("dims.weight") weight: i64,
+}
+@id("other") record Other { @id("other.length") length: i64, }
+"#;
+const MEMBER_LOCAL: &str = "let mut p = Dimensions { width: 1, height: 2, weight: 3 };";
+
+#[test]
+fn member_reads_and_assignments_keep_the_failed_field_span() {
+    for (body, code) in [
+        ("p.widht", "SPX-T214"),
+        ("p.widht = 4; p.width", "SPX-U108"),
+    ] {
+        let source = member_source(MEMBER_RECORD, &format!("{MEMBER_LOCAL} {body}"));
+        member_repair(&source, code, "widht", "field", "width");
+        for wrong in ["deight", "lenght", "wd"] {
+            let diagnostic = only(&source.replace("widht", wrong), code);
+            assert!(diagnostic.help.is_none(), "{diagnostic}");
+        }
+    }
+}
+
+const MEMBER_VARIANT: &str = r#"
+@id("shape") variant Shape {
+    @id("shape.box") Box {
+        @id("box.width") width: i64,
+        @id("box.height") height: i64,
+        @id("box.weight") weight: i64,
+    },
+    @id("shape.line") Line { @id("line.length") length: i64, },
+}
+"#;
+
+#[test]
+fn member_constructors_and_updates_consider_the_whole_written_list() {
+    for (decl, body) in [
+        (
+            MEMBER_RECORD,
+            "let d = Dimensions { widht: 1, height: 2, weight: 3 }; d.width",
+        ),
+        (
+            MEMBER_VARIANT,
+            "let d = Shape::Box { widht: 1, height: 2, weight: 3 }; 0",
+        ),
+    ] {
+        let source = member_source(decl, body);
+        member_repair(&source, "SPX-T212", "widht", "field", "width");
+        for wrong in ["lenght", "height", "widht: 1, width"] {
+            let diagnostic = only(&source.replace("widht", wrong), "SPX-T212");
+            assert!(diagnostic.help.is_none(), "{diagnostic}");
+        }
+        let tied = body.replace("widht: 1, height: 2, weight: 3", "deight: 1, width: 3");
+        assert!(only(&member_source(decl, &tied), "SPX-T212").help.is_none());
+    }
+    // A transposition and a one-character substitution tie. Neither wins.
+    let collision = member_source(
+        r#"@id("pick") record Pick { @id("pick.width") width: i64, @id("pick.wight") wight: i64, }"#,
+        "let d = Pick { widht: 1 }; 0",
+    );
+    assert!(only(&collision, "SPX-T212").help.is_none());
+    let update = member_source(
+        MEMBER_RECORD,
+        &format!("{MEMBER_LOCAL} let q = p with {{ widht: 4 }}; q.width"),
+    );
+    member_repair(&update, "SPX-T212", "widht", "field", "width");
+}
+
+#[test]
+fn member_patterns_select_only_the_matched_payload_and_preserve_binders() {
+    let source = member_source(MEMBER_VARIANT,
+        "let d = Shape::Box { width: 1, height: 2, weight: 3 }; match d { Shape::Box { widht: w, height: h, weight: k } => w + h + k, Shape::Line { length: l } => l, }");
+    member_repair(&source, "SPX-M104", "widht", "field", "width");
+    for wrong in ["lenght", "height", "widht: missing, width"] {
+        let rejected = only(&source.replace("widht", wrong), "SPX-M104");
+        assert!(rejected.help.is_none(), "{rejected}");
+    }
+    let tied = source.replace("widht: w, height: h, weight: k", "deight: w, width: h");
+    assert!(only(&tied, "SPX-M104").help.is_none());
+    let record = member_source(MEMBER_RECORD, &format!("{MEMBER_LOCAL} match p {{ Dimensions {{ widht: w, height: h, weight: k }} => w + h + k, }}"));
+    member_repair(&record, "SPX-M104", "widht", "field", "width");
+}

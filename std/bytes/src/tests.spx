@@ -26,6 +26,12 @@ use function @id("std.bytes.read_strided_u32_be") from std.bytes as read_strided
 use function @id("std.bytes.read_strided_i64_le") from std.bytes as read_strided_i64_le;
 use function @id("std.bytes.read_strided_i64_be") from std.bytes as read_strided_i64_be;
 use function @id("std.bytes.starts_with") from std.bytes as starts_with;
+use function @id("std.bytes.read_i32_le") from std.bytes as read_i32_le;
+use function @id("std.bytes.read_i32_be") from std.bytes as read_i32_be;
+use function @id("std.bytes.read_strided_u16_le") from std.bytes as read_strided_u16_le;
+use function @id("std.bytes.read_strided_u16_be") from std.bytes as read_strided_u16_be;
+use function @id("std.bytes.read_strided_i32_le") from std.bytes as read_strided_i32_le;
+use function @id("std.bytes.read_strided_i32_be") from std.bytes as read_strided_i32_be;
 
 @id("std.bytes.tests.access")
 fn access() -> bool
@@ -139,6 +145,18 @@ fn strided_words() -> bool
     layout && little && big && bad && strided_layout(view, 24usize, 1usize, 0usize, 8usize)
 }
 
+@id("std.bytes.tests.narrow_words")
+fn narrow_words() -> bool
+{
+    let data = [0u8, 0u8, 0u8, 128u8, 127u8, 255u8, 255u8, 255u8, 128u8, 0u8, 0u8, 0u8, 255u8, 255u8, 255u8, 127u8];
+    let view = array_as_slice(data);
+    let little = read_i32_le(view, 0usize) == -2147483648 && read_i32_le(view, 12usize) == 2147483647;
+    let big = read_i32_be(view, 8usize) == -2147483648 && read_i32_be(view, 4usize) == 2147483647;
+    let signed = read_strided_i32_le(view, 0usize, 12usize, 2usize, 1usize) == 2147483647 && read_strided_i32_be(view, 4usize, 4usize, 2usize, 1usize) == -2147483648;
+    let overlap = read_strided_u16_le(view, 2usize, 1usize, 2usize, 1usize) == 32640 && read_strided_u16_be(view, 2usize, 1usize, 2usize, 1usize) == 32895;
+    little && big && signed && overlap
+}
+
 @id("std.bytes.tests.main")
 fn main() -> i64
 {
@@ -152,5 +170,6 @@ fn main() -> i64
     failed = failed + if fields() { 0 } else { 64 };
     failed = failed + if signed_words() { 0 } else { 128 };
     failed = failed + if strided_words() { 0 } else { 256 };
+    failed = failed + if narrow_words() { 0 } else { 512 };
     failed
 }

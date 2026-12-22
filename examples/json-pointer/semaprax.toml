@@ -1,0 +1,19 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "json-pointer"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "pointer.app"
+sources = ["src/app.spx", "src/pointer.spx", "src/tests.spx"]
+tests = ["pointer.tests"]
+
+[exports]
+web = []
+
+[dependencies]
+std.data.json.query = "^0.1.0"
+std.data.json.scan = "^0.1.0"
+std.data.json.utf8 = "^0.1.0"

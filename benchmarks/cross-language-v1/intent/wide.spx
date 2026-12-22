@@ -1,0 +1,18 @@
+module wide;
+
+@id("wide.edge")
+fn edge(x: i64, y: i64) -> i64
+    requires x >= 0
+    requires x <= 100
+    requires y >= 0
+    requires y <= 100
+    ensures result == x
+{
+    if x == 100 && y == 100 { x + 1 } else { x }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}

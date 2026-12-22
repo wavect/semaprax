@@ -1,0 +1,14 @@
+module ifc.interfaces.app;
+use function @id("ifc.interfaces.first_secret") from ifc.interfaces.probes as first_secret;
+
+@id("ifc.interfaces.entry")
+fn entry(secret: i64, public: i64) -> i64
+{
+    first_secret(secret, public)
+}
+
+@id("ifc.interfaces.main")
+fn main() -> i64
+{
+    entry(1, 2)
+}

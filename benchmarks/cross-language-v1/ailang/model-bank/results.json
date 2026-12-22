@@ -1,0 +1,97 @@
+{
+  "adapter": "semaprax-project",
+  "authority": "none",
+  "bank_sha256": "fdf5d4c0af174c4cb489c2370528abd089d6d2b7a05b15ab422df0aed318d0dc",
+  "controls": {
+    "reference": {
+      "hidden": "passed",
+      "public": "passed"
+    },
+    "version_first": {
+      "hidden": "wrong_result",
+      "public": "passed"
+    },
+    "version_first_without_lf": {
+      "format_only": {
+        "hidden": "wrong_result",
+        "outcome": "failed",
+        "public": "passed",
+        "source_sha256": "0cb2df686f76f4c22e8a6f8a367bd652eac9f2637f091e9a8b981319c4e68dfb"
+      },
+      "hidden": "SPX-G170",
+      "public": "SPX-G170"
+    }
+  },
+  "counts": {
+    "failed": 2,
+    "passed": 0,
+    "refused": 0,
+    "unavailable": 0
+  },
+  "format_only_counts": {
+    "failed": 0,
+    "ineligible": 0,
+    "passed": 2,
+    "refused": 0
+  },
+  "inputs": {
+    "compiler": "3febdb5b79a43983fd2d22e40cba97f1dde4894809c9a08a34cd90379f3e1cb3",
+    "hidden": "sha256:53fbbabf7f92282d8c3522f029ccfe95779ec1483e5facd9e9d27115e5b7093f",
+    "host": {
+      "machine": "arm64",
+      "python": "3.13.13",
+      "release": "25.5.0",
+      "system": "Darwin"
+    },
+    "public": "sha256:c32d97d2737eac8551a7415ce6e92b48177618023c1ee77aa161d5e7030ee3b4",
+    "scorer_files": {
+      "adapters.json": "4493a1b619b27c051e4279a0cc792cef36070091fc6a60ed6fa0f2e2d8ab24ee",
+      "agent/_harness.py": "6b64bb803e786fed6d276b62965588bb2b143f99af953459387344431bcd4f01",
+      "ailang/model-bank/collection.json": "95e556eeb53e8e424c326472d51ba5e3e16c7d34c6645c455d887c89fead47c5",
+      "ailang/model-bank/prompt.txt": "df9051ba5517885f9f568a42e40fc01e6b530d56a034b5b0d12365ac9f76cd69",
+      "ailang/model-bank/score.py": "12d9053f6fd158891d836eb4712adfab4b9fa4742078c0399ad2859fe297d788",
+      "run.py": "29b9955133f70efabf9f240f5254a5654e0aec21ef7acf4e12b975b45322d5aa",
+      "tasks.json": "cd6cef4d71810f1f1c9187b5750fa2dc8a0c9a1fe4dee32a9a70b51f19e3700f"
+    }
+  },
+  "rows": [
+    {
+      "answer_sha256": "564491754e9a65fa04f45f06faf67affe8aa105d965e605434e094ccc1c76a4a",
+      "format_only": {
+        "hidden": "passed",
+        "outcome": "passed",
+        "public": "passed",
+        "source_sha256": "f427d8ec35714ada4ee5ad910cfd4940b5360fd62d5b4ace2a4d6c6c0e9d3691"
+      },
+      "hidden": "SPX-G170",
+      "input_tokens": 956,
+      "model": "claude-haiku-5-5",
+      "outcome": "failed",
+      "output_tokens": 531,
+      "public": "SPX-G170",
+      "status": "answered",
+      "transport": "claude-cli"
+    },
+    {
+      "answer_sha256": "f27036eaacdd049b3ce609b86d426d6e71566f8a16cd8fc54f73f430da0ba19d",
+      "format_only": {
+        "hidden": "passed",
+        "outcome": "passed",
+        "public": "passed",
+        "source_sha256": "a635881cb1f042f21d3af522c863614fd0c03055877fa3767c0ca416ac82bf0d"
+      },
+      "hidden": "SPX-G170",
+      "input_tokens": 935,
+      "model": "claude-sonnet-5-5",
+      "outcome": "failed",
+      "output_tokens": 131,
+      "public": "SPX-G170",
+      "status": "answered",
+      "transport": "claude-cli"
+    }
+  ],
+  "schema": "semaprax.spx-bank-score.v1",
+  "split": "validation",
+  "task": "structured-input-error-handling-v1",
+  "total": 2
+}

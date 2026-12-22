@@ -3,7 +3,9 @@
 [prove_calls.py](prove_calls.py) checks all explicit functions and concrete
 generic instances in one compiler-checked module. Use it when a caller
 depends on another function keeping its promise. For contract changes
-between revisions, use the separate [body comparison](BODY_PROOF.md).
+between revisions through helper calls, use [refinement with calls](REFINEMENT.md#follow-helper-calls).
+For an inventory of individual body proofs without call expansion, see
+[body comparison](BODY_PROOF.md).
 
 Use a trusted compiler, repository and private Python environment. The
 [study](../../docs/VERA-CALL-REVIEW.md) used CPython 3.13.13 with

@@ -1,0 +1,22 @@
+{
+  "prompt_sha256": "a11460cf415ceeb27d02604e42a73735450148b6f89d92d7fae3e485219354d9",
+  "rows": [
+    {
+      "answer": "residue = if m < 1 then fallback else if x % m < 0 then x % m + m else x % m\ninterval = if low > high then -2 else if x < low then -1 else if x > high then 1 else 0\nquotient = if y == 0 then fallback else if x % y == 0 then x / y else if (x < 0 && y > 0) || (x > 0 && y < 0) then x / y - 1 else x / y\ncompose = positive(positive(x) - positive(y)) + positive(z)",
+      "input_tokens": 1213,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 1109,
+      "status": "answered",
+      "transport": "claude-cli"
+    },
+    {
+      "answer": "residue = if m <= 0 then fallback else if x % m < 0 then x % m + m else x % m\ninterval = if low > high then (0 - 2) else if x < low then (0 - 1) else if x > high then 1 else 0\nquotient = if y == 0 then fallback else if (x % y < 0 && y > 0) || (x % y > 0 && y < 0) then x / y - 1 else x / y\ncompose = positive(positive(x) - positive(y)) + positive(z)",
+      "input_tokens": 1192,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 607,
+      "status": "answered",
+      "transport": "claude-cli"
+    }
+  ],
+  "schema": "semaprax.spx-bank.v1"
+}

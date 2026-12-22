@@ -1,0 +1,21 @@
+module steps version "1.0.0";
+
+function step(x: Int) returns Int
+    requires x >= 40001
+    requires x <= 40003
+    ensures result >= x
+    ensures result == x + 1
+{
+    return x;
+}
+
+entry function main() returns Int {
+    print(step(40002));
+    return 0;
+}
+
+intent "Single step" {
+    goal: "Advance by one";
+    guarantee: "The result increases";
+    verified_by: [step.requires, step.ensures];
+}

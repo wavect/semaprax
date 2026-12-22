@@ -1,0 +1,138 @@
+{
+  "ailang": "69e52462743ebd117a0b888f3b543dc7c8519d1d8c7fcaee40f29cb8c4314992",
+  "channel": "macOS sandbox-exec",
+  "documents": 17,
+  "engine": "sha256:56eab094e07073e0b283c7622a7d1ff98d9aa6e1a7aa7852b8ea28b230cd86e9",
+  "expanded": {
+    "bytes": 1911,
+    "cl100k_base": 439,
+    "o200k_base": 462
+  },
+  "expected": [
+    "valid",
+    "valid",
+    "invalid:=pattern",
+    "valid",
+    "invalid:=pattern",
+    "valid",
+    "invalid:=pattern",
+    "valid",
+    "invalid:=pattern",
+    "valid",
+    "invalid:=pattern",
+    "valid",
+    "invalid:=pattern",
+    "valid",
+    "invalid:=pattern",
+    "invalid:/a~1b=type",
+    "invalid:/a~0b=type,/other=additionalProperties"
+  ],
+  "medians": {
+    "default": 0.24037683301139623,
+    "semaprax": 0.10501183301676065,
+    "strict-bytecode": 0.24297237501014024
+  },
+  "module": "069cf24e870db37661eb672fda118632160341aae3f0c320d91a1d2c5feb8719",
+  "offline_replay": "sha256:ff6c366470ecf0bbdd7f1c141cdde612d5379d1c1eaee2d2e6eb89eac91e33ee",
+  "packet": {
+    "bytes": 342,
+    "cl100k_base": 136,
+    "o200k_base": 136
+  },
+  "packet_digest": "sha256:e3c9fc1a2e397437244577bbf4fbf6c02f2da3ec04d241f690dcaaee6e91bb83",
+  "profile": "5fa6fa0926e983cc8a1b61fcdf3fd3a0b4404a7272883a0b717f49ba33be1db4",
+  "re2": "sha256:a25fbdacf46e7c7ff6519aa19777bda706ce00312a2c138c87ca5a639194e96a",
+  "repeated": {
+    "documents": 640,
+    "expected": [
+      "valid",
+      "valid",
+      "invalid:=pattern",
+      "invalid:=pattern",
+      "invalid:=pattern"
+    ],
+    "frames": 128,
+    "medians": {
+      "default": 0.28537829098058864,
+      "ordinary": 0.19165279198205099,
+      "prepared": 0.19295962501200847,
+      "strict-bytecode": 0.24116474998299964
+    },
+    "ordinary_frame": {
+      "bytes": 338,
+      "cl100k_base": 159,
+      "o200k_base": 155
+    },
+    "prepared_frame": {
+      "bytes": 322,
+      "cl100k_base": 140,
+      "o200k_base": 136
+    },
+    "ready": {
+      "bytes": 86,
+      "cl100k_base": 43,
+      "o200k_base": 43
+    },
+    "responses": {
+      "default": "sha256:d002e3ef4ab4c04800ed5b94829609a1ece95398f220e21845f2d802078eb318",
+      "ordinary": "sha256:a101e168cac5b55e2ffd9c3150f2bd7b82df33adb1ac9d6271bc4320214ef569",
+      "prepared": "sha256:a101e168cac5b55e2ffd9c3150f2bd7b82df33adb1ac9d6271bc4320214ef569",
+      "strict-bytecode": "sha256:d002e3ef4ab4c04800ed5b94829609a1ece95398f220e21845f2d802078eb318"
+    },
+    "samples": {
+      "default": [
+        0.2858086249907501,
+        0.2846999580215197,
+        0.28537829098058864
+      ],
+      "ordinary": [
+        0.19287987501593307,
+        0.19165279198205099,
+        0.19089804199757054
+      ],
+      "prepared": [
+        0.19295962501200847,
+        0.1914076249813661,
+        0.19731720798881724
+      ],
+      "strict-bytecode": [
+        0.2432541660091374,
+        0.24116474998299964,
+        0.23956133300089277
+      ]
+    },
+    "setup": {
+      "bytes": 105,
+      "cl100k_base": 62,
+      "o200k_base": 63
+    }
+  },
+  "request": "sha256:2173fa58569c05c51e26dd58695d42b244e64352cb2a9e3a75c72527a4a68679",
+  "request_cost": {
+    "bytes": 1139,
+    "cl100k_base": 570,
+    "o200k_base": 548
+  },
+  "responses": {
+    "default": "sha256:6c65edc80e225c780c8c985ad25d7ed55af627ed06958232da65f24cfebb065e",
+    "semaprax": "sha256:ff6c366470ecf0bbdd7f1c141cdde612d5379d1c1eaee2d2e6eb89eac91e33ee",
+    "strict-bytecode": "sha256:6c65edc80e225c780c8c985ad25d7ed55af627ed06958232da65f24cfebb065e"
+  },
+  "samples": {
+    "default": [
+      0.25944762502331287,
+      0.23900150001281872,
+      0.24037683301139623
+    ],
+    "semaprax": [
+      0.1050098339910619,
+      0.10501183301676065,
+      0.10759616599534638
+    ],
+    "strict-bytecode": [
+      0.24354716698871925,
+      0.24297237501014024,
+      0.2427578749775421
+    ]
+  }
+}

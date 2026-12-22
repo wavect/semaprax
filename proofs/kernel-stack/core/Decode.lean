@@ -1,0 +1,249 @@
+/- An independent decoder for the scalar Core Wasm profile in Wire.lean.
+   Inputs include section framing, imports, depth checks and the reset wrapper.
+   No source tree, lowered instructions or expected module bytes are inputs. -/
+namespace CoreBytes
+
+private abbrev Reader (α : Type) := Bytes → Option (α × Bytes)
+private abbrev Sig := List Nat × Option Nat
+
+-- Decode the more significant limbs first. A redundant all-zero or all-one
+-- extension is legal only when it changes the sign of the preceding limb.
+private def leb (signed : Bool) : Nat → Reader Int
+  | 0, _ | _, [] => none
+  | fuel + 1, b :: bs => do
+    if b < 128 then
+      return (if signed && b ≥ 64 then Int.ofNat b - 128 else Int.ofNat b, bs)
+    let (hi, rest) ← leb signed fuel bs
+    let lo := b - 128
+    guard (hi != 0 || (signed && lo ≥ 64))
+    guard (hi != -1 || lo < 64)
+    return (hi * 128 + Int.ofNat lo, rest)
+
+private def u32 : Reader Nat := fun raw => do
+  let (n, rest) ← leb false 5 raw
+  guard (n < 4294967296)
+  return (n.toNat, rest)
+
+private def signedConst (wide : Bool) : Reader Int := fun raw => do
+  let (n, rest) ← leb true (if wide then 10 else 5) raw
+  let limit : Int := if wide then 9223372036854775808 else 2147483648
+  guard (-limit ≤ n ∧ n < limit)
+  return (n, rest)
+
+private def vector : Reader Bytes := fun raw => do
+  let (n, rest) ← u32 raw
+  let chunk := rest.take n
+  guard (chunk.length == n)
+  return (chunk, rest.drop n)
+
+private def readSection (tag : Nat) : Reader Bytes := fun raw => do
+  let first :: rest := raw | none
+  guard (first == tag)
+  vector rest
+
+private def countItems {α : Type} (read : Reader α) : Nat → Reader (List α)
+  | 0, raw => some ([], raw)
+  | n + 1, raw => do
+    let (item, tail) ← read raw
+    let (items, rest) ← countItems read n tail
+    return (item :: items, rest)
+
+private def items {α : Type} (read : Reader α) : Reader (List α) := fun raw => do
+  let (n, rest) ← u32 raw
+  -- Each admitted item consumes at least one byte.
+  guard (n ≤ rest.length)
+  countItems read n rest
+
+private def complete {α : Type} (read : Reader α) (raw : Bytes) : Option α := do
+  let (value, []) ← read raw | none
+  return value
+
+private def lane (b : Nat) : Bool := b == 126 || b == 127
+
+private def signature : Reader Sig := fun raw => do
+  let 96 :: rest := raw | none
+  let (params, rest) ← vector rest
+  let (results, rest) ← vector rest
+  guard (params.all lane && results.all lane && results.length ≤ 1)
+  return ((params, results.head?), rest)
+
+private def importSpec : Reader (Bytes × Nat) := fun raw => do
+  let (modName, rest) ← vector raw
+  guard (modName == [101, 110, 118])
+  let (field, 0 :: rest) ← vector rest | none
+  let (ty, rest) ← u32 rest
+  return ((field, ty), rest)
+
+private def imports : List (Bytes × Nat) :=
+  [("spx_add", 0), ("spx_sub", 0), ("spx_mul", 0), ("spx_div", 0), ("spx_rem", 0),
+   ("spx_neg", 1), ("spx_contract_fail", 2)].map fun (field, ty) =>
+    (field.toList.map Char.toNat, ty)
+
+private def exported : Reader Nat := fun raw => do
+  let (1, rest) ← u32 raw | none
+  let (field, 0 :: rest) ← vector rest | none
+  guard (field == "semaprax_main".toList.map Char.toNat)
+  u32 rest
+
+private def localGroup : Reader Nat := fun raw => do
+  let (1, t :: rest) ← u32 raw | none
+  guard (lane t)
+  return (t, rest)
+
+private def plain (opcode : Nat) : Reader Op := fun raw => do
+  match opcode with
+  | 65 | 66 =>
+    let (n, rest) ← signedConst (opcode == 66) raw
+    return (if opcode == 65 then .c32 n else .c64 n, rest)
+  | 32 | 33 | 16 =>
+    let (index, rest) ← u32 raw
+    return (if opcode == 32 then .get index else if opcode == 33 then .setLocal index
+            else .call index, rest)
+  | 35 | 36 =>
+    let (0, rest) ← u32 raw | none
+    return (if opcode == 35 then .globalGet else .globalSet, rest)
+  | 0 | 69 | 70 | 71 | 75 | 81 | 82 | 83 | 85 | 87 | 89 | 106 | 107 =>
+    return (.simple opcode, raw)
+  | _ => none
+
+-- The only void branch is the guard with no else. Value branches always
+-- contain an else, and each recursive read consumes its own delimiter.
+private def instructions : Nat → Nat → Reader (List Op)
+  | 0, _, _ | _, _, [] => none
+  | fuel + 1, stop, opcode :: bs => do
+    if opcode == stop then return ([], bs)
+    let (op, after) ← if opcode == 4 then do
+      let t :: rest := bs | none
+      if t == 64 then
+        let (yes, tail) ← instructions fuel 11 rest
+        pure (Op.branch none yes [], tail)
+      else
+        guard (lane t)
+        let (yes, tail) ← instructions fuel 5 rest
+        let (no, tail) ← instructions fuel 11 tail
+        pure (Op.branch (some t) yes no, tail)
+    else plain opcode bs
+    let (tail, rest) ← instructions fuel stop after
+    return (op :: tail, rest)
+
+private def popTypes : List Nat → List Nat → Option (List Nat)
+  | [], s => some s
+  | t :: ts, x :: xs => if x == t then popTypes ts xs else none
+  | _, [] => none
+
+-- Stack top is first. Both arms are checked above a fresh empty frame,
+-- so neither may consume values from the surrounding operand stack.
+private def stackTypes (targets : List Sig) (arity : Nat) (slots : List Nat) :
+    Nat → List Op → List Nat → Option (List Nat)
+  | _, [], s => some s
+  | 0, _ :: _, _ => none
+  | fuel + 1, op :: rest, s => do
+    let next ← match op with
+      | .c64 _ => pure (126 :: s)
+      | .c32 n => do
+        guard (n == 0 || n == 1)
+        pure (127 :: s)
+      | .get i => do
+        guard (i != arity)
+        let t ← slots[i]?
+        pure (t :: s)
+      | .setLocal i => do
+        guard (arity < i)
+        let t ← slots[i]?
+        popTypes [t] s
+      | .call f => do
+        let (params, some ret) ← targets[f]? | none
+        let tail ← popTypes params.reverse s
+        pure (ret :: tail)
+      | .simple 69 => do
+        let tail ← popTypes [127] s
+        pure (127 :: tail)
+      | .simple op => do
+        guard ([70, 71, 81, 82, 83, 85, 87, 89].contains op)
+        let t := if op < 80 then 127 else 126
+        let tail ← popTypes [t, t] s
+        pure (127 :: tail)
+      | .branch (some t) yes no => do
+        let tail ← popTypes [127] s
+        let left ← stackTypes targets arity slots fuel yes []
+        let right ← stackTypes targets arity slots fuel no []
+        guard (left == [t] && right == [t])
+        pure (t :: tail)
+      | _ => none
+    stackTypes targets arity slots fuel rest next
+
+-- Check the read and write sites for the reserved result slot. Retain the
+-- full decoded instruction stream in the image, including this envelope.
+private def payload (arity : Nat) (code : List Op) : Option (List Op) := do
+  let .globalGet :: .c32 1 :: .simple 106 :: .globalSet :: .globalGet :: .c32 256 ::
+      .simple 75 :: .branch none [.c32 18, .call 6, .simple 0] [] :: rest := code | none
+  let .get src :: .globalSet :: .simple 107 :: .c32 1 :: .globalGet ::
+      .setLocal dst :: revBody := rest.reverse | none
+  guard (src == arity && dst == arity)
+  return revBody.reverse
+
+private def mainSig : Sig := ([], some 126)
+
+private def functionBody (targets : List Sig) (wrapper : Bool) (sig : Sig) (raw : Bytes) :
+    Option Func := do
+  let (params, some ret) := sig | none
+  let (locals, bytes) ← items localGroup raw
+  let code ← complete (instructions bytes.length 11) bytes
+  if wrapper then
+    guard (sig == mainSig && locals.isEmpty)
+    let [.c32 0, .globalSet, .call f] := code | none
+    guard (7 ≤ f && targets[f]? == some mainSig)
+  else
+    guard (locals.head? == some ret)
+    let ops ← payload params.length code
+    let final ← stackTypes targets params.length (params ++ locals) bytes.length ops []
+    guard (final == [ret])
+  return ⟨params, ret, locals, code⟩
+
+private def hostSigs : List Sig :=
+  List.replicate 5 ([126, 126], some 126) ++ [([126], some 126), ([127], none)]
+
+/-- Strict scalar memory-free profile. All indices use the original Wasm
+    numbering. The last defined function is the sole exported entry. -/
+def decode (raw : Bytes) : Option Image := do
+  guard (raw.length ≤ 1048576 && raw.all (fun b => b < 256))
+  let 0 :: 97 :: 115 :: 109 :: 1 :: 0 :: 0 :: 0 :: bs := raw | none
+  let (types, bs) ← readSection 1 bs
+  let (importsRaw, bs) ← readSection 2 bs
+  let (indices, bs) ← readSection 3 bs
+  let (globals, bs) ← readSection 6 bs
+  let (exports, bs) ← readSection 7 bs
+  let (code, []) ← readSection 10 bs | none
+  let table ← complete (items signature) types
+  let fields ← complete (items importSpec) importsRaw
+  guard (fields == imports)
+  let ids ← complete (items u32) indices
+  let declared ← ids.mapM fun i => table[i]?
+  guard (declared.length ≥ 2 && declared.getLast? == some mainSig)
+  guard (table == (hostSigs ++ declared).eraseDups)
+  guard ((declared.map fun s => s.1.length).sum ≤ 1048576)
+  guard (globals == [1, 127, 1, 65, 0, 11])
+  let entry ← complete exported exports
+  guard (entry == 7 + declared.length - 1)
+  let bodies ← complete (items vector) code
+  guard (bodies.length == declared.length)
+  let targets := hostSigs ++ declared.dropLast
+  let funcs ← (declared.zip bodies).zipIdx.mapM fun ((sig, body), i) =>
+    functionBody targets (7 + i == entry) sig body
+  return ⟨funcs, entry⟩
+
+example : u32 [128, 1, 9] = some (128, [9]) := by decide
+example : u32 [128, 128, 0] = none := by decide
+example : signedConst true [128,128,128,128,128,128,128,128,128,1] = none := by decide
+example : u32 [128, 0] = none := by decide
+example : u32 [255, 255, 255, 255, 16] = none := by decide
+example : signedConst true [191, 127] = some (-65, []) := by decide
+example : signedConst true [255, 127] = none := by decide
+example : signedConst false [128, 128, 128, 128, 8] = none := by decide
+example : (instructions 8 11 [4, 126, 66, 0, 11, 11]).isNone = true := by decide
+example : (instructions 8 11 [4, 64, 0, 5, 11, 11]).isNone = true := by decide
+example : stackTypes [] 0 [] 4 [.c32 1, .branch (some 126) [.c64 0] [.c32 0]] [] =
+    none := by decide
+example : (decode [0, 97, 115, 109, 1, 0, 0, 0]).isNone = true := by decide
+
+end CoreBytes

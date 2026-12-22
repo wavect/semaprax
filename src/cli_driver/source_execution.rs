@@ -2,9 +2,19 @@
 
 use super::*;
 
+#[path = "source_execution/failure_site.rs"]
+mod failure_site;
+
+#[path = "source_execution/command_policy.rs"]
+mod command_policy;
+pub(super) use command_policy::run_with_policy;
+
 pub(super) fn run_interpret(args: &[String]) -> Result<(), u8> {
     let path = required_path(args, 1)?;
     if args[0] == "interpret" {
+        if failure_site::selected(args) {
+            return failure_site::run(args, &path);
+        }
         if let Some(filtered) = contract_trace_options(args)? {
             return run_contract_trace(&filtered, &path);
         }
@@ -105,29 +115,40 @@ pub(super) mod diagnostic_pages;
 mod fused_profile;
 #[path = "source_execution/matrix.rs"]
 pub(super) mod matrix;
+#[path = "source_execution/project_goals.rs"]
+mod project_goals;
 
 pub(super) fn checked(path: &Path) -> Result<semaprax::ast::Program, u8> {
     checked_for_output(path, false)
 }
 
 pub(super) fn checked_for_output(path: &Path, json: bool) -> Result<semaprax::ast::Program, u8> {
-    let program = load(path).map_err(|errors| report(&errors, json))?;
+    checked_with_text(path, json).map(|(program, _)| program)
+}
+
+fn checked_with_text(path: &Path, json: bool) -> Result<(semaprax::ast::Program, String), u8> {
+    let (program, text) = load_with_text(path).map_err(|errors| report(&errors, json))?;
     let diagnostics = verify::verify(&program);
     if diagnostics.iter().any(|item| item.severity.is_error()) {
         Err(report(&diagnostics, json))
     } else {
-        Ok(program)
+        Ok((program, text))
     }
 }
 
 pub(super) fn load(path: &Path) -> Result<semaprax::ast::Program, Vec<Diagnostic>> {
+    load_with_text(path).map(|(program, _)| program)
+}
+
+fn load_with_text(path: &Path) -> Result<(semaprax::ast::Program, String), Vec<Diagnostic>> {
     let source = std::fs::read_to_string(path).map_err(|error| {
         vec![Diagnostic::io(
             "SPX-I001",
             format!("cannot read {}: {error}", path.display()),
         )]
     })?;
-    parse(&source, path).map_err(|error| vec![error])
+    let program = parse(&source, path).map_err(|error| vec![error])?;
+    Ok((program, source))
 }
 
 pub(super) fn required_path(args: &[String], index: usize) -> Result<PathBuf, u8> {
@@ -291,6 +312,31 @@ pub(super) fn report_source_build_success(
     }
 }
 
+fn compile_native(c_source: &str) -> Result<native_scratch::Scratch, u8> {
+    let leaf = format!("program{}", std::env::consts::EXE_SUFFIX);
+    let mut scratch = native_scratch::Scratch::create(&leaf, None).map_err(|error| {
+        report(
+            &[Diagnostic::io(
+                "SPX-I101",
+                format!("cannot create native run scratch: {error}"),
+            )],
+            false,
+        )
+    })?;
+    codegen::compile_native_executable(c_source, scratch.path())
+        .map_err(|error| report(&[error], false))?;
+    scratch.seal().map_err(|error| {
+        report(
+            &[Diagnostic::io(
+                "SPX-I101",
+                format!("cannot seal native run scratch: {error}"),
+            )],
+            false,
+        )
+    })?;
+    Ok(scratch)
+}
+
 pub(super) fn run_native_source(path: &Path, arguments: &[String]) -> Result<(), u8> {
     // Source rejection cannot acquire scratch or cleanup authority.
     let program = checked(path)?;
@@ -304,27 +350,7 @@ pub(super) fn run_native_source(path: &Path, arguments: &[String]) -> Result<(),
         codegen::emit_c(&program)
     }
     .map_err(|error| report(&[error], false))?;
-    let leaf = format!("program{}", std::env::consts::EXE_SUFFIX);
-    let mut scratch = native_scratch::Scratch::create(&leaf, None).map_err(|error| {
-        report(
-            &[Diagnostic::io(
-                "SPX-I101",
-                format!("cannot create native run scratch: {error}"),
-            )],
-            false,
-        )
-    })?;
-    codegen::compile_native_executable(&c_source, scratch.path())
-        .map_err(|error| report(&[error], false))?;
-    scratch.seal().map_err(|error| {
-        report(
-            &[Diagnostic::io(
-                "SPX-I101",
-                format!("cannot seal native run scratch: {error}"),
-            )],
-            false,
-        )
-    })?;
+    let scratch = compile_native(&c_source)?;
     let status = Command::new(scratch.path())
         .args(arguments)
         .status()
@@ -923,6 +949,12 @@ pub(super) fn run_project_assurance(args: &[String]) -> Result<(), u8> {
     use semaprax::assurance_manifest::project as project_assurance;
 
     let manifest = required_path(args, 1)?;
+    if args
+        .get(2)
+        .is_some_and(|s| matches!(s.as_str(), "--goal-catalog" | "--goals"))
+    {
+        return project_goals::run(&manifest, &args[2..]);
+    }
     let options = project_assurance_manifest_options(args)?;
     let envelope = project_assurance::generate(&manifest, &options)
         .map_err(|errors| report(&errors, false))?;
@@ -933,7 +965,7 @@ pub(super) fn run_project_assurance(args: &[String]) -> Result<(), u8> {
 /// A plain-language reading of a compiler-owned failure status, so a reader
 /// does not need the status registry to learn that `arithmetic.v1/4` is a
 /// division by zero.
-fn status_meaning(domain: &str, code: u64) -> &'static str {
+pub(super) fn status_meaning(domain: &str, code: u64) -> &'static str {
     match (domain, code) {
         ("semaprax.arithmetic.v1", 1) => " (addition overflow)",
         ("semaprax.arithmetic.v1", 2) => " (subtraction overflow)",

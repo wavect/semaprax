@@ -1,0 +1,60 @@
+module decimal.app;
+use function @id("decimal.format.byte") from decimal.format as format_byte;
+use function @id("decimal.format.length") from decimal.format as format_length;
+use function @id("decimal.radix_status") from decimal.parse as radix_status;
+use function @id("decimal.radix_value_or") from decimal.parse as radix_value_or;
+use function @id("decimal.status") from decimal.parse as status;
+use function @id("decimal.value_or") from decimal.parse as value_or;
+
+@id("decimal.web.value_or_minus_one")
+fn value_or_minus_one(input: borrow Slice<u8>) -> i64
+{
+    value_or(input, -1)
+}
+
+@id("decimal.web.radix_param")
+fn radix_param(input: borrow Slice<u8>) -> i64
+{
+    let mut at = 4usize;
+    let mut value = 0;
+    while at > 0usize {
+        at = at - 1usize;
+        value = value * 256 + match byte_get(input, at) { Option::Some { value: byte } => i64_from_u8(byte), Option::None {} => 0, };
+        at > 0usize
+    }
+    if byte_len(input) == 4usize { value } else { -1 }
+}
+
+@id("decimal.web.radix_status")
+fn radix_status_web(input: borrow Slice<u8>, radix: borrow Slice<u8>) -> i64
+{
+    radix_status(input, radix_param(radix))
+}
+
+@id("decimal.web.radix_value_or_minus_one")
+fn radix_value_web(input: borrow Slice<u8>, radix: borrow Slice<u8>) -> i64
+{
+    radix_value_or(input, radix_param(radix), -1)
+}
+
+// The value frame is signed ASCII decimal; radix and index are 4-byte words.
+@id("decimal.web.format_length")
+fn format_length_web(value: borrow Slice<u8>, radix: borrow Slice<u8>) -> i64
+{
+    if status(value) != 0 { -3 } else { format_length(value_or(value, 0), radix_param(radix)) }
+}
+
+@id("decimal.web.format_byte")
+fn format_byte_web(value: borrow Slice<u8>, radix: borrow Slice<u8>, index: borrow Slice<u8>) -> i64
+{
+    if status(value) != 0 { -3 } else { format_byte(value_or(value, 0), radix_param(radix), radix_param(index)) }
+}
+
+@id("decimal.app.main")
+fn main() -> i64
+{
+    let field = [44u8, 45u8, 49u8, 44u8];
+    let source = array_as_slice(field);
+    let input = byte_range(source, 1usize, 3usize);
+    if status(input) == 0 && value_or(input, 99) == -1 && radix_status(input, 16) == 0 && radix_value_or(input, 16, 99) == -1 { 0 } else { 1 }
+}

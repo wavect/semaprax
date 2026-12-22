@@ -1,0 +1,70 @@
+module ifc.interfaces.tests;
+use function @id("ifc.interfaces.branch_secret") from ifc.interfaces.probes as branch_secret;
+use function @id("ifc.interfaces.clean") from ifc.interfaces.probes as clean;
+use function @id("ifc.interfaces.discard_secret") from ifc.interfaces.probes as discard_secret;
+use function @id("ifc.interfaces.first_public") from ifc.interfaces.probes as first_public;
+use function @id("ifc.interfaces.first_secret") from ifc.interfaces.probes as first_secret;
+use function @id("ifc.interfaces.forward_public") from ifc.interfaces.probes as forward_public;
+use function @id("ifc.interfaces.forward_secret") from ifc.interfaces.probes as forward_secret;
+use function @id("ifc.interfaces.second_public") from ifc.interfaces.probes as second_public;
+use function @id("ifc.interfaces.second_secret") from ifc.interfaces.probes as second_secret;
+
+@id("ifc.interfaces.tests.main")
+fn main() -> i64
+{
+    0
+}
+
+@id("ifc.interfaces.tests.branch_secret")
+fn test_branch_secret() -> i64
+{
+    if branch_secret(0, 4) == 4 && branch_secret(1, 4) == 7 { 0 } else { 1 }
+}
+
+@id("ifc.interfaces.tests.clean")
+fn test_clean() -> i64
+{
+    if clean(0, 4) == 4 && clean(1, 4) == 4 { 0 } else { 1 }
+}
+
+@id("ifc.interfaces.tests.discard_secret")
+fn test_discard_secret() -> i64
+{
+    if discard_secret(0, 4) == 7 && discard_secret(1, 4) == 7 { 0 } else { 1 }
+}
+
+@id("ifc.interfaces.tests.first_public")
+fn test_first_public() -> i64
+{
+    if first_public(0, 4) == 4 && first_public(1, 4) == 4 { 0 } else { 1 }
+}
+
+@id("ifc.interfaces.tests.first_secret")
+fn test_first_secret() -> i64
+{
+    if first_secret(0, 4) == 0 && first_secret(1, 4) == 1 { 0 } else { 1 }
+}
+
+@id("ifc.interfaces.tests.forward_public")
+fn test_forward_public() -> i64
+{
+    if forward_public(0, 4) == 4 && forward_public(1, 4) == 4 { 0 } else { 1 }
+}
+
+@id("ifc.interfaces.tests.forward_secret")
+fn test_forward_secret() -> i64
+{
+    if forward_secret(0, 4) == 0 && forward_secret(1, 4) == 1 { 0 } else { 1 }
+}
+
+@id("ifc.interfaces.tests.second_public")
+fn test_second_public() -> i64
+{
+    if second_public(0, 4) == 4 && second_public(1, 4) == 4 { 0 } else { 1 }
+}
+
+@id("ifc.interfaces.tests.second_secret")
+fn test_second_secret() -> i64
+{
+    if second_secret(0, 4) == 0 && second_secret(1, 4) == 1 { 0 } else { 1 }
+}

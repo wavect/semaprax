@@ -833,14 +833,14 @@ fn compressed_overlay_keeps_both_whole_histories_and_refuses_damaged_streams() {
     let payload = wire["payload"].as_str().unwrap();
     let schema = wire["schema"].as_str().unwrap();
     let mut compressed = match schema {
-        SCHEMA_V23 | SCHEMA_V24 => decode_base92(payload).unwrap(),
+        SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 => decode_base92(payload).unwrap(),
         SCHEMA_V22 => decode_base85(payload).unwrap(),
         SCHEMA_V21 => engine.decode(payload).unwrap(),
         _ => panic!("expected compressed page"),
     };
     compressed.push(0);
     let damaged = match schema {
-        SCHEMA_V23 | SCHEMA_V24 => encode_base92(&compressed),
+        SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 => encode_base92(&compressed),
         SCHEMA_V22 => {
             let mut encoded = Vec::new();
             for chunk in compressed.chunks(4) {
@@ -1017,4 +1017,40 @@ fn base92_enforces_canonical_groups_and_tails() {
         PAGE_CAP / 16 * 13
     );
     assert!(decode_base92(&"!".repeat(PAGE_CAP + 1)).is_err());
+}
+
+#[test]
+fn v25_expands_digest_references_and_rejects_malformed_frames() {
+    let (logical24, framed24) = v24_fixture();
+    let logical24 = String::from_utf8(logical24).unwrap();
+    let hex = "01".repeat(32);
+    let logical = logical24
+        .replacen("{\"page\":", &format!("{{\"hex\":\"{hex}\",\"page\":"), 1)
+        .into_bytes();
+    let mut framed = b"{\"hex\":\"\x020001\",\"page\":".to_vec();
+    framed.extend_from_slice(&framed24[b"{\"page\":".len()..]);
+    let envelope = |frame: &[u8]| {
+        let mut page = v24_envelope(&logical, frame);
+        page["schema"] = SCHEMA_V25.into();
+        page
+    };
+    let wire = envelope(&framed);
+    assert!(is_successor20(&wire));
+    assert_eq!(canonical(&decoded20(&wire).unwrap().0), logical);
+    let marker = framed.iter().position(|&b| b == 2).unwrap();
+    for replacement in [b"000A", b"0003", b"ffff"] {
+        let mut bad = framed.clone();
+        bad[marker + 1..marker + 5].copy_from_slice(replacement);
+        assert!(decoded20(&envelope(&bad)).is_err());
+    }
+    let mut bad = framed.clone();
+    bad[marker] = b'x';
+    assert!(decoded20(&envelope(&bad)).is_err());
+    let separator = framed.iter().position(|&b| b == 0).unwrap();
+    let mut bad = framed.clone();
+    bad.splice(separator - 2..separator, [2, b'0']);
+    assert!(decoded20(&envelope(&bad)).is_err());
+    let mut bad = wire;
+    bad["length"] = (logical.len() - 1).into();
+    assert!(decoded20(&bad).is_err());
 }

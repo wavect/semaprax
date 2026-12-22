@@ -42,11 +42,13 @@ def tool_ids():
             builtins.Z3_LIB_DIRS = previous
     import body_proof
     import body_terms
+    import preview_worker
 
     tools = against.tool_ids()
     for path in (
         Path(__file__),
         Path(body_terms.__file__),
+        Path(preview_worker.__file__),
         Path(body_proof.__file__),
         Path(body_replay.__file__),
         Path(regression.__file__),
@@ -82,12 +84,19 @@ def snapshot(compiler, data):
     return info, nodes
 
 
-def _snapshot(compiler, data, expected_compiler=None):
-    graph, binary = (
-        review.compile_snapshot(compiler, data)
-        if expected_compiler is None
-        else review.compile_snapshot(compiler, data, expected_compiler)
-    )
+def _snapshot(compiler, data, expected_compiler=None, *, graphs=None):
+    if graphs is not None:
+        from graph_batch import CompiledGraphs
+
+        require(
+            type(graphs) is CompiledGraphs and expected_compiler is not None,
+            "invalid batch graphs",
+        )
+        graph, binary = graphs.take(compiler, expected_compiler, data)
+    elif expected_compiler is None:
+        graph, binary = review.compile_snapshot(compiler, data)
+    else:
+        graph, binary = review.compile_snapshot(compiler, data, expected_compiler)
     info, nodes, extra = impact.checked(graph, data, binary)
     require(
         0 < len(nodes) <= MAX_FUNCTIONS and set(nodes) == set(info["functions"]),
@@ -198,11 +207,18 @@ def generate(compiler, source, baseline):
 
 
 def _generate(
-    compiler, source, baseline, cache=None, *, session_compiler=None, session_tools=None
+    compiler,
+    source,
+    baseline,
+    cache=None,
+    *,
+    session_compiler=None,
+    session_tools=None,
+    graphs=None,
 ):
     """Keep the original graph and its checked inventory for edit alignment."""
     require(
-        (session_compiler is None and session_tools is None)
+        (session_compiler is None and session_tools is None and graphs is None)
         or (
             session_compiler is not None
             and session_tools is not None
@@ -218,7 +234,7 @@ def _generate(
     info, raw, checked = (
         _snapshot(compiler, data)
         if session_compiler is None
-        else _snapshot(compiler, data, session_compiler)
+        else _snapshot(compiler, data, session_compiler, graphs=graphs)
     )
     _, nodes, _ = checked
     if cache is not None:

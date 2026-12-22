@@ -20,6 +20,44 @@ class Fragmented(io.BytesIO):
 
 
 class WireTests(unittest.TestCase):
+    def test_content_type_charset_and_consecutive_frames(self):
+        message = {"jsonrpc": "2.0", "method": "exit"}
+        body = wire.compact(message)
+        for charset in (b'"UTF-8"', b'"utf8"', b"UtF-8", b"utf8"):
+            header = (
+                b"Content-Type: application/vscode-jsonrpc\t; charset = "
+                + charset
+                + b"\r\nContent-Length: "
+                + str(len(body)).encode()
+                + b"\r\n\r\n"
+            )
+            with self.subTest(charset=charset):
+                stream = Fragmented(header + body + wire.frame(message))
+                self.assertEqual(wire.read(stream), message)
+                self.assertEqual(wire.read(stream), message)
+                self.assertIsNone(wire.read(stream))
+
+    def test_invalid_content_type_parameters(self):
+        body = wire.compact({"jsonrpc": "2.0", "method": "exit"})
+        for suffix in (
+            b'; charset="utf-8',
+            b'; charset=utf-8"',
+            b'; charset="utf-16"',
+            b"; charset=utf-8; charset=utf-8",
+            b"; other=utf-8",
+            b"\x0b; charset=utf-8",
+            b";\x0ccharset=utf-8",
+            b"; charset\x0b=utf-8",
+        ):
+            packet = (
+                b"Content-Type: application/vscode-jsonrpc"
+                + suffix
+                + b"\r\n"
+                + framed(body)
+            )
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                wire.read(Fragmented(packet))
+
     def test_fragmented_and_concatenated(self):
         first = {
             "jsonrpc": "2.0",

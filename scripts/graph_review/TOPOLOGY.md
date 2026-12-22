@@ -13,7 +13,17 @@ python3 -I -B scripts/graph_review/capability_topology.py --compiler "$SPX" --be
 
 Policies map the same persistent roots to arrays of distinct exact allowed tokens, as in [capability paths](CAPABILITY-PATHS.md). Roots may be absent from one snapshot but not both. The full receipt binds source, checked graphs, policy bytes, compiler and review tool digests; graphs are checked twice and input and tool bytes are rechecked. Verification regenerates and compares the complete bytes. A trusted compiler and stable filesystem are assumed; edit-and-restore races are not prevented. `--compact` returns a digest of the complete report and per-root change indicators; regenerate in the same mode for verification. `--max-bytes` refuses output beyond the requested bound, never truncates it.
 
-Focused checks, run one at a time with an SSD scratch directory and trusted compiler:
+Within one checked snapshot, the traversal counts operations by owner
+once and keeps a separate reverse search for each effect. Only operation
+owners visible from a requested root start a search. Each reverse search
+expands a function at most once. Every result still restricts counts and
+edges to the current root's forward reachability. If a reachable edge
+points to a previously indexed function that reaches an operation, the
+current root also reaches that operation through the edge. This keeps
+cycles and alternate routes without importing another root's counts.
+The work cap charges actual vertex and edge visits.
+
+Run this focused check with a private scratch directory and trusted compiler.
 
 ```sh
 TMPDIR="$SSD_TMP" SPX="$SPX" python3 -I -B -m unittest discover -s scripts/graph_review -p test_capability_topology.py

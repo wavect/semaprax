@@ -87,6 +87,31 @@ class Cache(unittest.TestCase):
             self.assertTrue(self.request())
             calls.assert_not_called()
         self.server.worker.outline.assert_called_once_with(SOURCE)
+        self.server.worker.symbols.assert_not_called()
+
+    def test_field_answer_survives_warming_the_call_index(self):
+        self.server.worker.outline.return_value = outline.validate(SOURCE, envelope())
+        self.server.worker.symbols.return_value = {"functions": [], "calls": []}
+        point = {"line": 1, "character": 3}
+        for encoding in ("utf-16", "utf-8"):
+            for kind in ("plaintext", "markdown"):
+                with self.subTest(encoding=encoding, kind=kind):
+                    self.server.encoding = encoding
+                    self.server.hover_format = kind
+                    doc = self.server.docs[URI]
+                    doc.sites = None
+                    before = self.request("hover", position=point)
+                    location = self.request("definition", position=point)
+                    self.assertEqual(before["contents"]["kind"], kind)
+                    self.assertIn("field.id", before["contents"]["value"])
+                    self.assertEqual(before["range"], location["range"])
+                    self.server.worker.symbols.assert_not_called()
+                    doc.sites = self.server.worker.symbols.return_value
+                    self.assertEqual(self.request("hover", position=point), before)
+                    self.assertEqual(
+                        self.request("definition", position=point), location
+                    )
+                    self.server.worker.symbols.assert_not_called()
 
     def test_refusal_never_cached(self):
         with patch.object(

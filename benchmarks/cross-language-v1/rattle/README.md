@@ -7,7 +7,15 @@ been scored. The [local refresh sample](local-refresh.json) is a separate
 SEMAPRAX measurement and cannot establish a comparative advantage.
 
 Pins: Rattle `3237c1496bb7566637d2bacf51c67d8c984d4e56`, SEMAPRAX baseline
-`6564903dd9403766048b794f196a21a1333908e1`. Everything is Python stdlib.
+`6564903dd9403766048b794f196a21a1333908e1`.
+
+The separate [arithmetic refinement experiment](../../../docs/RATTLE-TWENTY-SEVENTH-REVIEW.md#local-measurement)
+compares two SEMAPRAX review commands on a change missed by boundary
+sampling. It requires the optional solver and cached tokenizer.
+
+[Two verified bodies for one byte-count contract](../../../docs/RATTLE-TWENTY-EIGHTH-REVIEW.md)
+uses [ambiguity.py](ambiguity.py) with the same dependencies to compare
+single-source search, an executable example and paired refinement.
 
 ## Contents
 
@@ -68,8 +76,8 @@ except for `off-by-one-repair-v1`, where it checks only both ends (0..200 and
   rates and a seeded bootstrap for paired means.
 - **Comparative claims.** A comparative claim needs all of the following:
   `evidence_class: real`, `authorized_real_trials`, the preregistered sample
-  size, equivalent acceptance boundaries, and a matching qualification report
-  digest with `scoring_admitted`.
+  size, equivalent acceptance boundaries, a matching canonical qualification
+  report digest and successful replay against the original worker evidence.
 - **Latency.** A warm cell needs at least 30 samples before it gets p95 or a
   regression budget (p95 + 3 × 1.4826 × MAD). Samples where a milestone never
   appeared, timed out or had incomplete streams count against the 100 ms
@@ -267,6 +275,32 @@ Running `qualify` without `--evidence` reports these lanes as unavailable.
 No fixture admits scoring. A future real comparison requires separate
 preregistration and authorization.
 
+To replay a worker receipt offline, supply the report and its original input
+separately. All paths below are chosen by the reviewer. No command from a
+receipt runs during replay.
+
+```sh
+tool=benchmarks/cross-language-v1/rattle/run.py
+python3 -I -B "$tool" recount "$TRIALS" --qualification "$REPORT" \
+  --qualification-evidence "$RAW_QUALIFICATION"
+```
+
+The task manifest pins each canonical task definition including every
+hidden case, plus the step, acceptance and protected-violation inventories.
+The qualification report binds the exact task manifest and raw evidence
+bytes. Recount checks the report against the digest in the trials, reruns
+qualification and compares the complete canonical report including LF.
+A missing input prevents a comparative claim. The ordinary offline recount
+without a report remains available. Replay checks consistency. A reviewer
+must still establish worker provenance, actual cache isolation and authority.
+
+Each shared receipt reader accepts up to 4 MiB, 128 nested levels and
+128 digits per JSON integer. Nonfinite numbers, unpaired surrogates and
+duplicate keys are refused. Cache claims must be distinct canonical
+absolute POSIX directories with neither path inside the other. The zero
+memory placeholder is reserved for fixtures. Each trial ID must be unique,
+and counters and positions must be integers.
+
 ## Paired edit and delivery measurements
 
 Use Python 3.11+ and a prebuilt compiler. Run each experiment separately.
@@ -370,3 +404,30 @@ and the maximum was 92.255 ms. The unoptimized profile missed the goal in
 30/30 trials. A one-caller edit moved from 12.528 ms to 2.526 ms at the
 median. Building the optimized profile from a fresh target took 16m 10s
 with one job. This is a build-time trade-off for repeated interactive use.
+
+## Local graph review measurements
+
+[Graph updates](graph_updates.py) compares two 257-function checked module
+pairs. In one pair, 128 callers share a change. In the other, each caller
+has a different witness. The script also measures two isolated traversals
+on synthetic graph inputs. It checks the complete impact receipt, original
+brief, capability path and topology result digests against the supplied
+baseline. Within the candidate run it expands the compact replies and
+compares their bytes with the named versions.
+
+Run from the repository root with an absolute compiler path in `SPX`.
+Use a fresh private directory on the SSD for `PROBE` and the same Python
+environment and local token cache as in the retained edit experiments.
+Only use trusted code for `--review-dir`. Python imports modules from it.
+
+```sh
+bench=benchmarks/cross-language-v1/rattle/graph_updates.py
+git archive b801684d6 scripts/graph_review | tar -xf - -C "$PROBE"
+python3 -I -B "$bench" --compiler "$SPX" \
+  --review-dir "$PROBE/scripts/graph_review" > "$PROBE/before.json"
+python3 -I -B "$bench" --compiler "$SPX" --baseline "$PROBE/before.json"
+```
+
+See the [review](../../../docs/RATTLE-TWENTY-FOURTH-REVIEW.md) for the
+input shapes and measurement boundaries. The [editor benchmark](editor_updates.py)
+has its own [reproduction steps](../../../docs/RATTLE-TWENTY-THIRD-REVIEW.md#reproduce-locally).

@@ -128,6 +128,7 @@ class ConditionTests(unittest.TestCase):
                     },
                 )
                 self.assertEqual(client.receive()["method"], "window/logMessage")
+                client.expect_clear(uri)
                 self.assertFalse(
                     any(row["severity"] == 1 for row in change(7, repaired))
                 )

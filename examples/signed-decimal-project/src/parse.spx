@@ -1,0 +1,86 @@
+module decimal.parse;
+
+// Accumulate a nonpositive value so MIN never needs a positive counterpart.
+// After a range error keep checking syntax, but stop arithmetic on the prefix.
+@id("decimal.scan")
+fn scan(input: borrow Slice<u8>, status_only: bool, fallback: i64) -> i64
+{
+    let length = byte_len(input);
+    let first = match byte_get(input, 0usize) { Option::Some { value } => value, Option::None {} => 0u8, };
+    let negative = first == 45u8;
+    let mut at = if negative || first == 43u8 { 1usize } else { 0usize };
+    let last_digit = if negative { 8 } else { 7 };
+    let mut code = if length == 0usize { 1 } else { if at == length { 2 } else { 0 } };
+    let mut acc = 0;
+    while at < length && code != 3 {
+        let byte = match byte_get(input, at) { Option::Some { value } => value, Option::None {} => 0u8, };
+        let digit = i64_from_u8(byte) - 48;
+        let too_large = acc < -922337203685477580 || acc == -922337203685477580 && digit > last_digit;
+        if digit < 0 || digit > 9 { code = 3; }
+        if code == 0 && too_large { code = if negative { 5 } else { 4 }; }
+        if code == 0 { acc = acc * 10 - digit; }
+        at = at + 1usize;
+        at < length
+    }
+    if status_only { code } else { if code != 0 { fallback } else { if negative { acc } else { 0 - acc } } }
+}
+
+@id("decimal.status")
+fn status(input: borrow Slice<u8>) -> i64
+    ensures result >= 0 && result <= 5
+{
+    scan(input, true, 0)
+}
+
+@id("decimal.value_or")
+fn value_or(input: borrow Slice<u8>, fallback: i64) -> i64
+{
+    scan(input, false, fallback)
+}
+
+// Invalid digits outrank an earlier overflow, just as in the decimal reader.
+@id("decimal.radix_digit")
+fn radix_digit(byte: u8) -> i64
+{
+    let value = i64_from_u8(byte);
+    if value >= 48 && value <= 57 { value - 48 } else { if value >= 65 && value <= 90 { value - 55 } else { if value >= 97 && value <= 122 { value - 87 } else { -1 } } }
+}
+
+@id("decimal.radix_scan_valid")
+fn radix_scan_valid(input: borrow Slice<u8>, radix: i64, status_only: bool, fallback: i64) -> i64
+    requires radix >= 2 && radix <= 36
+{
+    let length = byte_len(input);
+    let first = match byte_get(input, 0usize) { Option::Some { value } => value, Option::None {} => 0u8, };
+    let negative = first == 45u8;
+    let mut at = if negative || first == 43u8 { 1usize } else { 0usize };
+    let limit = if negative { -9223372036854775807 - 1 } else { -9223372036854775807 };
+    let threshold = limit / radix;
+    let last_digit = 0 - limit % radix;
+    let mut code = if length == 0usize { 1 } else { if at == length { 2 } else { 0 } };
+    let mut acc = 0;
+    while at < length && code != 3 {
+        let byte = match byte_get(input, at) { Option::Some { value } => value, Option::None {} => 0u8, };
+        let digit = radix_digit(byte);
+        let too_large = acc < threshold || acc == threshold && digit > last_digit;
+        if digit < 0 || digit >= radix { code = 3; }
+        if code == 0 && too_large { code = if negative { 5 } else { 4 }; }
+        if code == 0 { acc = acc * radix - digit; }
+        at = at + 1usize;
+        at < length
+    }
+    if status_only { code } else { if code != 0 { fallback } else { if negative { acc } else { 0 - acc } } }
+}
+
+@id("decimal.radix_status")
+fn radix_status(input: borrow Slice<u8>, radix: i64) -> i64
+    ensures result >= 0 && result <= 6
+{
+    if radix < 2 || radix > 36 { 6 } else { radix_scan_valid(input, radix, true, 0) }
+}
+
+@id("decimal.radix_value_or")
+fn radix_value_or(input: borrow Slice<u8>, radix: i64, fallback: i64) -> i64
+{
+    if radix < 2 || radix > 36 { fallback } else { radix_scan_valid(input, radix, false, fallback) }
+}

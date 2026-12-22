@@ -50,3 +50,52 @@ its envelope must also fit in 4 MiB. `--max-bytes` limits the selected
 output. If the decisions cannot fit, no decision is emitted. All tools assume
 trusted executables and steady local files. Endpoint checks can miss a change
 that is reverted between reads. No editor or workspace protocol is changed.
+
+## Compile distinct alternatives together
+
+With a compiler that supports `graph --batch-json`, use the same
+`check_alternatives` function with `--graph-batch`. For example, save the
+ordinary full output of `check_alternatives --graph-batch` and pass that
+path to `check_alternatives --verify`. The two modes produce the same
+receipt for the same decisions, exact tools, sources and graph bytes.
+Replay always uses the individual cold compiler paths, even when
+`--graph-batch` is present. The default continues to use separate graph
+invocations.
+
+This option shares one verified compiler invocation across distinct new
+candidate graphs. It adds [graph request and response bounds](INCREMENTAL.md#one-compiler-invocation-for-candidate-graphs).
+An unsupported compiler, malformed response or any rejected candidate
+refuses the whole request. No partial result is published and there is no
+silent retry through another path.
+
+## Run one compiler from baseline through replay of a witness
+
+The Unix worker is opt-in. Use the same trusted private scratch directory,
+Python, baseline and alternatives as above. The [builder](build_worker.py)
+uses cached dependencies, one Cargo job and a private target under this
+worktree. Choose a new worker output path. Keep the build inventory for
+reproduction.
+
+```sh
+export TMPDIR="$SCRATCH" CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
+SPX="$SCRATCH/preview-worker"
+"$PYTHON" -I -B scripts/graph_review/build_worker.py \
+  --output "$SPX" > "$SCRATCH/build.json"
+check_alternatives --resident > "$SCRATCH/full.json"
+check_alternatives --resident --compact
+check_alternatives --verify "$SCRATCH/full.json"
+```
+
+For the opt-in [startup comparison](../../benchmarks/cross-language-v1/vera/STARTUP.md),
+add `--optimized --companions`. This builds a worker, the standard CLI
+and a graph timing probe against one library. The default profile and
+the worker protocol are unchanged.
+
+A fresh resident request checks the baseline and every new proposal in
+one compiler. Full and compact replies use the same schema and budgets
+as the ordinary command. Keep the worker executable as `--compiler`
+for independent cold verification. Combining `--resident` with `--verify`
+or `--graph-batch` refuses the request. In a long-lived Python process
+[keep the same worker across multiple batches](INCREMENTAL.md#start-the-worker-before-checking-the-baseline).
+See the [latency study](../../docs/VERA-RESIDENT-REVIEW.md) for costs
+with and without initialization.

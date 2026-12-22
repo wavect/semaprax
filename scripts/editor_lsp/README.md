@@ -1,5 +1,10 @@
 # Standalone SEMAPRAX language server
 
+Enable [checked lint review](LINT_REVIEW.md) with `--lint-review` for unsaved
+standalone diagnostics, paged findings, adjacent comparisons and checked fixes.
+For frequent edits, [`--resident-lint`](INTERACTIVE.md) shares a single
+compiler session and optionally checks only the latest pending version.
+
 This external Python adapter checks unsaved standalone modules over one
 [LSP 3.17](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/)
 stdio connection. Configure your editor with an absolute Python 3.11+ path
@@ -16,26 +21,117 @@ python3 -I -S -B "$REPO/scripts/editor_lsp/server.py" \
 it to defer launch until the first open. No Python packages are needed.
 Stdout is reserved for framed protocol messages. No sockets, workspace
 scans, configuration downloads, background builds, source writes or program
-execution are part of the server. It treats URIs as opaque document keys.
+execution are part of the server. Document keys use exact URI strings.
+Project mode also checks for [conflicting local spellings](../../docs/EDITOR-PROJECT-LSP.md).
 The host supplies the compiler and scratch space outside the protocol.
 The adapter assumes trusted tools and stable paths. It provides no OS sandbox.
+
+## Discover a project
+
+Add `--project "/absolute/path/to/semaprax.toml"` to the server command
+to [navigate declared project files](../../docs/EDITOR-PROJECT-LSP.md),
+including closed callers. Only the host can select this manifest. The
+compiler authenticates it on each project request and checks open replacements
+together. The adapter does not follow client paths. A failure to authenticate
+withdraws the previous project results. Choose either this mode or a client
+module group for one connection.
+
+Add `--project-session` to keep a dedicated checker for
+[repeated project requests](../../docs/EDITOR-PROJECT-SESSION-V1.md).
+Add `--project-prewarm` alongside `--project-session` to start the dedicated
+checker while the server loads. It receives no project request until the normal
+lookup, and is reaped on shutdown or setup failure. Add `--project-wide` for
+up to 2 MiB of combined source. These switches
+require `--project`. To [rename a function](../../docs/EDITOR-PROJECT-RENAME.md),
+enable versioned document changes and open each file that needs edits.
+To allow edits to closed members from an open buffer, set
+`initializationOptions.semaprax.closedFileRename` to `true`.
+In standalone mode the same LSP methods support [parameter, local,
+field and case renames](../../docs/EDITOR-LOCAL-RENAME.md).
+
+Call hierarchy items bind the disk and candidate revisions, graph and
+open member generations. Incoming ranges belong to the caller, including
+requires and ensures expressions. Hover shows the declared function name
+and persistent identity. Add `--project-contracts` to `--project` for
+[full header hover and structured clauses](../../docs/EDITOR-PROJECT-CONTRACTS.md)
+via `semaprax/contract`. Highlights stay within one file. See the
+[live project tests](test_project_relations.py) for changes to a different
+member that invalidate a previously prepared item.
+
+## Client preferences
+
+The server validates the complete initialization request before installing
+client preferences. A retry after invalid parameters starts with the same
+defaults as a fresh connection.
+
+For hover, list `markdown` and `plaintext` in preference order in
+`capabilities.textDocument.hover.contentFormat`. The first supported
+choice wins. Omitting the list selects plaintext. An empty list or a list
+with no supported choice disables hover. Markdown places the exact text
+inside a code fence long enough to contain any backticks or tildes in it.
+This applies to standalone documents, module groups and projects.
+
+## Pull diagnostics
+
+Advertise `capabilities.textDocument.diagnostic: {}` during initialization
+to receive `diagnosticProvider` and suppress push notifications. The server
+still checks each update and keeps its exact diagnostic publication. Clients
+without that capability keep the push behavior described below.
+
+For a read-only client, set `initializationOptions.semapraxDiagnosticProfile`
+to `"compact"`. Both document and workspace pulls keep the complete message,
+severity and range. They omit the producer, compiler code and edit metadata.
+This requires pull support and is incompatible with `workspaceEdit.documentChanges`.
+Leave the profile unset or use `"full"` for the normal diagnostic fields
+and evidence needed by quick fixes.
+
+Send `textDocument/diagnostic` with `textDocument.uri` and optionally the
+previous `resultId` as `previousResultId`. A full answer contains `items`.
+An unchanged answer returns only `kind` and `resultId`. IDs belong to one
+connection. Forget them at reconnect. Each accepted replacement or reopen
+gets a new identity, even when the version or diagnostic text repeats.
+An invalid update blocks the document until resynchronization. Pulling that
+document or a stale version yields `-32801`.
+
+Send `workspace/diagnostic` with `previousResultIds`, an array of at most
+16 distinct `{uri,value}` records, initially empty. With `--project` the
+limit is 32 to accommodate up to 16 closed project sources alongside
+16 unrelated open documents. Reports cover synchronized buffers and
+authenticated members in URI order. Closed project members have a null
+version. A rejected overlay supplies compiler diagnostics for affected
+sources and marks peers unavailable. For a blocked buffer or previous
+URI outside the current set, drop the entry on an empty full report
+without a result ID. URI strings never trigger filesystem reads. A `partialResultToken` requests
+one `$/progress` packet per document followed by one empty final report.
+Every packet must fit the 8 MiB frame bound before the first is released.
+Tokens are signed 32-bit integers or strings up to 256 UTF-8 bytes.
+This is a finite snapshot. Pull again after updates.
+
+In a configured module group, changes to any member also invalidate the
+other members' results. `workspace.diagnostics.refreshSupport` enables
+`workspace/diagnostic/refresh` requests for group changes. Reply with null.
+While a request is outstanding further changes coalesce into one follow-up.
+A missing provider leaves an explicit pending diagnostic on its consumers.
 
 ## What an editor can request
 
 | LSP method after `textDocument/` | Supported result |
 | --- | --- |
-| `didOpen`, `didChange` | Complete `publishDiagnostics` for the new version, including an empty list after repair |
+| `didOpen`, `didChange` | By default, complete `publishDiagnostics` for the new version, including an empty list after repair |
 | `didSave`, `didClose` | A save needs no recheck. Closing forgets the buffer and clears diagnostics |
+| `diagnostic` | Negotiated [diagnostic pulls](#pull-diagnostics) with reusable result IDs |
+| `completion`, `signatureHelp` | [Checked standalone arguments](../../docs/EDITOR-COMPLETION-LSP.md), configured group assistance, or manifest [signature help](../../docs/EDITOR-PROJECT-LSP.md#signature-help-and-argument-hints), [callee completion](../../docs/EDITOR-PROJECT-LSP.md#checked-callee-completion), [partial callees](../../docs/EDITOR-PROJECT-LSP.md#completing-a-partial-callee) and [missing scalar arguments](../../docs/EDITOR-PROJECT-LSP.md#missing-scalar-arguments) |
+| `inlayHint` | Parameter labels for checked scalar calls in a module group or manifest project |
 | `documentSymbol` | Nested declarations and IDs, or flat locations with container names |
 | `selectionRange`, `foldingRange` | Enclosing name and declaration ranges, or multiline declaration folds |
-| `definition`, `hover` | Exact declaration names and checked direct calls, with IDs in hover |
-| `references` | Named direct calls, optionally including their declaration |
-| `documentHighlight` | Ordered declaration and direct uses of a checked function |
+| `definition`, `hover` | Exact declaration names and checked direct calls, with IDs in hover. Definition also resolves standalone bindings |
+| `references` | Named direct calls or standalone binding uses, optionally including their declaration |
+| `documentHighlight` | Ordered declaration and uses of a checked function or standalone binding |
 | `prepareCallHierarchy` | Snapshot-bound hierarchy item for a function or its direct call |
 | `semanticTokens/full`, `semanticTokens/full/delta`, `semanticTokens/range` | Declaration names and checked direct calls in negotiated position units |
-| `prepareRename`, `rename` | Checked function rename with a versioned declaration and all direct call edits |
+| `prepareRename`, `rename` | Checked function or eligible class method rename with a versioned declaration and all direct call edits |
 | `formatting` | Canonical formatter edits, after reconstructing the candidate and checking its digest |
-| `codeAction` | One complete checked quick fix if the selected diagnostic matches current evidence |
+| `codeAction` | Checked quick fixes and opt-in [document repairs](#whole-document-repairs) |
 
 The [compiler outline](../../docs/EDITOR-CALL-SITES-V1.md) includes functions,
 records, variants, classes, resources, interfaces and protocols with explicit
@@ -64,9 +160,24 @@ ID of a selected child. Missing IDs and budgets too small for the entire
 result including LF return failure without a partial answer. The adapter
 limits input to 256 KiB and compiler and compact responses to 4 MiB each.
 
-Direct call navigation uses the [checked call-site profile](../../docs/EDITOR-CALL-SITES-V1.md).
-In standalone mode it excludes local variables, imports, types, indirect calls
-and invalid modules. Unsupported navigation returns no locations. Rename refuses
+Hover and definition on an exact field declaration can use the checked
+outline without requesting call sites. Direct call navigation uses the
+[checked call-site profile](../../docs/EDITOR-CALL-SITES-V1.md).
+In standalone mode the server checks class method IDs against their enclosing
+class in the outline. Method hovers include the declaring class ID. References,
+highlights and call hierarchy use the resolved target even when several
+classes declare the same name. The method token and call hierarchy kind are
+preserved. Rename requests use fresh compiler evidence, and both sides of
+an override refuse preparation and edits. The preview never writes source.
+See [method navigation tests](test_method_sites.py) for UTF-8 and UTF-16
+queries over the same unsaved CRLF buffer.
+
+Standalone [local navigation](../../docs/EDITOR-LOCAL-RENAME.md#read-only-local-navigation)
+resolves checked parameters and immutable lets, including contract uses.
+Standalone call navigation excludes imports, indirect calls and invalid
+modules. Project references can use a [partial result token](../../docs/EDITOR-PROJECT-LSP.md)
+to receive complete sets above 1,024 locations in batches of 64.
+Unsupported navigation returns no locations. Rename refuses
 `main`, unchanged names, capture and collisions. The client must advertise
 `workspace.workspaceEdit.documentChanges` to enable rename and quick fixes.
 A quick fix needs the original diagnostic, including `data`, in the requested
@@ -75,30 +186,100 @@ and can return a whole-document edit when a byte boundary inside CRLF is
 unrepresentable. Always discard formatting responses after a buffer change.
 Only the editor can accept or apply an edit.
 
+### Whole-document repairs
+
+A standalone client can request one versioned edit for the whole buffer.
+Advertise both capabilities in `initialize`. The specific action kind opts
+in to the compiler's mechanical repairs.
+
+```json
+{
+  "workspace": {"workspaceEdit": {"documentChanges": true}},
+  "textDocument": {"codeAction": {"codeActionLiteralSupport": {
+    "codeActionKind": {"valueSet": ["quickfix", "source.fixAll.semaprax"]}
+  }}}
+}
+```
+
+Look for `source.fixAll.semaprax` in the server's
+`codeActionProvider.codeActionKinds`. Send `textDocument/codeAction` with
+a valid document range and the following context.
+
+```json
+{"only": ["source.fixAll.semaprax"], "diagnostics": []}
+```
+
+This request uses the current checked publication across the entire document,
+even at a single cursor. A client echoing diagnostics must send distinct,
+unaltered current rows. The adapter checks the URI, version if supplied,
+digest, ranges and diagnostic data. Generic `source.fixAll` never requests
+this action. Explicit module groups and host-configured projects do not
+negotiate it. The action excludes lint findings, warnings, unknown codes
+and mixed action kinds.
+
+The server requests [checked suggestions](../../docs/CANONICAL-COMMENTS-V1.md#checked-repair-suggestions)
+within 65,536 response bytes, twelve rounds and 128 edits. It reconstructs
+the entire candidate and checks a fresh compiler preview against both digests
+and the exact resulting bytes. Missing evidence, unsupported edits and
+over-limit batches yield an empty result. On success the client receives
+one `WorkspaceEdit.documentChanges` entry for the current version. Apply
+all edits together against that version or discard the response. The
+adapter never opens the URI or writes the document. See the [negotiation,
+refusal and live protocol tests](test_fix_all.py).
+
+## Diagnostic help on hover
+
+Set `initializationOptions.semapraxDiagnosticHelpHover` to `true` to show
+compiler diagnostic help through `textDocument/hover` for standalone buffers.
+The fallback applies only when semantic hover has no answer. It uses the
+current unblocked document's exact source-bound publication, chooses the
+smallest containing diagnostic span with help, and uses the client's negotiated
+hover format. A stale version, missing help, changed publication or invalid
+position returns no fallback. Project and module-group members retain their
+existing hover behavior. The fallback provides information only and offers no repair.
+The option defaults to `false`.
+
 ## Searching and following calls
 
-`workspace/symbol` searches only currently open, unblocked standalone
+Outside project mode, `workspace/symbol` searches only currently open, unblocked standalone
 buffers. A case-insensitive substring of a name or ID selects matches.
-The empty query lists every eligible declaration up to the 256-result
-limit in URI and source order. The query limit is 4,096 UTF-8 bytes.
+An empty query matches every eligible declaration. The query limit is
+4,096 UTF-8 bytes.
 A member carries its immediate container name. No query reads a URI.
+A `partialResultToken` requests complete results in `$/progress` arrays of at
+most 64 symbols followed by an empty final result. This mode merges verified
+project, group and standalone sources in URI and position order. It refuses
+unavailable or stale snapshots, more than 4,096 matches, and responses over
+8 MiB before emitting any progress. Without the token the existing 256-result
+limit and response order remain unchanged.
 
 At a function or call, prepare a hierarchy and pass the returned item
 intact to `callHierarchy/incomingCalls` or `callHierarchy/outgoingCalls`.
 Results group calls by the other function's stable ID and retain every
 `fromRanges` location in source order. The item includes URI, version,
 snapshot number, ID and source digest. Edit, close or reopen invalidates
-the item. The server joins calls only for an explicitly configured module group.
+the item. The server joins calls for an explicitly configured group or authenticated project.
+For authenticated projects, pass a `partialResultToken` with the item to
+request up to 4,096 caller or callee groups in batches of 64. Each group
+keeps all its locations. A changed project invalidates the item before
+progress begins. See the [limits and snapshot rules](../../docs/EDITOR-PROJECT-LSP.md).
 
 Semantic tokens label the declaration identifier and distinguish a direct
 use by the absence of the declaration modifier. A range includes only
 complete tokens inside its half-open span. Positions remain document-relative.
 For a full result, keep `resultId` and the integer vector. A delta names
 the previous result ID. An unchanged vector produces no edits. A changed
-one uses at most one splice in integer units. The server retains only the
+one uses at most one splice in integer units by default. The server retains only the
 current and immediately preceding accepted snapshot's full results.
 Unknown baselines get a full vector. Block and close erase both.
 There are at most 4,096 declaration and 32,768 call tokens.
+
+Set `initializationOptions.semapraxSparseTokenEdits` to `true` for
+standalone or group deltas with up to 64 splices. Each start counts
+integers from the original vector. Apply edits from last to first.
+The server splits equal-length replacements at gaps of at least 24
+unchanged integers only when the compact JSON is smaller. A size change
+uses a single splice. Group updates retain the same peer checks.
 
 An agent needing just one function's callers and callees can run
 
@@ -236,17 +417,26 @@ python3 -I -S -B scripts/editor_lsp/call_context.py --compiler "$SPX" \
   text and an integer version. Finish with `shutdown` and `exit`. One process
   holds at most 16 open documents of at most 256 KiB apiece.
 - Coordinates default to UTF-16. The server honors the first supported
-  encoding from `general.positionEncodings`, either UTF-8 or UTF-16.
+  encoding from `general.positionEncodings`: UTF-8, UTF-16 or UTF-32.
+  UTF-32 columns count Unicode scalar values; they do not count grapheme
+  clusters or terminal display cells.
   Offsets cannot split a scalar or the middle of CRLF. Ranged edits use
   half-open spans. Each range refers to the result of the preceding change.
 - A change group has 1–128 entries and an 8 MiB cumulative work bound.
   The server ignores stale versions. It rejects a malformed newer group
   without committing a partial source. A conflicting save also blocks the
-  document. After a warning, send a complete replacement with a newer version
+  document. When a standalone buffer becomes blocked, push clients receive
+  a `window/logMessage` warning followed by one empty `publishDiagnostics`
+  for that URI. The clear omits `version` because the new text is unverified.
+  Further rejected edits warn without repeating the clear. Pull clients
+  receive the warning alone. Send a complete replacement with a newer version
   or close and reopen. Relative changes and editor operations remain blocked
   during recovery.
 - Frames require one byte-counted `Content-Length` and CRLF headers.
-  A UTF-8 VS Code JSON-RPC content type is optional. Headers are limited
+  A VS Code JSON-RPC content type is optional. Its optional charset accepts
+  case-insensitive `utf-8` or `utf8` as a token or quoted string. Only
+  spaces and tabs are accepted around its separator and equals sign.
+  Other or repeated parameters are rejected. Headers are limited
   to 4 KiB, bodies to 8 MiB and JSON nesting to 48 levels. Malformed
   transport terminates the connection. Premature exit returns 1, transport
   or compiler failure returns 2, and orderly shutdown returns 0.
@@ -272,4 +462,31 @@ source revision. Keep full messages for help text, code actions or replay.
 
 ```sh
 SPX="$SPX" TMPDIR="$SSD_TMP" python3 -I -B -m unittest discover -s scripts/editor_lsp
+```
+
+## Optional parse-only advisory
+
+`--resident-lint --parse-advisory /absolute/path/to/helper` opts into a
+separate local helper for semantically rejected, syntactically complete
+standalone buffers. Compile the helper from this checkout against a matching
+private build's `semaprax` and `serde_json` rlibs, then supply its absolute
+path. It reads the captured buffer on stdin and returns its exact source with
+the results; the adapter rejects drift, malformed spans and excess findings.
+
+`SPX-EDITOR-PARSE001` identifies only an authored discarded decimal integer or boolean literal; it
+is parse-only, does not imply successful checking, and supplies no fix or
+checked lint review. Ordinary compiler errors remain present. Parse failures
+produce no advisory; helper failure or excess findings yields
+`SPX-EDITOR-PARSE-UNAVAILABLE`. Helper stdout is capped during reading, stderr causes refusal, and the helper
+identity is pinned and checked before and after each invocation. The helper and compiler must be trusted and
+from matching source; this is not a sandbox or proof about rejected code.
+
+For already-built matching dependencies, set `DEPS` to the private target's
+`debug/deps`, `SEMAPRAX_RLIB` and `SERDE_JSON_RLIB` to their exact matching
+rlib files, and `HELPER` to an external output path, then run:
+
+```sh
+rustc --edition=2021 scripts/editor_lsp/parse_advisory.rs \
+  -L "dependency=$DEPS" --extern "semaprax=$SEMAPRAX_RLIB" \
+  --extern "serde_json=$SERDE_JSON_RLIB" -o "$HELPER"
 ```

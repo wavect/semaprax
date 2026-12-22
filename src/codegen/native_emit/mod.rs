@@ -3,8 +3,8 @@ mod emission;
 use emission::emit_hir_c_with_options;
 pub(crate) use emission::CandidateNative;
 pub(in crate::codegen) use emission::{
-    emit_partition_source, emit_selected_fused_row_prelude, emit_validated_fused_row_prelude,
-    emit_validated_owned_provider,
+    emit_framed_line, emit_partition_source, emit_selected_fused_row_prelude,
+    emit_validated_fused_row_prelude, emit_validated_owned_provider,
 };
 mod owned_moves;
 pub(crate) mod public_generic_bridge;
@@ -355,8 +355,7 @@ fn emit_native_prelude_inner(
     {
         output.push_str(text_toolkit::RUNTIME_C);
     }
-    string_collections::emit_runtime(output, program, strings);
-    map_collections::emit_runtime(output, program);
+    map_collections::emit_runtime(output, program, strings);
     if needs_borrowed_str {
         // Borrowed text is a distinct length-aware carrier. Keep it behind a
         // reachability gate so every pre-text native projection is byte exact.
@@ -1598,6 +1597,16 @@ fn emit_function(
     execution: &FunctionExecutionId,
     emission: &NativeEmissionContext<'_>,
 ) -> Result<(), Diagnostic> {
+    emit_function_with_limits(output, function, execution, emission, None)
+}
+
+fn emit_function_with_limits(
+    output: &mut impl COutput,
+    function: &ResolvedFunction,
+    execution: &FunctionExecutionId,
+    emission: &NativeEmissionContext<'_>,
+    limits: Option<&crate::hosted_interpreter::CommandEffectLimits>,
+) -> Result<(), Diagnostic> {
     let program = emission.program;
     let resource_abi = emission.resource_abi;
     let functions = emission.functions;
@@ -1668,6 +1677,9 @@ fn emit_function(
     )
     .expect("writing to a string cannot fail");
 
+    if let Some(limits) = limits {
+        native_command_io::emit_frame_entry(output, limits);
+    }
     if let Some(plan) = &bytes_plan {
         output.push_str(&plan.declarations(
             function,
@@ -2007,6 +2019,11 @@ fn emit_function(
     }
     if has_try {
         output.push_str("    if (spx_status == SPX_STATUS_SUCCESS && !spx_result_staged) spx_runtime_invariant_failure(\"unstaged function result\");\n");
+    }
+    // Framed functions have scalar results only. All effectful work and
+    // cleanup has settled here, but the caller has not received the result.
+    if limits.is_some() {
+        output.push_str("    spx_status = spx_line_leave_v1(spx_ctx, &spx_frame, spx_status);\n");
     }
     output.push_str("    if (spx_status != SPX_STATUS_SUCCESS) return spx_status;\n");
     if owned(&function.return_type) {

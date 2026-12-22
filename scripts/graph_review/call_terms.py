@@ -7,6 +7,11 @@ require = body_terms.require
 
 
 class Lowerer(body_terms.Lowerer):
+    max_active = 1
+
+    def argument(self, i, t):
+        return z3.BitVec(f"x{i}", 64) if t == "i64" else z3.Bool(f"x{i}")
+
     def __init__(self, nodes):
         super().__init__()
         self.nodes = nodes
@@ -43,7 +48,7 @@ class Lowerer(body_terms.Lowerer):
         values, safety = [], []
         for arg, param in zip(e["args"], node["params"]):
             require(
-                type(param) is dict and param.get("type_id") in ("i64", "bool"),
+                type(param) is dict and param.get("type_id") in self.value_types,
                 "invalid parameter",
             )
             value, safe = self.expr(arg, env, param["type_id"], depth + 1)
@@ -61,7 +66,7 @@ class Lowerer(body_terms.Lowerer):
         require(
             type(key) is str
             and key in self.nodes
-            and key not in self.stack
+            and self.stack.count(key) < self.max_active
             and len(self.stack) < 32,
             "recursive or excessive call",
         )
@@ -81,15 +86,13 @@ class Lowerer(body_terms.Lowerer):
             env, args = {}, []
             for i, param in enumerate(node["params"]):
                 require(
-                    type(param) is dict and param.get("type_id") in ("i64", "bool"),
+                    type(param) is dict and param.get("type_id") in self.value_types,
                     "invalid parameter",
                 )
                 value = (
                     values[i]
                     if values is not None
-                    else z3.BitVec(f"x{i}", 64)
-                    if param["type_id"] == "i64"
-                    else z3.Bool(f"x{i}")
+                    else self.argument(i, param["type_id"])
                 )
                 self.binding(param, env, value)
                 args.append(value)
@@ -98,7 +101,7 @@ class Lowerer(body_terms.Lowerer):
                 type(result) is dict
                 and result.get("id") == node.get("result_id")
                 and result.get("type_id") == node.get("return_type_id")
-                and result.get("type_id") in ("i64", "bool"),
+                and result.get("type_id") in self.value_types,
                 "invalid result",
             )
 

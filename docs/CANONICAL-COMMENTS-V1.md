@@ -249,6 +249,11 @@ earlier files formatted. Unix metadata checks do not apply on Windows.
 
 ### Unsaved standalone editor buffers
 
+[Create a checked module](EDITOR-CREATE-V1.md) specifies the separate
+`create` operation. Its input is a draft with a namespace header and
+its output is canonical source. [Entry expressions and batches](EDITOR-SKETCH-V1.md)
+cover `sketch`, `sketch-batch` and `sketch-check`. The operations below use existing source.
+
 [Checked standalone call sites](EDITOR-CALL-SITES-V1.md) specifies the
 `symbols`, `at` and `rename` projections and their narrower input bounds.
 
@@ -267,6 +272,10 @@ implicit dependency acquisition are outside this route.
 The inert label is never opened, and the digest binds bytes rather than a
 filesystem path. It does not interpret a Project manifest or accept imports
 from an ambient checkout.
+
+`semaprax editor-buffer local-references OFFSET` uses that envelope for
+[checked standalone value declarations and uses](EDITOR-LOCAL-RENAME.md#read-only-local-navigation).
+The byte offset selects a parameter or immutable local by resolved identity.
 
 `semaprax editor-buffer check` shares the same stdin and digest envelope.
 Its `projection` has `status` (`valid` or `rejected`) and `diagnostics`.
@@ -406,6 +415,53 @@ partial stdout. A delivered report exits 0. Review the intended behavior
 and existing tests before adopting a proposal. Neither command modifies
 files, changes [installed fix plans](INSTALLED-FIX-PLAN-V1.md), or proves
 program intent.
+
+### Whole-line marker runs
+
+`semaprax editor-buffer suggest-markers MAX_BYTES` accepts the same UTF-8
+stdin, report ceiling and envelope as `suggest`. Both input and candidate
+must fit in 262,144 bytes. This operation only handles whole-line prose.
+The first error must identify an eligible `#` under `SPX-P001`. In one
+pass, collect every line starting with optional ASCII spaces or tabs,
+`#`, a space or tab and nonblank prose. Reject declaration punctuation
+as above. Replace each selected byte with `//`, confirm every replacement
+is an own-line comment using the lexer and run the complete buffer check.
+Any failed confirmation or remaining error withholds the entire plan.
+
+A checked projection has `status: "rejected"` for the submitted source,
+`outcome: "checked"`, `candidate_sha256`, `candidate_warnings`, `count`
+and `runs`. Each run is `[start, stride, length]` in original UTF-8 bytes.
+Expand edit i in a run at `start + i * stride` for i from zero through length minus
+one. The first two unused offsets set the positive stride. Include every
+successive offset at that stride before starting another run. Only a
+final unpaired offset uses length one and stride zero. The sum of lengths
+equals `count`. For example, offsets 4, 12, 20 and 33 yield
+`[[4,8,3],[33,0,1]]`. Apply edits from the end or copy original spans in
+order. Always compare the candidate digest before use.
+
+A valid original returns `valid`, `unchanged`, `warnings` and empty `runs`.
+Rejected inputs without a plan have `status: "rejected"` and empty
+`runs`. The outcome is `unsupported` for unsupported edits or
+`unrepresentable` for candidate overflow. No marker count limit applies
+beyond the byte bounds. General `suggest` retains its 128-edit limit.
+
+`semaprax editor-buffer preview-markers SOURCE_SHA256 CANDIDATE_SHA256`
+regenerates this plan from the original stdin. It follows the same digest
+syntax, failure exits, output and read-only rules as `preview`. Insufficient
+report budget refuses the entire response. See the [executable cases](../tests/projections/editor_buffer/markers.rs).
+
+### Compact formatter profile
+
+`semaprax fmt --compact <file.spx> [--check [--json|--edits]]` opts a
+standalone file into a dense canonical layout. The default formatter and
+project layout are unchanged. The compiler checks the original program,
+formats it with comments, runs the compact view checks below and ensures
+a final LF. It requires the result to expand through the ordinary formatter
+to the same canonical bytes before offering edits or staging a write.
+This keeps literal content, comments and persistent IDs and makes another
+compact pass byte-identical. Both input and result are limited to 1 MiB,
+with at most 8,192 whitespace changes from the ordinary canonical layout.
+The check modes never write. Running ordinary `fmt` expands the layout.
 
 ### Compact source views
 

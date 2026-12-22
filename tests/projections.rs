@@ -33,6 +33,8 @@ mod editor_buffer;
 mod fmt_comments;
 #[path = "projections/freestanding_object.rs"]
 mod freestanding_object;
+#[path = "projections/graph_batch.rs"]
+mod graph_batch;
 #[path = "projections/hygienic_gen.rs"]
 mod hygienic_gen;
 #[path = "projections/installed.rs"]

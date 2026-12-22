@@ -1,0 +1,588 @@
+{
+  "counts": {
+    "executed": 149,
+    "matched": 149,
+    "mismatched": 0,
+    "refused": 0,
+    "selected": 149
+  },
+  "files": "1e1f5c96fb8d4648c35965c9f92e23bd1f9a76c26242d8ea9087a8cb76265802",
+  "groups": {
+    "anyOf/0": {
+      "codes": [
+        0,
+        0,
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        true,
+        true,
+        false
+      ]
+    },
+    "anyOf/1": {
+      "codes": [
+        3,
+        0,
+        4
+      ],
+      "expected": [
+        false,
+        true,
+        false
+      ]
+    },
+    "anyOf/2": {
+      "codes": [
+        0
+      ],
+      "expected": [
+        true
+      ]
+    },
+    "anyOf/3": {
+      "codes": [
+        0
+      ],
+      "expected": [
+        true
+      ]
+    },
+    "anyOf/4": {
+      "codes": [
+        3
+      ],
+      "expected": [
+        false
+      ]
+    },
+    "anyOf/5": {
+      "codes": [
+        0,
+        0,
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        true,
+        true,
+        false
+      ]
+    },
+    "anyOf/6": {
+      "codes": [
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        true
+      ]
+    },
+    "anyOf/7": {
+      "codes": [
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "maxItems/0": {
+      "codes": [
+        0,
+        0,
+        3,
+        0
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        true
+      ]
+    },
+    "maxItems/1": {
+      "codes": [
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "maxLength/0": {
+      "codes": [
+        0,
+        0,
+        3,
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        true,
+        true
+      ]
+    },
+    "maxLength/1": {
+      "codes": [
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "maxProperties/0": {
+      "codes": [
+        0,
+        0,
+        3,
+        0,
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        true
+      ]
+    },
+    "maxProperties/1": {
+      "codes": [
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "maxProperties/2": {
+      "codes": [
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "minItems/0": {
+      "codes": [
+        0,
+        0,
+        3,
+        0
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        true
+      ]
+    },
+    "minItems/1": {
+      "codes": [
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "minLength/0": {
+      "codes": [
+        0,
+        0,
+        3,
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        true,
+        false
+      ]
+    },
+    "minLength/1": {
+      "codes": [
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "minProperties/0": {
+      "codes": [
+        0,
+        0,
+        3,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "minProperties/1": {
+      "codes": [
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "not/0": {
+      "codes": [
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "not/1": {
+      "codes": [
+        0,
+        3,
+        3
+      ],
+      "expected": [
+        true,
+        false,
+        false
+      ]
+    },
+    "not/2": {
+      "codes": [
+        0,
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        true,
+        false
+      ]
+    },
+    "not/3": {
+      "codes": [
+        3,
+        0
+      ],
+      "expected": [
+        false,
+        true
+      ]
+    },
+    "not/4": {
+      "codes": [
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3
+      ],
+      "expected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    "not/5": {
+      "codes": [
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3,
+        3
+      ],
+      "expected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    "not/6": {
+      "codes": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "not/7": {
+      "codes": [
+        0
+      ],
+      "expected": [
+        true
+      ]
+    },
+    "not/8": {
+      "codes": [
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "oneOf/0": {
+      "codes": [
+        0,
+        0,
+        3,
+        3
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        false
+      ]
+    },
+    "oneOf/1": {
+      "codes": [
+        3,
+        0,
+        4
+      ],
+      "expected": [
+        false,
+        true,
+        false
+      ]
+    },
+    "oneOf/10": {
+      "codes": [
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "oneOf/2": {
+      "codes": [
+        3
+      ],
+      "expected": [
+        false
+      ]
+    },
+    "oneOf/3": {
+      "codes": [
+        0
+      ],
+      "expected": [
+        true
+      ]
+    },
+    "oneOf/4": {
+      "codes": [
+        3
+      ],
+      "expected": [
+        false
+      ]
+    },
+    "oneOf/5": {
+      "codes": [
+        3
+      ],
+      "expected": [
+        false
+      ]
+    },
+    "oneOf/6": {
+      "codes": [
+        0,
+        0,
+        3,
+        3
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        false
+      ]
+    },
+    "oneOf/7": {
+      "codes": [
+        0,
+        3
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "oneOf/8": {
+      "codes": [
+        4,
+        0,
+        0,
+        4
+      ],
+      "expected": [
+        false,
+        true,
+        true,
+        false
+      ]
+    },
+    "oneOf/9": {
+      "codes": [
+        0,
+        0,
+        3,
+        3
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        false
+      ]
+    },
+    "required/1": {
+      "codes": [
+        0,
+        3,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "required/2": {
+      "codes": [
+        0
+      ],
+      "expected": [
+        true
+      ]
+    },
+    "required/4": {
+      "codes": [
+        0
+      ],
+      "expected": [
+        true
+      ]
+    },
+    "required/5": {
+      "codes": [
+        0,
+        5
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "required/6": {
+      "codes": [
+        0,
+        0,
+        3,
+        4,
+        3,
+        3,
+        0
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        false,
+        false,
+        false,
+        true
+      ]
+    }
+  },
+  "profile": "semaprax.schema.v2",
+  "revision": "b529d5fbf5e200f4723c3a7f895ca1e8aeb07572"
+}

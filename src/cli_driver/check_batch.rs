@@ -180,6 +180,88 @@ fn render_brief(source: &str) -> Result<(Response, bool), fmt::Error> {
     Ok((out, failed))
 }
 
+// Group only the projection. Every input still gets an independent analysis,
+// including distinct programs with identical first diagnostics.
+fn render_triage(sources: &[String], request: &[u8]) -> Result<(Response, bool), fmt::Error> {
+    let mut runs: Vec<(usize, serde_json::Value)> = Vec::new();
+    let mut failed = false;
+    for source in sources {
+        let (_, diagnostics) = analyze(source);
+        let errors = diagnostics.iter().filter(|d| d.severity.is_error()).count();
+        failed |= errors != 0;
+        let first = diagnostics
+            .iter()
+            .find(|d| d.severity.is_error())
+            .or_else(|| diagnostics.first());
+        let summary = if let Some(first) = first {
+            let span = first.span.map(|s| [s.start, s.end]);
+            serde_json::json!([errors, diagnostics.len() - errors, first.code, span])
+        } else {
+            serde_json::json!([])
+        };
+        if let Some((count, prior)) = runs.last_mut() {
+            if *prior == summary {
+                *count += 1;
+                continue;
+            }
+        }
+        runs.push((1, summary));
+    }
+    let mut out = Response::default();
+    let hash = semaprax::digest_hex::LowerHex(Sha256::digest(request));
+    write!(
+        out,
+        r#"{{"schema":"semaprax.check-triage.v1","request":"sha256:{hash:x}","runs":["#
+    )?;
+    for (i, (count, summary)) in runs.into_iter().enumerate() {
+        if i != 0 {
+            out.write_char(',')?;
+        }
+        write!(out, "[{count}")?;
+        for field in summary.as_array().ok_or(fmt::Error)? {
+            write!(out, ",{field}")?;
+        }
+        out.write_char(']')?;
+    }
+    out.write_str("]}\n")?;
+    Ok((out, failed))
+}
+
+// Ordinary diagnostics and the lint projection must describe one analysis.
+// A rejected source or an unavailable advisory report still has a verdict.
+fn render_lint(source: &str, request: &[u8]) -> Result<(Response, bool), fmt::Error> {
+    let (diagnostics, review) = match parse(source, "probe.spx") {
+        Ok(program) => {
+            let checked = hir::analyze(&program);
+            let review = super::lint::session_review(source, &program, &checked);
+            (checked.diagnostics, review)
+        }
+        Err(error) => (vec![error], None),
+    };
+    let failed = diagnostics.iter().any(|d| d.severity == Severity::Error);
+    let hash = semaprax::digest_hex::LowerHex(Sha256::digest(request));
+    let mut out = Response::default();
+    write!(
+        out,
+        r#"{{"schema":"semaprax.editor-lint.v1","request":"sha256:{hash:x}","items":[[{}"#,
+        u8::from(failed)
+    )?;
+    for diagnostic in diagnostics {
+        out.write_char(',')?;
+        diagnostic.write_json(&mut out)?;
+    }
+    out.write_str(r#"]],"review":"#)?;
+    // Reserve the closing brace and LF before committing an optional report.
+    let payload = review
+        .as_deref()
+        .and_then(|raw| raw.strip_suffix('\n'))
+        .filter(|raw| raw.len() + 2 <= RESPONSE - out.0.len())
+        .unwrap_or("null");
+    out.write_str(payload)?;
+    out.write_str("}\n")?;
+    Ok((out, failed))
+}
+
 fn render(
     sources: &[String],
     verdict_request: Option<&[u8]>,
@@ -359,6 +441,7 @@ pub(super) fn selected(args: &[String]) -> bool {
             "--batch-json"
                 | "--session-json"
                 | "--verdict-json"
+                | "--triage-json"
                 | "--brief-json"
                 | "--edits-json"
                 | "--fs-readonly-json"
@@ -375,6 +458,8 @@ fn reject(message: &str) -> u8 {
 #[serde(rename_all = "lowercase")]
 enum EditorRequest {
     Symbols(String),
+    #[serde(rename = "lintReview")]
+    LintReview(String),
     Modules(Vec<String>),
     #[serde(rename = "moduleReview")]
     Review(Vec<String>),
@@ -383,7 +468,10 @@ enum EditorRequest {
 pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let editor =
         matches!(args, [flag, mode] if flag == "--session-json" && mode == "--editor-json");
+    let triage = args.last().is_some_and(|s| s == "--triage-json");
     let (session, verdict) = match args {
+        [_] if triage => (false, false),
+        [flag, _] if flag == "--session-json" && triage => (true, false),
         _ if editor => (true, true),
         [flag] if flag == "--brief-json" => return brief(),
         [flag] if flag == "--fs-readonly-json" => return fs_readonly(),
@@ -449,6 +537,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         if request.len() > REQUEST {
             return Err(invalid());
         }
+        let mut lint = false;
         let mut modules = false;
         let mut review = false;
         let (inventory, sources): (Option<Inventory>, Vec<String>) =
@@ -462,6 +551,10 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
                         serde_json::from_slice(&request).map_err(|_| invalid())?;
                     review = matches!(&op, EditorRequest::Review(_));
                     match op {
+                        EditorRequest::LintReview(text) => {
+                            lint = true;
+                            (None, vec![text])
+                        }
                         EditorRequest::Symbols(text) => (Some(Inventory::Symbols), vec![text]),
                         EditorRequest::Modules(texts) | EditorRequest::Review(texts) => {
                             if !(2..=16).contains(&texts.len())
@@ -486,7 +579,13 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
             return Err(reject("session source count exceeded"));
         }
         items_left -= sources.len();
-        let (response, rejected) = if modules {
+        let (response, rejected) = if triage {
+            render_triage(&sources, &request)
+                .map_err(|_| reject("triage response exceeds limit"))?
+        } else if lint {
+            render_lint(&sources[0], &request)
+                .map_err(|_| reject("editor lint response exceeds limit"))?
+        } else if modules {
             let hash = semaprax::digest_hex::LowerHex(Sha256::digest(&request));
             let mut out = Response::default();
             let receipt = if review {

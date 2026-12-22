@@ -1,0 +1,52 @@
+{
+  "cases": {
+    "bucket": {
+      "executions": 64,
+      "graph_mismatch": "unsat",
+      "inverted_condition_mismatch": "sat",
+      "machine_mismatch": "unsat",
+      "rejected_controls": 3,
+      "sha256": {
+        "driver.c": "70fc6c88dc3ebfd5367798f07e6a9b6b99e3a3825504f16544f7b8065149ce49",
+        "generated.c": "711d53a9c8a93735ea5ba2d541f8576d86c968c782195be215c61fd8cd145936",
+        "graph.json": "d33fda0f39ea6640524242194f5f918620d3094b636cd269b281cf2969b41d94",
+        "probe": "7f4d7388af63de0207754aa6d50dc3e6b4788099759699785cbddd3bfa03230a",
+        "source.spx": "1c24e3e4d80040afdf320bb06cf06eacebe077622f80f63887c4c5a084895337"
+      },
+      "words": [
+        "f100501f",
+        "52800048",
+        "9a883508",
+        "f100281f",
+        "9a9fa500",
+        "d65f03c0"
+      ]
+    },
+    "clip": {
+      "executions": 64,
+      "graph_mismatch": "unsat",
+      "inverted_condition_mismatch": "sat",
+      "machine_mismatch": "unsat",
+      "rejected_controls": 3,
+      "sha256": {
+        "driver.c": "70fc6c88dc3ebfd5367798f07e6a9b6b99e3a3825504f16544f7b8065149ce49",
+        "generated.c": "6e516a9baad5f4ad3f6c48f2bc8fbfe5e4f92009177ed666d0c0276c7a63b33a",
+        "graph.json": "5a5339ff323315ac8248f573e63785134f06715890281288a446d5ef095ed20d",
+        "probe": "1bcd452f9016f639dab320c2c7e9998ccd1a6e9571bdc496af5ac7700d2c4620",
+        "source.spx": "16205a9ba304112984b877ab1b40b745933ac29adfa3b9ddb7cc217346913f2e"
+      },
+      "words": [
+        "eb01001f",
+        "9a81b000",
+        "d65f03c0"
+      ]
+    }
+  },
+  "clang": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+  "emitter_source": "c5c4700be10fbd4fbf3718775b9aaf1ec30f0a5c8f7d48fc53517c5cd80822e7",
+  "lean": "Lean (version 4.34.0, arm64-apple-darwin24.6.0, commit 293d5d0c0c3f3dded4688b3ccd6a33939ac5102b, Release)",
+  "lean_dependencies": "'Select.linked_clip' depends on axioms: [propext, Classical.choice, Quot.sound, clip_correct._native.bv_decide.ax_1_5, signed_cmp._native.bv_decide.ax_1_5] 'Select.linked_bucket' depends on axioms: [propext, Classical.choice, Quot.sound, bucket_correct._native.bv_decide.ax_1_5, signed_cmp._native.bv_decide.ax_1_5, unsigned_cmp._native.bv_decide.ax_1_5]",
+  "lean_source": "b4a4d394fcbd0692ad308860c2a5d878a1398ad3bb48c421e5f00b3ce7e1c319",
+  "schema": "semaprax.thera.probe.v1",
+  "z3": "5.5.0"
+}

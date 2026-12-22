@@ -15,6 +15,18 @@ kinds are also checked against a closed subset, so unknown shapes refuse.
 Cycles and disconnected functions are handled. Module `permit` and root
 `uses` are separately reported as declarations; they are not inferred usage.
 
+Declaration IDs must be unique across the admitted kinds. An owner and
+expression ID identify a single host operation. Repeating that pair
+under a different operation is ambiguous even if the filesystem facts
+repeat the same change. The reader checks both inventories independently,
+including functions that no requested root reaches.
+
+Each root explores sorted direct calls in breadth-first order. The first
+discovery records a predecessor and a depth. Operation and expression IDs
+break ties within an owner. The traversal checks the depth of every new
+branch even after finding all tokens, then reconstructs only the winning
+paths. A call shared by several paths keeps its first shortest witness.
+
 The observations describe retained static sites, including dead branches and
 contract calls. They do not prove an operation executes, prove a declaration
 is unused, enforce a policy, grant authority, establish behavioral compatibility,

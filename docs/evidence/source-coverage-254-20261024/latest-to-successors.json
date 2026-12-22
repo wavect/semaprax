@@ -3,12 +3,40 @@
   "rows": [
     {
       "source": "crates/semaprax-native-rust-interop-builder/src/implementation/tests/ledger_capacity/source_inventory.rs",
-      "length": 250629,
-      "sha256": "d6b89a848e4a41888a3dfeae92e5739909661e4eb05ddb64e2741ca3d960b251",
+      "length": 250650,
+      "sha256": "293e2edab5b6be1387487033dbbf82f589f048ecd39d7f445218dc014300f685",
       "checkpoint_length": 209317,
       "checkpoint_sha256": "3ddaeebfec59463ae0c78e955c06dffca9865357cd347d6036b538dc9e671b28",
       "archive": "e/3ddaeebfec59463ae0c78e955c06dffca9865357cd347d6036b538dc9e671b28",
       "inverse": [
+        [
+          "            include_str!(\"../../../../../src/diagnostic/refusal_tests.rs\"),\n            include_str!(\"../../../../../src/workspace_report.rs\"),\n",
+          "            include_str!(\"../../../../../src/diagnostic/refusal_tests.rs\"),\n            include_str!(\"../../../../../src/diagnostic/positions.rs\"),\n            include_str!(\"../../../../../src/workspace_report.rs\"),\n"
+        ],
+        [
+          "            include_str!(\"../../../../../src/hir/validation/scope_checkpoint/marks.rs\"),\n            include_str!(\"../../../../../src/hir/validation/scope_checkpoint/marks/before.rs\"),\n            include_str!(\"../../../../../src/hir/validation/scope_checkpoint/marks/tests.rs\"),\n",
+          "            include_str!(\"../../../../../src/hir/validation/scope_checkpoint/marks.rs\"),include_str!(\"../../../../../src/hir/validation/scope_checkpoint/marks/before.rs\"),include_str!(\"../../../../../src/hir/validation/scope_checkpoint/marks/tests.rs\"),\n"
+        ],
+        [
+          "  // Shared complete byte-writer/frontier source join for both owning audits. No test bodies, assertions or literal contents are relocated here.\n",
+          "// Shared complete byte-writer/frontier source join for both owning audits. No test bodies, assertions or literal contents are relocated here.\n"
+        ],
+        [
+          "macro_rules! native_remaining_tests_source { () => { include_str!(\"../../../../../src/cleanup_plan/replay/expression_facts/receiving/remaining/tests.rs\") }; }\n\nmacro_rules! audit_source_join { ($($piece:expr),* $(,)?) => {{ let pieces: &[&str] = &[$(&$piece),*]; pieces.concat() }}; } // Complete additive source union; original receivers included without slicing.\n",
+          "macro_rules! native_remaining_tests_source { () => { include_str!(\"../../../../../src/cleanup_plan/replay/expression_facts/receiving/remaining/tests.rs\") }; }\nmacro_rules! audit_source_join { ($($piece:expr),* $(,)?) => {{ let pieces: &[&str] = &[$(&$piece),*]; pieces.concat() }}; } // Complete additive source union; original receivers included without slicing.\n"
+        ],
+        [
+          "macro_rules! native_capacity_before_types_source { () => { include_str!(\"../../../../../src/cleanup_plan/replay/expression_facts/capacity/before_types.rs\") }; }\n",
+          "macro_rules! native_capacity_before_types_source { () => {\n    include_str!(\"../../../../../src/cleanup_plan/replay/expression_facts/capacity/before_types.rs\")\n}; }\n"
+        ],
+        [
+          "macro_rules! native_capacity_cursor_source { () => { include_str!(\"../../../../../src/cleanup_plan/replay/expression_facts/capacity/cursor_tests.rs\") }; }\n",
+          "macro_rules! native_capacity_cursor_source { () => {\n    include_str!(\"../../../../../src/cleanup_plan/replay/expression_facts/capacity/cursor_tests.rs\")\n}; }\n"
+        ],
+        [
+          "            include_str!(\"../../../../../src/diagnostic/positions.rs\"),\n",
+          ""
+        ],
         [
           "            ),include_str!(\"../../../../../src/hir/validation/function_scope/collection_tests/funded_early/before_nested_outcome.rs\")),\n",
           "            ),\n"

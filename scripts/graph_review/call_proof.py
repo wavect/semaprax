@@ -35,12 +35,12 @@ def obligations(node):
             )
 
 
-def prove(nodes, root):
+def prove(nodes, root, *, lower=call_terms.lower):
     node = nodes[root]
     rows = list(obligations(node))
     result = dict(id=root, status="incomplete", obligations=rows)
     try:
-        terms = call_terms.lower(nodes, root)
+        terms = lower(nodes, root)
     except (ValueError, AttributeError, RecursionError, z3.Z3Exception):
         for row in rows:
             row.update(status="incomplete", reason="unsupported or expansion limit")
@@ -71,6 +71,18 @@ def prove(nodes, root):
             value, safe = terms.post[index]
             goal = z3.And(safe, value)
         state, witness = _check(assumptions + [z3.Not(goal)], terms.args)
+        if (
+            phase == "body"
+            and state == "sat"
+            and terms.preferred_body_inputs is not None
+        ):
+            # Only replace an existing witness. Failure to find a preferred
+            # one can never turn an exhausted execution into a proof.
+            alt, candidate = _check(
+                assumptions + [z3.Not(goal), terms.preferred_body_inputs], terms.args
+            )
+            if alt == "sat":
+                witness = candidate
         if state == "unknown":
             row.update(status="incomplete", reason="solver unknown")
             return result

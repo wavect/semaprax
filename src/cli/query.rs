@@ -15,6 +15,8 @@ use semaprax::workspace_analysis::{
 
 use super::project::{is_project_manifest, resolve_positional};
 
+mod references;
+
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum QueryInput {
     Source(PathBuf),
@@ -30,6 +32,7 @@ pub(crate) struct QueryOptions {
 
 pub(crate) enum QueryCommand {
     Capabilities,
+    References(references::Options),
     Legacy(QueryOptions),
     Universal(UniversalQueryOptions),
 }
@@ -54,6 +57,11 @@ const UNIVERSAL_USAGE: &str = "semantic query requires <project> <declarations|s
 pub(crate) fn parse_command(args: &[String]) -> Result<QueryCommand, u8> {
     if args == ["--capabilities"] {
         Ok(QueryCommand::Capabilities)
+    } else if args.first().is_some_and(|arg| arg.starts_with('-')) {
+        // With flags first, the next word may be a literal filter operand.
+        parse(args).map(QueryCommand::Legacy)
+    } else if args.get(1).is_some_and(|value| value == "references") {
+        references::parse(args).map(QueryCommand::References)
     } else if args.get(1).is_some_and(|value| {
         matches!(
             value.as_str(),
@@ -394,6 +402,7 @@ pub(crate) fn run_command(
             print!("{}", guidance.to_json());
             Ok(())
         }
+        QueryCommand::References(options) => references::run(options, report),
         QueryCommand::Legacy(options) => run(options, report),
         QueryCommand::Universal(options) => run_universal(options, report),
     }

@@ -1,0 +1,22 @@
+{
+  "prompt_sha256": "ff679bc40a949ca42974b0be3d79f795d49328195d02e05479cca3176f4e9d5e",
+  "rows": [
+    {
+      "answer": "residue=if m < 1 { fallback } else { if (x % m) < 0 { (x % m) + m } else { x % m } }\ninterval=if low > high { (0 - 2) } else { if x < low { (0 - 1) } else { if x > high { 1 } else { 0 } } }\nquotient=if y == 0 { fallback } else { if ((x % y) != 0) && (((x < 0) && (y > 0)) || ((x > 0) && (y < 0))) { (x / y) - 1 } else { x / y } }\ncompose=positive(positive(x) - positive(y)) + positive(z)",
+      "input_tokens": 1247,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 1446,
+      "status": "answered",
+      "transport": "claude-cli"
+    },
+    {
+      "answer": "residue=if m <= 0 { fallback } else { if x % m < 0 { x % m + m } else { x % m } }\ninterval=if low > high { -2 } else { if x < low { -1 } else { if x > high { 1 } else { 0 } } }\nquotient=if y == 0 { fallback } else { if x % y != 0 && ((x < 0 && y > 0) || (x > 0 && y < 0)) { x / y - 1 } else { x / y } }\ncompose=positive(positive(x) - positive(y)) + positive(z)",
+      "input_tokens": 1226,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 533,
+      "status": "answered",
+      "transport": "claude-cli"
+    }
+  ],
+  "schema": "semaprax.spx-bank.v1"
+}

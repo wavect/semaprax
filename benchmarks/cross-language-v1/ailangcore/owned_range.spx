@@ -1,0 +1,118 @@
+module owned_range;
+
+@id("range.index")
+record Index {
+    @id("range.index.low")
+    low: Map<i64, i64>,
+    @id("range.index.high")
+    high: Map<i64, i64>,
+}
+
+@id("range.empty")
+fn empty_index() -> Index
+{
+    Index { low: map_new<i64, i64>(50000usize), high: map_new<i64, i64>(50000usize) }
+}
+
+@id("range.fill")
+fn filled_index() -> Index
+{
+    let mut low = map_new<i64, i64>(50000usize);
+    let mut high = map_new<i64, i64>(50000usize);
+    let mut i = 50000;
+    while i > 0 {
+        i = i - 1;
+        low = map_set<i64, i64>(low, i, 2 * i);
+        high = map_set<i64, i64>(high, i + 50000, 2 * (i + 50000));
+        0
+    }
+    Index { low: low, high: high }
+}
+
+@id("range.edit")
+fn edit(idx: own Index, key: i64, value: i64, remove: bool) -> Index
+    requires key >= 0 && key < 100000
+{
+    match own idx { Index { low, high } => Index { low: change(low, false, key, value, remove), high: change(high, true, key, value, remove) }, }
+}
+
+@id("range.change")
+fn change(part: own Map<i64, i64>, upper: bool, key: i64, value: i64, remove: bool) -> Map<i64, i64>
+{
+    if upper == key >= 50000 { if remove { map_remove<i64, i64>(part, key) } else { map_set<i64, i64>(part, key, value) } } else { part }
+}
+
+@id("range.put")
+fn put(idx: own Index, key: i64, value: i64) -> Index
+    requires key >= 0 && key < 100000
+{
+    edit(idx, key, value, false)
+}
+
+@id("range.drop")
+fn erase(idx: own Index, key: i64) -> Index
+    requires key >= 0 && key < 100000
+{
+    edit(idx, key, 0, true)
+}
+
+@id("range.len")
+fn count(idx: borrow Index) -> usize
+{
+    map_len<i64, i64>(idx.low) + map_len<i64, i64>(idx.high)
+}
+
+@id("range.get")
+fn lookup(idx: borrow Index, key: i64, fallback: i64) -> i64
+{
+    if key < 50000 { map_get_or<i64, i64>(idx.low, key, fallback) } else { map_get_or<i64, i64>(idx.high, key, fallback) }
+}
+
+@id("range.rank")
+fn key_at(idx: borrow Index, rank: usize) -> i64
+{
+    let n = map_len<i64, i64>(idx.low);
+    if rank < n { map_key_at<i64, i64>(idx.low, rank) } else { map_key_at<i64, i64>(idx.high, rank - n) }
+}
+
+@id("range.audit")
+fn audit(idx: borrow Index) -> i64
+{
+    let a = segment_total(idx.low, 0);
+    let b = segment_total(idx.high, 50000);
+    if a >= 0 && b >= 0 { a + b } else { -1 }
+}
+
+@id("range.segment-total")
+fn segment_total(part: borrow Map<i64, i64>, base: i64) -> i64
+{
+    let n = map_len<i64, i64>(part);
+    let mut rank = 0usize;
+    let mut total = 0;
+    let mut valid = n == 50000usize;
+    while rank < n {
+        let k = map_key_at<i64, i64>(part, rank);
+        let v = map_get_or<i64, i64>(part, k, -1);
+        let expected = if k == 50000 { -5 } else { 2 * k };
+        valid = valid && k == base + i64_from_usize(rank) && v == expected;
+        total = total + v;
+        rank = rank + 1usize;
+        0
+    }
+    if valid { total } else { -1 }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let idx = filled_index();
+    let replaced = put(idx, 50000, -5);
+    let gap = erase(replaced, 49999);
+    let left = count(gap) == 99999usize && key_at(gap, 49999usize) == 50000 && lookup(gap, 49999, -7) == -7 && lookup(gap, 50000, 0) == -5;
+    let gaps = erase(gap, 50000);
+    let right = count(gaps) == 99998usize && key_at(gaps, 49999usize) == 50001 && lookup(gaps, 50000, -7) == -7;
+    let missing = erase(gaps, 50000);
+    let upper = put(missing, 50000, -5);
+    let full = put(upper, 49999, 99998);
+    if left && right && lookup(full, 100000, -7) == -7 { audit(full) } else { -1 }
+}

@@ -83,6 +83,29 @@ fn sha(source: &str) -> String {
     )
 }
 
+/// Start with the normal formatter's fixed spelling. A lossless expansion
+/// to that same byte string proves that another compact pass is identical.
+pub(crate) fn canonical(standard: &str) -> Result<String, u8> {
+    let refused = || {
+        eprintln!("compact formatting refused: cannot preserve canonical source");
+        1u8
+    };
+    let data = project(standard, &sha(standard), "compact-source-text", &[])?;
+    let mut text = data["source"].as_str().ok_or_else(refused)?.to_owned();
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    if text.len() > 1 << 20 {
+        return Err(refused());
+    }
+    let (program, comments) =
+        semaprax::parse_with_comments(&text, super::LABEL).map_err(|_| refused())?;
+    if semaprax::format::comments::canonical_with_comments(&program, &comments) != standard {
+        return Err(refused());
+    }
+    Ok(text)
+}
+
 pub(super) fn project(
     source: &str,
     hash: &str,

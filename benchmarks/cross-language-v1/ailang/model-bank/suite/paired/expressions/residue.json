@@ -1,0 +1,22 @@
+{
+  "prompt_sha256": "7fc574a47e126bd3188fe77a0f0d6b7d283f0b3743010bac559faca3786f02a9",
+  "rows": [
+    {
+      "answer": "if m < 1 { fallback } else { if (x % m) < 0 { (x % m) + m } else { x % m } }",
+      "input_tokens": 842,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 682,
+      "status": "answered",
+      "transport": "claude-cli"
+    },
+    {
+      "answer": "if m <= 0 { fallback } else { if x % m < 0 { x % m + m } else { x % m } }",
+      "input_tokens": 821,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 166,
+      "status": "answered",
+      "transport": "claude-cli"
+    }
+  ],
+  "schema": "semaprax.spx-bank.v1"
+}

@@ -1,0 +1,21 @@
+module test.line_command;
+
+permit { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+
+@id("line.run")
+fn run() -> bool
+    uses { process.stdin.read, process.stdout.write }
+{
+    let owned = stdin_read();
+    let input = bytes_as_slice(owned);
+    let view = byte_range(input, 0usize, byte_len(input));
+    let first = stdout_append(view);
+    let second = stdout_append(view);
+    first == byte_len(view) && second == byte_len(view)
+}
+
+@id("main")
+fn main() -> i64
+{
+    0
+}

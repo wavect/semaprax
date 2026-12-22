@@ -21,10 +21,16 @@ mod check_batch;
 mod cli;
 #[path = "cli_driver/context_dispatch.rs"]
 mod context_dispatch;
+#[path = "cli_driver/doc_examples.rs"]
+mod doc_examples;
+#[path = "cli_driver/graph_batch.rs"]
+mod graph_batch;
 #[path = "cli_driver/help_dispatch.rs"]
 mod help_dispatch;
 #[path = "cli_driver/hot_reload.rs"]
 mod hot_reload;
+#[path = "cli_driver/lint.rs"]
+mod lint;
 #[cfg(test)]
 #[path = "cli/native_output_tests.rs"]
 mod native_output_tests;
@@ -36,6 +42,8 @@ mod native_test;
 mod options;
 #[path = "cli_driver/persistence_dispatch.rs"]
 mod persistence_dispatch;
+#[path = "cli_driver/project_overlay.rs"]
+mod project_overlay;
 #[path = "cli_driver/project_scaffold_options.rs"]
 mod project_scaffold_options;
 #[path = "cli_driver/report_options.rs"]
@@ -170,6 +178,9 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         CommandId::Check if check_batch::selected(&args[1..]) => check_batch::run(&args[1..]),
         CommandId::Check if matrix::selected(&args) => matrix::run(&args, host.is_some()),
         CommandId::Check if diagnostic_pages::selected(&args) => diagnostic_pages::run(&args),
+        CommandId::Check if doc_examples::selected(&args) => doc_examples::run(&args),
+        CommandId::Check if lint::selected(&args) => lint::run(&args),
+        CommandId::Check if project_overlay::selected(&args) => project_overlay::run(&args),
         CommandId::Check => {
             let options = cli::project::parse_check_options(&args[1..])?;
             let json = options.json;
@@ -396,6 +407,9 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         CommandId::Explore => {
             let options = cli::explore::parse(&args[1..])?;
             cli::explore::run(options).map_err(|e| report(&e, false))
+        }
+        CommandId::Graph if matches!(&args[1..], [flag] if flag == "--batch-json") => {
+            graph_batch::run()
         }
         CommandId::Graph => {
             let path = cli::graph::parse(&args[1..])?;
@@ -751,6 +765,9 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         }
         CommandId::Run => {
             let options = cli::execution::parse_run(&args[1..])?;
+            if let Some(policy) = &options.command_policy {
+                return run_with_policy(&options, policy);
+            }
             match &options.input {
                 cli::execution::ExecutionInput::Source(path) if options.fused_account.is_some() => {
                     run_fused_source(path, &options)
@@ -1166,14 +1183,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             print!("{output}");
             Ok(())
         }
-        CommandId::Properties => {
-            let path = required_path(&args, 1)?;
-            let options = property_options(&args)?;
-            let report =
-                properties::generate(&path, &options).map_err(|errors| report(&errors, false))?;
-            println!("{report}");
-            Ok(())
-        }
+        CommandId::Properties => run_properties(&args),
         CommandId::HygienicGen => {
             let path = required_path(&args, 1)?;
             let options = hygienic_options(&args)?;

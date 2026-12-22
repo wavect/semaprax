@@ -125,6 +125,102 @@ pub trait FileProvider {
     fn settle(&mut self) {}
 }
 
+/// A read-only borrow of an explicitly supplied provider. Paths keep their
+/// original spelling. The inner provider still owns physical path resolution
+/// and must honor the FileProvider contract for reads and settlement.
+pub struct ReadOnlyFileProvider<'a> {
+    inner: &'a mut dyn FileProvider,
+    subtree: Option<&'a [u8]>,
+}
+
+impl<'a> ReadOnlyFileProvider<'a> {
+    pub fn new(inner: &'a mut dyn FileProvider) -> Self {
+        Self {
+            inner,
+            subtree: None,
+        }
+    }
+
+    /// Restrict reads to this exact logical path and its descendants. The
+    /// empty root is deliberately available only via the unrestricted new().
+    pub fn subtree(inner: &'a mut dyn FileProvider, prefix: &'a [u8]) -> Result<Self, FileFailure> {
+        validate_path(prefix)?;
+        Ok(Self {
+            inner,
+            subtree: Some(prefix),
+        })
+    }
+
+    fn admit(&self, path: &[u8], allow_root: bool) -> Result<(), FileFailure> {
+        if !allow_root || !path.is_empty() {
+            validate_path(path)?;
+        }
+        if let Some(prefix) = self.subtree {
+            match path.strip_prefix(prefix) {
+                Some([] | [b'/', ..]) => {}
+                _ => return Err(FileFailure::AuthorityDenied),
+            }
+        }
+        Ok(())
+    }
+}
+
+impl FileProvider for ReadOnlyFileProvider<'_> {
+    fn read(&mut self, path: &[u8], max: usize) -> Result<Vec<u8>, FileFailure> {
+        self.admit(path, false)?;
+        if max > MAX_FILE_BYTES {
+            return Err(FileFailure::CapacityExceeded);
+        }
+        self.inner.read(path, max)
+    }
+
+    fn stat(&mut self, path: &[u8]) -> Result<FileMetadata, FileFailure> {
+        self.admit(path, true)?;
+        self.inner.stat(path)
+    }
+
+    fn list(&mut self, path: &[u8], max: usize) -> Result<Vec<u8>, FileFailure> {
+        self.admit(path, true)?;
+        if max > MAX_FILE_BYTES {
+            return Err(FileFailure::CapacityExceeded);
+        }
+        self.inner.list(path, max)
+    }
+
+    fn write_new(&mut self, path: &[u8], _: &[u8]) -> Result<usize, FileFailure> {
+        validate_path(path)?;
+        Err(FileFailure::AuthorityDenied)
+    }
+
+    fn create_dir(&mut self, path: &[u8]) -> Result<usize, FileFailure> {
+        validate_path(path)?;
+        Err(FileFailure::AuthorityDenied)
+    }
+
+    fn remove(&mut self, path: &[u8]) -> Result<usize, FileFailure> {
+        validate_path(path)?;
+        Err(FileFailure::AuthorityDenied)
+    }
+
+    fn write_atomic(&mut self, path: &[u8], _: &[u8]) -> Result<usize, FileFailure> {
+        validate_path(path)?;
+        Err(FileFailure::AuthorityDenied)
+    }
+
+    fn write_atomic_checked(
+        &mut self,
+        _: &[u8],
+        _: &[u8],
+    ) -> Result<CheckedAtomicWriteOutcome, FileFailure> {
+        // A refused publication is an ordinary v3 outcome.
+        Ok(CheckedAtomicWriteOutcome::NotPublished)
+    }
+
+    fn settle(&mut self) {
+        self.inner.settle();
+    }
+}
+
 #[derive(Default)]
 pub struct DeniedFileProvider;
 

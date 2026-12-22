@@ -1,0 +1,32 @@
+{
+  "ailang_source": "sha256:1ed1ab41abb01bbd46887762e8fa2d1bc9054e81cfe6b54f7eb703ce4b4862b8",
+  "ailang_verdicts": "110011100011",
+  "expanded": "sha256:9ace2b5e2a8f1942bd21b2191016572f52f18867e4233c7484003fb9634bf5b3",
+  "expected": "110011100011",
+  "frames": 4,
+  "offline": "sha256:9ace2b5e2a8f1942bd21b2191016572f52f18867e4233c7484003fb9634bf5b3",
+  "replies": "sha256:b88bbb891e6511e3658feb1017ff056d3c3cae5b0b2923ed2524df0dc511780f",
+  "requests": "sha256:fa6b6a66fee2a73754ed41dd0a3f208d0c7be15402f86bada12c9c495c1adc37",
+  "retained_session": {
+    "bytes": 1149,
+    "cl100k_base": 557,
+    "o200k_base": 560
+  },
+  "schema": "semaprax.ailang-session-replay.v1",
+  "semaprax_verdicts": "110011100011",
+  "split_packets": {
+    "bytes": 2307,
+    "cl100k_base": 1142,
+    "o200k_base": 1151
+  },
+  "tiktoken": "0.12.0",
+  "tools": {
+    "ailang": "sha256:900c7649b0a0056e3ce677a3e2f7a0928947eeb6fb1e12698c4cc00e4835683a",
+    "diagnostic_batch.py": "sha256:b8ab09942e709a849cdf61c53230aa8be63204be138a1e305464d035650c22ac",
+    "engine": "sha256:56eab094e07073e0b283c7622a7d1ff98d9aa6e1a7aa7852b8ea28b230cd86e9",
+    "probe": "sha256:6ee0790d175adf9b9af8fd00b07b458ec8f7c9e1a75e1348d0ee37ad0cca0464",
+    "replay_session.py": "sha256:bc6de254914b7da96d428e28ab81cca81e76880551e1be9f62af0a49de686d5c",
+    "replay_slots.py": "sha256:629a2747ebf6fb071d01bd171f83528881391e77414550bf12b2a11ce7a61637",
+    "validate_batch.py": "sha256:453fc49b7d251c679f925210feaaa4fa0ddde6cab1ea34565498a7fc8226267b"
+  }
+}

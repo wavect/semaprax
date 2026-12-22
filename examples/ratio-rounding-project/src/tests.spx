@@ -1,0 +1,17 @@
+module ratio.tests;
+use function @id("ratio.ceiling") from ratio.rounding as ceiling;
+use function @id("ratio.floor") from ratio.rounding as floor;
+use function @id("ratio.nearest_even") from ratio.rounding as nearest_even;
+use function @id("ratio.trunc") from ratio.rounding as trunc;
+
+@id("ratio.tests.main")
+fn main() -> i64
+{
+    let min = -9223372036854775807 - 1;
+    let max = 9223372036854775807;
+    let exact = trunc(min, 1) == min && floor(min, min) == 1 && ceiling(-6, -2) == 3 && nearest_even(0, -3) == 0;
+    let mixed = floor(2, -3) == -1 && ceiling(2, -3) == 0 && trunc(-2, 3) == 0 && nearest_even(-2, -3) == 1;
+    let ties = nearest_even(-5, 2) == -2 && nearest_even(7, -2) == -4 && nearest_even(-7, -2) == 4 && nearest_even(5, 2) == 2;
+    let limits = nearest_even(max, min) == -1 && nearest_even(min / 2, min) == 0 && nearest_even(min, 3) == -3074457345618258603;
+    if exact && mixed && ties && limits { 0 } else { 1 }
+}

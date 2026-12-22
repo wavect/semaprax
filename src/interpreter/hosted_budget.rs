@@ -43,6 +43,57 @@ pub struct HostedCommandBudget {
     pub max_events: usize,
 }
 
+/// Check a hosted command and its budget before acquiring stdin. Uses the same
+/// entry, closure, argument and scope checks as execution. The live invocation
+/// must still validate its complete input snapshot and enforce the budget.
+pub fn preview_command_budget(
+    program: &crate::hir::ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    max_steps: usize,
+    budget: &HostedCommandBudget,
+) -> Result<(), Vec<crate::diagnostic::Diagnostic>> {
+    super::prepare_hosted_command(program, entry_id, arguments, &[], max_steps, Some(budget))
+        .map(|_| ())
+}
+
+/// Reuse hosted admission without evaluating a command or accessing its inputs.
+/// Standalone emitters have no redacted event channel.
+pub(crate) fn validate_command_frames(
+    program: &crate::hir::ResolvedProgram,
+    entry_id: &str,
+    budget: &HostedCommandBudget,
+) -> Result<(), crate::diagnostic::Diagnostic> {
+    if budget.max_events != 0 {
+        return Err(super::option_error(
+            "compiled command frames cannot retain events".to_owned(),
+        ));
+    }
+    // Let the existing line command emitter handle invocation-only admission.
+    if budget.functions.is_empty() && budget.invocation.valid() {
+        return Ok(());
+    }
+    let prepared = super::prepare_hosted_command(program, entry_id, &[], &[], 1, Some(budget))
+        .map_err(|errors| {
+            errors.into_iter().next().unwrap_or_else(|| {
+                super::option_error("compiled command frame admission failed".to_owned())
+            })
+        })?;
+    // A failed minimum at the function boundary cannot adopt an owned return.
+    for id in budget.functions.keys() {
+        if !prepared
+            .admitted
+            .get(id.as_str())
+            .is_some_and(|function| crate::hir::is_scalar_resolved_type(&function.return_type))
+        {
+            return Err(super::option_error(format!(
+                "compiled command frame `{id}` requires a scalar return"
+            )));
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CommandEffect {
     ArgumentsRead,

@@ -267,10 +267,12 @@ def compiler_lock(compiler, root, scratch):
     return data
 
 
-def snapshot(compiler, root, scratch, binary):
+def snapshot(compiler, root, scratch, binary, *, expected_lock=None):
     held, metadata = inventory(root)
     wire = compiler_lock(compiler, root, scratch)
     payload = parse_lock(wire)
+    if expected_lock is not None:
+        require(wire == expected_lock, "stale or different project lock")
     require(
         payload["dependencies"] == metadata["declared"],
         "checked dependency inventory mismatch",

@@ -1,0 +1,2 @@
+Write one SEMAPRAX i64 expression for parameters x, m, fallback (i64). Return fallback when m is zero or negative. Otherwise return the unique nonnegative remainder of x modulo m, even for negative x. The % operator follows the sign of its dividend. Do not overflow for large m. Inputs can be any signed i64.
+Use only these names, integers, + - * / %, comparisons, lazy && ||, parentheses and nested if expressions like if x < 5 { 9 } else { 10 }. Expression only, no declarations, semicolon, comments, Markdown, files or tools.

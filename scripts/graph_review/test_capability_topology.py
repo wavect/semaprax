@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from collections import Counter
+from unittest.mock import patch
 
 import capability_topology as topology
 import review
@@ -29,7 +31,95 @@ def compare(old, new, left=None, right=None):
     )
 
 
+def reference(nodes, sites, roots):
+    adjacency = {name: sorted(set(node["calls"])) for name, node in nodes.items()}
+    reverse = {name: [] for name in nodes}
+    for owner, targets in adjacency.items():
+        for target in targets:
+            reverse[target].append(owner)
+
+    def closure(starts, edges):
+        found = set(starts)
+        pending = list(found)
+        while pending:
+            for target in edges[pending.pop()]:
+                if target not in found:
+                    found.add(target)
+                    pending.append(target)
+        return found
+
+    rows = []
+    for root in roots:
+        if root not in nodes:
+            rows.append(dict(id=root, present=False, effects=[]))
+            continue
+        reachable = closure([root], adjacency)
+        effects = []
+        for effect in sorted({s[3] for s in sites}):
+            counts = Counter(
+                (owner, op)
+                for owner, _, op, token in sites
+                if token == effect and owner in reachable
+            )
+            if counts:
+                back = closure({owner for owner, _ in counts}, reverse)
+                effects.append(
+                    dict(
+                        effect=effect,
+                        edges=[
+                            [owner, target]
+                            for owner in sorted(reachable)
+                            for target in adjacency[owner]
+                            if target in back
+                        ],
+                        operations=[
+                            dict(owner=owner, operation=op, count=count)
+                            for (owner, op), count in sorted(counts.items())
+                        ],
+                    )
+                )
+        rows.append(dict(id=root, present=True, effects=effects))
+    return rows
+
+
 class TopologyControls(unittest.TestCase):
+    def test_shared_reverse_matches_reference_for_cycles_and_disconnected_roots(self):
+        graph = fixture()
+        data = review.encode(graph)
+        meta, nodes, sites = topology.paths.checked_graph(
+            data, b"source", "sha256:compiler"
+        )
+        sites = sites + [("d", "duplicate", "core.host.file-read", "fs.read")]
+        roots = ["unused", "a", "b", "c", "d", "absent", "a"]
+        with patch.object(
+            topology.paths, "checked_graph", return_value=(meta, nodes, sites)
+        ):
+            _, rows = topology.topology(data, b"source", "sha256:compiler", roots)
+        self.assertEqual(rows, reference(nodes, sites, roots))
+
+    def test_many_roots_reuse_reverse_work_and_skip_unreachable_sites(self):
+        roots = [f"root{i:02}" for i in range(64)]
+        nodes = {root: {"calls": ["leaf"], "persistent": True} for root in roots}
+        nodes["leaf"] = {"calls": [], "persistent": True}
+        for i in range(500):
+            nodes[f"unrelated{i}"] = {
+                "calls": [f"unrelated{i + 1}"] if i < 499 else [],
+                "persistent": True,
+            }
+        sites = [
+            ("leaf", "x", "read", "fs.read"),
+            ("unrelated499", "y", "read", "fs.read"),
+        ]
+        with patch.object(
+            topology.paths, "checked_graph", return_value=({}, nodes, sites)
+        ):
+            with patch.object(topology, "MAX_WORK", 400):
+                _, rows = topology.topology(b"", b"", "", roots)
+                self.assertEqual(rows, reference(nodes, sites, roots))
+            with patch.object(topology, "MAX_WORK", 1):
+                with self.assertRaisesRegex(ValueError, "topology work exceeds limit"):
+                    topology.topology(b"", b"", "", roots)
+
     def test_alternate_route_cycle_and_disconnected(self):
         old = fixture()
         new = copy.deepcopy(old)

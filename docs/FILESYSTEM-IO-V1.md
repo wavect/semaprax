@@ -68,6 +68,26 @@ printf '%s\n' 'module sample;' 'permit { fs.write }' '@id("main") fn main() -> i
 An undeclared effect fails [ordinary checking](DIAGNOSTIC-WRITER-V1.md#choose-a-check-reply)
 before any permission decision. The standalone policy accepts no other flags.
 
+## Read-only provider borrows
+
+The hosted Rust caller can pass a mutable borrow of
+`ReadOnlyFileProvider::new(&mut provider)` to one checked invocation.
+`ReadOnlyFileProvider::subtree(&mut provider, b"in")?` narrows this further
+to `in` and paths starting with `in/`. It validates the prefix, compares
+whole byte components and forwards the original path to the provider.
+The empty root is available for stat and list only without a subtree.
+An inner denial remains a denial. The original provider becomes available
+when the borrow ends.
+
+The adapter passes through settlement, reads, stat and list within scope.
+It refuses ordinary mutations with `AuthorityDenied` after path validation.
+Checked atomic writes return `NotPublished`. Neither route calls an inner
+mutation method. The inner provider remains responsible for physical
+resolution, aliases, symlinks, the behavior of reads and settlement.
+The prefix restricts logical names only. This Rust adapter changes no
+native or Wasm import, source permission or declaration-check result.
+See the [runtime comparison](../benchmarks/cross-language-v1/ailang/fs_policy/README.md).
+
 ## Path and payload bounds
 
 The first slice is carrier storage and `path_length` is its logical extent.

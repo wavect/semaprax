@@ -1,0 +1,6 @@
+(version 1)
+(allow default)
+(deny network* file-write*)
+(deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath "/private/var/folders"))
+(allow file-read-data (literal (param "BINARY")) (subpath (param "WORK")))
+(allow file-write* (subpath (param "WORK")) (literal "/dev/null"))

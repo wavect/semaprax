@@ -1,0 +1,64 @@
+//! Execute only the in-memory output of the policy-aware line command emitter.
+//! The child gets a framed invocation on a private pipe, never the caller's stdin.
+use std::io::{self, Write};
+use std::process::{Command, Stdio};
+
+use super::{HostedCommandInput, Transcript, MAX_INPUT};
+
+const RUNNER: &str = include_str!("policy_wasm.cjs");
+
+pub(super) fn execute(
+    bytes: &[u8],
+    entry: &str,
+    input: &HostedCommandInput,
+) -> io::Result<Transcript> {
+    let invalid = || io::Error::from(io::ErrorKind::InvalidData);
+    let metadata = serde_json::to_vec(&(entry, &input.arguments))?;
+    let lengths = [metadata.len(), bytes.len()].map(|n| u32::try_from(n).map(u32::to_le_bytes));
+    let [Ok(header), Ok(module)] = lengths else {
+        return Err(invalid());
+    };
+    // Resolve the operator's Node installation without forwarding NODE_OPTIONS,
+    // a user's preload hooks, home directory or other ambient configuration.
+    let mut child = Command::new("node")
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .args(["--input-type=commonjs", "--eval", RUNNER])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let sent = (|| {
+        let mut pipe = child.stdin.take().ok_or_else(invalid)?;
+        for part in [&header[..], &module[..], &metadata, bytes, &input.stdin] {
+            pipe.write_all(part)?;
+        }
+        Ok::<(), io::Error>(())
+    })();
+    let output = child.wait_with_output()?;
+    sent?;
+    if !output.status.success() {
+        return Err(invalid());
+    }
+    decode(&output.stdout)
+}
+
+fn decode(frame: &[u8]) -> io::Result<Transcript> {
+    let invalid = || io::Error::from(io::ErrorKind::InvalidData);
+    // The host releases a single envelope only after checking every status
+    // and settling the owned byte arena. Validate both lengths before either write.
+    let [matched @ (0 | 1), a, b, c, d, e, f, g, h, data @ ..] = frame else {
+        return Err(invalid());
+    };
+    let stdout = u32::from_le_bytes([*a, *b, *c, *d]) as usize;
+    let stderr = u32::from_le_bytes([*e, *f, *g, *h]) as usize;
+    if data.len() > MAX_INPUT || stdout.checked_add(stderr) != Some(data.len()) {
+        return Err(invalid());
+    }
+    let (out, err) = data.split_at(stdout);
+    Ok(Transcript {
+        matched: *matched == 1,
+        stdout: out.to_vec(),
+        stderr: err.to_vec(),
+    })
+}

@@ -11,7 +11,9 @@ from wire import compact
 MAX_TOKENS = 106496
 
 
-def answer(docs, projection, encoding, uri, method, params, fold_limit):
+def answer(
+    docs, projection, encoding, uri, method, params, fold_limit, *, sparse=False
+):
     if (
         type(docs) is not dict
         or not 2 <= len(docs) <= 16
@@ -184,24 +186,7 @@ def answer(docs, projection, encoding, uri, method, params, fold_limit):
         or any(type(n) is not int or n < 0 for n in previous["data"])
     ):
         return current
-    old = previous["data"]
-    prefix = 0
-    while (
-        prefix + 5 <= min(len(old), len(data))
-        and old[prefix : prefix + 5] == data[prefix : prefix + 5]
-    ):
-        prefix += 5
-    suffix = 0
-    while (
-        suffix + 5 <= min(len(old) - prefix, len(data) - prefix)
-        and old[len(old) - suffix - 5 : len(old) - suffix]
-        == data[len(data) - suffix - 5 : len(data) - suffix]
-    ):
-        suffix += 5
-    if prefix == len(old) == len(data):
-        return {"resultId": result_id, "edits": []}
-    edit = {"start": prefix, "deleteCount": len(old) - prefix - suffix}
-    replacement = data[prefix : len(data) - suffix if suffix else len(data)]
-    if replacement:
-        edit["data"] = replacement
-    return {"resultId": result_id, "edits": [edit]}
+    return {
+        "resultId": result_id,
+        "edits": highlighting.token_edits(previous["data"], data, sparse),
+    }

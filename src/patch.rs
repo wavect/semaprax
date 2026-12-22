@@ -908,6 +908,45 @@ pub fn apply(source_path: &Path, patch_path: &Path) -> Result<String, Vec<Diagno
     apply_with_commit_hook(source_path, patch_path, |_, _, _| Ok(()))
 }
 
+/// Read-only standalone editor preview of a single Semantic Patch v2 member
+/// or case rename. Spans are ordered UTF-8 byte ranges in the supplied source.
+/// The ordinary preflight rechecks the candidate and the allowed semantic delta.
+pub fn preview_member_edits(source: &str, operation: &str) -> Option<Vec<(usize, usize, String)>> {
+    if source.len() > 1 << 20 || operation.len() > 2048 || operation.contains(['\n', '\r']) {
+        return None;
+    }
+    let path = PathBuf::from("editor.spx");
+    let revision = graph::revision(&parse(source, &path).ok()?);
+    let text = format!("schema semaprax.semantic-patch.v2\nbase {revision}\n{operation}\n");
+    let patch = parse_patch(&text).ok()?;
+    if !matches!(
+        patch.operations(),
+        [PreflightOperation::RenameMember { .. } | PreflightOperation::RenameCase { .. }]
+    ) {
+        return None;
+    }
+    let plan = preflight_parsed_owned(
+        source.to_owned(),
+        text,
+        path,
+        patch,
+        Some(1 << 20),
+        None,
+        CandidateValidation::Standalone,
+    )
+    .ok()?;
+    let edits = plan.planned_edits();
+    if !(1..=32768).contains(&edits.len()) {
+        return None;
+    }
+    Some(
+        edits
+            .iter()
+            .map(|edit| (edit.start, edit.end, edit.replacement.clone()))
+            .collect(),
+    )
+}
+
 pub(crate) fn preflight_impact_owned(
     source: String,
     patch_source: String,

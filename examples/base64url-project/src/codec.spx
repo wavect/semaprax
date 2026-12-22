@@ -1,0 +1,87 @@
+module base64url.codec;
+
+@id("base64url.get")
+fn get(input: borrow Slice<u8>, index: usize) -> i64
+{
+    match byte_get(input, index) { Option::Some { value } => i64_from_u8(value), Option::None {} => 0, }
+}
+
+@id("base64url.digit")
+fn digit(code: i64) -> i64
+{
+    if code >= 65 && code <= 90 { code - 65 } else { if code >= 97 && code <= 122 { code - 71 } else { if code >= 48 && code <= 57 { code + 4 } else { if code == 45 { 62 } else { if code == 95 { 63 } else { -1 } } } } }
+}
+
+@id("base64url.encode_len")
+fn encode_len(input: borrow Slice<u8>) -> i64
+{
+    let n = byte_len(input);
+    if n > 768usize { -2 } else { i64_from_usize(n / 3usize * 4usize + if n % 3usize == 0usize { 0usize } else { n % 3usize + 1usize }) }
+}
+
+@id("base64url.encode_byte")
+fn encode_byte(input: borrow Slice<u8>, index: i64) -> i64
+{
+    let length = encode_len(input);
+    if length < 0 { -2 } else { if index < 0 || index >= length { -1 } else { let at = usize_from_i64(index); let base = at / 4usize * 3usize; let slot = at % 4usize; let a = get(input, base); let b = get(input, base + 1usize); let c = get(input, base + 2usize); let v = if slot == 0usize { a / 4 } else { if slot == 1usize { a % 4 * 16 + b / 16 } else { if slot == 2usize { b % 16 * 4 + c / 64 } else { c % 64 } } }; if v < 26 { v + 65 } else { if v < 52 { v + 71 } else { if v < 62 { v - 4 } else { if v == 62 { 45 } else { 95 } } } } } }
+}
+
+// 0 valid; 1 input budget; 2 alphabet; 3 length; 4 nonzero unused bits.
+@id("base64url.status")
+fn status(input: borrow Slice<u8>) -> i64
+    ensures result >= 0 && result <= 4
+{
+    let length = byte_len(input);
+    let mut at = 0usize;
+    let mut valid = length <= 1024usize;
+    while valid && at < length {
+        valid = digit(get(input, at)) >= 0;
+        at = at + 1usize;
+        valid && at < length
+    }
+    let rest = length % 4usize;
+    let last = if length == 0usize { 0 } else { digit(get(input, length - 1usize)) };
+    if length > 1024usize { 1 } else { if !valid { 2 } else { if rest == 1usize { 3 } else { if rest == 2usize && last % 16 != 0 || rest == 3usize && last % 4 != 0 { 4 } else { 0 } } } }
+}
+
+@id("base64url.decoded_len")
+fn decoded_len(input: borrow Slice<u8>) -> i64
+{
+    let code = status(input);
+    let length = byte_len(input);
+    let rest = length % 4usize;
+    if code != 0 { -1 } else { i64_from_usize(length / 4usize * 3usize + if rest == 2usize { 1usize } else { if rest == 3usize { 2usize } else { 0usize } }) }
+}
+
+// One local block only; the public accessor validates the full input first.
+@id("base64url.decoded_at")
+fn decoded_at(input: borrow Slice<u8>, index: usize) -> i64
+{
+    let base = index / 3usize * 4usize;
+    let slot = index % 3usize;
+    let a = digit(get(input, base));
+    let b = digit(get(input, base + 1usize));
+    let c = digit(get(input, base + 2usize));
+    let d = digit(get(input, base + 3usize));
+    if slot == 0usize { a * 4 + b / 16 } else { if slot == 1usize { b % 16 * 16 + c / 4 } else { c % 4 * 64 + d } }
+}
+
+@id("base64url.decode_byte")
+fn decode_byte(input: borrow Slice<u8>, index: i64) -> i64
+{
+    let length = decoded_len(input);
+    if length < 0 { -2 } else { if index < 0 || index >= length { -1 } else { decoded_at(input, usize_from_i64(index)) } }
+}
+
+// First invalid byte, first byte beyond the limit, or last byte of a bad tail.
+@id("base64url.error_index")
+fn error_index(input: borrow Slice<u8>) -> i64
+{
+    let code = status(input);
+    let mut at = 0usize;
+    while code == 2 && at < byte_len(input) && digit(get(input, at)) >= 0 {
+        at = at + 1usize;
+        code == 2 && at < byte_len(input) && digit(get(input, at)) >= 0
+    }
+    if code == 0 { -1 } else { if code == 1 { 1024 } else { if code == 2 { i64_from_usize(at) } else { i64_from_usize(byte_len(input)) - 1 } } }
+}

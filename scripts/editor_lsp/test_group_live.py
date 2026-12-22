@@ -27,7 +27,7 @@ class GroupLiveTests(unittest.TestCase):
             scratch = root / "scratch"
             scratch.mkdir()
             paths = [root / "provider.spx", root / "consumer.spx"]
-            for encoding in ("utf-16", "utf-8"):
+            for encoding in ("utf-16", "utf-8", "utf-32"):
                 with self.subTest(encoding=encoding):
                     client = Client(compiler, scratch)
                     try:
@@ -128,6 +128,19 @@ class GroupLiveTests(unittest.TestCase):
         provider_range = Index(PROVIDER, encoding).range(score_start, score_start + 5)
         target = request("textDocument/definition", alias_at)
         self.assertEqual(target, {"uri": provider, "range": provider_range})
+        serial += 1
+        client.send(
+            "workspace/symbol",
+            {"query": "score", "partialResultToken": "group"},
+            serial,
+        )
+        progress = client.receive()
+        self.assertEqual(progress.get("method"), "$/progress", progress)
+        self.assertEqual(progress["params"]["token"], "group")
+        streamed = [item["location"] for item in progress["params"]["value"]]
+        self.assertEqual([row["uri"] for row in streamed], [consumer, provider])
+        self.assertEqual(streamed[1], target)
+        self.assertEqual(client.receive(), dict(jsonrpc="2.0", id=serial, result=[]))
         local_target = request("textDocument/definition", local_at)
         self.assertEqual(local_target["uri"], consumer)
         self.assertNotEqual(local_target, target)

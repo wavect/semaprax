@@ -9,6 +9,7 @@
 //! signatures, ownership modes, effects, contracts, members, and the leading
 //! comments that describe each declaration.
 
+pub mod lookup;
 pub mod project;
 
 use std::fmt::Write as _;
@@ -121,13 +122,16 @@ pub struct Member {
 /// program first; the model describes declarations exactly as written.
 #[must_use]
 pub fn document(program: &Program, comments: &Comments) -> Document {
-    let placement = Placement::new(program, comments);
+    placed(program, &Placement::new(program, comments))
+}
+
+fn placed(program: &Program, placement: &Placement) -> Document {
     let mut entries = Vec::new();
     for declaration in &program.types {
-        entries.push(type_entry(declaration, &placement));
+        entries.push(type_entry(declaration, placement));
         if let TypeDeclarationKind::Class { methods, .. } = &declaration.kind {
             for method in methods {
-                let mut entry = function_entry(method, &placement, "method");
+                let mut entry = function_entry(method, placement, "method");
                 entry.facts.insert(
                     0,
                     Fact {
@@ -140,19 +144,19 @@ pub fn document(program: &Program, comments: &Comments) -> Document {
         }
     }
     for interface in &program.interfaces {
-        entries.push(interface_entry(interface, &placement));
+        entries.push(interface_entry(interface, placement));
     }
     for protocol in &program.protocols {
-        entries.push(protocol_entry(protocol, &placement));
+        entries.push(protocol_entry(protocol, placement));
     }
     for declaration in &program.session_protocols {
-        entries.push(session_protocol_entry(declaration, &placement, program));
+        entries.push(session_protocol_entry(declaration, placement, program));
     }
     for implementation in &program.implementations {
-        entries.push(implementation_entry(implementation, &placement));
+        entries.push(implementation_entry(implementation, placement));
     }
     for function in &program.functions {
-        let mut entry = function_entry(function, &placement, "function");
+        let mut entry = function_entry(function, placement, "function");
         entry.facts.extend(follows_facts_for_function(function));
         entries.push(entry);
     }

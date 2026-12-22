@@ -1,0 +1,36 @@
+module advice;
+
+@id("advice.bare")
+fn bare() -> i64
+{
+    1
+}
+
+@id("advice.lower")
+fn lower(x: i64) -> i64
+    requires x >= 0
+{
+    x
+}
+
+@id("advice.promise")
+fn promise(spec: i64, dead: i64, used: i64) -> i64
+    requires spec >= 0
+    ensures true
+{
+    let mut stuck = 1;
+    used + stuck
+}
+
+@id("advice.branches")
+fn branches(x: i64) -> i64
+    ensures result >= 0
+{
+    if x > 0 { let mut flag = 1; flag = 2; flag } else { let mut flag = 3; flag }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}

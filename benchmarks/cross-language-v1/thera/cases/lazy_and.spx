@@ -1,0 +1,14 @@
+module probe;
+
+@id("app.pre")
+fn pre(n: i64) -> i64
+    requires n > 0
+{
+    n
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    if false && pre(0) == 1 { 9 } else { 4 }
+}

@@ -428,7 +428,7 @@ SEMANTIC_REGION_PINS = [
     ("values", "inductive IsValue", "def i64Min",
      "cb9c67b24a5a946efc020e7bfb51d63f71b133b24347eff1c02d75b1fce897e1"),
     ("arithmetic", "def i64Min", "def BoolEquality",
-     "2d31cece6ea66e1aeedc7a4aab8b05cc12411cfb2e690a6f2c4740aae183b1ee"),
+     "1e3d62d79f671230e157658e92f0f4cd027e0ff623877d65f532d9a3eed53008"),
     ("typing", "  inductive HasType", "def WellFormedProgram",
      "a4c726eb70e81d4217a8712a05be8e6af112951c5041959ee3b1dcbf9768d66c"),
     ("well_formed", "def WellFormedProgram", "def substEnvAt",
@@ -461,7 +461,7 @@ SEMANTIC_REGION_PINS = [
 # by the same lexer used for signatures and token checks. Do not update this
 # value merely to make the gate green: every live-source change needs review.
 PINNED_LIVE_SOURCE_SHA256 = (
-    "d8e648c73da8da7a12224b8b5b1a7b88fae371c87c155e69670e6b6d1ed4a55d"
+    "e95f38c1896784fc0e147e9b46d087202cffa7ec1188589acd1148a7f5f63d52"
 )
 
 PINNED_RECURSIVE_CONTROL = """import Kernel0

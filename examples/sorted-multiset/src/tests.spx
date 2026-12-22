@@ -1,0 +1,24 @@
+module multiset.tests;
+use function @id("multiset.intersection") from multiset.sorted as intersection;
+use function @id("multiset.difference") from multiset.sorted as difference;
+use function @id("multiset.ordered") from multiset.sorted as ordered;
+use function @id("multiset.union") from multiset.sorted as union;
+use function @id("multiset.symmetric_difference") from multiset.sorted as symmetric_difference;
+
+@id("multiset.tests.main")
+fn main() -> i64
+{
+    let a = vec_push<i64>(vec_with_capacity<i64>(3usize), -9);
+    let b = vec_push<i64>(a, -9);
+    let left = vec_push<i64>(b, 5);
+    let right = vec_push<i64>(vec_with_capacity<i64>(1usize), -9);
+    let common = intersection(left, right);
+    let extra = difference(left, right);
+    let joined = union(left, right);
+    let exclusive = symmetric_difference(left, right);
+    let joined_ok = vec_len<i64>(joined) == 3usize && vec_get<i64>(joined, 0usize) == -9 && vec_get<i64>(joined, 1usize) == -9 && vec_get<i64>(joined, 2usize) == 5;
+    let exclusive_ok = vec_len<i64>(exclusive) == 2usize && vec_get<i64>(exclusive, 0usize) == -9 && vec_get<i64>(exclusive, 1usize) == 5;
+    let correct = vec_len<i64>(common) == 1usize && vec_get<i64>(common, 0usize) == -9 && vec_len<i64>(extra) == 2usize && vec_get<i64>(extra, 0usize) == -9 && vec_get<i64>(extra, 1usize) == 5;
+    let invalid = vec_push<i64>(vec_push<i64>(vec_with_capacity<i64>(2usize), 1), 0);
+    if correct && joined_ok && exclusive_ok && !ordered(invalid) && ordered(left) && vec_len<i64>(right) == 1usize { 0 } else { 1 }
+}

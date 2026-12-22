@@ -41,12 +41,21 @@ def topology(data, source, binary, roots):
     for name, targets in adjacency.items():
         for target in targets:
             reverse[target].append(name)
+    operations = {}
+    for owner, _, operation, effect in sites:
+        operations.setdefault(owner, Counter())[(effect, operation)] += 1
+    # Expand only from operation owners actually reachable from a requested
+    # root. The union of reverse closures remains valid for later roots.
+    reverse_by_effect = {}
     work = 0
 
-    def closure(starts, edges):
+    def closure(starts, edges, found=None):
         nonlocal work
-        found = set(starts)
-        queue = deque(sorted(found))
+        if found is None:
+            found = set()
+        pending = set(starts) - found
+        found.update(pending)
+        queue = deque(sorted(pending))
         while queue:
             name = queue.popleft()
             work += 1 + len(edges[name])
@@ -68,15 +77,16 @@ def topology(data, source, binary, roots):
             "reachable function lacks persistent identity",
         )
         effects = []
-        for effect in sorted({s[3] for s in sites}):
-            counts = Counter(
-                (name, op)
-                for name, _, op, token in sites
-                if token == effect and name in reachable
+        by_effect = {}
+        for name in reachable:
+            for (effect, op), count in operations.get(name, {}).items():
+                by_effect.setdefault(effect, Counter())[(name, op)] = count
+        for effect, counts in sorted(by_effect.items()):
+            can_reach = closure(
+                {name for name, _ in counts},
+                reverse,
+                reverse_by_effect.setdefault(effect, set()),
             )
-            if not counts:
-                continue
-            can_reach = closure({name for name, _ in counts}, reverse)
             edges = [
                 [name, target]
                 for name in sorted(reachable)

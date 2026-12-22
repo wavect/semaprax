@@ -457,7 +457,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     format!("unknown method `{method}` on `{class_name}`"),
                     expression.span,
                 ),
-                hints::non_class_method_help(self.types, class_name),
+                hints::members::method(self.types, class_name, method),
             ));
             self.values.push(None);
             return Ok(());
@@ -855,12 +855,18 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             return Ok(());
         };
         let Some(declared) = fields.iter().find(|candidate| candidate.name == field) else {
-            self.diagnostics.push(error(
-                self.program,
-                "SPX-T214",
-                format!("record `{}` has no field `{field}`", base_value.ty),
-                expression.span,
-            ));
+            self.diagnostics
+                .push(crate::source_verify::hints::members::field(
+                    error(
+                        self.program,
+                        "SPX-T214",
+                        format!("record `{}` has no field `{field}`", base_value.ty),
+                        expression.span,
+                    ),
+                    field,
+                    Some(fields),
+                    std::iter::empty(),
+                ));
             self.values.push(None);
             return Ok(());
         };

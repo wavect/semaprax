@@ -1,0 +1,66 @@
+module ifc.linked.app;
+use function @id("ifc.linked.forward_gate") from ifc.linked.middle as transitive_gate;
+use function @id("ifc.linked.forward_first") from ifc.linked.middle as first_alias;
+use function @id("ifc.linked.forward_second") from ifc.linked.middle as second_alias;
+use function @id("ifc.linked.gate") from ifc.linked.leaf as constant_gate;
+
+@id("ifc.linked.root_first")
+fn root_first(secret: i64, public: i64) -> i64
+{
+    first_alias(secret, public)
+}
+
+@id("ifc.linked.root_second")
+fn root_second(secret: i64, public: i64) -> i64
+{
+    second_alias(secret, public)
+}
+
+@id("ifc.linked.root_repeated")
+fn root_repeated(secret: i64, public: i64) -> i64
+{
+    let ignored = first_alias(public, secret);
+    first_alias(secret, ignored)
+}
+
+@id("ifc.linked.root_gate")
+fn root_gate(secret: i64) -> i64
+{
+    constant_gate(secret)
+}
+
+@id("ifc.linked.root_transitive")
+fn root_transitive(secret: i64) -> i64
+{
+    transitive_gate(secret)
+}
+
+@id("ifc.linked.root_ignored")
+fn root_ignored(secret: i64) -> i64
+{
+    constant_gate(second_alias(secret, 4))
+}
+
+@id("ifc.linked.clean_gate")
+fn clean_gate(unused: i64) -> i64
+{
+    root_gate(11)
+}
+
+@id("ifc.linked.clean_transitive")
+fn clean_transitive(unused: i64) -> i64
+{
+    root_transitive(11)
+}
+
+@id("ifc.linked.clean_ignored")
+fn clean_ignored(unused: i64) -> i64
+{
+    root_ignored(11)
+}
+
+@id("ifc.linked.main")
+fn main() -> i64
+{
+    root_first(1, 2) + root_second(1, 2) + root_repeated(1, 2) + root_gate(1) + root_transitive(1) + root_ignored(1) + clean_gate(5) + clean_transitive(5) + clean_ignored(5)
+}

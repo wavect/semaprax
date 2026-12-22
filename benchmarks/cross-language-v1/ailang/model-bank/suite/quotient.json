@@ -1,0 +1,22 @@
+{
+  "prompt_sha256": "bc26674d735a89ac4bedd15510ed267bbb639d64d3ba8d996d90937b27488175",
+  "rows": [
+    {
+      "answer": "module bench.validation.candidate;\n\n@id(\"bench.validation.validate\")\nfn validate(x: i64, y: i64, fallback: i64) -> i64\n{\n    if y == 0 { fallback } else { if (((x % y) < 0) && (y > 0)) || (((x % y) > 0) && (y < 0)) { x / y - 1 } else { x / y } }\n}",
+      "input_tokens": 968,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 1010,
+      "status": "answered",
+      "transport": "claude-cli"
+    },
+    {
+      "answer": "module bench.validation.candidate;\n\n@id(\"bench.validation.validate\")\nfn validate(x: i64, y: i64, fallback: i64) -> i64\n{\n    if y == 0 { fallback } else { if x % y != 0 && ((x < 0 && y > 0) || (x > 0 && y < 0)) { x / y - 1 } else { x / y } }\n}",
+      "input_tokens": 947,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 267,
+      "status": "answered",
+      "transport": "claude-cli"
+    }
+  ],
+  "schema": "semaprax.spx-bank.v1"
+}

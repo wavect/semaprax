@@ -35,6 +35,11 @@ class Meter {
 
     @id("copy.meter.doubled")
     fn doubled(self: Meter) -> i64 { self.reading + self.reading }
+
+    @id("copy.meter.offset")
+    fn offset(self: Meter, amount: i64) -> Meter {
+        Meter { reading: self.reading + amount }
+    }
 }
 
 @id("case.record.flat")
@@ -72,10 +77,55 @@ fn record_nested_mutation() -> i64 {
     frame.origin.x + frame.origin.y + frame.tag
 }
 
+@id("case.record.update")
+fn record_update() -> i64 {
+    let mut point = Point { x: 1, y: 2, };
+    point.x = point.x + 2;
+    let alias = point;
+    let mut swapped = point with { y: point.x, x: point.y, };
+    swapped.y = swapped.y + 1;
+    point.x = 9;
+    alias.x * 10000 + alias.y * 1000 + point.x * 100 + swapped.x * 10 + swapped.y
+}
+
+@id("case.record.update.nested")
+fn record_update_nested() -> i64 {
+    let frame = Frame { origin: Point { x: 1, y: 2, }, tag: 3, };
+    let tagged = frame with { tag: 4, };
+    let moved = tagged with { origin: Point { x: 5, y: 6, }, };
+    frame.tag * 1000 + tagged.origin.x * 100 + moved.origin.y * 10 + moved.tag
+}
+
+@id("case.record.update.contract")
+fn update_contract() -> i64 requires false { 1 }
+
+@id("case.record.update.division")
+fn update_division() -> i64 { 1 / 0 }
+
+@id("case.record.update.contract.first")
+fn update_contract_first() -> i64 {
+    let point = Point { x: 1, y: 2, };
+    let moved = point with { y: update_contract(), x: update_division(), };
+    moved.x + moved.y
+}
+
+@id("case.record.update.division.first")
+fn update_division_first() -> i64 {
+    let point = Point { x: 1, y: 2, };
+    let moved = point with { x: update_division(), y: update_contract(), };
+    moved.x + moved.y
+}
+
 @id("case.class.value")
 fn class_value() -> i64 {
     let meter = Meter { reading: 21, };
     meter.doubled()
+}
+
+@id("case.class.temporary")
+fn class_temporary() -> i64 {
+    let meter = Meter { reading: 40 };
+    meter.offset(2).reading
 }
 
 // Copies retain the value at the binding, even when either local is changed.
@@ -129,9 +179,8 @@ fn scalar_copy_branch() -> i64 {
 fn main() -> i64 { record_flat() }
 "#;
 
-/// Record shapes that stay outside the admitted profile. They are kept apart
-/// from the parity fixture because a record-typed signature is outside the
-/// Core-Wasm scalar-export lane.
+/// Former admission refusals and a retained owned-carrier boundary. Keep
+/// record-typed signatures outside the Core-Wasm scalar-export lane.
 const CLOSED_RECORD_FIXTURE: &str = r#"
 module test.interpreter_closed_records;
 
@@ -154,6 +203,19 @@ fn closed_update() -> i64 {
 @id("case.closed.callee")
 fn closed_callee() -> i64 { total(Point { x: 40, y: 2, }) }
 
+@id("closed.packet")
+record Packet {
+    @id("closed.packet.payload") payload: Bytes,
+    @id("closed.packet.marker") marker: i64,
+}
+
+@id("case.closed.owned")
+fn closed_owned() -> i64 {
+    let packet = Packet { payload: bytes_zeroed(2usize), marker: 0, };
+    let moved = packet with { marker: 1, };
+    moved.marker
+}
+
 @id("app.main")
 fn main() -> i64 { 0 }
 "#;
@@ -165,7 +227,10 @@ const COPY_RECORD_CASES: &[(&str, &str, i64)] = &[
     ("case.record.mutation", "record_mutation", 107),
     ("case.record.copy.alias", "record_copy_alias", 100_021),
     ("case.record.nested.mutation", "record_nested_mutation", 43),
+    ("case.record.update", "record_update", 32_924),
+    ("case.record.update.nested", "record_update_nested", 3_164),
     ("case.class.value", "class_value", 42),
+    ("case.class.temporary", "class_temporary", 42),
     ("case.scalar.copy.source", "scalar_copy_source", 84),
     ("case.scalar.copy.bool", "scalar_copy_bool", 1),
     ("case.scalar.copy.call", "scalar_copy_call", 84),
@@ -177,16 +242,43 @@ const COPY_RECORD_CASES: &[(&str, &str, i64)] = &[
     ("case.scalar.copy.branch", "scalar_copy_branch", 842),
 ];
 
+// Reverse only the order of the replacements. The first failure in source
+// order wins even when declaration order would select the other status.
+const UPDATE_FAILURES: &[(&str, &str, &str)] = &[
+    (
+        "case.record.update.contract.first",
+        "update_contract_first",
+        "semaprax.contract.v1/1",
+    ),
+    (
+        "case.record.update.division.first",
+        "update_division_first",
+        "semaprax.arithmetic.v1/4",
+    ),
+];
+
+fn parity_cases() -> impl Iterator<Item = (&'static str, &'static str)> {
+    COPY_RECORD_CASES
+        .iter()
+        .map(|&(id, name, _)| (id, name))
+        .chain(UPDATE_FAILURES.iter().map(|&(id, name, _)| (id, name)))
+}
+
 /// The fixture's entrypoint body, rewritten per case for the Core-Wasm leg:
 /// Public Scalar Export Profile v1 admits no record declaration, so that
 /// backend observes one case at a time through `semaprax_main`.
 const FIXTURE_ENTRY: &str = "fn main() -> i64 { record_flat() }";
 
-/// One `<stable id>=<decimal i64>` line per case, in fixture order.
+/// One decimal value or normalized failure per case.
 fn expected_transcript() -> String {
     COPY_RECORD_CASES
         .iter()
         .map(|(id, _, value)| format!("{id}={value}\n"))
+        .chain(
+            UPDATE_FAILURES
+                .iter()
+                .map(|(id, _, status)| format!("{id}={status}\n")),
+        )
         .collect()
 }
 
@@ -203,6 +295,19 @@ fn interpreter_transcript_over_copy_records(source_path: &Path) -> String {
             assert_eq!(outcome["type"], "i64", "{id}: {envelope}");
             format!("{id}={}\n", outcome["value"].as_str().expect("value text"))
         })
+        .chain(UPDATE_FAILURES.iter().map(|(id, _, _)| {
+            let envelope = interpret_case(source_path, id, &[]).expect("admitted update");
+            let payload: serde_json::Value = serde_json::from_str(&envelope).unwrap();
+            let outcome = &payload["payload"]["outcome"];
+            assert_eq!(outcome["kind"], "failed", "{envelope}");
+            let status = &outcome["status"];
+            assert_eq!(status["schema"], "semaprax.status.v1");
+            format!(
+                "{id}={}/{}\n",
+                status["domain_id"].as_str().unwrap(),
+                status["code"].as_u64().unwrap()
+            )
+        }))
         .collect()
 }
 
@@ -216,21 +321,26 @@ fn interpreter_admits_copy_record_construction_projection_and_field_mutation() {
 #[test]
 fn record_shapes_outside_the_copy_profile_keep_their_closed_admission_reason() {
     let path = write_temp(CLOSED_RECORD_FIXTURE);
-    // Record update stays outside the interpreter profile with its named
-    // admission reason.
-    let errors = interpret_case(&path, "case.closed.update", &[])
+    let envelope = interpret_case(&path, "case.closed.update", &[]).expect("Copy update");
+    let payload: serde_json::Value = serde_json::from_str(&envelope).unwrap();
+    assert_eq!(
+        payload["payload"]["outcome"],
+        serde_json::json!({"kind":"returned", "type":"i64", "value":"12"})
+    );
+    // The flat, non-generic owned Bytes update remains outside the profile.
+    let errors = interpret_case(&path, "case.closed.owned", &[])
         .expect_err("the shape is outside the admitted interpreter profile");
     assert!(
         errors
             .iter()
             .any(|item| item.code == "SPX-F102" && item.message.contains("record_update")),
-        "case.closed.update: {errors:?}"
+        "case.closed.owned: {errors:?}"
     );
     // Admission, never an evaluator guard: a closed reason names the shape,
     // an `SPX-F105` guard would be a backend accident.
     assert!(
         errors.iter().all(|item| item.code != "SPX-F105"),
-        "case.closed.update: {errors:?}"
+        "case.closed.owned: {errors:?}"
     );
     // A call passing a Copy record is now admitted and evaluates exactly.
     let envelope = interpret_case(&path, "case.closed.callee", &[])
@@ -239,6 +349,40 @@ fn record_shapes_outside_the_copy_profile_keep_their_closed_admission_reason() {
     let outcome = &payload["payload"]["outcome"];
     assert_eq!(outcome["kind"], "returned", "{envelope}");
     assert_eq!(outcome["value"], "42", "{envelope}");
+}
+
+#[test]
+fn temporary_class_projection_refuses_a_non_scalar_sibling() {
+    let path = write_temp(
+        r#"
+module test.nested_class;
+@id("nested.point")
+record Point { @id("nested.point.x") x: i64, }
+
+@id("nested.meter")
+class Meter {
+    @id("nested.meter.reading") reading: i64,
+    @id("nested.meter.point") point: Point,
+
+    @id("nested.meter.identity")
+    fn identity(self: Meter) -> Meter { self }
+}
+
+@id("app.main")
+fn main() -> i64 {
+    let meter = Meter { reading: 40, point: Point { x: 2 } };
+    meter.identity().reading
+}
+"#,
+    );
+    let errors = interpret_case(&path, "app.main", &[]).expect_err("nested class temporary");
+    assert!(
+        errors
+            .iter()
+            .any(|d| d.code == "SPX-F102" && d.message.contains("record_projection")),
+        "{errors:?}"
+    );
+    assert!(errors.iter().all(|d| d.code != "SPX-F105"), "{errors:?}");
 }
 
 fn native_copy_record_probe() -> String {
@@ -250,8 +394,15 @@ static int spx_emit_copy_case(const char *id, spx_copy_case entry) {
     struct spx_status_entry records[UINT32_C(8)];
     struct spx_context context = {0};
     if (!spx_context_init(&context, UINT64_C(911), records, UINT32_C(8), NULL, NULL, NULL)) return 10;
-    int64_t value = INT64_C(0);
-    if (entry(&context, &value) != SPX_STATUS_SUCCESS) return 11;
+    int64_t value = INT64_C(-7777);
+    spx_status_token token = entry(&context, &value);
+    if (token != SPX_STATUS_SUCCESS) {
+        const struct spx_normalized_status *status = spx_status_resolve(&context, token);
+        if (status == NULL || context.status_arena.length != UINT32_C(1)) return 11;
+        if (value != INT64_C(-7777) || strcmp(status->schema, "semaprax.status.v1") != 0) return 12;
+        printf("%s=%s/%u\n", id, status->domain_id, (unsigned int)status->code);
+        return 0;
+    }
     printf("%s=%lld\n", id, (long long)value);
     return 0;
 }
@@ -260,7 +411,7 @@ int main(void) {
     int failure = 0;
 "#,
     );
-    for (id, _, _) in COPY_RECORD_CASES {
+    for (id, _) in parity_cases() {
         probe.push_str(&format!(
             "    failure = spx_emit_copy_case(\"{id}\", {});\n    if (failure != 0) return failure;\n",
             c_symbol(id)
@@ -342,7 +493,15 @@ const web = await import(pathToFileURL(resolve(packageDirectory, "semaprax.js"))
 const { instance } = await web.instantiateBytes(
   await readFile(resolve(packageDirectory, "app.wasm")),
 );
-process.stdout.write(`${process.argv[3]}=${instance.exports.semaprax_main().toString()}\n`);
+let result;
+try {
+  result = instance.exports.semaprax_main().toString();
+} catch (error) {
+  const status = web.semanticStatus(error);
+  if (status?.schema !== "semaprax.status.v1") throw error;
+  result = `${status.domain_id}/${status.code}`;
+}
+process.stdout.write(`${process.argv[3]}=${result}\n`);
 "#,
     )
     .unwrap();
@@ -352,7 +511,7 @@ process.stdout.write(`${process.argv[3]}=${instance.exports.semaprax_main().toSt
         "the entrypoint rewrite must select exactly one body"
     );
     let mut core_wasm = String::new();
-    for (index, (id, name, _)) in COPY_RECORD_CASES.iter().enumerate() {
+    for (index, (id, name)) in parity_cases().enumerate() {
         let case_source =
             COPY_RECORD_FIXTURE.replace(FIXTURE_ENTRY, &format!("fn main() -> i64 {{ {name}() }}"));
         let case_program = parse(&case_source, Path::new("interpreter-copy-records-web.spx"))

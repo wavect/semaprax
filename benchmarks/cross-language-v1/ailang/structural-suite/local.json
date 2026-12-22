@@ -1,0 +1,1091 @@
+{
+  "counts": {
+    "groups": 68,
+    "instances": 301,
+    "invalid": 159,
+    "valid": 142
+  },
+  "files": "649af71f71cfebd3fcb80ace71dae9f4eca801ccfd0aa511936a4fc2cd4b86eb",
+  "groups": {
+    "const/0": {
+      "batch": 0,
+      "codes": [
+        0,
+        4,
+        4
+      ],
+      "expected": [
+        true,
+        false,
+        false
+      ]
+    },
+    "const/1": {
+      "batch": 0,
+      "codes": [
+        0,
+        0,
+        5,
+        5
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        false
+      ]
+    },
+    "const/10": {
+      "batch": 1,
+      "codes": [
+        6,
+        0,
+        0,
+        6,
+        6,
+        6
+      ],
+      "expected": [
+        false,
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    "const/11": {
+      "batch": 1,
+      "codes": [
+        7,
+        0,
+        0
+      ],
+      "expected": [
+        false,
+        true,
+        true
+      ]
+    },
+    "const/12": {
+      "batch": 1,
+      "codes": [
+        0,
+        8,
+        0,
+        8,
+        8
+      ],
+      "expected": [
+        true,
+        false,
+        true,
+        false,
+        false
+      ]
+    },
+    "const/13": {
+      "batch": 1,
+      "codes": [
+        0,
+        9,
+        0,
+        9
+      ],
+      "expected": [
+        true,
+        false,
+        true,
+        false
+      ]
+    },
+    "const/14": {
+      "batch": 1,
+      "codes": [
+        0,
+        10
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "const/15": {
+      "batch": 1,
+      "codes": [
+        0,
+        11
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "const/16": {
+      "batch": 2,
+      "codes": [
+        0,
+        4
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "const/2": {
+      "batch": 0,
+      "codes": [
+        0,
+        6,
+        6
+      ],
+      "expected": [
+        true,
+        false,
+        false
+      ]
+    },
+    "const/3": {
+      "batch": 0,
+      "codes": [
+        0,
+        7
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "const/4": {
+      "batch": 0,
+      "codes": [
+        0,
+        8,
+        8
+      ],
+      "expected": [
+        true,
+        false,
+        false
+      ]
+    },
+    "const/5": {
+      "batch": 0,
+      "codes": [
+        0,
+        9,
+        9
+      ],
+      "expected": [
+        true,
+        false,
+        false
+      ]
+    },
+    "const/6": {
+      "batch": 0,
+      "codes": [
+        0,
+        10,
+        10
+      ],
+      "expected": [
+        true,
+        false,
+        false
+      ]
+    },
+    "const/7": {
+      "batch": 0,
+      "codes": [
+        0,
+        11,
+        11
+      ],
+      "expected": [
+        true,
+        false,
+        false
+      ]
+    },
+    "const/8": {
+      "batch": 1,
+      "codes": [
+        0,
+        4,
+        4
+      ],
+      "expected": [
+        true,
+        false,
+        false
+      ]
+    },
+    "const/9": {
+      "batch": 1,
+      "codes": [
+        0,
+        5,
+        5
+      ],
+      "expected": [
+        true,
+        false,
+        false
+      ]
+    },
+    "enum/0": {
+      "batch": 2,
+      "codes": [
+        0,
+        5
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "enum/1": {
+      "batch": 2,
+      "codes": [
+        0,
+        6,
+        6,
+        0,
+        6
+      ],
+      "expected": [
+        true,
+        false,
+        false,
+        true,
+        false
+      ]
+    },
+    "enum/10": {
+      "batch": 3,
+      "codes": [
+        6,
+        0,
+        0
+      ],
+      "expected": [
+        false,
+        true,
+        true
+      ]
+    },
+    "enum/11": {
+      "batch": 3,
+      "codes": [
+        7,
+        0,
+        0
+      ],
+      "expected": [
+        false,
+        true,
+        true
+      ]
+    },
+    "enum/12": {
+      "batch": 3,
+      "codes": [
+        8,
+        0,
+        0
+      ],
+      "expected": [
+        false,
+        true,
+        true
+      ]
+    },
+    "enum/13": {
+      "batch": 3,
+      "codes": [
+        9,
+        0,
+        0
+      ],
+      "expected": [
+        false,
+        true,
+        true
+      ]
+    },
+    "enum/14": {
+      "batch": 3,
+      "codes": [
+        0,
+        10
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "enum/15": {
+      "batch": 3,
+      "codes": [
+        11,
+        11,
+        11,
+        11,
+        11,
+        11
+      ],
+      "expected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    "enum/16": {
+      "batch": 4,
+      "codes": [
+        0,
+        4
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "enum/17": {
+      "batch": 4,
+      "codes": [
+        0,
+        5
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "enum/18": {
+      "batch": 4,
+      "codes": [
+        0,
+        8
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "enum/2": {
+      "batch": 2,
+      "codes": [
+        0,
+        0,
+        7
+      ],
+      "expected": [
+        true,
+        true,
+        false
+      ]
+    },
+    "enum/4": {
+      "batch": 2,
+      "codes": [
+        0,
+        11,
+        10,
+        0,
+        9,
+        9
+      ],
+      "expected": [
+        true,
+        false,
+        false,
+        true,
+        false,
+        false
+      ]
+    },
+    "enum/5": {
+      "batch": 2,
+      "codes": [
+        0,
+        0,
+        12
+      ],
+      "expected": [
+        true,
+        true,
+        false
+      ]
+    },
+    "enum/6": {
+      "batch": 2,
+      "codes": [
+        0,
+        13,
+        13
+      ],
+      "expected": [
+        true,
+        false,
+        false
+      ]
+    },
+    "enum/7": {
+      "batch": 2,
+      "codes": [
+        0,
+        14,
+        14
+      ],
+      "expected": [
+        true,
+        false,
+        false
+      ]
+    },
+    "enum/8": {
+      "batch": 3,
+      "codes": [
+        0,
+        4,
+        4
+      ],
+      "expected": [
+        true,
+        false,
+        false
+      ]
+    },
+    "enum/9": {
+      "batch": 3,
+      "codes": [
+        0,
+        5,
+        5
+      ],
+      "expected": [
+        true,
+        false,
+        false
+      ]
+    },
+    "maximum/0": {
+      "batch": 4,
+      "codes": [
+        0,
+        0,
+        9,
+        0
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        true
+      ]
+    },
+    "maximum/1": {
+      "batch": 4,
+      "codes": [
+        0,
+        0,
+        0,
+        10
+      ],
+      "expected": [
+        true,
+        true,
+        true,
+        false
+      ]
+    },
+    "maximum/4": {
+      "batch": 4,
+      "codes": [
+        0,
+        11,
+        11,
+        0
+      ],
+      "expected": [
+        true,
+        false,
+        false,
+        true
+      ]
+    },
+    "maximum/5": {
+      "batch": 4,
+      "codes": [
+        0,
+        13
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "minimum/0": {
+      "batch": 4,
+      "codes": [
+        0,
+        0,
+        14,
+        0
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        true
+      ]
+    },
+    "minimum/3": {
+      "batch": 5,
+      "codes": [
+        0,
+        0,
+        0,
+        0,
+        4,
+        4,
+        0
+      ],
+      "expected": [
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+        true
+      ]
+    },
+    "minimum/4": {
+      "batch": 5,
+      "codes": [
+        0,
+        5,
+        5,
+        0
+      ],
+      "expected": [
+        true,
+        false,
+        false,
+        true
+      ]
+    },
+    "multipleOf/0": {
+      "batch": 5,
+      "codes": [
+        0,
+        6,
+        0
+      ],
+      "expected": [
+        true,
+        false,
+        true
+      ]
+    },
+    "multipleOf/10": {
+      "batch": 5,
+      "codes": [
+        13
+      ],
+      "expected": [
+        false
+      ]
+    },
+    "multipleOf/12": {
+      "batch": 6,
+      "codes": [
+        0
+      ],
+      "expected": [
+        true
+      ]
+    },
+    "multipleOf/14": {
+      "batch": 6,
+      "codes": [
+        7
+      ],
+      "expected": [
+        false
+      ]
+    },
+    "multipleOf/2": {
+      "batch": 5,
+      "codes": [
+        0,
+        0,
+        0,
+        7
+      ],
+      "expected": [
+        true,
+        true,
+        true,
+        false
+      ]
+    },
+    "multipleOf/4": {
+      "batch": 5,
+      "codes": [
+        0,
+        8
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "multipleOf/6": {
+      "batch": 5,
+      "codes": [
+        0,
+        9
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "multipleOf/8": {
+      "batch": 5,
+      "codes": [
+        0,
+        10
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "type/0": {
+      "batch": 6,
+      "codes": [
+        0,
+        9,
+        8,
+        8,
+        8,
+        8,
+        8,
+        8
+      ],
+      "expected": [
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    "type/1": {
+      "batch": 6,
+      "codes": [
+        0
+      ],
+      "expected": [
+        true
+      ]
+    },
+    "type/10": {
+      "batch": 7,
+      "codes": [
+        0,
+        0,
+        8,
+        7,
+        7,
+        7,
+        7
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    "type/11": {
+      "batch": 7,
+      "codes": [
+        0,
+        0,
+        9,
+        9,
+        9
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    "type/12": {
+      "batch": 7,
+      "codes": [
+        0,
+        0,
+        0,
+        10,
+        10
+      ],
+      "expected": [
+        true,
+        true,
+        true,
+        false,
+        false
+      ]
+    },
+    "type/2": {
+      "batch": 6,
+      "codes": [
+        0,
+        0,
+        0,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12
+      ],
+      "expected": [
+        true,
+        true,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    "type/3": {
+      "batch": 6,
+      "codes": [
+        13,
+        13,
+        0,
+        0,
+        0,
+        13,
+        13,
+        13,
+        13
+      ],
+      "expected": [
+        false,
+        false,
+        true,
+        true,
+        true,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    "type/4": {
+      "batch": 6,
+      "codes": [
+        14,
+        14,
+        14,
+        0,
+        14,
+        14,
+        14
+      ],
+      "expected": [
+        false,
+        false,
+        false,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    "type/5": {
+      "batch": 6,
+      "codes": [
+        15,
+        15,
+        15,
+        15,
+        0,
+        15,
+        15
+      ],
+      "expected": [
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+        false
+      ]
+    },
+    "type/6": {
+      "batch": 7,
+      "codes": [
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        4,
+        0,
+        0,
+        4
+      ],
+      "expected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        true,
+        false
+      ]
+    },
+    "type/7": {
+      "batch": 7,
+      "codes": [
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        5,
+        0
+      ],
+      "expected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true
+      ]
+    },
+    "type/9": {
+      "batch": 7,
+      "codes": [
+        0,
+        6
+      ],
+      "expected": [
+        true,
+        false
+      ]
+    },
+    "uniqueItems/0": {
+      "batch": 7,
+      "codes": [
+        0,
+        11,
+        11,
+        11,
+        0,
+        0,
+        0,
+        11,
+        0,
+        11,
+        11,
+        0,
+        11,
+        0,
+        11,
+        11,
+        0,
+        0,
+        0,
+        0,
+        0,
+        11,
+        0,
+        11,
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        false,
+        false,
+        false,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        false,
+        true,
+        false,
+        true,
+        false,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
+        true,
+        true
+      ]
+    },
+    "uniqueItems/1": {
+      "batch": 7,
+      "codes": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "uniqueItems/2": {
+      "batch": 8,
+      "codes": [
+        0,
+        0,
+        4,
+        4,
+        0,
+        0,
+        4,
+        4
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        false,
+        true,
+        true,
+        false,
+        false
+      ]
+    },
+    "uniqueItems/4": {
+      "batch": 8,
+      "codes": [
+        0,
+        0,
+        7,
+        7,
+        10
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        false,
+        false
+      ]
+    },
+    "uniqueItems/6": {
+      "batch": 8,
+      "codes": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "uniqueItems/8": {
+      "batch": 8,
+      "codes": [
+        0,
+        0,
+        0,
+        0,
+        15
+      ],
+      "expected": [
+        true,
+        true,
+        true,
+        true,
+        false
+      ]
+    }
+  },
+  "profile": "semaprax.schema.v3",
+  "revision": "b529d5fbf5e200f4723c3a7f895ca1e8aeb07572"
+}

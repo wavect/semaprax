@@ -318,12 +318,13 @@ pub(super) const SCHEMA_V21: &str = "semaprax.finite-source-overlay-page.v21";
 pub(super) const SCHEMA_V22: &str = "semaprax.finite-source-overlay-page.v22";
 const SCHEMA_V23: &str = "semaprax.finite-source-overlay-page.v23";
 const SCHEMA_V24: &str = "semaprax.finite-source-overlay-page.v24";
+const SCHEMA_V25: &str = "semaprax.finite-source-overlay-page.v25";
 const V21_OUTPUT_CAP: usize = 524_288;
 
 fn is_compressed(page: &Value) -> bool {
     matches!(
         page["schema"].as_str(),
-        Some(SCHEMA_V21 | SCHEMA_V22 | SCHEMA_V23 | SCHEMA_V24)
+        Some(SCHEMA_V21 | SCHEMA_V22 | SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25)
     )
 }
 
@@ -420,7 +421,7 @@ fn decode_base92(encoded: &str) -> Result<Vec<u8>, &'static str> {
 pub(super) fn is_successor20(page: &Value) -> bool {
     matches!(
         page["schema"].as_str(),
-        Some(SCHEMA_V20 | SCHEMA_V21 | SCHEMA_V22 | SCHEMA_V23 | SCHEMA_V24)
+        Some(SCHEMA_V20 | SCHEMA_V21 | SCHEMA_V22 | SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25)
     )
 }
 
@@ -468,6 +469,77 @@ fn expand_digest_trailer(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static 
     Ok(expanded)
 }
 
+// STX plus four lowercase hexadecimal digits refers to a trailer digest.
+fn expand_hex_references(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static str> {
+    const INVALID: &str = "v25 digest reference";
+    let separator = raw.iter().position(|&b| b == 0).ok_or(INVALID)?;
+    let skeleton = &raw[..separator];
+    let trailer = &raw[separator + 1..];
+    let markers = skeleton.iter().filter(|&&b| b == 1).count();
+    require!(
+        markers > 0 && markers.checked_mul(32) == Some(trailer.len()),
+        "v25 digest trailer"
+    );
+    let mut refs = 0usize;
+    let mut pos = 0;
+    while pos < skeleton.len() {
+        if skeleton[pos] == 2 {
+            require!(pos + 5 <= skeleton.len(), "v25 digest reference");
+            let mut index = 0usize;
+            for &digit in &skeleton[pos + 1..pos + 5] {
+                let nibble = match digit {
+                    b'0'..=b'9' => digit - b'0',
+                    b'a'..=b'f' => digit - b'a' + 10,
+                    _ => return Err(INVALID),
+                };
+                index = index * 16 + usize::from(nibble);
+            }
+            require!(index < markers, "v25 digest reference");
+            refs += 1;
+            pos += 5;
+        } else {
+            pos += 1;
+        }
+    }
+    require!(refs > 0, "v25 digest reference");
+    let expanded_skeleton = refs
+        .checked_mul(59)
+        .and_then(|n| skeleton.len().checked_add(n))
+        .ok_or(INVALID)?;
+    require!(
+        markers
+            .checked_mul(44)
+            .and_then(|n| expanded_skeleton.checked_add(n))
+            == Some(length),
+        "v25 reconstructed length"
+    );
+    let capacity = expanded_skeleton
+        .checked_add(1)
+        .and_then(|n| n.checked_add(trailer.len()))
+        .ok_or(INVALID)?;
+    let mut framed = Vec::with_capacity(capacity);
+    let mut pos = 0;
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    while pos < skeleton.len() {
+        if skeleton[pos] == 2 {
+            let index = skeleton[pos + 1..pos + 5].iter().fold(0usize, |n, &b| {
+                n * 16 + usize::from(if b <= b'9' { b - b'0' } else { b - b'a' + 10 })
+            });
+            for &byte in &trailer[index * 32..index * 32 + 32] {
+                framed.push(HEX[usize::from(byte >> 4)]);
+                framed.push(HEX[usize::from(byte & 15)]);
+            }
+            pos += 5;
+        } else {
+            framed.push(skeleton[pos]);
+            pos += 1;
+        }
+    }
+    framed.push(0);
+    framed.extend_from_slice(trailer);
+    expand_digest_trailer(&framed, length)
+}
+
 pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'static str> {
     if !is_compressed(page) {
         return Ok((Cow::Borrowed(page), PAGE_CAP));
@@ -488,7 +560,10 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
     let encoded = page["payload"].as_str().ok_or("v21 payload type")?;
     let compressed = if page["schema"] == SCHEMA_V22 {
         decode_base85(encoded)?
-    } else if matches!(page["schema"].as_str(), Some(SCHEMA_V23 | SCHEMA_V24)) {
+    } else if matches!(
+        page["schema"].as_str(),
+        Some(SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25)
+    ) {
         decode_base92(encoded)?
     } else {
         let engine = base64::engine::general_purpose::STANDARD;
@@ -508,7 +583,9 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         status == Status::StreamEnd && decoder.total_in() == compressed.len() as u64,
         "v21 complete single stream"
     );
-    if page["schema"] == SCHEMA_V24 {
+    if page["schema"] == SCHEMA_V25 {
+        raw = expand_hex_references(&raw[..decoder.total_out() as usize], length)?;
+    } else if page["schema"] == SCHEMA_V24 {
         raw = expand_digest_trailer(&raw[..decoder.total_out() as usize], length)?;
     } else {
         require!(

@@ -1,0 +1,22 @@
+{
+  "prompt_sha256": "0bb6cb20bbd347d5cd2a51b060d271050b480b9c77a36923ca04e65ea13882c7",
+  "rows": [
+    {
+      "answer": "module probe\n\nexport pure func validate(x: int, y: int, fallback: int) -> int =\n    if y == 0 then fallback else if x % y == 0 then x / y else if x * y < 0 then x / y - 1 else x / y",
+      "input_tokens": 921,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 676,
+      "status": "answered",
+      "transport": "claude-cli"
+    },
+    {
+      "answer": "module probe\n\nexport pure func validate(x: int, y: int, fallback: int) -> int =\n  if y == 0 then fallback else if x % y != 0 && ((x < 0 && y > 0) || (x > 0 && y < 0)) then x / y - 1 else x / y",
+      "input_tokens": 900,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 262,
+      "status": "answered",
+      "transport": "claude-cli"
+    }
+  ],
+  "schema": "semaprax.spx-bank.v1"
+}

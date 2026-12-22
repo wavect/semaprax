@@ -3,8 +3,10 @@
 import argparse
 import base64
 from collections import Counter, deque
+from contextvars import ContextVar
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import subprocess
@@ -20,6 +22,7 @@ MAX_GRAPH = 16 << 20
 MAX_REPORT = 4 << 20
 MAX_FUNCTIONS = 4096
 MAX_DEPTH = 256
+MAX_JSON_DEPTH = 1024
 VECTOR_BUILTINS = frozenset(
     {
         "core.vec.with-capacity",
@@ -31,6 +34,20 @@ VECTOR_BUILTINS = frozenset(
     }
 )
 RANK = ("impossible-admission", "restrictive-postcondition", "no-op", "unexamined")
+
+
+# Bound only while one incremental session runs a batch or pins its tools.
+# Ordinary snapshots and independent receipt replay keep streaming SHA-256.
+_tool_reads = ContextVar("preview_tool_reads", default=None)
+_preview_worker = ContextVar("preview_worker", default=None)
+
+
+def _file_digest(path):
+    with path.open("rb") as stream:
+        scope = _tool_reads.get()
+        if scope is not None:
+            return scope.digest(path, stream)
+        return "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def digest(data):
@@ -50,6 +67,61 @@ def encode(value):
     ).encode()
 
 
+def _unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def _finite(token):
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("nonfinite graph number")
+    return value
+
+
+def decode(data, limit=MAX_GRAPH):
+    """Decode bounded UTF-8 bytes without collapsing distinct input fields."""
+    if type(data) is not bytes or len(data) > limit:
+        raise ValueError("graph input exceeds limit or is not bytes")
+    try:
+        doc = json.loads(
+            data.decode("utf-8"),
+            object_pairs_hook=_unique,
+            parse_constant=_finite,
+            parse_float=_finite,
+        )
+    except RecursionError as exc:
+        raise ValueError("graph nesting exceeds limit") from exc
+    # UTF-8 itself cannot contain surrogates. Only JSON escapes can
+    # introduce them, including in unused metadata or object keys.
+    escaped = b"\\u" in data
+    # Keep one iterator per open container, even for wide arrays. Some
+    # Python builds accept nesting well past the normal recursion limit.
+    stack = [iter((doc,))]
+    while stack:
+        for item in stack[-1]:
+            if type(item) is dict:
+                if escaped:
+                    for key in item:
+                        key.encode("utf-8")
+                stack.append(iter(item.values()))
+                break
+            if type(item) is list:
+                stack.append(iter(item))
+                break
+            if escaped and type(item) is str:
+                item.encode("utf-8")
+        else:
+            stack.pop()
+        if len(stack) > MAX_JSON_DEPTH + 1:
+            raise ValueError("graph nesting exceeds limit")
+    return doc
+
+
 def read(path, limit):
     if not path.is_file():
         raise ValueError("expected a regular file")
@@ -67,28 +139,33 @@ def compile_snapshot(compiler, source, expected_compiler=None):
     if len(source) > MAX_SOURCE:
         raise ValueError("source exceeds limit")
     original = compiler.stat()
-    with compiler.open("rb") as stream:
-        binary = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+    binary = _file_digest(compiler)
     if expected_compiler is not None and binary != expected_compiler:
         raise ValueError("compiler drift")
-    with (
-        tempfile.TemporaryDirectory(prefix="spx-review-") as work,
-        tempfile.TemporaryFile() as output,
-    ):
-        (Path(work) / "snapshot.spx").write_bytes(source)
-        result = subprocess.run(
-            [compiler, "graph", "snapshot.spx"],
-            cwd=work,
-            env={"LC_ALL": "C"},
-            stdin=subprocess.DEVNULL,
-            stdout=output,
-            stderr=subprocess.DEVNULL,
-            timeout=60,
-        )
-        if result.returncode:
-            raise ValueError("graph refused input; run semaprax check for diagnostics")
-        output.seek(0)
-        data = output.read(MAX_GRAPH + 1)
+    worker = _preview_worker.get()
+    if worker is not None:
+        data = worker.graph(compiler, binary, source)
+    else:
+        with (
+            tempfile.TemporaryDirectory(prefix="spx-review-") as work,
+            tempfile.TemporaryFile() as output,
+        ):
+            (Path(work) / "snapshot.spx").write_bytes(source)
+            result = subprocess.run(
+                [compiler, "graph", "snapshot.spx"],
+                cwd=work,
+                env={"LC_ALL": "C"},
+                stdin=subprocess.DEVNULL,
+                stdout=output,
+                stderr=subprocess.DEVNULL,
+                timeout=60,
+            )
+            if result.returncode:
+                raise ValueError(
+                    "graph refused input; run semaprax check for diagnostics"
+                )
+            output.seek(0)
+            data = output.read(MAX_GRAPH + 1)
     after = compiler.stat()
     if (
         (original.st_dev, original.st_ino, original.st_size)
@@ -113,7 +190,7 @@ def names(node, key):
     return sorted(values)
 
 
-def inventory(graph, root):
+def _functions(graph):
     if (
         not isinstance(graph, dict)
         or graph.get("schema")
@@ -142,6 +219,15 @@ def inventory(graph, root):
         functions[key] = node
     if len(functions) > MAX_FUNCTIONS:
         raise ValueError("too many functions")
+    return functions
+
+
+def inventory(graph, root):
+    return _inventory(graph, root, _functions(graph))
+
+
+def _inventory(graph, root, functions):
+    vector_profile = graph["schema"] == "semaprax.graph.v81"
     if root not in functions or functions[root].get("persistent") is not True:
         raise ValueError("expected a persistent function root")
     # Sorted neighbours and discovery on enqueue give a canonical shortest
@@ -184,8 +270,18 @@ def inventory(graph, root):
 
 
 def review(data, source, binary, root):
-    graph = json.loads(data)
-    rows = inventory(graph, root)
+    return checked_module(data, source, binary, root)[2]
+
+
+def checked_module(data, source, binary, root, *, first_root=False):
+    """Keep the original graph and declaration index local to one review."""
+    graph = decode(data)
+    functions = _functions(graph)
+    if first_root:
+        if not functions:
+            raise ValueError("module contains no functions")
+        root = min(functions)
+    rows = _inventory(graph, root, functions)
     revision = graph.get("revision")
     if not isinstance(revision, str) or not re.fullmatch(
         "sha256:[0-9a-f]{64}", revision
@@ -206,7 +302,7 @@ def review(data, source, binary, root):
     )
     if len(encode(report)) > MAX_REPORT:
         raise ValueError("review exceeds limit")
-    return report
+    return graph, functions, report
 
 
 def vector(counts):

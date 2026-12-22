@@ -319,24 +319,117 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
     if (tag < 4 || tag > 9) throw new Error("SEMAPRAX collection atom tag invariant");
     return BigInt.asUintN(64, word);
   };
+  // BEGIN shared sorted collection storage
   const collectionOrder = (tag, a, b) => {
     if (tag !== 1) return a < b ? -1 : a > b ? 1 : 0;
     const n = Math.min(a.length, b.length);
     for (let i = 0; i < n; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
     return a.length < b.length ? -1 : a.length > b.length ? 1 : 0;
   };
-  const collectionFind = (map, key) => {
-    let low = 0, high = map.entries.length;
-    while (low < high) { const mid = low + Math.floor((high - low) / 2), order = collectionOrder(map.keyTag, map.entries[mid][0], key);
+  // A rank selects a slot ID. All IDs, including spare ones, form a
+  // permutation of 0..length-1. The 65,536-entry limit fits Uint16 exactly.
+  // Entry objects stay put while the compact ID ring moves in bulk.
+  const collectionPos = (map, rank) => (map.head + rank) % map.order.length;
+  const collectionSlot = (map, rank) => map.order === null ? rank : map.order[collectionPos(map, rank)];
+  const collectionAt = (map, rank) => map.entries[collectionSlot(map, rank)];
+  const collectionGrow = map => {
+    const n = map.size;
+    // Append-only sequences use their rank directly. The first interior
+    // edit can therefore arrive at any size, even a full map on removal.
+    let length = 4;
+    while (length <= n) length *= 2;
+    const grown = new Uint16Array(Math.min(map.capacity, length));
+    if (map.order !== null) {
+      grown.set(map.order.subarray(map.head));
+      grown.set(map.order.subarray(0, map.head), n - map.head);
+    }
+    for (let i = map.order === null ? 0 : n; i < grown.length; i++) grown[i] = i;
+    map.order = grown;
+    map.head = 0;
+  };
+  // Copy overlapping runs in logical order for a left shift, backwards
+  // for a right shift. Split at either end of the physical array.
+  const collectionShift = (map, to, from, count) => {
+    const slots = map.order, left = to < from;
+    while (count > 0) {
+      const offset = left ? 0 : count - 1;
+      const dst = collectionPos(map, to + offset), src = collectionPos(map, from + offset);
+      if (left) {
+        const part = Math.min(count, slots.length - src, slots.length - dst);
+        slots.copyWithin(dst, src, src + part);
+        to += part;
+        from += part;
+        count -= part;
+      } else {
+        const part = Math.min(count, src + 1, dst + 1);
+        slots.copyWithin(dst + 1 - part, src + 1 - part, src + 1);
+        count -= part;
+      }
+    }
+  };
+  const collectionInsert = (map, index, entry) => {
+    if (map.order === null && index === map.size) {
+      map.entries.push(entry);
+      map.size++;
+      map.edge = 1;
+      return;
+    }
+    if (map.order === null || map.size === map.order.length) collectionGrow(map);
+    const slots = map.order;
+    let spare;
+    if (index < map.size - index) {
+      map.head = map.head === 0 ? slots.length - 1 : map.head - 1;
+      spare = slots[map.head];
+      collectionShift(map, 0, 1, index);
+    } else {
+      spare = collectionSlot(map, map.size);
+      collectionShift(map, index + 1, index, map.size - index);
+    }
+    slots[collectionPos(map, index)] = spare;
+    map.entries[spare] = entry;
+    map.edge = index === map.size ? 1 : index === 0 ? -1 : 0;
+    map.size++;
+  };
+  const collectionRemove = (map, index) => {
+    if (map.order === null) {
+      if (index === map.size - 1) {
+        map.size--;
+        return map.entries.pop();
+      }
+      collectionGrow(map);
+    }
+    const spare = collectionSlot(map, index), removed = map.entries[spare];
+    const last = map.size - 1;
+    if (index < last - index) {
+      collectionShift(map, 1, 0, index);
+      map.order[map.head] = spare;
+      map.head = collectionPos(map, 1);
+    } else {
+      collectionShift(map, index, index + 1, last - index);
+      map.order[collectionPos(map, last)] = spare;
+    }
+    map.entries[spare] = undefined;
+    map.size--;
+    return removed;
+  };
+  const collectionFind = (map, key, updating) => {
+    let low = 0, high = map.size;
+    // A previous insertion predicts one comparison, never a result.
+    let edge = updating ? map.edge : 0;
+    while (low < high) {
+      const mid = edge < 0 ? low : edge > 0 ? high - 1 : low + Math.floor((high - low) / 2);
+      edge = 0;
+      const order = collectionOrder(map.keyTag, collectionAt(map, mid)[0], key);
       if (order === 0) return { index: mid, found: true }; if (order < 0) low = mid + 1; else high = mid;
     }
     return { index: low, found: false };
   };
+  // END shared sorted collection storage
   const collectionTextSize = entry => (entry[0] instanceof Uint8Array ? entry[0].length : 0) + (entry[1] instanceof Uint8Array ? entry[1].length : 0);
   const collectionOut = (output, tag, atom) => output.setBigInt64(0, tag === 1 ? allocate(atom) : BigInt.asIntN(64, atom), true);
   const collectionDrop = token => {
     const map = collections.get(token); if (!map) throw new Error("SEMAPRAX stale collection token");
-    for (const entry of map.entries) collectionBytes -= collectionTextSize(entry);
+    for (let i = 0; i < map.size; i++) collectionBytes -= collectionTextSize(collectionAt(map, i));
     collections.delete(token);
   };
   const collectionOutput = offset => {
@@ -354,30 +447,32 @@ function createByteDataRuntime(options = {}, formatSelected = false) {
       if (collections.size >= maxCollections || nextCollection > 0xffffffffn) throw new Error("SEMAPRAX collection arena exhausted");
       if (collectionTag === null) collectionTag = runtimeTagAllocator().take();
       const handle = 0x6000000000000000n | (BigInt(collectionTag) << 32n) | nextCollection++;
-      collections.set(handle, { keyTag, valueTag, legacy, capacity: Number(keyWord), entries: [] }); output.setBigInt64(0, handle, true); return 0;
+      collections.set(handle, { keyTag, valueTag, legacy, capacity: Number(keyWord), entries: [], order: null, head: 0, size: 0, edge: 0 }); output.setBigInt64(0, handle, true); return 0;
     }
     const map = collections.get(token);
     if (!map || map.keyTag !== keyTag || map.valueTag !== valueTag || map.legacy !== legacy) throw new Error("SEMAPRAX collection token/type invariant");
-    if (op === 7) { output.setBigInt64(0, BigInt(map.entries.length), true); return 0; }
+    if (op === 7) { output.setBigInt64(0, BigInt(map.size), true); return 0; }
     if (op === 8 || op === 9) {
-      if (keyWord < 0n || keyWord >= BigInt(map.entries.length)) return failure(2);
-      collectionOut(output, op === 8 ? keyTag : valueTag, map.entries[Number(keyWord)][op === 8 ? 0 : 1]); return 0;
+      if (keyWord < 0n || keyWord >= BigInt(map.size)) return failure(2);
+      collectionOut(output, op === 8 ? keyTag : valueTag, collectionAt(map, Number(keyWord))[op === 8 ? 0 : 1]); return 0;
     }
-    const key = collectionAtom(keyTag, keyWord), position = collectionFind(map, key);
+    const key = collectionAtom(keyTag, keyWord), position = collectionFind(map, key, op === 2 || op === 3);
     if (op === 6) { output.setBigInt64(0, position.found ? 1n : 0n, true); return 0; }
-    if (op === 5) { collectionOut(output, valueTag, position.found ? map.entries[position.index][1] : collectionAtom(valueTag, valueWord)); return 0; }
-    if (op === 4) { if (position.found) collectionBytes -= collectionTextSize(map.entries.splice(position.index, 1)[0]); output.setBigInt64(0, token, true); return 0; }
+    if (op === 5) { collectionOut(output, valueTag, position.found ? collectionAt(map, position.index)[1] : collectionAtom(valueTag, valueWord)); return 0; }
+    if (op === 4) { if (position.found) collectionBytes -= collectionTextSize(collectionRemove(map, position.index)); output.setBigInt64(0, token, true); return 0; }
     let value = collectionAtom(valueTag, valueWord);
     if (op === 3) {
       if (valueTag !== 2) throw new Error("SEMAPRAX collection add requires i64");
-      if (position.found) { value += map.entries[position.index][1]; if (value < SPX_MIN || value > SPX_MAX) return failure(4); }
+      if (position.found) { value += collectionAt(map, position.index)[1]; if (value < SPX_MIN || value > SPX_MAX) return failure(4); }
     }
-    if (!position.found && map.entries.length === map.capacity) return failure(1);
-    const copiedKey = keyTag === 1 ? new Uint8Array(key) : key, copiedValue = valueTag === 1 ? new Uint8Array(value) : value;
-    const old = position.found ? map.entries[position.index] : null, entry = [position.found ? old[0] : copiedKey, copiedValue];
+    if (!position.found && map.size === map.capacity) return failure(1);
+    const old = position.found ? collectionAt(map, position.index) : null;
+    const storedKey = old !== null ? old[0] : keyTag === 1 ? new Uint8Array(key) : key;
+    const entry = [storedKey, valueTag === 1 ? new Uint8Array(value) : value];
     const delta = collectionTextSize(entry) - (old === null ? 0 : collectionTextSize(old));
     if (collectionBytes + delta > maxCollectionBytes) throw new Error("SEMAPRAX collection byte arena exhausted");
-    if (position.found) map.entries[position.index] = entry; else map.entries.splice(position.index, 0, entry);
+    if (position.found) map.entries[collectionSlot(map, position.index)] = entry;
+    else collectionInsert(map, position.index, entry);
     collectionBytes += delta; output.setBigInt64(0, token, true); return 0;
   };
   const byteImports = Object.freeze({

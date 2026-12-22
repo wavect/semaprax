@@ -4,10 +4,9 @@
 //! literal against a narrower operand, and an owned `string` handed to a byte
 //! or host operation.
 //!
-//! Every helper here decorates a diagnostic the verifier already emits. Codes,
-//! messages, and spans are unchanged; only `help` is added, and the iterative
-//! verifier and the test-only recursive oracle call the same helpers so their
-//! diagnostics stay byte-identical.
+//! These helpers retain the diagnostic code and span. For unknown types
+//! with specific advice, the caller omits the generic resource suggestion.
+//! The iterative verifier and test-only recursive oracle share the hints.
 
 use crate::ast::program_source::ProgramSource;
 use std::collections::HashMap;
@@ -19,6 +18,8 @@ use crate::ast::{
     Expr, ExprKind, Function, Span, Type, TypeDeclarationKind, VariantCaseDeclaration,
 };
 use crate::diagnostic::Diagnostic;
+
+pub(super) mod members;
 
 /// A single file of a multi-file project checked on its own. Both diagnostics
 /// are correct and both leave an agent editing one project module without a
@@ -50,14 +51,14 @@ const PRINT_HELP: &str =
 /// Compiler-bundled standard-library functions are discoverable without a
 /// checkout through `semaprax help library <name>`. Keep this lookup bound to the
 /// same generated catalog rather than duplicating its growing function list.
-/// An unambiguous name yields its package, stable identity, and signature line.
-fn standard_library_function(name: &str) -> Option<&'static StandardFunction> {
-    static FUNCTIONS: OnceLock<HashMap<String, Option<StandardFunction>>> = OnceLock::new();
-    let functions = FUNCTIONS.get_or_init(|| {
+/// Keep every owner so a collision can never turn into a spelling guess.
+fn standard_functions() -> &'static HashMap<String, Vec<StandardFunction>> {
+    static FUNCTIONS: OnceLock<HashMap<String, Vec<StandardFunction>>> = OnceLock::new();
+    FUNCTIONS.get_or_init(|| {
         let catalog: serde_json::Value =
             serde_json::from_str(include_str!("../../std/catalog.json"))
                 .expect("the checked-in standard-library catalog is valid JSON");
-        let mut functions = HashMap::new();
+        let mut functions = HashMap::<String, Vec<StandardFunction>>::new();
         for module in catalog["modules"]
             .as_array()
             .expect("the standard-library catalog has modules")
@@ -67,8 +68,6 @@ fn standard_library_function(name: &str) -> Option<&'static StandardFunction> {
                 .expect("a standard-library module has an identity");
             let dependency = module["dependency"]
                 .as_str()
-                .and_then(|value| value.split_once(" = "))
-                .map(|(name, _)| name)
                 .expect("a standard-library module has a dependency route");
             for declaration in module["declarations"]
                 .as_array()
@@ -94,15 +93,56 @@ fn standard_library_function(name: &str) -> Option<&'static StandardFunction> {
                         .unwrap_or_default()
                         .to_owned(),
                 };
-                functions
-                    .entry(function)
-                    .and_modify(|selected| *selected = None)
-                    .or_insert_with(|| Some(entry));
+                functions.entry(function).or_default().push(entry);
             }
         }
+        for owners in functions.values_mut() {
+            owners.sort_by(|a, b| (&a.provider, &a.id).cmp(&(&b.provider, &b.id)));
+        }
         functions
-    });
-    functions.get(name).and_then(Option::as_ref)
+    })
+}
+
+pub(crate) fn has_unique_library_function(name: &str) -> bool {
+    standard_functions()
+        .get(name)
+        .is_some_and(|owners| owners.len() == 1)
+}
+
+/// One ASCII insertion, deletion or substitution. Prefix and suffix scans
+/// avoid a quadratic distance calculation across the bundled catalog.
+fn one_edit(a: &[u8], b: &[u8]) -> bool {
+    if a.len().abs_diff(b.len()) > 1 {
+        return false;
+    }
+    let (a, b) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    let i = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    if a.len() == b.len() {
+        i < a.len() && a[i + 1..] == b[i + 1..]
+    } else {
+        a[i..] == b[i + 1..]
+    }
+}
+
+fn nearby_library_help(name: &str) -> Option<String> {
+    if !(5..=64).contains(&name.len()) || !name.is_ascii() {
+        return None;
+    }
+    let mut near = standard_functions()
+        .iter()
+        .filter(|(candidate, _)| one_edit(name.as_bytes(), candidate.as_bytes()));
+    let (candidate, owners) = near.next()?;
+    // A competing spelling or multiple owners both preclude a unique repair.
+    let [owner] = owners.as_slice() else {
+        return None;
+    };
+    if near.next().is_some() {
+        return None;
+    }
+    Some(format!(
+        "did you mean `{candidate}` in `{}`? Check prerequisites with `semaprax help library {}`",
+        owner.provider, owner.id
+    ))
 }
 
 struct StandardFunction {
@@ -151,7 +191,19 @@ pub(super) fn unknown_function(
     }
     // An exact standard-library name outranks a near local spelling: `min`
     // is `std.core`'s, not a typo of `main`.
-    if let Some(function) = standard_library_function(name) {
+    if let Some(owners) = standard_functions().get(name) {
+        let [function] = owners.as_slice() else {
+            let choices = owners
+                .iter()
+                .take(4)
+                .map(|owner| format!("`{}` in `{}`", owner.id, owner.provider))
+                .collect::<Vec<_>>()
+                .join(", ");
+            return diagnostic.with_help(format!(
+                "`{name}` has {} library matches including {choices}. Compare signatures with `semaprax help library {name}` before choosing an import",
+                owners.len()
+            ));
+        };
         let StandardFunction {
             dependency,
             profile,
@@ -160,24 +212,38 @@ pub(super) fn unknown_function(
             signature,
         } = function;
         return diagnostic.with_help(format!(
-            "`{signature}` is in `{provider}`: add `[dependencies] {dependency} = \"^0.1.0\"` to \
+            "`{signature}` is in `{provider}`: add `[dependencies] {dependency}` to \
              `semaprax.toml`, select the required `[package] profile = \"{profile}\"`, and import it directly after the `module` line: `use function \
              @id(\"{id}\") from {provider} as {name};`"
         ));
     }
     match nearest_function_name(name, functions) {
-        Some(candidate) => diagnostic.with_help(format!("did you mean `{candidate}`?")),
-        None => diagnostic.with_help(format!(
-            "declare `{name}` in this module, or in a project import it directly after the \
-             `module` line: `use function @id(\"stable.id\") from other.module as {name};`"
-        )),
+        Nearest::Unique(candidate) => {
+            return diagnostic.with_help(format!("did you mean `{candidate}`?"))
+        }
+        Nearest::Absent => {
+            if let Some(help) = nearby_library_help(name) {
+                return diagnostic.with_help(help);
+            }
+        }
+        Nearest::Tied => {}
     }
+    diagnostic.with_help(format!(
+        "declare `{name}` in this module, or in a project import it directly after the \
+             `module` line: `use function @id(\"stable.id\") from other.module as {name};`"
+    ))
+}
+
+enum Nearest {
+    Unique(String),
+    Tied,
+    Absent,
 }
 
 fn nearest_function_name(
     name: &str,
     functions: &crate::source_verify::function_map::FunctionMap<'_>,
-) -> Option<String> {
+) -> Nearest {
     let threshold = 1 + name.len() / 5;
     let mut candidates = functions
         .keys()
@@ -245,9 +311,11 @@ fn nearest_function_name(
             ambiguous = true;
         }
     }
-    (nearest_distance <= threshold && !ambiguous)
-        .then_some(nearest)
-        .flatten()
+    match nearest {
+        Some(_) if nearest_distance <= threshold && ambiguous => Nearest::Tied,
+        Some(candidate) if nearest_distance <= threshold => Nearest::Unique(candidate),
+        _ => Nearest::Absent,
+    }
 }
 
 pub(super) fn nearest_variant_case_name(
@@ -520,6 +588,30 @@ pub(super) fn non_class_method_help(types: &TypeTable<'_>, name: &str) -> Option
         "{noun} have no methods; call a function with the value as an argument, or declare a \
          `class` when methods are needed"
     ))
+}
+
+/// Only after ordinary name lookup fails. A dotted name cannot be a
+/// declaration identifier, and a bare resource cannot take type arguments.
+pub(super) fn unknown_named_type_help(name: &str, arguments: &[Type]) -> Option<&'static str> {
+    if name.contains('.') {
+        return Some(
+            "use the local type name. For a project dependency, import the declared type with \
+             `use type @id(\"stable.id\") from other.module as LocalName;` and refer to `LocalName`",
+        );
+    }
+    if !arguments.is_empty() {
+        return Some(
+            "declare a generic type with matching parameters, such as `record Pair<T>`, \
+             or import the generic declaration with `use type` in a project",
+        );
+    }
+    match name {
+        "Json" | "JSON" => Some(
+            "JSON has no built-in document type. Use `std.data.json.scan` on bytes or \
+             `semaprax json-codec` with a project record. For an authored type, check its declaration or `use type` import",
+        ),
+        _ => unknown_type_help(name),
+    }
 }
 
 /// A type name from another language.

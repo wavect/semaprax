@@ -1,0 +1,41 @@
+module ratio.rounding;
+
+@id("ratio.trunc")
+fn trunc(n: i64, d: i64) -> i64
+    requires d != 0
+    requires n != -9223372036854775807 - 1 || d != -1
+{
+    n / d
+}
+
+@id("ratio.floor")
+fn floor(n: i64, d: i64) -> i64
+    requires d != 0
+    requires n != -9223372036854775807 - 1 || d != -1
+{
+    let q = n / d;
+    if n % d != 0 && n < 0 != d < 0 { q - 1 } else { q }
+}
+
+@id("ratio.ceiling")
+fn ceiling(n: i64, d: i64) -> i64
+    requires d != 0
+    requires n != -9223372036854775807 - 1 || d != -1
+{
+    let q = n / d;
+    if n % d != 0 && n < 0 == d < 0 { q + 1 } else { q }
+}
+
+@id("ratio.nearest_even")
+fn nearest_even(n: i64, d: i64) -> i64
+    requires d != 0
+    requires n != -9223372036854775807 - 1 || d != -1
+{
+    let q = n / d;
+    let r = n % d;
+    let width = if d > 0 { -d } else { d };
+    let rest = if r > 0 { -r } else { r };
+    let gap = width - rest;
+    let step = if n < 0 != d < 0 { -1 } else { 1 };
+    if rest < gap || rest == gap && q % 2 != 0 { q + step } else { q }
+}

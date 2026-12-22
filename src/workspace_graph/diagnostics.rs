@@ -2,13 +2,13 @@
 
 use std::cell::{Cell, RefCell};
 
-use crate::ast::{ModuleUse, Program, Span};
+use crate::ast::{ModuleUse, ModuleUseKind, Program, Span};
 use crate::diagnostic::Diagnostic;
 
 use super::{
-    WorkspaceResolvedModule, MAX_BUILDER_BYTES, MAX_CALLABLES, MAX_CALLS, MAX_CROSS_FILE_EDGES,
-    MAX_DECLARATIONS, MAX_DEPENDENCY_DEPTH, MAX_ENTRY_MODULE_BYTES, MAX_FILES, MAX_OUTPUT_BYTES,
-    MAX_TOTAL_SOURCE_BYTES, MAX_USES,
+    AuthoredDeclaration, AuthoredKind, WorkspaceResolvedModule, MAX_BUILDER_BYTES, MAX_CALLABLES,
+    MAX_CALLS, MAX_CROSS_FILE_EDGES, MAX_DECLARATIONS, MAX_DEPENDENCY_DEPTH,
+    MAX_ENTRY_MODULE_BYTES, MAX_FILES, MAX_OUTPUT_BYTES, MAX_TOTAL_SOURCE_BYTES, MAX_USES,
 };
 
 pub(super) const PROVIDER_MAIN_HELP: &str = "`entry` in semaprax.toml must name the module that declares `main`; every other listed source is a provider module and declares no `main`";
@@ -31,6 +31,126 @@ pub(super) fn use_error(program: &Program, module_use: &ModuleUse, message: &str
     Diagnostic::error("SPX-G172", message, module_use.span).at_path(&program.path)
 }
 
+fn preview(value: &str) -> (&str, &str) {
+    let mut end = value.len().min(128);
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    (&value[..end], if end == value.len() { "" } else { "…" })
+}
+
+pub(super) fn explain_import_target(
+    error: Diagnostic,
+    requested: &ModuleUse,
+    target: &AuthoredDeclaration<'_>,
+) -> Diagnostic {
+    let (id, suffix) = preview(&requested.persistent_id);
+    let (owner, owner_suffix) = preview(target.module);
+    let path = target.path;
+    let kind = match target.kind {
+        AuthoredKind::Function => "function",
+        AuthoredKind::Type => "type",
+        AuthoredKind::Protocol => "protocol",
+        AuthoredKind::Other => "non-importable declaration",
+    };
+    let advice = if !target.explicit {
+        "this identity is automatic. Give the provider an explicit @id and import that identity"
+    } else if target.kind == AuthoredKind::Other {
+        "only functions, types and protocols can be imported"
+    } else if target.module != requested.target_module {
+        "the requested provider differs. Check the from clause and declaration kind"
+    } else {
+        "the import kind differs. Match the declaration kind in the use clause"
+    };
+    error.with_help(crate::bounded_output::budgeted_format(format_args!(
+        "identity {id:?}{suffix} belongs to a {kind} in module {owner:?}{owner_suffix}. {advice}. Inspect it with `semaprax query '{path}'`"
+    )))
+}
+
+pub(super) fn duplicate_target_error(
+    program: &Program,
+    requested: &ModuleUse,
+    earlier: &[ModuleUse],
+) -> Diagnostic {
+    let error = use_error(
+        program,
+        requested,
+        "the same workspace target is imported more than once",
+    );
+    let Some(first) = earlier
+        .iter()
+        .find(|item| item.kind == requested.kind && item.persistent_id == requested.persistent_id)
+    else {
+        return error;
+    };
+    let (alias, suffix) = preview(&first.alias);
+    let Span { line, column, .. } = first.span;
+    error.with_help(crate::bounded_output::budgeted_format(format_args!(
+        "this target was already imported as {alias:?}{suffix} at {line}:{column}. Remove the duplicate use and reuse that alias"
+    )))
+}
+
+pub(super) fn alias_conflict_error(
+    program: &Program,
+    requested: &ModuleUse,
+    earlier: &[ModuleUse],
+) -> Diagnostic {
+    let error = use_error(
+        program,
+        requested,
+        "alias is duplicated or shadows a local/prelude declaration",
+    );
+    let name = requested.alias.as_str();
+    let (alias, suffix) = preview(name);
+    let earlier_use = earlier
+        .iter()
+        .find(|item| item.kind == requested.kind && item.alias == name);
+    let local = || match requested.kind {
+        ModuleUseKind::Function => program
+            .functions
+            .iter()
+            .find(|item| item.name == name)
+            .map(|item| ("local function", item.name_span))
+            .or_else(|| {
+                program
+                    .interfaces
+                    .iter()
+                    .flat_map(|interface| &interface.imports)
+                    .find(|item| item.name == name)
+                    .map(|item| ("interface import", item.name_span))
+            }),
+        ModuleUseKind::Type => program
+            .types
+            .iter()
+            .find(|item| item.name == name)
+            .map(|item| ("local type", item.name_span)),
+        ModuleUseKind::Protocol => program
+            .protocols
+            .iter()
+            .find(|item| item.name == name)
+            .map(|item| ("local protocol", item.name_span)),
+    };
+    let advice = "Choose a fresh alias after `as` and update its uses";
+    let help = if let Some((kind, Span { line, column, .. })) = earlier_use
+        .map(|item| ("earlier import", item.span))
+        .or_else(local)
+    {
+        crate::bounded_output::budgeted_format(format_args!(
+            "alias {alias:?}{suffix} conflicts with the {kind} at {line}:{column}. {advice}"
+        ))
+    } else {
+        let kind = match requested.kind {
+            ModuleUseKind::Type => "a prelude type",
+            ModuleUseKind::Function if name == "main" => "the entry function",
+            _ => "a built-in operation",
+        };
+        crate::bounded_output::budgeted_format(format_args!(
+            "alias {alias:?}{suffix} is reserved for {kind}. {advice}"
+        ))
+    };
+    error.with_help(help)
+}
+
 /// Advisory lookup from the already validated provider inventory; no guessed
 /// replacement, source read, or repair authority. At most 128 bytes of each
 /// label are escaped, beside a portable provider path of at most 240 bytes.
@@ -39,13 +159,6 @@ pub(super) fn unknown_import_error(
     module_use: &ModuleUse,
     modules: &std::collections::BTreeMap<&str, &str>,
 ) -> Diagnostic {
-    fn preview(value: &str) -> (&str, &str) {
-        let mut end = value.len().min(128);
-        while !value.is_char_boundary(end) {
-            end -= 1;
-        }
-        (&value[..end], if end == value.len() { "" } else { "…" })
-    }
     let diagnostic = use_error(program, module_use, "persistent target identity is unknown");
     let Some(provider_path) = modules.get(module_use.target_module.as_str()) else {
         return diagnostic;

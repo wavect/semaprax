@@ -20,7 +20,9 @@ semaprax editor-buffer rename demo.helper compute < demo.spx
 ```
 
 * `symbols` returns `functions` and `calls` in source order. Each function
-  has `id`, `name`, `start` and `end`. Each direct call has `caller` and
+  has `id`, `name`, `start` and `end`. Class method rows additionally
+  carry `owner` (the declaring class ID) and `renamable` (whether a
+  single-method preview can be requested). Each direct call has `caller` and
   `target` stable IDs and `start` and `end` enclosing just the callee name.
   Repetitions and uses in preconditions and postconditions count separately.
 * `at OFFSET` takes a decimal byte offset. Its `match` is null outside these
@@ -31,19 +33,39 @@ semaprax editor-buffer rename demo.helper compute < demo.spx
 * `rename ID NAME` returns `target`, old `name`, `replacement`, ascending
   `edits` with `start` and `end`, and `candidate_sha256` over the exact
   resulting bytes. Apply edits from the end or reconstruct by concatenating
-  untouched slices and the replacement. The compiler compares every range and
+  untouched slices and the replacement. For free functions the compiler compares every range and
   replacement against semantic patch preflight at the input revision with
   `require no-new-effects`. Collisions, capture, renaming `main`, choosing
   `main` and unchanged names fail. The replacement must match
   `[a-z_][a-z_0-9]*`, pass the language checks and fit 128 bytes.
 
-The profile covers verified standalone functions with explicit IDs and direct
-calls. Types declared in the module, imports, interfaces, protocols, agents,
-implementations, generics, closures, function references, indirect calls and
+The profile covers verified standalone functions and class methods with
+explicit IDs and direct calls. Up to 4,096 classes and records with explicit
+IDs and no invariants are admitted. Method indexing follows up to 64 parent
+edges from each declaring class. Other user-defined types, imports,
+interfaces, protocols, agents, implementations, generics, closures, function references, indirect calls and
 sites without an exact matching identifier token are outside this profile.
 Bounds are 1 MiB per input and candidate, 4,096 functions, 32,768 calls,
 256 bytes per ID, 128 bytes per function name and 16 MiB per response.
 Rename also caps the product of token and edit counts at 8,000,000.
+
+For `child.step().get()`, each source expression has an exact method token.
+The compiler pairs both expression bounds with the checked HIR call to
+recover the actual callee. This distinguishes repeated starting offsets,
+inherited methods, calls to `super` and equal spellings on unrelated classes.
+Missing or unmatched method sites refuse the whole projection. The same
+pairing supplies `at` and the grouped `calls` queries.
+
+Method rename uses a separate, read-only preview. It rechecks and resolves
+the entire candidate after replacing the declaration and only calls bound
+to its ID. It requires the same declaration identities, unchanged names
+outside the target, identical class ownership and override memberships, and
+the same ordered caller and callee IDs. Both sides of an override relation
+are ineligible for a single-method rename. A new override, even without
+callers, also refuses. A true `renamable` flag cannot preapprove a particular
+replacement. The preview adds no semantic patch operation or file authority.
+The [method tests](../tests/projections/editor_buffer/methods.rs) exercise
+these checks on unsaved input.
 A bad operation, arity or non-decimal offset exits 2. Invalid source,
 unsupported profiles, bad positions and refused edits exit 1 without a
 successful projection. Consumers must check the process status.
@@ -55,6 +77,68 @@ compares its edits to the complete index and reconstructs the candidate hash
 before returning a workspace edit. Revalidate the snapshot before applying
 any preview. A preview has no authority over a later revision.
 
+## Incoming and outgoing calls on an unsaved buffer
+
+Use `calls` when you know one stable ID. A client with a cursor in the
+source can use `at` first and read `match.function.id`. The
+[compiler](../src/editor_sites.rs) reuses the same checked standalone
+index as `symbols`, including its scope restrictions and limits.
+No language server, file name or saved project is required.
+
+```sh
+semaprax editor-buffer calls demo.helper incoming 2048 < demo.spx
+semaprax editor-buffer calls app.main outgoing 2048 < demo.spx
+semaprax editor-buffer calls app.main outgoing 4096 "$cursor" < demo.spx
+```
+
+Under the usual `source_sha256` envelope the operation is `calls`.
+For an illustration, suppose the function `app.main` calls `demo.helper`
+twice. The projection for the first command could be
+
+```json
+{"schema":"semaprax.calls.v1","id":"demo.helper","direction":"incoming",
+ "neighbors":1,"sites":2,"offset":0,"next":null,
+ "groups":[{"id":"app.main","sites":[[199,205],[210,216]]}]}
+```
+
+- `incoming` selects the given callee and groups by caller. `outgoing`
+  selects the given caller and groups by callee. Recursion gives a
+  self-edge in both directions. Each site is the half-open UTF-8 byte
+  range of the **callee name** in the submitted text.
+- `neighbors` and `sites` count the distinct neighbors and all matching
+  calls across every page. A checked declaration with no matching calls
+  returns two zero counts, an empty `groups` array and a null `next`.
+- Groups follow the first call to each neighbor in source order. Sites
+  within each group also follow source order. Interleaved repeated calls
+  are gathered together. Calls in contracts count just like body calls.
+- `offset` counts preceding sites in that grouped order. One neighbor
+  can span several pages. Concatenate consecutive groups with the same
+  ID and verify that each offset equals the number of sites already
+  collected. Stop when `next` is null. A non-null token goes in the
+  optional final argument on the next request.
+- The [page renderer](../src/cli/editor_buffer/calls.rs) returns the
+  longest complete site prefix fitting the decimal byte limit, including
+  the outer envelope, cursor and final LF. A last page with a null
+  cursor can be shorter than a partial page. The limit can change
+  between pages and must lie between 1 and 16,777,216 inclusive.
+- Reuse the exact input, ID and direction. The public cursor checksum
+  binds the projection version, raw source digest, ID, direction and
+  next offset. It detects drift, including comment and newline changes.
+  It grants no authority. The compiler recomputes the index each time.
+
+Invalid arity, direction, empty or oversized ID and invalid numeric
+budget exit 2. Invalid or unsupported source, unknown ID, malformed
+or stale cursor and a budget too small for a useful page exit 1.
+These refusals emit no JSON. A 1 MiB input cap applies before parsing.
+
+The [focused tests](../tests/projections/editor_buffer/calls.rs) compare
+the reassembled ranges to `symbols` and check a 40-call fixture with two
+interleaved targets. Its single complete `calls` reply must use less than
+a third of the bytes of `symbols`. The comparison covers serialized
+response bytes only. Each additional page repeats metadata and incurs a
+new parse and verification. For many roots consider a single `symbols`
+inventory or the [language server](../scripts/editor_lsp/README.md).
+
 ## Editor session and direct calls
 
 The [optional session mode](DIAGNOSTIC-WRITER-V1.md#standalone-editor-requests)
@@ -63,7 +147,11 @@ Its source limit is 256 KiB and its response limit is 4 MiB including LF.
 The server checks the operation and digest, every function against the
 ordered declaration outline, and every call against the caller's extent and
 target name bytes. A positive inventory belongs to exactly one live document
-snapshot. A rename still obtains its own inventory and patch preflight.
+snapshot. A rename still obtains a fresh inventory and runs the applicable
+free-function or method checks.
+
+For checked static implementations and direct class parents or children,
+use [the hierarchy query](EDITOR-HIERARCHY-V1.md) on the same source bytes.
 
 ## Checked declaration outline
 

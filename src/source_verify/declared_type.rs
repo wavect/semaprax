@@ -197,20 +197,24 @@ pub(super) fn check_declared_type(
             continue;
         }
         let Some(declaration) = types.declaration(name) else {
-            let (code, message) = if parameters.is_empty() {
-                (
-                    "SPX-T001",
-                    format!("unknown type `{name}`; declare it with `resource {name};`"),
-                )
+            let (code, message, help) = if parameters.is_empty() {
+                let help = super::hints::unknown_named_type_help(name, arguments);
+                let message = if help.is_some() {
+                    format!("unknown type `{name}`")
+                } else {
+                    format!("unknown type `{name}`; declare it with `resource {name};`")
+                };
+                ("SPX-T001", message, help)
             } else {
                 (
                     "SPX-T220",
                     format!("`{name}` is not an in-scope type parameter"),
+                    super::hints::unknown_type_help(name),
                 )
             };
             diagnostics.push(super::hints::with_optional_help(
                 error(program, code, message, span),
-                super::hints::unknown_type_help(name).map(str::to_owned),
+                help.map(str::to_owned),
             ));
             continue;
         };
@@ -1346,14 +1350,12 @@ pub(super) fn check_record_pattern(
                     .iter()
                     .find(|candidate| candidate.name == field.name);
                 if !supplied.insert(field.name.as_str()) || declared.is_none() {
-                    diagnostics.push(error(
+                    diagnostics.push(crate::source_verify::hints::members::record_pattern(
                         program,
-                        "SPX-M104",
-                        format!(
-                            "unknown or duplicate record pattern field `{}.{}`",
-                            pattern_type, field.name
-                        ),
-                        field.span,
+                        pattern_type,
+                        field,
+                        Some(declared_fields),
+                        fields,
                     ));
                     frames.push(Frame::Fields {
                         pattern_type,

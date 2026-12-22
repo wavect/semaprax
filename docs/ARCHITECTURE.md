@@ -41,6 +41,48 @@ is absent without its Cargo feature; observations never enter canonical
 products or acquire authority. `benches/workflow_observer.rs` and the performance
 campaign runner own measurement, exact product comparisons, and host metadata.
 
+The [schema generator](../scripts/json_schema/ANNOTATIONS.md) resolves
+bundled identifiers in memory before generating pure SEMAPRAX. Its v4
+planner tracks successful applicators at one instance location and
+specializes guarded child recursion within the strict reader's depth bound.
+Reports bind rule codes to schema locations and helper hashes. They confer
+no execution authority.
+The [v5 diagnostic profile](../scripts/json_schema/DIAGNOSTICS.md) threads
+an ordinal through generated checks and isolates predicate calls. The
+offline renderer derives pointers from original document bytes. The live
+host command owns the private project and explicit compiler invocation.
+The [batch host](../scripts/json_schema/BATCH.md) groups exact schema bytes
+and rechecks the generated project through the authenticated emitter.
+Its private C driver passes borrowed documents to the emitted diagnostic
+function. Only the host interprets request framing and chooses tools.
+Ready handles name existing validators within that process and grant no
+file access or execution authority.
+The [slot protocol](../scripts/json_schema/BATCH.md#send-compact-document-groups)
+binds positions to the ordered handshake and sends the original document
+bytes through the same admission and validation path.
+The [v6 runtime](../scripts/json_schema/RUNTIME.md) moves authenticated
+emission to installation. Only the trusted host lowers schemas into private
+plans. It checks the pinned executable and helper identities and keeps a
+bounded child process alive. Pure SEMAPRAX interprets the plan against
+borrowed document bytes. Reports bind the plan and engine to the original
+schema. A request cannot supply a raw plan or choose a compiler.
+The host resolves bundled resources and serializes bounded pattern machines.
+The runtime checks machine framing and replays successful branches to find
+evaluated locations. [Offline expansion](../scripts/json_schema/replay_packet.py)
+reconstructs the same plan and binding from retained input and trusted
+source files. It grants no execution authority and cannot certify a verdict.
+[Prepared replay](../scripts/json_schema/SLOT-REPLAY.md) checks the ordered
+setup, ready and use messages, then reuses the live slot parser before
+expanding a retained diagnostic packet.
+[Whole-session replay](../scripts/json_schema/replay_session.py) shares
+the prepared reports across frames. It checks both transcript digests
+and the expected frame count before publishing any expanded reply.
+The [optional v7 host](../scripts/json_schema/RE2.md) authenticates a
+separate operator-selected Go pattern compiler. Only a pattern goes to
+that tool. Both the host and the pure runtime validate its indexed tables.
+The runtime matches the document. The compiler digest participates in v7
+bindings and the tool is required for offline v7 table reconstruction.
+
 [Graph review](../scripts/graph_review/README.md) consumes a freshly compiled
 single-module graph outside the compiler. Supplied review packets are opaque
 comparison bytes and cannot select a compiler, source or operation.
@@ -50,17 +92,65 @@ snapshots. They confer no authority and do not predict runtime branches.
 Module coverage accounts for disconnected ordinary functions separately from
 root reachability. [Filesystem flow review](../scripts/graph_review/FS-FLOW.md)
 traces data and control dependencies from one selected root through
-nonrecursive local scalar helpers, including helpers with filesystem writes.
-It binds argument dependencies
-per call and checks helper inventories under shared limits. Its optional denial
+nonrecursive local scalar helpers, including helpers with reads and writes.
+It binds data and control dependencies to distinct read and write call
+paths and checks helper inventories under shared limits. Its optional denial
 policy requires complete live read and write inventories. A comparison relies
 on caller-paired labels across snapshots. Neither route executes host operations.
+[Filesystem egress review](../scripts/graph_review/FS-EGRESS.md) uses the
+same complete inventory checks. `fs_egress_policy.py` counts witness rows
+per explicit exception and compares policy limits independently of observed
+dependencies. `fs_egress.py` binds source, selection, policy and tools to a
+fresh local report. This grants no file capability or runtime authority.
+
+[Linked scalar review](../scripts/graph_review/LINKED-REVIEW.md) uses a
+separate trusted local adapter, `linked_hir.rs`, to project validated
+single-module HIR or the authenticated Project entry program. The Project
+graph supplies provenance. `linked_flow.py` follows parameter and control
+dependencies through direct calls and private function values.
+`linked_review.py` binds ordered policy decisions to fresh projections
+and tool digests. No saved projection or brief can authorize an operation.
+The [structured v2 route](../scripts/graph_review/STRUCTURED-REVIEW.md)
+adds a checked type and field inventory in `linked_shapes.rs`.
+`linked_structures.py` tracks nested Copy fields, possible cases and
+case-specific guard fallthrough. `linked_scalar.py` follows scalar literal
+tests, bindings and guards. Policy paths refer to stable IDs at each level.
+The [matrix driver](../scripts/graph_review/LINKED-MATRIX.md) derives
+ordered selectors from the same live inventory and replays the full batch
+before comparing a compact receipt.
+An optional visit requirement refuses an absent boundary before publication.
+The [label reviewer](../scripts/graph_review/LINKED-LABELS.md) requests
+exact endpoint signatures from the same trusted adapter. `linked_sweep.py`
+shares a traversal across sink leaves. `linked_rules.py` applies supplied
+classifications and permissions and compares changes. `linked_labels.py`
+checks interface compatibility, binds both snapshots and validates replay.
+The policy applies only to these local reviews.
+The [wide reviewer](../scripts/graph_review/LINKED-WIDE.md) divides the
+same checked interface into groups of 16 source leaves, checks call and
+visit agreement and restores global source indexes before reporting.
+`linked_wide_delta.py` compares two fresh wide reviews on identical
+interfaces and counts each shared sink change once.
+The [record match helper](../scripts/graph_review/transpose_record.rs)
+projects a checked canonical module into separate field matches for a
+bounded subset of flat constructors. It never edits source. Direct
+record results are admitted by the source verifier in variant match
+frames. Each backend uses `variant_guards::flat_record_result` on
+resolved declarations before using the existing aggregate destination.
+
 [Paired impact](../scripts/graph_review/IMPACT.md)
 compares both checked call graphs against a caller-supplied root inventory.
 Its separate interpreter runner requires full live replay and a checked
 scalar postcondition on each executed root. [Regression replay](../scripts/graph_review/REGRESSION.md)
 uses private temporary snapshots and caller-selected witness and interpreter
 executables. A proposed repair is a second input with no write authority.
+[Mutation attribution](../scripts/graph_review/MUTATION.md) reuses the
+contract trace validator in `scripts/verification_audit/audit_coverage.py`
+against the reachable candidate graph. The original observation determines
+the verdict. Only complete matched traces can attach a failing clause.
+The [mutation matrix](../scripts/graph_review/MUTATION_MATRIX.md) reuses
+admission checks across argument vectors and selects a minimum cover
+of attributed failures. The [resident grid driver](../scripts/graph_review/PAIR_CAMPAIGN.md#run-a-grid-with-one-compiler-process)
+scopes the existing preview transport to one finite campaign.
 
 [Local review coordination](../scripts/graph_review/COORDINATE.md) schedules
 two snapshots and their interface and impact comparisons. Receipts carry
@@ -76,6 +166,10 @@ clause necessity and output multiplicity over the scalar order fragment.
 inputs. [Wrong-body trials](../scripts/graph_review/BREAK_BODY.md) use the
 existing checked graph mutation comparison before interpreting private
 copies. Neither tool decides compiler admission or authorizes edits.
+The [concrete argument driver](../scripts/graph_review/MUTATION_ARGS.md)
+compares direct execution with a private trace caller. The
+[finite campaign](../scripts/graph_review/PAIR_CAMPAIGN.md) checks each
+feasible boundary vector using the same interpreter envelope checks.
 
 [Static scalar body verification](../scripts/graph_review/BODY_PROOF.md)
 adds an optional local Z3 dependency. `body_terms.py` lowers checked
@@ -85,6 +179,23 @@ interpreter failure and a separate trace with the same checked target.
 `prove_body.py` binds the results and optional baseline comparison.
 Only the analyzer consumes solver answers. No proof certificate or
 runtime guard evidence enters the production compiler.
+
+[Arithmetic refinement](../scripts/graph_review/REFINEMENT.md) requires two
+body proofs for one stable declaration. `refinement_terms.py` separates
+the permitted answer from the computed return. `refinement_queries.py`
+checks both directions of inclusion, overlap, ambiguity and actual returns.
+`refinement_replay.py` evaluates each witness independently on both graphs.
+`refinement.py` checks the original interpreter outcomes per distinct input
+and binds the policy and evidence to the two snapshots.
+
+[Single-source result audits](../scripts/graph_review/REFINEMENT.md#find-two-answers-in-one-source)
+and paired comparisons with `--calls` share the call verification inventory
+and expansion bounds. `refinement_calls.py` records reachable paths and
+cycles. For an optional executable witness it proposes source insertions,
+using the compiler's digest-bound outline for compact headers, and checks
+the resulting callable inventory. `refinement.py` requires
+fresh compilation, a second body proof, unchanged returns elsewhere and
+an interpreter observation. The private candidate never edits user files.
 
 [Call verification](../scripts/graph_review/CALL_PROOF.md) is a separate
 read-only graph consumer. `call_inventory.py` resolves direct targets and
@@ -109,9 +220,149 @@ adequate resources. Runtime fuel and depth remain interpreter decisions.
 partitions in `parametric.py`, independently of instance emission.
 [Darwin countdown validation](../proofs/darwin-countdown/README.md) runs
 after ordinary native linking. The local reader and A64 executor check
-selected frames under explicit runtime and loader contracts. Lean checks
-the mathematical recurrence separately. Neither route grants publication
-authority or changes compiler admission.
+selected frames under explicit runtime and loader contracts. For the pinned
+Darwin arm64 countdown, Lean also binds the entry, recursive helper,
+status record publication and return continuations to words in the same
+image. The model assumes correct extraction, block semantics, disjoint
+storage, ABI and imported call behavior. These checks are local evidence
+with no publication or compiler admission authority.
+
+[Darwin summation validation](../proofs/darwin-sum/README.md) reuses the
+Mach-O reader and frame model for a checked recursive addition. Lean owns
+the mathematical recurrence and the Z3 driver validates paths in selected
+linked images under call contracts. [Numeric review](../scripts/numeric_review/README.md)
+compares independently expected outcomes with four local execution paths.
+[Wasm surface review](../scripts/target_review/WASM_SURFACE.md) inspects
+interfaces without instantiation. The separate [scalar batch host](../scripts/target_review/SCALAR_BATCH.md)
+executes caller-selected, trusted binding code and checks the package
+and request bytes. Neither a saved reply nor a Wasm inventory chooses
+executable paths.
+
+[Project debug](../scripts/project_debug/README.md) consumes authenticated
+prepared-interpreter events and compares structural roles across revisions.
+The [Unicode cursor](../examples/unicode-cursor-project/README.md) is a pure
+example Project with a separate trusted local Node reader. [Signed distance
+validation](../proofs/darwin-distance/README.md) links production-generated C
+with a private harness and checks one arm64 function under explicit contracts.
+[Signed division](../proofs/darwin-division/README.md) extends the same local
+method to checked quotients. [Guarded division](../proofs/darwin-guarded/README.md)
+models the linked short-circuit branch with the same runtime assumptions.
+The [selection validator](../proofs/darwin-select/README.md) independently
+lowers fresh checked expression graphs and decodes whole linked leaf wrappers
+under its own restricted instruction and ABI model.
+The [Lean replay](../proofs/darwin-select/SEQUENCE.md) decodes the captured
+words again and checks the comparison model and returned X0 independently.
+The [checked graph replay](../proofs/darwin-select/GRAPH-PROOF.md) generates
+return theorems from a separate typed evaluator over a bounded expression
+tree. Both routes rely on trusted source binding and ISA models.
+The [Core Wasm replay](../proofs/wasm-select/README.md) binds the same
+graph identities to fresh scalar exports. Python checks the module layout
+and helper boundaries. Lean checks expression encoding and return equality
+under the modeled wrapper. The decoder and host engine remain trusted.
+The [reachable wrapper replay](../proofs/wasm-select/REACHABLE.md) also
+decodes the extracted wrapper and helper instructions in Lean. It executes
+the decoded programs with an expression evaluation step on the helper's
+local arguments. Python still supplies module sections and function slices.
+The [decoded expression replay](../proofs/wasm-select/STACK.md) additionally
+executes the helper expression on a Lean operand stack, including both
+the comparison instructions and the selected branches.
+The [round-trip proof](../proofs/wasm-select/ROUNDTRIP.md) connects
+the model encoder to that decoder and stack machine by structural
+induction for arbitrary nested selector trees with one-byte nonnegative
+literals. It assumes the fixed wrapper and helper layout.
+The [module replay](../proofs/wasm-select/MODULE.md) decodes the complete
+file in Lean, resolves the export and connects the two reachable bodies
+to that stack model. Lean separately decodes the private entry's direct
+call and checks its result and depth against the modeled helper.
+[Status.lean](../proofs/wasm-select/Status.lean) distinguishes a decoded
+guard event from a refusal and relates both frame paths to the result model.
+[Translation.lean](../proofs/wasm-select/Translation.lean) checks exact
+body bytes against the reference lowering of the reified graph.
+[Source.lean](../proofs/wasm-select/Source.lean) additionally binds the
+literal source bytes to that graph for the closed selector grammar. Node
+observes copies with temporary exports of the entry and depth global.
+The [host replay](../proofs/wasm-select/HOST.md) decodes both guard
+blocks and checks the continuation after a host throws or returns.
+Translation admission implies both guard decodes. The terminal theorem
+needs only the combined source and module admission check.
+Its model excludes re-entry and writes to the depth global by the host.
+
+The [checked arithmetic profile](../proofs/wasm-arithmetic/README.md)
+reuses the module decoder and scalar frame model. It relates actual
+Kernel-0 steps to decoded arithmetic instructions and a checked import
+model. Its validator binds the literal source and complete module before
+applying the theorem. A separate Node observer compares the shipped
+runtime with an independent Python oracle. The observer supplies finite
+evidence for the host assumptions.
+
+The [Kernel-0 stack proofs](../proofs/kernel-stack/README.md) connect
+environment evaluation, existing small steps and symbolic stack
+instructions for every finite derivation. The same compiled function
+table feeds the executable machine and a reference Core Wasm encoder.
+Lean binds complete emitted modules and canonical source bytes to that
+table in a narrower replay profile. A separate decoder and the Node
+runtime exercise the actual files. Engine behavior, general compiler
+refinement and resource accounting remain outside the symbolic proof.
+The [scalar Wasm model](../proofs/kernel-stack/core/README.md) reads
+only the emitted bytes. It checks every branch and executes the reset
+wrapper, frame guards, locals and imports. A separate Node instance
+exposes the depth global for comparison. Instrumented bytes never
+enter the certificate. The arithmetic model is shared across the
+source and decoded import semantics.
+
+[Decoded instruction simulation](../proofs/kernel-stack/core/SIMULATION.md)
+relates a Kernel-0 table to actual instruction lists. The Python generator
+proposes typed slot assignments and proof constructors. Lean infers the
+operations and requires an independent decode of the file to agree,
+including branches and functions outside the execution trace.
+[Checked lowering](../proofs/kernel-stack/core/Build.lean) constructs
+a second image directly from the indexed source table in Lean. The
+validator requires both routes to agree with the decoded module.
+Source admission and a checked call rank suffice to prove eventual
+agreement for the constructed image. Rust emission and source graph
+projection still require validation for each input.
+
+The [scalar file writer](../proofs/kernel-stack/codec/README.md)
+serializes the Lean image and proves that every successful result
+round-trips through the independent reader. The writer and reader
+share the static profile checks. The optional [single-file route](../proofs/kernel-stack/codec/verify.py)
+requires the original replay, execution evidence and equality between
+the constructed bytes and the fresh compiler output before returning
+the file or a receipt. It runs the existing Node comparison on the
+private build. It never gives evidence or user-supplied bytes execution
+authority.
+
+By default the execution evidence includes a checked call rank. The
+explicit `--finite` mode instead checks a completed source derivation,
+writer capacity, and an independent file observation below the depth
+limit. Its separate receipt retains the ordinary source and runtime
+checks and binds the full [recursive proof](../proofs/kernel-stack/total/Recursive.lean).
+
+The [resource proof](../proofs/kernel-stack/total/README.md) derives
+static acceptance and writer success for admitted scalar images under
+explicit numeric bounds. Its byte projection computes capacity and
+supplies no independent authority to publish a module.
+
+The [joint replay](../proofs/darwin-select/JOINT.md) uses the source
+projection and native word decoder together. The theorem shares one graph
+between a linked arm64 function and a complete Wasm module.
+The [literal comparison](../benchmarks/cross-language-v1/ailangcore/NUMBERS.md)
+emits a verified internal Project entry through a private Rust helper and
+executes Core Wasm with a static memory reader. These tools provide local
+evidence without changing compiler admission.
+
+The interpreter stores sorted maps in `VecDeque`. Both C map profiles use
+`src/codegen/native_emit/map_ring.c`. The browser host owns the JavaScript
+rank and relocation functions. The private text toolkit renderer embeds that
+same section between checked markers. Each host retains its own handle,
+byte accounting and settlement rules. The [scale study](AILANGCORE-SCALE-REVIEW.md)
+checks these paths and links the [signed multiplication proof](../proofs/darwin-multiply/README.md).
+
+[Signed remainder](../proofs/darwin-remainder/README.md) checks quotient
+formation and multiply-subtract in one linked wrapper. The [collection
+comparison](../benchmarks/cross-language-v1/ailangcore/MAP-PAIR.md) runs
+private instrumented copies of generated JavaScript alongside the original
+host. Only the original compiler chooses the source graph and Wasm bytes.
 
 [Edit preview](../scripts/graph_review/PREVIEW.md) regenerates both proofs
 and graphs before `proof_delta.py` aligns the obligations. Body previews
@@ -128,6 +379,10 @@ sends two bounded buffers to a machine-selected local proof driver. With
 inside the session. `against.py` can reuse complete compatible contract rows
 at the same valuation budget position. It always recomputes the module
 decision. The editor still requests a compiler graph for every edit.
+The [standalone graph batch](GRAPH-BATCH-V1.md) uses `cli_driver/graph_batch.rs`
+to parse and verify each input independently. It stages the complete reply
+before writing. The optional local adapter checks the executable, request,
+order and source identities before passing graphs to the ordinary proof path.
 A separate local [batch command](../scripts/graph_review/BATCH.md) reuses the
 proved baseline on exact byte identity and can share clear results within a
 bounded set of alternatives. Full receipt replay checks every pair cold.
@@ -174,10 +429,65 @@ Its external report can select neither package content nor an upgrade.
 The [external stdio language server](../scripts/editor_lsp/README.md)
 owns private, versioned buffers. `session.py` treats URIs as
 opaque keys. `positions.py` maps negotiated positions to UTF-8 bytes.
+`session.py` merges workspace symbol progress results and checks the
+complete response budget before sending the first chunk.
 `worker.py` checks standalone snapshots independently through the bounded compiler
 session and rotates before exceeding the session budgets. A dedicated editor
 mode on that session also handles standalone outlines and call sites. On-demand handlers
 use compiler editor-buffer projections to derive navigation and checked edits.
+`completion.py` validates [checked arguments](EDITOR-COMPLETION-LSP.md)
+for one cursor. `pull.py` assigns connection-local result IDs to synchronized
+diagnostic publications and uses the ordered group snapshot to invalidate
+dependent results. Refresh replies acknowledge a single outstanding server
+request. Document URIs never grant filesystem access.
+For negotiated `source.fixAll.semaprax`, `actions.py` matches the current
+publication, reconstructs the general suggestion and compares a fresh
+preview before releasing one versioned document change. The larger
+[marker plan](CANONICAL-COMMENTS-V1.md#whole-line-marker-runs) stays on
+the stdin interface. `editor_buffer/suggest/markers.rs` owns encoding
+and replay. The [local verifier](../scripts/check_edits/README.md#whole-line-marker-preview)
+rebuilds the candidate independently and checks it before output.
+
+With [checked lint](../scripts/editor_lsp/LINT_REVIEW.md) enabled, the
+`lint_support` modules validate the compiler's private snapshot, retain
+one adjacent review for comparison, and project bounded pages or short
+locations. The edit provider verifies the full regenerated preview against
+the echoed publication before returning versioned edits to the client.
+On rejected standalone buffers an explicit `--parse-advisory` helper may
+report discarded literals using the compiler parser. The host checks the
+trusted executable identity, source bytes and spans. These warnings do
+not enter the checked review or authorize edits.
+The optional [diagnostic hover](../scripts/editor_lsp/diagnostic_hover.py)
+uses the validated publication for the current standalone document only
+after ordinary hover providers return no result. It cannot issue an edit.
+In [resident mode](../scripts/editor_lsp/INTERACTIVE.md),
+`interactive/resident.py` checks the request digest and verdict before
+passing the embedded review to the same evidence validator. When a delay
+is configured, `interactive/bursts.py` owns stdin framing and deadlines.
+`interactive/dispatch.py` applies edits to the latest pending bytes and
+flushes the checked state before serving reads. No timer owns a worker
+or publishes from a second thread.
+With a [host-supplied project](EDITOR-PROJECT-LSP.md), `project.py`
+requests a [compiler snapshot](EDITOR-PROJECT-V1.md) and validates the
+paths, digests, membership and spans. `project_calls.py` serves direct
+calls, hover and highlights. `project_reports.py` publishes diagnostics
+and invalidates pull IDs when the disk revision, overlay or open member
+generations change. A watcher event is only a refresh hint.
+The optional [resident project connection](EDITOR-PROJECT-SESSION-V1.md)
+in `project_session.py` owns a separate compiler process. Its Rust peer in
+`src/cli_driver/project_overlay/editor/session.rs` retains bounded replies
+and a private frontend cache within an authenticated project snapshot.
+`project_rename.py` [plans versioned edits](EDITOR-PROJECT-RENAME.md)
+and compares the predicted identity and call spans with a separately
+checked candidate. Opt-in closed edits use `Project.authenticate_rename`
+to verify the disk base again. Only the editor can apply an edit.
+With [contract navigation](EDITOR-PROJECT-CONTRACTS.md), the compiler
+attaches clause spans from the same checked functions to the editor
+index. `project_contracts.py` validates the provider, ranges and source
+boundaries before answering a hover or structured request. No solver
+runs on this route. The separate [project goal review](REQUIREMENT-TRACEABILITY-V1.md#project-goals)
+in `requirement_traceability/goals.rs` uses the held project's assurance
+inventory and exact revision to resolve each link.
 `src/cli/editor_buffer/outline.rs` binds the [declaration outline](EDITOR-CALL-SITES-V1.md)
 to verified source and exact identifier tokens. `scripts/editor_lsp/outline.py`
 validates that projection before `session.py` retains it on one live document
@@ -197,6 +507,18 @@ computes group-bound semantic tokens and structural ranges. `module_rename.py`
 rechecks candidate text and compares the shifted inventory before offering
 versioned edits. `module_signatures.py` reads explicit scalar declarations
 and balanced argument lists only after validating the checked inventory.
+For project signature help and parameter hints it checks the project
+snapshot, ordered source digests and projection seal separately.
+For [checked project completions](EDITOR-PROJECT-LSP.md#checked-callee-completion),
+`project_completion.py` selects visible callees through the shared
+module planner. It rechecks each candidate overlay, shifted identities
+and call targets, then checks the disk and buffer versions before delivery.
+`project_arguments.py` tries scalar insertions in incomplete calls. The
+project recheck authenticates the argument positions, callee identity,
+disk revision and all open member versions before offering a result.
+`project_completion.py` also completes a partial callee when the argument
+list exists. It checks each whole candidate overlay and requires the call
+at the cursor to resolve to the saved target identity.
 `module_completion.py` rechecks individual alternatives against the same
 profile. `call_context.py` shares a direct inventory across byte queries.
 The opt-in `moduleReview` compiler frame also carries
@@ -206,12 +528,34 @@ Only the client may apply edits. No project provider, workspace index or
 publication authority is involved.
 
 `src/cli/editor_buffer.rs` owns the one-shot [stdin projections](CANONICAL-COMMENTS-V1.md#unsaved-standalone-editor-buffers).
+Its [binding previews](EDITOR-LOCAL-RENAME.md) compare local HIR identities
+or use the read-only member and case preflight in `src/patch.rs`.
+`scripts/editor_lsp/navigation.py` validates the edit ranges and candidate
+digest before attaching the document version.
+Its read-only local queries reuse the compiler's checked binding inventory.
+For project references and call hierarchy, `scripts/editor_lsp/project_reference_progress.py`
+preflights the entire stream from one authenticated snapshot before dispatch.
+`project_hierarchy_progress.py` requires a current item and keeps all call
+ranges for the same peer in one group.
 `src/cli/editor_buffer/compact_source.rs` generates [compact views](CANONICAL-COMMENTS-V1.md#compact-source-views)
 and checks lexical and canonical agreement plus exact byte reconstruction.
+`src/cli/fmt.rs` reuses these checks for the [compact formatter profile](CANONICAL-COMMENTS-V1.md#compact-formatter-profile).
 `src/cli_driver/check_batch.rs` owns [independent checks](DIAGNOSTIC-WRITER-V1.md#independent-source-checks-in-one-process)
 with bounded request and response bytes. Its [session loop](DIAGNOSTIC-WRITER-V1.md#interactive-source-checks)
 shares standalone analysis across reply formats and flushes each independent
-frame. Only the full route emits a canonical revision.
+frame. The full route emits a canonical revision. The editor's
+[`lintReview` request](DIAGNOSTIC-WRITER-V1.md#standalone-editor-requests)
+shares the analysis with `src/cli_driver/lint/review.rs` to render the
+checked report alongside the verdict.
+[Batch triage](DIAGNOSTIC-WRITER-V1.md#batch-triage) summarizes independent
+checks by adjacent outcomes. The [file reader](../scripts/target_review/TRIAGE.md)
+binds the ordered request to explicit snapshots and verifies the selected
+response before showing details. The [compatibility probe](../scripts/surface_audit/CLI_COMPAT.md)
+tests the advertised batch interfaces against fixed cases without installing
+a compiler. Three other read-only tools review [doctor observations](../scripts/target_review/README.md),
+[adapter bindings](../scripts/capability_inventory/ADAPTERS.md) and
+[local package handoffs](../scripts/project_dependency_review/HANDOFF.md).
+These observations grant no tool, import or package authority.
 [Interactive byte edits](DIAGNOSTIC-WRITER-V1.md#interactive-byte-edits)
 retain one private source. Each replacement checks the prior raw source digest
 and UTF-8 boundaries, then parses and analyzes the reconstructed buffer.
@@ -234,8 +578,10 @@ single verification. The [Quick Fix provider](../editors/vscode/TECHNICAL.md#che
 independently reconstructs the candidate at byte and UTF-16 offsets before
 offering an editor-owned edit.
 `src/editor_sites.rs` joins verified direct call identities to lexer spans for
-[standalone call sites](EDITOR-CALL-SITES-V1.md). Rename also requires the
-existing semantic patch preflight. The VS Code client checks the digest and
+[standalone call sites](EDITOR-CALL-SITES-V1.md). Free-function rename requires
+semantic patch preflight. The independent method preview in
+`src/editor_sites/methods.rs` re-resolves the edited buffer and compares
+the ordered caller and callee identities. It cannot issue a patch. The VS Code client checks the digest and
 live buffer before exposing results. The [bounded diagnostic projection](CANONICAL-COMMENTS-V1.md#bounded-diagnostic-pages)
 in `src/cli/editor_buffer/explain.rs` preserves the whole input's status.
 `src/cli/editor_buffer/explain_context.rs` uses the read-only
@@ -248,13 +594,117 @@ The [verification audit](../scripts/verification_audit/README.md) joins
 fresh check, graph and optional concrete interpreter observations.
 `src/interpreter/call_frame.rs` records actual clause outcomes on the
 opt-in [contract trace](INTERPRETER-V1.md#optional-contract-trace) worker.
+[Failure locations](INTERPRETER-V1.md#locate-a-failed-contract) use that
+same evaluator. `src/interpreter/failure_site.rs` checks the failing frame
+against the observed status and converts the retained span to byte and
+UTF-16 positions. [Suite coverage](../scripts/verification_audit/SUITE.md)
+counts complete, passing observations per root and computes the smallest
+subset preserving those counts up to the requested threshold.
+
+`src/project/execution/selection.rs` derives a [named case inventory](PROJECT-TEST-SELECTION-V1.md)
+from a held project revision. The CLI can emit full evidence, digest-bound summaries,
+case lines or aggregate counts. Exactly selected roots share the ordinary project evaluator
+and per-case fuel. The selector never schedules the suite entry implicitly.
+
 The separate [backend audit](../scripts/verification_audit/BACKENDS.md)
 executes trusted local builds with operator-selected Clang and Node.
+The [backend matrix](../scripts/verification_audit/MATRIX.md) exercises
+the same execution paths with checked calls derived from guided property
+domains. Boundary probes are separate from accepted inputs.
+`interaction_plan.py` shares a deterministic boundary planner with the
+interpreter audit. The matrix credits a projection only after all three
+backends agree on a returned value.
+The [portable suite](../scripts/verification_audit/PORTABLE.md) selects
+named roots in a standalone module, checks a private wrapper per root
+and retains each target observation. The [pair audit](../scripts/verification_audit/PAIRS.md)
+uses guided domains and concrete interpreter receipts. It can project
+boundary values onto one through four axes. A planned tuple earns
+coverage only when the call returns.
+The [paired boundary review](../scripts/verification_audit/BOUNDARY-DELTA.md)
+replays the union of both revisions' plans and guided witnesses. The shared
+guided reader checks search accounting. The failure reader checks the
+selected frame against the graph and source, then the driver verifies
+contract failures with the interpreter. Only fresh observations select
+calls. A supplied receipt can check equality but cannot select either side.
+The paired driver checks apparent repairs against the original postconditions
+and optionally compares proposed results across revisions. It uses
+`graph_review/call_eval.py` for scalar graph evaluation. Only the original
+calls have interpreter evidence. A failed nested invocation or unsupported
+substitution cannot establish a rejected alternative.
+The [backend comparison](../scripts/verification_audit/BACKEND-DELTA.md)
+executes the union of both revisions' selected inputs through the matrix
+on each side and compares each observation with the direct call. It
+shares the bounded example encoder with the paired interpreter review.
 The
 [interface diff](../scripts/graph_review/API_DIFF.md) and
 [periodic model](../scripts/graph_review/PERIODIC.md) rely on the selected
 compiler's checked graphs. Only a periodic counterexample invokes the
 interpreter on that route. These reports grant no execution or edit rights.
+The [Thera study](THERA-REVIEW.md) uses local opt-in tools.
+[Draft expansion](../scripts/graph_review/NEW_MODULE.md) checks fresh
+function identities and emits canonical source on stdout.
+[Repair history](../scripts/graph_review/REPAIR_CHAIN.md) rechecks
+standalone snapshots and reconstructed edits.
+[Filesystem test planning](../scripts/graph_review/FS-TEST-PLAN.md)
+ranks permitted roots by static reachability without executing them.
+[Intent search](../scripts/surface_audit/LIBRARY_SEARCH.md) reads catalog
+facts. The [example oracle](../scripts/guide_examples/ORACLE.md) runs only
+selected pinned guide blocks through the interpreter. The separate
+[comparison runner](../benchmarks/cross-language-v1/thera/README.md)
+executes trusted local Thera and SEMAPRAX fixtures with operator permissions.
+
+The [follow-up](THERA-INTEGRATED-REVIEW.md) exercises the installed CLI.
+[Module creation](EDITOR-CREATE-V1.md) lives in `src/cli/editor_buffer/create.rs`.
+It checks both the expanded draft and the formatted bytes in memory.
+[Entry expressions and batches](EDITOR-SKETCH-V1.md) use that same path,
+staging independent modules in order before returning any bytes.
+[Local call navigation](EDITOR-CALL-SITES-V1.md#incoming-and-outgoing-calls-on-an-unsaved-buffer)
+uses the existing checked index in `src/editor_sites.rs`. The pager in
+`src/cli/editor_buffer/calls.rs` binds the query and source to an offset.
+The caller still supplies a complete buffer for each request.
+[Sketch review](EDITOR-SKETCH-V1.md#review-a-batch) projects diagnostics
+through the entry wrapper and inserted IDs in the same creation module.
+[Draft edits](EDITOR-SKETCH-V1.md#compact-json-and-proposed-repairs)
+use that module's original byte ranges and recheck all candidates before
+emitting any proposed local call replacement.
+[Interactive repairs](EDITOR-SKETCH-V1.md#keep-a-batch-open) in
+`src/cli/editor_buffer/session.rs` retain a single private generation,
+consume framed input and validate each candidate. The opt-in incremental
+path in `src/cli/editor_buffer/create.rs` reuses the checked frame size
+only for a byte-identical independent member of the previous generation.
+[Argument completion](EDITOR-COMPLETE-V1.md) in
+`src/cli/editor_buffer/complete.rs` uses the parser to locate the gap,
+then validates each candidate against the resolved call and case IDs.
+[Range hints](EDITOR-HINTS-V1.md) in `src/cli/editor_buffer/hints.rs`
+join authored spans with resolved bindings and call targets.
+[Member spelling advice](MEMBER-HINTS.md) lives in
+`src/source_verify/hints/members.rs` and has no effect on resolution.
+[Markdown checks](DOC-EXAMPLES-V1.md) in `src/cli_driver/doc_examples.rs`
+can invoke the in-memory embedding interpreter with fixed fuel only when
+the operator supplies `--run` and a fence declares its expected value.
+[Hierarchy](EDITOR-HIERARCHY-V1.md) in `src/cli/editor_buffer/hierarchy.rs`
+reads the checked static protocol facts and the admitted class declarations.
+The [optional lint](LINT-V1.md) in `src/cli_driver/lint.rs` visits source
+and resolved functions only after ordinary admission.
+`src/cli_driver/lint/repair.rs` binds proposed edits to source bytes and
+checks the shifted findings on the resulting module before preview.
+Its `repair/rename.rs` submodule resolves coordinated reads before rechecking
+a [local rename](LINT-RENAME-V1.md). In the same lint directory, `usage.rs`
+joins authored spans to HIR identities and `review.rs` projects one bounded
+inventory. The external [lint comparison](../scripts/verification_audit/LINT_DELTA.md)
+rechecks two private snapshots. Neither component can publish changes.
+[Documentation lookup](DOC-PROJECTION-V1.md#exact-lookup-and-checked-references)
+in `src/doc/lookup.rs` indexes the loaded projection by ID. Comment text
+cannot add source paths or expand the authenticated project inventory.
+[Import guidance](PROJECT-IMPORT-HINTS.md) uses workspace inventory in
+`src/workspace_graph/import_validation.rs` and a separate bounded advisory
+scan in `src/project/source_hint.rs`.
+[Library search](CLI-HELP-V7.md) in `src/cli/help/library.rs` uses only
+the embedded catalog. [Call hints](../scripts/surface_audit/COMPILER_HINTS.md)
+use the verifier for standalone programs and the existing bounded manifest
+scan in `src/project/source_hint.rs` for project declarations. No hint
+adds an import or changes the program.
+
 [Example search](../scripts/guide_examples/README.md) reads one installed
 guide and rechecks results. The opt-in [AILANG experiments](../benchmarks/cross-language-v1/ailang/README.md)
 execute selected external programs and require separate scratch space.
@@ -263,6 +713,21 @@ two checked locks and binds supplied subject bytes without editing projects.
 `src/interpreter/hosted_budget.rs` meters the [hosted command API](HOSTED-COMMAND-BUDGETS-V1.md)
 inside the reference interpreter. Its observations grant no capabilities.
 
+The [graph contract checker](../scripts/graph_review/VERIFY-CONTRACTS.md)
+selects bounded expansion or simultaneous induction over compiler graphs.
+`variant_terms.py` translates local constructors and matches.
+`variant_calls.py` handles monomorphic Copy variant parameters and returns
+on acyclic call graphs and within bounded direct recursion. It reconstructs
+witnesses for interpreter replay. A reachable frame cutoff leaves the proof
+incomplete. [Owned variant verification](../scripts/graph_review/OWNED-VARIANTS.md)
+checks every Boolean tuple at one selected entry using a graph evaluator
+and the internal String interpreter. Copy variant evidence
+depends on the translator and Z3 and cannot change code generation.
+The [inductive variant lowerer](../scripts/graph_review/induct_variants.py)
+shares the component and dependency checks in `induction.py`. It isolates
+each symbolic return and checks payload descent before applying guarded
+postconditions. Replay uses independent graph and interpreter evaluation.
+
 [Contract comparison](../scripts/graph_review/CONTRACT_ORDER.md) partitions
 checked scalar predicates by relative order. [Static operation bounds](../scripts/graph_effects/README.md)
 walk expression occurrences and only provide a lower bound for normal returns.
@@ -270,6 +735,11 @@ walk expression occurrences and only provide a lower bound for normal returns.
 projections without executing the program. Only the [paired mutation workflow](../scripts/graph_review/paired/README.md)
 among these four runs selected programs through the interpreter. It appends
 a proposed regression to private snapshots and has no publishing authority.
+
+[Multi-edit reconstruction](../scripts/graph_review/MULTI_EDIT.md) is shared
+by cold preview and persistent proof sessions. Sessions pin both packet
+decoders. Alignment changes only the wire encoding. Every candidate is
+reconstructed against the original baseline before graph compilation.
 
 The [Kōdo comparison](../benchmarks/cross-language-v1/kodo/README.md) reads
 pinned upstream blobs as data for interpreter and source measurements.
@@ -281,6 +751,19 @@ invokes the selected audit and graph tools on generated fixtures. The
 source packet decoder returns named bytes without filesystem operations.
 `examples/diagnostic_sarif.rs` projects one
 checked source snapshot through the existing UTF-16 position index.
+
+The [SPX validation bank](../benchmarks/cross-language-v1/ailang/model-bank/README.md)
+separates provider collection from offline scoring. Its scorer runs trusted
+fixtures with the supplied compiler and records raw and formatter-assisted
+outcomes separately. It has no provider credentials or collection step.
+The [paired scorer](../benchmarks/cross-language-v1/ailang/model-bank/suite/paired/README.md)
+also runs restricted AILANG modules with a pinned external executable.
+It accounts for the declaration supplied by the expression route separately
+from whole-file answers.
+The [validation bundle](../benchmarks/cross-language-v1/ailang/model-bank/suite/paired/transport/README.md)
+retains exact decoded source by default. A separate mode formats candidates
+in private projects. The CLI releases the four files only after every public
+check passes. Hidden and boundary tests remain in the offline scorer.
 
 `benchmarks/cross-language-v1/supported_scope.py` owns the read-only comparison
 support projection. It reuses v3's no-follow source snapshot and fixed correction
@@ -1648,6 +2131,17 @@ signatures carry typed aliases to canonical owned leaves, and Wasm retains the
 existing owned-byte arena carrier. [Owned String Records v1](OWNED-STRING-RECORDS-V1.md)
 owns the proposed executable profile and its focused gates.
 
+The interpreter authenticates typed Map and Set fields passed to borrowing
+helpers through `hir/owned_collection_record.rs`. Its field walk checks
+the declared owner, each stable field identity and the final type. The
+Map and Set route requires the internal text-record profile. The vector
+route retains its own root and element checks.
+Native place lookup resolves owned collection leaves through the
+full-path slot or the borrowed field alias. Native conditional results
+use the selected arm's canonical transfer. The cleanup shape profile and
+the two paid inventory profiles count nested typed collection drops
+when selecting the cleanup schema.
+
 `hir/owned_leaf_collection.rs` owns the target-neutral descriptor for the
 additive flat owned-leaf collection slice. It derives ordered field identities,
 typed String/Bytes positions and independent scalar/carrier charges from
@@ -2005,6 +2499,11 @@ reports and [single-function reduction](PROPERTY-WITNESS-V1.md). The
 `property_witness` and `brace_preview` examples read caller-selected paths
 and compare opaque receipts to fresh output. Neither applies edits.
 
+The [result mutation check](PROPERTY-MUTATIONS-V1.md) reuses the scalar
+evaluator and the current function's postconditions. A surviving alternate
+value witnesses a permitted output on one input. It grants no authority to
+replace the function or its result.
+
 Scoped Vec field reads add a feature-conditional Graph v75 projection in
 `src/graph/scoped_vec_field.rs`; it preserves prior graph bytes when the feature
 is absent. The selector is projected as authenticated field metadata rather
@@ -2210,6 +2709,18 @@ normalized statuses. `src/hosted_interpreter.rs` adds Project-facing execution.
 `src/interpreter/hosted_batch.rs` admits a bounded list once, runs independent
 interpreter states in order and accounts for aggregate steps and released
 bytes. [Hosted budgets](HOSTED-COMMAND-BUDGETS-V1.md) define stop behavior.
+`src/cli_driver/source_execution/command_policy.rs` intersects explicit
+command grants with policy limits and takes one input snapshot. It gates
+transcript release for the interpreter, native executable and Core Wasm.
+Policy preview stops after admission, before reading stdin or opening a
+provider. Its receipt grants no authority.
+The bundled Node host supplies only the command imports. For compiled
+commands with per-call limits, the CLI additionally requires a successful
+metered interpreter run and identical observable results.
+The [frame emitters](HOSTED-COMMAND-BUDGETS-V1.md#compiled-per-call-frames)
+share hosted policy admission. Native C maintains a linked stack in command
+state. Core Wasm stores effective ceilings in private globals and saves the
+prior values in function locals. Both enforce limits without CLI assistance.
 `src/interpreter/lexical_temporary.rs` retains actual completed String operands
 in precharged frame slots until their exact canonical region or exit finalizers;
 inactive flags distinguish skipped lazy operands from unknown carriers.
@@ -2576,6 +3087,13 @@ owned, and command-I/O paths remain separately admitted. The owned-byte variant
 path uses active-case field moves and hard traps for malformed carriers; legacy
 Copy-variant status behavior remains unchanged. The default product
 is not a general WebAssembly Component Model runtime.
+
+The [raw literal table](../proofs/wasm-literals/README.md) in
+`wasm.rs` interns UTF-8 bytes before scalar emission. Its active segment
+starts at 1,024. The initial memory must contain the entire segment
+before the first host call. `wasm/scalar_emit.rs` encodes both memory32
+arguments to `spx_string_new` as signed LEB128 immediates. Fixed-memory
+text exports and standalone internal Strings own separate layouts.
 
 `wasm/aggregate/vec_owned_leaf.rs` owns the additive owned-leaf lowering,
 private imports, declaration/ordered-field descriptor encoding and typed
@@ -3364,6 +3882,22 @@ restore serialized HIR into this cache. `candidate/draft.rs` now carries
 disjoint expression holes as well as whole-body holes; completed fills pass
 ordinary candidate admission and reauthenticate surviving selections against
 the resulting canonical source. Neither cache nor draft owns source authority.
+
+[Project overlays](PROJECT-OVERLAY-V1.md) in `src/cli_driver/project_overlay.rs`
+select existing sources in one authenticated snapshot. A local semantic
+cache checks all replacements together. The retained graph supplies the
+import dependencies. The optional independent build compares accepted
+revisions or ordered diagnostics before the loader rechecks the base.
+`project_overlay/session.rs` retains an accepted frontend cache and a private
+revision. Each request forks that cache. Rejected edits cannot change the
+next request's starting point. [Project references](PROJECT-REFERENCES-V1.md)
+in `src/project/references.rs` join authenticated source tokens to direct
+calls in the retained HIR. The CLI serves a complete bounded page only
+after the project loader rechecks its inputs.
+`project_overlay/editor.rs` binds the entire direct-function index to
+declared source bytes for editor discovery. `session/patches.rs` verifies
+original byte preimages before staging a joint revision. `session/brief.rs`
+retains a single exact response for authenticated evidence retrieval.
 
 `workspace_graph/custody.rs` transfers the restored current invocation's
 parsed programs and source metadata into separate immutable owners. Its actual
@@ -4237,6 +4771,11 @@ byte bound only to transferred compact bytes. File inputs retain the existing
 Agent Context v1/v2 route and bytes. Direction, depth, and node bounds map
 exactly; Project context rejects file-only facet filters.
 
+`src/cli/resolve/review.rs` compares the replayed baseline with the
+candidate [project resolution](PROJECT-DEPENDENCY-RESOLUTION-V1.md).
+Both caches are explicit inputs. Review neither updates the stored
+resolution nor fetches a missing provider.
+
 `src/cli/add.rs` extends a table manifest through
 `ProjectManifest::with_dependency`, which inserts the row, renders the
 canonical table layout, and re-parses before the one write. `src/cli/fetch.rs`
@@ -4879,7 +5418,7 @@ is unchanged. This index supplies no new type, source, or cache authority.
 | Signed doctor generation store | `crates/semaprax-doctor-release/src/install.rs`, `crates/semaprax-doctor-release/src/install/` |
 | Interpreter | `src/interpreter.rs`, `src/interpreter/variant_admission.rs`, `src/interpreter/string_conditions.rs`, `src/interpreter/lexical_temporary.rs`, `src/string_ops/conditions.rs`, `src/interpreter/prepared.rs`, `src/hosted_interpreter.rs`, `src/project/prepared_interpreter/`, `src/project/prepared_interpreter/trace/` |
 | Explicit Rust HTTP/TLS host runtime | `src/https_client.rs`, `src/network_provider.rs`, `src/network_provider/tcp.rs` |
-| Filesystem I/O | `src/filesystem_ops.rs` owns the closed compiler operations and bounds; `src/filesystem_provider.rs` and `src/filesystem_provider/` own explicit fixture, denied, and Unix scoped providers; `src/interpreter/filesystem/` and `src/project/filesystem.rs` bind injected providers to checked execution; `src/codegen/native_emit/filesystem_io.rs` and `src/codegen/native_emit/filesystem_io_v2.rs`, and `src/codegen/native_emit/filesystem_io_v3.rs` own the native callback ABIs; `src/wasm/filesystem_ops.rs`, `src/wasm/filesystem_v2.rs`, `src/wasm/aggregate/filesystem_ops.rs`, and `src/wasm/aggregate/filesystem_v2.rs` own the injected Core-Wasm imports and v2 lowering; `src/wasm/filesystem_v3.rs` and `src/wasm/aggregate/filesystem_checked.rs` own checked outcome lowering; `src/graph/filesystem.rs` owns filesystem facts and the final `src/graph/filesystem_outcome.rs` wrapper selects Graph v46 without replacing environment/process/iterator facts; `src/project/manifest/` owns Project v14 and private Project v15/v19 profile admission; `std/fs/` owns the source-authored `std.fs` composition. [Filesystem I/O v1](FILESYSTEM-IO-V1.md) and [Filesystem I/O v2](FILESYSTEM-IO-V2.md) and [Host Operation Outcome v1](HOST-OPERATION-OUTCOME-V1.md) own the frozen and additive contracts and authority boundary. |
+| Filesystem I/O | `src/filesystem_ops.rs` owns the closed compiler operations and bounds; `src/filesystem_provider.rs` and `src/filesystem_provider/` own fixture, denied and Unix scoped providers plus the borrowing read-only adapter; `src/interpreter/filesystem/` and `src/project/filesystem.rs` bind injected providers to checked execution; `src/codegen/native_emit/filesystem_io.rs` and `src/codegen/native_emit/filesystem_io_v2.rs`, and `src/codegen/native_emit/filesystem_io_v3.rs` own the native callback ABIs; `src/wasm/filesystem_ops.rs`, `src/wasm/filesystem_v2.rs`, `src/wasm/aggregate/filesystem_ops.rs`, and `src/wasm/aggregate/filesystem_v2.rs` own the injected Core-Wasm imports and v2 lowering; `src/wasm/filesystem_v3.rs` and `src/wasm/aggregate/filesystem_checked.rs` own checked outcome lowering; `src/graph/filesystem.rs` owns filesystem facts and the final `src/graph/filesystem_outcome.rs` wrapper selects Graph v46 without replacing environment/process/iterator facts; `src/project/manifest/` owns Project v14 and private Project v15/v19 profile admission; `std/fs/` owns the source-authored `std.fs` composition. [Filesystem I/O v1](FILESYSTEM-IO-V1.md) and [Filesystem I/O v2](FILESYSTEM-IO-V2.md) and [Host Operation Outcome v1](HOST-OPERATION-OUTCOME-V1.md) own the frozen and additive contracts and authority boundary. |
 | Environment I/O | `src/environment_ops.rs` and `src/environment_snapshot.rs` own the closed operation vocabulary, status domain, immutable snapshot bounds, and canonicalization; `src/interpreter/environment.rs` and `src/project/environment.rs` bind the caller-supplied snapshot; `src/codegen/native_emit/environment_io.rs` and `src/codegen/native_emit/environment_runtime.c` own the native callback ABI; `src/wasm/environment_io.rs` and `src/wasm/aggregate/host_command.rs` own the private Core-Wasm imports and lowering; `src/graph/environment.rs` owns Graph environment facts; `src/project/manifest/` owns private `environment-io.v1` admission; `std/env/` owns the source-authored `std.env` composition. [Bounded Environment I/O v1](BOUNDED-ENVIRONMENT-IO-V1.md) owns the additive snapshot contract and authority boundary. |
 | Process I/O | `src/process_ops.rs` owns the closed `process_run` operation, eight-argument signature, wire bounds, status domain, and Process v1 admission facts; `src/process_provider.rs` owns request/output encoding, reservation accounting, and provider settlement; `src/process_provider/registered.rs` owns held executable/cwd/tool registration and explicit environment/argv policy; `src/process_provider/registered/platform.rs` owns the separate Unix pipe, launch, Darwin vnode/executable attestation, Linux `fexecve`, deadline, group-kill/reap, and settlement quarantine boundary. This provider has no Git process authority. The selected `std.process` example, conformance, and bundled-consumer commands pass locally on the interpreter, native C11 `-O0`/`-O2`, and Core Wasm, with five focused physical Darwin provider cases also passing; Linux physical-provider and hosted/full-profile gates remain open. [Bounded Process I/O v1](BOUNDED-PROCESS-IO-V1.md) owns the additive contract. |
 | Linked Agent lifecycle | `src/project/agent_linked.rs` owns retained Project source replay, deterministic role closure, linked Proposal schema derivation, and `semaprax.agent-linked-source.v1`; `src/agent_lifecycle/iterative.rs` and its effect extension own linked v3 lifecycle/v4 typed-effect schema composition; `src/execution_revision/typed.rs` owns `bind_linked_agent_runtime_v2` and typed v3 roots. The path consumes ordinary checked source data and an injected effect driver; it grants no authority and has no native/Wasm Agent-stage claim. [Project Linked Agent Lifecycle v1](PROJECT-LINKED-AGENT-LIFECYCLE-V1.md) owns the pending additive boundary. |

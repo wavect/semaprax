@@ -1,0 +1,17 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "integer-columns"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "columns.app"
+sources = ["src/app.spx", "src/columns.spx", "src/tests.spx"]
+tests = ["columns.tests"]
+
+[exports]
+web = []
+
+[dependencies]
+std.bytes = "^0.1.0"

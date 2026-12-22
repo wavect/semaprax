@@ -2,9 +2,9 @@
 
 Audience: language users and compiler contributors.
 
-Status: authored; focused execution checks are deferred until the complete OPT
-implementation batch is integrated. This is an additive compiler collection
-profile, not a public generic host ABI.
+Status: partial, with focused local interpreter, native and Node Wasm
+checks. See the [completion matrix](COMPLETION-MATRIX.md) for scope.
+The collection implementation is private to the compiler and its runtime.
 
 ## Types and ownership
 
@@ -20,6 +20,14 @@ monomorphic record fields may hold collections alongside String, Bytes and Copy
 scalars, including nested admitted records. Record identities and field identities
 remain authenticated. Generic, resource, view and invariant-bearing records are
 outside this executable record profile; unchecked invariants are never admitted.
+
+A helper may read a typed Map or Set through a borrowed record field,
+including a nested field. The checked path must resolve to the exact
+parameter type. The caller retains the record and may read it again.
+Nested typed collection leaves participate in cleanup schema v7 selection
+under the same depth rule as owned String and Bytes leaves. A conditional
+returning a collection transfers only the selected branch's owner into
+the result slot.
 
 ```text
 @id("counts.add")
@@ -82,6 +90,31 @@ a value leaves its key position unchanged. Removing a missing key and inserting
 an existing set key are successful no-ops. Capacity counts live distinct keys;
 removal makes that space available again. Capacity is bounded at 65,536.
 
+## Ordered construction
+
+The interpreter, generated native helpers and Wasm JavaScript host
+remember whether the last distinct key was inserted at the start, at
+the end or in the interior. An update checks that end first when known
+and otherwise starts in the middle. It compares actual keys, then uses
+binary search on any remaining interval. An empty map needs no comparison.
+Replacement and removal may leave the hint unchanged. It carries no key,
+owner or index. Lookup and removal always begin with normal binary search.
+
+This applies to both map profiles and typed sets. Sorted builds require
+one key comparison per insertion after the first. The sorted
+sequence uses a double-ended queue in the interpreter and growing ring
+storage in native code and both JavaScript hosts. Inserting or removing at
+either end moves no surviving entries except during geometric growth.
+A middle edit moves the shorter side. JavaScript uses dense appends until
+the first edit that needs separate rank storage. That transition initializes
+the rank array once in linear time. Inserting at rank `r` into `n` entries
+shifts `min(r, n - r)` ranks in addition to any growth. JavaScript
+keeps entries in stable slots and shifts only 16-bit slot IDs. Ranks always refer
+to logical order, including when storage wraps across slot zero. Reads by
+rank still locate the slot in constant time. String copying and comparison
+also depend on byte length. [Measurements](../benchmarks/cross-language-v1/ailangcore/SCALE.md)
+separate comparisons, relocations and elapsed time.
+
 ## Failures and settlement
 
 Typed collections use `semaprax.map.v2`; the legacy String/i64 map uses
@@ -107,7 +140,7 @@ v11; earlier contract bytes stay frozen. Source and independent HIR admission
 authenticate the exact closed collection arguments. Compiler operation types,
 record layouts, cleanup/replay and backend carriers agree on ownership.
 
-The pending focused corpus lives in `tests/language/map_collections_v2.rs`;
+The focused corpus lives in `tests/language/map_collections_v2.rs`;
 Wasm provider and hostile-HIR cases are owned by the corresponding collection
 modules. Project v25 Stream Text helper transport must use the same exact
 collection and record admission. Completion requires those selected executable

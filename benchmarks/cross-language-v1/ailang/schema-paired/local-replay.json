@@ -1,0 +1,2106 @@
+{
+  "annotation_pins": {
+    "unevaluatedItems.json": "f2c32c81fe7904d84b54d1e20b5aa17acf0dc7719e9052fa39b6644e43449eb2",
+    "unevaluatedProperties.json": "4f327c9f671266d2a3c23e57fb7b1810285ed9d16750287c7c1dd120f17b5eb2"
+  },
+  "counts": {
+    "admitted": 147,
+    "executed": 147,
+    "execution_failed": 0,
+    "matched": 147,
+    "mismatched": 0,
+    "refused": 207,
+    "selected": 354
+  },
+  "engine_pin": "sha256:5e16efba7136721aabcfdd2d3818b013cd17432553302e3038c5e980d9634f95",
+  "groups": {
+    "annotations/unevaluatedItems/0": {
+      "expected": [
+        true,
+        true
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/1": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/10": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/13": {
+      "expected": [
+        true,
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/14": {
+      "expected": [
+        true,
+        true
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/16": {
+      "expected": [
+        true,
+        true
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/18": {
+      "expected": [
+        true,
+        false,
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/2": {
+      "expected": [
+        true,
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/20": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/22": {
+      "expected": [
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/24": {
+      "expected": [
+        true,
+        false,
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/26": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/27": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/29": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/3": {
+      "expected": [
+        true
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/32": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/$id"
+      }
+    },
+    "annotations/unevaluatedItems/34": {
+      "expected": [
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/allOf/1/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/36": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/properties/foo/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/38": {
+      "expected": [
+        true,
+        false,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/39": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/4": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/40": {
+      "expected": [
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+        false,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/41": {
+      "expected": [
+        true,
+        false,
+        false,
+        true
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/42": {
+      "expected": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/43": {
+      "expected": [
+        true
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/44": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/46": {
+      "expected": [
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/6": {
+      "expected": [
+        true
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedItems/8": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedProperties/0": {
+      "expected": [
+        true,
+        true
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/1": {
+      "expected": [
+        true,
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/10": {
+      "expected": [
+        true,
+        true
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/11": {
+      "expected": [
+        true,
+        false,
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/12": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/13": {
+      "expected": [
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/14": {
+      "expected": [
+        true,
+        false,
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/15": {
+      "expected": [
+        true,
+        false,
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/16": {
+      "expected": [
+        true,
+        false,
+        false,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/17": {
+      "expected": [
+        true,
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/18": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/19": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/2": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/20": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/21": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/23": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/$id"
+      }
+    },
+    "annotations/unevaluatedProperties/25": {
+      "expected": [
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/allOf/1/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/26": {
+      "expected": [
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/allOf/0/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/27": {
+      "expected": [
+        true,
+        true
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/28": {
+      "expected": [
+        true,
+        true
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/29": {
+      "expected": [
+        false,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/3": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/30": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/31": {
+      "expected": [
+        false,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/allOf/0/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/32": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/allOf/0/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/33": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/properties/foo/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/34": {
+      "expected": [
+        false,
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/allOf/0/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/35": {
+      "expected": [
+        false,
+        false,
+        true
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/anyOf/0/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/36": {
+      "expected": [
+        true,
+        true,
+        false,
+        true,
+        false,
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/37": {
+      "expected": [
+        false,
+        false,
+        false,
+        true,
+        true,
+        true,
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/38": {
+      "expected": [
+        false,
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        true,
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/39": {
+      "expected": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/4": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/patternProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/40": {
+      "expected": [
+        true
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/41": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/42": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/43": {
+      "expected": [
+        false,
+        false,
+        true
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/44": {
+      "expected": [
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/45": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/46": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/47": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedItems"
+      }
+    },
+    "annotations/unevaluatedProperties/5": {
+      "expected": [
+        true,
+        true
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/6": {
+      "expected": [
+        true,
+        true
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/7": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/8": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "annotations/unevaluatedProperties/9": {
+      "expected": [
+        true,
+        true
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/unevaluatedProperties"
+      }
+    },
+    "suite/anyOf/0": {
+      "actual": [
+        true,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        true,
+        true,
+        true,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/anyOf/1": {
+      "actual": [
+        false,
+        true,
+        false
+      ],
+      "expected": [
+        false,
+        true,
+        false
+      ],
+      "words": [
+        [
+          12288,
+          0
+        ],
+        [
+          0
+        ],
+        [
+          16384,
+          0
+        ]
+      ]
+    },
+    "suite/anyOf/2": {
+      "actual": [
+        true
+      ],
+      "expected": [
+        true
+      ],
+      "words": [
+        [
+          0
+        ]
+      ]
+    },
+    "suite/anyOf/3": {
+      "actual": [
+        true
+      ],
+      "expected": [
+        true
+      ],
+      "words": [
+        [
+          0
+        ]
+      ]
+    },
+    "suite/anyOf/4": {
+      "actual": [
+        false
+      ],
+      "expected": [
+        false
+      ],
+      "words": [
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/anyOf/5": {
+      "actual": [
+        true,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        true,
+        true,
+        true,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/anyOf/6": {
+      "actual": [
+        true,
+        true
+      ],
+      "expected": [
+        true,
+        true
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          0
+        ]
+      ]
+    },
+    "suite/anyOf/7": {
+      "actual": [
+        true,
+        false
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/maxItems/0": {
+      "actual": [
+        true,
+        true,
+        false,
+        true
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        true
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          0
+        ]
+      ]
+    },
+    "suite/maxItems/1": {
+      "actual": [
+        true,
+        false
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/maxLength/0": {
+      "actual": [
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ]
+      ]
+    },
+    "suite/maxLength/1": {
+      "actual": [
+        true,
+        false
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/maxProperties/0": {
+      "actual": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        true
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        true
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ]
+      ]
+    },
+    "suite/maxProperties/1": {
+      "actual": [
+        true,
+        false
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/maxProperties/2": {
+      "actual": [
+        true,
+        false
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/minItems/0": {
+      "actual": [
+        true,
+        true,
+        false,
+        true
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        true
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          0
+        ]
+      ]
+    },
+    "suite/minItems/1": {
+      "actual": [
+        true,
+        false
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/minLength/0": {
+      "actual": [
+        true,
+        true,
+        false,
+        true,
+        false
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        true,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/minLength/1": {
+      "actual": [
+        true,
+        false
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/minProperties/0": {
+      "actual": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ]
+      ]
+    },
+    "suite/minProperties/1": {
+      "actual": [
+        true,
+        false
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/not/0": {
+      "actual": [
+        true,
+        false
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/not/1": {
+      "actual": [
+        true,
+        false,
+        false
+      ],
+      "expected": [
+        true,
+        false,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/not/2": {
+      "actual": [
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        true,
+        true,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/not/3": {
+      "actual": [
+        false,
+        true
+      ],
+      "expected": [
+        false,
+        true
+      ],
+      "words": [
+        [
+          12303,
+          0
+        ],
+        [
+          0
+        ]
+      ]
+    },
+    "suite/not/4": {
+      "actual": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "expected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "words": [
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/not/5": {
+      "actual": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "expected": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "words": [
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/not/6": {
+      "actual": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "expected": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ]
+      ]
+    },
+    "suite/not/7": {
+      "actual": [
+        true
+      ],
+      "expected": [
+        true
+      ],
+      "words": [
+        [
+          0
+        ]
+      ]
+    },
+    "suite/not/8": {
+      "expected": [
+        true,
+        false
+      ],
+      "refusal": {
+        "code": "runtime-keyword",
+        "path": "/not/unevaluatedProperties"
+      }
+    },
+    "suite/oneOf/0": {
+      "actual": [
+        true,
+        true,
+        false,
+        false
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/oneOf/1": {
+      "actual": [
+        false,
+        true,
+        false
+      ],
+      "expected": [
+        false,
+        true,
+        false
+      ],
+      "words": [
+        [
+          12288,
+          16384,
+          0
+        ],
+        [
+          0
+        ],
+        [
+          16384,
+          0
+        ]
+      ]
+    },
+    "suite/oneOf/10": {
+      "actual": [
+        true,
+        false
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/oneOf/2": {
+      "actual": [
+        false
+      ],
+      "expected": [
+        false
+      ],
+      "words": [
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/oneOf/3": {
+      "actual": [
+        true
+      ],
+      "expected": [
+        true
+      ],
+      "words": [
+        [
+          0
+        ]
+      ]
+    },
+    "suite/oneOf/4": {
+      "actual": [
+        false
+      ],
+      "expected": [
+        false
+      ],
+      "words": [
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/oneOf/5": {
+      "actual": [
+        false
+      ],
+      "expected": [
+        false
+      ],
+      "words": [
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/oneOf/6": {
+      "actual": [
+        true,
+        true,
+        false,
+        false
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/oneOf/7": {
+      "actual": [
+        true,
+        false
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/oneOf/8": {
+      "actual": [
+        false,
+        true,
+        true,
+        false
+      ],
+      "expected": [
+        false,
+        true,
+        true,
+        false
+      ],
+      "words": [
+        [
+          16384,
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          16384,
+          0
+        ]
+      ]
+    },
+    "suite/oneOf/9": {
+      "actual": [
+        true,
+        true,
+        false,
+        false
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          12288,
+          0
+        ]
+      ]
+    },
+    "suite/required/1": {
+      "actual": [
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "expected": [
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          12288,
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ]
+      ]
+    },
+    "suite/required/2": {
+      "actual": [
+        true
+      ],
+      "expected": [
+        true
+      ],
+      "words": [
+        [
+          0
+        ]
+      ]
+    },
+    "suite/required/4": {
+      "actual": [
+        true
+      ],
+      "expected": [
+        true
+      ],
+      "words": [
+        [
+          0
+        ]
+      ]
+    },
+    "suite/required/5": {
+      "actual": [
+        true,
+        false
+      ],
+      "expected": [
+        true,
+        false
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          20480,
+          24576,
+          28672,
+          32768,
+          0
+        ]
+      ]
+    },
+    "suite/required/6": {
+      "actual": [
+        true,
+        true,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      "expected": [
+        true,
+        true,
+        false,
+        false,
+        false,
+        false,
+        true
+      ],
+      "words": [
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          12288,
+          16384,
+          20480,
+          0
+        ],
+        [
+          16384,
+          20480,
+          0
+        ],
+        [
+          12288,
+          20480,
+          0
+        ],
+        [
+          12288,
+          16384,
+          0
+        ],
+        [
+          0
+        ]
+      ]
+    }
+  },
+  "keywords": {
+    "anyOf": {
+      "admitted": 18,
+      "execution_failed": 0,
+      "matched": 18,
+      "mismatched": 0,
+      "refused": 0,
+      "selected": 18
+    },
+    "maxItems": {
+      "admitted": 6,
+      "execution_failed": 0,
+      "matched": 6,
+      "mismatched": 0,
+      "refused": 0,
+      "selected": 6
+    },
+    "maxLength": {
+      "admitted": 7,
+      "execution_failed": 0,
+      "matched": 7,
+      "mismatched": 0,
+      "refused": 0,
+      "selected": 7
+    },
+    "maxProperties": {
+      "admitted": 10,
+      "execution_failed": 0,
+      "matched": 10,
+      "mismatched": 0,
+      "refused": 0,
+      "selected": 10
+    },
+    "minItems": {
+      "admitted": 6,
+      "execution_failed": 0,
+      "matched": 6,
+      "mismatched": 0,
+      "refused": 0,
+      "selected": 6
+    },
+    "minLength": {
+      "admitted": 7,
+      "execution_failed": 0,
+      "matched": 7,
+      "mismatched": 0,
+      "refused": 0,
+      "selected": 7
+    },
+    "minProperties": {
+      "admitted": 10,
+      "execution_failed": 0,
+      "matched": 10,
+      "mismatched": 0,
+      "refused": 0,
+      "selected": 10
+    },
+    "not": {
+      "admitted": 38,
+      "execution_failed": 0,
+      "matched": 38,
+      "mismatched": 0,
+      "refused": 2,
+      "selected": 40
+    },
+    "oneOf": {
+      "admitted": 27,
+      "execution_failed": 0,
+      "matched": 27,
+      "mismatched": 0,
+      "refused": 0,
+      "selected": 27
+    },
+    "required": {
+      "admitted": 18,
+      "execution_failed": 0,
+      "matched": 18,
+      "mismatched": 0,
+      "refused": 0,
+      "selected": 18
+    },
+    "unevaluatedItems": {
+      "admitted": 0,
+      "execution_failed": 0,
+      "matched": 0,
+      "mismatched": 0,
+      "refused": 71,
+      "selected": 71
+    },
+    "unevaluatedProperties": {
+      "admitted": 0,
+      "execution_failed": 0,
+      "matched": 0,
+      "mismatched": 0,
+      "refused": 134,
+      "selected": 134
+    }
+  },
+  "revision": "b529d5fbf5e200f4723c3a7f895ca1e8aeb07572",
+  "success": true,
+  "suite_pins": "1e1f5c96fb8d4648c35965c9f92e23bd1f9a76c26242d8ea9087a8cb76265802",
+  "unknown_keyword": {
+    "code": "keyword",
+    "path": "/unknownKeyword"
+  }
+}

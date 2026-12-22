@@ -1,0 +1,10 @@
+fn squares(n: Int) -> Int {
+    let mut sum = 0;
+    let mut i = 0;
+    while i < n { i += 1; sum += i * i; } return sum;
+}
+fn main() -> Int {
+    let answer = squares(9);
+    println('${answer}');
+    return 0;
+}

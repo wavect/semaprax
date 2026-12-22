@@ -1,0 +1,13 @@
+module kernel;
+
+@id("app.fail")
+fn fail(x: i64, y: i64) -> i64
+{
+    x % y
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    fail(-9223372036854775808, -1)
+}

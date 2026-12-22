@@ -1,0 +1,33 @@
+module choice;
+
+@id("choice.type")
+variant Choice {
+    @id("choice.some")
+    Some {
+        @id("choice.value")
+        value: i64,
+    },
+    @id("choice.none")
+    None,
+}
+
+@id("choice.make")
+fn make(x: i64) -> Choice
+    ensures match result { Choice::Some { value: n } => n == x, Choice::None {} => x == 0, }
+{
+    if x == 0 { Choice::None {} } else { Choice::Some { value: x } }
+}
+
+@id("choice.step")
+fn step(choice: Choice) -> i64
+    ensures match choice { Choice::Some { value: v } => result == v, Choice::None {} => result == 0, }
+{
+    match choice { Choice::Some { value: n } if n < 0 => n, Choice::Some { value: v } => v, Choice::None {} => 0, }
+}
+
+@id("app.main")
+fn main() -> i64
+    ensures result == 5
+{
+    step(make(5))
+}

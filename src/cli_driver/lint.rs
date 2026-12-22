@@ -1,0 +1,337 @@
+//! Optional advice on checked standalone source. Never part of admission or code generation.
+
+use super::{cli, graph, hir, load, report, report_all, terminal_field, Diagnostic};
+use semaprax::ast::{
+    expression_statement, BinaryOp, Expr, ExprKind, LetSyntax, Program, Span, Statement,
+};
+use semaprax::hir::{ResolvedExprKind, ResolvedStatement};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+#[path = "lint/repair.rs"]
+mod repair;
+#[path = "lint/review.rs"]
+mod review;
+#[path = "lint/usage.rs"]
+mod usage;
+
+const MAX_SHOWN: usize = 64;
+const MAX_INPUT: u64 = 1 << 20;
+const MAX_PATH: usize = 1024;
+const USAGE: &str = "expected semaprax check <file> --lint [--json]";
+
+pub(super) fn session_review(
+    source: &str,
+    program: &Program,
+    checked: &hir::Analysis,
+) -> Option<String> {
+    review::render(
+        program,
+        checked.resolved.as_ref()?,
+        source,
+        checked.diagnostics.len(),
+        review::Mode::Full,
+    )
+    .ok()
+}
+
+pub(super) fn selected(args: &[String]) -> bool {
+    args.get(2).is_some_and(|s| s == "--lint")
+}
+
+pub(super) fn run(args: &[String]) -> Result<(), u8> {
+    let path = Path::new(&args[1]);
+    if args[1].is_empty()
+        || args[1].len() > MAX_PATH
+        || args[1].starts_with('-')
+        || cli::project::is_project_manifest(path)
+        || !path
+            .metadata()
+            .is_ok_and(|m| m.is_file() && m.len() <= MAX_INPUT)
+    {
+        eprintln!("{USAGE}");
+        return Err(2);
+    }
+    let mut flags = &args[3..];
+    let json = flags.last().is_some_and(|flag| flag == "--json");
+    if json {
+        flags = &flags[..flags.len() - 1];
+    }
+    let fatal = match flags {
+        [flag] if flag == "--review" && json => return review::run(path, review::Mode::Full),
+        [flag, mode] if flag == "--review" && mode == "--brief" && json => {
+            return review::run(path, review::Mode::Brief)
+        }
+        [flag, mode] if flag == "--review" && mode == "--summary" && !json => {
+            return review::run(path, review::Mode::Summary)
+        }
+        [flag, mode] if flag == "--review" && mode == "--lines" && !json => {
+            return review::run(path, review::Mode::Lines)
+        }
+        [flag] if flag == "--rename-plan" && json => return repair::rename(path, None),
+        [flag, digest] if flag == "--rename-preview" && !json => {
+            return repair::rename(path, Some(digest))
+        }
+        [] => false,
+        [flag] if flag == "--fatal-warnings" => true,
+        [flag] if flag == "--fix-plan" => return repair::run(path, json, None),
+        [flag, digest] if flag == "--fix-preview" && !json => {
+            return repair::run(path, false, Some(digest))
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            return Err(2);
+        }
+    };
+    let program = load(path).map_err(|errors| report(&errors, json))?;
+    let analysis = hir::analyze(&program);
+    report_all(&analysis.diagnostics, json);
+    let Some(resolved) = analysis.resolved else {
+        return Err(1);
+    };
+    let findings = collect(&program, &resolved);
+    let total = findings.len();
+    let warnings: Vec<_> = findings
+        .into_values()
+        .take(MAX_SHOWN)
+        .map(|(rule, span)| rule.warning(span).at_path(&program.path))
+        .collect();
+    let shown = warnings.len();
+    let omitted = total - shown;
+    report_all(&warnings, json);
+    let revision = graph::revision(&program);
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "status":"verified", "path":program.path, "revision":revision,
+                "lint":{"schema":"semaprax.lint.v1","total":total,"shown":shown,"omitted":omitted}
+            })
+        );
+    } else {
+        let path = terminal_field(&program.path);
+        println!(
+            "verified {path} ({revision})\nlint warnings {total}, shown {shown}, omitted {omitted}"
+        );
+    }
+    if fatal && (total != 0 || !analysis.diagnostics.is_empty()) {
+        return Err(1);
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+enum Rule {
+    Discard,
+    Read,
+    Unused,
+}
+
+impl Rule {
+    fn warning(self, span: Span) -> Diagnostic {
+        match self {
+            Self::Discard => Diagnostic::warning(
+                "SPX-LINT001",
+                "discarded scalar expression has no observable effect",
+                span,
+            )
+            .with_help("use the result or remove the expression statement"),
+            Self::Unused => Diagnostic::warning(
+                "SPX-LINT003",
+                "immutable local initialized with a scalar literal is unused",
+                span,
+            )
+            .with_help("use the binding or prefix its name with an underscore if intentional"),
+            Self::Read => {
+                Diagnostic::warning("SPX-LINT002", "an underscore-prefixed local is read", span)
+                    .with_help("if the value is intentional, rename the binding and its uses")
+            }
+        }
+    }
+}
+
+fn scalar_literal(kind: &ExprKind) -> bool {
+    use ExprKind as E;
+    matches!(
+        kind,
+        E::Int(_)
+            | E::Int32(_)
+            | E::Uint8(_)
+            | E::Usize(_)
+            | E::Char(_)
+            | E::Bool(_)
+            | E::Float32(_)
+            | E::Float64(_)
+    )
+}
+
+// A spelling must be unique within the body and have no potential reads.
+// An unsupported binding or expression form suppresses this rule for the
+// whole function, including projected accesses, closures and pattern scopes.
+fn unused(body: &Expr, findings: &mut Findings) {
+    use ExprKind as E;
+    let mut candidates = BTreeMap::new();
+    let mut declared = BTreeSet::new();
+    let mut referenced = BTreeSet::new();
+    let mut supported = true;
+    body.visit_all_nodes(&mut |expr| match &expr.kind {
+        E::Var(name) | E::Call { name, .. } => {
+            referenced.insert(name.clone());
+        }
+        E::Block { statements, .. } => {
+            for statement in statements {
+                match statement {
+                    Statement::Let {
+                        syntax,
+                        mutable,
+                        name,
+                        name_span,
+                        value,
+                        ..
+                    } => {
+                        if !declared.insert(name.clone()) {
+                            referenced.insert(name.clone());
+                        }
+                        if matches!(syntax, LetSyntax::Authored)
+                            && !mutable
+                            && !name.starts_with('_')
+                            && scalar_literal(&value.kind)
+                        {
+                            candidates.insert(name.clone(), *name_span);
+                        }
+                    }
+                    Statement::Assign { name, .. } => {
+                        referenced.insert(name.clone());
+                    }
+                    Statement::While { .. } => {}
+                    _ => supported = false,
+                }
+            }
+        }
+        E::Unary { .. } | E::Binary { .. } | E::If { .. } => {}
+        kind if scalar_literal(kind) => {}
+        _ => supported = false,
+    });
+    if supported {
+        for (name, span) in candidates {
+            if !referenced.contains(&name) {
+                findings.insert((location(span), Rule::Unused), (Rule::Unused, span));
+            }
+        }
+    }
+}
+
+// Explicitly exclude calls, indexed access, control flow and any arithmetic
+// whose checked result we cannot establish. A false negative is preferable
+// to suggesting the removal of an expression that could fail.
+fn inert(expr: &Expr) -> bool {
+    use ExprKind as E;
+    match &expr.kind {
+        E::Var(_) => true,
+        kind if scalar_literal(kind) => true,
+        E::Binary { op, left, right } => {
+            let (E::Int(a), E::Int(b)) = (&left.kind, &right.kind) else {
+                return false;
+            };
+            match op {
+                BinaryOp::Add => a.checked_add(*b).is_some(),
+                BinaryOp::Sub => a.checked_sub(*b).is_some(),
+                BinaryOp::Mul => a.checked_mul(*b).is_some(),
+                BinaryOp::Div => a.checked_div(*b).is_some(),
+                BinaryOp::Rem => a.checked_rem(*b).is_some(),
+                BinaryOp::Eq
+                | BinaryOp::Ne
+                | BinaryOp::Lt
+                | BinaryOp::Le
+                | BinaryOp::Gt
+                | BinaryOp::Ge => true,
+                BinaryOp::And | BinaryOp::Or => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+type Location = (usize, usize);
+type Findings = BTreeMap<(Location, Rule), (Rule, Span)>;
+
+fn location(span: Span) -> Location {
+    (span.start, span.end)
+}
+
+fn collect(program: &Program, resolved: &hir::ResolvedProgram) -> Findings {
+    let mut findings = Findings::new();
+    let mut names = BTreeSet::new();
+    let mut references = BTreeSet::new();
+    for function in &program.functions {
+        unused(&function.body, &mut findings);
+        function.body.visit_all_nodes(&mut |expr| match &expr.kind {
+            ExprKind::Var(name) if name.starts_with('_') => {
+                references.insert(location(expr.span));
+            }
+            ExprKind::Block { statements, .. } => {
+                for statement in statements {
+                    if let Some(value) = expression_statement::value(statement) {
+                        if inert(value) {
+                            findings.insert(
+                                (location(value.span), Rule::Discard),
+                                (Rule::Discard, value.span),
+                            );
+                        }
+                    } else if let Statement::Let {
+                        syntax: LetSyntax::Authored,
+                        name,
+                        name_span,
+                        ..
+                    } = statement
+                    {
+                        if name.starts_with('_') && name != "_" {
+                            names.insert(location(*name_span));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        });
+    }
+
+    // Only source-authored let sites and direct reads participate. Never infer
+    // use by matching names. Generated loop locals and store targets are excluded.
+    let mut first: BTreeMap<Location, Span> = BTreeMap::new();
+    if !names.is_empty() && !references.is_empty() {
+        for function in resolved.functions.iter().chain(
+            resolved
+                .function_instances
+                .iter()
+                .map(|instance| &instance.function),
+        ) {
+            let mut bindings = BTreeMap::new();
+            hir::function_value::walk(function, |expr| {
+                if let ResolvedExprKind::Block { statements, .. } = &expr.kind {
+                    for stmt in statements {
+                        if let ResolvedStatement::Let { binding, .. } = stmt {
+                            let key = location(binding.span);
+                            if names.contains(&key) {
+                                bindings.insert(&binding.id, key);
+                            }
+                        }
+                    }
+                }
+                if let ResolvedExprKind::Place(place) = &expr.kind {
+                    if let Some(key) = bindings.get(&place.root) {
+                        if references.contains(&location(expr.span)) {
+                            let best = first.entry(*key).or_insert(expr.span);
+                            if location(expr.span) < location(*best) {
+                                *best = expr.span;
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    }
+    for span in first.into_values() {
+        findings.insert((location(span), Rule::Read), (Rule::Read, span));
+    }
+    findings
+}

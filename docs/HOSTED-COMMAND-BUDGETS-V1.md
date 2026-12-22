@@ -2,15 +2,174 @@
 
 Status: API reference.
 
-Audience: developers embedding SEMAPRAX commands.
+Audience: operators running SEMAPRAX commands and developers embedding them.
 
 The hosted interpreter accepts per-invocation and per-call operation limits.
-The [compiled entry points](#compiled-invocation-limits) accept invocation
-limits for native and Core Wasm line commands. All three are opt-in Rust
-APIs. Default CLI and Project wrappers retain their existing behavior.
+Native and Core Wasm line commands support [invocation limits](#compiled-invocation-limits)
+and [per-call frames](#compiled-per-call-frames). The [CLI](#run-a-command-under-policy)
+selects these APIs with explicit grants and a policy. Default CLI and
+Project wrappers retain their existing behavior.
 A budget grants no capability. Command inputs and output transcripts remain
 explicit, and the existing profile, admission, fuel, capacity, ownership,
 failure and settlement rules remain in force.
+
+## Run a command under policy
+
+The [source fixture](../tests/fixtures/command-policy/echo.spx) declares
+the four [command permits](BOUNDED-LANGUAGE-COMMAND-IO-V1.md). Its
+`line.run` entry reads stdin once and appends the input twice. The
+[policy](../tests/fixtures/command-policy/echo.json) requires at least one
+read and exactly two writes. From the repository root, run each command
+separately. The first prints `abcabc`. The second prints a content-free
+summary with `used.stdin` equal to 1 and `used.stdout` equal to 2.
+
+```sh
+fixture=tests/fixtures/command-policy
+set -- run "$fixture/echo.spx" --caps process.stdin.read,process.stdout.write --policy "$fixture/echo.json"
+printf abc | semaprax "$@"
+printf abc | semaprax "$@" --json
+printf abc | semaprax "$@" --native
+printf abc | semaprax "$@" --wasm
+```
+
+The two options must appear together on `run` for one source file.
+They select an explicit persistent `() -> bool` entry in place of
+ordinary source execution. They cannot select a project, another
+execution profile, `--max-bytes`, or any filesystem, environment,
+process-launch or network provider. The read-only capability manifest
+remains an inventory. It cannot grant an operation.
+
+Use `--caps none` for no grants or a comma-separated list without spaces
+or repeats. The table gives the entire allowlist and the corresponding
+policy field. An omitted grant sets the operation maximum to zero.
+An attempted operation on a denied channel fails before it can consume
+semantic input or stage output, including a zero-length write.
+
+| Grant | Field | Metered operation |
+| --- | --- | --- |
+| `process.args.read` | `args` | Count arguments or look up one argument |
+| `process.stdin.read` | `stdin` | Read the command input |
+| `process.stdout.write` | `stdout` | Write or append output |
+| `process.stderr.write` | `stderr` | Write or append error output |
+
+Pass application arguments after `--`. The host refuses supplied arguments
+without a positive argument allowance. It disconnects stdin when stdin
+is ungranted or its invocation maximum is zero. Otherwise the adapter
+snapshots stdin through EOF before execution, even when a branch skips
+the read. The language input bounds remain 16 arguments and 65,536 bytes
+for their combined UTF-8 bytes plus binary stdin. Run trusted source with
+a trusted local toolchain. The limits govern language operations. External
+compilation, the runtime host, physical writes and elapsed time remain
+outside the meter.
+
+### Preview a policy without running the command
+
+Add `--policy-preview` before the argument separator. For example, inspect the
+echo command with its usual grants and the Wasm backend.
+
+```sh
+fixture=tests/fixtures/command-policy
+semaprax run "$fixture/echo.spx" --caps process.stdin.read,process.stdout.write --policy "$fixture/echo.json" --wasm --policy-preview
+```
+
+Preview requires a regular source file and the same explicit `--caps` and
+`--policy` pair as execution. It verifies and resolves the source, checks
+argument grants and bounds, and applies the selected backend's entry and
+scope checks. For native and Wasm it generates the selected representation
+in memory and discards it. It never evaluates the program, reads stdin,
+opens a command provider, writes an artifact, runs a C compiler or starts
+a child process. The ordinary backend option restrictions still apply.
+
+On success the CLI exits 0 and prints one deterministic
+`semaprax.command-policy-preview.v1` JSON object, even without `--json`.
+It leaves out argument values, input contents, paths, transcripts and
+runtime counts. Admission failures use ordinary diagnostics.
+
+- `source_digest` and `policy_digest` are `sha256:` followed by lowercase
+  hexadecimal SHA-256 of the exact source and policy bytes parsed, including
+  whitespace. Changing either file calls for a fresh preview.
+- `entry` names the selected persistent ID. `permits` lists module permits,
+  `declared` lists the entry's declared effects, and `granted` lists the
+  requested grants in the channel order above. The echo example declares
+  stdin and stdout even though its module permits all four channels.
+- `invocation` and each `calls[].limits` show all four effective operation
+  intervals as `min` and `max`. The maximum is zero for omitted grants
+  and null for an unlimited grant. Calls are ordered by `function` ID.
+  `publication` shows `allow_stdout`, `allow_stderr` and the optional
+  `stdout`, `stderr` and `total` byte ceilings. Null means no additional
+  ceiling from the policy.
+- `backend` is `interpreter`, `native` or `wasm`. `interpreter_max_steps`
+  gives the fuel for execution or a compiled run's hosted cross-check.
+  It is null for a compiled run without call scopes.
+
+The report has `authority` equal to `none`. Every live run admits its own
+inputs afresh. A successful preview makes no claim about tool availability,
+the size of unread stdin, actual operation counts or settlement. For example,
+a declared channel can be ungranted when no positive bound requires it.
+Trying to use that channel during execution still fails.
+
+### Policy file
+
+Supply a regular JSON file up to 65,536 bytes. Only `schema` and `entry`
+are required. The following example permits at most two stdout operations
+and requires each invocation of an existing `line.helper` to perform
+exactly one. The fixture above has no helper. Its own policy omits
+`calls`.
+
+```json
+{
+  "schema": "semaprax.command-policy.v1",
+  "entry": "line.run",
+  "invocation": { "stdin": { "min": 1 }, "stdout": { "max": 2 } },
+  "calls": [
+    { "function": "line.helper", "limits": { "stdout": { "min": 1, "max": 1 } } }
+  ],
+  "publication": { "stdout": 64, "stderr": 0, "total": 64 }
+}
+```
+
+An invocation or call limit has optional unsigned 64-bit `min` and `max`
+counts. A missing minimum is zero. A missing maximum leaves a granted
+operation unlimited. Positive bounds on ungranted effects, inverted
+intervals, nulls, unknown or duplicate fields, duplicate function IDs
+and more than 256 call scopes are refused. Publication fields are optional
+nonnegative byte ceilings representable as host `usize`. They can only
+further restrict release after successful settlement.
+
+The default interpreter accepts independent `--max-steps N` and `--json`.
+The latter suppresses both application transcripts and emits one
+`semaprax.command-run.v1` object after evaluation, including the entry ID,
+settled outcome, step count, charged invocation counts, budget failure
+if present, and eligible output lengths. It omits argument values, input,
+output contents and call traces. Its `authority` is `none`. Option and
+admission errors use ordinary CLI diagnostics.
+
+Use `--native` with a local C toolchain or `--wasm` with Node to select
+the compiled Line Command I/O profile. Both enforce invocation and
+publication limits in generated code. The Node host instantiates the
+emitted Core Wasm with a fixed set of command imports and receives the
+snapshot over a private pipe. Both compiled modes reject `--json` and
+`--max-steps`. A compiler refusal stops that invocation.
+
+With nonempty `calls`, the CLI first evaluates the checked command with
+all frames in the hosted interpreter, using its default fuel and the same
+immutable input snapshot. A denial stops the run before native compilation
+or Wasm execution. On success the CLI runs the selected artifact and compares
+its boolean result and both staged byte streams with the interpreter.
+A mismatch discards both streams. The artifact independently enforces the
+same operation limits on its own call tree. Each function selected for a
+compiled frame must return a scalar. An unsupported selection refuses the
+run before the input snapshot.
+Omitting `calls` or passing an empty list skips this extra evaluation.
+
+After admission, exit 0 means true and exit 1 means false. Both return
+their eligible transcripts in ordinary mode. A runtime denial exits 2
+and discards both staged transcripts. A fixed failure message may appear
+on stderr. The [CLI regressions](../tests/useful_data/command_policy_cli.rs)
+exercise minimum-only frames, empty writes, nested limits, redaction,
+denial, publication limits and ordinary execution.
+
+## Hosted Rust API
 
 Call `hosted_interpreter::execute_language_command_budgeted` with the checked
 `ResolvedProgram`, selected stable entry ID, `HostedCommandInput`, fuel and a
@@ -146,12 +305,10 @@ can trigger the minimum checks. Diagnostics use the following stable codes.
 | Stdout write or append | 3 | 7 |
 | Stderr write or append | 4 | 8 |
 
-These are compiled invocation limits. Per-function policies and the event
-prefix belong to `HostedCommandBudget` and are unavailable on the compiled
-routes. The API accepts only the invocation limit type, so it cannot silently
-ignore a nested policy. Host-side argument construction, OS-level input
+These entry points accept only invocation limits. For a nested policy
+use the [frame emitters](#compiled-per-call-frames). Host-side argument construction, OS-level input
 snapshotting, allocation costs and physical writes are outside the counts.
-Neither existing CLI builds nor default Project wrappers opt into this ABI.
+Ordinary CLI builds and default Project wrappers retain the previous ABI.
 
 The focused `line_command_io_native::` test group compares two input lengths,
 one of which skips a second append. Nine policies exercise all channels,
@@ -160,6 +317,37 @@ behavior. The native test checks staged output against the hosted API at
 `-O0` and `-O2`. Node invokes each Wasm instance four times and checks
 provider counts, result, failure markers, release of owned input and cleared
 memory on failure. Both Clang and Node are needed to reproduce these runs.
+
+## Compiled per-call frames
+
+`codegen::emit_hir_c_with_line_command_frames` and
+`wasm::emit_line_command_frames` take a checked program, entry ID,
+`&HostedCommandBudget` and `&HostedPublicationPolicy`. They enforce limits
+inside the generated code. No interpreter, policy file or host counter is
+required at execution time. The ordinary target runtime and command imports
+are still required. An empty function map with zero event capacity preserves
+the invocation-only policy artifact.
+
+The shared admission check requires persistent admitted function IDs and
+valid ranges. Each configured function must return a scalar. A minimum
+failure after cleanup can therefore suppress the pending result without
+taking ownership of a returned value. Calls to unconfigured helpers still
+charge every enclosing frame. Compiled profiles require `max_events = 0`.
+No event log or frame identity is exported.
+
+Native C links a frame to its parent for the duration of a call. A charge
+checks the invocation and all active maxima before incrementing any count.
+The common exit unlinks the frame and checks its minimum only on success.
+Core Wasm stores entry counts and prior ceilings in function locals. Each
+maximum tightens an absolute ceiling by at most the remaining allowance,
+so adding a large maximum cannot wrap. A single unsigned comparison against
+that ceiling checks all active maxima. The shared epilogue restores the prior
+ceilings. Minimums use the difference from the saved entry count.
+
+[Standalone tests](../tests/useful_data/command_frames.rs) compile and
+execute both artifacts without CLI preflight. They cover empty writes,
+two sibling calls, parent limits, child limits and invocation denial. The
+Wasm test also requires the specific budget marker before host rejection.
 
 ## Compiled publication policy
 

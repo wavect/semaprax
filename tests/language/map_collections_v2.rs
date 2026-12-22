@@ -62,6 +62,48 @@ fn strings() -> i64 {
         && map_has<string, string>(values, key) { 101 } else { -1 }
 }
 
+@id("map.growth")
+fn growth() -> i64 {
+    let mut m = map_new<i64, i64>(17usize);
+    let mut key = -8;
+    while key <= 8 {
+        m = map_set<i64, i64>(m, key, key);
+        key = key + 1;
+        0
+    }
+    m = map_add<i64, i64>(m, 8, 92);
+    m = map_remove<i64, i64>(m, 8);
+    m = map_add<i64, i64>(m, 7, 93);
+    m = map_set<i64, i64>(m, -9, 0);
+    m = map_remove<i64, i64>(m, 2);
+    m = map_set<i64, i64>(m, 2, 11);
+    if map_len<i64, i64>(m) == 17usize && map_key_at<i64, i64>(m, 0usize) == -9
+        && map_value_at<i64, i64>(m, 11usize) == 11 && map_value_at<i64, i64>(m, 16usize) == 100
+        && !map_has<i64, i64>(m, 8) { 104 } else { -1 }
+}
+
+@id("map.prefix")
+fn prefix() -> i64 {
+    let mut m = map_new(4usize);
+    m = map_set(m, "", -1);
+    m = map_set(m, "a", 0);
+    m = map_set(m, "a\u{0}", 1);
+    m = map_set(m, "é", 2);
+    m = map_add(m, "é", 7);
+    m = map_remove(m, "a");
+    m = map_set(m, "e\u{301}", 4);
+    if map_get_or(m, "é", -1) == 9 && map_value_at(m, 1usize) == 1
+        && map_value_at(m, 2usize) == 4 && map_len(m) == 4usize { 105 } else { -1 }
+}
+
+@id("map.last-overflow")
+fn last_overflow() -> i64 {
+    let mut m = map_new<i64, i64>(1usize);
+    m = map_set<i64, i64>(m, -7, 9223372036854775807);
+    m = map_add<i64, i64>(m, -7, 1);
+    0
+}
+
 @id("map.order")
 fn order() -> i64 {
     let mut values = map_new<i64, i64>(3usize);
@@ -257,13 +299,56 @@ fn unpack_legacy() -> i64 {
     let kept = take_legacy(LegacyBox { values: values, label: "discarded" });
     map_get_or(kept, "kept", 0)
 }
+@id("map.branch")
+fn branch(values: own Map<i64, i64>, edit: bool, remove: bool) -> Map<i64, i64> {
+    if edit {
+        if remove { map_remove<i64, i64>(values, 7) } else { map_set<i64, i64>(values, 7, 42) }
+    } else { values }
+}
+@id("map.borrow-count")
+fn count_keys(keys: borrow Set<i64>) -> usize { set_len<i64>(keys) }
+@id("map.borrow-fields")
+fn borrow_fields(item: borrow Collections) -> i64 {
+    let size = count_keys(item.keys);
+    if size == 1usize && set_has<i64>(item.keys, 2) {
+        i64_from_usize(map_len<i64, string>(item.values)) + string_len(read(item.values, 2))
+    } else { -1 }
+}
+@id("map.borrow-test")
+fn borrow_test() -> i64 {
+    let mut keys = set_new<i64>(1usize);
+    keys = set_insert<i64>(keys, 2);
+    let item = Collections { values: make_map(), keys: keys };
+    borrow_fields(item) + borrow_fields(item)
+}
+@id("map.set-branch")
+fn set_branch(keys: own Set<i64>, insert: bool) -> Set<i64> {
+    if insert { set_insert<i64>(keys, 7) } else { keys }
+}
+@id("map.branch-test")
+fn branch_test() -> i64 {
+    let values = map_new<i64, i64>(1usize);
+    let inserted = branch(values, true, false);
+    let same = branch(inserted, false, false);
+    let n = map_get_or<i64, i64>(same, 7, 0);
+    let empty = branch(same, true, true);
+    let keys = set_new<i64>(1usize);
+    let added = set_branch(keys, true);
+    let kept = set_branch(added, false);
+    if map_len<i64, i64>(empty) == 0usize && set_has<i64>(kept, 7) { n } else { -1 }
+}
 @id("app.main")
 fn main() -> i64 { strings() }
 "#;
 
 const CASES: &[(&str, &str)] = &[
+    ("map.borrow-test", "ok|8"),
+    ("map.branch-test", "ok|42"),
     ("map.strings", "ok|101"),
     ("map.order", "ok|102"),
+    ("map.growth", "ok|104"),
+    ("map.prefix", "ok|105"),
+    ("map.last-overflow", "semaprax.map.v2|4"),
     ("map.sets", "ok|103"),
     ("map.helpers", "ok|3"),
     ("map.loop", "ok|3"),
@@ -299,11 +384,79 @@ fn map_set_v2_source_roundtrip_and_checked_graph() {
 }
 
 #[test]
+fn borrowed_typed_collection_fields_preserve_the_callers_record() {
+    let source = r#"module test.field_borrow;
+@id("test.data") record Data {
+    @id("test.values") values: Map<i64, i64>,
+    @id("test.keys") keys: Set<i64>,
+}
+@id("test.outer") record Outer { @id("test.inner") inner: Data, }
+@id("test.read") fn read(values: borrow Map<i64, i64>, keys: borrow Set<i64>) -> i64 {
+    if set_has<i64>(keys, 3) { map_get_or<i64, i64>(values, 3, -1) } else { -2 }
+}
+@id("test.inspect") fn inspect(item: borrow Outer) -> i64 {
+    read(item.inner.values, item.inner.keys)
+}
+@id("app.main") fn main() -> i64 {
+    let mut values = map_new<i64, i64>(1usize);
+    values = map_set<i64, i64>(values, 3, 21);
+    let mut keys = set_new<i64>(1usize);
+    keys = set_insert<i64>(keys, 3);
+    let item = Outer { inner: Data { values: values, keys: keys } };
+    inspect(item) + inspect(item)
+}
+"#;
+    let path = Path::new("field-borrow.spx");
+    let program = parse(source, path).unwrap();
+    assert!(verify::verify(&program).is_empty());
+    let canonical = format::canonical(&program);
+    let reparsed = parse(&canonical, path).unwrap();
+    assert_eq!(format::canonical(&reparsed), canonical);
+    assert_eq!(
+        graph::to_json(&program).unwrap(),
+        graph::to_json(&reparsed).unwrap()
+    );
+    let mut resolved = hir::resolve(&program).unwrap();
+    hir::validate(&resolved).unwrap();
+    let main = resolved
+        .functions
+        .iter_mut()
+        .find(|f| f.id.as_str() == "app.main")
+        .unwrap();
+    assert_eq!(
+        main.cleanup_plan.schema,
+        semaprax::cleanup_plan::CLEANUP_PLAN_SCHEMA_V7
+    );
+    main.cleanup_plan.schema = semaprax::cleanup_plan::CLEANUP_PLAN_SCHEMA_V2;
+    let refused = hir::validate(&resolved).unwrap_err();
+    assert_eq!(refused.code, "SPX-H006");
+    let fixture = Fixture::new(&canonical);
+    let result = interpreter::interpret(
+        &fixture.source,
+        "app.main",
+        &[],
+        &InterpreterOptions::default(),
+    )
+    .unwrap();
+    let envelope: Value = serde_json::from_str(&result.envelope).unwrap();
+    assert_eq!(envelope["payload"]["outcome"]["value"], "42");
+    fixture.cleanup();
+
+    let invalid = source.replace("read(item.inner.values,", "read(item.inner.keys,");
+    let diagnostics = verify::verify(&parse(&invalid, path).unwrap());
+    assert_eq!(
+        diagnostics.first().map(|d| d.code),
+        Some("SPX-T205"),
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
 fn map_set_v2_interpreter_values_order_failure_and_private_boundaries() {
     let fixture = Fixture::new(SOURCE);
     for (id, expected) in CASES {
         let options = InterpreterOptions::default();
-        let result = if *id == "map.helpers" {
+        let result = if *id == "map.helpers" || *id == "map.borrow-test" {
             // Direct String-signature helpers require the explicit internal
             // profile; the frozen ordinary interpreter must still refuse them.
             let errors = interpreter::interpret(&fixture.source, id, &[], &options).unwrap_err();
@@ -416,4 +569,50 @@ fn map_set_v2_unsupported_shapes_and_wrong_operands_have_stable_diagnostics() {
             "{body}: {diagnostics:?}"
         );
     }
+}
+
+#[test]
+fn native_map_growth_wrap_and_relocation_bound() {
+    if Command::new("clang").arg("--version").output().is_err() {
+        return;
+    }
+    let program = parse(SOURCE, Path::new("map-ring.spx")).unwrap();
+    let generated = codegen::emit_c(&program).unwrap();
+    // Count actual bytes moving within the storage helpers. Input copies and
+    // cloned read results still pass through the usual allocation ledger.
+    let ring = include_str!("../../src/codegen/native_emit/map_ring.c");
+    assert_eq!(generated.matches(ring).count(), 1);
+    let observed = ring
+        .replace("memcpy(", "fixture_copy(")
+        .replace("memmove(", "fixture_shift(");
+    let probe = format!(
+        r#"{}
+{}
+{}
+static size_t relocated;
+static void *fixture_copy(void *dst, const void *src, size_t bytes) {{
+    relocated += bytes;
+    return memcpy(dst, src, bytes);
+}}
+static void *fixture_shift(void *dst, const void *src, size_t bytes) {{
+    relocated += bytes;
+    return memmove(dst, src, bytes);
+}}
+{}
+#undef malloc
+#undef calloc
+#undef free
+{}
+"#,
+        include_str!("../support/native_fixture_stdio.c"),
+        include_str!("../native_owned_utf8_settlement_v1/allocations.c"),
+        CALLOC_EVIDENCE_C,
+        generated.replace(ring, &observed),
+        include_str!("map_collections_v2/relocation.c")
+    );
+    let mut fixture = Fixture::new(SOURCE);
+    for optimization in ["-O0", "-O2"] {
+        assert_eq!(fixture.native(&probe, optimization), "");
+    }
+    fixture.cleanup();
 }

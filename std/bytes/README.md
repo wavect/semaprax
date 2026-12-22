@@ -1,21 +1,26 @@
 # Signed and strided byte reads
 
-`read_i64_le` and `read_i64_be` read one signed two's-complement 64-bit
-integer from a borrowed view. The complete eight-byte word must fit; a short
-view or an out-of-range offset fails the checked precondition. The conversion
-handles both signed endpoints without forming an out-of-range intermediate.
+Each reader takes a borrowed byte view and returns one `i64`. Choose `le`
+for little endian or `be` for big endian. For example, `read_i32_le`
+interprets four bytes as a signed two's-complement word. Offset and index
+are zero-based.
 
-`strided_layout(view, offset, stride, count, width)` checks a complete set of
-fixed-width fields within an existing view. Stride and width must be positive.
-An empty set is valid when its starting offset is at or before the end of the
-view. For a nonempty set, every selected word must fit. Overlapping fields are
-allowed. Validation uses subtraction and division before any offset
-multiplication, so large untrusted counts and strides cannot wrap into a valid
-layout.
+| Word | Width | Scalar | Indexed |
+| --- | ---: | --- | --- |
+| Unsigned 16 | 2 | `read_u16_le`, `read_u16_be` | `read_strided_u16_le`, `read_strided_u16_be` |
+| Unsigned 32 | 4 | `read_u32_le`, `read_u32_be` | `read_strided_u32_le`, `read_strided_u32_be` |
+| Signed 32 | 4 | `read_i32_le`, `read_i32_be` | `read_strided_i32_le`, `read_strided_i32_be` |
+| Signed 64 | 8 | `read_i64_le`, `read_i64_be` | `read_strided_i64_le`, `read_strided_i64_be` |
 
-The four `read_strided_{u32,i64}_{le,be}` functions require a valid complete
-layout and an index below count. They borrow the original view and return one
-value without allocating or copying a column. Invalid layouts and indexes fail
-the checked precondition; zero is an ordinary decoded value. The example walks
-two interleaved rows. This is indexed access, not an array decoder or a claim
-about the throughput of large files.
+`strided_layout(view, offset, stride, count, width)` checks the complete
+layout. Stride and width must be positive. Empty layouts still require an
+offset at or before the end. Nonempty layouts must contain every selected
+word. Subtraction and division check the bound before any multiplication.
+Indexed reads allow overlapping words and require an index below count.
+Invalid layouts and indexes fail a checked precondition. Zero is ordinary
+data. Signed conversion handles both endpoints without ever forming an
+out-of-range unsigned intermediate.
+
+See [the row examples](src/examples.spx) for tags, temperatures and IDs.
+For owned vectors of packed or nonoverlapping fields, see the
+[integer column example](../../examples/integer-columns/README.md).

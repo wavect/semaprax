@@ -72,6 +72,18 @@ fn match_tail_mut(program: &mut ResolvedProgram) -> &mut crate::hir::ResolvedExp
 
 #[test]
 fn explicit_match_modes_select_v21_and_are_distinct_in_graph_and_agent_views() {
+    // Derived struct deserialization rejects duplicate fields. A generic
+    // JSON object would silently keep only the second ownership_mode.
+    #[derive(serde::Deserialize)]
+    struct MatchHeader {
+        ownership_mode: String,
+        result_ownership_mode: Option<String>,
+    }
+    let check_modes = |text: &str, mode: &str, result: Option<&str>| {
+        let header: MatchHeader = serde_json::from_str(text).unwrap();
+        assert_eq!(header.ownership_mode, mode);
+        assert_eq!(header.result_ownership_mode.as_deref(), result);
+    };
     let value = resolved_value_match_program();
     assert_eq!(graph_schema(&value).unwrap(), "semaprax.graph.v13");
     let value_match = value
@@ -84,6 +96,7 @@ fn explicit_match_modes_select_v21_and_are_distinct_in_graph_and_agent_views() {
         })
         .expect("mode fixture match");
     let value_graph = expr_json(&value, value_match).unwrap();
+    check_modes(&value_graph, "value", None);
     let value_agent = agent_contract_expr_json(value_match).unwrap();
     assert!(!value_graph.contains("\"kind\":\"match\",\"ownership_mode\""));
     assert!(!value_agent.contains("\"kind\":\"match\",\"ownership_mode\""));
@@ -115,6 +128,7 @@ fn explicit_match_modes_select_v21_and_are_distinct_in_graph_and_agent_views() {
         })
         .unwrap();
     let own_graph = expr_json(&own, own_match).unwrap();
+    check_modes(&own_graph, "own", Some("value"));
     assert!(own_graph.contains("\"kind\":\"match\",\"ownership_mode\":\"own\""));
     let selected_functions = own
         .functions
@@ -178,6 +192,7 @@ fn explicit_match_modes_select_v21_and_are_distinct_in_graph_and_agent_views() {
         panic!("mode fixture body is a block")
     };
     let borrow_graph = expr_json(&borrow, borrow_match).unwrap();
+    check_modes(&borrow_graph, "borrow", Some("value"));
     assert!(borrow_graph.contains("\"kind\":\"match\",\"ownership_mode\":\"borrow\""));
     assert_ne!(own_graph, borrow_graph);
 

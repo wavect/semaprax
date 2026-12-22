@@ -139,9 +139,10 @@ def concrete(nodes, root, args):
         )
 
 
-def replay(compiler, source, info, nodes, root, args):
+def replay(compiler, source, info, nodes, root, args, *, variants=False):
     require(
-        info["schema"] in ("semaprax.graph.v10", "semaprax.graph.v15"),
+        info["schema"] in ("semaprax.graph.v10", "semaprax.graph.v15")
+        or (variants and info["schema"] == "semaprax.graph.v16"),
         "unsupported schema",
     )
     expected = concrete(nodes, root, args)
@@ -177,8 +178,8 @@ def replay(compiler, source, info, nodes, root, args):
         )
         wire_graph, binary = review.compile_snapshot(compiler, wrapped)
         require(binary == info["compiler"], "compiler changed")
-        graph = json.loads(wire_graph)
-        wrapped_nodes, _ = call_inventory.inventory(graph)
+        graph = review.decode(wire_graph)
+        wrapped_nodes, _ = call_inventory.inventory(graph, variants=variants)
         require(
             selector in wrapped_nodes
             and all(

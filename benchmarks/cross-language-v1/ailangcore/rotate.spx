@@ -1,0 +1,26 @@
+module rotate;
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut m = map_new<i64, i64>(31usize);
+    let mut i = 0;
+    let mut h = 0;
+    while i < 384 {
+        let k = i * 17 % 31 - 15;
+        m = map_set<i64, i64>(m, k, i);
+        m = map_set<i64, i64>(m, k, -i);
+        if i % 3 == 0 { m = map_remove<i64, i64>(m, i * 11 % 31 - 15); 0 } else { 0 };
+        let mut j = 0usize;
+        while j < map_len<i64, i64>(m) {
+            let key = map_key_at<i64, i64>(m, j);
+            let value = map_value_at<i64, i64>(m, j);
+            h = (h * 257 + (key + 16) * 512 - value) % 1000000007;
+            j = j + 1usize;
+            0
+        }
+        i = i + 1;
+        0
+    }
+    h
+}

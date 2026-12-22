@@ -5,8 +5,17 @@ pub(super) fn expr_json(
     program: &ResolvedProgram,
     expression: &ResolvedExpr,
 ) -> Result<String, Diagnostic> {
+    // Explicit matches already use ownership_mode for the scrutinee. Keep
+    // that wire meaning and distinguish the ownership of the result.
+    let result_key = match &expression.kind {
+        ResolvedExprKind::Match {
+            mode: ResolvedMatchMode::Own | ResolvedMatchMode::Borrow,
+            ..
+        } => "result_ownership_mode",
+        _ => "ownership_mode",
+    };
     let header = format!(
-        "\"id\":{},\"type_id\":{},\"ownership_mode\":{}",
+        "\"id\":{},\"type_id\":{},\"{result_key}\":{}",
         quote_json(expression.id.as_str()),
         quote_json(&expression.ty.identity_key()),
         quote_json(ownership_text(expression.ownership))

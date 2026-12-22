@@ -4,6 +4,7 @@
 //! `semaprax fmt --manifest <semaprax.toml> [--check]` canonicalizes a valid
 //! table manifest's layout without changing its meaning.
 
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use semaprax::diagnostic::Diagnostic;
@@ -58,6 +59,7 @@ fn human_path(path: &Path) -> String {
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum FmtInput {
     Source(PathBuf),
+    Compact(PathBuf),
     Project(PathBuf),
     Manifest(PathBuf),
 }
@@ -69,6 +71,23 @@ pub(crate) struct FmtOptions {
 }
 
 pub(crate) fn parse(args: &[String]) -> Result<FmtOptions, u8> {
+    if let [flag, path, tail @ ..] = args {
+        if flag == "--compact" {
+            let file = PathBuf::from(path);
+            let check = matches!(tail, [opt] if opt == "--check");
+            if path.starts_with('-')
+                || file.extension().is_none_or(|ext| ext != "spx")
+                || (!tail.is_empty() && !check)
+            {
+                eprintln!("fmt --compact requires <file.spx> [--check]");
+                return Err(2);
+            }
+            return Ok(FmtOptions {
+                input: FmtInput::Compact(file),
+                check,
+            });
+        }
+    }
     let (path, check, manifest_only) = match args {
         [option, path] if option == "--manifest" && !path.starts_with('-') => (path, false, true),
         [option, path, check]
@@ -134,8 +153,9 @@ pub(crate) fn run(
     report: impl Fn(&[Diagnostic]) -> u8,
 ) -> Result<(), u8> {
     let FmtOptions { input, check } = options;
+    let compact = matches!(input, FmtInput::Compact(_));
     let (paths, manifest) = match input {
-        FmtInput::Source(path) => (vec![path], None),
+        FmtInput::Source(path) | FmtInput::Compact(path) => (vec![path], None),
         FmtInput::Project(manifest_path) => {
             let (paths, bytes) = project_sources(&manifest_path, &report)?;
             (paths, Some(bytes))
@@ -147,7 +167,19 @@ pub(crate) fn run(
     let mut formatted = Vec::with_capacity(paths.len());
     for path in paths {
         reject_symlink_components(&path).map_err(|diagnostic| report(&[diagnostic]))?;
-        let source = std::fs::read_to_string(&path).map_err(|error| {
+        let read = if compact {
+            std::fs::File::open(&path).and_then(|file| {
+                let mut source = String::new();
+                file.take((1 << 20) + 1).read_to_string(&mut source)?;
+                if source.len() > 1 << 20 {
+                    return Err(std::io::Error::other("compact source exceeds 1 MiB"));
+                }
+                Ok(source)
+            })
+        } else {
+            std::fs::read_to_string(&path)
+        };
+        let source = read.map_err(|error| {
             report(&[Diagnostic::io(
                 "SPX-I001",
                 format!("cannot read {}: {error}", path.display()),
@@ -156,7 +188,11 @@ pub(crate) fn run(
         })?;
         let (program, comments) =
             semaprax::parse_with_comments(&source, &path).map_err(|error| report(&[error]))?;
-        let canonical = format::comments::canonical_with_comments(&program, &comments);
+        let mut canonical = format::comments::canonical_with_comments(&program, &comments);
+        if compact {
+            semaprax::check(&source, &path).map_err(|errors| report(&errors))?;
+            canonical = super::editor_buffer::compact_source::canonical(&canonical)?;
+        }
         formatted.push(Formatted {
             path,
             source,

@@ -151,6 +151,11 @@ translated into an ordinary language failure status.
   selected-case authentication while preserving all earlier schemas.
 - Graph v22 serializes the exact conditional inventory and transitions while
   preserving legacy graph bytes for programs outside this tranche.
+- In complete expression objects for explicit `match own` and `match borrow`,
+  `ownership_mode` describes the match and `result_ownership_mode` describes
+  the result. This corrects a duplicate JSON key in the shared Graph v21+
+  projection. Regenerate affected byte receipts. Value matches retain their
+  original result field and compact agent contracts retain the explicit mode.
 - Consumers that have not explicitly admitted these versions remain
   fail-closed.
 

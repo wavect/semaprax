@@ -1,0 +1,13 @@
+module kernel;
+
+@id("app.order")
+fn order(a: i64, b: i64) -> bool
+{
+    a < b && b >= a && (b > a && a <= b) && a != b && !(a == b)
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    if order(4, 7) { -65 } else { 0 }
+}

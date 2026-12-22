@@ -1,0 +1,12 @@
+module byte_search.app;
+use function @id("byte_search.find") from byte_search.search as find;
+
+@id("byte_search.app.main")
+fn main() -> i64
+{
+    let data = [1u8, 0u8, 255u8, 0u8, 255u8];
+    let delimiter = [0u8, 255u8];
+    let input = array_as_slice(data);
+    let needle = array_as_slice(delimiter);
+    if find(input, 0, needle) == 1 && find(input, 2, needle) == 3 { 0 } else { 1 }
+}

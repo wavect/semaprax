@@ -24,10 +24,14 @@ Dependencies follow actual uses through transitive calls. A helper returning
 a constant can ignore a read-derived argument. The analysis still inspects
 that argument for writes. Helper bodies share the root's work and depth
 budgets. They must be unambiguous, nonrecursive and contract-free. Helpers
-may write but cannot read; their parameters and return must use the admitted
-scalar value types. Argument dependencies and caller control flow propagate
-into helper writes, with call expression IDs in witnesses. Repeated calls share
-the write site ID but retain their invocation IDs in witnesses. The analyzer
+may read and write. Their parameters and return must use the admitted
+scalar value types. A helper with `fs.read` must have a read in its own
+expanded body. A read in a caller-supplied argument does not count towards
+that declaration. Argument dependencies and caller control flow propagate
+into helper writes. When either endpoint is inside a helper, `source_calls`
+and `sink_calls` list call expression IDs from the root to each endpoint.
+An empty list denotes the root. Repeated invocations share a site ID
+but retain separate call paths. The analyzer
 compares each function’s direct calls and filesystem facts to the traversed
 expressions and refuses unsupported expressions, loops, mutation and projected
 places. The inventory includes the selected root and its transitive call slice.
@@ -38,7 +42,13 @@ source bytes and exact selection bytes are bound and freshly checked; the
 compiler and stable filesystem are trusted and edit-and-restore races remain.
 For lazy operands, `rhs_true` denotes the right operand of `&&`, and
 `rhs_false` denotes the right operand of `||`. Size, depth, work and output
-bounds refuse instead of truncating.
+bounds refuse instead of truncating. The analysis permits 20,000 visited
+expressions, depth 128, 4,096 findings and 250,000 accumulated path units.
+Each returned dependency costs one unit plus the lengths of its witness
+and source invocation path. These bounds cover static review work.
+
+Use [egress review](FS-EGRESS.md) for a complete inventory with explicit
+exceptions, per-route counts and independent policy comparisons.
 
 Obtain a starting selection from the same compiler and source. It enumerates all
 read and write sites in the selected function and its transitive call slice; it is an inventory, not a

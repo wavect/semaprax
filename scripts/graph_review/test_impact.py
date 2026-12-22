@@ -172,9 +172,24 @@ fn main() -> i64 { leaf(2) }
                 timeout=120,
             )
             self.assertEqual(valid.returncode, 0, valid.stderr)
+            packed = subprocess.run(
+                command + ["--verify", str(receipt), "--max-bytes", "4096", "--packed"],
+                capture_output=True,
+                timeout=120,
+            )
+            self.assertEqual(packed.returncode, 0, packed.stderr)
+            self.assertEqual(packed.stdout, impact.packed_brief(result.stdout, 4096))
+            self.assertEqual(json.loads(packed.stdout)[2], review.digest(result.stdout))
             roots.write_bytes(b'[ "demo.main" ]\n')
             stale = subprocess.run(
                 command + ["--verify", str(receipt)], capture_output=True, timeout=120
             )
             self.assertEqual(stale.returncode, 1)
             self.assertEqual(stale.stdout, b"")
+            stale_packed = subprocess.run(
+                command + ["--verify", str(receipt), "--max-bytes", "4096", "--packed"],
+                capture_output=True,
+                timeout=120,
+            )
+            self.assertEqual(stale_packed.returncode, 1)
+            self.assertEqual(stale_packed.stdout, b"")

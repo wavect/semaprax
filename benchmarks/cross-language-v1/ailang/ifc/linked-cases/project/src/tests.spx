@@ -1,0 +1,8 @@
+module ifc.linked.tests;
+use function @id("ifc.linked.forward_first") from ifc.linked.middle as first;
+
+@id("ifc.linked.tests.main")
+fn main() -> i64
+{
+    first(3, 4) - 3
+}

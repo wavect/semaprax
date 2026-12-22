@@ -213,3 +213,19 @@ The Python and Rust readers check the number of digest bytes and the exact
 reconstructed size before restoring the quoted strings. The envelope binds
 the SHA-256 and length of the complete canonical V20 JSON. The physical page
 limit is 262,144 bytes and the decoded limit is 524,288 bytes.
+
+## V25 archive digest references
+
+When the ordinary V24 page overflows, V25 can reuse the same 32-byte
+digest for a base64url pin and a lowercase hexadecimal archive path.
+In the V24 skeleton, STX (0x02) followed by four lowercase hexadecimal
+digits is a zero-based index into the binary trailer. The writer uses the
+first occurrence. Expansion substitutes the 64 lowercase hexadecimal
+characters of that digest, leaving any surrounding quotes in place.
+
+Both readers check the trailer length, the index bounds, the presence of
+at least one reference and the reconstructed length before expanding.
+Each reference adds 59 bytes. Each SOH adds another 44 bytes. The existing
+single-stream, physical and decoded limits, complete V20 hash, canonical
+JSON and composition checks still apply. The writer also compares the
+entire decoded value against its input. Earlier versions remain readable.

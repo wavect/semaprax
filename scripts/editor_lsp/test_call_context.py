@@ -13,7 +13,7 @@ import call_context
 import module_context
 import modules
 from positions import Index
-from session import GROUP_ASSISTANCE, Server
+from session import Server
 from test_live import Client
 from test_module_signatures import A, B, fixture
 from wire import compact
@@ -90,14 +90,25 @@ class ContextTests(unittest.TestCase):
         server = Server(Mock())
         caps = server.initialize({})["capabilities"]
         server.dispatch({"method": "initialized", "params": {}})
-        for method in GROUP_ASSISTANCE:
-            self.assertNotIn(method.split("/")[-1] + "Provider", caps)
-            self.assertEqual(
-                server.dispatch({"method": method, "id": 2, "params": {}})["error"][
-                    "code"
-                ],
-                -32601,
-            )
+        self.assertNotIn("inlayHintProvider", caps)
+        self.assertEqual(
+            server.dispatch(
+                {"method": "textDocument/inlayHint", "id": 2, "params": {}}
+            )["error"]["code"],
+            -32601,
+        )
+        self.assertEqual(caps["signatureHelpProvider"]["triggerCharacters"], ["(", ","])
+        self.assertFalse(caps["completionProvider"]["resolveProvider"])
+        for method, empty in [
+            ("textDocument/signatureHelp", None),
+            ("textDocument/completion", []),
+        ]:
+            params = {
+                "textDocument": {"uri": "untitled:other"},
+                "position": {"line": 0, "character": 0},
+            }
+            answer = server.dispatch({"method": method, "id": 3, "params": params})
+            self.assertEqual(answer["result"], empty)
 
 
 @unittest.skipUnless(os.environ.get("SPX"), "SPX compiler path not set")

@@ -1,0 +1,61 @@
+module ifc.interfaces.probes;
+use function @id("ifc.interfaces.choose") from ifc.interfaces.lib as choose;
+use function @id("ifc.interfaces.discard") from ifc.interfaces.lib as discard;
+use function @id("ifc.interfaces.first") from ifc.interfaces.lib as first;
+use function @id("ifc.interfaces.forward") from ifc.interfaces.lib as forward;
+use function @id("ifc.interfaces.gate") from ifc.interfaces.lib as gate;
+use function @id("ifc.interfaces.second") from ifc.interfaces.lib as second;
+
+@id("ifc.interfaces.first_secret")
+fn first_secret(secret: i64, public: i64) -> i64
+{
+    gate(first(secret, public))
+}
+
+@id("ifc.interfaces.first_public")
+fn first_public(secret: i64, public: i64) -> i64
+{
+    gate(first(public, secret))
+}
+
+@id("ifc.interfaces.second_secret")
+fn second_secret(secret: i64, public: i64) -> i64
+{
+    gate(second(public, secret))
+}
+
+@id("ifc.interfaces.second_public")
+fn second_public(secret: i64, public: i64) -> i64
+{
+    gate(second(secret, public))
+}
+
+@id("ifc.interfaces.discard_secret")
+fn discard_secret(secret: i64, public: i64) -> i64
+{
+    gate(discard(secret, public))
+}
+
+@id("ifc.interfaces.forward_secret")
+fn forward_secret(secret: i64, public: i64) -> i64
+{
+    gate(forward(secret, public))
+}
+
+@id("ifc.interfaces.forward_public")
+fn forward_public(secret: i64, public: i64) -> i64
+{
+    gate(forward(public, secret))
+}
+
+@id("ifc.interfaces.branch_secret")
+fn branch_secret(secret: i64, public: i64) -> i64
+{
+    gate(choose(secret, public))
+}
+
+@id("ifc.interfaces.clean")
+fn clean(secret: i64, public: i64) -> i64
+{
+    gate(first(public, public))
+}

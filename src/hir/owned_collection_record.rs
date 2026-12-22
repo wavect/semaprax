@@ -199,6 +199,26 @@ pub(crate) fn projected_field(
     place: &super::Place,
     expected: &ResolvedType,
 ) -> bool {
+    projected_field_in(index, place, expected, admitted)
+}
+
+/// Typed Map and Set fields belong to the internal text-record profile.
+/// Keep Vec-only callers on their existing root and leaf restrictions.
+pub(crate) fn projected_map_field(
+    index: &DeclarationIndex,
+    place: &super::Place,
+    expected: &ResolvedType,
+) -> bool {
+    crate::map_ops::is_typed_collection(expected)
+        && projected_field_in(index, place, expected, super::owned_text_record::admitted)
+}
+
+fn projected_field_in(
+    index: &DeclarationIndex,
+    place: &super::Place,
+    expected: &ResolvedType,
+    admits_root: fn(&ResolvedType, &DeclarationIndex) -> bool,
+) -> bool {
     let Some(super::PlaceProjection::Field(first)) = place.projections.first() else {
         return false;
     };
@@ -212,7 +232,7 @@ pub(crate) fn projected_field(
         declaration: root.clone(),
         arguments: Vec::new(),
     };
-    if !admitted(&ty, index) {
+    if !admits_root(&ty, index) {
         return false;
     }
     for projection in &place.projections {

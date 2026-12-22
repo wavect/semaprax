@@ -126,3 +126,34 @@ module cleanup.nested_string;
     assert_eq!(diagnostic.code, "SPX-H006");
     assert!(diagnostic.message.contains("HIR-derived"));
 }
+
+#[test]
+fn nested_typed_collections_select_nested_schema_and_reject_flat_replay() {
+    let source = r#"
+module cleanup.nested_collections;
+@id("data") record Data { @id("data.values") values: Map<i64, i64>, @id("data.keys") keys: Set<i64>, }
+@id("outer") record Outer { @id("outer.inner") inner: Data, }
+@id("app.main") fn main() -> i64 {
+    let values = map_new<i64, i64>(1usize);
+    let keys = set_new<i64>(1usize);
+    let item = Outer { inner: Data { values: values, keys: keys } };
+    if set_has<i64>(item.inner.keys, 3) { 1 } else { 0 }
+}
+"#;
+    let parsed = crate::check(source, "nested-collections-cleanup.spx").unwrap();
+    let mut program = crate::hir::resolve(&parsed).unwrap();
+    let index = program
+        .functions
+        .iter()
+        .position(|f| f.id.as_str() == "app.main")
+        .unwrap();
+    assert_eq!(
+        selected_schema(&program, &program.functions[index]).unwrap(),
+        CLEANUP_PLAN_SCHEMA_V7
+    );
+    validate_structure(&program, &program.functions[index]).unwrap();
+    program.functions[index].cleanup_plan.schema = CLEANUP_PLAN_SCHEMA_V2;
+    let diagnostic = validate_structure(&program, &program.functions[index]).unwrap_err();
+    assert_eq!(diagnostic.code, "SPX-H006");
+    assert!(diagnostic.message.contains("HIR-derived"));
+}

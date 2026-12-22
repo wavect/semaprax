@@ -1,0 +1,147 @@
+{
+  "arch": "arm64",
+  "build_seconds": 7.198919499991462,
+  "cc": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+  "compiler": "semaprax 0.11.0 (commit unknown)",
+  "compiler_digest": "sha256:a04e1b1d1206c052e997bbaaa8f8bbf4b6b5f738a962faabac8c139529a42a4a",
+  "compiler_revision": null,
+  "cross_backend": {
+    "backends": [
+      "interpreter",
+      "native",
+      "wasm"
+    ],
+    "cases": [
+      {
+        "expected": [
+          {
+            "keyword": "maximum",
+            "offset": 9,
+            "path": "/properties/limit/maximum"
+          },
+          {
+            "keyword": "minLength",
+            "offset": 33,
+            "path": "/properties/name/minLength"
+          },
+          {
+            "keyword": "type",
+            "offset": 47,
+            "path": "/properties/items/items/type"
+          }
+        ],
+        "input": "{\"limit\":9007199254740993,\"name\":\"\",\"items\":[1,\"x\"]}",
+        "words": [
+          32777,
+          40993,
+          20527
+        ]
+      },
+      {
+        "expected": [],
+        "input": "{\"limit\":9007199254740992,\"name\":\"ok\",\"items\":[1,2]}",
+        "words": []
+      },
+      {
+        "expected": [
+          {
+            "keyword": "integer",
+            "offset": 34,
+            "path": "/properties/items/items/type"
+          }
+        ],
+        "input": "{\"limit\":0,\"name\":\"ok\",\"items\":[1,2.5]}",
+        "words": [
+          24610
+        ]
+      },
+      {
+        "expected": [
+          {
+            "keyword": "document",
+            "offset": 0,
+            "path": ""
+          }
+        ],
+        "input": "{\"limit\":",
+        "words": [
+          1
+        ]
+      }
+    ],
+    "plan_sha256": "2ca2607ea1f184cb608092f262b81a3e93db31dee3a3bc95e370e7d849daaf52",
+    "query_ids": [
+      "schema.runtime.count",
+      "schema.runtime.diagnose",
+      "schema.runtime.enum_contains",
+      "schema.runtime.framed",
+      "schema.runtime.length",
+      "schema.runtime.walk",
+      "schema.runtime.word"
+    ],
+    "rows": [
+      [
+        "ok",
+        ""
+      ],
+      [
+        "document",
+        ""
+      ],
+      [
+        "limit",
+        ""
+      ],
+      [
+        "type",
+        "/type"
+      ],
+      [
+        "type",
+        "/properties/items/type"
+      ],
+      [
+        "type",
+        "/properties/items/items/type"
+      ],
+      [
+        "integer",
+        "/properties/items/items/type"
+      ],
+      [
+        "type",
+        "/properties/limit/type"
+      ],
+      [
+        "maximum",
+        "/properties/limit/maximum"
+      ],
+      [
+        "type",
+        "/properties/name/type"
+      ],
+      [
+        "minLength",
+        "/properties/name/minLength"
+      ],
+      [
+        "required",
+        "/required/0"
+      ],
+      [
+        "required",
+        "/required/1"
+      ],
+      [
+        "required",
+        "/required/2"
+      ]
+    ],
+    "runtime_sha256": "cd4f9e796180e103d27a86e07db034ddb34441b78db06e23784fe4e8ce9bd875",
+    "schema_sha256": "cb8673e4173168e1759a1022076e1370f134b05954c1643a298bae28f7868f79"
+  },
+  "emitter_digest": "sha256:3821214737cbc7cd09012d9e00c84b5fa10d5c75c8ca12187c30eb396e5b5487",
+  "engine": "sha256:5e16efba7136721aabcfdd2d3818b013cd17432553302e3038c5e980d9634f95",
+  "macOS": "26.5.1",
+  "python": "3.13.13"
+}

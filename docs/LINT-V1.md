@@ -1,0 +1,208 @@
+# Standalone lint v1
+
+Status: Command reference.
+
+Audience: SEMAPRAX developers and agent tooling authors.
+
+Run an explicit lint pass when reviewing a standalone module.
+
+```sh
+semaprax check example.spx --lint
+semaprax check example.spx --lint --json
+semaprax check example.spx --lint --fatal-warnings --json
+semaprax check example.spx --lint --fix-plan --json
+```
+
+The pass runs ordinary source verification and HIR resolution first.
+An error suppresses the advisory pass and the verified summary. The
+ordinary `check` command, runtime behavior and project admission stay
+unchanged. No program executes and no edits are applied.
+
+Use the [checked review](#checked-review) for additional rules or
+[preview a coordinated rename](LINT-RENAME-V1.md) for a read of an
+underscore-prefixed local. Both are separate opt-in routes.
+
+## Interpreting warnings
+
+| Code | Finding | Review action |
+| --- | --- | --- |
+| `SPX-LINT001` | An intermediate Copy scalar expression statement discards an inert value. | Use the result or remove that statement. |
+| `SPX-LINT002` | An authored local with a leading underscore has a direct read. | If the read is intentional, rename the binding and its uses. |
+| `SPX-LINT003` | An immutable local initialized with a scalar literal has no references. | Use the binding or add a leading underscore for an intentional unused value. |
+
+The first rule checks parser-marked [scalar expression statements](SCALAR-EXPRESSION-STATEMENTS-V1.md)
+in function bodies. It recognizes scalar literals and plain scalar variable
+reads, plus one binary operation on two literal `i64` operands. Arithmetic
+must produce a checked result. The admitted comparisons are equality,
+inequality and ordering. The rule skips calls, control flow, indexing,
+mutation, explicit bindings and block tails. It never recommends removing
+a division by zero or an overflowing operation.
+
+The second rule pairs authored let spans and variable references with
+resolved binding identities. It reports the first direct read in source
+order for each local, even when two disjoint blocks use the same name.
+The bare `_` binding is exempt. Parameters, generated temporaries,
+assignment targets and unread locals are exempt. Existing shadowing errors
+still use their ordinary compiler diagnostics.
+
+The third rule uses a conservative function-wide source census. It requires
+an authored immutable let without a leading underscore, initialized by a
+single scalar literal. Another declaration of that spelling anywhere in
+the body excludes the name, even in a sibling block. Direct reads, calls
+by name and assignment targets count as references. Calls as initializers
+never qualify. Only scalar literals and variables, unary and binary
+operations, direct calls, ordinary blocks, assignments, `if` and `while`
+are in scope. An unsupported form such as a projection, pattern or
+closure suppresses this rule for the entire containing function.
+
+All three rules are conservative. They inspect bodies of top-level functions,
+including nested blocks. The binding rule uses resolved ordinary functions
+and available concrete instances. Uninstantiated templates, hidden
+lowering operations, projections, implicit captures and separately scoped
+closure bodies can escape this analysis. No findings is a statement about
+these three checks alone. A flagged use may be intentional. The language
+does not assign special runtime meaning to the underscore prefix.
+
+## Limits and output
+
+Supply a regular source file of at most 1 MiB at the input metadata check.
+Keep it stable for the duration of the invocation. The path is limited to
+1,024 UTF-8 bytes. Directories, `semaprax.toml`, missing files, paths
+beginning with a hyphen and unsupported argument combinations are refused.
+Use the explicit order shown above. `--fatal-warnings`, `--fix-plan` and
+`--fix-preview` are mutually exclusive. The advisory, fatal and planning
+modes allow an optional final `--json` flag.
+
+The advisory and fatal modes emit ordinary compiler diagnostics first,
+then up to 64 lint warnings ordered by source byte range and code. The cap applies
+only to the three lint rules. Human diagnostics go to stderr with the
+verified summary and warning counts on stdout. In JSON mode stdout
+contains one JSON object per line. Each advisory uses the compiler's
+existing diagnostic fields, including `code`, `severity`, `message`,
+`path`, `location` and `help`. The final verified object carries
+`status`, `path`, `revision` and a `lint` object. For example, the
+following `lint` value indicates six additional findings.
+
+```json
+{"schema":"semaprax.lint.v1","total":70,"shown":64,"omitted":6}
+```
+
+By default, verified source with warnings exits 0. The optional
+`--fatal-warnings` switch changes the exit code to 1 if any compiler
+warning or lint finding exists, including omitted findings. Reports stay
+byte-identical. The `verified` status records source verification. Check the
+exit code separately for the warning policy. Compilation failures still exit
+1. Invalid arguments or input selection exit 2.
+
+## Preview a checked repair
+
+Use `semaprax check example.spx --lint --fix-plan --json` to obtain a
+`semaprax.lint-fix.v1` object. Copy its `source` digest into the preview
+command. The following example uses `jq` to select only a ready plan.
+
+```sh
+digest=$(semaprax check example.spx --lint --fix-plan --json |
+  jq -er 'select(.status == "ready") | .source') &&
+  semaprax check example.spx --lint --fix-preview "$digest"
+```
+
+Preview emits the exact proposed UTF-8 module on stdout. Inspect it before
+choosing whether to apply the change. Never redirect stdout over the input
+file. Neither command modifies files or accepts externally supplied edits.
+
+The planner reads one bounded source snapshot and runs normal parsing
+and HIR analysis. Invalid modules produce ordinary compiler diagnostics and
+exit 1 without a plan. The `source` field is SHA-256 over the original
+bytes, including comments and line endings. The `revision` field records
+the graph revision. Two source spellings may share a graph revision.
+Preview checks the supplied source digest before analysis, regenerates
+and validates the proposal, then rereads the file and checks the original
+bytes before emitting the candidate. A stale input exits 1 with
+`stale_source` and no candidate. Use the same compiler for both invocations.
+
+Both `edits` and `manual` use the original UTF-8 byte coordinates. Each row
+records the rule `code`, one-based `line` and zero-based half-open range
+`start` through `end`. A replacement of `""` removes the whole range.
+An insertion has equal start and end. Apply edits in one pass over the
+original bytes in array order. Manual rows carry a review `reason`.
+
+| Rule | Mechanical proposal | Manual review |
+| --- | --- | --- |
+| `SPX-LINT001` | Delete an isolated inert statement line including its semicolon, indentation and line ending. | `requires_isolated_line` for comments, shared lines or ambiguous delimiters. |
+| `SPX-LINT002` | None. | `requires_rename` because the declaration and its reads need coordinated edits. |
+| `SPX-LINT003` | Insert one underscore before the name of the unused literal local. | `name_collision` if the new spelling occurs anywhere in the file, including comments. `reserved_name` protects generated discard names. |
+
+Every proposed batch must parse, verify and resolve again. Compiler
+diagnostics must match by code, severity, path, text, help and shifted
+byte range. The lint pass must reproduce exactly the remaining findings
+at their shifted ranges. Deleting the sole read of a literal local can
+expose a new unused warning, so this batch refuses with
+`lint_findings_changed`. A lost existing warning also refuses. Rechecking
+preserves the stated diagnostic guarantees. Review the intended behavior
+of the program before accepting the changes.
+
+| Plan status | Meaning | Plan exit |
+| --- | --- | --- |
+| `ready` | Checked edits and a `candidate` with source digest, graph revision and remaining lint count. Some findings may require manual review. | 0 |
+| `manual` | All findings need review. | 0 |
+| `clean` | No lint findings. Compiler warnings may still exist. | 0 |
+| `refused` | The batch exceeds 64 findings, has overlapping edits, exceeds 1 MiB after editing, or fails revalidation. A `reason` identifies the refusal. | 1 |
+
+Only `ready` includes edits or a non-null `candidate`. Preview exits 1
+without source output for all other statuses. Malformed digests or
+incompatible options exit 2.
+
+The focused [CLI regression cases](../tests/cli_check_routing_v1.rs)
+use the `lint_` filter.
+
+## Checked review
+
+```sh
+semaprax check example.spx --lint --review --lines
+semaprax check example.spx --lint --review --summary
+semaprax check example.spx --lint --review --brief --json
+semaprax check example.spx --lint --review --json
+```
+
+All four forms run the same checks over a stable standalone snapshot.
+Use the exact flag order shown. Review includes rules 001–003 above
+and adds these advisory distinctions.
+
+| Code | Finding |
+| --- | --- |
+| `SPX-LINT004` | Scalar parameter with no direct read in body or contracts. |
+| `SPX-LINT005` | Scalar parameter read only in a contract. |
+| `SPX-LINT006` | Authored mutable scalar local without a resolved assignment. |
+| `SPX-LINT007` | Explicitly identified function with neither requires nor ensures. |
+| `SPX-LINT008` | Explicitly identified function with requires alone. |
+| `SPX-LINT009` | One literal true clause, including its phase. |
+
+Rules 004–005 ignore underscore-prefixed parameters. A syntactic read
+or assignment counts even on an unreachable branch. Usage analysis
+covers scalar parameters and ordinary blocks, including nested branches
+and while statements. Unsupported bodies such as closures, unresolved
+templates and unsupported signatures skip 004–006 together. Contract
+rules still apply. Rules 007–008 exempt main. Rule 009 cannot determine
+whether another formula is a tautology or a sufficient specification.
+
+The summary gives lint, ordinary compiler warning and incomplete function
+counts. Lines adds one entry per finding in source order. In
+`17@171 contract only spec`, 17 is the one-based line and 171 the
+zero-based UTF-8 byte offset from the beginning of the file. Neither
+text form binds evidence. Use JSON for automation across revisions.
+
+Full `semaprax.lint-review.v1` JSON records source SHA-256, graph revision,
+compiler warning count, per-rule counts, functions and findings. An implicit
+ID or skipped usage analysis makes the function incomplete. Inspect
+`persistent` and `skipped` for the reason. Completeness concerns only the
+reviewed function inventory. Each finding has a code, function ID,
+one-based line, half-open byte range and subject. The subject is the
+binding name, clause kind, missing contract category or a digest of a
+discarded expression's exact bytes. Repeated occurrences remain separate.
+
+Brief `semaprax.lint-review-brief.v1` retains counts, coverage and source
+digest. Its `evidence` hashes the full JSON including its final newline.
+Both schemas carry no authority. Review refuses above 1 MiB of source,
+1,024 functions, 256 findings or 1 MiB of full JSON, even for text.
+A finding alone does not change the exit status. For a strict comparison
+use [lint delta](../scripts/verification_audit/LINT_DELTA.md).

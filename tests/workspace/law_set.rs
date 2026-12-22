@@ -508,6 +508,95 @@ fn missing_evidence_assumptions_and_dependencies_stay_open() {
 }
 
 #[test]
+fn dependency_waves_match_the_scan_for_four_law_dags_and_all_selections() {
+    use laws::dependency_index::{DependencyIndex, DependencyRow, SCHEMA};
+    use std::collections::{BTreeMap, BTreeSet};
+
+    // Topological and lexical order deliberately disagree. An early unlock
+    // must not jump ahead of a ready sibling in the same round.
+    let names = ["c", "a", "d", "b"];
+    let mut index = DependencyIndex {
+        schema: SCHEMA.into(),
+        proof_profile: "checked-v1".into(),
+        project_revision: String::new(),
+        program_root: String::new(),
+        laws: BTreeMap::new(),
+    };
+    let row = |requires_laws| DependencyRow {
+        semantic_digest: String::new(),
+        logical_digest: String::new(),
+        assumption_ids: vec![],
+        requires_laws,
+    };
+    for edges in 0..64 {
+        let mut edge = 0;
+        for (i, &name) in names.iter().enumerate() {
+            let mut required = vec![];
+            for &prior in &names[..i] {
+                if edges & (1 << edge) != 0 {
+                    required.push(prior.to_owned());
+                }
+                edge += 1;
+            }
+            index.laws.insert(name.into(), row(required));
+        }
+        for mask in 1..16 {
+            let selected: Vec<_> = names
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| mask & (1 << i) != 0)
+                .map(|(_, name)| (*name).to_owned())
+                .collect();
+            let mut pending = selected.iter().cloned().collect::<BTreeSet<_>>();
+            for &name in names.iter().rev() {
+                if pending.contains(name) {
+                    pending.extend(index.laws[name].requires_laws.iter().cloned());
+                }
+            }
+            let mut expected = Vec::new();
+            while !pending.is_empty() {
+                let ready: Vec<_> = pending
+                    .iter()
+                    .filter(|id| {
+                        index.laws[*id]
+                            .requires_laws
+                            .iter()
+                            .all(|p| expected.contains(p))
+                    })
+                    .cloned()
+                    .collect();
+                assert!(!ready.is_empty());
+                for id in ready {
+                    pending.remove(&id);
+                    expected.push(id);
+                }
+            }
+            assert_eq!(index.ordered_closure(&selected).unwrap(), expected);
+        }
+    }
+
+    index.laws.clear();
+    let chain: Vec<_> = (0..laws::MAX_LAWS).map(|i| format!("law{i:04}")).collect();
+    for (i, id) in chain.iter().enumerate() {
+        index
+            .laws
+            .insert(id.clone(), row(chain[i.saturating_sub(1)..i].to_vec()));
+    }
+    let last = chain.last().unwrap().clone();
+    assert_eq!(
+        index.ordered_closure(std::slice::from_ref(&last)).unwrap(),
+        chain
+    );
+    index
+        .laws
+        .get_mut(&chain[0])
+        .unwrap()
+        .requires_laws
+        .push(last.clone());
+    assert!(index.ordered_closure(&[last]).is_err());
+}
+
+#[test]
 fn native_dependency_index_tracks_assumptions_prerequisites_and_profile() {
     let fixture = Fixture::new("laws-dependency-index");
     let mut declared = module();

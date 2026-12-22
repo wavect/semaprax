@@ -1,0 +1,14 @@
+module pointer.app;
+use function @id("pointer.lookup") from pointer as lookup;
+use function @id("std.data.json.scan.value_end") from std.data.json.scan as value_end;
+
+// Return the byte length of the token at /a/1 in {"a":[0,42]}.
+@id("pointer.app.main")
+fn main() -> i64
+{
+    let document = [123u8, 34u8, 97u8, 34u8, 58u8, 91u8, 48u8, 44u8, 52u8, 50u8, 93u8, 125u8];
+    let path = [47u8, 97u8, 47u8, 49u8];
+    let input = array_as_slice(document);
+    let start = lookup(input, array_as_slice(path));
+    if start < byte_len(input) { let end = value_end(input, start, 32usize); let token = byte_range(input, start, end); i64_from_usize(byte_len(token)) } else { -1 }
+}

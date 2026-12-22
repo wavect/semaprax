@@ -95,8 +95,100 @@ class Admission(unittest.TestCase):
                 mutation.mutant_arg(text)
 
 
+class Attribution(unittest.TestCase):
+    def test_complete_truncated_and_unattributed(self):
+        source = b"source"
+        nodes = {
+            "callee": {
+                "calls": [],
+                "requires_graph": [],
+                "ensures_graph": [{"id": "clause"}],
+            },
+            "root": {
+                "calls": ["callee"],
+                "requires_graph": [],
+                "ensures_graph": [{"id": "root-clause"}],
+            },
+            "unrelated": {
+                "calls": [],
+                "requires_graph": [],
+                "ensures_graph": [{"id": "other"}],
+            },
+        }
+        expected = mutation.regression.POST
+        event = {
+            "function": "callee",
+            "phase": "ensures",
+            "clause": "clause",
+            "outcome": "failed",
+        }
+        doc = {
+            "schema": "semaprax.contract-trace.v1",
+            "revision": "rev",
+            "source": mutation.regression.framed(
+                b"semaprax.interpret.source.v1", source
+            ),
+            "function": "root",
+            "outcome": expected,
+            "events": [event],
+            "dropped": 0,
+        }
+
+        def observe(value):
+            return mutation.attribution(
+                value, source, "rev", "root", nodes, expected, 1, "digest"
+            )
+
+        self.assertEqual(
+            observe(doc),
+            {
+                "status": "attributed",
+                "function": "callee",
+                "clause": "clause",
+                "trace": "digest",
+            },
+        )
+        self.assertEqual(observe({**doc, "dropped": 1})["status"], "truncated")
+        self.assertEqual(observe({**doc, "events": []})["status"], "unattributed")
+        root_event = {**event, "function": "root", "clause": "root-clause"}
+        self.assertEqual(observe({**doc, "events": [root_event]})["function"], "root")
+        for bad in (
+            {**doc, "source": "stale"},
+            {**doc, "revision": "stale"},
+            {**doc, "events": [{**event, "clause": "unknown"}]},
+            {**doc, "events": [{**event, "function": "unrelated", "clause": "other"}]},
+            {**doc, "outcome": {"kind": "returned", "value": 0}},
+        ):
+            with self.assertRaises((ValueError, KeyError, TypeError)):
+                observe(bad)
+
+
 @unittest.skipUnless(SPX, "set SPX for live mutation CLI")
 class Live(unittest.TestCase):
+    def test_callee_failure_is_not_assigned_to_the_assertion_root(self):
+        with tempfile.TemporaryDirectory() as work:
+            base, mutant = (Path(work) / name for name in ("base.spx", "mutant.spx"))
+            for name, output in (("weak-baseline", base), ("weak-detected", mutant)):
+                raw = (FIXTURES / (name + ".spx")).read_bytes()
+                header = b"fn choose(x: i64) -> i64"
+                output.write_bytes(
+                    raw.replace(
+                        header, header + b"\n    ensures result == 10 || result == 20"
+                    )
+                )
+            data, status = mutation.run(
+                Path(SPX),
+                base,
+                FIXTURES / "weak-roots.json",
+                "demo.choose",
+                [("detected", mutant)],
+                trace_failures=True,
+            )
+            self.assertEqual(status, 0)
+            case = json.loads(data)["mutants"][0]["cases"][0]
+            self.assertEqual(case["id"], "test.zero")
+            self.assertEqual(case["attribution"]["function"], "demo.choose")
+
     def test_demo_positive_negative_and_stale(self):
         command = [
             sys.executable,
@@ -123,8 +215,37 @@ class Live(unittest.TestCase):
             {x["name"]: x["status"] for x in doc["mutants"]},
             {"detected": "detected_contract_failure", "survivor": "survived"},
         )
+        traced = subprocess.run(
+            [*command, "--trace-failures"], capture_output=True, timeout=300
+        )
+        self.assertEqual(traced.returncode, 4, traced.stderr)
+        traced_doc = json.loads(traced.stdout)
+        self.assertEqual(traced_doc["schema"], "semaprax.assertion-mutations.v2")
+        detected = next(
+            item for item in traced_doc["mutants"] if item["name"] == "detected"
+        )
+        self.assertEqual(detected["cases"][0]["attribution"]["function"], "test.zero")
+        self.assertTrue(
+            any(
+                row.get("attribution", {}).get("status") == "attributed"
+                for row in detected["cases"]
+            )
+        )
         with tempfile.TemporaryDirectory() as work:
             receipt = Path(work) / "receipt.json"
+            receipt.write_bytes(traced.stdout)
+            replay = subprocess.run(
+                [*command, "--trace-failures", "--verify", str(receipt)],
+                capture_output=True,
+                timeout=300,
+            )
+            self.assertEqual(
+                (replay.returncode, replay.stdout), (4, traced.stdout), replay.stderr
+            )
+            mismatch = subprocess.run(
+                [*command, "--verify", str(receipt)], capture_output=True, timeout=300
+            )
+            self.assertEqual((mismatch.returncode, mismatch.stdout), (1, b""))
             receipt.write_bytes(result.stdout)
             valid = subprocess.run(
                 [*command, "--verify", str(receipt)], capture_output=True, timeout=300

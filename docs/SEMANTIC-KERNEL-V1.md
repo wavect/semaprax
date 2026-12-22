@@ -218,6 +218,25 @@ let x = v ; e2 -> e2[x := v]                 f(v1,...,vn) -> body_f[x1:=v1,...,x
                                                reduction always terminates)
 ```
 
+For a successful signed `i64` division, the quotient `q` truncates toward
+zero. The remainder `r = n1 - q * n2` has magnitude less than `|n2|` and,
+when nonzero, the sign of `n1`. For example, `-7 / 3` yields `-2` and
+`-7 % 3` yields `-1`. Both operators fault on a zero divisor and on
+`i64::MIN` paired with `-1`, even though the mathematical remainder in the
+latter case is zero. The paper sketch below omits the fault outcome. The
+mechanization in [Kernel0.lean](../proofs/kernel0-lean/Kernel0.lean) checks
+those cases and uses `Int.tdiv` and `Int.tmod` for truncating arithmetic.
+Lean's default integer `/` and `%` previously gave the Euclidean answers
+`-3` and `2` for the same example.
+
+[Host.lean](../proofs/wasm-arithmetic/Host.lean) models the Core Wasm
+browser imports using unsigned magnitudes and explicit signs. For all
+`i64` operands, it proves that successful results fit in `i64` and that
+erasing the modeled failure code gives the same value or fault as
+`Kernel0.evalArith` and `Kernel0.evalNeg`. Separate examples check all eight
+`semaprax.arithmetic.v1` codes. The proofs assume the host's BigInt and
+exception behavior. They do not execute or verify JavaScript.
+
 Substitution `e[x := v]` is the usual capture-avoiding scalar substitution;
 Kernel-0 has no binders that could capture (`let` and parameters are the only
 binding forms, and each Fn's parameter names are distinct by the parser's
@@ -745,6 +764,80 @@ typing, and potential-descent obligations that the prior Rust certificate
 producer did not. It is finite local executable evidence, not a universal
 Rust-to-Lean step-correspondence proof, not a proof of the checker itself, not
 an external proof-kernel judgment, and not progress beyond self-hosting rung 1.
+
+### Lowering finite evaluations to symbolic stack instructions
+
+[KernelStack](../proofs/kernel-stack/README.md) uses the same
+`Kernel0.Expr`, indexed function table, substitution and small-step rules.
+Given a finite environment evaluation, `source_steps` constructs a path
+to a value or a fault. `simulate` constructs a corresponding stack run.
+`eventual` proves that every such run agrees with an executable machine
+for all sufficiently large nesting budgets. The machine is deterministic,
+so both evaluation and stack results are unique. The source fault
+predicate identifies the failing redex. The environment and stack models
+also agree on the checked arithmetic status.
+
+These are implications from existing derivations. In particular a
+finite recursive evaluation can be checked without admitting recursion
+to the acyclic Kernel-0 termination theorem. The concrete
+[agreement check](../proofs/kernel-stack/Agreement.lean) adds exact
+source and Core Wasm byte equalities and a bounded execution with the
+observed result. The Wasm engine and Rust compiler remain trust boundaries.
+
+The [version 2 validator](../proofs/kernel-stack/core/README.md) also
+requires the complete Wasm file to decode independently and produce
+the observed status, final depth and ordered import events from any
+initial depth. The decoded execution has a separate nesting bound.
+Missing results, traps and runtime depth failures cannot satisfy the
+joint arithmetic certificate. This adds a validation obligation without
+changing the Kernel-0 reduction rules.
+
+The [version 3 validator](../proofs/kernel-stack/core/SIMULATION.md)
+adds a structural relation between the source and decoded function
+tables. For a related table and finite source evaluation, the simulated
+export eventually has the same result or a depth refusal at 257.
+Certified concrete observations exclude this last case by agreement
+at a shared sufficient fuel. The structural premise must be discharged
+even for a branch skipped in the actual trace.
+An optional [rank proof](../proofs/kernel-stack/core/Ranked.lean)
+uses the original Kernel-0 `callTargets` and `CallGraphRanked`
+definitions. For a finite evaluation, a strictly decreasing rank with
+entry rank below 256 also excludes the depth exception independently
+of the measured run. This rank counts possible simultaneous calls.
+It is distinct from the syntax weights used in normalization.
+
+The [version 4 validator](../proofs/kernel-stack/core/SIMULATION.md#constructing-the-image)
+adds a constructive route. Lean checks the entire indexed table for
+typing and signed literal bounds, then generates a scalar instruction
+image with typed local slots. Every actual file must decode to that
+image. With a checked rank vector and entry rank below 256, the
+[totality proof](../proofs/kernel-stack/core/Total.lean) derives finite
+evaluation, source steps to a value or fault, and an eventual matching
+export. It requires no measured result. This proof targets the Lean
+image. It gives no general refinement result for Rust or a Wasm engine.
+
+The [scalar writer](../proofs/kernel-stack/codec/README.md) adds
+a conditional compilation theorem for whole Core Wasm files.
+`CoreBytes.Codec.compileRead` proves that successful serialization
+implies source admission and exact decoder equality.
+`CoreBytes.Codec.compiled` adds a checked call rank and derives source
+evaluation, reduction and matching behavior of the serialized file.
+Writer success is a premise. The proof permits refusal on profile,
+size, typing and fuel checks. The separate translation validator
+compares each complete emitted file against this construction.
+
+The [resource theorem](../proofs/kernel-stack/total/README.md) discharges
+writer success for admitted indexed programs satisfying the table, slot,
+parameter, instruction and file bounds. `CoreBytes.StackProof.emits`
+does so independently of termination. `completeProgram` adds a checked
+rank and derives agreement for all sufficiently large execution fuels.
+The numerical checks are sufficient and can conservatively refuse.
+
+[Finite recursive execution](../proofs/kernel-stack/total/Recursive.lean)
+uses a completed source evaluation in place of a rank. The file then
+agrees or reaches the precise depth limit. One completed non-limit run
+in the model rules out the second outcome. This result is independent
+of syntactic cycles and does not guarantee termination for every input.
 
 ## Differential testing: reference interpreter vs. the compiler's interpreter
 

@@ -1,0 +1,6 @@
+fn clip(x: Int, limit: Int) -> Int { if x > limit { return limit; } return x; }
+fn main() -> Int {
+    let answer = clip(27, 21);
+    println('${answer}');
+    return 0;
+}

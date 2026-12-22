@@ -1,0 +1,61 @@
+module columns;
+use function @id("std.bytes.read_u16_le") from std.bytes as read_u16_le;
+use function @id("std.bytes.read_u16_be") from std.bytes as read_u16_be;
+use function @id("std.bytes.read_i32_le") from std.bytes as read_i32_le;
+use function @id("std.bytes.read_i32_be") from std.bytes as read_i32_be;
+use function @id("std.bytes.read_u32_le") from std.bytes as read_u32_le;
+use function @id("std.bytes.read_u32_be") from std.bytes as read_u32_be;
+use function @id("std.bytes.read_i64_le") from std.bytes as read_i64_le;
+use function @id("std.bytes.read_i64_be") from std.bytes as read_i64_be;
+use function @id("std.bytes.strided_layout") from std.bytes as strided_layout;
+
+// Width is in bytes. Use signed 64, unsigned 16 or either 32-bit format.
+@id("columns.supported")
+fn supported(width: usize, signed_word: bool) -> bool
+{
+    width == 4usize || width == 8usize && signed_word || width == 2usize && !signed_word
+}
+
+@id("columns.valid")
+fn valid(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, width: usize, signed_word: bool) -> bool
+{
+    supported(width, signed_word) && count <= 8192usize && stride >= width && strided_layout(view, offset, stride, count, width)
+}
+
+@id("columns.valid_packed")
+fn valid_packed(view: borrow Slice<u8>, width: usize, signed_word: bool) -> bool
+{
+    supported(width, signed_word) && byte_len(view) % width == 0usize && byte_len(view) / width <= 8192usize
+}
+
+@id("columns.word")
+fn word(view: borrow Slice<u8>, offset: usize, width: usize, signed_word: bool, big_endian: bool) -> i64
+    requires supported(width, signed_word)
+    requires offset <= byte_len(view) && width <= byte_len(view) - offset
+{
+    if width == 8usize { if big_endian { read_i64_be(view, offset) } else { read_i64_le(view, offset) } } else { if width == 2usize { if big_endian { read_u16_be(view, offset) } else { read_u16_le(view, offset) } } else { if signed_word { if big_endian { read_i32_be(view, offset) } else { read_i32_le(view, offset) } } else { if big_endian { read_u32_be(view, offset) } else { read_u32_le(view, offset) } } } }
+}
+
+@id("columns.strided")
+fn strided(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, width: usize, signed_word: bool, big_endian: bool) -> Vec<i64>
+    requires valid(view, offset, stride, count, width, signed_word)
+    ensures vec_len<i64>(result) == count
+{
+    let mut values = vec_with_capacity<i64>(count);
+    let mut i = 0usize;
+    while i < count {
+        let value = word(view, offset + i * stride, width, signed_word, big_endian);
+        values = vec_push<i64>(values, value);
+        i = i + 1usize;
+        0
+    }
+    values
+}
+
+@id("columns.packed")
+fn packed(view: borrow Slice<u8>, width: usize, signed_word: bool, big_endian: bool) -> Vec<i64>
+    requires valid_packed(view, width, signed_word)
+    ensures vec_len<i64>(result) == byte_len(view) / width
+{
+    strided(view, 0usize, width, byte_len(view) / width, width, signed_word, big_endian)
+}

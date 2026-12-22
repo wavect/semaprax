@@ -1,11 +1,33 @@
 # Vera contract evolution trial
 
-[Review and results](../../../docs/VERA-REVIEW.md) · [Local capture](local.json) · [Second capture](replay.json)
+[Review and results](../../../docs/VERA-REVIEW.md) · [Local capture](local.json) · [Second capture](replay.json) · [Startup comparison](STARTUP.md) · [Parallel startup and native replay](PARALLEL.md)
 
 This opt-in experiment compares a body verifier with a revision comparison
 and sampled interpreter trials. These tools answer different questions.
 This is outside the official runnable comparison set and has no aggregate
 language score.
+
+## Sparse edits across line shifts
+
+The [anchored packet trial](anchored_trial.py) reuses the eight-function
+SEMAPRAX module from the incremental study. It compares old and new packets
+against the same baseline. The [results](../../../docs/COMPARISON-FIFTEENTH-FOLLOW-UP.md)
+include both tokenizer counts and proof decisions. No Vera installation
+or model access is needed for this follow-up.
+
+With the trusted absolute compiler path, Python environment with Z3 and
+the pinned local tokenizer cache, and a private absolute scratch directory,
+run from the repository root.
+
+```sh
+D=benchmarks/cross-language-v1/vera
+"$PYTHON" -I -B "$D/anchored_trial.py" --compiler "$SPX" \
+  --scratch "$SCRATCH" --verify "$D/anchored.json"
+```
+
+Omit `--verify` to generate a receipt for a different compiler build.
+The [recorded result](anchored.json) binds the tool identities and source
+and packet hashes. Verification reruns the checks before comparing bytes.
 
 ## Inputs and trust
 
@@ -463,3 +485,235 @@ keeps the unchanged input once and replaces the final three repeats with
 different whitespace changes. These are tiny alternatives to one baseline,
 not seven cumulative edits. See the [study](../../../docs/VERA-ALTERNATIVES-REVIEW.md)
 for workload-specific comparisons and evidence limits.
+
+## Compiler reuse, behavior checks and trial coverage
+
+Use the trusted Python, compiler, extra LSP packages, private absolute scratch
+directory and prepopulated tokenizer caches described [above](#inputs-and-trust).
+The compiler must include [graph batch v1](../../../docs/GRAPH-BATCH-V1.md).
+Run from the root, with one command at a time.
+
+```sh
+export TMPDIR="$SCRATCH"
+run_comparison() {
+  driver="benchmarks/cross-language-v1/vera/${1}_trial.py"
+  shift
+  "$PYTHON" -I -B "$driver" --compiler "$SPX" --scratch "$SCRATCH" "$@"
+}
+run_comparison grouped --lsp-dir "$LSP_DIR" > "$SCRATCH/grouped.json"
+run_comparison fixed > "$SCRATCH/fixed.json"
+run_comparison fixed --verify "$SCRATCH/fixed.json"
+run_comparison pair > "$SCRATCH/pair.json"
+run_comparison pair --verify "$SCRATCH/pair.json"
+```
+
+- [Grouped graph execution](grouped_trial.py) repeats the previous two
+  seven-proposal workloads. Each mode uses a new incremental session per run.
+  Time the two modes in alternating order and instrument them separately.
+  Each result must match independently regenerated proof bytes. The Vera
+  reference checks its own answers against fresh verification sessions.
+  Wall times vary and are excluded from exact replay requirements.
+- [Fixed contracts](fixed_trial.py) compares an equivalent rewrite, a
+  change under a weak guarantee and a deliberately weakened guarantee.
+  The SEMAPRAX commands regenerate the full receipts before returning
+  compact answers. The comparison records hashes and token counts on the
+  pinned encodings. The Vera projection excludes variable timing.
+- [Pair coverage](pair_trial.py) records arguments and outcomes from the
+  installed Vera Wasm trial runner with distrust mode enabled. Only this
+  experiment wraps the private runner. Changes to Vera's private API can
+  require updating the driver. SEMAPRAX independently checks the finite
+  Boolean target set and compares the recorded interpreter inputs to each
+  target. Repeat receipts require exact tool and source identities.
+
+See the [study](../../../docs/VERA-COVERAGE-REVIEW.md) for results and
+limitations of each comparison.
+
+### Isolated graph measurements
+
+The [recorded grouped run](coverage-grouped.json) used a smaller Unix
+[comparison harness](isolated_graph.rs). The full CLI build stopped under
+memory pressure. The harness compiles the new graph module directly, uses
+the same cached library for ordinary and grouped graphs, and executes the
+previously built interpreter for runtime checks. The version here uses
+a relative module path and Rust formatting. Its file hash will differ
+from a scratch build. The interpreter and library are trusted local inputs.
+The [identity record](coverage-isolation.json) includes the three binary
+digests and the new module's digest. The library digest identifies the
+file selected for the trial. A digest alone cannot prove the link step.
+
+To repeat this profile, set `DEPS` to the private build's dependency
+directory and `LIB`, `SERDE`, `JSON` and `SHA` to absolute paths of the
+matching SEMAPRAX, serde, serde_json and sha2 rlibs. Set `SPX` to the
+trusted reference CLI with contract trace support. Use matching rustc
+and dependency versions. The harness embeds this interpreter path.
+
+```sh
+v=benchmarks/cross-language-v1/vera
+SPX="$SPX" rustc --edition=2021 -Cdebuginfo=0 -L "dependency=$DEPS" \
+  --extern "semaprax=$LIB" --extern "serde=$SERDE" \
+  --extern "serde_json=$JSON" --extern "sha2=$SHA" \
+  "$v/isolated_graph.rs" -o "$SCRATCH/graphs"
+"$PYTHON" -I -B "$v/compare_graphs.py" --runtime "$SPX" \
+  --graph-adapter "$SCRATCH/graphs" --library "$LIB" > "$SCRATCH/isolation.json"
+SPX="$SCRATCH/graphs" run_comparison grouped --lsp-dir "$LSP_DIR" > "$SCRATCH/grouped.json"
+```
+
+[Cross-checking](compare_graphs.py) must succeed for every ordered graph
+before interpreting timings. It checks these specific inputs only.
+The fixed and pair measurements use the reference CLI directly.
+
+## Trial generation and review reuse
+
+The [study](../../../docs/VERA-GENERATION-REVIEW.md) compares first-16 and
+complete Vera executions, three SEMAPRAX strategies and three integer
+inventories. Use the same trusted Python, private scratch and populated
+tokenizer cache as [above](#inputs-and-trust). Set `SPX` to a trusted CLI
+and `GRAPH_CLI` to a CLI with grouped graph support. The recorded review
+timings use the rebuilt [isolated harness](#isolated-graph-measurements).
+Run each command from the root, one at a time.
+
+```sh
+export TMPDIR="$SCRATCH"
+v=benchmarks/cross-language-v1/vera
+for trial in integer palette
+do
+  "$PYTHON" -I -B "$v/${trial}_trial.py" --compiler "$SPX" \
+    --scratch "$SCRATCH" > "$SCRATCH/$trial.json" || exit 1
+  "$PYTHON" -I -B "$v/${trial}_trial.py" --compiler "$SPX" \
+    --scratch "$SCRATCH" --verify "$SCRATCH/$trial.json" || exit 1
+done
+"$PYTHON" -I -B "$v/reuse_trial.py" --compiler "$GRAPH_CLI" \
+  --scratch "$SCRATCH" > "$SCRATCH/reuse.json"
+```
+
+- [Integer trial](integer_trial.py) intercepts Vera 0.2.11's private
+  `_run_trials` only to record the arguments and outcomes of actual executions.
+  It restores that function after each call. If the private interface,
+  generator bounds or seed values change, recheck the experiment.
+- [Palette trial](palette_trial.py) reruns Vera, supplies the observed seed
+  list to SEMAPRAX and reconstructs every untested pair independently.
+  Both trial drivers can check a fresh run against its saved bytes. Compiler,
+  source, solver and Python tool identities must match.
+- [Reuse trial](reuse_trial.py) times complete four-proposal operations,
+  including setup. It requires the same evidence for ordinary, reused,
+  grouped and independently regenerated results. Timings vary. A separate
+  run counts processes, hashes, graph calls and proof work.
+
+## Rotating preview sessions
+
+[Fast trial](fast_trial.py) repeats the [seven-proposal study](../../../docs/VERA-ALTERNATIVES-REVIEW.md)
+on the same sources. Use the trusted Python, private absolute scratch and
+LSP package directory from [the setup](#inputs-and-trust). Run one trial
+at a time from the repository root.
+
+```sh
+export TMPDIR="$SCRATCH"
+trial=benchmarks/cross-language-v1/vera/fast_trial.py
+"$PYTHON" -I -B "$trial" --compiler "$SPX" --scratch "$SCRATCH" \
+  --lsp-dir "$LSP_DIR" > "$SCRATCH/fast.json"
+```
+
+By default, the fast path retains a bounded copy of selected tool files
+and compares fresh reads against those bytes. The baseline uses the
+ordinary incremental batch. With a compiler supporting
+[graph batches](../../../docs/GRAPH-BATCH-V1.md), adding `--graph-batch`
+groups the fast path's graph requests. To measure a worker instead, use
+`--resident` and supply the matching library. These flags are exclusive.
+
+### Build and measure the private worker
+
+Run the [offline builder](../../../scripts/graph_review/build_worker.py)
+in a trusted Unix checkout with cached dependencies and a private Cargo
+target under this worktree. It selects the artifacts from one Cargo JSON
+stream, refuses ambiguity, checks their hashes across the link, and
+requires a new destination. Keep the same target until measurement ends.
+
+```sh
+export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
+"$PYTHON" -I -B scripts/graph_review/build_worker.py \
+  --output "$SCRATCH/preview-worker" > "$SCRATCH/build.json"
+LIB=$(jq -er .library "$SCRATCH/build.json")
+"$PYTHON" -I -B "$trial" --compiler "$SCRATCH/preview-worker" \
+  --resident --library "$LIB" --scratch "$SCRATCH" --lsp-dir "$LSP_DIR" \
+  > "$SCRATCH/resident.json"
+```
+
+The [private driver](../../../scripts/graph_review/preview_worker.rs)
+handles both ordinary calls and [resident requests](../../../scripts/graph_review/preview_worker.py).
+Both SEMAPRAX modes and the cold oracle use **the same executable**. The
+worker starts once per fresh fast session. The capture records the
+executable, library, Rust source and client hashes. The library digest
+identifies the supplied input. Reproducing the link step requires the
+corresponding toolchain and dependencies. These timings apply to this
+driver and workload.
+
+### Reading the results
+
+- The [earlier capture](alternatives-batch.json) supplies the order, full
+  source digests and expected decisions. Generate an independent cold
+  SEMAPRAX report at every position, including repeats. Require identical
+  status codes and full serialized bytes. Compare Vera's seven serialized
+  replies against the [adapter](incremental_trial.py) that independently
+  rechecks every edit in a fresh session. All oracle work runs outside
+  the measured intervals.
+- Rotate baseline, fast and Vera across three runs per workload. Each
+  starts a fresh session in a warmed Python process. Initialization includes
+  baseline verification and any acceleration or worker startup. Preview
+  includes packet construction and all seven responses. Vera receives
+  decoded sources and its replies are serialized within this interval.
+  Teardown includes context exit and session release. All durations use
+  nanoseconds. Median total is the median of individual totals.
+- Separate untimed runs check proof, solver, contract, cache and replay
+  counts. `compiler_processes` counts one-shot calls in the preview interval.
+  In resident mode, the expected worker work is four graphs with repeated
+  inputs or seven with distinct inputs, including the witness graph, plus
+  one interpretation and one trace. `compiler_hashes` counts digest calls.
+  The fast path can still read the entire executable when this count is
+  zero. See `acceleration.compared_bytes` for tool comparison traffic.
+- SEMAPRAX also checks compatibility with the original contracts and
+  replays a failure. Vera's `ok` accepts the weakened promise. This trial
+  measures those different workflows on matching edits. It does not model
+  the latency of a single interactive keystroke.
+
+### Use one worker from the baseline onward
+
+With the [private worker build](#build-and-measure-the-private-worker),
+the following command also prepares the saved baseline in that worker.
+Use the same worker binary and matching SEMAPRAX library for both resident
+experiments. Keep the unstripped library path even if the worker has been
+stripped. The recipe above uses the development library with panic abort
+and 512 codegen units, then strips symbols from the driver.
+
+```sh
+"$PYTHON" -I -B "$trial" --compiler "$SCRATCH/preview-worker" \
+  --resident --one-start --library "$LIB" --scratch "$SCRATCH" \
+  --lsp-dir "$LSP_DIR" > "$SCRATCH/one-start.json"
+```
+
+Compare `medians.*.total_ns` for startup-inclusive costs. Every timing
+sample covers one fresh session, all seven proposals and shutdown.
+SEMAPRAX's `counts.*.setup` records a separate instrumented initialization.
+For the ordinary baseline it must observe one compiler launch serving the
+baseline graph. For `--resident` alone it must also observe a second
+launch for the worker. With `--one-start` the fast path must launch exactly
+one worker and request one baseline graph through it. The initial graph
+appears in `counts.fast.setup_cache.worker_graph`. Preview counters exclude
+that first graph and must show no further worker launches. All SEMAPRAX
+modes check the nine baseline functions, including the entry point, and
+must agree on the solver work during setup.
+
+### Check every worker reply with the standard CLI
+
+Set `SPX` to the ordinary SEMAPRAX executable built with the same compiler
+library. This check compares the actual strings and statuses before
+recording their digests. It invokes the standard CLI in fresh directories
+outside the timing run. The two executable identities must differ.
+
+```sh
+"$PYTHON" -I -B benchmarks/cross-language-v1/vera/compare_worker.py \
+  --cli "$SPX" --worker "$SCRATCH/preview-worker" --library "$LIB" \
+  --scratch "$SCRATCH" --lsp-dir "$LSP_DIR" > "$SCRATCH/compared.json"
+```
+
+See the [local timing capture](resident-session.json), [CLI comparison](resident-cli.json)
+and [interpretation](../../../docs/VERA-RESIDENT-REVIEW.md).

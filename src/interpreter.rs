@@ -81,6 +81,7 @@ mod evaluate_control;
 mod evaluate_remaining;
 mod expression_children;
 mod failure_detail;
+pub mod failure_site;
 pub(crate) mod filesystem;
 mod function_values;
 mod generic_owned;
@@ -1976,6 +1977,31 @@ fn interpret_with_profile(
     options: &InterpreterOptions,
     profile: SourceProfile,
 ) -> Result<Interpretation, Vec<Diagnostic>> {
+    interpret_worker(
+        source_path,
+        function_token,
+        arguments,
+        options,
+        profile,
+        EntryMode::Explicit,
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EntryMode {
+    Explicit,
+    AutomaticMain,
+    FailureSite,
+}
+
+fn interpret_worker(
+    source_path: &Path,
+    function_token: &str,
+    arguments: &[String],
+    options: &InterpreterOptions,
+    profile: SourceProfile,
+    mode: EntryMode,
+) -> Result<Interpretation, Vec<Diagnostic>> {
     if matches!(profile, SourceProfile::InternalStrings) {
         InterpreterOptions::new(options.max_bytes, options.max_steps)
             .map_err(|error| vec![error])?;
@@ -1997,7 +2023,7 @@ fn interpret_with_profile(
                 &arguments,
                 &options_owned,
                 profile,
-                false,
+                mode,
             )
         })
         .map_err(|error| {
@@ -2020,10 +2046,17 @@ fn interpret_on_current_thread(
     arguments: &[String],
     options: &InterpreterOptions,
     profile: SourceProfile,
-    allow_automatic_main: bool,
+    mode: EntryMode,
 ) -> Result<Interpretation, Vec<Diagnostic>> {
     let canonical_source_path = patch::canonical_source_path(source_path)?;
     let snapshot = match profile {
+        SourceProfile::Legacy if mode == EntryMode::FailureSite => {
+            patch::read_source_snapshot_bounded(
+                &canonical_source_path,
+                failure_site::MAX_SOURCE,
+                "SPX-F104",
+            )?
+        }
         SourceProfile::Legacy => patch::read_source_snapshot(&canonical_source_path)?,
         SourceProfile::InternalStrings => patch::read_source_snapshot_bounded(
             &canonical_source_path,
@@ -2037,8 +2070,21 @@ fn interpret_on_current_thread(
         return Err(diagnostics);
     }
     let revision = graph::revision(&program);
-    let function = select_function(&program, function_token)?;
-    let automatic_main = source_entry::admit_automatic(function, allow_automatic_main);
+    let function = if mode == EntryMode::FailureSite {
+        program
+            .functions
+            .iter()
+            .find(|f| f.stable_id == function_token)
+            .ok_or_else(|| {
+                vec![Diagnostic::io(
+                    "SPX-F102",
+                    "failure-site requires a function stable ID",
+                )]
+            })?
+    } else {
+        select_function(&program, function_token)?
+    };
+    let automatic_main = source_entry::admit_automatic(function, mode == EntryMode::AutomaticMain);
     if let Some(reason) = admission_with_entry_policy(function, automatic_main) {
         return Err(vec![selection_error(
             reason,
@@ -2068,15 +2114,17 @@ fn interpret_on_current_thread(
     let mut admitted = admitted_resolved_functions_with_profile(&resolved, profile);
     source_entry::include_entry(&mut admitted, entry, automatic_main);
     scan_closure(entry.id.as_str(), &admitted, &resolved)?;
-    let (evaluated, steps_used, _) = evaluate_resolved_entry(
+    let evaluated = function_values::evaluate_with_detail(
         entry,
         &parsed_arguments,
         &admitted,
         &resolved,
         options.max_steps,
         false,
+        Utf8MaterializationBudget::UnlimitedLegacy,
     );
-    let outcome = match evaluated {
+    let steps_used = evaluated.steps;
+    let outcome = match evaluated.outcome {
         Ok(value) => returned_outcome(&value),
         Err(flow) => match flow {
             Flow::Failure(status) => failed_outcome(&status.to_json()),
@@ -2098,6 +2146,27 @@ fn interpret_on_current_thread(
             }
         },
     };
+    if mode == EntryMode::FailureSite {
+        let report = failure_site::Facts {
+            source: snapshot.source(),
+            revision: &revision,
+            function: function_token,
+            arguments: &parsed_arguments,
+            steps_used,
+            options,
+            outcome,
+            failure: evaluated.failure,
+        }
+        .render()?;
+        patch::validate_source_unchanged_bounded(
+            &canonical_source_path,
+            source_path,
+            &snapshot,
+            &revision,
+            failure_site::MAX_SOURCE,
+        )?;
+        return Ok(report);
+    }
     let digest = source_digest(snapshot.source());
     let path_text = source_path.display().to_string();
     let arguments_json = parsed_arguments

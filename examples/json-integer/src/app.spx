@@ -1,0 +1,9 @@
+module json.app;
+use function @id("json.exact.read_document") from json.exact as read_document;
+
+@id("json.app.main")
+fn main() -> i64
+{
+    let input = [52u8, 46u8, 50u8, 48u8, 101u8, 49u8];
+    read_document(array_as_slice(input))
+}

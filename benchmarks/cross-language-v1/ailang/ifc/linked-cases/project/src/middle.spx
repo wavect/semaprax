@@ -1,0 +1,22 @@
+module ifc.linked.middle;
+use function @id("ifc.linked.first") from ifc.linked.leaf as select_first;
+use function @id("ifc.linked.gate") from ifc.linked.leaf as leaf_gate;
+use function @id("ifc.linked.second") from ifc.linked.leaf as select_second;
+
+@id("ifc.linked.forward_first")
+fn forward_first(left: i64, right: i64) -> i64
+{
+    select_first(left, right)
+}
+
+@id("ifc.linked.forward_second")
+fn forward_second(left: i64, right: i64) -> i64
+{
+    select_second(left, right)
+}
+
+@id("ifc.linked.forward_gate")
+fn forward_gate(value: i64) -> i64
+{
+    leaf_gate(value)
+}

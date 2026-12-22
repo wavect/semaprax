@@ -1,0 +1,17 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "literal-text"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "app"
+sources = ["app.spx", "cursor.spx", "tests.spx", "text.spx"]
+tests = ["tests"]
+
+[exports]
+web = []
+
+[dependencies]
+std.data.json.utf8 = "=0.1.0"

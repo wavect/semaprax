@@ -1,0 +1,74 @@
+{
+  "binary_sha256": {
+    "cc": "179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+    "compiler": "a04e1b1d1206c052e997bbaaa8f8bbf4b6b5f738a962faabac8c139529a42a4a",
+    "emitter": "3821214737cbc7cd09012d9e00c84b5fa10d5c75c8ca12187c30eb396e5b5487"
+  },
+  "cost": {
+    "expanded": {
+      "bytes": 829,
+      "cl100k_base": 204,
+      "o200k_base": 217
+    },
+    "frame": {
+      "bytes": 446,
+      "cl100k_base": 221,
+      "o200k_base": 209
+    },
+    "packet": {
+      "bytes": 185,
+      "cl100k_base": 79,
+      "o200k_base": 80
+    },
+    "ready": {
+      "bytes": 86,
+      "cl100k_base": 42,
+      "o200k_base": 42
+    },
+    "request": {
+      "bytes": 630,
+      "cl100k_base": 354,
+      "o200k_base": 333
+    },
+    "setup": {
+      "bytes": 273,
+      "cl100k_base": 175,
+      "o200k_base": 167
+    },
+    "table": {
+      "bytes": 690,
+      "cl100k_base": 305,
+      "o200k_base": 310
+    }
+  },
+  "observations": [
+    "valid",
+    "invalid:/a~1b=minimum",
+    "invalid:/a~1b=minimum,/name=minLength",
+    "invalid:=required",
+    "invalid:/a~1b=type"
+  ],
+  "request": "sha256:20f79cbb5daea9676385f39967459eb8015f1ed173388376e7354c50ccf7b052",
+  "responses": "sha256:acaefa3fe8ac181389e0d86abd9293421c6b49e7eb1adbb24f44f3c9d31d9081",
+  "schema": "sha256:e8b324600ea8977c9d5aad862f966227150ddb6c41e00ede6c0106ed3e37d5dd",
+  "seconds": {
+    "cli_5": 4.278825874993345,
+    "interpreter": 23.992274042015197,
+    "native_prepare": 4.485908583999844,
+    "prepared_cli_640_including_setup": 4.85855208299472,
+    "prepared_first": 0.01238604201353155,
+    "prepared_median": 0.005791167001007125,
+    "prepared_samples": [
+      0.01238604201353155,
+      0.008957499987445772,
+      0.006971916009206325,
+      0.006621791981160641,
+      0.005791167001007125,
+      0.005401750007877126,
+      0.005499500024598092,
+      0.005321625008946285,
+      0.005029749998357147
+    ]
+  },
+  "unknown_keyword": "keyword"
+}

@@ -53,10 +53,10 @@ impl DependencyIndex {
                 "selected law dependency closure is empty or over capacity",
             ));
         }
-        let mut pending = selected.iter().cloned().collect::<BTreeSet<_>>();
+        let mut pending = selected.iter().map(String::as_str).collect::<BTreeSet<_>>();
         let mut closure = BTreeSet::new();
         while let Some(id) = pending.pop_first() {
-            if !closure.insert(id.clone()) {
+            if !closure.insert(id) {
                 continue;
             }
             if closure.len() > super::MAX_LAWS {
@@ -64,32 +64,66 @@ impl DependencyIndex {
             }
             let row = self
                 .laws
-                .get(&id)
+                .get(id)
                 .ok_or_else(|| invalid("selected law dependency is absent"))?;
-            pending.extend(row.requires_laws.iter().cloned());
+            pending.extend(row.requires_laws.iter().map(String::as_str));
         }
         let mut order = Vec::with_capacity(closure.len());
-        while !closure.is_empty() {
-            let ready = closure
-                .iter()
-                .filter(|id| {
-                    self.laws[*id]
-                        .requires_laws
-                        .iter()
-                        .all(|required| order.contains(required))
-                })
-                .cloned()
-                .collect::<Vec<_>>();
-            if ready.is_empty() {
-                return Err(invalid("selected law dependency is cyclic or absent"));
-            }
-            for id in ready {
-                closure.remove(&id);
-                order.push(id);
-            }
-        }
+        visit_dependencies(
+            closure
+                .into_iter()
+                .map(|id| (id, self.laws[id].requires_laws.as_slice())),
+            "selected law dependency is cyclic or absent",
+            |id| {
+                order.push(id.to_owned());
+                Ok(())
+            },
+        )?;
         Ok(order)
     }
+}
+
+// Both callers supply unique law IDs. Preserve the old sorted rounds: a newly
+// unlocked law must wait for *all* members of the current round, including
+// lexically later IDs. Only the original rows determine digest input order.
+fn visit_dependencies<'a>(
+    rows: impl Iterator<Item = (&'a str, &'a [String])>,
+    unresolved: &str,
+    mut visit: impl FnMut(&'a str) -> Result<()>,
+) -> Result<()> {
+    let mut remaining = BTreeMap::new();
+    let mut dependents = BTreeMap::<&str, Vec<&str>>::new();
+    let mut ready = Vec::new();
+    for (id, requirements) in rows {
+        remaining.insert(id, requirements.len());
+        if requirements.is_empty() {
+            ready.push(id);
+        }
+        for required in requirements {
+            dependents.entry(required).or_default().push(id);
+        }
+    }
+    let mut visited = 0;
+    let mut next = Vec::new();
+    while !ready.is_empty() {
+        ready.sort_unstable();
+        for id in ready.drain(..) {
+            visit(id)?;
+            visited += 1;
+            for &dependent in dependents.get(id).into_iter().flatten() {
+                let count = remaining.get_mut(dependent).expect("registered dependent");
+                *count -= 1;
+                if *count == 0 {
+                    next.push(dependent);
+                }
+            }
+        }
+        std::mem::swap(&mut ready, &mut next);
+    }
+    if visited != remaining.len() {
+        return Err(invalid(unresolved));
+    }
+    Ok(())
 }
 
 /// Recompute a deterministic topological index from the checked LawSet. A
@@ -114,26 +148,13 @@ pub fn derive(laws: &LawSet) -> Result<DependencyIndex> {
             return Err(invalid("duplicate law in dependency index"));
         }
     }
-    let mut pending = source.keys().copied().collect::<BTreeSet<_>>();
     let mut indexed = BTreeMap::<String, DependencyRow>::new();
-    while !pending.is_empty() {
-        let ready = pending
+    visit_dependencies(
+        source
             .iter()
-            .copied()
-            .filter(|id| {
-                source[*id]
-                    .definition
-                    .requires_laws
-                    .iter()
-                    .all(|required| indexed.contains_key(required))
-            })
-            .collect::<Vec<_>>();
-        if ready.is_empty() {
-            return Err(invalid(
-                "missing or cyclic law dependency in checked inventory",
-            ));
-        }
-        for id in ready {
+            .map(|(&id, row)| (id, row.definition.requires_laws.as_slice())),
+        "missing or cyclic law dependency in checked inventory",
+        |id| {
             let row = source[id];
             let assumptions = row
                 .definition
@@ -176,9 +197,9 @@ pub fn derive(laws: &LawSet) -> Result<DependencyIndex> {
                     requires_laws: row.definition.requires_laws.clone(),
                 },
             );
-            pending.remove(id);
-        }
-    }
+            Ok(())
+        },
+    )?;
     Ok(DependencyIndex {
         schema: SCHEMA.into(),
         proof_profile: laws.payload.proof_profile.clone(),

@@ -1,0 +1,15 @@
+module kernel;
+
+@id("app.danger")
+fn danger(n: i64) -> bool
+{
+    7 / n > 3
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let a = false && danger(0);
+    let b = true || danger(0);
+    if a != b { 64 } else { 7 % 0 }
+}

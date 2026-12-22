@@ -709,9 +709,26 @@ def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
     raw = overlay['canonical'](page)
     assert len(raw) <= overlay['V21_OUTPUT_CAP']
     if retry_v24:
-        dense = try_dense_v24(overlay, page, lambda data: compress(data, numiterations=20))
-        if dense is not None:
-            return dense
+        # If V24 would need dense packing, first factor references to
+        # existing binary digests. Preserve V24 on pages with no aliases.
+        if 'try_encode_v25' in overlay:
+            compact = overlay['try_encode_v25'](
+                page, lambda data: compress(data, numiterations=20, blocksplittingmax=0))
+            if compact is not None:
+                return compact
+        # Retain the original bytes whenever the default split budget fits.
+        # A growing inventory can benefit from more DEFLATE block boundaries
+        # before the binary trailer. The wire and decoded caps stay fixed.
+        # Spend additional search effort only after both established V24
+        # encodings overflow. Keep the same framing and byte-for-byte checks.
+        for iterations, split_limit in ((20, 15), (20, 0), (80, 0), (160, 0)):
+            dense = try_dense_v24(
+                overlay, page,
+                lambda data, limit=split_limit, count=iterations: compress(
+                    data, numiterations=count, blocksplittingmax=limit),
+            )
+            if dense is not None:
+                return dense
     # Retain the established encoding whenever it fits the one-page cap.
     digest = sha(raw)
     encode = base64.b85encode if schema == overlay['V22_SCHEMA'] else overlay['encode_base92']
@@ -898,6 +915,8 @@ def refresh_overlay_v21(repo, guard, before, policy, wire, original, label, admi
     # before compression so ordinary source updates have room under the cap.
     encode_v24 = ov.get('try_encode_v24')
     encoded = encode_v24(v20) if encode_v24 is not None else None
+    if encoded is None and 'try_encode_v25' in ov:
+        encoded = ov['try_encode_v25'](v20)
     if encoded is None:
         encoded = encode_overlay_page(ov, v20, ov['V23_SCHEMA'],
                                       retry_v24=encode_v24 is not None)

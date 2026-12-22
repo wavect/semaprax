@@ -28,7 +28,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 ))
             })?;
             field_path.push(field.field.clone());
+            // Owned leaves live in plan slots (or their borrowed aliases).
+            // The aggregate's inline carrier only holds the Copy fields.
             code = if matches!(field.ty, ResolvedType::Bytes | ResolvedType::String)
+                || crate::map_ops::is_collection(&field.ty)
                 || crate::hir::owned_collection_record::vector(
                     &self.program.declarations,
                     &field.ty,

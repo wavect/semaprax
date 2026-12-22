@@ -964,6 +964,22 @@ fn read_u32_be(view: borrow Slice<u8>, offset: usize) -> i64
     ensures result >= 0 && result <= 4294967295
 ```
 
+### `std.bytes.read_i32_le`
+
+```semaprax
+fn read_i32_le(view: borrow Slice<u8>, offset: usize) -> i64
+    requires offset <= byte_len(view) && 4usize <= byte_len(view) - offset
+    ensures result >= -2147483648 && result <= 2147483647
+```
+
+### `std.bytes.read_i32_be`
+
+```semaprax
+fn read_i32_be(view: borrow Slice<u8>, offset: usize) -> i64
+    requires offset <= byte_len(view) && 4usize <= byte_len(view) - offset
+    ensures result >= -2147483648 && result <= 2147483647
+```
+
 ### `std.bytes.read_i64_le`
 
 Reconstruct signed two's-complement values without an overflowing unsigned
@@ -988,6 +1004,34 @@ Division bounds the final offset without multiplying untrusted inputs.
 
 ```semaprax
 fn strided_layout(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, width: usize) -> bool
+```
+
+### `std.bytes.read_strided_u16_le`
+
+```semaprax
+fn read_strided_u16_le(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64
+    requires strided_layout(view, offset, stride, count, 2usize) && index < count
+```
+
+### `std.bytes.read_strided_u16_be`
+
+```semaprax
+fn read_strided_u16_be(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64
+    requires strided_layout(view, offset, stride, count, 2usize) && index < count
+```
+
+### `std.bytes.read_strided_i32_le`
+
+```semaprax
+fn read_strided_i32_le(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64
+    requires strided_layout(view, offset, stride, count, 4usize) && index < count
+```
+
+### `std.bytes.read_strided_i32_be`
+
+```semaprax
+fn read_strided_i32_be(view: borrow Slice<u8>, offset: usize, stride: usize, count: usize, index: usize) -> i64
+    requires strided_layout(view, offset, stride, count, 4usize) && index < count
 ```
 
 ### `std.bytes.read_strided_u32_le`
@@ -6293,6 +6337,42 @@ fn log2_floor(value: i64) -> i64
 fn log10_floor(value: i64) -> i64
     requires value > 0
     ensures result >= 0 && result <= 18
+```
+
+### `std.num.ratio_trunc`
+
+```semaprax
+fn ratio_trunc(dividend: i64, divisor: i64) -> i64
+    requires divisor != 0
+    requires dividend != -9223372036854775807 - 1 || divisor != -1
+    ensures result == dividend / divisor
+```
+
+### `std.num.ratio_floor`
+
+```semaprax
+fn ratio_floor(dividend: i64, divisor: i64) -> i64
+    requires divisor != 0
+    requires dividend != -9223372036854775807 - 1 || divisor != -1
+    ensures result == dividend / divisor || result == dividend / divisor - 1
+```
+
+### `std.num.ratio_ceiling`
+
+```semaprax
+fn ratio_ceiling(dividend: i64, divisor: i64) -> i64
+    requires divisor != 0
+    requires dividend != -9223372036854775807 - 1 || divisor != -1
+    ensures result == dividend / divisor || result == dividend / divisor + 1
+```
+
+### `std.num.ratio_nearest_even`
+
+```semaprax
+fn ratio_nearest_even(dividend: i64, divisor: i64) -> i64
+    requires divisor != 0
+    requires dividend != -9223372036854775807 - 1 || divisor != -1
+    ensures result == dividend / divisor || result == dividend / divisor + if dividend < 0 != divisor < 0 { -1 } else { 1 }
 ```
 
 ## `std.num.overflow`

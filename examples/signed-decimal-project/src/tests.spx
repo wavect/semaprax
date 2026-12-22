@@ -1,0 +1,45 @@
+module decimal.tests;
+use function @id("decimal.format.byte") from decimal.format as format_byte;
+use function @id("decimal.format.length") from decimal.format as format_length;
+use function @id("decimal.radix_status") from decimal.parse as radix_status;
+use function @id("decimal.radix_value_or") from decimal.parse as radix_value_or;
+use function @id("decimal.status") from decimal.parse as status;
+use function @id("decimal.value_or") from decimal.parse as value_or;
+
+// Removing the minus from MIN overflows. Including the trailing ! is a syntax error.
+@id("decimal.tests.endpoints")
+fn test_endpoints() -> i64
+{
+    let low = [45u8, 57u8, 50u8, 50u8, 51u8, 51u8, 55u8, 50u8, 48u8, 51u8, 54u8, 56u8, 53u8, 52u8, 55u8, 55u8, 53u8, 56u8, 48u8, 56u8, 33u8];
+    let high = [57u8, 50u8, 50u8, 51u8, 51u8, 55u8, 50u8, 48u8, 51u8, 54u8, 56u8, 53u8, 52u8, 55u8, 55u8, 53u8, 56u8, 48u8, 55u8];
+    let whole = array_as_slice(low);
+    let minimum = byte_range(whole, 0usize, 20usize);
+    let maximum = array_as_slice(high);
+    let beyond = byte_range(whole, 1usize, 20usize);
+    let mixed = byte_range(whole, 1usize, 21usize);
+    let min_ok = status(minimum) == 0 && value_or(minimum, 0) == -9223372036854775807 - 1;
+    let max_ok = status(maximum) == 0 && value_or(maximum, 0) == 9223372036854775807;
+    if min_ok && max_ok && status(beyond) == 4 && status(mixed) == 3 { 0 } else { 1 }
+}
+
+@id("decimal.tests.main")
+fn main() -> i64
+{
+    let valid = [45u8, 49u8];
+    let invalid = [45u8, 49u8, 0u8];
+    let a = array_as_slice(valid);
+    let b = array_as_slice(invalid);
+    let same_value = value_or(a, -1) == -1 && value_or(b, -1) == -1;
+    let empty = [];
+    let sign = [43u8];
+    let missing = status(array_as_slice(empty)) == 1 && status(array_as_slice(sign)) == 2;
+    let zeros = [43u8, 48u8, 48u8, 55u8];
+    let padded = value_or(array_as_slice(zeros), -1) == 7;
+    let huge = [57u8; 100];
+    let overflow = status(array_as_slice(huge)) == 4 && value_or(array_as_slice(huge), 42) == 42;
+    let hex = [45u8, 55u8, 102u8];
+    let invalid_hex = [49u8, 103u8];
+    let radix_ok = radix_status(array_as_slice(hex), 16) == 0 && radix_value_or(array_as_slice(hex), 16, 0) == -127 && radix_status(array_as_slice(invalid_hex), 16) == 3 && radix_status(a, 1) == 6;
+    let formatted = format_length(-9223372036854775807 - 1, 2) == 65 && format_byte(-255, 16, 0) == 45 && format_byte(-255, 16, 1) == 102 && format_byte(0, 10, 1) == -1 && format_length(0, 1) == -2;
+    if formatted && radix_ok && same_value && status(a) == 0 && status(b) == 3 && missing && padded && overflow { 0 } else { 1 }
+}

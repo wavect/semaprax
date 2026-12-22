@@ -349,3 +349,265 @@ fn sg24_project_documentation_changes_with_source_and_fails_on_unresolved_import
     assert!(!refused.status.success());
     assert!(refused.stdout.is_empty());
 }
+
+fn complete_report(args: &[&str], status: i32) -> serde_json::Value {
+    let output = cli(args);
+    assert_eq!(output.status.code(), Some(status), "{args:?} {output:?}");
+    assert!(output.stdout.ends_with(b"\n"), "{output:?}");
+    assert_eq!(
+        output.stdout.iter().filter(|byte| **byte == b'\n').count(),
+        1
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn no_report(args: &[&str], status: i32) {
+    let output = cli(args);
+    assert_eq!(output.status.code(), Some(status), "{args:?} {output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+}
+
+#[test]
+fn bounded_doc_identity_locates_declarations_methods_and_members() {
+    let path = write_named("commented.spx", COMMENTED);
+    let file = path.to_str().unwrap();
+    let document = complete_report(&[file, "--json"], 0);
+    for (id, name, description, owner) in [
+        ("demo.main", "main", "Entry point.", None),
+        (
+            "demo.counter.get",
+            "get",
+            "Read the value.",
+            Some("demo.counter"),
+        ),
+        (
+            "demo.counter.value",
+            "value",
+            "The stored value.",
+            Some("demo.counter"),
+        ),
+    ] {
+        let report = complete_report(&[file, "--id", id], 0);
+        assert_eq!(report["schema"], "semaprax.doc-lookup.v1");
+        assert_eq!(report["revision"], document["revision"]);
+        assert_eq!(
+            report["source_digest"],
+            semaprax::audit_capsule::sha256_digest(COMMENTED.as_bytes())
+        );
+        let selected = &report["declaration"];
+        assert_eq!(selected["id"], id);
+        assert_eq!(selected["owner"], serde_json::json!(owner));
+        assert_eq!(selected["description"][0], description);
+        assert!(selected["signature"].as_str().unwrap().contains(name));
+        let span = &selected["location"];
+        assert_eq!(
+            &COMMENTED
+                [span["start"].as_u64().unwrap() as usize..span["end"].as_u64().unwrap() as usize],
+            name
+        );
+    }
+    let full = cli(&[file, "--id", "demo.main"]);
+    let exact = full.stdout.len();
+    assert_eq!(
+        cli(&[
+            file,
+            "--id",
+            "demo.main",
+            "--json",
+            "--max-bytes",
+            &exact.to_string()
+        ])
+        .stdout,
+        full.stdout
+    );
+    no_report(
+        &[
+            file,
+            "--id",
+            "demo.main",
+            "--max-bytes",
+            &(exact - 1).to_string(),
+        ],
+        1,
+    );
+    no_report(&[file, "--id", "main"], 1);
+    no_report(&[file, "--id", "demo.main", "--module", "commented.spx"], 2);
+    for malformed in [
+        vec!["--links", "--id", "demo.main"],
+        vec!["--id"],
+        vec!["--links", "--links"],
+        vec!["--max-bytes", "4096"],
+        vec!["--links", "--max-bytes", "0"],
+        vec!["--links", "--max-bytes", "1048577"],
+        vec!["--links", "--max-bytes", "4K"],
+    ] {
+        no_report(&[&[file][..], &malformed].concat(), 2);
+    }
+    let implicit = write_named("implicit.spx", "module demo;\nfn main() -> i64 { 7 }\n");
+    let file = implicit.to_str().unwrap();
+    let old = complete_report(&[file, "--json"], 0);
+    let declaration = &old["declarations"][0];
+    assert_eq!(declaration["persistent"], false);
+    no_report(&[file, "--id", declaration["id"].as_str().unwrap()], 1);
+}
+
+#[test]
+fn bounded_doc_project_checks_owner_scope_and_revision() {
+    let fixture = crate::calculator_project::calculator("lookup-owner");
+    let directory = fixture.canonicalize().unwrap();
+    let project = directory.to_str().unwrap();
+    let core = directory.join("src/core.spx");
+    let source = std::fs::read_to_string(&core).unwrap();
+    let old = complete_report(&[project, "--json"], 0);
+    let query = [
+        project,
+        "--id",
+        "calculator.add",
+        "--module",
+        "src/core.spx",
+    ];
+    let result = complete_report(&query, 0);
+    assert_eq!(result["project_revision"], old["project_revision"]);
+    assert_eq!(result["graph_digest"], old["graph_digest"]);
+    assert_eq!(result["declaration"]["path"], "src/core.spx");
+    assert_eq!(result["declaration"]["module"], "calculator.core");
+    assert_eq!(
+        result["declaration"]["source_digest"],
+        old["modules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|module| module["path"] == "src/core.spx")
+            .unwrap()["source_digest"]
+    );
+    no_report(
+        &[project, "--id", "calculator.add", "--module", "src/app.spx"],
+        1,
+    );
+    no_report(&[project, "--links", "--module", "../outside.spx"], 1);
+    std::fs::write(
+        &core,
+        source.replace(
+            "@id(\"calculator.add\")",
+            "// Add two values.\n@id(\"calculator.add\")",
+        ),
+    )
+    .unwrap();
+    let changed = complete_report(&query, 0);
+    assert_ne!(changed["project_revision"], result["project_revision"]);
+    assert_ne!(
+        changed["declaration"]["source_digest"],
+        result["declaration"]["source_digest"]
+    );
+    assert_eq!(changed["declaration"]["description"][0], "Add two values.");
+    let app = directory.join("src/app.spx");
+    std::fs::write(
+        &app,
+        std::fs::read_to_string(&app)
+            .unwrap()
+            .replace("calculator.add", "missing.add"),
+    )
+    .unwrap();
+    no_report(&query, 1);
+    no_report(&[project, "--links"], 1);
+}
+
+#[test]
+fn bounded_doc_links_follow_attached_comments_across_project_modules() {
+    let fixture = crate::calculator_project::calculator("lookup-links");
+    let directory = fixture.canonicalize().unwrap();
+    let project = directory.to_str().unwrap();
+    let app = directory.join("src/app.spx");
+    let source = std::fs::read_to_string(&app).unwrap().replace("@id(\"calculator.app.main\")", "// [guide](https://example.org) and [ordinary].\n// Use [spx:calculator.add] or [spx:calculator.divide].\n@id(\"calculator.app.main\")");
+    std::fs::write(&app, &source).unwrap();
+    let args = [project, "--module", "src/app.spx", "--links"];
+    let report = complete_report(&args, 0);
+    assert_eq!(report["schema"], "semaprax.doc-links.v1");
+    assert_eq!(report["valid"], true);
+    let links = report["links"].as_array().unwrap();
+    assert_eq!(links.len(), 2);
+    assert_eq!(links[0]["source"]["id"], "calculator.app.main");
+    assert_eq!(links[0]["source"]["path"], "src/app.spx");
+    assert_eq!(links[0]["description_line"], 2);
+    assert_eq!(links[0]["byte_column"], 5);
+    assert_eq!(links[0]["target"]["id"], "calculator.add");
+    assert_eq!(links[0]["target"]["path"], "src/core.spx");
+    assert_eq!(links[1]["target"]["id"], "calculator.divide");
+    assert_eq!(links[1]["status"], "resolved");
+    assert_eq!(std::fs::read_to_string(app).unwrap(), source);
+    let other = complete_report(&[project, "--module", "src/core.spx", "--links"], 0);
+    assert_eq!(other["links"], serde_json::json!([]));
+}
+
+#[test]
+fn bounded_doc_broken_links_report_exact_sites_without_partial_output() {
+    let text = COMMENTED
+        .replace("The stored value.", "Use [spx:demo.counter.get].")
+        .replace(
+            "Entry point.",
+            "é [spx:../outside.spx] [spx:] [spx:unfinished",
+        );
+    let path = write_named("links.spx", &text);
+    let file = path.to_str().unwrap();
+    let report = complete_report(&[file, "--links"], 1);
+    assert_eq!(report["valid"], false);
+    let links = report["links"].as_array().unwrap();
+    assert_eq!(links.len(), 4);
+    assert_eq!(links[0]["source"]["id"], "demo.counter.value");
+    assert_eq!(links[0]["target"]["id"], "demo.counter.get");
+    assert_eq!(links[1]["source"]["id"], "demo.main");
+    assert_eq!(links[1]["byte_column"], 4);
+    assert_eq!(links[1]["status"], "unresolved");
+    assert!(links[1]["target"].is_null());
+    assert_eq!(links[2]["status"], "malformed");
+    assert_eq!(links[3]["status"], "malformed");
+    let bytes = cli(&[file, "--links"]).stdout;
+    assert_eq!(
+        cli(&[file, "--links", "--max-bytes", &bytes.len().to_string()]).stdout,
+        bytes
+    );
+    no_report(
+        &[
+            file,
+            "--links",
+            "--max-bytes",
+            &(bytes.len() - 1).to_string(),
+        ],
+        1,
+    );
+    no_report(&[file, "--links", "--max-bytes", "1"], 1);
+    let bad = write_named(
+        "bad.spx",
+        &text.replace("demo.counter.get", "demo.counter.value"),
+    );
+    no_report(&[bad.to_str().unwrap(), "--links"], 1);
+    assert_eq!(std::fs::read_to_string(&*path).unwrap(), text);
+}
+
+#[test]
+fn bounded_doc_link_examples_and_markdown_labels_are_inert() {
+    let source = COMMENTED.replace(
+        "Entry point.",
+        r#"See `[spx:inline]` and ``code ` [spx:doubled] ``.
+// [spx:label](guide.md) \[spx:escaped] [spx:demo.counter]
+// ````spx
+// [spx:code]
+// ```
+// [spx:still_code]
+// ````
+// ~~~
+// [spx:tilde]
+// ~~~
+// `unclosed [spx:example]
+// Check [spx:demo.counter.value] after the examples."#,
+    );
+    let path = write_named("examples.spx", &source);
+    let report = complete_report(&[path.to_str().unwrap(), "--links"], 0);
+    let links = report["links"].as_array().unwrap();
+    assert_eq!(links.len(), 2, "{report}");
+    assert_eq!(links[0]["reference"], "demo.counter");
+    assert_eq!(links[0]["description_line"], 2);
+    assert_eq!(links[1]["reference"], "demo.counter.value");
+    assert_eq!(links[1]["description_line"], 12);
+    assert_eq!(report["valid"], true);
+}

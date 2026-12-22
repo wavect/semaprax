@@ -195,6 +195,10 @@ fn diagnostics_key(
 }
 
 fn compare_scalar_receivers(source: &str, intentional: bool) {
+    compare_receivers(source, intentional, None);
+}
+
+fn compare_receivers(source: &str, intentional: bool, member_hint: Option<(&str, &str)>) {
     let program = crate::parse(source, Path::new("iterative-verifier.spx")).unwrap();
     let current = program
         .functions
@@ -317,6 +321,55 @@ fn compare_scalar_receivers(source: &str, intentional: bool) {
         }
     }
     drop(live);
+    if let Some((code, help)) = member_hint {
+        // The saved pre-799 receiver predates spelling advice. Pin its
+        // complete primary diagnostic and the only intentional addition.
+        assert!(!intentional);
+        if code == "SPX-M104" {
+            // As in intentional_wrong_field, the recursive oracle also
+            // diagnoses reading the rejected binding. Pin all three paths.
+            let diagnostic = |code: &'static str, message: &str, start: usize, end: usize| {
+                Diagnostic::error(
+                    code,
+                    message,
+                    Span {
+                        start,
+                        end,
+                        line: 1,
+                        column: start + 1,
+                    },
+                )
+                .at_path("iterative-verifier.spx")
+            };
+            let wrong = diagnostic(
+                "SPX-M104",
+                "unknown or duplicate pattern field `widht` in `Choice::Box`",
+                102,
+                110,
+            );
+            let missing = diagnostic(
+                "SPX-M104",
+                "pattern `Choice::Box` is missing payload field `width`",
+                88,
+                112,
+            );
+            let read = diagnostic("SPX-T202", "unknown value `x` in `main`", 116, 117);
+            assert_eq!(iterative_diagnostics, [wrong.clone(), missing.clone()]);
+            let advised = wrong.with_help(help);
+            assert_eq!(live_diagnostics, [advised.clone(), missing.clone()]);
+            assert_eq!(oracle_diagnostics, [advised, missing, read]);
+            return;
+        }
+        assert_eq!(live_diagnostics, oracle_diagnostics, "{source}");
+        let mut expected = iterative_diagnostics;
+        let mut matching = expected.iter_mut().filter(|d| d.code == code);
+        let primary = matching.next().expect("expected failed member lookup");
+        assert!(matching.next().is_none());
+        assert_eq!(primary.help, None, "{source}");
+        primary.help = Some(help.to_owned());
+        assert_eq!(live_diagnostics, expected, "{source}");
+        return;
+    }
     assert_eq!(live_diagnostics, iterative_diagnostics);
 
     if intentional {
@@ -1009,4 +1062,21 @@ fn normalized_input_flat_aggregate_join_matches_recursive_oracle() {
     ] {
         compare_scalar_body(source);
     }
+}
+
+#[test]
+fn member_spelling_advice_matches_recursive_oracle() {
+    let field = "did you mean the field `width`?";
+    for (body, code) in [
+        ("p.widht", "SPX-T214"),
+        ("Dimensions { widht: 1, height: 2, weight: 3 }", "SPX-T212"),
+        ("p with { widht: 4 }", "SPX-T212"),
+    ] {
+        compare_receivers(&format!(
+            "module t; record Dimensions {{ width: i64, height: i64, weight: i64, }} fn main(p: Dimensions) -> i64 {{ {body} }}"
+        ),false,Some((code,field)));
+    }
+    compare_scalar_body("module t; record Dimensions { width: i64, height: i64, weight: i64, } fn main(p: Dimensions) -> i64 { p.deight }");
+    compare_receivers("module t; class Size { width: i64, fn distance(self: Size) -> i64 { self.width } } fn main(p: Size) -> i64 { p.distanec() }",false,Some(("SPX-T203","did you mean the method `distance`?")));
+    compare_receivers("module t; variant Choice { Box { width: i64, }, } fn main(c: Choice) -> i64 { match c { Choice::Box { widht: x } => x, } }",false,Some(("SPX-M104",field)));
 }

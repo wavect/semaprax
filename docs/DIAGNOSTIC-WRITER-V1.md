@@ -172,6 +172,7 @@ program, or performs project discovery.
 | --- | --- | --- | --- |
 | `--batch-json` | Array of sources | Per-item verified footer | Source digest and semantic revision |
 | `--verdict-json` | Array of sources | `[0]` per item | Exact request digest |
+| `--triage-json` | Array of sources | One `[count]` run | Exact request digest |
 | `--brief-json` | One raw UTF-8 source | `[0]` | Caller associates the source and reply |
 
 For the separate [read-only filesystem policy](FILESYSTEM-IO-V1.md#standalone-read-only-policy-check),
@@ -196,13 +197,38 @@ location. Use a full reply for help, derived coordinates and reusable
 identity. A brief response is meaningful only to the caller retaining that
 exact input. Never treat a compact outcome as a semantic revision, evidence
 or approval. Non-UTF-8 input or a size refusal returns exit 2 without a
-response. All three commands bound the response to 4 MiB including LF.
+response. All four commands bound the response to 4 MiB including LF.
+
+## Batch triage
+
+`semaprax check --triage-json` accepts the same bounded input as
+`--batch-json`. The compiler checks every source independently before
+grouping consecutive equal summaries. Its single LF-terminated JSON object
+has exactly `schema` (`semaprax.check-triage.v1`), `request` (`sha256:`
+followed by lowercase hex over the original request bytes) and `runs`.
+
+- `[n]` means `n` consecutive sources with no diagnostics.
+- `[n, errors, warnings, code, span]` describes `n` consecutive sources
+  each with those counts. The code and span identify the first error in
+  compiler order, or the first warning if the error count is zero. The
+  span is a half-open UTF-8 byte pair or null for a diagnostic without
+  a location. Counts apply to **each** source. Multiply by `n` for totals.
+- Runs are maximal. Each length is positive. Their sum equals the input
+  length. Equal summaries can represent different sources, messages and
+  remaining diagnostics. Source identity stays with the ordered request.
+
+For example, `[[2],[3,1,0,"SPX-P105",[7,8]],[1]]` represents six
+positions with errors at zero-based indices 2 through 4. The command exits
+1 if any source fails, 0 otherwise. Protocol refusals exit 2 without a
+partial response. Use [the file reader](../scripts/target_review/TRIAGE.md)
+to select an original index and retrieve its messages. For full help or
+a semantic revision use the original batch route.
 
 ## Interactive source checks
 
 `semaprax check --session-json` accepts one source array per LF-terminated
-frame. Append `--verdict-json` to select the compact response for the entire
-session. Each request must be a single line without raw CR. Escape newlines
+frame. Append `--verdict-json` or `--triage-json` to select one response
+format for the entire session. Each request must be a single line without raw CR. Escape newlines
 and CR inside JSON strings. The framing LF is excluded from a verdict's
 request hash. Every reply equals the corresponding one-shot reply for that
 frame without the framing LF. The compiler flushes it before reading the
@@ -221,7 +247,7 @@ error handling. No timer changes compiler acceptance.
 
 ### Standalone editor requests
 
-`semaprax check --session-json --editor-json` explicitly opts into five
+`semaprax check --session-json --editor-json` explicitly opts into six
 frame shapes. A JSON array retains the exact `--verdict-json` response and
 aggregate exit rules. Each inventory form counts as one frame; a module-group
 frame counts each member toward the session source budget.
@@ -233,6 +259,7 @@ frame counts each member toward the session source budget.
 | An object with only `symbols` holding a source string | `editor-buffer symbols` |
 | An object with only `modules` holding 2–16 source strings | Request-bound `semaprax.editor-modules.v1` inventory |
 | An object with only `moduleReview` holding 2–16 source strings | Request-bound `semaprax.editor-module-review.v1` review |
+| An object with only `lintReview` holding a source string | Request-bound `semaprax.editor-lint.v1` verdict and checked lint |
 
 All [inventories](EDITOR-CALL-SITES-V1.md) are computed afresh. A module group
 has a combined 256 KiB UTF-8 source limit. Its receipt contains `schema`,
@@ -249,7 +276,19 @@ refused projection can retain up to 16 compiler errors with 512 UTF-8 bytes
 per message and nullable source coordinates. Each mode is selected explicitly.
 A failed review cannot fall back to another profile.
 
-For the single-source forms, an unsupported or invalid source returns the operation's source-bound
+The `lintReview` request counts as one frame and one source (256 KiB).
+The response has exactly `schema`, `request`, `items` and `review`. The
+request digest uses the same exact bytes as the module receipt. The sole
+`items` entry is an ordinary verdict array beginning with 0 or 1 followed
+by the compiler diagnostics in order. A verdict of 1 contributes to
+aggregate status 1 and requires a null `review`. On success the compiler
+includes the [checked lint report](LINT-V1.md#checked-review) for the same
+source, parsed and analyzed once. A null `review` with verdict 0 means
+advisory evidence was unavailable, including when it would exceed the
+response budget. Preserve the verdict and surface that distinction.
+An oversized mandatory response still terminates the protocol with exit 2.
+
+For outline and symbols, an unsupported or invalid source returns the operation's source-bound
 envelope with `projection` set to JSON null. Inventory requests do not
 contribute a diagnostic exit status. Protocol and budget failures still
 stop the session with exit 2. Duplicate and unknown keys, non-string

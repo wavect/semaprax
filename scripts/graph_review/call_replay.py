@@ -31,7 +31,12 @@ def check_trace(trace, source, revision, selector, expected):
     )
 
 
-def checked_graph_only(info, nodes, root, item):
+def checked_graph_only(info, nodes, root, item, *, variants=False):
+    evidence, _ = _checked_graph(info, nodes, root, item, variants, None)
+    return evidence
+
+
+def _checked_graph(info, nodes, root, item, variants, profile):
     require(
         info["schema"]
         in (
@@ -39,10 +44,12 @@ def checked_graph_only(info, nodes, root, item):
             "semaprax.graph.v14",
             "semaprax.graph.v15",
             "semaprax.graph.v34",
+            *(("semaprax.graph.v16",) if variants else ()),
         ),
         "unsupported graph schema",
     )
-    expected = call_eval.evaluate(nodes, root, item["args"])
+    worker = profile.worker(nodes) if profile else call_eval.Evaluator(nodes)
+    expected = call_eval.evaluate(nodes, root, item["args"], worker=worker)
     failure = expected["failure"]
     require(
         failure is not None and expected["outcome"]["kind"] == "failed",
@@ -54,9 +61,12 @@ def checked_graph_only(info, nodes, root, item):
         phase in ("requires", "body", "ensures") and type(index) is int and index >= 0,
         "invalid obligation",
     )
+    # A recursive frame shares the root's function and clause identities.
+    # Only the outermost frame defines the obligation under examination.
+    at_root = len(failure["stack"]) == 1
     require(
         not (
-            failure["function"] == root
+            at_root
             and failure["phase"] == "requires"
             and expected["outcome"]["status"]["domain_id"] == "semaprax.contract.v1"
         ),
@@ -67,12 +77,12 @@ def checked_graph_only(info, nodes, root, item):
         require(
             not any(
                 e["function"] == root and e["phase"] == "ensures"
-                for e in expected["events"]
+                for e in worker.root_events
             ),
             "body obligation mismatch",
         )
         require(
-            failure["function"] != root or failure["phase"] == "body",
+            not at_root or failure["phase"] == "body",
             "body failure mismatch",
         )
         require(
@@ -80,7 +90,7 @@ def checked_graph_only(info, nodes, root, item):
                 e["function"] == root
                 and e["phase"] == "requires"
                 and e["outcome"] != "passed"
-                for e in expected["events"]
+                for e in worker.root_events
             ),
             "body precondition failed",
         )
@@ -94,7 +104,7 @@ def checked_graph_only(info, nodes, root, item):
         clause_id = clauses[index]["id"]
         matching = [
             e
-            for e in expected["events"]
+            for e in worker.root_events
             if e["function"] == root
             and e["phase"] == clause_phase
             and e["clause"] == clause_id
@@ -103,7 +113,7 @@ def checked_graph_only(info, nodes, root, item):
             len(matching) == 1 and matching[0]["outcome"] in ("failed", "aborted"),
             "obligation mismatch",
         )
-        if failure["function"] == root:
+        if at_root:
             require(
                 failure["phase"] == clause_phase and failure["index"] == index,
                 "failure mismatch",
@@ -117,7 +127,7 @@ def checked_graph_only(info, nodes, root, item):
         actual_clause = nodes[failure["function"]][failure["phase"] + "_graph"][
             failure["index"]
         ]["id"]
-    return dict(
+    evidence = dict(
         mode="checked_graph_only",
         failure=failure,
         status=expected["outcome"]["status"],
@@ -125,14 +135,16 @@ def checked_graph_only(info, nodes, root, item):
         events=review.digest(review.encode(expected["events"])),
         outcome=review.digest(review.encode(expected["outcome"])),
     )
+    return evidence, expected
 
 
-def replay(compiler, source, info, nodes, root, item):
-    evidence = checked_graph_only(info, nodes, root, item)
+def replay(compiler, source, info, nodes, root, item, *, variants=False, profile=None):
+    evidence, expected = _checked_graph(info, nodes, root, item, variants, profile)
     evidence.pop("mode")
-    expected = call_eval.evaluate(nodes, root, item["args"])
     node = nodes[root]
-    wrapped, selector = body_replay.caller(source, node, item["args"])
+    structured = profile is not None and profile.structured(node)
+    caller = profile.caller if structured else body_replay.caller
+    wrapped, selector = caller(source, node, item["args"])
     generic = "template" in node
     if generic:
         types = node.get("type_arguments")
@@ -156,7 +168,7 @@ def replay(compiler, source, info, nodes, root, item):
         probe = work / "probe.spx"
         probe.write_bytes(source)
         first = None
-        if not generic:
+        if not generic and not structured:
             first = regression.evaluate(
                 compiler,
                 work,
@@ -171,8 +183,12 @@ def replay(compiler, source, info, nodes, root, item):
             )
         wire_graph, binary = review.compile_snapshot(compiler, wrapped)
         require(binary == info["compiler"], "compiler changed")
-        graph = json.loads(wire_graph)
-        wrapped_nodes, _ = call_inventory.inventory(graph)
+        graph = review.decode(wire_graph)
+        wrapped_nodes, _ = call_inventory.inventory(
+            graph, variants=variants, variant_calls=profile is not None
+        )
+        if profile is not None:
+            profile.check_layouts(graph)
         require(
             selector in wrapped_nodes
             and all(
@@ -210,7 +226,9 @@ def replay(compiler, source, info, nodes, root, item):
             json.loads(wire), wrapped, graph["revision"], selector, trace_expected
         )
         return dict(
-            mode="interpreter_wrapper" if generic else "interpreter_trace",
+            mode="interpreter_wrapper"
+            if generic or structured
+            else "interpreter_trace",
             **({"interpreter": first["interpreter"]} if first else {}),
             trace=review.digest(wire),
             wrapper=review.digest(wrapped),

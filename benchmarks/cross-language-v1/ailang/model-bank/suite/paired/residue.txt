@@ -1,0 +1,9 @@
+Complete one AILANG (.ail) validation task. Output the entire file probe.ail as plain source only. No markdown, prose, imports, extra declarations, annotations or comments. Copy this exact prefix, then add one indented expression. End with a newline.
+
+module probe
+
+export pure func validate(x: int, m: int, fallback: int) -> int =
+
+Return fallback when m is zero or negative. Otherwise return the unique nonnegative remainder of x modulo m, even for negative x. The % operator follows the sign of its dividend. Do not overflow for large m. Inputs can be any signed 64-bit int.
+
+Use only the given names, decimal literals, comparisons, lazy || or &&, + - * / %, parentheses and if expressions. An if expression looks like if x < 5 then 9 else 10. Branches may contain another if expression. The final expression has no semicolon. Use no tools or files.

@@ -1,3 +1,503 @@
+## Paired file generation (2026-12-21)
+
+- Added [direct packet and file measurements](benchmarks/cross-language-v1/ailang/model-bank/suite/paired/transport/compact/direct/README.md)
+  across two models and four validation tasks, including a contemporaneous
+  AILANG file control and offline replay (#2829, #2850).
+
+## Recursive file verification (2026-12-21)
+
+- Added [finite recursive execution proofs](proofs/kernel-stack/total/Recursive.lean)
+  and opt-in `--finite` file verification. Covered mutual recursion, lazy
+  skipping, first failure and depth refusal (#2847–#2849).
+
+## Scalar Wasm resource bounds (2026-12-21)
+
+- Proved that [source admission and numeric bounds](proofs/kernel-stack/total/README.md)
+  suffice to produce a complete file. Replayed the bounds and byte
+  comparisons on all 18 modules, with ranked execution on 17 (#2839–#2846).
+
+## Complete scalar Wasm serialization (2026-12-21)
+
+- Proved round trips for scalar Wasm immediates, nested instructions,
+  function bodies, headers and complete modules. Successful compilation
+  and a checked call rank now imply eventual matching behavior without
+  a separate decoder premise (#2830–#2836).
+- Added [complete file comparison and fresh-input verification](proofs/kernel-stack/codec/README.md)
+  for ranked scalar inputs (#2837–#2838).
+
+## Checked scalar lowering and file transfers (2026-12-21)
+
+- Added [executable lowering](proofs/kernel-stack/core/Total.lean)
+  and a proof of finite evaluation and matching export behavior for
+  admitted scalar tables with a checked depth budget. Version 4 also
+  compares the generated image with each decoded module (#2822–#2826).
+- Added [self-contained file packets](benchmarks/cross-language-v1/ailang/model-bank/suite/paired/transport/compact/README.md)
+  with exact recovery and an offline comparison against both saved
+  model submissions (#2827–#2828).
+
+## Kernel-0 simulation on decoded Wasm (2026-12-21)
+
+- Proved [structural simulation](proofs/kernel-stack/core/SIMULATION.md)
+  across the twelve Kernel-0 expression forms for related scalar tables
+  and finite evaluations. Version 3 certificates check all functions
+  and both arms of conditionals, including unexecuted code (#2814–#2818).
+- Added a [call graph proof](proofs/kernel-stack/core/Ranked.lean) that
+  excludes a depth exception from programs with a checked entry rank
+  below 256 (#2819–#2821).
+
+## Decoded scalar Wasm execution (2026-12-21)
+
+- Added independent Lean decoding and execution of complete scalar
+  modules. The [joint validator](proofs/kernel-stack/core/README.md)
+  checks the exact outcome, ordered imports and depth against the
+  generated web runtime. Proved reset independence and frame guard
+  behavior across all 32-bit incoming depths (#2809–#2813).
+
+## Kernel-0 stack lowering (2026-12-21)
+
+- Proved [symbolic stack lowering](docs/COMPARISON-SEVENTEENTH-FOLLOW-UP.md)
+  and result uniqueness for finite Kernel-0 evaluations. This includes
+  local bindings, ordered call arguments, lazy boolean operators and
+  checked failure propagation (#2803, #2804, #2806, #2807).
+- Added a whole-module validation profile that checks canonical source,
+  complete Core Wasm bytes, symbolic execution and observed Node
+  results against the same function table (#2805, #2808).
+
+## Core Wasm string literal layout (2026-12-21)
+
+- Sized initial memory for the complete interned literal table on the raw
+  String path. A literal of 64,513 bytes used to exceed the initial page
+  and prevent instantiation (#2800).
+- Fixed scalar String pointers at signed LEB128 boundaries. A second
+  literal at byte 8,192 could reach the host as −8,192 (#2801).
+- Added [page and slice proofs](proofs/wasm-literals/README.md) and
+  real-engine checks of the data segment and host arguments (#2802).
+
+## Checked arithmetic translation (2026-12-21)
+
+- Corrected signed division and remainder in the Kernel-0 Lean model
+  for negative dividends. Both operations preserve the minimum integer
+  overflow and zero-divisor faults. The compiler already used truncation.
+- Added a [Core Wasm arithmetic proof and runtime replay](docs/COMPARISON-SIXTEENTH-FOLLOW-UP.md)
+  covering Kernel-0 reductions, first failure and subsequent export calls
+  for a restricted two-input grammar (#2796–#2799).
+
+## Sparse edits and review correctness (2026-12-21)
+
+- Added [anchored edit packets](docs/COMPARISON-FIFTEENTH-FOLLOW-UP.md) and enabled multi-edit replay in persistent and batched proof sessions.
+- Cleared stale push diagnostics after a buffer loses synchronization. Recursive repair checks now distinguish nested invocations with different arguments.
+- Derived the Wasm selector guard checks from translation admission and proved both trap removals yield no modeled trace.
+
+## Checking repairs, agent submissions and Wasm failures (2026-12-21)
+
+- [Revisited four comparison gaps](docs/COMPARISON-FOURTEENTH-FOLLOW-UP.md). Contract comparisons challenge verified repairs and the editor accepts quoted UTF-8 charsets.
+- Added checked four-task submissions and recorded paired Claude trials with exact decoded files and repeated expression rounds.
+- Proved terminal host outcomes for the Wasm selector profile and checked both trap removals on five fresh modules.
+
+## Checking recursive variants by induction (2026-12-21)
+
+- Added [payload descent and mutual recursion](docs/AILANG-THIRTY-SIXTH-REVIEW.md) to the graph contract checker.
+- Separated abstract return examples from concrete faults replayed in the interpreter.
+
+## Binding selector source and guard failures to emitted Wasm (2026-12-21)
+
+- Added [Lean translation validation](docs/COMPARISON-THIRTEENTH-FOLLOW-UP.md) for whole selector modules and a canonical source subset.
+- Checked private caller and helper failure status, callback depth and wraparound across the i32 domain in the model.
+- Connected the linked Darwin arm64 and Core Wasm return proofs to the same graph and source in five [joint theorems](proofs/darwin-select/JOINT.md).
+
+## Inspecting runtime policies and replaying paired answers (2026-12-21)
+
+- Added read-only command policy preview for three backends.
+- Separated match input and result ownership in compiler graphs.
+- Checked bounded recursive Copy variants and exhaustive Boolean inputs to a selected owned String variant function.
+- Recorded [paired results](docs/AILANG-THIRTY-FIFTH-REVIEW.md) with raw files, expression answers, one retry and interpreter checks.
+
+## Enforcing per-call budgets in emitted artifacts (2026-12-21)
+
+- Added [standalone native and Wasm call frames](docs/HOSTED-COMMAND-BUDGETS-V1.md#compiled-per-call-frames), with separate CLI comparison against the hosted interpreter.
+- Extended [graph contract verification](scripts/graph_review/VERIFY-CONTRACTS.md#variant-parameters-and-results) across Copy variant parameters and returns.
+- Published [four more SPX validation tasks](benchmarks/cross-language-v1/ailang/model-bank/suite/README.md) with raw, final-newline and formatter scores.
+
+## Running commands under policy and checking model answers (2026-12-21)
+
+- Added [CLI grants and budgets](docs/HOSTED-COMMAND-BUDGETS-V1.md#run-a-command-under-policy) for the interpreter, native code and Core Wasm.
+- Extended [graph contract checks](scripts/graph_review/VERIFY-CONTRACTS.md) to local variants and guarded matches with one command for calls and recursion.
+- Published [two model answers](benchmarks/cross-language-v1/ailang/model-bank/README.md) with separate raw and formatting-only scores on one SPX validation task.
+
+## Reviewing contract repairs across backends (2026-12-21)
+
+- Added [paired backend checks](scripts/verification_audit/BACKEND-DELTA.md) for masked failures, changed contract permissions and observed repairs.
+- Extended the [Wasm module proof](proofs/wasm-select/MODULE.md#private-entry) to the private entry and its first call.
+- Added [partial callee completion](docs/EDITOR-PROJECT-LSP.md#completing-a-partial-callee) and [UTF-16 editor offsets](examples/unicode-cursor-project/README.md#convert-editor-offsets).
+
+## Three-backend interactions and complete Wasm files (2026-12-21)
+
+- Added [higher-order contract sampling](scripts/verification_audit/MATRIX.md#exercise-higher-order-interactions) across the interpreter, native executable and Core Wasm.
+- Checked [whole selector modules in Lean](proofs/wasm-select/MODULE.md), including the binding from the export to its reachable bodies.
+- Added [missing argument completion](docs/EDITOR-PROJECT-LSP.md#missing-scalar-arguments) and [UTF-8 scalar encoding](examples/unicode-cursor-project/README.md).
+
+## Contract interactions and checked callee completion (2026-12-21)
+
+- Added [three- and four-way contract audits](scripts/verification_audit/PAIRS.md#detect-a-three-way-failure) and kept higher-order witnesses in before-and-after review.
+- Proved [round-trip execution](proofs/wasm-select/ROUNDTRIP.md) for all admitted selector trees under the modeled Wasm wrapper.
+- Added [checked callee completion](docs/EDITOR-PROJECT-LSP.md#checked-callee-completion) and [byte field splitting](examples/byte-search-project/README.md).
+
+## Wasm selector proofs, project hints and session replay (2026-12-21)
+
+- Added [Lean execution of decoded Wasm selector expressions](proofs/wasm-select/STACK.md) and checks against changed programs.
+- Added [project signature help and inlay hints](docs/EDITOR-PROJECT-LSP.md#signature-help-and-argument-hints) for checked scalar calls.
+- Added union and symmetric difference to the [multiset example](examples/sorted-multiset/README.md).
+- Added [whole-session replay](scripts/json_schema/SLOT-REPLAY.md#replay-a-complete-session) and compared [compiled schema verdicts](docs/COMPARISON-NINTH-FOLLOW-UP.md) with AILANG v1.3.0.
+
+## Filesystem access, editor coordinates and compact replay (2026-12-21)
+
+- Added [read-only provider borrows](docs/FILESYSTEM-IO-V1.md#read-only-provider-borrows) with optional logical path restrictions.
+- Added UTF-32 position negotiation to the editor and [offline replay of prepared schema slots](scripts/json_schema/SLOT-REPLAY.md).
+- Added the [Base64url Project](examples/base64url-project/README.md) and [paired results with AILANG v1.3.0](docs/AILANG-THIRTY-SECOND-REVIEW.md).
+
+## Wasm execution, hierarchy progress and collection examples (2026-12-21)
+
+- Added [Lean decoding and execution of five Wasm wrappers](proofs/wasm-select/REACHABLE.md) with checks for depth restoration and altered instructions.
+- Added [partial project call hierarchies](docs/EDITOR-PROJECT-LSP.md) with complete caller and callee groups.
+- Added [binary subsequence search](examples/byte-search-project/README.md) and [sorted multiset intersection and difference](examples/sorted-multiset/README.md). See the [focused comparison](docs/COMPARISON-EIGHTH-FOLLOW-UP.md).
+
+## Core Wasm selections, signed output and editor references (2026-12-21)
+
+- Added [translation validation for five Core Wasm exports](proofs/wasm-select/README.md) using the same checked graph identities as the linked arm64 selection examples.
+- Added signed radix formatting and parser round trips to the [numeric Project](examples/signed-decimal-project/README.md).
+- Added [standalone value navigation](docs/EDITOR-LOCAL-RENAME.md#read-only-local-navigation) and [project reference streaming](docs/EDITOR-PROJECT-LSP.md). See the [focused results](docs/COMPARISON-SEVENTH-FOLLOW-UP.md).
+
+## Direct record results and checked graph proofs (2026-12-21)
+
+- Added direct flat Copy record results for by-value Copy variant matches, with standalone interpreter, native and Wasm checks.
+- Added a Lean evaluator for checked comparison graphs and replayed the return proofs on five linked Darwin arm64 wrappers.
+- Added signed integer parsing in bases 2 through 36 to the decimal example and opt-in diagnostic help on editor hover. The [sixth comparison follow-up](docs/COMPARISON-SIXTH-FOLLOW-UP.md) records the focused results and limits.
+
+## Selection proofs, match results and local tools (2026-12-21)
+
+- Added scalar-indexed UTF-8 substring search to the [cursor Project](examples/unicode-cursor-project/README.md), with strict validation and an explicit needle budget.
+- Added opt-in editor advice on rejected buffers, checked direct Copy variant results and a read-only conversion for simple record matches.
+- The [fifth comparison follow-up](docs/COMPARISON-FIFTH-FOLLOW-UP.md) records the focused backend tests and the scope of the Lean replay for Darwin arm64 selections.
+
+## Signed ratio rounding, linked selections and agent protocols (2026-12-21)
+
+- Added signed ratio floor, ceiling, truncation and nearest-even operations to `std.num`. An [importing consumer](examples/std-num-ratio-consumer/README.md) checks exact arithmetic and precondition failures.
+- Added ordered slots to prepared schema sessions and bounded progress responses to workspace symbol searches.
+- The [fourth comparison follow-up](docs/COMPARISON-FOURTH-FOLLOW-UP.md) records token counts and validation of freshly compiled Darwin arm64 selection functions.
+
+## Resident grids and cross-project regressions (2026-12-21)
+
+- Run finite boundary grids through one comparison compiler and replay the same full receipt with independent invocations.
+- Select minimum input sets for observed helper mutations, compare wide linked policies across revisions and optionally start the editor project worker during initialization.
+- The [comparison follow-up](docs/COMPARISON-THIRD-FOLLOW-UP.md) records the local timings, the linked guarded-division check and the limits of each result.
+
+## Collection ownership and cross-language regressions (2026-12-21)
+
+- Fixed interpreter borrows of typed Map and Set fields and native transfers when an `if` returns a collection. The [owned range example](benchmarks/cross-language-v1/ailangcore/OWNED_RANGE.md) checks edits and ranks across 100,000 keys.
+- Added opt-in [finite grids](scripts/graph_review/PAIR_CAMPAIGN.md), [argument-aware mutation traces](scripts/graph_review/MUTATION_ARGS.md) and [wide label policies](scripts/graph_review/LINKED-WIDE.md).
+- Reused the validated UTF-16 position index for resident diagnostics. The [comparison follow-up](docs/COMPARISON-SECOND-FOLLOW-UP.md) records response costs, the eight-byte contract checks and the remaining limits.
+
+## Optional Go syntax for JSON Schema patterns (2026-12-21)
+
+- [Choose the v7 pattern profile](scripts/json_schema/RE2.md) to check schemas using Go flags, word boundaries, Unicode classes and larger counted repetitions. Existing requests keep their original dialect.
+- [AILANG XXXI](docs/AILANG-THIRTY-FIRST-REVIEW.md) compares fresh and repeated workloads, replays the pinned Go search cases and records installation and packet costs.
+
+## Runtime schema coverage and offline replay (2026-12-21)
+
+- [Rebuild the pinned engine](scripts/json_schema/RUNTIME.md) to use bounded Unicode patterns, overlapping property rules, evaluated locations, bundled references and direct child recursion without a compiler per request.
+- [Replay a packet offline](scripts/json_schema/RUNTIME.md#replay-a-packet-without-the-engine) from an existing request and trusted engine pin. Clients can omit separate diagnostic tables.
+- [AILANG XXX](docs/AILANG-THIRTIETH-REVIEW.md) records 354 matched decisions, four paired workloads and the cost of the new engine.
+
+## Runtime JSON schemas (2026-12-21)
+
+- [Install a native validator once](scripts/json_schema/RUNTIME.md) and send new schemas through the batch command without invoking a compiler per schema. The existing specialization route covers a wider vocabulary.
+- [AILANG XXIX](docs/AILANG-TWENTY-NINTH-REVIEW.md) measures installation, three shared workloads and compact response costs. The replay lists executed and refused decisions separately.
+
+## Reusable JSON validators (2026-12-21)
+
+- [Validate mixed batches](scripts/json_schema/BATCH.md) with one native build per distinct schema. A prepared session can accept new document bytes without regenerating source or repeating schema transfer.
+- [AILANG XXVIII](docs/AILANG-TWENTY-EIGHTH-REVIEW.md) compares ordered failures, setup costs and repeated execution against the proposed AILANG schema module.
+
+## JSON validation diagnostics (2026-12-21)
+
+- Run the [live diagnostic command](scripts/json_schema/DIAGNOSTICS.md) to locate multiple failures in one document. The opt-in v5 profile preserves the first code and adds indexed results, exact byte positions and compact ordered responses.
+- [AILANG XXVII](docs/AILANG-TWENTY-SEVENTH-REVIEW.md) checks 205 first codes and 38 separate cross-backend documents. It measures the cost of sending diagnostics across different schemas.
+
+## Nested JSON Schema validation (2026-12-21)
+
+- Use the opt-in [annotation profile](scripts/json_schema/ANNOTATIONS.md) to validate uncovered properties and items across alternatives, conditions, dependencies and bundled references. Support bounded root descent through a child property or array item.
+- [AILANG XXVI](docs/AILANG-TWENTY-SIXTH-REVIEW.md) records 205 upstream interpreter decisions, 39 separate three-engine checks and diagnostic transfer costs.
+
+## Label policies across module revisions (2026-12-21)
+
+- Bind explicit source classifications and separate data and control permissions to [checked interfaces](scripts/graph_review/LINKED-LABELS.md). Compare changes to code and policy and replay the ordered decisions.
+- [AILANG XXV](docs/AILANG-TWENTY-FIFTH-REVIEW.md) compares nine imported calls and checks all 1,024 pairs of a wide signature in a shared traversal.
+
+## Nested information-flow review (2026-12-21)
+
+- Follow explicitly identified fields, variant tags and payloads through nested Copy data and scalar matches. Derive a [complete matrix](scripts/graph_review/LINKED-MATRIX.md) for a supported signature and replay the compact counts.
+- [AILANG XXIV](docs/AILANG-TWENTY-FOURTH-REVIEW.md) compares twelve paired checks and records 34 local interpreter observations.
+
+## Contract interactions and schema coverage (2026-12-21)
+
+- [Check higher-order boundary combinations](scripts/graph_review/PAIR_TRIALS.md), locate failed clauses in mutation tests and generate executable alternative results for compact and CRLF source.
+- Collect evaluated object keys from successful local schema references. The [comparison follow-up](docs/COMPARISON-FOLLOW-UP.md) reports the new checks and remaining limits.
+
+## Checked rename and compact formatting (2026-12-21)
+
+- Preview [closed project edits](docs/EDITOR-PROJECT-RENAME.md) and [standalone binding, field and case renames](docs/EDITOR-LOCAL-RENAME.md).
+- Use [`fmt --compact`](docs/CANONICAL-COMMENTS-V1.md#compact-formatter-profile) on standalone source. [Thera XI](docs/THERA-PARITY-REVIEW.md) compares token counts and direct server latency and checks two linked Darwin arm64 probes.
+
+## Field and variant flow review (2026-12-21)
+
+- [Select a record field, case tag or payload](scripts/graph_review/STRUCTURED-REVIEW.md) and follow it through updates, calls and guarded matches. Require a sink visit when an unreachable target should refuse review.
+- [Compare sixteen AILANG cases](docs/AILANG-TWENTY-THIRD-REVIEW.md) and check static predictions against fifteen pairs of SEMAPRAX interpreter runs.
+
+## Linked scalar flow review (2026-12-21)
+
+- [Review a returned value or call argument](scripts/graph_review/LINKED-REVIEW.md) through renamed imports, transitive helpers and private callbacks. Replay up to 64 ordered policies against one checked subject.
+- [Compare twelve AILANG and SEMAPRAX cases](docs/AILANG-TWENTY-SECOND-REVIEW.md), including ignored inputs, conditional publication and the response cost of individual and batched decisions.
+
+## Filesystem egress review (2026-12-21)
+
+- Follow reads and writes through scalar helpers, keeping repeated calls distinct. [Check explicit flow exceptions](scripts/graph_review/FS-EGRESS.md) and flag policy widening even when the source stays unchanged.
+- [Reproduce the AILANG comparison](docs/AILANG-TWENTY-FIRST-REVIEW.md) with eight release checks, nine SEMAPRAX graphs and three paired reviews.
+
+## Executable contract counterexamples (2026-12-21)
+
+- [Audit one scalar contract](scripts/graph_review/REFINEMENT.md#find-two-answers-in-one-source) for alternative answers or check a specific example. Generate a private second body, prove it against the same contract and replay both returns.
+- Follow acyclic calls and concrete generic helpers across two revisions with `refinement.py --calls`. [Reproduce the low-byte example](docs/RATTLE-TWENTY-EIGHTH-REVIEW.md) and compare three review paths.
+
+## Arithmetic contract refinement (2026-12-21)
+
+- [Compare two scalar contracts](scripts/graph_review/REFINEMENT.md) for lost inputs, added permissions, ambiguity and actual return changes. Replay concrete witnesses on both checked revisions and request a byte-limited summary.
+- [Reproduce an interior regression](docs/RATTLE-TWENTY-SEVENTH-REVIEW.md) missed by five boundary inputs and 32 alternative answers.
+
+## Contract weakening and qualification replay (2026-12-21)
+
+- Check apparent repairs against the original postconditions. Use [result challenges](scripts/verification_audit/BOUNDARY-DELTA.md#check-the-old-promise-and-compare-alternate-answers) to expose newly admitted answers even when the implementation stays unchanged.
+- [Replay paired benchmark qualification](docs/RATTLE-TWENTY-SIXTH-REVIEW.md) from raw evidence, freeze task definitions and reject ambiguous receipts, caches and trial identities.
+
+## Paired boundary review (2026-12-21)
+
+- [Replay contract edits](scripts/verification_audit/BOUNDARY-DELTA.md) on the same inputs and distinguish excluded failures from repairs. Request a byte-limited summary backed by a replayable receipt.
+- Validate guided search accounting and concrete failure sites. Preserve deterministic probe order and exact minimum assertion covers with [faster planning](docs/RATTLE-TWENTY-FIFTH-REVIEW.md).
+
+## Graph review and impact reports (2026-12-21)
+
+- [Review the Rattle graph proposals](docs/RATTLE-TWENTY-FOURTH-REVIEW.md) and compare the same checked impact reports across revisions.
+- Reject ambiguous graph fields and filesystem identities, reuse checked function rows and share capability traversal work across roots.
+- Request [packed impact selections](scripts/graph_review/IMPACT.md#packed-impact-brief) with exact byte budgets and full receipt replay.
+
+## Editor updates and project identity (2026-12-21)
+
+- [Compare the Rattle editor proposals](docs/RATTLE-TWENTY-THIRD-REVIEW.md) with SEMAPRAX. Negotiate literal Markdown hover, avoid unnecessary call lookups, compact and reuse position indexes, and offer smaller semantic token updates.
+- Reject malformed compiler replies, discard failed initialization choices and withhold project edits while a conflicting local file URI is open.
+
+## Dependency planning, receipt checks and Wasm data emission (2026-12-21)
+
+- [Follow up on the three Rattle patches](docs/RATTLE-TWENTY-SECOND-REVIEW.md) with indexed law and package ordering, batched Git receipt checks and direct Wasm provider data emission.
+
+## Structural JSON equality and decimal validation (2026-12-21)
+
+- [Compile structural constraints](scripts/json_schema/STRUCTURAL.md) for nested choices, duplicate array items, decimal multiples and numeric bounds beyond machine integer storage.
+- [Group sparse responses](scripts/json_schema/GROUPED.md) under a shared binding and recover the original batches byte for byte.
+- [Compare the AILANG release](docs/AILANG-TWENTIETH-REVIEW.md) across 40 input pairs and replay 301 additional JSON Schema instances.
+
+## Generated schema validators and Unicode patterns (2026-12-21)
+
+- Use the [extended profile](scripts/json_schema/EXTENDED.md) to check property names, overlapping patterns, type unions and numeric thresholds while sharing repeated rules.
+- Send only [observed failures](scripts/json_schema/RESPONSES.md) when transferring the complete error table would cost more.
+- [Compare AILANG 1.2.0](docs/AILANG-NINETEENTH-REVIEW.md) on regex matching and replay 149 independent JSON Schema instances.
+
+## Exact JSON integers, JSON Pointer and generated validators (2026-12-21)
+
+- Read signed JSON integers without rounding and locate nested values by decoded member names in two reusable SEMAPRAX projects.
+- [Compile bounded schemas](scripts/json_schema/README.md) into a checked, capability-free SEMAPRAX validator with a reusable error table.
+- [Compare the AILANG 1.2.0 release](docs/AILANG-EIGHTEENTH-REVIEW.md) on identical numeric inputs and distinguish decode errors from value disagreements.
+
+## Checked comment batches and integer readers (2026-12-21)
+
+- Preview whole-line marker repairs across a bounded editor buffer. Request versioned document repairs through the opt-in language server action.
+- Read signed 32-bit words in both byte orders and access strided u16 or i32 fields. Decode packed and interleaved records with [integer columns](examples/integer-columns/README.md).
+- [Recheck AILANG v1.2.0](docs/AILANG-SEVENTEENTH-REVIEW.md) with executable import probes, independent integer results and repair replay.
+
+## Double-ended map storage and 100,000-key indexes (2026-12-21)
+
+- Avoid shifting existing entries on front insertion or removal. Keep sorted ranks and collection limits unchanged across the interpreter, C and JavaScript hosts.
+- [Check 100,000 keys](docs/AILANGCORE-SCALE-REVIEW.md) in two ranges and compare AiLang and SEMAPRAX on the same descending string workload.
+- [Validate signed multiplication](proofs/darwin-multiply/README.md) in one linked Darwin arm64 function.
+
+## Ordered map updates and bounded queues (2026-12-21)
+
+- Use the previous insertion position to speed up ordered Map and Set construction across the interpreter, native code and Wasm host. The [comparison](docs/AILANGCORE-COLLECTIONS-REVIEW.md) includes mixed input and the checked capacity limit.
+- [Reuse one bounded deque](examples/bounded-deque/README.md) as a FIFO or stack.
+- [Check signed remainder](proofs/darwin-remainder/README.md) through return in a linked Darwin arm64 function.
+
+## Exact signed ratios, decimal input and shorter text entries (2026-12-21)
+
+- [Round signed ratios](examples/ratio-rounding-project/README.md) and [parse signed decimal bytes](examples/signed-decimal-project/README.md) with two importable example Projects.
+- [Use borrowed literals](examples/unicode-cursor-project/README.md#use-a-literal-in-a-project-entry) and [compare full application sources](docs/AILANGCORE-NUMERIC-REVIEW.md) with AiLangCore beta.58.
+- [Trace checked division through linked Darwin arm64 code](proofs/darwin-division/README.md) under explicit runtime assumptions.
+
+## Unicode queries, interpreter debugging and signed arithmetic (2026-12-21)
+
+- [Map UTF-8 positions and query several operations](examples/unicode-cursor-project/README.md) on one compiled Project.
+- [Find the first changed interpreter visit](scripts/project_debug/README.md) even when the final value is unchanged.
+- [Batch all public scalar types](scripts/target_review/SCALAR_BATCH.md) and [validate signed absolute difference](proofs/darwin-distance/README.md) in a linked Darwin arm64 function.
+- [Compare text primitives and debug artifacts](docs/AILANGCORE-TEXT-REVIEW.md) with the AiLangCore beta.58 SDK.
+
+## Numeric conformance and batched Wasm execution (2026-12-21)
+
+- [Call one public scalar export repeatedly](scripts/target_review/SCALAR_BATCH.md) and [inspect Core Wasm interfaces](scripts/target_review/WASM_SURFACE.md).
+- Compare [integer outcomes across four execution paths](scripts/numeric_review/README.md) and [check recursive addition in linked Darwin arm64 executables](proofs/darwin-sum/README.md).
+- [Measure the same recursive computation](docs/AILANGCORE-EXECUTION-REVIEW.md) with the AiLangCore SDK and SEMAPRAX.
+
+## Batch triage and local toolchain review (2026-12-21)
+
+- [Find every failing source](docs/DIAGNOSTIC-WRITER-V1.md#batch-triage) with `check --triage-json` and retrieve details by input index.
+- [Verify a CLI](scripts/surface_audit/CLI_COMPAT.md) and [compare target checks](scripts/target_review/README.md).
+- Review [import contracts](scripts/capability_inventory/ADAPTERS.md) and [replay local dependencies](scripts/project_dependency_review/HANDOFF.md) after relocation.
+- [Compare the published AiLangCore SDK](docs/AILANGCORE-REVIEW.md) with its command manifest and measure diagnostic traffic.
+
+## Resident lint and incremental editor feedback (2026-12-21)
+
+- [Check unsaved edits](scripts/editor_lsp/INTERACTIVE.md) in one compiler session with an optional delay for rapid changes.
+- [Compare six consecutive edits](docs/INTENT-BURSTS-REVIEW.md) with Intent, counting requests, replies and time to feedback.
+
+## Checked feedback for unsaved documents (2026-12-21)
+
+- [Enable editor lint](scripts/editor_lsp/LINT_REVIEW.md) for precise warnings, checked quick fixes and adjacent revision comparisons.
+- [Page findings](scripts/editor_lsp/LINT_PAGES.md) by rule and function or use a short listing with byte ranges.
+- [Compare live language servers](docs/INTENT-EDITOR-REVIEW.md), including initialization and the cost of retrieving full evidence.
+
+## Checked lint review and local rename previews (2026-12-21)
+
+- [Review usage and contracts](docs/LINT-V1.md#checked-review) with exact locations or compact counts.
+- [Preview a coordinated rename](docs/LINT-RENAME-V1.md) and [compare two checked files](scripts/verification_audit/LINT_DELTA.md) for new findings.
+- [Compare the live results with Intent](docs/INTENT-LINT-REVIEW.md).
+
+## Generated test comparisons and portable suites (2026-12-21)
+
+- Get [whole or selected test counts](docs/PROJECT-TEST-SELECTION-V1.md#summary-counts) with `test --summary`.
+- [Run named scalar tests on three backends](scripts/verification_audit/PORTABLE.md) with individual verdicts and byte replay.
+- [Exercise pairs of boundary inputs](scripts/verification_audit/PAIRS.md) including optional medians and mixed Boolean and integer parameters.
+- [Compare the live results with Intent](docs/INTENT-INTERACTIONS-REVIEW.md).
+
+## Exact test reruns and contract evidence (2026-12-21)
+
+- [Discover named tests and select exact cases](docs/PROJECT-TEST-SELECTION-V1.md) at a known project revision. Use `--lines` for one ID or outcome per line.
+- [Locate a failing callee](docs/INTERPRETER-V1.md#locate-a-failed-contract) with concrete arguments and UTF-16 ranges.
+- [Trace coverage back to individual passing tests](scripts/verification_audit/SUITE.md) and find the smallest set preserving observed clause coverage.
+- [Reproduce the third Intent study](docs/INTENT-TESTS-REVIEW.md).
+
+## Result sensitivity, backend comparisons and dependency review (2026-12-21)
+
+- [Find alternate results admitted by a postcondition](docs/PROPERTY-MUTATIONS-V1.md) and replay the first witness.
+- [Compare the interpreter, native executable and Core Wasm](scripts/verification_audit/MATRIX.md) on matched inputs and rejected controls.
+- [Review a package resolution](docs/PROJECT-DEPENDENCY-RESOLUTION-V1.md#review-a-candidate-resolution) against a replayed baseline and trace affected roots without installing dependencies.
+- [Compare six execution paths with Intent](docs/INTENT-TARGETS-REVIEW.md) at the JavaScript integer precision boundary.
+
+## Contract coverage, project goals and editor navigation (2026-12-21)
+
+- [Generate guided inputs and replay failures](docs/PROPERTY-GUIDED-V1.md) through the installed compiler.
+- [Link goals to current contract obligations](docs/REQUIREMENT-TRACEABILITY-V1.md#project-goals) and report gaps in both directions.
+- [Inspect a provider's checked contract at its callers](docs/EDITOR-PROJECT-CONTRACTS.md).
+- [Reproduce the Intent comparison](docs/INTENT-REVIEW.md).
+
+## Resident project navigation and checked rename (2026-12-21)
+
+- [Reuse authenticated editor snapshots](docs/EDITOR-PROJECT-SESSION-V1.md) and opt into [larger projects](docs/EDITOR-PROJECT-LSP.md).
+- [Preview versioned project function and alias edits](docs/EDITOR-PROJECT-RENAME.md) after checking the whole candidate.
+- [Compare rename results and measure repeated lookups](docs/THERA-SCALE-REVIEW.md).
+
+## Project-aware editor navigation and smaller edits (2026-12-21)
+
+- Discover declared files through a [trusted manifest](docs/EDITOR-PROJECT-V1.md) and [navigate calls and diagnostics](docs/EDITOR-PROJECT-LSP.md) in unopened project members.
+- [Edit exact ranges and retrieve full evidence](docs/PROJECT-OVERLAY-V1.md) on a resident project connection.
+- [Compare both editors and replay range edits](docs/THERA-DISCOVERY-REVIEW.md).
+
+## Persistent project checks and editor requests (2026-12-20)
+
+- [Keep project edits in memory](docs/PROJECT-OVERLAY-V1.md) and [find direct references across files](docs/PROJECT-REFERENCES-V1.md) by ID or byte position.
+- [Pull diagnostics](scripts/editor_lsp/README.md#pull-diagnostics) and [complete arguments](docs/EDITOR-COMPLETION-LSP.md) in standalone editor buffers.
+- Preserve literal query filter values that coincide with operation names.
+- [Compare diagnostic traffic and frontend work](docs/THERA-WORKSPACE-REVIEW.md).
+
+## Unsaved projects, method calls and incremental edits (2026-12-20)
+
+- [Check several project buffers together](docs/PROJECT-OVERLAY-V1.md) and compare their results with a cold build.
+- [Complete method arguments](docs/EDITOR-COMPLETE-V1.md), [navigate calls and preview method renames](docs/EDITOR-CALL-SITES-V1.md) by resolved identity.
+- [Edit multiple drafts atomically](docs/EDITOR-SKETCH-V1.md#atomic-patches-and-incremental-checking) and inspect exact member reuse.
+- [Replay the Thera language server comparison](docs/THERA-INCREMENTAL-REVIEW.md).
+
+## Interactive repairs and checked editor suggestions (2026-12-20)
+
+- [Keep sketches open](docs/EDITOR-SKETCH-V1.md#keep-a-batch-open) and [complete missing call arguments](docs/EDITOR-COMPLETE-V1.md).
+- [Gate warnings and preview verified lint fixes](docs/LINT-V1.md#preview-a-checked-repair) without changing source files.
+- [Find declarations and check links](docs/DOC-PROJECTION-V1.md#exact-lookup-and-checked-references) across authenticated modules.
+- [Compare live repair exchanges](docs/THERA-SESSION-REVIEW.md) with Thera, including a control that charges nothing for transmitting edits.
+
+## Verified draft repairs and documentation examples (2026-12-20)
+
+- [Request compact diagnostics or checked spelling proposals](docs/EDITOR-SKETCH-V1.md#compact-json-and-proposed-repairs) for a batch of drafts.
+- [Inspect inferred local types, arguments and variant identities](docs/EDITOR-HINTS-V1.md) and [diagnose misspelled members](docs/MEMBER-HINTS.md).
+- [Verify Markdown examples and expected values](docs/DOC-EXAMPLES-V1.md) with the installed compiler.
+- [Compare the new routes with Thera](docs/THERA-REPAIRS-REVIEW.md).
+
+## Draft review, local hierarchy and optional lint (2026-12-20)
+
+- [Review failed sketches](docs/EDITOR-SKETCH-V1.md#review-a-batch) at the original stdin offsets and [navigate checked static implementations and class relationships](docs/EDITOR-HIERARCHY-V1.md).
+- [Lint standalone programs](docs/LINT-V1.md) for discarded expressions and unused or misleadingly named locals. [Import errors](docs/PROJECT-IMPORT-HINTS.md) explain conflicting and missing providers.
+- [Compare the cost of checking and correcting missing calls](docs/THERA-FEEDBACK-REVIEW.md) against the pinned Thera frontend.
+
+## Checked batches, call navigation and runtime diagnostics (2026-12-20)
+
+- [Create or validate up to 16 standalone programs](docs/EDITOR-SKETCH-V1.md) and [page incoming and outgoing calls](docs/EDITOR-CALL-SITES-V1.md#incoming-and-outgoing-calls-on-an-unsaved-buffer) on an unsaved module.
+- [Explain misplaced field modifiers and unknown types](docs/FIELD-AND-TYPE-HINTS.md). Human project reports now explain arithmetic failures.
+- [Dev invocation failures](docs/HOT-RELOAD-WATCHER-V1.md) now expose a structured status object in place of a debug string. Both renderers count LF in the 8 KiB limit.
+- [Reproduce the Thera comparison](docs/THERA-WORKFLOW-REVIEW.md) with full command and response costs and three failure and recovery pairs.
+
+## Installed authoring tools and interpreter coverage (2026-12-20)
+
+- [Create checked standalone modules from stdin](docs/EDITOR-CREATE-V1.md) and [find library operations by intent](docs/CLI-HELP-V7.md) in the compiler CLI.
+- [Identify competing providers and conservative spelling fixes](scripts/surface_audit/COMPILER_HINTS.md) in unknown-call diagnostics.
+- [Interpret bounded Copy record updates and scalar reads from class results](docs/INTERPRETER-V1.md). The [second Thera study](docs/THERA-INTEGRATED-REVIEW.md) checks the embedded example and counts complete creation requests.
+
+## Thera comparison and agent workflows (2026-12-20)
+
+- [Reproduce the Thera comparison](docs/THERA-REVIEW.md) with six paired programs, six literal edits and eight additional evaluation-order cases.
+- [Create checked modules](scripts/graph_review/NEW_MODULE.md), [search library operations](scripts/surface_audit/LIBRARY_SEARCH.md) and [track repairs](scripts/graph_review/REPAIR_CHAIN.md) from bounded inputs.
+- [Plan filesystem tests](scripts/graph_review/FS-TEST-PLAN.md) under explicit effect allowances and [check embedded example values](scripts/guide_examples/ORACLE.md) against nonempty selections.
+
+## Parallel preview startup and linked native outcomes (2026-12-20)
+
+- [Compare the private worker with Vera](docs/VERA-PARALLEL-REVIEW.md) over fresh seven-edit sessions and isolate formatter startup in ten alternating pairs.
+- [Validate linked main and status publication](proofs/darwin-countdown/README.md#linked-main-and-status-publication) for the Darwin arm64 countdown, including both return paths and their output calls.
+
+## Preview startup and linked countdown execution (2026-12-20)
+
+- [Measure all seven edits including startup and shutdown](docs/VERA-STARTUP-REVIEW.md) and compare the opt-in compiler worker with Vera and fresh CLI calls.
+- [Check linked entry, recursive calls and depth failure in Lean](proofs/darwin-countdown/README.md#recursive-execution) for the Darwin arm64 countdown helper.
+
+## Resident previews and linked A64 proofs (2026-12-20)
+
+- [Start a single worker](scripts/graph_review/BATCH.md#run-one-compiler-from-baseline-through-replay-of-a-witness) for baseline checks, graph generation and live witness replay.
+- [Compare seven edits with Vera](docs/VERA-RESIDENT-REVIEW.md) with setup and warm timings measured separately.
+- [Check actual linked words in Lean](proofs/darwin-countdown/README.md#kernel-checked-recursive-transfer-and-return-paths) for the recursive call and three return paths.
+
+## Bounded trial generation and review reuse (2026-12-20)
+
+- [Compare live Vera and SEMAPRAX input generation](docs/VERA-GENERATION-REVIEW.md) across three value sets.
+- [Reuse checked graphs](scripts/graph_review/BEHAVIOR_BATCH.md), [select distinguishing inputs](scripts/graph_review/MUTANT_SUITE.md) and [encode coverage gaps](scripts/graph_review/TRIAL_MAP.md).
+- [Pack boundary pairs](scripts/graph_review/PAIR_TRIALS.md) and [test caller-selected integers](scripts/graph_review/PALETTE_TRIALS.md).
+
+## Grouped graph generation and behavior checks (2026-12-20)
+
+- [Compile independent checked graphs](docs/GRAPH-BATCH-V1.md) in one bounded request.
+- [Check all changed scalar bodies](scripts/graph_review/BEHAVIOR_BATCH.md) under a fixed specification and [measure boundary pair coverage](scripts/graph_review/PAIR_TRIALS.md).
+- [Compare the workflows with Vera](docs/VERA-COVERAGE-REVIEW.md) on local inputs.
+
 ## Compare alternative edits (2026-12-20)
 
 - [Review a batch of alternatives](scripts/graph_review/BATCH.md) against one saved baseline with independent replay.

@@ -1,0 +1,36 @@
+module text;
+use function @id("unicode.byte_at") from unicode.cursor as byte_at;
+use function @id("unicode.byte_offset") from unicode.cursor as byte_offset;
+use function @id("unicode.count") from unicode.cursor as scalar_count;
+use function @id("unicode.find") from unicode.cursor as find_scalar;
+use function @id("unicode.scalar_at") from unicode.cursor as scalar_at;
+
+@id("text.count")
+fn count(text: borrow str) -> i64
+{
+    scalar_count(str_as_bytes(text))
+}
+
+@id("text.byte")
+fn byte(text: borrow str, index: i64) -> i64
+{
+    byte_at(str_as_bytes(text), index)
+}
+
+@id("text.offset")
+fn offset(text: borrow str, index: i64) -> i64
+{
+    byte_offset(str_as_bytes(text), index)
+}
+
+@id("text.find")
+fn find(text: borrow str, start: i64, point: i64) -> i64
+{
+    find_scalar(str_as_bytes(text), start, point)
+}
+
+@id("text.point")
+fn point(text: borrow str, index: i64) -> i64
+{
+    scalar_at(str_as_bytes(text), index)
+}

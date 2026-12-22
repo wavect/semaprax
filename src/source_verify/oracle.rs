@@ -486,7 +486,7 @@ pub(super) fn check_expr(
                         .find(|candidate| candidate.name == field.name)
                 });
                 if !supplied.insert(field.name.as_str()) || declared.is_none() {
-                    diagnostics.push(error(
+                    diagnostics.push(crate::source_verify::hints::members::field(error(
                         program,
                         "SPX-T212",
                         format!(
@@ -494,7 +494,7 @@ pub(super) fn check_expr(
                             field.name
                         ),
                         field.span,
-                    ));
+                    ), &field.name, declared_fields, fields.iter().map(|item| item.name.as_str())));
                 }
                 let actual = check_expr(
                     program,
@@ -627,7 +627,7 @@ pub(super) fn check_expr(
                         .find(|candidate| candidate.name == field.name)
                 });
                 if !supplied.insert(field.name.as_str()) || (case.is_some() && declared.is_none()) {
-                    diagnostics.push(error(
+                    diagnostics.push(crate::source_verify::hints::members::field(error(
                         program,
                         "SPX-T212",
                         format!(
@@ -635,7 +635,7 @@ pub(super) fn check_expr(
                             field.name
                         ),
                         field.span,
-                    ));
+                    ), &field.name, case.map(|case| case.fields.as_slice()), fields.iter().map(|item| item.name.as_str())));
                 }
                 let actual = check_expr(
                     program,
@@ -951,7 +951,7 @@ pub(super) fn check_expr(
                         .find(|candidate| candidate.name == field.name)
                 });
                 if !supplied.insert(field.name.as_str()) || declared.is_none() {
-                    diagnostics.push(error(
+                    diagnostics.push(crate::source_verify::hints::members::field(error(
                         program,
                         "SPX-T212",
                         format!(
@@ -959,7 +959,7 @@ pub(super) fn check_expr(
                             field.name, base_value.ty
                         ),
                         field.span,
-                    ));
+                    ), &field.name, declared_fields, fields.iter().map(|item| item.name.as_str())));
                 }
                 let actual = check_expr(
                     program,
@@ -1071,12 +1071,12 @@ pub(super) fn check_expr(
                 return None;
             };
             let Some(declared) = fields.iter().find(|candidate| candidate.name == *field) else {
-                diagnostics.push(error(
+                diagnostics.push(crate::source_verify::hints::members::field(error(
                     program,
                     "SPX-T214",
                     format!("record `{}` has no field `{field}`", base_value.ty),
                     expr.span,
-                ));
+                ), field, Some(fields), std::iter::empty()));
                 return None;
             };
             let projected = types

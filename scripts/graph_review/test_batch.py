@@ -107,3 +107,56 @@ class BatchLive(unittest.TestCase):
             self.assertEqual((stale.returncode, stale.stdout), (2, b""))
             self.assertIn(b"stale batch", stale.stderr)
             self.assertEqual(before.read_bytes(), BASE)
+
+
+@unittest.skipUnless(
+    os.environ.get("SPX_PREVIEW_WORKER"), "requires private preview worker"
+)
+class ResidentCLI(unittest.TestCase):
+    def test_decisions_and_independent_replay(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            before, bad, receipt = [
+                root / name for name in ("before.spx", "bad.spx", "full.json")
+            ]
+            before.write_bytes(BASE)
+            bad.write_bytes(BASE.replace(b"{ 0 }", b"{ 1 }"))
+
+            def invoke(*args, code=3):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-B",
+                        b.__file__,
+                        "--compiler",
+                        os.environ["SPX_PREVIEW_WORKER"],
+                        "--before",
+                        before,
+                        "--scratch",
+                        root,
+                        "--after",
+                        before,
+                        "--after",
+                        bad,
+                        *args,
+                    ],
+                    capture_output=True,
+                    timeout=90,
+                )
+                self.assertEqual(result.returncode, code, result.stderr)
+                return result.stdout
+
+            data = invoke("--resident")
+            receipt.write_bytes(data)
+            self.assertEqual(invoke("--verify", receipt), data)
+            compact = json.loads(invoke("--compact", "--resident"))
+            self.assertEqual(compact["decisions"], [0, 3])
+            self.assertEqual(compact["full"], b.review.digest(data))
+            for flags in [
+                ("--graph-batch",),
+                ("--verify", receipt),
+                ("--max-bytes", "1"),
+            ]:
+                self.assertEqual(invoke("--resident", *flags, code=2), b"")
+            self.assertEqual(before.read_bytes(), BASE)

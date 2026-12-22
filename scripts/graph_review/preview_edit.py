@@ -1,7 +1,6 @@
 """Recheck both revisions and explain proof changes without applying edits."""
 
 import argparse
-import json
 from pathlib import Path
 import subprocess
 import sys
@@ -48,7 +47,9 @@ def snapshot(profile, compiler, path, data, binary, ids):
     return _validate(profile, report, raw, tool, relation, data, binary, ids)
 
 
-def _body_snapshot(compiler, path, data, binary, ids, cache):
+def _body_snapshot(
+    compiler, path, data, binary, ids, cache, *, graphs=None, record=None
+):
     report, raw, checked = prove_body._generate(
         compiler,
         path,
@@ -56,14 +57,18 @@ def _body_snapshot(compiler, path, data, binary, ids, cache):
         cache,
         session_compiler=binary,
         session_tools=ids["engine"],
+        graphs=graphs,
     )
-    return _validate(
+    result = _validate(
         "body", report, raw, report["compiler"], checked, data, binary, ids
     )
+    if record is not None:
+        record(compiler, binary, data, raw)
+    return result
 
 
 def _validate(profile, report, raw, tool, relation, data, binary, ids):
-    graph = json.loads(raw)
+    graph = review.decode(raw)
     info = report if profile == "body" else report["input"]
     require(
         report["tools"] == ids["engine"]

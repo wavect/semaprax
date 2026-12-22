@@ -15,6 +15,9 @@ use semaprax::query::{self, QueryFilters};
 use semaprax::{graph, verify};
 use serde_json::json;
 
+#[path = "query_projection/references.rs"]
+mod references;
+
 fn cli(arguments: &[&str]) -> Output {
     command("query").args(arguments).output().unwrap()
 }

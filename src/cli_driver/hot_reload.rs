@@ -396,10 +396,11 @@ fn run_jsonl(
                         request.id,
                         value,
                         "invoked",
-                        Some(json!({
-                            "outcome": outcome_json(execution.outcome()),
-                            "steps_used": execution.steps_used(),
-                        })),
+                        Some(invocation(
+                            execution.outcome(),
+                            execution.steps_used(),
+                            mode,
+                        )),
                         mode,
                     )?,
                     Err(_) => write_status(
@@ -524,37 +525,55 @@ fn write_error(
 }
 
 fn write_json(mode: OutputMode, output: &mut impl Write, value: Value) -> Result<(), u8> {
-    if matches!(mode, OutputMode::Human) {
+    let text = if matches!(mode, OutputMode::Human) {
         let event = value["event"].as_str().unwrap_or("rejected");
         let generation = value["generation"]
             .as_u64()
             .map(|value| value.to_string())
             .unwrap_or_else(|| "-".to_owned());
         let revision = value["active_project_revision"].as_str().unwrap_or("-");
-        let message = value["message"].as_str().unwrap_or("");
+        let message = value["message"]
+            .as_str()
+            .or_else(|| value["invocation"].as_str())
+            .unwrap_or("");
         let terminal = value["terminal_uncertainty"].as_bool().unwrap_or(false);
         let terminal = if terminal {
             "terminal_uncertainty; "
         } else {
             ""
         };
-        let line = format!(
+        format!(
             "SEMAPRAX dev {event}: generation {generation}; active {revision}; {terminal}{message}\n"
-        );
-        return output
-            .write_all(line.as_bytes())
-            .and_then(|_| output.flush())
-            .map_err(|_| 1);
-    }
-    let text = value.to_string();
+        )
+    } else {
+        format!("{value}\n")
+    };
+    // The consumer bounds the complete UTF-8 frame, including its terminating LF.
     if text.len() > MAX_RESPONSE_BYTES {
         return Err(1);
     }
-    output
-        .write_all(text.as_bytes())
-        .and_then(|_| output.write_all(b"\n"))
-        .map_err(|_| 1)?;
+    output.write_all(text.as_bytes()).map_err(|_| 1)?;
     output.flush().map_err(|_| 1)
+}
+
+fn invocation(outcome: &ProjectPreparedExecutionOutcome, steps: usize, mode: OutputMode) -> Value {
+    use ProjectPreparedExecutionOutcome as Outcome;
+    if matches!(mode, OutputMode::Jsonl) {
+        return json!({"outcome": outcome_json(outcome), "steps_used": steps});
+    }
+    let summary = match outcome {
+        Outcome::Returned(value) => format!("returned {value}"),
+        Outcome::LanguageFailure(status) => format!(
+            "language failure {}/{}{}",
+            semaprax::diagnostic::terminal_field(status.domain_id()),
+            status.code(),
+            super::source_execution::status_meaning(status.domain_id(), u64::from(status.code()))
+        ),
+        Outcome::FuelExhausted => "step budget exhausted".to_owned(),
+        Outcome::CallDepthExceeded => "call-depth bound exceeded".to_owned(),
+        Outcome::Cancelled { before_step } => format!("cancelled before step {before_step}"),
+    };
+    Value::String(format!("{summary}, steps used {steps}"))
 }
 
 fn outcome_json(outcome: &ProjectPreparedExecutionOutcome) -> Value {
@@ -563,7 +582,9 @@ fn outcome_json(outcome: &ProjectPreparedExecutionOutcome) -> Value {
             json!({"kind":"returned","value":value})
         }
         ProjectPreparedExecutionOutcome::LanguageFailure(status) => {
-            json!({"kind":"language_failure","status":format!("{status:?}")})
+            let normalized: Value = serde_json::from_str(&status.to_json())
+                .expect("normalized status must be valid JSON");
+            json!({"kind":"language_failure","status":normalized})
         }
         ProjectPreparedExecutionOutcome::FuelExhausted => json!({"kind":"fuel_exhausted"}),
         ProjectPreparedExecutionOutcome::CallDepthExceeded => json!({"kind":"call_depth_exceeded"}),
@@ -681,6 +702,51 @@ mod tests {
             .as_u64()
             .is_some());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn dev_invocation_summaries_keep_all_outcomes_distinct() {
+        use semaprax::cleanup_plan::{ContractPhase, StatusCase};
+        use semaprax::conformance::NormalizedStatus;
+        use ProjectPreparedExecutionOutcome as Outcome;
+        for (outcome, text) in [
+            (Outcome::Returned(-12), "returned -12"),
+            (Outcome::FuelExhausted, "step budget exhausted"),
+            (Outcome::CallDepthExceeded, "call-depth bound exceeded"),
+            (
+                Outcome::Cancelled { before_step: 8 },
+                "cancelled before step 8",
+            ),
+            (
+                Outcome::LanguageFailure(NormalizedStatus::arithmetic(StatusCase::DivisionByZero)),
+                "language failure semaprax.arithmetic.v1/4 (division by zero)",
+            ),
+            (
+                Outcome::LanguageFailure(NormalizedStatus::contract(ContractPhase::Requires)),
+                "language failure semaprax.contract.v1/1 (a `requires` precondition was false)",
+            ),
+        ] {
+            let value = invocation(&outcome, 7, OutputMode::Human);
+            assert_eq!(value, Value::String(format!("{text}, steps used 7")));
+        }
+    }
+
+    #[test]
+    fn dev_response_limit_counts_utf8_bytes_and_final_lf_in_both_modes() {
+        for mode in [OutputMode::Jsonl, OutputMode::Human] {
+            let mut output = Vec::new();
+            write_error(&mut output, mode, 1, "é").unwrap();
+            let padding = MAX_RESPONSE_BYTES - output.len();
+            let exact = format!("é{}", "a".repeat(padding));
+            output.clear();
+            write_error(&mut output, mode, 1, &exact).unwrap();
+            assert_eq!(output.len(), MAX_RESPONSE_BYTES);
+            assert_eq!(output.last(), Some(&b'\n'));
+            assert!(std::str::from_utf8(&output).unwrap().contains(&exact));
+            output.clear();
+            assert_eq!(write_error(&mut output, mode, 1, &(exact + "a")), Err(1));
+            assert!(output.is_empty());
+        }
     }
 
     #[test]

@@ -57,7 +57,7 @@ def frame(message):
     return f"Content-Length: {len(body)}\r\n\r\n".encode() + body
 
 
-def read(stream):
+def read(stream, pending=None):
     remaining = MAX_HEADER
     headers = {}
     while True:
@@ -80,7 +80,7 @@ def read(stream):
     if b"content-type" in headers:
         require(
             re.fullmatch(
-                rb"application/vscode-jsonrpc(?:\s*;\s*charset=utf-?8)?",
+                rb'application/vscode-jsonrpc(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(?:utf-?8|"utf-?8"))?',
                 headers[b"content-type"],
                 re.I,
             ),
@@ -98,6 +98,22 @@ def read(stream):
         require(chunk, "truncated frame")
         data.extend(chunk)
     message = decode(data)
+    if pending is not None and type(message) is dict and "method" not in message:
+        require(message.get("jsonrpc") == "2.0" and message.get("id") == pending)
+        if "error" in message:
+            error = message["error"]
+            require(
+                set(message) == {"id", "jsonrpc", "error"}
+                and type(error) is dict
+                and type(error.get("code")) is int
+                and type(error.get("message")) is str
+            )
+        else:
+            require(
+                set(message) == {"id", "jsonrpc", "result"}
+                and message["result"] is None
+            )
+        return message
     require(
         type(message) is dict
         and message.get("jsonrpc") == "2.0"

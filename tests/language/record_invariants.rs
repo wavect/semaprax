@@ -3,8 +3,7 @@
 //! `requires` clauses after a record's closing brace hold for every value of
 //! the record that a literal, a `with` update, or a field assignment
 //! produces; a violation is the contract-failure status of a failing
-//! precondition. The same corpora run in the reference interpreter (literals
-//! and field assignments; it admits no Copy-record `with`), the native C
+//! precondition. The same corpora run in the reference interpreter, the native C
 //! backend (`run --native`), and Node's WebAssembly engine. The canonical
 //! formatter round-trips the clauses, the graph carries them as the
 //! preconditions of the record's `#invariant` function, and the non-bool,
@@ -45,8 +44,7 @@ fn main() -> i64
 
 const RANGE_RESULT: &str = "900";
 
-/// The `with` update path: outside the interpreter's admitted record shapes,
-/// so this corpus runs on the two compiled backends.
+/// The immutable Copy update must pass the same checks as a fresh literal.
 const UPDATE: &str = r#"module app.invupdate;
 
 @id("invupdate.range")
@@ -163,6 +161,9 @@ fn invariants_hold_on_interpreter_native_and_wasm() {
     if let Some(stdout) = run_wasm(RANGE, "wasm") {
         assert_eq!(stdout, RANGE_RESULT);
     }
+    let update = interpret_main(UPDATE, "update-interpret");
+    assert_eq!(update["kind"], "returned", "{update}");
+    assert_eq!(update["value"], "6", "{update}");
     if let Some((success, stdout, stderr)) = run_native(UPDATE, "update-native") {
         assert!(success, "{stderr}");
         assert_eq!(stdout, "6");
@@ -209,6 +210,7 @@ fn field_assignment_violation_is_a_contract_failure_on_every_backend() {
 #[test]
 fn update_violation_is_a_contract_failure_on_native_and_wasm() {
     let source = UPDATE.replace("shift(4)", "shift(11)");
+    assert_contract_failure(&interpret_main(&source, "update-interpret-violation"));
     if let Some((success, _, stderr)) = run_native(&source, "update-native-violation") {
         assert!(!success);
         assert!(
@@ -431,10 +433,7 @@ fn sg01_nested_invariant_productions_are_checked_before_publication() {
         "let nested = Positive { value: value }; nested.value == value",
         "let nested = Positive { value: 0 }; let updated = nested with { value: value }; updated.value == value",
     )] {
-        let updated = source.contains("with {");
-        if !updated {
-            assert_contract_failure(&interpret_main(&source, "nested-invalid"));
-        }
+        assert_contract_failure(&interpret_main(&source, "nested-invalid"));
         if let Some((success, _, stderr)) = run_native(&source, "nested-native") {
             assert!(!success, "{stderr}");
             assert!(stderr.contains("review.positive#invariant"), "{stderr}");
@@ -443,9 +442,7 @@ fn sg01_nested_invariant_productions_are_checked_before_publication() {
             assert_eq!(output, "contract-failure");
         }
         let valid = source.replace("Wrapper { value: -1 }", "Wrapper { value: 1 }");
-        if !updated {
-            assert_eq!(interpret_main(&valid, "nested-valid")["value"], "1");
-        }
+        assert_eq!(interpret_main(&valid, "nested-valid")["value"], "1");
         if let Some((success, output, stderr)) = run_native(&valid, "nested-valid-native") {
             assert!(success, "{stderr}");
             assert_eq!(output, "1");

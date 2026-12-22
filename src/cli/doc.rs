@@ -4,12 +4,15 @@
 use std::path::PathBuf;
 
 use semaprax::diagnostic::Diagnostic;
+use semaprax::doc::lookup::{self, Query, Report};
 use semaprax::{doc, verify};
 
 pub(crate) struct DocOptions {
     pub(crate) input: PathBuf,
     pub(crate) json: bool,
     pub(crate) module: Option<String>,
+    query: Option<Query>,
+    max_bytes: usize,
 }
 
 const USAGE: &str = "doc requires exactly <file|project> [--module <source-path>] [--json]";
@@ -18,9 +21,37 @@ pub(crate) fn parse(args: &[String]) -> Result<DocOptions, u8> {
     let mut input = None;
     let mut json = false;
     let mut module = None;
+    let mut query = None;
+    let mut max_bytes = None;
     let mut args = args.iter();
     while let Some(argument) = args.next() {
         match argument.as_str() {
+            "--links" if query.is_none() => query = Some(Query::Links),
+            "--id" if query.is_none() => {
+                let id = args
+                    .next()
+                    .filter(|id| !id.is_empty() && !id.starts_with('-'))
+                    .ok_or_else(|| {
+                        eprintln!("--id requires a persistent identity");
+                        2
+                    })?;
+                query = Some(Query::Identity(id.clone()));
+            }
+            "--max-bytes" if max_bytes.is_none() => {
+                let limit = args
+                    .next()
+                    .filter(|value| value.bytes().all(|byte| byte.is_ascii_digit()))
+                    .and_then(|value| value.parse::<usize>().ok())
+                    .filter(|value| (1..=lookup::MAX_BYTES).contains(value))
+                    .ok_or_else(|| {
+                        eprintln!(
+                            "--max-bytes requires an integer from 1 to {}",
+                            lookup::MAX_BYTES
+                        );
+                        2
+                    })?;
+                max_bytes = Some(limit);
+            }
             "--module" if module.is_none() => {
                 module = Some(
                     args.next()
@@ -52,11 +83,26 @@ pub(crate) fn parse(args: &[String]) -> Result<DocOptions, u8> {
         eprintln!("{USAGE}");
         2
     })?;
+    if max_bytes.is_some() && query.is_none() {
+        eprintln!("--max-bytes requires --id or --links");
+        return Err(2);
+    }
     Ok(DocOptions {
         input,
         json,
         module,
+        query,
+        max_bytes: max_bytes.unwrap_or(lookup::DEFAULT_BYTES),
     })
+}
+
+fn publish(result: Report) -> Result<(), u8> {
+    print!("{}", result.output);
+    if result.valid {
+        Ok(())
+    } else {
+        Err(1)
+    }
 }
 
 /// Check the file, then print its documentation. Diagnostics are reported
@@ -64,6 +110,18 @@ pub(crate) fn parse(args: &[String]) -> Result<DocOptions, u8> {
 pub(crate) fn run(options: DocOptions, report: impl Fn(&[Diagnostic]) -> u8) -> Result<(), u8> {
     let input = super::project::resolve_positional(options.input.clone());
     if super::project::is_project_manifest(&input) {
+        if let Some(query) = &options.query {
+            let result = semaprax::project::with_authenticated_project(&input, |snapshot| {
+                lookup::project(
+                    &snapshot.retain_revision(),
+                    options.module.as_deref(),
+                    query,
+                    options.max_bytes,
+                )
+            })
+            .map_err(|diagnostics| report(&diagnostics))?;
+            return publish(result);
+        }
         let output = semaprax::project::with_authenticated_project(&input, |snapshot| {
             doc::project::render(
                 &snapshot.retain_revision(),
@@ -85,6 +143,16 @@ pub(crate) fn run(options: DocOptions, report: impl Fn(&[Diagnostic]) -> u8) -> 
             format!("cannot read {}: {error}", options.input.display()),
         )])
     })?;
+    if let Some(query) = &options.query {
+        let result = lookup::file(
+            &options.input.to_string_lossy(),
+            &source,
+            query,
+            options.max_bytes,
+        )
+        .map_err(|diagnostics| report(&diagnostics))?;
+        return publish(result);
+    }
     let (program, comments) =
         semaprax::parse_with_comments(&source, &options.input).map_err(|error| report(&[error]))?;
     let diagnostics = verify::verify(&program);

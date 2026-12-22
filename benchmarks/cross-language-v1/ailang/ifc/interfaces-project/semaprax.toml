@@ -1,0 +1,6 @@
+schema = "semaprax.project.v1"
+name = "ifc-interfaces"
+entry = "ifc.interfaces.app"
+sources = ["src/app.spx", "src/lib.spx", "src/probes.spx", "src/tests.spx"]
+web_exports = ["ifc.interfaces.entry"]
+tests = ["ifc.interfaces.tests"]

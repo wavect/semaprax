@@ -1,0 +1,27 @@
+module bounded.tests;
+use function @id("bounded.deque.new") from bounded.deque as new;
+use function @id("bounded.deque.empty") from bounded.deque as empty;
+use function @id("bounded.deque.full") from bounded.deque as full;
+use function @id("bounded.deque.capacity") from bounded.deque as capacity;
+use function @id("bounded.deque.size") from bounded.deque as size;
+use function @id("bounded.deque.at") from bounded.deque as at;
+use function @id("bounded.deque.front") from bounded.deque as front;
+use function @id("bounded.deque.back") from bounded.deque as back;
+use function @id("bounded.deque.push-back") from bounded.deque as push_back;
+use function @id("bounded.deque.push-front") from bounded.deque as push_front;
+use function @id("bounded.deque.pop-back") from bounded.deque as pop_back;
+use function @id("bounded.deque.pop-front") from bounded.deque as pop_front;
+
+@id("bounded.tests.main")
+fn main() -> i64
+{
+    let zero = pop_front(push_back(new(0usize), 1));
+    let blocked = empty(zero) && full(zero) && capacity(zero) == 0usize;
+    let base = push_back(new(3usize), 20);
+    let stack = push_back(push_front(base, 10), 30);
+    let rejected = push_front(stack, 0);
+    let intact = full(rejected) && front(rejected) == 10 && at(rejected, 1usize) == 20 && back(rejected) == 30;
+    let queue = push_back(pop_back(rejected), 40);
+    let rest = pop_front(queue);
+    if blocked && intact && size(rest) == 2usize && front(rest) == 20 && back(rest) == 40 { 0 } else { 1 }
+}

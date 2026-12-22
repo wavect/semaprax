@@ -1,0 +1,181 @@
+{
+  "ailang": "69e52462743ebd117a0b888f3b543dc7c8519d1d8c7fcaee40f29cb8c4314992",
+  "channel": "macOS sandbox-exec",
+  "engine": "sha256:56eab094e07073e0b283c7622a7d1ff98d9aa6e1a7aa7852b8ea28b230cd86e9",
+  "module": "069cf24e870db37661eb672fda118632160341aae3f0c320d91a1d2c5feb8719",
+  "patterns": {
+    "documents": 15,
+    "expected": [
+      "valid",
+      "invalid:=pattern",
+      "invalid:=pattern",
+      "valid",
+      "valid",
+      "valid",
+      "valid",
+      "valid",
+      "invalid:=pattern",
+      "valid",
+      "invalid:/az=pattern",
+      "invalid:/az=type",
+      "invalid:/q=additionalProperties",
+      "invalid:/az=pattern",
+      "invalid:/az=pattern,/az2=type"
+    ],
+    "medians": {
+      "default": 0.23695454199332744,
+      "semaprax": 0.07736616599140689,
+      "strict-bytecode": 0.24198633400374092
+    },
+    "output": {
+      "default": "sha256:631e6b83f1a071378a4405efed4f6bae62d899132d874b86d7d497ee899eea1b",
+      "semaprax": "sha256:9151d4851482345bfbdcdd7736b139007866f944b2ea235bd124a79472f18fde",
+      "strict-bytecode": "sha256:631e6b83f1a071378a4405efed4f6bae62d899132d874b86d7d497ee899eea1b"
+    },
+    "samples": {
+      "default": [
+        0.23916866700164974,
+        0.23484262498095632,
+        0.23695454199332744
+      ],
+      "semaprax": [
+        0.07782004101318307,
+        0.07717562498874031,
+        0.07736616599140689
+      ],
+      "strict-bytecode": [
+        0.24360883299959823,
+        0.24198633400374092,
+        0.23646699998062104
+      ]
+    }
+  },
+  "primary": {
+    "documents": 5,
+    "expected": [
+      "valid",
+      "invalid:/a~1b=minimum",
+      "invalid:/a~1b=minimum,/name=minLength",
+      "invalid:=required",
+      "invalid:/a~1b=type"
+    ],
+    "medians": {
+      "default": 0.23767762500210665,
+      "semaprax": 0.07090045799850486,
+      "strict-bytecode": 0.23450425002374686
+    },
+    "output": {
+      "default": "sha256:d24751c80d5ecb2421d7574efaf64db70e0579758b89a08fd619f68c3f03fb62",
+      "semaprax": "sha256:acaefa3fe8ac181389e0d86abd9293421c6b49e7eb1adbb24f44f3c9d31d9081",
+      "strict-bytecode": "sha256:d24751c80d5ecb2421d7574efaf64db70e0579758b89a08fd619f68c3f03fb62"
+    },
+    "samples": {
+      "default": [
+        0.24095525001757778,
+        0.23378370801219717,
+        0.23767762500210665
+      ],
+      "semaprax": [
+        0.07090045799850486,
+        0.07121320901205763,
+        0.07079258398152888
+      ],
+      "strict-bytecode": [
+        0.23419704200932756,
+        0.24126375000923872,
+        0.23450425002374686
+      ]
+    }
+  },
+  "profile": "df9a6383344753750ecd666ffca05c283b8629fa3cd27cda23c1dc3c16b6bc9d",
+  "repeated": {
+    "documents": 640,
+    "expected": [
+      "valid",
+      "invalid:/a~1b=minimum",
+      "invalid:/a~1b=minimum,/name=minLength",
+      "invalid:=required",
+      "invalid:/a~1b=type"
+    ],
+    "medians": {
+      "default": 0.511840207997011,
+      "semaprax": 0.21299341600388288,
+      "strict-bytecode": 0.27390758297406137
+    },
+    "output": {
+      "default": "sha256:0cfd66158a253a121fe60c181ae3e16be98c83455ea1121b971c7fd04267396c",
+      "semaprax": "sha256:573ebfab59adf9f4673129a0a525cf4e1fb2d3e7d010630147ac3e8cb440b205",
+      "strict-bytecode": "sha256:0cfd66158a253a121fe60c181ae3e16be98c83455ea1121b971c7fd04267396c"
+    },
+    "samples": {
+      "default": [
+        0.5136522499960847,
+        0.511840207997011,
+        0.5116447910259012
+      ],
+      "semaprax": [
+        0.20785983398673125,
+        0.21299341600388288,
+        0.2154727499873843
+      ],
+      "strict-bytecode": [
+        0.27390758297406137,
+        0.2772446669987403,
+        0.2713679160224274
+      ]
+    }
+  },
+  "variants": {
+    "documents": 21,
+    "expected": [
+      "valid",
+      "invalid:/name=minLength",
+      "invalid:/name=maxLength",
+      "invalid:=required",
+      "valid",
+      "invalid:=minItems",
+      "invalid:=maxItems",
+      "invalid:/1=type",
+      "invalid:=uniqueItems",
+      "valid",
+      "invalid:=enum",
+      "invalid:=type,=enum",
+      "valid",
+      "invalid:=exclusiveMinimum",
+      "invalid:=exclusiveMaximum",
+      "valid",
+      "invalid:/answer=const",
+      "invalid:=minProperties",
+      "invalid:=maxProperties",
+      "valid",
+      "invalid:/flag=type"
+    ],
+    "medians": {
+      "default": 0.24276633298723027,
+      "semaprax": 0.0770039579947479,
+      "strict-bytecode": 0.24272279100841843
+    },
+    "output": {
+      "default": "sha256:626f1a58ff3474b9b51d9a3c2a76b069ce7e49daf49901f54e8a280b3189bacc",
+      "semaprax": "sha256:442c93cd439f091c208eb8bb6cde491d6002840b98b774c93f631056c4b31fcf",
+      "strict-bytecode": "sha256:626f1a58ff3474b9b51d9a3c2a76b069ce7e49daf49901f54e8a280b3189bacc"
+    },
+    "samples": {
+      "default": [
+        0.24095341700012796,
+        0.2435783340188209,
+        0.24276633298723027
+      ],
+      "semaprax": [
+        0.0770039579947479,
+        0.07659541600150988,
+        0.07929129200056195
+      ],
+      "strict-bytecode": [
+        0.24188991700066254,
+        0.24848554100026377,
+        0.24272279100841843
+      ]
+    }
+  }
+}

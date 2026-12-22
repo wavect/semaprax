@@ -1,5 +1,7 @@
 # Checked Project dependency review
 
+To replay a frozen project in another checkout, use the [dependency handoff](HANDOFF.md).
+
 Compare two explicitly supplied Project snapshots using the same trusted
 absolute SEMAPRAX compiler. This helper reads the caller's projects. It does
 not resolve a registry, download, write a lock, or modify either project.

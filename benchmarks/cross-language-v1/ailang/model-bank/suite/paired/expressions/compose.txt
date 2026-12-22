@@ -1,0 +1,2 @@
+Write one SEMAPRAX i64 expression for parameters x, y, z (i64). Available helper positive(n: i64) returns max(n, 0). Return the larger of zero and the difference between the positive parts of x and y, then add the positive part of z. Reuse the supplied positive function for the clipping operations. Each input is between -1000000 and 1000000.
+Use only these names, integers, + - * / %, comparisons, lazy && ||, parentheses and nested if expressions like if x < 5 { 9 } else { 10 }. Expression only, no declarations, semicolon, comments, Markdown, files or tools.

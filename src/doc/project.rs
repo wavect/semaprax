@@ -5,6 +5,21 @@ use serde_json::{json, Value};
 
 pub const SCHEMA: &str = "semaprax.project-doc.v1";
 
+pub(super) fn checked_source(
+    source: &crate::project::ProjectSource,
+) -> Result<(crate::ast::Program, super::Comments), Vec<Diagnostic>> {
+    let (program, comments) =
+        crate::parse_with_comments(source.source(), source.path()).map_err(|error| vec![error])?;
+    // Project revisions bind retained comments as well as the AST. The
+    // nested doc.v1 revision retains its standalone AST identity.
+    if crate::graph::revision_from_canonical_program(source.source(), &program)
+        != source.source_revision()
+    {
+        return Err(invalid());
+    }
+    Ok((program, comments))
+}
+
 /// Render a complete Project or one declared source path. The caller retains
 /// ordinary Project input authority and rechecks live inputs before delivery.
 pub fn render(
@@ -19,16 +34,8 @@ pub fn render(
         if source.source_graph_schema() == "semaprax.native-law.v1" {
             continue;
         }
-        let (program, comments) = crate::parse_with_comments(source.source(), source.path())
-            .map_err(|error| vec![error])?;
+        let (program, comments) = checked_source(source)?;
         let document = super::document(&program, &comments);
-        // Project revisions bind retained comments as well as the AST. The
-        // nested doc.v1 revision retains its standalone AST identity.
-        if crate::graph::revision_from_canonical_program(source.source(), &program)
-            != source.source_revision()
-        {
-            return Err(invalid());
-        }
         let rendered: Value =
             serde_json::from_str(&super::render_json(&document)).map_err(|_| invalid())?;
         modules.push((source, document, rendered));

@@ -1,0 +1,13 @@
+module kernel;
+
+@id("app.pick")
+fn pick(x: i64, y: i64) -> i64
+{
+    y
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    pick(7 / 0, 7 % 0)
+}

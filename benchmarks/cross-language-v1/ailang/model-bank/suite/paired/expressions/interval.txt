@@ -1,0 +1,2 @@
+Write one SEMAPRAX i64 expression for parameters x, low, high (i64). Return -2 for an inverted interval (low > high), -1 for x below the interval, 1 for x above it, and 0 inside. Endpoints are inclusive. Assume any signed i64 inputs. Compare directly to avoid overflow.
+Use only these names, integers, + - * / %, comparisons, lazy && ||, parentheses and nested if expressions like if x < 5 { 9 } else { 10 }. Expression only, no declarations, semicolon, comments, Markdown, files or tools.

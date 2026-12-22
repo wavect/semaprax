@@ -97,6 +97,12 @@ fn main() -> i64
 #[test]
 fn byte_signed_and_strided_reject_invalid_reads() {
     for expression in [
+        "read_i32_le(view, 5usize)",
+        "read_i32_be(view, 18446744073709551615usize)",
+        "read_strided_u16_be(view, 0usize, 2usize, 4usize, 4usize)",
+        "read_strided_u16_le(view, 5usize, 2usize, 2usize, 0usize)",
+        "read_strided_i32_le(view, 0usize, 0usize, 1usize, 0usize)",
+        "read_strided_i32_be(view, 0usize, 18446744073709551615usize, 2usize, 0usize)",
         "read_i64_le(view, 1usize)",
         "read_i64_be(view, 18446744073709551615usize)",
         "read_strided_u32_le(view, 0usize, 4usize, 2usize, 2usize)",
@@ -142,6 +148,12 @@ fn main() -> i64
         "std.bytes.field_end",
         "std.bytes.field_start",
         "std.bytes.field_count",
+        "std.bytes.read_i32_le",
+        "std.bytes.read_i32_be",
+        "std.bytes.read_strided_u16_le",
+        "std.bytes.read_strided_u16_be",
+        "std.bytes.read_strided_i32_le",
+        "std.bytes.read_strided_i32_be",
         "std.bytes.read_i64_le",
         "std.bytes.read_i64_be",
         "std.bytes.strided_layout",

@@ -1,0 +1,27 @@
+module choice;
+
+@id("choice.type")
+variant Choice {
+    @id("choice.some")
+    Some {
+        @id("choice.value")
+        value: i64,
+    },
+    @id("choice.none")
+    None,
+}
+
+@id("choice.step")
+fn step(x: i64) -> i64
+    ensures result == x
+{
+    let choice = if x == 0 { Choice::None {} } else { Choice::Some { value: x } };
+    match choice { Choice::Some { value: n } if n < 0 => n, Choice::Some { value: v } => v, Choice::None {} => 0, }
+}
+
+@id("app.main")
+fn main() -> i64
+    ensures result == 5
+{
+    step(5)
+}

@@ -1,0 +1,21 @@
+module json.tests;
+use function @id("json.exact.document_fits") from json.exact as document_fits;
+use function @id("json.exact.fits") from json.exact as fits;
+use function @id("json.exact.read") from json.exact as read;
+use function @id("json.exact.read_document") from json.exact as read_document;
+
+@id("json.tests.main")
+fn main() -> i64
+{
+    let array = [91u8, 57u8, 48u8, 48u8, 55u8, 49u8, 57u8, 57u8, 50u8, 53u8, 52u8, 55u8, 52u8, 48u8, 57u8, 57u8, 51u8, 46u8, 48u8, 44u8, 45u8, 48u8, 93u8];
+    let input = array_as_slice(array);
+    let minimum = [32u8, 45u8, 57u8, 50u8, 50u8, 51u8, 51u8, 55u8, 50u8, 48u8, 51u8, 54u8, 56u8, 53u8, 52u8, 55u8, 55u8, 53u8, 56u8, 48u8, 56u8, 48u8, 101u8, 45u8, 49u8, 32u8];
+    let overflow = [57u8, 50u8, 50u8, 51u8, 51u8, 55u8, 50u8, 48u8, 51u8, 54u8, 56u8, 53u8, 52u8, 55u8, 55u8, 53u8, 56u8, 48u8, 56u8];
+    let tail = [49u8, 46u8, 48u8, 48u8, 48u8, 48u8, 48u8, 48u8, 48u8, 48u8, 48u8, 48u8, 48u8, 48u8, 48u8, 48u8, 48u8, 48u8, 48u8, 49u8];
+    let malformed = [48u8, 101u8, 45u8];
+    let ok = read(input, 1usize, 19usize) == 9007199254740993 && read(input, 20usize, 22usize) == 0;
+    let bounds = !fits(input, 1usize, 17usize) && !fits(input, 2usize, 19usize) && !fits(input, 20usize, 24usize);
+    let exact = read_document(array_as_slice(minimum)) == -9223372036854775807 - 1;
+    let refused = !document_fits(array_as_slice(overflow)) && !document_fits(array_as_slice(tail)) && !document_fits(array_as_slice(malformed));
+    if ok && bounds && exact && refused { 0 } else { 1 }
+}

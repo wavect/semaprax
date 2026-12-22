@@ -60,6 +60,38 @@ receipt and cannot be passed to `--verify`. Exit 0 means the read-only analysis
 completed; exit 1 means refusal; exit 2 means invalid command syntax. Neither
 selected nor unselected is a test result.
 
+## Packed impact brief
+
+Use `--packed` with `--max-bytes` to fit more affected roots in a response.
+The default brief and complete receipt are unchanged. Supply the original
+full receipt for replay, including when you request a packed response.
+
+```sh
+python3 -I -B scripts/graph_review/impact.py --compiler "$SPX" \
+  --before old.spx --after new.spx --roots roots.json \
+  --verify impact.json --packed --max-bytes 4096
+```
+
+The newline-terminated JSON array carries these fields in order.
+
+```text
+["semaprax.checked-call-impact-packed.v1", "none", receipt,
+ before, after, compiler, inventory, inventory_empty, noncall_change,
+ total, selected, unselected, omitted, roots]
+```
+
+Each snapshot is `[source,graph,revision]`. Each root is selected.
+The first root and every changed witness pair use `[id,old,new]`.
+A witness is either null or `[seed,distance,next]`. A bare ID string
+repeats both witnesses from the previous selected row. A change to either
+witness ends the run. The state starts empty in every response.
+An empty result contains no row state. The omitted count gives the number
+of selected rows outside the prefix, including when no row fits.
+
+The [round-trip tests](test_impact_packed.py) expand the packed prefix
+into the named brief and check the exact byte where each next row fits.
+This representation carries no execution authority.
+
 ## Opt-in execution of selected assertions
 
 Generate a full impact receipt first. The separate runner accepts the same live

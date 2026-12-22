@@ -112,6 +112,10 @@ def read_base(path):
     return data
 
 
+class NavigationRefused(ValueError):
+    """Only the compiler's empty, explicitly unsupported editor response."""
+
+
 def invoke(argv, wire, scratch, budget):
     def limit_file():
         resource.setrlimit(resource.RLIMIT_FSIZE, (budget, budget))
@@ -134,6 +138,11 @@ def invoke(argv, wire, scratch, budget):
             )
         except subprocess.TimeoutExpired as exc:
             raise ValueError("compiler timeout") from exc
+        if proc.returncode == 1 and not out.tell() and argv[1:2] == ["editor-buffer"]:
+            err.seek(0)
+            if err.read(128) == b"editor-buffer source or request outside checked navigation profile\n":
+                raise NavigationRefused("outside checked navigation profile")
+            err.seek(0, 2)
         require(out.tell() <= budget and not err.tell(), "compiler output limit")
         out.seek(0)
         return proc.returncode, out.read(budget + 1)

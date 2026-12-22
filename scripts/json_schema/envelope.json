@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "id/~": {
+      "type": "integer",
+      "minimum": -9223372036854775808,
+      "maximum": 9223372036854775807,
+      "exclusiveMinimum": -12,
+      "exclusiveMaximum": 9007199254740994,
+      "multipleOf": 3
+    }
+  },
+  "type": "object",
+  "properties": {
+    "ids": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/id~1~0"},
+      "minItems": 1,
+      "maxItems": 2
+    },
+    "label": {"type": "string", "minLength": 1, "maxLength": 2},
+    "flag": {"oneOf": [{"type": "boolean"}, {"type": "null"}]},
+    "meta": {
+      "type": "object",
+      "properties": {"": {"$ref": "#/$defs/id~1~0"}},
+      "required": [""],
+      "additionalProperties": false
+    },
+    "other": {"allOf": [true, {"not": {"type": "null"}}, {"anyOf": [false, {"type": "number"}]}]},
+    "ambiguous": {"oneOf": [true, {"type": "number"}]},
+    "stop": false,
+    "action": {"enum": [true, null, "go", "🌿", 9007199254740993]},
+    "signed": {"const": -9223372036854775808},
+    "mode": {"if": {"type": "boolean"}, "then": {"const": true}, "else": {"const": "auto"}},
+    "quiet": {"if": {"type": "string"}, "then": {"const": ""}},
+    "more": {"if": {"type": "string"}, "else": false},
+    "tuple": {
+      "type": "array",
+      "prefixItems": [{"type": "string"}, {"type": "boolean"}],
+      "items": {"type": "integer"},
+      "contains": {"type": "string"}
+    },
+    "hits": {"type": "array", "contains": {"const": 1}, "minContains": 0, "maxContains": 1},
+    "needed": {"type": "array", "contains": {"const": 3}, "minContains": 2}
+  },
+  "required": ["ids"],
+  "dependentRequired": {"action": ["label"]},
+  "dependentSchemas": {"signed": {"type": "object", "required": ["flag"]}},
+  "minProperties": 1,
+  "maxProperties": 3,
+  "additionalProperties": false
+}

@@ -1,0 +1,633 @@
+{
+  "ailang_go": "go1.26.12",
+  "arch": "arm64",
+  "build_seconds": 8.971331500011729,
+  "cc": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+  "compiler": "semaprax 0.11.0 (commit unknown)",
+  "compiler_digest": "sha256:a04e1b1d1206c052e997bbaaa8f8bbf4b6b5f738a962faabac8c139529a42a4a",
+  "compiler_revision": null,
+  "cross_backend": [
+    {
+      "backends": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "cases": [
+        {
+          "expected": [
+            {
+              "keyword": "maximum",
+              "offset": 9,
+              "path": "/properties/limit/maximum"
+            },
+            {
+              "keyword": "minLength",
+              "offset": 33,
+              "path": "/properties/name/minLength"
+            },
+            {
+              "keyword": "type",
+              "offset": 47,
+              "path": "/properties/items/items/type"
+            }
+          ],
+          "input": "{\"limit\":9007199254740993,\"name\":\"\",\"items\":[1,\"x\"]}",
+          "words": [
+            32777,
+            40993,
+            20527
+          ]
+        },
+        {
+          "expected": [],
+          "input": "{\"limit\":9007199254740992,\"name\":\"ok\",\"items\":[1,2]}",
+          "words": []
+        },
+        {
+          "expected": [
+            {
+              "keyword": "integer",
+              "offset": 34,
+              "path": "/properties/items/items/type"
+            }
+          ],
+          "input": "{\"limit\":0,\"name\":\"ok\",\"items\":[1,2.5]}",
+          "words": [
+            24610
+          ]
+        },
+        {
+          "expected": [
+            {
+              "keyword": "document",
+              "offset": 0,
+              "path": ""
+            }
+          ],
+          "input": "{\"limit\":",
+          "words": [
+            1
+          ]
+        }
+      ],
+      "plan_sha256": "2ca2607ea1f184cb608092f262b81a3e93db31dee3a3bc95e370e7d849daaf52",
+      "query_ids": [
+        "schema.runtime.compact_framed",
+        "schema.runtime.count",
+        "schema.runtime.coverage",
+        "schema.runtime.diagnose",
+        "schema.runtime.enum_contains",
+        "schema.runtime.fallback",
+        "schema.runtime.framed",
+        "schema.runtime.indexed_framed",
+        "schema.runtime.indexed_row",
+        "schema.runtime.length",
+        "schema.runtime.pattern_framed",
+        "schema.runtime.pattern_matches",
+        "schema.runtime.pattern_row",
+        "schema.runtime.pattern_step",
+        "schema.runtime.pattern_u24",
+        "schema.runtime.walk",
+        "schema.runtime.word"
+      ],
+      "re2_pin": null,
+      "rows": [
+        [
+          "ok",
+          ""
+        ],
+        [
+          "document",
+          ""
+        ],
+        [
+          "limit",
+          ""
+        ],
+        [
+          "type",
+          "/type"
+        ],
+        [
+          "type",
+          "/properties/items/type"
+        ],
+        [
+          "type",
+          "/properties/items/items/type"
+        ],
+        [
+          "integer",
+          "/properties/items/items/type"
+        ],
+        [
+          "type",
+          "/properties/limit/type"
+        ],
+        [
+          "maximum",
+          "/properties/limit/maximum"
+        ],
+        [
+          "type",
+          "/properties/name/type"
+        ],
+        [
+          "minLength",
+          "/properties/name/minLength"
+        ],
+        [
+          "required",
+          "/required/0"
+        ],
+        [
+          "required",
+          "/required/1"
+        ],
+        [
+          "required",
+          "/required/2"
+        ]
+      ],
+      "runtime_sha256": "5eaeffac9b318a9a8b1f60becd7082221d1e1b9fca25ecd7d57f03d28bde47c3",
+      "schema_sha256": "cb8673e4173168e1759a1022076e1370f134b05954c1643a298bae28f7868f79"
+    },
+    {
+      "backends": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "cases": [
+        {
+          "expected": [],
+          "input": "{\"x\":\"apple\",\"a\":[1,2]}",
+          "words": []
+        },
+        {
+          "expected": [
+            {
+              "keyword": "pattern",
+              "offset": 5,
+              "path": "/patternProperties/^x/pattern"
+            },
+            {
+              "keyword": "pattern",
+              "offset": 16,
+              "path": "/patternProperties/^x/pattern"
+            }
+          ],
+          "input": "{\"x\":\"bad\",\"xx\":\"bad\"}",
+          "words": [
+            28677,
+            28688
+          ]
+        },
+        {
+          "expected": [
+            {
+              "keyword": "false",
+              "offset": 8,
+              "path": "/properties/a/unevaluatedItems"
+            }
+          ],
+          "input": "{\"a\":[1,true]}",
+          "words": [
+            24584
+          ]
+        },
+        {
+          "expected": [
+            {
+              "keyword": "false",
+              "offset": 5,
+              "path": "/unevaluatedProperties"
+            }
+          ],
+          "input": "{\"z\":0}",
+          "words": [
+            32773
+          ]
+        }
+      ],
+      "plan_sha256": "f5deb66c28694957d7f322159f73ac3f9af39a24f2e4716ca50893af25afc6bf",
+      "query_ids": [
+        "schema.runtime.compact_framed",
+        "schema.runtime.count",
+        "schema.runtime.coverage",
+        "schema.runtime.diagnose",
+        "schema.runtime.enum_contains",
+        "schema.runtime.fallback",
+        "schema.runtime.framed",
+        "schema.runtime.indexed_framed",
+        "schema.runtime.indexed_row",
+        "schema.runtime.length",
+        "schema.runtime.pattern_framed",
+        "schema.runtime.pattern_matches",
+        "schema.runtime.pattern_row",
+        "schema.runtime.pattern_step",
+        "schema.runtime.pattern_u24",
+        "schema.runtime.walk",
+        "schema.runtime.word"
+      ],
+      "re2_pin": null,
+      "rows": [
+        [
+          "ok",
+          ""
+        ],
+        [
+          "document",
+          ""
+        ],
+        [
+          "limit",
+          ""
+        ],
+        [
+          "contains",
+          "/properties/a/contains"
+        ],
+        [
+          "type",
+          "/properties/a/contains/type"
+        ],
+        [
+          "integer",
+          "/properties/a/contains/type"
+        ],
+        [
+          "false",
+          "/properties/a/unevaluatedItems"
+        ],
+        [
+          "pattern",
+          "/patternProperties/^x/pattern"
+        ],
+        [
+          "false",
+          "/unevaluatedProperties"
+        ]
+      ],
+      "runtime_sha256": "5eaeffac9b318a9a8b1f60becd7082221d1e1b9fca25ecd7d57f03d28bde47c3",
+      "schema_sha256": "63a8a349326e940e9206f7c13313cd6016ce61bc2d3f7a6c870530146d52f189"
+    },
+    {
+      "backends": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "cases": [
+        {
+          "expected": [],
+          "input": "\"K\"",
+          "words": []
+        },
+        {
+          "expected": [
+            {
+              "keyword": "pattern",
+              "offset": 0,
+              "path": "/pattern"
+            }
+          ],
+          "input": "\"a \\u212a!\"",
+          "words": [
+            12288
+          ]
+        },
+        {
+          "expected": [],
+          "input": "\"a\\u212az\"",
+          "words": []
+        },
+        {
+          "expected": [
+            {
+              "keyword": "pattern",
+              "offset": 2,
+              "path": "/pattern"
+            }
+          ],
+          "input": "  \"sky\"",
+          "words": [
+            12290
+          ]
+        },
+        {
+          "expected": [
+            {
+              "keyword": "pattern",
+              "offset": 0,
+              "path": "/pattern"
+            }
+          ],
+          "input": "\"k_\"",
+          "words": [
+            12288
+          ]
+        }
+      ],
+      "plan_sha256": "ef2e2d594bbc80da0f717b7f7a2e36e1a1c57c3bb163e0c4aaa1bf1b3d62d2cc",
+      "query_ids": [
+        "schema.runtime.compact_framed",
+        "schema.runtime.count",
+        "schema.runtime.coverage",
+        "schema.runtime.diagnose",
+        "schema.runtime.enum_contains",
+        "schema.runtime.fallback",
+        "schema.runtime.framed",
+        "schema.runtime.indexed_framed",
+        "schema.runtime.indexed_row",
+        "schema.runtime.length",
+        "schema.runtime.pattern_framed",
+        "schema.runtime.pattern_matches",
+        "schema.runtime.pattern_row",
+        "schema.runtime.pattern_step",
+        "schema.runtime.pattern_u24",
+        "schema.runtime.walk",
+        "schema.runtime.word"
+      ],
+      "re2_pin": "sha256:a25fbdacf46e7c7ff6519aa19777bda706ce00312a2c138c87ca5a639194e96a",
+      "rows": [
+        [
+          "ok",
+          ""
+        ],
+        [
+          "document",
+          ""
+        ],
+        [
+          "limit",
+          ""
+        ],
+        [
+          "pattern",
+          "/pattern"
+        ]
+      ],
+      "runtime_sha256": "5eaeffac9b318a9a8b1f60becd7082221d1e1b9fca25ecd7d57f03d28bde47c3",
+      "schema_sha256": "8908d7b52bb64ebd19ac7838ad78b3ea9b2627abcaabbc834af287209ec76a6a"
+    }
+  ],
+  "emitter_digest": "sha256:3821214737cbc7cd09012d9e00c84b5fa10d5c75c8ca12187c30eb396e5b5487",
+  "engine": "sha256:56eab094e07073e0b283c7622a7d1ff98d9aa6e1a7aa7852b8ea28b230cd86e9",
+  "go": "go version go1.26.12 darwin/arm64",
+  "go_differential_comparisons": 13248,
+  "macOS": "26.5.1",
+  "producer": "sha256:a25fbdacf46e7c7ff6519aa19777bda706ce00312a2c138c87ca5a639194e96a",
+  "producer_cached_seconds": 0.5533791249908973,
+  "producer_cold_seconds": 3.4291836250049528,
+  "python": "3.13.13",
+  "suite": {
+    "replay": {
+      "annotation_pins": {
+        "unevaluatedItems.json": "f2c32c81fe7904d84b54d1e20b5aa17acf0dc7719e9052fa39b6644e43449eb2",
+        "unevaluatedProperties.json": "4f327c9f671266d2a3c23e57fb7b1810285ed9d16750287c7c1dd120f17b5eb2"
+      },
+      "counts": {
+        "admitted": 354,
+        "executed": 354,
+        "execution_failed": 0,
+        "matched": 354,
+        "mismatched": 0,
+        "refused": 0,
+        "selected": 354
+      },
+      "engine_pin": "sha256:56eab094e07073e0b283c7622a7d1ff98d9aa6e1a7aa7852b8ea28b230cd86e9",
+      "groups_sha256": "ed8b8a4242322549cc8711d36751715dbf68029f0d64f31da1e49232b23e3f9a",
+      "keywords": {
+        "anyOf": {
+          "admitted": 18,
+          "execution_failed": 0,
+          "matched": 18,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 18
+        },
+        "maxItems": {
+          "admitted": 6,
+          "execution_failed": 0,
+          "matched": 6,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 6
+        },
+        "maxLength": {
+          "admitted": 7,
+          "execution_failed": 0,
+          "matched": 7,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 7
+        },
+        "maxProperties": {
+          "admitted": 10,
+          "execution_failed": 0,
+          "matched": 10,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 10
+        },
+        "minItems": {
+          "admitted": 6,
+          "execution_failed": 0,
+          "matched": 6,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 6
+        },
+        "minLength": {
+          "admitted": 7,
+          "execution_failed": 0,
+          "matched": 7,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 7
+        },
+        "minProperties": {
+          "admitted": 10,
+          "execution_failed": 0,
+          "matched": 10,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 10
+        },
+        "not": {
+          "admitted": 40,
+          "execution_failed": 0,
+          "matched": 40,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 40
+        },
+        "oneOf": {
+          "admitted": 27,
+          "execution_failed": 0,
+          "matched": 27,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 27
+        },
+        "required": {
+          "admitted": 18,
+          "execution_failed": 0,
+          "matched": 18,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 18
+        },
+        "unevaluatedItems": {
+          "admitted": 71,
+          "execution_failed": 0,
+          "matched": 71,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 71
+        },
+        "unevaluatedProperties": {
+          "admitted": 134,
+          "execution_failed": 0,
+          "matched": 134,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 134
+        }
+      },
+      "re2_pin": null,
+      "revision": "b529d5fbf5e200f4723c3a7f895ca1e8aeb07572",
+      "success": true,
+      "suite_pins": "1e1f5c96fb8d4648c35965c9f92e23bd1f9a76c26242d8ea9087a8cb76265802",
+      "unknown_keyword": {
+        "code": "keyword",
+        "path": "/unknownKeyword"
+      }
+    },
+    "replayRE": {
+      "annotation_pins": {
+        "unevaluatedItems.json": "f2c32c81fe7904d84b54d1e20b5aa17acf0dc7719e9052fa39b6644e43449eb2",
+        "unevaluatedProperties.json": "4f327c9f671266d2a3c23e57fb7b1810285ed9d16750287c7c1dd120f17b5eb2"
+      },
+      "counts": {
+        "admitted": 354,
+        "executed": 354,
+        "execution_failed": 0,
+        "matched": 354,
+        "mismatched": 0,
+        "refused": 0,
+        "selected": 354
+      },
+      "engine_pin": "sha256:56eab094e07073e0b283c7622a7d1ff98d9aa6e1a7aa7852b8ea28b230cd86e9",
+      "groups_sha256": "ed8b8a4242322549cc8711d36751715dbf68029f0d64f31da1e49232b23e3f9a",
+      "keywords": {
+        "anyOf": {
+          "admitted": 18,
+          "execution_failed": 0,
+          "matched": 18,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 18
+        },
+        "maxItems": {
+          "admitted": 6,
+          "execution_failed": 0,
+          "matched": 6,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 6
+        },
+        "maxLength": {
+          "admitted": 7,
+          "execution_failed": 0,
+          "matched": 7,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 7
+        },
+        "maxProperties": {
+          "admitted": 10,
+          "execution_failed": 0,
+          "matched": 10,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 10
+        },
+        "minItems": {
+          "admitted": 6,
+          "execution_failed": 0,
+          "matched": 6,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 6
+        },
+        "minLength": {
+          "admitted": 7,
+          "execution_failed": 0,
+          "matched": 7,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 7
+        },
+        "minProperties": {
+          "admitted": 10,
+          "execution_failed": 0,
+          "matched": 10,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 10
+        },
+        "not": {
+          "admitted": 40,
+          "execution_failed": 0,
+          "matched": 40,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 40
+        },
+        "oneOf": {
+          "admitted": 27,
+          "execution_failed": 0,
+          "matched": 27,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 27
+        },
+        "required": {
+          "admitted": 18,
+          "execution_failed": 0,
+          "matched": 18,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 18
+        },
+        "unevaluatedItems": {
+          "admitted": 71,
+          "execution_failed": 0,
+          "matched": 71,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 71
+        },
+        "unevaluatedProperties": {
+          "admitted": 134,
+          "execution_failed": 0,
+          "matched": 134,
+          "mismatched": 0,
+          "refused": 0,
+          "selected": 134
+        }
+      },
+      "re2_pin": "sha256:a25fbdacf46e7c7ff6519aa19777bda706ce00312a2c138c87ca5a639194e96a",
+      "revision": "b529d5fbf5e200f4723c3a7f895ca1e8aeb07572",
+      "success": true,
+      "suite_pins": "1e1f5c96fb8d4648c35965c9f92e23bd1f9a76c26242d8ea9087a8cb76265802",
+      "unknown_keyword": {
+        "code": "keyword",
+        "path": "/unknownKeyword"
+      }
+    }
+  }
+}

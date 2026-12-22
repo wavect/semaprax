@@ -11,18 +11,37 @@ pub(crate) enum ExecutionInput {
 }
 
 #[derive(Debug, Eq, PartialEq)]
+pub(crate) struct CommandPolicy {
+    pub(crate) path: PathBuf,
+    pub(crate) caps: String,
+    pub(crate) wasm: bool,
+    pub(crate) preview: bool,
+}
+
+#[derive(Debug, Eq, PartialEq)]
 pub(crate) struct ExecutionOptions {
+    pub(crate) command_policy: Option<CommandPolicy>,
     pub(crate) input: ExecutionInput,
     pub(crate) json: bool,
+    pub(crate) summary: bool,
     pub(crate) max_steps: Option<usize>,
     pub(crate) max_bytes: Option<usize>,
     pub(crate) native: bool,
     pub(crate) partition_account: Option<semaprax::interpreter::partition_source::RuntimeAccount>,
     pub(crate) fused_account: Option<semaprax::fused_source::RuntimeAccount>,
     pub(crate) native_test: Option<NativeTestLimits>,
+    pub(crate) test_selection: Option<TestSelection>,
     /// Program arguments after `--`, passed to a single-file command-line
     /// program (`docs/TEXT-TOOLKIT-V1.md`).
     pub(crate) arguments: Vec<String>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) struct TestSelection {
+    pub(crate) brief: bool,
+    pub(crate) lines: bool,
+    pub(crate) cases: Vec<String>,
+    pub(crate) revision: Option<String>,
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, Copy)]
@@ -145,12 +164,22 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut positional = None::<PathBuf>;
     let mut manifest = None::<PathBuf>;
     let mut json = false;
+    let mut summary = false;
     let mut max_steps = None;
     let mut max_bytes = None;
     let mut native = false;
+    let mut wasm = false;
+    let mut caps = None;
+    let mut policy = None;
+    let mut preview = false;
     let mut profile = None::<String>;
     let mut managed = None;
     let mut target = None;
+    let mut list = false;
+    let mut brief = false;
+    let mut lines = false;
+    let mut cases = Vec::new();
+    let mut revision = None;
     let mut native_timing = false;
     let mut native_timeout_ms = None;
     let mut native_max_output_bytes = None;
@@ -203,6 +232,49 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                 eprintln!("{command} option `--max-bytes` may not be repeated");
                 return Err(2);
             }
+            "--summary" if command == "test" && !summary => {
+                summary = true;
+                index += 1;
+            }
+            "--brief" if command == "test" && !brief => {
+                brief = true;
+                index += 1;
+            }
+            "--lines" if command == "test" && !lines => {
+                lines = true;
+                index += 1;
+            }
+            "--list" if command == "test" && !list => {
+                list = true;
+                index += 1;
+            }
+            "--case" if command == "test" => {
+                let id = option_value(args, index, command, argument)?;
+                if cases.len() >= semaprax::project::ProjectRevision::MAX_SELECTED_TESTS
+                    || id.is_empty()
+                    || id.len() > semaprax::project::MAX_STABLE_ID_BYTES
+                    || cases.iter().any(|seen| seen == id)
+                {
+                    eprintln!("test --case requires at most 64 distinct bounded stable IDs");
+                    return Err(2);
+                }
+                cases.push(id.to_owned());
+                index += 2;
+            }
+            "--if-revision" if command == "test" && revision.is_none() => {
+                let value = option_value(args, index, command, argument)?;
+                if !value.strip_prefix("sha256:").is_some_and(|hex| {
+                    hex.len() == 64
+                        && hex
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+                }) {
+                    eprintln!("test --if-revision requires a project revision digest");
+                    return Err(2);
+                }
+                revision = Some(value.to_owned());
+                index += 2;
+            }
             "--target" if command == "test" && target.is_none() => {
                 let value = option_value(args, index, command, argument)?;
                 if !matches!(
@@ -236,6 +308,22 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                     number_option_value(args, index, command, argument)?,
                 )?);
                 index += 2;
+            }
+            "--caps" if allow_source && caps.is_none() => {
+                caps = Some(option_value(args, index, command, argument)?.to_owned());
+                index += 2;
+            }
+            "--policy" if allow_source && policy.is_none() => {
+                policy = Some(PathBuf::from(option_value(args, index, command, argument)?));
+                index += 2;
+            }
+            "--policy-preview" if allow_source && !preview => {
+                preview = true;
+                index += 1;
+            }
+            "--wasm" if allow_source && !wasm => {
+                wasm = true;
+                index += 1;
             }
             "--profile" if allow_source && profile.is_none() => {
                 profile = Some(option_value(args, index, command, argument)?.to_owned());
@@ -286,6 +374,27 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             }
         },
         (Some(_), Some(_)) => unreachable!("ambiguity rejected above"),
+    };
+    let command_policy = match (policy, caps) {
+        (None, None) if !wasm && !preview => None,
+        (Some(path), Some(caps))
+            if matches!(input, ExecutionInput::Source(_))
+                && profile.is_none()
+                && managed.is_none()
+                && max_bytes.is_none()
+                && !(wasm && (native || json || max_steps.is_some())) =>
+        {
+            Some(CommandPolicy {
+                path,
+                caps,
+                wasm,
+                preview,
+            })
+        }
+        _ => {
+            eprintln!("policy execution requires run <file> --caps <effects|none> --policy <file> [--policy-preview] [--native|--wasm|[--json] [--max-steps N]]");
+            return Err(2);
+        }
     };
     let (fused_account, partition_account) = match profile.as_deref() {
         Some(semaprax::fused_source::PROFILE)
@@ -387,9 +496,41 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         }
         None
     };
+    if summary
+        && (json
+            || lines
+            || brief
+            || list
+            || native_test.is_some()
+            || (revision.is_some() && cases.is_empty()))
+    {
+        eprintln!("test --summary requires interpreter execution and cannot combine with list, json, brief or lines");
+        return Err(2);
+    }
+    let test_selection = if list || !cases.is_empty() || revision.is_some() || brief || lines {
+        if (!summary && json == lines)
+            || (lines && brief)
+            || list != cases.is_empty()
+            || native_test.is_some()
+        {
+            eprintln!("test selection requires --list or --case with --json or --lines, or --case with --summary, without a native target");
+            return Err(2);
+        }
+        Some(TestSelection {
+            cases,
+            revision,
+            brief,
+            lines,
+        })
+    } else {
+        None
+    };
     Ok(ExecutionOptions {
+        command_policy,
+        test_selection,
         input,
         json,
+        summary,
         max_steps,
         max_bytes,
         native,
@@ -463,28 +604,34 @@ mod tests {
         assert_eq!(
             parse_run(&strings(&["legacy.spx"])).unwrap(),
             ExecutionOptions {
+                command_policy: None,
                 input: ExecutionInput::Source(PathBuf::from("legacy.spx")),
                 json: false,
+                summary: false,
                 max_steps: None,
                 max_bytes: None,
                 native: false,
                 fused_account: None,
                 partition_account: None,
                 native_test: None,
+                test_selection: None,
                 arguments: Vec::new(),
             }
         );
         assert_eq!(
             parse_run(&[]).unwrap(),
             ExecutionOptions {
+                command_policy: None,
                 input: ExecutionInput::Project(PathBuf::from(DEFAULT_MANIFEST)),
                 json: false,
+                summary: false,
                 max_steps: None,
                 max_bytes: None,
                 native: false,
                 fused_account: None,
                 partition_account: None,
                 native_test: None,
+                test_selection: None,
                 arguments: Vec::new(),
             }
         );
@@ -500,16 +647,19 @@ mod tests {
             ]))
             .unwrap(),
             ExecutionOptions {
+                command_policy: None,
                 input: ExecutionInput::Project(normalize_project_path(PathBuf::from(
                     "fixtures/semaprax.toml",
                 ))),
                 json: true,
+                summary: false,
                 max_steps: Some(4096),
                 max_bytes: Some(65536),
                 native: false,
                 fused_account: None,
                 partition_account: None,
                 native_test: None,
+                test_selection: None,
                 arguments: Vec::new(),
             }
         );
@@ -524,14 +674,17 @@ mod tests {
             ]))
             .unwrap(),
             ExecutionOptions {
+                command_policy: None,
                 input: ExecutionInput::Source(PathBuf::from("legacy.spx")),
                 json: true,
+                summary: false,
                 max_steps: Some(4096),
                 max_bytes: Some(65536),
                 native: false,
                 fused_account: None,
                 partition_account: None,
                 native_test: None,
+                test_selection: None,
                 arguments: Vec::new(),
             }
         );
@@ -564,15 +717,18 @@ mod tests {
         assert_eq!(
             parse_test(&strings(&["fixtures/semaprax.toml", "--max-steps", "1",])).unwrap(),
             ExecutionOptions {
+                command_policy: None,
                 input: ExecutionInput::Project(normalize_project_path(PathBuf::from(
                     "fixtures/semaprax.toml",
                 ))),
                 json: false,
+                summary: false,
                 max_steps: Some(1),
                 native: false,
                 fused_account: None,
                 partition_account: None,
                 native_test: None,
+                test_selection: None,
                 max_bytes: None,
                 arguments: Vec::new(),
             }

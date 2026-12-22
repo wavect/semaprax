@@ -168,3 +168,47 @@ fn log10_floor(value: i64) -> i64
     }
     exponent
 }
+
+@id("std.num.ratio_trunc")
+fn ratio_trunc(dividend: i64, divisor: i64) -> i64
+    requires divisor != 0
+    requires dividend != -9223372036854775807 - 1 || divisor != -1
+    ensures result == dividend / divisor
+{
+    dividend / divisor
+}
+
+@id("std.num.ratio_floor")
+fn ratio_floor(dividend: i64, divisor: i64) -> i64
+    requires divisor != 0
+    requires dividend != -9223372036854775807 - 1 || divisor != -1
+    ensures result == dividend / divisor || result == dividend / divisor - 1
+{
+    let quotient = dividend / divisor;
+    if dividend % divisor != 0 && dividend < 0 != divisor < 0 { quotient - 1 } else { quotient }
+}
+
+@id("std.num.ratio_ceiling")
+fn ratio_ceiling(dividend: i64, divisor: i64) -> i64
+    requires divisor != 0
+    requires dividend != -9223372036854775807 - 1 || divisor != -1
+    ensures result == dividend / divisor || result == dividend / divisor + 1
+{
+    let quotient = dividend / divisor;
+    if dividend % divisor != 0 && dividend < 0 == divisor < 0 { quotient + 1 } else { quotient }
+}
+
+@id("std.num.ratio_nearest_even")
+fn ratio_nearest_even(dividend: i64, divisor: i64) -> i64
+    requires divisor != 0
+    requires dividend != -9223372036854775807 - 1 || divisor != -1
+    ensures result == dividend / divisor || result == dividend / divisor + if dividend < 0 != divisor < 0 { -1 } else { 1 }
+{
+    let quotient = dividend / divisor;
+    let remainder = dividend % divisor;
+    let width = if divisor > 0 { -divisor } else { divisor };
+    let rest = if remainder > 0 { -remainder } else { remainder };
+    let gap = width - rest;
+    let step = if dividend < 0 != divisor < 0 { -1 } else { 1 };
+    if rest < gap || rest == gap && quotient % 2 != 0 { quotient + step } else { quotient }
+}

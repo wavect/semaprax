@@ -25,9 +25,13 @@ class Terms:
     pre: list
     body: tuple
     post: list
+    preferred_body_inputs: object | None = None
 
 
 class Lowerer:
+    value_types = ("i64", "bool")
+    select = staticmethod(z3.If)
+
     def __init__(self):
         self.count = 0
         self.bindings = set()
@@ -39,7 +43,7 @@ class Lowerer:
             and b["id"]
             and b["id"] not in self.bindings
             and b.get("ownership_mode") == "value"
-            and b.get("type_id") in ("i64", "bool"),
+            and b.get("type_id") in self.value_types,
             "invalid binding",
         )
         require(len(self.bindings) < 64, "binding limit")
@@ -106,7 +110,7 @@ class Lowerer:
             c, sc = sub(e["condition"], "bool")
             a, sa = sub(e["then"], expected)
             b, sb = sub(e["else"], expected)
-            return z3.If(c, a, b), z3.And(sc, z3.If(c, sa, sb))
+            return self.select(c, a, b), z3.And(sc, z3.If(c, sa, sb))
         if k == "block":
             statements = e.get("statements")
             require(type(statements) is list and len(statements) <= 64, "invalid block")
@@ -122,7 +126,7 @@ class Lowerer:
                 )
                 b = stmt["binding"]
                 t = b.get("type_id")
-                require(t in ("i64", "bool"), "invalid local type")
+                require(t in self.value_types, "invalid local type")
                 v, s = sub(stmt["value"], t, scope)
                 safe = z3.And(safe, s)
                 self.binding(b, scope, v)

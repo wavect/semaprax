@@ -1,5 +1,8 @@
 # Exact checked capability declarations
 
+To compare import targets, ownership and failure contracts alongside exact
+authority, use the [host adapter review](ADAPTERS.md).
+
 This opt-in host tool projects exact literal tokens from a fresh checked module
 graph. It does not change `semaprax.capability-manifest.v1` or its closed
 vocabulary. In particular, `fs.read` and `filesystem.read` are distinct strings.

@@ -123,7 +123,7 @@ fn failure_json(failure: &ProjectContractFailure) -> String {
     ))
 }
 
-fn cases_json(cases: &[ProjectTestCase]) -> String {
+pub(super) fn cases_json(cases: &[ProjectTestCase]) -> String {
     cases
         .iter()
         .map(|case| {

@@ -2953,6 +2953,9 @@ impl Resolver<'_, '_> {
                     // the method-call continuation resumes.
                     if holder != class_id {
                         self.check_upcast_admissible(&class_id, &holder, receiver.span)?;
+                        // Only the receiver is re-entered. Its already resolved
+                        // arguments must survive under the temporary source.
+                        results.extend(args);
                         frames.push(Frame::StartUpcast {
                             source: receiver_ast,
                             bindings: bindings.clone(),
@@ -3095,7 +3098,16 @@ impl Resolver<'_, '_> {
                 } => {
                     let source = results.pop().expect("upcast source result retained");
                     let id = paths.at(slot_path).expression_id(function);
-                    results.push(self.finish_upcast(id, holder, span, source)?);
+                    let upcast = self.finish_upcast(id, holder, span, source)?;
+                    // start_upcast places the interrupted continuation directly
+                    // below this frame. Restore the receiver before its own
+                    // arguments, leaving enclosing calls' results untouched.
+                    match frames.last() {
+                        Some(Frame::FinishMethodCall { args_len, .. }) => {
+                            results.insert(results.len() - *args_len, upcast);
+                        }
+                        _ => results.push(upcast),
+                    }
                 }
             }
         }

@@ -7,6 +7,8 @@
 //! registry is contacted. The cache is caller-populated: a registry, `fetch`,
 //! or vendoring step places subjects into it, each file named by its own digest.
 
+mod review;
+
 use std::path::{Path, PathBuf};
 
 use semaprax::diagnostic::Diagnostic;
@@ -21,6 +23,7 @@ use semaprax::project::{
 pub(crate) enum ResolveCliError {
     Usage(String),
     Domain(Vec<Diagnostic>),
+    StrictChange(String),
 }
 
 /// The largest resolution-lock file this command reads back on `--verify`.
@@ -35,7 +38,22 @@ enum Mode {
 
 /// Run `resolve` and return the text to print on stdout.
 pub(crate) fn run(arguments: &[String]) -> Result<String, ResolveCliError> {
+    if arguments
+        .iter()
+        .any(|arg| matches!(arg.as_str(), "--review" | "--baseline-cache" | "--strict"))
+    {
+        return review::run(arguments);
+    }
     let parsed = parse(arguments)?;
+    let (manifest, evidence) = resolve(&parsed)?;
+    match parsed.mode {
+        Mode::Print => Ok(evidence),
+        Mode::Write => write_resolution(&parsed.manifest, &manifest, &parsed.target, &evidence),
+        Mode::Verify => verify_resolution(&parsed.manifest, &manifest, &parsed.target, &evidence),
+    }
+}
+
+fn resolve(parsed: &Parsed) -> Result<(ProjectManifest, String), ResolveCliError> {
     let manifest = read_manifest(&parsed.manifest)?;
     let target = admit_target(&manifest, &parsed.target)?;
     let requirements = requirements(&manifest)?;
@@ -45,16 +63,12 @@ pub(crate) fn run(arguments: &[String]) -> Result<String, ResolveCliError> {
     let input = ResolutionInput {
         requirements,
         subjects,
-        target: target.clone(),
+        target,
         allowed_capabilities: manifest.capabilities().to_vec(),
     };
     let evidence =
         package_resolver_v2::generate(&input, &options).map_err(ResolveCliError::Domain)?;
-    match parsed.mode {
-        Mode::Print => Ok(evidence),
-        Mode::Write => write_resolution(&parsed.manifest, &manifest, &target, &evidence),
-        Mode::Verify => verify_resolution(&parsed.manifest, &manifest, &target, &evidence),
-    }
+    Ok((manifest, evidence))
 }
 
 /// The per-target resolution-lock file name beside the manifest.
@@ -98,6 +112,20 @@ fn verify_resolution(
     target: &str,
     evidence: &str,
 ) -> Result<String, ResolveCliError> {
+    if read_pin(manifest_path, target)? == evidence {
+        return Ok(format!(
+            "verified {} for {} ({target})",
+            resolution_file(target),
+            manifest.name()
+        ));
+    }
+    Err(domain(format!(
+        "{} is stale: the cache no longer produces the recorded resolution; re-run `semaprax resolve --target {target} --cache <dir> --write`",
+        resolution_file(target)
+    )))
+}
+
+fn read_pin(manifest_path: &Path, target: &str) -> Result<String, ResolveCliError> {
     let path = resolution_path(manifest_path, target);
     let metadata = std::fs::symlink_metadata(&path).map_err(|error| {
         domain(format!(
@@ -111,23 +139,12 @@ fn verify_resolution(
             resolution_file(target)
         )));
     }
-    let stored = std::fs::read_to_string(&path).map_err(|error| {
+    std::fs::read_to_string(&path).map_err(|error| {
         domain(format!(
             "{} is not readable UTF-8: {error}",
             resolution_file(target)
         ))
-    })?;
-    if stored == evidence {
-        return Ok(format!(
-            "verified {} for {} ({target})",
-            resolution_file(target),
-            manifest.name()
-        ));
-    }
-    Err(domain(format!(
-        "{} is stale: the cache no longer produces the recorded resolution; re-run `semaprax resolve --target {target} --cache <dir> --write`",
-        resolution_file(target)
-    )))
+    })
 }
 
 struct Parsed {
@@ -286,10 +303,13 @@ fn read_cache(cache: &Path) -> Result<Vec<String>, ResolveCliError> {
     let mut entries = std::fs::read_dir(cache)
         .map_err(|error| domain(format!("resolve cannot read the cache directory: {error}")))?
         .map(|entry| entry.map(|entry| entry.path()))
+        .filter(|entry| match entry {
+            Ok(path) => path.extension().and_then(|extension| extension.to_str()) == Some("json"),
+            Err(_) => true,
+        })
+        .take(MAX_SUBJECTS + 1)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| domain(format!("resolve cannot enumerate the cache: {error}")))?;
-    entries
-        .retain(|path| path.extension().and_then(|extension| extension.to_str()) == Some("json"));
     entries.sort();
     if entries.len() > MAX_SUBJECTS {
         return Err(domain(format!(
@@ -297,6 +317,7 @@ fn read_cache(cache: &Path) -> Result<Vec<String>, ResolveCliError> {
         )));
     }
     let mut subjects = Vec::with_capacity(entries.len());
+    let mut remaining = package_resolver_v2::MAX_TOTAL_SUBJECT_BYTES;
     for path in entries {
         let stem = path
             .file_stem()
@@ -310,11 +331,21 @@ fn read_cache(cache: &Path) -> Result<Vec<String>, ResolveCliError> {
                 "resolve cache subject `{stem}` must be a plain file of at most {MAX_SUBJECT_BYTES} bytes"
             )));
         }
+        let oversized = || {
+            ResolveCliError::Domain(vec![Diagnostic::io(
+                "SPX-PR605",
+                "catalog subject byte bound exceeded",
+            )])
+        };
+        if file.len() > remaining as u64 {
+            return Err(oversized());
+        }
         let bytes = std::fs::read_to_string(&path).map_err(|error| {
             domain(format!(
                 "resolve cannot read cache subject `{stem}`: {error}"
             ))
         })?;
+        remaining = remaining.checked_sub(bytes.len()).ok_or_else(oversized)?;
         let envelope: serde_json::Value = serde_json::from_str(&bytes).map_err(|_| {
             domain(format!(
                 "resolve cache subject `{stem}` is not a JSON object"

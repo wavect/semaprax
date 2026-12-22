@@ -1,0 +1,29 @@
+module scale;
+
+@id("scale.query")
+record Query {
+    @id("scale.hit")
+    hit: i64,
+    @id("scale.miss")
+    miss: i64,
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut lo = map_new(50000usize);
+    let mut hi = map_new(50000usize);
+    let mut i = 100000;
+    while i > 0 {
+        let k = string_from_i64(200000 + i);
+        if i > 50000 { hi = map_set(hi, k, i); 0 } else { lo = map_set(lo, k, i); 0 };
+        i = i - 1;
+        0
+    }
+    lo = map_set(lo, "200001", 17);
+    let n = i64_from_usize(map_len(lo) + map_len(hi));
+    let hit = map_get_or(lo, "200001", -1);
+    let miss = map_get_or(lo, "200000", -5);
+    let q = Query { hit: hit, miss: miss };
+    if q.hit == 17 && q.miss == -5 { n } else { -1 }
+}

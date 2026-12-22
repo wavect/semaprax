@@ -1,0 +1,13 @@
+module select;
+
+@id("app.select")
+fn select(x: i64, y: i64) -> i64
+{
+    if y < x { 9 } else { 6 }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    select(4, 9)
+}

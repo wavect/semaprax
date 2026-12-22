@@ -1,0 +1,14 @@
+{
+  "parent": "86155f34e819ede7408bbf163b84bce49c57051adf5ccc41014f5a6439d81c13",
+  "prompt_sha256": "522cd9e285e5874da3aa790ea2a463f3fc86553f69394a48d48c69a480b13428",
+  "row": {
+    "answer": "if y == 0 { fallback } else if x % y != 0 && ((x < 0 && y > 0) || (x > 0 && y < 0)) { x / y - 1 } else { x / y }",
+    "input_tokens": 849,
+    "model": "claude-sonnet-5-5",
+    "output_tokens": 254,
+    "status": "answered",
+    "transport": "claude-cli"
+  },
+  "schema": "semaprax.expression-retry.v1",
+  "task": "quotient"
+}

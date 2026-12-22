@@ -14,6 +14,8 @@ import statistics
 
 from .common import (ARMS, UNDEFINED, UNKNOWN, EvidenceError, evidence_label, is_hex64,
                      nonneg_int_or_none, require)
+from .common import canonical, has_fixture_marker, parse, sha256
+from .qualify import qualify
 from .tasks import load_tasks
 
 COUNTERS = ("requests", "tool_calls", "input_uncached", "cache_read", "cache_write", "output")
@@ -70,14 +72,19 @@ def _distribution(values):
             "max": max(known) if known else UNKNOWN}
 
 
+def _identity(value) -> bool:
+    return type(value) is str and bool(value) and value == value.strip() and value.isprintable()
+
+
 def _attempt_usage(att: dict, where: str, seen: set) -> dict:
     """{source: {counter: int|None}} for one attempt; None means not observed."""
     receipts = att.get("usage")
     require(isinstance(receipts, list), "usage_not_list", where)
     by_source: dict = {}
     for i, r in enumerate(receipts):
+        require(type(r) is dict, "bad_usage_receipt", f"{where}.usage[{i}]")
         rid = r.get("receipt_id")
-        require(isinstance(rid, str) and rid, "usage_receipt_unidentified", f"{where}.usage[{i}]")
+        require(_identity(rid), "usage_receipt_unidentified", f"{where}.usage[{i}]")
         require(rid not in seen, "duplicated_usage", rid)
         seen.add(rid)
         src = r.get("source")
@@ -91,7 +98,7 @@ def _attempt_usage(att: dict, where: str, seen: set) -> dict:
 
 def _attempt_accepted(att: dict, acceptance: list) -> bool:
     phases = att.get("phases") or {}
-    return (not att.get("protected_violations")
+    return (not att.get("timed_out") and not att.get("protected_violations")
             and all((phases.get(s) or {}).get("status") == "pass" for s in acceptance))
 
 
@@ -99,9 +106,11 @@ def _validate_schedule(pre: dict, task_ids: set) -> dict:
     schedule = pre.get("schedule")
     require(isinstance(schedule, list) and schedule, "missing_schedule")
     blocks = {}
-    for b in schedule:
+    for i, b in enumerate(schedule):
+        require(type(b) is dict, "bad_schedule_block", str(i))
         key = (b.get("task"), b.get("pair"))
-        require(b.get("task") in task_ids, "unknown_task", str(b.get("task")))
+        require(type(key[0]) is str and key[0] in task_ids, "unknown_task", str(key[0]))
+        require(type(key[1]) is int and key[1] > 0, "bad_schedule_pair", str(i))
         require(key not in blocks, "duplicate_schedule_block", repr(key))
         require(b.get("warmth") in ("cold", "warm"), "unknown_warmth", repr(key))
         require(b.get("first_arm") in ARMS, "unknown_first_arm", repr(key))
@@ -117,7 +126,7 @@ def _validate_schedule(pre: dict, task_ids: set) -> dict:
 
 
 def recount(doc: dict, input_sha256: str | None = None, qualification: tuple | None = None,
-            tasks_path=None) -> dict:
+            tasks_path=None, *, qualification_evidence: bytes | None = None) -> dict:
     tasks_doc, tasks_sha = load_tasks(tasks_path) if tasks_path else load_tasks()
     acceptance = tasks_doc["acceptance_steps"]
     protected = set(tasks_doc["protected_violations"])
@@ -125,27 +134,48 @@ def recount(doc: dict, input_sha256: str | None = None, qualification: tuple | N
     require(isinstance(doc, dict) and doc.get("schema") == "semaprax.rattle-trials.v1", "wrong_trials_schema")
     evidence_class = doc.get("evidence_class")
     label = evidence_label(evidence_class)
-    pre = doc.get("preregistration") or {}
+    pre = doc.get("preregistration")
+    require(type(pre) is dict, "preregistration_incomplete")
     for f in ("model", "effort", "prompt_sha256", "documentation_sha256", "max_attempts",
               "timeout_s", "sample_size_pairs_per_task", "acceptance_boundary"):
         require(f in pre, "preregistration_incomplete", f)
+    for f in ("model", "effort"):
+        require(type(pre[f]) is str and pre[f].strip(), "preregistration_incomplete", f)
+    for f in ("max_attempts", "timeout_s", "sample_size_pairs_per_task"):
+        require(type(pre[f]) is int and pre[f] > 0, f"bad_{f}")
     max_attempts = pre["max_attempts"]
-    require(isinstance(max_attempts, int) and max_attempts >= 1, "bad_max_attempts")
+    require(type(pre.get("authorized_real_trials", False)) is bool, "bad_trial_authorization")
     for f in ("prompt_sha256", "documentation_sha256"):
-        require(all(is_hex64((pre[f] or {}).get(a)) for a in ARMS), "preregistration_unpinned", f)
+        require(type(pre[f]) is dict and set(pre[f]) == set(ARMS)
+                and all(is_hex64(pre[f][a]) for a in ARMS), "preregistration_unpinned", f)
+    boundary = pre["acceptance_boundary"]
+    # A well-formed difference is retained in the comparative claim reasons.
+    require(type(boundary) is dict and set(boundary) == set(ARMS)
+            and all(type(steps) is list and all(s in tasks_doc["steps"] for s in steps)
+                    and len(steps) == len(set(steps)) for steps in boundary.values()),
+            "bad_acceptance_boundary")
     blocks = _validate_schedule(pre, task_ids)
 
     seen_receipts: set = set()
+    trial_ids: set = set()
     trials: dict = {}
-    for t in doc.get("trials") or []:
+    require(type(doc.get("trials")) is list, "bad_trials")
+    for i, t in enumerate(doc["trials"]):
+        require(type(t) is dict, "bad_trial", str(i))
         key = (t.get("task"), t.get("arm"), t.get("pair"))
         tid = t.get("trial_id")
+        require(_identity(tid), "bad_trial_id", str(i))
+        require(type(key[0]) is str and key[1] in ARMS and type(key[2]) is int and key[2] > 0,
+                "unscheduled_trial", tid)
         require(key not in trials, "duplicate_trial", repr(key))
-        require((key[0], key[2]) in blocks and key[1] in ARMS, "unscheduled_trial", repr(key))
+        require(tid not in trial_ids, "duplicate_trial_id", tid)
+        trial_ids.add(tid)
+        require((key[0], key[2]) in blocks, "unscheduled_trial", repr(key))
         block = blocks[(key[0], key[2])]
         require(t.get("warmth") == block["warmth"], "warmth_differs_from_schedule", tid)
         expected_pos = 1 if key[1] == block["first_arm"] else 2
-        require(t.get("order_position") == expected_pos, "order_mismatch", tid)
+        require(type(t.get("order_position")) is int and t["order_position"] == expected_pos,
+                "order_mismatch", tid)
         cache = t.get("cache_state_before")
         if t["warmth"] == "cold":
             require(cache == "empty", "warm_counted_as_cold", tid)
@@ -154,17 +184,28 @@ def recount(doc: dict, input_sha256: str | None = None, qualification: tuple | N
         status = t.get("status")
         require(status in TRIAL_STATES, "unknown_trial_status", tid)
         require(t.get("mutant_check") in MUTANT_STATES, "unknown_mutant_state", tid)
-        attempts = t.get("attempts") or []
-        require([a.get("attempt") for a in attempts] == list(range(1, len(attempts) + 1)) and attempts,
+        attempts = t.get("attempts")
+        require(type(attempts) is list and attempts and all(
+            type(a) is dict and type(a.get("attempt")) is int and a["attempt"] == n
+            for n, a in enumerate(attempts, 1)),
                 "dropped_attempt", tid)
         require(len(attempts) <= max_attempts, "retry_budget_exceeded", tid)
         usage = []
         for a in attempts:
             where = f"{tid}#{a['attempt']}"
-            viol = a.get("protected_violations") or []
-            require(set(viol) <= protected, "unknown_protected_violation", where)
-            for name, ph in (a.get("phases") or {}).items():
+            require(type(a.get("timed_out", False)) is bool, "bad_attempt_timeout", where)
+            nonneg_int_or_none(a.get("first_actionable_diagnostic_ms"), f"{where}.first_actionable_diagnostic_ms")
+            context = a.get("context_tokens")
+            require(context is None or (type(context) is dict and set(context) <= set(CONTEXT)),
+                    "bad_context_tokens", where)
+            viol = a.get("protected_violations", [])
+            require(type(viol) is list and all(type(v) is str and v in protected for v in viol),
+                    "unknown_protected_violation", where)
+            phases = a.get("phases", {})
+            require(type(phases) is dict, "bad_attempt_phases", where)
+            for name, ph in phases.items():
                 require(name in tasks_doc["steps"], "unknown_phase", f"{where}.{name}")
+                require(type(ph) is dict, "bad_phase", f"{where}.{name}")
                 require(ph.get("status") in ("pass", "fail", "timeout"), "unknown_phase_status", f"{where}.{name}")
                 nonneg_int_or_none(ph.get("elapsed_ms"), f"{where}.{name}.elapsed_ms")
                 nonneg_int_or_none(ph.get("peak_rss_kib"), f"{where}.{name}.peak_rss_kib")
@@ -257,6 +298,8 @@ def recount(doc: dict, input_sha256: str | None = None, qualification: tuple | N
     reasons = []
     if evidence_class != "real":
         reasons.append("fixture_evidence")
+    elif has_fixture_marker(doc):
+        reasons.append("fixture_marker_on_real_trials")
     if pre.get("authorized_real_trials") is not True:
         reasons.append("real_trials_not_authorized")
     boundary = pre["acceptance_boundary"]
@@ -266,19 +309,37 @@ def recount(doc: dict, input_sha256: str | None = None, qualification: tuple | N
     for task in sorted(task_ids):
         if sum(1 for (t, _) in blocks if t == task) != n_pairs:
             reasons.append(f"sample_size_not_met:{task}")
+    bindings = {}
     if qualification is None:
         reasons.append("qualification_report_missing")
     else:
+        require(type(qualification) is tuple and len(qualification) == 2
+                and type(qualification[0]) is dict, "bad_qualification_report")
         report, q_sha = qualification
-        if doc.get("qualification_report_sha256") != q_sha:
+        if (not is_hex64(q_sha) or doc.get("qualification_report_sha256") != q_sha
+                or sha256(canonical(report)) != q_sha):
             reasons.append("qualification_report_digest_mismatch")
+        else:
+            bindings["qualification_report_sha256"] = q_sha
         if report.get("scoring_admitted") is not True:
             reasons.append("tasks_not_qualified_on_real_evidence")
+        if qualification_evidence is None:
+            reasons.append("qualification_evidence_missing")
+        else:
+            require(type(qualification_evidence) is bytes, "bad_qualification_evidence")
+            raw_sha = sha256(qualification_evidence)
+            raw = parse(qualification_evidence)
+            require(type(raw) is dict, "bad_qualification_evidence")
+            fresh = qualify(raw, raw_sha, tasks_path=tasks_path)
+            bindings["qualification_evidence_sha256"] = raw_sha
+            if (not fresh["scoring_admitted"] or fresh["inputs"]["tasks_sha256"] != tasks_sha
+                    or canonical(report) != canonical(fresh)):
+                reasons.append("qualification_replay_mismatch")
     return {
         "schema": "semaprax.rattle-recount.v1",
         "evidence_class": evidence_class,
         "evidence_label": label,
-        "inputs": {"trials_sha256": input_sha256, "tasks_sha256": tasks_sha},
+        "inputs": {"trials_sha256": input_sha256, "tasks_sha256": tasks_sha, **bindings},
         "accounting_rule": "sum over every retained attempt of every trial, including failed, "
                            "timed-out and excluded trials, divided by independent acceptances",
         "cells": cells,

@@ -1,0 +1,22 @@
+{
+  "prompt_sha256": "ddb94fa422b747e0e86a84b49e9a5ccf6c20224d773a148ccd19451179323c07",
+  "rows": [
+    {
+      "answer": "module probe\n\nexport pure func validate(x: int, m: int, fallback: int) -> int =\n  if m < 1 then fallback else if x % m < 0 then x % m + m else x % m",
+      "input_tokens": 936,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 317,
+      "status": "answered",
+      "transport": "claude-cli"
+    },
+    {
+      "answer": "module probe\n\nexport pure func validate(x: int, m: int, fallback: int) -> int =\n  if m <= 0 then fallback else if x % m < 0 then x % m + m else x % m",
+      "input_tokens": 915,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 240,
+      "status": "answered",
+      "transport": "claude-cli"
+    }
+  ],
+  "schema": "semaprax.spx-bank.v1"
+}

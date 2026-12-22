@@ -1,0 +1,67 @@
+module ifc.direct;
+
+@id("direct.input")
+variant Input {
+    @id("direct.input.item")
+    Item {
+        @id("direct.input.item.v")
+        v: i64,
+    },
+    @id("direct.input.empty")
+    Empty,
+}
+
+@id("direct.output")
+variant Output {
+    @id("direct.output.yes")
+    Yes {
+        @id("direct.output.yes.value")
+        value: i64,
+    },
+    @id("direct.output.no")
+    No,
+}
+
+@id("direct.pair")
+record Pair {
+    @id("direct.pair.value")
+    value: i64,
+    @id("direct.pair.ok")
+    ok: bool,
+}
+
+@id("direct.different")
+fn different(input: Input, enabled: bool) -> Output
+{
+    match input { Input::Item { v } if enabled => Output::Yes { value: v }, _ => Output::No {}, }
+}
+
+@id("direct.same")
+fn same(input: Input, enabled: bool) -> Output
+{
+    match input { Input::Item { v } if enabled => Output::Yes { value: v }, _ => Output::Yes { value: 7 }, }
+}
+
+@id("direct.record")
+fn select_pair(input: Input, enabled: bool) -> Pair
+{
+    Pair { value: match input { Input::Item { v } if enabled => v, _ => 7, }, ok: match input { Input::Item { v } if enabled => true, _ => false, } }
+}
+
+@id("direct.probe")
+fn probe(x: i64, present: bool, enabled: bool, expected: i64, active: bool) -> bool
+{
+    let input = if present { Input::Item { v: x } } else { Input::Empty {} };
+    let diff = different(input, enabled);
+    let common = same(input, enabled);
+    let pair = select_pair(input, enabled);
+    let first = match diff { Output::Yes { value } => active && value == expected, Output::No {} => !active, };
+    let second = match common { Output::Yes { value } => value == expected, Output::No {} => false, };
+    first && second && pair.value == expected && pair.ok == active
+}
+
+@id("direct.main")
+fn main() -> i64
+{
+    0
+}

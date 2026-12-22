@@ -82,12 +82,15 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         Ok(value)
     }
 
-    /// Direct Vec carriers use the same canonical branch handoff as Bytes.
+    /// Direct Vec, Map and Set carriers use the same canonical branch
+    /// handoff as Bytes. A pointer assignment alone leaves the selected
+    /// arm live and the join slot uninitialized.
     /// Owned strings use it whenever the function has a cleanup plan; the
     /// legacy standalone String runtime retains its existing fallback.
     fn plan_owned_leaf_result(&self, ty: &ResolvedType) -> bool {
         matches!(ty, ResolvedType::Bytes)
             || is_native_owned_vec_type(self.program, ty)
+            || crate::map_ops::is_collection(ty)
             || (matches!(ty, ResolvedType::String) && self.bytes_plan.is_some())
     }
 

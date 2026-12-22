@@ -1,0 +1,128 @@
+# Replay the bulk index study
+
+Read the [analysis](../../../docs/AILANGCORE-SCALE-REVIEW.md) for results.
+The earlier [released map study](MAPS.md) documents the SDK archive, library
+exports and bytecode convention. The [paired application study](MAP-PAIR.md)
+documents the three local SEMAPRAX execution routes and dependencies.
+
+## Workloads
+
+- [AiLang](scale.aos) uses a tail-recursive loop to insert string keys in
+  descending order. [SEMAPRAX](scale.spx) uses a while loop and two maps.
+  The six-digit strings run from `200000 + n` down to `200001`. Their byte
+  order matches their numeric order. After the build the program replaces
+  the first key in sorted order, checks that the hit returns 17 and a miss
+  returns −5, then returns the count. The small runs change only the initial
+  count. At 1,000 and 10,000 the second map is empty. At 100,000 both hold
+  50,000 live keys. Source costs include both maps and the SEMAPRAX record
+  selecting aggregate Web lowering. AiLang imports the SDK map module,
+  which is accounted for separately.
+- [Ordered](ordered.spx) is the typed integer benchmark from the earlier
+  study. Ascending, descending and mixed cases use identical source with
+  both compilers. The mixed key is `i * 7919 % n`, a permutation at each
+  selected size. Each application replaces one value, reads twice and
+  traverses every rank.
+- [Rotate](rotate.spx) checks a rolling checksum over every live key and
+  value after 384 rounds of inserts, overwrites and periodic removals.
+  [The Python reference](scale.py) uses a dictionary and a fresh sort.
+- [Range index](range_index.spx) is a copyable example of the partition
+  rule for i64 keys in [0, 100000). Use a low and high segment, and keep
+  them in that order. The segment key precondition checks the selected
+  range. It cannot identify an accidentally swapped map. A read routes by
+  key, and a rank routes by the **live** low length. Each segment admits
+  50,000 entries. The application checks rank continuity across the split,
+  replaces a value at capacity, tests a miss and sums all 100,000 values.
+  Use `semaprax run range_index.spx --max-steps 25000000`. The interpreter
+  step allowance applies to this benchmark only.
+
+## Environment and commands
+
+Use the macOS arm64 setup and cached tokenizers in [the input guide](README.md#inputs).
+Use Python 3.13 with tiktoken 0.12.0, Node 24, Clang and trusted private
+scratch space. Use absolute paths. Set `AILANG` to the clean pinned checkout,
+`SDK_ARCHIVE` to the beta.58 osx-arm64 tarball, and `BASELINE` to the
+[previous compiler](https://github.com/wavect/semaprax/commit/56eabf2c9cf96f74cd76fcb5f18268a3d577cd4b).
+Set `SPX` to the new CLI. Keep builds in separate target directories.
+Receipts identify exact local binaries. A build from the same commit
+can produce a different hash.
+
+Run each step separately from the repository root.
+
+```sh
+t=benchmarks/cross-language-v1/ailangcore
+export TMPDIR="$SCRATCH"
+set -- --node "$NODE" --scratch "$SCRATCH" --archive "$SDK_ARCHIVE" --upstream "$AILANG"
+"$PY" -B -I "$t/scale_vm.py" "$@" > "$SCRATCH/vm.json"
+"$PY" -B -I "$t/scale_vm.py" "$@" --verify "$SCRATCH/vm.json" > "$SCRATCH/vm2.json"
+cmp "$SCRATCH/vm.json" "$SCRATCH/vm2.json"
+
+set -- --node "$NODE" --scratch "$SCRATCH" --compiler "$SPX" --baseline "$BASELINE"
+"$PY" -B -I "$t/scale.py" "$@" > "$SCRATCH/scale.json"
+"$PY" -B -I "$t/scale.py" "$@" --verify "$SCRATCH/scale.json" > "$SCRATCH/scale2.json"
+cmp "$SCRATCH/scale.json" "$SCRATCH/scale2.json"
+"$PY" -B -I -m unittest discover -s "$t" -p test_scale.py -v
+```
+
+[The SDK replay](scale_vm.py) validates the archive before extraction,
+restricts SDK commands with [the sandbox](sdk.sb), checks all three hosts
+against full output and exit expectations and verifies inputs afterwards.
+For Emscripten's abort Node prints a temporary file URL and minified code.
+The driver checks exit, empty stdout, abort banner and exception and hashes
+the diagnostic with the scratch prefix normalized. [The SDK capture](scale_vm.json)
+contains the digest. A missing process, timeout, other failure or changed
+result fails the replay. The known failures are observations for this SDK.
+
+[The SEMAPRAX replay](scale.py) requires the exact SDK capture. It verifies
+canonical round trips, graph equality and core Wasm equality between builds.
+[The observer](relocations.mjs) runs the unmodified host and a private copy
+with counters. For the baseline it counts the affected suffix at each
+splice. For the candidate it counts IDs shifted and IDs copied at growth.
+Neither measure counts engine-internal allocation, memory traffic in bytes,
+slot initialization, key allocation, or native operations. The C fixture
+in [the language harness](../../../tests/language/map_collections_v2/relocation.c)
+counts explicit native copies and moves separately. A [single-map control](scale.json)
+still checks all three routes for `semaprax.map.v2` code 3.
+
+## Timing
+
+[The timing driver](scale_timing.py) requires both exact published captures,
+their original tools and matching rebuilt application artifacts. After a
+tool change, regenerate and review the two captures and update their pins
+before comparing times. With the second argument list above run
+
+```sh
+"$PY" -B -I "$t/scale_timing.py" "$@" --archive "$SDK_ARCHIVE" --upstream "$AILANG" > "$SCRATCH/times.json"
+```
+
+Each route gets one discarded warmup. Ten fresh-process samples follow,
+with paired forward and reverse schedules and a rotating first position.
+The timer covers sandbox launch, process startup, runtime initialization,
+loading and execution through process exit. Compilation, source generation,
+instrumentation and artifact checks are outside the timed interval. Each
+launch must return the expected full result. [Raw nanoseconds](scale_times.json)
+are local observations. Only correctness captures use byte-for-byte replay.
+[The earlier trial](scale_pilot.json) records the superseded per-entry loop
+for comparison. Its executable and driver digests refer to that trial.
+
+[The repeat-call probe](rank_calls.mjs) isolates execution from process
+startup. Build the three 10,000-integer workloads from the same argument
+list as above. Use a fresh directory for this experiment.
+
+```sh
+PYTHONPATH="$t" "$PY" -B - "$SCRATCH" "$BASELINE" "$SPX" <<'PY'
+from pathlib import Path
+import sys
+from map_pair import build, bulk
+for name, compiler in zip(("before", "after"), sys.argv[2:], strict=True):
+    base = Path(sys.argv[1]) / name
+    base.mkdir()
+    for order in ("ordered", "reverse", "mixed"):
+        build(compiler, base / order, bulk(order, 10000))
+PY
+"$NODE" "$t/rank_calls.mjs" "$SCRATCH/before" "$SCRATCH/after" "$t/scale.json"
+```
+
+The probe verifies JavaScript and Wasm against the paired capture and
+instantiates each package once. It alternates which compiler goes first,
+discards ten calls per route and records [forty calls](rank_calls.json)
+per route. Every returned i64 must agree, including during warmup.

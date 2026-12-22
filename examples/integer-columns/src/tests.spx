@@ -1,0 +1,23 @@
+module columns.tests;
+use function @id("columns.packed") from columns as packed;
+use function @id("columns.strided") from columns as strided;
+use function @id("columns.valid") from columns as valid;
+use function @id("columns.valid_packed") from columns as valid_packed;
+
+@id("columns.tests.main")
+fn main() -> i64
+{
+    let payload = [128u8, 0u8, 0u8, 0u8, 127u8, 255u8, 255u8, 255u8];
+    let view = array_as_slice(payload);
+    let column = packed(view, 4usize, true, true);
+    let signed_ok = vec_get<i64>(column, 0usize) == -2147483648 && vec_get<i64>(column, 1usize) == 2147483647;
+    let empty = strided(view, 8usize, 2usize, 0usize, 2usize, false, false);
+    let layouts = !valid(view, 0usize, 1usize, 0usize, 2usize, false) && !valid(view, 0usize, 4usize, 3usize, 4usize, true) && !valid(view, 0usize, 18446744073709551615usize, 2usize, 2usize, false);
+    let formats = !valid_packed(view, 0usize, true) && !valid_packed(view, 8usize, false) && !valid_packed(view, 2usize, true);
+    let storage = bytes_zeroed(16386usize);
+    let oversize = bytes_as_slice(storage);
+    let limit = byte_range(oversize, 0usize, 16384usize);
+    let exact = valid_packed(limit, 2usize, false) && valid(oversize, 2usize, 2usize, 8192usize, 2usize, false);
+    let too_many = !valid_packed(oversize, 2usize, false) && !valid(oversize, 0usize, 2usize, 8193usize, 2usize, false);
+    if exact && too_many && signed_ok && layouts && formats && vec_len<i64>(empty) == 0usize { 0 } else { 1 }
+}

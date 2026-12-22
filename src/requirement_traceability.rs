@@ -47,6 +47,8 @@ use serde_json::{json, Value};
 use crate::assurance_manifest::{self, AssuranceClass};
 use crate::diagnostic::Diagnostic;
 
+pub mod goals;
+
 pub const SCHEMA: &str = "semaprax.requirement-traceability.v1";
 pub const MAX_REQUIREMENT_ID_BYTES: usize = 256;
 pub const MAX_REQUIREMENT_TITLE_BYTES: usize = 4096;
@@ -357,9 +359,8 @@ fn evaluate_criterion(criterion: &RequirementCriterion, outcome: &EvidenceOutcom
                             "verify_envelope_against_source already validated the classification \
                              vocabulary",
                         );
-                        let meets = achieved == minimum_class
-                            || assurance_manifest::dominates(achieved, minimum_class);
-                        if !meets {
+                        let status = classify(achieved, minimum_class);
+                        if status == CriterionStatus::Unmet {
                             (
                                 CriterionStatus::Unmet,
                                 Some(achieved),
@@ -370,10 +371,7 @@ fn evaluate_criterion(criterion: &RequirementCriterion, outcome: &EvidenceOutcom
                                     minimum_class.token()
                                 ),
                             )
-                        } else if matches!(
-                            achieved,
-                            AssuranceClass::Assumed | AssuranceClass::AttemptInconclusive
-                        ) {
+                        } else if status == CriterionStatus::Assumed {
                             (
                                 CriterionStatus::Assumed,
                                 Some(achieved),
@@ -407,6 +405,19 @@ fn evaluate_criterion(criterion: &RequirementCriterion, outcome: &EvidenceOutcom
         "achieved_class": achieved_class.map(AssuranceClass::token),
         "reason": reason,
     })
+}
+
+fn classify(achieved: AssuranceClass, minimum: AssuranceClass) -> CriterionStatus {
+    if achieved != minimum && !assurance_manifest::dominates(achieved, minimum) {
+        CriterionStatus::Unmet
+    } else if matches!(
+        achieved,
+        AssuranceClass::Assumed | AssuranceClass::AttemptInconclusive
+    ) {
+        CriterionStatus::Assumed
+    } else {
+        CriterionStatus::Satisfied
+    }
 }
 
 fn aggregate(statuses: &[CriterionStatus]) -> RequirementSatisfaction {

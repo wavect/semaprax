@@ -1,0 +1,13 @@
+module kernel;
+
+@id("app.spin")
+fn spin() -> i64
+{
+    spin()
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    spin()
+}

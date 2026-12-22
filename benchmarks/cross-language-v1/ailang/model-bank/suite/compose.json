@@ -1,0 +1,22 @@
+{
+  "prompt_sha256": "43a1dbee90e60efbbcd3e2ccc5db6fd0eefcbc084da4f4ed50bbf5785edbcb5b",
+  "rows": [
+    {
+      "answer": "module bench.validation.candidate;\n\n@id(\"bench.validation.positive\")\nfn positive(x: i64) -> i64\n{\n    if x > 0 { x } else { 0 }\n}\n\n@id(\"bench.validation.validate\")\nfn validate(x: i64, y: i64, z: i64) -> i64\n{\n\n    positive(positive(x) - positive(y)) + positive(z)\n}",
+      "input_tokens": 1008,
+      "model": "claude-haiku-5-5",
+      "output_tokens": 383,
+      "status": "answered",
+      "transport": "claude-cli"
+    },
+    {
+      "answer": "module bench.validation.candidate;\n\n@id(\"bench.validation.positive\")\nfn positive(x: i64) -> i64\n{\n    if x > 0 { x } else { 0 }\n}\n\n@id(\"bench.validation.validate\")\nfn validate(x: i64, y: i64, z: i64) -> i64\n{\n    positive(positive(x) - positive(y)) + positive(z)\n}",
+      "input_tokens": 987,
+      "model": "claude-sonnet-5-5",
+      "output_tokens": 222,
+      "status": "answered",
+      "transport": "claude-cli"
+    }
+  ],
+  "schema": "semaprax.spx-bank.v1"
+}

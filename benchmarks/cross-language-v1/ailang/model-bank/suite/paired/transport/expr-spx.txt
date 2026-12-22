@@ -1,0 +1,7 @@
+Return only a JSON object with keys residue, interval, quotient, compose. No tools, fences, comments or declarations beyond those requested.
+Each value is one SEMAPRAX expression as a string.
+All i64 (signed 64 bit). Use only parameters, decimal integers, + - * / % comparisons && || parentheses, nested if x < 5 { 9 } else { 10 }, and the supplied positive(n)=max(n,0) in compose. / truncates toward zero, % has dividend sign. Avoid overflow.
+residue(x,m,fallback): fallback if m<=0, else nonnegative x modulo m. Full range.
+interval(x,low,high): -2 if low>high, else -1 below, 1 above, 0 inside inclusive. Full range.
+quotient(x,y,fallback): fallback if y=0, else floor of x/y. Inputs within ±1000000.
+compose(x,y,z): clip x and y separately, clip their difference, add clipped z. Use positive to clip. Inputs within ±1000000.

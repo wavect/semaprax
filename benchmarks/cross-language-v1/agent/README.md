@@ -136,8 +136,8 @@ usage, the rejected attempt still present in the transcript, and **no**
 
 ## Non-claims
 
-- **No real model has ever been called from this repository, by this seam
-  or any other.** Every fixture under `fixtures/` is a hand-authored replay
+- **The [SPX validation bank](../ailang/model-bank/README.md) uses separately
+  collected CLI answers.** Every fixture under `fixtures/` is a hand-authored replay
   script (see each fixture's own `_non_claim` field), the offline analogue
   of `tests/documentation/cross_language_benchmark_suite.rs`'s
   `MockLanguage` mock adapters — built to exercise the harness's own logic,

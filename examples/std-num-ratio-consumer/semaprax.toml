@@ -1,0 +1,16 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "std-num-ratio-consumer"
+version = "0.1.0"
+
+[modules]
+entry = "ratio.app"
+sources = ["src/app.spx", "src/rounding.spx", "src/tests.spx"]
+tests = ["ratio.tests"]
+
+[exports]
+web = ["ratio.ceiling", "ratio.floor", "ratio.nearest_even", "ratio.trunc"]
+
+[dependencies]
+std.num = "^0.1.0"

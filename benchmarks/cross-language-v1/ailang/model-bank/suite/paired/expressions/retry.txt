@@ -1,0 +1,3 @@
+Write one SEMAPRAX i64 expression for parameters x, y, fallback (i64). Return fallback for y == 0. Otherwise return x / y rounded toward negative infinity. SEMAPRAX / truncates toward zero and % has the dividend's sign. Each input is between -1000000 and 1000000.
+Use only these names, integers, + - * / %, comparisons, lazy && ||, parentheses and nested if expressions like if x < 5 { 9 } else { 10 }. Expression only, no declarations, semicolon, comments, Markdown, files or tools.
+The prior response did not contain exactly one expression. Return exactly one expression, with no prose or alternatives.

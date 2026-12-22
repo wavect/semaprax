@@ -18,7 +18,7 @@ def scalar(t):
     return t["name"]
 
 
-def _inventory(graph):
+def _inventory(graph, variants):
     require(
         type(graph) is dict
         and graph.get("schema")
@@ -27,6 +27,7 @@ def _inventory(graph):
             "semaprax.graph.v14",
             "semaprax.graph.v15",
             "semaprax.graph.v34",
+            *(("semaprax.graph.v16",) if variants else ()),
         )
         and graph.get("view") == {"kind": "module"},
         "expected module graph",
@@ -211,9 +212,16 @@ def _inventory(graph):
     return nodes, templates
 
 
-def inventory(graph):
+def inventory(graph, *, variants=False, variant_calls=False):
     """Return callable nodes and their template-to-execution mapping."""
     try:
-        return _inventory(graph)
+        nodes, templates = _inventory(graph, variants)
+        if variant_calls:
+            require(variants and not templates, "expected ordinary variant calls")
+        elif variants:
+            import variant_terms
+
+            variant_terms.expand(graph, nodes)
+        return nodes, templates
     except (KeyError, TypeError, RecursionError) as error:
         raise ValueError("malformed graph") from error

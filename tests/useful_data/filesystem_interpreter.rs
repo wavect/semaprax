@@ -1,5 +1,8 @@
 //! Actual injected filesystem execution and failure settlement.
-use semaprax::filesystem_provider::{FileFailure, FileProvider, FixtureFileProvider};
+use semaprax::filesystem_provider::{
+    CheckedAtomicWriteOutcome, FileFailure, FileKind, FileProvider, FixtureFileProvider,
+    ReadOnlyFileProvider, MAX_FILE_BYTES,
+};
 use semaprax::hosted_interpreter::execute_filesystem_command;
 use semaprax::interpreter::{CommandEvaluation, CommandEvaluationOutcome};
 use semaprax::{hir, parse, verify};
@@ -40,6 +43,101 @@ impl FileProvider for Probe {
         self.settles += 1;
     }
 }
+#[test]
+fn read_only_provider_filters_components_and_preserves_binary_paths() {
+    let mut store = FixtureFileProvider::new(
+        [
+            (b"out/\xff".to_vec(), vec![0, 255]),
+            (b"outside".to_vec(), vec![1]),
+        ],
+        true,
+    )
+    .unwrap();
+    for bad in [&b""[..], b"/out", b"out/.", b"out/", b"out/../outside"] {
+        assert!(matches!(
+            ReadOnlyFileProvider::subtree(&mut store, bad),
+            Err(FileFailure::InvalidPath)
+        ));
+    }
+    let mut all = ReadOnlyFileProvider::new(&mut store);
+    assert_eq!(all.stat(b"").unwrap().kind, FileKind::Directory);
+    assert_eq!(all.list(b"", 64).unwrap(), b"out\0outside\0");
+    assert_eq!(all.read(b"", 1), Err(FileFailure::InvalidPath));
+    let mut files = ReadOnlyFileProvider::subtree(&mut all, b"out").unwrap();
+    assert_eq!(files.stat(b"out").unwrap().kind, FileKind::Directory);
+    assert_eq!(files.list(b"out", 64).unwrap(), b"\xff\0");
+    assert_eq!(files.read(b"out/\xff", 2).unwrap(), [0, 255]);
+    assert_eq!(
+        files.read(b"out/\xff", 1),
+        Err(FileFailure::CapacityExceeded)
+    );
+    assert_eq!(
+        files.list(b"out", MAX_FILE_BYTES + 1),
+        Err(FileFailure::CapacityExceeded)
+    );
+    assert_eq!(files.read(b"out/missing", 2), Err(FileFailure::NotFound));
+    for other in [&b"outside"[..], b"out2/missing", b"ou"] {
+        assert_eq!(files.read(other, 1), Err(FileFailure::AuthorityDenied));
+        assert_eq!(files.stat(other), Err(FileFailure::AuthorityDenied));
+        assert_eq!(files.list(other, 64), Err(FileFailure::AuthorityDenied));
+    }
+    assert_eq!(files.stat(b""), Err(FileFailure::AuthorityDenied));
+    assert_eq!(files.list(b"", 64), Err(FileFailure::AuthorityDenied));
+    assert_eq!(
+        files.read(b"out/../outside", 1),
+        Err(FileFailure::InvalidPath)
+    );
+    // Wrapping a limited borrow in the whole-provider view cannot widen it.
+    let mut nested = ReadOnlyFileProvider::new(&mut files);
+    assert_eq!(
+        nested.read(b"outside", 1),
+        Err(FileFailure::AuthorityDenied)
+    );
+    assert_eq!(
+        nested.write_new(b"out/new", b"x"),
+        Err(FileFailure::AuthorityDenied)
+    );
+    assert_eq!(
+        nested.create_dir(b"out/new"),
+        Err(FileFailure::AuthorityDenied)
+    );
+    assert_eq!(
+        nested.remove(b"out/\xff"),
+        Err(FileFailure::AuthorityDenied)
+    );
+    assert_eq!(
+        nested.write_atomic(b"out/\xff", b"x"),
+        Err(FileFailure::AuthorityDenied)
+    );
+    assert_eq!(
+        nested.write_atomic_checked(b"out/\xff", b"x"),
+        Ok(CheckedAtomicWriteOutcome::NotPublished)
+    );
+    assert_eq!(store.files().len(), 2);
+    assert_eq!(store.read(b"out/\xff", 2).unwrap(), [0, 255]);
+    assert_eq!(store.write_new(b"out/new", b"x"), Ok(1));
+}
+
+#[test]
+fn read_only_provider_stops_dispatch_and_forwards_settlement() {
+    let mut probe = Probe::default();
+    let mut files = ReadOnlyFileProvider::subtree(&mut probe, b"a").unwrap();
+    let read = "let path = [97u8]; let data = file_read(array_as_slice(path), 1usize, 1usize); byte_len(bytes_as_slice(data)) == 1usize";
+    assert_eq!(
+        run(read, &mut files).outcome,
+        CommandEvaluationOutcome::ReturnedBool(true)
+    );
+    assert_eq!(code(run(&read.replace("97u8", "98u8"), &mut files)), 6);
+    let write = "let path = [97u8]; let data = [1u8]; file_write_new(array_as_slice(path), 1usize, array_as_slice(data), 1usize) == 1usize";
+    assert_eq!(code(run(write, &mut files)), 6);
+    assert_eq!((probe.reads, probe.writes, probe.settles), (1, 0, 3));
+    assert_eq!(
+        run(write, &mut probe).outcome,
+        CommandEvaluationOutcome::ReturnedBool(true)
+    );
+    assert_eq!((probe.writes, probe.settles), (1, 4));
+}
+
 #[test]
 fn filesystem_interpreter_binary_roundtrip_and_no_overwrite() {
     let mut provider = FixtureFileProvider::new([], true).unwrap();

@@ -1,0 +1,18 @@
+module multiset.app;
+use function @id("multiset.intersection") from multiset.sorted as intersection;
+use function @id("multiset.difference") from multiset.sorted as difference;
+use function @id("multiset.union") from multiset.sorted as union;
+use function @id("multiset.symmetric_difference") from multiset.sorted as symmetric_difference;
+
+@id("multiset.app.main")
+fn main() -> i64
+{
+    let a = vec_push<i64>(vec_with_capacity<i64>(2usize), 21);
+    let left = vec_push<i64>(a, 21);
+    let right = vec_push<i64>(vec_with_capacity<i64>(1usize), 21);
+    let common = intersection(left, right);
+    let extra = difference(left, right);
+    let joined = union(left, right);
+    let exclusive = symmetric_difference(left, right);
+    if vec_len<i64>(joined) == 2usize && vec_len<i64>(exclusive) == 1usize { vec_get<i64>(common, 0usize) + vec_get<i64>(extra, 0usize) } else { 0 }
+}

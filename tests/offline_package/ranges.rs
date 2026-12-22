@@ -23,6 +23,44 @@ fn subject(package: &str, version: &str, dependencies: &[(&str, &str)]) -> Strin
 }
 
 #[test]
+fn wide_ready_frontier_preserves_order_when_dependency_unlocks() {
+    // At the four-package limit, calculator unlocks after chars and sorts
+    // before both packages already waiting in the frontier.
+    let mut subjects = [
+        subject("meaning", "1.0.0", &[]),
+        subject("floats", "1.0.0", &[]),
+        subject("calculator", "1.0.0", &[("chars", "=1.0.0")]),
+        subject("chars", "1.0.0", &[]),
+    ];
+    let options = LockOptions::default();
+    let lock = package_lock_v3::generate(&subjects, &options).unwrap();
+    subjects.reverse();
+    assert_eq!(
+        package_lock_v3::generate(&subjects, &options).unwrap(),
+        lock
+    );
+    let verified = package_lock_v3::verify(&lock, &subjects, &options).unwrap();
+    assert_eq!(
+        verified.packages,
+        ["chars", "calculator", "floats", "meaning"].map(|name| Coordinate {
+            package: name.to_owned(),
+            version: "1.0.0".to_owned(),
+        })
+    );
+    let duplicate = subject("chars", "2.0.0", &[]);
+    let cycle = subject("chars", "1.0.0", &[("calculator", "=1.0.0")]);
+    for (pair, code) in [
+        ([subjects[0].clone(), duplicate], "SPX-PL604"),
+        ([subjects[1].clone(), cycle], "SPX-PL605"),
+    ] {
+        assert_eq!(
+            package_lock_v3::generate(&pair, &options).unwrap_err()[0].code,
+            code
+        );
+    }
+}
+
+#[test]
 fn authenticated_range_selects_numeric_highest_and_replays_lock() {
     let input = ResolutionInput {
         requirements: vec![Requirement {

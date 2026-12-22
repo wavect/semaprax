@@ -1,7 +1,6 @@
 """Audit local scalar calls and concrete instances in one checked module."""
 
 import argparse
-import json
 from pathlib import Path
 import subprocess
 import sys
@@ -33,15 +32,20 @@ def tool_ids():
     return tools
 
 
-def dependencies(value):
+def call_expressions(value):
     if isinstance(value, dict):
         if value.get("kind") == "call":
-            yield value["callee"]
+            yield value
         for child in value.values():
-            yield from dependencies(child)
+            yield from call_expressions(child)
     elif isinstance(value, list):
         for child in value:
-            yield from dependencies(child)
+            yield from call_expressions(child)
+
+
+def dependencies(value):
+    for call in call_expressions(value):
+        yield call["callee"]
 
 
 def worst(states):
@@ -63,11 +67,10 @@ def summarize(rows, templates):
 def generate(compiler, source):
     tools = tool_ids()
     import body_proof
-    import call_proof
 
     data = review.read(source, review.MAX_SOURCE)
     raw, binary = review.compile_snapshot(compiler, data)
-    graph = json.loads(raw)
+    graph = review.decode(raw)
     nodes, templates = call_inventory.inventory(graph)
     require(
         nodes and len(nodes) + len(templates) <= prove_body.MAX_FUNCTIONS,
@@ -88,33 +91,7 @@ def generate(compiler, source):
         graph=review.digest(raw),
         source=review.digest(data),
     )
-    rows = []
-    remaining = review.MAX_REPORT
-    for key, node in sorted(nodes.items()):
-        row = call_proof.prove(nodes, key)
-        row["dependencies"] = sorted(
-            set(
-                dependencies(
-                    [node["requires_graph"], node["body"], node["ensures_graph"]]
-                )
-            )
-        )
-        if "template" in node:
-            row.update(
-                template=node["template"],
-                instance=node["instance"],
-                type_arguments=[
-                    call_inventory.scalar(t) for t in node["type_arguments"]
-                ],
-            )
-        for item in row["obligations"]:
-            if item["status"] == "refuted":
-                item["replay"] = call_replay.replay(
-                    compiler, data, info, nodes, key, item
-                )
-        remaining -= len(review.encode(row))
-        require(remaining >= 0, "report too large")
-        rows.append(row)
+    rows = solve_calls(compiler, data, info, nodes)
     groups, status = summarize(rows, templates)
     require(
         regression.file_digest(compiler) == binary and tool_ids() == tools, "tool drift"
@@ -133,6 +110,59 @@ def generate(compiler, source):
             timeout_ms=body_proof.TIMEOUT_MS, rlimit=body_proof.RESOURCE_LIMIT
         ),
     )
+
+
+def solve_calls(compiler, data, info, nodes, *, variants=False, profile=None):
+    import call_eval
+    import call_proof
+
+    rows = []
+    remaining = review.MAX_REPORT
+    for key, node in sorted(nodes.items()):
+        if profile is None:
+            row = call_proof.prove(nodes, key)
+        else:
+            row = call_proof.prove(nodes, key, lower=profile.lower)
+            for item in row["obligations"]:
+                if item["args"] is not None:
+                    item["args"] = profile.witness(node, item["args"])
+        row["dependencies"] = sorted(
+            set(
+                dependencies(
+                    [node["requires_graph"], node["body"], node["ensures_graph"]]
+                )
+            )
+        )
+        if "template" in node:
+            row.update(
+                template=node["template"],
+                instance=node["instance"],
+                type_arguments=[
+                    call_inventory.scalar(t) for t in node["type_arguments"]
+                ],
+            )
+        for item in row["obligations"]:
+            if item["status"] == "refuted":
+                try:
+                    item["replay"] = call_replay.replay(
+                        compiler,
+                        data,
+                        info,
+                        nodes,
+                        key,
+                        item,
+                        variants=variants,
+                        profile=profile,
+                    )
+                except call_eval.RecursionLimit:
+                    # The solver found a reachable expansion boundary. No
+                    # concrete failure was observed before that boundary.
+                    item.update(status="incomplete", reason="recursion limit")
+                    row["status"] = "incomplete"
+        remaining -= len(review.encode(row))
+        require(remaining >= 0, "report too large")
+        rows.append(row)
+    return rows
 
 
 def packed(result, digest):

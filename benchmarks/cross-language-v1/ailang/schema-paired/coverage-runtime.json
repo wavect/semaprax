@@ -1,0 +1,111 @@
+{
+  "engine": "sha256:ed4f4fc597a120a9100c0d1823998f8afcd444dfe2e7035aa2403ff8ab2f1a9a",
+  "parity": {
+    "documents": 30,
+    "responses": "sha256:375f4f206713918343c00f634f421336fce1c382eacbe881f4d36ea1097e2a96",
+    "runtime_seconds": 0.07410416702623479,
+    "specialized_seconds": 29.341855916019995
+  },
+  "patterns": {
+    "documents": 15,
+    "expanded": {
+      "bytes": 1780,
+      "cl100k_base": 407,
+      "o200k_base": 431
+    },
+    "median": 0.07030725001823157,
+    "offline_replay": "sha256:9151d4851482345bfbdcdd7736b139007866f944b2ea235bd124a79472f18fde",
+    "packet": {
+      "bytes": 315,
+      "cl100k_base": 132,
+      "o200k_base": 132
+    },
+    "request": "sha256:10e996a8c00e77e25e791831a838d9867404548ce46895c42437d9a32af05a1d",
+    "request_cost": {
+      "bytes": 874,
+      "cl100k_base": 411,
+      "o200k_base": 399
+    },
+    "responses": "sha256:9151d4851482345bfbdcdd7736b139007866f944b2ea235bd124a79472f18fde",
+    "samples": [
+      0.06931266700848937,
+      0.07030725001823157,
+      0.07053754199296236
+    ],
+    "tables": {
+      "bytes": 2396,
+      "cl100k_base": 1246,
+      "o200k_base": 1258
+    }
+  },
+  "primary": {
+    "documents": 5,
+    "expanded": {
+      "bytes": 829,
+      "cl100k_base": 204,
+      "o200k_base": 217
+    },
+    "median": 0.06298441698891111,
+    "offline_replay": "sha256:acaefa3fe8ac181389e0d86abd9293421c6b49e7eb1adbb24f44f3c9d31d9081",
+    "packet": {
+      "bytes": 185,
+      "cl100k_base": 81,
+      "o200k_base": 81
+    },
+    "repeated_median": 0.19840512500377372,
+    "repeated_samples": [
+      0.19847304100403562,
+      0.19815116698737256,
+      0.19840512500377372
+    ],
+    "request": "sha256:20f79cbb5daea9676385f39967459eb8015f1ed173388376e7354c50ccf7b052",
+    "request_cost": {
+      "bytes": 630,
+      "cl100k_base": 354,
+      "o200k_base": 333
+    },
+    "responses": "sha256:acaefa3fe8ac181389e0d86abd9293421c6b49e7eb1adbb24f44f3c9d31d9081",
+    "samples": [
+      0.06343404200742953,
+      0.06298441698891111,
+      0.06262558299931698
+    ],
+    "tables": {
+      "bytes": 953,
+      "cl100k_base": 452,
+      "o200k_base": 456
+    }
+  },
+  "variants": {
+    "documents": 21,
+    "expanded": {
+      "bytes": 2746,
+      "cl100k_base": 635,
+      "o200k_base": 672
+    },
+    "median": 0.06919529201695696,
+    "offline_replay": "sha256:442c93cd439f091c208eb8bb6cde491d6002840b98b774c93f631056c4b31fcf",
+    "packet": {
+      "bytes": 416,
+      "cl100k_base": 174,
+      "o200k_base": 175
+    },
+    "request": "sha256:46c25c7da6da6a932fd3271b0e5e9a9e78885928690bc32b0874bb11111f2789",
+    "request_cost": {
+      "bytes": 1649,
+      "cl100k_base": 862,
+      "o200k_base": 832
+    },
+    "responses": "sha256:442c93cd439f091c208eb8bb6cde491d6002840b98b774c93f631056c4b31fcf",
+    "samples": [
+      0.0706121250113938,
+      0.06884804199216887,
+      0.06919529201695696
+    ],
+    "tables": {
+      "bytes": 5050,
+      "cl100k_base": 2575,
+      "o200k_base": 2595
+    }
+  }
+}

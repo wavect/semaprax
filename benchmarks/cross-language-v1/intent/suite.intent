@@ -1,0 +1,23 @@
+module probe version "1.0.0";
+
+function step(x: Int) returns Int
+    requires x >= 0
+    ensures result >= x
+    ensures result == x + 1
+{
+    return x;
+}
+
+function apply(n: Int) returns Int {
+    return step(n + 1);
+}
+
+entry function main() returns Int { return 0; }
+
+test "probe.good" { assert_eq(2 + 3, 5); }
+test "probe.good_again" { assert_eq(7 - 3, 4); }
+test "probe.nested" { assert_eq(apply(40), 42); }
+test "probe.four" { assert_eq(2 * 2, 4); }
+test "probe.five" { assert_eq(10 / 2, 5); }
+test "probe.six" { assert_eq(9 - 3, 6); }
+test "probe.seven" { assert_eq(3 + 4, 7); }

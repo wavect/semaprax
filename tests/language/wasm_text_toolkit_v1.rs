@@ -539,6 +539,20 @@ const TOOLKIT_COLLECTIONS: &str = r#"module test.generated_toolkit_collections;
  let values3=set_insert<string>(values2,"é");let values4=set_remove<string>(values3,"missing");let key=set_key_at<string>(values4,0usize);
  let values5=set_remove<string>(values4,"é");if string_len(key)==2 && set_has<string>(values5,key) && set_len<string>(values5)==1usize { 12 } else { -1 }
 }
+@id("app.rotated") fn rotated() -> i64 {
+ let m0=map_new<i64,string>(5usize);
+ let m1=map_set<i64,string>(m0,5,"e");
+ let m2=map_set<i64,string>(m1,4,"d");
+ let m3=map_set<i64,string>(m2,3,"c");
+ let m4=map_set<i64,string>(m3,2,"b");
+ let m5=map_set<i64,string>(m4,1,"a");
+ let m6=map_set<i64,string>(m5,1,"zero");
+ let saved=map_value_at<i64,string>(m6,1usize);
+ let m7=map_remove<i64,string>(m6,2);
+ let m8=map_set<i64,string>(m7,2,"z");
+ if map_len<i64,string>(m8)==5usize && map_key_at<i64,string>(m8,2usize)==3
+    && map_get_or<i64,string>(m8,1,"")=="zero" && saved=="b" && map_value_at<i64,string>(m8,1usize)=="z" { 13 } else { -1 }
+}
 @id("app.typed_full") fn typed_full() -> i64 { let values=map_new<i64,i64>(0usize);let rejected=map_set<i64,i64>(values,1,2);0 }
 @id("app.legacy_full") fn legacy_full() -> i64 { let values=map_new(0usize);let rejected=map_set(values,"held",1);0 }
 @id("app.typed_index") fn typed_index() -> i64 { let values=map_new<i64,i64>(0usize);map_value_at<i64,i64>(values,0usize) }
@@ -570,6 +584,7 @@ fn generated_toolkit_web_collections_copy_order_remove_and_settle_every_status()
         "app.typed",
         "app.legacy",
         "app.set",
+        "app.rotated",
         "app.typed_full",
         "app.legacy_full",
         "app.typed_index",
@@ -615,7 +630,7 @@ const unknownModule=new Uint8Array(bytes),nameBytes=new TextEncoder().encode('sp
 const unknownName=new Uint8Array(bytes),getAt=findSequence(unknownName,nameBytes);if(getAt<0)throw Error('byte-read import name not found');unknownName.set([119,97,116],getAt+10);await expectImportRejected(unknownName,'unknown-name');
 const runtime=await instantiate(bytes,{maxOwnedCollections:1,maxOwnedCollectionBytes:8});
 for(let repeat=0;repeat<8;repeat++){
- for(const [id,value] of [['app.typed',9n],['app.legacy',11n],['app.set',12n]]){const result=runtime.call(id);if(result.kind!=='success'||result.value!==value)throw Error('collection result '+id)}
+ for(const [id,value] of [['app.typed',9n],['app.legacy',11n],['app.set',12n],['app.rotated',13n]]){const result=runtime.call(id);if(result.kind!=='success'||result.value!==value)throw Error('collection result '+id)}
  for(const prefix of ['typed','legacy'])for(const [suffix,code] of [['full',1],['index',2],['capacity',3],['overflow',4]]){
   const result=runtime.call('app.'+prefix+'_'+suffix);if(result.kind!=='failure'||result.domain!==(prefix==='legacy'?'semaprax.map.v1':'semaprax.map.v2')||result.code!==code)throw Error('collection status '+prefix+' '+suffix);
  }

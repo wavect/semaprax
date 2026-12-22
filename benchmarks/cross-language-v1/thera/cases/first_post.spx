@@ -1,0 +1,27 @@
+module probe;
+
+@id("app.pre")
+fn pre(n: i64) -> i64
+    requires n > 0
+{
+    n
+}
+
+@id("app.post")
+fn post(n: i64) -> i64
+    ensures result > 0
+{
+    n
+}
+
+@id("app.pair")
+fn pair(x: i64, y: i64) -> i64
+{
+    x + y
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    pair(post(0), pre(0))
+}

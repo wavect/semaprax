@@ -6,6 +6,7 @@ import subprocess
 import time
 
 import launch
+from wire import decode
 
 SOURCE_LIMIT = 256 << 10
 FRAME_LIMIT = 1 << 20
@@ -15,24 +16,14 @@ SESSION_OUTPUT = 16 << 20
 TIMEOUT = 30
 
 
-def _unique(pairs):
-    out = {}
-    for key, value in pairs:
-        if key in out:
-            raise ValueError("duplicate JSON key")
-        out[key] = value
-    return out
-
-
 def _diagnostics(frame, request, source):
     import hashlib
-    import json
 
     def fail():
         raise ValueError("invalid compiler verdict")
 
     try:
-        doc = json.loads(frame, object_pairs_hook=_unique)
+        doc = decode(frame)
         digest = "sha256:" + hashlib.sha256(request).hexdigest()
         if (
             type(doc) is not dict
@@ -92,7 +83,7 @@ def _diagnostics(frame, request, source):
         if bool(item[0]) != any(row["severity"] == "error" for row in rows):
             fail()
         return item[0], rows
-    except (UnicodeError, json.JSONDecodeError, KeyError, TypeError) as exc:
+    except (UnicodeError, ValueError, KeyError, TypeError) as exc:
         raise ValueError("invalid compiler verdict") from exc
 
 
@@ -130,7 +121,7 @@ class Worker:
         )
         self.items = self.frames = self.sent = self.received = self.status = 0
 
-    def _exchange(self, wire):
+    def _exchange(self, wire, *, limit=REPLY_LIMIT):
         deadline = time.monotonic() + TIMEOUT
         sent = 0
         reply = bytearray()
@@ -160,9 +151,9 @@ class Worker:
                         if key.data == "err":
                             raise ValueError("compiler stderr")
                         reply.extend(data)
-                        if len(reply) > REPLY_LIMIT:
+                        if len(reply) > limit:
                             raise ValueError("compiler reply limit")
-                        if b"\n" in reply:
+                        if b"\n" in data:
                             if (
                                 sent != len(wire)
                                 or reply[-1:] != b"\n"
@@ -239,8 +230,6 @@ class Worker:
                 self.start()
             reply = self._exchange(wire)
             if inventory:
-                from wire import decode
-
                 receipt = decode(reply[:-1])
                 if inventory == "moduleReview":
                     from modules import validate_review

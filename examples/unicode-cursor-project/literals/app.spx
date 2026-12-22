@@ -1,0 +1,8 @@
+module app;
+use function @id("text.count") from text as count;
+
+@id("app.main")
+fn main() -> i64
+{
+    count(str"Aé🙂éé")
+}

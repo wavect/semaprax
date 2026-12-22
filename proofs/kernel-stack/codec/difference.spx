@@ -1,0 +1,14 @@
+module kernel;
+
+@id("app.distance")
+fn distance(a: i64, b: i64) -> i64
+{
+    let delta = a - b;
+    if delta < 0 { -delta } else { delta }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    distance(distance(65, 130), 193)
+}

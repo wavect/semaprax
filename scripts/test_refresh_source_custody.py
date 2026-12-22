@@ -647,6 +647,56 @@ class OverlayV24Tests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             dense(self.codec, self.page, lambda raw: zlib.compress(raw) + b'extra')
 
+    def test_dense_retry_only_when_the_default_split_exceeds_the_cap(self):
+        from types import ModuleType
+
+        calls = []
+        codec = ModuleType("zopfli.zlib")
+
+        def compress(data, *, numiterations, blocksplittingmax):
+            calls.append(blocksplittingmax)
+            return zlib.compress(data, 0 if blocksplittingmax else 9)
+
+        codec.compress = compress
+        page = self.page | {"padding": "x" * 2048}
+        with patch.dict(sys.modules, {"zopfli.zlib": codec}), \
+                patch("importlib.metadata.version", return_value="0.4.3"):
+            for limit, attempts in ((4096, [15]), (1024, [15, 0])):
+                calls.clear()
+                wire = CUSTODY.encode_overlay_page(
+                    self.codec | {"PAGE_CAP": limit}, page, self.codec["V23_SCHEMA"],
+                    retry_v24=True,
+                )
+                self.assertEqual(calls, attempts)
+                self.assertLessEqual(len(canonical(wire)), limit)
+                self.assertEqual(self.codec["expand_compressed_page"](wire), page)
+
+    def test_dense_v24_increases_effort_only_on_overflow(self):
+        from types import ModuleType
+
+        calls = []
+        codec = ModuleType("zopfli.zlib")
+
+        def compress(data, *, numiterations, blocksplittingmax):
+            calls.append((numiterations, blocksplittingmax))
+            return zlib.compress(data, 9 if numiterations >= threshold else 0)
+
+        codec.compress = compress
+        page = self.page | {"padding": "x" * 2048}
+        with patch.dict(sys.modules, {"zopfli.zlib": codec}), \
+                patch("importlib.metadata.version", return_value="0.4.3"):
+            for threshold in (80, 160):
+                calls.clear()
+                wire = CUSTODY.encode_overlay_page(
+                    self.codec | {"PAGE_CAP": 1024}, page, self.codec["V23_SCHEMA"],
+                    retry_v24=True,
+                )
+                attempts = [(20, 15), (20, 0), (80, 0), (160, 0)]
+                self.assertEqual(calls, [pair for pair in attempts if pair[0] <= threshold])
+                self.assertEqual(wire["schema"], self.codec["V24_SCHEMA"])
+                self.assertLessEqual(len(canonical(wire)), 1024)
+                self.assertEqual(self.codec["expand_compressed_page"](wire), page)
+
     def test_complete_canonical_bytes_and_prior_compressed_versions(self):
         skeleton, separator, trailer = self.packed().partition(b'\0')
         self.assertEqual(separator, b'\0')
@@ -657,10 +707,28 @@ class OverlayV24Tests(unittest.TestCase):
         self.assertEqual(self.wire['sha256'], digest(self.raw))
         for schema in self.codec['COMPRESSED_SCHEMAS']:
             with self.subTest(schema=schema):
-                wire = self.codec['encode_compressed_page'](self.page, schema)
+                subject = self.page
+                if schema == self.codec['V25_SCHEMA']:
+                    subject = subject | {'alias': self.digests[0].hex()}
+                wire = self.codec['encode_compressed_page'](subject, schema)
                 self.assertEqual(wire['schema'], schema)
                 decoded = self.codec['expand_compressed_page'](wire)
-                self.assertEqual(self.codec['canonical'](decoded), self.raw)
+                self.assertEqual(self.codec['canonical'](decoded), self.codec['canonical'](subject))
+
+    def test_v25_references_only_existing_digests(self):
+        encode = self.codec['try_encode_v25']
+        self.assertIsNone(encode(self.page))
+        page = self.page | {'aliases': [d.hex() for d in reversed(self.digests)]}
+        for compress in (None, zlib.compress):
+            wire = encode(page, compress)
+            self.assertEqual(self.codec['expand_compressed_page'](wire), page)
+            packed = zlib.decompress(self.codec['decode_base92'](wire['payload'].encode()))
+            self.assertIn(b'\x020001', packed)
+            for value in (b'\x020002', b'\x02000A', b'\x02000', b'\x020000'):
+                bad = packed.replace(b'\x020001', value)
+                payload = self.codec['encode_base92'](zlib.compress(bad)).decode()
+                with self.assertRaises(AssertionError):
+                    self.codec['expand_compressed_page'](wire | {'payload': payload})
 
     def test_rejects_bad_framing_stream_extent_and_logical_digest(self):
         packed = self.packed()

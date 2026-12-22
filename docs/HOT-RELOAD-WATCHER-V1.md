@@ -48,13 +48,46 @@ have strictly increasing unsigned request IDs; unknown or duplicate fields,
 unknown operations, invalid UTF-8 JSON, and stale IDs are rejected. The adapter
 accepts at most 64 newline-delimited 4 KiB frames and emits at most 8 KiB per
 response. Plans remain opaque in-process values: `plan` can render facts for
-inspection, while `activate` consumes only the retained plan. JSON responses
-are the sole standard-output bytes; human diagnostics remain on standard error.
+inspection, while `activate` consumes only the retained plan. Standard
+output carries only JSON responses in `--jsonl` mode or status lines in
+`--human` mode. CLI diagnostics remain on standard error.
 Each response is written and flushed before the next input frame is read; there
 is no response queue, so a slow consumer applies backpressure without growing
 session memory. EOF, `stop`, a response-bound refusal, or a disconnected
 consumer release the watcher and discard any retained plan before the CLI
 returns.
+
+Both output modes count the terminating LF in the 8 KiB response bound.
+The CLI checks the complete UTF-8 frame before writing any bytes. An
+oversized response ends the session without writing a partial frame.
+This check cannot prevent partial delivery after an I/O failure.
+
+### Invocation results
+
+An interpreter `invoke` responds with `event` set to `invoked` even if the
+program reports a language failure. With `--jsonl`, inspect
+`invocation.steps_used` and `invocation.outcome.kind`. For example, a division
+by zero produces this outcome object.
+
+```json
+{"kind":"language_failure","status":{"schema":"semaprax.status.v1","domain_id":"semaprax.arithmetic.v1","code":4,"class":"arithmetic","retryable":false}}
+```
+
+The `language_failure` status field previously contained a Rust debug string.
+Its value is now the normalized `semaprax.status.v1` object used by the
+[prepared interpreter](PROJECT-PREPARED-INTERPRETER-V1.md). This is a
+field-type change within the existing control envelope. Consumers supporting
+older binaries should treat a string as an opaque legacy failure. Use the
+object's domain and numeric code for decisions. Successful return, fuel,
+depth and cancellation objects keep their existing shapes.
+
+With `--human`, the invocation line reports the returned integer, normalized
+failure domain and code with a known explanation, exhausted step budget,
+exceeded call-depth bound or cancellation boundary. It includes the number
+of steps used. A language failure alone leaves the active generation intact.
+The authenticated source-Agent lane retains its existing refusal of `invoke`.
+
+### Editor transport
 
 The VS Code controller treats standard output as LF-delimited bytes. Each
 response frame, including its LF, is bounded by 8 KiB independently of how the
@@ -68,8 +101,10 @@ pending requests released and the child terminated. If an `activate` request
 may have been transmitted, the active state is reported unknown and the request
 is never replayed.
 
+### Explicit execution
+
 `invoke` explicitly runs the current prepared interpreter entry after a
-successful start or activation; a save itself never runs it. The public
+successful start or activation. A save itself never runs it. The public
 `semaprax` binary refuses `--source-agent` at `start`: it has no source-live
 host authority. The unpublished `semaprax-full` toolchain may select that lane
 only with the exact closed operands of `source-live migrate` after

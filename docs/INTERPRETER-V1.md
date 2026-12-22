@@ -39,6 +39,63 @@ semaprax interpret <file> --function name|stable-id [--arg literal]... [--max-by
   bounds the whole envelope. Overflow fails closed with `SPX-F104`; output is
   never truncated.
 
+## Locate a failed contract
+
+Use `--failure-site` to find the exact clause and arguments for one
+concrete scalar call. The interpreter retains the selected failure from
+the same invocation that produced the normalized outcome.
+
+```sh
+semaprax interpret examples/meaning.spx --function math.add --arg -19 --arg 23 --failure-site > failure.json
+semaprax interpret examples/meaning.spx --function math.add --arg -19 --arg 23 --failure-site --verify failure.json
+```
+
+Both commands exit 1 and print the same report. The first `requires`
+expression in `math.add` is `left >= 0`. Its failing frame binds `left`
+to `-19` and `right` to `23`. If a parent invoked `math.add` with those
+values, the outer arguments and failing arguments would be listed
+separately. This command works without generating a wrapper function.
+
+```text
+semaprax interpret <file> --function <stable-id> [--arg <literal>]... --failure-site [--max-steps N] [--max-bytes N] [--verify <receipt>]
+```
+
+Use an explicit persistent ID of at most 512 bytes and up to 256 scalar
+arguments of at most 256 bytes each. Borrowed strings and byte slices are
+excluded from this input route. The checked source snapshot and its final
+recheck each admit up to 1 MiB. The step budget defaults to 1,000,000
+and permits 1 through 160,000,000. The response budget includes the final
+LF and defaults to 64 KiB, with limits of 2 KiB and 16 MiB. Oversized
+reports are refused in full.
+
+The single `semaprax.failure-site.v1` JSON line carries these fields.
+
+- `authority` set to `none`, `revision` and `source` using the usual
+  interpreter source digest domain.
+- `function`, the selected ID, and `arguments`, ordered name, type and
+  rendered value triples using the interpreter's scalar encodings.
+- `max_bytes`, `max_steps`, `steps_used` and the ordinary `outcome`.
+- `site`, either `null` or the selected failing frame. It names the
+  actual `function`, `phase` (`requires` or `ensures`), zero-based
+  `index` within that phase and revision-scoped expression ID `clause`.
+  Its ordered `arguments` follow the [project frame value conventions](PROJECT-TEST-CASES-V1.md#contract-failure-detail).
+  Owned and borrowed payloads remain summarized.
+- Within `site`, `text` is the exact checked expression slice at the
+  half-open UTF-8 byte interval `[start, end)`, including internal line
+  breaks. The corresponding `range.start` and `range.end` contain
+  zero-based `line` and UTF-16 `character` for editors. LF, CRLF and
+  bare CR each count as one line break.
+
+A return exits 0. A failed call, fuel exhaustion or call-depth limit
+exits 1 with a report. Only contract failures have a site. Arithmetic
+traps and capacity outcomes do not imply a failed clause. Verification
+reads one bounded regular file, runs the same command afresh and compares
+the entire LF-terminated report byte for byte before printing. Changed
+source bytes, arguments, budgets or forged output invalidate replay.
+Refusals exit 1 with no report. Invalid CLI options exit 2. A match
+preserves the original return or failure status and grants no repair,
+proof or publication authority. See the [focused regressions](../tests/interpreter_v1/failure_site.rs).
+
 ## Optional contract trace
 
 ```sh
@@ -78,10 +135,11 @@ The separate opt-in [Internal String Interpreter v1](INTERPRETER-INTERNAL-STRING
 adds `interpret-strings` with a distinct report identity. It does not change
 this command's admission, output, or replay rules.
 
-The selected function — and every callee transitively reachable from it —
-must have an explicit stable identity, be monomorphic, declare no effects,
-take only by-value direct parameters of the admitted scalar types, and return
-one direct value of those same types (mixed scalar signatures are admitted).
+The selected function must have an explicit stable identity, be monomorphic,
+declare no effects, take only by-value direct parameters of the admitted
+scalar types and return one direct scalar value. Mixed scalar signatures
+are admitted. The closure scan checks every reachable callee against the
+internal admission rules, including the bounded carrier rules below.
 Anything else fails the whole command closed (`SPX-F102`)
 with exactly one closed reason: `automatic_identity`,
 `generic_function`, `declared_effects`, `unsupported_parameter_mode`,
@@ -106,22 +164,38 @@ floats, and calls to other admitted functions (including recursion).
 
 ### Bounded Copy record carriers
 
-Local record and class carriers join that profile when the whole carrier is a
-bounded acyclic tree of admitted Copy scalars, `Bytes` leaves, and further
-such carriers — the same classifier that already authenticates a projected
-field read. A Copy-only carrier owns no cleanup leaf, so the admitted forms
-are construction, field projection through a named local, and Field Mutation
-v1 stores of one direct scalar field. Copy carriers are values: binding one
-copies it, and a later field store is not observable through the earlier
-binding, exactly as the native C11 and Core-Wasm backends copy the record.
+The interpreter admits local Copy records and classes built from admitted
+scalars, fieldless variants and nested Copy carriers. It checks declaration
+identities and type substitutions and bounds cycles, nesting and total field
+work. Supported uses include construction, named field reads, direct scalar
+field stores and immutable `with` updates. Internal calls can pass Copy
+records under their own signature checks. The selected entry remains scalar.
 
-Function signatures are unchanged by this. The selected boundary and every
-callee signature stay scalar (or the separately admitted owned-data
-profiles), so a record-typed parameter or result is still
-`unsupported_callee`, and a `with` update over a Copy record is still
-`record_update`. `record_construction` therefore names a carrier outside the
-bounded classifier — generic, recursive, over-deep, or holding a leaf the
-classifier does not admit.
+Scalar field reads on temporary values, including method results such as
+`counter.bumped(1).value`, require a flat Copy record or class. For classes
+the interpreter checks an explicit declaration identity, no generic
+parameters or arguments, one through eight direct scalar fields, and
+by-value ownership of the base and result. The selected field identity
+and type must match the declaration. Even one nested sibling excludes the
+class from this temporary read profile (`SPX-F102`, `record_projection`).
+The class check is local to expression evaluation. Collection element
+admission stays unchanged.
+
+An update evaluates its base once and evaluates replacements from left to
+right in source order. The first failure stops the update. Each replacement
+must name a distinct declared field and match its substituted type. The
+result keeps all other fields. Existing bindings retain their earlier
+values even if a later statement mutates the base or result. Synthesized
+[record invariant checks](RECORD-INVARIANTS-V1.md) also apply to updates
+inside other clauses.
+
+Carriers with owned leaves keep their separate transfer restrictions. For
+example, updating a flat non-generic record with one `Bytes` field and one
+`i64` field still refuses with `SPX-F102` and reason `record_update`.
+The [Copy tests](../tests/interpreter_v1/copy_records.rs) compare field
+values and first failures with native C11 and Core-Wasm. The
+[invariant tests](../tests/language/record_invariants.rs) cover valid and
+invalid updates.
 
 ### Local Copy-scalar variants
 

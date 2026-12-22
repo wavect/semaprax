@@ -331,3 +331,53 @@ fn contract_failure_names_the_function_clause_and_arguments() {
         replay_payload_digest(envelope.trim_end())
     );
 }
+
+#[test]
+fn runtime_status_arithmetic_explanation_preserves_machine_envelopes() {
+    let fixture = fixture("runtime-status");
+    let app = fixture.root.join("src/app.spx");
+    let source = std::fs::read_to_string(&app).unwrap();
+    std::fs::write(
+        &app,
+        replace_exactly_once(&source, "multiply(6, 7)", "multiply(6, 7) / subtract(1, 1)"),
+    )
+    .unwrap();
+    let tests = fixture.root.join("src/tests.spx");
+    let mut source = std::fs::read_to_string(&tests).unwrap();
+    source.push_str("\n@id(\"calculator.tests.test_remainder\")\nfn test_remainder() -> i64\n{\n    8 % subtract(2, 2)\n}\n");
+    std::fs::write(tests, source).unwrap();
+    let before = inventory(&fixture.root);
+    for (command, code, meaning) in [
+        ("run", 4, "division by zero"),
+        ("test", 6, "remainder by zero"),
+    ] {
+        let human = cli(&fixture.root, &[command]);
+        assert_eq!(human.status.code(), Some(1), "{human:?}");
+        assert!(human.stdout.is_empty());
+        assert!(
+            stderr(&human).contains(&format!("}} ({meaning})\n")),
+            "{}",
+            stderr(&human)
+        );
+
+        let json = cli(&fixture.root, &[command, "--json"]);
+        assert_eq!(json.status.code(), Some(1));
+        assert!(json.stderr.is_empty());
+        let envelope = stdout(&json).trim_end();
+        semaprax::project::verify_execution_envelope(envelope).unwrap();
+        assert!(!envelope.contains(meaning));
+        let report: serde_json::Value = serde_json::from_str(envelope).unwrap();
+        let outcome = if command == "run" {
+            &report["outcome"]
+        } else {
+            &report["cases"][0]["outcome"]
+        };
+        assert_eq!(outcome["kind"], "language_failure");
+        assert_eq!(outcome["status"]["domain_id"], "semaprax.arithmetic.v1");
+        assert_eq!(outcome["status"]["code"], code);
+    }
+    assert_eq!(before, inventory(&fixture.root));
+}
+
+#[path = "developer_loop/selection.rs"]
+mod selection;

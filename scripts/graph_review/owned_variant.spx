@@ -1,0 +1,28 @@
+module text.choice;
+
+@id("text.choice")
+variant Choice {
+    @id("text.empty")
+    Empty,
+    @id("text.text")
+    Text {
+        @id("text.value")
+        value: string,
+        @id("text.marker")
+        marker: i64,
+    },
+}
+
+@id("text.width")
+fn width(present: bool, wide: bool) -> i64
+    ensures result == if present { if wide { 2 } else { 1 } } else { 0 }
+{
+    let choice = if present { Choice::Text { value: if wide { "λ" } else { "x" }, marker: 1 } } else { Choice::Empty {} };
+    match own choice { Choice::Text { value: text, marker } => if text == "λ" { string_len(text) } else { marker }, Choice::Empty {} => 0, }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    width(true, false)
+}

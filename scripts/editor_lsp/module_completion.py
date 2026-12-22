@@ -34,6 +34,44 @@ def _shape(signature):
     return tuple(arg[1] for arg in args), result
 
 
+def visible_names(report, doc):
+    """Return local declarations and imported aliases in completion order."""
+    visible = [(f["name"], f["id"]) for f in report["functions"] if f["doc"] == doc]
+    visible += [(r["name"], r["target"]) for r in report["imports"] if r["doc"] == doc]
+    if len(visible) > MAX_VISIBLE:
+        return []
+    return sorted(visible)
+
+
+def alternatives(report, doc, call, signatures):
+    """Choose a bounded, deterministic subset before any compiler requests."""
+    current = _shape(signatures.get(call["target"]))
+    if current is None:
+        return []
+    return [
+        (name, ident)
+        for name, ident in visible_names(report, doc)
+        if ident != call["target"]
+        and name != call["name"]
+        and _shape(signatures.get(ident)) == current
+    ][:MAX_REVIEWS]
+
+
+def replacement(sources, report, call, name, ident, *, wide=False):
+    """Predict all shifted spans, changing only the selected call's target."""
+    edits = [(call["doc"], call["start"], call["end"], name)]
+    candidates, expected = module_rename._candidate(
+        sources, report, edits, wide_project=wide
+    )
+    target = next(
+        row
+        for row in expected["calls"]
+        if row["doc"] == call["doc"] and row["start"] == call["start"]
+    )
+    target["target"] = ident
+    return candidates, expected, edits
+
+
 def answer(docs, report, encoding, uri, method, params, worker):
     try:
         if (
@@ -59,34 +97,9 @@ def answer(docs, report, encoding, uri, method, params, worker):
             return []
         call = hits[0]
         signatures = module_signatures.signatures(sources, report)
-        current = _shape(signatures.get(call["target"]))
-        if current is None:
-            return []
-        visible = [(f["name"], f["id"]) for f in report["functions"] if f["doc"] == doc]
-        visible += [
-            (r["name"], r["target"]) for r in report["imports"] if r["doc"] == doc
-        ]
-        if len(visible) > MAX_VISIBLE:
-            return []
-        visible.sort()
-        selected = [
-            (name, ident)
-            for name, ident in visible
-            if ident != call["target"]
-            and name != call["name"]
-            and _shape(signatures.get(ident)) == current
-        ][:MAX_REVIEWS]
         results = []
-        for name, ident in selected:
-            candidates, expected = module_rename._candidate(
-                sources, report, [(doc, call["start"], call["end"], name)]
-            )
-            target = next(
-                row
-                for row in expected["calls"]
-                if row["doc"] == doc and row["start"] == call["start"]
-            )
-            target["target"] = ident
+        for name, ident in alternatives(report, doc, call, signatures):
+            candidates, expected, _ = replacement(sources, report, call, name, ident)
             checked, diagnostics = worker.review(candidates)
             if module_rename._snapshot(docs, report, encoding)[2] != stamp or any(
                 getattr(value, "blocked", False) for value in docs.values()

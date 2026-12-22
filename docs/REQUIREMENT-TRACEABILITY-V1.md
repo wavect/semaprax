@@ -10,6 +10,9 @@ Audience: agents and reviewers who must decide whether a requirement is
 technically satisfied by exact, current evidence, and compiler contributors
 extending requirement/intent traceability toward the full scope of #202.
 
+For a checked multi-module CLI workflow, see [Project goals](#project-goals).
+The standalone requirement API described first retains its original scope.
+
 This narrow slice of [#202](https://github.com/wavect/semaprax/issues/202)
 binds acceptance criteria to exact assurance subjects and fails closed when
 a subject changes. It does not implement #202's full requirement, intent,
@@ -168,7 +171,7 @@ read_only_no_source_changes
 natural_language_title_is_not_evidence
 ```
 
-## Two recorded gaps this tranche inherits rather than works around
+## Two recorded gaps in the standalone API
 
 - **[#230](https://github.com/wavect/semaprax/issues/230):**
   `assurance_manifest::generate` requires a standalone `fn main() -> i64` in
@@ -193,7 +196,7 @@ natural_language_title_is_not_evidence
   strengthen an obligation this module's criteria already reference; no
   workaround is attempted here either, for the same reason.
 
-## Explicitly out of scope (left to the rest of #202)
+## Standalone API exclusions
 
 - **No source or canonical-syntax representation.** `Requirement` and
   `RequirementCriterion` are library values only; there is no `.spx` syntax,
@@ -235,7 +238,7 @@ natural_language_title_is_not_evidence
 
 ## Implementation and tests
 
-The implementation lives entirely in
+The standalone implementation lives in
 [`src/requirement_traceability.rs`](../src/requirement_traceability.rs) plus
 its `tests` submodule
 (`src/requirement_traceability/tests.rs`), covering: construction bounds
@@ -281,3 +284,96 @@ envelope malformation is propagated rather than silently downgraded.
   HIR views. This requirement API still evaluates the exact evidence supplied
   to each criterion and does not discover or execute project tests; see
   "Obligation derivation" in [Assurance Manifest v1](ASSURANCE-MANIFEST-V1.md).
+
+## Project goals
+
+The [Project goal evaluator](../src/requirement_traceability/goals.rs) binds
+each goal to particular preconditions and postconditions in one authenticated
+Project. It derives the [Project Assurance Manifest](PROJECT-ASSURANCE-MANIFEST-V1.md)
+once from the retained revision. This includes selected library functions
+and class methods without a standalone entry point. The CLI rechecks the
+held Project inputs before releasing the result. Input cannot supply a
+source path, approval, proof, evidence class achieved or program to execute.
+
+### Select a clause
+
+For example, build a review request for the calculator's division guard
+using the exact revision and selector returned by the compiler.
+
+```sh
+manifest=examples/calculator-project/semaprax.toml
+semaprax project-assurance-manifest "$manifest" --goal-catalog --json |
+  jq -e '{
+    schema:"semaprax.project-goals.v1",
+    project_revision,
+    goals:[{
+      id:"arithmetic.safe",
+      title:"Reject division by zero",
+      verified_by:[.contracts[].selector |
+        select(.declaration_id=="calculator.divide" and
+               .kind=="precondition" and .index==0)]
+    }]
+  }' > goals.json
+semaprax project-assurance-manifest "$manifest" --goals --strict --json < goals.json
+```
+
+The `semaprax.project-goal-catalog.v1` object contains `project_revision`,
+`assurance_digest` (the assurance payload digest), `contracts`, `coverage`
+and `nonclaims`. Each contract carries its `obligation_id`, current
+`classification`, `source_path`, `source_digest`, selected `hir_views` and
+copyable `selector`. Selectors have exactly four fields.
+
+| Field | Meaning |
+| --- | --- |
+| `declaration_id` | Persistent declaration identity |
+| `kind` | `precondition` for `requires` or `postcondition` for `ensures` |
+| `index` | Zero-based ordinal among clauses of that kind on this declaration, from 0 through 65535 |
+| `minimum_class` | Exact assurance class token required by this goal |
+
+The catalog suggests the observed class. Review each minimum explicitly.
+For example, demanding `theorem_proved` from a `runtime_guarded` contract
+produces `unmet`. The catalog matches each structural locator against a real
+emitted obligation ID. Identical clauses in multiple selected HIR views
+appear once. Different clauses of the same kind retain independent indexes.
+
+### Review goals and gaps
+
+Send one UTF-8 JSON object with the three fields in the example on stdin.
+The revision uses `sha256:` and 64 lowercase hex digits. Goal IDs and
+declaration IDs are nonempty strings of up to 256 bytes without surrounding
+whitespace or control characters. Titles must contain non-whitespace text
+and fit 4096 bytes. Supply 1 through 256 goals, each with a unique ID and
+a nonempty `verified_by` array. The entire request admits at most 256 links.
+Two goals may share a contract. Repeating the same clause within one goal
+fails even when the requested classes differ. Unknown fields, duplicate
+keys and positional arrays in place of objects fail closed.
+
+The `semaprax.project-goal-report.v1` result includes `requested_revision`,
+current `project_revision`, `assurance_digest`, `goals`, `coverage`,
+`strict_passed` and `nonclaims`. Goals sort by ID. Criteria sort by
+declaration ID, kind and numeric index. Each reports its selector, resolved
+obligation ID, status and available current evidence. A revision mismatch
+makes every link stale, even if a changed clause kept its ordinal. Missing
+current IDs are dangling. Both cases withhold classification and source
+evidence. The evaluator uses the standalone assurance lattice and
+conservative satisfaction rules. Titles carry no evidence.
+
+Coverage preserves the Project's selected, unselected and synthetic
+function inventory. It adds `contracts` sorted by obligation ID with
+sorted `goal_ids`, and `unlinked` containing every current contract ID
+without a current link. An unmet link counts as a link. A stale one cannot.
+Strict review passes only when every goal is satisfied, all current
+contracts have links and the unselected and ownerless synthetic function
+lists are empty. This verdict covers contract links and the requested
+evidence thresholds. It does not claim that a sentence follows from
+the selected clauses or that a runtime guard proves a theorem.
+
+Use `--goals --json` for inspection. A complete report exits 0. Adding
+`--strict` before `--json` returns the same report and exits 1 on a failed
+review. Invalid options exit 2. Invalid requests, failed Project admission,
+drift during reading and capacity failures exit 1 without a report.
+The request and output including LF each fit 1 MiB. The underlying
+assurance derivation retains its default limits. The
+[focused CLI tests](../tests/projections/assurance_manifest/project_goals.rs)
+exercise exact selectors, reordered inputs, stale and dangling links,
+evidence thresholds, unsupported coverage and forged requests.

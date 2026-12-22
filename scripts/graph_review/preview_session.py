@@ -2,6 +2,11 @@
 
 import argparse
 import copy
+from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
+import hashlib
+import io
+import os
 import json
 from pathlib import Path
 import subprocess
@@ -11,7 +16,10 @@ from types import MappingProxyType
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import edit_packet
+import multi_edit
+import graph_batch as batch_graphs
 import preview_edit as preview
+import preview_worker
 from preview_edit import proof_delta as proof_delta
 import prove_body
 import regression
@@ -22,6 +30,107 @@ MAX_REQUESTS = 128
 MAX_BATCH = 16
 BATCH_INPUT_LIMIT = 8 << 20
 WIRE_LIMIT = edit_packet.LIMIT + review.MAX_REPORT + 1024
+
+
+# Bound the total payload kept in a lexical acceleration scope. The session
+# itself never stores these bytes or accepts an externally supplied identity.
+_MAX_PINNED = 256 << 20
+_MIN_PINNED = 1 << 20
+_CHUNK = 512 << 10
+_accelerated = ContextVar("accelerated_preview", default=None)
+
+
+class _ReadStats:
+    def __init__(self):
+        self._active = True
+        self._counts = dict(bytes=0, files=0, hits=0, compared_bytes=0, fallbacks=0)
+
+    @property
+    def active(self):
+        return self._active
+
+    def stats(self):
+        return self._counts.copy()
+
+
+class _ToolReads:
+    def __init__(self):
+        self.metrics = _ReadStats()
+        self._entries = {}
+        self._buffer = bytearray()
+        self._remaining = _MAX_PINNED
+        self._priming = True
+        self.worker = None
+
+    def digest(self, path, stream):
+        require(self.metrics.active, "closed tool read scope")
+        counts = self.metrics._counts
+        if path in self._entries:
+            digest, chunks = self._entries[path]
+            for chunk in chunks:
+                # Reuse a single bounded buffer for complete file blocks.
+                # A short read must fail even if the buffer tail still matches.
+                if len(chunk) == _CHUNK and type(stream) is io.BufferedReader:
+                    if not self._buffer:
+                        self._buffer = bytearray(_CHUNK)
+                    require(
+                        stream.readinto(self._buffer) == len(chunk)
+                        and self._buffer == chunk,
+                        "tool byte drift",
+                    )
+                else:
+                    require(stream.read(len(chunk)) == chunk, "tool byte drift")
+            require(stream.read(1) == b"", "tool length drift")
+            counts["hits"] += 1
+            counts["compared_bytes"] += sum(map(len, chunks))
+            return digest
+        if self._priming:
+            # Size decides whether a file fits. It never authenticates the file.
+            size = os.fstat(stream.fileno()).st_size
+            if _MIN_PINNED <= size <= self._remaining:
+                state = hashlib.sha256()
+                parts = []
+                for offset in range(0, size, _CHUNK):
+                    length = min(_CHUNK, size - offset)
+                    raw = stream.read(length)
+                    require(len(raw) == length, "short tool read")
+                    state.update(raw)
+                    parts.append(raw)
+                require(stream.read(1) == b"", "tool size changed during pin")
+                digest = "sha256:" + state.hexdigest()
+                self._entries[path] = digest, tuple(parts)
+                self._remaining -= size
+                counts["bytes"] += size
+                counts["files"] += 1
+                return digest
+        else:
+            counts["fallbacks"] += 1
+        return "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+
+    def freeze(self):
+        self._entries = MappingProxyType(self._entries)
+        self._priming = False
+
+    def close(self):
+        self._entries = {}
+        self._buffer.clear()
+        self.metrics._active = False
+
+    @contextmanager
+    def checking(self):
+        require(self.metrics.active, "closed tool read scope")
+        token = review._tool_reads.set(self)
+        route = review._preview_worker.set(self.worker)
+        try:
+            yield
+        except BaseException:
+            self.close()
+            if self.worker is not None:
+                self.worker.abort()
+            raise
+        finally:
+            review._preview_worker.reset(route)
+            review._tool_reads.reset(token)
 
 
 class Session:
@@ -36,7 +145,9 @@ class Session:
         max_requests=MAX_REQUESTS,
         *,
         incremental=False,
+        _record_graph=None,
     ):
+        self._record_graph = _record_graph
         self.compiler, self.before, self.scratch = map(
             Path, (compiler, before, scratch)
         )
@@ -84,7 +195,13 @@ class Session:
     def _snapshot(self, path, data, cache):
         if cache is not None:
             return preview._body_snapshot(
-                self.compiler, path, data, self.binary, self.ids, cache
+                self.compiler,
+                path,
+                data,
+                self.binary,
+                self.ids,
+                cache,
+                record=self._record_graph,
             )
         return preview.snapshot(
             self.profile, self.compiler, path, data, self.binary, self.ids
@@ -94,7 +211,12 @@ class Session:
     def _session_tools():
         return tuple(
             regression.file_digest(Path(p).resolve())
-            for p in (__file__, edit_packet.__file__)
+            for p in (
+                __file__,
+                edit_packet.__file__,
+                multi_edit.__file__,
+                batch_graphs.__file__,
+            )
         )
 
     def _check(self, *, compiler=True):
@@ -106,8 +228,107 @@ class Session:
             "input or tool drift",
         )
 
-    def preview_batch(self, edits, *, compact=False, max_bytes=review.MAX_REPORT):
+    @contextmanager
+    def accelerated(self):
+        """Re-read every tool byte while avoiding repeated hashes of large files."""
+        require(
+            self._cached is not None and self._cache is not None,
+            "acceleration requires a proved incremental body baseline",
+        )
+        require(_accelerated.get() is None, "nested preview acceleration")
+        reads = _ToolReads()
+        token = _accelerated.set((self, reads))
+        try:
+            # The first full SHA-256 inventory must match the existing session
+            # before any fast comparison can use the retained byte strings.
+            with reads.checking():
+                self._check()
+            reads.freeze()
+            yield reads.metrics
+        finally:
+            reads.close()
+            _accelerated.reset(token)
+
+    @classmethod
+    @contextmanager
+    def open_resident(cls, compiler, before, scratch):
+        """Use one worker from the first baseline graph through the last batch."""
+        require(_accelerated.get() is None, "nested preview acceleration")
+        compiler, before, scratch = map(Path, (compiler, before, scratch))
+        require(
+            compiler.is_absolute()
+            and compiler.is_file()
+            and scratch.is_absolute()
+            and scratch.is_dir()
+            and before.is_absolute()
+            and before.is_file(),
+            "private absolute scratch and absolute source required",
+        )
+        reads = _ToolReads()
+        with ExitStack() as stack:
+            stack.callback(reads.close)
+            # Check every byte on both sides of startup. Keep only the worker
+            # alive across yield, never the temporary digest or routing context.
+            with reads.checking():
+                binary = regression.file_digest(compiler)
+                worker = stack.enter_context(
+                    preview_worker.start(
+                        compiler,
+                        binary,
+                        scratch,
+                        reads.metrics._counts,
+                        # Inventory the solver during the worker's first graph.
+                        # The first exchange still waits and rechecks every byte.
+                        defer_ready=True,
+                    )
+                )
+            reads.worker = worker
+            with reads.checking():
+                session = cls(compiler, before, "body", scratch, incremental=True)
+                require(
+                    session.binary == binary and session._cached is not None,
+                    "worker requires a proved baseline with the pinned compiler",
+                )
+                worker.check()
+            reads.freeze()
+            token = _accelerated.set((session, reads))
+            try:
+                yield session, reads.metrics
+            finally:
+                _accelerated.reset(token)
+                reads.worker = None
+
+    @contextmanager
+    def resident(self):
+        """Use the selected compiler process for this session's fresh batches."""
+        with (
+            self.accelerated() as metrics,
+            preview_worker.start(
+                self.compiler, self.binary, self.scratch, metrics._counts
+            ) as worker,
+        ):
+            reads = _accelerated.get()[1]
+            reads.worker = worker
+            try:
+                yield metrics
+            finally:
+                reads.worker = None
+
+    def preview_batch(
+        self, edits, *, compact=False, max_bytes=review.MAX_REPORT, graph_batch=False
+    ):
         """Check independent alternatives as one transaction, without receipt replay."""
+        active = _accelerated.get()
+        if active is not None and active[0] is self:
+            with active[1].checking():
+                require(
+                    active[1].worker is None or graph_batch is False,
+                    "worker requires separate graphs",
+                )
+                return self._preview_batch(edits, compact, max_bytes, graph_batch)
+        return self._preview_batch(edits, compact, max_bytes, graph_batch)
+
+    def _preview_batch(self, edits, compact, max_bytes, graph_batch):
         require(
             self.profile == "body"
             and self._cache is not None
@@ -120,7 +341,7 @@ class Session:
         )
         require(self.requests + len(edits) <= self.limit, "session exhausted")
         self.requests += len(edits)
-        require(type(compact) is bool, "invalid request")
+        require(type(compact) is bool and type(graph_batch) is bool, "invalid request")
         require(
             type(max_bytes) is int and 0 < max_bytes <= review.MAX_REPORT,
             "invalid byte budget",
@@ -139,7 +360,7 @@ class Session:
             )
             packet_size += len(packet)
             require(packet_size <= BATCH_INPUT_LIMIT, "batch packet budget")
-            candidate = edit_packet.restore(self.source, packet)
+            candidate = multi_edit.restore(self.source, packet)
             source_size += len(candidate)
             require(source_size <= BATCH_INPUT_LIMIT, "batch source budget")
             candidates.append(candidate)
@@ -153,17 +374,29 @@ class Session:
         try:
             tempfile.tempdir = str(self.scratch)
             with tempfile.TemporaryDirectory(dir=self.scratch) as root:
+                graphs = None
+                if graph_batch:
+                    distinct = list(
+                        dict.fromkeys(c for c in candidates if c != self.source)
+                    )
+                    if distinct:
+                        graphs = batch_graphs.CompiledGraphs(
+                            self.compiler, distinct, self.binary
+                        )
                 replies = self._batch_rows(
-                    Path(root), candidates, pending, compact, max_bytes
+                    Path(root), candidates, pending, compact, max_bytes, graphs
                 )
         finally:
             tempfile.tempdir = saved
         self._check()
+        worker = review._preview_worker.get()
+        if worker is not None:
+            worker.check()
         self._cache = pending
         self.version = version
         return replies
 
-    def _batch_rows(self, root, candidates, pending, compact, remaining):
+    def _batch_rows(self, root, candidates, pending, compact, remaining, graphs):
         replies = []
         clear = {}
         staged = []
@@ -177,7 +410,19 @@ class Session:
                     path = root / f"candidate-{index}.spx"
                     path.write_bytes(candidate)
                     staged.append((path, candidate))
-                    edit = self._snapshot(path, candidate, pending)
+                    if graphs is None:
+                        edit = self._snapshot(path, candidate, pending)
+                    else:
+                        edit = preview._body_snapshot(
+                            self.compiler,
+                            path,
+                            candidate,
+                            self.binary,
+                            self.ids,
+                            pending,
+                            graphs=graphs,
+                            record=self._record_graph,
+                        )
                 report = preview.compare(
                     self.profile,
                     self.ids,
@@ -218,7 +463,7 @@ class Session:
             "invalid receipt",
         )
         self._check(compiler=not (self._cache is not None and prior is None))
-        candidate = edit_packet.restore(self.source, packet)
+        candidate = multi_edit.restore(self.source, packet)
         saved = tempfile.tempdir
         try:
             tempfile.tempdir = str(self.scratch)

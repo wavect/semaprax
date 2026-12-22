@@ -9,6 +9,18 @@ pub(crate) fn copy_variant(declarations: &DeclarationIndex, ty: &ResolvedType) -
         && crate::loop_calls::resolved_match_scrutinee_admitted(declarations, ty)
 }
 
+/// A by-value variant selection can join a flat Copy record in the same
+/// aggregate storage used by a Copy variant. Recheck both nominal shapes
+/// from resolved declarations before any backend uses that destination.
+pub(crate) fn flat_record_result(
+    declarations: &DeclarationIndex,
+    scrutinee: &ResolvedType,
+    result: &ResolvedType,
+) -> bool {
+    hir::copy_record_collection::admitted(declarations, result)
+        && copy_variant(declarations, scrutinee)
+}
+
 /// Operators and exact scalar place reads allocate and consume no owners.
 /// The ordinary validator must still authenticate every expression and place.
 pub(crate) fn scalar_guard_shape(guard: &ResolvedExpr) -> bool {

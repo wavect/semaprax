@@ -10,6 +10,9 @@
 
 use crate::report_support::domain_digest;
 use crate::temp_source::write_temp;
+
+#[path = "assurance_manifest/project_goals.rs"]
+mod project_goals;
 use std::path::Path;
 use std::process::{Command, Output};
 

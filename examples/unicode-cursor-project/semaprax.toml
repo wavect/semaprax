@@ -1,0 +1,17 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "unicode-cursor"
+version = "0.1.0"
+profile = "useful-data.v1"
+
+[modules]
+entry = "unicode.app"
+sources = ["src/app.spx", "src/cursor.spx", "src/tests.spx", "src/web.spx"]
+tests = ["unicode.tests"]
+
+[exports]
+web = ["unicode.count", "unicode.utf16_count", "unicode.web.byte_at", "unicode.web.byte_from_utf16", "unicode.web.byte_offset", "unicode.web.find", "unicode.web.find_text", "unicode.web.scalar_at", "unicode.web.scalar_byte", "unicode.web.scalar_offset", "unicode.web.scalar_width", "unicode.web.utf16_offset", "unicode.width"]
+
+[dependencies]
+std.data.json.utf8 = "=0.1.0"

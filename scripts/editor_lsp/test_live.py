@@ -20,7 +20,7 @@ SOURCE = b'module probe;\n@id("app.main") fn main() -> i64 { 1i64 }\n'
 
 
 class Client:
-    def __init__(self, compiler, scratch):
+    def __init__(self, compiler, scratch, *, project=None, project_flags=()):
         self.proc = subprocess.Popen(
             [
                 sys.executable,
@@ -31,6 +31,8 @@ class Client:
                 str(compiler),
                 "--scratch",
                 str(scratch),
+                *(["--project", str(project)] if project else []),
+                *project_flags,
             ],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -76,6 +78,15 @@ class Client:
                     raise AssertionError("server closed stdout")
                 self.buffer.extend(data)
 
+    def expect_clear(self, uri):
+        packet = self.receive()
+        if packet != dict(
+            jsonrpc="2.0",
+            method="textDocument/publishDiagnostics",
+            params=dict(uri=uri, diagnostics=[]),
+        ):
+            raise AssertionError(f"expected unversioned clear for {uri}, got {packet}")
+
     def close(self):
         if self.proc.poll() is None:
             self.proc.kill()
@@ -102,7 +113,7 @@ class LiveTests(unittest.TestCase):
             scratch.mkdir()
             uri1 = (root / "unsaved-one.spx").as_uri()
             uri2 = (root / "unsaved-two.spx").as_uri()
-            for encoding in ("utf-16", "utf-8"):
+            for encoding in ("utf-16", "utf-8", "utf-32"):
                 with self.subTest(encoding=encoding):
                     client = Client(compiler, scratch)
                     try:
@@ -229,6 +240,7 @@ class LiveTests(unittest.TestCase):
             },
         )
         self.assertEqual(client.receive()["method"], "window/logMessage")
+        client.expect_clear(uri1)
         client.send("textDocument/codeAction", params, 4)
         self.assertEqual(client.receive()["result"], [])
         client.send(

@@ -40,7 +40,14 @@ fn execute(
         .name("semaprax-source-entry".to_owned())
         .stack_size(super::EVALUATION_STACK_BYTES)
         .spawn(move || {
-            super::interpret_on_current_thread(&path, &entry, &[], &options, profile, true)
+            super::interpret_on_current_thread(
+                &path,
+                &entry,
+                &[],
+                &options,
+                profile,
+                super::EntryMode::AutomaticMain,
+            )
         })
         .map_err(|error| {
             vec![super::guard_error(&format!(

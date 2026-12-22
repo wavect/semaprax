@@ -5,13 +5,30 @@
 The [VS Code command](../../editors/vscode/README.md#preview-an-unsaved-proof-change)
 defaults to a fresh run and supports an opt-in private worker. See [incremental checks](INCREMENTAL.md) for the cache rules and [strength review](STRENGTH_PREVIEW.md) for checking ambiguous results even on a compatible edit.
 
+[Compare behavior under fixed contracts](BEHAVIOR_BATCH.md),
+[measure pairwise test coverage](PAIR_TRIALS.md) or
+[execute a full finite boundary grid](PAIR_CAMPAIGN.md).
+You can also [attribute a mutation failure for concrete arguments](MUTATION_ARGS.md)
+and [review up to 64 classified input leaves](LINKED-WIDE.md).
+
+[Select distinguishing tests for proposed mutations](MUTANT_SUITE.md),
+[choose integer test values](PALETTE_TRIALS.md) or
+[inspect compact target states and gaps](TRIAL_MAP.md).
+The [Vera comparison](../../docs/VERA-GENERATION-REVIEW.md) records measured coverage and cost.
+
+[Start a resident compiler](BATCH.md#run-one-compiler-from-baseline-through-replay-of-a-witness) for seven-edit previews. The [local study](../../docs/VERA-RESIDENT-REVIEW.md) includes setup and replay costs.
+
 [Compare candidate batches](BATCH.md) and [enumerate competing conflicts](CONFLICT_SETS.md).
 
 [Explain contradictory premises](CONTRADICTION.md), [check a suggested
 repair](REPAIR_CHECK.md) or [compare module structure](MODULE_SHAPE.md).
 
 [Find a behavioral difference](BEHAVIOR_PREVIEW.md) between two proved
-bodies. The [agent reference](AGENT_TRANSPORT.md) shows how to send
+bodies or [check arithmetic refinement](REFINEMENT.md) for answers a
+changed contract permits even if neither body returns them.
+[Audit one contract](REFINEMENT.md#find-two-answers-in-one-source) without
+a baseline and replay a private second implementation.
+The [agent reference](AGENT_TRANSPORT.md) shows how to send
 [separated edits](MULTI_EDIT.md) and [verify local receipts](LOCAL_REPLAY.md).
 
 [Preview an edit](PREVIEW.md) to find lost or recovered proofs and changes
@@ -22,6 +39,16 @@ permissions stay the same but a call route changes.
 [Check unspecialized generic contracts](TEMPLATES.md) using equality partitions.
 [Validate linked countdown programs](../../proofs/darwin-countdown/README.md)
 against the native depth limit on Darwin arm64.
+
+[Verify a module with Z3](VERIFY-CONTRACTS.md) to select direct expansion
+or induction automatically. This route also checks local Copy variants,
+acyclic calls and bounded self-recursion with Copy variant parameters and
+results, guarded matches and signed division and remainder.
+Use [variant induction](VERIFY-CONTRACTS.md#induction-over-variant-payloads)
+to check descent and mutual recursion without expanding the whole call tree.
+
+[Check an owned String variant match](OWNED-VARIANTS.md) on every
+Boolean input tuple and replay each result with the internal interpreter.
 
 [Check recursion by induction](INDUCTION.md) for a local scalar module.
 Inspect failing measures separately from replayed program errors.
@@ -70,6 +97,18 @@ Missing targets, unsupported schemas, malformed checked facts and source
 changes detected at the end of the read fail the request. The tool assumes a
 stable trusted local executable and filesystem. It does not lock the source,
 authenticate authors or protect against a malicious compiler.
+
+The graph reader accepts bounded UTF-8 bytes and rejects repeated object
+keys, isolated surrogate code points, nonfinite numbers and overflow to
+infinity. This also applies to ignored metadata and to graphs inside
+batch replies. JSON containers are limited to 1,024 nested levels.
+The host JSON parser may refuse earlier. Escaped and literal spellings
+can represent the same value while retaining different graph digests.
+
+Root review, module policy and [paired impact](IMPACT.md) share the
+decoded graph and function index during one analysis. Module policy
+reuses the root's checked clause and divisor rows and separately analyzes
+every disconnected function. A new snapshot starts from fresh bytes.
 
 Each reachable function appears once in breadth-first order. Sorted direct
 calls break shortest-path ties. A path is a static witness in the compiler's
@@ -222,8 +261,14 @@ the separate checked-interpreter command with the live inputs and full report.
 
 ## Focused follow-up checks
 
+- [Review individual fields and variant cases](STRUCTURED-REVIEW.md)
+  through updates and guarded matches. Require a visited sink when needed.
+- [Review imported scalar calls and callbacks](LINKED-REVIEW.md) with
+  named argument or return boundaries and replayable batch decisions.
 - [Trace filesystem data and control dependencies](FS-FLOW.md), compare two
   revisions or refuse a modeled flow with a complete site inventory.
+- [Review filesystem egress](FS-EGRESS.md) with explicit exceptions,
+  repeated helper calls and independent detection of policy widening.
 
 - [Trace filesystem sites and compare explicit policies](CAPABILITY-PATHS.md)
   to distinguish a newly reachable operation from a policy-only change.

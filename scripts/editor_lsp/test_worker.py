@@ -1,10 +1,12 @@
 """Synthetic transport tests and opt-in real compiler session test."""
 
 import json
+import hashlib
 import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import worker
 from worker import Worker, _diagnostics
@@ -60,6 +62,73 @@ class WorkerTests(unittest.TestCase):
             self.assertIsNone(w.proc)
             with self.assertRaises(ValueError):
                 w.check(b"good")
+
+    def test_strict_verdict_decoding_aborts_before_accounting(self):
+        def verdict(wire, variant):
+            request = wire[:-1]
+            row = {
+                "code": "SPX-X",
+                "severity": "error",
+                "message": "bad",
+                "path": "probe.spx",
+                "location": None,
+                "help": None,
+            }
+            doc = {
+                "schema": "semaprax.check-verdict.v1",
+                "request": "sha256:" + hashlib.sha256(request).hexdigest(),
+                "items": [[1, row]],
+            }
+            if variant == "surrogate":
+                row["message"] = "\ud800"
+            if variant == "depth":
+                doc["extra"] = [[[[0]]]]
+                for _ in range(50):
+                    doc["extra"] = [doc["extra"]]
+            text = json.dumps(doc)
+            if variant == "duplicate":
+                text = text.replace('"items":', '"items": [], "items":', 1)
+            return text.encode("utf-16" if variant == "utf16" else "utf-8") + b"\n"
+
+        for variant in ("surrogate", "utf16", "duplicate", "depth"):
+            with self.subTest(variant=variant):
+                w = Worker(self.compiler, self.root)
+                with patch.object(
+                    w, "_exchange", side_effect=lambda wire: verdict(wire, variant)
+                ):
+                    with self.assertRaises(ValueError):
+                        w.check(b"good")
+                self.assertTrue(w.closed)
+                self.assertIsNone(w.proc)
+                self.assertEqual(
+                    (w.frames, w.items, w.sent, w.received, w.status),
+                    (0, 0, 0, 0, 0),
+                )
+
+    def test_verdict_preserves_non_bmp_diagnostic(self):
+        def verdict(wire):
+            row = {
+                "code": "SPX-X",
+                "severity": "error",
+                "message": "bad 😀",
+                "path": "probe.spx",
+                "location": None,
+                "help": "fix 😀",
+            }
+            doc = {
+                "schema": "semaprax.check-verdict.v1",
+                "request": "sha256:" + hashlib.sha256(wire[:-1]).hexdigest(),
+                "items": [[1, row]],
+            }
+            return json.dumps(doc, ensure_ascii=False).encode() + b"\n"
+
+        w = Worker(self.compiler, self.root)
+        try:
+            with patch.object(w, "_exchange", side_effect=verdict):
+                self.assertEqual(w.check(b"good")[0]["message"], "bad 😀")
+            self.assertEqual((w.frames, w.items, w.status), (1, 1, 1))
+        finally:
+            w.abort()
 
     def test_empty_prewarm_and_wrong_aggregate_exit(self):
         w = Worker(self.compiler, self.root)

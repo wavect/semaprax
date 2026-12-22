@@ -1,7 +1,6 @@
 """Reproduce a reduced witness and try the same arguments on a checked repair."""
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -36,37 +35,39 @@ def framed(domain, data):
 
 def file_digest(path):
     require(path.is_absolute() and path.is_file(), "absolute executable required")
-    with path.open("rb") as stream:
-        return "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+    return review._file_digest(path)
 
 
 def run(work, cmd):
-    with tempfile.TemporaryFile() as output:
-        proc = subprocess.run(
-            cmd,
-            cwd=work,
-            env={"LC_ALL": "C"},
-            timeout=60,
-            stdin=subprocess.DEVNULL,
-            stdout=output,
-            stderr=subprocess.DEVNULL,
-        )
-        output.seek(0)
-        data = output.read(LIMIT + 2)
+    worker = review._preview_worker.get()
+    if worker is not None:
+        code, data = worker.interpret(work, cmd)
+    else:
+        with tempfile.TemporaryFile() as output:
+            proc = subprocess.run(
+                cmd,
+                cwd=work,
+                env={"LC_ALL": "C"},
+                timeout=60,
+                stdin=subprocess.DEVNULL,
+                stdout=output,
+                stderr=subprocess.DEVNULL,
+            )
+            output.seek(0)
+            data = output.read(LIMIT + 2)
+        code = proc.returncode
     require(len(data) <= LIMIT + 1, "oversized tool response")
-    return proc.returncode, data
+    return code, data
 
 
 def checked(compiler, source, root, expected_tool):
     data, binary = review.compile_snapshot(compiler, source)
     require(binary == expected_tool, "compiler changed")
-    graph = json.loads(data)
+    graph, by_id, report = review.checked_module(data, source, binary, root)
     require(
         graph["schema"] in ("semaprax.graph.v10", "semaprax.graph.v15"),
         "scalar module required",
     )
-    report = review.review(data, source, binary, root)
-    by_id = {n["id"]: n for n in graph["nodes"] if n["kind"] == "function"}
     interface = {}
     for row in report["functions"]:
         node = by_id[row["id"]]

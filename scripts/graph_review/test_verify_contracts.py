@@ -1,0 +1,614 @@
+"""Checked source, complete Z3 discharge and concrete witness replay."""
+
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import call_inventory
+import verify_contracts as verify
+
+HERE = Path(__file__).resolve().parent
+RECURSION = HERE.parents[1] / "benchmarks/cross-language-v1/vera/recursion"
+VARIANT = (HERE / "variant-contract.spx").read_text()
+CALLS = (HERE / "variant-calls.spx").read_text()
+CLOCK = (HERE / "variant-recursion.spx").read_text()
+LONG = (HERE / "variant-induction.spx").read_text()
+SIGNED = """module signed;
+
+@id("signed.calc")
+fn calc(x: i64) -> i64
+    requires x == -7
+    ensures result == -21
+{
+    (x / 3) * 10 + (x % 3)
+}
+
+@id("app.main")
+fn main() -> i64
+    ensures result == -21
+{
+    calc(-7)
+}
+"""
+
+
+class Selection(unittest.TestCase):
+    def test_self_and_mutual_calls(self):
+        def fn(*names):
+            return dict(
+                requires_graph=[],
+                ensures_graph=[],
+                body=[dict(kind="call", callee=name) for name in names],
+            )
+
+        self.assertTrue(verify.recursive({"a": fn("a")}))
+        self.assertTrue(verify.recursive({"a": fn("b"), "b": fn("a")}))
+        self.assertFalse(verify.recursive({"a": fn("b", "c"), "b": fn("c"), "c": fn()}))
+
+    def test_compact_never_truncates(self):
+        report = dict(
+            engine="calls",
+            functions=[],
+            templates=[],
+            variants=True,
+            status="incomplete",
+        )
+        raw = verify.review.encode(report)
+        compact = verify.render(report, True, 2048, raw)
+        self.assertEqual(json.loads(compact)["full"], verify.review.digest(raw))
+        with self.assertRaisesRegex(ValueError, "response limit"):
+            verify.render(report, True, len(compact) - 1)
+        with self.assertRaisesRegex(ValueError, "stale receipt"):
+            verify.render(report, True, 2048, compact)
+
+
+@unittest.skipUnless(
+    os.environ.get("SPX") and importlib.util.find_spec("z3"), "SPX and Z3 required"
+)
+class Installed(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.source = self.root / "input.spx"
+
+    def run_check(self, source, code=0, *extra):
+        self.source.write_text(source)
+        cmd = [
+            sys.executable,
+            "-I",
+            "-B",
+            verify.__file__,
+            "--compiler",
+            os.environ["SPX"],
+            "--source",
+            self.source,
+            "--scratch",
+            self.root,
+            *extra,
+        ]
+        p = subprocess.run(cmd, cwd=self.root, capture_output=True, timeout=120)
+        self.assertEqual(self.source.read_text(), source)
+        self.assertEqual(p.returncode, code, (p.stderr, p.stdout[-900:]))
+        if code == 2:
+            self.assertEqual(p.stdout, b"")
+            self.assertIn(b"verification refused", p.stderr)
+            return
+        self.assertEqual(p.stderr, b"")
+        data = json.loads(p.stdout)
+        self.assertEqual(p.stdout, verify.review.encode(data))
+        self.assertEqual(
+            data["status"], {0: "proved", 3: "refuted", 4: "incomplete"}[code]
+        )
+        self.assertFalse(data["runtime_limits_proved"])
+        self.assertEqual(data["authority"], "none")
+        return data
+
+    def test_variant_and_exact_replay(self):
+        ok = self.run_check(VARIANT)
+        self.assertTrue(ok["variants"])
+        self.assertEqual(ok["engine"], "calls")
+        receipt = self.root / "receipt"
+        raw = verify.review.encode(ok)
+        receipt.write_bytes(raw)
+        brief = self.run_check(
+            VARIANT, 0, "--verify", receipt, "--compact", "--max-bytes", "2048"
+        )
+        self.assertEqual(brief["full"], verify.review.digest(raw))
+        bad = VARIANT.replace("n < 0 => n", "n < 0 => 0")
+        self.run_check(bad, 2, "--verify", receipt)
+        report = self.run_check(bad, 3)
+        row = next(i for i in report["functions"] if i["id"] == "choice.step")
+        failure = next(i for i in row["obligations"] if i["status"] == "refuted")
+        self.assertLess(int(failure["args"][0]), 0)
+        self.assertEqual(failure["replay"]["mode"], "interpreter_trace")
+
+    def test_branch_and_payload_evaluation(self):
+        # The zero branch must not run the constructor's division, or the guard.
+        safe = (
+            VARIANT.replace("value: x }", "value: x / x }")
+            .replace("result == x", "result >= 0")
+            .replace("n < 0", "1 / n < 0")
+            .replace("result == 5", "result == 1")
+        )
+        self.run_check(safe)
+        # Discarded payloads must still be evaluated before selecting the wildcard.
+        bad = safe.replace("x / x", "x / (x - x)").replace(
+            "Choice::Some { value: n } if 1 / n < 0 => n, Choice::Some { value: v } => v, Choice::None {} => 0,",
+            "_ => 1,",
+        )
+        self.run_check(bad, 3)
+
+    def test_variant_signatures_and_witness_replay(self):
+        report = self.run_check(CALLS)
+        self.assertEqual(report["engine"], "variant_calls")
+        self.assertEqual(
+            {r["id"] for r in report["functions"]},
+            {"choice.step", "choice.make", "app.main"},
+        )
+        self.assertIn("variant_calls.py", report["tools"]["review"])
+        receipt = self.root / "receipt"
+        receipt.write_bytes(verify.review.encode(report))
+        brief = self.run_check(CALLS, 0, "--verify", receipt, "--compact")
+        self.assertEqual(brief["engine"], "variant_calls")
+        # main only calls step(Some(5)). Both other cases must still be checked.
+        bad = CALLS.replace("n < 0 => n", "n < 0 => 0")
+        self.run_check(bad, 2, "--verify", receipt)
+        for program, key, case in (
+            (bad, "choice.step", "choice.some"),
+            (
+                CALLS.replace("None {} => 0,", "None {} => 1,"),
+                "choice.step",
+                "choice.none",
+            ),
+            (CALLS.replace("n == x", "n != x"), "choice.make", None),
+        ):
+            with self.subTest(key=key, case=case):
+                result = self.run_check(program, 3)
+                row = next(r for r in result["functions"] if r["id"] == key)
+                failed = next(o for o in row["obligations"] if o["status"] == "refuted")
+                self.assertEqual(failed["phase"], "ensures")
+                self.assertEqual(failed["replay"]["mode"], "interpreter_wrapper")
+                if case:
+                    arg = failed["args"][0]
+                    self.assertEqual(
+                        (arg["variant"], arg["case"]), ("choice.type", case)
+                    )
+                    if case == "choice.some":
+                        self.assertLess(int(arg["fields"]["choice.value"]), 0)
+                    else:
+                        self.assertEqual(arg["fields"], {})
+
+    def test_signed_calls_and_checked_failures(self):
+        result = self.run_check(SIGNED)
+        self.assertEqual(result["engine"], "calls")
+        self.assertFalse(result["variants"])
+        for operation, code in (("/", 4), ("%", 6)):
+            program = SIGNED.replace("(x / 3) * 10 + (x % 3)", f"x {operation} (x - x)")
+            fault = self.run_check(program, 3)
+            failures = [
+                o["replay"]["status"]["code"]
+                for r in fault["functions"]
+                for o in r["obligations"]
+                if o["status"] == "refuted"
+            ]
+            self.assertEqual(failures, [code, code])
+
+    def test_variant_guard_failure_and_domain(self):
+        guarded = CALLS.replace("n < 0", "n != 0 && n / n > 0")
+        self.run_check(guarded)
+        # A guard must not run on None, but must run on Some(0).
+        unsafe = guarded.replace("n != 0 && ", "")
+        result = self.run_check(unsafe, 3)
+        step = next(r for r in result["functions"] if r["id"] == "choice.step")
+        failure = next(o for o in step["obligations"] if o["status"] == "refuted")
+        self.assertEqual(failure["args"][0]["fields"], {"choice.value": "0"})
+        self.assertEqual(failure["replay"]["status"]["code"], 4)
+        # A matching precondition may exclude Some(0) while admitting None.
+        restricted = unsafe.replace(
+            "    ensures match choice",
+            "    requires match choice { Choice::Some { value: x } => x != 0, _ => true, }\n"
+            "    ensures match choice",
+        )
+        self.run_check(restricted)
+        # A false precondition excludes all cases. Keep main independently valid.
+        empty = CALLS.replace(
+            "    ensures match choice", "    requires false\n    ensures match choice"
+        )
+        report = self.run_check(empty.replace("step(make(5))", "5"), 4)
+        step = next(r for r in report["functions"] if r["id"] == "choice.step")
+        self.assertEqual(step["obligations"][1]["reason"], "empty domain")
+
+    def test_variant_forwarding_and_argument_order(self):
+        source = """module pair;
+
+@id("p.pair")
+variant Pair {
+    @id("p.item")
+    Item {
+        @id("p.flag")
+        flag: bool,
+        @id("p.value")
+        value: i64,
+    },
+    @id("p.empty")
+    Empty,
+}
+
+@id("p.forward")
+fn forward(p: Pair, extra: i64) -> Pair
+    requires extra > 0
+    ensures match result { Pair::Item { flag: b, value: v } => match p { Pair::Item { flag: c, value: w } => b == c && v == w, _ => false, }, Pair::Empty {} => match p { Pair::Empty {} => true, _ => false, }, }
+{
+    p
+}
+
+@id("app.main")
+fn main() -> i64
+    ensures result == 8
+{
+    let pair = forward(Pair::Item { value: 8, flag: true }, 1);
+    match pair { Pair::Item { flag: yes, value: v } if yes => v, _ => 0, }
+}
+"""
+        self.run_check(source)
+        # Faults in earlier fields and arguments precede later arguments and
+        # the callee precondition. Field evaluation follows written order.
+        for args, code in (
+            ("value: 8 / 0, flag: 1 % 0 == 0 }, 1 % 0", 4),
+            ("value: 8, flag: true }, 1 % 0", 6),
+            ("value: 8, flag: true }, 0", 1),
+        ):
+            result = self.run_check(
+                source.replace("value: 8, flag: true }, 1", args), 3
+            )
+            main = next(r for r in result["functions"] if r["id"] == "app.main")
+            failure = next(o for o in main["obligations"] if o["status"] == "refuted")
+            self.assertEqual(failure["replay"]["status"]["code"], code)
+            self.assertEqual(
+                failure["replay"]["failure"]["stack"],
+                ["app.main", "p.forward"] if code == 1 else ["app.main"],
+            )
+
+    def test_variant_call_boundaries(self):
+        self.run_check(CALLS.replace("n < 0 => n", "n < 0 => step(choice)"), 2)
+        raw, _ = verify.review.compile_snapshot(Path(os.environ["SPX"]), CALLS.encode())
+        graph = verify.review.decode(raw)
+        import variant_calls
+        import call_proof
+
+        profile = variant_calls.profile(graph)
+        nodes, _ = call_inventory.inventory(graph, variants=True, variant_calls=True)
+        root = "choice.step"
+        arms = nodes[root]["body"]["tail"]["arms"]
+        missing = arms.pop()
+
+        def check_unsupported():
+            row = call_proof.prove(nodes, root, lower=profile.lower)
+            self.assertEqual(row["status"], "incomplete")
+            self.assertTrue(
+                all(o["status"] == "incomplete" for o in row["obligations"])
+            )
+
+        check_unsupported()
+        arms.append(missing)
+        arms[0]["pattern"]["fields"][0]["binding"]["type_id"] = "bool"
+        check_unsupported()
+
+    def test_variant_induction_beyond_bound_and_receipt(self):
+        self.run_check(LONG, 4)
+        report = self.run_check(LONG, 0, "--variant-induction")
+        self.assertEqual(report["engine"], "variant_induction")
+        self.assertNotIn("frames_per_function", report["limits"])
+        down = next(r for r in report["functions"] if r["id"] == "clock.down")
+        self.assertEqual(down["rank"], [0])
+        self.assertTrue(
+            any(o["reason"] == "strict descent" for o in down["obligations"])
+        )
+        receipt = self.root / "proof"
+        receipt.write_bytes(verify.review.encode(report))
+        brief = self.run_check(
+            LONG,
+            0,
+            "--variant-induction",
+            "--verify",
+            receipt,
+            "--compact",
+            "--max-bytes",
+            "2048",
+        )
+        self.assertEqual(brief["full"], verify.review.digest(receipt.read_bytes()))
+        self.run_check(
+            LONG.replace("count: 64", "count: 65"),
+            2,
+            "--variant-induction",
+            "--verify",
+            receipt,
+        )
+        self.run_check(LONG, 2, "--verify", receipt)
+        self.run_check(CALLS, 2, "--variant-induction")
+
+    def test_variant_induction_checks_descent_and_false_alarms(self):
+        incomplete = self.run_check(
+            LONG.replace("n - 1", "n - 0"), 4, "--variant-induction"
+        )
+        self.assertTrue(
+            any(
+                o["reason"] == "rank rejected"
+                for r in incomplete["functions"]
+                for o in r["obligations"]
+            )
+        )
+        self.assertFalse(any("replay" in r for r in incomplete["functions"]))
+        # A summary permits Idle even though this call returns Tick(0).
+        weak = CLOCK.replace("t >= 0 && t <= 7", "t >= 0")
+        maybe = self.run_check(weak, 4, "--variant-induction")
+        self.assertFalse(any("replay" in r for r in maybe["functions"]))
+        broken = LONG.replace("n - 1", "n - 2")
+        bad = self.run_check(broken, 3, "--variant-induction")
+        down = next(r for r in bad["functions"] if r["id"] == "clock.down")
+        evidence = down["replay"]
+        self.assertEqual(evidence["args"][0]["fields"]["clock.count"], "1")
+        self.assertEqual(evidence["failure"]["phase"], "requires")
+        self.assertEqual(evidence["mode"], "interpreter_wrapper")
+
+    def test_variant_induction_distinct_results_and_inactive_edges(self):
+        helper = """
+@id("clock.read")
+fn read(clock: Clock) -> i64
+    ensures match clock { Clock::Tick { count: c } => result == c, Clock::Idle {} => result == 0, }
+{
+    match clock { Clock::Tick { count: n } => n, Clock::Idle {} => 0, }
+}
+
+"""
+        prefix = LONG.split('@id("app.main")')[0]
+        source = (
+            prefix
+            + helper
+            + """@id("app.main")
+fn main() -> i64
+    ensures result == 1
+{
+    if read(Clock::Tick { count: 0 }) == read(Clock::Tick { count: 1 }) { 0 } else { 1 }
+}
+"""
+        )
+        report = self.run_check(source, 0, "--variant-induction")
+        main = next(r for r in report["functions"] if r["id"] == "app.main")
+        sites = [o["clause"] for o in main["obligations"] if o["phase"] == "dependency"]
+        self.assertEqual(len(set(sites)), 2)
+        # If both postconditions constrained one symbolic slot, they would
+        # imply anything, including this false result.
+        bad = self.run_check(
+            source.replace("result == 1", "result == 0"), 3, "--variant-induction"
+        )
+        self.assertEqual(
+            next(r for r in bad["functions"] if r["id"] == "app.main")["replay"][
+                "status"
+            ]["code"],
+            2,
+        )
+        skipped = LONG.replace(
+            "=> down(Clock::Tick { count: n - 1 })",
+            "=> if n < 0 { down(Clock::Tick { count: -1 }) } else { down(Clock::Tick { count: n - 1 }) }",
+        )
+        self.run_check(skipped, 0, "--variant-induction")
+        self.run_check(
+            skipped.replace("if n < 0", "if n > 0"), 3, "--variant-induction"
+        )
+
+    def test_variant_induction_mutual_and_dependency_closure(self):
+        prefix, rest = LONG.split('@id("clock.down")')
+        body, main = rest.split('@id("app.main")')
+        left = body.replace("=> down(", "=> next(")
+        right = body.replace("fn down(", "fn next(")
+        mutual = (
+            prefix
+            + '@id("clock.down")'
+            + left
+            + '@id("clock.next")'
+            + right
+            + '@id("app.main")'
+            + main
+        )
+        ok = self.run_check(mutual, 0, "--variant-induction")
+        for r in ok["functions"]:
+            if r["id"] != "app.main":
+                self.assertEqual(r["component"], ["clock.down", "clock.next"])
+        bad = self.run_check(
+            mutual.replace("n - 1", "n - 0", 1), 4, "--variant-induction"
+        )
+        self.assertTrue(all(r["status"] == "incomplete" for r in bad["functions"]))
+        impossible = LONG.replace("r == 0", "r != r").replace(
+            "Idle {} => true, }\n{", "Idle {} => false, }\n{"
+        )
+        refuted = self.run_check(impossible, 3, "--variant-induction")
+        self.assertFalse(any(r["status"] == "proved" for r in refuted["functions"]))
+
+    def test_recursive_variant_at_bound_and_cutoff(self):
+        report = self.run_check(CLOCK)
+        self.assertEqual(report["engine"], "variant_recursion")
+        self.assertEqual(report["limits"]["frames_per_function"], 8)
+        receipt = self.root / "receipt"
+        receipt.write_bytes(verify.review.encode(report))
+        brief = self.run_check(CLOCK, 0, "--verify", receipt, "--compact")
+        self.assertEqual(brief["engine"], "variant_recursion")
+        for program in (
+            CLOCK.replace("t <= 7", "t <= 8"),
+            CLOCK.replace("n - 1", "n - 0"),
+            CLOCK.replace(
+                "down(Clock::Tick { count: n - 1 })",
+                "{ let ignored = down(Clock::Tick { count: n - 0 }); Clock::Idle {} }",
+            ),
+        ):
+            with self.subTest(program=program):
+                result = self.run_check(program, 4)
+                down = next(r for r in result["functions"] if r["id"] == "clock.down")
+                cutoff = next(o for o in down["obligations"] if o["phase"] == "body")
+                self.assertEqual(cutoff["status"], "incomplete")
+                self.assertEqual(cutoff["reason"], "recursion limit")
+                self.assertNotIn("replay", cutoff)
+                self.assertGreater(int(cutoff["args"][0]["fields"]["clock.count"]), 0)
+        self.run_check(CLOCK.replace("t <= 7", "t <= 8"), 2, "--verify", receipt)
+
+    def test_recursive_variant_prefers_shallow_failure_over_cutoff(self):
+        # Every positive Tick loops. Main uses 3 and cannot expose the
+        # division by zero in the other constructor.
+        source = CLOCK.replace("n - 1", "n - 0").replace(
+            "=> Clock::Idle {},", "=> Clock::Tick { count: 1 / 0 },"
+        )
+        report = self.run_check(source, 3)
+        rows = {r["id"]: r for r in report["functions"]}
+        self.assertEqual(rows["app.main"]["status"], "incomplete")
+        failure = next(
+            o for o in rows["clock.down"]["obligations"] if o["phase"] == "body"
+        )
+        self.assertEqual(failure["status"], "refuted")
+        self.assertEqual(failure["args"][0]["case"], "clock.idle")
+        self.assertEqual(failure["replay"]["status"]["code"], 4)
+        receipt = self.root / "mixed.json"
+        receipt.write_bytes(verify.review.encode(report))
+        self.run_check(source, 3, "--verify", receipt)
+
+    def test_recursive_variant_scalar_result_and_negative_payload(self):
+        source = CALLS.replace("n < 0 => n", "n < 0 => step(Choice::Some { value: 0 })")
+        self.run_check(source.replace("result == v", "result >= 0"))
+        # The nested frame passes the same clause that fails in the root.
+        bad = self.run_check(source, 3)
+        row = next(r for r in bad["functions"] if r["id"] == "choice.step")
+        failure = next(o for o in row["obligations"] if o["status"] == "refuted")
+        self.assertEqual(failure["phase"], "ensures")
+        self.assertLess(int(failure["args"][0]["fields"]["choice.value"]), 0)
+        self.assertEqual(failure["replay"]["failure"]["stack"], ["choice.step"])
+
+    def test_recursive_variant_replays_nested_faults(self):
+        for program, phase, code in (
+            (CLOCK.replace("n - 1", "n - 2"), "requires", 1),
+            (
+                CLOCK.replace(
+                    "count: v } => Clock::Tick { count: v",
+                    "count: v } => Clock::Tick { count: 1",
+                ),
+                "ensures",
+                2,
+            ),
+            (CLOCK.replace("n > 0", "n / n > 0"), "body", 4),
+        ):
+            with self.subTest(phase=phase):
+                report = self.run_check(program, 3)
+                for row in report["functions"]:
+                    ob = next(o for o in row["obligations"] if o["status"] == "refuted")
+                    evidence = ob["replay"]
+                    self.assertEqual(evidence["failure"]["phase"], phase)
+                    self.assertEqual(evidence["status"]["code"], code)
+                    if row["id"] == "clock.down":
+                        self.assertEqual(ob["args"][0]["case"], "clock.tick")
+                        self.assertEqual(evidence["mode"], "interpreter_wrapper")
+                    else:
+                        self.assertEqual(evidence["mode"], "interpreter_trace")
+                        self.assertGreaterEqual(
+                            evidence["failure"]["stack"].count("clock.down"), 2
+                        )
+
+    def test_recursive_variant_guard_and_unsupported_cycle(self):
+        # A skipped guard operand and the Idle arm must never demand a call.
+        self.run_check(CLOCK.replace("n > 0", "n > 0 && n / n > 0"))
+        helper = """
+@id("clock.again")
+fn again(clock: Clock) -> Clock
+    ensures true
+{
+    down(clock)
+}
+"""
+        self.run_check(CLOCK.replace("=> down(", "=> again(") + helper, 2)
+
+    def test_same_tag_merge_and_nested_match(self):
+        branches = VARIANT.replace(
+            "Choice::None {} } else", "Choice::Some { value: 0 } } else"
+        ).replace(
+            "n < 0 => n,",
+            "n < 0 => match Choice::Some { value: n } { Choice::Some { value: q } => q, _ => 0, },",
+        )
+        self.run_check(branches)
+        self.run_check(branches.replace("value: 0", "value: 1"), 3)
+
+    def test_explicit_field_order_and_mixed_types(self):
+        source = """module pair;
+
+@id("p.pair")
+variant Pair {
+    @id("p.item")
+    Item {
+        @id("p.flag")
+        flag: bool,
+        @id("p.value")
+        value: i64,
+    },
+    @id("p.empty")
+    Empty,
+}
+
+@id("app.main")
+fn main() -> i64
+    ensures result == 8
+{
+    let pair = Pair::Item { value: 8, flag: true };
+    match pair { Pair::Item { flag: yes, value: v } => if yes { v } else { 0 }, Pair::Empty {} => 0, }
+}
+"""
+        self.run_check(source)
+        # Declared field order is flag, value. Source order selects division
+        # failure before the remainder failure in the boolean field.
+        bad = source.replace("value: 8, flag: true", "value: 8 / 0, flag: 1 % 0 == 0")
+        report = self.run_check(bad, 3)
+        failed = next(
+            o for o in report["functions"][0]["obligations"] if o["status"] == "refuted"
+        )
+        self.assertEqual(failed["replay"]["status"]["code"], 4)
+
+    def test_variant_recursive_call_runs_only_in_the_selected_arm(self):
+        recursive = (
+            VARIANT.replace(
+                "ensures result == x", "requires x >= 0\n    ensures result == 0"
+            )
+            .replace("n < 0 => n,", "n > 0 => step(n - 1),")
+            .replace("result == 5", "result == 0")
+        )
+        self.assertEqual(self.run_check(recursive)["engine"], "induction")
+        self.run_check(recursive.replace("step(n - 1)", "step(n - 2)"), 3)
+
+    def test_induction_and_stuck_measure(self):
+        for name, code in (("good", 0), ("bad_step", 3), ("stuck", 4), ("mutual", 0)):
+            with self.subTest(name=name):
+                result = self.run_check((RECURSION / (name + ".spx")).read_text(), code)
+                self.assertEqual(result["engine"], "induction")
+
+    def test_unsupported_boundary(self):
+        self.run_check(
+            VARIANT.replace("value: i64", "value: string")
+            .replace("value: x }", 'value: "test" }')
+            .replace("n < 0 => n", "x < 0 => x")
+            .replace("value: v } => v", "value: v } => x"),
+            2,
+        )
+        graph, _ = verify.review.compile_snapshot(
+            Path(os.environ["SPX"]), VARIANT.encode()
+        )
+        checked = verify.review.decode(graph)
+        with self.assertRaises(ValueError):
+            call_inventory.inventory(checked)
+        node = next(n for n in checked["nodes"] if n["id"] == "choice.step")
+        node["body"]["tail"]["arms"].pop()
+        with self.assertRaisesRegex(ValueError, "missing unguarded"):
+            call_inventory.inventory(checked, variants=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

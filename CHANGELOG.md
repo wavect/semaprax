@@ -1,3 +1,9 @@
+## MCP server starts without a valid project (2026-12-22)
+
+- `semaprax mcp` starts when the project is missing or does not check. Workspace
+  tools [return the diagnostics](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md)
+  until it does (#2941).
+
 ## One-command install first (2026-12-22)
 
 - The README leads with the installers; the install pages pin v0.12.0, and a

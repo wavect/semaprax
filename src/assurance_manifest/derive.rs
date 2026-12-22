@@ -6,7 +6,9 @@
 
 use std::collections::HashSet;
 
-use crate::ast::{Expr, ExprKind, InterfaceDeclaration, MatchPattern, Program};
+use crate::ast::{
+    Expr, ExprKind, InterfaceDeclaration, MatchPattern, Program, TypeDeclarationKind,
+};
 use crate::diagnostic::Diagnostic;
 use crate::hir::ResolvedProgram;
 
@@ -63,27 +65,20 @@ const RESOURCE_CLEANUP_CHECKER_TOOL: &str = "semaprax-cleanup-plan-replayer";
 pub(super) fn derive_obligations(program: &Program) -> Vec<Obligation> {
     let mut obligations = Vec::new();
     for function in &program.functions {
-        for index in 0..function.requires.len() {
-            obligations.push(contract_obligation(
-                &function.stable_id,
-                ObligationKind::Precondition,
-                "require",
-                index,
-            ));
-        }
-        for index in 0..function.ensures.len() {
-            obligations.push(contract_obligation(
-                &function.stable_id,
-                ObligationKind::Postcondition,
-                "ensure",
-                index,
-            ));
-        }
+        obligations.extend(contract_obligations(function));
         for index in 0..function.params.len() {
             obligations.push(ownership_parameter_obligation(&function.stable_id, index));
         }
         obligations.extend(exhaustiveness_obligations(function));
         obligations.extend(effect_obligations(function));
+    }
+    // Class methods enforce their clauses on every backend like any function.
+    // The Project producer moves methods into `functions` first, so there this
+    // loop finds none and cannot derive a clause twice.
+    for declaration in &program.types {
+        if let TypeDeclarationKind::Class { methods, .. } = &declaration.kind {
+            obligations.extend(methods.iter().flat_map(contract_obligations));
+        }
     }
     for interface in &program.interfaces {
         obligations.extend(generated_interface_obligation(interface));
@@ -282,6 +277,28 @@ fn exhaustiveness_obligation(declaration_id: &str, index: usize) -> Obligation {
         ..method
     };
     Obligation::new(ObligationKind::Exhaustiveness, declaration_id, &locator).with_method(method)
+}
+
+/// One obligation per `requires` clause, then one per `ensures` clause.
+fn contract_obligations(function: &crate::ast::Function) -> Vec<Obligation> {
+    let mut obligations = Vec::new();
+    for index in 0..function.requires.len() {
+        obligations.push(contract_obligation(
+            &function.stable_id,
+            ObligationKind::Precondition,
+            "require",
+            index,
+        ));
+    }
+    for index in 0..function.ensures.len() {
+        obligations.push(contract_obligation(
+            &function.stable_id,
+            ObligationKind::Postcondition,
+            "ensure",
+            index,
+        ));
+    }
+    obligations
 }
 
 fn contract_obligation(

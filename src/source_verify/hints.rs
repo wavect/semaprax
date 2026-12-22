@@ -20,6 +20,7 @@ use crate::ast::{
 use crate::diagnostic::Diagnostic;
 
 pub(super) mod members;
+pub(super) mod record_elements;
 
 /// A single file of a multi-file project checked on its own. Both diagnostics
 /// are correct and both leave an agent editing one project module without a
@@ -44,9 +45,13 @@ const PRINT_FAMILY: [&str; 8] = [
     "write",
 ];
 const PRINT_HELP: &str =
-    "there is no print routine; write bytes with `let view = string_as_str(text); \
-                          let written = stdout_write(str_as_bytes(view));` under `permit { \
+    "print one line with `println(text);`, or exact bytes with `let view = string_as_str(text); \
+                          let written = stdout_write(str_as_bytes(view));`, under `permit { \
                           process.stdout.write }` and `uses { process.stdout.write }`";
+/// `println(x)` that did not normalize: its argument is not visibly a text.
+const PRINTLN_HELP: &str = "`println` prints one `string` or `str` whose type this file spells: \
+                            `let text: string = …;` then `println(text);`; print a number with \
+                            `println(string_from_i64(n));`";
 
 /// Compiler-bundled standard-library functions are discoverable without a
 /// checkout through `semaprax help library <name>`. Keep this lookup bound to the
@@ -162,18 +167,25 @@ pub(super) fn vector_element(
     args: &[Expr],
     span: Span,
 ) -> Diagnostic {
+    let values = match args.first().map(|arg| &arg.kind) {
+        Some(ExprKind::Var(values)) => values.as_str(),
+        _ => "values",
+    };
+    if let Some(diagnostic) = nested_element(program, name, op, type_arguments, values, span) {
+        return diagnostic;
+    }
     if op != crate::vec_ops::VecOp::Get || type_arguments != [Type::String] {
-        return error(
+        let refusal = error(
             program,
             "SPX-T281",
             format!("vector operation `{name}` requires one explicit admitted type argument"),
             span,
         );
+        return with_optional_help(
+            refusal,
+            record_elements::help(program, type_arguments.first()),
+        );
     }
-    let values = match args.first().map(|arg| &arg.kind) {
-        Some(ExprKind::Var(values)) => values.as_str(),
-        _ => "values",
-    };
     error(
         program,
         "SPX-T281",
@@ -187,7 +199,62 @@ pub(super) fn vector_element(
     ))
 }
 
-/// `for` over a string vector: name the indexed form that is admitted.
+/// A vector operation on rows that reads or orders them another way.
+fn nested_element(
+    program: &dyn ProgramSource,
+    name: &str,
+    op: crate::vec_ops::VecOp,
+    type_arguments: &[Type],
+    values: &str,
+    span: Span,
+) -> Option<Diagnostic> {
+    use crate::vec_ops::VecOp;
+    let [element] = type_arguments else {
+        return None;
+    };
+    let (message, help) = if crate::vec_ops::ast_copy_vec(element) {
+        let row = element.to_string();
+        match op {
+            VecOp::Get => (
+                format!("vector operation `{name}` reads Copy elements only, not a `{row}` row"),
+                format!(
+                    "read one cell with `vec_cell<{row}>({values}, row, column)`; for an owned \
+                     copy of the row write `vec_clone_at<{row}>({values}, row)`"
+                ),
+            ),
+            VecOp::Set => (
+                format!("vector operation `{name}` stores Copy elements only, not a `{row}` row"),
+                format!("replace a whole row with `vec_replace<{row}>({values}, row, new_row)`"),
+            ),
+            VecOp::ReserveExact => (
+                format!("vector operation `{name}` admits Copy elements only, not a `{row}` row"),
+                format!("reserve more rows with `vec_reserve_owned<{row}>({values}, additional)`"),
+            ),
+            _ => return None,
+        }
+    } else if matches!(op, VecOp::Cell | VecOp::RowLen)
+        && crate::vec_ops::ast_element_is_admitted(element)
+    {
+        let cell = element.to_string();
+        (
+            format!("vector operation `{name}` takes the row type, not the cell type `{cell}`"),
+            format!("write `{name}<Vec<{cell}>>(...)` on a `Vec<Vec<{cell}>>`"),
+        )
+    } else if matches!(element, Type::Named { name, .. } if name == "Vec") {
+        (
+            format!("vector operation `{name}` requires one explicit admitted type argument"),
+            "a nested vector is `Vec<Vec<T>>` for one Copy scalar `T`; for deeper or owned \
+             rows keep one flat `Vec` and compute the index"
+                .to_owned(),
+        )
+    } else {
+        return None;
+    };
+    Some(error(program, "SPX-T281", message, span).with_help(help))
+}
+
+/// `for` over text or a vector that is not a plain traversal: name the
+/// forms that are admitted.
 pub(super) fn string_traversal(
     diagnostic: Diagnostic,
     actual: Option<&Type>,
@@ -197,10 +264,35 @@ pub(super) fn string_traversal(
         Some(Type::Named { name, arguments }) if name == "Vec" && arguments == &[Type::String] => {
             let values = source.unwrap_or("values");
             diagnostic.with_help(format!(
-                "`for` does not visit `string` elements; index the vector instead: \
+                "`for item in {values} {{ ... }}` reads `str` views of a name whose type the \
+                 source spells, as in `let {values}: Vec<string> = ...;`; the indexed form is \
                  `for i in 0usize..vec_len<string>({values}) {{ let item = vec_str_at({values}, i); \
                  ... }}`, where `item` is a `str` view"
             ))
+        }
+        Some(Type::String | Type::Str) => diagnostic.with_help(
+            "bind the text to a name first: `let text: string = ...; for ch in text { ... }` \
+             visits its Unicode scalars",
+        ),
+        Some(Type::Named { name, arguments }) if name == "Vec" => {
+            let values = source.unwrap_or("values");
+            match arguments.as_slice() {
+                [row] if crate::vec_ops::ast_copy_vec(row) => diagnostic.with_help(format!(
+                    "`for` does not lend out rows; index them instead: \
+                     `for row in 0usize..vec_len<{row}>({values}) {{ ... }}` with \
+                     `vec_row_len<{row}>({values}, row)` and \
+                     `vec_cell<{row}>({values}, row, column)`"
+                )),
+                // The parser lends rows only for a vector whose type the source spells.
+                [Type::Named { arguments, .. }] if arguments.is_empty() => {
+                    diagnostic.with_help(format!(
+                        "visit records with `for borrow item in {values} {{ ... }}` and read \
+                         their fields as `item.field`; a record with its own `@id` and at most \
+                         two `string` or `Bytes` fields qualifies"
+                    ))
+                }
+                _ => diagnostic,
+            }
         }
         _ => diagnostic,
     }
@@ -226,9 +318,9 @@ fn foreign_function_help(name: &str) -> Option<&'static str> {
              both, as in `map_set<i64, string>(...)`",
         ),
         "assert" | "assert_eq" | "assertEqual" | "expect" | "panic" => Some(
-            "there is no assert or panic; a test returns `0` on success, as in \
-             `if <condition> { 0 } else { 1 }`, and a checked condition is a `requires` or \
-             `ensures` line",
+            "a test function may use the statements `assert(condition);` and \
+             `assert_eq(a, b);`, and a test returns `0` on success; elsewhere a checked condition is a \
+             `requires` or `ensures` line, and there is no panic",
         ),
         _ => None,
     }
@@ -248,6 +340,9 @@ pub(super) fn unknown_function(
         format!("unknown function `{name}`"),
         span,
     );
+    if name == "println" {
+        return diagnostic.with_help(PRINTLN_HELP);
+    }
     if PRINT_FAMILY.contains(&name) {
         return diagnostic.with_help(PRINT_HELP);
     }
@@ -342,6 +437,7 @@ fn nearest_function_name(
             crate::str_ops::STARTS_WITH_NAME,
             crate::str_ops::CONTAINS_NAME,
             crate::str_ops::BYTE_AT_NAME,
+            crate::str_ops::CHAR_AT_NAME,
             crate::host_io_ops::STDOUT_WRITE_NAME,
             crate::command_io_ops::ARGS_LEN_NAME,
             crate::command_io_ops::ARG_UTF8_NAME,
@@ -417,7 +513,7 @@ pub(super) fn nearest_variant_case_name(
 }
 
 /// Levenshtein distance over bytes, bounded to 64-byte operands by the caller.
-fn edit_distance(left: &[u8], right: &[u8]) -> usize {
+pub(crate) fn edit_distance(left: &[u8], right: &[u8]) -> usize {
     let mut previous = [0usize; 65];
     let mut current = [0usize; 65];
     for (index, slot) in previous.iter_mut().take(right.len() + 1).enumerate() {
@@ -491,6 +587,28 @@ pub(super) fn literal_suffix_help(expected: &Type, left: &Expr, right: &Expr) ->
     }
     Some(format!(
         "integer literals are `i64` unless suffixed; write `{literal}{suffix}` to match the `{expected}` operand"
+    ))
+}
+
+/// The bounds of a range `for`, held in two parser-named locals, differ in type.
+pub(super) fn range_bound_help<'a>(
+    left: &Expr,
+    right: &Expr,
+    mut types: impl Iterator<Item = &'a Type>,
+) -> Option<String> {
+    let bound = |side: &Expr| matches!(&side.kind, ExprKind::Var(name) if name.starts_with("_if"));
+    if !bound(left) || !bound(right) {
+        return None;
+    }
+    let suffix = types.find_map(|ty| match ty {
+        Type::I32 => Some("i32"),
+        Type::U8 => Some("u8"),
+        Type::Usize => Some("usize"),
+        _ => None,
+    })?;
+    Some(format!(
+        "both bounds of a range have one type and an unsuffixed literal is `i64`; suffix the \
+         literal bound, as in `0{suffix}..n`"
     ))
 }
 
@@ -895,9 +1013,28 @@ pub(super) fn unpermitted_effect_ref(
         ),
         function.payload().span,
     )
-    .with_help(format!(
-        "add `permit {{ {effect} }}` at module level, below the `module` line"
-    ))
+    .with_help(permit_line(program, effect))
+}
+
+/// A file has one `permit` line and a function one `uses` clause, so a second
+/// effect extends the existing set.
+fn extended_set(keyword: &str, declared: &[String], effect: &str) -> String {
+    let mut effects: Vec<&str> = declared.iter().map(String::as_str).collect();
+    let old = effects.join(", ");
+    effects.push(effect);
+    effects.sort_unstable();
+    format!(
+        "replace `{keyword} {{ {old} }}` with `{keyword} {{ {} }}`",
+        effects.join(", ")
+    )
+}
+
+fn permit_line(program: &dyn ProgramSource, effect: &str) -> String {
+    if program.permits().is_empty() {
+        format!("add `permit {{ {effect} }}` at module level, below the `module` line")
+    } else {
+        extended_set("permit", program.permits(), effect)
+    }
 }
 
 /// A call needs an effect its caller does not declare. Name both edits, so
@@ -936,11 +1073,16 @@ pub(super) fn missing_effect_ref(
     caller: &crate::ast::program_source::FunctionRef<'_>,
     span: Span,
 ) -> Diagnostic {
-    let uses = format!("add `uses {{ {effect} }}` on its own line between the signature and `{{`");
+    let declared = &caller.payload().effects;
+    let uses = if declared.is_empty() {
+        format!("add `uses {{ {effect} }}` on its own line between the signature and `{{`")
+    } else {
+        extended_set("uses", declared, effect)
+    };
     let help = if program.permits().iter().any(|permit| permit == effect) {
         uses
     } else {
-        format!("{uses}, and `permit {{ {effect} }}` at module level, below the `module` line")
+        format!("{uses}, and {}", permit_line(program, effect))
     };
     error(
         program,
@@ -968,6 +1110,13 @@ pub(super) fn equality_types_help(
     } else {
         left_type
     };
+    if matches!((left_type, &right.kind), (Type::Str, ExprKind::String(_))) {
+        return Some(
+            "a `borrow str` compares with a static view, as in `if s == str\"text\" { … }`; a \
+             `match` over text literals takes a `string` value, as in a parameter `s: string`"
+                .to_owned(),
+        );
+    }
     Some(match literal_suffix_help(typed_side, left, right) {
         Some(suffix) => format!("comparing `{left_type}` with `{right_type}`: {suffix}"),
         None => format!(
@@ -1001,9 +1150,15 @@ fn authoring_repair_help(code: &str, message: &str) -> Option<&'static str> {
         "SPX-M104" if message.starts_with("invalid or duplicate pattern binding `") => Some(
             "use a valid alias unique in this scope; `result` is reserved. For a payload, keep the field name and write `field: fresh_alias`, then use that alias in the arm; `fresh_alias` is an example, so check it is unused",
         ),
+        "SPX-T267" if message.ends_with(" is reachable from a while condition or body") => Some(
+            "allocate the buffer once before the loop, pass it to the helper and refill it with `buffer = bytes_set(buffer, index, byte)`; dropping a buffer does not refund the allocation budget, so an allocating call cannot repeat",
+        ),
+        "SPX-T267" if message.contains(" path reaches ") || message.contains(" path admits ") => Some(
+            "every reachable allocating call is charged its full bound, and dropping a buffer does not refund it; allocate one buffer and reuse it across the calls, or give `bytes_zeroed_bounded` a smaller literal bound",
+        ),
         "SPX-T269" if message.starts_with("stdout_write path reaches ")
             || message.starts_with("stderr_write path reaches ") => Some(
-            "construct bounded output first, then publish once per stream on each path with stdout_write or stderr_write; keep the selected profile's byte limits",
+            "construct bounded output first, then publish once per stream on each path with stdout_write or stderr_write; keep the selected profile's byte limits. `println` is one such write: join the lines first, as in `println(first + \"\\n\" + second)`",
         ),
         "SPX-T269" if message == "transcript output is reachable from a while condition" => Some(
             "keep transcript publication out of the while condition; compute the condition without output and publish bounded output once after the loop",

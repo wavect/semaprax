@@ -331,9 +331,9 @@ fn call_shaped_pattern_shows_the_field_spelling() {
 }
 
 #[test]
-fn tuple_literal_points_at_records() {
+fn oversized_tuple_literal_points_at_records() {
     let diagnostic = rejection(
-        "module habit.tuple;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let pair = (1, 2);\n    1\n}\n",
+        "module habit.tuple;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let five = (1, 2, 3, 4, 5);\n    1\n}\n",
     );
     assert_eq!(diagnostic.code, "SPX-P106");
     assert_eq!(diagnostic.message, "expected `)` after expression");
@@ -482,7 +482,7 @@ fn range_for_hint_preserves_vector_traversal_and_other_projection_errors() {
         Path::new("vector-for.spx"),
     ).expect("ordinary for traversal still parses");
     let diagnostic = rejection(
-        "module habit.projection;\n@id(\"app.main\") fn main() -> i64 { for item in values.3 { item } 0 }\n",
+        "module habit.projection;\n@id(\"app.main\") fn main() -> i64 { for item in values.4 { item } 0 }\n",
     );
     assert_eq!(diagnostic.code, "SPX-P105");
     assert!(!diagnostic.message.contains("range"));
@@ -563,7 +563,7 @@ fn operators_and_statements_from_other_languages_name_the_admitted_form() {
             "every match arm ends with `,`",
         ),
         (
-            "    println(\"hi\");\n    0",
+            "    print(\"hi\");\n    0",
             "SPX-T203",
             "stdout_write(str_as_bytes(view))",
         ),

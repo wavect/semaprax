@@ -11,6 +11,57 @@ pub(in crate::codegen) struct Layout {
     identity: String,
 }
 
+/// Kinds above this one are nested-vector rows of scalar `kind - ROW_KIND`.
+pub(in crate::codegen) const ROW_KIND: u32 = 16;
+
+/// The scalar tag of a nested vector's row type.
+pub(in crate::codegen) fn row_tag(row: &ResolvedType) -> Option<u32> {
+    if !crate::vec_ops::resolved_copy_vec(row) {
+        return None;
+    }
+    Some(match crate::vec_ops::nested::resolved_cell(row) {
+        ResolvedType::I64 => 1,
+        ResolvedType::I32 => 2,
+        ResolvedType::U8 => 3,
+        ResolvedType::Usize => 4,
+        ResolvedType::Char => 5,
+        ResolvedType::F32 => 6,
+        ResolvedType::F64 => 7,
+        ResolvedType::Bool => 8,
+        _ => return None,
+    })
+}
+
+/// Row storage is spliced into the leaf runtime only for programs that use a
+/// nested vector, so every other program keeps its exact runtime text.
+fn with_rows(runtime: &str) -> String {
+    let mut runtime = runtime.to_owned();
+    for (before, after, count) in [
+        ("width = kind == 10 ? 16 : 8;", "width = spx_leaf_width(kind);", 1),
+        ("other = d->kinds[j] == 10 ? 16 : 8;", "other = spx_leaf_width(d->kinds[j]);", 1),
+        ("if (!kind || kind > 10 ||", "if (!kind || (kind > 10 && (kind < 17 || kind > 24)) ||", 1),
+        (
+            "static __attribute__((unused)) spx_leaf_storage_v1 *spx_leaf_storage(",
+            include_str!("row_storage.c"),
+            1,
+        ),
+        (
+            "        if (d->kinds[k] == 10) { spx_bytes_v1 value; memcpy(&value, p, sizeof(value)); spx_bytes_drop(&value); }\n    }\n    memset(row, 0, d->stride);",
+            "        if (d->kinds[k] == 10) { spx_bytes_v1 value; memcpy(&value, p, sizeof(value)); spx_bytes_drop(&value); }\n        if (d->kinds[k] > 16) { spx_leaf_row_v1 value; memcpy(&value, p, sizeof(value)); free(value.ptr); }\n    }\n    memset(row, 0, d->stride);",
+            1,
+        ),
+    ] {
+        assert_eq!(runtime.matches(before).count(), count, "nested Vec runtime anchor changed");
+        let mut after = after.to_owned();
+        if before.starts_with("static") {
+            after.push_str(before);
+        }
+        runtime = runtime.replace(before, &after);
+    }
+    runtime.push_str(include_str!("rows.c"));
+    runtime
+}
+
 pub(in crate::codegen) fn program_uses_field_reads(program: &ResolvedProgram) -> bool {
     if crate::vec_ops::field_update::uses(program)
         || crate::vec_ops::sort_keys::uses(program)
@@ -43,6 +94,8 @@ pub(in crate::codegen) fn layout(
     );
     let symbol = if *element == ResolvedType::String {
         "spx_leaf_string_v1".to_owned()
+    } else if let Some(tag) = row_tag(element) {
+        format!("spx_leaf_row_{tag}_v1")
     } else {
         format!(
             "{}_leaf_v1",
@@ -50,7 +103,7 @@ pub(in crate::codegen) fn layout(
         )
     };
     let types: Vec<_> = admitted.fields.map_or_else(
-        || vec![ResolvedType::String],
+        || vec![element.clone()],
         |f| f.iter().map(|f| f.ty.clone()).collect(),
     );
     let mut offsets = Vec::with_capacity(types.len());
@@ -69,7 +122,8 @@ pub(in crate::codegen) fn layout(
             ResolvedType::Bool => 8,
             ResolvedType::String => 9,
             ResolvedType::Bytes => 10,
-            _ => return None,
+            // A row stores its bare payload; the kind also names its scalar.
+            _ => ROW_KIND + row_tag(&ty)?,
         };
         kinds.push(kind);
         offsets.push(if legacy {
@@ -83,7 +137,11 @@ pub(in crate::codegen) fn layout(
         } else {
             stride
         });
-        stride += if kind == 10 { 16 } else { 8 };
+        stride += match kind {
+            10 => 16,
+            kind if kind > ROW_KIND => 24,
+            _ => 8,
+        };
     }
     let mut identity = element.identity_key();
     if let Some(fields) = admitted.fields {
@@ -107,17 +165,21 @@ pub(in crate::codegen) fn layout(
 
 pub(super) fn emit_runtime(output: &mut impl super::super::COutput, program: &ResolvedProgram) {
     let field_reads = program_uses_field_reads(program);
+    let runtime = if crate::vec_ops::nested::resolved_uses(program) {
+        with_rows(include_str!("owned_leaf.c"))
+    } else {
+        include_str!("owned_leaf.c").to_owned()
+    };
     if field_reads {
         // Additive programs bind tag-10 descriptors at construction. Keep the
         // legacy runtime text and context layout exact for all older programs.
-        let runtime = include_str!("owned_leaf.c");
         let anchor = "    return e;\n}";
         assert_eq!(runtime.matches(anchor).count(), 1);
         output.push_str(&runtime.replacen(anchor,
             "    if (d->tag == 10 && e->owned_leaf_layout != d)\n        spx_runtime_invariant_failure(\"legacy owned record descriptor mismatch\");\n    return e;\n}", 1));
         output.push_str(include_str!("legacy_field.c"));
     } else {
-        output.push_str(include_str!("owned_leaf.c"));
+        output.push_str(&runtime);
     }
     if crate::vec_ops::sort_keys::uses(program) {
         output.push_str(include_str!("owned_sort_keys.c"));

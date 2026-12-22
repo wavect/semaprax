@@ -124,14 +124,16 @@ pub(super) fn write_block_items(
             write_indent(output, depth);
             write!(output, "for {} in ", range.item).unwrap();
             write_expr(output, range.first, 0);
-            write!(output, "..").unwrap();
-            write_expr(output, range.limit, 0);
+            if let Some(limit) = range.limit {
+                write!(output, "..").unwrap();
+                write_expr(output, limit, 0);
+            }
             writeln!(output, " {{").unwrap();
             write_block_items(output, range.statements, range.tail, depth + 1, placement);
             placement.closing(output, range.body.span.end.saturating_sub(1), depth + 1);
             write_indent(output, depth);
             writeln!(output, "}}").unwrap();
-            index += range_for::WIDTH;
+            index += range.width;
         } else {
             write_block_statement(output, statement, depth, placement);
             index += 1;

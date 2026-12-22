@@ -71,7 +71,6 @@ pub(super) fn mutable_traversal_refusal(
     program: &dyn ProgramSource,
     binding: &Binding,
     source: &str,
-    borrowing: bool,
     values: &Expr,
     body: &Expr,
 ) -> Option<Diagnostic> {
@@ -79,7 +78,7 @@ pub(super) fn mutable_traversal_refusal(
         return None;
     }
     let vector = matches!(&binding.ty, Type::Named { name, .. } if name == "Vec");
-    if borrowing || !vector {
+    if !vector {
         return Some(
             error(
                 program,

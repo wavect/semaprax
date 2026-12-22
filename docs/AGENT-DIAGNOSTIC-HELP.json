@@ -172,8 +172,8 @@
           "wrote": "return; without a value"
         },
         {
-          "fix": "Declare a record",
-          "wrote": "tuple"
+          "fix": "let t: (i64, i64) = (x, y); nested or 5+: declare a record",
+          "wrote": "tuple of unknown element types"
         },
         {
           "fix": "Arm commas; last field/case comma optional",
@@ -238,6 +238,15 @@
       ]
     },
     {
+      "code": "SPX-S113",
+      "rows": [
+        {
+          "fix": "Rename it, e.g. MyList; a type cannot contain itself, so a sequence is a Vec<T>",
+          "wrote": "variant List, record Option or another built-in type name"
+        }
+      ]
+    },
+    {
       "code": "SPX-T001",
       "rows": [
         {
@@ -287,6 +296,10 @@
         {
           "fix": "string_len(s); only classes have methods",
           "wrote": "s.len() on string"
+        },
+        {
+          "fix": "println(string_from_i64(4)); give other values a type: let text: string = …",
+          "wrote": "println(4)"
         }
       ]
     },

@@ -86,6 +86,11 @@ pending/visited slots, 4,096 visited fields and 1,000,000 work units; its full
 backing is charged before use. Exhaustion supplies no declaration authority.
 This selection reconciles the compiler-owned inventory and admits no new type.
 
+An import whose identity its provider no longer declares is refused with
+`SPX-G172` at its `use` line, even when checking another import first fails on
+it. The help suggests a declared identity of the same kind only when exactly one
+is close to the missing spelling; no source is repaired.
+
 ## Canonical wire
 
 The schema is `semaprax.workspace-semantic-graph.v1`; the manifest schema is

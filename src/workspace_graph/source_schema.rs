@@ -101,7 +101,6 @@ fn record_mode(
         return None;
     }
     let mut owned_count = 0usize;
-    let mut all_fields_explicit = true;
     for (position, field) in fields.iter().enumerate() {
         let field_origin = facts.get(field.id.as_str())?;
         if field_origin.kind != hir::DeclarationKind::Field
@@ -125,7 +124,6 @@ fn record_mode(
             }
             _ => scalar_layout(&field.ty)?,
         };
-        all_fields_explicit &= field_origin.origin == hir::IdentityOrigin::Explicit;
         if owned_count > hir::owned_leaf_collection::MAX_OWNED_FIELDS {
             return None;
         }
@@ -145,7 +143,6 @@ fn record_mode(
     if !layout.0.is_empty()
         || checked.copy != (owned_count == 0)
         || checked.needs_drop != (owned_count != 0)
-        || (owned_count != 0 && !all_fields_explicit)
     {
         return None;
     }
@@ -312,6 +309,9 @@ fn select<'a>(
             return Some(hir::OwnershipMode::Value);
         }
         if *element == hir::ResolvedType::String && operation.admits_owned_leaf()
+            || crate::vec_ops::resolved_copy_vec(element)
+                && operation.admits_owned_leaf()
+                && operation.admits_row(true)
             || *element == hir::ResolvedType::Bytes
                 && crate::vec_ops::resolved_operation_element_is_admitted(operation, element)
         {

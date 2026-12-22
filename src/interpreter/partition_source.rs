@@ -123,6 +123,7 @@ fn run_on_current_thread(
     Ok(Interpretation {
         envelope: report.to_string(),
         returned,
+        failure: None,
     })
 }
 

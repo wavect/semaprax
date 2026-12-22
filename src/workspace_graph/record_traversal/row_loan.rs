@@ -48,7 +48,7 @@ pub(super) fn collect<'a>(
     path: &str,
     name: &str,
     args: &'a [Expr],
-    row: &Row<'a>,
+    row: &Row<'a, '_>,
     out: &mut Expected<'a>,
 ) -> Result<()> {
     for (position, argument) in args.iter().enumerate() {

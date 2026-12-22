@@ -4,6 +4,9 @@ use super::project::{
     is_project_manifest, normalize_project_path, resolve_positional, DEFAULT_MANIFEST,
 };
 
+/// Row bound of `run --step-profile`.
+const MAX_PROFILE_ROWS: usize = 1000;
+
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum ExecutionInput {
     Source(PathBuf),
@@ -32,6 +35,10 @@ pub(crate) struct ExecutionOptions {
     pub(crate) input: ExecutionInput,
     pub(crate) json: bool,
     pub(crate) summary: bool,
+    /// Report unreached functions and branches after the test result.
+    pub(crate) coverage: bool,
+    /// Print this many functions by interpreter steps after a run.
+    pub(crate) step_profile: Option<usize>,
     pub(crate) max_steps: Option<usize>,
     pub(crate) max_bytes: Option<usize>,
     pub(crate) native: bool,
@@ -173,6 +180,8 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut manifest = None::<PathBuf>;
     let mut json = false;
     let mut summary = false;
+    let mut coverage = false;
+    let mut step_profile = None;
     let mut max_steps = None;
     let mut max_bytes = None;
     let mut native = false;
@@ -243,6 +252,25 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             }
             "--summary" if command == "test" && !summary => {
                 summary = true;
+                index += 1;
+            }
+            "--step-profile" if allow_source && step_profile.is_none() => {
+                let rows = positive_number(
+                    command,
+                    argument,
+                    number_option_value(args, index, command, argument)?,
+                )?;
+                if rows > MAX_PROFILE_ROWS {
+                    eprintln!(
+                        "run option `--step-profile` accepts at most {MAX_PROFILE_ROWS} functions"
+                    );
+                    return Err(2);
+                }
+                step_profile = Some(rows);
+                index += 2;
+            }
+            "--coverage" if command == "test" && !coverage => {
+                coverage = true;
                 index += 1;
             }
             "--brief" if command == "test" && !brief => {
@@ -536,6 +564,22 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         eprintln!("test --summary requires interpreter execution and cannot combine with list, json, brief or lines");
         return Err(2);
     }
+    if step_profile.is_some() && (native || command_policy.is_some() || profile.is_some()) {
+        eprintln!("run --step-profile counts ordinary interpreter steps; it cannot combine with --native, --caps or --profile");
+        return Err(2);
+    }
+    if coverage
+        && (json
+            || lines
+            || brief
+            || list
+            || !cases.is_empty()
+            || revision.is_some()
+            || native_test.is_some())
+    {
+        eprintln!("test --coverage runs the whole interpreted suite and prints text; it combines only with --summary, --max-steps and --max-bytes");
+        return Err(2);
+    }
     let test_selection = if list || !cases.is_empty() || revision.is_some() || brief || lines {
         if (!summary && json == lines)
             || (lines && brief)
@@ -560,6 +604,8 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         input,
         json,
         summary,
+        coverage,
+        step_profile,
         max_steps,
         max_bytes,
         native,
@@ -637,6 +683,8 @@ mod tests {
                 input: ExecutionInput::Source(PathBuf::from("legacy.spx")),
                 json: false,
                 summary: false,
+                coverage: false,
+                step_profile: None,
                 max_steps: None,
                 max_bytes: None,
                 native: false,
@@ -654,6 +702,8 @@ mod tests {
                 input: ExecutionInput::Project(PathBuf::from(DEFAULT_MANIFEST)),
                 json: false,
                 summary: false,
+                coverage: false,
+                step_profile: None,
                 max_steps: None,
                 max_bytes: None,
                 native: false,
@@ -682,6 +732,8 @@ mod tests {
                 ))),
                 json: true,
                 summary: false,
+                coverage: false,
+                step_profile: None,
                 max_steps: Some(4096),
                 max_bytes: Some(65536),
                 native: false,
@@ -707,6 +759,8 @@ mod tests {
                 input: ExecutionInput::Source(PathBuf::from("legacy.spx")),
                 json: true,
                 summary: false,
+                coverage: false,
+                step_profile: None,
                 max_steps: Some(4096),
                 max_bytes: Some(65536),
                 native: false,
@@ -752,6 +806,8 @@ mod tests {
                 ))),
                 json: false,
                 summary: false,
+                coverage: false,
+                step_profile: None,
                 max_steps: Some(1),
                 native: false,
                 fused_account: None,
@@ -920,5 +976,44 @@ mod tests {
         ] {
             assert!(parse_test(&strings(arguments)).is_err());
         }
+    }
+
+    #[test]
+    fn coverage_is_a_whole_suite_text_report() {
+        let options = parse_test(&strings(&[
+            ".",
+            "--coverage",
+            "--summary",
+            "--max-bytes",
+            "9",
+        ]))
+        .unwrap();
+        assert!(options.coverage && options.summary);
+        for other in [
+            &["--json"][..],
+            &["--coverage"][..],
+            &["--list", "--lines"][..],
+            &["--case", "a.b", "--lines"][..],
+            &["--target", "native"][..],
+        ] {
+            let args = [&[".", "--coverage"][..], other].concat();
+            assert!(parse_test(&strings(&args)).is_err(), "{other:?}");
+        }
+        assert!(parse_run(&strings(&["a.spx", "--coverage"])).is_err());
+    }
+
+    #[test]
+    fn step_profile_selects_ordinary_interpretation() {
+        let options = parse_run(&strings(&["a.spx", "--step-profile", "5", "--json"])).unwrap();
+        assert_eq!(options.step_profile, Some(5));
+        for refused in [
+            &["a.spx", "--step-profile"][..],
+            &["a.spx", "--step-profile", "0"][..],
+            &["a.spx", "--step-profile", "1001"][..],
+            &["a.spx", "--step-profile", "5", "--native"][..],
+        ] {
+            assert!(parse_run(&strings(refused)).is_err(), "{refused:?}");
+        }
+        assert!(parse_test(&strings(&["--step-profile", "5"])).is_err());
     }
 }

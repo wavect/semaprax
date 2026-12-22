@@ -1,12 +1,48 @@
 //! Function result staging and the single postcondition/publication epilogue.
 use super::*;
 
+/// Addresses of the running function's self tail calls, when it has any.
+pub(super) type SelfTailSites = Option<Arc<[usize]>>;
+
 impl Evaluator<'_> {
+    /// Runs one frame. A self tail call restarts it with new parameters, so it
+    /// takes no further call depth but repeats every charge and precondition.
     pub(super) fn call_frame_inner(
+        &mut self,
+        function: &ResolvedFunction,
+        mut values: Vec<(ValueId, Value)>,
+        depth: usize,
+    ) -> Result<Value, Flow> {
+        let sites = self.self_tail_sites(function);
+        loop {
+            match self.call_frame_iteration(function, values, depth, &sites) {
+                Err(Flow::Lexical(lexical_control::ExitFlow::SelfTail(next))) => values = next,
+                outcome => return outcome,
+            }
+        }
+    }
+
+    fn self_tail_sites(&mut self, function: &ResolvedFunction) -> SelfTailSites {
+        self.self_tail
+            .entry(function as *const ResolvedFunction as usize)
+            .or_insert_with(|| {
+                let sites = hir::self_tail::sites(function);
+                (!sites.is_empty()).then(|| {
+                    sites
+                        .into_iter()
+                        .map(|site| site as *const ResolvedExpr as usize)
+                        .collect()
+                })
+            })
+            .clone()
+    }
+
+    fn call_frame_iteration(
         &mut self,
         function: &ResolvedFunction,
         values: Vec<(ValueId, Value)>,
         depth: usize,
+        sites: &SelfTailSites,
     ) -> Result<Value, Flow> {
         if let Some(receiving) = &self.checked_allocation {
             if !receiving
@@ -24,6 +60,7 @@ impl Evaluator<'_> {
         let mut frame = Environment::from(values);
         frame.slot_function = Some(function as *const ResolvedFunction as usize);
         frame.control = lexical_control::frame_control(function)?;
+        frame.self_tail.clone_from(sites);
         if let Err(failure) = self.semantic_charge() {
             self.settle_execution_boundary(
                 function,
@@ -74,6 +111,7 @@ impl Evaluator<'_> {
                 frame.control.as_deref_mut().unwrap().resume = resume;
                 value
             }
+            Err(flow @ Flow::Lexical(lexical_control::ExitFlow::SelfTail(_))) => return Err(flow),
             Err(Flow::Lexical(_)) => {
                 return Err(Flow::Guard(
                     "lexical control escaped its exact runtime target",

@@ -16,6 +16,8 @@ and monomorphic helper-call results obey the same classifier. Such variants
 may be passed by Value to helpers, returned by helpers and returned by match
 arms. Results retain the exact concrete type and Copy ownership. String arm
 results retain ordinary uniquely owned join/settlement rules.
+A match whose every arm leaves with `break`, `continue` or `return` has no
+result and may end the body.
 
 User helpers retain the existing declared read-only effect set, ordinary
 capability checks and the permitted scalar/String/borrowed-str/borrowed-byte

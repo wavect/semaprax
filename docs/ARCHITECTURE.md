@@ -584,6 +584,10 @@ preview to both source and candidate digests. It holds no write authority.
 single verification. The [Quick Fix provider](../editors/vscode/TECHNICAL.md#checked-quick-fix)
 independently reconstructs the candidate at byte and UTF-16 offsets before
 offering an editor-owned edit.
+`src/cli/editor_buffer/suggest/attach.rs` reuses those rules and offsets to
+attach one checked fix per diagnostic in `check <file> --json`. `src/cli/fix.rs`
+applies them through the formatter's staged writer after binding the source
+digest. See [Diagnostic Edits v1](DIAGNOSTIC-EDITS-V1.md).
 `src/editor_sites.rs` joins verified direct call identities to lexer spans for
 [standalone call sites](EDITOR-CALL-SITES-V1.md). Free-function rename requires
 semantic patch preflight. The independent method preview in
@@ -3157,7 +3161,9 @@ String-bearing ordinary and materialized generic functions before output
 creation because its runtime lacks those imports. `src/wasm/web_import_inventory.rs`
 owns the following legacy Web import-inventory admission: `build_web` emits the
 module in memory and refuses, with `SPX-W131` before output creation, any import
-the generated loader does not link on its selected branch. Raw emission and
+the generated loader does not link on its selected branch.
+`src/wasm/owned_vec_web.rs` adds the owned-payload Vec imports of
+`src/wasm/owned_vec_runtime.js` to the loader of a module that needs them. Raw emission and
 successful String-free legacy packages whose imports the loader supplies stay
 unchanged. See [Standalone internal String Web
 package v1](WASM-INTERNAL-STRINGS-WEB-V1.md#local-validation-record) for selected
@@ -3569,8 +3575,8 @@ admitted `SPX-S103` `assign_function_id` repair class. The current plan
 delegates held-source authentication, eligibility, and final drift checking to
 `src/repair.rs`, embeds its exact discovery report under a separate digest,
 and never calls repair instantiation or patch application. `src/cli/fix.rs`
-parses only the catalog and explicit-source `--plan` forms and prints exact
-core bytes. These modules own no source write, persistent-ID selection,
+parses the catalog and explicit-source `--plan` forms and prints exact
+core bytes. Its `--apply` form is the editor-rule route described above. The plan modules own no source write, persistent-ID selection,
 candidate, patch, ranking, process, transport, or publication authority. See
 [Installed Fix Plan v1](INSTALLED-FIX-PLAN-V1.md).
 

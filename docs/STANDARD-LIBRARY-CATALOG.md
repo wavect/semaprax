@@ -1269,6 +1269,94 @@ fn implies(premise: bool, conclusion: bool) -> bool
     ensures result == (!premise || conclusion)
 ```
 
+## `std.crypto`
+
+Package `std/crypto`, tier `alloc`, status partial. Required project profile: `owned-data-api.v1`. Dependency: `std.crypto = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
+
+### `std.crypto.digest`
+
+SHA-256 (FIPS 180-4) and HMAC-SHA-256 (RFC 2104). Words are unsigned 32-bit
+values held in `i64` and reduced with `& 4294967295` after every addition.
+Nothing allocates a buffer: the message is read through a borrowed view and
+the schedule is a 16-word window in two records. Timing is not claimed to be
+constant and the module is not audited.
+The eight 32-bit words of a SHA-256 digest, `h0` first.
+
+```semaprax
+record Digest {
+    h0: i64,
+    h1: i64,
+    h2: i64,
+    h3: i64,
+    h4: i64,
+    h5: i64,
+    h6: i64,
+    h7: i64,
+}
+```
+
+### `std.crypto.sha256`
+
+SHA-256 of the viewed bytes.
+
+```semaprax
+fn sha256(data: borrow Slice<u8>) -> Digest
+```
+
+### `std.crypto.hmac_sha256`
+
+HMAC-SHA-256 of `message` under `key`. A key longer than 64 bytes is hashed
+first, as RFC 2104 requires.
+
+```semaprax
+fn hmac_sha256(key: borrow Slice<u8>, message: borrow Slice<u8>) -> Digest
+```
+
+### `std.crypto.equal`
+
+True when two digests hold the same 256 bits. Every word is read, but the
+execution time is not claimed to be constant.
+
+```semaprax
+fn equal(left: Digest, right: Digest) -> bool
+```
+
+### `std.crypto.digest_byte`
+
+Byte `index` of the 32-byte digest, most significant byte of `h0` first.
+
+```semaprax
+fn digest_byte(digest: Digest, index: i64) -> u8
+    requires index >= 0 && index < 32
+```
+
+### `std.crypto.matches_hex`
+
+True when `expected` is the 64 lowercase hex digits of `digest`. Any other
+text, including uppercase hex, gives false. Timing is not claimed constant.
+
+```semaprax
+fn matches_hex(digest: Digest, expected: borrow str) -> bool
+```
+
+### `std.crypto.hex`
+
+Lowercase hex of the viewed bytes, two digits each. At most 32,768 bytes; a
+longer view is a precondition failure.
+
+```semaprax
+fn hex(data: borrow Slice<u8>) -> string
+    requires byte_len(data) <= 32768usize
+```
+
+### `std.crypto.to_hex`
+
+The 64 lowercase hex digits of a digest.
+
+```semaprax
+fn to_hex(digest: Digest) -> string
+```
+
 ## `std.data.csv`
 
 Package `std/data-csv`, tier `portable`, status partial. Required project profile: `useful-data.v2`. Dependency: `std.data.csv = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
@@ -7359,7 +7447,7 @@ fn starts_with(value: borrow str, prefix: borrow str) -> bool
 
 ## `std.text.ops`
 
-Package `std/text-ops`, tier `alloc`, status partial. Required project profile: `owned-data-api.v1`. Dependency: `std.text.ops = "^0.1.0"`. Targets: `interpreter`, `native-c11`.
+Package `std/text-ops`, tier `alloc`, status partial. Required project profile: `owned-data-api.v1`. Dependency: `std.text.ops = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
 
 ### `std.text.ops.ends_with`
 

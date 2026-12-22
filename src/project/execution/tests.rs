@@ -342,6 +342,7 @@ fn test_envelopes_carry_cases_and_contract_detail_that_replay_and_verify() {
         steps_used: 8,
         max_steps: 100,
         failure: Some(contract_failure_fixture()),
+        decision: None,
     };
     let passing = ProjectTestCase {
         stable_id: "calculator.tests.test_add".to_owned(),
@@ -350,6 +351,7 @@ fn test_envelopes_carry_cases_and_contract_detail_that_replay_and_verify() {
         steps_used: 13,
         max_steps: 100,
         failure: None,
+        decision: None,
     };
     let envelope = test_envelope_with_cases(&[passing, failing], None);
     verify_execution_envelope(&envelope).unwrap();

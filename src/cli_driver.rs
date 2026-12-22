@@ -212,12 +212,12 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                     return Ok(());
                 }
             };
-            let program = load(&path).map_err(|errors| report(&errors, json))?;
+            let (program, source) = load_checked(&path, json)?;
             let diagnostics = hir::analyze(&program).diagnostics;
             let failed = diagnostics
                 .iter()
                 .any(|item| item.severity == Severity::Error);
-            report_all(&diagnostics, json);
+            report_fixable(&source, &path, &diagnostics, json);
             if failed {
                 Err(1)
             } else {
@@ -769,20 +769,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             if let Some(policy) = &options.command_policy {
                 return run_with_policy(&options, policy);
             }
-            match &options.input {
-                cli::execution::ExecutionInput::Source(path) if options.fused_account.is_some() => {
-                    run_fused_source(path, &options)
-                }
-                cli::execution::ExecutionInput::Source(path) if options.native => {
-                    run_native_source(path, &options.arguments)
-                }
-                cli::execution::ExecutionInput::Source(path) => {
-                    run_interpreted_source(path, &options)
-                }
-                cli::execution::ExecutionInput::Project(manifest_path) => {
-                    cli::project_runtime::execute_held("run", manifest_path, &options)
-                }
-            }
+            run_selected_input(&options)
         }
         CommandId::NetworkRun => {
             let options = cli::execution::parse_network_run(&args[1..])?;

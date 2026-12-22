@@ -35,6 +35,7 @@ pub(in crate::wasm) fn selected_functions<'a>(
                 found.insert(index);
             }
             byte_get |= callee.as_str() == crate::byte_ops::GET_ID
+                || callee.as_str() == crate::str_ops::CHAR_AT_ID
                 || callee.as_str() == StringOp::FileReadText.id();
         }
         crate::hir::push_resolved_expression_children_in_authored_order(expr, &mut pending);

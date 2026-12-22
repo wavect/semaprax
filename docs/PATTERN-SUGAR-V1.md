@@ -17,14 +17,24 @@ admits. Canonical text prints the explicit form.
 ## Rules
 
 - `loop` is a loop only before `{`. It has no value; `break` leaves it.
-- A statement `if let` may omit `else` and its branch values. Where a value is
-  required, every branch must end with one (`SPX-P203`); none is invented.
+- A statement `if let` may omit `else` and its branch values; a branch value of
+  any type is discarded. Where a value is required, every branch must end with
+  one (`SPX-P203`); none is invented.
+- `else if` and `else if let` mix in any order. An `if let` that ends a branch
+  is the value of that branch.
+- `break`, `continue` and `return` work inside a statement `if let`. The
+  canonical form is then the statement `match v { … };`, which admits the same
+  exits, also written by hand. An initializer or argument admits none
+  (`SPX-T312`).
+- An operator after a value `if let` continues it, as after a value `if`.
 - `if let None = v` names the empty case unless the file declares its own `None`.
 - Range bounds are integer literals of one type. An empty range, a mixed type,
   an open end or a `char` bound is refused with `SPX-P206`. An arm's own guard
-  runs after both bounds hold. Ranges do not combine with `|`.
+  runs after both bounds hold. Ranges do not combine with `|`;
+  the help asks for one arm per alternative.
 - `_` separates two digits. Out-of-range values keep the codes of the decimal
   spelling. Floating-point literals do not group digits.
-- `while let` is not admitted.
+- `while let` is not admitted. Write
+  `loop { if let Some(v) = next(x) { … } else { break; } }`.
 
 The owning gate is `language::pattern_sugar`.

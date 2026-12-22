@@ -738,6 +738,7 @@ fn byte_capacity_expression_in(
                         } else if callee.as_str() == crate::byte_ops::COPY_ID {
                             Some(CapacityFlow::BytesCopy {
                                 site: expression.id.as_str().to_owned(),
+                                operation: crate::byte_ops::COPY_NAME,
                                 conservative_payload_bytes: function
                                     .and_then(|function| {
                                         args.first().and_then(|argument| {
@@ -757,6 +758,7 @@ fn byte_capacity_expression_in(
                                 .min(crate::byte_ops::MAX_BUFFER_CAPACITY_BYTES);
                             Some(CapacityFlow::BytesCopy {
                                 site: expression.id.as_str().to_owned(),
+                                operation: crate::byte_ops::ZEROED_BOUNDED_NAME,
                                 conservative_payload_bytes,
                             })
                         } else if callee.as_str() == crate::byte_ops::ZEROED_ID {
@@ -770,6 +772,7 @@ fn byte_capacity_expression_in(
                                 .min(crate::byte_ops::MAX_BUFFER_CAPACITY_BYTES);
                             Some(CapacityFlow::BytesCopy {
                                 site: expression.id.as_str().to_owned(),
+                                operation: crate::byte_ops::ZEROED_NAME,
                                 conservative_payload_bytes,
                             })
                         } else if callee.as_str() == crate::host_io_ops::STDOUT_WRITE_ID {
@@ -825,6 +828,7 @@ fn byte_capacity_expression_in(
                         let effect = if call.operation == ResolvedHostCommandOperation::ProcessRun {
                             Some(CapacityFlow::BytesCopy {
                                 site: expression.id.as_str().to_owned(),
+                                operation: crate::command_io_ops::name(call.operation),
                                 conservative_payload_bytes: crate::process_ops::output_capacity(
                                     call.args.get(6).and_then(|e| {
                                         if let ResolvedExprKind::Usize(v) = &e.kind {
@@ -864,6 +868,7 @@ fn byte_capacity_expression_in(
                         ) {
                             Some(CapacityFlow::BytesCopy {
                                 site: expression.id.as_str().to_owned(),
+                                operation: crate::command_io_ops::name(call.operation),
                                 conservative_payload_bytes: crate::filesystem_ops::MAX_FILE_BYTES,
                             })
                         } else if call.operation == ResolvedHostCommandOperation::NetRecv {
@@ -872,6 +877,7 @@ fn byte_capacity_expression_in(
                             // payload; it is not a stdin read.
                             Some(CapacityFlow::BytesCopy {
                                 site: expression.id.as_str().to_owned(),
+                                operation: crate::command_io_ops::name(call.operation),
                                 conservative_payload_bytes: crate::network_io_ops::MAX_CHUNK_BYTES,
                             })
                         } else {

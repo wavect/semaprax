@@ -361,6 +361,7 @@ fn step_element<'a>(
         && (crate::iterator_ops::resolved_element_is_admitted(element)
             || *element == ResolvedType::String
             || matches!(element, ResolvedType::Nominal { arguments, .. } if arguments.is_empty())
+            || crate::vec_ops::resolved_copy_vec(element)
             || owner.is_some_and(|(owner, count)| {
                 generic_collection::parameter(element, owner, count)
             })))

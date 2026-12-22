@@ -21,6 +21,7 @@ use semaprax::assurance_manifest::{
     self, delta, public_view, verify_envelope, verify_envelope_against_source,
     AssuranceManifestOptions,
 };
+use semaprax::assurance_policy::{self, PolicyProfile};
 
 const PAYLOAD_DIGEST_DOMAIN: &[u8] = b"semaprax.assurance-manifest.payload.v1\0";
 
@@ -102,6 +103,56 @@ fn precondition_and_postcondition_obligations_are_runtime_guarded() {
             other => panic!("unexpected kind {other}"),
         }
     }
+}
+
+#[test]
+fn class_method_clauses_reach_the_manifest_and_the_policy() {
+    let source = |clauses: &str| {
+        format!(
+            "module app.assurance;\n\n@id(\"counter\")\nclass Counter {{\n    @id(\"counter.value\")\n    \
+             value: i64,\n\n    @id(\"counter.plus\")\n    fn plus(self: Counter, n: i64) -> i64 \
+             {clauses} {{ n }}\n}}\n\n@id(\"main\")\nfn main() -> i64 {{ 0 }}\n"
+        )
+    };
+    let generate = |clauses: &str| {
+        let path = write_temp(&source(clauses));
+        let envelope =
+            assurance_manifest::generate(&path, &AssuranceManifestOptions::default()).unwrap();
+        verify_envelope(&envelope).unwrap();
+        verify_envelope_against_source(&envelope, &path).unwrap();
+        envelope
+    };
+    let ids = |envelope: &str| -> Vec<String> {
+        payload_of(envelope)["obligations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|obligation| obligation["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let bare = generate("");
+    let contracted = generate("requires n >= 0 requires n <= 9 ensures result == n");
+    let clauses = [
+        "semaprax.obligation.v1:12:precondition:12:counter.plus:9:require:0",
+        "semaprax.obligation.v1:12:precondition:12:counter.plus:9:require:1",
+        "semaprax.obligation.v1:13:postcondition:12:counter.plus:8:ensure:0",
+    ];
+    // Exactly the clauses are new: a method without any derives as before.
+    let (before, mut after) = (ids(&bare), ids(&contracted));
+    assert!(clauses.iter().all(|id| after.iter().any(|new| new == id)));
+    after.retain(|id| !clauses.contains(&id.as_str()));
+    assert_eq!(after, before);
+
+    let status = |envelope: &str, profile| {
+        let report = assurance_policy::evaluate(envelope, profile).unwrap();
+        serde_json::from_str::<serde_json::Value>(&report).unwrap()["ci_status"].clone()
+    };
+    assert_eq!(status(&bare, PolicyProfile::RequireStatic), "pass");
+    assert_eq!(status(&contracted, PolicyProfile::RequireStatic), "fail");
+    assert_eq!(
+        status(&contracted, PolicyProfile::AllowRuntimeGuard),
+        "pass"
+    );
 }
 
 #[test]

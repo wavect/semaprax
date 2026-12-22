@@ -1,0 +1,14 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "std-crypto"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "std.crypto.examples"
+sources = ["src/crypto.spx", "src/examples.spx", "src/tests.spx"]
+tests = ["std.crypto.tests"]
+
+[exports]
+web = []

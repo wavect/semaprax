@@ -2,7 +2,7 @@
 
 Status: implemented for the in-process project runner (`semaprax run` and
 `semaprax test` over a `semaprax.toml` project). The gate is
-`tests/project.rs::developer_loop` together with the unit tests in
+`tests/project.rs::developer_loop` and `language::test_assertions` together with the unit tests in
 `src/project/execution/tests.rs`. The completion matrix owns product status.
 
 Audience: coding agents and people running project tests, tool authors
@@ -60,6 +60,34 @@ fn test_add() -> i64
 }
 ```
 
+## Assertions
+
+In a function of the exact shape `fn test_<name>() -> i64`, two statements end
+the test when they fail. A test without a declared result, `fn test_<name>()
+{ … }`, has that shape too and returns `0` at its end.
+
+| Written as the second assertion | Same as |
+| --- | --- |
+| `assert(condition);` | `if !condition { return 2; }` |
+| `assert_eq(a, b);` | `if a != b { return 2; }` |
+
+- The returned value is the assertion's position in the function, counted from
+  1 in source order. Later assertions do not run. A passing test still returns
+  `0`, so results, envelopes and engines keep their rules.
+- The parser rewrites them, and `fmt` prints the explicit `if`. A Project runs
+  only canonical source, so run `semaprax fmt <project>` before `semaprax test`,
+  as for any other shorthand. `assert_eq` accepts what `!=` accepts.
+- Inside a loop an assertion is a `return` from that loop. Profiles that refuse
+  such a `return` in a Project (`SPX-G410`) refuse the assertion too.
+- Elsewhere they are refused with `SPX-P106`. An ordinary function has no result
+  that means failure to its caller. Use `requires` for what a caller owes and
+  `ensures` for what the function promises. `main` and helpers with parameters
+  are ordinary functions here.
+- A message argument, `assert!` and an assertion used as a value are refused.
+- One function takes at most 63 assertions outside loops, the existing bound on
+  early returns (`SPX-P207`). Split longer tests.
+- A file that declares or imports `assert` or `assert_eq` keeps its own function.
+
 ## Human report
 
 `semaprax test` prints exactly one of:
@@ -74,7 +102,22 @@ fn test_add() -> i64
 `<outcome>` is `returned <value>`, `language status <status-json>`, `step
 budget exhausted`, or `call-depth bound exceeded`. When the outcome is a
 contract failure with retained detail, two indented lines follow the `failed`
-line (see below). The help line reads `a test passes by returning 0; a nonzero
+line (see below). When one condition ended a test with a nonzero result, the
+report shows it with its position and the values of its deciding comparison:
+
+```text
+failed calculator.tests.test_add: returned 2
+  condition: add(2, 2) != 5 was true at src/tests.spx:6:39
+  values: left = 4, right = 5
+failed calculator.tests.test_name: returned 7
+  condition: name != "Eve" was true at src/tests.spx:14:5
+  values: left = "Ada", right = "Eve"
+```
+
+A condition with several parts adds the deciding one, as in `in a < b`. A
+condition that ends in a call has no `values` line. A result computed from
+several conditions, such as a sum of failure bits, names none. Text is escaped
+and cut after 256 bytes, and other data shows its kind. The help line reads `a test passes by returning 0; a nonzero
 return is the failing check's code or count` and, when the module has no
 cases, continues `` , so give each check its own `fn test_<name>() -> i64` in
 the test module to have it reported by name ``.
@@ -89,6 +132,32 @@ For compiler-owned arithmetic failures, both human commands append the
 the status object. For example, `semaprax.arithmetic.v1` code 4 appends
 ` (division by zero)`. Contract detail lines and machine-readable
 `--json` envelopes retain their existing formats.
+
+## Coverage
+
+`semaprax test --coverage` runs the same suite, prints the ordinary result and
+then what the tests did not reach:
+
+```text
+coverage: 3 of 4 functions called; 5 of 7 branches run in them
+src/core.spx:12:4 demo.unused: never called
+src/core.spx:21:12 demo.clamp: else branch not run
+```
+
+Functions are those of every declared source except the test module. A
+function that never ran is one row, and its branches are not counted. In a
+function that ran, the branches are both sides of each `if` (`omitted else`
+when none is written), match arms, loop bodies and closure bodies. Loops and
+other forms that normalize to these appear as what they normalize to. The
+instances of a generic function share its rows. Short-circuit operands, `?`
+and contract clauses are not counted.
+
+Rows are ordered by path, line and column. `--max-bytes N` bounds the coverage
+text (default 4096); when rows do not fit, the last line gives their number.
+The record is made by the reference interpreter and changes no result, step
+count or exit status. Without the option, output is unchanged. It combines
+with `--summary`, `--max-steps` and `--max-bytes`; `--json`, case selection
+and native targets are refused.
 
 ## Contract-failure detail
 
@@ -158,6 +227,8 @@ keeps working, while one that pins whole test-envelope bytes observes the new
 
 ## Nonclaims
 
+- The deciding condition appears only in the human report of the interpreter
+  route. `--json`, selected cases and `test --target native` do not carry it.
 - No filesystem discovery. The envelope's `no_test_discovery` nonclaim holds:
   cases are selected by name inside the linked program of the manifest-declared
   test module; no file, directory, or module outside `sources` and `tests` is

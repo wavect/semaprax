@@ -6,6 +6,8 @@ use crate::hir::{ControlTarget, FunctionExecutionId, LexicalExitKind};
 
 #[derive(Debug)]
 pub(super) enum ExitFlow {
+    /// A self tail call: the innermost frame restarts with these parameters.
+    SelfTail(Vec<(ValueId, Value)>),
     Break(ControlTarget),
     Continue(ControlTarget),
     Return {

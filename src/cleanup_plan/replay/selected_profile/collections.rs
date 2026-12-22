@@ -42,7 +42,12 @@ pub(in crate::cleanup_plan::replay) fn call_facts(
     if instance.is_some()
         || matches!(
             op,
-            VecOp::SortBy | VecOp::StrAt | VecOp::UniqueBy | VecOp::UpdateField
+            VecOp::SortBy
+                | VecOp::StrAt
+                | VecOp::UniqueBy
+                | VecOp::UpdateField
+                | VecOp::Cell
+                | VecOp::RowLen
         )
     {
         return Err(replay_error(

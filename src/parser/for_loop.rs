@@ -13,7 +13,9 @@
 //! the body, so `continue` cannot skip the step, and it cannot overflow because
 //! it is below the limit when it advances. `a..=b` is `a..b + 1`.
 
-use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement, TraversalIndex, Type};
+use crate::ast::{
+    BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement, TraversalIndex, Type, UnaryOp,
+};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 
@@ -46,7 +48,25 @@ pub(super) fn parse(
         parser.bump();
         return range(parser, statements, start, (item, item_span), values);
     }
+    if !consuming && !borrowing {
+        if let Some(text) = parser.certain_text(&values) {
+            return super::text_for::parse(
+                parser,
+                statements,
+                start,
+                (item, item_span),
+                values,
+                text,
+            );
+        }
+    }
+    if !consuming && !borrowing && super::vec_for::admits(parser, &values) {
+        return super::vec_for::parse(parser, statements, start, (item, item_span), values);
+    }
     let body = parser.loop_body("`for` body")?;
+    // Records are lent, never copied out of their vector: `for item in items`
+    // over a declared record vector is the scoped row traversal.
+    let borrowing = borrowing || !consuming && lends_rows(parser, &values);
     let span = start.merge(body.span);
     statements.push(if consuming {
         Statement::ForOwn {
@@ -89,9 +109,17 @@ fn range(
     let counter_name = parser.discard_name();
     let limit_name = parser.discard_name();
     let (first_span, limit_span) = (first.span, limit.span);
-    // The step takes the literal type a bound spells; other bounds are `i64`.
+    // The step takes the literal type a bound spells, negated or not; other
+    // bounds are `i64`.
     let step = [&first.kind, &limit.kind]
         .into_iter()
+        .map(|bound| match bound {
+            ExprKind::Unary {
+                op: UnaryOp::Neg,
+                value,
+            } => &value.kind,
+            _ => bound,
+        })
         .find_map(|bound| match bound {
             ExprKind::Usize(_) => Some(ExprKind::Usize(1)),
             ExprKind::Int32(_) => Some(ExprKind::Int32(1)),
@@ -167,6 +195,15 @@ fn range(
         span,
     });
     Ok(())
+}
+
+/// Whether `values` is a name the source declares as a `Vec` of one plain
+/// nominal type. A nominal that is not an admitted record gets the same
+/// refusal under either traversal.
+fn lends_rows(parser: &Parser, values: &Expr) -> bool {
+    matches!(&values.kind, ExprKind::Var(name)
+        if matches!(parser.strings.element(name, parser.cursor),
+            Some(Type::Named { arguments, .. }) if arguments.is_empty()))
 }
 
 /// `limit + 1`, folded for a literal. The sum of any other limit is checked

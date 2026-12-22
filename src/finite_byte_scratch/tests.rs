@@ -154,6 +154,7 @@ fn finite_count_and_payload_limits_are_cumulative_and_inclusive() {
             condition: Box::new(F::Empty),
             body: Box::new(F::BytesCopy {
                 site: "scratch".into(),
+                operation: "bytes_copy",
                 conservative_payload_bytes: bytes,
             }),
         },
@@ -176,6 +177,7 @@ fn nested_capacity_products_refuse_instead_of_wrapping() {
         (0..levels).fold(
             CapacityFlow::BytesCopy {
                 site: "scratch".into(),
+                operation: "bytes_copy",
                 conservative_payload_bytes: payload,
             },
             |body, _| CapacityFlow::FiniteOwnedLoop {
@@ -208,6 +210,7 @@ fn arbitrary_while_condition_allocation_and_stdin_stay_refused() {
     use byte_data_capacity::{CapacityFlow as F, FunctionCapacityInput as Input};
     let copy = || F::BytesCopy {
         site: "copy".into(),
+        operation: "bytes_copy",
         conservative_payload_bytes: 1,
     };
     for execution in [

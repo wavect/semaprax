@@ -12,6 +12,109 @@
   within a read and a byte budget. Paths outside them, `..` and symbolic links
   are refused alike. Interpreter only (#2905).
 
+## Nested loops over vectors (2026-12-22)
+
+- [`for` over a vector](docs/OWNED-BOUNDED-VEC-FOR-TRAVERSAL-V1.md#nested-loops)
+  now works inside other vector loops, `while` and range loops, for Copy scalars
+  and for records (#2911).
+
+## Vectors of owned records (2026-12-22)
+
+- `for item in items` now visits a [`Vec` of records with `string` or `Bytes`
+  fields](docs/SCOPED-RECORD-VEC-TRAVERSAL-V2.md#source-and-ownership), also a
+  `let mut` one. Fields no longer need an `@id`; the record does, and the
+  refusal says so (#2901).
+
+## Contract changes in assurance-diff (2026-12-22)
+
+- `semaprax assurance-diff` lists every added, removed and changed `requires` and
+  `ensures` clause with its text, and every profile except `report-only` fails
+  on a lost or changed guarantee. The report is now
+  [`semaprax.assurance-policy-delta.v2`](docs/ASSURANCE-POLICY-V1.md#source-bound-contract-delta-evaluate_source_delta)
+  (#2919).
+- Added `assurance-diff --strict`, which exits 1 when `ci_status` is `fail`; the
+  default exit code stays 0 (#2928).
+- The [assurance manifest](docs/ASSURANCE-MANIFEST-V1.md#obligation-derivation)
+  and `assurance-policy` now cover the `requires` and `ensures` clauses of class
+  methods (#2928).
+
+## Guidance matches the short spellings (2026-12-22)
+
+- New projects get [scaffold capsule v9](docs/PROJECT-SCAFFOLD-V9.md), whose
+  guide no longer denies range `for` or casts; v8 stays replayable. Corrected
+  the language tour and handbook, and shortened the agent quick reference
+  (#2870).
+
+
+## Text vectors in loops (2026-12-22)
+
+- `str_len_bytes(vec_str_at(items, i))` and `string_from_str(vec_str_at(items, i))`
+  work directly in loop bodies (#2906).
+- A `Vec<string>` made in an iteration may move into an
+  [`own Vec<string>` parameter](docs/OWNED-STRING-LOOPS-V2.md#user-calls-in-loop-bodies)
+  (#2907).
+- Admitted [`for name in names`](docs/RANGE-FOR-V1.md#for-over-a-string-vector)
+  over a `Vec<string>`; each element is a `str` view (#2902).
+
+## Fields of temporaries without an identity (2026-12-22)
+
+- The interpreter reads `f(p).x` when the record or class has no `@id`, as the
+  native build does (#2909).
+
+## Missing Project imports (2026-12-22)
+
+- `check` reports an import that its provider no longer declares at the `use`
+  line, with a close declared identity if there is one, instead of an unlocated
+  private layout refusal (#2908).
+
+## Help for refused spellings (2026-12-22)
+
+- Refusals for a range bound of another type, a range inside `|`, a local or
+  assigned constant, a constant that names a variant case, malformed digits, a
+  text `match` over `borrow str` and a short closure outside a top-level call
+  now name a form that compiles. `for i in -3i32..n` counts in `i32` (#2915).
+
+## Native loop cost (2026-12-22)
+
+- Generated C no longer rechecks the UTF-8 of a [`borrow str`
+  parameter](docs/OWNED-STRING-BORROWED-VIEW-V1.md#native-owned-extent-and-foreign-ingress-repair)
+  on every read and writes decimal digits without `snprintf`. [Seven programs
+  measured against hand-written
+  C](benchmarks/native-loops-v1/README.md) record the effect (#2916).
+
+## Printing a string from native command programs (2026-12-22)
+
+- `run --native` and native builds now compile
+  `stdout_write(str_as_bytes(string_as_str(text)))` in command-line programs.
+  The generated C lacked the owned text view helper (#2910).
+
+## Reserved type names (2026-12-22)
+
+- Declaring a type named like a built-in one, such as `variant List`, still
+  reports `SPX-S113`; the help now proposes a free name such as `MyList`
+  (#2904).
+
+## Printing text (2026-12-22)
+
+- Added [`println(text)`](docs/PRINTLN-V1.md) for a `string` or `str`. It
+  normalizes to `stdout_write`, so the effect and permit stay required, and
+  the help shows the exact `permit` and `uses` lines, also when a set already
+  exists (#2903).
+
+## Complete `if let` and constant range limits (2026-12-22)
+
+- [`if let`](docs/PATTERN-SUGAR-V1.md) now admits `break`, `continue` and
+  `return`, mixes with `else if`, gives its value as the last item of a branch,
+  and discards a branch value of any type. A [constant](docs/DECLARATION-SUGAR-V1.md#constants)
+  may limit a range: `for i in 0..LIMIT` (#2914).
+
+## Shorthand never changes a value (2026-12-22)
+
+- [Functions without a result type](docs/DECLARATION-SUGAR-V1.md#functions-without-a-result)
+  now refuse a final `if`, `match` or `if let` that has a value, and
+  `return value;`. An operator after a final value `if let` applies to it. A
+  final `return;` and a contract with a record literal are accepted (#2912).
+
 ## Project overview (2026-12-22)
 
 - Added [`semaprax doc <project> --max-bytes N`](docs/DOC-PROJECTION-V1.md#budgeted-overview),
@@ -22,6 +125,32 @@
 
 - Added [`semaprax lsp`](docs/LANGUAGE-SERVER-V1.md): diagnostics, formatting,
   hover, definition and document symbols from the installed binary (#2897).
+
+## Test coverage (2026-12-22)
+
+- Added [`semaprax test --coverage`](docs/PROJECT-TEST-CASES-V1.md#coverage),
+  which lists functions and branches the tests did not run, by file and line,
+  within `--max-bytes` (#2896).
+
+## Step counts per function (2026-12-22)
+
+- Added [`semaprax run <file|project> --step-profile N`](docs/INTERPRETER-V1.md#step-profile),
+  the `N` functions with the most interpreter steps, on stderr (#2899).
+
+## Failure detail (2026-12-22)
+
+- `semaprax run <file>` now [names the failed contract clause, its function,
+  arguments and position](docs/INTERPRETER-V1.md#locate-a-failed-contract) on
+  standard error (#2892).
+- Failed Project tests show the deciding condition and both compared values.
+  Test functions accept [`assert(condition);` and
+  `assert_eq(a, b);`](docs/PROJECT-TEST-CASES-V1.md#assertions) (#2893).
+
+## Exact edits on diagnostics (2026-12-22)
+
+- `check <file> --json` attaches a [checked `fix`](docs/DIAGNOSTIC-EDITS-V1.md)
+  to diagnostics with one certain edit, and `fix <file> --apply` applies them.
+  Edits that extend `permit` or assign an identity need `--accept` (#2894).
 
 ## Text in Option and Result (2026-12-22)
 
@@ -54,6 +183,7 @@
 
 ## Text helpers in loops and mixed text arguments (2026-12-22)
 
+
 - Loop bodies may call helpers that return
   [`Vec<string>`](docs/OWNED-STRING-LOOPS-V2.md#user-calls-in-loop-bodies);
   each iteration releases its vector (#2873).
@@ -61,12 +191,37 @@
   [an owned string view and a text literal](docs/STATIC-BORROWED-UTF8-LITERALS-V1.md)
   together (#2871).
 
+## Nested vectors (2026-12-22)
+
+- Admitted [`Vec<Vec<T>>`](docs/NESTED-VEC-V1.md) for Copy scalars on every
+  engine, with `vec_cell` and `vec_row_len` reads. `for item in items` over a
+  record vector now names `for borrow item in items` (#2886).
+
+## Text functions on Core Wasm (2026-12-22)
+
+- `std.text.ops` now targets Core Wasm, and `build <file> --target web` admits
+  programs with `Vec<string>` or flat owned-leaf rows. Scalar-only `Vec`
+  packages keep [`SPX-W131`](docs/WASM-SCALAR-EXPORTS-V1.md) (#2875).
+- Fixed a Core Wasm trap in recursive functions: an inner call to the same
+  `byte_range` site no longer invalidates the outer call's range.
+
 ## Diagnostics that point the right way (2026-12-22)
 
+- `SPX-T267` names the byte operations the program really uses and explains
+  that [dropping a buffer does not refund the budget](docs/OWNED-BOUNDED-BYTE-BUFFER-V1.md).
+  The limits are unchanged (#2872).
+- A `run` that exhausts its interpreter steps names the
+  [`--max-steps` value it needs](docs/INTERPRETER-V1.md) (#2876).
 - `vec_get<string>` and `for` over a string vector now name `vec_str_at`,
   `map_insert` names `map_set` without a second loop error, and the interpreter
   names a called function that lacks `@id`. Codes and admission are unchanged
   (#2874, #2856, #2869).
+
+## Loops over the characters of a text (2026-12-22)
+
+- Admitted [`for ch in text`](docs/TEXT-FOR-V1.md) over the Unicode scalars of a
+  `string` or `borrow str`, and added the checked `str_char_at(view, offset)`
+  on the interpreter, C11 and Core Wasm (#2884).
 
 ## Range loops and compound assignment (2026-12-22)
 
@@ -74,6 +229,13 @@
   value](docs/RANGE-FOR-V1.md). They normalize to existing statements, so the
   graph, verifiers and backends are unchanged. Corrected handbook statements
   about `else if` and expression statements.
+
+## Deep self tail calls (2026-12-22)
+
+- [Direct self tail calls](docs/SELF-TAIL-CALLS-V1.md) in scalar functions
+  without effects or `ensures` no longer stop at 256 frames on the interpreter,
+  native C11 or Core Wasm. The limit failure now names tail position and `while`
+  (#2895).
 
 ## Casts (2026-12-22)
 
@@ -95,6 +257,12 @@
   `vec_get`, `vec_set` and `vec_of` where the source declares the element type.
   Bounds failures are those of the functions. Byte arrays keep their meaning.
 
+## Tuples (2026-12-22)
+
+- Admitted [`(a, b)` types, values, `t.0` and `let (a, b) = …`](docs/TUPLES-V1.md)
+  for two to four scalars or strings. Canonical text shows an ordinary record
+  named after the element types. `return (…);` is now a return (#2887).
+
 ## String plus (2026-12-22)
 
 - Admitted [`a + b` and `text += more`](docs/STRING-PLUS-V1.md) for strings as
@@ -114,6 +282,9 @@
 
 ## Everyday text functions (2026-12-22)
 
+- Added the Partial `std.crypto` package: SHA-256, HMAC-SHA-256, hex encoding
+  and digest comparison, written in SEMAPRAX. It is not audited and no constant
+  timing is claimed (#2890).
 - Added the Partial `std.text.ops` package: suffix test, counting,
   replacement, ASCII case mapping, repetition, padding, trimming, field
   access, `split` and `join`, written in SEMAPRAX.

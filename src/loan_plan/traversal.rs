@@ -12,6 +12,15 @@ pub(crate) struct Proof<'a> {
     pub(crate) region: &'a ResolvedExpr,
 }
 
+/// The identities of one row traversal. A traversal nested inside a freeze
+/// over the same vector reads and lends its own rows, never its parent's.
+#[derive(Clone, Copy)]
+struct RowIds<'a> {
+    region: &'a crate::hir::ExpressionId,
+    length: &'a ResolvedBinding,
+    row_index: &'a ResolvedBinding,
+}
+
 fn place_is(expression: &ResolvedExpr, binding: &ResolvedBinding) -> bool {
     expression.ty == binding.ty
         && expression.ownership == binding.ownership
@@ -30,6 +39,23 @@ fn field_index(
         }
         crate::hir::VecFieldReadOrigin::Traversal => place_is(index, row_index),
     }
+}
+fn record_element(program: &dyn crate::cleanup::ReplayContext, element: &ResolvedType) -> bool {
+    crate::hir::copy_record_collection::admitted(program.declarations(), element)
+        || crate::hir::owned_leaf_collection::layout(program.declarations(), element)
+            .is_some_and(|layout| layout.fields.is_some())
+}
+/// A row index of a traversal around this region. The region's own snapshot,
+/// counter and nested rows are never accepted here. The traversal that owns the
+/// index authenticates it: `hir::row_loan` replays every row read and loan
+/// against the region it names, and an ordinary `vec_get` checks its bounds.
+fn enclosing_row(index: &ResolvedExpr, rows: &[RowIds<'_>], counter: &ResolvedBinding) -> bool {
+    index.ty == ResolvedType::Usize
+        && index.ownership == OwnershipMode::Value
+        && matches!(&index.kind, ResolvedExprKind::Place(place)
+            if place.projections.is_empty()
+                && place.root != counter.id
+                && rows.iter().all(|row| place.root != row.length.id && place.root != row.row_index.id))
 }
 fn usize_value(expression: &ResolvedExpr, expected: usize) -> bool {
     expression.ty == ResolvedType::Usize
@@ -67,12 +93,7 @@ pub(super) fn inspect_counted<'a>(
         length,
         row_index,
         authored,
-    }) = prefix(region, |element| {
-        crate::hir::copy_record_collection::admitted(program.declarations(), element)
-            || crate::hir::owned_leaf_collection::layout(program.declarations(), element)
-                .is_some_and(|layout| layout.fields.is_some())
-    })
-    .map_err(|()| fail())?
+    }) = prefix(region, |element| record_element(program, element)).map_err(|()| fail())?
     else {
         return Ok(None);
     };
@@ -81,6 +102,11 @@ pub(super) fn inspect_counted<'a>(
     // aggregate storage are not permitted, even when all row fields are Copy.
     let mut allowed = BTreeSet::new();
     let mut pending = vec![authored];
+    let mut rows = vec![RowIds {
+        region: &region.id,
+        length,
+        row_index,
+    }];
     while let Some(expression) = pending.pop() {
         charge(work)?;
         match &expression.kind {
@@ -98,7 +124,10 @@ pub(super) fn inspect_counted<'a>(
                             || vector.ownership != source.ownership
                             || !matches!(&vector.kind, ResolvedExprKind::Place(place) if place == owner)
                             || read_element != element
-                            || !field_index(*origin, index, row_index)
+                            || (!rows
+                                .iter()
+                                .any(|row| field_index(*origin, index, row.row_index))
+                                && !enclosing_row(index, &rows, counter))
                             || crate::hir::vec_field::field(program.declarations(), element, field)
                                 .and_then(|selected| selected.result_type(*bytes))
                                 != Some(expression.ty.clone())
@@ -119,9 +148,13 @@ pub(super) fn inspect_counted<'a>(
                             || vector.ownership != source.ownership
                             || !matches!(&vector.kind, ResolvedExprKind::Place(place) if place == owner)
                             || loan.element != *element
-                            || loan.traversal != region.id
-                            || loan.bound != length.id
-                            || !place_is(index, row_index)
+                            || (!rows.iter().any(|row| {
+                                loan.traversal == *row.region
+                                    && loan.bound == row.length.id
+                                    && place_is(index, row.row_index)
+                            }) && (rows.iter().any(|row| {
+                                loan.traversal == *row.region || loan.bound == row.length.id
+                            }) || !enclosing_row(index, &rows, counter)))
                             || expression.ty != *element
                             || expression.ownership != OwnershipMode::Borrow
                         {
@@ -151,7 +184,8 @@ pub(super) fn inspect_counted<'a>(
                             || !matches!(&vector.kind, ResolvedExprKind::Place(place) if place == owner)
                             || (callee.as_str() == crate::vec_ops::GET_ID
                                 && (args.len() != 2
-                                    || !place_is(&args[1], row_index)
+                                    || (!rows.iter().any(|row| place_is(&args[1], row.row_index))
+                                        && !enclosing_row(&args[1], &rows, counter))
                                     || !crate::hir::copy_record_collection::admitted(
                                         program.declarations(),
                                         element,
@@ -168,7 +202,22 @@ pub(super) fn inspect_counted<'a>(
             | ResolvedExprKind::VecConstructor { statements, .. } => {
                 if matches!(statements.first(), Some(ResolvedStatement::Let { binding, .. }) if binding.name == "#for-borrow-length")
                 {
-                    return Err(fail());
+                    // Independently reconstruct the nested traversal; its own
+                    // freeze proof covers the rest of its region.
+                    let nested = prefix(expression, |element| record_element(program, element))
+                        .map_err(|()| fail())?
+                        .ok_or_else(fail)?;
+                    if nested.owner.root == owner.root {
+                        if nested.owner != owner || nested.element != element {
+                            return Err(fail());
+                        }
+                        let nested = RowIds {
+                            region: &expression.id,
+                            length: nested.length,
+                            row_index: nested.row_index,
+                        };
+                        rows.push(nested);
+                    }
                 }
                 if statements.iter().any(|statement| matches!(statement, ResolvedStatement::Assign { binding, .. } if binding.id == owner.root || binding.id == counter.id || binding.id == row_index.id || binding.id == length.id)) { return Err(fail()); }
             }

@@ -6,7 +6,8 @@ Audience: people and agents starting projects, and compiler contributors.
 
 `semaprax project-scaffold --name <name> --layout current` renders table
 manifests and corrected project guidance under `semaprax.project-scaffold.v8`.
-Both standalone and full-toolchain `semaprax new` select this version. The
+`semaprax new` selected this version until
+[v9](PROJECT-SCAFFOLD-V9.md) replaced it; v8 stays replayable. The
 existing `frozen` and `tables` selectors retain their original v2–v7 capsules,
 including their exact documentation bytes, hashes, and digest domains. Existing
 CLI defaults for `project-scaffold` remain unchanged.

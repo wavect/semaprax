@@ -1,0 +1,225 @@
+module std.crypto.tests;
+use type @id("std.crypto.digest") from std.crypto as Digest;
+use function @id("std.crypto.sha256") from std.crypto as sha256;
+use function @id("std.crypto.hmac_sha256") from std.crypto as hmac_sha256;
+use function @id("std.crypto.equal") from std.crypto as equal;
+use function @id("std.crypto.digest_byte") from std.crypto as digest_byte;
+use function @id("std.crypto.matches_hex") from std.crypto as matches_hex;
+use function @id("std.crypto.to_hex") from std.crypto as to_hex;
+use function @id("std.crypto.hex") from std.crypto as hex;
+
+@id("std.crypto.tests.empty")
+fn empty() -> i64
+{
+    let data_text = str"";
+    let data = str_as_bytes(data_text);
+    let expected = str"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    if matches_hex(sha256(data), expected) { 0 } else { 1 }
+}
+
+@id("std.crypto.tests.abc")
+fn abc() -> i64
+{
+    let data_text = str"abc";
+    let data = str_as_bytes(data_text);
+    let expected = str"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    if matches_hex(sha256(data), expected) { 0 } else { 1 }
+}
+
+@id("std.crypto.tests.two_blocks")
+fn two_blocks() -> i64
+{
+    let data_text = str"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+    let data = str_as_bytes(data_text);
+    let expected = str"248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1";
+    if matches_hex(sha256(data), expected) { 0 } else { 1 }
+}
+
+@id("std.crypto.tests.length_55")
+fn length_55() -> i64
+{
+    let data_text = str"abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrs";
+    let data = str_as_bytes(data_text);
+    let expected = str"82a01e3dd9cf63b32f2137747c00d92aeacfcea35dc58b37cf6b01fbcd7b5092";
+    if matches_hex(sha256(data), expected) { 0 } else { 1 }
+}
+
+@id("std.crypto.tests.length_56")
+fn length_56() -> i64
+{
+    let data_text = str"abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrst";
+    let data = str_as_bytes(data_text);
+    let expected = str"24d78d38b3e044ec7100a06261c63a1e94f48928104858fe5576aea695db1e6f";
+    if matches_hex(sha256(data), expected) { 0 } else { 1 }
+}
+
+@id("std.crypto.tests.length_57")
+fn length_57() -> i64
+{
+    let data_text = str"abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstu";
+    let data = str_as_bytes(data_text);
+    let expected = str"5fde1a40ddfdcba140f2dd22351e4970ce8b9bee1c0744155d01bd4d595ef526";
+    if matches_hex(sha256(data), expected) { 0 } else { 1 }
+}
+
+@id("std.crypto.tests.length_63")
+fn length_63() -> i64
+{
+    let data_text = str"abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0";
+    let data = str_as_bytes(data_text);
+    let expected = str"b499f29a5bed5082ce023ec3a5e7f7df025e37906d05391cdeea9b6a2d1f1a8e";
+    if matches_hex(sha256(data), expected) { 0 } else { 1 }
+}
+
+@id("std.crypto.tests.length_64")
+fn length_64() -> i64
+{
+    let data_text = str"abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz01";
+    let data = str_as_bytes(data_text);
+    let expected = str"9811e1ddf569b14d62a237a466700c99034c0836d098a02b2bd146265489c068";
+    if matches_hex(sha256(data), expected) { 0 } else { 1 }
+}
+
+@id("std.crypto.tests.length_65")
+fn length_65() -> i64
+{
+    let data_text = str"abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz012";
+    let data = str_as_bytes(data_text);
+    let expected = str"4e43e86934fadc32af139ed8d8dbd9cc1c1e9468ddcc136e0c64669f0b116bd2";
+    if matches_hex(sha256(data), expected) { 0 } else { 1 }
+}
+
+@id("std.crypto.tests.length_119")
+fn length_119() -> i64
+{
+    let data_text = str"abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijk";
+    let data = str_as_bytes(data_text);
+    let expected = str"b1a702951b2223de0788c49ac9fdfd63cbc653a61e993245b709e8034d7c6366";
+    if matches_hex(sha256(data), expected) { 0 } else { 1 }
+}
+
+@id("std.crypto.tests.length_120")
+fn length_120() -> i64
+{
+    let data_text = str"abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijkl";
+    let data = str_as_bytes(data_text);
+    let expected = str"fb14a9865f771eb9c48c2d045bb57765d12f51d15e29cdb8e7c3d585048933fc";
+    if matches_hex(sha256(data), expected) { 0 } else { 1 }
+}
+
+@id("std.crypto.tests.length_121")
+fn length_121() -> i64
+{
+    let data_text = str"abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklm";
+    let data = str_as_bytes(data_text);
+    let expected = str"6bc76998c9cc5e306feea7f1c417c2aef8417933ac1d339c6dd3b113f1038f8c";
+    if matches_hex(sha256(data), expected) { 0 } else { 1 }
+}
+
+@id("std.crypto.tests.high_bytes")
+fn high_bytes() -> i64
+{
+    let data_array = [246u8, 247u8, 248u8, 249u8, 250u8, 251u8, 252u8, 253u8, 254u8, 255u8, 0u8, 127u8, 128u8, 129u8];
+    let data = array_as_slice(data_array);
+    let expected = str"a08503bc7ff4b3ea7026fa76c6d664ad5ef606fddd67ea3a335afd142d7bc30f";
+    if matches_hex(sha256(data), expected) { 0 } else { 1 }
+}
+
+@id("std.crypto.tests.hmac_key_64")
+fn hmac_key_64() -> i64
+{
+    let key_text = str"abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz01";
+    let key = str_as_bytes(key_text);
+    let data_text = str"";
+    let data = str_as_bytes(data_text);
+    let expected = str"a28660396ea19dfeb00bc961e10eb5b39d4d8193928ea1f9a6059984a21307f3";
+    if matches_hex(hmac_sha256(key, data), expected) { 0 } else { 1 }
+}
+
+@id("std.crypto.tests.hmac_key_65")
+fn hmac_key_65() -> i64
+{
+    let key_text = str"abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz012";
+    let key = str_as_bytes(key_text);
+    let data_text = str"";
+    let data = str_as_bytes(data_text);
+    let expected = str"1e29bcc73186cfa7533ad1c53f27163d4dd0d7caadf73d5bb2e0191b2c9b7c35";
+    if matches_hex(hmac_sha256(key, data), expected) { 0 } else { 1 }
+}
+
+@id("std.crypto.tests.comparison")
+fn comparison() -> i64
+{
+    let data_text = str"abc";
+    let data = str_as_bytes(data_text);
+    let other_text = str"abd";
+    let other = str_as_bytes(other_text);
+    let digest = sha256(data);
+    let again = sha256(data);
+    let different = sha256(other);
+    let upper = str"BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD";
+    let short = str"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015a";
+    let last = str"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ae";
+    let mut failures = 0;
+    failures = failures + if equal(digest, again) { 0 } else { 1 };
+    failures = failures + if !equal(digest, different) { 0 } else { 1 };
+    failures = failures + if !matches_hex(digest, upper) { 0 } else { 1 };
+    failures = failures + if !matches_hex(digest, short) { 0 } else { 1 };
+    failures = failures + if !matches_hex(digest, last) { 0 } else { 1 };
+    failures = failures + if digest_byte(digest, 0) == 186u8 { 0 } else { 1 };
+    failures = failures + if digest_byte(digest, 31) == 173u8 { 0 } else { 1 };
+    failures
+}
+
+@id("std.crypto.tests.hex_text")
+fn hex_text() -> i64
+{
+    let data_array = [0u8, 1u8, 15u8, 16u8, 127u8, 128u8, 171u8, 255u8];
+    let data = array_as_slice(data_array);
+    let none_text = str"";
+    let none = str_as_bytes(none_text);
+    let message_text = str"abc";
+    let message = str_as_bytes(message_text);
+    let whole = hex(data);
+    let empty = hex(none);
+    let printed = to_hex(sha256(message));
+    let mut failures = 0;
+    failures = failures + if whole == "00010f107f80abff" { 0 } else { 1 };
+    failures = failures + if empty == "" { 0 } else { 1 };
+    failures = failures + if printed == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" { 0 } else { 1 };
+    failures
+}
+
+@id("std.crypto.tests.in_a_loop")
+fn in_a_loop() -> i64
+{
+    let data_text = str"abc";
+    let data = str_as_bytes(data_text);
+    let expected = str"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let mut index = 0;
+    let mut hits = 0;
+    while index < 3 {
+        let digest = sha256(data);
+        hits = hits + if matches_hex(digest, expected) && equal(digest, sha256(data)) { 1 } else { 0 };
+        index = index + 1;
+        0
+    }
+    if hits == 3 { 0 } else { 1 }
+}
+
+@id("std.crypto.tests.rfc4231_case_2")
+fn rfc4231_case_2() -> i64
+{
+    let key_text = str"Jefe";
+    let key = str_as_bytes(key_text);
+    let data_text = str"what do ya want for nothing?";
+    let data = str_as_bytes(data_text);
+    let expected = str"5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843";
+    if matches_hex(hmac_sha256(key, data), expected) { 0 } else { 1 }
+}
+
+@id("std.crypto.tests.main")
+fn main() -> i64
+{
+    empty() + abc() + two_blocks() + length_55() + length_56() + length_57() + length_63() + length_64() + length_65() + length_119() + length_120() + length_121() + high_bytes() + hmac_key_64() + hmac_key_65() + comparison() + hex_text() + in_a_loop() + rfc4231_case_2()
+}

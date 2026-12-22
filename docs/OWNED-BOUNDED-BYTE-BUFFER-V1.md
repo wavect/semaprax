@@ -213,6 +213,17 @@ The admitted internal target corpus has hosted-green release evidence.
 Historical local/Node witnesses retain their original execution scope. This
 does not establish a broader browser, physical-host or production support claim.
 
+## Why a released buffer is not reusable
+
+The allocation budget (`SPX-T267`: 32 events and 2,097,152 payload bytes per
+path) is cumulative. Each reachable call is charged its full bound and dropping
+a buffer refunds nothing, so an allocating call may not repeat in a loop. This
+is not only a conservative check: the interpreter counts every allocation of an
+invocation, and the Core-Wasm heap of a public generic provider advances its
+cursor and never reuses a token. Admitting repeated calls therefore requires a
+reclaiming heap there first. The refusal names the allocating operations the
+path reaches. Allocate one buffer before the loop and refill it.
+
 ## Open gates
 
 - Element types wider than one byte within this buffer protocol, requiring a

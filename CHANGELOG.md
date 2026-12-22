@@ -1,3 +1,8 @@
+## Installed language server (2026-12-22)
+
+- Added [`semaprax lsp`](docs/LANGUAGE-SERVER-V1.md): diagnostics, formatting,
+  hover, definition and document symbols from the installed binary (#2897).
+
 ## Text in Option and Result (2026-12-22)
 
 - Admitted [`Option<string>` and `Result` types carrying

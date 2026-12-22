@@ -3,7 +3,7 @@ use std::process::ExitCode;
 mod authoring;
 mod diagnostic_index;
 mod language_details;
-mod library;
+pub(crate) mod library;
 mod reference_links;
 mod shapes;
 mod usages;
@@ -14,6 +14,7 @@ use library::library_help;
 pub(crate) enum CommandId {
     Dev,
     EditorBuffer,
+    Lsp,
     Check,
     Graph,
     Explore,
@@ -305,6 +306,7 @@ static COMMANDS: &[CommandSpec] = &[
     CommandSpec { id: CommandId::PatchWithEvidenceV2, canonical: "patch-with-evidence-v2", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax patch-with-evidence-v2 <file> <patch.spatch> <evidence.json>"] },
     CommandSpec { id: CommandId::Repairs, canonical: "repairs", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax repairs <file> assign-function-id <automatic-function-id>"] },
     CommandSpec { id: CommandId::Repair, canonical: "repair", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax repair <file> <repair-id> --persistent-id <persistent-id>"] },
+    CommandSpec { id: CommandId::Lsp, canonical: "lsp", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax lsp"] },
     CommandSpec { id: CommandId::Version, canonical: "version", aliases: &[], availability: Availability::Public, global: true, usages: &["semaprax version [--json]"] },
     CommandSpec { id: CommandId::VersionFlag, canonical: "--version", aliases: &["-V"], availability: Availability::Public, global: true, usages: &["semaprax --version"] },
     CommandSpec { id: CommandId::Harness, canonical: "harness", aliases: &[], availability: Availability::Private, global: true, usages: &["semaprax-full harness <verb> [args]  (status explain resolve adopt trust revoke inspect run context exec recover decide endpoints skills bridge report conformance bench)"] },
@@ -905,7 +907,6 @@ pub(crate) fn scoped(name: &str, private: bool) -> Option<String> {
 pub(crate) fn canonical_command_names() -> std::collections::BTreeSet<&'static str> {
     COMMANDS.iter().map(|spec| spec.canonical).collect()
 }
-
 pub(crate) fn usage_recovery_hint(args: &[String], private: bool) -> Option<String> {
     let command = args.first()?;
     if command == "help" || requests_help(&args[1..]) || selected(command, private).is_none() {
@@ -926,11 +927,9 @@ pub(crate) fn requests_help(operands: &[String]) -> bool {
 /// result, which is never a CLI usage error and so never earns the hint.
 static PROGRAM_EXIT_STATUS: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
-
 pub(crate) fn mark_program_exit_status() {
     PROGRAM_EXIT_STATUS.store(true, std::sync::atomic::Ordering::SeqCst);
 }
-
 pub(crate) fn finish(outcome: Result<(), u8>, recovery_hint: Option<String>) -> ExitCode {
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
@@ -958,6 +957,7 @@ mod tests {
         "native-authority-check",
         "dev",
         "editor-buffer",
+        "lsp",
         "explore",
         "patch-receipt",
         "harness",

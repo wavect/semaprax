@@ -104,6 +104,11 @@ pub(super) fn numeric_opcode(output: &mut impl ByteOutput, op: StringOp) -> Resu
         StringOp::I64Shl => output.push(0x86),
         StringOp::I64Shr => output.push(0x87),
         StringOp::I64Ushr => output.push(0x88),
+        StringOp::F64Abs => output.push(0x99),
+        StringOp::F64Ceil => output.push(0x9b),
+        StringOp::F64Floor => output.push(0x9c),
+        StringOp::F64Trunc => output.push(0x9d),
+        StringOp::F64Sqrt => output.push(0x9f),
         _ => return Err(crate::string_ops::text_toolkit_wasm_refusal(op)),
     }
     Ok(())

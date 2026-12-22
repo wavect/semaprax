@@ -525,6 +525,16 @@ fn evaluate_numeric_function(
             crate::string_ops::numeric::shift(op, *value, *count)
                 .ok_or_else(|| convert_failure(crate::string_ops::CONVERT_OUT_OF_RANGE_CODE))?
         }
+        (_, [Value::Float64(value)]) => {
+            return Ok(Value::Float64(match op {
+                StringOp::F64Sqrt => value.sqrt(),
+                StringOp::F64Floor => value.floor(),
+                StringOp::F64Ceil => value.ceil(),
+                StringOp::F64Trunc => value.trunc(),
+                StringOp::F64Abs => value.abs(),
+                _ => return Err(Flow::Guard("ill-typed numeric function operand")),
+            }))
+        }
         _ => return Err(Flow::Guard("ill-typed numeric function operand")),
     };
     Ok(Value::Int(value))

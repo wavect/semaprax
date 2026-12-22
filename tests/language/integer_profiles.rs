@@ -413,7 +413,51 @@ fn assert_refusals(cases: &[(&str, &str)]) {
     }
 }
 
+#[test]
+fn numeric_function_calls_bind_their_graph_and_refuse_forged_operands() {
+    for (call, id) in [
+        ("i64_bit_and(4, 4)", "i64_bit_and"),
+        ("i64_bit_or(4, 4)", "i64_bit_or"),
+        ("i64_bit_xor(4, 4)", "i64_bit_xor"),
+        ("i64_bit_not(4)", "i64_bit_not"),
+        ("i64_shl(4, 4)", "i64_shl"),
+        ("i64_shr(4, 4)", "i64_shr"),
+        ("i64_ushr(4, 4)", "i64_ushr"),
+        ("f64_sqrt(4.0)", "f64_sqrt"),
+        ("f64_floor(4.0)", "f64_floor"),
+        ("f64_ceil(4.0)", "f64_ceil"),
+        ("f64_trunc(4.0)", "f64_trunc"),
+        ("f64_abs(4.0)", "f64_abs"),
+    ] {
+        let program = checked_program(&format!(
+            "module test.forged; @id(\"app.main\") fn main() -> i64 {{ let value = {call}; 0 }}"
+        ));
+        let graph = graph::to_json(&program).unwrap();
+        graph::verify_json(&program, &graph).unwrap();
+        assert!(graph.contains(&format!("\"callee\":\"core.num.{id}\"")));
+        let mut forged = hir::resolve(&program).unwrap();
+        let function = forged
+            .functions
+            .iter_mut()
+            .find(|function| function.id.as_str() == "app.main")
+            .unwrap();
+        let hir::ResolvedExprKind::Block { statements, .. } = &mut function.body.kind else {
+            panic!("block expected")
+        };
+        let hir::ResolvedStatement::Let { value, .. } = &mut statements[0] else {
+            panic!("let expected")
+        };
+        let hir::ResolvedExprKind::Call { args, .. } = &mut value.kind else {
+            panic!("numeric call expected")
+        };
+        args[0].ty = hir::ResolvedType::U8;
+        assert!(hir::validate(&forged).is_err(), "{call}");
+    }
+}
+
 #[path = "integer_profiles/bitwise.rs"]
 mod bitwise;
+#[path = "integer_profiles/float_functions.rs"]
+mod float_functions;
 #[path = "integer_profiles/unicode_scalar.rs"]
 mod unicode_scalar;

@@ -185,7 +185,12 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 | crate::string_ops::StringOp::I64BitNot
                 | crate::string_ops::StringOp::I64Shl
                 | crate::string_ops::StringOp::I64Shr
-                | crate::string_ops::StringOp::I64Ushr => {
+                | crate::string_ops::StringOp::I64Ushr
+                | crate::string_ops::StringOp::F64Sqrt
+                | crate::string_ops::StringOp::F64Floor
+                | crate::string_ops::StringOp::F64Ceil
+                | crate::string_ops::StringOp::F64Trunc
+                | crate::string_ops::StringOp::F64Abs => {
                     self.emit_numeric_function(op, &arguments, &temporary)?;
                 }
             }
@@ -223,6 +228,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
     ) -> Result<(), Diagnostic> {
         use crate::string_ops::{StringOp, CONVERT_OUT_OF_RANGE_CODE, CONVERT_STATUS_DOMAIN};
         let a = arguments[0].code.as_str();
+        if let Some(helper) = super::float_functions::helper(op) {
+            self.line(&format!("{temporary} = {helper}({a});"));
+            return Ok(());
+        }
         if op == StringOp::I64BitNot {
             self.line(&format!("{temporary} = ~({a});"));
             return Ok(());

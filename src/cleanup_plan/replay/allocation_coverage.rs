@@ -244,7 +244,12 @@ fn call(
                 | S::I64BitNot
                 | S::I64Shl
                 | S::I64Shr
-                | S::I64Ushr => Ok(()),
+                | S::I64Ushr
+                | S::F64Sqrt
+                | S::F64Floor
+                | S::F64Ceil
+                | S::F64Trunc
+                | S::F64Abs => Ok(()),
             };
         }
         if let Some(operation) = crate::byte_ops::by_id(callee.as_str()) {

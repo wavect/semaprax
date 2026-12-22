@@ -310,6 +310,16 @@ pub(crate) enum StringOp {
     I64Shr,
     /// Checked logical right shift.
     I64Ushr,
+    /// Correctly rounded square root.
+    F64Sqrt,
+    /// Largest integral value not above the operand.
+    F64Floor,
+    /// Smallest integral value not below the operand.
+    F64Ceil,
+    /// Integral value toward zero.
+    F64Trunc,
+    /// Magnitude with the sign bit cleared.
+    F64Abs,
 }
 
 impl StringOp {
@@ -412,6 +422,11 @@ impl StringOp {
             StringOp::I64Shl => "i64_shl",
             StringOp::I64Shr => "i64_shr",
             StringOp::I64Ushr => "i64_ushr",
+            StringOp::F64Sqrt => "f64_sqrt",
+            StringOp::F64Floor => "f64_floor",
+            StringOp::F64Ceil => "f64_ceil",
+            StringOp::F64Trunc => "f64_trunc",
+            StringOp::F64Abs => "f64_abs",
         }
     }
 
@@ -462,6 +477,11 @@ impl StringOp {
             StringOp::I64Shl => "core.num.i64_shl",
             StringOp::I64Shr => "core.num.i64_shr",
             StringOp::I64Ushr => "core.num.i64_ushr",
+            StringOp::F64Sqrt => "core.num.f64_sqrt",
+            StringOp::F64Floor => "core.num.f64_floor",
+            StringOp::F64Ceil => "core.num.f64_ceil",
+            StringOp::F64Trunc => "core.num.f64_trunc",
+            StringOp::F64Abs => "core.num.f64_abs",
         }
     }
 
@@ -505,7 +525,12 @@ impl StringOp {
             | StringOp::CharFromU8
             | StringOp::CharFromI64
             | StringOp::I64FromUsize
-            | StringOp::I64BitNot => &["value"],
+            | StringOp::I64BitNot
+            | StringOp::F64Sqrt
+            | StringOp::F64Floor
+            | StringOp::F64Ceil
+            | StringOp::F64Trunc
+            | StringOp::F64Abs => &["value"],
             StringOp::I64BitAnd | StringOp::I64BitOr | StringOp::I64BitXor => &["a", "b"],
             StringOp::I64Shl | StringOp::I64Shr | StringOp::I64Ushr => &["value", "count"],
         }
@@ -559,6 +584,11 @@ impl StringOp {
             StringOp::CharFromI64 => &[ResolvedType::I64],
             StringOp::I64FromUsize => &[ResolvedType::Usize],
             StringOp::I64BitNot => &[ResolvedType::I64],
+            StringOp::F64Sqrt
+            | StringOp::F64Floor
+            | StringOp::F64Ceil
+            | StringOp::F64Trunc
+            | StringOp::F64Abs => &[ResolvedType::F64],
             StringOp::I64BitAnd
             | StringOp::I64BitOr
             | StringOp::I64BitXor
@@ -706,6 +736,11 @@ impl StringOp {
             StringOp::U8FromI64 => ResolvedType::U8,
             StringOp::CharFromU8 | StringOp::CharFromI64 => ResolvedType::Char,
             StringOp::F64FromI64 => ResolvedType::F64,
+            StringOp::F64Sqrt
+            | StringOp::F64Floor
+            | StringOp::F64Ceil
+            | StringOp::F64Trunc
+            | StringOp::F64Abs => ResolvedType::F64,
             StringOp::UsizeFromI64 => ResolvedType::Usize,
             StringOp::MapNew | StringOp::MapAdd | StringOp::MapSet | StringOp::MapRemove => {
                 ResolvedType::StringMap
@@ -752,6 +787,11 @@ impl StringOp {
             StringOp::U8FromI64 => Type::U8,
             StringOp::CharFromU8 | StringOp::CharFromI64 => Type::Char,
             StringOp::F64FromI64 => Type::F64,
+            StringOp::F64Sqrt
+            | StringOp::F64Floor
+            | StringOp::F64Ceil
+            | StringOp::F64Trunc
+            | StringOp::F64Abs => Type::F64,
             StringOp::UsizeFromI64 => Type::Usize,
             StringOp::MapNew | StringOp::MapAdd | StringOp::MapSet | StringOp::MapRemove => {
                 Type::StringMap
@@ -1343,7 +1383,10 @@ pub(crate) fn by_id_with_work<E>(
             return Ok(Some(*op));
         }
     }
-    for op in StringOp::BITWISE {
+    for op in StringOp::BITWISE
+        .into_iter()
+        .chain(StringOp::FLOAT_FUNCTIONS)
+    {
         paid::tick(work, paid::str_units(op.id(), id))?;
         if op.id() == id {
             return Ok(Some(op));

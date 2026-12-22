@@ -1,7 +1,7 @@
 ## Numeric functions (2026-12-22)
 
-- Added bitwise `i64` functions and checked shifts on the interpreter,
-  native C11 and Core Wasm. See
+- Added bitwise `i64` functions, checked shifts and exact `f64` square root,
+  rounding and magnitude on the interpreter, native C11 and Core Wasm. See
   [Numeric Functions v1](docs/NUMERIC-FUNCTIONS-V1.md).
 
 ## Paired file generation (2026-12-21)

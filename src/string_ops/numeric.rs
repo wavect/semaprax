@@ -1,4 +1,5 @@
-//! Compiler-owned bitwise functions on `i64` (`docs/NUMERIC-FUNCTIONS-V1.md`).
+//! Compiler-owned `i64` bitwise and exact `f64` functions
+//! (`docs/NUMERIC-FUNCTIONS-V1.md`).
 //!
 //! They share the String operation table only for dispatch, exactly like the
 //! checked integer conversions, and touch no String value. Every operand and
@@ -18,8 +19,18 @@ impl StringOp {
         Self::I64Ushr,
     ];
 
+    /// `f64` functions that IEEE-754 specifies exactly, so every backend
+    /// returns the same value.
+    pub(crate) const FLOAT_FUNCTIONS: [Self; 5] = [
+        Self::F64Sqrt,
+        Self::F64Floor,
+        Self::F64Ceil,
+        Self::F64Trunc,
+        Self::F64Abs,
+    ];
+
     pub(crate) fn is_numeric_function(self) -> bool {
-        Self::BITWISE.contains(&self)
+        Self::BITWISE.contains(&self) || Self::FLOAT_FUNCTIONS.contains(&self)
     }
 
     /// A shift fails with the checked `semaprax.convert.v1` code 1 when its
@@ -40,12 +51,18 @@ impl StringOp {
     }
 }
 
+fn all() -> impl Iterator<Item = StringOp> {
+    StringOp::BITWISE
+        .into_iter()
+        .chain(StringOp::FLOAT_FUNCTIONS)
+}
+
 pub(super) fn by_name(name: &str) -> Option<StringOp> {
-    StringOp::BITWISE.into_iter().find(|op| op.name() == name)
+    all().find(|op| op.name() == name)
 }
 
 pub(super) fn by_id(id: &str) -> Option<StringOp> {
-    StringOp::BITWISE.into_iter().find(|op| op.id() == id)
+    all().find(|op| op.id() == id)
 }
 
 /// The shared shift semantics; `None` is an out-of-range count.

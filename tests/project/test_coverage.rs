@@ -13,21 +13,13 @@ fn unused(value: i64) -> i64
 @id("calculator.clamp")
 fn clamp(value: i64) -> i64
 {
-    if value > 9 {
-        9
-    } else {
-        value
-    }
+    if value > 9 { 9 } else { value }
 }
 
 @id("calculator.kind")
 fn kind(value: i64) -> i64
 {
-    match value {
-        0 => 10,
-        1 => 20,
-        _ => 30,
-    }
+    match value { 0 => 10, 1 => 20, _ => 30, }
 }
 
 @id("calculator.sum")
@@ -36,11 +28,10 @@ fn sum(count: i64) -> i64
     let mut total = 0;
     let mut index = 0;
     while index < count {
-        if index == 5 {
-            total = total + 100;
-        }
+        if index == 5 { total = total + 100; }
         total = total + index;
         index = index + 1;
+        0
     }
     total
 }

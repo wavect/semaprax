@@ -271,7 +271,7 @@ fn main() -> i64
   string literals and `string_*` calls. User calls declare read-only input
   effects, take Copy scalars or flat Copy variants, borrowed byte slices, named `str`, exact compiler-owned
   `borrow Vec<T>` for Copy-scalar `T`, or consumed strings, and return scalars,
-  flat Copy variants or strings. Each iteration releases its strings. Matches over
+  flat Copy variants, strings or `Vec<string>`. Each iteration releases what it owns. Matches over
   Copy scalars or variants with only Copy scalar payloads may yield strings or
   flat Copy variants. Construct Copy-scalar variants directly, including match
   scrutinees. [Copy record collections](COPY-RECORD-COLLECTIONS-V1.md)
@@ -1327,7 +1327,7 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 | String/int/invalid Vec|`SPX-T001`/`SPX-T281`|String/scalars; explicit Copy Vec<T>; authenticated imports|
 | bad [modules]|SPX-J100|2–16 sorted sources; one bounded nonentry test module: entry="app", sources=["a.spx","b.spx"], tests=["app.tests"] [Manifest](PACKAGE-MANIFEST-V1.md)|
 | generic while call|SPX-T252|vec_len<T>; imported generic aliases closed [While](WHILE-LOOPS-V1.md)|
-| rejected while helper|SPX-T252|Borrow compiler Copy-scalar Vec<T>; return scalar/flat Copy variant/string|
+| rejected while helper|SPX-T252|Borrow compiler Copy-scalar Vec<T>; return scalar/flat Copy variant/string/Vec<string>|
 | outer owner changes in while|SPX-T252|Keep outer ownership|
 | Bytes+usize renewal/input views|`SPX-T252`/`SPX-T265`|Pure nongeneric call; whole same-type owner return; whole named independent Slice/str borrows [renewal hook](IO-LINES-V1.md#cursor-transitions), executable gate pending|
 | Vec capacity >8192|SPX-T282|Reduce vec_with_capacity<T>; Vec cap [Vec](OWNED-BOUNDED-VEC-V1.md)|

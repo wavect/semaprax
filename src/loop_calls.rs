@@ -7,10 +7,12 @@
 //! that consumes a body-local `string`, or returns a new `string`, settles
 //! like any other owned call in that region: its staged arguments transfer
 //! at the call's commit boundary and an unconsumed result is released when
-//! the iteration ends. Exact compiler-owned Copy-scalar Vec parameters may be
-//! borrowed without transferring their owner. Declared read-only input effects
-//! are allowed. A consumed outer binding still changes ownership liveness
-//! inside the loop and keeps its existing diagnostic.
+//! the iteration ends. A returned `Vec<string>` settles the same way: its
+//! elements and buffer are one owner in the region. Exact compiler-owned
+//! Copy-scalar Vec parameters may be borrowed without transferring their
+//! owner. Declared read-only input effects are allowed. A consumed outer
+//! binding still changes ownership liveness inside the loop and keeps its
+//! existing diagnostic.
 
 use crate::ast::program_source::ProgramSource;
 use crate::ast::{ParamMode, Type, TypeDeclarationKind};
@@ -72,8 +74,9 @@ pub(crate) fn effects_admitted(effects: &[String]) -> bool {
 }
 
 /// Loop-body results include Copy scalars, flat Copy variants, flat Copy records
-/// (`docs/COPY-RECORD-COLLECTIONS-V1.md`), new `string` values and the independently
-/// authenticated owned-leaf/collection profiles below.
+/// (`docs/COPY-RECORD-COLLECTIONS-V1.md`), new `string` values, a new
+/// `Vec<string>` and the independently authenticated owned-leaf/collection
+/// profiles below.
 pub(crate) fn ast_result_admitted(program: &dyn ProgramSource, ty: &Type) -> bool {
     is_scalar_source_type(ty)
         || *ty == Type::String
@@ -81,6 +84,8 @@ pub(crate) fn ast_result_admitted(program: &dyn ProgramSource, ty: &Type) -> boo
         || crate::source_verify::copy_record_source_admitted(program, ty)
         || crate::source_verify::owned_leaf_source_admitted(program, ty)
         || crate::map_ops::ast_collection(ty)
+        || matches!(ty, Type::Named { name, arguments }
+            if name == "Vec" && arguments.as_slice() == [Type::String])
 }
 
 /// The resolved twin of [`ast_param_admitted`].
@@ -123,6 +128,9 @@ pub(crate) fn resolved_result_admitted(
         || resolved_match_scrutinee_admitted(declarations, ty)
         || crate::hir::owned_leaf_collection::copy_or_leaf_admitted(declarations, ty)
         || crate::map_ops::is_collection(ty)
+        || matches!(ty, ResolvedType::Nominal { declaration, arguments }
+            if declaration.as_str() == crate::prelude::VEC_ID
+                && arguments.as_slice() == [ResolvedType::String])
 }
 
 /// Owned String Loops v2: a `match` in a loop body is cleanup-inert when its

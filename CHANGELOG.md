@@ -1,3 +1,9 @@
+## Text helpers in loops (2026-12-22)
+
+- Loop bodies may call helpers that return
+  [`Vec<string>`](docs/OWNED-STRING-LOOPS-V2.md#user-calls-in-loop-bodies);
+  each iteration releases its vector (#2873).
+
 ## Diagnostics that point the right way (2026-12-22)
 
 - `vec_get<string>` and `for` over a string vector now name `vec_str_at`,

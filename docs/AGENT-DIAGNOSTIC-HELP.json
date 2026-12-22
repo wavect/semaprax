@@ -387,7 +387,7 @@
           "wrote": "generic while call"
         },
         {
-          "fix": "Borrow compiler Copy-scalar Vec<T>; return scalar/flat Copy variant/string",
+          "fix": "Borrow compiler Copy-scalar Vec<T>; return scalar/flat Copy variant/string/Vec<string>",
           "wrote": "rejected while helper"
         },
         {

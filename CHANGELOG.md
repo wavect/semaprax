@@ -9,6 +9,8 @@
   guide no longer denies range `for` or casts; v8 stays replayable. Corrected
   the language tour and handbook, and shortened the agent quick reference
   (#2870).
+- The generated calculator test calls the project's `add`, and new projects
+  carry a `.gitignore` for build output (#2918).
 
 
 ## Text vectors in loops (2026-12-22)

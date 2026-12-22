@@ -4,23 +4,25 @@ use std::fs;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static SERIAL: AtomicU64 = AtomicU64::new(0);
-const FILES: [(&str, &[u8]); 6] = [
+const FILES: [(&str, &[u8]); 7] = [
     ("README.md", b"readme\n"),
     ("AGENTS.md", b"agents\n"),
     ("semaprax.toml", b"manifest\n"),
     ("src/app.spx", b"app\n"),
     ("src/core.spx", b"core\n"),
     ("src/tests.spx", b"tests\n"),
+    (".gitignore", b"ignore\n"),
 ];
-const LIBRARY_FILES: [(&str, &[u8]); 6] = [
+const LIBRARY_FILES: [(&str, &[u8]); 7] = [
     ("README.md", b"readme\n"),
     ("AGENTS.md", b"agents\n"),
     ("semaprax.toml", b"manifest\n"),
     ("src/examples.spx", b"examples\n"),
     ("src/lib.spx", b"library\n"),
     ("src/tests.spx", b"tests\n"),
+    (".gitignore", b"ignore\n"),
 ];
-const SERVICE_FILES: [(&str, &[u8]); 9] = [
+const SERVICE_FILES: [(&str, &[u8]); 10] = [
     ("README.md", b"readme\n"),
     ("AGENTS.md", b"agents\n"),
     ("semaprax.toml", b"manifest\n"),
@@ -30,14 +32,16 @@ const SERVICE_FILES: [(&str, &[u8]); 9] = [
     ("service-config.schema.json", b"schema\n"),
     ("service.config.json", b"config\n"),
     ("service-host-adapter-request.json", b"request\n"),
+    (".gitignore", b"ignore\n"),
 ];
-const SOURCE_COMMAND_FILE_TEXT_FILES: [(&str, &[u8]); 6] = [
+const SOURCE_COMMAND_FILE_TEXT_FILES: [(&str, &[u8]); 7] = [
     ("README.md", b"readme\n"),
     ("AGENTS.md", b"agents\n"),
     ("semaprax.toml", b"manifest\n"),
     ("src/app.spx", b"app\n"),
     ("src/tests.spx", b"tests\n"),
     ("digits", b"999\n"),
+    (".gitignore", b"ignore\n"),
 ];
 
 #[test]
@@ -107,7 +111,13 @@ fn remove_file(path: &Path, bytes: &[u8]) {
 fn assert_project(path: &Path) {
     assert_eq!(
         names(path),
-        ["AGENTS.md", "README.md", "semaprax.toml", "src"]
+        [
+            ".gitignore",
+            "AGENTS.md",
+            "README.md",
+            "semaprax.toml",
+            "src"
+        ]
     );
     assert_eq!(
         names(&path.join("src")),
@@ -211,6 +221,7 @@ fn service_inventory_holds_all_nine_files_through_publication() {
     assert_eq!(
         names(&root.join("service")),
         [
+            ".gitignore",
             "AGENTS.md",
             "README.md",
             "semaprax.toml",
@@ -264,7 +275,14 @@ fn source_command_file_text_inventory_publishes_exactly() {
     assert_eq!(names(&root), ["command"]);
     assert_eq!(
         names(&root.join("command")),
-        ["AGENTS.md", "README.md", "digits", "semaprax.toml", "src"]
+        [
+            ".gitignore",
+            "AGENTS.md",
+            "README.md",
+            "digits",
+            "semaprax.toml",
+            "src"
+        ]
     );
     assert_eq!(names(&root.join("command/src")), ["app.spx", "tests.spx"]);
     for (relative, bytes) in SOURCE_COMMAND_FILE_TEXT_FILES {
@@ -601,7 +619,13 @@ fn failed_publish_preserves_exists_when_source_is_missing_or_a_link() {
         if link {
             assert_eq!(
                 names(&stage),
-                ["AGENTS.md", "README.md", "semaprax.toml", "src"]
+                [
+                    ".gitignore",
+                    "AGENTS.md",
+                    "README.md",
+                    "semaprax.toml",
+                    "src"
+                ]
             );
             assert!(fs::symlink_metadata(stage.join("src"))
                 .unwrap()
@@ -610,13 +634,16 @@ fn failed_publish_preserves_exists_when_source_is_missing_or_a_link() {
             assert_eq!(fs::read_link(stage.join("src")).unwrap(), foreign);
             fs::remove_file(stage.join("src")).unwrap();
         } else {
-            assert_eq!(names(&stage), ["AGENTS.md", "README.md", "semaprax.toml"]);
+            assert_eq!(
+                names(&stage),
+                [".gitignore", "AGENTS.md", "README.md", "semaprax.toml"]
+            );
             assert_eq!(
                 fs::symlink_metadata(stage.join("src")).unwrap_err().kind(),
                 std::io::ErrorKind::NotFound
             );
         }
-        for (path, bytes) in FILES[..3].iter().copied() {
+        for (path, bytes) in FILES[..3].iter().chain(&FILES[6..]).copied() {
             remove_file(&stage.join(path), bytes);
         }
         remove_file(&displaced.join("app.spx"), FILES[3].1);

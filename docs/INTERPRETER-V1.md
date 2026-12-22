@@ -210,6 +210,30 @@ matched repeatedly in loops and reused afterwards without cleanup leaves.
 C11 and retains non-Copy scrutinee and hostile ownership refusals. The
 selected boundary, envelope schema, and callee-signature profiles are unchanged.
 
+### Copy `Result` and `Option` propagation
+
+Postfix `?` runs for the Copy profile the verifier admits: `Result<T, E>`
+into `Result<U, E>` and `Option<T>` into `Option<U>`, with only direct `i64`
+or `bool` payloads. The interpreter checks the carrier, case and field
+identities and both concrete instances before evaluation.
+
+The operand runs once, in its ordinary left-to-right position. `Ok` and
+`Some` produce the payload. `Err` and `None` skip the rest of the function
+body and become its result, rebuilt in the enclosing return type. Every
+`ensures` clause then checks that result, exactly as after a normal
+completion. A failed clause selects the contract status.
+
+A named operand stays readable after `?`. A loop may call a function that
+uses `?`, but `?` inside a `while` condition or body is still rejected with
+`SPX-T252`. The verifier also rejects `?` in contracts, `?` next to a live
+owner and other payload types (`SPX-T218`). The owned `Result<Bytes, E>`
+profile is [specified separately](OWNED-BYTE-VARIANT-ALGEBRA-V1.md). Any
+other resolved shape is refused with `SPX-F102` (`try_expression`).
+[Property tests](PROPERTY-TESTS-V1.md) and [hygienic generation](HYGIENIC-GEN-V1.md)
+keep their own scalar-only profiles, which exclude `?`.
+[The regressions](../tests/language/copy_try_engines.rs) compare values,
+early returns and failures with native C11 and Core Wasm.
+
 ## Outcome envelope
 
 `interpreter::interpret` returns one canonical compact JSON envelope plus a

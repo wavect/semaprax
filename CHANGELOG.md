@@ -53,6 +53,20 @@
   in straight-line code and loop bodies. `SPX-U105` names the admitted
   shapes (#2853).
 
+## Flat records from scalar matches (2026-12-22)
+
+- A `match` on an `i64`, `i32`, `u8`, `usize`, `char` or `bool` value may now
+  return a flat Copy record, as a Copy variant match already could. The
+  interpreter, native C11 and Core Wasm agree on the result. Nested and owning
+  results still report `SPX-T258` (#2855). See [the rule](docs/REFUTABLE-MATCH-V1.md#semantics).
+
+## Copy propagation in the interpreter (2026-12-22)
+
+- `semaprax run`, `interpret` and `test` now execute postfix `?` on Copy
+  `Result` and `Option` values with `i64` or `bool` payloads. Evaluation
+  order, early return and postcondition checks match native C11 and Core
+  Wasm (#2854). See [the admitted profile](docs/INTERPRETER-V1.md#copy-result-and-option-propagation).
+
 ## Paired file generation (2026-12-21)
 
 - Added [direct packet and file measurements](benchmarks/cross-language-v1/ailang/model-bank/suite/paired/transport/compact/direct/README.md)

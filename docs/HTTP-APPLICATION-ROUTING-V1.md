@@ -189,7 +189,7 @@ that could silently approximate an inadmissible shape:
 | A handler calls an effectful host operation (`stdout_write`) without declaring `uses` | `SPX-E102` | [Bounded Stdout Transcript v1](BOUNDED-STDOUT-TRANSCRIPT-V1.md)'s ordinary effect rule; a route handler is an ordinary function |
 | A handler declares `uses { process.stdout.write }` but the module has no matching `permit` | `SPX-E101` | Effects are declared at both ends; a route table cannot open authority the module never admitted |
 | A route dispatcher's `match` on the closed route-code domain omits a code (or the catch-all) | `SPX-T257` | [Refutable Match v1](REFUTABLE-MATCH-V1.md)'s exhaustiveness rule; an incomplete route table fails closed at compile time, never at the first unmatched request |
-| A handler tries to build a typed `Response` record/variant directly inside a `match` arm | `SPX-T258` | Match arms cannot yield nominal aggregates; the fix (`if`, or extract scalars first) is exactly [the agent quick reference](AGENT-QUICK-REFERENCE.md#control-flow-mutation-contracts-effects)'s existing rule, reused unchanged for response construction |
+| A handler tries to build a typed `Response` with nested or owned fields directly inside a `match` arm | `SPX-T258` | A scalar match may yield a flat Copy record, but not a nested or owning aggregate; the fix (`if`, or extract scalars first) is exactly [the agent quick reference](AGENT-QUICK-REFERENCE.md#control-flow-mutation-contracts-effects)'s existing rule, reused unchanged for response construction |
 
 Each row is exercised as a hostile fixture by
 [`tests/http_app_routing.rs`](../tests/http_app_routing.rs), asserting the

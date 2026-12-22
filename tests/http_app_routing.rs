@@ -236,24 +236,30 @@ fn main() -> i64
         assert_eq!(diagnostic_codes(source), vec!["SPX-T257".to_owned()]);
     }
 
-    /// A handler cannot build a typed `Response` record directly inside a
-    /// `match` arm; the profile reuses the language's existing aggregate
-    /// match-arm rule unchanged rather than approximating it.
+    /// A handler cannot build a typed `Response` with a nested record directly
+    /// inside a `match` arm; only a flat Copy record may join there. The
+    /// profile reuses the language's match-arm rule unchanged.
     #[test]
     fn building_a_typed_response_inside_a_match_arm_is_spx_t258() {
         let source = r#"
 module app.hostile_routing;
 
+@id("app.hostile_routing.head")
+record Head {
+    @id("app.hostile_routing.head.status")
+    status: i64,
+}
+
 @id("app.hostile_routing.response")
 record Response {
-    @id("app.hostile_routing.response.status")
-    status: i64,
+    @id("app.hostile_routing.response.head")
+    head: Head,
 }
 
 @id("app.hostile_routing.handle")
 fn handle(route: i64) -> Response
 {
-    match route { 0 => Response { status: 200 }, _ => Response { status: 404 }, }
+    match route { 0 => Response { head: Head { status: 200 } }, _ => Response { head: Head { status: 404 } }, }
 }
 
 @id("app.main")

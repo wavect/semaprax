@@ -83,6 +83,11 @@ impl Emitter<'_> {
             } if crate::hir::is_refutable_match_scalar(&scrutinee.ty) => {
                 if is_aggregate(self.program, &expr.ty)?
                     && !crate::variant_guards::copy_variant(&self.program.declarations, &expr.ty)
+                    && !crate::variant_guards::flat_record_result(
+                        &self.program.declarations,
+                        &scrutinee.ty,
+                        &expr.ty,
+                    )
                 {
                     return Err(error("copy match result must be i64 or bool"));
                 }

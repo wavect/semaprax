@@ -65,6 +65,8 @@ mod collection_law_pack;
 mod control_flow;
 #[path = "language/conversions.rs"]
 mod conversions;
+#[path = "language/copy_try_engines.rs"]
+mod copy_try_engines;
 #[path = "language/explicit_mutation.rs"]
 mod explicit_mutation;
 #[path = "language/field_mutation.rs"]
@@ -147,6 +149,8 @@ mod resource_lifecycle;
 mod result_try_semantics;
 #[path = "language/schema_scalar_widen.rs"]
 mod schema_scalar_widen;
+#[path = "language/scalar_match_records.rs"]
+mod scalar_match_records;
 #[path = "language/signed_minimum_literals.rs"]
 mod signed_minimum_literals;
 #[path = "language/stable_id_nul.rs"]

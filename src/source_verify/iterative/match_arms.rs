@@ -757,7 +757,12 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             && crate::ast::returns_only(&arm.value);
         if let Some(value) = &arm_value {
             reject_native_unit_value(self.program, &arm.value, value, self.diagnostics);
-            reject_aggregate_match_result(self.program, &arm.value, value, self.diagnostics);
+            // A flat Copy record joins like a Copy variant: no arm owns a leaf.
+            if value.mode != ParamMode::Value
+                || !crate::source_verify::copy_record_source_admitted(self.program, &value.ty)
+            {
+                reject_aggregate_match_result(self.program, &arm.value, value, self.diagnostics);
+            }
         }
         if let Some(arm_value) = arm_value {
             if let Some(expected) = &state.result {

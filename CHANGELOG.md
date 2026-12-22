@@ -3,6 +3,8 @@
 - `check --lint` warns when text from the environment reaches an output of the
   same function ([`SPX-LINT010`](docs/LINT-V1.md#environment-text-that-reaches-an-output),
   #2923).
+- Generated C [appends in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place)
+  for `text += more` instead of copying the whole text each time (#2931).
 
 ## Contract changes in assurance-diff (2026-12-22)
 

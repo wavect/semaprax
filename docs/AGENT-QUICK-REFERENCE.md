@@ -31,7 +31,9 @@ The installed compiler prints this page verbatim with
 3. For one declaration, ask `semaprax context <file> <stable-id> --depth 1
    --filters contracts,ownership --max-bytes 4096`. Check `truncation` before
    relying on the result. [Agent Context v2](AGENT-CONTEXT-V2.md) defines it.
-4. In a Project, first locate a declaration with `semaprax query
+4. In an unfamiliar Project, start with `semaprax doc <project-dir>
+   --max-bytes 4096`: modules, signatures, effects and contracts within the
+   budget; an `omitted:` line names dropped detail. Locate a declaration with `semaprax query
    <project-dir> --id <stable-id>`; use `--calls <stable-id>` for callers. Then
    request a bounded neighborhood with `semaprax context <project-dir>
    <stable-id> --direction both --depth 1 --max-bytes 2048 --max-nodes 16`.

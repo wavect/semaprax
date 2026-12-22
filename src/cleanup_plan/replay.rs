@@ -5384,11 +5384,12 @@ fn authenticated_try_stage_source(
         }
     }
     if exact_owned {
-        let expected_ownership = if expression.ty == ResolvedType::Bytes {
-            OwnershipMode::Own
-        } else {
-            OwnershipMode::Value
-        };
+        let expected_ownership =
+            if matches!(expression.ty, ResolvedType::Bytes | ResolvedType::String) {
+                OwnershipMode::Own
+            } else {
+                OwnershipMode::Value
+            };
         if expression.ownership != expected_ownership {
             return Err(replay_error(
                 function,

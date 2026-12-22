@@ -1,3 +1,10 @@
+## Text in Option and Result (2026-12-22)
+
+- Admitted [`Option<string>` and `Result` types carrying
+  `string`](docs/OWNED-PRELUDE-STRINGS-V1.md), so functions can return error
+  messages. Matching can move the text out, and `?` propagates it, on the
+  interpreter, native C11 and Core Wasm (#2863).
+
 ## Range loops and compound assignment (2026-12-22)
 
 - Admitted [`for i in a..b`, `x += e` and loop bodies without a final

@@ -271,6 +271,11 @@ fn prepare_profile(
                 ResolvedExprKind::ConstructRecord { .. } if toolkit && (hir::is_admitted_copy_aggregate_variant_field(&program.declarations, &expression.ty) || hir::owned_text_record::admitted(&expression.ty, &program.declarations)) => {}
                 ResolvedExprKind::ConstructVariant { .. }
                     if copy_variants && (crate::variant_guards::copy_variant(&program.declarations, &expression.ty) || toolkit && hir::is_admitted_owned_string_variant(&program.declarations, &expression.ty)) => {}
+                // The shared lowering takes the owned path only when both the
+                // operand and the residual are admitted owned instances.
+                ResolvedExprKind::Try { operand, residual_type, .. }
+                    if toolkit && hir::is_admitted_owned_string_variant(&program.declarations, &operand.ty)
+                        && hir::is_admitted_owned_string_variant(&program.declarations, residual_type) => {}
                 ResolvedExprKind::BorrowPlace { operation, place }
                     if toolkit && operation.as_str() == crate::byte_ops::STRING_AS_STR_ID && place.projections.is_empty() => {}
                 ResolvedExprKind::BorrowPlace { operation, place }

@@ -551,6 +551,10 @@ fn the_owned_byte_prelude_carriers_are_an_exact_closed_list() {
         ("Result", vec![Type::Bool, Type::Bytes]),
         ("Result", vec![Type::Usize, Type::Bytes]),
         ("Result", vec![Type::Bytes, Type::Bytes]),
+        ("Option", vec![Type::String]),
+        ("Result", vec![Type::I64, Type::String]),
+        ("Result", vec![Type::String, Type::Usize]),
+        ("Result", vec![Type::String, Type::String]),
     ] {
         assert!(
             owned_byte_prelude_instance_is_admitted(admitted.0, &admitted.1),

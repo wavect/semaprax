@@ -411,6 +411,8 @@ impl From<MatchMode> for ResolvedMatchMode {
     }
 }
 
+/// Closed compiler-owned `Option`/`Result` instances with an owned `Bytes` or
+/// `string` leaf. Both leaves share one conditional-case cleanup protocol.
 pub(crate) fn admitted_owned_byte_prelude_instance(
     declaration: &DeclarationId,
     arguments: &[ResolvedType],
@@ -450,7 +452,7 @@ pub(crate) fn admitted_owned_byte_prelude_instance(
                 crate::prelude::RESULT_ID,
                 [ResolvedType::Bytes, ResolvedType::Bytes]
             )
-    )
+    ) || super::collection_outcome::prelude_string_instance(declaration, arguments)
 }
 
 pub(super) fn resolver_admits_flat_owned_byte_variant(

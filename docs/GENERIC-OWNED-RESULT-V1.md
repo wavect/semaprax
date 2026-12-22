@@ -8,6 +8,9 @@ errors. Public generic ABI and support remain separately gated.
 
 Audience: compiler contributors and language reviewers.
 
+Concrete `Result` types with a `string` payload follow the same cleanup and are
+specified by [Owned Prelude Strings v1](OWNED-PRELUDE-STRINGS-V1.md).
+
 Historical local source/HIR, graph, workspace replay, interpreter, native O0/O2
 and Core-Wasm witnesses remain attached to their original execution; they are
 not a new test run or the current evidence ceiling.

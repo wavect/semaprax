@@ -197,8 +197,8 @@ nonempty ASCII digits including leading zeros; `canonicalize` strips them.
 `subtract`, and `divide` compute exact canonical results digit by digit.
 Subtraction refuses unsigned underflow; division computes the floor quotient
 and refuses zero. Malformed arithmetic inputs fail `semaprax.contract.v1`
-with the requires-false code. `Option<string>` is outside the executable
-generic profile (`SPX-T223`), so these calls use checked preconditions rather
+with the requires-false code. Project function signatures do not admit
+`Option<string>` (`SPX-G172`), so these calls use checked preconditions rather
 than an owning Option result. Callers can use `digits`, `valid`, and `compare`
 to admit untrusted input first.
 

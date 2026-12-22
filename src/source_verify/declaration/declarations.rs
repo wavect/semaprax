@@ -523,6 +523,25 @@ pub(super) fn check_declared_fields<'p>(
                 } else if matches!(
                     &field.ty,
                     Type::Named { name, arguments }
+                        if super::super::type_table::owned_string_prelude_instance_is_admitted(name, arguments)
+                ) {
+                    diagnostics.push(
+                        error(
+                            program,
+                            "SPX-T223",
+                            format!(
+                                "record field `{}.{}` cannot store `{}`",
+                                declaration.name, field.name, field.ty
+                            ),
+                            field.span,
+                        )
+                        .with_help(
+                            "match the value first and store its Copy payload, or pass it as its own `own` parameter",
+                        ),
+                    );
+                } else if matches!(
+                    &field.ty,
+                    Type::Named { name, arguments }
                         if !arguments.is_empty()
                             && matches!(
                                 types.declaration(name).map(|item| &item.kind),

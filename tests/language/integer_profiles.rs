@@ -458,6 +458,8 @@ fn numeric_function_calls_bind_their_graph_and_refuse_forged_operands() {
     }
 }
 
+#[path = "integer_profiles/bit_operators.rs"]
+mod bit_operators;
 #[path = "integer_profiles/bitwise.rs"]
 mod bitwise;
 #[path = "integer_profiles/float_functions.rs"]

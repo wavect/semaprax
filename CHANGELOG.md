@@ -1,3 +1,11 @@
+## Bit operators (2026-12-22)
+
+- Admitted [`&`, `|`, `^`, `<<`, `>>`, `~`](docs/NUMERIC-FUNCTIONS-V1.md#bit-operators)
+  and their compound assignments on declared `i64` operands, in Rust's
+  precedence order. They mean the checked functions, which `fmt` prints (#2936).
+- `!`, `-` and `~` before a negated literal minimum are no longer dropped:
+  `- -9223372036854775808` now fails with the negation overflow status.
+
 ## Record and replay of a command (2026-12-22)
 
 - `run --caps --policy` can now [record a run and replay

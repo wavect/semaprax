@@ -66,29 +66,44 @@ impl Parser {
         token: Token,
         allow_record_literals: bool,
     ) -> Result<Expr, Diagnostic> {
-        let mut ops: Vec<(UnaryOp, crate::ast::Span)> = Vec::new();
+        // `None` is `~`.
+        let mut ops: Vec<(Option<UnaryOp>, crate::ast::Span)> = Vec::new();
         let mut current_token = token;
+        let mut minimum = None;
         loop {
-            let op = if matches!(current_token.kind, TokenKind::Minus) {
-                UnaryOp::Neg
-            } else {
-                UnaryOp::Not
+            let op = match current_token.kind {
+                TokenKind::Minus => Some(UnaryOp::Neg),
+                TokenKind::Bang => Some(UnaryOp::Not),
+                _ => None,
             };
-            if op == UnaryOp::Neg && self.at_signed_minimum() {
-                return self.signed_minimum_literal(current_token.span);
+            if op == Some(UnaryOp::Neg) && self.at_signed_minimum() {
+                minimum = Some(self.signed_minimum_literal(current_token.span)?);
+                break;
             }
             ops.push((op, current_token.span));
-            if self.at(&TokenKind::Minus) || self.at(&TokenKind::Bang) {
+            if matches!(
+                self.current().kind,
+                TokenKind::Minus | TokenKind::Bang | TokenKind::Tilde
+            ) {
                 current_token = self.bump().clone();
             } else {
                 break;
             }
         }
         // Above every binary operator, and a cast applies to the negated value.
-        let mut value = self
-            .expression_with_record_literals(super::casts::UNARY_OPERAND, allow_record_literals)?;
+        let mut value = match minimum {
+            Some(literal) => literal,
+            None => self.expression_with_record_literals(
+                super::casts::UNARY_OPERAND,
+                allow_record_literals,
+            )?,
+        };
         for (op, span) in ops.into_iter().rev() {
             let new_span = span.merge(value.span);
+            let Some(op) = op else {
+                value = self.complement(value, new_span)?;
+                continue;
+            };
             if op == UnaryOp::Neg && matches!(value.kind, ExprKind::Usize(_)) {
                 return Err(Diagnostic::error(
                     "SPX-T260",

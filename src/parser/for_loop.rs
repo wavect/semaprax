@@ -19,6 +19,8 @@ use crate::ast::{
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 
+use super::bit_operators::Compound;
+
 use super::Parser;
 
 /// Append one parsed `for` to its block: one traversal statement, or the three
@@ -268,7 +270,10 @@ impl Parser {
     }
 
     /// The operator of `x += …` when `cursor` is at it.
-    pub(super) fn compound_operator(&self, cursor: usize) -> Option<BinaryOp> {
+    pub(super) fn compound_operator(&self, cursor: usize) -> Option<Compound> {
+        if let Some(op) = self.compound_bit_operator(cursor) {
+            return Some(Compound::Bit(op));
+        }
         let op = match self.tokens.get(cursor).map(|token| &token.kind)? {
             TokenKind::Plus => BinaryOp::Add,
             TokenKind::Minus => BinaryOp::Sub,
@@ -280,6 +285,6 @@ impl Parser {
         self.tokens
             .get(cursor + 1)
             .is_some_and(|token| token.kind == TokenKind::Eq)
-            .then_some(op)
+            .then_some(Compound::Plain(op))
     }
 }

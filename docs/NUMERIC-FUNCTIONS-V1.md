@@ -6,8 +6,8 @@ Status: bounded implementation with focused local interpreter, native C11
 (O0 and O2), and scalar and aggregate Core Wasm verification in
 `tests/language/integer_profiles/`. No hosted evidence is claimed.
 
-Numeric Functions v1 adds compiler-owned scalar functions. It adds no
-operators: `&`, `|`, `^`, `<<` and `>>` are not integer syntax in SEMAPRAX.
+Numeric Functions v1 adds compiler-owned scalar functions. The
+[bit operators](#bit-operators) are a second spelling of the `i64` functions.
 
 ## Bitwise functions on `i64`
 
@@ -53,6 +53,47 @@ fn main() -> i64
 ```
 
 This returns `2147483648`.
+
+## Bit operators
+
+The parser reads an operator as the function it means, and canonical text
+prints the function. Contracts, constants and loops accept both spellings.
+
+| Operator | Function | Compound assignment |
+| --- | --- | --- |
+| `a & b` | `i64_bit_and(a, b)` | `x &= b;` |
+| `a \| b` | `i64_bit_or(a, b)` | `x \|= b;` |
+| `a ^ b` | `i64_bit_xor(a, b)` | `x ^= b;` |
+| `a << n` | `i64_shl(a, n)`, with the count check | `x <<= n;` |
+| `a >> n` | `i64_shr(a, n)`, which keeps the sign | `x >>= n;` |
+| `~a` | `i64_bit_not(a)` | |
+
+The precedence is Rust's, from tightest to loosest:
+
+1. unary `-`, `!` and `~`, then `as`
+2. `*`, `/`, `%`, then `+`, `-`
+3. `<<`, `>>`
+4. `&`, then `^`, then `|`
+5. comparisons, then `&&`, then `||`
+
+So `a & b == c` is `(a & b) == c`, as in Rust, Python, Go and Swift. C reads it
+as `a & (b == c)`, which has no type here. No parentheses are required, because
+only one reading is valid, and `fmt` prints it as `i64_bit_and(a, b) == c`.
+Operators of one level group from the left.
+
+- **Certain types only.** The operand type comes from what the source spells, as
+  for [casts](CASTS-V1.md). For `&`, `|` and `^` one certain `i64` operand is
+  enough, as in arithmetic; a shift needs a certain `i64` on its left. The
+  verifier then checks both operands as in a written call (`SPX-T205`).
+  Otherwise `SPX-P106` names the function and asks for a typed binding.
+- **`i64` only.** Every other type is refused with `SPX-P106`. The help offers
+  `as i64` for `u8`, `usize` and `i32`, and `&&`, `||`, `!=` or `!` for `bool`.
+- `<<`, `>>`, `<<=` and `>>=` are written without a space inside. There is no
+  `>>>`; the help names `i64_ushr`. `Vec<Vec<i64>>` is unaffected.
+- A closure body calls only functions of its file (`SPX-T288`), so an operator
+  there belongs in a named function.
+- `&` before a value or a type is not an operator. It keeps `SPX-P002`; pass the
+  name alone.
 
 ## Ordering and magnitude on `i64`
 
@@ -137,6 +178,10 @@ helpers appear only in programs that call an `f64` function above.
   counts 0, 63, 64, -1 and `i64::MIN`, a CRC-32 loop, contracts, lazy
   evaluation, failure order, a live owner across a failed shift, and the
   source diagnostics.
+- `--test language integer_profiles::bit_operators`: the operators on the same
+  backends: precedence, neighbouring tokens, compound assignment, contracts,
+  count failures and failure order. It also covers equal graphs after `fmt` and
+  every refusal above.
 - `--test language integer_profiles::float_functions`: the same backends over
   halves, signed zeros, infinities, NaN, negative roots, a loop and a
   contract. It also compares both C square roots and the other helpers bit

@@ -193,12 +193,14 @@ impl Parser {
                 return Err(super::signed_minimum::out_of_range(&token, &self.path))
             }
             _ => {
-                return Err(Diagnostic::error(
-                    "SPX-P206",
-                    "match patterns admit `_`, bindings, aggregate patterns, and integer/char/bool literals",
-                    token.span,
-                )
-                .at_path(&self.path))
+                return Err(self.reference_refusal(&token).unwrap_or_else(|| {
+                    Diagnostic::error(
+                        "SPX-P206",
+                        "match patterns admit `_`, bindings, aggregate patterns, and integer/char/bool literals",
+                        token.span,
+                    )
+                    .at_path(&self.path)
+                }))
             }
         };
         Ok(pattern)

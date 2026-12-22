@@ -16,6 +16,7 @@ pub(crate) mod agent_embedded_tests;
 mod agent_tests;
 mod agents;
 mod assertions;
+mod bit_operators;
 mod casts;
 mod closures;
 mod declaration_sugar;
@@ -50,6 +51,7 @@ mod tuples;
 mod types;
 mod vec_constructor;
 mod vec_for;
+use bit_operators::Compound;
 use types::expression_path;
 mod yields;
 pub struct Parser {
@@ -895,8 +897,19 @@ impl Parser {
         if minimum_precedence < casts::UNARY_OPERAND {
             left = self.casts(left)?;
         }
-        while let Some(op) = self.binary_op() {
-            let precedence = op.precedence();
+        loop {
+            // `<<` and `>>` are two tokens, so they are read before `<` and `>`.
+            if let Some(op) = self.bit_operator() {
+                if op.level() < minimum_precedence {
+                    break;
+                }
+                left = self.bit_continuation(left, op, allow_record_literals)?;
+                continue;
+            }
+            let Some(op) = self.binary_op() else {
+                break;
+            };
+            let precedence = bit_operators::level(op);
             if precedence < minimum_precedence {
                 break;
             }
@@ -926,7 +939,9 @@ impl Parser {
             TokenKind::Ident(value) => {
                 self.identifier_atom(value, token.span, allow_record_literals)
             }
-            TokenKind::Minus | TokenKind::Bang => self.unary_atom(token, allow_record_literals),
+            TokenKind::Minus | TokenKind::Bang | TokenKind::Tilde => {
+                self.unary_atom(token, allow_record_literals)
+            }
             TokenKind::LParen => self.parenthesized_atom(token.span),
             TokenKind::LBrace => self.block_after_open(token.span),
             TokenKind::Pipe | TokenKind::OrOr => self.short_closure(token),
@@ -1344,8 +1359,10 @@ impl Parser {
         let compound = self.compound_operator(self.cursor);
         if compound.is_some() {
             self.bump();
+            self.bump();
+        } else {
+            self.expect(&TokenKind::Eq, "`=` in assignment")?;
         }
-        self.expect(&TokenKind::Eq, "`=` in assignment")?;
         let mut value = self.expression(0)?;
         if let Some(op) = compound {
             let target = Expr {
@@ -1363,7 +1380,10 @@ impl Parser {
                 },
                 None => target,
             };
-            value = self.operation(target, op, value);
+            value = match op {
+                Compound::Plain(op) => self.operation(target, op, value),
+                Compound::Bit(op) => self.bit_operation(target, op, value)?,
+            };
         }
         let end = self
             .expect(&TokenKind::Semicolon, "`;` after assignment")?
@@ -1741,10 +1761,10 @@ impl Parser {
             )
             .at_path(&self.path)),
             TokenKind::Ident(value) => Ok((value, token.span)),
-            _ => Err(
+            _ => Err(self.reference_refusal(&token).unwrap_or_else(|| {
                 Diagnostic::error("SPX-P105", format!("expected {description}"), token.span)
-                    .at_path(&self.path),
-            ),
+                    .at_path(&self.path)
+            })),
         }
     }
 

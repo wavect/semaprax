@@ -29,6 +29,14 @@
   within a read and a byte budget. Paths outside them, `..` and symbolic links
   are refused alike. Interpreter only (#2905).
 
+## Language help topics within their limit (2026-12-22)
+
+- `help language control-flow`, `records` and `strings` are within 5,000 bytes
+  again; loop body rules moved to `help language detail:loops` (#2933).
+- The quick reference now matches the compiler on library search, the exit-guard
+  `(` diagnostic, conversions on Core Wasm, `SPX-T225`, resource declarations,
+  `run --native` with stdout only, and Web app text functions.
+
 ## Nested loops over vectors (2026-12-22)
 
 - [`for` over a vector](docs/OWNED-BOUNDED-VEC-FOR-TRAVERSAL-V1.md#nested-loops)

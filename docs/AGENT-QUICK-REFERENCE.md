@@ -263,6 +263,9 @@ fn main() -> i64
 - `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9`
   and integers `0xff` or `1_000` are accepted; `fmt` prints the explicit form
   ([Pattern Sugar](PATTERN-SUGAR-V1.md)). There is no `while let`.
+- `const LIMIT: i64 = 10;` declares a module constant; `fn log(n: i64) { … }`
+  needs no result type and yields `0`
+  ([Declaration Sugar](DECLARATION-SUGAR-V1.md)).
 - A `while` condition must be `bool` and is checked before every iteration.
   Loop bodies need no final value; `fmt` prints the discarded `0`. While bodies admit Copy-scalar operations,
   string literals and `string_*` calls. User calls declare read-only input
@@ -1073,6 +1076,11 @@ fn main() -> i64
 `vec_push` does. A push beyond capacity fails at run time, so reserve enough
 capacity up front or use `vec_reserve_exact<T>(v, additional)`.
 
+A `Vec<string>` is read with `vec_str_at(names, i)`, not `vec_get` or
+`for item in names`. It takes no type argument and returns a `str` view:
+`for i in 0usize..vec_len<string>(names) { let name = vec_str_at(names, i); }`.
+`string_from_utf8(str_as_bytes(vec_str_at(names, i)))` makes an owned copy.
+
 `for item in values { body }` borrow-traverses a simple immutable
 `Vec<T>` binding, where `T` is one of the eight Copy scalars. It snapshots the
 length once, visits elements in ascending index order, and freezes `values`.
@@ -1304,7 +1312,7 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 | output exists|SPX-I307|Fresh --output; no overwrite; remove only confirmed own artifacts|
 | f()? in main|SPX-T218|Result-only; main matches|
 | array literal|SPX-T262|Byte arrays; Vec<i64> otherwise|
-| fn f() or -> ()|`SPX-P106`, `SPX-P105`|Result type required; no unit|
+| fn f() { 1 }|`SPX-P106`, `SPX-P105`|fn f() -> i64 { 1 }; omit the type only without a value|
 | a[0]|SPX-P106|byte_get(array_as_slice(a), 0usize) (Option<u8>)|
 | Some(1), None with undeclared type|`SPX-T203`, `SPX-T202`|let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }|
 | s.len() on string|SPX-T203|string_len(s); only classes have methods|

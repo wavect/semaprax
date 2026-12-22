@@ -18,6 +18,8 @@
 
 #[path = "support/backend_tools.rs"]
 mod backend_tools;
+#[path = "language/declaration_sugar.rs"]
+mod declaration_sugar;
 #[path = "support/native_names.rs"]
 mod native_names;
 #[path = "support/native_probe.rs"]

@@ -58,6 +58,7 @@ pub(crate) mod fused_construction;
 mod generic_inference;
 mod hints;
 pub(crate) use hints::has_unique_library_function;
+use hints::is_foreign_function;
 mod iterative;
 mod lexical_exit;
 mod loans;

@@ -163,8 +163,8 @@
           "wrote": "`0..=n`"
         },
         {
-          "fix": "Result type required; no unit",
-          "wrote": "fn f() or -> ()"
+          "fix": "fn f() -> i64 { 1 }; omit the type only without a value",
+          "wrote": "fn f() { 1 }"
         }
       ]
     },
@@ -196,8 +196,8 @@
           "wrote": "x as i64"
         },
         {
-          "fix": "Result type required; no unit",
-          "wrote": "fn f() or -> ()"
+          "fix": "fn f() -> i64 { 1 }; omit the type only without a value",
+          "wrote": "fn f() { 1 }"
         },
         {
           "fix": "byte_get(array_as_slice(a), 0usize) (Option<u8>)",
@@ -374,8 +374,8 @@
       "code": "SPX-T250",
       "rows": [
         {
-          "fix": "string_concat(\"a\", \"b\")",
-          "wrote": "\"a\" + \"b\""
+          "fix": "\"n=\" + string_from_i64(5)",
+          "wrote": "\"n=\" + 5"
         }
       ]
     },

@@ -331,6 +331,12 @@ const PACKAGES: &[BundledPackage] = &[
         dependencies: &[],
     },
     BundledPackage {
+        name: "std.text.ops",
+        path: "dependencies/std.text.ops/0.1.0/ops.spx",
+        source: include_str!("../../std/text-ops/src/ops.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
         name: "std.time",
         path: "dependencies/std.time/0.1.0/time.spx",
         source: include_str!("../../std/time/src/time.spx"),

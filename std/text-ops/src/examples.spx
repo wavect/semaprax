@@ -1,0 +1,46 @@
+module std.text.ops.examples;
+use function @id("std.text.ops.ends_with") from std.text.ops as ends_with;
+use function @id("std.text.ops.count") from std.text.ops as count;
+use function @id("std.text.ops.replace_all") from std.text.ops as replace_all;
+use function @id("std.text.ops.to_ascii_lower") from std.text.ops as to_ascii_lower;
+use function @id("std.text.ops.to_ascii_upper") from std.text.ops as to_ascii_upper;
+use function @id("std.text.ops.repeat") from std.text.ops as repeat;
+use function @id("std.text.ops.pad_start") from std.text.ops as pad_start;
+use function @id("std.text.ops.pad_end") from std.text.ops as pad_end;
+use function @id("std.text.ops.trim_start") from std.text.ops as trim_start;
+use function @id("std.text.ops.trim_end") from std.text.ops as trim_end;
+use function @id("std.text.ops.field_count") from std.text.ops as field_count;
+use function @id("std.text.ops.field") from std.text.ops as field;
+use function @id("std.text.ops.split") from std.text.ops as split;
+use function @id("std.text.ops.join") from std.text.ops as join;
+
+@id("std.text.ops.examples.shout")
+fn shout(line: borrow str) -> string
+{
+    let trimmed = trim_start(line);
+    let tidy = trim_end(string_as_str(trimmed));
+    to_ascii_upper(string_as_str(tidy))
+}
+
+@id("std.text.ops.examples.main")
+fn main() -> i64
+{
+    let line = str"  id=7, name=Ada  ";
+    let csv = str"a,b,c";
+    let comma = str",";
+    let semi = str";";
+    let zero = str"0";
+    let dot = str".";
+    let name = str"Ada";
+    let tail = str"  ";
+    let loud = shout(line);
+    let lower = to_ascii_lower(string_as_str(loud));
+    let swapped = replace_all(csv, comma, semi);
+    let parts = split(csv, comma);
+    let joined = join(parts, semi);
+    let second = field(csv, comma, 1);
+    let number = pad_start(semi, 3, zero);
+    let label = pad_end(name, 5, dot);
+    let rule = repeat(dot, 3);
+    if lower == "id=7, name=ada" && swapped == "a;b;c" && joined == "a;b;c" && second == "b" && number == "00;" && label == "Ada.." && rule == "..." && count(csv, comma) == 2 && field_count(csv, comma) == 3 && ends_with(line, tail) { 0 } else { 1 }
+}

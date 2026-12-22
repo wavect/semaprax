@@ -128,10 +128,26 @@ fn a_body_that_assigns_or_moves_the_vector_keeps_its_refusal_with_help() {
     // `break` reaches the code after the loop, which may read the vector.
     let source = program("for p in found { if p == 2 { let stolen = found; break; } } seen");
     assert!(!refusals(&source).is_empty());
-    // `return` does not; HIR validation refuses the move as a loop operand.
-    let source = program("for p in found { if p == 2 { let stolen = found; return 7; } } seen");
-    let parsed = parse(&source, Path::new("for-mutable.spx")).unwrap();
-    assert!(!hir::resolve(&parsed).is_ok_and(|resolved| hir::validate(&resolved).is_ok()));
+    // `return` does not, so the vector may move into it. See
+    // `a_vector_may_move_into_a_return_from_the_loop`.
+}
+
+#[test]
+fn a_vector_may_move_into_a_return_from_the_loop() {
+    for (body, expected) in [
+        ("for p in found { if p == 2 { let stolen = found; return 7; } } seen", 7),
+        ("for p in found { if p == 9 { let stolen = found; return 7; } seen += p; } seen + vec_get<i64>(found, 0usize)", 7),
+        ("for p in found { if p == 2 { let more = vec_push<i64>(found, p); return vec_get<i64>(more, 3usize); } } seen", 2),
+    ] {
+        engines_return(&program(body), body, expected);
+    }
+    // Nothing reads the vector after the move.
+    let source = program("for p in found { if p == 2 { let stolen = found; return vec_get<i64>(found, 0usize); } } seen");
+    let errors = verify::verify(&parse(&source, Path::new("for-mutable.spx")).unwrap());
+    assert!(
+        errors.iter().any(|item| item.code == "SPX-O101"),
+        "{errors:?}"
+    );
 }
 
 #[test]

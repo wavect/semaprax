@@ -39,7 +39,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
     // a collection-record template; `new` became public; `fmt --manifest`, `doc`, `verify`,
     // `agent`, `query`, `change`, `package`, `add`, `fetch`, `service`, and
     // `review` were added; and `doctor` became standalone.
-    const RESTORED: [(&str, &str); 47] = [
+    const RESTORED: [(&str, &str); 48] = [
         ("semaprax doctor [--profile <id>] [--target native|web|all] [--json]\n", ""),
         ("semaprax agent run <definition.json> <task.json> <transcript.json> [--evidence|--trace]\n", ""),
         ("semaprax agent replay <definition.json> <task.json> <transcript.json> <evidence.json>\n", ""),

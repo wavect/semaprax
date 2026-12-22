@@ -82,6 +82,7 @@ impl Parser {
         let view = self.bind(call("string_as_str", line, None), &mut statements);
         let mut write = call("stdout_write", call("str_as_bytes", view, None), None);
         write.span = span;
+        self.strings.printed.insert((span.start, span.end));
         Some(Expr {
             span,
             kind: ExprKind::Block {

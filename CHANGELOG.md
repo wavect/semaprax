@@ -87,6 +87,15 @@
   type, in the text output, as the optional member `related` of `check --json` and in
   the [language server](docs/DIAGNOSTIC-WRITER-V1.md#related-locations) (#2925).
 
+## Programs that print (2026-12-22)
+
+- A file that permits only `process.stdout.write` runs with `run --native` and
+  `build --target native`, and may use records and helpers with text parameters
+  ([Println](docs/PRINTLN-V1.md#engines), #2929).
+- `println`, `stdout_write` and `stderr_write` may
+  [repeat](docs/PRINTLN-V1.md#repeated-writes) on one path and in loop bodies,
+  with 65,536 bytes per run (#2930).
+
 ## Contract changes in assurance-diff (2026-12-22)
 
 - `semaprax assurance-diff` lists every added, removed and changed `requires` and

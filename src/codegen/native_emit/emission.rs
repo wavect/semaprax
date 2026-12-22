@@ -640,7 +640,7 @@ fn emit_hir_c_with_validated_kind(
             return Ok(output.into_string());
         }
         if output_profile == NativeOutputProfile::SourceCommand {
-            native_source_command::emit_process_adapter(&mut output, symbol);
+            native_source_command::emit_process_adapter(&mut output, symbol, program);
             return Ok(output.into_string());
         }
         if output_profile == NativeOutputProfile::SourceResourceCommand {

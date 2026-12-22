@@ -51,7 +51,8 @@ pub(crate) fn evaluate_resolved_source_command(
             crate::command_io_ops::MAX_INPUT_BYTES
         ))]);
     }
-    crate::source_command::validate_authority(program).map_err(|diagnostic| vec![diagnostic])?;
+    crate::source_command::validate_single_file_authority(program)
+        .map_err(|diagnostic| vec![diagnostic])?;
     if program.entrypoint.as_str() != entry_id {
         return Err(vec![selection_error(
             REASON_UNSUPPORTED_CALLEE,

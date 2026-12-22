@@ -29,9 +29,7 @@ const STRING_CALLS: [&str; 8] = [
 struct Scope {
     from: usize,
     until: usize,
-    string: bool,
-    /// The element type of a declared `Vec<T>`.
-    element: Option<Type>,
+    ty: Type,
 }
 
 /// What a file declares about strings and lists, keyed by token positions so a
@@ -114,13 +112,17 @@ impl Strings {
             .max_by_key(|scope| scope.from)
     }
 
+    pub(super) fn declared(&self, name: &str, cursor: usize) -> Option<&Type> {
+        self.scope(name, cursor).map(|scope| &scope.ty)
+    }
+
     fn is_string(&self, name: &str, cursor: usize) -> bool {
-        self.scope(name, cursor).is_some_and(|scope| scope.string)
+        self.declared(name, cursor) == Some(&Type::String)
     }
 
     /// The element type of a name declared as `Vec<T>`.
     pub(super) fn element(&self, name: &str, cursor: usize) -> Option<&Type> {
-        self.scope(name, cursor)?.element.as_ref()
+        vec_element(self.declared(name, cursor)?)
     }
 
     /// The token of the declared result type of a function of this file, when
@@ -185,8 +187,7 @@ impl Parser {
             let scope = Scope {
                 from: self.cursor,
                 until,
-                string: *ty == Type::String,
-                element: vec_element(ty).cloned(),
+                ty: ty.clone(),
             };
             self.strings.declare(name, scope);
         }
@@ -194,16 +195,21 @@ impl Parser {
 
     /// Record a local for the rest of its block.
     pub(super) fn declare_local(&mut self, name: &str, declared: Option<&Type>, value: &Expr) {
-        let (string, element) = match declared {
-            Some(ty) => (*ty == Type::String, vec_element(ty).cloned()),
-            None => (self.certainly_string(value), self.list_element(value)),
-        };
-        if string || element.is_some() {
+        let ty = declared.cloned().or_else(|| {
+            if self.certainly_string(value) {
+                return Some(Type::String);
+            }
+            let list = self.list_element(value).map(|element| Type::Named {
+                name: "Vec".to_owned(),
+                arguments: vec![element],
+            });
+            list.or_else(|| self.scalar_type(value))
+        });
+        if let Some(ty) = ty {
             let scope = Scope {
                 from: self.cursor,
                 until: self.strings.closes[self.cursor],
-                string,
-                element,
+                ty,
             };
             self.strings.declare(name, scope);
         }

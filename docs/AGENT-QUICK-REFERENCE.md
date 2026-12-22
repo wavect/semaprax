@@ -174,8 +174,9 @@ fn main() -> i64
 - `Bytes`, `Slice<u8>`: no literal; owned bytes and borrowed byte view.
 
 `n: usize` needs `n < 5usize` (`SPX-T208`). Join strings
-with `string_concat`. No `as`; use `f64_from_i64`, `i64_from_f64` (truncates),
-`usize_from_i64` or `i64_from_usize`.
+with `+`. `n as f64`, `x as i64` (truncates), `i as usize` and `b as char` are
+checked and never wrap; the operand's type must be declared
+([Casts](CASTS-V1.md)).
 
 ## Control flow, mutation, contracts, effects
 
@@ -1311,7 +1312,7 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 | missing arm comma|SPX-P106|Arm commas; last field/case comma optional|
 | ternary expression|SPX-P106|if c { a } else { b }|
 | break / continue without semicolon|SPX-P106|Use break; or continue; in the nearest enclosing loop|
-| x as i64|SPX-P106|Named checked conversion/suffix|
+| x as i32, or x of undeclared type|SPX-P106|Suffix literals; let n: i64 = …; n as f64|
 | Rust/JS closure outside a call|SPX-P201|fn(x: i64) -> i64 { x + 1 }|
 | use std::io;|SPX-G170|Built-ins need no import; std.*: Project dependency + stable-ID import|
 | resolved-core builder ledger refusal|`SPX-G171`|Preserve behavior/caps; record source, requested/remaining/floor and compiler stage. Reduce source or optimize its compiler owner. Ledger bytes are not RSS/peak; do not infer unknowns.|

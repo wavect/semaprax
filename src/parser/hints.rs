@@ -60,10 +60,9 @@ const CONDITION_ASSIGN_HELP: &str =
     "comparison is `==`; a single `=` is assignment, which is a statement and never a condition";
 const TERNARY_HELP: &str =
     "there is no `? :` operator; `if` is an expression: `if <condition> { a } else { b }`";
-const CAST_HELP: &str = "there is no `as`; convert with `f64_from_i64(x)`, `i64_from_f64(x)` \
-                         (truncates toward zero), `usize_from_i64(x)`, or `i64_from_usize(x)`, \
-                         which fail on a value out of range; exact widening uses `i64_from_u8(x)`, \
-                         `i64_from_i32(x)`, or `usize_from_u8(x)`; suffix literals such as `5i32`";
+pub(super) const CAST_HELP: &str =
+    "`as` converts between `i64`, `usize`, `u8` and `f64`, from `i32`, and from `i64` or `u8` to \
+     `char`; suffix literals such as `5i32`";
 const BREAK_HELP: &str =
     "use `break;` or `continue;` as an unlabeled exit in the nearest enclosing loop";
 /// `|x| …` or `|| …` where an expression was expected: closure syntax.

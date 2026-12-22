@@ -517,9 +517,9 @@ fn operators_and_statements_from_other_languages_name_the_admitted_form() {
             "`if <condition> { a } else { b }`",
         ),
         (
-            "    let x = 1i32;\n    x as i64",
+            "    let x = 1;\n    x as i32",
             "SPX-P106",
-            "convert with `f64_from_i64(x)`, `i64_from_f64(x)`",
+            "`as` converts between `i64`, `usize`, `u8` and `f64`",
         ),
         (
             "    let a = true and false;\n    0",

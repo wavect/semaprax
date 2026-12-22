@@ -15,6 +15,7 @@ pub(crate) mod agent_embedded_tests;
 #[path = "parser/agent_tests.rs"]
 mod agent_tests;
 mod agents;
+mod casts;
 mod closures;
 mod declaration_sugar;
 mod depth;
@@ -874,6 +875,7 @@ impl Parser {
         minimum_precedence: u8,
         allow_record_literals: bool,
     ) -> Result<Expr, Diagnostic> {
+        left = self.casts(left)?;
         while let Some(op) = self.binary_op() {
             let precedence = op.precedence();
             if precedence < minimum_precedence {

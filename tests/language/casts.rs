@@ -1,0 +1,142 @@
+//! `value as T` spells the checked conversion functions.
+
+use crate::backend_tools::command_available;
+use std::path::Path;
+
+use semaprax::{format, graph, parse, verify};
+
+const SUGAR: &str = r#"module test.casts;
+
+@id("half")
+fn half(n: i64) -> f64
+{
+    n as f64 / 2.0
+}
+
+@id("mean")
+fn mean(values: borrow Vec<i64>) -> f64
+{
+    let mut total = 0;
+    for i in 0usize..vec_len<i64>(values) {
+        total += values[i] + i as i64;
+    }
+    total as f64 / vec_len<i64>(values) as f64
+}
+
+@id("main")
+fn main() -> i64
+{
+    let n = 7;
+    let byte = 65u8;
+    let narrow = 5i32;
+    let values = [1, 2, 6];
+    let floor = half(n) as i64;
+    let root = f64_sqrt(16.0) as i64;
+    let letter = if byte as char == 'A' && (n + 59) as char == 'B' { 1 } else { 0 };
+    let index = n - 5;
+    let same = n as i64;
+    let sum = mean(values) as i64;
+    let negative = -n as f64;
+    floor + root * 10 + letter * 100 + values[index as usize] * 1000 + (narrow as i64 + same) * 10000
+        + byte as i64 * 1000000 + sum + (negative as i64 + 8) + (n * 2 as u8 as i64)
+}
+"#;
+
+fn program(source: &str) -> semaprax::ast::Program {
+    parse(source, Path::new("casts.spx")).unwrap_or_else(|error| panic!("{error}\n{source}"))
+}
+
+fn body(statements: &str) -> String {
+    format!("module test.c;\n@id(\"main\")\nfn main() -> i64\n{{\n    {statements}\n}}\n")
+}
+
+#[test]
+fn casts_have_the_same_canonical_text_and_graph() {
+    let sugar = program(SUGAR);
+    let errors = verify::verify(&sugar);
+    assert!(errors.is_empty(), "{errors:?}");
+    let canonical = format::canonical(&sugar);
+    for explicit in [
+        "f64_from_i64(n) / 2.0",
+        "f64_from_i64(total) / f64_from_i64(i64_from_usize(vec_len<i64>(values)))",
+        "char_from_u8(byte)",
+        "char_from_i64(n + 59)",
+        "usize_from_i64(index)",
+        "f64_from_i64(-n)",
+        "let same = n;",
+        "n * i64_from_u8(u8_from_i64(2))",
+    ] {
+        assert!(canonical.contains(explicit), "{explicit}\n{canonical}");
+    }
+    assert!(!canonical.contains(" as "), "{canonical}");
+    let explicit = program(&canonical);
+    assert_eq!(format::canonical(&explicit), canonical);
+    assert_eq!(
+        graph::to_json(&sugar).unwrap(),
+        graph::to_json(&explicit).unwrap()
+    );
+}
+
+fn run(source: &str, native: bool) -> std::process::Output {
+    crate::probes::run_cli(source, "casts", native)
+}
+
+#[test]
+fn casts_run_on_the_interpreter_and_native_c() {
+    // 3 + 40 + 100 + 6000 + 120000 + 65000000 + 4 + 1 + 14
+    let expected = "65126162";
+    for native in [false, true] {
+        if native && !command_available("clang") {
+            continue;
+        }
+        let output = run(SUGAR, native);
+        assert!(
+            output.status.success(),
+            "native={native}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), expected);
+    }
+}
+
+/// A value outside the target type fails; it never wraps.
+#[test]
+fn casts_out_of_range_fail_checked() {
+    for statements in [
+        "let n = 256;\n    n as u8 as i64",
+        "let n = -1;\n    n as usize as i64",
+        "let n = 1e300;\n    n as i64",
+        "let n = 55296;\n    if n as char == 'a' { 1 } else { 0 }",
+    ] {
+        let source = body(statements);
+        assert!(verify::verify(&program(&source)).is_empty(), "{source}");
+        for native in [false, true] {
+            if native && !command_available("clang") {
+                continue;
+            }
+            assert!(
+                !run(&source, native).status.success(),
+                "native={native}\n{source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn casts_need_a_declared_type_and_a_known_conversion() {
+    for (statements, message) in [
+        ("let c = 'a';\n    c as i64", "from `char` to `i64`"),
+        ("let b = true;\n    b as i64", "from `bool` to `i64`"),
+        ("let n = 1;\n    n as i32", "from `i64` to `i32`"),
+        ("let n = 1;\n    n as string", "is not a numeric conversion"),
+        (
+            "let x = if true { 1 } else { 2 };\n    x as f64;\n    0",
+            "is not declared here",
+        ),
+    ] {
+        let diagnostic = parse(&body(statements), Path::new("casts.spx")).expect_err(statements);
+        assert_eq!(diagnostic.code, "SPX-P106", "{diagnostic}");
+        assert!(diagnostic.message.contains(message), "{diagnostic}");
+        assert!(diagnostic.help.is_some(), "{diagnostic}");
+    }
+}

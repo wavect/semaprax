@@ -27,8 +27,12 @@ parsing. Canonical text prints the function.
 
 ## Functions without a result
 
-- The body must end without a value. If it ends with one, the missing result
-  type stays an error, so a forgotten `-> i64` is never hidden.
+- The body must end without a value. If its last item is a value, also in only
+  one branch of a final `if`, the missing result type stays an error
+  (`SPX-P106`), so a forgotten `-> i64` is never hidden. The arms of a `match`
+  are values. End the item with `;` to discard its value: `match n { … };`.
+- `return;` leaves the function, also as the last statement. `return 5;` is
+  refused with `SPX-P106`.
 - The call yields `0`. Call it as a statement, `log(3);`.
 - `main` may use this form and then returns `0`.
 - There is no unit type, and closures still declare their result.

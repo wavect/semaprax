@@ -70,6 +70,7 @@ impl Parser {
             _ => unreachable!("exit lookahead"),
         };
         let value = if kind == LexicalExitKind::Return {
+            self.refuse_returned_value()?;
             let mut value = self.expression(0)?;
             self.expect_return(&mut value, kind)?;
             Some(Box::new(value))

@@ -81,6 +81,8 @@ pub(super) enum IfItem {
 struct Branch {
     statements: Vec<Statement>,
     tail: Option<Expr>,
+    /// Whether the last item is a value, here or in a nested final `if`.
+    ends_with_value: bool,
     span: Span,
 }
 
@@ -148,6 +150,7 @@ impl Parser {
         let (statements, tail, end) =
             contents.map_err(|diagnostic| Self::attach_block_help(diagnostic, description))?;
         let body = Branch {
+            ends_with_value: self.ends_with_value(tail.as_ref()),
             statements,
             tail,
             span: chain.branch_start.merge(end),
@@ -188,6 +191,11 @@ impl Parser {
             .as_ref()
             .is_some_and(|branch| branch.tail.is_some())
             && arms.iter().all(|arm| arm.body.tail.is_some());
+        let discards = arms
+            .iter()
+            .map(|arm| &arm.body)
+            .chain(&otherwise)
+            .any(|branch| branch.ends_with_value);
         let tail_kind = |branch: &Branch| match &branch.tail {
             None => BranchTail::Absent,
             Some(value)
@@ -205,6 +213,7 @@ impl Parser {
         });
         let expression = self.assemble(arms, otherwise, valued);
         if valued && crate::ast::has_no_normal_completion(&expression) {
+            self.skip_implied_zero();
             if !self.at(&TokenKind::RBrace) {
                 return Err(self.error_here(
                     "SPX-P209",
@@ -232,10 +241,12 @@ impl Parser {
             {
                 return Ok(IfItem::Value(expression));
             }
+            self.final_discard(discards)?;
             return Ok(IfItem::Statement(
                 self.discard(start, expression, None, syntax),
             ));
         }
+        self.final_discard(discards)?;
         let end = self
             .take(&TokenKind::Semicolon)
             .then(|| self.previous_span());
@@ -335,6 +346,7 @@ impl Parser {
             mut statements,
             tail,
             span,
+            ..
         } = branch;
         let end = point(span);
         let tail = match tail {

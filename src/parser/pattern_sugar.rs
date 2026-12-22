@@ -15,6 +15,8 @@ use super::Parser;
 struct IfLet {
     value: Expr,
     valueless: bool,
+    /// Some branch ends with a value.
+    discards: bool,
 }
 
 impl Parser {
@@ -147,7 +149,16 @@ impl Parser {
         optional_tail: bool,
     ) -> Result<Result<Statement, Expr>, Diagnostic> {
         let start = self.keyword("if")?.span;
-        let IfLet { value, valueless } = self.if_let(start)?;
+        let IfLet {
+            mut value,
+            valueless,
+            discards,
+        } = self.if_let(start)?;
+        let before = self.cursor;
+        if !valueless {
+            value = self.postfix(value, true)?;
+            value = self.binary_continuation(value, 0, true)?;
+        }
         let ends = self.at(&TokenKind::RBrace);
         if ends && !valueless && !optional_tail {
             return Ok(Err(value));
@@ -155,7 +166,12 @@ impl Parser {
         if ends && !optional_tail {
             return Err(self.if_let_needs_value(value.span));
         }
-        self.take(&TokenKind::Semicolon);
+        if self.cursor != before && !ends {
+            self.expect(&TokenKind::Semicolon, "`;` after expression")?;
+        } else {
+            self.final_discard(discards)?;
+            self.take(&TokenKind::Semicolon);
+        }
         let span = value.span;
         Ok(Ok(Statement::Let {
             syntax: LetSyntax::Authored,
@@ -179,7 +195,7 @@ impl Parser {
         let pattern = self.match_pattern()?;
         self.expect(&TokenKind::Eq, "`=` after `if let` pattern")?;
         let scrutinee = self.expression_with_record_literals(0, false)?;
-        let (then, mut valueless) = self.if_let_branch("`if let` value")?;
+        let (then, mut valueless, mut discards) = self.if_let_branch("`if let` value")?;
         let otherwise = if !self.at_keyword("else") {
             valueless = true;
             Expr {
@@ -198,13 +214,16 @@ impl Parser {
                 let nested_start = self.bump().span;
                 let nested = self.if_let(nested_start)?;
                 valueless |= nested.valueless;
+                discards |= nested.discards;
                 nested.value
             } else if self.at_keyword("if") {
                 let nested_start = self.bump().span;
+                discards = true;
                 self.if_expression(nested_start)?
             } else {
-                let (branch, omitted) = self.if_let_branch("`else`")?;
+                let (branch, omitted, value) = self.if_let_branch("`else`")?;
                 valueless |= omitted;
+                discards |= value;
                 branch
             }
         };
@@ -229,16 +248,19 @@ impl Parser {
                 span: start.merge(end),
             },
             valueless,
+            discards,
         })
     }
 
-    /// A branch block whose final value may be missing; it then ends with `0`.
-    fn if_let_branch(&mut self, description: &str) -> Result<(Expr, bool), Diagnostic> {
+    /// A branch block, whether its final value was missing and became `0`, and
+    /// whether it ended with a value.
+    fn if_let_branch(&mut self, description: &str) -> Result<(Expr, bool, bool), Diagnostic> {
         let start = self
             .expect(&TokenKind::LBrace, &format!("`{{` after {description}"))?
             .span;
         let (statements, tail, end) = self.block_contents(true)?;
         let omitted = tail.is_none();
+        let value = self.ends_with_value(tail.as_ref());
         let tail = tail.unwrap_or(Expr {
             kind: ExprKind::Int(0),
             span: end,
@@ -252,6 +274,7 @@ impl Parser {
                 span: start.merge(end),
             },
             omitted,
+            value,
         ))
     }
 }

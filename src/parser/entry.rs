@@ -32,6 +32,8 @@ impl Parser {
             path,
             discards: Default::default(),
             explicit_lexical_exits: false,
+            no_result: None,
+            discarded_end: 0,
             constructor_bytes: 0,
             return_type: None,
             own_short_names,

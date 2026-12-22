@@ -269,7 +269,7 @@ fn main() -> i64
   and integers `0xff` or `1_000` are accepted; `fmt` prints the explicit form
   ([Pattern Sugar](PATTERN-SUGAR-V1.md)). There is no `while let`.
 - `const LIMIT: i64 = 10;` declares a module constant; `fn log(n: i64) { … }`
-  needs no result type and yields `0`
+  needs no result type and yields `0`; its body ends without a value or with `;`
   ([Declaration Sugar](DECLARATION-SUGAR-V1.md)).
 - `match name { "a" | "b" => 1, _ => 0, }` matches text; `apply(|x| x * 3, 5)`
   takes its types from `apply`; a method may take a bare `self`

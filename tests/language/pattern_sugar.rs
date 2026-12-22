@@ -187,3 +187,15 @@ fn a_missing_if_let_value_is_never_invented() {
         "    let o: Option<i64> = Some(1);\n    let x = if let Some(v) = o { v };\n    x";
     assert_eq!(refused(initializer).code, "SPX-P203");
 }
+
+/// An operator after a value `if let` continues it, as after a value `if`.
+#[test]
+fn an_operator_continues_a_final_if_let() {
+    let source =
+        body("    let o: Option<i64> = Some(4);\n    if let Some(v) = o { v } else { 2 } - 3");
+    assert!(format::canonical(&program(&source)).contains(" - 3"));
+    assert_eq!(run(&source, false), "1");
+    if command_available("clang") {
+        assert_eq!(run(&source, true), "1");
+    }
+}

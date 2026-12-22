@@ -19,6 +19,7 @@ admits. Canonical text prints the explicit form.
 - `loop` is a loop only before `{`. It has no value; `break` leaves it.
 - A statement `if let` may omit `else` and its branch values. Where a value is
   required, every branch must end with one (`SPX-P203`); none is invented.
+- An operator after a value `if let` continues it, as after a value `if`.
 - `if let None = v` names the empty case unless the file declares its own `None`.
 - Range bounds are integer literals of one type. An empty range, a mixed type,
   an open end or a `char` bound is refused with `SPX-P206`. An arm's own guard

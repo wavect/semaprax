@@ -1,3 +1,10 @@
+## Shorthand never changes a value (2026-12-22)
+
+- [Functions without a result type](docs/DECLARATION-SUGAR-V1.md#functions-without-a-result)
+  now refuse a final `if`, `match` or `if let` that has a value, and
+  `return value;`. An operator after a final value `if let` applies to it. A
+  final `return;` and a contract with a record literal are accepted (#2912).
+
 ## Project overview (2026-12-22)
 
 - Added [`semaprax doc <project> --max-bytes N`](docs/DOC-PROJECTION-V1.md#budgeted-overview),

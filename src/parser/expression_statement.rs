@@ -259,6 +259,9 @@ impl Parser {
         if self.take(&TokenKind::Semicolon) {
             return Err(self.expression_statement(&tail));
         }
+        if self.at_implied_zero() {
+            return Err(self.forgotten_result());
+        }
         let end = self.expect(&TokenKind::RBrace, "`}` after block")?.span;
         Ok((statements, Some(tail), end))
     }

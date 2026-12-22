@@ -49,7 +49,7 @@ const CALL_PATTERN_HELP: &str =
 const TUPLE_HELP: &str = "tuples are not admitted; declare a `record` with named fields";
 const MODULE_HELP: &str = "a file starts with `module dotted.name;`, then its `@id`-annotated \
                            declarations";
-const RETURN_TYPE_HELP: &str =
+pub(super) const RETURN_TYPE_HELP: &str =
     "a function whose body ends with a value declares its type after `->`; \
                                 return `i64` or `bool`, or end the body with `;`";
 const UNIT_TYPE_HELP: &str =

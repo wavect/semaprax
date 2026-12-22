@@ -67,6 +67,7 @@ impl Parser {
         loop {
             if self.starts_return(self.cursor) {
                 self.bump();
+                self.refuse_returned_value()?;
                 let value = self.expression(0)?;
                 self.expect(&TokenKind::Semicolon, "`;` after return value")?;
                 let end = self.return_end()?;
@@ -276,6 +277,7 @@ impl Parser {
     }
 
     pub(super) fn return_end(&mut self) -> Result<Span, Diagnostic> {
+        self.skip_implied_zero();
         if !self.at(&TokenKind::RBrace) {
             return Err(self
                 .error_here(

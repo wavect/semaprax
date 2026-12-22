@@ -195,10 +195,14 @@ scripts or when working from another directory:
 ```sh
 semaprax check semaprax.toml
 semaprax test semaprax.toml
+semaprax test semaprax.toml --coverage
 semaprax run semaprax.toml
 semaprax build semaprax.toml --target web -o dist/web
 semaprax lock semaprax.toml
 ```
+
+`--coverage` lists the functions and branches the tests did not run, by file
+and line ([coverage](PROJECT-TEST-CASES-V1.md#coverage)).
 
 For the native-only Project v26 and v28 source-command profiles, the ordinary
 interpreter test route retains `SPX-F102`. Use the explicit native target to

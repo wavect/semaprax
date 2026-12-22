@@ -342,11 +342,13 @@ fn evaluate_resolved_i64_function_traced(
 
     let closure_functions =
         super::closures::checked_functions(program).map_err(|error| vec![error])?;
+    let observed = super::observation::current();
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("semaprax-resolved-evaluate".to_owned())
             .stack_size(EVALUATION_STACK_BYTES)
             .spawn_scoped(scope, || {
+                super::observation::adopt(observed);
                 if let Some((limit, bytes)) = trace_limit {
                     super::contract_trace::begin(limit, bytes);
                 }

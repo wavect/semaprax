@@ -38,6 +38,8 @@ The installed compiler prints this page verbatim with
    request a bounded neighborhood with `semaprax context <project-dir>
    <stable-id> --direction both --depth 1 --max-bytes 2048 --max-nodes 16`.
    Use `--json` only when you need exact revision and relationship fields.
+   After an edit, `semaprax test <project-dir> --coverage` lists functions and
+   branches no test ran.
 5. Ask for narrow help: `semaprax help <command>`, `semaprax help language
    topics`, `semaprax help language <topic>`, `semaprax help diagnostic
    <SPX-code>`, or `semaprax help shapes <kind|stable-id|path#stable-id>`.

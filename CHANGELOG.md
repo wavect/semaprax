@@ -4,6 +4,12 @@
   one overview of modules, signatures, effects and contracts. A small budget
   drops detail in a fixed order and names what is missing (#2898).
 
+## Test coverage (2026-12-22)
+
+- Added [`semaprax test --coverage`](docs/PROJECT-TEST-CASES-V1.md#coverage),
+  which lists functions and branches the tests did not run, by file and line,
+  within `--max-bytes` (#2896).
+
 ## Text in Option and Result (2026-12-22)
 
 - Admitted [`Option<string>` and `Result` types carrying

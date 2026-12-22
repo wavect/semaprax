@@ -24,6 +24,8 @@ pub(crate) struct ExecutionOptions {
     pub(crate) input: ExecutionInput,
     pub(crate) json: bool,
     pub(crate) summary: bool,
+    /// Report unreached functions and branches after the test result.
+    pub(crate) coverage: bool,
     pub(crate) max_steps: Option<usize>,
     pub(crate) max_bytes: Option<usize>,
     pub(crate) native: bool,
@@ -165,6 +167,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut manifest = None::<PathBuf>;
     let mut json = false;
     let mut summary = false;
+    let mut coverage = false;
     let mut max_steps = None;
     let mut max_bytes = None;
     let mut native = false;
@@ -234,6 +237,10 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             }
             "--summary" if command == "test" && !summary => {
                 summary = true;
+                index += 1;
+            }
+            "--coverage" if command == "test" && !coverage => {
+                coverage = true;
                 index += 1;
             }
             "--brief" if command == "test" && !brief => {
@@ -507,6 +514,18 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         eprintln!("test --summary requires interpreter execution and cannot combine with list, json, brief or lines");
         return Err(2);
     }
+    if coverage
+        && (json
+            || lines
+            || brief
+            || list
+            || !cases.is_empty()
+            || revision.is_some()
+            || native_test.is_some())
+    {
+        eprintln!("test --coverage runs the whole interpreted suite and prints text; it combines only with --summary, --max-steps and --max-bytes");
+        return Err(2);
+    }
     let test_selection = if list || !cases.is_empty() || revision.is_some() || brief || lines {
         if (!summary && json == lines)
             || (lines && brief)
@@ -531,6 +550,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         input,
         json,
         summary,
+        coverage,
         max_steps,
         max_bytes,
         native,
@@ -608,6 +628,7 @@ mod tests {
                 input: ExecutionInput::Source(PathBuf::from("legacy.spx")),
                 json: false,
                 summary: false,
+                coverage: false,
                 max_steps: None,
                 max_bytes: None,
                 native: false,
@@ -625,6 +646,7 @@ mod tests {
                 input: ExecutionInput::Project(PathBuf::from(DEFAULT_MANIFEST)),
                 json: false,
                 summary: false,
+                coverage: false,
                 max_steps: None,
                 max_bytes: None,
                 native: false,
@@ -653,6 +675,7 @@ mod tests {
                 ))),
                 json: true,
                 summary: false,
+                coverage: false,
                 max_steps: Some(4096),
                 max_bytes: Some(65536),
                 native: false,
@@ -678,6 +701,7 @@ mod tests {
                 input: ExecutionInput::Source(PathBuf::from("legacy.spx")),
                 json: true,
                 summary: false,
+                coverage: false,
                 max_steps: Some(4096),
                 max_bytes: Some(65536),
                 native: false,
@@ -723,6 +747,7 @@ mod tests {
                 ))),
                 json: false,
                 summary: false,
+                coverage: false,
                 max_steps: Some(1),
                 native: false,
                 fused_account: None,
@@ -891,5 +916,29 @@ mod tests {
         ] {
             assert!(parse_test(&strings(arguments)).is_err());
         }
+    }
+
+    #[test]
+    fn coverage_is_a_whole_suite_text_report() {
+        let options = parse_test(&strings(&[
+            ".",
+            "--coverage",
+            "--summary",
+            "--max-bytes",
+            "9",
+        ]))
+        .unwrap();
+        assert!(options.coverage && options.summary);
+        for other in [
+            &["--json"][..],
+            &["--coverage"][..],
+            &["--list", "--lines"][..],
+            &["--case", "a.b", "--lines"][..],
+            &["--target", "native"][..],
+        ] {
+            let args = [&[".", "--coverage"][..], other].concat();
+            assert!(parse_test(&strings(&args)).is_err(), "{other:?}");
+        }
+        assert!(parse_run(&strings(&["a.spx", "--coverage"])).is_err());
     }
 }

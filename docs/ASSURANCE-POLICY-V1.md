@@ -16,7 +16,8 @@ It is proof data, not authority: it never re-derives obligations, touches source
 or target artifacts, or removes anything.
 
 The implementing library module is
-[`src/assurance_policy.rs`](../src/assurance_policy.rs). It is exposed
+[`src/assurance_policy.rs`](../src/assurance_policy.rs), with the clause
+comparison in [`contracts.rs`](../src/assurance_policy/contracts.rs). It is exposed
 through:
 
 - the `semaprax` library crate directly (`semaprax::assurance_policy`) --
@@ -169,6 +170,53 @@ policy rejects new open obligations or weakened classes when configured,"
 scoped to what `assurance_manifest::delta` already classifies; it does not
 invent a new delta bucket.
 
+This report keeps the schema `semaprax.assurance-policy-delta.v1` unchanged. It
+reads envelopes only, and an envelope names a contract clause by position
+(`ensure:0`), not by text. It therefore cannot see that
+`ensures result == left + right` became `ensures true`, and it lists a deleted
+clause in `delta.removed` without failing. Use the source-bound delta below to
+gate a change.
+
+## Source-bound contract delta (`evaluate_source_delta`)
+
+`evaluate_source_delta(base_path, candidate_path, options, as_of, profile)`
+generates both envelopes, applies `evaluate_delta`, and compares the contract
+clauses of the same two checked programs. `assurance-diff` prints this report,
+`semaprax.assurance-policy-delta.v2` (#2919). It has every v1 field plus
+`contracts`, its own `nonclaims`, and a stricter `ci_status`:
+
+```text
+schema, profile, delta, new_open_obligations, contracts, ci_status, nonclaims
+contracts: { counts, functions }
+counts:    { added, changed, removed, weakened, policy_violations }
+functions: [{ stable_id, function, base_name, candidate_name, clauses }]
+clauses:   [{ kind, change, base, candidate, weakened, policy_violation }]
+```
+
+- Functions and class methods are matched by stable identity and sorted by it.
+  `function` is `kept`, `removed` or `added`. A renamed function with the same
+  `@id` is `kept`; both names are shown. Only functions with a clause to report
+  are listed.
+- `kind` is `requires` or `ensures`; `change` is `added`, `removed` or
+  `changed`. `base` and `candidate` are `{ index, text }` with the canonical
+  clause text, or `null` on the side that has none.
+- Equal texts are paired first, so formatting, comments, redundant parentheses
+  and clause order are never reported. The remaining clauses are paired in
+  order; the rest are `removed` or `added`. This pairing only labels entries.
+  It cannot alter `ci_status`.
+- `changed` says that the text differs, not that the clause is weaker.
+  `weakened` is `true` only for an `ensures` that a surviving function no
+  longer states, when its new `ensures` clauses are absent or literally `true`.
+  A removed function, a duplicate that remains, and a removed `ensures true`
+  are not called weakened. The remaining clauses may still imply the lost one.
+
+`policy_violation` marks a removed or changed `ensures`, including one of a
+removed function, and an added or changed `requires` of a function the base
+already had. Any violation makes `ci_status` `"fail"` under every profile except
+`report-only`, which reports the same facts and passes. A removed `requires` and
+the clauses of a new function are reported without a violation. A function given
+a new `@id` counts as one removed and one new function.
+
 ## CLI
 
 Assurance Manifest v1 shipped with no CLI subcommand ("Known limitations" in
@@ -186,7 +234,8 @@ semaprax assurance-diff <base-file> <candidate-file> --profile <...> [--as-of YY
 
 Both generate the envelope(s) from real source file(s) with
 `assurance_manifest::generate` (standalone, `main`-requiring, exactly like
-`capability-manifest`/`region-report`), then evaluate the named profile, and
+`capability-manifest`/`region-report`), then evaluate the named profile
+(`assurance-diff` through `evaluate_source_delta`), and
 print the resulting JSON to stdout. A process exit code of `1` (via the
 CLI's shared `report`/error path) accompanies `ci_status: "fail"` only in
 the sense that a downstream CI step can additionally check `ci_status` in
@@ -212,6 +261,12 @@ one for LSP.
 
 ## Known limitations
 
+- **Contract clauses are compared as text.** `assurance-diff` does not show that
+  a body, a parameter, or a function called by an unchanged clause kept its
+  meaning. Swapping two parameters of one type, or emptying a predicate that a
+  clause calls, leaves the clause text equal. Renaming a parameter or a called
+  function changes the text and is reported as `changed`. Record invariants are
+  not compared.
 - **No LSP surface.** `ls src/ | grep -i lsp` and `rg -il '\blsp\b' src/`
   return no Language Server Protocol implementation anywhere in this
   repository; the string `lsp` appears only in authority-nonclaim prose
@@ -280,4 +335,17 @@ grants_no_execution_publication_signing_or_repair_authority
 suggested_next_action_is_a_deterministic_label_not_a_verified_repair
 never_converts_an_open_obligation_to_assumed_on_its_own
 profile_precedence_is_caller_supplied_not_looked_up_from_project_or_deployment_configuration
+```
+
+`semaprax.assurance-policy-delta.v2` carries this list instead:
+
+```text
+proof_data_not_authority
+grants_no_execution_publication_signing_or_repair_authority
+never_converts_an_open_obligation_to_assumed_on_its_own
+profile_precedence_is_caller_supplied_not_looked_up_from_project_or_deployment_configuration
+contract_clauses_are_compared_as_canonical_text_not_as_meaning
+a_changed_clause_is_not_claimed_to_be_weaker_or_stronger
+an_unchanged_clause_does_not_show_that_the_body_parameters_or_called_functions_are_unchanged
+record_invariants_and_clause_order_are_not_compared
 ```

@@ -1035,17 +1035,14 @@ pub(super) fn run_assurance(
         let base_path = required_path(args, 1)?;
         let candidate_path = required_path(args, 2)?;
         let (options, profile, as_of) = assurance_diff_options(args)?;
-        let base_envelope = assurance_manifest::generate(&base_path, &options)
-            .map_err(|errors| report(&errors, false))?;
-        let candidate_envelope = assurance_manifest::generate(&candidate_path, &options)
-            .map_err(|errors| report(&errors, false))?;
-        let policy_report = assurance_policy::evaluate_delta(
-            &base_envelope,
-            &candidate_envelope,
+        let policy_report = assurance_policy::evaluate_source_delta(
+            &base_path,
+            &candidate_path,
+            &options,
             as_of.as_deref(),
             profile,
         )
-        .map_err(|error| report(&[error], false))?;
+        .map_err(|errors| report(&errors, false))?;
         print!("{policy_report}");
         return Ok(());
     }

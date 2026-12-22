@@ -1220,8 +1220,23 @@ fn current_guidance_capsule_preserves_legacy_sources_and_replays_all_templates()
         .unwrap();
         assert_eq!(
             current.schema(),
+            semaprax::project::PROJECT_SCAFFOLD_SCHEMA_V9
+        );
+        let previous = derive_project_scaffold_v1_with_layout(
+            "current-guide",
+            template,
+            ScaffoldLayout::CurrentV8,
+        )
+        .unwrap();
+        assert_eq!(
+            previous.schema(),
             semaprax::project::PROJECT_SCAFFOLD_SCHEMA_V8
         );
+        assert!(previous.files()[1]
+            .utf8()
+            .contains("is no range `for`, cast"));
+        assert!(!current.files()[1].utf8().contains("is no range `for`"));
+        assert!(current.files()[1].utf8().contains("`for i in a..b`"));
         assert_eq!(current.project_schema(), legacy.project_schema());
         assert_ne!(current.digest(), legacy.digest());
         assert_eq!(current.files().len(), legacy.files().len());
@@ -1253,7 +1268,7 @@ fn current_guidance_capsule_preserves_legacy_sources_and_replays_all_templates()
                 assert_ne!(old.sha256(), new.sha256());
             }
         }
-        for artifact in [&legacy, &current] {
+        for artifact in [&legacy, &previous, &current] {
             let replay = replay_project_scaffold_v1(
                 "current-guide",
                 template,

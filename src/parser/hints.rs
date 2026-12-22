@@ -32,8 +32,8 @@ const EXPRESSION_STATEMENT_HELP: &str = "a block is statements followed by exact
 const IF_STATEMENT_HELP: &str = "a final value expression has no trailing `;`; an intermediate Copy scalar `if ... else ...` may use `;` before another item. Keep break/continue/return in statement guards, never in a `let` initializer";
 /// `println("…");` as a statement: the habit is printing, not the statement.
 const PRINT_NAMES: [&str; 6] = ["print", "println", "printf", "puts", "console_log", "echo"];
-const PRINT_HELP: &str = "there is no print routine; bind the text, then `let view = \
-                          string_as_str(text); let written = stdout_write(str_as_bytes(view));` \
+const PRINT_HELP: &str = "print one line with `println(text);`, or exact bytes with `let view = \
+                          string_as_str(text); let written = stdout_write(str_as_bytes(view));`, \
                           under `permit { process.stdout.write }` and `uses { process.stdout.write }`";
 const BRANCH_HELP: &str =
     "a statement `if` yields no value, so the enclosing block still ends with \
@@ -82,8 +82,8 @@ const RANGE_PATTERN_HELP: &str = "range patterns are not admitted; bind the valu
 pub(super) const INCREMENT_HELP: &str =
     "there is no `++` or `--`; write `i = i + 1;` with `i` declared `let mut`";
 const MACRO_HELP: &str = "there are no macros; build text with `string_concat(a, b)` and \
-                          `string_from_i64(n)`, and print with `stdout_write` (`semaprax help \
-                          language strings`)";
+                          `string_from_i64(n)`, and print a line with `println(text);` \
+                          (`semaprax help language strings`)";
 pub(super) const INDEX_HELP: &str = "`name[index]` reads a named `Vec<T>` whose declaration spells `T`: \
                           `let name: Vec<T> = …;`; read a byte with `byte_get(view, index)`, which \
                           returns `Option<u8>`, after `array_as_slice(array)` or `bytes_as_slice(bytes)`";

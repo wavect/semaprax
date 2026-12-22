@@ -287,6 +287,10 @@
         {
           "fix": "string_len(s); only classes have methods",
           "wrote": "s.len() on string"
+        },
+        {
+          "fix": "println(string_from_i64(4)); give other values a type: let text: string = …",
+          "wrote": "println(4)"
         }
       ]
     },

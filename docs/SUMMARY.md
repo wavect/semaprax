@@ -323,6 +323,7 @@ Audience: all documentation readers.
 - [Owned Prelude Strings v1](OWNED-PRELUDE-STRINGS-V1.md)
 - [Pattern and Literal Sugar v1](PATTERN-SUGAR-V1.md)
 - [String Plus v1](STRING-PLUS-V1.md)
+- [Println v1](PRINTLN-V1.md)
 - [Declaration Sugar v1](DECLARATION-SUGAR-V1.md)
 - [Call Sugar v1](CALL-SUGAR-V1.md)
 - [List Syntax v1](LIST-SYNTAX-V1.md)

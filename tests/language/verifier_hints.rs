@@ -83,7 +83,7 @@ fn misspelled_declared_function_suggests_the_declaration() {
 
 #[test]
 fn print_family_points_at_stdout_write() {
-    for name in ["print", "println", "printf", "puts", "console_log", "echo"] {
+    for name in ["print", "printf", "puts", "console_log", "echo"] {
         let diagnostic = only(
             &format!(
                 "module habit.print;\n@id(\"app.main\")\nfn main() -> i64\n{{\n    let n = {name}(\"hi\");\n    0\n}}\n"

@@ -1,3 +1,10 @@
+## Printing text (2026-12-22)
+
+- Added [`println(text)`](docs/PRINTLN-V1.md) for a `string` or `str`. It
+  normalizes to `stdout_write`, so the effect and permit stay required, and
+  the help shows the exact `permit` and `uses` lines, also when a set already
+  exists (#2903).
+
 ## Project overview (2026-12-22)
 
 - Added [`semaprax doc <project> --max-bytes N`](docs/DOC-PROJECTION-V1.md#budgeted-overview),

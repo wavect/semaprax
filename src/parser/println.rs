@@ -1,0 +1,131 @@
+//! `println(text)`: parse-level spelling of one `stdout_write` of a text and a
+//! final newline.
+//!
+//! ```text
+//! println(name)    { let line = string_concat(string_from_str(string_as_str(name)), "\n");
+//!                    let view = string_as_str(line);
+//!                    stdout_write(str_as_bytes(view)) }
+//! ```
+//!
+//! The rewrite adds no authority: `stdout_write` keeps requiring the
+//! `process.stdout.write` effect and permit. A name is copied, not consumed.
+//! The value is the byte count of `stdout_write`, so discarding it hides
+//! nothing: the operation has no failing result, and a failed physical flush
+//! fails the process adapter.
+
+use crate::ast::{Expr, ExprKind, LetSyntax, Span, Statement, Type};
+
+use super::Parser;
+
+pub(super) const NAME: &str = "println";
+const STR_CALLS: [&str; 3] = ["arg_utf8", "string_as_str", "vec_str_at"];
+
+fn call(name: &str, argument: Expr, rest: Option<Expr>) -> Expr {
+    Expr {
+        span: argument.span,
+        kind: ExprKind::Call {
+            name: name.to_owned(),
+            type_arguments: Vec::new(),
+            args: std::iter::once(argument).chain(rest).collect(),
+        },
+    }
+}
+
+fn text(value: String, span: Span) -> Expr {
+    Expr {
+        kind: ExprKind::String(value),
+        span,
+    }
+}
+
+impl Parser {
+    /// `println(argument)` as the write it means, or `None` where the file
+    /// declares its own `println` or the source does not spell a text type.
+    pub(super) fn println(&mut self, args: &[Expr], span: Span) -> Option<Expr> {
+        let [argument] = args else {
+            return None;
+        };
+        if !self.in_function_body || self.strings.declares_println {
+            return None;
+        }
+        let string = self.is_string_text(argument);
+        if !string && !self.is_str_text(argument) {
+            return None;
+        }
+        let mut statements = Vec::new();
+        let line = match &argument.kind {
+            ExprKind::String(value) | ExprKind::BorrowedUtf8Literal(value) => {
+                text(format!("{value}\n"), argument.span)
+            }
+            kind => {
+                let owned = match (string, kind) {
+                    (true, ExprKind::Var(_)) => {
+                        let view = call("string_as_str", argument.clone(), None);
+                        call("string_from_str", view, None)
+                    }
+                    (true, _) => argument.clone(),
+                    (false, ExprKind::Var(_)) => call("string_from_str", argument.clone(), None),
+                    // A computed view needs a name to be read through.
+                    (false, _) => {
+                        let view = self.bind(argument.clone(), &mut statements);
+                        call("string_from_str", view, None)
+                    }
+                };
+                call(
+                    "string_concat",
+                    owned,
+                    Some(text("\n".to_owned(), argument.span)),
+                )
+            }
+        };
+        let line = self.bind(line, &mut statements);
+        let view = self.bind(call("string_as_str", line, None), &mut statements);
+        let mut write = call("stdout_write", call("str_as_bytes", view, None), None);
+        write.span = span;
+        Some(Expr {
+            span,
+            kind: ExprKind::Block {
+                statements,
+                tail: Box::new(write),
+            },
+        })
+    }
+
+    /// Bind `value` to a fresh name and return a use of that name.
+    fn bind(&mut self, value: Expr, statements: &mut Vec<Statement>) -> Expr {
+        let name = self.discard_name();
+        let span = value.span;
+        statements.push(Statement::Let {
+            syntax: LetSyntax::Authored,
+            name: name.clone(),
+            name_span: span,
+            mutable: false,
+            declared: None,
+            value,
+            span,
+        });
+        Expr {
+            kind: ExprKind::Var(name),
+            span,
+        }
+    }
+
+    /// Whether `value` is certainly an owned `string`.
+    pub(super) fn is_string_text(&self, value: &Expr) -> bool {
+        self.certainly_string(value)
+            || matches!(&value.kind, ExprKind::Call { name, .. }
+                if name == crate::literal_format::NAME
+                    || crate::string_ops::by_name(name)
+                        .is_some_and(|op| op.ast_return_type() == Type::String))
+    }
+
+    /// Whether `value` is certainly a borrowed `str`.
+    pub(super) fn is_str_text(&self, value: &Expr) -> bool {
+        match &value.kind {
+            ExprKind::BorrowedUtf8Literal(_) => true,
+            ExprKind::Var(name) => self.strings.declared(name, self.cursor) == Some(&Type::Str),
+            ExprKind::Call { name, .. } => STR_CALLS.contains(&name.as_str()),
+            _ => false,
+        }
+    }
+}

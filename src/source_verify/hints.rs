@@ -44,9 +44,13 @@ const PRINT_FAMILY: [&str; 8] = [
     "write",
 ];
 const PRINT_HELP: &str =
-    "there is no print routine; write bytes with `let view = string_as_str(text); \
-                          let written = stdout_write(str_as_bytes(view));` under `permit { \
+    "print one line with `println(text);`, or exact bytes with `let view = string_as_str(text); \
+                          let written = stdout_write(str_as_bytes(view));`, under `permit { \
                           process.stdout.write }` and `uses { process.stdout.write }`";
+/// `println(x)` that did not normalize: its argument is not visibly a text.
+const PRINTLN_HELP: &str = "`println` prints one `string` or `str` whose type this file spells: \
+                            `let text: string = …;` then `println(text);`; print a number with \
+                            `println(string_from_i64(n));`";
 
 /// Compiler-bundled standard-library functions are discoverable without a
 /// checkout through `semaprax help library <name>`. Keep this lookup bound to the
@@ -248,6 +252,9 @@ pub(super) fn unknown_function(
         format!("unknown function `{name}`"),
         span,
     );
+    if name == "println" {
+        return diagnostic.with_help(PRINTLN_HELP);
+    }
     if PRINT_FAMILY.contains(&name) {
         return diagnostic.with_help(PRINT_HELP);
     }
@@ -895,9 +902,28 @@ pub(super) fn unpermitted_effect_ref(
         ),
         function.payload().span,
     )
-    .with_help(format!(
-        "add `permit {{ {effect} }}` at module level, below the `module` line"
-    ))
+    .with_help(permit_line(program, effect))
+}
+
+/// A file has one `permit` line and a function one `uses` clause, so a second
+/// effect extends the existing set.
+fn extended_set(keyword: &str, declared: &[String], effect: &str) -> String {
+    let mut effects: Vec<&str> = declared.iter().map(String::as_str).collect();
+    let old = effects.join(", ");
+    effects.push(effect);
+    effects.sort_unstable();
+    format!(
+        "replace `{keyword} {{ {old} }}` with `{keyword} {{ {} }}`",
+        effects.join(", ")
+    )
+}
+
+fn permit_line(program: &dyn ProgramSource, effect: &str) -> String {
+    if program.permits().is_empty() {
+        format!("add `permit {{ {effect} }}` at module level, below the `module` line")
+    } else {
+        extended_set("permit", program.permits(), effect)
+    }
 }
 
 /// A call needs an effect its caller does not declare. Name both edits, so
@@ -936,11 +962,16 @@ pub(super) fn missing_effect_ref(
     caller: &crate::ast::program_source::FunctionRef<'_>,
     span: Span,
 ) -> Diagnostic {
-    let uses = format!("add `uses {{ {effect} }}` on its own line between the signature and `{{`");
+    let declared = &caller.payload().effects;
+    let uses = if declared.is_empty() {
+        format!("add `uses {{ {effect} }}` on its own line between the signature and `{{`")
+    } else {
+        extended_set("uses", declared, effect)
+    };
     let help = if program.permits().iter().any(|permit| permit == effect) {
         uses
     } else {
-        format!("{uses}, and `permit {{ {effect} }}` at module level, below the `module` line")
+        format!("{uses}, and {}", permit_line(program, effect))
     };
     error(
         program,
@@ -1003,7 +1034,7 @@ fn authoring_repair_help(code: &str, message: &str) -> Option<&'static str> {
         ),
         "SPX-T269" if message.starts_with("stdout_write path reaches ")
             || message.starts_with("stderr_write path reaches ") => Some(
-            "construct bounded output first, then publish once per stream on each path with stdout_write or stderr_write; keep the selected profile's byte limits",
+            "construct bounded output first, then publish once per stream on each path with stdout_write or stderr_write; keep the selected profile's byte limits. `println` is one such write: join the lines first, as in `println(first + \"\\n\" + second)`",
         ),
         "SPX-T269" if message == "transcript output is reachable from a while condition" => Some(
             "keep transcript publication out of the while condition; compute the condition without output and publish bounded output once after the loop",

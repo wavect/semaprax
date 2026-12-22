@@ -15,7 +15,7 @@ use crate::ast::{
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
 
-use super::{list_syntax::vec_element, Parser};
+use super::{list_syntax::vec_element, tuples, Parser};
 
 const SHORT_NAMES: [&str; 4] = ["Some", "None", "Ok", "Err"];
 /// Which of [`SHORT_NAMES`] a file declares.
@@ -107,7 +107,7 @@ impl Parser {
         else {
             return Ok(());
         };
-        if arguments.is_empty() {
+        if arguments.is_empty() && !tuples::is_name(type_name) {
             return Ok(());
         }
         let mut pending = vec![root];
@@ -116,6 +116,7 @@ impl Parser {
             if let Some(element) = vec_element(expected) {
                 self.expect_list(value, element)?;
             }
+            self.expect_tuple(value, type_name);
             match &mut value.kind {
                 ExprKind::Block { tail, .. } => pending.push(tail),
                 ExprKind::If {

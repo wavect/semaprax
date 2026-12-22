@@ -77,7 +77,7 @@ semaprax repair app.spx <repair-id> --persistent-id my.namespace.main
 | `while` body ending in an assignment | `SPX-P203` | End the body with a discarded value such as `0`. |
 | `for i in 0..n` | `SPX-P106` | `while` with a `let mut` counter |
 | `f(x);` as a statement | `SPX-P106` | `let _ = f(x);` |
-| `let t = (1, 2);` | `SPX-P106` | No tuples; declare a `record` |
+| `let t = ((1, 2), 3);` | `SPX-P106` | No nested tuples; declare a `record` |
 | `i = i + 1` on an immutable `i` | `SPX-U101` | `let mut i = ...` |
 | `let x = 1; let x = ...` | `SPX-T209` | No shadowing; new name |
 | `index + 1` with `index: usize` | `SPX-T208` | `index + 1usize` (no mixed types) |

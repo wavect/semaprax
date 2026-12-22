@@ -99,6 +99,12 @@
   `vec_get`, `vec_set` and `vec_of` where the source declares the element type.
   Bounds failures are those of the functions. Byte arrays keep their meaning.
 
+## Tuples (2026-12-22)
+
+- Admitted [`(a, b)` types, values, `t.0` and `let (a, b) = …`](docs/TUPLES-V1.md)
+  for two to four scalars or strings. Canonical text shows an ordinary record
+  named after the element types. `return (…);` is now a return (#2887).
+
 ## String plus (2026-12-22)
 
 - Admitted [`a + b` and `text += more`](docs/STRING-PLUS-V1.md) for strings as

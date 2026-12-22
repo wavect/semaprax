@@ -39,6 +39,8 @@ pub(super) struct Strings {
     /// The result type token of each function name of this file. `None` when
     /// its declarations disagree.
     results: BTreeMap<String, Option<usize>>,
+    /// Every name this file introduces as a function, local, alias or field.
+    introduced: BTreeSet<String>,
     /// The token closing the innermost block around each token.
     closes: Vec<usize>,
     names: BTreeMap<String, Vec<Scope>>,
@@ -80,6 +82,8 @@ impl Strings {
                 bound.insert(name.to_owned());
             }
         }
+        let mut introduced = bound.clone();
+        introduced.extend(results.keys().cloned());
         results.retain(|name, _| !bound.contains(name));
         let mut closes = vec![tokens.len(); tokens.len()];
         let mut open = vec![tokens.len()];
@@ -94,6 +98,7 @@ impl Strings {
         }
         Self {
             results,
+            introduced,
             closes,
             names: BTreeMap::new(),
         }
@@ -203,8 +208,20 @@ impl Parser {
                 name: "Vec".to_owned(),
                 arguments: vec![element],
             });
-            list.or_else(|| self.scalar_type(value))
+            list.or_else(|| self.scalar_type(value)).or_else(|| {
+                // `+` joins only names whose own initializer is a string.
+                let word = self.certain_type(value).filter(|word| word != "string");
+                word.as_deref().map(word_type)
+            })
         });
+        self.declare_type(name, ty);
+    }
+
+    pub(super) fn declare_known(&mut self, name: &str, known: Option<&str>) {
+        self.declare_type(name, known.map(word_type));
+    }
+
+    fn declare_type(&mut self, name: &str, ty: Option<Type>) {
         if let Some(ty) = ty {
             let scope = Scope {
                 from: self.cursor,
@@ -213,6 +230,34 @@ impl Parser {
             };
             self.strings.declare(name, scope);
         }
+    }
+
+    /// Whether this file introduces `name` as anything.
+    pub(super) fn introduces(&self, name: &str) -> bool {
+        self.strings.introduced.contains(name)
+    }
+
+    /// The declared type of `name` when one word spells it.
+    pub(super) fn known_name(&self, name: &str) -> Option<String> {
+        let word = self.strings.declared(name, self.cursor)?.to_string();
+        (!word.contains(['<', '(', '['])).then_some(word)
+    }
+
+    /// The result of a call without type arguments when one word spells it.
+    pub(super) fn known_call(&self, name: &str) -> Option<String> {
+        if STRING_CALLS.contains(&name) {
+            return Some("string".to_owned());
+        }
+        let Some(Some(at)) = self.strings.results.get(name) else {
+            return self.scalar_result(name, &[]).map(|ty| ty.to_string());
+        };
+        let longer = matches!(
+            self.tokens.get(at + 1).map(|token| &token.kind),
+            Some(TokenKind::Lt | TokenKind::Dot | TokenKind::LParen)
+        );
+        word(&self.tokens, *at)
+            .filter(|_| !longer)
+            .map(str::to_owned)
     }
 
     /// `left op right`, with string `+` spelled as the call it means.
@@ -251,6 +296,17 @@ impl Parser {
             _ => false,
         }
     }
+}
+
+/// The type one word spells.
+fn word_type(word: &str) -> Type {
+    super::casts::scalar_word(word).unwrap_or_else(|| match word {
+        "string" => Type::String,
+        _ => Type::Named {
+            name: word.to_owned(),
+            arguments: Vec::new(),
+        },
+    })
 }
 
 fn certainly_scalar(value: &Expr) -> bool {

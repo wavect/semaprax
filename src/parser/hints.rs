@@ -46,7 +46,6 @@ const FUNCTION_BODY_HELP: &str = "end the function with a value expression or `r
 const MISSING_ELSE_HELP: &str = "`if` is an expression and always has an `else` branch";
 const CALL_PATTERN_HELP: &str =
     "variant patterns name the case and its fields: `Option::Some { value: v }`, or `Some(v)` with one plain binding";
-const TUPLE_HELP: &str = "tuples are not admitted; declare a `record` with named fields";
 const MODULE_HELP: &str = "a file starts with `module dotted.name;`, then its `@id`-annotated \
                            declarations";
 const RETURN_TYPE_HELP: &str =
@@ -366,14 +365,6 @@ impl Parser {
             }
             _ => diagnostic,
         }
-    }
-
-    /// A parenthesised expression followed by `,`: a tuple literal.
-    pub(super) fn tuple_literal(&self) -> Option<Diagnostic> {
-        self.at(&TokenKind::Comma).then(|| {
-            self.error_here("SPX-P106", "expected `)` after expression")
-                .with_help(TUPLE_HELP)
-        })
     }
 
     /// An operator spelled the way other languages spell it, found where the

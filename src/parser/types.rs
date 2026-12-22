@@ -34,6 +34,9 @@ impl Parser {
         if let Some(diagnostic) = self.unit_type() {
             return Err(diagnostic);
         }
+        if let Some(diagnostic) = self.tuple_type_refusal() {
+            return Err(diagnostic);
+        }
         let pair = self.at_keyword("FnOnceI64Pair");
         let mixed = pair || self.at_keyword("FnOnceI64");
         let once = mixed || self.at_keyword("FnOnce");

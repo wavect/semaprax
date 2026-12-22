@@ -202,6 +202,11 @@ impl Parser {
             if self.at_keyword("if") {
                 return Ok(None);
             }
+            if self.at_tuple_statement() {
+                self.tuple_statement(&mut block.statements)?;
+                block.trailing_if = None;
+                continue;
+            }
             let statement = if self.at_keyword("let") {
                 self.let_statement()?
             } else if self.at_assign_statement() {

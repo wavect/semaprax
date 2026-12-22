@@ -165,7 +165,7 @@ variants is in [Matching](matching.md).
 | `"n=" + 5` | `SPX-T250` | `"n=" + string_from_i64(5)` |
 | `struct`, `enum`, `static` | `SPX-P104` | `record`, `variant`, `const`. |
 | `fn main() -> bool` | `SPX-T104` | `main` returns `i64`. Use `0` for success. |
-| tuples, `()`, `fn f()` | `SPX-P106` | Declare a `record`; every function returns a value. |
+| nested tuple, or a tuple of unknown element types | `SPX-P106` | Write `let t: (i64, i64) = …;` or declare a `record`. |
 
 When `check` fails, read the first error: its `help:` line is usually the fix.
 For a code, run `semaprax help diagnostic SPX-T208`.

@@ -42,6 +42,7 @@ mod statement_if;
 mod static_text;
 mod string_plus;
 mod text_match;
+mod tuples;
 mod types;
 mod vec_constructor;
 use types::expression_path;
@@ -66,6 +67,8 @@ pub struct Parser {
     /// The class whose method is being parsed, for a bare `self`.
     class_self: Option<crate::ast::Type>,
     lists: list_syntax::Lists,
+    /// Tuple shapes this file uses.
+    tuples: tuples::Tuples,
 }
 
 impl Parser {
@@ -75,7 +78,7 @@ impl Parser {
 
     pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
         self.module_header()?;
-        let (module, _) = self.qualified_ident("module name")?;
+        let (module, module_span) = self.qualified_ident("module name")?;
         self.take(&TokenKind::Semicolon);
         let mut module_uses = Vec::new();
         while self.at_keyword("use") {
@@ -148,6 +151,7 @@ impl Parser {
         if functions.is_empty() {
             return Err(self.error_here("SPX-P101", "a module must declare at least one function"));
         }
+        self.declare_tuples(&module, &module_uses, &mut types, module_span)?;
         let program = depth::validate_program(Program {
             path: self.path,
             module,

@@ -120,7 +120,7 @@ fn main() -> i64
   yields functions refuse (`SPX-T312`). Return must keep the declared result type
   and owning transfer (`SPX-T103`/`SPX-O104`). Only Copy scalar `expr;`
   statements are admitted; owning, aggregate and borrowed discards
-  (`SPX-T315`), tuples and public unit/bottom values remain closed. See
+  (`SPX-T315`) and public unit/bottom values remain closed. See
   `help language author:lexical-exits`.
   A direct `match ...;` statement may carry a checked lexical exit when its
   normal result is Copy scalar. Binding that match with `let` still crosses a
@@ -663,6 +663,9 @@ fn main() -> i64
 }
 ```
 
+- `fn pair() -> (i64, i64) { (1, 2) }`, `let (a, b) = pair();`, `t.0` and
+  `(a, b) = (b, a);` work for 2 to 4 scalars or strings. `fmt` prints a record
+  such as `TupleI64I64` ([Tuples](TUPLES-V1.md)).
 - `a + b` and `text += more` join strings and consume both
   ([String Plus](STRING-PLUS-V1.md)).
 - `string_concat` returns an owner. `string_as_str` borrows a plain `let`
@@ -1306,7 +1309,7 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 | return; without a value|SPX-P106|return 42; or the tail expression 42|
 | local named result|`SPX-S109`, `SPX-T201`|Rename binding/uses to outcome; result denotes return only in ensures|
 | owned/aggregate/borrowed statement result|SPX-T315|Bind explicitly; intermediate Copy scalar expr; admitted|
-| tuple|SPX-P106|Declare a record|
+| tuple of unknown element types|SPX-P106|let t: (i64, i64) = (x, y); nested or 5+: declare a record|
 | Option::Some { value: 1 } with undeclared type|SPX-T221|let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }|
 | index + 1 when index: usize|SPX-T208|Default i64; index + 1usize|
 | unsuffixed i32|SPX-T232|Suffix: 5i32|

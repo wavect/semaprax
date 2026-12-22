@@ -191,6 +191,8 @@ mod string_scalars;
 mod structural_list_match;
 #[path = "language/text_toolkit_v1.rs"]
 mod text_toolkit_v1;
+#[path = "language/tuples.rs"]
+mod tuples;
 #[path = "language/u8_scalars.rs"]
 mod u8_scalars;
 #[path = "language/variants_semantics.rs"]

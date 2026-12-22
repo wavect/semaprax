@@ -172,8 +172,8 @@
           "wrote": "return; without a value"
         },
         {
-          "fix": "Declare a record",
-          "wrote": "tuple"
+          "fix": "let t: (i64, i64) = (x, y); nested or 5+: declare a record",
+          "wrote": "tuple of unknown element types"
         },
         {
           "fix": "Arm commas; last field/case comma optional",

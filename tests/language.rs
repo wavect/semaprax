@@ -57,6 +57,8 @@ mod automatic_callees;
 mod borrowed_str_equality;
 #[path = "language/borrowed_text_byte_at.rs"]
 mod borrowed_text_byte_at;
+#[path = "language/byte_option_annotation.rs"]
+mod byte_option_annotation;
 #[path = "language/byte_slice_for_traversal.rs"]
 mod byte_slice_for_traversal;
 #[path = "language/byte_widening.rs"]

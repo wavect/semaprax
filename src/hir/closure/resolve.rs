@@ -230,6 +230,20 @@ impl Resolver<'_, '_> {
         span: crate::ast::Span,
     ) -> Result<ResolvedType, Diagnostic> {
         if let Type::Named { name, arguments } = ty {
+            // `byte_get` and `str_byte_at` own this instance, so a binding may
+            // name it. Constructors and signatures keep refusing it.
+            if arguments.as_slice() == [Type::U8] {
+                if let Some(declaration) = self
+                    .declarations
+                    .type_id(name)
+                    .filter(|id| id.as_str() == crate::prelude::OPTION_ID)
+                {
+                    return Ok(ResolvedType::Nominal {
+                        declaration: declaration.clone(),
+                        arguments: vec![ResolvedType::U8],
+                    });
+                }
+            }
             if arguments.is_empty() {
                 for binding in bindings.values() {
                     let ResolvedType::TypeParameter { owner, .. } = &binding.ty else {

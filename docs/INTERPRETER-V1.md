@@ -129,6 +129,32 @@ were dropped. An observed execution failure exits 1. Use the
 the report. This line is outside the ordinary interpretation envelope and
 has no independent proof or commit authority.
 
+## Step profile
+
+```sh
+semaprax run <file|project> --step-profile N
+```
+
+This counts interpreter steps per function, a deterministic measure of work
+without timing noise. After the program's own output, stderr receives the total
+and the `N` most expensive functions (1 through 1000):
+
+```text
+step profile: 1520 steps in 3 functions
+      1400 steps       20 calls  app.inner
+       110 steps        1 calls  app.main
+omitted: 1 functions, 10 steps
+```
+
+A step counts for the function whose contract or body is evaluated, not for its
+caller; argument evaluation counts for the caller. The counts add up to
+`steps_used`. Rows are ordered by steps and then identity. Instances of one
+generic function share a row, and a closure has its own. Stdout, the exit
+status, `--json` output and `--max-steps` accounting are those of a run without
+the option. A run that fails or exhausts its budget still prints the profile of
+the steps it used; a program that never starts prints none. Steps are not time
+on any backend. `--native`, `--caps` and `--profile` are refused.
+
 ## Admission model
 
 The separate opt-in [Internal String Interpreter v1](INTERPRETER-INTERNAL-STRINGS-V1.md)

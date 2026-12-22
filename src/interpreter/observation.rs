@@ -3,9 +3,11 @@
 //! step counts and failures are the same with and without a record.
 
 use super::{Evaluator, Flow};
+use crate::diagnostic::terminal_field;
 use crate::hir::ExpressionId;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
+use std::fmt::Write as _;
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// Interpreter cost of one function, without the functions it calls.
@@ -27,6 +29,36 @@ pub(super) type Sink = Arc<Mutex<Observed>>;
 
 thread_local! {
     static ACTIVE: RefCell<Option<Sink>> = const { RefCell::new(None) };
+}
+
+impl Observed {
+    /// The `limit` most expensive functions as text, by steps and then
+    /// identity, or `None` when nothing was evaluated.
+    pub fn step_profile(&self, limit: usize) -> Option<String> {
+        if self.functions.is_empty() {
+            return None;
+        }
+        let mut rows: Vec<_> = self.functions.iter().collect();
+        rows.sort_by(|left, right| right.1.steps.cmp(&left.1.steps).then(left.0.cmp(right.0)));
+        let total: usize = rows.iter().map(|(_, cost)| cost.steps).sum();
+        let mut output = format!("step profile: {total} steps in {} functions\n", rows.len());
+        let (shown, rest) = rows.split_at(limit.min(rows.len()));
+        for (function, cost) in shown {
+            writeln!(
+                output,
+                "{:>10} steps {:>8} calls  {}",
+                cost.steps,
+                cost.calls,
+                terminal_field(function)
+            )
+            .unwrap();
+        }
+        if !rest.is_empty() {
+            let steps: usize = rest.iter().map(|(_, cost)| cost.steps).sum();
+            writeln!(output, "omitted: {} functions, {steps} steps", rest.len()).unwrap();
+        }
+        Some(output)
+    }
 }
 
 struct Restore(Option<Sink>);

@@ -10,6 +10,11 @@
   which lists functions and branches the tests did not run, by file and line,
   within `--max-bytes` (#2896).
 
+## Step counts per function (2026-12-22)
+
+- Added [`semaprax run <file|project> --step-profile N`](docs/INTERPRETER-V1.md#step-profile),
+  the `N` functions with the most interpreter steps, on stderr (#2899).
+
 ## Text in Option and Result (2026-12-22)
 
 - Admitted [`Option<string>` and `Result` types carrying

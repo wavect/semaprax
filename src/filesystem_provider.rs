@@ -524,6 +524,8 @@ pub enum FileAccess {
     ReadWrite,
 }
 
+mod allowlist;
+pub use allowlist::{FileReadAllowlist, FileReadDenial, MAX_ALLOWED_DIRECTORIES};
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]

@@ -63,6 +63,7 @@ pub fn execute_language_command_batch(
         &first.stdin,
         limits.max_steps_per_item,
         Some(budget),
+        false,
     )?;
     let mut total_input = 0usize;
     for input in inputs {
@@ -108,6 +109,7 @@ pub fn execute_language_command_batch(
             &input.stdin,
             item_steps,
             Some(budget.clone()),
+            None,
         )?;
         remaining = remaining
             .checked_sub(evaluation.steps_used)

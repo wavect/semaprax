@@ -193,6 +193,17 @@ pub fn execute_language_command_budgeted(
     max_steps: usize,
     budget: HostedCommandBudget,
 ) -> Result<HostedBudgetedCommandResult, Vec<Diagnostic>> {
+    execute_budgeted(program, entry_id, input, max_steps, budget, None)
+}
+
+fn execute_budgeted(
+    program: &ResolvedProgram,
+    entry_id: &str,
+    input: &HostedCommandInput,
+    max_steps: usize,
+    budget: HostedCommandBudget,
+    files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
+) -> Result<HostedBudgetedCommandResult, Vec<Diagnostic>> {
     let (evaluation, stdout, stderr, budget) =
         crate::interpreter::evaluate_resolved_language_command_budgeted(
             program,
@@ -201,6 +212,7 @@ pub fn execute_language_command_budgeted(
             &input.stdin,
             max_steps,
             budget,
+            files,
         )?;
     let completed = matches!(
         &evaluation.outcome,
@@ -216,6 +228,39 @@ pub fn execute_language_command_budgeted(
         },
         budget,
     })
+}
+
+/// Execute the command profile with the reads of one directory allowlist added
+/// to it. A module may then permit `fs.read` beside the four command effects.
+/// Every refused read is a guard failure without a language status and without
+/// output, as for a denied channel; `files` keeps the reason and the counts.
+pub fn execute_language_command_with_file_reads(
+    program: &ResolvedProgram,
+    entry_id: &str,
+    input: &HostedCommandInput,
+    max_steps: usize,
+    budget: HostedCommandBudget,
+    policy: &HostedPublicationPolicy,
+    files: &mut crate::filesystem_provider::FileReadAllowlist,
+) -> Result<HostedPolicyCommandResult, Vec<Diagnostic>> {
+    use crate::filesystem_ops::{INVALID_PATH, STATUS_DOMAIN};
+    use crate::interpreter::CommandEvaluationOutcome;
+    let mut result = execute_budgeted(program, entry_id, input, max_steps, budget, Some(files))?;
+    // The evaluator checks the path grammar before it calls a provider.
+    if matches!(&result.command.evaluation.outcome,
+        CommandEvaluationOutcome::LanguageFailure(status)
+            if status.domain_id() == STATUS_DOMAIN && status.code() == INVALID_PATH)
+    {
+        files.deny_path();
+    }
+    if files.denial().is_some() {
+        result.completed = false;
+        result.command.stdout.clear();
+        result.command.stderr.clear();
+        result.command.evaluation.outcome =
+            CommandEvaluationOutcome::GuardError("hosted command file read denied".to_owned());
+    }
+    Ok(settle_publication(result, policy))
 }
 
 /// Execute one Environment I/O v1 command against caller-owned argv, stdin,

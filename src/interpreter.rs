@@ -3127,8 +3127,9 @@ pub(crate) fn evaluate_resolved_language_command(
     stdin: &[u8],
     max_steps: usize,
 ) -> Result<(CommandEvaluation, Vec<u8>, Vec<u8>), Vec<Diagnostic>> {
-    let (evaluation, stdout, stderr, _) =
-        evaluate_language_command_inner(program, entry_id, arguments, stdin, max_steps, None)?;
+    let (evaluation, stdout, stderr, _) = evaluate_language_command_inner(
+        program, entry_id, arguments, stdin, max_steps, None, None,
+    )?;
     Ok((evaluation, stdout, stderr))
 }
 
@@ -3139,6 +3140,7 @@ pub(crate) fn evaluate_resolved_language_command_budgeted(
     stdin: &[u8],
     max_steps: usize,
     budget: hosted_budget::HostedCommandBudget,
+    files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
 ) -> Result<
     (
         CommandEvaluation,
@@ -3155,6 +3157,7 @@ pub(crate) fn evaluate_resolved_language_command_budgeted(
         stdin,
         max_steps,
         Some(budget),
+        files,
     )?;
     Ok((
         evaluation,
@@ -3171,6 +3174,7 @@ fn evaluate_language_command_inner(
     stdin: &[u8],
     max_steps: usize,
     budget: Option<hosted_budget::HostedCommandBudget>,
+    files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
 ) -> Result<
     (
         CommandEvaluation,
@@ -3187,8 +3191,11 @@ fn evaluate_language_command_inner(
         stdin,
         max_steps,
         budget.as_ref(),
+        files.is_some(),
     )?;
-    execute_prepared_hosted_command(program, &prepared, arguments, stdin, max_steps, budget)
+    execute_prepared_hosted_command(
+        program, &prepared, arguments, stdin, max_steps, budget, files,
+    )
 }
 
 struct PreparedHostedCommand<'a> {
@@ -3242,6 +3249,7 @@ fn prepare_hosted_command<'a>(
     stdin: &[u8],
     max_steps: usize,
     budget: Option<&hosted_budget::HostedCommandBudget>,
+    file_reads: bool,
 ) -> Result<PreparedHostedCommand<'a>, Vec<Diagnostic>> {
     if budget
         .as_ref()
@@ -3254,12 +3262,21 @@ fn prepare_hosted_command<'a>(
     hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
     validate_hosted_input(arguments, stdin, max_steps)?;
 
-    let required_effects = [
+    // Canonical permit order. Only a caller that supplies a file provider also
+    // admits a module that permits `fs.read`.
+    let command_effects = [
+        crate::filesystem_ops::READ_EFFECT,
         crate::command_io_ops::ARGS_READ_EFFECT,
         crate::command_io_ops::STDERR_WRITE_EFFECT,
         crate::command_io_ops::STDIN_READ_EFFECT,
         crate::host_io_ops::STDOUT_WRITE_EFFECT,
     ];
+    let reads_files = file_reads
+        && program
+            .permits
+            .iter()
+            .any(|permit| permit == crate::filesystem_ops::READ_EFFECT);
+    let required_effects = &command_effects[usize::from(!reads_files)..];
     if program.permits.as_slice() != required_effects {
         return Err(vec![selection_error(
             REASON_UNSUPPORTED_CALLEE,
@@ -3321,6 +3338,7 @@ fn execute_prepared_hosted_command(
     stdin: &[u8],
     max_steps: usize,
     budget: Option<hosted_budget::HostedCommandBudget>,
+    files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
 ) -> Result<
     (
         CommandEvaluation,
@@ -3338,7 +3356,10 @@ fn execute_prepared_hosted_command(
         stdin: Arc::from(stdin),
         stdin_consumed: false,
         network: None,
-        filesystem: None,
+        // A closure for the same trait-object lifetime reason as
+        // `source_command`.
+        #[allow(clippy::redundant_closure)]
+        filesystem: files.map(|provider| filesystem::FileState::new(provider)),
         environment: None,
         process: None,
         hosted_budget: budget.map(hosted_budget::Meter::new),
@@ -3372,6 +3393,13 @@ fn execute_prepared_hosted_command(
         checked_allocation: None,
     };
     let mut evaluated = evaluator.call_frame(prepared.entry, Vec::new(), 0);
+    if let Some(files) = evaluator
+        .command_input
+        .as_mut()
+        .and_then(|input| input.filesystem.take())
+    {
+        files.settle();
+    }
     let budget_report = evaluator
         .command_input
         .as_mut()

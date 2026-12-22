@@ -3,6 +3,7 @@
 use super::{checked_with_text, cli, compile_native, report};
 use cli::execution::{CommandPolicy, ExecutionInput, ExecutionOptions};
 use semaprax::audit_capsule::sha256_digest;
+use semaprax::filesystem_provider::{FileReadAllowlist, FileReadDenial};
 use semaprax::hosted_interpreter::{
     self as host, BudgetFailureKind, CommandEffect, CommandEffectLimits, EffectLimit,
     HostedCommandBudget, HostedCommandInput, HostedPolicyCommandResult, HostedPublicationPolicy,
@@ -16,12 +17,14 @@ use std::io::{Read, Write};
 #[path = "command_policy/policy_wasm.rs"]
 mod policy_wasm;
 
-const EFFECTS: [&str; 4] = [
+const EFFECTS: [&str; 5] = [
     "process.args.read",
     "process.stdin.read",
     "process.stdout.write",
     "process.stderr.write",
+    FILE_READ,
 ];
+const FILE_READ: &str = "fs.read";
 const MAX_INPUT: usize = 65536;
 const MAX_POLICY: usize = 65536;
 
@@ -57,6 +60,16 @@ struct Release {
     total: Option<usize>,
 }
 
+/// Directories below the working directory that the program may read from. All
+/// three fields are required: the file states every bound it grants.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Files {
+    directories: Vec<String>,
+    max_reads: usize,
+    max_bytes: usize,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Policy {
@@ -68,11 +81,13 @@ struct Policy {
     calls: Vec<Frame>,
     #[serde(default)]
     publication: Release,
+    files: Option<Files>,
 }
 
 struct Plan {
     policy_bytes: Vec<u8>,
-    granted: [bool; 4],
+    granted: [bool; 5],
+    files: Option<Files>,
     entry: String,
     budget: HostedCommandBudget,
     publication: HostedPublicationPolicy,
@@ -83,8 +98,8 @@ fn refuse(message: &str) -> u8 {
     2
 }
 
-fn grants(input: &str) -> Result<[bool; 4], u8> {
-    let mut granted = [false; 4];
+fn grants(input: &str) -> Result<[bool; 5], u8> {
+    let mut granted = [false; 5];
     if input != "none" {
         for name in input.split(',') {
             let i = EFFECTS
@@ -100,7 +115,7 @@ fn grants(input: &str) -> Result<[bool; 4], u8> {
 }
 
 impl Limits {
-    fn bind(self, caps: [bool; 4]) -> Result<CommandEffectLimits, u8> {
+    fn bind(self, caps: [bool; 5]) -> Result<CommandEffectLimits, u8> {
         let one = |limit: Limit, granted: bool| {
             if limit.max.is_some_and(|max| max < limit.min)
                 || (!granted && (limit.min != 0 || limit.max.unwrap_or(0) != 0))
@@ -131,6 +146,15 @@ fn named(value: &Value, root: bool) -> bool {
                 field.as_array().is_some_and(|rows| {
                     rows.len() <= 256 && rows.iter().all(|row| row.is_object() && named(row, false))
                 })
+            } else if root && key == "files" {
+                field.as_object().is_some_and(|files| {
+                    files.iter().all(|(key, field)| match field {
+                        Value::Array(rows) => {
+                            key == "directories" && rows.iter().all(Value::is_string)
+                        }
+                        field => field.is_number(),
+                    })
+                })
             } else {
                 named(field, false)
             }
@@ -160,6 +184,14 @@ fn plan(options: &CommandPolicy) -> Result<Plan, u8> {
     if policy.schema != "semaprax.command-policy.v1" || policy.entry.is_empty() {
         return Err(refuse("policy schema or entry"));
     }
+    if caps[4] != policy.files.is_some() {
+        return Err(refuse("fs.read and the files allowlist require each other"));
+    }
+    if policy.files.as_ref().is_some_and(|files| {
+        FileReadAllowlist::validate(&files.directories, files.max_reads, files.max_bytes).is_err()
+    }) {
+        return Err(refuse("invalid files allowlist"));
+    }
     let mut budget = HostedCommandBudget {
         invocation: policy.invocation.bind(caps)?,
         ..HostedCommandBudget::default()
@@ -184,6 +216,7 @@ fn plan(options: &CommandPolicy) -> Result<Plan, u8> {
     Ok(Plan {
         policy_bytes: bytes,
         granted: caps,
+        files: policy.files,
         entry: policy.entry,
         budget,
         publication,
@@ -209,6 +242,11 @@ pub(crate) fn run_with_policy(
         return Err(refuse("argument snapshot exceeds profile"));
     }
     let allow_stdin = limits.stdin_read.maximum != Some(0);
+    // The compiled command profiles carry no file budget, so they refuse here
+    // instead of running with a weaker rule.
+    if plan.files.is_some() && (options.native || policy.wasm) {
+        return Err(refuse("fs.read requires the interpreter"));
+    }
     if policy.preview && !path.is_file() {
         return Err(refuse("expected a regular source file for preview"));
     }
@@ -252,6 +290,7 @@ pub(crate) fn run_with_policy(
                     &options.arguments,
                     fuel.max_steps,
                     &plan.budget,
+                    plan.files.is_some(),
                 )
                 .map_err(|errors| report(&errors, options.json))?;
                 "interpreter"
@@ -267,6 +306,19 @@ pub(crate) fn run_with_policy(
         );
     }
     drop(text);
+    // Hold every allowed directory before the first input is acquired.
+    let mut files = match &plan.files {
+        None => None,
+        Some(files) => Some(
+            FileReadAllowlist::open(
+                std::path::Path::new("."),
+                &files.directories,
+                files.max_reads,
+                files.max_bytes,
+            )
+            .map_err(|_| refuse("cannot hold the allowed directories"))?,
+        ),
+    };
     let mut input = HostedCommandInput {
         arguments: options.arguments.clone(),
         stdin: Vec::new(),
@@ -299,7 +351,7 @@ pub(crate) fn run_with_policy(
             .map_err(|errors| report(&errors, false))?;
             if !checked.result.completed {
                 cli::help::mark_program_exit_status();
-                return publish(checked, false);
+                return publish(checked, None, false);
             }
             Some(checked)
         };
@@ -328,17 +380,32 @@ pub(crate) fn run_with_policy(
         }
         return actual.release();
     }
-    let output = host::execute_language_command_with_publication_policy(
-        &program,
-        &plan.entry,
-        &input,
-        fuel.max_steps,
-        plan.budget,
-        &plan.publication,
-    )
+    let output = match &mut files {
+        Some(files) => host::execute_language_command_with_file_reads(
+            &program,
+            &plan.entry,
+            &input,
+            fuel.max_steps,
+            plan.budget,
+            &plan.publication,
+            files,
+        ),
+        None => host::execute_language_command_with_publication_policy(
+            &program,
+            &plan.entry,
+            &input,
+            fuel.max_steps,
+            plan.budget,
+            &plan.publication,
+        ),
+    }
     .map_err(|errors| report(&errors, options.json))?;
     cli::help::mark_program_exit_status();
-    publish(output, options.json)
+    publish(
+        output,
+        files.as_ref().zip(plan.files.as_ref()),
+        options.json,
+    )
 }
 
 fn preview_limits(limits: &CommandEffectLimits) -> Value {
@@ -375,7 +442,7 @@ fn preview(
         .map(|(function, limits)| json!({"function":function,"limits":preview_limits(limits)}))
         .collect();
     let publication = plan.publication;
-    let summary = json!({
+    let mut summary = json!({
         "schema":"semaprax.command-policy-preview.v1",
         "authority":"none",
         "source_digest":sha256_digest(source.as_bytes()),
@@ -396,10 +463,33 @@ fn preview(
             "total":publication.max_total_bytes
         }
     });
+    if let Some(files) = &plan.files {
+        summary["files"] = json!({
+            "directories": files.directories.len(),
+            "max_reads": files.max_reads,
+            "max_bytes": files.max_bytes
+        });
+    }
     writeln!(std::io::stdout().lock(), "{summary}").map_err(|_| 2u8)
 }
 
-fn publish(output: HostedPolicyCommandResult, as_json: bool) -> Result<(), u8> {
+/// A refused read reports like a denied channel. It names no path, because the
+/// program chose it and the operator may forward this receipt.
+fn file_failure(files: &FileReadAllowlist, limits: &Files) -> Option<Value> {
+    let (kind, used, limit) = match files.denial()? {
+        FileReadDenial::Scope => ("scope", files.reads(), limits.max_reads),
+        FileReadDenial::Operations => ("maximum", files.reads(), limits.max_reads),
+        FileReadDenial::Bytes => ("maximum_bytes", files.bytes(), limits.max_bytes),
+    };
+    Some(json!({"kind":kind,"function":null,"effect":FILE_READ,"used":used,"limit":limit}))
+}
+
+fn publish(
+    output: HostedPolicyCommandResult,
+    files: Option<(&FileReadAllowlist, &Files)>,
+    as_json: bool,
+) -> Result<(), u8> {
+    let file_failure = files.and_then(|(files, limits)| file_failure(files, limits));
     let result = output.result;
     let command = result.command;
     let (outcome, status) = match command.evaluation.outcome {
@@ -408,7 +498,9 @@ fn publish(output: HostedPolicyCommandResult, as_json: bool) -> Result<(), u8> {
         CommandEvaluationOutcome::LanguageFailure(_) => ("language_failure", 2),
         CommandEvaluationOutcome::FuelExhausted => ("fuel_exhausted", 2),
         CommandEvaluationOutcome::CallDepthExceeded => ("depth_exceeded", 2),
-        CommandEvaluationOutcome::GuardError(_) if result.budget.failure.is_some() => {
+        CommandEvaluationOutcome::GuardError(_)
+            if result.budget.failure.is_some() || file_failure.is_some() =>
+        {
             ("budget_denied", 2)
         }
         CommandEvaluationOutcome::GuardError(_) if output.publication_failure.is_some() => {
@@ -432,13 +524,18 @@ fn publish(output: HostedPolicyCommandResult, as_json: bool) -> Result<(), u8> {
             json!({"kind":kind,"function":f.function,"effect":effect,"used":f.used,"limit":f.limit})
         });
         let [args, stdin, stdout, stderr] = result.budget.used;
-        let receipt = json!({
+        let failure = failure.or(file_failure);
+        let mut receipt = json!({
             "schema":"semaprax.command-run.v1","authority":"none","entry":result.entry_id,
             "outcome":outcome,"steps":command.evaluation.steps_used,
             "used":{"args":args,"stdin":stdin,"stdout":stdout,"stderr":stderr},
             "failure":failure,
             "stdout_bytes":command.stdout.len(),"stderr_bytes":command.stderr.len()
         });
+        if let Some((files, _)) = files {
+            receipt["used"]["files"] = json!(files.reads());
+            receipt["used"]["file_bytes"] = json!(files.bytes());
+        }
         writeln!(std::io::stdout().lock(), "{receipt}").map_err(|_| 2u8)?;
     } else if result.completed {
         std::io::stderr()

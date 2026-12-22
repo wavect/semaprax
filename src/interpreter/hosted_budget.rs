@@ -52,9 +52,18 @@ pub fn preview_command_budget(
     arguments: &[String],
     max_steps: usize,
     budget: &HostedCommandBudget,
+    file_reads: bool,
 ) -> Result<(), Vec<crate::diagnostic::Diagnostic>> {
-    super::prepare_hosted_command(program, entry_id, arguments, &[], max_steps, Some(budget))
-        .map(|_| ())
+    super::prepare_hosted_command(
+        program,
+        entry_id,
+        arguments,
+        &[],
+        max_steps,
+        Some(budget),
+        file_reads,
+    )
+    .map(|_| ())
 }
 
 /// Reuse hosted admission without evaluating a command or accessing its inputs.
@@ -73,12 +82,13 @@ pub(crate) fn validate_command_frames(
     if budget.functions.is_empty() && budget.invocation.valid() {
         return Ok(());
     }
-    let prepared = super::prepare_hosted_command(program, entry_id, &[], &[], 1, Some(budget))
-        .map_err(|errors| {
-            errors.into_iter().next().unwrap_or_else(|| {
-                super::option_error("compiled command frame admission failed".to_owned())
-            })
-        })?;
+    let prepared =
+        super::prepare_hosted_command(program, entry_id, &[], &[], 1, Some(budget), false)
+            .map_err(|errors| {
+                errors.into_iter().next().unwrap_or_else(|| {
+                    super::option_error("compiled command frame admission failed".to_owned())
+                })
+            })?;
     // A failed minimum at the function boundary cannot adopt an owned return.
     for id in budget.functions.keys() {
         if !prepared

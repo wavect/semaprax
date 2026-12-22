@@ -1,3 +1,10 @@
+## File reads under a command policy (2026-12-22)
+
+- `run --caps fs.read --policy` can now [read files below named
+  directories](docs/HOSTED-COMMAND-BUDGETS-V1.md#limit-file-reads-to-named-directories),
+  within a read and a byte budget. Paths outside them, `..` and symbolic links
+  are refused alike. Interpreter only (#2905).
+
 ## Project overview (2026-12-22)
 
 - Added [`semaprax doc <project> --max-bytes N`](docs/DOC-PROJECTION-V1.md#budgeted-overview),

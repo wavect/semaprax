@@ -719,6 +719,8 @@ execute selected external programs and require separate scratch space.
 two checked locks and binds supplied subject bytes without editing projects.
 `src/interpreter/hosted_budget.rs` meters the [hosted command API](HOSTED-COMMAND-BUDGETS-V1.md)
 inside the reference interpreter. Its observations grant no capabilities.
+`src/filesystem_provider/allowlist.rs` holds the directory handles, the budgets
+and the refusal reason for file reads on that route.
 
 The [graph contract checker](../scripts/graph_review/VERIFY-CONTRACTS.md)
 selects bounded expansion or simultaneous induction over compiler graphs.

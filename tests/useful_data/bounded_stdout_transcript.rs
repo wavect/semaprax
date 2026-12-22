@@ -43,7 +43,7 @@ fn exact_effectful_write_seals_bytes_only_on_success_and_selects_graph_v18() {
 }
 
 #[test]
-fn missing_authority_and_multiple_or_looped_writes_fail_closed() {
+fn missing_authority_and_uncalled_or_condition_writes_fail_closed() {
     let missing_uses = SOURCE.replace(
         "fn main() -> i64 uses { process.stdout.write }",
         "fn main() -> i64",
@@ -56,13 +56,20 @@ fn missing_authority_and_multiple_or_looped_writes_fail_closed() {
         "let written = stdout_write(view);",
         "let first = stdout_write(view);\n    let written = stdout_write(view);",
     );
-    let ast = parse(&two, Path::new("two-writes.spx")).unwrap();
+    // Repeated writes of a printing `main` become cumulative appends
+    // (`docs/PRINTLN-V1.md`), which this single-write profile refuses.
+    assert!(codegen::emit_hir_c_with_stdout_transcript(&resolved(&two)).is_err());
+    let uncalled = two.replace(
+        "@id(\"app.main\")\nfn main()",
+        "@id(\"app.main\")\nfn main() -> i64 { 0 }\n\n@id(\"app.emit\")\nfn emit()",
+    );
+    let ast = parse(&uncalled, Path::new("two-writes.spx")).unwrap();
     let diagnostics = verify::verify(&ast);
     assert!(diagnostics.iter().any(|item| item.code == "SPX-T269"));
 
     let looped = SOURCE.replace(
         "let written = stdout_write(view);",
-        "let mut written = 0usize;\n    while written == 0usize { written = stdout_write(view); written == 0usize }",
+        "let mut written = 0usize;\n    while stdout_write(view) == 0usize { written = 3usize; false }",
     );
     let ast = parse(&looped, Path::new("looped-write.spx")).unwrap();
     let diagnostics = verify::verify(&ast);

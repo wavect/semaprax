@@ -668,13 +668,14 @@ fn main() -> i64
 ```
 
 - `println(text)` writes a `string` or `str` and a newline
-  ([Println](PRINTLN-V1.md)). It needs the permit and effect of `stdout_write`
-  and counts as its one write per path: `println(first + "\n" + second)`.
+  ([Println](PRINTLN-V1.md)) and needs the permit and effect of `stdout_write`.
+  It may repeat, also directly in a loop body; `fmt` then prints
+  `stdout_append`. One run may write 65,536 bytes; a failed run writes nothing.
 - `stdout_write(slice)` needs both `permit { process.stdout.write }` and
   `uses { process.stdout.write }` and returns the `usize` byte count.
 - Single-file `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
-  `process.stdout.write` selects transcripts (above: `banana!0`). Args/file/stderr
+  `process.stdout.write` also prints `main` (above: `banana!0`). Args/file/stderr
   effects select the CLI route; `stdin_read` needs native `useful-data-command.v1`.
 - Network and filesystem calls require exact capabilities and an injected
   provider. I/O rules are in `help language detail:io`.
@@ -759,7 +760,7 @@ Permits: `fs.read`, `process.args.read`, `process.stderr.write`; optional
 stays below cwd; failure: one stderr line, exit 1.
 [Text Toolkit][toolkit].
 
-`SPX-T269`: direct writes stay outside loops and within profile capacity:
+`SPX-T269`: a function called in a loop, a condition or a cycle cannot write.
 Default stdout/stderr: 65,536 combined bytes; v28: 1 MiB staged appends.
 [Transcript rules][transcript],
 [Project v7][v7].
@@ -1208,7 +1209,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | s.len() on string|SPX-T203|string_len(s); only classes have methods|
 | str_as_bytes/nested string_as_str|`SPX-T263`, `SPX-T266`|Named String: str_as_bytes(string_as_str(text)); bind loop-carried slices beforehand|
 | Bytes allocation capacity: loop/cycle, per-value or full-path bound|SPX-T267|Follow the diagnostic's named limit; reduce complete allocation/input-read demand or per-value capacity. Keep Bytes allocation/copy and allocating calls out of ordinary while/cycles; nonallocating updates may fill a live owner where equivalent. Drops do not refund cumulative limits. Separate finite scratch/fused routes need their own proof/profile and qualification; help grants no admission. [Bytes](OWNED-BOUNDED-BYTE-BUFFER-V1.md)|
-| direct output repeats per path / is loop-reachable|SPX-T269|Build bounded output; publish once outside loops/cycles; default stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB|
+| writes in a loop condition, a call cycle or a file whose main does not print|SPX-T269|println may repeat when main prints, also in a loop body; otherwise write once per path; stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB|
 | string_as_str("literal")|SPX-T266|let s = "literal"; string_as_str(s)|
 | variant List, record Option or another built-in type name|SPX-S113|Rename it, e.g. MyList; a type cannot contain itself, so a sequence is a Vec<T>|
 | println(4)|SPX-T203|println(string_from_i64(4)); give other values a type: let text: string = …|

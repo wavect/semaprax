@@ -175,11 +175,10 @@ fn println_stays_closed_for_other_types_and_repeated_writes() {
         let help = found[0].help.as_deref().unwrap();
         assert!(help.contains("println(string_from_i64(n));"), "{help}");
     }
-    let twice = main_with(
-        "process.stdout.write",
-        "    println(\"a\");\n    println(\"b\");\n    0",
-    );
-    let found = errors(&twice);
+    // A program whose `main` prints may repeat (`printing_programs`); a file
+    // without such a `main` keeps one write per path.
+    let twice = "module test.p;\npermit { process.stdout.write }\n@id(\"p.two\")\nfn two() -> i64\n    uses { process.stdout.write }\n{\n    println(\"a\");\n    println(\"b\");\n    0\n}\n@id(\"main\")\nfn main() -> i64\n{\n    0\n}\n";
+    let found = errors(twice);
     assert_eq!(found[0].code, "SPX-T269", "{found:?}");
     let help = found[0].help.as_deref().unwrap();
     assert!(help.contains("println(first + \"\\n\" + second)"), "{help}");

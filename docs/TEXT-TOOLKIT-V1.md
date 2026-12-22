@@ -123,8 +123,10 @@ arguments, prints the value of `main` after its output and exits with 0
   (`semaprax build <file> --target native`) receives its own argv. At most 16
   arguments of strict UTF-8, 65,536 bytes in total.
 - `stdout_write` and `stderr_write` stage at most one write per channel and
-  path (the existing capacity rule); both are published, stderr first, only
-  after `main` returns and its cleanup settles.
+  path. A program that [repeats them](PRINTLN-V1.md#repeated-writes) uses
+  `stdout_append` and `stderr_append`, with 65,536 bytes for both channels
+  together. Both are published, stderr first, only after `main` returns and its
+  cleanup settles.
 - `main`'s `i64` result is the process exit status and is not printed. It
   must be in `0..=255`; anything else is reported (`SPX-F116` on the
   interpreter) and exits with 1.
@@ -140,7 +142,8 @@ arguments, prints the value of `main` after its output and exits with 0
 - `semaprax run` refuses `-- <arg>` for any other program and treats `-h` or
   `--help` after `--` as program arguments.
 
-The profile admits exactly `stdout_write`, `stderr_write`, `args_len`,
+The profile admits exactly `stdout_write`, `stderr_write`, `stdout_append`,
+`stderr_append`, `args_len`,
 `arg_utf8`, and `file_read_text` as host operations; anything else, such as
 the byte-oriented `file_read`, is `SPX-T273`. `--json` on the interpreter
 route prints a `semaprax.single-file-command.v1` envelope with `fuel`,

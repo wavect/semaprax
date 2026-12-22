@@ -48,9 +48,10 @@ fn scalar_match_retains_owned_string_arm_result_classification() {
 #[test]
 fn nominal_aggregate_valued_match_is_rejected_before_backend_lowering() {
     let source = r#"module test.aggregate_match;
-@id("match.pair") record Pair { @id("match.pair.value") value:i64, }
+@id("match.inner") record Inner { @id("match.inner.value") value:i64, }
+@id("match.pair") record Pair { @id("match.pair.inner") inner:Inner, }
 @id("match.wrap") fn wrap(value: i64) -> Pair {
-    match value { 0 => Pair {value:0}, _ => Pair {value:value}, }
+    match value { 0 => Pair {inner:Inner {value:0}}, _ => Pair {inner:Inner {value:value}}, }
 }
 @id("app.main") fn main() -> i64 { 0 }
 "#;

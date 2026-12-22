@@ -5682,7 +5682,13 @@ impl Emitter<'_> {
         };
         let destination = if expr.ty == ResolvedType::Never {
             Value::Bottom
-        } else if crate::variant_guards::copy_variant(&self.program.declarations, &expr.ty) {
+        } else if crate::variant_guards::copy_variant(&self.program.declarations, &expr.ty)
+            || crate::variant_guards::flat_record_result(
+                &self.program.declarations,
+                scrutinee_ty,
+                &expr.ty,
+            )
+        {
             Value::Aggregate {
                 pointer: self.plan.expr_pointer(expr)?,
                 ty: expr.ty.clone(),

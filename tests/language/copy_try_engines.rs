@@ -213,17 +213,21 @@ fn program(expression: &str) -> String {
 
 /// Interpreter, native and Wasm all return `expected`.
 fn agree(expression: &str, expected: i64) {
-    let source = program(expression);
+    engines_return(&program(expression), expression, expected);
+}
+
+/// Interpreter, native and Wasm all return `expected` from `app.main`.
+pub(super) fn engines_return(source: &str, expression: &str, expected: i64) {
     let expected = expected.to_string();
-    let outcome = interpret_main(&source, expression)["payload"]["outcome"].clone();
+    let outcome = interpret_main(source, expression)["payload"]["outcome"].clone();
     assert_eq!(outcome["kind"], "returned", "{expression}: {outcome}");
     assert_eq!(outcome["value"], expected.as_str(), "{expression}");
     if command_available("clang") {
-        let (success, stdout, stderr) = native_cli(&source, expression);
+        let (success, stdout, stderr) = native_cli(source, expression);
         assert!(success, "{expression}: {stderr}");
         assert_eq!(stdout, expected, "{expression}");
     }
-    if let Some(stdout) = checked_scalar_wasm(&source, expression, "copy-try.spx") {
+    if let Some(stdout) = checked_scalar_wasm(source, expression, "copy-try.spx") {
         assert_eq!(stdout, expected, "{expression}");
     }
 }
@@ -312,13 +316,17 @@ fn nested_positions_and_lexical_exits_agree() {
 
 /// Interpreter and native select the same failure.
 fn fail_alike(expression: &str, domain: &str, code: u64, native: &str) {
-    let source = program(expression);
-    let outcome = interpret_main(&source, expression)["payload"]["outcome"].clone();
+    engines_fail(&program(expression), expression, domain, code, native);
+}
+
+/// Interpreter and native select the same failure from `app.main`.
+pub(super) fn engines_fail(source: &str, expression: &str, domain: &str, code: u64, native: &str) {
+    let outcome = interpret_main(source, expression)["payload"]["outcome"].clone();
     assert_eq!(outcome["kind"], "failed", "{expression}: {outcome}");
     assert_eq!(outcome["status"]["domain_id"], domain, "{expression}");
     assert_eq!(outcome["status"]["code"], code, "{expression}");
     if command_available("clang") {
-        let (success, _, stderr) = native_cli(&source, expression);
+        let (success, _, stderr) = native_cli(source, expression);
         assert!(!success, "{expression}");
         assert!(stderr.contains(native), "{expression}: {stderr}");
     }

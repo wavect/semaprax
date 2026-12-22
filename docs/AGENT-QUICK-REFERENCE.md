@@ -285,8 +285,9 @@ fn main() -> i64
   `SPX-E101`; a missing `uses` is `SPX-E102`.
 - `match` on scalars needs a final catch-all arm (`_` or a binding) without a
   guard, else `SPX-T257`.
-- Match arms cannot yield nominal aggregates. `SPX-T258` means to use `if` to
-  construct the record/variant, or extract scalars first. Arms and `if`
+- A by-value `match` on a scalar or Copy variant may yield a flat Copy record
+  (1-8 scalar fields) or a Copy variant. For other aggregates `SPX-T258` means
+  to construct with `if`, or extract scalars first. Arms and `if`
   branches may yield `string`: `match level { 0 => "low", _ => "high", }`,
   `let text = if ok { a } else { b };`, or an `if` passed straight to
   `string_concat`. Only the selected branch runs; the other's text is never

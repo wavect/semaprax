@@ -1,3 +1,10 @@
+## Flat records from scalar matches (2026-12-22)
+
+- A `match` on an `i64`, `i32`, `u8`, `usize`, `char` or `bool` value may now
+  return a flat Copy record, as a Copy variant match already could. The
+  interpreter, native C11 and Core Wasm agree on the result. Nested and owning
+  results still report `SPX-T258` (#2855). See [the rule](docs/REFUTABLE-MATCH-V1.md#semantics).
+
 ## Copy propagation in the interpreter (2026-12-22)
 
 - `semaprax run`, `interpret` and `test` now execute postfix `?` on Copy

@@ -102,7 +102,8 @@ fn main() -> i64
 ```
 
 As a value, `if` always has an `else` and both branches have the same type.
-`else if` chains work, and `fmt` prints them as nested blocks. As a statement,
+`else if` chains work, and `fmt` prints them as nested blocks.
+`x as f64` converts and fails instead of wrapping. As a statement,
 `if ready { count += 1; }` needs neither `else` nor a value.
 
 ## Repeat with while
@@ -154,18 +155,13 @@ variants is in [Matching](matching.md).
 | You write | Error | Write this |
 | --- | --- | --- |
 | `return;` | `SPX-P106` | Supply a result such as `return x;`. |
-| `else if c { … }` | `SPX-P106` | `else { if c { … } else { … } }` |
-| `i += 1;` | `SPX-P201` | `i = i + 1;` |
-| `f(x);` alone | `SPX-P106` | `let _ = f(x);` |
-| `for i in 0..n` | `SPX-P106` | `while` with a counter, or `for item in vector` |
 | `break` or `continue` without a semicolon | `SPX-P106` | Write `break;` or `continue;` inside a loop. |
 | `break;` or `continue;` outside a loop | `SPX-T313` | Put the exit in the loop it targets. |
-| `x as i64` | `SPX-P106` | No casts. Keep one type and suffix literals. |
 | `c ? a : b` | `SPX-P106` | `if c { a } else { b }` |
 | `"n=" + 5` | `SPX-T250` | `"n=" + string_from_i64(5)` |
 | `struct`, `enum`, `static` | `SPX-P104` | `record`, `variant`, `const`. |
 | `fn main() -> bool` | `SPX-T104` | `main` returns `i64`. Use `0` for success. |
-| tuples, `()`, `fn f()` | `SPX-P106` | Declare a `record`; every function returns a value. |
+| tuples, `()` | `SPX-P106`, `SPX-P201` | Declare a `record`; there is no unit value. |
 
 When `check` fails, read the first error: its `help:` line is usually the fix.
 For a code, run `semaprax help diagnostic SPX-T208`.

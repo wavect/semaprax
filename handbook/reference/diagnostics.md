@@ -36,26 +36,26 @@ runnable examples is in `semaprax help language mistakes-code`.
 | --- | --- | --- |
 | `SPX-P003` | `9223372036854775808` or `-(9223372036854775808)` | Write the minimum as one literal: `-9223372036854775808` |
 | `SPX-P104` | `struct`, `enum`, `static` | `record`, `variant`, `const` |
-| `SPX-P105`, `SPX-P106` | `else if`, `for i in 0..n`, tuples, `f(x);`, `a[0]`, `fn f()`, `c ? a : b`, `as`, a last field or arm without `,` | Use nested `else { if ... }`, `while`, a record, `let _ = f(x);`, `byte_get(...)`, or `if`. End every field and arm with `,`. |
+| `SPX-P105`, `SPX-P106` | tuples, `a[0]` on a byte array, `c ? a : b`, a match arm without `,` | Declare a record, read with `byte_get(...)`, use `if`, and end every arm with `,`. |
 | `SPX-P106` | `return;` without a value or `break` or `continue` without a semicolon | Write `return value;`, `break;`, or `continue;` in an admitted statement position. |
 | `SPX-T312`, `SPX-T313` | Exit across a value boundary or loop exit outside a loop | Use a direct statement guard or block tail. Put `break;` and `continue;` in their enclosing loop. |
 | `SPX-P130` | `own fn` with parameters | An owning closure takes none |
-| `SPX-P201` | `x += 1`, a Rust or JavaScript closure | `x = x + 1;`; `fn(x: i64) -> i64 { x + 1 }` |
-| `SPX-P203` | A normally completing block with no final expression | End a `while` body with a discarded value such as `0`. End a value-producing `if` branch with its value. |
+| `SPX-P201` | `()`, a Rust or JavaScript closure outside a call argument | There is no unit value; `fn(x: i64) -> i64 { x + 1 }` |
+| `SPX-P203` | A function or value block that completes without a final expression | End it with its value. Loop bodies need none. |
 | `SPX-P207` | Nesting deeper than 128 | Extract a named helper |
 | `SPX-S103` | A declaration without `@id` (warning) | Add `@id("your.name")`; `semaprax fix --plan` can plan it |
 | `SPX-S113` | Your own `string_len` | Built-in names are reserved; rename yours |
 | `SPX-T001`, `SPX-T281` | `String`, `int`, an unsupported `Vec` element type | `string`, `i64`, `i32`, `u8`, `usize` |
 | `SPX-T104` | `fn main() -> bool` | Exactly `fn main() -> i64` |
-| `SPX-T202`, `SPX-T203` | `Some(1)`, `None`, `s.len()`, a method on a record | `Option<i64>::Some { value: 1 }`; `string_len(s)`; only classes have methods |
+| `SPX-T202`, `SPX-T203` | `Some(1)` or `None` where no type is declared, `s.len()`, a method on a record | `let x: Option<i64> = Some(1);`; `string_len(s)`; only classes have methods |
 | `SPX-T205` | An owned value or literal where a `borrow str` goes | Bind it, then pass `string_as_str(binding)` |
 | `SPX-T207`, `SPX-T208` | `index + 1` with a `usize`, or two different integer types | The message names both types. Suffix the literal: `index + 1usize` |
 | `SPX-T209` | `let x = x + 1;` reusing a name | No shadowing; pick a new name |
 | `SPX-T213` | A record literal missing a field | Name every field |
 | `SPX-T218` | `f()?` outside a `Result` function | `match` the result in `main` |
-| `SPX-T221`, `SPX-T225` | `Option::Some { ... }` to construct, or `identity(4)` | `Option<i64>::Some { ... }`; `identity<i64>(4)`. Matching omits the arguments. |
+| `SPX-T221`, `SPX-T225` | `Option::Some { ... }` where no type is declared, or `identity(4)` | `Option<i64>::Some { ... }`; `identity<i64>(4)`. Matching omits the arguments. |
 | `SPX-T232` | `let a: i32 = 5` | `5i32` |
-| `SPX-T250` | `"n=" + 5`, `string_concat("n=", 5)` | `"n=" + string_from_i64(5)` |
+| `SPX-T250` | `"n=" + 5` | `"n=" + string_from_i64(5)` |
 | `SPX-T252`, `SPX-T258` | A record built in a `while` body or yielded from a match arm | Compute scalars in the loop and build after; or build with `if` |
 | `SPX-T257` | A scalar `match` with no catch-all | Add a final `_` arm without a guard |
 | `SPX-T262` | `[1.5, 2.5]` without a declared type | `let v: Vec<f64> = [1.5, 2.5];`; bytes are `[1u8, 2u8]` |

@@ -1,3 +1,10 @@
+## Guidance matches the short spellings (2026-12-22)
+
+- New projects get [scaffold capsule v9](docs/PROJECT-SCAFFOLD-V9.md), whose
+  guide no longer denies range `for` or casts; v8 stays replayable. Corrected
+  the language tour and handbook, and shortened the agent quick reference
+  (#2870).
+
 ## Text in Option and Result (2026-12-22)
 
 - Admitted [`Option<string>` and `Result` types carrying

@@ -981,6 +981,7 @@ Audience: all documentation readers.
 - [Private held Bytes range core v1](OWNED-BYTE-RANGE-CORE-V1.md)
 - [Owned String Transfer v1](OWNED-STRING-TRANSFER-V1.md)
 - [Public Project Scaffold Capsule v8: current authoring guidance](PROJECT-SCAFFOLD-V8.md)
+- [Public Project Scaffold Capsule v9: short spellings in the project guide](PROJECT-SCAFFOLD-V9.md)
 - [Borrowed cleanup replay call payloads v1](REPLAY-BORROWED-CALL-PAYLOADS-V1.md)
 - [Retained expression-fact lookup v1 — source only](RETAINED-EXPRESSION-FACT-LOOKUP-V1.md)
 - [Replay continuation storage v1](REPLAY-CONTINUATION-STORAGE-V1.md)

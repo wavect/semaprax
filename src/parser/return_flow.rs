@@ -9,6 +9,7 @@ use crate::ast::{Expr, ExprKind, Span, Statement};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 
+use super::statement_if::IfTest;
 use super::{for_loop, statement_if, Parser};
 
 mod match_tail;
@@ -73,42 +74,19 @@ impl Parser {
                 let end = self.return_end()?;
                 return Ok(block(start.merge(end), statements, value));
             }
-            if self.at_if_let() {
-                match self.if_let_item(false)? {
-                    Ok(statement) => {
-                        statements.push(statement);
-                        continue;
-                    }
-                    Err(value) => {
-                        if require_return {
-                            return Err(self.required_guard_return());
-                        }
-                        let (_, value, end) = self.block_tail_end(Vec::new(), value)?;
-                        return Ok(block(
-                            start.merge(end),
-                            statements,
-                            value.expect("value tail"),
-                        ));
-                    }
-                }
-            }
             if self.at_keyword("if") {
                 let guard_start = self.keyword("if")?.span;
-                let condition = self.expression_with_record_literals(0, false)?;
+                let test = self.if_test()?;
                 if self.return_in_block(self.cursor) {
-                    let (value, consumed_end) = self.return_guard_after_condition(
-                        guard_start,
-                        condition,
-                        require_return,
-                        depth + 1,
-                    )?;
+                    let (value, consumed_end) =
+                        self.return_guard_after_test(guard_start, test, require_return, depth + 1)?;
                     let end = match consumed_end {
                         Some(end) => end,
                         None => self.return_end()?,
                     };
                     return Ok(block(start.merge(end), statements, value));
                 }
-                match self.statement_if_after_condition(guard_start, condition)? {
+                match self.statement_if_after_test(guard_start, test)? {
                     statement_if::IfItem::Statement(statement) => statements.push(statement),
                     statement_if::IfItem::Value(value) => {
                         let value = match self.scalar_statement(value, false)? {
@@ -221,14 +199,14 @@ impl Parser {
         depth: usize,
     ) -> Result<(Expr, Option<Span>), Diagnostic> {
         let start = self.keyword("if")?.span;
-        let condition = self.expression_with_record_literals(0, false)?;
-        self.return_guard_after_condition(start, condition, require_return, depth)
+        let test = self.if_test()?;
+        self.return_guard_after_test(start, test, require_return, depth)
     }
 
-    fn return_guard_after_condition(
+    fn return_guard_after_test(
         &mut self,
         start: Span,
-        condition: Expr,
+        test: IfTest,
         require_return: bool,
         depth: usize,
     ) -> Result<(Expr, Option<Span>), Diagnostic> {
@@ -263,6 +241,18 @@ impl Parser {
             (continuation, Some(end))
         };
         let span = start.merge(else_branch.span);
+        let condition = match test {
+            IfTest::Condition(condition) => condition,
+            // Code after the chain would move into a match arm, whose value
+            // profile is narrower; the explicit exits keep it in place.
+            IfTest::Let(..) if consumed_end.is_some() => {
+                return Err(self.required_guard_return());
+            }
+            IfTest::Let(pattern, scrutinee) => {
+                let value = self.if_let_match(start, pattern, scrutinee, then_branch, else_branch);
+                return Ok((value, None));
+            }
+        };
         Ok((
             Expr {
                 kind: ExprKind::If {

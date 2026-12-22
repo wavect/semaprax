@@ -267,7 +267,9 @@ fn main() -> i64
   ([Range For](RANGE-FOR-V1.md)).
 - `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9`
   and integers `0xff` or `1_000` are accepted; `fmt` prints the explicit form
-  ([Pattern Sugar](PATTERN-SUGAR-V1.md)). There is no `while let`.
+  ([Pattern Sugar](PATTERN-SUGAR-V1.md)). `if let` mixes with `else if` and
+  admits exits. For `while let` write
+  `loop { if let Some(v) = o { … } else { break; } }`.
 - `const LIMIT: i64 = 10;` declares a module constant; `fn log(n: i64) { … }`
   needs no result type and yields `0`; its body ends without a value or with `;`
   ([Declaration Sugar](DECLARATION-SUGAR-V1.md)).

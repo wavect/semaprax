@@ -199,3 +199,148 @@ fn an_operator_continues_a_final_if_let() {
         assert_eq!(run(&source, true), "1");
     }
 }
+
+const FLOW: &str = r#"module test.if_let_flow;
+
+@id("flow.some")
+fn some(v: i64) -> Option<i64> { if v > 2 { None } else { Some(v) } }
+
+@id("flow.odd")
+fn odd(v: i64) -> bool { v % 2 == 1 }
+
+@id("flow.count")
+fn count() -> i64
+{
+    let mut t = 0;
+    let mut seen = 0;
+    loop {
+        t += 1;
+        let o = some(t);
+        if let Some(v) = o { if v == 1 { continue; } seen += v; } else { break; }
+    }
+    seen * 10 + t
+}
+
+@id("flow.leave")
+fn leave() -> i64
+{
+    let mut t = 0;
+    loop {
+        t += 1;
+        let o = some(t);
+        if let Some(v) = o { t += v; continue; } else { break; }
+    }
+    t
+}
+
+@id("flow.first")
+fn first(o: Option<i64>) -> i64 { if let Some(v) = o { return v; } 9 }
+
+@id("flow.or_else")
+fn or_else(o: Option<i64>) -> i64
+    ensures result > 0
+{
+    let mut n = 1;
+    if let Some(v) = o { n += v; } else { return 7; }
+    n
+}
+
+@id("flow.both")
+fn both(o: Option<i64>) -> i64 { if let Some(v) = o { return v; } else { return 8; } }
+
+@id("flow.nested")
+fn nested(c: bool, a: Option<i64>, b: Option<i64>) -> i64
+{
+    if c { if let Some(x) = a { if let Some(y) = b { x + y } else { x } } else { 0 } } else { 5 }
+}
+
+@id("flow.mixed")
+fn mixed(n: i64, a: Option<i64>, b: Option<i64>) -> i64
+{
+    let mut t = 0;
+    if n == 1 { t += 10; } else if let Some(v) = a { t += v; } else if n == 2 { odd(n) } else if let Some(w) = b { return w; }
+    t
+}
+
+@id("flow.reversed")
+fn reversed(n: i64, a: Option<i64>) -> i64 { if let Some(v) = a { v } else if n == 1 { 4 } else { 6 } }
+
+@id("flow.scalar")
+fn scalar(a: Option<i64>) -> i64 { if let Some(v) = a { odd(v) } 3 }
+
+@id("flow.log")
+fn log(o: Option<i64>) { if let Some(v) = o { return; } odd(1); }
+
+@id("main")
+fn main() -> i64
+{
+    let none = some(9);
+    let two = some(2);
+    let one = some(1);
+    log(one);
+    log(none);
+    let exits = count() + leave() + first(two) + first(none) + or_else(two) + or_else(none) + both(two) + both(none);
+    let tails = nested(true, two, one) + nested(true, two, none) + nested(false, two, one) + scalar(one);
+    let chains = mixed(1, two, one) + mixed(0, two, none) + mixed(2, none, one) + mixed(3, none, one) + mixed(3, none, none);
+    exits * 10000 + tails * 100 + chains + reversed(0, two) + reversed(1, none) + reversed(0, none)
+}
+"#;
+
+// exits: 23 + 3 + 2 + 9 + 3 + 7 + 2 + 8; tails: 3 + 2 + 5 + 3;
+// chains: 10 + 2 + 0 + 1 + 0, then 2 + 4 + 6.
+const FLOW_RESULT: &str = "571325";
+
+#[test]
+fn if_let_exits_nests_and_mixes_with_else_if_on_every_engine() {
+    let sugar = program(FLOW);
+    let errors = verify::verify(&sugar);
+    assert!(errors.is_empty(), "{errors:?}");
+    let canonical = format::canonical(&sugar);
+    assert!(!canonical.contains("if let"), "{canonical}");
+    let explicit = program(&canonical);
+    assert_eq!(format::canonical(&explicit), canonical);
+    assert_eq!(
+        graph::to_json(&sugar).unwrap(),
+        graph::to_json(&explicit).unwrap()
+    );
+    assert_eq!(run(FLOW, false), FLOW_RESULT);
+    if command_available("clang") {
+        assert_eq!(run(FLOW, true), FLOW_RESULT);
+    }
+    let bytes = semaprax::wasm::emit_module(&sugar).unwrap();
+    if command_available("node") {
+        let output =
+            crate::node_probe::run_node_probe(&bytes, super::statement_if::NODE_RUNNER, &[]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), FLOW_RESULT);
+    }
+}
+
+/// An exit never leaves an initializer, and an `if` before the `if let` keeps
+/// the rule that a returning branch returns on every path.
+#[test]
+fn if_let_exits_keep_the_ordinary_exit_rules() {
+    let option = "    let o: Option<i64> = Some(1);\n    let mut n = 1;\n";
+    let crossing = body(&format!(
+        "{option}    let x = if let Some(v) = o {{ return v; }} else {{ 2 }};\n    x"
+    ));
+    let errors = verify::verify(&program(&crossing));
+    assert!(errors.iter().any(|error| error.code == "SPX-T312"));
+    let mixed = refused(&format!(
+        "{option}    if n == 2 {{ return 1; }} else if let Some(v) = o {{ n += v; }}\n    n"
+    ));
+    assert_eq!(mixed.code, "SPX-P210");
+    let unreachable = refused(&format!(
+        "{option}    if let Some(v) = o {{ return v; }} else {{ return 2; }}\n    n"
+    ));
+    assert_eq!(unreachable.code, "SPX-P209");
+    let looped = refused(&format!(
+        "{option}    while let Some(v) = o {{ n += v; }}\n    n"
+    ));
+    let help = looped.help.unwrap_or_default();
+    assert!(help.contains("loop { if let Some(v) = o { … } else { break; } }"));
+}

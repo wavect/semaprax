@@ -235,7 +235,9 @@ fn constant_use(
     if introduces || (next == Some(&TokenKind::Colon) && inside == Some(&TokenKind::LParen)) {
         return refuse(format!("`{name}` is already a constant"), LOCAL_HELP);
     }
-    if matches!(before, Some(TokenKind::Dot))
+    // One dot projects a field; two are a range, whose limit is a value.
+    let ranged = index >= 2 && kind(tokens, index - 2) == Some(&TokenKind::Dot);
+    if (matches!(before, Some(TokenKind::Dot)) && !ranged)
         || matches!(
             next,
             Some(TokenKind::Colon | TokenKind::LParen | TokenKind::ColonColon)

@@ -1,3 +1,10 @@
+## Complete `if let` and constant range limits (2026-12-22)
+
+- [`if let`](docs/PATTERN-SUGAR-V1.md) now admits `break`, `continue` and
+  `return`, mixes with `else if`, gives its value as the last item of a branch,
+  and discards a branch value of any type. A [constant](docs/DECLARATION-SUGAR-V1.md#constants)
+  may limit a range: `for i in 0..LIMIT` (#2914).
+
 ## Shorthand never changes a value (2026-12-22)
 
 - [Functions without a result type](docs/DECLARATION-SUGAR-V1.md#functions-without-a-result)

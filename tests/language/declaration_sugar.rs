@@ -13,6 +13,9 @@ const MINUTE: i64 = 60;
 @id("limits.hour")
 const HOUR: i64 = (MINUTE + 0) * MINUTE; // seconds
 
+@id("limits.count")
+const COUNT: i64 = 3;
+
 @id("limits.label")
 const LABEL: string = "total";
 
@@ -63,9 +66,12 @@ fn empty() {}
 fn main() -> i64
 {
     let mut total = 0;
-    for i in 0..3 {
+    for i in 0..COUNT {
         touch(i);
         total += MINUTE;
+    }
+    for i in COUNT..=COUNT {
+        total += i - COUNT;
     }
     unit(4);
     branches(0);

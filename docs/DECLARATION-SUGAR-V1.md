@@ -20,6 +20,7 @@ parsing. Canonical text prints the function.
   function and calls it: `LIMIT()`.
 - The value uses literals, operators and constants declared above it. It has no
   block and no initialization at startup: each use evaluates the expression.
+- A constant may limit a loop range: `for i in 0..LIMIT`.
 - The name belongs to the constant in the whole file. A local, loop variable or
   parameter with that name, a forward reference, and a constant used as a match
   pattern are refused with `SPX-P106`. A record field may share the name.

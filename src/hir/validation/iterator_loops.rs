@@ -699,10 +699,12 @@ impl HirValidator<'_> {
                             &self.program.declarations,
                             &scrutinee.ty,
                         ))
-                        || !crate::loop_calls::resolved_result_admitted(
-                            &self.program.declarations,
-                            &expression.ty,
-                        )
+                        // A match whose every arm exits yields nothing.
+                        || !(expression.ty == ResolvedType::Never
+                            || crate::loop_calls::resolved_result_admitted(
+                                &self.program.declarations,
+                                &expression.ty,
+                            ))
                     {
                         return Err(hir_error(
                             "while loop match is outside the Copy-scrutinee profile",

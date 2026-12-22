@@ -18,7 +18,7 @@ for item in values {
 }
 ```
 
-`values` names one simple immutable binding whose exact type is `Vec<T>`, where
+`values` names one simple binding whose exact type is `Vec<T>`, where
 `T` is one of the existing Copy scalars: `i64`, `i32`, `u8`, `usize`, `char`,
 `f32`, `f64`, or `bool`. The source expression is a binding name, not a call,
 field projection, index, block, conditional, match, or other computed
@@ -31,6 +31,31 @@ each. The source vector stays frozen for the whole traversal: the body cannot
 move, replace, mutate, or otherwise transfer it, and no loan from the loop may
 escape. Each iteration evaluates the body for its effects and discards its
 result. Empty vectors execute the body zero times.
+
+### Mutable sources
+
+`values` may be a `let mut` binding when the body neither assigns nor moves it,
+so the vector that was just built can be traversed directly:
+
+```spx
+let mut found = vec_with_capacity<i64>(4usize);
+found = vec_push<i64>(found, 7);
+for item in found {
+    total = total + item;
+}
+found = vec_push<i64>(found, 8);
+```
+
+The lowering reads one length snapshot and then the vector on every iteration,
+so replacing the vector during the loop could leave the index past its end. The
+body is therefore scanned completely: an assignment to the source name at any
+depth, including inside `if`, `match` and nested loops, is refused, and so is a
+move. Names are compared without scopes, so a body-local binding that reuses the
+source name and is assigned is refused too. Both refusals are `SPX-T284` and
+advise collecting the changes in a second vector. Reads, borrows, `break`,
+`continue`, and assignment before or after the loop are ordinary. A mutable
+`Slice<u8>` view and a mutable `for borrow` source stay refused, because their
+traversals freeze an owner through the binding.
 
 ## Lowering and compatibility
 
@@ -85,7 +110,9 @@ Together those focused selectors establish:
   iteration, and one ordinary final settlement after the loop;
 - interpreter, native C11 `-O0`/`-O2`, and internal Core-Wasm parity for
   representative success and body-failure cases; and
-- stable rejection of mutable or non-simple sources, unsupported element
+- mutable sources that the body leaves alone, on the interpreter, native C11 and
+  Core Wasm (`tests/language/for_mutable_source.rs`);
+- stable rejection of assigned, moved or non-simple sources, unsupported element
   types, attempts to consume or rebind the source, item reassignment, and
   nested traversal.
 

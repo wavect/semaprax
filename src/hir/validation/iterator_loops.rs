@@ -90,6 +90,10 @@ impl HirValidator<'_> {
                         expression.ty,
                         ResolvedType::String | ResolvedType::StringMap
                     ) || crate::map_ops::is_collection(&expression.ty)
+                        || crate::hir::copy_record_collection::reassignable(
+                            &self.program.declarations,
+                            &expression.ty,
+                        )
                         || (matches!(expression.ty, ResolvedType::Nominal { .. })
                             && crate::loop_calls::resolved_match_scrutinee_admitted(
                                 &self.program.declarations,
@@ -297,14 +301,28 @@ impl HirValidator<'_> {
                         }
                         continue;
                     }
-                    let vec_operation = instance
-                        .is_none()
-                        .then(|| crate::vec_ops::by_id(callee.as_str()))
-                        .flatten();
-                    if instance.is_some()
-                        || (!type_arguments.is_empty()
-                            && vec_operation.is_none()
-                            && crate::map_ops::by_id(callee.as_str()).is_none())
+                    if let Some(instance) = instance {
+                        // Copy data only: no operand or result needs a
+                        // per-iteration owner, so just replay the operands.
+                        if !self
+                            .program
+                            .resolve_call_target(callee, Some(instance))
+                            .is_some_and(|target| {
+                                crate::loop_calls::resolved_generic_call_admitted(
+                                    target,
+                                    type_arguments,
+                                )
+                            })
+                        {
+                            return Err(hir_error("while loops cannot contain generic calls"));
+                        }
+                        pending.extend(args.iter().rev());
+                        continue;
+                    }
+                    let vec_operation = crate::vec_ops::by_id(callee.as_str());
+                    if !type_arguments.is_empty()
+                        && vec_operation.is_none()
+                        && crate::map_ops::by_id(callee.as_str()).is_none()
                     {
                         return Err(hir_error("while loops cannot contain generic calls"));
                     }
@@ -612,6 +630,9 @@ impl HirValidator<'_> {
                     if !crate::hir::owned_leaf_collection::copy_or_leaf_admitted(
                         &self.program.declarations,
                         &base.ty,
+                    ) && !crate::hir::copy_record_collection::reassignable(
+                        &self.program.declarations,
+                        &base.ty,
                     ) && !crate::hir::owned_collection_record::admitted(
                         &base.ty,
                         &self.program.declarations,
@@ -622,6 +643,9 @@ impl HirValidator<'_> {
                 }
                 ResolvedExprKind::ConstructRecord { fields, .. } => {
                     if !crate::hir::owned_leaf_collection::copy_or_leaf_admitted(
+                        &self.program.declarations,
+                        &expression.ty,
+                    ) && !crate::hir::copy_record_collection::reassignable(
                         &self.program.declarations,
                         &expression.ty,
                     ) {
@@ -642,8 +666,18 @@ impl HirValidator<'_> {
                     }
                     pending.extend(fields.iter().rev().map(|field| &field.value));
                 }
-                ResolvedExprKind::UpdateRecord { .. } => {
-                    return Err(hir_error("while loops cannot update records"));
+                ResolvedExprKind::UpdateRecord { base, fields, .. } => {
+                    if base.ty != expression.ty
+                        || expression.ownership != OwnershipMode::Value
+                        || !crate::hir::copy_record_collection::reassignable(
+                            &self.program.declarations,
+                            &expression.ty,
+                        )
+                    {
+                        return Err(hir_error("while loops cannot update records"));
+                    }
+                    pending.extend(fields.iter().rev().map(|field| &field.value));
+                    pending.push(base);
                 }
                 // Owned String Loops v2: a match over a Copy scalar or a
                 // Copy-payload variant binds only Copy values, so it is

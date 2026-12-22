@@ -12,12 +12,29 @@
 //! Copy-scalar Vec parameters may be borrowed without transferring their
 //! owner. Declared read-only input effects are allowed. A consumed outer
 //! binding still changes ownership liveness inside the loop and keeps its
-//! existing diagnostic.
+//! existing diagnostic. Calls of generic functions repeat only when nothing
+//! owned crosses them.
 
 use crate::ast::program_source::ProgramSource;
 use crate::ast::{ParamMode, Type, TypeDeclarationKind};
 use crate::hir::{OwnershipMode, ResolvedType};
 use crate::source_verify::is_scalar_source_type;
+
+/// Whether a traversal body assigns `source` at any depth. `for item in source`
+/// reads one length snapshot and then the vector on every iteration, so a
+/// mutable source is admitted only when nothing in the body replaces it. Names
+/// are compared without scopes: a body-local shadow of `source` is refused too.
+pub(crate) fn body_assigns(body: &crate::ast::Expr, source: &str) -> bool {
+    let mut assigned = false;
+    body.visit_all_nodes(&mut |expression| {
+        if let crate::ast::ExprKind::Block { statements, .. } = &expression.kind {
+            assigned |= statements.iter().any(|statement| {
+                matches!(statement, crate::ast::Statement::Assign { name, .. } if name == source)
+            });
+        }
+    });
+    assigned
+}
 
 /// Loop-body parameters include Copy scalars, flat Copy variants and the flat Copy
 /// records of `docs/COPY-RECORD-COLLECTIONS-V1.md`, alongside the admitted borrowed
@@ -27,7 +44,7 @@ pub(crate) fn ast_param_admitted(program: &dyn ProgramSource, mode: ParamMode, t
     match mode {
         ParamMode::Value => {
             ast_copy_variant(program, ty)
-                || crate::source_verify::copy_record_source_admitted(program, ty)
+                || ast_copy_record(program, ty)
                 || is_scalar_source_type(ty)
                 || *ty == Type::String
         }
@@ -81,7 +98,7 @@ pub(crate) fn ast_result_admitted(program: &dyn ProgramSource, ty: &Type) -> boo
     is_scalar_source_type(ty)
         || *ty == Type::String
         || ast_copy_variant(program, ty)
-        || crate::source_verify::copy_record_source_admitted(program, ty)
+        || ast_copy_record(program, ty)
         || crate::source_verify::owned_leaf_source_admitted(program, ty)
         || crate::map_ops::ast_collection(ty)
         || matches!(ty, Type::Named { name, arguments }
@@ -99,7 +116,7 @@ pub(crate) fn resolved_param_admitted(
             crate::hir::is_scalar_resolved_type(ty)
                 || *ty == ResolvedType::String
                 || resolved_match_scrutinee_admitted(declarations, ty)
-                || crate::hir::copy_record_collection::admitted(declarations, ty)
+                || crate::hir::copy_record_collection::reassignable(declarations, ty)
         }
         OwnershipMode::Own => {
             *ty == ResolvedType::String
@@ -126,11 +143,52 @@ pub(crate) fn resolved_result_admitted(
     crate::hir::is_scalar_resolved_type(ty)
         || *ty == ResolvedType::String
         || resolved_match_scrutinee_admitted(declarations, ty)
+        || crate::hir::copy_record_collection::reassignable(declarations, ty)
         || crate::hir::owned_leaf_collection::copy_or_leaf_admitted(declarations, ty)
         || crate::map_ops::is_collection(ty)
         || matches!(ty, ResolvedType::Nominal { declaration, arguments }
             if declaration.as_str() == crate::prelude::VEC_ID
                 && arguments.as_slice() == [ResolvedType::String])
+}
+
+/// A call of a declared generic function repeats per iteration only when its
+/// type arguments and its instantiated by-value parameters and result are all
+/// Copy scalars. Nothing owned crosses the call, so the iteration needs no
+/// cleanup edge for it. Abstract type arguments stay refused.
+pub(crate) fn ast_generic_call_admitted(
+    function: &crate::ast::Function,
+    type_arguments: &[Type],
+) -> bool {
+    let value = |ty: &Type| {
+        crate::source_verify::substitute_function_type(function, type_arguments, ty)
+            .is_some_and(|ty| is_scalar_source_type(&ty))
+    };
+    !type_arguments.is_empty()
+        && type_arguments.len() == function.type_parameters.len()
+        && type_arguments.iter().all(is_scalar_source_type)
+        && effects_admitted(&function.effects)
+        && function
+            .params
+            .iter()
+            .all(|param| param.mode == ParamMode::Value && value(&param.ty))
+        && value(&function.return_type)
+}
+
+/// The resolved twin of [`ast_generic_call_admitted`], over the instance.
+pub(crate) fn resolved_generic_call_admitted(
+    instance: &crate::hir::ResolvedFunction,
+    type_arguments: &[ResolvedType],
+) -> bool {
+    !type_arguments.is_empty()
+        && type_arguments
+            .iter()
+            .all(crate::hir::is_scalar_resolved_type)
+        && effects_admitted(&instance.effects)
+        && instance.params.iter().all(|param| {
+            param.ownership == OwnershipMode::Value
+                && crate::hir::is_scalar_resolved_type(&param.ty)
+        })
+        && crate::hir::is_scalar_resolved_type(&instance.return_type)
 }
 
 /// Owned String Loops v2: a `match` in a loop body is cleanup-inert when its
@@ -172,6 +230,35 @@ pub(crate) fn match_scrutinee_refusal(ty: &str) -> String {
     format!(
         "a match in a loop body needs a Copy scalar or a variant with only Copy scalar payloads; this one matches `{ty}`, so match it before the loop"
     )
+}
+
+/// A record with at least one field whose every direct field is a Copy scalar
+/// after type substitution. Width, type parameters and a missing `@id` do not
+/// matter: a loop body only builds, copies and replaces the value. The source
+/// twin of `hir::copy_record_collection::reassignable` for records.
+pub(crate) fn ast_copy_record(program: &dyn ProgramSource, ty: &Type) -> bool {
+    let Type::Named { name, arguments } = ty else {
+        return false;
+    };
+    let types = program.types();
+    let Some(declaration) = types.iter().find(|item| item.name == *name) else {
+        return false;
+    };
+    let TypeDeclarationKind::Record { fields } = &declaration.kind else {
+        return false;
+    };
+    arguments.len() == declaration.type_parameters.len()
+        && !fields.is_empty()
+        && fields.iter().all(|field| {
+            is_scalar_source_type(&field.ty)
+                || matches!(&field.ty, Type::Named { name, arguments: nested } if nested.is_empty()
+                    && declaration
+                        .type_parameters
+                        .iter()
+                        .position(|parameter| parameter.name == *name)
+                        .and_then(|index| arguments.get(index))
+                        .is_some_and(is_scalar_source_type))
+        })
 }
 
 /// Exact source twin of the flat concrete Copy-payload variant classifier.

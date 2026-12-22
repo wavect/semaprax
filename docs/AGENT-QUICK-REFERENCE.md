@@ -284,13 +284,17 @@ fn main() -> i64
   flat Copy variants. Construct Copy-scalar variants directly, including match
   scrutinees. [Copy record collections](COPY-RECORD-COLLECTIONS-V1.md)
   add checked flat Copy record construction, projection and private by-value
-  helpers. Other aggregates need admission; moving an outer owner
+  helpers. [Any record of Copy scalars](WHILE-LOOPS-V1.md#copy-records-and-generic-calls)
+  can be built and updated: `p = p with { x: i };`. Other aggregates need admission;
+  moving an outer owner
   remains `SPX-T252`. Conditions settle temporary
   Strings before selection ([condition lifetime](STRING-CONDITION-LIFETIMES-V1.md)).
   Copy variant guards admit checked bool calls/blocks and case/wildcard/or
   patterns, require exhaustive unguarded fallback, and cannot consume an outer
-  owner ([guard profile](GENERAL-LOOP-MATCH-V1.md)). Use canonical `vec_*<T>`
-  operations inside loops; imported generic aliases retain `SPX-T252`.
+  owner ([guard profile](GENERAL-LOOP-MATCH-V1.md)). Generic calls such as
+  `best = larger<i64>(i, best, i > best);` need Copy-scalar type arguments,
+  parameters and result. For vectors use canonical `vec_*<T>`
+  operations; other generic calls retain `SPX-T252`.
 - Bindings are immutable unless `let mut`. Assignment is a statement:
   `x = x + 1;` or `point.x = 5;`. Parameters are immutable. A `let mut`
   string can be replaced by a same-typed RHS; the completed RHS becomes its
@@ -1102,8 +1106,9 @@ A `Vec<string>` is read with `vec_str_at(names, i)`, not `vec_get` or
 `for i in 0usize..vec_len<string>(names) { let name = vec_str_at(names, i); }`.
 `string_from_utf8(str_as_bytes(vec_str_at(names, i)))` makes an owned copy.
 
-`for item in values { body }` borrow-traverses a simple immutable
-`Vec<T>` binding, where `T` is one of the eight Copy scalars. It snapshots the
+`for item in values { body }` borrow-traverses a named `Vec<T>` binding, where
+`T` is one of the eight Copy scalars. A `let mut` vector qualifies while the body
+neither assigns nor moves it (`SPX-T284` otherwise). It snapshots the
 length once, visits elements in ascending index order, and freezes `values`.
 The body result is discarded. Keep the item immutable; do not move, mutate, or
 reassign the vector inside the body. Computed iterable expressions, owned elements,
@@ -1345,7 +1350,7 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 | payload in or-pattern|SPX-M105|Payload-free only; split payload arms|
 | String/int/invalid Vec|`SPX-T001`/`SPX-T281`|String/scalars; explicit Copy Vec<T>; authenticated imports|
 | bad [modules]|SPX-J100|2–16 sorted sources; one bounded nonentry test module: entry="app", sources=["a.spx","b.spx"], tests=["app.tests"] [Manifest](PACKAGE-MANIFEST-V1.md)|
-| generic while call|SPX-T252|vec_len<T>; imported generic aliases closed [While](WHILE-LOOPS-V1.md)|
+| generic while call|SPX-T252|`f<i64>(x)` with a Copy-scalar signature, or vec_len<T> [While](WHILE-LOOPS-V1.md)|
 | rejected while helper|SPX-T252|Borrow compiler Copy-scalar Vec<T>; return scalar/flat Copy variant/string/Vec<string>|
 | outer owner changes in while|SPX-T252|Keep outer ownership|
 | Bytes+usize renewal/input views|`SPX-T252`/`SPX-T265`|Pure nongeneric call; whole same-type owner return; whole named independent Slice/str borrows [renewal hook](IO-LINES-V1.md#cursor-transitions), executable gate pending|

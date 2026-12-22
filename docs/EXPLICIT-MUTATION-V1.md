@@ -93,11 +93,9 @@ copies the value: earlier copies, earlier operands, earlier call arguments and
 the payload bindings of a `match` on the target keep what they read.
 
 Classes, nested records, fixed-array fields, record payloads, owned, borrowed
-and resource values keep `SPX-U105`. This rule does not widen what a loop
-body may contain. In particular `value with { .. }`, and construction of a
-record outside the
-[Copy Record Collections v1](COPY-RECORD-COLLECTIONS-V1.md) shape (explicit
-`@id`, nongeneric, at most eight fields), keep `SPX-T252` there.
+and resource values keep `SPX-U105`. Loop bodies may build and replace the same
+records, and `point = point with { x: 1 };` is ordinary there; see
+[Bounded While-Loops v1](WHILE-LOOPS-V1.md#copy-records-and-generic-calls).
 
 ## Diagnostics (family SPX-U1xx)
 

@@ -11,6 +11,19 @@
   messages. Matching can move the text out, and `?` propagates it, on the
   interpreter, native C11 and Core Wasm (#2863).
 
+## Copy records and generic calls in loops (2026-12-22)
+
+- Loop bodies now admit [generic calls over Copy scalars, `with` updates, and
+  construction of generic, wide and unidentified Copy
+  records](docs/WHILE-LOOPS-V1.md#copy-records-and-generic-calls) (#2880,
+  #2877).
+
+## Loops over a mutable vector (2026-12-22)
+
+- `for item in values` now accepts a [`let mut`
+  vector](docs/OWNED-BOUNDED-VEC-FOR-TRAVERSAL-V1.md#mutable-sources) that the
+  loop body neither assigns nor moves (#2879).
+
 ## Functions without an identity in the interpreter (2026-12-22)
 
 - `semaprax run` and `interpret` now [call functions written without

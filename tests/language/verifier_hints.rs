@@ -559,9 +559,9 @@ fn rust_and_python_habits_in_bodies_name_the_admitted_form() {
             "Result::Ok { value: v } => v",
         ),
         (
-            main("    let mut v = vec_with_capacity<i64>(1usize);\n    v = vec_push<i64>(v, 1);\n    for x in v { 0 }\n    0"),
+            main("    let mut v = vec_with_capacity<i64>(1usize);\n    v = vec_push<i64>(v, 1);\n    for x in v { v = vec_clear<i64>(v); }\n    0"),
             "SPX-T284",
-            "`let values = building;`",
+            "collect the changes in a second vector and use that one after the loop",
         ),
     ];
     for (source, code, expected_help) in cases {

@@ -266,6 +266,9 @@ pub(in crate::source_verify) fn reject_with_scratch(
                 && vec_operation.is_none()
                 && name != crate::vec_field::NAME
                 && crate::map_ops::by_generic_name(name, type_arguments).is_none()
+                && !functions.get(name.as_str()).is_some_and(|declared| {
+                    crate::loop_calls::ast_generic_call_admitted(declared.payload(), type_arguments)
+                })
             {
                 diagnostics.push(error(
                     program,
@@ -346,7 +349,10 @@ pub(in crate::source_verify) fn reject_with_scratch(
                     return Err(());
                 }
             }
-            if let Some(declared) = functions.get(name.as_str()) {
+            if let Some(declared) = functions
+                .get(name.as_str())
+                .filter(|_| type_arguments.is_empty())
+            {
                 let scalar_signature = crate::loop_calls::byte_writer::SourceIndex::new(program).target_ref(declared)
                     || crate::stdin_stream_ops::ast_forward_signature(declared.payload())
                     || (crate::loop_calls::effects_admitted(&declared.payload().effects)
@@ -407,7 +413,7 @@ pub(in crate::source_verify) fn reject_with_scratch(
                 name: type_name.clone(),
                 arguments: type_arguments.clone(),
             };
-            if crate::source_verify::declared_type::owned_leaf_collection::copy_or_leaf_admitted(
+            if crate::source_verify::declared_type::copy_record_collection::loop_record_admitted(
                 types, &ty,
             ) {
                 let mut result = Ok(());
@@ -467,14 +473,20 @@ pub(in crate::source_verify) fn reject_with_scratch(
             }
             Ok(())
         }
-        ExprKind::UpdateRecord { .. } => {
-            diagnostics.push(error(
-                program,
-                "SPX-T252",
-                "record updates are not yet admitted in while bodies",
-                expression.span,
-            ));
-            Err(())
+        // The typed update check narrows the base to flat Copy records.
+        ExprKind::UpdateRecord { base, fields } => {
+            let base = reject_with_scratch(program, base, functions, types, diagnostics, scratch);
+            for field in fields {
+                reject_with_scratch(
+                    program,
+                    &field.value,
+                    functions,
+                    types,
+                    diagnostics,
+                    scratch,
+                )?;
+            }
+            base
         }
         // Owned String Loops v2: the typed scrutinee rule lives in the
         // match checker; the admission scan visits every operand.

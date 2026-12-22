@@ -238,12 +238,14 @@ fn record_content_inside_loops_is_spx_t252() {
 module test.while_record;
 record Point {
     x: i64,
+    name: string,
 }
 @id("app.main")
 fn main() -> i64 {
     let mut count = 0;
     while count < 3 {
-        let point = Point { x: count };
+        let mut point = Point { x: count, name: "a" };
+        point = point with { x: 1 };
         count = count + point.x;
         count < 3
     }
@@ -253,7 +255,7 @@ fn main() -> i64 {
     );
     assert!(
         report.iter().any(|item| item.code == "SPX-T252"),
-        "record construction stays outside the loop slice: {report:?}"
+        "an owned record stays outside the loop slice: {report:?}"
     );
 }
 
@@ -463,13 +465,13 @@ module test.while_record_renewal_argument;
 @id("cursor.renew")
 fn renew(value: own Cursor, amount: i64) -> Cursor { value }
 @id("cursor.identity")
-fn identity<T>(value: T) -> T { value }
+fn identity<T>(tag: T, value: string) -> i64 { string_len(value) }
 @id("app.main")
 fn main() -> i64 {
     let mut cursor = Cursor { data: bytes_zeroed(0usize), position: 0usize };
     let mut count = 0;
     while count < 1 {
-        cursor = renew(cursor, identity<i64>(count));
+        cursor = renew(cursor, identity<i64>(count, "a"));
         count = count + 1;
         count < 1
     }
@@ -484,7 +486,7 @@ fn main() -> i64 {
         "renewal must not hide a disallowed nested argument: {report:?}"
     );
 
-    let admitted = rejected.replace("identity<i64>(count)", "count");
+    let admitted = rejected.replace("identity<i64>(count, \"a\")", "count");
     let parsed = semaprax::check(&admitted, "while-record-renewal-argument.spx").unwrap();
     let mut hostile = hir::resolve(&parsed).unwrap();
     hir::validate(&hostile).unwrap();

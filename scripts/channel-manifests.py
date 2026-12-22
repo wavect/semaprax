@@ -45,7 +45,8 @@ BREW_TARGETS = {
 }
 
 DESCRIPTION = "Systems language: meaning in, verified machine code out"
-WINGET_SCHEMA = "1.28.0"
+# Keep the header and ManifestVersion on a schema the Windows 2025 runner ships.
+WINGET_SCHEMA = "1.12.0"
 WINGET_MIN_OS = "10.0.17763.0"
 WINGET_TARGET = "x86_64-pc-windows-msvc"
 
@@ -245,7 +246,7 @@ def render_formula(tag, archives, include_linux=False):
 def _winget_header(kind):
     return (
         "# Created by scripts/channel-manifests.py from the published release; do not edit by hand.\n"
-        f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.{kind}.{WINGET_SCHEMA}.schema.json\n\n"
+        f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.{kind.lower()}.{WINGET_SCHEMA}.schema.json\n\n"
     )
 
 

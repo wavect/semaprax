@@ -188,6 +188,16 @@ class Winget(unittest.TestCase):
     def manifests(self, targets=(MAC, WIN, LIN)):
         return render_winget(TAG, release_archives(TAG, *material(targets)))
 
+    def test_schema_headers_match_the_windows_runner_schema(self):
+        for name, manifest in self.manifests().items():
+            with self.subTest(name=name):
+                kind = manifest.split("ManifestType: ")[1].splitlines()[0].lower()
+                self.assertEqual(
+                    manifest.splitlines()[1],
+                    f"# yaml-language-server: $schema=https://aka.ms/winget-manifest.{kind}.1.12.0.schema.json",
+                )
+                self.assertEqual(manifest.splitlines()[-1], "ManifestVersion: 1.12.0")
+
     def test_installer_manifest(self):
         files = self.manifests()
         self.assertEqual(
@@ -210,7 +220,7 @@ class Winget(unittest.TestCase):
             f"  InstallerUrl: https://github.com/wavect/semaprax/releases/download/{TAG}/{folder}.zip",
             f"  InstallerSha256: {DIGESTS[WIN].upper()}",
             "ManifestType: installer",
-            "ManifestVersion: 1.28.0",
+            "ManifestVersion: 1.12.0",
         ):
             self.assertIn(line + "\n", installer)
         self.assertNotIn("arm64", installer)

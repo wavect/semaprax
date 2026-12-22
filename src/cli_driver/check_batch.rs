@@ -307,13 +307,17 @@ fn render(
             if i != 0 || verdict_request.is_some() {
                 out.write_char(',')?;
             }
-            if let Some(fix) = fixes.next().flatten() {
-                let mut row = diagnostic.json();
-                row.pop();
-                write!(out, "{row},\"fix\":{fix}}}")?;
-            } else {
+            if verdict_request.is_some() {
                 diagnostic.write_json(&mut out)?;
+                continue;
             }
+            let mut row = String::new();
+            diagnostic.write_json_row(&mut row)?;
+            if let Some(fix) = fixes.next().flatten() {
+                row.pop();
+                write!(row, ",\"fix\":{fix}}}")?;
+            }
+            out.write_str(&row)?;
         }
         if verdict_request.is_some() {
             out.write_char(']')?;

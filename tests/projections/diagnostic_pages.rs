@@ -491,7 +491,9 @@ fn check_batch_preserves_single_checks_and_repeated_source_identity() {
     let warning =
         "module demo;\nfn helper() -> i64 { 7 }\n@id(\"app.main\") fn main() -> i64 { 0 }\n";
     let bad = "module demo;\n@id(\"app.main\") fn main() -> i64 { missing + wrong }\n";
-    let sources = [good, "module ?", warning, bad, good];
+    // One row names the declaration that set the expectation.
+    let related = "module demo;\n@id(\"app.main\") fn main() -> i64 {\n    let mut n = 1;\n    n = true;\n    n\n}\n";
+    let sources = [good, "module ?", warning, bad, good, related];
     let result = batch_check(&serde_json::to_vec(&sources).unwrap());
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     assert!(result.stderr.is_empty());
@@ -518,6 +520,7 @@ fn check_batch_preserves_single_checks_and_repeated_source_identity() {
         );
     }
     assert_eq!(doc["items"][2]["rows"][0]["severity"], "warning");
+    assert_eq!(doc["items"][5]["rows"][0]["related"][0]["line"], 3);
     assert!(batch_check(&serde_json::to_vec(&[good; 32]).unwrap())
         .status
         .success());

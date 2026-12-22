@@ -190,7 +190,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 | crate::string_ops::StringOp::F64Floor
                 | crate::string_ops::StringOp::F64Ceil
                 | crate::string_ops::StringOp::F64Trunc
-                | crate::string_ops::StringOp::F64Abs => {
+                | crate::string_ops::StringOp::F64Abs
+                | crate::string_ops::StringOp::I64Min
+                | crate::string_ops::StringOp::I64Max
+                | crate::string_ops::StringOp::I64Abs => {
                     self.emit_numeric_function(op, &arguments, &temporary)?;
                 }
             }
@@ -236,8 +239,17 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             self.line(&format!("{temporary} = ~({a});"));
             return Ok(());
         }
+        if op == StringOp::I64Abs {
+            let jump = self.operation_failure_jump()?;
+            self.line(&format!(
+                "if (({a}) < INT64_C(0)) {{ spx_status = spx_rt_neg(spx_ctx, {a}, &{temporary}); if (spx_status != SPX_STATUS_SUCCESS) {{ {jump} }} }} else {{ {temporary} = {a}; }}"
+            ));
+            return Ok(());
+        }
         let b = arguments[1].code.as_str();
         let value = match op {
+            StringOp::I64Min => format!("({a}) < ({b}) ? ({a}) : ({b})"),
+            StringOp::I64Max => format!("({a}) > ({b}) ? ({a}) : ({b})"),
             StringOp::I64BitAnd => format!("({a}) & ({b})"),
             StringOp::I64BitOr => format!("({a}) | ({b})"),
             StringOp::I64BitXor => format!("({a}) ^ ({b})"),

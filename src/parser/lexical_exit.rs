@@ -71,7 +71,7 @@ impl Parser {
         };
         let value = if kind == LexicalExitKind::Return {
             let mut value = self.expression(0)?;
-            self.expect_return(&mut value, kind);
+            self.expect_return(&mut value, kind)?;
             Some(Box::new(value))
         } else {
             None

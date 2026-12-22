@@ -320,6 +320,12 @@ pub(crate) enum StringOp {
     F64Trunc,
     /// Magnitude with the sign bit cleared.
     F64Abs,
+    /// The smaller operand.
+    I64Min,
+    /// The larger operand.
+    I64Max,
+    /// Checked magnitude; the minimum value has none.
+    I64Abs,
 }
 
 impl StringOp {
@@ -427,6 +433,9 @@ impl StringOp {
             StringOp::F64Ceil => "f64_ceil",
             StringOp::F64Trunc => "f64_trunc",
             StringOp::F64Abs => "f64_abs",
+            StringOp::I64Min => "i64_min",
+            StringOp::I64Max => "i64_max",
+            StringOp::I64Abs => "i64_abs",
         }
     }
 
@@ -482,6 +491,9 @@ impl StringOp {
             StringOp::F64Ceil => "core.num.f64_ceil",
             StringOp::F64Trunc => "core.num.f64_trunc",
             StringOp::F64Abs => "core.num.f64_abs",
+            StringOp::I64Min => "core.num.i64_min",
+            StringOp::I64Max => "core.num.i64_max",
+            StringOp::I64Abs => "core.num.i64_abs",
         }
     }
 
@@ -530,8 +542,13 @@ impl StringOp {
             | StringOp::F64Floor
             | StringOp::F64Ceil
             | StringOp::F64Trunc
-            | StringOp::F64Abs => &["value"],
-            StringOp::I64BitAnd | StringOp::I64BitOr | StringOp::I64BitXor => &["a", "b"],
+            | StringOp::F64Abs
+            | StringOp::I64Abs => &["value"],
+            StringOp::I64BitAnd
+            | StringOp::I64BitOr
+            | StringOp::I64BitXor
+            | StringOp::I64Min
+            | StringOp::I64Max => &["a", "b"],
             StringOp::I64Shl | StringOp::I64Shr | StringOp::I64Ushr => &["value", "count"],
         }
     }
@@ -583,7 +600,7 @@ impl StringOp {
             StringOp::CharFromU8 => &[ResolvedType::U8],
             StringOp::CharFromI64 => &[ResolvedType::I64],
             StringOp::I64FromUsize => &[ResolvedType::Usize],
-            StringOp::I64BitNot => &[ResolvedType::I64],
+            StringOp::I64BitNot | StringOp::I64Abs => &[ResolvedType::I64],
             StringOp::F64Sqrt
             | StringOp::F64Floor
             | StringOp::F64Ceil
@@ -594,7 +611,9 @@ impl StringOp {
             | StringOp::I64BitXor
             | StringOp::I64Shl
             | StringOp::I64Shr
-            | StringOp::I64Ushr => &[ResolvedType::I64, ResolvedType::I64],
+            | StringOp::I64Ushr
+            | StringOp::I64Min
+            | StringOp::I64Max => &[ResolvedType::I64, ResolvedType::I64],
         }
     }
 
@@ -729,7 +748,10 @@ impl StringOp {
             | StringOp::I64BitNot
             | StringOp::I64Shl
             | StringOp::I64Shr
-            | StringOp::I64Ushr => ResolvedType::I64,
+            | StringOp::I64Ushr
+            | StringOp::I64Min
+            | StringOp::I64Max
+            | StringOp::I64Abs => ResolvedType::I64,
             StringOp::I64FromU8 => ResolvedType::I64,
             StringOp::I64FromI32 => ResolvedType::I64,
             StringOp::UsizeFromU8 => ResolvedType::Usize,
@@ -780,7 +802,10 @@ impl StringOp {
             | StringOp::I64BitNot
             | StringOp::I64Shl
             | StringOp::I64Shr
-            | StringOp::I64Ushr => Type::I64,
+            | StringOp::I64Ushr
+            | StringOp::I64Min
+            | StringOp::I64Max
+            | StringOp::I64Abs => Type::I64,
             StringOp::I64FromU8 => Type::I64,
             StringOp::I64FromI32 => Type::I64,
             StringOp::UsizeFromU8 => Type::Usize,
@@ -838,6 +863,18 @@ pub(crate) fn is_to_i64_call_hir(scrutinee: &crate::hir::ResolvedExpr) -> bool {
                 && args.len() == 1
                 && scrutinee.ty == option_i64()
     )
+}
+
+/// Resolve a call by name and argument count. `i64_min` and `i64_max` are the
+/// compiler functions only with arguments: `std.num` publishes nullary
+/// constants under the same names.
+pub(crate) fn by_call(name: &str, arity: usize) -> Option<StringOp> {
+    by_name(name).filter(|op| arity != 0 || !matches!(op, StringOp::I64Min | StringOp::I64Max))
+}
+
+/// Whether a source function's name is taken by a compiler function.
+pub(crate) fn reserves(function: &crate::ast::Function) -> bool {
+    by_call(&function.name, function.params.len()).is_some()
 }
 
 /// Resolve a source-level call name to its intrinsic operation.
@@ -1383,10 +1420,7 @@ pub(crate) fn by_id_with_work<E>(
             return Ok(Some(*op));
         }
     }
-    for op in StringOp::BITWISE
-        .into_iter()
-        .chain(StringOp::FLOAT_FUNCTIONS)
-    {
+    for op in numeric::all() {
         paid::tick(work, paid::str_units(op.id(), id))?;
         if op.id() == id {
             return Ok(Some(op));

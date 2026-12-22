@@ -153,12 +153,77 @@ struct StandardFunction {
     signature: String,
 }
 
+/// `vec_get<string>`: the type argument is present; the operation is wrong.
+pub(super) fn vector_element(
+    program: &dyn ProgramSource,
+    name: &str,
+    op: crate::vec_ops::VecOp,
+    type_arguments: &[Type],
+    args: &[Expr],
+    span: Span,
+) -> Diagnostic {
+    if op != crate::vec_ops::VecOp::Get || type_arguments != [Type::String] {
+        return error(
+            program,
+            "SPX-T281",
+            format!("vector operation `{name}` requires one explicit admitted type argument"),
+            span,
+        );
+    }
+    let values = match args.first().map(|arg| &arg.kind) {
+        Some(ExprKind::Var(values)) => values.as_str(),
+        _ => "values",
+    };
+    error(
+        program,
+        "SPX-T281",
+        format!("vector operation `{name}` reads Copy elements only, not `string`"),
+        span,
+    )
+    .with_help(format!(
+        "read a `Vec<string>` element with `vec_str_at({values}, i)`, which takes no type \
+         argument and returns a `str` view; for an owned copy write \
+         `string_from_utf8(str_as_bytes(vec_str_at({values}, i)))`"
+    ))
+}
+
+/// `for` over a string vector: name the indexed form that is admitted.
+pub(super) fn string_traversal(
+    diagnostic: Diagnostic,
+    actual: Option<&Type>,
+    source: Option<&str>,
+) -> Diagnostic {
+    match actual {
+        Some(Type::Named { name, arguments }) if name == "Vec" && arguments == &[Type::String] => {
+            let values = source.unwrap_or("values");
+            diagnostic.with_help(format!(
+                "`for` does not visit `string` elements; index the vector instead: \
+                 `for i in 0usize..vec_len<string>({values}) {{ let item = vec_str_at({values}, i); \
+                 ... }}`, where `item` is a `str` view"
+            ))
+        }
+        _ => diagnostic,
+    }
+}
+
+/// Whether `name` is a spelling from another language that SPX-T203 already
+/// explains, so no second rule about the call should be reported.
+pub(super) fn is_foreign_function(name: &str) -> bool {
+    foreign_function_help(name).is_some()
+}
+
 /// Foreign spellings of an operation the language provides under another name.
 fn foreign_function_help(name: &str) -> Option<&'static str> {
     match name {
         "to_string" | "toString" | "str" | "itoa" | "string" | "String" => Some(
             "render an integer with the compiler-owned `string_from_i64(value)` or \
              `string_from_usize(value)`",
+        ),
+        "map_insert" | "map_put" => Some(
+            "use `map_set(map, key, value)`, which inserts or replaces and returns the map \
+             (`map_add(map, key, delta)` adds to the value): declare the map with `let mut` and \
+             write `counts = map_set(counts, key, value);`; other key and value types spell \
+             both, as in `map_set<i64, string>(...)`",
         ),
         "assert" | "assert_eq" | "assertEqual" | "expect" | "panic" => Some(
             "there is no assert or panic; a test returns `0` on success, as in \
@@ -258,6 +323,7 @@ fn nearest_function_name(
         crate::string_ops::StringOp::BITWISE
             .iter()
             .chain(&crate::string_ops::StringOp::FLOAT_FUNCTIONS)
+            .chain(&crate::string_ops::StringOp::INTEGER_FUNCTIONS)
             .map(|op| op.name().to_owned()),
     );
     candidates.extend(

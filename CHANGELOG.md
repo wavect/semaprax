@@ -5,12 +5,35 @@
   messages. Matching can move the text out, and `?` propagates it, on the
   interpreter, native C11 and Core Wasm (#2863).
 
+## Diagnostics that point the right way (2026-12-22)
+
+- `vec_get<string>` and `for` over a string vector now name `vec_str_at`,
+  `map_insert` names `map_set` without a second loop error, and the interpreter
+  names a called function that lacks `@id`. Codes and admission are unchanged
+  (#2874, #2856, #2869).
+
 ## Range loops and compound assignment (2026-12-22)
 
 - Admitted [`for i in a..b`, `x += e` and loop bodies without a final
   value](docs/RANGE-FOR-V1.md). They normalize to existing statements, so the
   graph, verifiers and backends are unchanged. Corrected handbook statements
   about `else if` and expression statements.
+
+## Text matches, short closures and bare self (2026-12-22)
+
+- Admitted [`match` over text, `|x| value` arguments, bare `self` and
+  `pub`](docs/CALL-SUGAR-V1.md) as existing forms.
+
+## Constants and functions without a result (2026-12-22)
+
+- Admitted [`const NAME: T = value;` and functions without a result
+  type](docs/DECLARATION-SUGAR-V1.md) as ordinary functions.
+
+## List syntax (2026-12-22)
+
+- Admitted [`v[i]`, `v[i] = x` and `[a, b]`](docs/LIST-SYNTAX-V1.md) as
+  `vec_get`, `vec_set` and `vec_of` where the source declares the element type.
+  Bounds failures are those of the functions. Byte arrays keep their meaning.
 
 ## String plus (2026-12-22)
 
@@ -37,6 +60,9 @@
 
 ## Numeric functions (2026-12-22)
 
+- Added `i64_min`, `i64_max` and `i64_abs` on the same backends. `i64_abs` of
+  the minimum value fails with the checked negation overflow. The nullary
+  `std.num` constants `i64_min()` and `i64_max()` keep their names.
 - Added bitwise `i64` functions, checked shifts and exact `f64` square root,
   rounding and magnitude on the interpreter, native C11 and Core Wasm. See
   [Numeric Functions v1](docs/NUMERIC-FUNCTIONS-V1.md).

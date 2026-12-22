@@ -190,7 +190,7 @@ pub(super) fn scalar_callee(
     if let Some(op) = crate::byte_ops::by_name(name) {
         return op.arity() == arity && primitive(&op.ast_return_type());
     }
-    if crate::string_ops::by_name(name).is_some()
+    if crate::string_ops::by_call(name, arity).is_some()
         || crate::str_ops::by_name(name).is_some()
         || crate::vec_ops::by_name(name).is_some()
         || crate::box_ops::by_name(name).is_some()

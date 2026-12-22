@@ -18,6 +18,10 @@
 
 #[path = "support/backend_tools.rs"]
 mod backend_tools;
+#[path = "language/call_sugar.rs"]
+mod call_sugar;
+#[path = "language/declaration_sugar.rs"]
+mod declaration_sugar;
 #[path = "support/native_names.rs"]
 mod native_names;
 #[path = "support/native_probe.rs"]
@@ -93,6 +97,8 @@ mod integer_profiles;
 mod interop_scalar_widen;
 #[path = "language/interpreter_scalar_widen.rs"]
 mod interpreter_scalar_widen;
+#[path = "language/list_syntax.rs"]
+mod list_syntax;
 #[path = "language/loop_command_input_v1.rs"]
 mod loop_command_input_v1;
 #[path = "language/map_collections_v2.rs"]

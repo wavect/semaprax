@@ -278,7 +278,41 @@ fn selection_error(reason: &str, detail: String) -> Diagnostic {
         "SPX-F102",
         format!("interpreter admission failed ({reason}): {detail}"),
     )
-    .with_help(ADMISSION_HELP)
+    .with_help(if reason == REASON_AUTOMATIC_IDENTITY {
+        "add `@id(\"your.namespace.name\")` on the line before the function, or run a single \
+         file natively with `semaprax run <file> --native`"
+    } else {
+        ADMISSION_HELP
+    })
+}
+
+/// A reachable callee written without `@id`. The reason stays
+/// `unsupported_callee`; the message and help name the missing identity.
+fn reject_callee(
+    expression: &ResolvedExpr,
+    callee: &hir::DeclarationId,
+    program: &hir::ResolvedProgram,
+) -> Vec<Diagnostic> {
+    let Some(declaration) = program
+        .declarations
+        .declaration(callee)
+        .filter(|declaration| declaration.identity_origin == hir::IdentityOrigin::Automatic)
+    else {
+        return reject_scan(expression, REASON_UNSUPPORTED_CALLEE);
+    };
+    let name = &declaration.name;
+    let id = callee.as_str().trim_start_matches("auto:");
+    vec![selection_error(
+        REASON_UNSUPPORTED_CALLEE,
+        format!(
+            "function `{name}` has no `@id`; expression `{}` calls it",
+            expression.id
+        ),
+    )
+    .with_help(format!(
+        "add `@id(\"{id}\")` on the line before `fn {name}`; only the entry `main` may omit it \
+         in the interpreter (`semaprax run <file> --native` needs no identity)"
+    ))]
 }
 
 /// The reference interpreter admits a closed subset; the native route admits
@@ -2756,7 +2790,7 @@ fn scan_closure(
                     if instance.is_some() {
                         return Err(reject_scan(expression, REASON_GENERIC_CALL));
                     }
-                    return Err(reject_scan(expression, REASON_UNSUPPORTED_CALLEE));
+                    return Err(reject_callee(expression, callee, program));
                 }
                 Ok(())
             }

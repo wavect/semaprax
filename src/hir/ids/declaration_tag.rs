@@ -68,6 +68,7 @@ fn all_closed() -> Vec<CompilerDeclaration> {
             ])
             .chain(StringOp::BITWISE)
             .chain(StringOp::FLOAT_FUNCTIONS)
+            .chain(StringOp::INTEGER_FUNCTIONS)
             .map(StringOperation),
     );
     ids.extend(crate::vec_ops::ALL.into_iter().map(VecOperation));

@@ -262,6 +262,7 @@ pub(in crate::source_verify) fn reject_with_scratch(
         } => {
             let vec_operation = crate::vec_ops::by_name(name);
             if !type_arguments.is_empty()
+                && !crate::source_verify::is_foreign_function(name)
                 && vec_operation.is_none()
                 && name != crate::vec_field::NAME
                 && crate::map_ops::by_generic_name(name, type_arguments).is_none()

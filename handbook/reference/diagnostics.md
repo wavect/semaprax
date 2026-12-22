@@ -35,7 +35,7 @@ runnable examples is in `semaprax help language mistakes-code`.
 | Code | You wrote or hit | Fix |
 | --- | --- | --- |
 | `SPX-P003` | `9223372036854775808` or `-(9223372036854775808)` | Write the minimum as one literal: `-9223372036854775808` |
-| `SPX-P104` | `struct`, `enum`, `pub`, `const` | `record`, `variant`; there is no visibility keyword |
+| `SPX-P104` | `struct`, `enum`, `static` | `record`, `variant`, `const` |
 | `SPX-P105`, `SPX-P106` | `else if`, `for i in 0..n`, tuples, `f(x);`, `a[0]`, `fn f()`, `c ? a : b`, `as`, a last field or arm without `,` | Use nested `else { if ... }`, `while`, a record, `let _ = f(x);`, `byte_get(...)`, or `if`. End every field and arm with `,`. |
 | `SPX-P106` | `return;` without a value or `break` or `continue` without a semicolon | Write `return value;`, `break;`, or `continue;` in an admitted statement position. |
 | `SPX-T312`, `SPX-T313` | Exit across a value boundary or loop exit outside a loop | Use a direct statement guard or block tail. Put `break;` and `continue;` in their enclosing loop. |
@@ -58,7 +58,7 @@ runnable examples is in `semaprax help language mistakes-code`.
 | `SPX-T250` | `"n=" + 5`, `string_concat("n=", 5)` | `"n=" + string_from_i64(5)` |
 | `SPX-T252`, `SPX-T258` | A record built in a `while` body or yielded from a match arm | Compute scalars in the loop and build after; or build with `if` |
 | `SPX-T257` | A scalar `match` with no catch-all | Add a final `_` arm without a guard |
-| `SPX-T262` | `[1, 2, 3]` | Array literals hold bytes (`[1u8, 2u8]`); use a `Vec<i64>` for numbers |
+| `SPX-T262` | `[1.5, 2.5]` without a declared type | `let v: Vec<f64> = [1.5, 2.5];`; bytes are `[1u8, 2u8]` |
 | `SPX-T263`, `SPX-T266` | `str_as_bytes(text)` on an owned string, `string_as_str("lit")` | `let view = string_as_str(text); str_as_bytes(view)`; bind a literal first |
 | `SPX-T265`, `SPX-T267`, `SPX-T271`, `SPX-T272` | Buffer misuse | No live view across a replacement; `bytes_zeroed` outside loops; do not re-open a named buffer; keep the index in range |
 | `SPX-T270` | `net_recv` in a `while` body | Receive outside the loop |

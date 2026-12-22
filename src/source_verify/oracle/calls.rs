@@ -294,10 +294,12 @@ pub(super) fn oracle_call(
                 types, op, ty,
             ) && !crate::vec_ops::source_parameter_is_admitted(program, current, op, ty)
         }) {
-            diagnostics.push(error(
+            diagnostics.push(hints::vector_element(
                 program,
-                "SPX-T281",
-                format!("vector operation `{name}` requires one explicit admitted type argument"),
+                name,
+                op,
+                type_arguments,
+                args,
                 expr.span,
             ));
         }
@@ -758,7 +760,7 @@ pub(super) fn oracle_call(
         return Some(CheckedValue::returned(Type::String, true));
     }
     if crate::map_ops::by_generic_name(name, type_arguments).is_some()
-        || crate::string_ops::by_name(name).is_some()
+        || crate::string_ops::by_call(name, args.len()).is_some()
         || crate::str_ops::by_name(name).is_some()
     {
         return super::intrinsic_calls::check_call(

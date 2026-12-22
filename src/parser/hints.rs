@@ -49,8 +49,9 @@ const CALL_PATTERN_HELP: &str =
 const TUPLE_HELP: &str = "tuples are not admitted; declare a `record` with named fields";
 const MODULE_HELP: &str = "a file starts with `module dotted.name;`, then its `@id`-annotated \
                            declarations";
-const RETURN_TYPE_HELP: &str = "every function declares its result type after `->`; there is no \
-                                unit or implicit result, so return `i64` or `bool`";
+const RETURN_TYPE_HELP: &str =
+    "a function whose body ends with a value declares its type after `->`; \
+                                return `i64` or `bool`, or end the body with `;`";
 const UNIT_TYPE_HELP: &str =
     "there is no unit type; return `i64` (conventionally `0`) or `bool` instead of `()`";
 const LET_VALUE_HELP: &str =
@@ -70,9 +71,9 @@ pub(super) const CLOSURE_HELP: &str = "an anonymous function is `fn(x: i64) -> i
 const USE_HELP: &str = "`use` imports one declaration of a project module: `use function \
                         @id(\"stable.id\") from other.module as name;`; compiler-owned functions such \
                         as `string_concat` need no import";
-/// `[1, 2, 3]`: array literals hold only bytes.
-pub(super) const ARRAY_LITERAL_HELP: &str = "array literals hold bytes: `[1u8, 2u8]`; a list of other \
-                                             values is a `Vec`: `vec_push<i64>(vec_with_capacity<i64>(3usize), 1)`";
+/// `[x, y]` where no declaration spells the element type.
+pub(super) const ARRAY_LITERAL_HELP: &str = "a byte array is `[1u8, 2u8]`; any other list is a `Vec` of a declared \
+                                             element type: `let items: Vec<f64> = [1.5, 2.5];` or `vec_of<f64>(1.5, 2.5)`";
 const IF_LET_HELP: &str =
     "there is no `while let`; use `loop { if let Some(v) = o { … } else { break; } }` \
                            or `match` the value";
@@ -84,7 +85,8 @@ pub(super) const INCREMENT_HELP: &str =
 const MACRO_HELP: &str = "there are no macros; build text with `string_concat(a, b)` and \
                           `string_from_i64(n)`, and print with `stdout_write` (`semaprax help \
                           language strings`)";
-const INDEX_HELP: &str = "there is no indexing syntax; read a byte with `byte_get(view, index)`, which \
+pub(super) const INDEX_HELP: &str = "`name[index]` reads a named `Vec<T>` whose declaration spells `T`: \
+                          `let name: Vec<T> = …;`; read a byte with `byte_get(view, index)`, which \
                           returns `Option<u8>`, after `array_as_slice(array)` or `bytes_as_slice(bytes)`";
 
 impl Parser {
@@ -203,7 +205,7 @@ impl Parser {
                 "declarations are reachable through their `@id`; there is no visibility keyword"
             }
             "const" | "static" | "let" | "var" => {
-                "there are no module-level values; declare `fn name() -> i64 { value }` and call it"
+                "a module-level value is `const NAME: i64 = value;`"
             }
             "trait" => {
                 "`class Child : Parent` inherits methods and `protocol` declares method requirements"

@@ -357,8 +357,11 @@ fn foreign_declaration_keywords_name_the_local_form() {
             "record Name",
         ),
         ("enum E {\n    @id(\"m.e.a\")\n    A,\n}\n", "variant Name"),
-        ("pub fn f() -> i64\n{\n    1\n}\n", "no visibility keyword"),
-        ("const LIMIT: i64 = 10;\n", "fn name() -> i64 { value }"),
+        (
+            "export fn f() -> i64\n{\n    1\n}\n",
+            "no visibility keyword",
+        ),
+        ("static LIMIT: i64 = 10;\n", "const NAME: i64 = value;"),
     ];
     for (declaration, expected_help) in cases {
         let source = format!(
@@ -533,7 +536,7 @@ fn operators_and_statements_from_other_languages_name_the_admitted_form() {
             "SPX-P201",
             "`fn(x: i64) -> i64 { x + 1 }`",
         ),
-        ("    let a = [1, 2, 3];\n    0", "SPX-T262", "`Vec`"),
+        ("    let a = [1.5, 2.5];\n    0", "SPX-T262", "`Vec`"),
         (
             "    let s = format!(\"{}\", 1);\n    0",
             "SPX-P106",
@@ -621,8 +624,8 @@ fn mutable_parameters_show_the_local_copy() {
 
 #[test]
 fn foreign_function_and_conditional_starters_have_contextual_help() {
-    for starter in ["func", "function", "def", "pub", "public", "export"] {
-        let prefix = if matches!(starter, "pub" | "public" | "export") {
+    for starter in ["func", "function", "def", "public", "export"] {
+        let prefix = if matches!(starter, "public" | "export") {
             format!("{starter} fn")
         } else {
             starter.to_owned()

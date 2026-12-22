@@ -266,16 +266,18 @@ pub(super) fn emit_with_control(
                     return Ok(());
                 }
                 if let Some(op) = crate::string_ops::by_id(callee.as_str()) {
-                    if op.is_integer_conversion() {
-                        emit_with_control(
-                            output,
-                            &args[0],
-                            value_indexes,
-                            function_indexes,
-                            layout,
-                            result,
-                            control,
-                        )?;
+                    if op.is_direct_scalar() {
+                        for arg in args {
+                            emit_with_control(
+                                output,
+                                arg,
+                                value_indexes,
+                                function_indexes,
+                                layout,
+                                result,
+                                control,
+                            )?;
+                        }
                         return numeric_conversions::emit_scalar(output, op, layout);
                     }
                     if op.is_wasm_refused() {

@@ -76,6 +76,39 @@ pub(super) fn emit_scalar(
             output.extend_bytes(&[0x00, 0x0b]);
             local_get(output, scratch);
         }
+        _ if op.is_shift() => {
+            let count = layout.wide_scratch[0];
+            local_set(output, count);
+            local_get(output, count);
+            output.push(0x42);
+            write_i64(output, 63);
+            output.push(0x56); // i64.gt_u also rejects every negative count
+            scalar_range_failure(output);
+            local_get(output, count);
+            numeric_opcode(output, op)?;
+        }
+        _ if op.is_numeric_function() => numeric_opcode(output, op)?,
+        _ => return Err(crate::string_ops::text_toolkit_wasm_refusal(op)),
+    }
+    Ok(())
+}
+
+/// The one Core Wasm instruction of a numeric function whose operands are on
+/// the stack; the caller has already checked a shift count.
+pub(super) fn numeric_opcode(output: &mut impl ByteOutput, op: StringOp) -> Result<(), Diagnostic> {
+    match op {
+        StringOp::I64BitAnd => output.push(0x83),
+        StringOp::I64BitOr => output.push(0x84),
+        StringOp::I64BitXor => output.push(0x85),
+        StringOp::I64BitNot => output.extend_bytes(&[0x42, 0x7f, 0x85]), // i64.const -1; i64.xor
+        StringOp::I64Shl => output.push(0x86),
+        StringOp::I64Shr => output.push(0x87),
+        StringOp::I64Ushr => output.push(0x88),
+        StringOp::F64Abs => output.push(0x99),
+        StringOp::F64Ceil => output.push(0x9b),
+        StringOp::F64Floor => output.push(0x9c),
+        StringOp::F64Trunc => output.push(0x9d),
+        StringOp::F64Sqrt => output.push(0x9f),
         _ => return Err(crate::string_ops::text_toolkit_wasm_refusal(op)),
     }
     Ok(())
@@ -91,7 +124,7 @@ fn scalar_range_failure(output: &mut impl ByteOutput) {
 pub(super) fn expression_uses_integer_conversion(expression: &crate::hir::ResolvedExpr) -> bool {
     let mut pending = vec![expression];
     while let Some(expression) = pending.pop() {
-        if matches!(&expression.kind, ResolvedExprKind::Call { callee, .. } if crate::string_ops::by_id(callee.as_str()).is_some_and(|op| op.is_integer_conversion()))
+        if matches!(&expression.kind, ResolvedExprKind::Call { callee, .. } if crate::string_ops::by_id(callee.as_str()).is_some_and(|op| op.selects_convert_status()))
         {
             return true;
         }

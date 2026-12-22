@@ -1,0 +1,15 @@
+module bench.nested_loops;
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut hits = 0;
+    for i in 0..12000 {
+        for j in 0..12000 {
+            if (i * j + j) % 7 == 3 { hits = hits + (i - j); }
+            0
+        }
+        0
+    }
+    hits
+}

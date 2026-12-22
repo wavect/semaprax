@@ -91,10 +91,8 @@ pub(crate) fn execute_held(
                 _ => unreachable!("validated project execution command"),
             }?;
             // An entry run is effect-free and deterministic: measure what it needs.
-            // A step profile records one evaluation, so it is not repeated.
             if command == "run"
                 && !options.json
-                && options.step_profile.is_none()
                 && matches!(
                     execution.outcome(),
                     project::ProjectExecutionOutcome::FuelExhausted
@@ -104,7 +102,9 @@ pub(crate) fn execute_held(
                     let limits =
                         project::ProjectExecutionOptions::new(execution_options.max_bytes, steps)
                             .map_err(|error| vec![error])?;
-                    let measured = snapshot.execute_entry(&limits)?;
+                    let measured = semaprax::interpreter::observation::unobserved(|| {
+                        snapshot.execute_entry(&limits)
+                    })?;
                     needed_steps = Some(match measured.outcome() {
                         project::ProjectExecutionOutcome::FuelExhausted => Err(steps),
                         _ => Ok(measured.steps_used()),

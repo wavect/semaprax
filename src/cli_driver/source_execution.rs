@@ -523,14 +523,15 @@ pub(super) fn run_interpreted_source(
     let detail = contract_detail::single_file(path, &text, interpretation.failure.as_ref());
     let budget = interpreter_options.max_steps;
     publish_interpretation(&interpretation.envelope, &detail, || {
-        // A step profile records one evaluation, so it is not repeated.
-        let measurement =
-            cli::step_budget::measurement(budget).filter(|_| options.step_profile.is_none());
-        let needed = measurement.and_then(|steps| {
+        let needed = cli::step_budget::measurement(budget).and_then(|steps| {
             let limits =
                 interpreter::InterpreterOptions::new(interpreter_options.max_bytes, steps).ok()?;
-            let measured: serde_json::Value =
-                serde_json::from_str(&interpret(&limits).ok()?.envelope).ok()?;
+            let measured: serde_json::Value = serde_json::from_str(
+                &interpreter::observation::unobserved(|| interpret(&limits))
+                    .ok()?
+                    .envelope,
+            )
+            .ok()?;
             let fuel = &measured["payload"]["fuel"];
             let used = usize::try_from(fuel["steps_used"].as_u64()?).ok()?;
             Some(if fuel["exhausted"] == true {

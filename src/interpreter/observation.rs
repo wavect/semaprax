@@ -84,6 +84,13 @@ pub fn observe<T>(keep_expressions: bool, operation: impl FnOnce() -> T) -> (T, 
     (result, observed)
 }
 
+/// Run `operation` without adding it to an active record.
+pub fn unobserved<T>(operation: impl FnOnce() -> T) -> T {
+    let _restore = Restore(current());
+    adopt(None);
+    operation()
+}
+
 /// The record of the calling thread, to hand to an evaluation thread.
 pub(super) fn current() -> Option<Sink> {
     ACTIVE.with(|active| active.borrow().clone())

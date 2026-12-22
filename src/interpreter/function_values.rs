@@ -223,7 +223,7 @@ pub(super) fn evaluate_resolved_entry_with_utf8_budget<'a>(
 pub(super) struct EntryEvaluation {
     pub(super) outcome: Result<Value, Flow>,
     pub(super) steps: usize,
-    transcript: Vec<u8>,
+    pub(super) transcript: Vec<u8>,
     utf8_usage: (u64, u64),
     pub(super) failure: Option<ContractFailureDetail>,
 }

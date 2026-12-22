@@ -98,6 +98,7 @@ mod nested_owned;
 pub(crate) mod network;
 pub(crate) mod process;
 pub mod source_entry;
+mod test_decision;
 use command_state::CommandInputState;
 #[cfg(test)]
 mod byte_traversal_peak_tests;
@@ -145,6 +146,7 @@ pub(crate) use resolved_case::{
 use scalar_profile::{is_admitted_resolved_scalar, pattern_value_matches};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::{path::Path, sync::Arc};
+pub use test_decision::{TestComparison, TestDecision};
 
 use crate::digest_hex::payload_digest as domain_digest;
 
@@ -630,6 +632,9 @@ fn parse_float_argument(
 pub struct Interpretation {
     pub envelope: String,
     pub returned: bool,
+    /// The violated clause and call frame of a contract failure, for human
+    /// reports. The envelope does not carry it.
+    pub failure: Option<ContractFailureDetail>,
 }
 
 /// Deterministic facts from evaluating one already-validated resolved entry.
@@ -646,6 +651,9 @@ pub struct ResolvedEvaluation {
     /// The violated clause and call frame when `outcome` is a contract failure
     /// observed by an evaluator that records frame detail.
     pub failure: Option<ContractFailureDetail>,
+    /// The condition that ended the entry with a nonzero result, when the
+    /// evaluator observed one.
+    pub decision: Option<TestDecision>,
 }
 
 /// Closed outcomes for the zero-argument `i64` resolved-entry profile.
@@ -883,6 +891,7 @@ pub(crate) fn evaluate_resolved_zero_arg_i64(
         steps_used: evaluated.steps_used,
         max_steps: evaluated.max_steps,
         failure: evaluated.failure,
+        decision: evaluated.decision,
     })
 }
 
@@ -2293,6 +2302,7 @@ fn interpret_on_current_thread(
     Ok(Interpretation {
         returned: outcome.kind == OUTCOME_RETURNED,
         envelope,
+        failure: evaluated.failure,
     })
 }
 
@@ -3085,9 +3095,17 @@ pub(crate) fn evaluate_resolved_stdout_transcript(
     }
     hir::analyze_byte_data_capacity(program).map_err(|diagnostic| vec![diagnostic])?;
     scan_closure(entry_id, &admitted, program)?;
-    let (evaluated, steps_used, mut transcript) =
-        evaluate_resolved_entry(entry, &[], &admitted, program, max_steps, true);
-    let outcome = match evaluated {
+    let evaluated = function_values::evaluate_with_detail(
+        entry,
+        &[],
+        &admitted,
+        program,
+        max_steps,
+        true,
+        Utf8MaterializationBudget::UnlimitedLegacy,
+    );
+    let mut transcript = evaluated.transcript;
+    let outcome = match evaluated.outcome {
         Ok(Value::Int(value)) => ResolvedEvaluationOutcome::ReturnedI64(value),
         Ok(_) => ResolvedEvaluationOutcome::GuardError(
             "hosted zero-argument i64 entry returned a non-i64 value".to_owned(),
@@ -3114,9 +3132,10 @@ pub(crate) fn evaluate_resolved_stdout_transcript(
     Ok((
         ResolvedEvaluation {
             outcome,
-            steps_used,
+            steps_used: evaluated.steps,
             max_steps,
-            failure: None,
+            failure: evaluated.failure,
+            decision: None,
         },
         transcript,
     ))

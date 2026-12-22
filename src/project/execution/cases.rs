@@ -13,6 +13,7 @@ use crate::diagnostic::Diagnostic;
 use crate::hir;
 use crate::interpreter::{
     self, ContractFailureDetail, PreparedCancellation, PreparedResolvedEvaluationOutcome,
+    TestDecision,
 };
 
 use super::{guard_error, ProjectExecutionOptions, ProjectExecutionOutcome};
@@ -46,6 +47,27 @@ pub struct ProjectContractArgument {
     pub value: String,
 }
 
+/// The condition that ended a failing test, projected for reports.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProjectTestDecision {
+    pub path: String,
+    pub line: usize,
+    pub column: usize,
+    /// The condition's source text on one line.
+    pub condition: String,
+    /// The value of the condition the test branched on.
+    pub value: bool,
+    pub comparison: Option<ProjectTestComparison>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProjectTestComparison {
+    /// The deciding comparison when the condition has several parts.
+    pub part: Option<String>,
+    pub left: String,
+    pub right: String,
+}
+
 /// A `test_`-prefixed function of the declared test module that is not a
 /// case, with the shape rule it misses, so the report can say so instead of
 /// skipping it silently.
@@ -64,6 +86,7 @@ pub struct ProjectTestCase {
     pub(super) steps_used: usize,
     pub(super) max_steps: usize,
     pub(super) failure: Option<ProjectContractFailure>,
+    pub(super) decision: Option<ProjectTestDecision>,
 }
 
 impl ProjectTestCase {
@@ -89,6 +112,10 @@ impl ProjectTestCase {
 
     pub const fn failure(&self) -> Option<&ProjectContractFailure> {
         self.failure.as_ref()
+    }
+
+    pub const fn decision(&self) -> Option<&ProjectTestDecision> {
+        self.decision.as_ref()
     }
 
     /// A case passes only by returning zero.
@@ -137,6 +164,46 @@ pub(super) fn contract_failure(
             })
             .collect(),
     }
+}
+
+/// Project the condition that ended a failing test onto the retained sources.
+pub(super) fn test_decision(
+    snapshot: &ProjectRevision,
+    function_id: &str,
+    decision: &TestDecision,
+) -> Option<ProjectTestDecision> {
+    let function = snapshot.semantic.rename_function(function_id)?;
+    let source = snapshot
+        .sources
+        .iter()
+        .find(|source| source.path() == function.path)?;
+    let text = |span: crate::ast::Span| {
+        source
+            .source()
+            .get(span.start..span.end)
+            .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|text| !text.is_empty())
+    };
+    Some(ProjectTestDecision {
+        path: function.path.to_string(),
+        line: decision.header.line,
+        column: decision.header.column,
+        condition: {
+            let header = text(decision.header)?;
+            header.strip_prefix("if ").unwrap_or(&header).to_owned()
+        },
+        value: decision.value,
+        comparison: decision.comparison.as_ref().and_then(|comparison| {
+            Some(ProjectTestComparison {
+                part: match comparison.whole {
+                    true => None,
+                    false => Some(text(comparison.span)?),
+                },
+                left: comparison.left.clone(),
+                right: comparison.right.clone(),
+            })
+        }),
+    })
 }
 
 /// The `test_` cases of `module` in the linked program, in the program's
@@ -277,6 +344,10 @@ pub(super) fn run_selected<'a>(
             .as_ref()
             .filter(|_| matches!(outcome, ProjectExecutionOutcome::LanguageFailure(_)))
             .map(|detail| contract_failure(snapshot, detail));
+        let decision = evaluated
+            .decision
+            .as_ref()
+            .and_then(|decision| test_decision(snapshot, stable_id, decision));
         cases.push(ProjectTestCase {
             stable_id: stable_id.to_owned(),
             name: function.name.clone(),
@@ -284,6 +355,7 @@ pub(super) fn run_selected<'a>(
             steps_used: evaluated.steps_used,
             max_steps: evaluated.max_steps,
             failure,
+            decision,
         });
     }
     Ok(CaseRun::Completed(cases))

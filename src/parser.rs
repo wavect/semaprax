@@ -15,6 +15,7 @@ pub(crate) mod agent_embedded_tests;
 #[path = "parser/agent_tests.rs"]
 mod agent_tests;
 mod agents;
+mod assertions;
 mod casts;
 mod closures;
 mod declaration_sugar;

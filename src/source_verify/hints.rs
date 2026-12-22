@@ -231,9 +231,9 @@ fn foreign_function_help(name: &str) -> Option<&'static str> {
              both, as in `map_set<i64, string>(...)`",
         ),
         "assert" | "assert_eq" | "assertEqual" | "expect" | "panic" => Some(
-            "there is no assert or panic; a test returns `0` on success, as in \
-             `if <condition> { 0 } else { 1 }`, and a checked condition is a `requires` or \
-             `ensures` line",
+            "a test function may use the statements `assert(condition);` and \
+             `assert_eq(a, b);`, and a test returns `0` on success; elsewhere a checked condition is a \
+             `requires` or `ensures` line, and there is no panic",
         ),
         _ => None,
     }

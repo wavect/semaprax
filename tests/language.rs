@@ -48,6 +48,8 @@ mod self_tail_calls;
 mod temp_dir;
 #[path = "support/temp_source.rs"]
 mod temp_source;
+#[path = "language/test_assertions.rs"]
+mod test_assertions;
 
 #[path = "language/automatic_callees.rs"]
 mod automatic_callees;

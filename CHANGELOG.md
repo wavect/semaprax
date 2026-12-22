@@ -1,3 +1,9 @@
+## Missing Project imports (2026-12-22)
+
+- `check` reports an import that its provider no longer declares at the `use`
+  line, with a close declared identity if there is one, instead of an unlocated
+  private layout refusal (#2908).
+
 ## Help for refused spellings (2026-12-22)
 
 - Refusals for a range bound of another type, a range inside `|`, a local or

@@ -309,7 +309,10 @@ impl Lexer<'_> {
                             "integer literals accept only an `i32`, `u8`, or `usize` suffix",
                             self.span_from(start, line, column),
                         )
-                        .with_help("an unsuffixed integer is `i64`: write `4` instead of `4i64`; explicit integer suffixes are `i32`, `u8`, and `usize`"));
+                        .with_help(integers::malformed_help(
+                            &self.source[start..self.offset],
+                            self.peek(),
+                        )));
                 }
                 let text = &self.source[start..self.offset];
                 match text.parse::<i64>() {

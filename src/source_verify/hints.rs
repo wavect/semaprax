@@ -494,6 +494,28 @@ pub(super) fn literal_suffix_help(expected: &Type, left: &Expr, right: &Expr) ->
     ))
 }
 
+/// The bounds of a range `for`, held in two parser-named locals, differ in type.
+pub(super) fn range_bound_help<'a>(
+    left: &Expr,
+    right: &Expr,
+    mut types: impl Iterator<Item = &'a Type>,
+) -> Option<String> {
+    let bound = |side: &Expr| matches!(&side.kind, ExprKind::Var(name) if name.starts_with("_if"));
+    if !bound(left) || !bound(right) {
+        return None;
+    }
+    let suffix = types.find_map(|ty| match ty {
+        Type::I32 => Some("i32"),
+        Type::U8 => Some("u8"),
+        Type::Usize => Some("usize"),
+        _ => None,
+    })?;
+    Some(format!(
+        "both bounds of a range have one type and an unsuffixed literal is `i64`; suffix the \
+         literal bound, as in `0{suffix}..n`"
+    ))
+}
+
 /// An owned or mismatched value reaches a byte or host operation that takes a
 /// borrowed view.
 pub(super) fn view_argument_help(operation: &str, actual: &Type) -> Option<String> {
@@ -968,6 +990,13 @@ pub(super) fn equality_types_help(
     } else {
         left_type
     };
+    if matches!((left_type, &right.kind), (Type::Str, ExprKind::String(_))) {
+        return Some(
+            "a `borrow str` compares with a static view, as in `if s == str\"text\" { … }`; a \
+             `match` over text literals takes a `string` value, as in a parameter `s: string`"
+                .to_owned(),
+        );
+    }
     Some(match literal_suffix_help(typed_side, left, right) {
         Some(suffix) => format!("comparing `{left_type}` with `{right_type}`: {suffix}"),
         None => format!(

@@ -265,7 +265,7 @@ fn main() -> i64
   for `usize`. Bounds are evaluated once. `1..=n` includes `n`; `break;` and
   `continue;` work. `+=`, `-=`, `*=`, `/=`, `%=` are plain assignments
   ([Range For](RANGE-FOR-V1.md)).
-- `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9`
+- `loop { … break; }`, `if let Some(v) = o { … } else { … }`, patterns `0..=9` (own arm, no `|`)
   and integers `0xff` or `1_000` are accepted; `fmt` prints the explicit form
   ([Pattern Sugar](PATTERN-SUGAR-V1.md)). There is no `while let`.
 - `const LIMIT: i64 = 10;` declares a module constant; `fn log(n: i64) { … }`

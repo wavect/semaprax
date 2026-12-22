@@ -1,3 +1,10 @@
+## Help for refused spellings (2026-12-22)
+
+- Refusals for a range bound of another type, a range inside `|`, a local or
+  assigned constant, a constant that names a variant case, malformed digits, a
+  text `match` over `borrow str` and a short closure outside a top-level call
+  now name a form that compiles. `for i in -3i32..n` counts in `i32` (#2915).
+
 ## Project overview (2026-12-22)
 
 - Added [`semaprax doc <project> --max-bytes N`](docs/DOC-PROJECTION-V1.md#budgeted-overview),

@@ -1257,6 +1257,7 @@ Use `u8_from_i64(value)` then `char_from_u8(byte)` for byte conversion; use
 | forged constructor/generated owner capture|SPX-T318|Reparse canonical vec_of source; use an explicit Vec chain to read intermediate owners|
 | native cleanup refusal postcheck|SPX-B104|Check cleanup; String-condition scalar match “parent is not canonical”: backend bug|
 | `0..=n`|SPX-P105|0..n + 1|
+| function ends with statement `if`|SPX-P203|add the result after it, e.g. x|
 | return; without a value|SPX-P106|return 42; or the tail expression 42|
 | local named result|`SPX-S109`, `SPX-T201`|Rename binding/uses to outcome; result denotes return only in ensures|
 | owned/aggregate/borrowed statement result|SPX-T315|Bind explicitly; intermediate Copy scalar expr; admitted|

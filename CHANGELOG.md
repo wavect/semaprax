@@ -6,6 +6,17 @@
 - `!`, `-` and `~` before a negated literal minimum are no longer dropped:
   `- -9223372036854775808` now fails with the negation overflow status.
 
+## Short MCP tool list (2026-12-22)
+
+- `semaprax mcp` lists [nine tools](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md)
+  in about 3 KB instead of 28 in 11 KB; `--all-tools` lists all (#2942).
+
+## MCP server starts without a valid project (2026-12-22)
+
+- `semaprax mcp` starts when the project is missing or does not check. Workspace
+  tools [return the diagnostics](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md)
+  until it does (#2941).
+
 ## One-command install first (2026-12-22)
 
 - The README leads with the installers; the install pages pin v0.12.0, and a

@@ -268,7 +268,10 @@ Outcomes:
   evaluation finishes; each expression node, statement, and contract clause
   consumes exactly one step (library default 1,000,000), exhaustion pins
   `steps_used == budget`, and exhausted evaluations are fail-closed capacity
-  facts, never language statuses;
+  facts, never language statuses. For a person, `run` without `--json` repeats
+  an effect-free evaluation with a larger budget (20,000,000 steps, or four
+  times the given one, up to 160,000,000) and names the steps it needs. Runs
+  with effects are not repeated and name only the budget;
 - `{"kind":"call_depth_exceeded"}` at the fixed call-depth ceiling of 256
   SPX frames.
 

@@ -21,3 +21,8 @@ has no such rule.
 
 `split` cannot be called inside a `while` loop (`SPX-T252`); call it outside
 and reuse the vector. No other function has that restriction.
+
+The interpreter spends steps in proportion to the text: about 80 per byte for
+`count`, 180 for `to_ascii_upper` and 230 for `split`. Its default budget of
+1,000,000 steps therefore ends near 4 KiB for case mapping and splitting; a
+refused `run` names the `--max-steps` value to use.

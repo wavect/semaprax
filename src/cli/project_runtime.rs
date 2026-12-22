@@ -46,6 +46,7 @@ pub(crate) fn execute_held(
             Ok(())
         };
     }
+    let mut needed_steps = None;
     let (execution, command_note) =
         project::with_authenticated_project(manifest_path, |snapshot| {
             let command_note = if command == "run"
@@ -80,6 +81,25 @@ pub(crate) fn execute_held(
                 "test" => snapshot.execute_test(&execution_options),
                 _ => unreachable!("validated project execution command"),
             }?;
+            // An entry run is effect-free and deterministic: measure what it needs.
+            if command == "run"
+                && !options.json
+                && matches!(
+                    execution.outcome(),
+                    project::ProjectExecutionOutcome::FuelExhausted
+                )
+            {
+                if let Some(steps) = super::step_budget::measurement(execution_options.max_steps) {
+                    let limits =
+                        project::ProjectExecutionOptions::new(execution_options.max_bytes, steps)
+                            .map_err(|error| vec![error])?;
+                    let measured = snapshot.execute_entry(&limits)?;
+                    needed_steps = Some(match measured.outcome() {
+                        project::ProjectExecutionOutcome::FuelExhausted => Err(steps),
+                        _ => Ok(measured.steps_used()),
+                    });
+                }
+            }
             Ok((execution, command_note))
         })
         .map_err(|errors| {
@@ -116,9 +136,11 @@ pub(crate) fn execute_held(
                         "project execution failed with language status {}",
                         project_status_text(status)
                     ),
-                    project::ProjectExecutionOutcome::FuelExhausted => {
-                        "project execution exhausted its step budget".to_owned()
-                    }
+                    project::ProjectExecutionOutcome::FuelExhausted => super::step_budget::refusal(
+                        "project",
+                        execution_options.max_steps,
+                        needed_steps,
+                    ),
                     _ => "project execution exceeded its call-depth bound".to_owned(),
                 };
                 eprint!("{line}\n{}", failure_text(execution.failure()));

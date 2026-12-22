@@ -11,6 +11,8 @@
 - `SPX-T267` names the byte operations the program really uses and explains
   that [dropping a buffer does not refund the budget](docs/OWNED-BOUNDED-BYTE-BUFFER-V1.md).
   The limits are unchanged (#2872).
+- A `run` that exhausts its interpreter steps names the
+  [`--max-steps` value it needs](docs/INTERPRETER-V1.md) (#2876).
 - `vec_get<string>` and `for` over a string vector now name `vec_str_at`,
   `map_insert` names `map_set` without a second loop error, and the interpreter
   names a called function that lacks `@id`. Codes and admission are unchanged

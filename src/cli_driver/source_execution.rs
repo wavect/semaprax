@@ -427,21 +427,35 @@ pub(super) fn run_interpreted_source(
     // refuses whose closure fits the internal String profile (user functions
     // that take or return `string`) runs there instead. Refusal by both
     // reports the canonical profile's diagnostics.
+    let interpret = |limits: &interpreter::InterpreterOptions| {
+        interpreter::source_entry::interpret(path, &entry, limits).or_else(|errors| {
+            interpreter::source_entry::interpret_internal_strings(path, &entry, limits)
+                .map_err(|_| errors)
+        })
+    };
     let interpretation =
-        match interpreter::source_entry::interpret(path, &entry, &interpreter_options) {
-            Ok(interpretation) => interpretation,
-            Err(errors) => interpreter::source_entry::interpret_internal_strings(
-                path,
-                &entry,
-                &interpreter_options,
-            )
-            .map_err(|_| report(&errors, options.json))?,
-        };
+        interpret(&interpreter_options).map_err(|errors| report(&errors, options.json))?;
     if options.json {
         println!("{}", interpretation.envelope);
         return interpretation.returned.then_some(()).ok_or(1);
     }
-    publish_interpretation(&interpretation.envelope)
+    let budget = interpreter_options.max_steps;
+    publish_interpretation(&interpretation.envelope, || {
+        let needed = cli::step_budget::measurement(budget).and_then(|steps| {
+            let limits =
+                interpreter::InterpreterOptions::new(interpreter_options.max_bytes, steps).ok()?;
+            let measured: serde_json::Value =
+                serde_json::from_str(&interpret(&limits).ok()?.envelope).ok()?;
+            let fuel = &measured["payload"]["fuel"];
+            let used = usize::try_from(fuel["steps_used"].as_u64()?).ok()?;
+            Some(if fuel["exhausted"] == true {
+                Err(steps)
+            } else {
+                Ok(used)
+            })
+        });
+        cli::step_budget::refusal("single-file", budget, needed)
+    })
 }
 
 fn refuse_program_arguments() -> u8 {
@@ -578,7 +592,10 @@ fn run_source_command(
         }
         (None, ResolvedEvaluationOutcome::FuelExhausted) => {
             if !options.json {
-                eprintln!("single-file execution exhausted its step budget");
+                eprintln!(
+                    "{}",
+                    cli::step_budget::refusal("single-file", hosted.evaluation.max_steps, None)
+                );
             }
             Err(1)
         }
@@ -733,7 +750,11 @@ fn read_bounded_file(path: &Path, max_bytes: usize, label: &str) -> Result<Vec<u
     Ok(bytes)
 }
 
-pub(super) fn publish_interpretation(envelope: &str) -> Result<(), u8> {
+/// `exhausted` renders the refusal of a run that spent its step budget.
+pub(super) fn publish_interpretation(
+    envelope: &str,
+    exhausted: impl FnOnce() -> String,
+) -> Result<(), u8> {
     let parsed: serde_json::Value = serde_json::from_str(envelope).map_err(|error| {
         report(
             &[Diagnostic::io(
@@ -761,7 +782,7 @@ pub(super) fn publish_interpretation(envelope: &str) -> Result<(), u8> {
             Err(1)
         }
         Some("fuel_exhausted") => {
-            eprintln!("single-file execution exhausted its step budget");
+            eprintln!("{}", exhausted());
             Err(1)
         }
         Some("call_depth_exceeded") => {
@@ -850,7 +871,10 @@ pub(super) fn publish_interpreted_stdout(
         }
         ResolvedEvaluationOutcome::FuelExhausted => {
             if !json {
-                eprintln!("single-file execution exhausted its step budget");
+                eprintln!(
+                    "{}",
+                    cli::step_budget::refusal("single-file", hosted.evaluation.max_steps, None)
+                );
             }
             Err(1)
         }

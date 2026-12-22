@@ -1000,9 +1000,23 @@ fn main() -> i64 { 40 + 2 }
     let (code, stdout, stderr) = cli(&["run", path_text, "--max-steps", "1"]);
     assert_eq!(code, 1);
     assert_eq!(stdout, "");
-    assert_eq!(stderr, "single-file execution exhausted its step budget\n");
-}
+    let needed = stderr
+        .strip_prefix("single-file execution exhausted its step budget of 1; it needs ")
+        .and_then(|rest| rest.split_once(", so run it with `--max-steps "))
+        .map(|(steps, rest)| {
+            assert_eq!(rest, format!("{steps}`\n"));
+            steps.to_owned()
+        })
+        .expect("the refusal names the needed budget");
 
+    // The named budget is exact: it suffices and one step less does not.
+    let (code, stdout, _) = cli(&["run", path_text, "--max-steps", &needed]);
+    assert_eq!((code, stdout.as_str()), (0, "42\n"));
+    let less = (needed.parse::<usize>().unwrap() - 1).to_string();
+    let (code, _, stderr) = cli(&["run", path_text, "--max-steps", &less]);
+    assert_eq!(code, 1);
+    assert!(stderr.contains(&format!("it needs {needed}, ")), "{stderr}");
+}
 #[test]
 fn single_file_run_executes_the_bounded_stdout_interpreter_profile() {
     let source = r#"

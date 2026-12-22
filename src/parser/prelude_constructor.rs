@@ -51,7 +51,12 @@ pub(super) fn own_names(tokens: &[Token]) -> OwnNames {
                 ),
                 _ => false,
             });
-        own[short] |= introduced
+        // `if let Some(v) = …` matches a case; it declares no local.
+        let matched = index.checked_sub(2).is_some_and(|before| {
+            matches!(&tokens[before].kind, TokenKind::Ident(word) if word == "if")
+                && matches!(&tokens[before + 1].kind, TokenKind::Ident(word) if word == "let")
+        });
+        own[short] |= introduced && !matched
             || tokens
                 .get(index + 1)
                 .is_some_and(|after| after.kind == TokenKind::Colon);
@@ -241,6 +246,23 @@ impl Parser {
                 fields: Vec::new(),
                 span,
             };
+        }
+    }
+
+    /// `if let None = …` names the empty case; no other arm can say so.
+    pub(super) fn bare_none(&self, pattern: MatchPattern) -> MatchPattern {
+        match pattern {
+            MatchPattern::Binding { name, span } if name == "None" && !self.declares("None") => {
+                MatchPattern::Variant {
+                    type_name: "Option".to_owned(),
+                    type_span: span,
+                    case_name: name,
+                    case_span: span,
+                    fields: Vec::new(),
+                    span,
+                }
+            }
+            pattern => pattern,
         }
     }
 

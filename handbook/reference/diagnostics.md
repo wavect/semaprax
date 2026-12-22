@@ -55,7 +55,7 @@ runnable examples is in `semaprax help language mistakes-code`.
 | `SPX-T218` | `f()?` outside a `Result` function | `match` the result in `main` |
 | `SPX-T221`, `SPX-T225` | `Option::Some { ... }` to construct, or `identity(4)` | `Option<i64>::Some { ... }`; `identity<i64>(4)`. Matching omits the arguments. |
 | `SPX-T232` | `let a: i32 = 5` | `5i32` |
-| `SPX-T250` | `"a" + "b"`, `string_concat("n=", 5)` | `string_concat(a, b)`; use `string_from_i64(5)` for numbers |
+| `SPX-T250` | `"n=" + 5`, `string_concat("n=", 5)` | `"n=" + string_from_i64(5)` |
 | `SPX-T252`, `SPX-T258` | A record built in a `while` body or yielded from a match arm | Compute scalars in the loop and build after; or build with `if` |
 | `SPX-T257` | A scalar `match` with no catch-all | Add a final `_` arm without a guard |
 | `SPX-T262` | `[1, 2, 3]` | Array literals hold bytes (`[1u8, 2u8]`); use a `Vec<i64>` for numbers |

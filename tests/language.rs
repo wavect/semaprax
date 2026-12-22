@@ -24,6 +24,8 @@ mod native_names;
 mod native_probe;
 #[path = "support/node_probe.rs"]
 mod node_probe;
+#[path = "language/pattern_sugar.rs"]
+mod pattern_sugar;
 #[path = "support/plain_graph.rs"]
 mod plain_graph;
 #[path = "language/prelude_shorthand.rs"]
@@ -161,6 +163,8 @@ mod string_numeric_text;
 mod string_ops_v1;
 #[path = "language/string_ops_v2.rs"]
 mod string_ops_v2;
+#[path = "language/string_plus.rs"]
+mod string_plus;
 #[path = "language/string_replacement.rs"]
 mod string_replacement;
 #[path = "language/string_scalars.rs"]

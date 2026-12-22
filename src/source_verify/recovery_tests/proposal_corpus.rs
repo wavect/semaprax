@@ -45,10 +45,10 @@ fn codes(source: &str) -> Vec<&'static str> {
 fn full_proposal_corpus_keeps_exact_old_verdicts_and_scoped_intentional_deltas() {
     let cases: Vec<(&str, String, &str)> = vec![
         // Arithmetic over a string has no result type.
-        ("string + string as a string result", helper("fn f(a: string, b: string) -> string", "    a + b"), "SPX-T250"),
-        ("string + string bound, then used", main("    let s = \"a\" + \"b\";\n    string_len(s)"), "SPX-T250"),
-        ("string + string as an argument", main("    string_len(\"a\" + \"b\")"), "SPX-T250"),
-        ("string + string compared", main("    if \"a\" + \"b\" == \"ab\" { 7 } else { 8 }"), "SPX-T250"),
+        ("string - string as a string result", helper("fn f(a: string, b: string) -> string", "    a - b"), "SPX-T250"),
+        ("string - string bound, then used", main("    let s = \"a\" - \"b\";\n    string_len(s)"), "SPX-T250"),
+        ("string - string as an argument", main("    string_len(\"a\" - \"b\")"), "SPX-T250"),
+        ("string - string compared", main("    if \"a\" - \"b\" == \"ab\" { 7 } else { 8 }"), "SPX-T250"),
         ("string * integer as a string result", helper("fn f(a: string) -> string", "    a * 3"), "SPX-T250"),
         ("string + integer bound, then used", main("    let n = \"a\" + 1;\n    n + 1"), "SPX-T250"),
         ("string && bool", main("    if \"a\" && true { 1 } else { 0 }"), "SPX-T250"),
@@ -122,13 +122,13 @@ fn full_proposal_corpus_keeps_exact_old_verdicts_and_scoped_intentional_deltas()
         let old = crate::source_verify::declaration::old::verify(&program);
         let current = crate::source_verify::verify(&program);
         let expected_old: &[&str] = match mistake {
-            "string + string as a string result" | "string * integer as a string result" => {
+            "string - string as a string result" | "string * integer as a string result" => {
                 &["SPX-T250", "SPX-T103", "SPX-O104"]
             }
-            "string + string bound, then used" | "string + string as an argument" => {
+            "string - string bound, then used" | "string - string as an argument" => {
                 &["SPX-T250", "SPX-T205"]
             }
-            "string + string compared" | "string + string in a contract" => {
+            "string - string compared" | "string + string in a contract" => {
                 &["SPX-T250", "SPX-T207"]
             }
             "unknown function bound, then used" => &["SPX-T203", "SPX-T202"],

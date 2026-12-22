@@ -26,6 +26,7 @@ mod interface;
 mod lazy_run;
 mod lexical_exit;
 mod lookahead;
+mod pattern_sugar;
 mod patterns;
 mod prefix_atoms;
 mod prelude_constructor;
@@ -34,6 +35,7 @@ pub(crate) mod session_protocol;
 mod signed_minimum;
 mod statement_if;
 mod static_text;
+mod string_plus;
 mod types;
 mod vec_constructor;
 use types::expression_path;
@@ -53,6 +55,8 @@ pub struct Parser {
     return_type: Option<crate::ast::Type>,
     /// Prelude short names this file declares for itself.
     own_short_names: prelude_constructor::OwnNames,
+    /// Names and functions this file declares as strings.
+    strings: string_plus::Strings,
 }
 
 impl Parser {
@@ -800,6 +804,7 @@ impl Parser {
             }
         }
         self.in_function_body = true;
+        self.declare_parameters(params.iter().map(|param| (param.name.as_str(), &param.ty)));
         self.return_type = Some(return_type.clone());
         let mut body = self.function_return_body()?;
         self.return_type = None;
@@ -857,7 +862,7 @@ impl Parser {
             left = if matches!(op, BinaryOp::And | BinaryOp::Or) && self.binary_op() == Some(op) {
                 self.lazy_run(left, op, right, allow_record_literals)?
             } else {
-                lazy_run::pair(left, op, right)
+                self.operation(left, op, right)
             };
         }
         Ok(left)
@@ -1196,6 +1201,7 @@ impl Parser {
         let end = self
             .expect(&TokenKind::Semicolon, "`;` after local binding")?
             .span;
+        self.declare_local(&name, declared.as_ref(), &value);
         Ok(Statement::Let {
             syntax: crate::ast::LetSyntax::Authored,
             name,
@@ -1294,7 +1300,7 @@ impl Parser {
                 },
                 None => target,
             };
-            value = for_loop::binary(op, target, value);
+            value = self.operation(target, op, value);
         }
         let end = self
             .expect(&TokenKind::Semicolon, "`;` after assignment")?
@@ -1312,6 +1318,9 @@ impl Parser {
     /// excludes record literals exactly like `if` conditions; the body is an
     /// ordinary block whose discarded value is checked by the verifier.
     fn while_statement(&mut self) -> Result<Statement, Diagnostic> {
+        if self.at_loop() {
+            return self.loop_statement();
+        }
         let start = self.keyword("while")?.span;
         let condition = self.expression_with_record_literals(0, false)?;
         let body = self.loop_body("`while` body")?;
@@ -1410,6 +1419,9 @@ impl Parser {
     }
 
     fn if_expression(&mut self, start: Span) -> Result<Expr, Diagnostic> {
+        if self.at_keyword("let") {
+            return self.if_let_expression(start);
+        }
         let condition = self.expression_with_record_literals(0, false)?;
         let then_branch = self.block("`if` condition")?;
         if let Err(diagnostic) = self.keyword("else") {
@@ -1459,13 +1471,18 @@ impl Parser {
                 return Err(self.error_here("SPX-P205", "expected `}` after match arms"));
             }
             let pattern = self.match_pattern()?;
+            let (pattern, range) = self.range_pattern(pattern)?;
             // Refutable Match v1: `pattern if guard => value`. The guard
             // expression ends at `=>` because no operator consumes FatArrow.
             let guard = if self.at_keyword("if") {
                 self.bump();
-                Some(Box::new(self.expression(0)?))
+                let guard = self.expression(0)?;
+                Some(Box::new(match range {
+                    Some(range) => for_loop::binary(BinaryOp::And, range, guard),
+                    None => guard,
+                }))
             } else {
-                None
+                range.map(Box::new)
             };
             if let Some(diagnostic) = self.call_pattern(&pattern) {
                 return Err(diagnostic);

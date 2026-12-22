@@ -43,8 +43,8 @@ String `<`, `<=`, `>`, and `>=` compare unsigned UTF-8 bytes lexicographically.
 They borrow both operands, evaluate them left to right, and return bool.
 Prefixes sort before longer strings, NUL is an ordinary byte, and supplementary
 Unicode scalars follow their UTF-8 encoding rather than JavaScript UTF-16
-order. Operand types must match (`SPX-T208`). String arithmetic stays closed
-with `SPX-T250`; concatenate with `string_concat`. `string_compare` retains its
+order. Operand types must match (`SPX-T208`). Other string arithmetic stays closed
+with `SPX-T250`; [String Plus v1](STRING-PLUS-V1.md) owns `+`. `string_compare` retains its
 existing -1/0/1 result. The native comparator is reachability-gated so older
 programs retain their generated runtime text; the web projection uses the
 same unsigned-byte rule. Wasm adds a selected String comparison import.

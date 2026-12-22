@@ -186,6 +186,19 @@ impl Parser {
                 let statements = std::mem::take(&mut block.statements);
                 return Ok(Some((statements, Some(tail), end)));
             }
+            if self.at_if_let() {
+                match self.if_let_item(block.optional_tail)? {
+                    Ok(statement) => {
+                        block.statements.push(statement);
+                        block.trailing_if = None;
+                        continue;
+                    }
+                    Err(value) => {
+                        let statements = std::mem::take(&mut block.statements);
+                        return self.block_tail_end(statements, value).map(Some);
+                    }
+                }
+            }
             if self.at_keyword("if") {
                 return Ok(None);
             }
@@ -195,7 +208,7 @@ impl Parser {
                 self.assign_statement()?
             } else if self.at_unsafe_statement() {
                 self.unsafe_statement()?
-            } else if self.at_keyword("while") {
+            } else if self.at_keyword("while") || self.at_loop() {
                 self.while_statement()?
             } else if self.at_keyword("for") {
                 for_loop::parse(self, &mut block.statements)?;

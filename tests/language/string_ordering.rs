@@ -54,7 +54,11 @@ fn utf8_ordering_handles_prefix_nul_and_supplementary_scalars() {
 }
 #[test]
 fn string_ordering_requires_matching_operand_types_and_keeps_arithmetic_closed() {
-    for (expression, code) in [("\"a\"<1", "SPX-T208"), ("\"a\"+\"b\"", "SPX-T250")] {
+    for (expression, code) in [
+        ("\"a\"<1", "SPX-T208"),
+        ("\"a\"-\"b\"", "SPX-T250"),
+        ("\"a\"+1", "SPX-T250"),
+    ] {
         let source = format!("module negative; fn main()->i64 {{ let ignored={expression};0 }}");
         let program = parse(&source, "ordering-negative.spx").unwrap();
         let diagnostics = verify::verify(&program);

@@ -553,8 +553,9 @@ fn editor_buffer_suggest_groups_literals_and_rechecks_warnings() {
     assert!(report["candidate_warnings"].as_u64().unwrap() > 0);
     let original =
         "module demo;\n@id(\"app.main\") fn main() -> i64 { let a = \"a+b\" + \"# 3i64\"; 0 }\n";
-    let expected = original.replace("\"a+b\" + \"# 3i64\"", "string_concat(\"a+b\", \"# 3i64\")");
-    assert_checked_suggestion(original, &expected);
+    // String `+` is admitted source, so there is nothing to repair.
+    let report = projection(&["suggest", "4096"], original);
+    assert_eq!(report["outcome"], "unchanged", "{report}");
 }
 
 #[test]
@@ -563,12 +564,12 @@ fn editor_buffer_suggest_drops_partial_and_ambiguous_repairs() {
         "let x: bool = 1; 0",
         "let x: u8 = 256; 0",
         "let x: i32 = 1 + 2; 0",
-        "let x = \"a\"; let y = x + \"b\"; 0",
+        "let x = \"a\"; let y = x - \"b\"; 0",
         "42i64foo",
         "0 # comment",
         "let y: i32 = 2; false",
         "9223372036854775808i64",
-        "let x = \"a\" + // important\n \"b\"; 0",
+        "let x = \"a\" - // important\n \"b\"; 0",
     ] {
         let text =
             format!("module demo;\n# comment\n@id(\"app.main\") fn main() -> i64 {{ {body} }}\n");

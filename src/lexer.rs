@@ -278,6 +278,9 @@ impl Lexer<'_> {
             '"' => return self.string_token(start, line, column),
             '\'' => return self.char_token(start, line, column),
             value if value.is_ascii_digit() => {
+                if let Some(token) = self.spelled_integer(start, line, column) {
+                    return token;
+                }
                 while matches!(self.peek(), Some(next) if next.is_ascii_digit()) {
                     self.bump();
                 }
@@ -827,5 +830,6 @@ fn is_ident_continue(character: char) -> bool {
     character == '_' || character.is_ascii_alphanumeric()
 }
 
+mod integers;
 #[cfg(test)]
 mod tests;

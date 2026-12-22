@@ -3,6 +3,8 @@
 - `semaprax add` refuses a dependency `check` could not resolve (unknown name or
   unsatisfiable `std.*` range) and leaves the manifest untouched; `--external`
   declares an ordinary package (#2920).
+- `semaprax doctor` without `--profile` reports readiness per capability and
+  exits 0 on a working core; missing tools are notes (#2926).
 - New projects get [scaffold capsule v9](docs/PROJECT-SCAFFOLD-V9.md), whose
   guide no longer denies range `for` or casts; v8 stays replayable. Corrected
   the language tour and handbook, and shortened the agent quick reference

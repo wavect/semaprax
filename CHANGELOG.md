@@ -1,3 +1,10 @@
+## Functions without an identity in the interpreter (2026-12-22)
+
+- `semaprax run` and `interpret` now [call functions written without
+  `@id`](docs/INTERPRETER-V1.md#functions-without-id), as `--native` does.
+  Selecting, recording or exporting a function still needs its explicit
+  identity (#2878).
+
 ## Diagnostics that point the right way (2026-12-22)
 
 - `vec_get<string>` and `for` over a string vector now name `vec_str_at`,

@@ -1,6 +1,8 @@
 //! Default source execution follows the verified declaration named main.
 //! Automatic entry identities are permitted here only; the explicit-ID
-//! interpretation and retained-call profiles keep their existing admission.
+//! interpretation and retained-call profiles keep their entry admission.
+//! Callee identities are internal to one evaluation, so `run` and `interpret`
+//! also call functions written without `@id`.
 
 use super::{Diagnostic, Interpretation, InterpreterOptions, SourceProfile};
 use std::path::Path;
@@ -75,7 +77,51 @@ pub(super) fn include_entry<'a>(
     }
 }
 
-pub(super) fn resolved_main(
+/// Admits reachable functions that were written without `@id`.
+///
+/// The identity of a callee never reaches the caller of these routes: their
+/// envelopes name the selected entry only, and the evaluator uses the
+/// revision's own automatic identity as a lookup key. Routes that record,
+/// export or replay a callee's identity do not call this.
+pub(super) fn include_automatic_callees<'a>(
+    admitted: &mut std::collections::BTreeMap<&'a str, &'a crate::hir::ResolvedFunction>,
+    program: &'a crate::hir::ResolvedProgram,
+    profile: SourceProfile,
+) {
+    for function in &program.functions {
+        if has_origin(program, function, crate::hir::IdentityOrigin::Automatic)
+            && super::profile_signature_is_admitted(function, program, profile)
+        {
+            admitted.insert(function.id.as_str(), function);
+        }
+    }
+}
+
+/// Identity rule of the single-file host routes: a callee may be automatic,
+/// but an automatic entry must be the declared `main`.
+pub(super) fn identity_is_admitted(
+    program: &crate::hir::ResolvedProgram,
+    function: &crate::hir::ResolvedFunction,
+    entry_id: &str,
+) -> bool {
+    use crate::hir::IdentityOrigin::{Automatic, Explicit};
+    has_origin(program, function, Explicit)
+        || resolved_main(program, function, entry_id)
+        || (function.id.as_str() != entry_id && has_origin(program, function, Automatic))
+}
+
+fn has_origin(
+    program: &crate::hir::ResolvedProgram,
+    function: &crate::hir::ResolvedFunction,
+    origin: crate::hir::IdentityOrigin,
+) -> bool {
+    program
+        .declarations
+        .declaration(&function.id)
+        .is_some_and(|declaration| declaration.identity_origin == origin)
+}
+
+fn resolved_main(
     program: &crate::hir::ResolvedProgram,
     function: &crate::hir::ResolvedFunction,
     entry_id: &str,

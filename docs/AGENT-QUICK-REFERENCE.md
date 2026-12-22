@@ -83,6 +83,8 @@ fn main() -> i64
 - One `module dotted.name;` per file, first.
 - Give every declaration an `@id("dotted.stable.name")`. Without it the
   compiler warns `SPX-S103`; a function rename then changes its identity.
+  `run` calls such a function; `interpret --function`, failure-site and trace
+  reports, Projects and exports need the explicit `@id`.
 - The entry point is exactly `fn main() -> i64`. There is no other signature.
 - Return types have no ownership qualifier: write `-> string` or `-> Vec<T>`,
   never `-> own string` or `-> own Vec<T>` (`SPX-P106`). In function signatures,

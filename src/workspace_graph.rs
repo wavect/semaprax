@@ -39,6 +39,7 @@ pub(crate) use paid_view::{ReceivingSources, ViewRefusal};
 mod prelude_binding;
 mod project_render;
 mod record_traversal;
+mod related;
 mod retain_module;
 mod retained_validation;
 mod retained_vectors;
@@ -4184,7 +4185,8 @@ fn build_resolved_core_current(
                     &synthetic,
                     private,
                 )
-                .map_err(identity_resolution::ModuleFailure::into_legacy)?;
+                .map_err(identity_resolution::ModuleFailure::into_legacy)
+                .map_err(|errors| related::place(errors, programs))?;
             drop(held);
             let resolver_bytes =
                 identity_resolution::local_resolution_bytes(before, shared_before, &core_proofs)?;

@@ -198,7 +198,9 @@ pub fn project_scaffold_inventory_with_layout(
     template: &str,
     layout: ScaffoldLayout,
 ) -> &'static [&'static str] {
-    if template == PROJECT_SCAFFOLD_TEMPLATE_LIBRARY {
+    if layout == ScaffoldLayout::Current {
+        authoring::inventory(template)
+    } else if template == PROJECT_SCAFFOLD_TEMPLATE_LIBRARY {
         &PROJECT_SCAFFOLD_LIBRARY_INVENTORY
     } else if template == PROJECT_SCAFFOLD_TEMPLATE_SERVICE {
         &PROJECT_SCAFFOLD_SERVICE_INVENTORY

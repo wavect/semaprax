@@ -20,8 +20,9 @@ pub mod expression_statement;
 mod session_protocol;
 #[path = "ast/statement_if.rs"]
 mod statement_if;
+#[doc(hidden)]
 #[path = "ast/text_for.rs"]
-pub(crate) mod text_for;
+pub mod text_for;
 #[doc(hidden)]
 pub mod vec_constructor;
 pub use session_protocol::{

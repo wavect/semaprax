@@ -1,5 +1,8 @@
 //! The parts of a normalized `for name in names { … }` that differ from a range
 //! loop: the bounds and the item come from one `Vec<string>` name.
+//!
+//! A crate that includes the formatter by path has no `vec_ops`, so the two
+//! operation names are written out here.
 use super::{Expr, Statement};
 use crate::ast::{ExprKind, Type};
 use std::collections::HashMap;
@@ -35,9 +38,9 @@ pub(super) fn source<'a>(
         return None;
     };
     (first.kind == ExprKind::Usize(0)
-        && name == crate::vec_ops::LEN_NAME
+        && name == "vec_len"
         && type_arguments == &[Type::String]
-        && read == crate::vec_ops::string_slot::NAME
+        && read == "vec_str_at"
         && none.is_empty()
         && super::range_for::reads(from, vector)
         && super::range_for::reads(index, counter))

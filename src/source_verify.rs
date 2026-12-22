@@ -20,11 +20,11 @@ use std::collections::HashSet;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::ast::{
-    BinaryOp, Expr, ExprKind, Function, MatchPattern, RecordMatchFieldPattern, Statement, Type,
-    TypeDeclarationKind,
+    BinaryOp, Expr, ExprKind, Function, MatchPattern, RecordMatchFieldPattern, Span, Statement,
+    Type, TypeDeclarationKind,
 };
 #[cfg(test)]
-use crate::ast::{Param, ParamMode, Span};
+use crate::ast::{Param, ParamMode};
 use crate::diagnostic::Diagnostic;
 
 mod arguments;
@@ -239,6 +239,9 @@ struct IterativeVerifier<'a, 'v, 'p> {
     /// Byte spans of traversal-row arguments admitted as Row Loan v1 by
     /// their exact enclosing ordinary call before that argument is entered.
     row_loan_sites: std::collections::BTreeSet<(usize, usize)>,
+    /// Where each `let mut` name was declared. Shadowing is refused, so the
+    /// latest declaration of a visible name is the one it refers to.
+    mutable_sites: HashMap<&'p str, Span>,
 }
 
 /// Declared in the module root, rather than beside the frame loop, because the
@@ -329,6 +332,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             owned_iterator_items: Vec::new(),
             fused_producer: None,
             row_loan_sites: std::collections::BTreeSet::new(),
+            mutable_sites: HashMap::new(),
         }
     }
 

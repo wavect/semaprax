@@ -21,7 +21,7 @@ const SCALARS: [(&str, Type); 8] = [
 ];
 
 /// The minimum precedence that parses only the operand of a unary operator.
-pub(super) const UNARY_OPERAND: u8 = 8;
+pub(super) const UNARY_OPERAND: u8 = 12;
 
 const COUNTS: [&str; 6] = [
     "string_len",
@@ -64,7 +64,7 @@ pub(super) fn scalar_word(word: &str) -> Option<Type> {
         .map(|(_, ty)| ty.clone())
 }
 
-fn spelled(ty: &Type) -> &'static str {
+pub(super) fn spelled(ty: &Type) -> &'static str {
     SCALARS
         .iter()
         .find(|(_, scalar)| scalar == ty)

@@ -92,7 +92,7 @@ impl Parser {
     }
 
     /// Bind `value` to a fresh name and return a use of that name.
-    fn bind(&mut self, value: Expr, statements: &mut Vec<Statement>) -> Expr {
+    pub(super) fn bind(&mut self, value: Expr, statements: &mut Vec<Statement>) -> Expr {
         let name = self.discard_name();
         let span = value.span;
         statements.push(Statement::Let {

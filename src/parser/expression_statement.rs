@@ -14,6 +14,10 @@ impl Parser {
             return Ok(IfItem::Value(value));
         }
         let end = self.bump().span;
+        let value = match self.push_statement(value, end) {
+            Ok(push) => return Ok(IfItem::Statement(push)),
+            Err(value) => value,
+        };
         // A block that needs no value may end with `f(x);`.
         if (self.at(&TokenKind::RBrace) && !optional_tail) || self.at(&TokenKind::Eof) {
             return Err(self.expression_statement(&value));

@@ -246,7 +246,7 @@ fn main() -> i64
   and literals `0xff`, `1_000` work. `if let` mixes with `else if` and admits
   exits; for `while let` write `loop { if let Some(v) = o { … } else { break; } }`
   ([Pattern Sugar](PATTERN-SUGAR-V1.md)). `const LIMIT: i64 = 10;` is a module
-  constant ([Declaration Sugar](DECLARATION-SUGAR-V1.md)). `match name
+  constant without calls ([Declaration Sugar](DECLARATION-SUGAR-V1.md)). `match name
   { "a" | "b" => 1, _ => 0, }` matches text, `apply(|x| x * 3, 5)` takes its
   types from `apply`, and a method may take a bare `self`
   ([Call Sugar](CALL-SUGAR-V1.md)).
@@ -602,6 +602,10 @@ fn main() -> i64
   such as `TupleI64I64` ([Tuples](TUPLES-V1.md)).
 - `a + b` and `text += more` join strings and consume both
   ([String Plus](STRING-PLUS-V1.md)), as `string_concat` does.
+- `s.contains(x)`, `s.starts_with(x)`, `s.is_empty()`, `s.as_str()`,
+  `s.to_string()`, `v.len()`, `v.is_empty()` and `v.push(x);` work where the
+  source spells `string`, `str` or `Vec<T>` ([Method Calls](METHOD-CALLS-V1.md)).
+  A text has no `len`: `string_len(s)` is bytes, `string_len_chars(s)` characters.
 - `string_as_str` borrows a named binding for `borrow str` or
   `str_as_bytes`; literals and calls are `SPX-T266`.
 - `string_take(name)` moves a live named String once its views end; computed
@@ -711,7 +715,7 @@ fn main() -> i64
 | `file_write_new`, `file_write_atomic` | `(path: borrow Slice<u8>, length: usize, data: borrow Slice<u8>, data_length: usize) -> usize` |
 | `file_stat`, `file_create_dir`, `file_remove` | `(path: borrow Slice<u8>, length: usize) -> usize` |
 | `file_list` | `(path: borrow Slice<u8>, length: usize, max: usize) -> own Bytes` |
-| `i64_bit_and`, `i64_bit_or`, `i64_bit_xor` | `(a: i64, b: i64) -> i64`; there are no bit operators |
+| `i64_bit_and`, `i64_bit_or`, `i64_bit_xor` | `(a: i64, b: i64) -> i64`; the operators `&`, `\|`, `^`, `~`, `<<` and `>>` mean these functions on declared `i64` operands ([precedence](NUMERIC-FUNCTIONS-V1.md#bit-operators)) |
 | `i64_bit_not` | `(value: i64) -> i64` |
 | `i64_shl`, `i64_shr`, `i64_ushr` | `(value: i64, count: i64) -> i64` left / arithmetic right / logical right; a count outside `0..=63` fails with `semaprax.convert.v1` code 1 |
 | `i64_min`, `i64_max` | `(a: i64, b: i64) -> i64` |
@@ -1196,7 +1200,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | fn f() { 1 }|`SPX-P106`, `SPX-P105`|fn f() -> i64 { 1 }; omit the type only without a value|
 | a[0] on bytes or an undeclared list|SPX-P106|byte_get(array_as_slice(a), 0usize) (Option<u8>); let v: Vec<T> = … then v[0]|
 | Some(1), None with undeclared type|`SPX-T203`, `SPX-T202`|let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }|
-| s.len() on string|SPX-T203|string_len(s); only classes have methods|
+| s.len() on string|SPX-T203|string_len(s) counts bytes, string_len_chars(s) characters; see Method Calls|
 | str_as_bytes/nested string_as_str|`SPX-T263`, `SPX-T266`|Named String: str_as_bytes(string_as_str(text)); bind loop-carried slices beforehand|
 | Bytes allocation capacity: loop/cycle, per-value or full-path bound|SPX-T267|Follow the diagnostic's named limit; reduce complete allocation/input-read demand or per-value capacity. Keep Bytes allocation/copy and allocating calls out of ordinary while/cycles; nonallocating updates may fill a live owner where equivalent. Drops do not refund cumulative limits. Separate finite scratch/fused routes need their own proof/profile and qualification; help grants no admission. [Bytes](OWNED-BOUNDED-BYTE-BUFFER-V1.md)|
 | direct output repeats per path / is loop-reachable|SPX-T269|Build bounded output; publish once outside loops/cycles; default stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB|

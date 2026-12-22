@@ -9,6 +9,14 @@
   tools [return the diagnostics](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md)
   until it does (#2941).
 
+## Bit operators (2026-12-22)
+
+- Admitted [`&`, `|`, `^`, `<<`, `>>`, `~`](docs/NUMERIC-FUNCTIONS-V1.md#bit-operators)
+  and their compound assignments on declared `i64` operands, in Rust's
+  precedence order. They mean the checked functions, which `fmt` prints (#2936).
+- `!`, `-` and `~` before a negated literal minimum are no longer dropped:
+  `- -9223372036854775808` now fails with the negation overflow status.
+
 ## One-command install first (2026-12-22)
 
 - The README leads with the installers; the install pages pin v0.12.0, and a
@@ -25,6 +33,13 @@
 
 - Added generated `llms.txt` and a language `SKILL.md`, also printed by
   [`skills get language --text`](docs/INSTALLED-AGENT-GUIDANCE-V1.md) (#2922).
+
+## Method calls on text and vectors (2026-12-22)
+
+- Admitted [`text.contains(x)`, `is_empty`, `starts_with`, `as_str` and
+  `to_string`, `v.len()`, `v.is_empty()` and `v.push(x);`](docs/METHOD-CALLS-V1.md)
+  where the source spells the type. `len`, `find` and `trim` of a text and `get`
+  stay refused, because languages differ; the help names each choice (#2937).
 
 ## Record and replay of a command (2026-12-22)
 
@@ -68,6 +83,18 @@
   `language_help`, `library_help`, `check_source`, `run_source`,
   `check_project` and `test_project` (#2921).
 
+## Constants call no function (2026-12-22)
+
+- `const A: i64 = five();` is refused with `SPX-P106` and help, as
+  [Declaration Sugar](docs/DECLARATION-SUGAR-V1.md#constants) states. A constant and a
+  function that used each other passed `check` and never ended (#2932).
+
+## Related locations in type errors (2026-12-22)
+
+- `SPX-U102`, `SPX-T205` and `SPX-T232` name the declaration that set the expected
+  type, in the text output, as the optional member `related` of `check --json` and in
+  the [language server](docs/DIAGNOSTIC-WRITER-V1.md#related-locations) (#2925).
+
 ## Contract changes in assurance-diff (2026-12-22)
 
 - `semaprax assurance-diff` lists every added, removed and changed `requires` and
@@ -83,10 +110,17 @@
 
 ## Guidance matches the short spellings (2026-12-22)
 
+- `semaprax add` refuses a dependency `check` could not resolve (unknown name or
+  unsatisfiable `std.*` range) and leaves the manifest untouched; `--external`
+  declares an ordinary package (#2920).
+- `semaprax doctor` without `--profile` reports readiness per capability and
+  exits 0 on a working core; missing tools are notes (#2926).
 - New projects get [scaffold capsule v9](docs/PROJECT-SCAFFOLD-V9.md), whose
   guide no longer denies range `for` or casts; v8 stays replayable. Corrected
   the language tour and handbook, and shortened the agent quick reference
   (#2870).
+- The generated calculator test calls the project's `add`, and new projects
+  carry a `.gitignore` for build output (#2918).
 
 
 ## Text vectors in loops (2026-12-22)

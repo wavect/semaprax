@@ -47,7 +47,7 @@ runnable examples is in `semaprax help language mistakes-code`.
 | `SPX-S113` | Your own `string_len` | Built-in names are reserved; rename yours |
 | `SPX-T001`, `SPX-T281` | `String`, `int`, an unsupported `Vec` element type | `string`, `i64`, `i32`, `u8`, `usize` |
 | `SPX-T104` | `fn main() -> bool` | Exactly `fn main() -> i64` |
-| `SPX-T202`, `SPX-T203` | `Some(1)` or `None` where no type is declared, `s.len()`, a method on a record | `let x: Option<i64> = Some(1);`; `string_len(s)`; only classes have methods |
+| `SPX-T202`, `SPX-T203` | `Some(1)` or `None` where no type is declared, `s.len()`, a method on a record | `let x: Option<i64> = Some(1);`; `string_len(s)` counts bytes, `string_len_chars(s)` characters; records have no methods |
 | `SPX-T205` | An owned value or literal where a `borrow str` goes | Bind it, then pass `string_as_str(binding)` |
 | `SPX-T207`, `SPX-T208` | `index + 1` with a `usize`, or two different integer types | The message names both types. Suffix the literal: `index + 1usize` |
 | `SPX-T209` | `let x = x + 1;` reusing a name | No shadowing; pick a new name |

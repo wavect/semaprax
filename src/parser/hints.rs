@@ -164,6 +164,7 @@ impl Parser {
                 | TokenKind::LBracket
                 | TokenKind::LBrace
                 | TokenKind::Bang
+                | TokenKind::Tilde
         );
         begins_operand.then(|| self.error_here("SPX-P106", message).with_help(help))
     }

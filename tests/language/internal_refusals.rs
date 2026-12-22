@@ -139,17 +139,8 @@ fn a_view_name_blocks_replacing_its_owner_until_its_block_ends() {
 }
 
 #[test]
-fn record_text_in_a_traversal_names_a_bound_field_view() {
-    let items = "let items: Vec<Item> = [Item { name: \"a\" }]; let mut t = 0;";
-    let advice = "let view = item.name; let text = string_from_str(view);";
-    advises(
-        &refused(
-            &format!("{items} for borrow item in items {{ let text = string_from_str(item.name); t += string_len(text); }} t"),
-            "string_from_str(",
-        ),
-        advice,
-        &format!("{items} for borrow item in items {{ {advice} t += string_len(text); }} t"),
-    );
+fn record_text_in_a_traversal_is_copied_directly() {
+    compiles("let items: Vec<Item> = [Item { name: \"a\" }]; let mut t = 0; for borrow item in items { let text = string_from_str(item.name); t += string_len(text); } t");
 }
 
 #[test]

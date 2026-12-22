@@ -179,6 +179,15 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 | crate::string_ops::StringOp::I64FromUsize => {
                     self.emit_conversion_op(op, &arguments[0].code, &temporary)?;
                 }
+                crate::string_ops::StringOp::I64BitAnd
+                | crate::string_ops::StringOp::I64BitOr
+                | crate::string_ops::StringOp::I64BitXor
+                | crate::string_ops::StringOp::I64BitNot
+                | crate::string_ops::StringOp::I64Shl
+                | crate::string_ops::StringOp::I64Shr
+                | crate::string_ops::StringOp::I64Ushr => {
+                    self.emit_numeric_function(op, &arguments, &temporary)?;
+                }
             }
         }
         let code = if is_direct_plan_owned(self.program, &op.return_type()) {
@@ -202,6 +211,43 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             code,
             ty: op.return_type(),
         })
+    }
+
+    /// Numeric Functions v1 (`docs/NUMERIC-FUNCTIONS-V1.md`). Shifts run on
+    /// `uint64_t` after the count check, so no C operand is ever undefined.
+    fn emit_numeric_function(
+        &mut self,
+        op: crate::string_ops::StringOp,
+        arguments: &[CValue],
+        temporary: &str,
+    ) -> Result<(), Diagnostic> {
+        use crate::string_ops::{StringOp, CONVERT_OUT_OF_RANGE_CODE, CONVERT_STATUS_DOMAIN};
+        let a = arguments[0].code.as_str();
+        if op == StringOp::I64BitNot {
+            self.line(&format!("{temporary} = ~({a});"));
+            return Ok(());
+        }
+        let b = arguments[1].code.as_str();
+        let value = match op {
+            StringOp::I64BitAnd => format!("({a}) & ({b})"),
+            StringOp::I64BitOr => format!("({a}) | ({b})"),
+            StringOp::I64BitXor => format!("({a}) ^ ({b})"),
+            StringOp::I64Shl => format!("(int64_t)((uint64_t)({a}) << (unsigned)({b}))"),
+            StringOp::I64Ushr => format!("(int64_t)((uint64_t)({a}) >> (unsigned)({b}))"),
+            // Shifting the complement of a negative value fills with ones.
+            StringOp::I64Shr => format!(
+                "({a}) < INT64_C(0) ? (int64_t)~(~(uint64_t)({a}) >> (unsigned)({b})) : (int64_t)((uint64_t)({a}) >> (unsigned)({b}))"
+            ),
+            _ => return Err(backend_error("operation is not a Numeric Functions v1 call")),
+        };
+        if op.is_shift() {
+            let jump = self.operation_failure_jump()?;
+            self.line(&format!(
+                "if ((uint64_t)({b}) > UINT64_C(63)) {{ if (!spx_status_record_adapter(spx_ctx, \"{CONVERT_STATUS_DOMAIN}\", UINT32_C({CONVERT_OUT_OF_RANGE_CODE}), SPX_STATUS_CLASS_ADAPTER, SPX_RETRYABILITY_FALSE, &spx_status)) spx_runtime_invariant_failure(\"shift status could not be recorded\"); {jump} }}"
+            ));
+        }
+        self.line(&format!("{temporary} = {value};"));
+        Ok(())
     }
 
     /// Conversions v1 (`docs/LANGUAGE-ERGONOMICS-V1.md`). A checked operand

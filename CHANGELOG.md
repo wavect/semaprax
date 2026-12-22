@@ -1,3 +1,9 @@
+## Numeric functions (2026-12-22)
+
+- Added bitwise `i64` functions and checked shifts on the interpreter,
+  native C11 and Core Wasm. See
+  [Numeric Functions v1](docs/NUMERIC-FUNCTIONS-V1.md).
+
 ## Paired file generation (2026-12-21)
 
 - Added [direct packet and file measurements](benchmarks/cross-language-v1/ailang/model-bank/suite/paired/transport/compact/direct/README.md)

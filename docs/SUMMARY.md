@@ -320,6 +320,7 @@ Audience: all documentation readers.
 - [Integer Numeric Profile v2](INTEGER-NUMERIC-PROFILE-V2.md)
 - [Byte Widening v1](BYTE-WIDENING-V1.md)
 - [Byte Conversions v1](BYTE-CONVERSIONS-V1.md)
+- [Numeric Functions v1](NUMERIC-FUNCTIONS-V1.md)
 - [Borrowed Text Byte Access v1](BORROWED-TEXT-BYTE-ACCESS-V1.md)
 - [Record invariants](RECORD-INVARIANTS-V1.md)
 - [Refutable match](REFUTABLE-MATCH-V1.md)

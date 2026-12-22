@@ -255,6 +255,11 @@ fn nearest_function_name(
             .map(|op| op.name().to_owned()),
     );
     candidates.extend(
+        crate::string_ops::StringOp::BITWISE
+            .iter()
+            .map(|op| op.name().to_owned()),
+    );
+    candidates.extend(
         crate::byte_ops::ByteOp::ALL
             .iter()
             .map(|op| op.name().to_owned()),

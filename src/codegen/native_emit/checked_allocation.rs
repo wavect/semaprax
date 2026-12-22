@@ -208,7 +208,7 @@ fn classify(program: &ResolvedProgram, expression: &ResolvedExpr) -> Result<(), 
                             | S::CharFromU8
                             | S::CharFromI64
                             | S::I64FromUsize
-                    )
+                    ) && !operation.is_numeric_function()
                 {
                     return Err(backend_error(
                         "checked native allocation call has an unjoined intrinsic",

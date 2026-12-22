@@ -26,6 +26,7 @@ fn operations() -> impl Iterator<Item = StringOp> {
             StringOp::CharFromI64,
             StringOp::FromUtf8,
         ])
+        .chain(StringOp::BITWISE)
 }
 
 fn program() -> ResolvedProgram {
@@ -69,7 +70,7 @@ fn every_string_operation_reserves_its_exact_authored_identity() {
             .any(|d| d.code == "SPX-S113"));
         count += 1;
     }
-    assert_eq!(count, 38);
+    assert_eq!(count, 45);
     for declaration in [
         "@id(\"core.num.char_from_i64\") record Alias { @id(\"alias.field\") value:i64, }",
         "@id(\"alias.record\") record Alias { @id(\"core.num.char_from_i64\") value:i64, }",

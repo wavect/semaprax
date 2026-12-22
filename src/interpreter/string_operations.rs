@@ -184,6 +184,9 @@ impl Evaluator<'_> {
             }
             return outcome;
         }
+        if op.is_numeric_function() {
+            return evaluate_numeric_function(op, &values);
+        }
         if op.is_conversion() {
             let outcome = self.evaluate_conversion(op, &values);
             if outcome.is_ok() {
@@ -504,6 +507,27 @@ pub(super) fn rebuild_conversion_status(code: u64) -> Result<String, Diagnostic>
     )
     .expect("compiler-owned conversion status table is valid")
     .to_json())
+}
+
+/// Numeric Functions v1. The operands are copied scalars, so no argument owner
+/// needs settlement.
+fn evaluate_numeric_function(
+    op: crate::string_ops::StringOp,
+    values: &[Value],
+) -> Result<Value, Flow> {
+    use crate::string_ops::StringOp;
+    let value = match (op, values) {
+        (StringOp::I64BitAnd, [Value::Int(a), Value::Int(b)]) => a & b,
+        (StringOp::I64BitOr, [Value::Int(a), Value::Int(b)]) => a | b,
+        (StringOp::I64BitXor, [Value::Int(a), Value::Int(b)]) => a ^ b,
+        (StringOp::I64BitNot, [Value::Int(value)]) => !value,
+        (_, [Value::Int(value), Value::Int(count)]) if op.is_shift() => {
+            crate::string_ops::numeric::shift(op, *value, *count)
+                .ok_or_else(|| convert_failure(crate::string_ops::CONVERT_OUT_OF_RANGE_CODE))?
+        }
+        _ => return Err(Flow::Guard("ill-typed numeric function operand")),
+    };
+    Ok(Value::Int(value))
 }
 
 fn convert_failure(code: u32) -> Flow {

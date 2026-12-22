@@ -79,9 +79,12 @@
 //!
 //! A value the target type cannot hold selects the checked
 //! `semaprax.convert.v1` status: code 1 for out of range, code 2 for NaN.
+//!
+//! Numeric Functions v1 (`docs/NUMERIC-FUNCTIONS-V1.md`) lives in [`numeric`].
 
 mod concat_funded;
 pub(crate) mod conditions;
+pub(crate) mod numeric;
 pub(crate) use concat_funded::same_owner_concat_operands_funded;
 pub(crate) mod take;
 
@@ -293,6 +296,20 @@ pub(crate) enum StringOp {
     CharFromU8,
     /// Checked conversion to a Unicode scalar, excluding surrogate code points.
     CharFromI64,
+    /// Bitwise conjunction.
+    I64BitAnd,
+    /// Bitwise disjunction.
+    I64BitOr,
+    /// Bitwise exclusive or.
+    I64BitXor,
+    /// Bitwise complement.
+    I64BitNot,
+    /// Checked left shift that discards high bits.
+    I64Shl,
+    /// Checked arithmetic right shift.
+    I64Shr,
+    /// Checked logical right shift.
+    I64Ushr,
 }
 
 impl StringOp {
@@ -388,6 +405,13 @@ impl StringOp {
             StringOp::CharFromU8 => CHAR_FROM_U8_NAME,
             StringOp::CharFromI64 => CHAR_FROM_I64_NAME,
             StringOp::I64FromUsize => I64_FROM_USIZE_NAME,
+            StringOp::I64BitAnd => "i64_bit_and",
+            StringOp::I64BitOr => "i64_bit_or",
+            StringOp::I64BitXor => "i64_bit_xor",
+            StringOp::I64BitNot => "i64_bit_not",
+            StringOp::I64Shl => "i64_shl",
+            StringOp::I64Shr => "i64_shr",
+            StringOp::I64Ushr => "i64_ushr",
         }
     }
 
@@ -431,6 +455,13 @@ impl StringOp {
             StringOp::CharFromU8 => CHAR_FROM_U8_ID,
             StringOp::CharFromI64 => CHAR_FROM_I64_ID,
             StringOp::I64FromUsize => I64_FROM_USIZE_ID,
+            StringOp::I64BitAnd => "core.num.i64_bit_and",
+            StringOp::I64BitOr => "core.num.i64_bit_or",
+            StringOp::I64BitXor => "core.num.i64_bit_xor",
+            StringOp::I64BitNot => "core.num.i64_bit_not",
+            StringOp::I64Shl => "core.num.i64_shl",
+            StringOp::I64Shr => "core.num.i64_shr",
+            StringOp::I64Ushr => "core.num.i64_ushr",
         }
     }
 
@@ -473,7 +504,10 @@ impl StringOp {
             | StringOp::U8FromI64
             | StringOp::CharFromU8
             | StringOp::CharFromI64
-            | StringOp::I64FromUsize => &["value"],
+            | StringOp::I64FromUsize
+            | StringOp::I64BitNot => &["value"],
+            StringOp::I64BitAnd | StringOp::I64BitOr | StringOp::I64BitXor => &["a", "b"],
+            StringOp::I64Shl | StringOp::I64Shr | StringOp::I64Ushr => &["value", "count"],
         }
     }
 
@@ -524,6 +558,13 @@ impl StringOp {
             StringOp::CharFromU8 => &[ResolvedType::U8],
             StringOp::CharFromI64 => &[ResolvedType::I64],
             StringOp::I64FromUsize => &[ResolvedType::Usize],
+            StringOp::I64BitNot => &[ResolvedType::I64],
+            StringOp::I64BitAnd
+            | StringOp::I64BitOr
+            | StringOp::I64BitXor
+            | StringOp::I64Shl
+            | StringOp::I64Shr
+            | StringOp::I64Ushr => &[ResolvedType::I64, ResolvedType::I64],
         }
     }
 
@@ -590,19 +631,20 @@ impl StringOp {
     /// Whether the operation reads or produces a String value. The numeric
     /// conversions do not, so they never select a String runtime.
     pub(crate) fn touches_string(self) -> bool {
-        !matches!(
-            self,
-            StringOp::F64FromI64
-                | StringOp::I64FromF64
-                | StringOp::UsizeFromI64
-                | StringOp::I64FromU8
-                | StringOp::I64FromI32
-                | StringOp::UsizeFromU8
-                | StringOp::U8FromI64
-                | StringOp::CharFromU8
-                | StringOp::CharFromI64
-                | StringOp::I64FromUsize
-        )
+        !self.is_numeric_function()
+            && !matches!(
+                self,
+                StringOp::F64FromI64
+                    | StringOp::I64FromF64
+                    | StringOp::UsizeFromI64
+                    | StringOp::I64FromU8
+                    | StringOp::I64FromI32
+                    | StringOp::UsizeFromU8
+                    | StringOp::U8FromI64
+                    | StringOp::CharFromU8
+                    | StringOp::CharFromI64
+                    | StringOp::I64FromUsize
+            )
     }
 
     /// Operations no Core Wasm lane lowers: Text Toolkit v1, String
@@ -650,7 +692,14 @@ impl StringOp {
             | StringOp::MapGetOr
             | StringOp::MapValueAt
             | StringOp::I64FromF64
-            | StringOp::I64FromUsize => ResolvedType::I64,
+            | StringOp::I64FromUsize
+            | StringOp::I64BitAnd
+            | StringOp::I64BitOr
+            | StringOp::I64BitXor
+            | StringOp::I64BitNot
+            | StringOp::I64Shl
+            | StringOp::I64Shr
+            | StringOp::I64Ushr => ResolvedType::I64,
             StringOp::I64FromU8 => ResolvedType::I64,
             StringOp::I64FromI32 => ResolvedType::I64,
             StringOp::UsizeFromU8 => ResolvedType::Usize,
@@ -689,7 +738,14 @@ impl StringOp {
             | StringOp::MapGetOr
             | StringOp::MapValueAt
             | StringOp::I64FromF64
-            | StringOp::I64FromUsize => Type::I64,
+            | StringOp::I64FromUsize
+            | StringOp::I64BitAnd
+            | StringOp::I64BitOr
+            | StringOp::I64BitXor
+            | StringOp::I64BitNot
+            | StringOp::I64Shl
+            | StringOp::I64Shr
+            | StringOp::I64Ushr => Type::I64,
             StringOp::I64FromU8 => Type::I64,
             StringOp::I64FromI32 => Type::I64,
             StringOp::UsizeFromU8 => Type::Usize,
@@ -785,7 +841,7 @@ pub(crate) fn by_name(name: &str) -> Option<StringOp> {
         CHAR_FROM_U8_NAME => Some(StringOp::CharFromU8),
         CHAR_FROM_I64_NAME => Some(StringOp::CharFromI64),
         I64_FROM_USIZE_NAME => Some(StringOp::I64FromUsize),
-        _ => None,
+        _ => numeric::by_name(name),
     }
 }
 
@@ -830,7 +886,7 @@ pub(crate) fn by_id(id: &str) -> Option<StringOp> {
         CHAR_FROM_U8_ID => Some(StringOp::CharFromU8),
         CHAR_FROM_I64_ID => Some(StringOp::CharFromI64),
         I64_FROM_USIZE_ID => Some(StringOp::I64FromUsize),
-        _ => None,
+        _ => numeric::by_id(id),
     }
 }
 
@@ -1285,6 +1341,12 @@ pub(crate) fn by_id_with_work<E>(
         paid::tick(work, paid::str_units(key, id))?;
         if *key == id {
             return Ok(Some(*op));
+        }
+    }
+    for op in StringOp::BITWISE {
+        paid::tick(work, paid::str_units(op.id(), id))?;
+        if op.id() == id {
+            return Ok(Some(op));
         }
     }
     Ok(None)

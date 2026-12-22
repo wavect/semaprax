@@ -237,7 +237,14 @@ fn call(
                 | S::UsizeFromU8
                 | S::U8FromI64
                 | S::CharFromU8
-                | S::CharFromI64 => Ok(()),
+                | S::CharFromI64
+                | S::I64BitAnd
+                | S::I64BitOr
+                | S::I64BitXor
+                | S::I64BitNot
+                | S::I64Shl
+                | S::I64Shr
+                | S::I64Ushr => Ok(()),
             };
         }
         if let Some(operation) = crate::byte_ops::by_id(callee.as_str()) {

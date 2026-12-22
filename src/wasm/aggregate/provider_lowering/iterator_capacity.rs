@@ -200,8 +200,7 @@ impl Demand<'_> {
                 return add(count, self.execution(index, depth)?);
             }
             if instance.is_none()
-                && crate::string_ops::by_id(callee.as_str())
-                    .is_some_and(|op| op.is_integer_conversion())
+                && crate::string_ops::by_id(callee.as_str()).is_some_and(|op| op.is_direct_scalar())
             {
                 return Some(count);
             }

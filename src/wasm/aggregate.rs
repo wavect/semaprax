@@ -6100,7 +6100,7 @@ impl Emitter<'_> {
     ) -> Result<Value, Diagnostic> {
         if instance.is_none() {
             if let Some(op) =
-                crate::string_ops::by_id(callee.as_str()).filter(|op| op.is_integer_conversion())
+                crate::string_ops::by_id(callee.as_str()).filter(|op| op.is_direct_scalar())
             {
                 return self.emit_integer_conversion(expr, op, args);
             }

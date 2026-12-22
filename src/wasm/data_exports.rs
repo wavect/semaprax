@@ -503,7 +503,7 @@ fn validate_function(
                     validate_stdout_external_argument(program, function, args, roots)?;
                 } else if crate::byte_ops::by_id(callee.as_str()).is_none()
                     && !crate::string_ops::by_id(callee.as_str())
-                        .is_some_and(|op| op.is_integer_conversion())
+                        .is_some_and(|op| op.is_direct_scalar())
                 {
                     if !functions.contains_key(callee.as_str()) {
                         return Err(admission(format!(

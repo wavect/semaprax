@@ -748,6 +748,9 @@ fn main() -> i64
 | `file_write_new`, `file_write_atomic` | `(path: borrow Slice<u8>, length: usize, data: borrow Slice<u8>, data_length: usize) -> usize` |
 | `file_stat`, `file_create_dir`, `file_remove` | `(path: borrow Slice<u8>, length: usize) -> usize` |
 | `file_list` | `(path: borrow Slice<u8>, length: usize, max: usize) -> own Bytes` |
+| `i64_bit_and`, `i64_bit_or`, `i64_bit_xor` | `(a: i64, b: i64) -> i64`; there are no bit operators |
+| `i64_bit_not` | `(value: i64) -> i64` |
+| `i64_shl`, `i64_shr`, `i64_ushr` | `(value: i64, count: i64) -> i64` left / arithmetic right / logical right; a count outside `0..=63` fails with `semaprax.convert.v1` code 1 |
 | `box_new<T>` | `(value: T) -> Box<T>` for an explicit admitted Copy scalar |
 | `box_get<T>` | `(value: borrow Box<T>) -> T` Copy read |
 | `box_into_inner<T>` | `(value: own Box<T>) -> T` consumes |

@@ -401,5 +401,19 @@ fn integer_profile_types_and_forged_results_fail_closed() {
     assert!(hir::validate(&forged_remainder).is_err());
 }
 
+fn assert_refusals(cases: &[(&str, &str)]) {
+    for (expression, code) in cases {
+        let source = format!("module test.invalid; @id(\"app.main\") fn main() -> i64 {{ let value = {expression}; 0 }}");
+        let program = parse(&source, "invalid.spx").unwrap();
+        let diagnostics = verify::verify(&program);
+        assert!(
+            diagnostics.iter().any(|d| d.code == *code),
+            "{expression}: {diagnostics:?}"
+        );
+    }
+}
+
+#[path = "integer_profiles/bitwise.rs"]
+mod bitwise;
 #[path = "integer_profiles/unicode_scalar.rs"]
 mod unicode_scalar;

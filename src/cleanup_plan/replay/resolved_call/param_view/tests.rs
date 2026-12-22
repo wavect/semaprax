@@ -168,6 +168,7 @@ fn every_closed_intrinsic_keeps_legacy_projection_and_ignored_type_argument_orde
                 StringOp::CharFromU8,
                 StringOp::CharFromI64,
             ])
+            .chain(StringOp::BITWISE)
             .map(Params::String),
     );
     use crate::str_ops::StrOp;

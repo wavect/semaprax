@@ -1,5 +1,9 @@
 # AILANG XXXIV — standalone call budgets, variant signatures and SPX answers
 
+Status: AILANG comparison for the workloads described below.
+
+Audience: Language designers and benchmark maintainers.
+
 On 21 December 2026 the AILANG development branch still pointed to
 [d63b0e52](https://github.com/sunholo-data/ailang/tree/d63b0e52f0a12c4020d444128ce31aa1bbfa726b).
 The [previous review](AILANG-THIRTY-THIRD-REVIEW.md) exposed three

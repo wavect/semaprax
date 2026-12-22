@@ -1,5 +1,9 @@
 # AILANG XXVIII | What a reusable validator costs
 
+Status: AILANG comparison for the workloads described below.
+
+Audience: Language designers and benchmark maintainers.
+
 On 21 December 2026 the proposed AILANG validator and SEMAPRAX agreed on
 every ordered instance pointer and keyword in a five-document test.
 For the same five inputs, switching from the SEMAPRAX interpreter wrapper

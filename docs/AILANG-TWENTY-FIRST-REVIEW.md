@@ -1,5 +1,9 @@
 # AILANG XXI | Helper reads, conditional writes and policy widening
 
+Status: AILANG comparison for the workloads described below.
+
+Audience: Language designers and benchmark maintainers.
+
 21 December 2026 · [Previous review](AILANG-TWENTIETH-REVIEW.md) · [Run the experiments](../benchmarks/cross-language-v1/ailang/ifc/README.md) · [Review a policy](../scripts/graph_review/FS-EGRESS.md)
 
 A read can influence a write in three distinct ways. Its value can reach

@@ -1,5 +1,9 @@
 # AILANG XXXV — what the compiler can check before execution
 
+Status: AILANG comparison for the workloads described below.
+
+Audience: Language designers and benchmark maintainers.
+
 On 21 December 2026 we revisited [AILANG development](https://github.com/sunholo-data/ailang/tree/d63b0e52f0a12c4020d444128ce31aa1bbfa726b)
 and used the pinned v1.3.0 executable for the [paired experiment](../benchmarks/cross-language-v1/ailang/model-bank/suite/paired/README.md).
 The [previous comparison](AILANG-THIRTY-FOURTH-REVIEW.md) already tested

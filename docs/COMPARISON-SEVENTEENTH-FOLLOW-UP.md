@@ -1,5 +1,9 @@
 # Cross-project follow-up XVII
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 The [previous arithmetic proof](COMPARISON-SIXTEENTH-FOLLOW-UP.md)
 handled a fixed two-input export. It could not express a call into a
 different function, a let-bound value or an operand that is deliberately

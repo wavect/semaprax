@@ -1,5 +1,9 @@
 # Checked standalone local rename
 
+Status: Command reference for checked local rename.
+
+Audience: Editor integrators and compiler contributors.
+
 `semaprax editor-buffer local-rename OFFSET [NAME]` reads a UTF-8 source buffer
 from stdin and emits the ordinary `semaprax.editor-buffer.v1` envelope. OFFSET
 is a zero-based UTF-8 byte offset inside a parameter or immutable local name.

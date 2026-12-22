@@ -1,5 +1,9 @@
 # AILANG XXXI | Go regular expressions in the schema engine
 
+Status: AILANG comparison for the workloads described below.
+
+Audience: Language designers and benchmark maintainers.
+
 On 21 December 2026 the new optional SEMAPRAX profile matched AILANG on
 17 shared documents using eight schemas, then on 640 documents using one
 repeated schema. The installed SEMAPRAX workflow was faster in both local

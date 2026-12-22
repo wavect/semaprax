@@ -1,5 +1,9 @@
 # Two verified bodies for one byte-count contract
 
+Status: Rattle review for the cases described below.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 21 December 2026 · [Previous review](RATTLE-TWENTY-SEVENTH-REVIEW.md) · [Run the audit](../scripts/graph_review/REFINEMENT.md#find-two-answers-in-one-source)
 
 For the words 0 and 256, one low byte matches. A contract can say that

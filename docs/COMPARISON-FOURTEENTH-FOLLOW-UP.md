@@ -1,5 +1,9 @@
 # Cross-project follow-up XIV
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 This review revisits the Intent contract comparison, editor interoperability,
 the [paired AILANG trial](AILANG-THIRTY-FIFTH-REVIEW.md) and the
 [selector proof](COMPARISON-THIRTEENTH-FOLLOW-UP.md). It tests SEMAPRAX's

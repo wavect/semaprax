@@ -1,5 +1,9 @@
 # AILANG XXXVI — proving a countdown without expanding every call
 
+Status: AILANG comparison for the workloads described below.
+
+Audience: Language designers and benchmark maintainers.
+
 [AILANG's verification command](https://github.com/sunholo-data/ailang/blob/d63b0e52f0a12c4020d444128ce31aa1bbfa726b/cmd/ailang/verify.go#L25-L29)
 offers a recursive unfolding depth. Our [previous example](AILANG-THIRTY-FIFTH-REVIEW.md)
 used eight active frames. Increasing the limit would handle a longer

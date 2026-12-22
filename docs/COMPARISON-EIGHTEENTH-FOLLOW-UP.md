@@ -1,5 +1,9 @@
 # Cross-project follow-up XVIII
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 [The previous review](COMPARISON-SEVENTEENTH-FOLLOW-UP.md) checked
 that the reference encoder produced the same bytes as the compiler.
 It proved execution for symbolic instructions. That left a gap between

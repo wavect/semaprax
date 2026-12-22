@@ -1,5 +1,9 @@
 # Cross-project follow-up XI
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 The [previous comparison](COMPARISON-TENTH-FOLLOW-UP.md) found a
 three-way contract failure in the interpreter. This run asks whether the
 same testing technique helps when every proposed input also requires

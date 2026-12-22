@@ -1,5 +1,9 @@
 # Cross-project follow-up V
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 This report describes [the original run](https://github.com/wavect/semaprax/tree/c055c5391fbaf8c514b916333566dcb288888734).
 The [next follow-up](COMPARISON-SIXTH-FOLLOW-UP.md) adds compiler support
 for direct flat Copy record results. The current projection helper checks

@@ -1,5 +1,9 @@
 # AILANG XXIII | Field selection, updates and guarded variants
 
+Status: AILANG comparison for the workloads described below.
+
+Audience: Language designers and benchmark maintainers.
+
 A private identifier and a public count can travel together. Should the
 count still be publishable after the record passes through a helper?
 Should an observer be able to learn one bit from which case a program

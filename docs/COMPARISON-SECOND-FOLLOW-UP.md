@@ -1,5 +1,9 @@
 # Full boundary grids, wide policies and owned indexes
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 This follow-up checks limits in the [previous audit](COMPARISON-FOLLOW-UP.md).
 We reused the earlier project studies and ran new SEMAPRAX experiments
 locally on Darwin arm64. No upstream compiler was rerun. The existing

@@ -1,5 +1,9 @@
 # Cross-project follow-up XII
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 The [previous comparison](COMPARISON-ELEVENTH-FOLLOW-UP.md) found a
 three-way failure on all three backends. How can a reviewer tell whether
 an edit fixes it, excludes it or permits the wrong answer? This run

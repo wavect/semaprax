@@ -1,5 +1,9 @@
 # Cross-project follow-up XXI
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 The [previous theorem](COMPARISON-TWENTIETH-FOLLOW-UP.md) constructed
 a scalar Wasm instruction image. To use it with a file, the caller
 still had to show that decoding the file produced that image. This

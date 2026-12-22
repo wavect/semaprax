@@ -1,5 +1,9 @@
 # AILANG XXII | Imported calls, callback choices and compact decisions
 
+Status: AILANG comparison for the workloads described below.
+
+Audience: Language designers and benchmark maintainers.
+
 A gate can discard its input and still receive sensitive data. Conversely,
 a gate can receive a harmless constant from a helper that discarded the
 sensitive input. A check based only on call reachability or the gate's

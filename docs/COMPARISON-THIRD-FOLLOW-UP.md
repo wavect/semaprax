@@ -1,5 +1,9 @@
 # Cross-project follow-up III
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 The [previous review](COMPARISON-SECOND-FOLLOW-UP.md) left expensive
 finite checks, single-input mutation trials and a gap in wide policy review.
 This follow-up also tests two Thera cases in the editor and native backend.

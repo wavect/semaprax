@@ -1,5 +1,9 @@
 # When both implementations return 38 and the contract permits 909
 
+Status: Rattle review for the cases described below.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 21 December 2026 · [Previous review](RATTLE-TWENTY-SIXTH-REVIEW.md) · [Run the comparison](../scripts/graph_review/REFINEMENT.md)
 
 A narrower question exposed a blind spot in the [previous result challenges](../scripts/verification_audit/BOUNDARY-DELTA.md).

@@ -1,5 +1,9 @@
 # Cross-project follow-up XXIII
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 A syntactic call rank excludes mutual recursion and even an unvisited
 recursive branch. The [resource theorem](COMPARISON-TWENTY-SECOND-FOLLOW-UP.md)
 established file construction for such programs but could only derive

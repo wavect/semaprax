@@ -1,5 +1,9 @@
 # AILANG XXXII | Read access, canonical bytes and replay
 
+Status: AILANG comparison for the workloads described below.
+
+Audience: Language designers and benchmark maintainers.
+
 On 21 December 2026 both tools read the expected byte, blocked a write
 in read-only mode and created a file with write permission. Six shared
 Base64url encodings agreed. Three of thirteen decoding probes exposed a

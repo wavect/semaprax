@@ -1,5 +1,9 @@
 # Cross-project follow-up IX
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 The [eighth pass](COMPARISON-EIGHTH-FOLLOW-UP.md) covered Wasm wrappers,
 caller groups and two multiset operations. The
 [AILANG review](AILANG-THIRTY-SECOND-REVIEW.md) checked individual

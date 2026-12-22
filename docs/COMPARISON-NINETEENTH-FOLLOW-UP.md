@@ -1,5 +1,9 @@
 # Cross-project follow-up XIX
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 [The previous interpreter](COMPARISON-EIGHTEENTH-FOLLOW-UP.md)
 established a match on each tested invocation. A trace alone cannot
 answer two questions. Does the code in a skipped branch also implement

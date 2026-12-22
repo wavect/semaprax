@@ -1,5 +1,9 @@
 # Checked graphs and smaller impact reports
 
+Status: Rattle review for the cases described below.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 21 December 2026 · [Previous review](RATTLE-TWENTY-THIRD-REVIEW.md) · [Graph review guide](../scripts/graph_review/README.md)
 
 [Rattle main](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)

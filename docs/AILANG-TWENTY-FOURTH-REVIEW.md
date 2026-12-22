@@ -1,5 +1,9 @@
 # AILANG XXIV | Nested fields, guards and complete dependency matrices
 
+Status: AILANG comparison for the workloads described below.
+
+Audience: Language designers and benchmark maintainers.
+
 What happens when a caller passes two copies of the same record type
 and only one field in one copy is sensitive? The [earlier study](AILANG-TWENTY-THIRD-REVIEW.md)
 handled flat values. Here we label `inner.private` and leave

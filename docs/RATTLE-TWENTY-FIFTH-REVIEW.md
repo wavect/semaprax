@@ -1,5 +1,9 @@
 # When a contract edit hides a failure
 
+Status: Rattle review for the cases described below.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 21 December 2026 · [Previous review](RATTLE-TWENTY-FOURTH-REVIEW.md) · [Run the comparison](../scripts/verification_audit/BOUNDARY-DELTA.md)
 
 [Rattle main](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)

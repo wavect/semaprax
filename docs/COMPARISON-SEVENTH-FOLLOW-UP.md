@@ -1,5 +1,9 @@
 # Cross-project follow-up VII
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 The [previous pass](COMPARISON-SIXTH-FOLLOW-UP.md) checked linked Darwin
 selection wrappers and added signed radix parsing. This pass tests whether
 the graph evidence transfers to Core Wasm, whether numeric output survives

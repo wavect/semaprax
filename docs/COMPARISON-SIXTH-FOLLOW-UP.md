@@ -1,5 +1,9 @@
 # Cross-project follow-up VI
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 This batch revisits the [AILANG structured review](AILANG-TWENTY-FOURTH-REVIEW.md),
 [linked selections](COMPARISON-FIFTH-FOLLOW-UP.md), [AiLangCore numbers](AILANGCORE-NUMERIC-REVIEW.md)
 and [editor feedback](THERA-FEEDBACK-REVIEW.md). The checks below ran locally

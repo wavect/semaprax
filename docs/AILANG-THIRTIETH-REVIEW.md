@@ -1,5 +1,9 @@
 # AILANG XXX | Coverage of runtime JSON schemas
 
+Status: AILANG comparison for the workloads described below.
+
+Audience: Language designers and benchmark maintainers.
+
 The reusable SEMAPRAX validator now executes **354 of 354 selected decisions**
 from the pinned JSON Schema Test Suite. All match the expected verdicts.
 The [previous engine](AILANG-TWENTY-NINTH-REVIEW.md) executed 147 and refused

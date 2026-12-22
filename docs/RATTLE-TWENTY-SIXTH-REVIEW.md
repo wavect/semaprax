@@ -1,5 +1,9 @@
 # When the answer still breaks the original promise
 
+Status: Rattle review for the cases described below.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 21 December 2026 · [Previous review](RATTLE-TWENTY-FIFTH-REVIEW.md) · [Run the audit](../scripts/verification_audit/BOUNDARY-DELTA.md)
 
 An edit to one postcondition turned a failing function green while it

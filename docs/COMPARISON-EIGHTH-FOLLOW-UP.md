@@ -1,5 +1,9 @@
 # Cross-project follow-up VIII
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 The [previous pass](COMPARISON-SEVENTH-FOLLOW-UP.md) checked selected
 expressions and streamed project references. This pass tests the instructions
 around those expressions and the completeness of caller and callee groups.

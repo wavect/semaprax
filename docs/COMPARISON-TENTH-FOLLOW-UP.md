@@ -1,5 +1,9 @@
 # Cross-project follow-up X
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 A [three-argument function](../benchmarks/cross-language-v1/intent/triple.spx)
 passed every single-value and pair obligation while returning the wrong
 answer for one combination. The stronger audit found the defect. This

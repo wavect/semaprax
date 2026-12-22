@@ -1,5 +1,9 @@
 # Dependency order, Git dispatch and packed provider data
 
+Status: Rattle review for the cases described below.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 21 December 2026 · [Previous review](RATTLE-TWENTY-FIRST-REVIEW.md) · [Contributor suggestions](https://github.com/wavect/semaprax/pull/1022#issuecomment-7893355860)
 
 The three Rattle proposals target different costs. This review follows

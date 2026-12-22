@@ -1,5 +1,9 @@
 # AILANG XXXIII — grants, contract checks and model answers
 
+Status: AILANG comparison for the workloads described below.
+
+Audience: Language designers and benchmark maintainers.
+
 On 21 December 2026 we revisited three observations from the December 20
 comparison against [AILANG at d63b0e52](https://github.com/sunholo-data/ailang/tree/d63b0e52f0a12c4020d444128ce31aa1bbfa726b).
 The [previous review](AILANG-THIRTY-SECOND-REVIEW.md) covered filesystem

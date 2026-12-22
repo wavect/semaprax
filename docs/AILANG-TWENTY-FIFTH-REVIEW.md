@@ -1,5 +1,9 @@
 # AILANG XXV | Can an imported helper discard a private argument?
 
+Status: AILANG comparison for the workloads described below.
+
+Audience: Language designers and benchmark maintainers.
+
 A helper receives two values and returns only the first. Its caller gives
 it a public first argument and a private second argument. Can the result
 go to a function that forbids private data?

@@ -1,5 +1,9 @@
 # Cross-project follow-up XXII
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 The [previous file theorem](COMPARISON-TWENTY-FIRST-FOLLOW-UP.md)
 only applied when the scalar writer succeeded. A writer that always
 refused could satisfy such a theorem. The new

@@ -1,5 +1,9 @@
 # Cross-project follow-up XV
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 This pass revisits [Vera edit sessions](VERA-SESSION-REVIEW.md), the
 [standalone editor](../scripts/editor_lsp/README.md), [Intent-style repair
 checks](../scripts/verification_audit/BOUNDARY-DELTA.md) and the [previous

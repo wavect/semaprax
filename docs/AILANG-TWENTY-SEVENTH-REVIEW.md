@@ -1,5 +1,9 @@
 # AILANG XXVII | Which values should an agent repair?
 
+Status: AILANG comparison for the workloads described below.
+
+Audience: Language designers and benchmark maintainers.
+
 An API response contains two invalid quantities. Both violate the same
 schema rule. A single schema pointer tells an agent what rule matters,
 but leaves it looking for the values to change. The new

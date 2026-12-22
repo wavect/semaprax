@@ -1,5 +1,9 @@
 # Cross-project follow-up XVI
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 The [selector proofs](COMPARISON-THIRTEENTH-FOLLOW-UP.md) checked
 comparisons and conditional selection. The outstanding [production proof
 issue](https://github.com/wavect/semaprax/issues/2528) also calls for checked

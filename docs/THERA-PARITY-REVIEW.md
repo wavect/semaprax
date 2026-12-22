@@ -1,5 +1,9 @@
 # Thera XI · Rename coverage, source size and direct latency
 
+Status: Direct comparison of editor workloads.
+
+Audience: Editor integrators and benchmark maintainers.
+
 The [previous comparison](THERA-SCALE-REVIEW.md) measured repeated
 SEMAPRAX requests against different SEMAPRAX configurations. This study
 runs the two servers directly and separately checks the cost of writing

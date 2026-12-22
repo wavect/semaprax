@@ -1,5 +1,9 @@
 # AILANG XXVI | Which parts of this JSON document have already passed?
 
+Status: AILANG comparison for the workloads described below.
+
+Audience: Language designers and benchmark maintainers.
+
 An upstream [AILANG report](https://github.com/sunholo-data/ailang/issues/1888)
 describes an example that disagreed with its schema. Checking the example
 against business rules alone missed the discrepancy. A validator must also

@@ -1,5 +1,9 @@
 # AILANG XXIX | New schemas without a compiler per request
 
+Status: AILANG comparison for the workloads described below.
+
+Audience: Language designers and benchmark maintainers.
+
 On 21 December 2026 a fresh SEMAPRAX process validated five documents in
 **70 ms** with an installed engine. AILANG took **230 ms** with its default
 evaluator and **234 ms** with strict bytecode. The new engine took **7.20 s**

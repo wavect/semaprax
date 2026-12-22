@@ -1,5 +1,9 @@
 # Cross-project follow-up XIII
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 The [previous comparison](COMPARISON-TWELFTH-FOLLOW-UP.md) checked private
 Wasm calls at four starting depths. It treated a taken guard as an absent
 result. An operator needs to distinguish an actual call to the failure

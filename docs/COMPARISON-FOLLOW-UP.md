@@ -1,5 +1,9 @@
 # Follow-up on contract testing, source layouts and schema coverage
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 This audit revisits limitations recorded in seven earlier studies. The new
 measurements use a local SEMAPRAX compiler on Darwin arm64. They compare
 different SEMAPRAX review strategies. No competitor was rerun for this audit.

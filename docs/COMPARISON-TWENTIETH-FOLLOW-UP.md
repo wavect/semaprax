@@ -1,5 +1,9 @@
 # Cross-project follow-up XX
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 The later [direct model trial](../benchmarks/cross-language-v1/ailang/model-bank/suite/paired/transport/compact/direct/README.md)
 addresses the generation question left open by the offline packet
 comparison below. It includes a fresh AILANG file control.

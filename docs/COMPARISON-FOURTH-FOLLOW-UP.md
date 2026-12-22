@@ -1,5 +1,9 @@
 # Cross-project follow-up IV
 
+Status: Follow-up study of selected workloads.
+
+Audience: Compiler contributors and benchmark maintainers.
+
 This batch revisits the [schema](AILANG-THIRTY-FIRST-REVIEW.md),
 [rounding](AILANGCORE-NUMERIC-REVIEW.md), [editor](THERA-DISCOVERY-REVIEW.md)
 and [linked-code](COMPARISON-THIRD-FOLLOW-UP.md) studies. All measurements

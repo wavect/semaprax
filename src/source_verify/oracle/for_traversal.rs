@@ -56,11 +56,16 @@ pub(super) fn check(
                             _ => None,
                         });
     if source.is_none() || element.is_none() {
-        diagnostics.push(error(
+        let refusal = error(
             program,
             "SPX-T284",
             "for traversal requires a simple immutable binding of exact Vec<T> for a Copy scalar T",
             values.span,
+        );
+        diagnostics.push(crate::source_verify::hints::string_traversal(
+            refusal,
+            actual.as_ref().map(|actual| &actual.ty),
+            source,
         ));
     }
     if source.is_some_and(|name| scope.get(name).is_some_and(|binding| binding.mutable)) {

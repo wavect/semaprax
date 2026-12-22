@@ -1177,3 +1177,101 @@ fn member_patterns_select_only_the_matched_payload_and_preserve_binders() {
     let record = member_source(MEMBER_RECORD, &format!("{MEMBER_LOCAL} match p {{ Dimensions {{ widht: w, height: h, weight: k }} => w + h + k, }}"));
     member_repair(&record, "SPX-M104", "widht", "field", "width");
 }
+
+fn main_with(body: &str) -> String {
+    format!("module habit.form;\n@id(\"app.main\")\nfn main() -> i64\n{{\n{body}\n}}\n")
+}
+
+#[test]
+fn vec_get_on_a_string_vector_names_vec_str_at() {
+    let found = only(
+        &main_with(
+            "let parts = vec_of<string>(\"a\"); let part = vec_get<string>(parts, 0usize); 0",
+        ),
+        "SPX-T281",
+    );
+    assert_eq!(
+        found.message,
+        "vector operation `vec_get` reads Copy elements only, not `string`"
+    );
+    assert!(help(&found).contains("`vec_str_at(parts, i)`"), "{found}");
+
+    let suggested = main_with(
+        "let parts = vec_of<string>(\"a\"); \
+         let owned = string_from_utf8(str_as_bytes(vec_str_at(parts, 0usize))); \
+         string_len(owned) - 1",
+    );
+    assert!(diagnostics(&suggested).is_empty());
+}
+
+#[test]
+fn map_insert_names_map_set_and_reports_nothing_else_about_the_call() {
+    let insert = "m = map_insert<string, i64>(m, \"a\", 1);";
+    let looped = format!("for i in 0..2 {{ {insert} }}");
+    for body in [insert, looped.as_str()] {
+        let source = main_with(&format!(
+            "let mut m = map_new(4usize); {body} map_get_or(m, \"a\", 0) - 1"
+        ));
+        let found = diagnostics(&source);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].code, "SPX-T203");
+        assert!(
+            help(&found[0]).contains("`map_set(map, key, value)`"),
+            "{found:?}"
+        );
+        let suggested = source.replace("map_insert", "map_set");
+        assert!(diagnostics(&suggested).is_empty());
+    }
+}
+
+#[test]
+fn for_over_a_string_vector_names_the_indexed_form() {
+    for head in ["for name in names", "for borrow name in names"] {
+        let found = only(
+            &main_with(&format!(
+                "let names = vec_of<string>(\"a\"); {head} {{ 0 }} 0"
+            )),
+            "SPX-T284",
+        );
+        assert!(
+            help(&found).contains(
+                "for i in 0usize..vec_len<string>(names) { let item = vec_str_at(names, i);"
+            ),
+            "{found}"
+        );
+    }
+    let suggested = main_with(
+        "let names = vec_of<string>(\"a\", \"bb\"); let mut total = 0usize; \
+         for i in 0usize..vec_len<string>(names) { let item = vec_str_at(names, i); \
+         let bytes = str_as_bytes(item); total = total + byte_len(bytes); } \
+         if total == 3usize { 0 } else { 1 }",
+    );
+    assert!(diagnostics(&suggested).is_empty());
+}
+
+#[test]
+fn a_callee_without_an_identity_is_named_by_the_interpreter() {
+    use semaprax::interpreter::{interpret, InterpreterOptions};
+
+    let source = "module habit.id;\nfn helper(v: i64) -> i64\n{\n    v\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    helper(1)\n}\n";
+    let path = std::env::temp_dir().join(format!("spx-hint-id-{}.spx", std::process::id()));
+    std::fs::write(&path, source).unwrap();
+    let run = |selection: &str| {
+        interpret(&path, selection, &[], &InterpreterOptions::default()).map(|_| ())
+    };
+    let called = run("app.main").expect_err("the callee has no identity");
+    assert_eq!(called[0].code, "SPX-F102");
+    assert!(
+        called[0].message.contains("function `helper` has no `@id`"),
+        "{called:?}"
+    );
+    assert!(
+        help(&called[0]).contains("@id(\"habit.id.helper\")"),
+        "{called:?}"
+    );
+
+    let fixed = source.replace("fn helper", "@id(\"habit.id.helper\")\nfn helper");
+    std::fs::write(&path, fixed).unwrap();
+    run("app.main").expect("the suggested identity is admitted");
+    std::fs::remove_file(&path).unwrap();
+}

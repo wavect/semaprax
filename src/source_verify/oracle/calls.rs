@@ -294,10 +294,12 @@ pub(super) fn oracle_call(
                 types, op, ty,
             ) && !crate::vec_ops::source_parameter_is_admitted(program, current, op, ty)
         }) {
-            diagnostics.push(error(
+            diagnostics.push(hints::vector_element(
                 program,
-                "SPX-T281",
-                format!("vector operation `{name}` requires one explicit admitted type argument"),
+                name,
+                op,
+                type_arguments,
+                args,
                 expr.span,
             ));
         }

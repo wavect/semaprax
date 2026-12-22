@@ -577,6 +577,10 @@ preview to both source and candidate digests. It holds no write authority.
 single verification. The [Quick Fix provider](../editors/vscode/TECHNICAL.md#checked-quick-fix)
 independently reconstructs the candidate at byte and UTF-16 offsets before
 offering an editor-owned edit.
+`src/cli/editor_buffer/suggest/attach.rs` reuses those rules and offsets to
+attach one checked fix per diagnostic in `check <file> --json`. `src/cli/fix.rs`
+applies them through the formatter's staged writer after binding the source
+digest. See [Diagnostic Edits v1](DIAGNOSTIC-EDITS-V1.md).
 `src/editor_sites.rs` joins verified direct call identities to lexer spans for
 [standalone call sites](EDITOR-CALL-SITES-V1.md). Free-function rename requires
 semantic patch preflight. The independent method preview in
@@ -3558,8 +3562,8 @@ admitted `SPX-S103` `assign_function_id` repair class. The current plan
 delegates held-source authentication, eligibility, and final drift checking to
 `src/repair.rs`, embeds its exact discovery report under a separate digest,
 and never calls repair instantiation or patch application. `src/cli/fix.rs`
-parses only the catalog and explicit-source `--plan` forms and prints exact
-core bytes. These modules own no source write, persistent-ID selection,
+parses the catalog and explicit-source `--plan` forms and prints exact
+core bytes. Its `--apply` form is the editor-rule route described above. The plan modules own no source write, persistent-ID selection,
 candidate, patch, ranking, process, transport, or publication authority. See
 [Installed Fix Plan v1](INSTALLED-FIX-PLAN-V1.md).
 

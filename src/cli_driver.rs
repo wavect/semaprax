@@ -211,12 +211,12 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                     return Ok(());
                 }
             };
-            let program = load(&path).map_err(|errors| report(&errors, json))?;
+            let (program, source) = load_checked(&path, json)?;
             let diagnostics = hir::analyze(&program).diagnostics;
             let failed = diagnostics
                 .iter()
                 .any(|item| item.severity == Severity::Error);
-            report_all(&diagnostics, json);
+            report_fixable(&source, &path, &diagnostics, json);
             if failed {
                 Err(1)
             } else {

@@ -140,6 +140,51 @@ pub(super) fn load(path: &Path) -> Result<semaprax::ast::Program, Vec<Diagnostic
     load_with_text(path).map(|(program, _)| program)
 }
 
+/// Read once, so attached fixes bind to the bytes that were checked.
+pub(super) fn load_checked(
+    path: &Path,
+    json: bool,
+) -> Result<(semaprax::ast::Program, String), u8> {
+    let source = std::fs::read_to_string(path).map_err(|error| {
+        report(
+            &[Diagnostic::io(
+                "SPX-I001",
+                format!("cannot read {}: {error}", path.display()),
+            )],
+            json,
+        )
+    })?;
+    match parse(&source, path) {
+        Ok(program) => Ok((program, source)),
+        Err(error) => {
+            report_fixable(&source, path, &[error], json);
+            Err(1)
+        }
+    }
+}
+
+/// `report_all`, with an additive `fix` member on each JSON row whose exact
+/// edit was checked. Rows without one keep their original bytes.
+pub(super) fn report_fixable(source: &str, path: &Path, errors: &[Diagnostic], json: bool) {
+    if !json {
+        return report_all(errors, json);
+    }
+    let fixes = cli::editor_buffer::attach::attach(source, path, errors);
+    for (error, fix) in errors.iter().zip(fixes) {
+        let Some(fix) = fix else {
+            report_all(std::slice::from_ref(error), json);
+            continue;
+        };
+        let mut row = error.json();
+        row.pop();
+        // As in `report_all`, a closed stream keeps the compiler's status.
+        let _ = std::io::Write::write_all(
+            &mut std::io::stdout().lock(),
+            format!("{row},\"fix\":{fix}}}\n").as_bytes(),
+        );
+    }
+}
+
 fn load_with_text(path: &Path) -> Result<(semaprax::ast::Program, String), Vec<Diagnostic>> {
     let source = std::fs::read_to_string(path).map_err(|error| {
         vec![Diagnostic::io(

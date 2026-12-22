@@ -5,6 +5,8 @@
   on a lost or changed guarantee. The report is now
   [`semaprax.assurance-policy-delta.v2`](docs/ASSURANCE-POLICY-V1.md#source-bound-contract-delta-evaluate_source_delta)
   (#2919).
+- Added `assurance-diff --strict`, which exits 1 when `ci_status` is `fail`; the
+  default exit code stays 0 (#2928).
 
 ## Guidance matches the short spellings (2026-12-22)
 

@@ -229,7 +229,7 @@ separate "just show me the envelope" command:
 
 ```text
 semaprax assurance-policy <file> --profile <require-static|allow-runtime-guard|allow-test-evidence|report-only> [--max-bytes N] [--max-obligations N]
-semaprax assurance-diff <base-file> <candidate-file> --profile <...> [--as-of YYYY-MM-DD] [--max-bytes N] [--max-obligations N]
+semaprax assurance-diff <base-file> <candidate-file> --profile <...> [--as-of YYYY-MM-DD] [--max-bytes N] [--max-obligations N] [--strict]
 ```
 
 Both generate the envelope(s) from real source file(s) with
@@ -244,6 +244,13 @@ the printed JSON; this CLI does not fail its own exit code on `ci_status:
 reported data a caller decides how to act on, matching "assurance operations
 remain read-only unless a separate typed source change is explicitly
 applied" (issue #187, acceptance criteria).
+
+`assurance-diff --strict` (#2928) opts in to a failing exit code. It prints the
+same report bytes to stdout and then exits `1` unless `ci_status` is `"pass"`,
+so it never fails under `report-only`. Nothing is written to stderr in that
+case; a refused source or an exceeded budget also exits `1`, but with a
+diagnostic on stderr and no report. A usage error exits `2`. Without `--strict`
+the exit code stays `0` whenever a report is printed.
 
 ## MCP
 

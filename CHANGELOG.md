@@ -1,3 +1,10 @@
+## Four gaps between the language rules and the compiler (2026-12-22)
+
+- `let x: Option<u8> = byte_get(…);` and `str_byte_at` compile; `x as T` accepts
+  compiler function results, traversal indices and scalar loop items.
+- Guarded or-patterns over payload-free cases are documented and checked on
+  every engine; the conversion spec matches Core Wasm (#2949).
+
 ## One-command install first (2026-12-22)
 
 - The README leads with the installers; the install pages pin v0.12.0, and a

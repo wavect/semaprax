@@ -341,8 +341,8 @@ fn main() -> i64
 }
 ```
 
-- Give every field and case its own `@id`. The last field or case may omit its
-  `,`. A case without payload is declared `Name,` and written `Type::Name {}`
+- Give every field and case its own `@id`; the last may omit its `,`. A case
+  without payload is declared `Name,` and written `Type::Name {}`
   or `Type::Name`.
 - Where the function result or `let x: T` declares the type, write `Some(v)`,
   `None`, `Ok(v)` or `Err(e)`; elsewhere `Option<i64>::Some { value: v }`.
@@ -413,8 +413,8 @@ fn main() -> i64
 - `==` and `!=` compare one non-generic variant whose cases all lack payloads:
   `status == Status::Done {}`; otherwise `SPX-T207`, so `match`. Parenthesize a
   condition or contract ending in `Type::Case {}`.
-- `A {} | B {} => …` joins payload-free cases in one plain `match` arm, without
-  guard or payload case (`SPX-T254`, `SPX-M105`).
+- `A {} | B {}` joins payload-free cases in one arm, guarded or not; a
+  payload case is `SPX-M105`.
 - `requires` after a record declares effect-free `bool` field invariants,
   re-checked by literals, `with` and assignments (`SPX-C101`/`C102`). Generic
   records refuse them (`SPX-C103`), as do executable owned records

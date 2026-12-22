@@ -492,6 +492,16 @@ fn pattern_executes_on_all_three_backends() {
 }
 
 #[test]
+fn crypto_executes_on_all_three_backends() {
+    run_examples_and_conformance(
+        packages()
+            .into_iter()
+            .filter(|package| package.module == "std.crypto")
+            .collect(),
+    );
+}
+
+#[test]
 fn text_ops_execute_on_admitted_backends() {
     run_examples_and_conformance(
         packages()
@@ -1101,6 +1111,40 @@ fn package_manifest_links_the_json_decoder() {
         assert!(snapshot
             .workspace_manifest()
             .contains("dependencies/std.data.json.dec/0.1.0/dec.spx"));
+        Ok(())
+    })
+    .unwrap();
+    let _ = std::fs::remove_dir_all(scratch);
+}
+
+#[test]
+fn package_manifest_links_std_crypto_into_a_consumer_loop() {
+    let scratch = temporary("manifest-crypto-dependency");
+    std::fs::create_dir_all(scratch.join("src")).unwrap();
+    std::fs::write(
+        scratch.join("semaprax.toml"),
+        "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"crypto-consumer\"\nversion = \"0.1.0\"\nprofile = \"owned-data-api.v1\"\n\n[modules]\nentry = \"consumer.crypto\"\nsources = [\"src/crypto.spx\", \"src/tests.spx\"]\ntests = [\"consumer.tests\"]\n\n[exports]\nweb = []\n\n[dependencies]\nstd.crypto = \"=0.1.0\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        scratch.join("src/tests.spx"),
+        "module consumer.tests;\n\n@id(\"consumer.tests.main\")\nfn main() -> i64\n{\n    0\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        scratch.join("src/crypto.spx"),
+        "module consumer.crypto;\nuse function @id(\"std.crypto.sha256\") from std.crypto as sha256;\nuse function @id(\"std.crypto.to_hex\") from std.crypto as to_hex;\n\n@id(\"consumer.main\")\nfn main() -> i64\n{\n    let line = str\"abc\";\n    let view = str_as_bytes(line);\n    let mut index = 0;\n    let mut total = 0;\n    while index < 3 {\n        let printed = to_hex(sha256(view));\n        total = total + string_len(printed);\n        index = index + 1;\n        0\n    }\n    if total == 192 { 0 } else { 1 }\n}\n",
+    )
+    .unwrap();
+
+    project::with_authenticated_project(&scratch.join("semaprax.toml"), |snapshot| {
+        snapshot.check()?;
+        let options = project::ProjectExecutionOptions::default();
+        let zero = &project::ProjectExecutionOutcome::Returned(0);
+        assert_eq!(snapshot.execute_entry(&options)?.outcome(), zero);
+        assert!(snapshot
+            .workspace_manifest()
+            .contains("dependencies/std.crypto/0.1.0/crypto.spx"));
         Ok(())
     })
     .unwrap();

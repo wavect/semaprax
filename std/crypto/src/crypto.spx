@@ -1,0 +1,281 @@
+module std.crypto;
+
+// SHA-256 (FIPS 180-4) and HMAC-SHA-256 (RFC 2104). Words are unsigned 32-bit
+// values held in `i64` and reduced with `& 4294967295` after every addition.
+// Nothing allocates a buffer: the message is read through a borrowed view and
+// the schedule is a 16-word window in two records. Timing is not claimed to be
+// constant and the module is not audited.
+// The eight 32-bit words of a SHA-256 digest, `h0` first.
+@id("std.crypto.digest")
+record Digest {
+    @id("std.crypto.digest.h0")
+    h0: i64,
+    @id("std.crypto.digest.h1")
+    h1: i64,
+    @id("std.crypto.digest.h2")
+    h2: i64,
+    @id("std.crypto.digest.h3")
+    h3: i64,
+    @id("std.crypto.digest.h4")
+    h4: i64,
+    @id("std.crypto.digest.h5")
+    h5: i64,
+    @id("std.crypto.digest.h6")
+    h6: i64,
+    @id("std.crypto.digest.h7")
+    h7: i64,
+}
+
+@id("std.crypto.internal-initial")
+fn initial() -> Digest
+{
+    Digest { h0: 1779033703, h1: 3144134277, h2: 1013904242, h3: 2773480762, h4: 1359893119, h5: 2600822924, h6: 528734635, h7: 1541459225 }
+}
+
+@id("std.crypto.internal-round-constant")
+fn round_constant(round: i64) -> i64
+{
+    match round { 0 => 1116352408, 1 => 1899447441, 2 => 3049323471, 3 => 3921009573, 4 => 961987163, 5 => 1508970993, 6 => 2453635748, 7 => 2870763221, 8 => 3624381080, 9 => 310598401, 10 => 607225278, 11 => 1426881987, 12 => 1925078388, 13 => 2162078206, 14 => 2614888103, 15 => 3248222580, 16 => 3835390401, 17 => 4022224774, 18 => 264347078, 19 => 604807628, 20 => 770255983, 21 => 1249150122, 22 => 1555081692, 23 => 1996064986, 24 => 2554220882, 25 => 2821834349, 26 => 2952996808, 27 => 3210313671, 28 => 3336571891, 29 => 3584528711, 30 => 113926993, 31 => 338241895, 32 => 666307205, 33 => 773529912, 34 => 1294757372, 35 => 1396182291, 36 => 1695183700, 37 => 1986661051, 38 => 2177026350, 39 => 2456956037, 40 => 2730485921, 41 => 2820302411, 42 => 3259730800, 43 => 3345764771, 44 => 3516065817, 45 => 3600352804, 46 => 4094571909, 47 => 275423344, 48 => 430227734, 49 => 506948616, 50 => 659060556, 51 => 883997877, 52 => 958139571, 53 => 1322822218, 54 => 1537002063, 55 => 1747873779, 56 => 1955562222, 57 => 2024104815, 58 => 2227730452, 59 => 2361852424, 60 => 2428436474, 61 => 2756734187, 62 => 3204031479, _ => 3329325298, }
+}
+
+@id("std.crypto.internal-round")
+fn step(v: Digest, input: i64) -> Digest
+{
+    let a = v.h0;
+    let e = v.h4;
+    let da = i64_bit_or(a, i64_shl(a, 32));
+    let de = i64_bit_or(e, i64_shl(e, 32));
+    let big1 = i64_bit_and(i64_bit_xor(i64_ushr(de, 6), i64_bit_xor(i64_ushr(de, 11), i64_ushr(de, 25))), 4294967295);
+    let choose = i64_bit_xor(v.h6, i64_bit_and(e, i64_bit_xor(v.h5, v.h6)));
+    let first = v.h7 + big1 + choose + input;
+    let big0 = i64_bit_and(i64_bit_xor(i64_ushr(da, 2), i64_bit_xor(i64_ushr(da, 13), i64_ushr(da, 22))), 4294967295);
+    let majority = i64_bit_or(i64_bit_and(a, v.h1), i64_bit_and(v.h2, i64_bit_or(a, v.h1)));
+    Digest { h0: i64_bit_and(first + big0 + majority, 4294967295), h1: a, h2: v.h1, h3: v.h2, h4: i64_bit_and(v.h3 + first, 4294967295), h5: e, h6: v.h5, h7: v.h6 }
+}
+
+@id("std.crypto.internal-extend")
+fn extend(low: Digest, high: Digest) -> i64
+{
+    let early = low.h1;
+    let late = high.h6;
+    let de = i64_bit_or(early, i64_shl(early, 32));
+    let dl = i64_bit_or(late, i64_shl(late, 32));
+    let small0 = i64_bit_xor(i64_ushr(de, 7), i64_bit_xor(i64_ushr(de, 18), i64_ushr(early, 3)));
+    let small1 = i64_bit_xor(i64_ushr(dl, 17), i64_bit_xor(i64_ushr(dl, 19), i64_ushr(late, 10)));
+    i64_bit_and(low.h0 + i64_bit_and(small0, 4294967295) + high.h1 + i64_bit_and(small1, 4294967295), 4294967295)
+}
+
+@id("std.crypto.internal-add")
+fn add(left: Digest, right: Digest) -> Digest
+{
+    Digest { h0: i64_bit_and(left.h0 + right.h0, 4294967295), h1: i64_bit_and(left.h1 + right.h1, 4294967295), h2: i64_bit_and(left.h2 + right.h2, 4294967295), h3: i64_bit_and(left.h3 + right.h3, 4294967295), h4: i64_bit_and(left.h4 + right.h4, 4294967295), h5: i64_bit_and(left.h5 + right.h5, 4294967295), h6: i64_bit_and(left.h6 + right.h6, 4294967295), h7: i64_bit_and(left.h7 + right.h7, 4294967295) }
+}
+
+@id("std.crypto.internal-compress")
+fn compress(state: Digest, low: Digest, high: Digest) -> Digest
+{
+    let mut v = state;
+    let mut front = low;
+    let mut back = high;
+    let mut round = 0;
+    while round < 64 {
+        v = step(v, round_constant(round) + front.h0);
+        let word = extend(front, back);
+        let shifted = Digest { h0: front.h1, h1: front.h2, h2: front.h3, h3: front.h4, h4: front.h5, h5: front.h6, h6: front.h7, h7: back.h0 };
+        back = Digest { h0: back.h1, h1: back.h2, h2: back.h3, h3: back.h4, h4: back.h5, h5: back.h6, h6: back.h7, h7: word };
+        front = shifted;
+        round = round + 1;
+        0
+    }
+    add(state, v)
+}
+
+// The byte at `index`, or zero past the end.
+@id("std.crypto.internal-byte")
+fn byte_or_zero(data: borrow Slice<u8>, index: i64) -> i64
+{
+    match byte_get(data, usize_from_i64(index)) { Option::Some { value: byte } => i64_from_u8(byte), Option::None {} => 0, }
+}
+
+// Byte `index` of the padded message: the data, 0x80, zeros and then the bit
+// length in the last eight of `end` bytes.
+@id("std.crypto.internal-padded-byte")
+fn padded_byte(data: borrow Slice<u8>, index: i64, end: i64, bits: i64) -> i64
+{
+    let length = i64_from_usize(byte_len(data));
+    if index < length { byte_or_zero(data, index) } else { if index == length { 128 } else { if index >= end - 8 { i64_bit_and(i64_ushr(bits, 8 * (end - 1 - index)), 255) } else { 0 } } }
+}
+
+@id("std.crypto.internal-padded-word")
+fn padded_word(data: borrow Slice<u8>, at: i64, end: i64, bits: i64) -> i64
+{
+    let b0 = padded_byte(data, at, end, bits);
+    let b1 = padded_byte(data, at + 1, end, bits);
+    let b2 = padded_byte(data, at + 2, end, bits);
+    let b3 = padded_byte(data, at + 3, end, bits);
+    b0 * 16777216 + b1 * 65536 + b2 * 256 + b3
+}
+
+@id("std.crypto.internal-padded-half")
+fn padded_half(data: borrow Slice<u8>, at: i64, end: i64, bits: i64) -> Digest
+{
+    Digest { h0: padded_word(data, at + 0, end, bits), h1: padded_word(data, at + 4, end, bits), h2: padded_word(data, at + 8, end, bits), h3: padded_word(data, at + 12, end, bits), h4: padded_word(data, at + 16, end, bits), h5: padded_word(data, at + 20, end, bits), h6: padded_word(data, at + 24, end, bits), h7: padded_word(data, at + 28, end, bits) }
+}
+
+// Hash `data` and its padding into `state`, which has already absorbed
+// `before` bytes, a multiple of 64.
+@id("std.crypto.internal-absorb")
+fn absorb(state: Digest, data: borrow Slice<u8>, before: i64) -> Digest
+{
+    let length = i64_from_usize(byte_len(data));
+    let end = (length + 72) / 64 * 64;
+    let bits = (before + length) * 8;
+    let mut hash = state;
+    let mut at = 0;
+    while at < end {
+        let low = padded_half(data, at, end, bits);
+        let high = padded_half(data, at + 32, end, bits);
+        hash = compress(hash, low, high);
+        at = at + 64;
+        0
+    }
+    hash
+}
+
+// SHA-256 of the viewed bytes.
+@id("std.crypto.sha256")
+fn sha256(data: borrow Slice<u8>) -> Digest
+{
+    absorb(initial(), data, 0)
+}
+
+@id("std.crypto.internal-key-word")
+fn key_word(key: borrow Slice<u8>, at: i64) -> i64
+{
+    byte_or_zero(key, at) * 16777216 + byte_or_zero(key, at + 1) * 65536 + byte_or_zero(key, at + 2) * 256 + byte_or_zero(key, at + 3)
+}
+
+@id("std.crypto.internal-key-half")
+fn key_half(key: borrow Slice<u8>, at: i64) -> Digest
+{
+    Digest { h0: key_word(key, at + 0), h1: key_word(key, at + 4), h2: key_word(key, at + 8), h3: key_word(key, at + 12), h4: key_word(key, at + 16), h5: key_word(key, at + 20), h6: key_word(key, at + 24), h7: key_word(key, at + 28) }
+}
+
+@id("std.crypto.internal-mask")
+fn mask(half: Digest, pad: i64) -> Digest
+{
+    Digest { h0: i64_bit_xor(half.h0, pad), h1: i64_bit_xor(half.h1, pad), h2: i64_bit_xor(half.h2, pad), h3: i64_bit_xor(half.h3, pad), h4: i64_bit_xor(half.h4, pad), h5: i64_bit_xor(half.h5, pad), h6: i64_bit_xor(half.h6, pad), h7: i64_bit_xor(half.h7, pad) }
+}
+
+// HMAC-SHA-256 of `message` under `key`. A key longer than 64 bytes is hashed
+// first, as RFC 2104 requires.
+@id("std.crypto.hmac_sha256")
+fn hmac_sha256(key: borrow Slice<u8>, message: borrow Slice<u8>) -> Digest
+{
+    let long = byte_len(key) > 64usize;
+    let low = if long { sha256(key) } else { key_half(key, 0) };
+    let high = if long { Digest { h0: 0, h1: 0, h2: 0, h3: 0, h4: 0, h5: 0, h6: 0, h7: 0 } } else { key_half(key, 32) };
+    let inner_state = compress(initial(), mask(low, 909522486), mask(high, 909522486));
+    let inner = absorb(inner_state, message, 64);
+    let outer_state = compress(initial(), mask(low, 1549556828), mask(high, 1549556828));
+    let tail = Digest { h0: 2147483648, h1: 0, h2: 0, h3: 0, h4: 0, h5: 0, h6: 0, h7: 768 };
+    compress(outer_state, inner, tail)
+}
+
+// True when two digests hold the same 256 bits. Every word is read, but the
+// execution time is not claimed to be constant.
+@id("std.crypto.equal")
+fn equal(left: Digest, right: Digest) -> bool
+{
+    let mut difference = i64_bit_xor(left.h0, right.h0);
+    difference = i64_bit_or(difference, i64_bit_xor(left.h1, right.h1));
+    difference = i64_bit_or(difference, i64_bit_xor(left.h2, right.h2));
+    difference = i64_bit_or(difference, i64_bit_xor(left.h3, right.h3));
+    difference = i64_bit_or(difference, i64_bit_xor(left.h4, right.h4));
+    difference = i64_bit_or(difference, i64_bit_xor(left.h5, right.h5));
+    difference = i64_bit_or(difference, i64_bit_xor(left.h6, right.h6));
+    difference = i64_bit_or(difference, i64_bit_xor(left.h7, right.h7));
+    difference == 0
+}
+
+// Byte `index` of the 32-byte digest, most significant byte of `h0` first.
+@id("std.crypto.digest_byte")
+fn digest_byte(digest: Digest, index: i64) -> u8
+    requires index >= 0 && index < 32
+{
+    let slot = index / 4;
+    let word = match slot { 0 => digest.h0, 1 => digest.h1, 2 => digest.h2, 3 => digest.h3, 4 => digest.h4, 5 => digest.h5, 6 => digest.h6, _ => digest.h7, };
+    u8_from_i64(i64_bit_and(i64_ushr(word, 8 * (3 - index % 4)), 255))
+}
+
+@id("std.crypto.internal-hex-code")
+fn hex_code(value: i64) -> i64
+{
+    if value < 10 { value + 48 } else { value + 87 }
+}
+
+// True when `expected` is the 64 lowercase hex digits of `digest`. Any other
+// text, including uppercase hex, gives false. Timing is not claimed constant.
+@id("std.crypto.matches_hex")
+fn matches_hex(digest: Digest, expected: borrow str) -> bool
+{
+    let text = str_as_bytes(expected);
+    let mut matched = byte_len(text) == 64usize;
+    let mut index = 0;
+    while matched && index < 32 {
+        let byte = i64_from_u8(digest_byte(digest, index));
+        let high = byte_or_zero(text, 2 * index);
+        let low = byte_or_zero(text, 2 * index + 1);
+        matched = high == hex_code(byte / 16) && low == hex_code(byte % 16);
+        index = index + 1;
+        0
+    }
+    matched
+}
+
+@id("std.crypto.internal-hex-nibble")
+fn hex_nibble(value: i64) -> string
+{
+    let digits = str"0123456789abcdef";
+    let view = str_as_bytes(digits);
+    let at = usize_from_i64(value);
+    let piece = byte_range(view, at, at + 1usize);
+    string_from_utf8(piece)
+}
+
+@id("std.crypto.internal-hex-byte")
+fn hex_byte(value: i64) -> string
+{
+    string_concat(hex_nibble(value / 16), hex_nibble(value % 16))
+}
+
+@id("std.crypto.internal-hex-range")
+fn hex_range(data: borrow Slice<u8>, start: i64, end: i64) -> string
+    requires start >= 0 && start < end
+{
+    if end - start == 1 { hex_byte(byte_or_zero(data, start)) } else { let middle = start + (end - start) / 2; string_concat(hex_range(data, start, middle), hex_range(data, middle, end)) }
+}
+
+// Lowercase hex of the viewed bytes, two digits each. At most 32,768 bytes; a
+// longer view is a precondition failure.
+@id("std.crypto.hex")
+fn hex(data: borrow Slice<u8>) -> string
+    requires byte_len(data) <= 32768usize
+{
+    let length = i64_from_usize(byte_len(data));
+    if length == 0 { "" } else { hex_range(data, 0, length) }
+}
+
+@id("std.crypto.internal-digest-range")
+fn digest_range(digest: Digest, start: i64, end: i64) -> string
+    requires start >= 0 && start < end && end <= 32
+{
+    if end - start == 1 { hex_byte(i64_from_u8(digest_byte(digest, start))) } else { let middle = start + (end - start) / 2; string_concat(digest_range(digest, start, middle), digest_range(digest, middle, end)) }
+}
+
+// The 64 lowercase hex digits of a digest.
+@id("std.crypto.to_hex")
+fn to_hex(digest: Digest) -> string
+{
+    digest_range(digest, 0, 32)
+}

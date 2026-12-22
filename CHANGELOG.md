@@ -1,3 +1,9 @@
+## Text contracts on Core Wasm (2026-12-22)
+
+- `requires` and `ensures` that read a `string` release their copies on
+  [Core Wasm](docs/WASM-INTERNAL-STRINGS-V1.md) when they hold. The call no
+  longer fails with a poisoned String runtime (#2950).
+
 ## Bit operators (2026-12-22)
 
 - Admitted [`&`, `|`, `^`, `<<`, `>>`, `~`](docs/NUMERIC-FUNCTIONS-V1.md#bit-operators)

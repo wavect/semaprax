@@ -3276,6 +3276,7 @@ fn emit_function_profile(
             emitter.failure_expression = Some(contract.id.clone());
             emitter.fail_if_in_lane(STATUS_ENSURES_FALSE, StatusLane::ContractFalse)?;
             emitter.failure_expression = None;
+            emitter.emit_contract_scope_success(&contract.id)?;
         }
         emitter.emit_success_cleanup(&function.cleanup_plan)?;
     }

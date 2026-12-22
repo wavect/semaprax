@@ -13,7 +13,7 @@ This protocol gives an MCP client access to one already authenticated
 Persistent Incremental Semantic Workspace Service v1. Run:
 
 ```text
-semaprax mcp [root]
+semaprax mcp [root] [--all-tools]
 semaprax service <project> --mcp
 ```
 
@@ -26,6 +26,13 @@ defaults to the current directory.
   The first `service__` or `workspace__` call that finds a Project that checks
   opens the workspace. Until then these calls return the diagnostics as text
   with `isError: true`, and the [language tools](#language-tools) work.
+
+- `mcp` lists nine tools: the six language tools, `workspace__status_brief`,
+  `workspace__refresh_edits_brief` and `workspace__refresh_receipt`. Its
+  `tools/list` reply takes about 3 KB in a session, instead of 11 KB for the
+  [complete inventory](#closed-tool-inventory). `--all-tools` serves all 28, as
+  `service --mcp` always does. A tool that is not listed cannot be called; its
+  name returns the unknown-tool error (`-32602`).
 
 An open workspace is a retained snapshot and never reopens a host path. Only
 [`check_project` and `test_project`](#language-tools) read the same Project
@@ -179,8 +186,8 @@ branch and separate from historical hosted results.
 
 ## Closed tool inventory
 
-By default `tools/list` has one page. After the six [language tools](#language-tools)
-it returns these tools in this order:
+`tools/list` has one page. With `service --mcp` or `mcp --all-tools` it returns
+the six [language tools](#language-tools) and then these tools in this order:
 
 | MCP tool | Existing service method | Exact arguments |
 | --- | --- | --- |

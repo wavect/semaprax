@@ -15,8 +15,11 @@ enum Mode {
     Stdio,
     /// `service --mcp`: the Project must load before the session starts.
     Mcp,
-    /// `mcp`: the session starts in any directory and loads on demand.
-    McpOnDemand,
+    /// `mcp`: the session starts in any directory and loads on demand. It
+    /// lists a short catalogue unless `--all-tools` asks for every tool.
+    McpOnDemand {
+        all_tools: bool,
+    },
 }
 
 pub(crate) struct ServiceOptions {
@@ -36,18 +39,22 @@ pub(crate) fn parse(args: &[String]) -> Result<ServiceOptions, u8> {
     select("service", project, mode)
 }
 
-/// `semaprax mcp [root]`. The current directory is the default because MCP
-/// hosts start servers there.
+/// `semaprax mcp [root] [--all-tools]`. The current directory is the default
+/// because MCP hosts start servers there.
 pub(crate) fn parse_mcp(args: &[String]) -> Result<ServiceOptions, u8> {
+    let (args, all_tools) = match args {
+        [rest @ .., flag] if flag == "--all-tools" => (rest, true),
+        _ => (args, false),
+    };
     let root = match args {
         [] => ".",
         [root] if !root.is_empty() && !root.starts_with('-') => root,
         _ => {
-            eprintln!("mcp accepts at most one [root]");
+            eprintln!("mcp accepts only [root] [--all-tools]");
             return Err(2);
         }
     };
-    select("mcp", root, Mode::McpOnDemand)
+    select("mcp", root, Mode::McpOnDemand { all_tools })
 }
 
 fn select(command: &str, project: &str, mode: Mode) -> Result<ServiceOptions, u8> {
@@ -81,11 +88,13 @@ pub(crate) fn run(options: ServiceOptions, report: impl Fn(&[Diagnostic]) -> u8)
                 .with_host(tools());
             serve_semantic_workspace_mcp(stdin.lock(), stdout.lock(), session)
         }
-        Mode::McpOnDemand => serve_semantic_workspace_mcp(
-            stdin.lock(),
-            stdout.lock(),
-            SemanticWorkspaceMcpSession::on_demand(tools()),
-        ),
+        Mode::McpOnDemand { all_tools } => {
+            let mut session = SemanticWorkspaceMcpSession::on_demand(tools());
+            if !all_tools {
+                session = session.brief();
+            }
+            serve_semantic_workspace_mcp(stdin.lock(), stdout.lock(), session)
+        }
     };
     result.map_err(|error| {
         report(&[Diagnostic::io(
@@ -146,7 +155,9 @@ mod tests {
             assert!(parse(&strings(malformed)).is_err(), "{malformed:?}");
         }
         let alias = parse_mcp(&strings(&["fixtures/semaprax.toml"])).unwrap();
-        assert_eq!(alias.mode, Mode::McpOnDemand);
+        assert_eq!(alias.mode, Mode::McpOnDemand { all_tools: false });
+        let all = parse_mcp(&strings(&["fixtures/semaprax.toml", "--all-tools"])).unwrap();
+        assert_eq!(all.mode, Mode::McpOnDemand { all_tools: true });
         for malformed in [&["--mcp"][..], &["fixtures", "extra"][..], &[""][..]] {
             assert!(parse_mcp(&strings(malformed)).is_err(), "{malformed:?}");
         }

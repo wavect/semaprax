@@ -13,6 +13,11 @@ const NEW_TOOLS: [&str; 6] = [
     "check_project",
     "test_project",
 ];
+const EDIT_TOOLS: [&str; 3] = [
+    "workspace__status_brief",
+    "workspace__refresh_edits_brief",
+    "workspace__refresh_receipt",
+];
 const GOOD: &str =
     "module app;\n@id(\"app.main\")\nfn main() -> i64 { let mut n: i64 = 0; while n < 41 { n = n + 1; } n + 1 }\n";
 
@@ -129,13 +134,18 @@ fn names(listed: &Value) -> Vec<&str> {
 fn language_tools_are_listed_first_small_and_read_only() {
     let directory = TempDir::new("mcp-language-list");
     let root = project(&directory);
-    let mut alias = Session::alias(&root);
+    let mut brief = Session::alias(&root);
+    let mut alias = Session::start(
+        semaprax().arg("mcp").arg(&root).arg("--all-tools"),
+        json!({}),
+    );
     let mut service = Session::start(semaprax().arg("service").arg(&root).arg("--mcp"), json!({}));
     // `mcp` without a root serves the current directory.
     let mut here = Session::start(semaprax().arg("mcp").current_dir(&root), json!({}));
     let listed = alias.ask("tools/list", json!({}));
     assert_eq!(listed, service.ask("tools/list", json!({})));
-    assert_eq!(listed, here.ask("tools/list", json!({})));
+    let short = brief.ask("tools/list", json!({}));
+    assert_eq!(short, here.ask("tools/list", json!({})));
     let instructions = alias.initialized["result"]["instructions"]
         .as_str()
         .unwrap();
@@ -143,6 +153,25 @@ fn language_tools_are_listed_first_small_and_read_only() {
 
     assert_eq!(names(&listed).len(), 28);
     assert_eq!(names(&listed)[..6], NEW_TOOLS);
+    assert_eq!(names(&short), [&NEW_TOOLS[..], &EDIT_TOOLS].concat());
+    // Both catalogues describe a tool in the same words.
+    for tool in short["result"]["tools"].as_array().unwrap() {
+        assert!(listed["result"]["tools"].as_array().unwrap().contains(tool));
+    }
+    let bytes = short.to_string().len();
+    assert!(bytes <= 3100, "{bytes}");
+    // A tool that is not listed cannot be called by name, and every listed
+    // tool can.
+    for name in names(&listed) {
+        let answer = brief.ask("tools/call", json!({"name":name}));
+        if names(&short).contains(&name) {
+            assert!(answer["result"]["isError"].is_boolean(), "{answer}");
+        } else {
+            assert_eq!(answer["error"]["code"], -32602, "{answer}");
+        }
+    }
+    alias.succeeds("workspace__status", json!({}));
+    service.succeeds("workspace__status", json!({}));
     let new = &listed["result"]["tools"].as_array().unwrap()[..6];
     for tool in new {
         assert_eq!(tool["annotations"]["readOnlyHint"], true);
@@ -151,6 +180,7 @@ fn language_tools_are_listed_first_small_and_read_only() {
     // Every client pays for this text in each session.
     let bytes: usize = new.iter().map(|tool| tool.to_string().len()).sum();
     assert!(bytes <= 1800, "{bytes}");
+    brief.stop();
     alias.stop();
     service.stop();
     here.stop();
@@ -160,7 +190,7 @@ fn language_tools_are_listed_first_small_and_read_only() {
         semaprax().arg("mcp").arg(&root),
         json!({"experimental":{"semaprax.edit-tools.v1":{"only":true}}}),
     );
-    assert_eq!(names(&edits.ask("tools/list", json!({}))).len(), 3);
+    assert_eq!(names(&edits.ask("tools/list", json!({}))), EDIT_TOOLS);
     let refused = edits.ask("tools/call", json!({"name":"check_project"}));
     assert_eq!(refused["error"]["code"], -32602);
     edits.stop();
@@ -531,6 +561,7 @@ fn the_alias_refuses_flags_and_files_that_are_no_manifest() {
         &["mcp", "--mcp"][..],
         &["mcp", "a", "b"],
         &["mcp", "app.spx"],
+        &["mcp", "--all-tools", "."],
     ] {
         let refused = semaprax()
             .args(arguments)
@@ -545,5 +576,5 @@ fn the_alias_refuses_flags_and_files_that_are_no_manifest() {
     let help = semaprax().args(["help", "mcp"]).output().unwrap();
     assert!(String::from_utf8(help.stdout)
         .unwrap()
-        .contains("semaprax mcp [root]"));
+        .contains("semaprax mcp [root] [--all-tools]"));
 }

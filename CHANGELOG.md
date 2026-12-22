@@ -1,3 +1,8 @@
+## Short MCP tool list (2026-12-22)
+
+- `semaprax mcp` lists [nine tools](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md)
+  in about 3 KB instead of 28 in 11 KB; `--all-tools` lists all (#2942).
+
 ## MCP server starts without a valid project (2026-12-22)
 
 - `semaprax mcp` starts when the project is missing or does not check. Workspace

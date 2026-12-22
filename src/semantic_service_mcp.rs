@@ -62,6 +62,8 @@ pub struct SemanticWorkspaceMcpSession {
     inner: Option<SemanticWorkspaceStdioSession>,
     lifecycle: Lifecycle,
     edits_only: bool,
+    /// Serve only the three edit tools of the service beside the host's tools.
+    brief: bool,
     host: Option<Box<dyn SemanticServiceMcpHost>>,
 }
 
@@ -73,6 +75,7 @@ impl SemanticWorkspaceMcpSession {
             inner: Some(Self::open_service(revision)?),
             lifecycle: Lifecycle::New,
             edits_only: false,
+            brief: false,
             host: None,
         })
     }
@@ -85,6 +88,7 @@ impl SemanticWorkspaceMcpSession {
             inner: None,
             lifecycle: Lifecycle::New,
             edits_only: false,
+            brief: false,
             host: Some(host),
         }
     }
@@ -133,6 +137,18 @@ impl SemanticWorkspaceMcpSession {
         self
     }
 
+    /// List and dispatch the host's tools and the three edit tools only.
+    #[must_use]
+    pub fn brief(mut self) -> Self {
+        self.brief = true;
+        self
+    }
+
+    /// Whether the service offers its three edit tools instead of all.
+    fn edit_tools_only(&self) -> bool {
+        self.edits_only || self.brief
+    }
+
     fn active_host(&self) -> Option<&dyn SemanticServiceMcpHost> {
         self.host.as_deref().filter(|_| !self.edits_only)
     }
@@ -178,7 +194,7 @@ impl SemanticWorkspaceMcpSession {
                 -32000,
                 "SPX-G548: semantic service MCP initialization is not complete".into(),
             )),
-            "tools/list" => list_tools(&params, self.edits_only, self.active_host()),
+            "tools/list" => list_tools(&params, self.edit_tools_only(), self.active_host()),
             "tools/call" => return Some(self.call(&id, &params)),
             _ => Err((-32601, "method not found".into())),
         };
@@ -241,7 +257,7 @@ impl SemanticWorkspaceMcpSession {
             return rpc_error(id, code, &message);
         }
         let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-        let method = tool_method(name, self.edits_only);
+        let method = tool_method(name, self.edit_tools_only());
         let host = self
             .active_host()
             .filter(|host| host.tools().iter().any(|tool| tool["name"] == name));

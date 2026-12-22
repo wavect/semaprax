@@ -52,6 +52,7 @@ mod lexical_contract;
 pub(super) mod lexical_control;
 mod lexical_iterator;
 mod lexical_status;
+mod live_flags;
 mod owned_try;
 mod record_destructure;
 mod renewal;
@@ -923,17 +924,6 @@ impl<'a> PlanBuilder<'a> {
         Ok(())
     }
 
-    fn flags_under(&self, place: &CleanupPlace) -> Vec<LivenessFlagId> {
-        self.leaves
-            .iter()
-            .filter_map(|(flag, metadata)| {
-                (metadata.place.storage == place.storage
-                    && metadata.place.projections.starts_with(&place.projections))
-                .then_some(*flag)
-            })
-            .collect()
-    }
-
     fn place_from_hir(&self, place: &Place) -> Result<CleanupPlace, Diagnostic> {
         let storage = if place.root == self.function.result_id {
             StorageId::ProvisionalResult
@@ -1433,35 +1423,10 @@ impl<'a> PlanBuilder<'a> {
         let parent = self.regions[region.0 as usize]
             .parent
             .ok_or_else(|| plan_error("cannot continue after root cleanup region"))?;
-        let region_storages = self.regions[region.0 as usize]
-            .slots
-            .iter()
-            .cloned()
-            .collect::<BTreeSet<_>>();
-        let finalized_flags = state
-            .live_order
-            .iter()
-            .filter(|flag| region_storages.contains(&self.leaves[flag].place.storage))
-            .copied()
-            .collect::<BTreeSet<_>>();
-        let finalized_conditional = state
-            .conditional_variants
-            .iter()
-            .filter(|variant| region_storages.contains(&variant.root.storage))
-            .flat_map(|variant| {
-                variant
-                    .cases
-                    .iter()
-                    .flat_map(|(_, flags)| flags.iter().copied())
-            })
-            .collect::<BTreeSet<_>>();
-        let finalizers =
-            self.finalizers_for(&state, |place| region_storages.contains(&place.storage));
-        state.remove(&finalized_flags);
-        state.remove(&finalized_conditional);
-        state
-            .conditional_variants
-            .retain(|variant| !region_storages.contains(&variant.root.storage));
+        let finalizers = {
+            let slots = &self.regions[region.0 as usize].slots;
+            self.leave_storages(&mut state, &slots.iter().collect())
+        };
 
         let continuation_block = self.new_block(parent)?;
         let edge = self.new_edge(block, continuation_block, EdgeCondition::Always)?;

@@ -12,10 +12,20 @@ impl PlanBuilder<'_> {
                 "branch join has conflicting renewal reservations",
             ));
         }
-        let flags = left
+        // Both branches start from one state. A live history names each flag
+        // once, so the shared prefix is one chain that every later flag
+        // follows: only the flags the branches changed need ordering.
+        let shared = left
             .live_order
             .iter()
-            .chain(&right.live_order)
+            .zip(&right.live_order)
+            .take_while(|(left, right)| left == right)
+            .count();
+        let (prefix, left_tail) = left.live_order.split_at(shared);
+        let right_tail = &right.live_order[shared..];
+        let flags = left_tail
+            .iter()
+            .chain(right_tail)
             .copied()
             .collect::<BTreeSet<_>>();
         let mut successors = flags
@@ -26,7 +36,7 @@ impl PlanBuilder<'_> {
             .iter()
             .map(|flag| (*flag, 0_u32))
             .collect::<BTreeMap<_, _>>();
-        for history in [&left.live_order, &right.live_order] {
+        for history in [left_tail, right_tail] {
             for pair in history.windows(2) {
                 if successors
                     .get_mut(&pair[0])
@@ -41,7 +51,8 @@ impl PlanBuilder<'_> {
             .iter()
             .filter_map(|(flag, degree)| (*degree == 0).then_some(*flag))
             .collect::<BTreeSet<_>>();
-        let mut live_order = Vec::with_capacity(flags.len());
+        let mut live_order = Vec::with_capacity(shared + flags.len());
+        live_order.extend_from_slice(prefix);
         while let Some(flag) = ready.pop_first() {
             live_order.push(flag);
             for successor in successors[&flag].iter().copied() {
@@ -54,7 +65,7 @@ impl PlanBuilder<'_> {
                 }
             }
         }
-        if live_order.len() != flags.len() {
+        if live_order.len() != shared + flags.len() {
             let error = plan_error("branch join has conflicting cleanup initialization histories");
             #[cfg(test)]
             let error = error.with_help(join_trace::describe(self, left, right));

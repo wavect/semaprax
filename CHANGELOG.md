@@ -1,3 +1,9 @@
+## Faster checks of functions with many text comparisons (2026-12-23)
+
+- Cleanup planning and its independent replay no longer visit every live flag at
+  each branch and scope exit. Checking 800 comparisons in one function takes
+  about a quarter of the time; plans and generated code are unchanged (#2940).
+
 ## One-command install first (2026-12-22)
 
 - The README leads with the installers; the install pages pin v0.12.0, and a

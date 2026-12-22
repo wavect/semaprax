@@ -1,0 +1,57 @@
+//! Checking a function stays proportional to its control flow (#2940).
+//!
+//! Every comparison leaves its text temporaries live until the scope ends. The
+//! planner and the independent replay once rebuilt ordered sets of all live
+//! flags at each branch, so allocations per block grew with the function. The
+//! count needs no clock. This test lives here because this test image already
+//! carries the audited allocation observer.
+
+use std::fmt::Write as _;
+
+fn statements(count: usize) -> String {
+    let mut body = "    let s = \"a\";\n    let mut t = 0;\n".to_owned();
+    for i in 0..count {
+        writeln!(body, "    if s == \"k{i}\" {{ t = {i}; }}").unwrap();
+    }
+    body + "    t\n"
+}
+
+fn arms(count: usize) -> String {
+    let mut body = "    let s = \"a\";\n    match s {\n".to_owned();
+    for i in 0..count {
+        writeln!(body, "        \"k{i}\" => {i},").unwrap();
+    }
+    body + "        _ => 0,\n    }\n"
+}
+
+/// Allocations made while validation rebuilds and replays the cleanup plan, per
+/// cleanup block. Source verification copies name scopes and is not counted.
+fn allocations_per_block(body: &str) -> usize {
+    let source = format!("module test.growth;\n@id(\"main\")\nfn main() -> i64\n{{\n{body}}}\n");
+    let program = semaprax::check(&source, "growth.spx").unwrap();
+    let resolved = semaprax::hir::resolve(&program).unwrap();
+    let (result, metrics) = crate::test_allocation_observer::measure_with_capacity(1 << 20, || {
+        semaprax::hir::validate(&resolved)
+    });
+    result.unwrap();
+    assert!(!metrics.invalid);
+    metrics.allocations / resolved.functions[0].cleanup_plan.blocks.len()
+}
+
+#[test]
+fn planning_many_text_comparisons_does_not_revisit_every_live_flag() {
+    // Four times the comparisons. The early exits of a match also make the
+    // comparison of control-flow skeletons grow, so its limit is wider.
+    for (shape, small, large, limit_percent) in [
+        ("statements", statements(60), statements(240), 125),
+        ("match arms", arms(64), arms(256), 300),
+    ] {
+        let small = allocations_per_block(&small);
+        let large = allocations_per_block(&large);
+        eprintln!("{shape}: {small} to {large} allocations per block");
+        assert!(
+            large * 100 < small * limit_percent,
+            "{shape}: {small} allocations per block grew to {large}"
+        );
+    }
+}

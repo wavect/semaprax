@@ -283,6 +283,43 @@ pub(super) fn prepend_reservation(
     Ok(())
 }
 
+/// How many leading flags of these histories need no ordering work: a prefix
+/// that all of them share, rising strictly, and below every later flag. It then
+/// holds each flag once, no later flag repeats one, and every later flag
+/// follows it, so it can neither hide nor cause a conflict. Any other history
+/// gets the complete check. Paid budgets price that complete check and keep it.
+pub(super) fn settled_prefix(
+    histories: &[impl AsRef<[LivenessFlagId]>],
+    budget: &ReplayBudget,
+) -> usize {
+    let Some((first, rest)) = histories.split_first() else {
+        return 0;
+    };
+    if budget.pays_allocations() {
+        return 0;
+    }
+    let first = first.as_ref();
+    let shared = rest.iter().fold(first.len(), |shared, history| {
+        first[..shared]
+            .iter()
+            .zip(history.as_ref())
+            .take_while(|(left, right)| left == right)
+            .count()
+    });
+    let Some(last) = first[..shared].last() else {
+        return 0;
+    };
+    if first[..shared].windows(2).all(|pair| pair[0] < pair[1])
+        && histories
+            .iter()
+            .all(|history| history.as_ref()[shared..].iter().all(|flag| flag > last))
+    {
+        shared
+    } else {
+        0
+    }
+}
+
 pub(super) fn validate_join_compatibility<'a>(
     function: &ResolvedFunction,
     existing: impl Iterator<Item = &'a PathState> + Clone,
@@ -311,8 +348,12 @@ pub(super) fn validate_join_compatibility<'a>(
     let mut histories = Vec::with_capacity(count);
     histories.extend(existing.map(|state| &state.live_order));
     histories.push(&incoming.live_order);
+    let settled = settled_prefix(&histories, budget);
     let mut flags = BTreeSet::new();
-    for flag in histories.iter().flat_map(|history| history.iter().copied()) {
+    for flag in histories
+        .iter()
+        .flat_map(|history| history[settled..].iter().copied())
+    {
         path_join::storage::insert_set(function, &mut flags, flag, budget, "join union flags")?;
     }
     let mut successors = BTreeMap::new();
@@ -336,7 +377,7 @@ pub(super) fn validate_join_compatibility<'a>(
         )?;
     }
     for history in histories {
-        for pair in history.windows(2) {
+        for pair in history[settled..].windows(2) {
             if path_join::storage::insert_set(
                 function,
                 successors

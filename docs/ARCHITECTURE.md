@@ -2586,6 +2586,9 @@ shape; cache encoding retains its exact ordered type vector and renewal facts.
 lowering and lazy Boolean evaluation, keeping the aggregate orchestration
 module within its recorded size budget as additive operations are composed.
 
+`src/cleanup_plan/build/live_flags.rs` finds the live flags of the storages that
+leave a scope, without visiting the other live flags of the function.
+
 `src/cleanup_plan/build/while_condition.rs` derives optional condition child
 regions, settles them before both Boolean outcomes and checks entry-state
 preservation. String condition read classification remains in

@@ -209,30 +209,14 @@ impl PlanBuilder<'_> {
         let leaves_regions = chain[..arm_index - 1].to_vec();
         let mut disposed: BTreeSet<_> = leaves_regions
             .iter()
-            .flat_map(|region| self.regions[region.0 as usize].slots.iter().cloned())
+            .flat_map(|region| &self.regions[region.0 as usize].slots)
             .collect();
+        let item = StorageId::Value(fields[0].binding.id.clone());
         if fields[0].binding.ownership == OwnershipMode::Own {
-            disposed.insert(StorageId::Value(fields[0].binding.id.clone()));
+            disposed.insert(&item);
         }
-        let finalizers = self.finalizers_for(state, |place| disposed.contains(&place.storage));
+        let finalizers = self.leave_storages(state, &disposed);
         self.require_completed_lexical_finalizers(&finalizers)?;
-
-        let flags: BTreeSet<_> = state
-            .live_order
-            .iter()
-            .chain(
-                state
-                    .conditional_variants
-                    .iter()
-                    .flat_map(|variant| variant.cases.iter().flat_map(|(_, flags)| flags)),
-            )
-            .filter(|flag| disposed.contains(&self.leaves[flag].place.storage))
-            .copied()
-            .collect();
-        state.remove(&flags);
-        state
-            .conditional_variants
-            .retain(|variant| !disposed.contains(&variant.root.storage));
 
         let entry = self.new_block(yield_region)?;
         let first_new = self.blocks.len();

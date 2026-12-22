@@ -1043,6 +1043,9 @@ fn join_live_orders(
     right: &[LivenessFlagId],
     budget: &mut ReplayBudget,
 ) -> Result<Vec<LivenessFlagId>, Diagnostic> {
+    let settled = renewal::settled_prefix(&[left, right], budget);
+    let (prefix, left) = left.split_at(settled);
+    let right = &right[settled..];
     let mut flags = BTreeSet::new();
     for flag in left.iter().chain(right).copied() {
         storage::insert_set(function, &mut flags, flag, budget, "joined live flags")?;
@@ -1090,8 +1093,10 @@ fn join_live_orders(
             storage::insert_set(function, &mut ready, *flag, budget, "join ready flags")?;
         }
     }
-    budget.reserve_array::<LivenessFlagId>(function, flags.len(), "joined live history")?;
-    let mut joined = Vec::with_capacity(flags.len());
+    let count = settled + flags.len();
+    budget.reserve_array::<LivenessFlagId>(function, count, "joined live history")?;
+    let mut joined = Vec::with_capacity(count);
+    joined.extend_from_slice(prefix);
     while let Some(flag) = ready.pop_first() {
         joined.push(flag);
         for successor in successors[&flag].iter().copied() {
@@ -1104,7 +1109,7 @@ fn join_live_orders(
             }
         }
     }
-    if joined.len() != flags.len() {
+    if joined.len() != count {
         return Err(replay_error(
             function,
             "cleanup join has conflicting initialization histories",

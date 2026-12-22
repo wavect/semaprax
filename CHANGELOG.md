@@ -1,3 +1,9 @@
+## Project overview (2026-12-22)
+
+- Added [`semaprax doc <project> --max-bytes N`](docs/DOC-PROJECTION-V1.md#budgeted-overview),
+  one overview of modules, signatures, effects and contracts. A small budget
+  drops detail in a fixed order and names what is missing (#2898).
+
 ## Text in Option and Result (2026-12-22)
 
 - Admitted [`Option<string>` and `Result` types carrying

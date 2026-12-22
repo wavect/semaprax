@@ -160,10 +160,12 @@ Render the module's documentation from the same checked facts:
 ```sh
 semaprax doc examples/meaning.spx
 semaprax doc examples/meaning.spx --json
+semaprax doc examples/calculator-project --max-bytes 4096
 ```
 
 `doc` renders checked declarations, signatures, contracts, effects, and source
 comments. `--json` returns the same facts as a `semaprax.doc.v1` document.
+`--max-bytes` prints one overview of the project within that budget.
 See [Documentation projection](DOC-PROJECTION-V1.md) for the exact schema.
 
 Replay an evidence capsule without granting it write authority. Its `schema`

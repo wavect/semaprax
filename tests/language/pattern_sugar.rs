@@ -339,7 +339,7 @@ fn if_let_exits_keep_the_ordinary_exit_rules() {
     ));
     assert_eq!(unreachable.code, "SPX-P209");
     let looped = refused(&format!(
-        "{option}    while let Some(v) = o {{ n += v; }}\n    n"
+        "{option}    while let Some(v) = if n == 1 {{ o }} else {{ o }} {{ n += v; }}\n    n"
     ));
     let help = looped.help.unwrap_or_default();
     assert!(help.contains("loop { if let Some(v) = o { … } else { break; } }"));

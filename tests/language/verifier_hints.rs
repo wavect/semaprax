@@ -1338,12 +1338,12 @@ fn foreign_methods_on_text_vectors_and_maps_name_the_form_to_write() {
         ),
         (
             "",
-            "    let counts: Map<string, i64> = map_new(4usize);\n    if counts.contains(\"a\") { 1 } else { 0 }",
+            "    let counts: Map<string, i64> = map_new(4usize);\n    if counts.includes(\"a\") { 1 } else { 0 }",
             "map_has(m, key)",
         ),
         (
             "",
-            "    let mut counts: Map<string, i64> = map_new(4usize);\n    counts.insert(\"a\", 1);\n    0",
+            "    let mut counts: Map<string, i64> = map_new(4usize);\n    let old = counts.insert(\"a\", 1);\n    0",
             "m[key] = value;",
         ),
     ] {
@@ -1424,7 +1424,9 @@ fn every_form_of_the_method_table_verifies_as_printed() {
     const VECTORS: &str = "module audit.vec;\n@id(\"audit.item\")\nrecord Item {\n    @id(\"audit.item.price\")\n    price: i64,\n    @id(\"audit.item.qty\")\n    qty: i64,\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut items: Vec<Item> = [Item { price: 2, qty: 1 }, Item { price: 9, qty: 2 }];\n    items = vec_sort_by<Item>(items, \"price:desc,qty:asc\");\n    let mut first = 0;\n    for item in items {\n        if first == 0 { first = item.price; }\n    }\n    let mut v: Vec<i64> = vec_with_capacity<i64>(8usize);\n    v = vec_push<i64>(v, 3);\n    v = vec_push<i64>(v, 1);\n    v = vec_sort<i64>(v);\n    let wanted = 3;\n    let mut found = false;\n    for x in v { if x == wanted { found = true; } }\n    let mut total = 0;\n    for i in 0usize..vec_len<i64>(v) { total += v[i]; }\n    if found { first + total } else { 0 }\n}\n";
     const MAPS: &str = "module audit.map;\n@id(\"audit.total\")\nfn total(m: borrow Map<string, i64>) -> i64\n{\n    let mut sum = 0;\n    for (k, v) in m { sum += v; }\n    sum\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut m: Map<string, i64> = map_new(8usize);\n    let mut sum = 0;\n    for (k, v) in m { sum += v; }\n    let key = \"a\";\n    let value = 4;\n    let fallback = 0;\n    let n = 2;\n    m[key] = value;\n    m = map_set(m, key, value);\n    m = map_add(m, key, n);\n    let has = map_has(m, key);\n    let got = m[key];\n    let other = map_get_or(m, \"zz\", fallback);\n    let mut i = 0usize;\n    let mut again = 0;\n    while i < map_len(m) {\n        let name = map_key_at(m, i);\n        again += map_value_at(m, i);\n        i += 1usize;\n    }\n    if has { got + other + again + sum + total(m) + i64_from_usize(map_len(m)) } else { 0 }\n}\n";
     const TEXT: &str = "module audit.text;\n@id(\"audit.same\")\nfn same(name: string, view: borrow str) -> bool\n{\n    string_as_str(name) == view\n}\n@id(\"audit.same_owned\")\nfn same_owned(name: string, view: borrow str) -> bool\n{\n    name == string_from_str(view)\n}\n@id(\"audit.early\")\nfn early(n: i64) -> i64\n{\n    if n > 0 {\n        return 42;\n    }\n    1\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let flags: Vec<bool> = [true, false];\n    let letters: Vec<char> = ['a', 'b'];\n    let items: Vec<string> = [\"a\", \"b\"];\n    let text = \"x,yy\\nzzz\";\n    let sep = \",\";\n    let mut parts = 0;\n    let split = string_split(text, sep);\n    for part in split { parts += string_len(part); }\n    let fields = string_split(text, \" \");\n    for field in fields { if string_len(field) > 0 { parts += string_len(field); } }\n    let rows = string_lines(text);\n    for row in rows { parts += string_len(row); }\n    let count = 2;\n    let width = 6;\n    let fill = \" \";\n    let fallback = 0;\n    parts += string_len(string_repeat(text, count));\n    parts += string_len(string_pad_left(text, width, fill)) + string_len(string_pad_right(text, width, fill));\n    parts += match string_to_i64(text) { Some(n) => n, None => fallback, };\n    parts += string_len(string_join(items, sep));\n    if same(\"k\", \"k\") && !same_owned(\"k\", \"q\") && flags[0] && letters[1] == 'b' {\n        parts + early(1) + i64_from_usize(vec_len<string>(items))\n    } else {\n        0\n    }\n}\n";
-    for source in [VECTORS, MAPS, TEXT] {
+    // The forms this file adds need a program of their own.
+    const LOOPS: &str = "module audit.loops;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let v: Vec<i64> = [3, 1];\n    let mut m: Map<string, i64> = map_new(8usize);\n    let key = \"a\";\n    m[key] = 2;\n    let mut n = 0;\n    for (i, x) in v.enumerate() { n += x * i64_from_usize(i); }\n    for x in v.rev() { n = n * 10 + x; }\n    for k in m.keys() { n += string_len(k); }\n    for x in m.values() { n += x; }\n    if m.contains_key(key) { n += 1; }\n    let got: Option<i64> = m.get(key);\n    if let Some(x) = got { n += x; }\n    m.remove(key);\n    let mut fresh: Map<string, i64> = map_new(8usize);\n    fresh[key] = n;\n    fresh[key]\n}\n";
+    for source in [VECTORS, MAPS, TEXT, LOOPS] {
         let found = diagnostics(source);
         assert!(found.is_empty(), "{found:?}\n{source}");
     }

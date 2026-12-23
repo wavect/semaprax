@@ -1,3 +1,18 @@
+## Loop headers and map methods of other languages (2026-12-23)
+
+- `for (i, x) in v.enumerate()`, `for i, x in enumerate(v)`, `for x in v.iter()`,
+  `for x in v.rev()` and `reversed(v)` visit a named vector; `(a..b).rev()`,
+  `(a..b).step_by(2)` and `range(a, b, step)` are ranges with a literal step.
+- `while let pattern = value { … }` is a `loop` with an `if let`.
+- `m.get(key)` is an `Option`; `m.get_or`, `m.contains_key`, `m.is_empty`,
+  `m.insert(key, value);`, `m.remove(key);`, `m.keys()`, `m.values()` and
+  `m.items()` work on a named map. A map is visited in key order.
+- The refusal of `counts[word] += 1` prints `counts = map_add(counts, word, 1);`
+  with the names of the statement. Loop labels, C-style `for` headers and
+  `for x of v` stay refused, with help.
+- `vec_sort_by`, and `vec_sort` of a flat record, use a binary insertion on the
+  interpreter and in native code. The result is the same.
+
 ## Ownership refusals name the form to write (2026-12-23)
 
 - `SPX-H006` for `name = f(name);` with a function that borrows its argument,

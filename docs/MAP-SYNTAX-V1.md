@@ -23,6 +23,13 @@ arguments for such a map and gets the declared `<K, V>` for every other one.
 | `let m: Map<K, V> = map_new(n);` | `map_new(n)` |
 | `map_set(m, key, value);`, `map_insert(m, key, value);` | `m = map_set(m, key, value);` |
 | `map_remove(m, key);` | `m = map_remove(m, key);` |
+| `m.contains_key(key)`, `m.contains(key)`, `m.has(key)` | `map_has(m, key)` |
+| `m.get_or(key, fallback)` | `map_get_or(m, key, fallback)` |
+| `m.get(key)` | `if map_has(m, key) { Option<V>::Some { value: map_get_or(m, key, …) } } else { Option<V>::None {} }` |
+| `m.is_empty()` | `map_len(m) == 0usize` |
+| `m.insert(key, value);`, `m.set(key, value);`, `m.put(key, value);` | `m = map_set(m, key, value);` |
+| `m.remove(key);`, `m.delete(key);` | `m = map_remove(m, key);` |
+| `for key in m.keys()`, `for value in m.values()`, `for (key, value) in m.items()` | the loop over `m` that binds them |
 
 ```semaprax
 module app.words;
@@ -60,6 +67,9 @@ inferred from a later use. A function of the file, or an import, that is named
 A call may lend a map and read it in another argument, as in
 `total(counts, counts["a"])`: a read leaves the map in place. Moving it there
 stays refused.
+
+The two changing methods are statements. They give no old value back; read
+`m[key]` before them.
 
 ## A missing key
 

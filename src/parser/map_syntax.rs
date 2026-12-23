@@ -19,6 +19,8 @@ use crate::map_ops::{by_name, MapOp};
 
 use super::{for_loop::binary, Parser};
 
+mod methods;
+
 /// The key and value types of a `Map`.
 fn entry(ty: &Type) -> Option<[Type; 2]> {
     match ty {
@@ -303,19 +305,7 @@ impl Parser {
         let (mut key, _) = self.bracket_key(&entry[0])?;
         let key_reads = self.uses(first, &name, false);
         if self.compound_operator(self.cursor).is_some() {
-            let add = if entry[1] == Type::I64 {
-                format!("`{name} = map_add({name}, key, n);` adds to the value and inserts a missing key; ")
-            } else {
-                String::new()
-            };
-            return Err(self
-                .error_here(
-                    "SPX-P106",
-                    "compound assignment does not say what a missing map key means",
-                )
-                .with_help(format!(
-                    "{add}`{name}[key] = {name}[key] + n;` fails when the key is missing"
-                )));
+            return Err(self.compound_refused(&name, first, entry[1] == Type::I64));
         }
         self.expect(&TokenKind::Eq, "`=` in assignment")?;
         let second = self.cursor;
@@ -368,6 +358,9 @@ impl Parser {
         value: Expr,
         end: Span,
     ) -> Result<Result<Statement, Expr>, Diagnostic> {
+        if matches!(value.kind, ExprKind::MethodCall { .. }) {
+            return self.map_method_statement(value, end);
+        }
         let ExprKind::Call { name, args, .. } = &value.kind else {
             return Ok(Err(value));
         };
@@ -408,13 +401,15 @@ impl Parser {
         )))
     }
 
-    /// `(key, value)` after `for`.
+    /// `(key, value)`, or `key, value`, after `for`.
     pub(super) fn entry_pattern(&mut self) -> Result<[(String, Span); 2], Diagnostic> {
-        self.bump();
+        let closed = self.take(&TokenKind::LParen);
         let key = self.ident("map key binding")?;
         self.expect(&TokenKind::Comma, "`,` after map key binding")?;
         let value = self.ident("map value binding")?;
-        self.expect(&TokenKind::RParen, "`)` after map value binding")?;
+        if closed {
+            self.expect(&TokenKind::RParen, "`)` after map value binding")?;
+        }
         Ok([key, value])
     }
 

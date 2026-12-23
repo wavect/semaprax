@@ -47,6 +47,39 @@ folded. The sum is checked when the loop starts, so a limit that already is the
 largest value of its type fails as an overflow. As a literal it is refused
 (`SPX-P105`).
 
+## Counting down and by a step
+
+| Written | Visits |
+| --- | --- |
+| `for i in (a..b).rev()`, `(a..=b).rev()`, `reversed(range(a, b))` | the values of the range, the last one first |
+| `for i in (a..b).step_by(k)` | `a`, `a + k`, … below `b`, for a positive literal `k` |
+| `for i in range(n)`, `range(a, b)` | `0..n`, `a..b` |
+| `for i in range(a, b, k)` | the same with a literal `k` other than zero; a negative one counts down while the value is above `b` |
+
+The generated `while` counts down from the limit, or advances by `k` before the
+body. A step that would leave the type ends the loop instead of failing. A step
+that is no literal, or two methods on one range, is `SPX-P106` with help. A file
+that declares `range` or `reversed` keeps its own function.
+
+## Positions and other orders of a vector
+
+| Written | Meaning |
+| --- | --- |
+| `for x in v.iter()` | `for x in v` |
+| `for (i, x) in v.enumerate()`, `v.iter().enumerate()`, `for i, x in enumerate(v)` | each element with its position, a `usize` |
+| `for x in v.rev()`, `v.iter().rev()`, `reversed(v)` | the elements, the last one first |
+
+`v` is a name whose type the source spells. Scalars are copied and texts are
+lent as `str`. The length is read once. Rows of a record vector are lent
+(`for borrow row at i in rows`) and have no reverse form. Canonical text prints
+the generated `while`, except where the plain loop has the same statements.
+
+## Loops of other languages that stay refused
+
+A loop has no label. `break` and `continue` act on the nearest loop; the help of
+`'outer:` and `outer:` names a function that returns, or a flag. The C header
+`for (let i = 0; …)` and `for x of v` get help that shows the forms above.
+
 ## `for` over a string vector
 
 ```text

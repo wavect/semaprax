@@ -22,10 +22,13 @@ mod closures;
 mod declaration_sugar;
 mod depth;
 mod entry;
+mod env_text;
 mod expression_statement;
 pub(crate) mod file_defaults;
 #[path = "parser/for_loop.rs"]
 mod for_loop;
+mod format_fields;
+mod function_paths;
 mod hints;
 #[path = "parser/inferred.rs"]
 mod inferred;
@@ -1028,11 +1031,9 @@ impl Parser {
                 Vec::new()
             };
             if self.take(&TokenKind::ColonColon) {
-                let ExprKind::Var(type_name) = expression.kind else {
-                    return Err(self.error_previous(
-                        "SPX-P204",
-                        "variant construction requires a named variant qualifier",
-                    ));
+                let type_name = match expression.kind {
+                    ExprKind::Var(name) => name,
+                    callee => return Err(self.path_refusal(&callee)),
                 };
                 let type_span = expression.span;
                 let (case_name, case_span) = self.ident("variant case name after `::`")?;
@@ -1156,10 +1157,9 @@ impl Parser {
             }
 
             if self.take(&TokenKind::LParen) {
-                let ExprKind::Var(mut name) = expression.kind else {
-                    return Err(
-                        self.error_previous("SPX-P202", "only named functions can be called")
-                    );
+                let mut name = match expression.kind {
+                    ExprKind::Var(name) => name,
+                    callee => return Err(self.callee_refusal(&callee)),
                 };
                 let mut args = Vec::new();
                 if !self.at(&TokenKind::RParen) {

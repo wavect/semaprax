@@ -78,7 +78,7 @@ pub(super) const LANGUAGE_TOPICS: &str = concat!(
 );
 pub(super) const DIAGNOSTIC_CODES: &str = concat!(
     "Common diagnostic codes:\n",
-    "  SPX-P106 SPX-H006 SPX-T203 SPX-T252 SPX-G170 SPX-P003 SPX-T205 SPX-T266 SPX-B103 SPX-B104 SPX-E101 SPX-E102\n",
+    "  SPX-P106 SPX-T203 SPX-H006 SPX-T252 SPX-G170 SPX-P003 SPX-T204 SPX-T205 SPX-T208 SPX-T266 SPX-T274 SPX-T281\n",
     "Fix: semaprax help diagnostic <code>\n",
     "All: semaprax help language mistakes-index\n",
 );

@@ -19,10 +19,12 @@ use crate::ast::{
 };
 use crate::diagnostic::Diagnostic;
 
+mod foreign_functions;
 pub(super) mod members;
+pub(crate) use foreign_functions::path_help;
+pub(super) mod method_table;
 mod nested_vec;
 pub(super) mod record_elements;
-pub(super) mod method_table;
 mod text_methods;
 
 /// A single file of a multi-file project checked on its own. Both diagnostics
@@ -33,7 +35,8 @@ pub(super) const PROJECT_IMPORTS_HELP: &str = "this module imports other modules
                                               <project-dir>` or its `semaprax.toml`";
 /// `?` beside an owned text, and a value `string_format` does not take.
 pub(super) const LIVE_OWNER_TRY_HELP: &str = "apply `?` before the owned value is created, take the text as `borrow str` parameters, or `match` each Result";
-pub(super) const FORMAT_VALUE_HELP: &str = "convert the value to text first, as in `string_from_char(c)`, and pass that `string`";
+pub(super) const FORMAT_VALUE_HELP: &str =
+    "convert the value to text first, as in `string_from_char(c)`, and pass that `string`";
 pub(super) const LIBRARY_MODULE_HELP: &str = "a module without `fn main() -> i64` is a library \
                                              module: check it through the project that owns it with \
                                              `semaprax check <project-dir>`, or add `main` to run \
@@ -54,6 +57,9 @@ const PRINT_HELP: &str =
     "print one line with `println(text);`, or exact bytes with `let view = string_as_str(text); \
                           let written = stdout_write(str_as_bytes(view));`, under `permit { \
                           process.stdout.write }` and `uses { process.stdout.write }`";
+/// What the row of a `println` that did not normalize says. The name is
+/// known; the argument is what the file does not spell as a text.
+const PRINTLN_MESSAGE: &str = "`println` takes one `string` or `str` whose type this file spells";
 /// `println(x)` that did not normalize: its argument is not visibly a text.
 const PRINTLN_HELP: &str = "`println` prints one `string` or `str` whose type this file spells: \
                             `let text: string = …;` then `println(text);`; print a number with \
@@ -293,7 +299,9 @@ pub(super) fn unknown_function(
         span,
     );
     if name == "println" {
-        return diagnostic.with_help(PRINTLN_HELP);
+        let mut diagnostic = diagnostic.with_help(PRINTLN_HELP);
+        diagnostic.message = PRINTLN_MESSAGE.into();
+        return diagnostic;
     }
     if let Some(help) = text_methods::spelling_help(name) {
         return diagnostic.with_help(help);
@@ -306,7 +314,7 @@ pub(super) fn unknown_function(
     }
     // An exact standard-library name outranks a near local spelling: `min`
     // is `std.core`'s, not a typo of `main`.
-    // `string_join` means the library function without the prefix.
+    // `string_replace_all` means the library function without the prefix.
     let library = ["string_", "str_"]
         .iter()
         .find_map(|prefix| name.strip_prefix(prefix))
@@ -338,7 +346,7 @@ pub(super) fn unknown_function(
              @id(\"{id}\") from {provider} as {library};`"
         ));
     }
-    if let Some(help) = method_table::function(name) {
+    if let Some(help) = method_table::function(name).or_else(|| foreign_functions::function(name)) {
         return diagnostic.with_help(help);
     }
     match nearest_function_name(name, functions) {
@@ -1063,7 +1071,10 @@ pub(super) fn equality_types_help(
                 .to_owned(),
         );
     }
-    if matches!((left_type, right_type), (Type::String, Type::Str) | (Type::Str, Type::String)) {
+    if matches!(
+        (left_type, right_type),
+        (Type::String, Type::Str) | (Type::Str, Type::String)
+    ) {
         return Some(method_table::TEXT_EQUALITY.to_owned());
     }
     Some(match literal_suffix_help(typed_side, left, right) {

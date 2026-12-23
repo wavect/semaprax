@@ -146,7 +146,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         }
                         let temporary = self.temporary(&ResolvedType::Usize)?;
                         if self.line_charge(0) {
-                            self.emit_unplanned_failure_check()?;
+                            self.emit_refusal_check()?;
                         }
                         self.line(&format!(
                             "spx_status = spx_host_args_len_v1(spx_ctx, &{temporary});"

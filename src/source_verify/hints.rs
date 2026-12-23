@@ -616,9 +616,17 @@ pub(super) fn argument_view_help(name: &str, expected: &Type, actual: &Type) -> 
             "`str_byte_at(view, index)` reads a view: it takes a `usize` and returns `Option<u8>`"
                 .to_owned()
         }
-        (Type::String, Type::Str) => {
+        (Type::String, Type::Str)
+            if crate::string_ops::by_name(name).is_some()
+                || crate::map_ops::by_name(name).is_some() =>
+        {
             format!("`{name}` takes a `string`; copy the view with `string_from_str(view)`")
         }
+        (Type::String, Type::Str) => format!(
+            "a view `x` stays with its owner and `{name}` takes a `string` of its own: declare \
+             the parameter `borrow str` if `{name}` only reads the text, or copy the view at the \
+             call with `string_from_str(x)`"
+        ),
         (Type::I32 | Type::U8 | Type::Usize, Type::I64) => format!(
             "integer literals are `i64` unless suffixed; pass a `{expected}` value such as \
              `1{expected}`, since there are no numeric conversions"

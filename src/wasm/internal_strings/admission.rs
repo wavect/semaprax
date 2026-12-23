@@ -6,6 +6,7 @@ use crate::hir::{
     self, IdentityOrigin, OwnershipMode, ResolvedExprKind, ResolvedFunction, ResolvedProgram,
     ResolvedStatement, ResolvedType, ValueId,
 };
+use crate::loop_calls::resolved_copy_class as copy_class;
 use crate::wasm::aggregate::text_output;
 use std::collections::BTreeSet;
 
@@ -285,7 +286,9 @@ fn prepare_profile(
                 ResolvedExprKind::ArrayU8(_)
                 | ResolvedExprKind::RepeatArrayU8 { .. }
                     if copy_variants => {}
-                ResolvedExprKind::ConstructRecord { .. } if toolkit && (hir::is_admitted_copy_aggregate_variant_field(&program.declarations, &expression.ty) || hir::owned_text_record::admitted(&expression.ty, &program.declarations)) => {}
+                ResolvedExprKind::ConstructRecord { .. } if toolkit && (hir::is_admitted_copy_aggregate_variant_field(&program.declarations, &expression.ty) || copy_class(&program.declarations, &expression.ty) || hir::owned_text_record::admitted(&expression.ty, &program.declarations)) => {}
+                ResolvedExprKind::Upcast { source }
+                    if toolkit && copy_class(&program.declarations, &source.ty) && copy_class(&program.declarations, &expression.ty) => {}
                 ResolvedExprKind::ConstructVariant { .. }
                     if copy_variants && (crate::variant_guards::copy_variant(&program.declarations, &expression.ty) || toolkit && hir::is_admitted_owned_string_variant(&program.declarations, &expression.ty)) => {}
                 // The shared lowering takes the owned path only when both the
@@ -592,6 +595,7 @@ fn signature_type(
                 || hir::is_admitted_owned_string_variant(&program.declarations, ty)
                 || crate::variant_guards::copy_variant(&program.declarations, ty)
                 || hir::is_admitted_copy_aggregate_variant_field(&program.declarations, ty)
+                || copy_class(&program.declarations, ty)
                 || crate::map_ops::is_collection(ty)
                 || hir::owned_text_record::admitted(ty, &program.declarations))
         || toolkit && matches!(ty, ResolvedType::F64 | ResolvedType::Str)

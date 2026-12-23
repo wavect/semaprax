@@ -2646,8 +2646,8 @@ fn emit_profile_with_scalar_exports(
                 },
             ]);
         } else {
-            let pages = if text_memory.is_some() {
-                text_memory::PAGES
+            let pages = if let Some(texts) = &text_memory {
+                texts.pages
             } else if windows.is_some() {
                 u32::from(read_windows::PAGES)
             } else if owned_utf8 {
@@ -2655,9 +2655,14 @@ fn emit_profile_with_scalar_exports(
             } else {
                 2
             };
+            let most = if text_memory.is_some() {
+                text_memory::MAX_PAGES
+            } else {
+                pages
+            };
             memory.push(0x01);
             write_u32(&mut memory, pages);
-            write_u32(&mut memory, pages);
+            write_u32(&mut memory, most);
         }
     } else {
         memory.extend([0x00, windows.as_ref().map_or(1, |_| read_windows::PAGES)]);

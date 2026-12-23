@@ -339,7 +339,8 @@ with `yields`, effects with other names, and every file or Project with a
 `SPX-LINT020` reports a literal argument that breaks a `requires` clause of the
 called function on its own, such as `divide(4, 0)` with `requires right != 0`. The
 program checks, but the call fails when it runs. Constants, arithmetic, floats and
-clauses that relate two parameters are not considered.
+clauses that relate two parameters are not considered, and neither is a call that a
+literal condition skips, as in `true || divide(4, 0) == 1`.
 
 ### Code that is lost or repeated
 

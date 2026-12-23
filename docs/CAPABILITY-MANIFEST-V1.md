@@ -34,7 +34,9 @@ capability token names a domain when it equals the domain (`process`) or
 starts with `<domain>.` (`network.read`). Every capability token anywhere in
 the module — module permits, interface permits, declared function effects,
 and declared interface-import effects — must sit inside this closed
-vocabulary. Any token outside it (for example `audit.write`) aborts the whole
+vocabulary or be one of the
+[language effects](#language-effects-and-targets), such as `clock.read` and
+`fs.read`. Any other token (for example `audit.write`) aborts the whole
 command with the dedicated diagnostic `SPX-K202`; a manifest is never emitted
 for a partially understood module.
 
@@ -63,9 +65,51 @@ The payload inventories, each deterministic and bytewise sorted:
 
 The `ambient_authority` object asserts, for each of the five domains in fixed
 order, `"declared"` when any required inventory token names that domain and
-`"none"` otherwise. A completely effect-free module therefore emits the
+`"none"` otherwise. `fs.read` and `fs.write` name `filesystem`. `clock.read`
+names no domain and appears only in its language effect row. A completely effect-free module therefore emits the
 explicit empty-by-default assertion with all five domains set to `"none"`:
 absence of evidence becomes explicit evidence of absence.
+
+## Language effects and targets
+
+These are all effects that an operation of the language can need. When the
+required inventories contain one, `language_effects` has a row for it:
+
+```json
+{"effect":"clock.read","targets":{"interpreter":"provided","native":"provided","wasm":"host_bound"}}
+```
+
+| Effect | `interpreter` | `native` | `wasm` |
+| --- | --- | --- | --- |
+| `clock.read` | provided | provided | host-bound |
+| `fs.read` | provided | provided | host-bound |
+| `fs.write` | host-bound | host-bound | host-bound |
+| `network.accept`, `network.listen`, `network.tls` | host-bound | unsupported | unsupported |
+| `network.connect`, `network.read`, `network.write` | host-bound | provided | host-bound |
+| `network.http` | host-bound | provided | host-bound |
+| `process.args.read` | provided | provided | host-bound |
+| `process.environment.read` | host-bound | host-bound | host-bound |
+| `process.execute` | host-bound | host-bound | host-bound |
+| `process.stderr.write`, `process.stdin.read`, `process.stdout.write` | provided | provided | host-bound |
+
+- `provided`: `semaprax run`, or the generated C11 program, performs the effect
+  itself. `network.http` in C11 needs libcurl.
+- `host_bound`: an operation runs only with a provider, callback or import that
+  the caller supplies, such as the fixture of `semaprax network-run` or the
+  `env` imports of a Wasm module.
+- `unsupported`: the target refuses the operation.
+
+A row is about the target, not about the program. The best status counts, for one
+profile of the target; the manifest does not check that one profile admits all
+effects of the module together, and a
+[profile](PROJECT-PROFILE-ADMISSION-V1.md) can admit less. In particular a web
+package refuses `clock.read`. The interpreter and a C11 program read files with
+`file_read_text`, below the current directory and on Unix only; the operations of
+[Filesystem I/O v1](FILESYSTEM-IO-V1.md) are host-bound. Tokens such as
+`network` or `filesystem.read` are no language effects and have no row.
+
+The member stands between `ambient_authority` and `nonclaims`. It is absent when
+no language effect is required, so such a manifest has the bytes it had before.
 
 ## Envelope and verification
 
@@ -79,13 +123,13 @@ order:
   domain-separated source digest under `semaprax.capability-manifest.source.v1`),
   `limits`, `module` accounting (`name`, `permits_total`, `functions_total`,
   `imports_total`), `module_permits`, `functions`, `imports`,
-  `ambient_authority`, and fixed `nonclaims`.
+  `ambient_authority`, `language_effects` when not empty, and fixed `nonclaims`.
 
 `capability_manifest::verify_envelope` independently replays one envelope: it
 recomputes the outer payload digest over the exact serialized payload bytes,
 re-checks the declared byte count, re-checks the closed vocabulary over every
-listed token, and re-derives the ambient authority section from the listed
-inventories, failing with `SPX-K204` on any mismatch. Any mutation anywhere in
+listed token, and re-derives the ambient authority section and the language
+effect rows from the listed inventories, failing with `SPX-K204` on any mismatch. Any mutation anywhere in
 the envelope invalidates verification, and even a consistently re-minted
 digest cannot smuggle in an undeclared capability or an out-of-vocabulary
 token without tripping the derivation replay.

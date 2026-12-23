@@ -327,6 +327,30 @@ fn main() -> i64
 }
 "#;
 
+/// A Project counts the flows it does not follow as a single file does.
+#[test]
+fn lint_project_counts_the_flows_that_end_in_a_container() {
+    let root = fixture();
+    fs::create_dir(root.join("src")).unwrap();
+    let kept = "let mut items = vec_with_capacity<string>(1usize);\n    items = vec_push<string>(items, string_from_str(name));\n    0";
+    for (path, text) in [
+        ("semaprax.toml", CHECKED_MANIFEST),
+        ("src/check.spx", CHECK),
+        ("src/sink.spx", SINK),
+        ("src/tests.spx", PLAIN_TESTS),
+        ("src/app.spx", &command(kept)),
+    ] {
+        fs::write(root.join(path), text).unwrap();
+    }
+    let summary = |path: &str| {
+        let found = rows(&root, &[path, "--lint", "--json"]);
+        found.last().unwrap()["lint"].clone()
+    };
+    assert_eq!(summary("semaprax.toml")["unfollowed"], 1);
+    assert!(summary("src/check.spx").get("unfollowed").is_none());
+    fs::remove_dir_all(root).unwrap();
+}
+
 /// The source is read here, checked in `demo.check` and opened in `demo.sink`.
 fn command(body: &str) -> String {
     format!(

@@ -3,6 +3,7 @@ use super::unread::Functions;
 use super::vacuous::number;
 use super::values::{places, region, Set};
 use super::{checked_functions, Advice, CheckedModule, Program, Rule};
+use semaprax::ast::{BinaryOp, Expr, ExprKind, Span};
 use semaprax::hir::{self, ResolvedExprKind as E};
 
 pub(super) fn collect(
@@ -12,13 +13,16 @@ pub(super) fn collect(
     found: &mut Vec<Advice>,
 ) {
     for (function, checked) in checked_functions(program, checked) {
+        let skipped = skipped(&function.body);
         hir::function_value::walk(checked, |expr| {
             let (E::Call { args, .. }, Some(callee)) = (&expr.kind, functions.called(expr)) else {
                 return;
             };
             // A review binds a finding to the body of its function.
             let body = function.body.span;
-            if expr.span.start < body.start || body.end < expr.span.end {
+            let inside =
+                |outer: &Span| outer.start <= expr.span.start && expr.span.end <= outer.end;
+            if !inside(&body) || skipped.iter().any(inside) {
                 return;
             }
             for (arg, param) in args.iter().zip(&callee.params) {
@@ -54,4 +58,28 @@ pub(super) fn collect(
             }
         });
     }
+}
+
+/// The code that a literal condition keeps from running, as in `true || f(0)`.
+fn skipped(body: &Expr) -> Vec<Span> {
+    let mut spans = Vec::new();
+    body.visit_all_nodes(&mut |expr| match &expr.kind {
+        ExprKind::Binary { op, left, right } => match (op, &left.kind) {
+            (BinaryOp::Or, ExprKind::Bool(true)) | (BinaryOp::And, ExprKind::Bool(false)) => {
+                spans.push(right.span);
+            }
+            _ => {}
+        },
+        ExprKind::If {
+            condition,
+            then_branch,
+            else_branch,
+        } => match condition.kind {
+            ExprKind::Bool(true) => spans.push(else_branch.span),
+            ExprKind::Bool(false) => spans.push(then_branch.span),
+            _ => {}
+        },
+        _ => {}
+    });
+    spans
 }

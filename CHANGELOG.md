@@ -37,6 +37,19 @@
   command-line program returning a value outside `0..=255` exits with 1 on
   both engines.
 
+## A manifest row for every effect of the language (2026-12-23)
+
+- `semaprax capability-manifest` accepts `clock.read`, `fs.read` and `fs.write`
+  and states for each language effect whether the interpreter, native C11 and
+  Core Wasm provide it, leave it to the host or refuse it. Before, `clock.read`
+  and the file effects failed with `SPX-K202`. The manifest of a module without
+  a language effect is unchanged. See
+  [language effects and targets](docs/CAPABILITY-MANIFEST-V1.md#language-effects-and-targets).
+- `semaprax check --lint` on a Project counts the flows of outside text that it
+  does not follow, as it does for a single file.
+- `SPX-LINT020` is silent about a call that a literal condition skips, as in
+  `true || divide(4, 0) == 1`.
+
 ## Everyday text and character operations (2026-12-23)
 
 - `i64_from_char(c)`, also written `c as i64`, gives the Unicode scalar value

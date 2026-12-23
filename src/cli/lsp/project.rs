@@ -124,7 +124,7 @@ impl Project {
     pub(super) fn check(&self, cache: &mut ProjectFrontendCache, limit: usize) -> Vec<Diagnostic> {
         match self.build(cache) {
             Ok(build) => lint::project_warnings(build.revision(), |_| true, limit)
-                .map_or_else(|errors| errors, |(warnings, _)| warnings),
+                .map_or_else(|errors| errors, |(warnings, ..)| warnings),
             // The authenticated loader adds help that needs the saved files.
             Err(errors) if !self.sources.iter().any(|source| source.edited) => {
                 let manifest = self.real.join(MANIFEST_FILE);

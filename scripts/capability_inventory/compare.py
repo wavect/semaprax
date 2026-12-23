@@ -53,9 +53,9 @@ def run(compiler, scratch, tokens=False):
 
     body = 'let name = "fixture"; let path = string_as_str(name); let contents = file_read_text(path); string_len(contents)'
     cases = [
-        ("fs_builtin", ["fs.read"], body, False),
+        ("fs_builtin", ["fs.read"], body, True),
         ("filesystem", ["filesystem.read"], "0", True),
-        ("both", ["filesystem.read", "fs.read"], "0", False),
+        ("both", ["filesystem.read", "fs.read"], "0", True),
         ("unknown", ["audit.write"], "0", False),
     ]
     observations = []
@@ -96,7 +96,7 @@ def run(compiler, scratch, tokens=False):
                     proc.returncode == 0
                     and not stderr
                     and manifest["schema"] == "semaprax.capability-manifest.v1"
-                    and manifest["payload"]["module_permits"] == ["filesystem.read"]
+                    and manifest["payload"]["module_permits"] == sorted(caps)
                     and manifest["payload"]["ambient_authority"]["filesystem"]
                     == "declared",
                     "v1 expected exact filesystem projection",

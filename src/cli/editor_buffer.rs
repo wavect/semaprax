@@ -11,7 +11,7 @@ mod complete;
 mod create;
 mod explain;
 mod explain_context;
-mod hierarchy;
+pub(super) mod hierarchy;
 mod hints;
 mod outline;
 mod session;

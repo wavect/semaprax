@@ -7,6 +7,9 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
 
+#[path = "language_server/hierarchy.rs"]
+mod hierarchy;
+
 const URI: &str = "untitled:sample";
 
 struct Session {

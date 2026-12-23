@@ -6,8 +6,8 @@
 use super::text;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::{
-    self, ProjectFrontendCache, ProjectFrontendSource, ProjectManifest, MAX_MANIFEST_BYTES,
-    MAX_TOTAL_SOURCE_BYTES,
+    self, ProjectFrontendBuild, ProjectFrontendCache, ProjectFrontendSource, ProjectManifest,
+    MAX_MANIFEST_BYTES, MAX_TOTAL_SOURCE_BYTES,
 };
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -121,7 +121,7 @@ impl Project {
     /// Check the complete project with the open documents in place.
     pub(super) fn check(&self, cache: &mut ProjectFrontendCache) -> Vec<Diagnostic> {
         match self.build(cache) {
-            Ok(()) => Vec::new(),
+            Ok(_) => Vec::new(),
             // The authenticated loader adds help that needs the saved files.
             Err(errors) if !self.sources.iter().any(|source| source.edited) => {
                 let manifest = self.real.join(MANIFEST_FILE);
@@ -133,7 +133,8 @@ impl Project {
         }
     }
 
-    fn build(&self, cache: &mut ProjectFrontendCache) -> Result<()> {
+    /// The checked project with the open documents in place.
+    pub(super) fn build(&self, cache: &mut ProjectFrontendCache) -> Result<ProjectFrontendBuild> {
         let mut inputs = self
             .sources
             .iter()
@@ -151,6 +152,8 @@ impl Project {
                 }
             }
         }
-        cache.build(&self.manifest, &inputs)?.revision().check()
+        let build = cache.build(&self.manifest, &inputs)?;
+        build.revision().check()?;
+        Ok(build)
     }
 }

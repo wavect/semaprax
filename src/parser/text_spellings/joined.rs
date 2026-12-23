@@ -58,14 +58,17 @@ fn string_repeat(text: borrow str, count: i64) -> string
 
 /// `fill` in front of `text` as often as it fits into `width` characters, so a
 /// fill of one character pads to exactly `width` and a longer text is returned
-/// as it is.
+/// as it is. Each copy has a name: the Core Wasm text profile fails at run time
+/// on `string_len_chars` of an unnamed copy.
 const PAD_LEFT_SOURCE: &str = r#"
 @id("MODULE.string_pad_left")
 fn string_pad_left(text: borrow str, width: i64, fill: borrow str) -> string
     requires string_len(fill) > 0
 {
-    let step = string_len_chars(string_from_str(fill));
-    let mut size = string_len_chars(string_from_str(text)) + step;
+    let filler = string_from_str(fill);
+    let step = string_len_chars(filler);
+    let whole = string_from_str(text);
+    let mut size = string_len_chars(whole) + step;
     let mut padded = "";
     while size <= width {
         padded = padded + fill;
@@ -81,9 +84,10 @@ const PAD_RIGHT_SOURCE: &str = r#"
 fn string_pad_right(text: borrow str, width: i64, fill: borrow str) -> string
     requires string_len(fill) > 0
 {
-    let step = string_len_chars(string_from_str(fill));
-    let mut size = string_len_chars(string_from_str(text)) + step;
+    let filler = string_from_str(fill);
+    let step = string_len_chars(filler);
     let mut padded = string_from_str(text);
+    let mut size = string_len_chars(padded) + step;
     while size <= width {
         padded = padded + fill;
         size = size + step;

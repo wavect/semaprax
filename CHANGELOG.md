@@ -61,6 +61,19 @@
   instances are scalar; it was `SPX-W115`. See
   [scalar exports](docs/WASM-SCALAR-EXPORTS-V1.md) (#3000).
 
+## `fmt` leaves the provided functions out (2026-12-23)
+
+- `fmt` keeps a call such as `string_split(text, ",")` and no longer writes the
+  provided function into the file, so a formatted file stays short (a program
+  of 461 bytes was 3,166 bytes with four of them). A function that the author
+  changed, moved or commented stays. `fmt --compact` and the editor use the same
+  text. See [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines) (#3019).
+- `string_pad_left` and `string_pad_right` name their copies, so the
+  `text-toolkit-v1` web profile runs them; it failed at run time before. That
+  profile has no vectors and refuses `string_split`, `string_lines` and
+  `string_join` with `SPX-W111`, and it takes text arguments by name only. The
+  default web package runs all of them.
+
 ## Decimals, one environment variable, foreign names (2026-12-23)
 
 - `string_format` takes `{:.2}` (0 to 9 decimals of an `f64`, rounded half up in
@@ -84,8 +97,8 @@
   `string_repeat(text, count)`, `string_pad_left(text, width, fill)` and
   `string_pad_right(text, width, fill)` run in a single file on the
   interpreter, native C11 and Core Wasm (#3019). Like `string_split` they are
-  source that a file gets when it calls them, 300 to 480 bytes each once `fmt`
-  has written them. `parts.join(separator)` on a named `Vec<string>` and
+  source that a file gets when it calls them, 300 to 525 bytes each in the
+  text of the program. `parts.join(separator)` on a named `Vec<string>` and
   `text.ends_with(suffix)` are the same calls. See
   [more provided functions](docs/TEXT-TOOLKIT-V1.md#more-provided-functions).
 - The help for `text.parse()`, `parse_int(text)`, `text.repeat(n)`,
@@ -96,8 +109,8 @@
 - `string_split(text, separator)` and `string_lines(text)`, also written
   `text.split(separator)` and `text.lines()`, return a `Vec<string>` on the
   interpreter, native C11 and Core Wasm without a Project dependency (#3019).
-  The compiler provides them as source over `string_find` and `string_slice`,
-  so `fmt` writes the function into the file. See
+  The compiler provides them as source over `string_find` and `string_slice`.
+  See
   [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines) for the limit of
   8,192 fields and the failure statuses.
 - A false `ensures` of a `Result` or `Option` function shows its value in a

@@ -6,7 +6,7 @@
 //! stood at its end. The functions are ordinary source over `string_find`,
 //! `string_slice` and `Vec<string>`, so every engine runs them as it runs the
 //! file's own functions, with the limits and failure statuses of those
-//! operations, and `fmt` prints them like any other parse-level spelling.
+//! operations. `fmt` keeps the call and leaves the function out (`left_out`).
 //!
 //! The function spelling brings its function in from the tokens. The method
 //! spelling does so only where `method_calls` reads the receiver as text,
@@ -172,6 +172,11 @@ fn functions() -> impl Iterator<Item = Function> {
         .chain(super::replace::FUNCTIONS)
         .chain(super::char_classes::FUNCTIONS)
         .chain(super::number::FUNCTIONS)
+}
+
+/// Whether the compiler provides a function `name`.
+pub(in crate::parser) fn provides(name: &str) -> bool {
+    functions().any(|(provided, _, _)| provided == name)
 }
 
 /// The method calls that one parse read where the method means a provided

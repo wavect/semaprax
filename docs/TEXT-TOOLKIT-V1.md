@@ -94,7 +94,12 @@ let rows = text.lines();
 The functions are ordinary source over `string_find`, `string_slice` and
 `vec_push<string>`, with the identities `<module>.string_split` and
 `<module>.string_lines`. Every engine therefore runs them as it runs the
-file's own functions, and their limits and failures are those of the
+file's own functions: the interpreter, native C11 and the default web package
+(`build --target web`) run every one. The narrower
+[`text-toolkit-v1` web profile](WASM-TEXT-TOOLKIT-V1.md) has no vectors, so it
+refuses `string_split`, `string_lines` and `string_join` with `SPX-W111`, and
+it takes no `str` literal as an argument: there, write
+`let fill = "0";` and pass `fill`. Their limits and failures are those of the
 operations they use:
 
 | Case | Outcome |
@@ -106,12 +111,28 @@ operations they use:
 Each call copies the text once and reads it twice, so the work grows with the
 length of the text and the number of fields.
 
-`fmt` writes a provided function into the file, like every parse-level
-spelling; from then on it is the file's own and is read with the file. The
-canonical text of `string_split` is about 860 bytes and that of `string_lines`
-about 830, plus the module name in each identity (measured for module `app.t`;
-no tokenizer was at hand for a token count). A file that is never formatted
-holds only the call.
+`fmt` keeps the call and leaves the provided function out, so a formatted
+file stays as short as the one that was written: `text.split(",")` is printed
+as `string_split(text, ",")` and the parser brings the function in again. The
+rule is one check: a provided function is left out when the shorter text, read
+again, is the same program. So these stay in the file as the file's own:
+
+- a function with one of these names that the author wrote or changed,
+- one that stands before other functions of the file instead of at its end,
+- one that the rest of the file does not call, and one with a comment inside.
+
+`fmt --check` asks for the short text. The graph, the revision and `check` are
+those of the program with its functions, whichever text the file holds. A
+[semantic patch](SEMANTIC-PATCH-V2.md) writes the whole program, so after
+`semaprax patch` the functions stand in the file in the patch's explicit
+spelling and stay there; a patch that renames a provided function is refused
+while the file leaves it out. A project transaction that asks for canonical
+source wants the text with the functions, which is what it writes.
+
+With its functions the text of `string_split` is about 860 bytes and that of
+`string_lines` about 830, plus the module name in each identity (measured for
+module `app.t`; no tokenizer was at hand for a token count). That is the cost
+of a function an author keeps in the file.
 
 The function spelling brings its function in wherever the file calls the name
 and neither declares nor imports it. The method spelling does so only where
@@ -123,14 +144,14 @@ verifier names `string_split(text, sep)` where the receiver turns out to be
 text. A file that declares its own `string_split` or `string_lines` keeps its
 meaning, and `text.split(x)` then calls that function.
 
-Until `fmt` has written it, every part of a provided function has the place of
+Every part of a provided function has the place of
 the call that brought it in, the first one in the file. A failure inside it,
 such as the empty separator, is reported at that call.
 
 ### More provided functions
 
 These are provided by the same rule as [split and lines](#split-and-lines): a
-file gets the source of the ones it calls, `fmt` writes it into the file, and a
+file gets the source of the ones it calls, `fmt` leaves it out again, and a
 failure inside one is reported at the call. Every text parameter is a
 `borrow str`, so a `string` name or a literal is lent.
 
@@ -139,12 +160,13 @@ failure inside one is reported at the call. Every text parameter is a
 | `string_join(parts: borrow Vec<string>, separator)` | the parts with `separator` between neighbours; no parts give `""` | 375 |
 | `string_ends_with(text, suffix)` | whether the last bytes of `text` are `suffix`; `""` ends every text | 300 |
 | `string_repeat(text, count)` | `text` `count` times | 308 |
-| `string_pad_left(text, width, fill)` | `fill` in front as often as it fits into `width` characters | 478 |
-| `string_pad_right(text, width, fill)` | `fill` behind, counted the same way | 460 |
 | `string_to_f64(text)` | the `Option<f64>` a decimal number spells | 2,357 |
+| `string_pad_left(text, width, fill)` | `fill` in front as often as it fits into `width` characters | 525 |
+| `string_pad_right(text, width, fill)` | `fill` behind, counted the same way | 470 |
 
-The bytes are those of the function as `fmt` writes it for module `app.t`; a
-longer module name adds its length once.
+The bytes are those of the function in the text of the program for module
+`app.t`, the cost when an author keeps a changed one in the file; a longer
+module name adds its length once.
 
 - `parts.join(separator)` on a named `Vec<string>` and `text.ends_with(suffix)`
   on a text the source spells are the same calls. `string_starts_with` and

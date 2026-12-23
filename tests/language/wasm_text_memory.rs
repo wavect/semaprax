@@ -1,4 +1,4 @@
-//! Texts that a Web module keeps in its own memory.
+//! Texts, maps and sets that a Web module keeps in its own memory.
 //!
 //! Results and failures agree with the interpreter, the count of host calls
 //! shows which operations stay inside, and limits count the texts of both sides.
@@ -152,9 +152,76 @@ fn grown() -> i64
     total * 10000000 + string_len(text)
 }
 
+@id("text.counted")
+fn counted() -> i64
+{
+    let mut counts = map_new(500usize);
+    let mut seed = 7;
+    for i in 0..4000 {
+        seed = (seed * 1103 + 12345) % 1000003;
+        counts = map_add(counts, string_concat("é-word", string_from_i64(seed % 400)), i % 7);
+        0
+    }
+    let mut check = i64_from_usize(map_len(counts));
+    for i in 0usize..map_len(counts) {
+        check = (check * 31 + map_value_at(counts, i) + hash(string_as_str(map_key_at(counts, i)))) % 1000003;
+        0
+    }
+    check
+}
+
+// Keys arrive in order, backwards and mixed, and leave from both ends.
+@id("text.removed")
+fn removed() -> i64
+{
+    let mut texts = map_new<i64, string>(300usize);
+    let mut seen = set_new<string>(300usize);
+    for i in 0..100 {
+        texts = map_set<i64, string>(texts, i, string_from_i64(i * i));
+        texts = map_set<i64, string>(texts, 0 - i, string_concat("low", string_from_i64(i)));
+        texts = map_set<i64, string>(texts, i * 37 % 100, "again");
+        seen = set_insert<string>(seen, string_from_i64(i * 37 % 100));
+        0
+    }
+    for i in 0..60 {
+        texts = map_remove<i64, string>(texts, 0 - 99 + i);
+        texts = map_remove<i64, string>(texts, 99 - i);
+        texts = map_remove<i64, string>(texts, i * 1000);
+        seen = set_remove<string>(seen, string_from_i64(i));
+        0
+    }
+    let mut check = i64_from_usize(map_len<i64, string>(texts)) * 1000 + i64_from_usize(set_len<string>(seen));
+    for i in 0 - 50..50 {
+        check = (check * 31 + hash(string_as_str(map_get_or<i64, string>(texts, i, "none")))) % 1000003;
+        check = check + if set_has<string>(seen, string_from_i64(i)) { 1 } else { 0 };
+        0
+    }
+    check
+}
+
+@id("text.full")
+fn full() -> i64
+{
+    let mut counts = map_new<string, i64>(3usize);
+    for i in 0..4 {
+        counts = map_set<string, i64>(counts, string_from_i64(i), i);
+        0
+    }
+    i64_from_usize(map_len<string, i64>(counts))
+}
+
+@id("text.over")
+fn over() -> i64
+{
+    let mut counts = map_new(3usize);
+    counts = map_add(counts, "a", 9223372036854775807);
+    counts = map_add(counts, "a", 1);
+    map_get_or(counts, "a", 0)
+}
+
 "#;
 
-/// Function, observation, and the most host text calls one call may make.
+/// Function, observation, and the most host calls for texts and maps one call may make.
 const CASES: &[(&str, &str, u32)] = &[
     ("numbers", "ok|17844538", 0),
     ("forked", "ok|143581", 0),
@@ -165,6 +232,11 @@ const CASES: &[(&str, &str, u32)] = &[
     // The last joins pass the room of the module, and the host refuses one.
     ("long", "semaprax.runtime.v1|3", 13),
     ("grown", "ok|1203671048576", 20),
+    ("counted", "ok|209436", 0),
+    ("removed", "ok|670871", 3200),
+    // The host takes the map over and gives the status.
+    ("full", "semaprax.map.v1|1", 2),
+    ("over", "semaprax.map.v1|4", 2),
 ];
 
 fn program(name: &str) -> (String, semaprax::ast::Program) {
@@ -240,7 +312,7 @@ const instantiate = WebAssembly.instantiate;
 WebAssembly.instantiate = (source, imports) => {
   const env = {};
   for (const [name, call] of Object.entries(imports.env)) {
-    env[name] = /^spx_(bytes|string)_/.test(name)
+    env[name] = /^spx_(bytes|string|collection)_/.test(name)
       ? (...values) => { calls++; return call(...values); } : call;
   }
   return instantiate.call(WebAssembly, source, { env });

@@ -6,7 +6,9 @@
 //! the host side. Each function takes the place of one import and calls that
 //! import whenever it cannot do the work itself.
 //!
-//! No text program is in the Kernel-0 profile, so none of this changes what a
+//! [`MAPS`] does the same for maps and sets, in the same memory.
+//!
+//! No program with texts or maps is in the Kernel-0 profile, so none of this changes what a
 //! `--certify` receipt claims.
 
 use super::*;
@@ -14,6 +16,7 @@ use crate::byte_ops::ByteOp;
 use crate::string_ops::StringOp;
 
 const SOURCE: &str = include_str!("text_memory.txt");
+const MAPS: &str = include_str!("map_memory.txt");
 const RUNTIME: &str = include_str!("text_memory.js");
 /// What the runtime of a package with module texts contains.
 pub(super) const RUNTIME_START: &str = "function createTextMemory(";
@@ -21,8 +24,9 @@ pub(super) const RUNTIME_START: &str = "function createTextMemory(";
 const RUNTIME_BASE: &str = "  const BASE = 262144;\n";
 /// Most memory pages of a module with texts, as in [`SOURCE`].
 pub(super) const MAX_PAGES: u32 = 265;
-/// Bytes from the base to the texts: the counts, the free lists and the table.
-const TABLES: u32 = 192 + 2048 * 16;
+/// Bytes from the base to the texts: the counts, the free lists, the tables of
+/// texts and of maps, and one map entry.
+const TABLES: u32 = 192 + 2048 * 16 + 256 * 16 + 32;
 
 /// `(marker, replacement)` pairs; each marker occurs once in the runtime after
 /// `live_entries` bounded the payload.
@@ -68,6 +72,56 @@ const EDITS: [(&str, &str); 10] = [
         "SEMAPRAX byte runtime already bound\");\n      instance = wasmInstance;\n      texts.open(wasmInstance, maxLiveEntries, maxLiveBytes);\n",
     ),
 ];
+/// The same for maps and sets.
+const MAP_EDITS: [(&str, &str); 6] = [
+    (
+        "if (collections.size >= maxCollections ||",
+        "if (collections.size + texts.maps() >= maxCollections ||",
+    ),
+    (
+        "if (collectionBytes + delta > maxCollectionBytes)",
+        "if (collectionBytes + texts.mapBytes() + delta > maxCollectionBytes)",
+    ),
+    (
+        "    const map = collections.get(token);\n    if (!map || map.keyTag",
+        "    const map = collections.get(token) ?? collectionAdopt(token);\n    if (!map || map.keyTag",
+    ),
+    (
+        "    const map = collections.get(token); if (!map) throw",
+        "    const map = collections.get(token) ?? collectionAdopt(token); if (!map) throw",
+    ),
+    (
+        "  const collectionOut = (output, tag, atom) =>",
+        "  // Moves a map of the module here, under the same token.\n  const collectionAdopt = token => {\n    const taken = texts.takeMap(token);\n    if (taken === null) return undefined;\n    const { kind, capacity, edge, bytes, rows } = taken;\n    const map = { keyTag: kind & 255, valueTag: (kind >>> 8) & 255, legacy: (kind & 65536) !== 0, capacity, entries: rows, order: null, head: 0, size: rows.length, edge };\n    collections.set(token, map);\n    collectionBytes += bytes;\n    return map;\n  };\n  const collectionNoted = operation => (...values) => {\n    try { return operation(...values); }\n    finally { texts.noteMaps(collections.size, collectionBytes, 0); }\n  };\n  const collectionOut = (output, tag, atom) =>",
+    ),
+    (
+        "    spx_collection_checked_v2: collectionChecked,\n    spx_collection_drop_v2: collectionDrop,\n",
+        "    spx_collection_checked_v2: collectionNoted(collectionChecked),\n    spx_collection_drop_v2: collectionNoted(collectionDrop),\n",
+    ),
+];
+const MAP_LIMITS: (&str, &str) = (
+    "      texts.open(wasmInstance, maxLiveEntries, maxLiveBytes);\n",
+    "      texts.open(wasmInstance, maxLiveEntries, maxLiveBytes);\n      texts.limitMaps(maxCollections, maxCollectionBytes, 0xffffffff);\n",
+);
+/// For a program whose number of map entries `live_entries` bounded.
+const MAP_ENTRY_EDITS: [(&str, &str); 4] = [
+    (
+        "!position.found && collectionEntries >= maxCollectionEntries",
+        "!position.found && collectionEntries + texts.mapEntries() >= maxCollectionEntries",
+    ),
+    (
+        "    collectionBytes += bytes;\n",
+        "    collectionBytes += bytes;\n    collectionEntries += map.size;\n",
+    ),
+    (
+        "noteMaps(collections.size, collectionBytes, 0)",
+        "noteMaps(collections.size, collectionBytes, collectionEntries)",
+    ),
+    (
+        "limitMaps(maxCollections, maxCollectionBytes, 0xffffffff)",
+        "limitMaps(maxCollections, maxCollectionBytes, maxCollectionEntries)",
+    ),
+];
 /// The release function that `owned_vec_web` adds.
 const VEC_DROP: (&str, &str) = (
     "\n    liveBytes -= resolve(decoded).byteLength;\n    entries.delete(decoded.token);\n",
@@ -102,6 +156,16 @@ pub(super) fn splice(runtime: String, program: &ResolvedProgram) -> String {
     if text.contains(VEC_DROP.0) {
         replace(&mut text, VEC_DROP.0, VEC_DROP.1);
     }
+    if map_collections::uses(program) {
+        for (marker, replacement) in MAP_EDITS.into_iter().chain([MAP_LIMITS]) {
+            replace(&mut text, marker, replacement);
+        }
+        if text.contains("const maxCollectionEntries = ") {
+            for (marker, replacement) in MAP_ENTRY_EDITS {
+                replace(&mut text, marker, replacement);
+            }
+        }
+    }
     text.push('\n');
     text.push_str(RUNTIME);
     let base = format!("  const BASE = {};\n", base(program));
@@ -126,6 +190,8 @@ fn replaces(name: &str) -> Option<FunctionExecutionId> {
         }
         "view" => return Some(compiler_function(read_windows::BYTE_VIEW)),
         "byte" => return Some(compiler_function(read_windows::BYTE_GET)),
+        "map_checked" => return Some(map_collections::CHECKED_ID),
+        "map_drop" => return Some(map_collections::DROP_ID),
         _ => text_operation(name)?,
     };
     Some(FunctionExecutionId::Monomorphic(operation.resolved_id()))
@@ -174,7 +240,12 @@ impl TextMemory {
         }
         let base = base(program);
         let toolkit = text_toolkit::selected(program);
-        let (mut functions, constants) = parse(SOURCE, base);
+        let (mut functions, mut constants) = parse(SOURCE, base);
+        if map_collections::uses(program) {
+            let (maps, more) = parse(MAPS, base);
+            functions.extend(maps);
+            constants.extend(more);
+        }
         // The module imports a checked operation only if the program uses it.
         functions.retain(|function| {
             text_operation(function.name).is_none_or(|operation| {
@@ -217,6 +288,8 @@ impl TextMemory {
             ("host.slice", "slice"),
             ("host.find", "find"),
             ("host.to_i64", "to_i64"),
+            ("host.map_checked", "map_checked"),
+            ("host.map_drop", "map_drop"),
             ("next.view", "view"),
             ("next.byte", "byte"),
         ] {
@@ -384,11 +457,13 @@ fn instruction(name: &str) -> (&'static [u8], Immediate) {
         "local.tee" => (&[0x22], Local),
         "i32.load" => (&[0x28], Offset(2)),
         "i64.load" => (&[0x29], Offset(3)),
+        "i32.load16_u" => (&[0x2f], Offset(1)),
         "i32.load8_u" => (&[0x2d], Offset(0)),
         "i64.load8_u" => (&[0x31], Offset(0)),
         "i32.store" => (&[0x36], Offset(2)),
         "i64.store" => (&[0x37], Offset(3)),
         "i32.store8" => (&[0x3a], Offset(0)),
+        "i32.store16" => (&[0x3b], Offset(1)),
         "memory.size" => (&[0x3f, 0x00], NONE),
         "memory.grow" => (&[0x40, 0x00], NONE),
         "i32.const" => (&[0x41], Number),
@@ -396,19 +471,23 @@ fn instruction(name: &str) -> (&'static [u8], Immediate) {
         "i32.eqz" => (&[0x45], NONE),
         "i32.eq" => (&[0x46], NONE),
         "i32.ne" => (&[0x47], NONE),
+        "i32.lt_s" => (&[0x48], NONE),
         "i32.lt_u" => (&[0x49], NONE),
         "i32.gt_s" => (&[0x4a], NONE),
         "i32.gt_u" => (&[0x4b], NONE),
         "i32.le_u" => (&[0x4d], NONE),
+        "i32.ge_s" => (&[0x4e], NONE),
         "i32.ge_u" => (&[0x4f], NONE),
         "i64.eqz" => (&[0x50], NONE),
         "i64.eq" => (&[0x51], NONE),
         "i64.lt_s" => (&[0x53], NONE),
         "i64.lt_u" => (&[0x54], NONE),
+        "i64.gt_s" => (&[0x55], NONE),
         "i64.gt_u" => (&[0x56], NONE),
         "i32.clz" => (&[0x67], NONE),
         "i32.add" => (&[0x6a], NONE),
         "i32.sub" => (&[0x6b], NONE),
+        "i32.mul" => (&[0x6c], NONE),
         "i32.and" => (&[0x71], NONE),
         "i32.or" => (&[0x72], NONE),
         "i32.shr_u" => (&[0x76], NONE),
@@ -419,11 +498,13 @@ fn instruction(name: &str) -> (&'static [u8], Immediate) {
         "i64.div_u" => (&[0x80], NONE),
         "i64.and" => (&[0x83], NONE),
         "i64.or" => (&[0x84], NONE),
+        "i64.xor" => (&[0x85], NONE),
         "i64.shl" => (&[0x86], NONE),
         "i64.shr_u" => (&[0x88], NONE),
         "i32.wrap_i64" => (&[0xa7], NONE),
         "i64.extend_i32_u" => (&[0xad], NONE),
         "memory.copy" => (&[0xfc, 0x0a, 0x00, 0x00], NONE),
+        "memory.fill" => (&[0xfc, 0x0b, 0x00], NONE),
         _ => unreachable!("text memory instruction `{name}`"),
     }
 }

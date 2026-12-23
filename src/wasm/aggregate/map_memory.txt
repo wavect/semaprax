@@ -1,0 +1,385 @@
+;; Maps and sets that live in module memory, beside the texts of
+;; `text_memory.txt`, whose format, blocks and texts they use.
+;;
+;; A module map has a handle that starts with the hexadecimal digit 7. The table
+;; entry at the handle modulo MAP_COUNT, which is zero while unused, is
+;;   the handle, address of the map, 0
+;; and a map, in a block of its own, is
+;;   kind, capacity, size, edge, order, its length, its head, entries, their
+;;   room, last free entry plus 1, entries ever used
+;; The order holds the 16-bit number of each entry, sorted by key, from its head
+;; on. It has room at both ends, so an insertion moves only the shorter side. An
+;; entry is a key and a value of 16 bytes each: a word, or for a text
+;;   address, length, block, 0
+;; `edge` is 1 if the last insertion was at the end and -1 if at the start.
+;;
+;; The host answers every call that would fail, or for which there is no room.
+;; It takes the map over then, under the same handle, so failures, statuses and
+;; limits keep their one place.
+
+at MAP_TABLE 32960
+const MAP_COUNT 256
+const MAP_MASK 255
+const MAP_BITS 8070450532247928832
+const MOST_CAPACITY 65536
+;; Written by the host.
+at MAX_MAPS 136
+at MAX_MAP_BYTES 140
+at MAX_MAP_ENTRIES 144
+at HOST_MAPS 148
+at HOST_MAP_BYTES 152
+at HOST_MAP_ENTRIES 156
+;; Written by both.
+at MAPS 160
+at MAP_BYTES 164
+at MAP_ENTRIES 168
+at MAP_NEXT 172
+;; The key and the value of an insertion until all of it has room.
+at MAP_KEY 37056
+at MAP_VALUE 37072
+
+;; A live module map, or 0.
+fn map_at token:i64 = i32 | at:i32
+  local.get token i32.wrap_i64 i32.const MAP_MASK i32.and i32.const 4 i32.shl
+  i32.const MAP_TABLE i32.add local.tee at i32.load 8
+  i32.const 0
+  local.get at i64.load 0 local.get token i64.eq
+  select
+
+;; A new empty map, or 0.
+fn map_new kind:i32 capacity:i64 = i64 | serial:i32 slot:i32 tries:i32 map:i32 token:i64
+  i32.const MAPS i32.load 0 i32.const HOST_MAPS i32.load 0 i32.add
+  i32.const MAX_MAPS i32.load 0 i32.ge_u
+  local.get capacity i64.const MOST_CAPACITY i64.gt_u i32.or
+  if - i64.const 0 return end
+  i32.const MAP_NEXT i32.load 0 local.set serial
+  loop -
+    local.get serial i32.const 0 i32.lt_s
+    local.get tries i32.const MAP_COUNT i32.ge_u i32.or
+    if - i64.const 0 return end
+    local.get tries i32.const 1 i32.add local.set tries
+    local.get serial i32.const MAP_MASK i32.and i32.const 4 i32.shl
+    i32.const MAP_TABLE i32.add local.set slot
+    local.get serial i64.extend_i32_u i64.const MAP_BITS i64.or local.set token
+    local.get serial i32.const 1 i32.add local.set serial
+    local.get slot i64.load 0 i64.eqz i32.eqz br_if 0
+  end
+  i32.const 44 call block local.tee map i32.eqz
+  if - i64.const 0 return end
+  local.get map i32.const 1 i32.store 4
+  local.get map i32.const 16 i32.add local.tee map i32.const 0 i32.const 44 memory.fill
+  local.get map local.get kind i32.store 0
+  local.get map local.get capacity i32.wrap_i64 i32.store 4
+  local.get slot local.get token i64.store 0
+  local.get slot local.get map i32.store 8
+  i32.const MAP_NEXT local.get serial i32.store 0
+  i32.const MAPS i32.const MAPS i32.load 0 i32.const 1 i32.add i32.store 0
+  local.get token
+
+;; The entry at `rank` in key order.
+fn map_entry map:i32 rank:i32 = i32
+  local.get map i32.load 28
+  local.get map i32.load 16
+  local.get map i32.load 24 local.get rank i32.add i32.const 1 i32.shl i32.add
+  i32.load16_u 0 i32.const 5 i32.shl i32.add
+
+;; -1, 0 or 1 as the first text sorts before, with or after the second.
+fn compare a:i32 n:i32 b:i32 m:i32 = i32 | most:i32 k:i32 x:i32 y:i32
+  local.get n local.get m local.get n local.get m i32.lt_u select local.set most
+  block -
+    loop -
+      local.get k local.get most i32.ge_u br_if 1
+      local.get a local.get k i32.add i32.load8_u 0 local.tee x
+      local.get b local.get k i32.add i32.load8_u 0 local.tee y i32.ne
+      if - i32.const -1 i32.const 1 local.get x local.get y i32.lt_u select return end
+      local.get k i32.const 1 i32.add local.set k
+      br 0
+    end
+  end
+  local.get n local.get m i32.gt_u local.get n local.get m i32.lt_u i32.sub
+
+;; The rank of a key, or -1 minus the rank where it belongs. `at` is the address
+;; of a text key. The last insertion predicts one comparison of an update.
+fn map_find map:i32 key:i64 at:i32 updating:i32 = i32 | low:i32 high:i32 mid:i32 edge:i32 entry:i32 text:i32 order:i32 other:i64
+  local.get map i32.load 0 i32.const 255 i32.and i32.const 1 i32.eq local.set text
+  local.get map i32.load 8 local.set high
+  local.get updating if - local.get map i32.load 12 local.set edge end
+  block -
+    loop -
+      local.get low local.get high i32.ge_u br_if 1
+      local.get low local.get high i32.add i32.const 1 i32.shr_u local.set mid
+      local.get edge
+      if -
+        local.get low local.get high i32.const 1 i32.sub
+        local.get edge i32.const 0 i32.lt_s select local.set mid
+        i32.const 0 local.set edge
+      end
+      local.get map local.get mid call map_entry local.set entry
+      local.get text
+      if i32
+        local.get entry i32.load 0 local.get entry i32.load 4
+        local.get at local.get key i32.wrap_i64 call compare
+      else
+        local.get entry i64.load 0 local.tee other local.get key i64.gt_s
+        local.get other local.get key i64.lt_s i32.sub
+      end
+      local.tee order i32.eqz
+      if - local.get mid return end
+      local.get order i32.const 0 i32.lt_s
+      if - local.get mid i32.const 1 i32.add local.set low
+      else local.get mid local.set high end
+      br 0
+    end
+  end
+  i32.const -1 local.get low i32.sub
+
+;; Stores a text for an entry. A text that uses most of its block shares it.
+;; Gives 0 if there is no room, or if the text lives with the host.
+fn map_keep carrier:i64 to:i32 = i32 | at:i32 length:i32 place:i32 found:i32
+  local.get carrier call address local.tee at i32.eqz
+  if - i32.const 0 return end
+  local.get carrier i32.wrap_i64 local.set length
+  block -
+    local.get carrier call entry local.tee found
+    if -
+      local.get found i32.load 8 local.set place
+      i32.const 1 local.get place i32.load 0 i32.shl
+      local.get length i32.const 1 i32.shl i32.const 64 i32.add i32.le_u
+      br_if 1
+    end
+    local.get length call block local.tee place i32.eqz
+    if - i32.const 0 return end
+    local.get place local.get length i32.store 8
+    local.get place i32.const 16 i32.add local.get at local.get length memory.copy
+    local.get place i32.const 16 i32.add local.set at
+  end
+  local.get place local.get place i32.load 4 i32.const 1 i32.add i32.store 4
+  local.get to local.get at i32.store 0
+  local.get to local.get length i32.store 4
+  local.get to local.get place i32.store 8
+  i32.const 1
+
+;; Whether there is an unused entry, after making one if needed.
+fn map_room map:i32 = i32 | room:i32 made:i32
+  local.get map i32.load 36
+  local.get map i32.load 40 local.get map i32.load 32 local.tee room i32.lt_u i32.or
+  if - i32.const 1 return end
+  local.get room i32.const 1 i32.shl i32.const 4 local.get room select local.set room
+  local.get room i32.const 5 i32.shl call block local.tee made i32.eqz
+  if - i32.const 0 return end
+  local.get made i32.const 1 i32.store 4
+  local.get map i32.load 28
+  if -
+    local.get made i32.const 16 i32.add local.get map i32.load 28
+    local.get map i32.load 40 i32.const 5 i32.shl memory.copy
+    local.get map i32.load 28 i32.const 16 i32.sub call release
+  end
+  local.get map local.get made i32.const 16 i32.add i32.store 28
+  local.get map local.get room i32.store 32
+  i32.const 1
+
+;; Whether the order has room on both sides, after making it if needed. Room is
+;; at least a quarter of the order then, so the moves cost little each.
+fn map_center map:i32 = i32 | size:i32 length:i32 head:i32 made:i32 from:i32
+  local.get map i32.load 8 local.set size
+  local.get map i32.load 20 local.set length
+  local.get map i32.load 24 local.tee head
+  i32.const 0 i32.ne
+  local.get head local.get size i32.add local.get length i32.lt_u i32.and
+  if - i32.const 1 return end
+  local.get map i32.load 16 local.tee made
+  local.get head i32.const 1 i32.shl i32.add local.set from
+  local.get length local.get size i32.const 1 i32.add i32.const 1 i32.shl i32.lt_u
+  if -
+    local.get length i32.const 1 i32.shl i32.const 8 local.get length select local.set length
+    local.get length i32.const 1 i32.shl call block local.tee made i32.eqz
+    if - i32.const 0 return end
+    local.get made i32.const 1 i32.store 4
+    local.get made i32.const 16 i32.add local.set made
+  end
+  local.get length local.get size i32.sub i32.const 1 i32.shr_u local.set head
+  local.get made local.get head i32.const 1 i32.shl i32.add
+  local.get from local.get size i32.const 1 i32.shl memory.copy
+  local.get made local.get map i32.load 16 i32.ne local.get map i32.load 16 i32.const 0 i32.ne i32.and
+  if - local.get map i32.load 16 i32.const 16 i32.sub call release end
+  local.get map local.get made i32.store 16
+  local.get map local.get length i32.store 20
+  local.get map local.get head i32.store 24
+  i32.const 1
+
+;; Gives an unused entry the place `rank`. The caller made room.
+fn map_insert map:i32 rank:i32 = i32 | id:i32 size:i32 from:i32
+  local.get map i32.load 36 local.tee id
+  if -
+    local.get id i32.const 1 i32.sub local.set id
+    local.get map
+    local.get map i32.load 28 local.get id i32.const 5 i32.shl i32.add i32.load 0
+    i32.store 36
+  else
+    local.get map i32.load 40 local.set id
+    local.get map local.get id i32.const 1 i32.add i32.store 40
+  end
+  local.get map i32.load 8 local.set size
+  local.get map i32.load 16 local.get map i32.load 24 i32.const 1 i32.shl i32.add local.set from
+  local.get rank i32.const 1 i32.shl local.get size i32.lt_u
+  if -
+    local.get from i32.const 2 i32.sub local.get from local.get rank i32.const 1 i32.shl memory.copy
+    local.get map local.get map i32.load 24 i32.const 1 i32.sub i32.store 24
+    local.get from i32.const 2 i32.sub local.set from
+  else
+    local.get from local.get rank i32.const 1 i32.shl i32.add i32.const 2 i32.add
+    local.get from local.get rank i32.const 1 i32.shl i32.add
+    local.get size local.get rank i32.sub i32.const 1 i32.shl memory.copy
+  end
+  local.get from local.get rank i32.const 1 i32.shl i32.add local.get id i32.store16 0
+  local.get map i32.const 1
+  i32.const -1 i32.const 0 local.get rank i32.eqz select
+  local.get rank local.get size i32.eq select i32.store 12
+  local.get map local.get size i32.const 1 i32.add i32.store 8
+  i32.const MAP_ENTRIES i32.const MAP_ENTRIES i32.load 0 i32.const 1 i32.add i32.store 0
+  local.get map i32.load 28 local.get id i32.const 5 i32.shl i32.add
+
+;; The word of a key or value at `at`, a new text for a text. 0 as a text means
+;; that there is no room.
+fn map_word at:i32 text:i32 = i64
+  local.get text
+  if i64 local.get at i32.load 4 local.get at i32.load 8 local.get at i32.load 0 call claim
+  else local.get at i64.load 0 end
+
+;; Ends the text at `at` and gives its length.
+fn map_forget at:i32 = i32
+  local.get at i32.load 8 call release
+  local.get at i32.load 4
+
+;; Every operation of `spx_collection_checked_v2`.
+fn map_checked op:i32 kind:i32 token:i64 key:i64 value:i64 out:i32 = i32 | map:i32 keys:i32 values:i32 at:i32 rank:i32 entry:i32 bytes:i32 word:i64 sum:i64
+  block -
+    local.get op i32.const 1 i32.eq
+    if -
+      local.get kind local.get key call map_new local.tee word i64.eqz br_if 1
+      local.get out local.get word i64.store 0
+      i32.const 0 return
+    end
+    local.get token call map_at local.tee map i32.eqz br_if 0
+    local.get map i32.load 0 local.get kind i32.ne br_if 0
+    local.get kind i32.const 255 i32.and i32.const 1 i32.eq local.set keys
+    local.get kind i32.const 8 i32.shr_u i32.const 255 i32.and i32.const 1 i32.eq local.set values
+    local.get op i32.const 7 i32.eq
+    if -
+      local.get out local.get map i32.load 8 i64.extend_i32_u i64.store 0
+      i32.const 0 return
+    end
+    local.get op i32.const 7 i32.gt_u
+    if -
+      local.get key local.get map i32.load 8 i64.extend_i32_u i64.lt_u i32.eqz br_if 1
+      local.get map local.get key i32.wrap_i64 call map_entry local.set entry
+      local.get op i32.const 8 i32.eq
+      if i64 local.get entry local.get keys call map_word
+      else local.get entry i32.const 16 i32.add local.get values call map_word end
+      local.set word
+      local.get word i64.eqz local.get keys local.get values
+      local.get op i32.const 8 i32.eq select i32.and br_if 1
+      local.get out local.get word i64.store 0
+      i32.const 0 return
+    end
+    local.get keys
+    if - local.get key call address local.tee at i32.eqz br_if 1 end
+    local.get map local.get key local.get at local.get op i32.const 4 i32.lt_u call map_find local.set rank
+    local.get op i32.const 6 i32.eq
+    if -
+      local.get out local.get rank i32.const 0 i32.ge_s i64.extend_i32_u i64.store 0
+      i32.const 0 return
+    end
+    local.get op i32.const 5 i32.eq
+    if -
+      local.get rank i32.const 0 i32.lt_s
+      if i64
+        local.get values if i64 local.get value call copy else local.get value end
+      else
+        local.get map local.get rank call map_entry i32.const 16 i32.add local.get values call map_word
+      end
+      local.tee word i64.eqz local.get values i32.and br_if 1
+      local.get out local.get word i64.store 0
+      i32.const 0 return
+    end
+    ;; The host removes.
+    local.get op i32.const 4 i32.eq br_if 0
+    local.get rank i32.const 0 i32.lt_s
+    if -
+      local.get map i32.load 8 local.get map i32.load 4 i32.ge_u br_if 1
+      i32.const MAP_ENTRIES i32.load 0 i32.const HOST_MAP_ENTRIES i32.load 0 i32.add
+      i32.const MAX_MAP_ENTRIES i32.load 0 i32.ge_u br_if 1
+      local.get map call map_room i32.eqz br_if 1
+      local.get map call map_center i32.eqz br_if 1
+      local.get keys local.get key i32.wrap_i64 i32.mul
+      local.get values local.get value i32.wrap_i64 i32.mul i32.add local.tee bytes
+      call map_bytes_left i32.gt_u br_if 1
+      local.get keys
+      if - local.get key i32.const MAP_KEY call map_keep i32.eqz br_if 2
+      else i32.const MAP_KEY local.get key i64.store 0 end
+      local.get values
+      if -
+        local.get value i32.const MAP_VALUE call map_keep i32.eqz
+        if - local.get keys if - i32.const MAP_KEY call map_forget br_if 4 end br 3 end
+      else i32.const MAP_VALUE local.get value i64.store 0 end
+      local.get map i32.const -1 local.get rank i32.sub call map_insert
+      i32.const MAP_KEY i32.const 32 memory.copy
+    else
+      local.get map local.get rank call map_entry i32.const 16 i32.add local.set entry
+      local.get values
+      if -
+        local.get value i32.wrap_i64 local.get entry i32.load 4 i32.sub local.tee bytes i32.const 0 i32.gt_s
+        if - local.get bytes call map_bytes_left i32.gt_u br_if 3 end
+        local.get value i32.const MAP_VALUE call map_keep i32.eqz br_if 2
+        local.get entry i32.load 8 call release
+        local.get entry i32.const MAP_VALUE i32.const 16 memory.copy
+      else
+        local.get op i32.const 3 i32.eq
+        if -
+          local.get entry i64.load 0 local.tee word local.get value i64.add local.tee sum
+          local.get word i64.xor local.get sum local.get value i64.xor i64.and i64.const 0 i64.lt_s br_if 3
+          local.get sum local.set value
+        end
+        local.get entry local.get value i64.store 0
+      end
+    end
+    i32.const MAP_BYTES i32.const MAP_BYTES i32.load 0 local.get bytes i32.add i32.store 0
+    local.get out local.get token i64.store 0
+    i32.const 0 return
+  end
+  local.get op local.get kind local.get token local.get key local.get value local.get out call host.map_checked
+
+;; Text bytes that maps may still take.
+fn map_bytes_left = i32
+  i32.const MAX_MAP_BYTES i32.load 0
+  i32.const MAP_BYTES i32.load 0 i32.const HOST_MAP_BYTES i32.load 0 i32.add i32.sub
+
+fn map_drop token:i64 = - | map:i32 keys:i32 values:i32 rank:i32 entry:i32 bytes:i32
+  local.get token call map_at local.tee map i32.eqz
+  if - local.get token call host.map_drop return end
+  local.get map i32.load 0 i32.const 255 i32.and i32.const 1 i32.eq local.set keys
+  local.get map i32.load 0 i32.const 8 i32.shr_u i32.const 255 i32.and i32.const 1 i32.eq local.set values
+  local.get keys local.get values i32.or
+  if -
+    block -
+      loop -
+        local.get rank local.get map i32.load 8 i32.ge_u br_if 1
+        local.get map local.get rank call map_entry local.set entry
+        local.get keys
+        if - local.get entry call map_forget local.get bytes i32.add local.set bytes end
+        local.get values
+        if - local.get entry i32.const 16 i32.add call map_forget local.get bytes i32.add local.set bytes end
+        local.get rank i32.const 1 i32.add local.set rank
+        br 0
+      end
+    end
+  end
+  local.get map i32.load 28 if - local.get map i32.load 28 i32.const 16 i32.sub call release end
+  local.get map i32.load 16 if - local.get map i32.load 16 i32.const 16 i32.sub call release end
+  local.get map i32.const 16 i32.sub call release
+  i32.const MAP_TABLE local.get token i32.wrap_i64 i32.const MAP_MASK i32.and i32.const 4 i32.shl i32.add
+  local.tee entry i64.const 0 i64.store 0
+  local.get entry i32.const 0 i32.store 8
+  i32.const MAPS i32.const MAPS i32.load 0 i32.const 1 i32.sub i32.store 0
+  i32.const MAP_BYTES i32.const MAP_BYTES i32.load 0 local.get bytes i32.sub i32.store 0
+  i32.const MAP_ENTRIES i32.const MAP_ENTRIES i32.load 0 local.get map i32.load 8 i32.sub i32.store 0

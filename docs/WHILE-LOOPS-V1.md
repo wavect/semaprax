@@ -127,15 +127,17 @@ body or condition admits it, and `super.method(args)`, when
 
 HIR validation decides this for the class of the receiver, so another class with
 the same method name does not matter. The scans before type checking refuse a
-name only when no class with it qualifies. Both refuse with `SPX-T252`; a name
-that no class has gets its ordinary `SPX-T203`. Construction, field reads and
+name only when no class with it qualifies. Both refuse with `SPX-T252`, also in
+reports and editors that verify a file without running it; a name that no class
+has gets its ordinary `SPX-T203`. Construction, field reads and
 results of a class type stay refused in loops: bind the value before the loop,
 and read a field through a method.
 
 The interpreter, C11 and Core Wasm agree on own and inherited methods and on
 `super`, also when they print or take and return text; on Core Wasm the
 [`text-toolkit-v1` package](WASM-TEXT-TOOLKIT-V1.md) runs those. The owning gates are
-`language::loop_method_calls` and `language::printing_web`.
+`language::loop_method_calls`, `language::receiver_class_routes` and
+`language::printing_web`.
 
 [IO Lines v1](IO-LINES-V1.md#cursor-transitions) owns the additive same-owner
 renewal of an explicitly identified one-`Bytes`-plus-`usize` record. Its

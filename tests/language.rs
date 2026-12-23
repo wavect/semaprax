@@ -38,6 +38,8 @@ mod plain_graph;
 mod prelude_shorthand;
 #[path = "language/probes.rs"]
 mod probes;
+#[path = "language/receiver_class_routes.rs"]
+mod receiver_class_routes;
 #[path = "support/report.rs"]
 mod report_support;
 #[path = "language/resolved_expr_children.rs"]

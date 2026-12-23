@@ -170,20 +170,22 @@ pub(crate) fn ast_method_call_admitted(program: &dyn ProgramSource, name: &str) 
                 }
                 _ => None,
             })?;
-            Some(
-                ast_copy_class(&chain)
-                    && method.type_parameters.is_empty()
-                    && effects_admitted(&method.effects)
-                    && ast_result_admitted(program, &method.return_type)
-                    && method
-                        .params
-                        .iter()
-                        .skip(1)
-                        .all(|param| ast_param_admitted(program, param.mode, &param.ty)),
-            )
+            Some(ast_copy_class(&chain) && ast_method_admitted(program, method))
         })
         .peekable();
     answers.peek().is_none() || answers.any(|admitted| admitted)
+}
+
+/// The signature half of [`ast_method_call_admitted`].
+fn ast_method_admitted(program: &dyn ProgramSource, method: &crate::ast::Function) -> bool {
+    method.type_parameters.is_empty()
+        && effects_admitted(&method.effects)
+        && ast_result_admitted(program, &method.return_type)
+        && method
+            .params
+            .iter()
+            .skip(1)
+            .all(|param| ast_param_admitted(program, param.mode, &param.ty))
 }
 
 /// The `SPX-T252` refusal for any other class method call in a loop body.
@@ -464,3 +466,5 @@ pub(crate) fn ast_copy_variant(program: &dyn ProgramSource, ty: &Type) -> bool {
 }
 
 pub(crate) mod byte_writer;
+mod method_names;
+pub(crate) use method_names::undecided as methods_undecided;

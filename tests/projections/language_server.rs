@@ -279,6 +279,26 @@ fn language_server_answers_with_utf16_positions() {
     session.stop();
 }
 
+/// The buffer route verifies without resolving; only the class of the receiver
+/// tells that this call is refused.
+#[test]
+fn language_server_refuses_a_loop_method_by_its_receiver_class() {
+    let mixed = include_str!("../language/receiver_class.spx.txt");
+    let source = |receiver: &str| {
+        format!("module demo;\n{mixed}@id(\"demo.main\")\nfn main() -> i64 {{ sum() }}\n")
+            .replace("Nest { pair: Pair { a: 1 } }", receiver)
+    };
+    let refused = source("Nest { pair: Pair { a: 1 } }");
+    let mut session = Session::start(None);
+    let rows = session.open(URI, &refused);
+    assert_eq!(rows.as_array().unwrap().len(), 1, "{rows}");
+    assert_eq!(rows[0]["code"], "SPX-T252", "{rows}");
+    let line = refused.lines().position(|l| l.contains("nest.size()"));
+    assert_eq!(rows[0]["range"]["start"]["line"], line.unwrap(), "{rows}");
+    assert_eq!(session.change(URI, 2, &source("One { n: 1 }")), json!([]));
+    session.stop();
+}
+
 #[test]
 fn language_server_formats_the_sent_text() {
     let mut session = Session::start(None);

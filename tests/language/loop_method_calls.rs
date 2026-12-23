@@ -400,11 +400,12 @@ fn other_receivers_and_signatures_stay_refused() {
     ] {
         let source = program(&with(inner), body);
         let parsed = parse(&source, Path::new("loop-methods.spx")).unwrap();
-        assert!(verify::verify(&parsed).is_empty(), "{body}");
-        let refused = match hir::resolve(&parsed) {
-            Ok(resolved) => hir::validate(&resolved).unwrap_err(),
-            Err(mut found) => found.remove(0),
-        };
+        let mut verified = verify::verify(&parsed);
+        assert_eq!(verified.len(), 1, "{body}: {verified:?}");
+        let refused = verified.remove(0);
+        let resolved = hir::resolve(&parsed).unwrap_err().remove(0);
+        assert_eq!(refused.message, resolved.message, "{body}");
+        assert_eq!(refused.span, resolved.span, "{body}");
         assert_eq!(refused.code, "SPX-T252", "{body}: {refused:?}");
         assert!(refused.span.is_some(), "{refused:?}");
         assert_eq!(refused.path.as_deref(), Some("loop-methods.spx"));

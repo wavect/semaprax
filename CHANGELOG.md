@@ -19,7 +19,8 @@
 - A loop body may call a [class method](docs/WHILE-LOOPS-V1.md#class-methods),
   also an inherited one or `super.method()`, when the class has only Copy scalar
   fields and the method has a signature that a function called in a loop may
-  have. Other methods keep `SPX-T252`.
+  have. Other methods keep `SPX-T252`. `doc`, `properties`, reports and the
+  language server refuse such a call too, not only `check`.
 - The `text-toolkit-v1` web package runs classes with only Copy scalar fields,
   their methods and inheritance.
 - Native C11 prints the clause of a failed method `requires` or `ensures`, no

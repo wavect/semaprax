@@ -85,8 +85,10 @@ A result or copy used without a name, as in `string_len(string_trim(t))`, lives
 until its pass or block ends. `continue`, `break` and `return` release it.
 
 `string_byte_at(t, i)` stays refused, because `str_byte_at(t, index)` returns an
-`Option<u8>`. There is no `string_split`; the help names `split` of
-[`std.text.ops`](STANDARD-LIBRARY-CATALOG.md), which takes two views. Contracts
+`Option<u8>`. `string_split` and `string_lines` are
+[provided functions](TEXT-TOOLKIT-V1.md#split-and-lines) that take views; for a name such as
+`string_join` the help names `join` of
+[`std.text.ops`](STANDARD-LIBRARY-CATALOG.md). Contracts
 admit only the forms that copy nothing.
 
 ## Views from the host

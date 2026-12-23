@@ -16,6 +16,7 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `"abc".to_string()`, `make().to_string()` | the value itself, already an owned `string` |
 | `t.is_empty()`, `t.contains(x)`, `t.starts_with(x)` | `str_is_empty(t)`, `str_contains(t, x)`, `str_starts_with(t, x)` |
 | `t.to_string()` | `string_from_str(t)` |
+| `s.split(x)`, `s.lines()` on a `string` or `str` | `string_split(s, x)`, `string_lines(s)`, the [provided functions](TEXT-TOOLKIT-V1.md#split-and-lines) |
 | `v.len()` | `vec_len<T>(v)`, a `usize` |
 | `v.is_empty()` | `vec_len<T>(v) == 0usize` |
 | `v.push(x);` | `v = vec_push<T>(v, x);` |

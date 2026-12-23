@@ -7,6 +7,7 @@ use crate::ast::{ModuleUseKind, Span};
 use crate::diagnostic::Diagnostic;
 use crate::hir::{self, ResolvedExprKind};
 use crate::lexer::{Token, TokenKind};
+use crate::workspace_graph::WorkspaceGraphProjectionModule;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -53,6 +54,37 @@ fn literal(token: &Token, expected: &str) -> bool {
     matches!(&token.kind, TokenKind::String(id) if id == expected)
 }
 
+/// A declared function or generic template. An instance repeats the calls of its
+/// template at the same source positions, so no instance is a site of its own.
+struct Callable<'a> {
+    id: &'a str,
+    name: &'a str,
+    span: Span,
+    body: &'a hir::ResolvedExpr,
+    requires: &'a [hir::ResolvedExpr],
+    ensures: &'a [hir::ResolvedExpr],
+}
+
+fn callables(module: &WorkspaceGraphProjectionModule) -> impl Iterator<Item = Callable<'_>> {
+    let functions = module.functions().iter().map(|f| Callable {
+        id: f.id.as_str(),
+        name: &f.name,
+        span: f.span,
+        body: &f.body,
+        requires: &f.requires,
+        ensures: &f.ensures,
+    });
+    let templates = module.function_templates().iter().map(|f| Callable {
+        id: f.id.as_str(),
+        name: &f.name,
+        span: f.span,
+        body: &f.body,
+        requires: &f.requires,
+        ensures: &f.ensures,
+    });
+    functions.chain(templates)
+}
+
 fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
     let modules = revision.semantic.image_modules();
     if modules.len() != revision.sources().len()
@@ -62,19 +94,13 @@ fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
     }
     let mut owners = BTreeMap::new();
     for module in modules {
-        if module.function_templates().len() != 0 || !module.function_instances().is_empty() {
-            return None;
-        }
-        for f in module.functions() {
+        for f in callables(module) {
             if owners.len() >= MAX_FUNCTIONS
-                || f.id.as_str().is_empty()
-                || f.id.as_str().len() > MAX_ID
+                || f.id.is_empty()
+                || f.id.len() > MAX_ID
                 || f.name.len() > 128
                 || owners
-                    .insert(
-                        f.id.as_str(),
-                        (module.path(), module.module(), f.name.as_str()),
-                    )
+                    .insert(f.id, (module.path(), module.module(), f.name))
                     .is_some()
             {
                 return None;
@@ -102,7 +128,8 @@ fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
         let (program, tokens) =
             crate::parse_with_tokens(source.source(), Path::new(source.path())).ok()?;
         if program.module != module.module()
-            || program.functions.len() != module.functions().len()
+            || program.functions.len()
+                != module.functions().len() + module.function_templates().len()
             || !program.agents.is_empty()
             || program.types.iter().any(|ty| !ty.invariants().is_empty())
         {
@@ -177,8 +204,8 @@ fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
             push(id, "import_id", id_token.span, None)?;
             push(id, "alias", alias.span, None)?;
         }
-        for f in module.functions() {
-            let roots = std::iter::once((&f.body, "body"))
+        for f in callables(module) {
+            let roots = std::iter::once((f.body, "body"))
                 .chain(f.requires.iter().map(|e| (e, "requires")))
                 .chain(f.ensures.iter().map(|e| (e, "ensures")));
             for (root, context) in roots {
@@ -199,12 +226,7 @@ fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
                             if !ident(token, spelling) || token.span.end > expr.span.end {
                                 return None;
                             }
-                            push(
-                                callee.as_str(),
-                                "call",
-                                token.span,
-                                Some((f.id.as_str(), context)),
-                            )?;
+                            push(callee.as_str(), "call", token.span, Some((f.id, context)))?;
                         }
                         ResolvedExprKind::FunctionReference { .. }
                         | ResolvedExprKind::Invoke { .. }
@@ -293,8 +315,8 @@ pub fn editor_index_with_contracts(
     paths.sort_unstable();
     let mut spans = BTreeMap::new();
     for module in revision.semantic.image_modules() {
-        for f in module.functions() {
-            if spans.len() >= MAX_FUNCTIONS || spans.insert(f.id.as_str(), f).is_some() {
+        for f in callables(module) {
+            if spans.len() >= MAX_FUNCTIONS || spans.insert(f.id, f).is_some() {
                 return None;
             }
         }
@@ -361,7 +383,7 @@ pub fn editor_index_with_contracts(
                             .collect::<Option<Vec<_>>>()
                     };
                     let header = json!({"doc":doc,"id":target,"header_end":header_end,
-                        "requires":ranges(&f.requires)?,"ensures":ranges(&f.ensures)?});
+                        "requires":ranges(f.requires)?,"ensures":ranges(f.ensures)?});
                     if wide && counts[0] != 0 {
                         remaining = remaining.checked_sub(1)?;
                     }
@@ -472,7 +494,7 @@ pub fn page(
             "project reference byte limit is outside the supported range",
         ));
     }
-    let sites = inventory(revision).ok_or_else(||invalid("project references require an exact declared-source inventory of explicit monomorphic functions and direct calls"))?;
+    let sites = inventory(revision).ok_or_else(||invalid("project references require an exact declared-source inventory of functions with explicit identities and direct calls"))?;
     let id = match selector {
         Selector::Id(id) => id.as_str(),
         Selector::At { path, offset } => sites

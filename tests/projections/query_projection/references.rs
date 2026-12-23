@@ -126,6 +126,55 @@ fn double(value: i64) -> i64
 }
 
 #[test]
+fn a_generic_function_is_one_target_for_every_instance() {
+    let root = crate::calculator_project::calculator("symbol-generic");
+    let manifest = root.join("semaprax.toml");
+    let text = std::fs::read_to_string(&manifest).unwrap().replace(
+        "\"src/tests.spx\"]",
+        "\"src/extra.spx\", \"src/tests.spx\"]",
+    );
+    std::fs::write(&manifest, text).unwrap();
+    let extra = r#"module calculator.extra;
+
+@id("extra.keep")
+fn keep<T>(value: T) -> T
+{
+    value
+}
+
+@id("extra.first")
+fn first<T>(left: T, right: T) -> T
+{
+    keep<T>(left)
+}
+
+@id("extra.use")
+fn both(value: i64) -> i64
+{
+    if first<bool>(true, false) { first<i64>(value, 0) } else { first<i64>(0, value) }
+}
+"#;
+    std::fs::write(root.join("src/extra.spx"), extra).unwrap();
+    // Two instances of `first` materialise the body of `first` twice; its call
+    // of `keep` is one site.
+    let keep = page(&root, &["--id", "extra.keep"]);
+    assert_eq!(keep["total"], 3);
+    assert_eq!(keep["sites"][2]["kind"], "call");
+    assert_eq!(keep["sites"][2]["text"], "keep");
+    assert_eq!(keep["sites"][2]["caller"], "extra.first");
+    let first = page(&root, &["--id", "extra.first"]);
+    assert_eq!(first["total"], 5);
+    for row in &first["sites"].as_array().unwrap()[2..] {
+        assert_eq!(row["text"], "first");
+        assert_eq!(row["caller"], "extra.use");
+    }
+    let offset = extra.find("first<i64>").unwrap().to_string();
+    let at = page(&root, &["--at", "src/extra.spx", &offset]);
+    assert_eq!(at["target"], "extra.first");
+    assert_eq!(page(&root, &["--id", "calculator.add"])["total"], 8);
+}
+
+#[test]
 fn source_position_resolves_only_checked_half_open_identifier_ranges() {
     let root = crate::calculator_project::calculator("symbol-point");
     let app = root.join("src/app.spx");

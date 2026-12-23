@@ -1,3 +1,10 @@
+## References in Projects with generic functions (2026-12-23)
+
+- `query <project> references`, `check <manifest> --editor-project` and the call
+  hierarchy of a Project work when a module declares generic functions; they gave
+  no result. A generic function is one target for all of its instances. See
+  [references](docs/PROJECT-REFERENCES-V1.md) (#3000).
+
 ## Generic functions called from another module (2026-12-23)
 
 - `use function` may import a generic function over scalars and its type

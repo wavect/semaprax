@@ -34,7 +34,8 @@ fn propose(source: &str, rule: Rule, span: Span) -> Result<Edit, &'static str> {
         | Rule::Vacuous
         | Rule::Unread
         | Rule::Arm
-        | Rule::Condition => return Err("requires_decision"),
+        | Rule::Condition
+        | Rule::Contract => return Err("requires_decision"),
         Rule::Copy => return Err("requires_move"),
         Rule::Unused => {
             if text.is_empty()

@@ -126,6 +126,10 @@ fn inventory<'a>(
                 if existing.remove(&key).is_some() {
                     add("SPX-LINT012", phase.into(), clause.span)?;
                 }
+                let key = (location(clause.span), Rule::Contract);
+                if existing.remove(&key).is_some() {
+                    add("SPX-LINT017", phase.into(), clause.span)?;
+                }
             }
         }
     }
@@ -236,6 +240,7 @@ pub(super) fn render(
                         "SPX-LINT014" => format!("unread value {}", f.subject),
                         "SPX-LINT015" => "unreachable arm".into(),
                         "SPX-LINT016" => format!("condition always {}", f.subject),
+                        "SPX-LINT017" => format!("{} says nothing", f.subject),
                         _ => return Err("unknown_rule"),
                     };
                     text.push_str(&format!("{}@{} {label}\n", f.line, f.start));

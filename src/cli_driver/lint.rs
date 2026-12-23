@@ -13,6 +13,8 @@ use std::path::Path;
 mod arms;
 #[path = "lint/conditions.rs"]
 mod conditions;
+#[path = "lint/contracts.rs"]
+mod contracts;
 #[path = "lint/copies.rs"]
 mod copies;
 #[path = "lint/flow.rs"]
@@ -187,6 +189,7 @@ enum Rule {
     Unread,
     Arm,
     Condition,
+    Contract,
 }
 
 impl Rule {
@@ -223,6 +226,7 @@ impl Rule {
             Self::Condition => {
                 Diagnostic::warning("SPX-LINT016", "a condition has one possible value", span)
             }
+            Self::Contract => Diagnostic::warning("SPX-LINT017", "a contract says nothing", span),
             Self::Read => {
                 Diagnostic::warning("SPX-LINT002", "an underscore-prefixed local is read", span)
                     .with_help("if the value is intentional, rename the binding and its uses")
@@ -391,6 +395,7 @@ fn advise(
     unread::collect(program, checked, functions, &mut found);
     arms::collect(program, checked, &mut found);
     conditions::collect(program, checked, &mut found);
+    contracts::collect(program, checked, &mut found);
     let keyed = found.into_iter();
     keyed
         .map(|advice| ((location(advice.span), advice.rule), advice))

@@ -1,3 +1,9 @@
+## Unneeded effects in call chains and permits (2026-12-23)
+
+- `SPX-LINT019` also reports `clock.read`, `main`, an effect that a whole call chain
+  only hands on, and entries of `permit` that no function needs. `--fix-plan` and the
+  editor remove them ([rule](docs/LINT-V1.md#an-effect-that-nothing-needs), #3014).
+
 ## Remainders of the exit status rule (2026-12-23)
 
 - A single file that reads standard input may `println` repeatedly, also in
@@ -269,7 +275,6 @@
   ends a write over its budget with `semaprax.command-output.v1` code 1 and
   releases its values; the loader threw a plain error. Its texts may grow past
   64 KiB, to 16 MiB each.
-
 
 ## Plain `match` on an owned `Option` or `Result` (2026-12-23)
 

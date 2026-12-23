@@ -39,7 +39,7 @@ underscore-prefixed local. Both are separate opt-in routes.
 | `SPX-LINT016` | An `if` or `while` condition has only one possible value. | Compare with the intended value. See [constant conditions](#a-condition-with-one-possible-value). |
 | `SPX-LINT017` | An `ensures` clause does not mention `result`, or no argument meets the `requires` clauses. | State the promise, or correct the bounds. See [empty contracts](#a-contract-that-says-nothing). |
 | `SPX-LINT018` | Nothing in a loop changes its condition, or a function calls itself with unchanged arguments. | Change a value that is tested. See [endless repetition](#a-loop-or-recursion-without-progress). |
-| `SPX-LINT019` | A function declares an effect of the host that nothing in it needs. | Remove the effect from `uses`. See [unneeded effects](#an-effect-that-nothing-needs). |
+| `SPX-LINT019` | A function or a `permit` declares an effect that nothing needs. | Remove the effect from `uses` or `permit`. See [unneeded effects](#an-effect-that-nothing-needs). |
 | `SPX-LINT020` | A `requires` clause of the called function refuses a literal argument. | Pass a value that meets the clause. See [refused arguments](#an-argument-that-a-contract-refuses). |
 | `SPX-LINT021` | A value is replaced before it is read, both branches of an `if` are equal, or an `else if` repeats an earlier condition. | Correct one of the two places. See [lost and repeated code](#code-that-is-lost-or-repeated). |
 
@@ -326,13 +326,24 @@ collection. A counter that moves away from its limit is not found.
 
 ### An effect that nothing needs
 
-`SPX-LINT019` reports an effect in `uses` that starts with `process.`, `fs.` or
-`network.` when no operation and no call in the function needs it. Callers must
-declare it as well, so one unneeded effect grants too much in several places.
+`SPX-LINT019` reports an effect in `uses` that no operation and no call in the
+function needs. It covers `clock.read` and the names that start with `process.`,
+`fs.` or `network.`. A function that only hands the effect of its callee on is
+reported together with that callee, `main` included. The rule also reports an entry
+of `permit`, with any name, that no function of the file needs.
 
-Silent: `main`, functions that another module of the Project calls, functions
-with `yields`, effects with other names, and every file or Project with a
-`resource` type. A `permit` entry that no function uses is not reported.
+Silent in `uses`: functions that another module of the Project calls, functions with
+`yields` and effects with other names. A file or Project with a `resource` type has
+no finding of this rule. Silent in `permit`:
+
+- An effect that `[capabilities]` of the Project lists. Several profiles accept only
+  that exact list, and the templates of `semaprax new` write it in full.
+- Every permit of a file that is checked alone below a `semaprax.toml`. Check the
+  Project instead.
+
+`--fix-plan` shortens every reported list together, because a caller must declare what
+its callee declares. The review has one owner function for each row, so it leaves out
+the findings in `permit`.
 
 ### An argument that a contract refuses
 
@@ -458,7 +469,8 @@ original bytes in array order. Manual rows carry a review `reason`.
 | `SPX-LINT010` | None. | `requires_decision` because only the author knows whether the value may be shown. |
 | `SPX-LINT012` | None. | `requires_decision` because only the author knows the intended promise. |
 | `SPX-LINT014` | None. | `requires_decision` because the value may be missing where it was meant to be used. |
-| `SPX-LINT015` to `SPX-LINT021` | None. | `requires_decision` because only the author knows which value was meant. |
+| `SPX-LINT019` | Remove the effects from `uses` and `permit`. | `comment_in_effects` for a comment in the list. `changes_run_result` where the permits decide whether `run` prints the value of `main` or returns it as the exit status. A refusal below, such as `candidate_verification`, where the shorter lists do not pass the check together. |
+| `SPX-LINT015` to `SPX-LINT018`, `SPX-LINT020`, `SPX-LINT021` | None. | `requires_decision` because only the author knows which value was meant. |
 | `SPX-LINT003` | Insert one underscore before the name of the unused literal local. | `name_collision` if the new spelling occurs anywhere in the file, including comments. `reserved_name` protects generated discard names. |
 | `SPX-LINT011` | None. | `requires_move` because the copy belongs before the loop. |
 | `SPX-LINT013` | None. | `requires_decision` because only the author knows which texts are allowed. |
@@ -497,7 +509,6 @@ semaprax check example.spx --lint --review --json
 
 All four forms run the same checks over a stable standalone snapshot.
 Use the exact flag order shown. Review includes rules 001–003, 010–012 and 014–021
-Use the exact flag order shown. Review includes rules 001–003 and 010–018
 above and adds these advisory distinctions.
 
 | Code | Finding |
@@ -531,7 +542,8 @@ reviewed function inventory. Each finding has a code, function ID,
 one-based line, half-open byte range and subject. The subject is the
 binding name, clause kind, missing contract category or a digest of a
 discarded expression's exact bytes. For rule 010 it names the read and the
-write, such as `env_value_utf8 to stdout_write`. The member `accepted` exists
+write, such as `env_value_utf8 to stdout_write`; for rule 013 the source and the
+destination operation, such as `arg_utf8 to file_remove`. The member `accepted` exists
 only when the file [accepts an output](#accept-an-intended-output); each row names
 the function, the reason and the call. To refuse new acceptances in a review, use
 [`--no-new-accepted`](../scripts/verification_audit/LINT_DELTA.md). For rule 011
@@ -540,15 +552,6 @@ the called function. For the rules 015 to 018 and 021 it is the kind of finding:
 `true` or `false`, `requires` or `ensures`, `loop` or `recursion`, `replaced`,
 `branches` or `condition`. For rule 019 it lists the effects, for rule 020 it is the
 called function. Repeated occurrences remain separate.
-write, such as `env_value_utf8 to stdout_write`; for rule 013 the source and the
-destination operation, such as `arg_utf8 to file_remove`. The member `accepted`
-exists only when the file [accepts an output](#accept-an-intended-output); each
-row names the function, the reason and the call. To refuse new acceptances in a
-review, use [`--no-new-accepted`](../scripts/verification_audit/LINT_DELTA.md).
-For rule 011 the subject is the name of the copied text. For rule 014 it is the
-unread name or the called function. For the rules 015 to 018 it is the kind of
-finding: `arm`, `true` or `false`, `requires` or `ensures`, `loop` or
-`recursion`. Repeated occurrences remain separate.
 
 Brief `semaprax.lint-review-brief.v1` retains counts, coverage and source
 digest. Its `evidence` hashes the full JSON including its final newline.

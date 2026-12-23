@@ -699,7 +699,11 @@ the operator supplies `--run` and a fence declares its expected value.
 [Hierarchy](EDITOR-HIERARCHY-V1.md) in `src/cli/editor_buffer/hierarchy.rs`
 reads the checked static protocol facts and the admitted class declarations.
 The [optional lint](LINT-V1.md) in `src/cli_driver/lint.rs` visits source
-and resolved functions only after ordinary admission.
+and resolved functions only after ordinary admission. `lint/flow.rs` follows
+environment text with one bounded summary per function (`lint/flow/summary.rs`),
+field by field (`lint/flow/value.rs`). The operations it watches are tables in
+`lint/flow/rules.rs`. `lint/project.rs` runs the pass on every source of a Project
+through `src/project/checked_modules.rs`.
 `src/cli_driver/lint/repair.rs` binds proposed edits to source bytes and
 checks the shifted findings on the resulting module before preview.
 Its `repair/rename.rs` submodule resolves coordinated reads before rechecking
@@ -1909,6 +1913,24 @@ Its trusted installed tools still
 lack complete no-network isolation, including discovery, filesystem and broker
 paths; macOS/Windows isolation is unchanged. See the [doctor lifecycle
 contract](DOCTOR-PROBE-V1.md).
+
+### Related locations live outside the diagnostic
+
+`diagnostic/related.rs` keeps the [related locations](DIAGNOSTIC-WRITER-V1.md#related-locations)
+of a diagnostic in a process-wide table. `Diagnostic` holds only a four-byte key,
+in padding it already had. The workspace graph builder charges each fallible step
+for the inline size of its error and publishes the sum as `used_builder_bytes`.
+Each byte added to `Diagnostic` therefore changes the graph and the digest of
+every program, also of one without an error. An assertion beside the table keeps
+the size at 136 bytes on 64-bit targets. Do not add an inline field; keep rare
+data in a table like this one.
+
+One diagnostic owns one key. A clone gets its own key, and a drop removes the
+entry. Keys count up; after the last one they start again at 1 and pass over keys
+in use. Keys and table order never reach an output. Lists are cloned and dropped
+without the lock, and a poisoned lock is recovered. In a debug build the language
+server asserts after each publication that the table is empty, and the `mcp`
+command that a language tool call added no entry.
 
 ### Canonical source
 

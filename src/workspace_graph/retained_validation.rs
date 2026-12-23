@@ -106,6 +106,7 @@ fn validate_retained_facts_inner(
         }
     }
     super::record_traversal::validate(programs, modules)?;
+    let classes = super::class_shapes::Classes::derive(programs);
     let mut actual_type_sites = Vec::new();
     for module in modules {
         let source = programs
@@ -126,7 +127,25 @@ fn validate_retained_facts_inner(
                 hir::ResolvedTypeDeclarationKind::Resource { .. } => {}
                 hir::ResolvedTypeDeclarationKind::Record { fields }
                 | hir::ResolvedTypeDeclarationKind::Class { fields, .. } => {
-                    for (index, field) in fields.iter().enumerate() {
+                    let parent = module.class_parent(&declaration.id);
+                    if let Some(parent) =
+                        parent.filter(|parent| imported_type_ids.contains(parent.as_str()))
+                    {
+                        let path = crate::bounded_output::budgeted_format(format_args!(
+                            "type.{}.extends",
+                            declaration.id
+                        ));
+                        type_projection::TypeSite::push(
+                            &mut actual_type_sites,
+                            declaration.id.as_str(),
+                            None,
+                            &path,
+                            parent.as_str(),
+                        )?;
+                    }
+                    // The class that declares a member owns its type site.
+                    let inherited = classes.inherited(declaration.id.as_str());
+                    for (index, field) in fields.iter().skip(inherited).enumerate() {
                         let path = crate::bounded_output::budgeted_format(format_args!(
                             "type.{}.field.{index}",
                             declaration.id
@@ -200,7 +219,7 @@ fn validate_retained_facts_inner(
         for site in &mut actual_type_sites[first..] {
             site.bind_source(&sites, None);
         }
-        for function in &module.invariants {
+        for function in module.invariants() {
             // Field types are already sites of the record itself.
             let Some(record) = super::invariant_functions::invariant_owner(function) else {
                 continue;
@@ -467,7 +486,7 @@ fn validate_retained_call_projection<'a>(
                 &mut actual,
             )?;
         }
-        for function in &module.invariants {
+        for function in module.invariants() {
             collect_retained_call_projection(
                 super::invariant_functions::invariant_owner(function)
                     .unwrap_or(function.id.as_str()),
@@ -616,8 +635,7 @@ fn validate_effect_and_capability_edges_against_calls<'a>(
         }
         // A record owns the calls of its own clauses, which have no effects.
         for record in module
-            .invariants
-            .iter()
+            .invariants()
             .filter_map(super::invariant_functions::invariant_owner)
         {
             if caller_effects

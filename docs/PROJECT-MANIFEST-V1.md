@@ -66,8 +66,9 @@ Project v1 additionally admits only the complete pure-scalar authenticated set:
 
 - a module is permit-free and its functions effect-free, unless every one of
   those permits and effects is declared by a retained Native Rust import;
-- there are no Project-authored types, generic templates or instances, or
-  `use type` edges, and the only admitted interface declaration is one whose imports are
+- there are no generic templates or instances, a `use type` edge names a class or a
+  [Copy record or variant](WORKSPACE-SEMANTIC-GRAPH-V1.md#records-and-variants-of-another-module),
+  and the only admitted interface declaration is one whose imports are
   all `import rust fn` callbacks; an ordinary interface import has no scalar
   calling convention and is rejected;
 - each executable function has only by-value `i64`/`bool` parameters and an

@@ -100,6 +100,27 @@ module strings.nul_generic;
 }
 "#;
 
+/// Text that grew in place, then read, sliced, compared, copied and stored.
+const APPENDED: &str = r#"
+module strings.collected;
+@id("s.main") fn main() -> i64 {
+    let mut text = "";
+    for i in 0..100 { text = string_concat(text, "a\u{0}b"); 0 }
+    let view = string_as_str(text);
+    let copied = string_from_str(view);
+    let measured = str_len_bytes(view) == 300 && copied == text && copied != "a\u{0}b" && "a" < copied && string_slice(text, 0, 300) == copied;
+    let mut items = vec_with_capacity<string>(2usize);
+    items = vec_push<string>(items, text);
+    items = vec_push<string>(items, string_concat(copied, "!"));
+    let first = vec_str_at(items, 0usize);
+    let second = vec_str_at(items, 1usize);
+    let owned = string_from_str(first);
+    let stored = str_len_bytes(first) == 300 && str_len_bytes(second) == 301
+        && string_slice(owned, 297, 300) == "a\u{0}b" && string_concat(owned, "!") == string_from_str(second);
+    if measured && stored { 42 } else { 0 }
+}
+"#;
+
 fn native(source: &str) -> String {
     let program = checked(source);
     let generated = codegen::emit_c(&program).unwrap();
@@ -231,6 +252,8 @@ fn provisioned_embedded_nul_native_values_asan_ubsan() {
     ] {
         compile_and_run(group, &native(source), true);
     }
+    compile_and_run("appended", &appended(), true);
+    compile_and_run("append-in-place", &append_probe(), true);
 }
 
 #[test]
@@ -334,6 +357,30 @@ int main(void) {{
 
 #[test]
 fn native_append_reuses_its_only_owner_and_leaves_other_text_exact() {
+    compile_and_run("append-in-place", &append_probe(), false);
+}
+
+#[test]
+fn appended_text_keeps_its_exact_length_when_copied_compared_and_stored() {
+    let generated = codegen::emit_c(&checked(APPENDED)).unwrap();
+    assert!(generated.contains(" = spx_string_append(") && generated.contains("GROWN_V1"));
+    compile_and_run("appended", &appended(), false);
+    let root = crate::physical::reserve("string-contents-appended");
+    let path = root.join("source.spx");
+    fs::write(&path, APPENDED).unwrap();
+    let options = semaprax::interpreter::InterpreterOptions::default();
+    let outcome = semaprax::interpreter::interpret(&path, "s.main", &[], &options).unwrap();
+    assert!(outcome.returned && outcome.envelope.contains("\"value\":\"42\""));
+    fs::remove_file(path).unwrap();
+    fs::remove_dir(root).unwrap();
+}
+
+/// The vector buffer comes from `calloc`, so the observer tracks it as well.
+fn appended() -> String {
+    format!("#define FIXTURE_TRACK_CALLOC\n{}", native(APPENDED))
+}
+
+fn append_probe() -> String {
     let source = r#"module strings.append;
 @id("s.main") fn main() -> i64 {
     let mut text = "";
@@ -353,7 +400,7 @@ fn native_append_reuses_its_only_owner_and_leaves_other_text_exact() {
     .unwrap();
     assert!(!plain.contains("spx_string_append") && !plain.contains("SPX_STRING_GROWN_V1"));
     let main = symbol("s.main");
-    let probe = format!(
+    format!(
         r#"{STDIO}
 {OBSERVER}
 {generated}
@@ -405,6 +452,5 @@ int main(void) {{
     return 0;
 }}
 "#
-    );
-    compile_and_run("append-in-place", &probe, false);
+    )
 }

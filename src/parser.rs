@@ -1432,7 +1432,8 @@ impl Parser {
         })
     }
 
-    /// Unsafe Boundary Mechanics v1: an unsafe boundary statement is
+    /// `@audit("<reason>")` in front of one call records why the call is
+    /// intended (`audited_call`). An unsafe boundary statement is
     /// `@audit("<summary>") unsafe { ... }`. The audit attribute is mandatory
     /// (`SPX-N102`) and its summary must be a non-empty string (`SPX-N103`);
     /// the body is parsed as an ordinary block.
@@ -1485,7 +1486,10 @@ impl Parser {
             )
             .at_path(&self.path));
         }
-        self.keyword("unsafe")?;
+        if !self.at_keyword("unsafe") {
+            return self.audited_call(audit, attribute_span.merge(audit_end));
+        }
+        self.bump();
         let body = self.block("unsafe block body")?;
         let span = attribute_span.merge(body.span);
         Ok(Statement::Unsafe {

@@ -1,3 +1,10 @@
+## Lower text limits for printing Wasm modules (2026-12-23)
+
+- `InternalStringOptions` byte limits are now `Option<u32>`. A module that prints
+  defaults to 16 MiB live and 64 MiB cumulative text, and every
+  [limit an embedder sets](docs/WASM-TEXT-TOOLKIT-V1.md#program-output) is in
+  force; 1 MiB live was treated as the default before.
+
 ## Owned text in `interpret --arg` (2026-12-23)
 
 - `semaprax interpret` [accepts a `string` parameter and

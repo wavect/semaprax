@@ -117,12 +117,32 @@ share 65,536 bytes. A write over the budget gets wire status 72, which is
 takes its exit in the cleanup plan; a plain write has none and uses the exit of a
 refused allocation.
 
-One text may be longer than the budget, so that the write is what fails. In
-these modules each default limit is therefore replaced by the hard bound:
-16,777,216 for `max_live_bytes`, 67,108,864 for `max_cumulative_bytes`, and
-`max_live_bytes` for `max_string_bytes`. More text ends with the capacity
-outcomes `value_bytes`, `live_bytes` or `cumulative_bytes`. A limit that is not
-the default stays in force.
+One text may be longer than the budget, so that the write is what fails. The
+default limits of these modules are therefore larger than those of
+[other modules](WASM-INTERNAL-STRINGS-V1.md#runtime-bounds-and-publication):
+
+| Option | Default in a module that writes | Outcome cause above it |
+| --- | ---: | --- |
+| `max_string_bytes` | the live limit, at least 65,536 | `value_bytes` |
+| `max_live_bytes` | 16,777,216 (16 MiB) | `live_bytes` |
+| `max_cumulative_bytes` | 67,108,864 (64 MiB) | `cumulative_bytes` |
+
+An embedder lowers a limit when it generates the module. Every value it gives is
+in force, also one that equals a default of another module; a limit it leaves
+out keeps the default above:
+
+```rust
+let options = InternalStringOptions {
+    max_live_bytes: Some(1_048_576),
+    max_cumulative_bytes: Some(4_194_304),
+    ..Default::default()
+};
+let module = emit_text_toolkit_module(&program, &export_ids, options)?;
+```
+
+The descriptor shows the limits in force. A text over one of them ends the call
+with `kind` `capacity` and the cause of the table, before the write. The CLI web
+builder uses the defaults.
 
 A success outcome of such a module is `{kind, value, stdout, stderr}`, with two
 fresh `Uint8Array` values. The runtime adds them after the exported function,

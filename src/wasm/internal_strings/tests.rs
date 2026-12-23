@@ -192,15 +192,15 @@ fn selection_and_options_fail_closed_without_widening_public_strings() {
     }
     for options in [
         InternalStringOptions {
-            max_string_bytes: 65_537,
+            max_string_bytes: Some(65_537),
             ..Default::default()
         },
         InternalStringOptions {
-            max_live_bytes: 16_777_217,
+            max_live_bytes: Some(16_777_217),
             ..Default::default()
         },
         InternalStringOptions {
-            max_cumulative_bytes: 67_108_865,
+            max_cumulative_bytes: Some(67_108_865),
             ..Default::default()
         },
         InternalStringOptions {
@@ -220,9 +220,9 @@ fn selection_and_options_fail_closed_without_widening_public_strings() {
         );
     }
     let zero = InternalStringOptions {
-        max_string_bytes: 0,
-        max_live_bytes: 0,
-        max_cumulative_bytes: 0,
+        max_string_bytes: Some(0),
+        max_live_bytes: Some(0),
+        max_cumulative_bytes: Some(0),
         max_live_owners: Some(1),
     };
     assert!(emit_module(&source, &["s.main".into()], zero).is_ok());

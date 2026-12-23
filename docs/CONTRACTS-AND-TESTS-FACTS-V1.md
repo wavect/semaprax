@@ -186,7 +186,8 @@ types, effects and ownership are what is checked statically.
 
 Property sampling reads one source at a time and defers a function it cannot
 evaluate, for example one that calls another module; only the tests speak for
-it then, and only for functions they called while all of them passed.
+it then, and only for functions they called while all of them passed. The
+human report starts every `run_time` row with `sampled, not proved:`.
 Generic and method clauses are listed too. A Project that fails its check
 prints its diagnostics and no verdict. `--json` prints one
 `semaprax.project-contract-verdict.v1` object. The owning gate is

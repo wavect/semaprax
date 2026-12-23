@@ -141,9 +141,12 @@ fn a_missing_lock_is_incomplete_and_evaluated_clauses_are_never_called_proved() 
     let text = stdout(&output);
     assert!(text.starts_with("contract verdict: not_proved\n"), "{text}");
     assert!(
-        text.contains("run time aff.add requires[0] src/core.spx:5 `left >= 0`"),
+        text.contains("sampled, not proved: aff.add requires[0] src/core.spx:5 `left >= 0`"),
         "{text}"
     );
+
+    assert!(text.contains("2 sampled, not proved,"), "{text}");
+    assert_eq!(text.matches("\nsampled, not proved: ").count(), 2, "{text}");
 
     // A drifted lock fails even though nothing else does.
     fs::write(

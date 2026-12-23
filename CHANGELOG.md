@@ -1,3 +1,8 @@
+## The verdict report says what is not proved (2026-12-23)
+
+- The `--contract-verdict` text report writes `sampled, not proved` on every
+  clause that rests on run-time evidence.
+
 ## One contract verdict for a Project (2026-12-23)
 
 - `check <project> --contract-verdict` combines the check, contract clauses,

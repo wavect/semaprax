@@ -298,7 +298,7 @@ impl ProjectRevision {
              semaprax.lock: {}\n\
              tests: {} ({} named cases, {} skipped){}\n\
              properties: {sampled} functions sampled\n\
-             clauses: 0 proved statically, {run_time} checked only at run time, {not_checked} not checked, {counterexamples} with a counterexample\n",
+             clauses: 0 proved statically, {run_time} sampled, not proved, {not_checked} not checked, {counterexamples} with a counterexample\n",
             lock.text(),
             tests.status,
             tests.named_cases,
@@ -313,7 +313,12 @@ impl ProjectRevision {
                 let status = clause.status();
                 text.push_str(&format!(
                     "{} {} {}[{}] {}:{} `{}`: {}\n",
-                    status.replace('_', " "),
+                    // A run-time guard and samples are not a proof.
+                    if status == "run_time" {
+                        "sampled, not proved:".to_owned()
+                    } else {
+                        status.replace('_', " ")
+                    },
                     terminal_field(&clause.owner),
                     clause.phase,
                     clause.index,

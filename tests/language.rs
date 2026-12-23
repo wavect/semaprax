@@ -61,6 +61,8 @@ mod borrowed_str_equality;
 mod borrowed_text_byte_at;
 #[path = "language/byte_option_annotation.rs"]
 mod byte_option_annotation;
+#[path = "language/byte_outcomes.rs"]
+mod byte_outcomes;
 #[path = "language/byte_slice_for_traversal.rs"]
 mod byte_slice_for_traversal;
 #[path = "language/byte_widening.rs"]
@@ -181,6 +183,8 @@ mod reads_beside_views;
 mod record_invariants;
 #[path = "language/record_patterns.rs"]
 mod record_patterns;
+#[path = "language/record_variant_members.rs"]
+mod record_variant_members;
 #[path = "language/record_vec_traversal.rs"]
 mod record_vec_traversal;
 #[path = "language/records_semantics.rs"]
@@ -239,6 +243,8 @@ mod text_views;
 mod tuples;
 #[path = "language/u8_scalars.rs"]
 mod u8_scalars;
+#[path = "support/variant_members.rs"]
+mod variant_members;
 #[path = "language/variants_semantics.rs"]
 mod variants_semantics;
 #[path = "language/vec_for_traversal.rs"]

@@ -74,6 +74,8 @@ mod retained_interpreter_project;
 mod standalone_cli;
 #[path = "support/temp_dir.rs"]
 mod temp_dir;
+#[path = "support/variant_members.rs"]
+mod variant_members;
 
 #[path = "project/add_fetch_v1.rs"]
 mod add_fetch_v1;

@@ -5,6 +5,7 @@ use crate::cli_fixture::{replace_exactly_once, Fixture};
 use crate::copy_payloads::{ITEMS, ITEMS_MAIN};
 use crate::scalar_outcomes::{project_with_tests, MAIN, PARTS, TESTS};
 use crate::standalone_cli::{stderr, stdout};
+use crate::variant_members::{SHAPES, SHAPES_MAIN};
 use semaprax::project;
 use std::fs;
 use std::process::Command;
@@ -124,4 +125,44 @@ same("shop.priced", [1n, 0n], 2020202n);
 same("shop.priced", [1n, 1n], 1010102n);
 "#;
     published(&fixture, "12091204", calls);
+}
+
+const SHAPES_TESTS: &str = r#"module shop.tests;
+use function @id("shop.half") from shop.parts as half;
+
+@id("shop.tests.main")
+fn main() -> i64
+{
+    half(9) - 4
+}
+"#;
+
+/// A record holds a declared variant with a payload, also across modules.
+#[test]
+fn published_packages_run_records_of_declared_variants() {
+    let sources = [SHAPES, SHAPES_MAIN, SHAPES_TESTS];
+    let exports = "\"shop.half\", \"shop.sized\"";
+    let fixture = owned_data_project("owned-data-shapes", sources, exports);
+    let calls = r#"same("shop.sized", [0n, 1n], 5000021n);
+same("shop.sized", [1n, 6n], 60023n);
+same("shop.sized", [2n, 3n], 301021n);
+same("shop.sized", [2n, 8n], 809024n);
+same("shop.half", [9n], 4n);
+"#;
+    published(&fixture, "7547139", calls);
+}
+
+/// The scalar web boundary refuses such a program when it is checked.
+#[test]
+fn a_scalar_export_that_reaches_a_declared_variant_is_refused_by_check() {
+    let sources = (SHAPES, SHAPES_MAIN, SHAPES_TESTS);
+    let exports = "\"shop.half\", \"shop.sized\"";
+    let fixture = project_with_tests("scalar-shapes", sources.0, sources.1, sources.2, exports);
+    let checked = crate::cli_fixture::cli(fixture.root.path(), &["check"]);
+    assert!(!checked.status.success());
+    let report = stderr(&checked);
+    assert!(
+        report.contains("SPX-W115") && report.contains("shop.shape"),
+        "{report}"
+    );
 }

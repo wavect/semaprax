@@ -46,6 +46,20 @@ fn edited(module: &str, id: &str, edit: fn(&mut ResolvedFunction)) -> Result<(),
     build.source_graph_schemas().map(|_| ())
 }
 
+const AUTHORITY: &str = "SPX-G410: lexical composition requires retained typed program authority";
+
+/// The one diagnostic, so that an earlier schema check cannot stand in for the
+/// authority.
+fn refusal(result: Result<(), Vec<Diagnostic>>) -> String {
+    let Err(diagnostics) = result else {
+        return "accepted".to_owned();
+    };
+    let lines = diagnostics
+        .iter()
+        .map(|item| format!("{}: {}", item.code, item.message));
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 /// Edit the one lexical exit of a body.
 fn exit(function: &mut ResolvedFunction, edit: impl Fn(&mut ResolvedExprKind)) {
     fn visit(expression: &mut ResolvedExpr, edit: &dyn Fn(&mut ResolvedExprKind)) -> usize {
@@ -142,9 +156,12 @@ fn an_altered_exit_or_plan_has_no_authority() {
             });
         }),
     ];
-    for (case, edit) in edits {
+    let refusals = edits.map(|(case, edit)| {
         let result = edited("exits.app", "exits.first", edit);
-        assert!(result.is_err(), "accepted: {case}");
+        (case, refusal(result))
+    });
+    for (case, refusal) in &refusals {
+        assert_eq!(refusal, AUTHORITY, "{case}: {refusals:#?}");
     }
 }
 
@@ -154,11 +171,11 @@ fn a_function_without_an_exit_must_equal_its_linked_counterpart_too() {
     let result = edited("exits.app", "exits.other", |function| {
         function.cleanup_plan.blocks.clear();
     });
-    assert!(result.is_err());
+    assert_eq!(refusal(result), AUTHORITY);
     let result = edited("exits.parts", "exits.half", |function| {
         control(function).exits.clear();
     });
-    assert!(result.is_err());
+    assert_eq!(refusal(result), AUTHORITY);
 }
 
 /// The linked program answers for the functions it holds and no other.

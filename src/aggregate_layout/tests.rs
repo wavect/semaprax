@@ -800,10 +800,24 @@ module test.record_variant_layout;
         forged.fields[0].nested_digest = [0; 32];
         assert!(forged.validate(&program).is_err());
     }
-    let excluded = source.replace(
-        "@id(\"done\") Done,",
-        "@id(\"done\") Done { @id(\"done.value\") value: i64, },",
-    );
+    let with_payload = |ty: &str| {
+        source.replace(
+            "@id(\"done\") Done,",
+            &format!("@id(\"done\") Done {{ @id(\"done.value\") value: {ty}, }},"),
+        )
+    };
+    let copied =
+        hir::resolve(&parse(&with_payload("i64"), Path::new("record-variant-layout.spx")).unwrap())
+            .unwrap();
+    let copied = AggregateLayout::for_record(
+        &copied,
+        AggregateTarget::Native64,
+        &DeclarationId::new("row"),
+    )
+    .unwrap();
+    assert_eq!((copied.fields[0].size, copied.fields[0].align), (16, 8));
+    assert_eq!(copied.fields[1].offset, 16);
+    let excluded = with_payload("string");
     let excluded =
         hir::resolve(&parse(&excluded, Path::new("record-variant-layout.spx")).unwrap()).unwrap();
     let error = AggregateLayout::for_record(

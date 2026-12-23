@@ -260,7 +260,7 @@ fn validate_runtime_value(
             Ok(())
         }
         (ResolvedType::Nominal { arguments, .. }, Value::Variant(carrier))
-            if hir::generic_result::copy_outcome(expected)
+            if hir::generic_result::copy_carrier(declarations, expected)
                 && &carrier.ty == expected
                 && expected.nominal_id() == Some(&carrier.variant) =>
         {
@@ -613,7 +613,7 @@ fn classify_record(
             Frame::Enter(ty, _) if super::is_admitted_resolved_scalar(&ty) => {}
             Frame::Enter(ty, _)
                 if super::is_admitted_fieldless_variant(declarations, &ty)
-                    || hir::generic_result::copy_outcome(&ty) =>
+                    || hir::generic_result::copy_carrier(declarations, &ty) =>
             {
                 profile.has_variant = true;
             }
@@ -852,19 +852,25 @@ fn value_needs_drop(value: &Value) -> bool {
     false
 }
 
-/// Whether this is anything but one direct Copy scalar.
-fn holds_carrier(value: &Value) -> bool {
-    !matches!(
-        value,
-        Value::Int(_)
+/// Whether this is a Copy scalar, or a record or variant of such values.
+fn is_plain(value: &Value) -> bool {
+    let mut pending = vec![value];
+    while let Some(value) = pending.pop() {
+        match value {
+            Value::Int(_)
             | Value::Int32(_)
             | Value::Uint8(_)
             | Value::Usize(_)
             | Value::Char(_)
             | Value::Float32(_)
             | Value::Float64(_)
-            | Value::Bool(_)
-    )
+            | Value::Bool(_) => {}
+            Value::Record(record) => pending.extend(record.fields.values()),
+            Value::Variant(variant) => pending.extend(variant.fields.values()),
+            _ => return false,
+        }
+    }
+    true
 }
 
 fn borrow_alias(value: &Value) -> Result<Value, Flow> {
@@ -883,8 +889,8 @@ fn borrow_alias(value: &Value) -> Result<Value, Flow> {
         Value::Collection(value) => Value::Collection(Arc::clone(value)),
         Value::Vec(value) => Value::Vec(Arc::clone(value)),
         Value::Record(value) => Value::Record(Arc::clone(value)),
-        // A Copy payload is a scalar, so the shared carrier owns nothing.
-        Value::Variant(carrier) if !carrier.fields.values().any(holds_carrier) => {
+        // A Copy carrier owns nothing, so its aliases may share it.
+        Value::Variant(carrier) if carrier.fields.values().all(is_plain) => {
             Value::Variant(Arc::clone(carrier))
         }
         _ => {

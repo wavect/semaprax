@@ -295,7 +295,9 @@ Local variants with only Copy-scalar payloads also admit construction and
 by-value matching, including `Option<i64>`, `Option<bool>` and
 `Result<i64, bool>`. `Option` and `Result` take each Copy scalar; a declared
 generic variant takes `i64` and `bool`. A record may hold a Copy `Option` or
-`Result`. Payload types are substituted
+`Result`, or a declared variant whose payloads are Copy scalars or Copy records.
+The `Option` that `byte_get`, `str_byte_at` or `string_to_i64` returns is an
+ordinary value of its type wherever it goes. Payload types are substituted
 from the authenticated declaration index; ordinary HIR replay checks exact
 case/field inventories and ownership before evaluation. Named values can be
 matched repeatedly in loops and reused afterwards without cleanup leaves.

@@ -63,7 +63,8 @@ is hosted green in [run
 31347109201](https://github.com/wavect/semaprax/actions/runs/31347109201).
 Since #2985, `Option` and `Result` take each Copy scalar as an argument, also in
 postfix `?`, and a record may hold such a value; declared generic types keep
-`i64` and `bool`.
+`i64` and `bool`. Since #2990, a record or class may hold any variant whose
+payloads are Copy scalars or Copy records.
 The original bounded postfix-`?` slice accepted only direct-`i64`/direct-`bool` Copy
 carriers: `Result<T, E>` into `Result<U, E>` with exact `E`, and `Option<T>`
 into `Option<U>`. It authenticates every compiler-owned carrier member,

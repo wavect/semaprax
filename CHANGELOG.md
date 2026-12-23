@@ -1,3 +1,11 @@
+## Records that hold variants with payloads (2026-12-23)
+
+- A record or class may hold a [declared variant](docs/RFC-0002-ALGEBRAIC-DATA.md)
+  whose payloads are Copy scalars or Copy records, also a generic one; before,
+  `check` passed and `run` failed with `SPX-F102` or `SPX-H007` (#2990).
+- `?` works on the `Option<u8>` of `byte_get` and `str_byte_at` in the
+  interpreter as in native code and Wasm; before, it failed with `SPX-F105` (#2985).
+
 ## Payloads of every Copy scalar and early returns in Projects (2026-12-23)
 
 - `Option` and `Result` take every Copy scalar, for example `Option<u8>` or

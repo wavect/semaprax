@@ -118,7 +118,7 @@ impl<'a> FunctionRef<'a> {
             _ => &self.payload.yields,
         }
     }
-    pub(crate) fn follows(&self) -> &'a Option<Box<crate::ast::SessionProtocolFollowsClause>> {
+    pub(crate) fn follows(&self) -> &'a Option<Box<crate::ast::FunctionAnnex>> {
         match self.alias_entry {
             Some(FunctionEntry::Borrowed(super::FunctionView {
                 _provider: None, ..

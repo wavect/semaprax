@@ -344,6 +344,7 @@ impl<'a> CallInventory<'a> {
 }
 
 pub(crate) fn validate_program(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
     super::closure::mutable::validate_uses(program)?;
     super::closure::borrowed::validate_uses(program)?;
     if !paid_walk::requires(program)? {

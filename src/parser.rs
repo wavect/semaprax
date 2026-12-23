@@ -1,10 +1,10 @@
 use crate::ast::{
     BinaryOp, Expr, ExprKind, FieldDeclaration, FieldInitializer, FieldTarget, Function,
-    ImportDeclaration, ImportFailure, ImportResult, InterfaceDeclaration, MatchArm, ModuleUse,
-    ModuleUseKind, Param, ParamMode, Program, ProtocolDeclaration, ProtocolImplementation,
-    ProtocolImplementationMember, ProtocolMethod, ResourceLifecycleDeclaration,
-    ResourceLifecycleKind, Span, Statement, TypeDeclaration, TypeDeclarationKind, UnaryOp,
-    VariantCaseDeclaration, YieldsClause,
+    FunctionAnnex, ImportDeclaration, ImportFailure, ImportResult, InterfaceDeclaration, MatchArm,
+    ModuleUse, ModuleUseKind, Param, ParamMode, Program, ProtocolDeclaration,
+    ProtocolImplementation, ProtocolImplementationMember, ProtocolMethod,
+    ResourceLifecycleDeclaration, ResourceLifecycleKind, Span, Statement, TypeDeclaration,
+    TypeDeclarationKind, UnaryOp, VariantCaseDeclaration, YieldsClause,
 };
 use crate::diagnostic::Diagnostic;
 use crate::lexer::{Token, TokenKind};
@@ -48,6 +48,7 @@ mod signed_minimum;
 mod statement_if;
 mod static_text;
 mod string_plus;
+mod test_inputs;
 mod text_for;
 mod text_match;
 mod text_operands;
@@ -122,8 +123,11 @@ impl Parser {
                 ));
             }
             let stable_id = self.stable_id_attribute()?;
+            let inputs = self.test_inputs()?;
             self.skip_visibility();
-            if self.at_keyword("agent") {
+            if !inputs.is_empty() {
+                functions.push(self.test_function(&module, stable_id, inputs)?);
+            } else if self.at_keyword("agent") {
                 agents.push(self.agent(&module, &mut functions, stable_id)?);
             } else if self.at_keyword("resource") {
                 types.push(self.resource(&module, stable_id)?);
@@ -321,10 +325,7 @@ impl Parser {
         }
         let (attribute, _) = self.ident("attribute name")?;
         if attribute != "id" {
-            return Err(self.error_here(
-                "SPX-P102",
-                format!("unknown attribute `@{attribute}`; only `@id` is supported"),
-            ));
+            return Err(self.unknown_attribute(&attribute));
         }
         self.expect(&TokenKind::LParen, "`(` after @id")?;
         let id = match &self.bump().kind {
@@ -839,7 +840,9 @@ impl Parser {
         } else {
             None
         };
-        let follows = self.session_protocol_follows_clause()?.map(Box::new);
+        let follows = self
+            .session_protocol_follows_clause()?
+            .map(|clause| Box::new(FunctionAnnex::Follows(clause)));
         let mut requires = Vec::new();
         let mut ensures = Vec::new();
         self.declare_contract_names(&params, &return_type);
@@ -1145,7 +1148,7 @@ impl Parser {
                 self.map_call(&mut name, &mut type_arguments, &mut args, span)?;
                 let text = self.text_operands(&mut name, &mut args, span);
                 expression = if let Some(text) = text {
-                    text
+                    self.name_views(text)
                 } else if name == "vec_of" {
                     self.vec_constructor(type_arguments, args, span)?
                 } else if let Some(write) = (name == println::NAME)
@@ -1154,14 +1157,14 @@ impl Parser {
                 {
                     write
                 } else {
-                    Expr {
+                    self.name_views(Expr {
                         kind: ExprKind::Call {
                             name,
                             type_arguments,
                             args,
                         },
                         span,
-                    }
+                    })
                 };
                 continue;
             }
@@ -1226,10 +1229,10 @@ impl Parser {
             let span = start.merge(end);
             if method_type_arguments.is_empty() {
                 if let Some(known) = self.known_method(&expression, &field, &args, span) {
-                    return Ok(known);
+                    return Ok(self.name_views(known));
                 }
             }
-            return Ok(Expr {
+            return Ok(self.name_views(Expr {
                 kind: ExprKind::MethodCall {
                     receiver: Box::new(expression),
                     method: field,
@@ -1238,7 +1241,7 @@ impl Parser {
                     args,
                 },
                 span,
-            });
+            }));
         }
         if !method_type_arguments.is_empty() {
             return Err(self.error_previous(

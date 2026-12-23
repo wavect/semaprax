@@ -24,16 +24,20 @@ impl ResolvedProgram {
         instance: Option<&FunctionInstanceId>,
     ) -> Option<&ResolvedFunction> {
         match instance {
-            None => self
-                .functions
-                .iter()
-                .find(|function| function.id == *callee),
-            Some(instance) => self
-                .function_instances
-                .iter()
-                .find(|candidate| candidate.id == *instance && candidate.template == *callee)
-                .map(|candidate| &candidate.function),
+            None => {
+                crate::program_scope::function(super::items::View::slice(&self.functions), callee)
+            }
+            Some(instance) => {
+                crate::program_scope::function_instance(&self.function_instances, instance, callee)
+            }
         }
+    }
+
+    pub(crate) fn type_declaration(
+        &self,
+        id: &DeclarationId,
+    ) -> Option<&super::nodes::ResolvedTypeDeclaration> {
+        crate::program_scope::type_declaration(super::items::View::slice(&self.types), id)
     }
 }
 
@@ -69,9 +73,7 @@ pub(super) fn inline_array_payload_bytes(
                 arguments,
             } => {
                 let declaration = program
-                    .types
-                    .iter()
-                    .find(|candidate| candidate.id == declaration)
+                    .type_declaration(&declaration)
                     .ok_or_else(|| hir_error("inline-array slot references an unknown type"))?;
                 let fields = match &declaration.kind {
                     ResolvedTypeDeclarationKind::Record { fields }

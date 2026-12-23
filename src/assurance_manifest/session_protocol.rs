@@ -98,7 +98,11 @@ pub(super) fn follows_obligations(program: &Program) -> Result<Vec<Obligation>, 
     Ok(program
         .functions
         .iter()
-        .filter_map(|function| function.follows.as_ref().map(|follows| (function, follows)))
+        .filter_map(|function| {
+            function
+                .session_follows()
+                .map(|follows| (function, follows))
+        })
         .map(|(function, follows)| {
             // `bind_follows` above already refused anything else, so this is
             // always present.

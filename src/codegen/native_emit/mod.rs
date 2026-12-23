@@ -386,6 +386,8 @@ fn emit_native_prelude_inner(
             native_byte_data::emit_stream_epoch_runtime(output);
         } else if strings.reserved_bytes {
             native_byte_data::emit_reserved_runtime(output);
+        } else if owned_str_views && !strings.resource_strings {
+            native_byte_data::emit_text_view_runtime(output);
         } else {
             native_byte_data::emit_runtime(output);
         }
@@ -395,6 +397,8 @@ fn emit_native_prelude_inner(
         if program_uses_additive_byte_operations(program) {
             if strings.stream_epochs {
                 native_byte_data::emit_stream_epoch_additive_operations(output);
+            } else if owned_str_views && !strings.reserved_bytes && !strings.resource_strings {
+                native_byte_data::emit_text_view_additive_operations(output);
             } else {
                 native_byte_data::emit_additive_operations(output);
             }

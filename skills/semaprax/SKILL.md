@@ -77,10 +77,6 @@ fn main() -> i64
   `expr;`; other discarded results need a binding (`SPX-T315`).
   `fn log(n: i64) { … }` declares no result; its body ends without a value or
   with `;`.
-- Source blocks, delimiters, unary chains, and expression trees may nest at
-  most 128 levels; `SPX-P207` asks you to extract a named helper. Each `+` of
-  a flat sum nests one level and each `else if` two; use a loop or a `match`.
-  A function with too many branches and owned values gets the same code.
 - Let `fmt` lay out the file. The canonical form also spells out the short
   forms below.
 
@@ -154,11 +150,15 @@ fn main() -> i64
 - Effects: the module lists `permit { … }`, and every function that performs
   or calls into an effect declares `uses { … }`. Missing `permit` is
   `SPX-E101`; a missing `uses` is `SPX-E102`.
+- A statement `match` may have arms without a value:
+  `match o { Some(n) => { total += n; }, None => bad += 1, }`; `()` and `{}`
+  do nothing.
 - `match` on scalars needs a final catch-all arm (`_` or a binding) without a
   guard, else `SPX-T257`.
 - A by-value `match` on a scalar or Copy variant may yield a flat Copy record
-  (1-8 scalar fields) or a Copy variant; for other aggregates (`SPX-T258`)
-  construct with `if` or extract scalars first. Arms and `if` branches may
+  (1-8 scalar fields) or a Copy variant. Other aggregates, also
+  `Result<i64, string>` in `match` or `if let` arms, are `SPX-T258`: extract
+  scalars, then construct with a plain `if`. Arms and `if` branches may
   yield `string`; only the selected one is built.
 - Generic templates reject lexical exits (`SPX-T226`): move `break`, `continue`
   and early `return` into a monomorphic function.

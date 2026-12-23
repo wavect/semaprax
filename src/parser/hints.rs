@@ -89,7 +89,7 @@ const LOCAL_CONSTANT_HELP: &str = "a constant is declared outside functions; wri
 /// `i++` or `i--`: increment operators from C-family languages.
 pub(super) const CHAR_CAST_HELP: &str =
     "convert a `char` with `i64_from_char(c)`; `c as i64` is the same conversion";
-const MATCH_ARM_HELP: &str = "a `match` arm is one value, not statements: branch with `if let Some(n) = value { total += n; } else { bad += 1; }`, or assign the selected value: `total += match value { Some(n) => n, None => 0, };`";
+const MATCH_ARM_HELP: &str = "every arm of a `match` used as a value yields a value: `total += match value { Some(n) => n, None => 0, };`; only a `match` written as its own statement takes arms without one: `match value { Some(n) => { total += n; }, None => { bad += 1; }, }`";
 pub(super) const INCREMENT_HELP: &str =
     "there is no `++` or `--`; write `i = i + 1;` with `i` declared `let mut`";
 const MACRO_HELP: &str = "there are no macros; build text with `string_concat(a, b)` and \

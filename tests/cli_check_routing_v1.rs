@@ -1180,6 +1180,8 @@ mod diagnostic_edits;
 mod editor_project;
 #[path = "cli_check_routing_v1/editor_session.rs"]
 mod editor_session;
+#[path = "cli_check_routing_v1/lint_copies.rs"]
+mod lint_copies;
 #[path = "cli_check_routing_v1/lint_flow.rs"]
 mod lint_flow;
 #[path = "cli_check_routing_v1/lint_rename.rs"]

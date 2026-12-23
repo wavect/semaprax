@@ -288,7 +288,19 @@ fn push_keeps_the_capacity_failure() {
         }
         let short = run(&source("v.push(3);"), native);
         assert!(!short.0 && short.1.contains("semaprax.vec.v1"), "{short:?}");
-        assert_eq!(short, run(&source("v = vec_push<i64>(v, 3);"), native));
+        let explicit = run(&source("v = vec_push<i64>(v, 3);"), native);
+        assert!(!explicit.0, "{explicit:?}");
+        assert_eq!(
+            crate::probes::failure_meaning(&short.1),
+            crate::probes::failure_meaning(&explicit.1)
+        );
+        if !native {
+            assert!(short.1.contains("fault: v.push(3)"), "{short:?}");
+            assert!(
+                explicit.1.contains("fault: vec_push<i64>(v, 3)"),
+                "{explicit:?}"
+            );
+        }
     }
 }
 

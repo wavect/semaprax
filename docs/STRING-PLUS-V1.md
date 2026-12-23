@@ -64,21 +64,20 @@ fn main() -> i64
 
 This returns `8`.
 
-In a loop, a function that copies its first operand refuses a view that is the
-same in every pass (`SPX-T205`): it would copy the whole text each time. Write
-`let text = string_from_str(t);` before the loop and use `text`. A view that the
-pass itself declares, such as `name` above, is copied once per pass. `+` copies
-only the text it adds. In a loop the copy gets a generated name in front of the
-call, so `continue` and `break` later in the pass release it.
+In a loop, a function that copies its first operand copies the whole view in
+every pass. If the view is the same in every pass, the loop takes quadratic
+time, and `check --lint` reports
+[`SPX-LINT011`](LINT-V1.md#a-text-copied-in-every-pass). Write
+`let text = string_from_str(t);` before the loop and use `text`. `+` copies only
+the text it adds.
 
-An owned result used without a name, as in `string_len(string_trim(t))` or
-`string_slice(t, 0, 1) == "a"`, is refused with `SPX-H006` when `continue` or
-`break` follows in the same pass, also where `t` is a `string`. Name it first:
-`let clean = string_trim(t);`.
+A result or copy used without a name, as in `string_len(string_trim(t))`, lives
+until its pass or block ends. `continue`, `break` and `return` release it.
 
 `string_byte_at(t, i)` stays refused, because `str_byte_at(t, index)` returns an
 `Option<u8>`. There is no `string_split`; the help names `split` of
 [`std.text.ops`](STANDARD-LIBRARY-CATALOG.md), which takes two views. Contracts
 admit only the forms that copy nothing.
 
-The owning gates are `language::string_plus` and `language::text_views`.
+The owning gates are `language::string_plus`, `language::text_views` and
+`language::text_exits`.

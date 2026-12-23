@@ -177,9 +177,13 @@ fn list_syntax_fails_exactly_like_the_functions() {
                 assert!(!left.0, "{left:?}");
                 assert!(left.1.contains("semaprax.vec.v1"), "{left:?}");
                 assert_eq!(
-                    left.1.replace("lists-short", ""),
-                    right.1.replace("lists-explicit", "")
+                    crate::probes::failure_meaning(&left.1),
+                    crate::probes::failure_meaning(&right.1)
                 );
+                if !native {
+                    assert!(left.1.contains("fault: v["), "{left:?}");
+                    assert!(right.1.contains("fault: vec_"), "{right:?}");
+                }
             }
         }
     }

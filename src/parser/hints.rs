@@ -166,6 +166,11 @@ impl Parser {
                 | TokenKind::Bang
                 | TokenKind::Tilde
         );
+        // `return -1;` and `return (a, b);` also read as a subtraction and a
+        // call. A block that may end without a value would discard those, and
+        // the route for exits inside loops would never see the `return`.
+        let begins_operand = begins_operand
+            || word == "return" && !self.introduces(word) && self.starts_return(self.cursor);
         begins_operand.then(|| self.error_here("SPX-P106", message).with_help(help))
     }
 

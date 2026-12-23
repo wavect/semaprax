@@ -559,6 +559,13 @@ fn appends_are_runtime_bounded_and_never_share_a_path_with_a_legacy_write() {
 
 #[test]
 fn a_while_admits_only_append_output_in_its_body() {
+    // The retained earlier receiver admits only a direct append and says so.
+    let earlier = std::any::type_name::<CapacityFlow>().contains("::before::");
+    let only = if earlier {
+        "a while body may contain only direct runtime-bounded append output"
+    } else {
+        "a while body may contain only runtime-bounded append output"
+    };
     rejects(
         &[body(
             "f",
@@ -584,7 +591,7 @@ fn a_while_admits_only_append_output_in_its_body() {
             ),
         )],
         CapacityDiagnostic::Transcript,
-        "a while body may contain only runtime-bounded append output",
+        only,
     );
     rejects(
         &[
@@ -592,7 +599,7 @@ fn a_while_admits_only_append_output_in_its_body() {
             body("f", repeat(CapacityFlow::Empty, call("site", "writer"))),
         ],
         CapacityDiagnostic::Transcript,
-        "a while body may contain only runtime-bounded append output",
+        only,
     );
 
     // An append in the body is admitted, directly and through a call.
@@ -603,13 +610,15 @@ fn a_while_admits_only_append_output_in_its_body() {
     assert_eq!(summary.stdout_append_sites, 1);
     assert_eq!(summary.transcript_bytes, MAX_COMBINED_TRANSCRIPT_BYTES);
 
-    let summary = summarize(
-        &[
-            body("appender", stdout_append("out")),
-            body("f", repeat(CapacityFlow::Empty, call("site", "appender"))),
-        ],
-        "f",
-    );
+    let through_call = [
+        body("appender", stdout_append("out")),
+        body("f", repeat(CapacityFlow::Empty, call("site", "appender"))),
+    ];
+    if earlier {
+        rejects(&through_call, CapacityDiagnostic::Transcript, only);
+        return;
+    }
+    let summary = summarize(&through_call, "f");
     assert_eq!(summary.stdout_append_sites, 1);
     assert_eq!(summary.transcript_bytes, MAX_COMBINED_TRANSCRIPT_BYTES);
 }

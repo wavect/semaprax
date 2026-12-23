@@ -536,9 +536,12 @@ fn ownership_help(message: &str) -> Option<String> {
                 .to_owned(),
         );
     }
-    let name = message
-        .strip_prefix("ownership of `")?
-        .strip_suffix("` changes inside a while loop, which is not yet admitted")?;
+    let changed = message.strip_prefix("ownership of `")?;
+    let name = changed
+        .strip_suffix("` changes inside a while loop, which is not yet admitted")
+        .or_else(|| {
+            changed.strip_suffix("` changes inside a for loop, which is not yet admitted")
+        })?;
     Some(format!(
         "the loop would give `{name}` away in its first pass: for a text declare the parameter \
          `{name}: borrow str` and join a copy, `out = out + string_from_str({name});`, or copy an \

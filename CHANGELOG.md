@@ -1,3 +1,9 @@
+## Help for the map and vector names newcomers guess (2026-12-23)
+
+- `SPX-T203` for `map_get`, `map_keys`, `map_values`, `vec_new`, `vec_reserve`,
+  `vec_append`, `len`, `int`, `float`, `dict` and their kin prints the form to
+  write. `str(x)` names the forms for every scalar (#3029).
+
 ## Loop headers and map methods of other languages (2026-12-23)
 
 - `for (i, x) in v.enumerate()`, `for i, x in enumerate(v)`, `for x in v.iter()`,
@@ -70,6 +76,8 @@
 - `check` refuses with `SPX-T281` a push that is certain to fail: `vec_push`
   onto a name that is bound once, to a list literal, and never given room. The
   help names `v.push(x);` or the `vec_with_capacity` declaration.
+  For a record element the help is the declaration alone, since a record of
+  another file of a project does not grow by `v.push(x);`.
 - The help for `push` on a receiver that is no spelled name, such as a vector
   field of a record, names the `let mut` vector to build first.
 - A `v.push(x);` that finds room costs twelve interpreter steps more than
@@ -280,6 +288,19 @@
   See [`decreases` clauses](docs/PROPERTY-TESTS-V1.md#decreases-clauses) (#3013).
 - `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
   it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
+
+## A `for` body may not give a value of outside away (2026-12-23)
+
+- Issue #3027: `for x in xs` over a vector of Copy scalars, and the borrowed
+  row traversal, compared no ownership state after the body, so
+  `for x in xs { n += take(text); }` and `kept = vec_push<string>(kept, text)`
+  verified and ran with the same text in every pass. Both source verifiers now
+  compare the bindings of outside after every `for` body, as for `while` and
+  `for own`, and refuse the change with `SPX-T252`: "ownership of `text`
+  changes inside a for loop, which is not yet admitted", with the help of the
+  `while` form.
+- A program that relied on this is refused now. No committed `.spx` source has
+  the shape.
 
 ## Newcomer forms from the fourth probe (2026-12-23)
 

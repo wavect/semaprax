@@ -267,7 +267,8 @@ fn foreign_function_help(name: &str) -> Option<&'static str> {
     match name {
         "to_string" | "toString" | "str" | "itoa" | "string" | "String" => Some(
             "render an integer with the compiler-owned `string_from_i64(value)` or \
-             `string_from_usize(value)`",
+             `string_from_usize(value)`, an `f64` with `string_from_f64(value)`, and any number, \
+             `bool`, `char` or text with `string_format(\"{}\", value)`",
         ),
         "map_put" => Some(
             "use `map_set(map, key, value)`, which inserts or replaces and returns the map \

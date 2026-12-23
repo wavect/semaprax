@@ -2,13 +2,14 @@
 //!
 //! Zero is Nil. Every Cons occupies one 16-byte cell above the private shadow
 //! stack: head:i64, length:u32, tail:i32. A root entry resets the bump cursor
-//! to page one; memory grows as needed, and cells are never modified after
+//! to its start, page one of a Web module; memory grows as needed, and cells are never modified after
 //! construction. Thus a copied list and an exposed tail safely share nodes.
 
 use super::*;
 use crate::list_ops::{self, ListOp};
 
-const HEAP_START: i64 = 65_536;
+/// Where the heap of a Web module starts. A test module has its own data there.
+pub(super) const HEAP_START: u32 = 65_536;
 const CELL_BYTES: i64 = 16;
 
 pub(in crate::wasm) fn emit_closed_list(
@@ -48,20 +49,23 @@ pub(in crate::wasm) fn emit_closed_list(
     super::emit_profile(program, false, false)
 }
 
-pub(super) fn append_heap_global(globals: &mut Vec<u8>, enabled: bool, base: u32) -> Option<u32> {
-    if !enabled {
-        return None;
-    }
+/// The bump cursor of a program with lists, whose heap starts at `start`.
+pub(super) fn append_heap_global(
+    globals: &mut Vec<u8>,
+    start: Option<u32>,
+    base: u32,
+) -> Option<u32> {
+    let start = start?;
     globals.extend([I32, 0x01, 0x41]);
-    write_i64(globals, HEAP_START);
+    write_i64(globals, i64::from(start));
     globals.push(0x0b);
     Some(base + call_admission::GLOBAL_COUNT)
 }
 
-pub(super) fn emit_heap_reset(body: &mut Vec<u8>, global: Option<u32>) {
+pub(in crate::wasm) fn emit_heap_reset(body: &mut Vec<u8>, global: Option<u32>, start: u32) {
     let Some(global) = global else { return };
     body.push(0x41);
-    write_i64(body, HEAP_START);
+    write_i64(body, i64::from(start));
     body.push(0x24);
     write_u32(body, global);
 }

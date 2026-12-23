@@ -1803,7 +1803,15 @@ fn emit_byte_exports_profile(
             super::data_exports::FIXED_MEMORY_PAGES
         };
     let memory_pages = declared.map_or(base_memory_pages, super::declared_io::Image::pages);
-    memory.extend([0x01, memory_pages, memory_pages]);
+    // The list heap of a test follows its other memory and grows.
+    let list_heap = declared
+        .filter(|_| crate::list_ops::resolved_program_uses_list(program))
+        .map(super::declared_io::Image::end);
+    if list_heap.is_some() {
+        memory.extend([0x00, memory_pages]);
+    } else {
+        memory.extend([0x01, memory_pages, memory_pages]);
+    }
     section(&mut module, 5, memory);
 
     // Global 0 is the private shadow-stack top. The public globals follow in
@@ -1821,6 +1829,7 @@ fn emit_byte_exports_profile(
             )
             .and_then(|count| count.checked_add(semantic_work::global_count()))
             .and_then(|count| count.checked_add(call_admission::GLOBAL_COUNT))
+            .and_then(|count| count.checked_add(u32::from(list_heap.is_some())))
             .ok_or_else(|| error("byte-range global count overflows u32"))?,
     );
     globals.extend([I32, 0x01, 0x41]);
@@ -1871,6 +1880,8 @@ fn emit_byte_exports_profile(
     call_admission::append_globals(&mut globals);
     let call_admission_base = global_base + semantic_work::global_count();
     let _call_admission = call_admission::activate(call_admission_base)?;
+    let list_heap_global =
+        list_ops::append_heap_global(&mut globals, list_heap, call_admission_base);
     section(&mut module, 6, globals);
     let mut exports = Vec::new();
     write_u32(
@@ -2055,7 +2066,7 @@ fn emit_byte_exports_profile(
             range_bindings.as_ref(),
             has_owned_utf8.then_some(&mut owned_utf8_literals),
             environment_utf8_index,
-            None,
+            list_heap_global,
             false,
             None,
             command_limits,
@@ -2113,7 +2124,9 @@ fn emit_byte_exports_profile(
             .copied()
             .ok_or_else(|| error("selected Language Command target is not indexed"))?;
         let body = if declared.is_some() {
-            super::declared_io::wrapper(target)
+            let mut reset = Vec::new();
+            list_ops::emit_heap_reset(&mut reset, list_heap_global, list_heap.unwrap_or(0));
+            super::declared_io::wrapper(target, &reset)
         } else {
             super::command_io::emit_wrapper_body(target, plan)
         };
@@ -2855,8 +2868,11 @@ fn emit_profile_with_scalar_exports(
     call_admission::append_globals(&mut globals);
     let call_admission_base = public_global_count + private_range_global_count as u32;
     let _call_admission = call_admission::activate(call_admission_base)?;
-    let list_heap_global =
-        list_ops::append_heap_global(&mut globals, uses_list, call_admission_base);
+    let list_heap_global = list_ops::append_heap_global(
+        &mut globals,
+        uses_list.then_some(list_ops::HEAP_START),
+        call_admission_base,
+    );
     section(&mut module, 6, globals);
 
     let mut exports = Vec::new();
@@ -8590,7 +8606,7 @@ fn emit_wrapper(main_index: u32, host_output: bool, list_heap_global: Option<u32
     body.push(I32);
     write_u32(&mut body, 1);
     body.push(I32);
-    list_ops::emit_heap_reset(&mut body, list_heap_global);
+    list_ops::emit_heap_reset(&mut body, list_heap_global, list_ops::HEAP_START);
     if host_output {
         super::host_output::emit_reset(&mut body, super::host_output::ROOT_GLOBALS);
     }

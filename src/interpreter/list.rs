@@ -1,6 +1,7 @@
 //! Runtime interpretation of the exact immutable `List<i64>` source profile.
 
 use super::*;
+use crate::conformance::{NormalizedStatus, Retryability, StatusClass};
 use crate::immutable_list::{ImmutableList, ListStep};
 use crate::list_ops::{self, ListOp};
 
@@ -29,7 +30,15 @@ impl Evaluator<'_> {
                     return Err(Flow::Guard("invalid immutable list tail"));
                 };
                 let Ok(list) = ImmutableList::cons(head, tail) else {
-                    return Err(Flow::Guard("immutable list length limit"));
+                    return Err(Flow::Failure(
+                        NormalizedStatus::try_new(
+                            list_ops::STATUS_DOMAIN,
+                            list_ops::LIMIT_CODE,
+                            StatusClass::Adapter,
+                            Retryability::Known(false),
+                        )
+                        .expect("the compiler-owned list status is valid"),
+                    ));
                 };
                 Ok(Value::List(list))
             }

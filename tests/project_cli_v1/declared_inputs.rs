@@ -78,7 +78,7 @@ fn run(fixture: &temp_dir::TempDir, text: &str, more: &[&str]) -> (Option<i32>, 
 }
 
 /// Every engine gives the same report apart from the target's name.
-fn on_all(fixture: &temp_dir::TempDir, text: &str) -> Value {
+pub(super) fn on_all(fixture: &temp_dir::TempDir, text: &str) -> Value {
     let (code, mut interpreted, shown) = run(fixture, text, &[]);
     assert_ne!(interpreted, Value::Null, "{shown}");
     assert_eq!(interpreted["target"], "interpreter");
@@ -656,7 +656,6 @@ fn declared_inputs_wasm_refuses_what_it_cannot_lower() {
             "`Vec`",
         ),
         ("    let item = box_new<i64>(1);\n    1", "`Box`"),
-        ("    let items = list_cons(1, list_nil());\n    1", "`List`"),
     ] {
         let text =
             source(PASSING) + &format!("\n@id(\"app.other\")\nfn other() -> i64\n{{\n{body}\n}}\n");

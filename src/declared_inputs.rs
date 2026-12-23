@@ -572,10 +572,6 @@ fn identity(program: &ResolvedProgram, test: &DeclaredTest) -> Result<Declaratio
 pub fn emit_wasm(program: &ResolvedProgram, test: &DeclaredTest) -> Result<Vec<u8>, Diagnostic> {
     admit(program)?;
     for (used, what) in [
-        (
-            crate::list_ops::resolved_program_uses_list(program),
-            "`List`",
-        ),
         (crate::wasm::program_uses_box(program), "`Box`"),
         (crate::wasm::program_uses_vec(program), "`Vec`"),
     ] {
@@ -660,7 +656,7 @@ fn parse_report(report: &[u8]) -> Option<TestRun> {
                 })
             }
             // Native reports the call depth as a status, the interpreter apart.
-            ["failed", crate::codegen::CALL_DEPTH_STATUS_DOMAIN, _] => {
+            ["failed", crate::codegen::CALL_DEPTH_STATUS_DOMAIN, "1"] => {
                 outcome = Some(TestOutcome::CallDepthExceeded)
             }
             ["failed", domain, code] => {

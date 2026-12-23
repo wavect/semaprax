@@ -1,3 +1,10 @@
+## Collections in Wasm tests (2026-12-23)
+
+- `semaprax test --target wasm` runs programs with a `List` (#2994).
+- The interpreter fails a list of more than 8,192 items with
+  `semaprax.runtime.v1` status 2, as native programs do. It had reported an
+  internal error (#2994).
+
 ## Declared test inputs on Wasm and in the graph (2026-12-23)
 
 - `semaprax test --target wasm` runs tests with

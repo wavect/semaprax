@@ -8,6 +8,8 @@ const SPX_MAX = (1n << 63n) - 1n;
 const boundedLimit = (value, maximum, name) => name === "owned-collection-byte" ? maximum : 65536;
 const runtimeTagAllocator = () => ({ take: () => 1 });
 
+let memoryBytes;
+
 function unexpected() {
   throw new Error("the module called an unused scalar import");
 }
@@ -22,10 +24,11 @@ function main(path) {
     env[name] = unexpected;
   }
   const { exports } = new WebAssembly.Instance(module, { env });
-  const buffer = exports.memory.buffer;
-  OWNED_UTF8_MEMORY_BYTES = buffer.byteLength;
+  memoryBytes = () => exports.memory.buffer.byteLength;
   runtime.bind({ exports: { __spx_byte_memory: exports.memory } });
   const status = exports[LAYOUT.entry]();
+  // The memory can have grown, which detaches an earlier buffer.
+  const { buffer } = exports.memory;
 
   const view = new DataView(buffer);
   const word = address => view.getUint32(address, true);

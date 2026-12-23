@@ -179,8 +179,9 @@ and give equal results. Wasm tests run in Node, found on `PATH`, without the
 caller's environment; the native time limits apply to them. `--target wasm` runs
 a Project's tests the same way when none declares inputs; a test there that needs
 arguments, stdin or the environment is then `SPX-P131`. A program
-with a `Vec`, `Box` or `List` is refused there with `SPX-F118`; run its tests on
-another engine. The Project's profile still decides which effects its modules may
+with a `Vec` or `Box` is refused there with `SPX-F118`; run its tests on
+another engine. On every engine a list holds at most 8,192 items; the test fails
+by status past that. The Project's profile still decides which effects its modules may
 permit; a `source-command.v1` Project needs no native target for such a test.
 Projects with `--case`, `--affected-by`, `--coverage` or `--list`, and the
 larger source-command profiles, answer `SPX-F118`.

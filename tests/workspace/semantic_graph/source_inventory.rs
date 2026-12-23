@@ -766,7 +766,7 @@ include_str!("../../src/workspace_graph/expected_projection/borrowed_imports/inl
         audit_source_join!(
             include_str!("../../src/workspace_graph/agent_execution.rs"),
             include_str!("../../src/workspace_graph/indexed_rust.rs"),
-            include_str!("../../src/workspace_graph/generic_imports.rs"),
+            include_str!("../../src/workspace_graph/import_facts.rs"),
             include_str!("../../src/workspace_graph/generic_function_import.rs"),
             include_str!("../../src/workspace_graph/native_law.rs")
         ),

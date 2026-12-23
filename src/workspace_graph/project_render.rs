@@ -41,10 +41,10 @@ pub(super) fn render_project_graph_json(
     };
     push_json_string(
         &mut output,
-        if projection.generic_imports.is_empty() {
+        if projection.import_facts.is_empty() {
             schema
         } else {
-            super::generic_imports::PROJECT_SCHEMA
+            super::import_facts::PROJECT_SCHEMA
         },
     );
     output.push_str(",\"project_schema\":");
@@ -153,7 +153,7 @@ pub(super) fn render_project_graph_json(
         );
     }
     output.push_str(",\"nonclaims\":[");
-    for (index, nonclaim) in super::generic_imports::project_nonclaims(projection)
+    for (index, nonclaim) in super::import_facts::project_nonclaims(projection)
         .iter()
         .enumerate()
     {
@@ -184,7 +184,7 @@ pub(super) fn render_project_graph_json(
         &projection.modules,
     ));
     super::indexed_rust::append(&mut output, &projection.modules);
-    super::generic_imports::append(&mut output, projection, schema);
+    super::import_facts::append(&mut output, projection, schema);
     if !law_modules.is_empty() {
         output.push_str(",\"law_modules\":");
         output.push_str(&serde_json::to_string(law_modules).expect("typed law modules serialize"));

@@ -1,3 +1,12 @@
+## Graph nonclaims for owned and borrowed imports (2026-12-23)
+
+- A graph with an import of an owned or borrowed value said
+  `no_cross_file_resource_interface_ownership_borrowing_or_lifetime_composition`. It
+  now also selects Workspace graph v7 or Project graph v8, and Context, Impact and
+  Review v2. The member of v7 and v8 that lists the imports is now `import_facts`,
+  with `generic` and `ownership`. A graph without such an import keeps its bytes. See
+  [the schemas](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#imports-of-generic-owned-or-borrowed-values) (#3000).
+
 ## References in Projects with language operations (2026-12-23)
 
 - `query <project> references`, `check <manifest> --editor-project` and the call
@@ -11,7 +20,7 @@
   `no_generic_cross_file_composition`. It now selects Workspace graph v7 or Project
   graph v8, lists the imports and names what stays excluded; Context, Impact and
   Review over it are v2. A graph without such an import keeps its bytes. See
-  [the schemas](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#imports-of-generic-declarations) (#3000).
+  [the schemas](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#imports-of-generic-owned-or-borrowed-values) (#3000).
 
 ## References in Projects with generic functions (2026-12-23)
 

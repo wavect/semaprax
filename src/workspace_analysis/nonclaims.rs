@@ -1,11 +1,11 @@
 //! The ordered nonclaims of Context, Impact and Review, and the schemas of the
-//! three for a graph that imports a generic declaration.
+//! three for a graph with import facts.
 
-use crate::workspace_graph::generic_imports;
+use crate::workspace_graph::import_facts;
 
-pub(super) const GENERIC_CONTEXT_SCHEMA: &str = "semaprax.workspace-semantic-context.v2";
-pub(super) const GENERIC_IMPACT_SCHEMA: &str = "semaprax.workspace-semantic-impact.v2";
-pub(super) const GENERIC_REVIEW_SCHEMA: &str = "semaprax.workspace-semantic-review.v2";
+pub(super) const IMPORTS_CONTEXT_SCHEMA: &str = "semaprax.workspace-semantic-context.v2";
+pub(super) const IMPORTS_IMPACT_SCHEMA: &str = "semaprax.workspace-semantic-impact.v2";
+pub(super) const IMPORTS_REVIEW_SCHEMA: &str = "semaprax.workspace-semantic-review.v2";
 
 const COMMON_NONCLAIMS: [&str; 11] = [
     "no_generic_cross_file_composition",
@@ -58,11 +58,11 @@ const fn prepend_nonclaims(
     ]
 }
 
-// The same lists for a graph that imports a generic declaration, whose schema
-// is the next version. They replace `no_generic_cross_file_composition`.
-pub(super) const GENERIC_CONTEXT_NONCLAIMS: [&str; 18] =
-    generic_imports::replace(&CONTEXT_NONCLAIMS, 4, &generic_imports::EXCLUDED);
-pub(super) const GENERIC_IMPACT_NONCLAIMS: [&str; 18] =
-    generic_imports::replace(&IMPACT_NONCLAIMS, 4, &generic_imports::EXCLUDED);
-pub(super) const GENERIC_REVIEW_NONCLAIMS: [&str; 18] =
-    generic_imports::replace(&REVIEW_NONCLAIMS, 4, &generic_imports::EXCLUDED);
+// The same lists for a graph with import facts, whose schema is the next
+// version. They replace the entries on generic and ownership composition.
+pub(super) const IMPORTS_CONTEXT_NONCLAIMS: [&str; 20] =
+    import_facts::replace(&CONTEXT_NONCLAIMS, 4, 6);
+pub(super) const IMPORTS_IMPACT_NONCLAIMS: [&str; 20] =
+    import_facts::replace(&IMPACT_NONCLAIMS, 4, 6);
+pub(super) const IMPORTS_REVIEW_NONCLAIMS: [&str; 20] =
+    import_facts::replace(&REVIEW_NONCLAIMS, 4, 6);

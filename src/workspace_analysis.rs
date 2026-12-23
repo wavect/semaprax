@@ -458,10 +458,10 @@ pub(crate) struct ProjectAnalysisSubject<'a> {
 }
 
 impl WorkspaceAnalysis {
-    /// `generic` when the graph imports a generic declaration.
-    fn versioned<T>(&self, plain: T, generic: T) -> T {
-        if self.projection.imports_generics() {
-            generic
+    /// `next` when the graph has import facts.
+    fn versioned<T>(&self, plain: T, next: T) -> T {
+        if self.projection.has_import_facts() {
+            next
         } else {
             plain
         }
@@ -2918,7 +2918,7 @@ fn render_context_json_prefix(
     output.push_str("{\"schema\":");
     push_json_string(
         &mut output,
-        analysis.versioned(CONTEXT_SCHEMA, GENERIC_CONTEXT_SCHEMA),
+        analysis.versioned(CONTEXT_SCHEMA, IMPORTS_CONTEXT_SCHEMA),
     );
     output.push_str(",\"workspace_manifest_schema\":");
     push_json_string(&mut output, WORKSPACE_MANIFEST_SCHEMA);
@@ -2990,7 +2990,7 @@ fn render_context_json_prefix(
     output.push_str("],\"nonclaims\":");
     push_nonclaims(
         &mut output,
-        analysis.versioned(&CONTEXT_NONCLAIMS[..], &GENERIC_CONTEXT_NONCLAIMS[..]),
+        analysis.versioned(&CONTEXT_NONCLAIMS[..], &IMPORTS_CONTEXT_NONCLAIMS[..]),
     );
     output.push('}');
     output.into_string()
@@ -3039,7 +3039,7 @@ fn render_impact_json_prefix(
     output.push_str("{\"schema\":");
     push_json_string(
         &mut output,
-        analysis.versioned(IMPACT_SCHEMA, GENERIC_IMPACT_SCHEMA),
+        analysis.versioned(IMPACT_SCHEMA, IMPORTS_IMPACT_SCHEMA),
     );
     output.push_str(",\"workspace_manifest_schema\":");
     push_json_string(&mut output, WORKSPACE_MANIFEST_SCHEMA);
@@ -3123,7 +3123,7 @@ fn render_impact_json_prefix(
     output.push_str("],\"nonclaims\":");
     push_nonclaims(
         &mut output,
-        analysis.versioned(&IMPACT_NONCLAIMS[..], &GENERIC_IMPACT_NONCLAIMS[..]),
+        analysis.versioned(&IMPACT_NONCLAIMS[..], &IMPORTS_IMPACT_NONCLAIMS[..]),
     );
     output.push('}');
     output.into_string()
@@ -3737,7 +3737,7 @@ fn render_review_envelope(
     output.push_str("{\"schema\":");
     push_json_string(
         &mut output,
-        analysis.versioned(REVIEW_SCHEMA, GENERIC_REVIEW_SCHEMA),
+        analysis.versioned(REVIEW_SCHEMA, IMPORTS_REVIEW_SCHEMA),
     );
     output.push_str(",\"workspace_manifest_schema\":");
     push_json_string(&mut output, WORKSPACE_MANIFEST_SCHEMA);
@@ -3774,7 +3774,7 @@ fn render_review_envelope(
     output.push_str(",\"nonclaims\":");
     push_nonclaims(
         &mut output,
-        analysis.versioned(&REVIEW_NONCLAIMS[..], &GENERIC_REVIEW_NONCLAIMS[..]),
+        analysis.versioned(&REVIEW_NONCLAIMS[..], &IMPORTS_REVIEW_NONCLAIMS[..]),
     );
     output.push('}');
     output.into_string()
@@ -3891,7 +3891,7 @@ fn render_review_json(
     output.push_str("{\"schema\":");
     push_json_string(
         &mut output,
-        analysis.versioned(REVIEW_SCHEMA, GENERIC_REVIEW_SCHEMA),
+        analysis.versioned(REVIEW_SCHEMA, IMPORTS_REVIEW_SCHEMA),
     );
     output.push_str(",\"workspace_manifest_schema\":");
     push_json_string(&mut output, WORKSPACE_MANIFEST_SCHEMA);
@@ -3940,7 +3940,7 @@ fn render_review_json(
     output.push_str(",\"nonclaims\":");
     push_nonclaims(
         &mut output,
-        analysis.versioned(&REVIEW_NONCLAIMS[..], &GENERIC_REVIEW_NONCLAIMS[..]),
+        analysis.versioned(&REVIEW_NONCLAIMS[..], &IMPORTS_REVIEW_NONCLAIMS[..]),
     );
     output.push('}');
     output.into_string()

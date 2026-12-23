@@ -969,8 +969,8 @@ The exact `nonclaims` array of the v1 schema is:
 17. `no_new_patch_source_graph_cleanup_backend_or_runtime_semantics`
 18. `no_external_consumer_compatibility`
 
-A graph that imports a generic declaration has other nonclaims under
-[another schema](#imports-of-generic-declarations).
+A graph that imports a generic, owned or borrowed value has other nonclaims under
+[another schema](#imports-of-generic-owned-or-borrowed-values).
 
 ## Authority and evidence status
 
@@ -1059,34 +1059,53 @@ facts are checked by the [indexed native Rust Project route](NATIVE-RUST-INTEROP
 No selected import means unchanged graph schema and bytes. This addition does
 not add selected-index inputs to managed `ACTIVE` snapshot admission.
 
-### Imports of generic declarations
+### Imports of generic, owned or borrowed values
 
-`no_generic_cross_file_composition` is true of a v1 graph: no retained module
-imports a generic function or type. A graph with such an import selects
-`semaprax.workspace-semantic-graph.v7` or `semaprax.project-semantic-graph.v8`,
-also when it has the facts of an earlier additive schema. Its last member, or in a
-Project graph the last one before `law_modules`, is `generic_imports`:
+Two nonclaims of a v1 graph are true only without some imports.
+`no_generic_cross_file_composition`: no retained module imports a generic function
+or type. `no_cross_file_resource_interface_ownership_borrowing_or_lifetime_composition`:
+none imports a function with an `own`, `borrow` or `shared` parameter, a function
+that takes or returns a value with an owner, or a type with an owner. Such values are
+`string`, `Bytes`, `Slice<u8>`, `str`, `Vec`, `Box`, maps, sets, resources, one-shot
+and mutable callables, and records and variants that contain one.
+
+A graph with such an import selects `semaprax.workspace-semantic-graph.v7` or
+`semaprax.project-semantic-graph.v8`, also when it has the facts of an earlier
+additive schema. Its last member, or in a Project graph the last one before
+`law_modules`, is `import_facts`:
 
 ```text
-generic_imports: base_schema,authority,declarations
+import_facts: base_schema,authority,generic,ownership
 ```
 
 `base_schema` is the schema without these imports, `authority` is `"none"`, and
-`declarations` lists the imported identities in order. In the same place of
-`nonclaims`, the following replace `no_generic_cross_file_composition`, and in a
-Project graph `no_generic_resource_interface_ownership_or_lifetime_composition`:
+`generic` and `ownership` list the imported identities in order; one can be in both.
+In `nonclaims`, the first four of the following replace
+`no_generic_cross_file_composition` and the last three replace
+`no_cross_file_resource_interface_ownership_borrowing_or_lifetime_composition`. In a
+Project graph all seven replace
+`no_generic_resource_interface_ownership_or_lifetime_composition`:
 
 1. `no_imported_generic_function_that_calls_a_function_declared_or_imported_by_its_module`
 2. `no_imported_generic_function_outside_the_self_contained_scalar_form_except_checked_library_wrappers`
 3. `no_imported_generic_type_except_admitted_flat_records`
 4. `no_owned_generic_instance_in_web_exports`
-5. Project graph only: `no_resource_interface_ownership_or_lifetime_composition`
+5. `no_imported_interface_or_resource_except_the_compiler_owned_stdin_reader`
+6. `no_imported_owned_or_borrowed_signature_outside_the_admitted_text_bytes_collection_and_closed_value_forms`
+7. `no_imported_function_that_returns_a_borrowed_view`
 
-The [self-contained form](#generic-functions-of-another-module) is the one above;
-the library wrappers are the `Vec` and `Box` functions of `std`. The digest domains
-stay as they are. The graph references of a Workspace change and of a Project
-rename name the schema of the graph that they refer to. No generic import means
-unchanged schema and bytes.
+All seven are present whichever import selected the schema. The
+[self-contained form](#generic-functions-of-another-module) is the one above; the
+library wrappers are the `Vec` and `Box` functions of `std`. The admitted owned and
+borrowed forms are:
+
+- `borrow str` and `borrow Slice<u8>` parameters;
+- `string`, `Bytes`, `Vec`, maps and sets as parameters and results;
+- closed records, and the closed two-case outcomes, of those and of scalars.
+
+The digest domains stay as they are. The graph references of a Workspace change and
+of a Project rename name the schema of the graph that they refer to. A graph without
+such an import keeps its schema and bytes.
 
 ### Explicit native law sources in Project graphs
 

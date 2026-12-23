@@ -125,7 +125,8 @@ The schemas and digest domains are:
 | Impact | `semaprax.workspace-semantic-impact.v1` | `semaprax.workspace-semantic-impact.artifact-digest.v1\0` |
 | Review | `semaprax.workspace-semantic-review.v1` | `semaprax.workspace-semantic-review.artifact-digest.v1\0` |
 
-Over a graph that [imports a generic declaration](WORKSPACE-SEMANTIC-GRAPH-V1.md#imports-of-generic-declarations)
+Over a graph that
+[imports a generic, owned or borrowed value](WORKSPACE-SEMANTIC-GRAPH-V1.md#imports-of-generic-owned-or-borrowed-values)
 the schemas are `semaprax.workspace-semantic-context.v2`,
 `semaprax.workspace-semantic-impact.v2` and `semaprax.workspace-semantic-review.v2`.
 They differ from v1 only in the nonclaims; the digest domains stay.
@@ -297,8 +298,8 @@ Each then appends the same exact ordered eleven strings:
 15. `no_external_consumer_compatibility`
 
 In the v2 schemas, items 1 to 4 of the
-[generic import nonclaims](WORKSPACE-SEMANTIC-GRAPH-V1.md#imports-of-generic-declarations)
-replace item 5.
+[import nonclaims](WORKSPACE-SEMANTIC-GRAPH-V1.md#imports-of-generic-owned-or-borrowed-values)
+replace item 5 and items 5 to 7 replace item 7.
 
 ## Authority and evidence status
 

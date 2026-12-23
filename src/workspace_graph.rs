@@ -30,7 +30,7 @@ mod operation_sidecar;
 mod owned_function_import;
 use callee_inventory::resolved_function_callees;
 mod agent_execution;
-pub(crate) mod generic_imports;
+pub(crate) mod import_facts;
 mod indexed_rust;
 mod invariant_functions;
 mod loan_retention;
@@ -299,7 +299,7 @@ pub(crate) struct WorkspaceGraphChangeView {
     edges: Vec<WorkspaceEdge>,
     dependency_depths: BTreeMap<String, usize>,
     shared_prelude_ids: Vec<&'static str>,
-    generic_declarations: BTreeSet<String>,
+    import_declarations: import_facts::Declared,
     usage: WorkspaceGraphWorkUsage,
 }
 pub(crate) struct WorkspaceGraphChangeSourceFact {
@@ -364,8 +364,8 @@ pub(crate) struct WorkspaceGraphProjection {
     declarations: Vec<WorkspaceGraphProjectionDeclaration>,
     edges: Vec<WorkspaceEdge>,
     shared_prelude_ids: Vec<&'static str>,
-    /// The generic declarations that a retained module imports.
-    generic_imports: Vec<String>,
+    /// What the retained modules import against a nonclaim of v1.
+    import_facts: import_facts::Imported,
     usage: WorkspaceGraphProjectionUsage,
 }
 pub struct WorkspaceSemanticGraph {
@@ -627,8 +627,8 @@ impl WorkspaceGraphProjection {
     pub(crate) fn usage(&self) -> WorkspaceGraphProjectionUsage {
         self.usage
     }
-    pub(crate) fn imports_generics(&self) -> bool {
-        !self.generic_imports.is_empty()
+    pub(crate) fn has_import_facts(&self) -> bool {
+        !self.import_facts.is_empty()
     }
     #[cfg(test)]
     pub(crate) fn push_analysis_test_edge(
@@ -810,7 +810,7 @@ impl WorkspaceSemanticGraph {
         self.budget
     }
     pub fn nonclaims(&self) -> &'static [&'static str] {
-        generic_imports::workspace_nonclaims(self.schema)
+        import_facts::workspace_nonclaims(self.schema)
     }
     pub fn to_json(&self) -> &str {
         &self.json
@@ -2055,7 +2055,7 @@ impl WorkspaceGraphBuild {
             )]);
         }
 
-        let generic_declarations = generic_imports::declared(&self.hir.modules);
+        let import_declarations = import_facts::declared(&self.hir.modules);
         let mut dependency_depths = self.hir.dependency_depths;
         let mut modules = Vec::with_capacity(self.hir.modules.len());
         for module in self.hir.modules {
@@ -2134,7 +2134,7 @@ impl WorkspaceGraphBuild {
             },
             modules,
             declarations,
-            generic_imports: generic_imports::imported(&generic_declarations, &edges),
+            import_facts: import_facts::imported(&import_declarations, &edges),
             edges,
             shared_prelude_ids: self.hir.shared_prelude_ids.into_iter().collect(),
         })
@@ -2716,9 +2716,9 @@ impl WorkspaceGraphChangeView {
             .iter()
             .find(|module| module.module == entry_module);
         if entry.is_some_and(|entry| {
-            generic_imports::reached(&self.generic_declarations, &self.edges, &entry.path)
+            import_facts::reached(&self.import_declarations, &self.edges, &entry.path)
         }) {
-            generic_imports::SCHEMA
+            import_facts::SCHEMA
         } else {
             WORKSPACE_GRAPH_SCHEMA
         }
@@ -2869,7 +2869,7 @@ impl WorkspaceGraphChangeView {
         }
         edges.sort();
         let work = self.usage;
-        let generic_imports = generic_imports::imported(&self.generic_declarations, &edges);
+        let import_facts = import_facts::imported(&self.import_declarations, &edges);
         let projection = WorkspaceGraphProjection {
             workspace_revision: crate::bounded_output::budgeted_clone(workspace_revision),
             entry_module: crate::bounded_output::budgeted_clone(entry_module),
@@ -2877,7 +2877,7 @@ impl WorkspaceGraphChangeView {
             declarations,
             edges,
             shared_prelude_ids: self.shared_prelude_ids.clone(),
-            generic_imports,
+            import_facts,
             usage: WorkspaceGraphProjectionUsage {
                 used_managed_files: work.managed_files,
                 used_total_source_bytes: work.total_source_bytes,
@@ -3312,7 +3312,7 @@ impl AuthenticatedWorkspaceGraphBuild {
             }
         }
 
-        let generic_declarations = generic_imports::declared(&self.graph.hir.modules);
+        let import_declarations = import_facts::declared(&self.graph.hir.modules);
         let mut source_facts = self.sources;
         let mut dependency_depths = self.graph.hir.dependency_depths;
         let mut modules = Vec::with_capacity(reachable_paths.len());
@@ -3426,7 +3426,7 @@ impl AuthenticatedWorkspaceGraphBuild {
             entry_module: entry_module.to_owned(),
             modules,
             declarations,
-            generic_imports: generic_imports::imported(&generic_declarations, &edges),
+            import_facts: import_facts::imported(&import_declarations, &edges),
             edges,
             shared_prelude_ids: self.graph.hir.shared_prelude_ids.into_iter().collect(),
             usage,
@@ -3593,7 +3593,7 @@ fn public_semantic_graph(
     graph_digest: String,
     json: String,
 ) -> WorkspaceSemanticGraph {
-    let schema = generic_imports::workspace_schema(&projection);
+    let schema = import_facts::workspace_schema(&projection);
     let entry_path = projection
         .modules
         .iter()
@@ -3753,7 +3753,7 @@ fn render_graph_json(
             }
         }
     }
-    let schema = generic_imports::workspace_schema(projection);
+    let schema = import_facts::workspace_schema(projection);
     output.push_str("{\"schema\":");
     push_json_string(&mut output, schema);
     output.push_str(",\"workspace_manifest_schema\":");
@@ -3867,10 +3867,7 @@ fn render_graph_json(
     )
     .expect("writing to a string cannot fail");
     output.push_str("},\"nonclaims\":[");
-    for (index, nonclaim) in generic_imports::workspace_nonclaims(schema)
-        .iter()
-        .enumerate()
-    {
+    for (index, nonclaim) in import_facts::workspace_nonclaims(schema).iter().enumerate() {
         if index > 0 {
             output.push(',');
         }
@@ -3886,7 +3883,7 @@ fn render_graph_json(
         &projection.modules,
     ));
     indexed_rust::append(&mut output, &projection.modules);
-    generic_imports::append_workspace(&mut output, projection);
+    import_facts::append_workspace(&mut output, projection);
     output.push('}');
     output.into_string()
 }

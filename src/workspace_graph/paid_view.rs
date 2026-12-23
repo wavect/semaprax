@@ -163,7 +163,7 @@ impl WorkspaceGraphBuild {
                 "workspace change fingerprint sidecar is absent",
             )]
         })?;
-        let generic_declarations = super::generic_imports::declared(&self.hir.modules);
+        let import_declarations = super::import_facts::declared(&self.hir.modules);
         let modules = self
             .hir
             .modules
@@ -218,7 +218,7 @@ impl WorkspaceGraphBuild {
             edges: self.edges,
             dependency_depths: self.hir.dependency_depths,
             shared_prelude_ids: self.hir.shared_prelude_ids.into_iter().collect(),
-            generic_declarations,
+            import_declarations,
             usage: self.usage,
         })
     }

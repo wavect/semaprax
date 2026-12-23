@@ -182,7 +182,7 @@ fn run_declared(c: &str) -> semaprax::declared_inputs::TestRun {
     let path = directory.join(format!("case{}", std::env::consts::EXE_SUFFIX));
     semaprax::codegen::compile_native_executable(c, &path).unwrap();
     let output = std::process::Command::new(&path).output().unwrap();
-    semaprax::declared_inputs::native_run(&output.stdout, &output.status.to_string())
+    semaprax::declared_inputs::compiled_run(&output.stdout, &output.status.to_string())
 }
 
 /// A runner fixes the time; without one, a test that reads it is refused.

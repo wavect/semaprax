@@ -421,16 +421,10 @@ fn generic_type_arguments_spelled_result() {
         "let text: string = string_from_f64(pick<f64>(2.5, 1.5, true)); string_len(text)",
         "let b = pick<f64>(2.5, 1.5, true); let text: string = string_from_f64(b); string_len(text)",
         "let b = two<i64, f64>(1, 1.5); let text: string = string_from_f64(b); string_len(text)",
+        // Without type arguments the first argument of type `T` spells it.
+        "let b = pick(2.5, 1.5, true); let text: string = string_from_f64(b); string_len(text)",
+        "let text: string = string_from_f64(two(1, 1.5)); string_len(text)",
     ] {
         semaprax::check(&source(main), "ok.spx").unwrap();
     }
-    // Without the type argument the file does not spell the type.
-    let refused = semaprax::check(
-        &source(
-            "let b = pick(2.5, 1.5, true); let text: string = string_from_f64(b); string_len(text)",
-        ),
-        "refused.spx",
-    )
-    .unwrap_err();
-    assert_eq!(refused[0].code, "SPX-T203", "{refused:?}");
 }

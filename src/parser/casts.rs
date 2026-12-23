@@ -184,8 +184,18 @@ impl Parser {
             ExprKind::Call {
                 name,
                 type_arguments,
+                args,
                 ..
-            } => return self.scalar_result(name, type_arguments),
+            } => {
+                return self.scalar_result(name, type_arguments).or_else(|| {
+                    // `pick(2.5, 1.5, true)` is what its first `T` argument is.
+                    let at = type_arguments
+                        .is_empty()
+                        .then(|| self.strings.generic_result_argument(&self.tokens, name))
+                        .flatten()?;
+                    self.scalar_type(args.get(at)?)
+                });
+            }
             _ => return None,
         })
     }

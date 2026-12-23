@@ -358,6 +358,30 @@ fn statement_match_settles_later_valueless_arms_and_string_literals() {
         canonical.contains("Option::Some { value: n } => { string_len(\"ab\"); 0 },"),
         "{canonical}"
     );
-    assert!(canonical.contains("if name == \"a\" { total = total + 10; 0 }"), "{canonical}");
+    assert!(
+        canonical.contains("if name == \"a\" { total = total + 10; 0 }"),
+        "{canonical}"
+    );
     super::copy_try_engines::engines_return(LATER, "later arms", 20);
+}
+
+/// A `match` item in which every arm has a value, written without its `;`
+/// before the next block item, is the discarded `match` that canonical text
+/// prints with the `;`. A `match` that ends the block stays its value.
+#[test]
+fn a_value_match_before_the_next_item_is_discarded() {
+    let source = |end: &str| {
+        format!(
+            "module test.items;\n\n@id(\"items.count\")\nfn count(o: Option<i64>, n: i64) -> i64\n{{\n    let mut total = n;\n    match o {{ Some(v) => v, None => 0, }}{end}\n    total += 1;\n    match o {{ Some(v) => v + total, None => total, }}\n}}\n\n@id(\"app.main\")\nfn main() -> i64\n{{\n    let o: Option<i64> = Some(4);\n    count(o, 1)\n}}\n"
+        )
+    };
+    let written = parse(&source(""), Path::new("items.spx")).unwrap();
+    let explicit = parse(&source(";"), Path::new("items.spx")).unwrap();
+    assert!(verify::verify(&written).is_empty());
+    let canonical = format::canonical(&written);
+    assert_eq!(canonical, format::canonical(&explicit));
+    assert!(
+        canonical.contains("Option::None {} => 0, };\n"),
+        "{canonical}"
+    );
 }

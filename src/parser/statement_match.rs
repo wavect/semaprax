@@ -48,6 +48,8 @@ pub(super) struct StatementMatch {
     unit_end: Option<usize>,
     /// The assignment being parsed is a match arm and ends at its `,`.
     arm_assignment: bool,
+    /// The token after a `match` in which every arm has a value.
+    value_end: Option<usize>,
 }
 
 /// The arms of one `match` that begins a block item.
@@ -65,6 +67,7 @@ impl Parser {
     pub(super) fn mark_statement_match(&mut self) {
         self.statement_match.at = self.at_keyword("match").then_some(self.cursor);
         self.statement_match.unit_end = None;
+        self.statement_match.value_end = None;
     }
 
     /// `match` as an expression atom; its keyword was just consumed.
@@ -83,11 +86,13 @@ impl Parser {
     pub(super) fn open_statement_match(&mut self) {
         self.statement_match.at = None;
         self.statement_match.unit_end = None;
+        self.statement_match.value_end = None;
     }
 
     /// After the closing `}` of a `match` item.
     pub(super) fn close_statement_match(&mut self, arms: &Arms) {
         self.statement_match.unit_end = arms.statement.then_some(self.cursor);
+        self.statement_match.value_end = (!arms.statement).then_some(self.cursor);
     }
 
     /// The `match` item just parsed as the statement it is, when it has an arm
@@ -98,7 +103,20 @@ impl Parser {
         optional_tail: bool,
     ) -> Result<Result<Statement, Expr>, Diagnostic> {
         self.statement_match.at = None;
+        let value_end = self.statement_match.value_end.take();
         let Some(end) = self.statement_match.unit_end.take() else {
+            // Every arm has a value and the next block item begins directly
+            // after the `}`: the value is discarded, as with the `;` that
+            // canonical text prints. Before, this was `SPX-P106`.
+            if value_end == Some(self.cursor) && self.at_next_item() {
+                let start = value.span;
+                return Ok(Ok(self.discard(
+                    start,
+                    value,
+                    None,
+                    LetSyntax::ExpressionStatement,
+                )));
+            }
             return Ok(Err(value));
         };
         if end != self.cursor {
@@ -125,6 +143,22 @@ impl Parser {
             None,
             LetSyntax::ExpressionStatement,
         )))
+    }
+
+    /// A token that cannot continue the expression before it: a name or
+    /// keyword other than `as` and `with`, or a literal.
+    fn at_next_item(&self) -> bool {
+        match &self.current().kind {
+            TokenKind::Ident(word) => word != "as" && word != "with",
+            TokenKind::Int(_)
+            | TokenKind::Int32(_)
+            | TokenKind::Float(_)
+            | TokenKind::Char(_)
+            | TokenKind::Uint8(_)
+            | TokenKind::Usize(_)
+            | TokenKind::String(_) => true,
+            _ => false,
+        }
     }
 
     /// The `;` that ends an assignment, or nothing before the `,` of an arm.

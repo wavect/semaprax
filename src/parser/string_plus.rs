@@ -230,6 +230,44 @@ impl Strings {
         let result = word(tokens, result)?;
         parameters.iter().position(|parameter| *parameter == result)
     }
+
+    /// The first parameter of that function whose type is the bare type
+    /// parameter it returns, counted from zero: its argument spells the result
+    /// of a call without type arguments.
+    pub(super) fn generic_result_argument(&self, tokens: &[Token], name: &str) -> Option<usize> {
+        let index = self.generic_result(tokens, name)?;
+        let open = self.declaration(name)?;
+        let parameter = word(tokens, open + 1 + 2 * index)?;
+        let (mut depth, mut angle, mut ordinal) = (0usize, 0usize, 0usize);
+        for (at, token) in tokens.iter().enumerate().skip(open + 1) {
+            match token.kind {
+                TokenKind::LParen => depth += 1,
+                TokenKind::RParen => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0 {
+                        return None;
+                    }
+                }
+                TokenKind::Lt if depth > 0 => angle += 1,
+                TokenKind::Gt if depth > 0 => angle = angle.saturating_sub(1),
+                TokenKind::Comma if depth == 1 && angle == 0 => ordinal += 1,
+                TokenKind::Colon
+                    if depth == 1
+                        && angle == 0
+                        && word(tokens, at + 1) == Some(parameter)
+                        && matches!(
+                            tokens.get(at + 2).map(|token| &token.kind),
+                            Some(TokenKind::Comma | TokenKind::RParen)
+                        ) =>
+                {
+                    return Some(ordinal);
+                }
+                TokenKind::LBrace | TokenKind::Eof => return None,
+                _ => {}
+            }
+        }
+        None
+    }
 }
 
 /// The token after `(…) ->` in the signature after a function name.

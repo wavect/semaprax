@@ -150,10 +150,10 @@
   (`SPX-T218`) and that Project sources must be canonical (`SPX-G170`).
 - `help diagnostic` has advice for `SPX-T258`, `SPX-B103`, `SPX-W115`,
   `SPX-W111` and `SPX-T284`, and for `?` beside text under `SPX-T218`.
-- The diagnostics for a statement written as a `match` arm, an aggregate-valued
-  arm, `?` beside text, a whole-value assignment, `char as i64`, a float in
-  `string_format`, a record in `Result` and `stdin_read` in a single file name
-  the rewrite that works in their `help:` line.
+- The diagnostics for a value `match` with an arm that yields nothing, `?`
+  beside text, a whole-value assignment, a value that `string_format` does not
+  take and a record in `Result` name the rewrite that works in their `help:`
+  line.
 - `help language find:<word>:0` without a match says that it searches library
   declarations only (#3004).
 

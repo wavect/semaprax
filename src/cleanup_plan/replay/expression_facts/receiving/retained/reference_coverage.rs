@@ -145,7 +145,14 @@ fn retained(
             "each cleanup exit must be referenced by exactly one block",
         ));
     }
-    if !statuses.same_btree_keys(&status_references, function, budget)? {
+    if !statuses.same_btree_keys(&status_references, function, budget)?
+        && !unreachable_step::explains_missing(
+            function,
+            status_references.len(),
+            |source| status_references.contains(source),
+            budget,
+        )?
+    {
         return Err(replay_error(
             function,
             "declared and referenced cleanup status sources differ",

@@ -54,6 +54,11 @@ pub(in crate::workspace_graph) fn default_expr(
                 }],
             }
         }
+        ty if crate::prelude::ast_copy_outcome(ty) => {
+            let (name, arguments, case, payload) = copy_outcome_constructor(ty);
+            owner.reserve(copy_outcome_bytes(arguments, payload))?;
+            copy_outcome_default(name, arguments, case, payload, &mut |text| owner.text(text))?
+        }
         Type::I64 => ExprKind::Int(0),
         Type::I32 => ExprKind::Int32(0),
         Type::Char => ExprKind::Char(0),
@@ -155,4 +160,6 @@ pub(in crate::workspace_graph) fn default_expr(
     Ok(Expr { kind, span })
 }
 
-use super::collection_constructor;
+use super::{
+    collection_constructor, copy_outcome_bytes, copy_outcome_constructor, copy_outcome_default,
+};

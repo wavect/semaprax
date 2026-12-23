@@ -237,7 +237,7 @@ fn a_failed_run_publishes_no_line() {
     fails(&lines(65), OVER_BUDGET, OVER_BUDGET);
 }
 
-const HELPERS: &str = r#"@id("p.each")
+pub(super) const HELPERS: &str = r#"@id("p.each")
 fn each(item: borrow str)
     uses { process.stdout.write }
 {
@@ -306,6 +306,40 @@ fn a_loop_may_call_functions_that_print() {
             "native={native}"
         );
     }
+}
+
+/// `show(text: string)` takes its own text and a loop item is a view: the help
+/// of the refusal names both ways to write it, and both work.
+#[test]
+fn a_view_passed_as_a_string_names_both_repairs() {
+    let source = |parameter: &str, argument: &str| {
+        let helper = format!("@id(\"p.show\")\nfn show(text: {parameter})\n    uses {{ process.stdout.write }}\n{{\n    println(text);\n}}\n\n");
+        let body = format!("    let items: Vec<string> = vec_of<string>(\"a\", \"b\");\n    for x in items {{ show({argument}); }}\n    0");
+        main_with("process.stdout.write", &helper, &body)
+    };
+    let found = errors(&source("string", "x"));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].code, "SPX-T205");
+    let help = found[0].help.as_deref().unwrap();
+    for repair in ["`borrow str`", "`string_from_str(x)`"] {
+        assert!(help.contains(repair), "{help}");
+    }
+    prints(&source("borrow str", "x"), 0, "a\nb\n0\n");
+    prints(&source("string", "string_from_str(x)"), 0, "a\nb\n0\n");
+}
+
+/// A method that prints shares the budget and the order like a function.
+#[test]
+fn a_loop_may_call_a_method_that_prints() {
+    let class = "@id(\"p.pen\")\nclass Pen {\n    @id(\"p.pen.mark\")\n    mark: i64,\n\n    @id(\"p.pen.put\")\n    fn put(self: Pen, n: i64) -> i64\n        uses { process.stdout.write }\n    {\n        println(string_from_i64(self.mark + n));\n        n\n    }\n}\n\n";
+    let source = main_with(
+        "process.stdout.write",
+        class,
+        "    let pen = Pen { mark: 10 };\n    let mut sum = 0;\n    for i in 1..4 { sum += pen.put(i); }\n    sum",
+    );
+    assert!(errors(&source).is_empty(), "{:?}", errors(&source));
+    prints(&source, 0, "11\n12\n13\n6\n");
+    assert!(round_trips(&source).contains("stdout_append("));
 }
 
 /// The budget counts what functions called from a loop write, and a failure

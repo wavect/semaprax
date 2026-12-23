@@ -1,0 +1,11 @@
+module probe;
+
+@id("app.clip")
+fn clip(x: i64, limit: i64) -> i64 {
+    if x > limit { limit } else { x }
+}
+
+@id("app.main")
+fn main() -> i64 {
+    clip(27, 21)
+}

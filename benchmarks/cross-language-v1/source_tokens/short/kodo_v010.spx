@@ -1,0 +1,17 @@
+module kodo.v010;
+
+@id("v010.isqrt")
+fn isqrt(n: i64) -> i64
+    requires n >= 0
+    ensures result >= 0 && result <= 3037000499 && (result == 0 || result <= n / result) && n / (result + 1) < result + 1
+{
+    if n < 2 { return n; }
+    let mut x = n / 2;
+    while x > n / x { x = (x + n / x) / 2; }
+    x
+}
+
+@id("app.main")
+fn main() -> i64 {
+    isqrt(0)
+}

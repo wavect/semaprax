@@ -350,3 +350,85 @@ fn other_operands_keep_their_refusals() {
     assert_eq!(found.code, "SPX-T205", "{found}");
     assert!(found.help.unwrap().contains("string_from_str(view)"));
 }
+
+fn command(statements: &str) -> String {
+    format!("module test.args;\npermit {{ process.args.read, process.stdout.write }}\n\n@id(\"t.size\")\nfn size(n: i64, text: borrow str) -> i64\n{{\n    n + str_len_bytes(text)\n}}\n\n@id(\"t.zero\")\nfn zero() -> i64\n{{\n    0\n}}\n\n@id(\"app.main\")\nfn main() -> i64\n    uses {{ process.args.read, process.stdout.write }}\n{{\n    {statements}\n}}\n")
+}
+
+/// A view that the host returns gets its name from the parser, in the order of
+/// the operands, and a failed lookup keeps its own status.
+#[test]
+fn host_views_may_be_passed_directly() {
+    let dir = crate::temp_dir::TempDir::new("host-views");
+    let path = dir.join("main.spx");
+    for (statements, code) in [
+        ("string_len(string_from_str(arg_utf8(0usize)))", 3),
+        ("let first = string_from_str(arg_utf8(0usize)); let both = first + \"!\"; string_len(both)", 4),
+        ("str_len_bytes(arg_utf8(0usize))", 3),
+        ("size(2, arg_utf8(1usize))", 4),
+        ("if str_starts_with(arg_utf8(0usize), arg_utf8(1usize)) { 1 } else { 0 }", 1),
+        ("let t = \"xabc\"; if t.contains(arg_utf8(0usize)) { 1 } else { 0 }", 1),
+        ("let mut n = 0; let mut i = 0usize; while str_len_bytes(arg_utf8(i)) > 2 { i += 1usize; n += 1; } n", 1),
+        ("let mut n = 0; for i in 0usize..args_len() { if i < 1usize { n += string_len(string_from_str(arg_utf8(i))); } } n", 3),
+        ("if byte_len(str_as_bytes(arg_utf8(1usize))) == 2usize { 7 } else { 0 }", 7),
+        ("let t = \"ab\"; let v = string_as_str(t); str_len_bytes(arg_utf8(0usize)) + str_len_bytes(v)", 5),
+        ("size(zero(), arg_utf8(0usize))", 3),
+        ("println(arg_utf8(0usize)); 0", 0),
+        ("string_len(string_from_str(arg_utf8(9usize)))", 1),
+    ] {
+        let source = command(statements);
+        let short = program(&source);
+        let errors = verify::verify(&short);
+        assert!(errors.is_empty(), "{statements}: {errors:?}");
+        let canonical = format::canonical(&short);
+        let direct = ["(arg_utf8(", ", arg_utf8("]
+            .iter()
+            .any(|call| canonical.contains(call));
+        assert_eq!(direct, statements.contains("zero()"), "{canonical}");
+        let explicit = program(&canonical);
+        assert_eq!(format::canonical(&explicit), canonical);
+        assert_eq!(graph::to_json(&short).unwrap(), graph::to_json(&explicit).unwrap());
+        std::fs::write(&path, &source).unwrap();
+        for native in [false, true] {
+            if native && !crate::backend_tools::command_available("clang") {
+                continue;
+            }
+            let mut run = std::process::Command::new(env!("CARGO_BIN_EXE_semaprax"));
+            run.arg("run").arg(&path).env("TMPDIR", dir.path());
+            if native {
+                run.arg("--native");
+            }
+            let output = run.args(["--", "abc", "ab"]).output().unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(code), "{native} {statements}: {stderr}");
+            assert_eq!(stderr.contains("semaprax.command-input.v1"), statements.contains('9'), "{stderr}");
+        }
+    }
+    dir.close().unwrap();
+}
+
+/// Where naming the view would move it in front of other work, the refusal is
+/// at the argument and names the `let`.
+#[test]
+fn a_host_view_after_other_work_is_refused_at_the_argument() {
+    for (statements, code, at) in [
+        ("let t = \"ab\"; let v = string_as_str(t); size(zero(), arg_utf8(0usize)) + str_len_bytes(v)", "SPX-H006", "arg_utf8("),
+        (
+            "let t = \"a\"; str_len_bytes(string_as_str(string_trim(t)))",
+            "SPX-T266",
+            "string_as_str(",
+        ),
+    ] {
+        let source = command(statements);
+        let program = program(&source);
+        let found = verify::verify(&program)
+            .into_iter()
+            .next()
+            .or_else(|| semaprax::hir::resolve(&program).err()?.into_iter().next())
+            .unwrap();
+        assert_eq!(found.code, code, "{found}");
+        let span = found.span.unwrap();
+        assert!(source[span.start..].starts_with(at), "{found}");
+        assert!(found.help.unwrap().contains("let"), "{statements}");
+    }
+}

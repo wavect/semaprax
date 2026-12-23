@@ -183,3 +183,28 @@ fn validation_refuses_a_call_to_a_function_of_the_entered_program() {
     assert!(renamed.resolve_call_target(&removed.id, None).is_none());
     semaprax::hir::validate(&renamed).unwrap_err();
 }
+
+/// One generic function of `statements` updates, read by every type argument.
+fn generic_walks(statements: usize) -> usize {
+    let mut source =
+        "module test.generic_growth;\n@id(\"big\") fn big<T, U>(x: T, y: U, n: i64) -> i64 {\n let mut count = n;\n"
+            .to_owned();
+    for i in 0..statements {
+        writeln!(source, " if n == {i} {{ count += string_len(\"a\"); }}").unwrap();
+    }
+    source += " count\n}\n@id(\"main\") fn main() -> i64 { big<i64, bool>(1, true, 2) }\n";
+    let program = semaprax::check(&source, "growth.spx").unwrap();
+    let resolved = semaprax::hir::resolve(&program).unwrap();
+    let before = semaprax::program_lookup_steps();
+    semaprax::hir::validate(&resolved).unwrap();
+    usize::try_from(semaprax::program_lookup_steps() - before).unwrap()
+}
+
+/// The profile of a generic body was a walk of the whole body for each of its
+/// statements (#2986).
+#[test]
+fn a_generic_body_is_not_walked_again_for_each_statement() {
+    let (small, large) = (generic_walks(50), generic_walks(200));
+    eprintln!("{small} to {large} steps");
+    assert!(large <= small * 5, "{small} to {large} steps");
+}

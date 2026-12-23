@@ -21,6 +21,8 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
         &mut self,
         expression: &'p Expr,
     ) -> Result<Option<CheckedValue>, Diagnostic> {
+        self.hidden_unread =
+            crate::ast::expression_statement::hidden_names_are_unread(std::iter::once(expression));
         self.frames.push(VerifierFrame::Enter {
             expression,
             scope: 0,

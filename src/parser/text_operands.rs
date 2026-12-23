@@ -12,7 +12,7 @@
 //! `str` function gives the same result. `check --lint` reports a copy of one
 //! text that a loop repeats in every pass.
 
-use crate::ast::{BinaryOp, Expr, ExprKind, Span};
+use crate::ast::{BinaryOp, Expr, ExprKind, Span, Statement};
 
 use super::{string_plus::CONCAT, Parser};
 
@@ -32,6 +32,13 @@ const SAME: [(&str, &str); 2] = [
     ("string_len", "str_len_bytes"),
     ("string_is_empty", "str_is_empty"),
 ];
+
+/// Host operations that return a `str` which no name of the program owns. A
+/// borrowed argument must be read through a name.
+const HOST_VIEWS: [&str; 3] = ["arg_utf8", "env_name_utf8", "env_value_utf8"];
+
+/// The bytes of a `str`, as a view of the same storage.
+const BYTES: &str = "str_as_bytes";
 
 fn call(name: &str, argument: Expr) -> Expr {
     Expr {
@@ -63,7 +70,70 @@ fn named_view(value: &Expr) -> bool {
     }
 }
 
+fn is_host_view(value: &Expr) -> bool {
+    matches!(&value.kind, ExprKind::Call { name, .. } if HOST_VIEWS.contains(&name.as_str()))
+}
+
+/// Whether evaluating `value` later cannot be observed.
+fn cannot_fail(value: &Expr) -> bool {
+    match &value.kind {
+        ExprKind::Var(_)
+        | ExprKind::Int(_)
+        | ExprKind::Usize(_)
+        | ExprKind::Bool(_)
+        | ExprKind::Char(_)
+        | ExprKind::String(_)
+        | ExprKind::BorrowedUtf8Literal(_) => true,
+        ExprKind::Call { name, args, .. } => {
+            name == "string_as_str" && args.iter().all(cannot_fail)
+        }
+        _ => false,
+    }
+}
+
 impl Parser {
+    /// `f(arg_utf8(i))` as `{ let view = arg_utf8(i); f(view) }`. Naming a view
+    /// moves it before the operands in front of it, so every one of those must
+    /// be free of effects and failure. Otherwise the call keeps its refusal,
+    /// which names the `let`.
+    pub(super) fn name_views(&mut self, mut value: Expr) -> Expr {
+        let mut statements = Vec::new();
+        if self.in_function_body {
+            let operands = match &mut value.kind {
+                // Its result borrows the view, so the call around it needs the
+                // name to outlive this one.
+                ExprKind::Call { name, .. } if name == BYTES => return value,
+                ExprKind::Call { args, .. } => (None, args),
+                ExprKind::MethodCall { receiver, args, .. } => (Some(receiver.as_mut()), args),
+                _ => return value,
+            };
+            for operand in operands.0.into_iter().chain(operands.1) {
+                let operand = match &mut operand.kind {
+                    ExprKind::Call { name, args, .. } if name == BYTES && args.len() == 1 => {
+                        &mut args[0]
+                    }
+                    _ => operand,
+                };
+                if is_host_view(operand) {
+                    *operand = self.bind(operand.clone(), &mut statements);
+                } else if !cannot_fail(operand) {
+                    break;
+                }
+            }
+        }
+        if statements.is_empty() {
+            return value;
+        }
+        let span = value.span;
+        Expr {
+            kind: ExprKind::Block {
+                statements,
+                tail: Box::new(value),
+            },
+            span,
+        }
+    }
+
     /// `value` as an owned `string`: a view is copied, any other value stays.
     pub(super) fn owned_text(&mut self, value: Expr) -> Expr {
         if !self.is_str_text(&value) {
@@ -159,6 +229,59 @@ impl Parser {
         None
     }
 
+    /// `text += text.to_string();`: joining consumes `text`, so operands up to
+    /// the last one that reads it are bound first, still left to right.
+    pub(super) fn bind_own_reads(
+        &mut self,
+        statement: &mut Statement,
+        statements: &mut Vec<Statement>,
+    ) {
+        let Statement::Assign {
+            name,
+            field: None,
+            value,
+            ..
+        } = statement
+        else {
+            return;
+        };
+        // The operands after `text`, the last one first.
+        let mut operands = Vec::new();
+        let mut joined = value;
+        while matches!(&joined.kind, ExprKind::Call { name: call, args, .. }
+            if call == CONCAT && args.len() == 2)
+        {
+            let ExprKind::Call { args, .. } = &mut joined.kind else {
+                return;
+            };
+            let (left, right) = args.split_at_mut(1);
+            operands.push(&mut right[0]);
+            joined = &mut left[0];
+        }
+        if !matches!(&joined.kind, ExprKind::Var(first) if first == name) {
+            return;
+        }
+        // An operand that assigns `text` already runs after the join took it.
+        if operands.iter().any(|operand| assigns(operand, name)) {
+            return;
+        }
+        let Some(last) = operands.iter().position(|operand| reads(operand, name)) else {
+            return;
+        };
+        for operand in operands.into_iter().skip(last).rev() {
+            if !matches!(operand.kind, ExprKind::String(_)) {
+                let value = std::mem::replace(&mut operand.kind, ExprKind::Bool(false));
+                *operand = self.bind(
+                    Expr {
+                        kind: value,
+                        span: operand.span,
+                    },
+                    statements,
+                );
+            }
+        }
+    }
+
     /// Replace a view by its copy; any other value stays.
     pub(super) fn own_text(&mut self, value: &mut Expr) {
         let kind = std::mem::replace(&mut value.kind, ExprKind::Bool(false));
@@ -167,4 +290,24 @@ impl Parser {
             span: value.span,
         });
     }
+}
+
+/// Whether `value` reads `name` without being it, which would move the text.
+fn reads(value: &Expr, name: &str) -> bool {
+    let is_name = |node: &Expr| matches!(&node.kind, ExprKind::Var(word) if word == name);
+    let mut found = false;
+    value.visit_all_nodes(&mut |node| found |= is_name(node));
+    found && !is_name(value)
+}
+
+fn assigns(value: &Expr, name: &str) -> bool {
+    let mut found = false;
+    value.visit_all_nodes(&mut |node| {
+        if let ExprKind::Block { statements, .. } = &node.kind {
+            found |= statements.iter().any(
+                |statement| matches!(statement, Statement::Assign { name: word, .. } if word == name),
+            );
+        }
+    });
+    found
 }

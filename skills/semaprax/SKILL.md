@@ -75,6 +75,7 @@ fn main() -> i64
 - Source blocks, delimiters, unary chains, and expression trees may nest at
   most 128 levels; `SPX-P207` asks you to extract a named helper. Each `+` of
   a flat sum nests one level and each `else if` two; use a loop or a `match`.
+  A function with too many branches and owned values gets the same code.
 - Let `fmt` lay out the file. The canonical form also spells out the short
   forms below.
 
@@ -143,7 +144,8 @@ fn main() -> i64
   statement (`x += 1;`, `point.x = 5;`). Replacing a `let mut` string releases
   the old owner after the RHS succeeds; active views prevent it.
 - `requires`/`ensures` lines sit between signature and body; `result` names
-  the return value. They are checked at run time.
+  the return value. They are checked at run time. `ensures` cannot read an
+  `own` parameter that the body returns (`SPX-O101`).
 - Effects: the module lists `permit { … }`, and every function that performs
   or calls into an effect declares `uses { … }`. Missing `permit` is
   `SPX-E101`; a missing `uses` is `SPX-E102`.

@@ -16,6 +16,8 @@
 mod backend_tools;
 #[path = "support/calculator_project.rs"]
 mod calculator_project;
+#[path = "wasm/cleanup_growth.rs"]
+mod cleanup_growth;
 #[path = "wasm/core_probe.rs"]
 mod core_probe;
 #[path = "wasm/legacy_web.rs"]

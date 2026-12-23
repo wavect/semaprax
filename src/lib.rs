@@ -142,6 +142,7 @@ pub mod cleanup;
     reason = "REF-24 (#543) inventoried pre-existing findings in this module; fix forward, never extend"
 )]
 pub mod cleanup_plan;
+pub(crate) mod clock_ops;
 #[allow(
     dead_code,
     unused_variables,
@@ -357,6 +358,7 @@ pub mod plugin_manifest;
 mod private_capacity_contract;
 pub(crate) mod process_ops;
 pub mod process_provider;
+mod program_scope;
 #[allow(
     dead_code,
     unused_imports,
@@ -372,7 +374,6 @@ pub mod process_provider;
     clippy::type_complexity,
     reason = "REF-24 (#543) inventoried pre-existing findings in this module; fix forward, never extend"
 )]
-mod program_scope;
 pub mod project;
 pub mod project_revision_store;
 #[doc(hidden)]

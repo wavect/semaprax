@@ -99,7 +99,6 @@ fn main() -> i64
   function/loop/control-block tails, such as `if done { break; };`. An exit
   guard is a statement boundary: with a normal arm use exact `else { 0 }`
   (its `;` is optional before another statement or the tail). A final `;`
-  before `}` is `SPX-P106`; a next item starting with an operator or `(` is
   before `}` is `SPX-P106`; a next item starting with an operator is
   `SPX-T312` and one starting with `(` is `SPX-P202`, so bind it with `let`. Binding or extending a guard, a nonzero,
   bool, owning or borrowed normal arm, or an exit through initializers,
@@ -113,6 +112,7 @@ fn main() -> i64
 - Source blocks, delimiters, unary chains, and expression trees may nest at
   most 128 levels; `SPX-P207` asks you to extract a named helper. Each `+` of
   a flat sum nests one level and each `else if` two; use a loop or a `match`.
+  A function with too many branches and owned values gets the same code.
 - Let `fmt` lay out the file. The canonical form also spells out the short
   forms below.
 
@@ -258,7 +258,8 @@ fn main() -> i64
   the old owner after the RHS succeeds; active views prevent it
   ([replacement](STRING-REPLACEMENT-V1.md)).
 - `requires`/`ensures` lines sit between signature and body; `result` names
-  the return value. They are checked at run time.
+  the return value. They are checked at run time. `ensures` cannot read an
+  `own` parameter that the body returns (`SPX-O101`).
 - Effects: the module lists `permit { … }`, and every function that performs
   or calls into an effect declares `uses { … }`. Missing `permit` is
   `SPX-E101`; a missing `uses` is `SPX-E102`.
@@ -655,8 +656,8 @@ fn main() -> i64
   `uses { process.stdout.write }` and returns the `usize` byte count.
 - `println(text)` ([Println](PRINTLN-V1.md)) writes text and a newline with
   the permit and effect of `stdout_write`. It may repeat, also in loops, up to
-  65,536 bytes a run; a failed run writes nothing. Web:
-  `--profile text-toolkit-v1`.
+  65,536 bytes a run; a failed run writes nothing. Works
+  with `--target web` too.
 - `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
   `process.stdout.write` also prints `main` (above: `banana!0`). Args/file/stderr
@@ -706,6 +707,7 @@ fn main() -> i64
 | `array_as_slice` | `(a: borrow [u8; N]) -> Slice<u8>` |
 | `stdout_write`, `stderr_write` | `(v: borrow Slice<u8>) -> usize` |
 | `args_len` | `() -> usize` |
+| `clock_read` | `() -> i64` ms since 1970, one value per run; needs `clock.read` |
 | `arg_utf8` | `(i: usize) -> borrow str` |
 | `stdin_read` | `() -> own Bytes` |
 | `file_read` | `(path: borrow Slice<u8>, length: usize, max: usize) -> own Bytes` |
@@ -739,9 +741,9 @@ appends with `out += piece;`, and consuming the enclosing owner is `SPX-T252`.
 ## Command-line programs
 
 Permits: `fs.read`, `process.args.read`, `process.stderr.write`; optional
-`process.stdout.write`. `run lines.spx -- data.txt` supplies `arg_utf8`;
+`process.stdout.write`, `clock.read`. `run lines.spx -- data.txt` supplies `arg_utf8`;
 `--native`: native. `main`: `0..=255`, then output. `file_read_text`
-stays below cwd; failure: one stderr line, exit 1.
+stays below cwd; failure: reason on stderr, exit 1.
 [Text Toolkit][toolkit].
 
 `SPX-T269`: a loop condition or a call cycle cannot write.
@@ -749,8 +751,8 @@ Default stdout/stderr: 65,536 combined bytes; v28: 1 MiB staged appends.
 [Transcript rules][transcript],
 [Project v7][v7].
 
-`check FILE|PROJECT --lint` warns with `SPX-LINT010` when environment text
-reaches an output. `@audit("reason") println(x);` accepts one output
+`check FILE|PROJECT --lint`: `SPX-LINT010` when environment text reaches an
+output; `@audit("reason") println(x);` accepts one
 ([rule](LINT-V1.md#environment-text-that-reaches-an-output)).
 
 Source-library CLI (`source-command.v1`, v26): empty web exports, exact
@@ -763,12 +765,10 @@ source-command-file-text` pins `std.int.decimal = "=0.1.0"`; import
 `canonicalize`, `add`, `divide` by the IDs from `help library std.int.decimal`,
 build with `--manifest-path semaprax.toml --target native --output app`.
 
-Test effectful functions without real files: between a test's `@id` and `fn`
-write `@given_file("path", "text")`, `@given_env("NAME", "v")`,
-`@given_stdin("t")`, `@given_args("a")`, `@expect_stdout("t")`,
-`@expect_stderr("t")`, `@expect_file("path", "t")`; keep `uses`. Run
-`semaprax test <file.spx|project> [--target native|wasm]`. An undeclared read fails
-by name; writes stay in memory
+Fake test inputs, between `@id` and `fn`: `@given_file("p", "t")`,
+`@given_env("N", "v")`, `@given_stdin("t")`, `@given_args("a")`,
+`@expect_stdout("t")`, `@expect_stderr("t")`, `@expect_file("p", "t")`. Run
+`semaprax test <file.spx|project> [--target native|wasm]`
 ([declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs)).
 
 ASCII patterns: `[dependencies]` `std.pattern = "^0.1.0"`, `owned-data-api.v1`;
@@ -776,9 +776,8 @@ import `std.pattern.matcher`/functions by ID. `semaprax help library std.pattern
 gives imports/escapes/renewal. One `Matcher`: `compile` before observers;
 pass its returned owner to `full-match` on independent named inputs.
 Check `result-valid` before packets; captures are input byte offsets.
-Bounded ambiguous searches may refuse at the work limit; no general regex/Unicode.
-Sorted optional `std/packages.json` `api`: catalogue/direct-import
-conformance only; source visibility/verification still required.
+Searches may refuse at the work limit; no general regex/Unicode.
+`std/packages.json` `api` is catalogue conformance only.
 
 Build `lines.spx`: fresh native `--output`, no `--profile`:
 `text-toolkit-v1`/`internal-strings-v1` are Wasm/web exports. `SPX-I307` needs
@@ -792,8 +791,6 @@ ABI escape. End chunk borrows before Next (`SPX-T265`); exact acyclic
 `own StdinReader -> StdinReader` helpers renew. [Stream][stream].
 
 Native v27 starter: `semaprax new <dir> --template stdin-stream-data`.
-
-Exit codes: `help language specifications`.
 
 Pure single-file `run`: `semaprax.interpret.v1`, then internal Strings for owned
 `string` parameters/results (`SPX-F102`). Both refuse: ordinary diagnostic.
@@ -853,9 +850,9 @@ fn main() -> i64
 ```
 
 `nums.txt` lines `4`, ` 5 `, `x`, `10`: `lines: 4`, `sum: 19`, exit 0;
-no args: stderr usage, exit 2. Bind `arg_utf8(i)` before forwarding; copy with
+no args: stderr usage, exit 2. `arg_utf8(i)` may be passed directly; copy with
 `string_from_str` for flags. Loop `string_to_i64` cases:
-`Option::Some { value }`/`Option::None {}`. Loops admit multiple `if`s, `&&`/`||`, `match`es. Bytes: `string_byte_at(s, i) == 32` checks space allocation-free.
+`Option::Some { value }`/`Option::None {}`. `string_byte_at(s, i) == 32`: a space, no allocation.
 
 ## String-keyed maps
 
@@ -1572,7 +1569,8 @@ calls declare read-only input or stdout/stderr write effects; take Copy scalars,
 flat Copy variants,
 borrowed byte slices, named `str`, compiler-owned `borrow Vec<T>` of Copy
 scalars, consumed strings and `Vec<string>`; and return scalars, flat Copy
-variants, strings or `Vec<string>`. Each iteration releases what it owns.
+variants, strings or `Vec<string>`. Class methods qualify alike when the class has
+only Copy scalar fields. Each iteration releases what it owns.
 Matches over Copy scalars or Copy-scalar-payload variants may yield strings
 or flat Copy variants, which may be constructed there.
 [Copy record collections](COPY-RECORD-COLLECTIONS-V1.md) add flat Copy record

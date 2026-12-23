@@ -19,8 +19,9 @@ permit { process.execute, process.stderr.write, process.stdout.write }
     let exit=byte_is(bytes,8usize,28u8);
     let stdout=byte_is(bytes,32usize,65u8);
     let stderr=byte_is(bytes,33usize,33u8);
-    header && exit && stdout && stderr && sent==4usize && errors==4usize
+    same<bool>(header && exit && stdout && stderr) && same<bool>(sent==4usize) && errors==4usize
 }
+@id("process.same") fn same<T>(value: T)->T {value}
 "#;
 struct Fixture(crate::temp_dir::TempDir);
 impl Fixture {
@@ -30,8 +31,11 @@ impl Fixture {
         Self(root)
     }
     fn emit(&self) -> (String, Vec<u8>) {
+        self.emit_source(SOURCE)
+    }
+    fn emit_source(&self, source: &str) -> (String, Vec<u8>) {
         for (path, source) in [
-            ("src/app.spx", SOURCE),
+            ("src/app.spx", source),
             (
                 "src/tests.spx",
                 "module process.tests; @id(\"process.tests.main\") fn main()->i64{0}",
@@ -102,6 +106,17 @@ fn process_native_callbacks_validate_wire_and_settle_before_publication() {
             "unknown callback status was accepted"
         );
     }
+    // An input view over 64 KiB, of which nothing is sent, is no violation.
+    let wide = SOURCE.replace("bytes_zeroed(0usize)", "bytes_zeroed(131072usize)");
+    let unit = format!(
+        "{}\n{}\n{}",
+        include_str!("process_alloc_fixture.c"),
+        fixture.emit_source(&wide).0,
+        include_str!("process_fixture.c").replace("input.len==0", "input.len==131072")
+    );
+    let binary = crate::backend::Binary::with_flags("process_wide", &unit, None, &["-O0"]);
+    let output = binary.command().output().unwrap();
+    assert!(output.status.success(), "{output:?}");
 }
 #[test]
 fn process_wasm_callbacks_validate_owned_wire_and_sticky_settlement() {

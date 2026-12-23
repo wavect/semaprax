@@ -111,6 +111,35 @@ class ConditionsTests(unittest.TestCase):
                 None,
             )
 
+    def test_division_accepts_the_status_line_with_or_without_its_position(self):
+        status = (
+            b"single-file execution failed with language status "
+            b"semaprax.status.v1/semaprax.arithmetic.v1/4 (division by zero)\n"
+        )
+        located = (
+            b"  fault: 1 / value in probe.rhs\n  operands: 1 / 0\n"
+            b"  source: conditions.spx:2:58\n"
+        )
+
+        def check(lane, code, stderr):
+            proc = SimpleNamespace(returncode=code, stdout=b"", stderr=stderr)
+            return measure.check_result(lane, proc, None, division=True)
+
+        for stderr in (status, status + located):
+            row = check("interpreter", 1, stderr)
+            self.assertEqual(row["outcome"], "division_by_zero")
+            self.assertEqual(row["stderr_sha256"], measure.calendar.sha(stderr))
+        native = b"SEMAPRAX checked arithmetic failure: invalid division\n"
+        for lane, code, stderr in (
+            ("interpreter", 1, status + b"extra\n"),
+            ("interpreter", 1, status + located + b"extra\n"),
+            ("interpreter", 1, status + located.replace(b"1 / 0", b"1 / 2")),
+            ("interpreter", 1, status.replace(b"/4", b"/5") + located),
+            ("native", 71, native + located),
+        ):
+            with self.subTest(stderr=stderr), self.assertRaises(ValueError):
+                check(lane, code, stderr)
+
     def test_report_rejects_reordered_lanes_and_wrong_selector(self):
         report = fake_report()
         self.assertTrue(measure.validate_report(report))

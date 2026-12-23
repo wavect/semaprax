@@ -276,7 +276,7 @@ pub(crate) fn emit_hir_c_with_declared_inputs(
         "    input.stdin_snapshot = (spx_slice_u8_v1){{ {stdin}, {stdin_length} }};\n"
     ));
     c.push_str(MAIN_C);
-    Ok(c)
+    super::native_clock::attach_declared(program, c, inputs.clock_ms)
 }
 
 /// Declared text as C byte arrays. An empty text is a null pointer.

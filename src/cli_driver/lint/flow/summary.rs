@@ -125,7 +125,7 @@ fn order(calls: &[BTreeSet<usize>]) -> Vec<usize> {
 }
 
 /// The environment text of one standalone file.
-pub(in crate::cli_driver::lint) fn alone(module: Module<'_>) -> BTreeMap<Location, Flow> {
+pub(in super::super) fn alone(module: Module<'_>) -> BTreeMap<Location, Flow> {
     collect(&[module], &ENVIRONMENT).pop().unwrap_or_default()
 }
 
@@ -133,7 +133,7 @@ pub(in crate::cli_driver::lint) fn alone(module: Module<'_>) -> BTreeMap<Locatio
 /// callee's summary still changes. A summary only gains entries or moves to an
 /// earlier position within its bound, so recursion ends, and the fixed order
 /// makes the result deterministic.
-pub(in crate::cli_driver::lint) fn collect(
+pub(in super::super) fn collect(
     modules: &[Module<'_>],
     rule: &'static Rule,
 ) -> Vec<BTreeMap<Location, Flow>> {

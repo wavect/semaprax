@@ -164,12 +164,11 @@ impl Parser {
                 op: UnaryOp::Neg,
                 value,
             } => return self.scalar_type(value),
-            ExprKind::Binary { op, left, right } => match op {
-                BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
-                    return self.scalar_type(left).or_else(|| self.scalar_type(right));
-                }
-                _ => return None,
-            },
+            ExprKind::Binary {
+                op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem,
+                left,
+                right,
+            } => return self.scalar_type(left).or_else(|| self.scalar_type(right)),
             ExprKind::Var(name) => {
                 let declared = self.strings.declared(name, self.cursor)?;
                 return is_scalar(declared).then(|| declared.clone());

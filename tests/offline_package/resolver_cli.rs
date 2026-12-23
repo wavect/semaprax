@@ -168,7 +168,12 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax mcp [root] [--all-tools]\n", ""),
         ("semaprax check <semaprax.toml> --overlay [--compare-cold] --json\n", ""),
         ("semaprax check <semaprax.toml> --overlay-session [--compare-cold] [--brief] --json\n", ""),
-        ("semaprax resolve [<dir>|semaprax.toml] --target <native64|wasm32> --cache <dir> --review <baseline-manifest> --baseline-cache <dir> [--strict] [--max-bytes N]\n", ""),
+        (
+            "semaprax resolve [<dir>|semaprax.toml] --target <native64|wasm32> --cache <dir> [--write|--verify] [--index <index.json>] [--as-of <YYYY-MM-DD>] [--max-bytes N]\n",
+            "semaprax resolve [<dir>|semaprax.toml] --target <native64|wasm32> --cache <dir> [--write|--verify] [--max-bytes N]\n",
+        ),
+        ("semaprax registry index <registry.json> --published <package>@<version>=<YYYY-MM-DD>...\n", ""),
+        ("semaprax resolve [<dir>|semaprax.toml] --target <native64|wasm32> --cache <dir> --review <baseline-manifest> --baseline-cache <dir> [--baseline-index <index.json>] [--index <index.json>] [--as-of <YYYY-MM-DD>] [--strict] [--max-bytes N]\n", ""),
         ("semaprax test [<dir>|semaprax.toml|--manifest-path path] --list|--case <stable-id>... (--json [--brief]|--lines) [--if-revision <revision>] [--max-steps N] [--max-bytes N]\n", ""),
         ("semaprax test [<dir>|semaprax.toml|--manifest-path path] --summary [--case <stable-id>... [--if-revision <revision>]] [--max-steps N] [--max-bytes N]\n", ""),
         ("semaprax run [<file>|<dir>|semaprax.toml|--manifest-path path] --step-profile N [--json] [--max-steps N] [--max-bytes N] [-- <arg>...]\n", ""),

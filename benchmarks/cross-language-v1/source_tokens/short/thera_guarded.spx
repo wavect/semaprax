@@ -1,0 +1,11 @@
+module probe;
+
+@id("app.guarded")
+fn guarded(x: i64, y: i64) -> i64 {
+    if y != 0 && x / y > 3 { 1 } else { 0 }
+}
+
+@id("app.main")
+fn main() -> i64 {
+    guarded(40, 0)
+}

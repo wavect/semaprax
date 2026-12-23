@@ -108,13 +108,18 @@ pub(crate) fn single_file(path: &Path, source: &str, failure: Option<&FailureDet
             .iter()
             .map(|argument| (argument.name.as_str(), argument.value.as_str())),
     );
-    report.push_str(&format!(
+    report.push_str(&source_line(path, span));
+    report
+}
+
+/// The line that places a contract clause.
+pub(crate) fn source_line(path: &Path, span: Span) -> String {
+    format!(
         "  source: {}:{}:{}\n",
         terminal_field(&path.to_string_lossy()),
         span.line,
         span.column
-    ));
-    report
+    )
 }
 
 fn single_file_fault(path: &Path, source: &str, fault: &RuntimeFaultDetail) -> String {

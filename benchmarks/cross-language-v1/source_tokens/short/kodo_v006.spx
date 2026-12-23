@@ -1,0 +1,14 @@
+module kodo.v006;
+
+@id("v006.factorial")
+fn factorial(n: i64) -> i64
+    requires n >= 0 && n <= 12
+    ensures result >= 1
+{
+    if n < 2 { 1 } else { n * factorial(n - 1) }
+}
+
+@id("app.main")
+fn main() -> i64 {
+    factorial(0)
+}

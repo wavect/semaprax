@@ -518,7 +518,6 @@ src/cleanup_plan/replay/selected_profile/conditions.rs
 src/cleanup_plan/replay/selected_profile/row_loan.rs
 src/cleanup_plan/replay/selected_profile/string_transfer.rs
 src/hir.rs
-src/hir/self_tail.rs
 src/hir/owned_collection_record.rs
 src/hir/owned_collection_record/saved.rs
 src/hir/owned_record_subtree.rs
@@ -727,7 +726,6 @@ src/hir/collection_outcome.rs
 src/hir/collection_outcome/nested.rs
 src/hir/collection_outcome/nested/profile.rs
 src/hir/collection_outcome/owned.rs
-src/hir/collection_outcome/prelude_string.rs
 src/hir/collection_outcome/stream_input.rs
 src/hir/copy_record_collection.rs
 src/hir/declared_collection.rs
@@ -745,7 +743,6 @@ src/hir/owned_record_collection.rs
 src/hir/renewal_probes.rs
 src/hir/renewal_probes/phase.rs
 src/hir/vec_loop_renewal.rs
-src/hir/vec_loop_renewal/branch.rs
 src/hir/vec_loop_renewal/consuming.rs
 src/hir/vec_loop_renewal/consuming/empty_clone.rs
 src/hir/generic_mapping.rs
@@ -814,7 +811,6 @@ src/hir/validation/generic_template/values/charge.rs
 src/hir/validation/generic_template/values/tree.rs
 src/hir/validation/host_command.rs
 src/hir/validation/lexical_exit.rs
-src/hir/validation/loop_state.rs
 src/hir/validation/native_borrow.rs
 src/hir/validation/nominal_facts.rs
 src/hir/validation/owned_buffer.rs

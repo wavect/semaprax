@@ -42,6 +42,7 @@ Names that start with `_` are generated.
 | `let r = 0xff + 0o17 + 0b1010 + 1_000;` | `let r = 255 + 15 + 10 + 1000;` | 0.13.0 | [pattern](PATTERN-SUGAR-V1.md) |
 | `let r = "a" + name;` | `let r = string_concat("a", name);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `s += "!";` | `s = string_concat(s, "!");` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `s += s.to_string();` | `let _if6 = string_from_str(string_as_str(s)); s = string_concat(s, _if6);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r = t + "!";` | `let r = string_concat(string_from_str(t), "!");` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r = string_len(t);` | `let r = str_len_bytes(t);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r = (n, true);` | `let r = TupleI64Bool { first: n, second: true };` | 0.13.0 | [tuples](TUPLES-V1.md) |

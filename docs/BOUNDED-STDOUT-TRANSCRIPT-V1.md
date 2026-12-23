@@ -57,17 +57,19 @@ The complete executable closure is analyzed target-independently:
 - a direct or mutual call cycle that can reach `stdout_write` is rejected;
 - the slice must be an existing unprojected `Slice<u8>` place with authenticated
   provenance;
-- the transcript is at most 65,536 bytes, inherited from the existing exact
-  slice/root bound;
+- the transcript is at most 65,536 bytes;
 - contracts, generic templates, imports, callbacks, async state, and ordinary
   resource/aggregate boundaries remain closed.
 
 Sequential calls sum, alternatives take their maximum, and calls include the
 callee summary. A single file whose `main` prints may repeat its writes: they
 become the status-bearing `stdout_append` instead of `stdout_write`
-([Println](PRINTLN-V1.md#repeated-writes)). Because every admitted invocation starts with an empty
-65,536-byte transcript and can execute at most one write of an already bounded
-slice, the operation is semantically infallible and never truncates. Invalid
+([Println](PRINTLN-V1.md#repeated-writes)). An external slice always fits the
+empty transcript. An owned text or an owned `Bytes` may be longer. One write of
+more than 65,536 bytes ends the invocation with `semaprax.command-output.v1`
+code 1: nothing is truncated or published and every live owner is released. The
+interpreter returns that status as the outcome and
+`spx_stdout_transcript_run_v1` returns 0 with an empty result. Invalid
 source shapes or an excessive/cyclic/loop-reachable output plan use `SPX-T269`;
 forged HIR fails `SPX-H006`.
 
@@ -78,8 +80,9 @@ callee identity, one borrowed slice argument, and a value `usize` result. The
 source resolver and hostile-HIR validator independently authenticate the
 signature, provenance, effect, and capacity summary.
 
-The operation introduces no owned storage slot, finalizer, imported status,
-or failure producer. Existing call argument evaluation and Copy-result staging
+The operation introduces no owned storage slot, finalizer or imported status.
+The cleanup plan holds no exit for the over-long write; generated C runs the
+existing finalizers of the owners that are live there. Existing call argument evaluation and Copy-result staging
 remain left-to-right. The transcript is invocation runtime state, not a
 resource leaf, callable-settlement action, or cleanup-plan authority.
 

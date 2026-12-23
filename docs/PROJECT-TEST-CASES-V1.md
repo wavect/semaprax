@@ -77,8 +77,8 @@ the test when they fail. A test without a declared result, `fn test_<name>()
 - The parser rewrites them, and `fmt` prints the explicit `if`. A Project runs
   only canonical source, so run `semaprax fmt <project>` before `semaprax test`,
   as for any other shorthand. `assert_eq` accepts what `!=` accepts.
-- Inside a loop an assertion is a `return` from that loop. Profiles that refuse
-  such a `return` in a Project (`SPX-G410`) refuse the assertion too.
+- Inside a loop an assertion is a `return` from that loop, and Projects admit it
+  as they admit [every other exit](LEXICAL-STRUCTURED-EXITS-V1.md#exits-in-a-project-module).
 - Elsewhere they are refused with `SPX-P106`. An ordinary function has no result
   that means failure to its caller. Use `requires` for what a caller owes and
   `ensures` for what the function promises. `main` and helpers with parameters
@@ -204,22 +204,13 @@ them in the signature and as the `Test inputs` fact.
 
 ### A given clock
 
-No built-in operation reads a clock yet, so there is no attribute for one. When
-`clock.read` (#2946) exists, `@given_clock` attaches in the same way:
-
-- The attribute lists the readings a test gets, in order, and needs
-  `clock.read` in the test's `uses`. It grants nothing.
-- A test that uses `clock.read` without it is `SPX-P131`, like stdin and the
-  arguments. The real clock is never the fallback.
-- The readings are constants on every engine: a list for the interpreter, an
-  array in the C program, a data segment in Wasm. No engine calls or imports a
-  clock. A read after the last reading fails the test by name.
-- The attribute kind goes into the one list in `src/ast/test_inputs.rs`, from
-  which the parser, `fmt`, the graph and `doc` take it.
-
-Until then `@given_clock` is an unknown attribute and a syntax error.
-
-For the host's own checks, a
+No attribute declares a time yet, so a test that uses
+[`clock.read`](TEXT-TOOLKIT-V1.md#read-the-clock) is `SPX-P131`. A Rust runner
+supplies one fixed time with `declared_inputs::tests_at`: every test that uses
+`clock.read` then reads that number on both engines, and never the real clock.
+`--target wasm` refuses a program in which any function reads the clock, with
+`SPX-F118`. Projects do not admit `clock.read`;
+[pass the time in](TEXT-TOOLKIT-V1.md#time-in-a-project) instead. For the host's own checks, a
 [file allowlist](HOSTED-COMMAND-BUDGETS-V1.md) narrows real reads, and
 `--record` replays them.
 

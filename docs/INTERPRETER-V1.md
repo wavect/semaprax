@@ -158,6 +158,11 @@ text it compiled and within the default step budget, and prints the location
 as found by that replay. The exit code stays the native one. Programs with
 effects are never replayed. Command-line programs, native Project tests and
 executables made by `build` print the kind only.
+
+A contract failure needs no replay for its clause: every native executable
+prints the clause of the function or class method and the arguments. For a
+program without `permit`, `run --native` adds the same `source:` line as
+`run`, from the replay.
 [Tests](../tests/interpreter_v1/runtime_faults.rs) cover the routes.
 
 ## Optional contract trace
@@ -227,8 +232,10 @@ this command's admission, output, or replay rules.
 
 The selected function must have an explicit stable identity, be monomorphic,
 declare no effects, take only by-value direct parameters of the admitted
-scalar types and return one direct scalar value. Mixed scalar signatures
-are admitted. The closure scan checks every reachable callee against the
+scalar types and return one direct scalar value. It may also take `borrow str`
+or `string`, written as a JSON string of at most 64 KiB, and return a `string`,
+reported with type `string` as a JSON string. A callee that takes or returns a
+`string` is still refused here. Mixed scalar signatures are admitted. The closure scan checks every reachable callee against the
 internal admission rules, including the bounded carrier rules below. A callee
 may have an [automatic identity](#functions-without-id).
 Anything else fails the whole command closed (`SPX-F102`)
@@ -271,6 +278,11 @@ class from this temporary read profile (`SPX-F102`, `record_projection`).
 The check is local to expression evaluation. Collection element
 admission stays unchanged.
 
+An [inheritance upcast](CLASS-INHERITANCE-V1.md#value-semantics-and-upcasts) runs
+when the class is a Copy value. Inherited methods and `super` calls therefore run
+with their contract clauses, in and outside loops. Any other upcast refuses with
+`SPX-F102` (`record_projection`).
+
 An update evaluates its base once and evaluates replacements from left to
 right in source order. The first failure stops the update. Each replacement
 must name a distinct declared field and match its substituted type. The
@@ -291,8 +303,11 @@ invalid updates.
 
 Local variants with only Copy-scalar payloads also admit construction and
 by-value matching, including `Option<i64>`, `Option<bool>` and
-`Result<i64, bool>`. Existing source generic-argument restrictions remain in
-force. Payload types are substituted
+`Result<i64, bool>`. `Option` and `Result` take each Copy scalar; a declared
+generic variant takes `i64` and `bool`. A record may hold a Copy `Option` or
+`Result`, or a declared variant whose payloads are Copy scalars or Copy records.
+The `Option` that `byte_get`, `str_byte_at` or `string_to_i64` returns is an
+ordinary value of its type wherever it goes. Payload types are substituted
 from the authenticated declaration index; ordinary HIR replay checks exact
 case/field inventories and ownership before evaluation. Named values can be
 matched repeatedly in loops and reused afterwards without cleanup leaves.
@@ -303,8 +318,8 @@ selected boundary, envelope schema, and callee-signature profiles are unchanged.
 ### Copy `Result` and `Option` propagation
 
 Postfix `?` runs for the Copy profile the verifier admits: `Result<T, E>`
-into `Result<U, E>` and `Option<T>` into `Option<U>`, with only direct `i64`
-or `bool` payloads. The interpreter checks the carrier, case and field
+into `Result<U, E>` and `Option<T>` into `Option<U>`, with only direct Copy
+scalar payloads. The interpreter checks the carrier, case and field
 identities and both concrete instances before evaluation.
 
 The operand runs once, in its ordinary left-to-right position. `Ok` and
@@ -317,7 +332,8 @@ completion. A failed clause selects the contract status.
 readable after `?`. A loop may call a function that
 uses `?`, but `?` inside a `while` condition or body is still rejected with
 `SPX-T252`. The verifier also rejects `?` in contracts, `?` next to a live
-owner and other payload types (`SPX-T218`). The owned `Result<Bytes, E>`
+owner and other payload types (`SPX-T218`). An owned value may follow a `?`:
+`let first = parse(n)?; let text = "a";` releases nothing on the early exit. The owned `Result<Bytes, E>`
 profile is [specified separately](OWNED-BYTE-VARIANT-ALGEBRA-V1.md). Any
 other resolved shape is refused with `SPX-F102` (`try_expression`).
 [Property tests](PROPERTY-TESTS-V1.md) and [hygienic generation](HYGIENIC-GEN-V1.md)
@@ -364,7 +380,9 @@ Outcomes:
   times the given one, up to 160,000,000) and names the steps it needs. Runs
   with effects are not repeated and name only the budget;
 - `{"kind":"call_depth_exceeded"}` at the fixed call-depth ceiling of 256
-  SPX frames. A [self tail call](SELF-TAIL-CALLS-V1.md) reuses its frame.
+  SPX frames. A [self tail call](SELF-TAIL-CALLS-V1.md) reuses its frame. A
+  call that could outgrow the evaluation stack, inside many deeply nested
+  expressions of an unoptimized build, ends the same way.
 
 Evaluation runs on a dedicated fixed-size-stack thread so the depth ceiling
 is reachable without native stack exhaustion; this changes nothing about the
@@ -437,7 +455,7 @@ render as their exact big-endian IEEE-754 bit patterns (`f32` eight lowercase
 hex digits, `f64` sixteen), which makes `-0.0`, infinities, and NaN payloads
 directly observable without trusting any platform's decimal formatting.
 
-Nonclaims of this widening: no strings, records, variants, generics, effects,
+Nonclaims of this widening: no records, variants, generics, effects,
 or Option/Result returns are admitted; `--arg` binding stays exact (a bare
 decimal canonically denotes only `i64`; narrower widths require their
 suffix; float literals must carry the matching precision); engine arithmetic,

@@ -5,6 +5,17 @@ use crate::conformance::{NormalizedStatus, Retryability, StatusClass};
 use crate::immutable_list::{ImmutableList, ListStep};
 use crate::list_ops::{self, ListOp};
 
+/// The status of a list over its length limit, as the native runtime reports it.
+fn length_limit() -> NormalizedStatus {
+    NormalizedStatus::try_new(
+        list_ops::STATUS_DOMAIN,
+        list_ops::LIMIT_CODE,
+        StatusClass::Adapter,
+        Retryability::Known(false),
+    )
+    .expect("the immutable list status is valid")
+}
+
 impl Evaluator<'_> {
     pub(super) fn evaluate_list_op(
         &mut self,
@@ -30,15 +41,7 @@ impl Evaluator<'_> {
                     return Err(Flow::Guard("invalid immutable list tail"));
                 };
                 let Ok(list) = ImmutableList::cons(head, tail) else {
-                    return Err(Flow::Failure(
-                        NormalizedStatus::try_new(
-                            list_ops::STATUS_DOMAIN,
-                            list_ops::LIMIT_CODE,
-                            StatusClass::Adapter,
-                            Retryability::Known(false),
-                        )
-                        .expect("the compiler-owned list status is valid"),
-                    ));
+                    return Err(Flow::Failure(length_limit()));
                 };
                 Ok(Value::List(list))
             }

@@ -38,12 +38,16 @@ mod plain_graph;
 mod prelude_shorthand;
 #[path = "language/probes.rs"]
 mod probes;
+#[path = "language/receiver_class_routes.rs"]
+mod receiver_class_routes;
 #[path = "support/report.rs"]
 mod report_support;
 #[path = "language/resolved_expr_children.rs"]
 mod resolved_expr_children;
 #[path = "language/returned_operands.rs"]
 mod returned_operands;
+#[path = "language/returned_parameters.rs"]
+mod returned_parameters;
 #[path = "language/self_tail_calls.rs"]
 mod self_tail_calls;
 #[path = "support/temp_dir.rs"]
@@ -61,6 +65,8 @@ mod borrowed_str_equality;
 mod borrowed_text_byte_at;
 #[path = "language/byte_option_annotation.rs"]
 mod byte_option_annotation;
+#[path = "language/byte_outcomes.rs"]
+mod byte_outcomes;
 #[path = "language/byte_slice_for_traversal.rs"]
 mod byte_slice_for_traversal;
 #[path = "language/byte_widening.rs"]
@@ -79,8 +85,14 @@ mod collection_law_pack;
 mod control_flow;
 #[path = "language/conversions.rs"]
 mod conversions;
+#[path = "support/copy_payloads.rs"]
+mod copy_payloads;
+#[path = "language/copy_scalar_payloads.rs"]
+mod copy_scalar_payloads;
 #[path = "language/copy_try_engines.rs"]
 mod copy_try_engines;
+#[path = "language/try_then_owned.rs"]
+mod try_then_owned;
 #[path = "language/explicit_mutation.rs"]
 mod explicit_mutation;
 #[path = "language/field_mutation.rs"]
@@ -123,6 +135,8 @@ mod list_syntax;
 mod loop_command_input_v1;
 #[path = "language/loop_copy_values.rs"]
 mod loop_copy_values;
+#[path = "language/loop_method_calls.rs"]
+mod loop_method_calls;
 #[path = "language/map_collections_v2.rs"]
 mod map_collections_v2;
 #[path = "language/map_syntax.rs"]
@@ -165,6 +179,8 @@ mod printing_web;
 mod println;
 #[path = "language/project_missing_import.rs"]
 mod project_missing_import;
+#[path = "language/property_data.rs"]
+mod property_data;
 #[path = "language/property_widen.rs"]
 mod property_widen;
 #[path = "language/range_for.rs"]
@@ -175,6 +191,8 @@ mod reads_beside_views;
 mod record_invariants;
 #[path = "language/record_patterns.rs"]
 mod record_patterns;
+#[path = "language/record_variant_members.rs"]
+mod record_variant_members;
 #[path = "language/record_vec_traversal.rs"]
 mod record_vec_traversal;
 #[path = "language/records_semantics.rs"]
@@ -233,6 +251,8 @@ mod text_views;
 mod tuples;
 #[path = "language/u8_scalars.rs"]
 mod u8_scalars;
+#[path = "support/variant_members.rs"]
+mod variant_members;
 #[path = "language/variants_semantics.rs"]
 mod variants_semantics;
 #[path = "language/vec_for_traversal.rs"]
@@ -279,6 +299,17 @@ mod stream_text_command;
 mod owned_string_records_v1;
 #[path = "language/string_ordering.rs"]
 mod string_ordering;
+
+#[path = "language/owned_text_loop_exits.rs"]
+mod owned_text_loop_exits;
+
+#[path = "language/generic_bodies.rs"]
+mod generic_bodies;
+#[path = "language/owned_text_branch_updates.rs"]
+mod owned_text_branch_updates;
+
+#[path = "language/cleanup_capacity.rs"]
+mod cleanup_capacity;
 
 #[path = "language/string_conditions.rs"]
 mod string_conditions;

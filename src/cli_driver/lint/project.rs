@@ -1,6 +1,6 @@
 //! The lint pass over the sources of a Project.
+use super::super::report_workspace;
 use super::*;
-use crate::cli_driver::report_workspace;
 use semaprax::project::with_authenticated_project_reporting;
 use std::path::PathBuf;
 
@@ -46,16 +46,25 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
             let modules = checked.modules();
             let names: Vec<_> = modules.iter().map(|module| module.path).collect();
             let flows = flow::collect(&modules, &flow::ENVIRONMENT);
+            let functions = unread::Functions::new(&modules);
             let mut shown = Vec::new();
             let mut totals = Vec::new();
             for source in sources {
                 let index = checked.position(source.path())?;
                 let program = semaprax::parse(source.source(), Path::new(source.path()))
                     .map_err(|error| vec![error])?;
-                let findings = findings(&program, &modules[index], &flows[index]);
+                let advice = advise(&program, &modules[index], &functions);
+                let findings = findings(&program, &modules[index], &flows[index], &advice);
                 totals.push((source.path().to_owned(), findings.len()));
                 let limit = MAX_SHOWN - shown.len();
-                shown.extend(warnings(&program, findings, &flows[index], &names, limit));
+                shown.extend(warnings(
+                    &program,
+                    findings,
+                    &flows[index],
+                    &advice,
+                    &names,
+                    limit,
+                ));
             }
             Ok(Some((
                 snapshot.project_revision().to_owned(),

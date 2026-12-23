@@ -1,0 +1,13 @@
+module kodo.v003;
+
+@id("v003.max_two")
+fn max_two(a: i64, b: i64) -> i64
+    ensures result >= a && result >= b
+{
+    if a >= b { a } else { b }
+}
+
+@id("app.main")
+fn main() -> i64 {
+    max_two(3, 7)
+}

@@ -3,6 +3,7 @@
 use super::*;
 use std::fmt::{self, Write};
 mod byte_helper;
+mod lexical_closure;
 mod nominal_context;
 mod scalar_lexical;
 mod static_text;
@@ -458,6 +459,21 @@ fn select<'a>(
         modules,
         facts,
     };
+    if let Some(program) = proofs.linked.program(module, modules, facts)? {
+        let authority = lexical_closure::Authority {
+            program: &program,
+            renews: &authority,
+        };
+        return graph::graph_schema_from_parts_and_instances_with_renewal_authority(
+            &module.interfaces,
+            &types,
+            &module.functions,
+            &module.function_templates,
+            &module.function_instances,
+            Some(&authority),
+        )
+        .map_err(|error| vec![error]);
+    }
     if !module
         .functions
         .iter()

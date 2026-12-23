@@ -179,6 +179,7 @@ pub(crate) fn evaluate_profile(
                     .all(|effect| admitted_effects.contains(&effect.as_str()))
         })
         .map(|function| (function.id.as_str(), function))
+        .chain(crate::interpreter::admitted_instances(program))
         .collect::<BTreeMap<_, _>>();
     let entry = admitted.get(entry_id).copied().ok_or_else(|| {
         vec![selection_error(
@@ -209,6 +210,7 @@ pub(crate) fn evaluate_profile(
             .collect(),
         stdin: Arc::from(stdin),
         stdin_consumed: false,
+        clock_ms: None,
         hosted_budget: None,
     };
     let mut evaluator = Evaluator {

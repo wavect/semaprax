@@ -140,7 +140,8 @@ impl<'a> Classes<'a> {
             let agrees = self
                 .data
                 .get(id)
-                .is_none_or(|data| data.agrees(declaration));
+                .is_none_or(|data| data.agrees(declaration))
+                && compiler_shape(declaration);
             return if parent.is_none() && agrees && !self.classes.contains_key(id) {
                 Ok(())
             } else {
@@ -337,6 +338,91 @@ fn same_field(
         && (!typed || super::invariant_functions::same_type(program, &source.ty, &field.ty))
 }
 
+/// One type of the compiler, for example `Option`, against the prelude that
+/// declares it. No module declares one, so `Classes` holds none of them.
+fn compiler_shape(declaration: &ResolvedTypeDeclaration) -> bool {
+    let id = declaration.id.as_str();
+    let mut declared = crate::prelude::declarations().iter();
+    let Some(source) = declared.find(|source| source.stable_id == id) else {
+        return true;
+    };
+    let parameters = source.type_parameters.len() == declaration.type_parameters.len()
+        && source
+            .type_parameters
+            .iter()
+            .zip(declaration.type_parameters.iter())
+            .enumerate()
+            .all(|(index, (source, parameter))| {
+                parameter.name == source.name && usize::try_from(parameter.index) == Ok(index)
+            });
+    let fields = |fields: &[FieldDeclaration], resolved: &[ResolvedFieldDeclaration]| {
+        fields.len() == resolved.len()
+            && fields
+                .iter()
+                .zip(resolved)
+                .enumerate()
+                .all(|(index, (field, resolved))| {
+                    resolved.id.as_str() == field.stable_id
+                        && resolved.name == field.name
+                        && usize::try_from(resolved.index) == Ok(index)
+                        && compiler_type(source, &field.ty, &resolved.ty)
+                })
+    };
+    parameters
+        && declaration.name == source.name
+        && match (&source.kind, &declaration.kind) {
+            (
+                TypeDeclarationKind::Record { fields: members },
+                ResolvedTypeDeclarationKind::Record { fields: resolved },
+            ) => fields(members, resolved),
+            (
+                TypeDeclarationKind::Variant { cases },
+                ResolvedTypeDeclarationKind::Variant { cases: resolved },
+            ) => {
+                cases.len() == resolved.len()
+                    && cases.iter().zip(resolved.iter()).enumerate().all(
+                        |(index, (case, resolved))| {
+                            resolved.id.as_str() == case.stable_id
+                                && resolved.name == case.name
+                                && usize::try_from(resolved.index) == Ok(index)
+                                && fields(&case.fields, &resolved.fields)
+                        },
+                    )
+            }
+            _ => false,
+        }
+}
+
+/// A member type of the prelude: a parameter of its declaration, or another
+/// type of the prelude.
+fn compiler_type(owner: &TypeDeclaration, source: &Type, resolved: &ResolvedType) -> bool {
+    let Type::Named { name, arguments } = source else {
+        return false;
+    };
+    let mut parameters = owner.type_parameters.iter();
+    if let Some(expected) = parameters.position(|parameter| parameter.name == *name) {
+        return matches!(resolved, ResolvedType::TypeParameter { owner: id, index }
+            if id.as_str() == owner.stable_id && usize::try_from(*index) == Ok(expected));
+    }
+    let mut declared = crate::prelude::declarations().iter();
+    let (
+        Some(target),
+        ResolvedType::Nominal {
+            declaration,
+            arguments: types,
+        },
+    ) = (declared.find(|item| item.name == *name), resolved)
+    else {
+        return false;
+    };
+    declaration.as_str() == target.stable_id
+        && arguments.len() == types.len()
+        && arguments
+            .iter()
+            .zip(types)
+            .all(|(source, resolved)| compiler_type(owner, source, resolved))
+}
+
 type Site<'a> = ((usize, usize), &'a str);
 
 /// The authored `super` calls of one function, each of which must be reached.
@@ -470,6 +556,10 @@ pub(super) fn verify_retained(
         .collect::<BTreeMap<_, _>>();
     for module in modules {
         for declaration in &module.types {
+            // A module retains no type of the compiler.
+            if crate::prelude::is_compiler_owned_id(declaration.id.as_str()) {
+                return Err(refused(declaration.id.as_str()));
+            }
             classes.shape(
                 declaration,
                 module.class_parent(&declaration.id),

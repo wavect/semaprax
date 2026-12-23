@@ -450,17 +450,14 @@ pub(in crate::cleanup_plan::replay) fn validate_authenticated(
     }
     let built = build_comparison(program, function, budget, helpers, None)?;
     let mut candidate = Candidate::from_built(function, built, budget)?;
-    if candidate.strategy == Strategy::RefusedArithmeticOverflow {
-        return Err(replay_error(
-            function,
-            "cleanup replay exact terminal multiplicity overflowed",
-        ));
-    }
     // A large exact language uses the weighted proof within the ordinary
     // ledger. The enumeration ceiling still governs the retained enumerator.
     // Select from the authenticated graph counts before acquiring any
     // enumeration allowance, independently of the remaining work balance.
+    // A total beyond `u64` is far above every enumeration ceiling. The weighted
+    // proof checks its own multiplicities and never needs the total.
     if budget.selected()
+        || candidate.strategy == Strategy::RefusedArithmeticOverflow
         || matches!(
             (&candidate.hir, &candidate.plan),
             (Census::Known { total: hir, .. }, Census::Known { total: plan, .. })
@@ -492,7 +489,7 @@ pub(in crate::cleanup_plan::replay) fn validate_authenticated(
             reserve_enumerated(function, budget, upper)?;
         }
         Strategy::LexicalFactored => {}
-        Strategy::RefusedArithmeticOverflow => unreachable!("overflow census already refused"),
+        Strategy::RefusedArithmeticOverflow => unreachable!("overflow chose the weighted proof"),
     }
     // No ActiveBuilder-only paired proof here: its work differed from the
     // canonical proof below (see factored::compare_with_index_storage).

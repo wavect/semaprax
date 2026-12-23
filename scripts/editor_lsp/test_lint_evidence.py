@@ -185,6 +185,40 @@ class Evidence(unittest.TestCase):
         self.assertEqual(doc["findings"][0]["subject"], "view")
 
     @unittest.skipUnless(os.environ.get("SPX"), "SPX compiler path not set")
+    def test_live_unread_values_name_the_local_or_the_call(self):
+        self.compiler = Path(os.environ["SPX"]).resolve()
+        source = b"""module lint;
+@id("valid") fn valid(n: i64) -> bool ensures result == (n > 0) { n > 0 }
+@id("app.main") fn main() -> i64 { let ok = valid(1); valid(2); 0 }
+"""
+        doc, rows = self.check(source)
+        self.assertIsNotNone(doc, rows)
+        self.assertEqual([r["code"] for r in rows], ["SPX-LINT014"] * 2)
+        self.assertEqual([f["subject"] for f in doc["findings"]], ["ok", "valid"])
+
+    @unittest.skipUnless(os.environ.get("SPX"), "SPX compiler path not set")
+    def test_live_logic_rules_name_the_kind_of_finding(self):
+        self.compiler = Path(os.environ["SPX"]).resolve()
+        source = b"""module lint;
+@id("f") fn f(n: i64) -> i64
+    ensures n > 0
+{ let x = match n { 1 => 1, 1 => 2, _ => 3, }; if n > 1 && n < 0 { x } else { f(n) } }
+@id("app.main") fn main() -> i64 { 0 }
+"""
+        doc, rows = self.check(source)
+        self.assertIsNotNone(doc, rows)
+        found = {f["code"]: f["subject"] for f in doc["findings"]}
+        self.assertEqual(
+            found,
+            {
+                "SPX-LINT015": "arm",
+                "SPX-LINT016": "false",
+                "SPX-LINT017": "ensures",
+                "SPX-LINT018": "recursion",
+            },
+        )
+
+    @unittest.skipUnless(os.environ.get("SPX"), "SPX compiler path not set")
     def test_live_all_rules_and_incomplete_coverage(self):
         self.compiler = Path(os.environ["SPX"]).resolve()
         source = """module lint;

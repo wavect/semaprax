@@ -11,6 +11,36 @@ pub(super) fn emit_runtime(output: &mut impl super::COutput) {
     output.push_str(BYTE_DATA_DROP_C);
 }
 
+/// Emit the runtime of a program that views the bytes of an owned text, which
+/// may be longer than any owned `Bytes`. Reads check only the shape of a view,
+/// so an operation with its own limit, such as a write, decides about the
+/// length. Copies into `Bytes` and foreign roots keep their bounds.
+pub(super) fn emit_text_view_runtime(output: &mut impl super::COutput) {
+    output.push_str(&long_views(BYTE_DATA_PREFIX_C, SHAPE));
+    output.push_str(BYTE_DATA_ALLOCATORS_C);
+    output.push_str(&long_views(BYTE_DATA_OPERATIONS_C, SHAPE));
+    output.push_str(BYTE_DATA_DROP_C);
+}
+
+pub(super) fn emit_text_view_additive_operations(output: &mut impl super::COutput) {
+    output.push_str(&long_views(BYTE_DATA_ADDITIVE_OPERATIONS_C, SHAPE));
+}
+
+const SHAPE: &str = "spx_slice_u8_require_shape";
+
+/// Let every read of `runtime` check its view with `validator` instead of the
+/// bound of owned `Bytes`.
+fn long_views(runtime: &str, validator: &str) -> String {
+    ["value", "source"]
+        .iter()
+        .fold(runtime.to_owned(), |text, name| {
+            text.replace(
+                &format!("    spx_slice_u8_require_owned_view_valid({name});"),
+                &format!("    {validator}({name});"),
+            )
+        })
+}
+
 /// Emit the additive Slice carrier used only by the explicit stdin-stream
 /// profile. The default carrier and its frozen projection remain untouched.
 pub(super) fn emit_stream_epoch_runtime(output: &mut impl super::COutput) {
@@ -18,7 +48,10 @@ pub(super) fn emit_stream_epoch_runtime(output: &mut impl super::COutput) {
 }
 
 pub(super) fn emit_stream_epoch_additive_operations(output: &mut impl super::COutput) {
-    output.push_str(BYTE_DATA_ADDITIVE_OPERATIONS_C);
+    output.push_str(&long_views(
+        BYTE_DATA_ADDITIVE_OPERATIONS_C,
+        stream_epoch::LONG_VIEW,
+    ));
 }
 
 #[path = "native_byte_data/stream_epoch.rs"]

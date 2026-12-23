@@ -292,7 +292,20 @@ fn missing_signature_import(
             .iter()
             .flat_map(|case| &case.fields)
             .find_map(&mut inspect),
-        _ => None,
+        // An importer also names the class that an imported class extends.
+        TypeDeclarationKind::Class { fields, .. } => {
+            fields.iter().find_map(&mut inspect).or_else(|| {
+                missing_signature_import(
+                    target.module,
+                    declaration.extends.as_ref()?,
+                    caller,
+                    authored,
+                    programs,
+                    visiting,
+                )
+            })
+        }
+        TypeDeclarationKind::Resource { .. } => None,
     }
 }
 

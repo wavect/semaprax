@@ -1,6 +1,6 @@
 // Program output is staged here and leaves only in a successful outcome.
 const OUTPUT_LIMIT=65536;
-function createTextOutput({authenticate,checkedMemory,refuse,fail}){
+function createTextOutput({authenticate,checkedMemory,fail}){
   let staged=[[],[]],total=0;
   function source(carrier,memory){
     if(!memory)return authenticate(carrier).bytes;
@@ -15,11 +15,11 @@ function createTextOutput({authenticate,checkedMemory,refuse,fail}){
     for(const chunk of chunks){apply(byteSet,bytes,[chunk,offset]);offset+=chunk.length}
     return bytes;
   }
-  // Flags: 1 is stderr, 2 is guest memory, 4 has a checked budget failure.
+  // Flags: 1 is stderr, 2 is guest memory.
   function output_write(carrier,flags){
-    if(!Number.isInteger(flags)||flags<0||flags>7)fail();
+    if(!Number.isInteger(flags)||flags<0||flags>3)fail();
     const bytes=source(carrier,(flags&2)!==0);
-    if(bytes.length>OUTPUT_LIMIT-total)return (flags&4)!==0?72:refuse("output_bytes");
+    if(bytes.length>OUTPUT_LIMIT-total)return 72;
     if(bytes.length!==0){
       const copy=new Bytes(bytes.length);apply(byteSet,copy,[bytes,0]);
       staged[flags&1].push(copy);total+=copy.length;

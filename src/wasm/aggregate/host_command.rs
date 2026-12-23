@@ -9,7 +9,7 @@ impl Emitter<'_> {
     ) -> Result<Value, Diagnostic> {
         use crate::hir::ResolvedHostCommandOperation as Op;
 
-        if self.standalone_strings {
+        if self.standalone_strings || self.stages_output() {
             return self.emit_text_output(expr);
         }
         if call.args.len() != crate::command_io_ops::arity(call.operation) {
@@ -28,28 +28,35 @@ impl Emitter<'_> {
             Op::StdinRead => self.charge_command(&expr.id, 1)?,
             _ => {}
         }
-        if call.operation == Op::ArgsLen {
+        if matches!(call.operation, Op::ArgsLen | Op::ClockRead) {
+            let (import, maximum, ty) = if call.operation == Op::ArgsLen {
+                (
+                    super::super::command_io::ARGS_LEN_IMPORT,
+                    crate::command_io_ops::MAX_ARGUMENTS as i64,
+                    ResolvedType::Usize,
+                )
+            } else {
+                (
+                    super::super::command_io::CLOCK_IMPORT,
+                    crate::clock_ops::MAX_MS,
+                    ResolvedType::I64,
+                )
+            };
             self.output.push(0x10);
-            write_u32(
-                self.output,
-                super::super::declared_io::function(super::super::command_io::ARGS_LEN_IMPORT),
-            );
+            write_u32(self.output, super::super::declared_io::function(import));
             self.output.push(0x21);
             write_u32(self.output, local);
             self.output.push(0x20);
             write_u32(self.output, local);
             self.output.extend([0x42]);
-            write_i64(self.output, crate::command_io_ops::MAX_ARGUMENTS as i64);
-            self.output.push(0x56); // i64.gt_u
+            write_i64(self.output, maximum);
+            self.output.push(0x56); // i64.gt_u, which also refuses a negative
             self.emit_command_failure_if(
                 &expr.id,
                 super::super::host_output::COMMAND_STDOUT_GLOBALS,
                 super::super::host_output::COMMAND_STDERR_GLOBALS,
             )?;
-            return Ok(Value::Scalar {
-                local,
-                ty: ResolvedType::Usize,
-            });
+            return Ok(Value::Scalar { local, ty });
         }
 
         let offset = self

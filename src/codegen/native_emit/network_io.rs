@@ -705,7 +705,7 @@ static __attribute__((unused)) spx_status_token spx_host_net_connect_v1(
     }
     *result_out = UINT64_C(0);
     struct spx_network_state_v1 *state = &spx_network_command_state_v1(spx_ctx)->network;
-    spx_slice_u8_require_valid(host);
+    spx_slice_u8_require_shape(host);
     if (!state->granted) {
         return spx_network_status_v1(spx_ctx, SPX_NETWORK_AUTHORITY_DENIED_V1);
     }
@@ -778,7 +778,7 @@ static __attribute__((unused)) spx_status_token spx_host_net_send_v1(
     }
     *result_out = UINT64_C(0);
     struct spx_network_state_v1 *state = &spx_network_command_state_v1(spx_ctx)->network;
-    spx_slice_u8_require_valid(value);
+    spx_slice_u8_require_shape(value);
     if (!state->granted) {
         return spx_network_status_v1(spx_ctx, SPX_NETWORK_AUTHORITY_DENIED_V1);
     }

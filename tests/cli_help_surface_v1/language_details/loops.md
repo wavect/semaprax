@@ -5,7 +5,8 @@ calls declare read-only input or stdout/stderr write effects; take Copy scalars,
 flat Copy variants,
 borrowed byte slices, named `str`, compiler-owned `borrow Vec<T>` of Copy
 scalars, consumed strings and `Vec<string>`; and return scalars, flat Copy
-variants, strings or `Vec<string>`. Each iteration releases what it owns.
+variants, strings or `Vec<string>`. Class methods qualify alike when the class has
+only Copy scalar fields. Each iteration releases what it owns.
 Matches over Copy scalars or Copy-scalar-payload variants may yield strings
 or flat Copy variants, which may be constructed there.
 [Copy record collections](COPY-RECORD-COLLECTIONS-V1.md) add flat Copy record

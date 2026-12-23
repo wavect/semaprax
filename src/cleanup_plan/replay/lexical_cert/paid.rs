@@ -82,42 +82,9 @@ pub(in crate::cleanup_plan::replay) fn authenticate(
     // every block, edge and exit and scanning the exit certificates, plus the
     // per-edge region-chain walks of each abrupt-only region and the one
     // dominance walk per execution boundary.
-    let graph = plan
-        .blocks
-        .len()
-        .saturating_add(plan.edges.len())
-        .saturating_add(plan.exits.len());
-    let traversals = control
-        .loops
-        .len()
-        .saturating_mul(2)
-        .saturating_add(control.resumes.len().saturating_mul(2))
-        .saturating_add(1);
     // Paid traversals index latch certificates once, preserving the first
     // matching certificate even when its resume is absent.
-    let units = traversals
-        .saturating_mul(graph)
-        .saturating_add(plan.exits.len().saturating_add(control.exits.len()))
-        .saturating_add(
-            control
-                .abrupt_only_regions
-                .len()
-                .saturating_mul(plan.edges.len())
-                .saturating_mul(plan.regions.len()),
-        )
-        .saturating_add(plan.edges.len().saturating_mul(plan.regions.len()))
-        .saturating_add(
-            plan.regions.len().saturating_mul(
-                plan.blocks
-                    .len()
-                    .saturating_add(plan.exits.len().saturating_mul(plan.regions.len())),
-            ),
-        )
-        .saturating_add(
-            plan.edges
-                .len()
-                .saturating_mul(control.execution_boundaries.len()),
-        );
+    let units = super::certificate_units(plan, control);
     budget.charge(function, units, "lexical certificate replay")?;
     let latch_resumes = storage::latch_resumes(function, budget)?;
     let owned_result = crate::cleanup_plan::replay::selected_type_drop::type_needs_drop!(

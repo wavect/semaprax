@@ -3,9 +3,22 @@
 use crate::diagnostic::Diagnostic;
 use crate::hir::{self, ResolvedExpr, ResolvedExprKind, ResolvedType};
 
-use super::super::{CEmitter, COutput, CValue};
+use super::super::{CEmitter, COutput, CValue, NativeOutputProfile};
 
 impl<O: COutput> CEmitter<'_, O> {
+    /// A view of an owned String may be longer than an owned `Bytes`. A copy of
+    /// such a view is refused with the capacity status of
+    /// `bytes_zeroed_bounded`. No other view is that long.
+    pub(super) fn emit_text_copy_bound_check(&mut self, view: &str) -> Result<(), Diagnostic> {
+        if !self.owned_str_views && !self.output_profile.string_runtime().resource_strings {
+            return Ok(());
+        }
+        self.line(&format!(
+            "spx_status = spx_bytes_bounded_check_v1(spx_ctx, ({view}).len, SPX_OWNED_BYTES_MAX_BYTES);"
+        ));
+        self.emit_unplanned_failure_check()
+    }
+
     /// A view whose complete UTF-8 check already ran and cannot have changed.
     ///
     /// Two immutable direct bindings qualify. A local bound to `string_as_str`
@@ -139,8 +152,14 @@ impl<O: COutput> CEmitter<'_, O> {
     /// function-entry guard separately admits and charges foreign roots once;
     /// using its smaller bound here reclassified forwarded owned Bytes views.
     pub(super) fn resource_text_read_validator(&self, expression: &ResolvedExpr) -> &'static str {
+        let strings = self.output_profile.string_runtime();
         if self.is_resource_text_slice(expression) {
             "spx_source_resource_slice_require_valid_v1"
+        } else if strings.stream_epochs {
+            "spx_slice_u8_require_text_view_valid"
+        } else if (self.owned_str_views || strings.resource_strings) && !strings.reserved_bytes {
+            // An owned text may be longer than any owned `Bytes`.
+            "spx_slice_u8_require_shape"
         } else {
             "spx_slice_u8_require_owned_view_valid"
         }
@@ -168,26 +187,7 @@ impl<O: COutput> CEmitter<'_, O> {
         value: &str,
         result: &str,
     ) -> Result<(), Diagnostic> {
-        self.emit_line_charge(2)?;
-        if self.output_profile.is_source_resource() {
-            let helper = if self.is_resource_text_slice(expression) {
-                "spx_host_command_stdout_write_resource_str_checked_v1"
-            } else {
-                "spx_host_command_stdout_write_checked_v1"
-            };
-            self.line(&format!(
-                "spx_status = {helper}(spx_ctx, {value}, &{result});"
-            ));
-            self.emit_operation_failure_check()?;
-        } else {
-            let helper = if self.output_profile.is_language_command() {
-                "spx_host_command_stdout_write_v1"
-            } else {
-                "spx_host_stdout_write_v1"
-            };
-            self.line(&format!("{result} = {helper}(spx_ctx, {value});"));
-        }
-        Ok(())
+        self.emit_transcript_write(expression, value, result, "stdout")
     }
 
     pub(super) fn emit_stderr_write(
@@ -196,22 +196,38 @@ impl<O: COutput> CEmitter<'_, O> {
         value: &str,
         result: &str,
     ) -> Result<(), Diagnostic> {
-        self.emit_line_charge(3)?;
-        if self.output_profile.is_source_resource() {
-            let helper = if self.is_resource_text_slice(expression) {
-                "spx_host_command_stderr_write_resource_str_checked_v1"
-            } else {
-                "spx_host_command_stderr_write_checked_v1"
-            };
-            self.line(&format!(
-                "spx_status = {helper}(spx_ctx, {value}, &{result});"
-            ));
-            self.emit_operation_failure_check()?;
-        } else {
-            self.line(&format!(
-                "{result} = spx_host_command_stderr_write_v1(spx_ctx, {value});"
-            ));
+        self.emit_transcript_write(expression, value, result, "stderr")
+    }
+
+    /// The cleanup plan holds no failure exit for a single write, so a refused
+    /// one, by a command budget or by the size of the transcript, leaves the
+    /// function through the unplanned exit.
+    fn emit_transcript_write(
+        &mut self,
+        expression: &ResolvedExpr,
+        value: &str,
+        result: &str,
+        channel: &str,
+    ) -> Result<(), Diagnostic> {
+        if self.line_charge(if channel == "stdout" { 2 } else { 3 }) {
+            self.emit_unplanned_failure_check()?;
         }
-        Ok(())
+        if self.output_profile == NativeOutputProfile::SourceCommand {
+            self.line(&format!(
+                "{result} = spx_host_command_{channel}_write_v1(spx_ctx, {value});"
+            ));
+            return Ok(());
+        }
+        let helper = if self.is_resource_text_slice(expression) {
+            format!("spx_host_command_{channel}_write_resource_str_checked_v1")
+        } else if channel == "stdout" && !self.output_profile.is_language_command() {
+            "spx_host_stdout_write_checked_v1".to_owned()
+        } else {
+            format!("spx_host_command_{channel}_write_checked_v1")
+        };
+        self.line(&format!(
+            "spx_status = {helper}(spx_ctx, {value}, &{result});"
+        ));
+        self.emit_unplanned_failure_check()
     }
 }

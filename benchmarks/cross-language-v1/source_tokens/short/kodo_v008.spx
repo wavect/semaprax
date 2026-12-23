@@ -1,0 +1,17 @@
+module kodo.v008;
+
+@id("v008.gcd")
+fn gcd(a: i64, b: i64) -> i64
+    requires a > 0 && b > 0
+    ensures result > 0
+{
+    let mut x = a;
+    let mut y = b;
+    while y > 0 { (x, y) = (y, x % y); }
+    x
+}
+
+@id("app.main")
+fn main() -> i64 {
+    gcd(12, 8)
+}

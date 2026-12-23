@@ -31,6 +31,7 @@ const STDERR: &str = crate::command_io_ops::STDERR_WRITE_EFFECT;
 const ENVIRONMENT: &str = crate::environment_ops::EFFECT;
 const FILE_READ: &str = crate::filesystem_ops::READ_EFFECT;
 const FILE_WRITE: &str = crate::filesystem_ops::WRITE_EFFECT;
+const CLOCK: &str = crate::clock_ops::EFFECT;
 const EFFECTS: [&str; 7] = [
     ARGUMENTS,
     STDIN,
@@ -48,6 +49,8 @@ pub struct DeclaredInputs {
     pub(crate) environment: BTreeMap<String, String>,
     pub(crate) stdin: Option<String>,
     pub(crate) arguments: Option<Vec<String>>,
+    /// What `clock_read` returns, see [`Self::supply_clock`].
+    pub(crate) clock_ms: Option<i64>,
     stdout: Option<String>,
     stderr: Option<String>,
     written: BTreeMap<String, String>,
@@ -60,9 +63,15 @@ pub(crate) fn rule_error(span: Span, message: impl Into<String>) -> Diagnostic {
 impl DeclaredInputs {
     /// Check the attributes of `function` against its shape and its `uses`
     /// set. A function without attributes declares nothing, which is only
-    /// sound while it reads nothing.
-    pub(crate) fn of(function: &Function) -> Result<Self, Diagnostic> {
+    /// sound while it reads nothing. `clock_ms` is the runner's time for a
+    /// test that uses `clock.read`; without one, such a test is refused.
+    pub(crate) fn of(function: &Function, clock_ms: Option<i64>) -> Result<Self, Diagnostic> {
         let mut inputs = Self::default();
+        if let Some(time) = clock_ms.filter(|_| function.effects.iter().any(|used| used == CLOCK)) {
+            inputs
+                .supply_clock(time)
+                .map_err(|message| rule_error(function.name_span, message))?;
+        }
         let items = function
             .test_inputs()
             .map_or(&[][..], |declared| &declared.items);
@@ -173,11 +182,9 @@ impl DeclaredInputs {
                 }));
             }
         }
-        if let Some(other) = function
-            .effects
-            .iter()
-            .find(|effect| !EFFECTS.contains(&effect.as_str()))
-        {
+        if let Some(other) = function.effects.iter().find(|effect| {
+            !EFFECTS.contains(&effect.as_str()) && !(*effect == CLOCK && inputs.clock_ms.is_some())
+        }) {
             return Err(rule_error(
                 function.name_span,
                 format!("a test cannot declare answers for `{other}`"),
@@ -187,6 +194,13 @@ impl DeclaredInputs {
             ));
         }
         Ok(inputs)
+    }
+
+    /// Fix the time that `clock_read` returns in this test, in milliseconds
+    /// since 1970. An attribute that declares the time calls this too.
+    pub(crate) fn supply_clock(&mut self, time: i64) -> Result<(), String> {
+        self.clock_ms = Some(crate::clock_ops::bounded(time)?);
+        Ok(())
     }
 
     fn within_limits(&self, function: &Function) -> Result<(), Diagnostic> {
@@ -366,7 +380,28 @@ pub fn declares(program: &Program) -> bool {
 }
 
 /// The `test_` cases of `program`, after its `main` when `with_main`.
+///
+/// A test that uses `clock.read` is refused, because nothing supplies a time.
 pub fn tests(program: &Program, with_main: bool) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
+    select(program, with_main, None)
+}
+
+/// [`tests`] at a fixed time: `clock_read` returns `clock_ms`, milliseconds
+/// since 1970, in every test that uses `clock.read`, on both engines. The
+/// real clock is never read.
+pub fn tests_at(
+    program: &Program,
+    with_main: bool,
+    clock_ms: i64,
+) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
+    select(program, with_main, Some(clock_ms))
+}
+
+fn select(
+    program: &Program,
+    with_main: bool,
+    clock_ms: Option<i64>,
+) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
     let main = program
         .functions
         .iter()
@@ -375,7 +410,7 @@ pub fn tests(program: &Program, with_main: bool) -> Result<Vec<DeclaredTest>, Ve
     let mut errors = Vec::new();
     let mut tests = Vec::new();
     for function in main.chain(cases) {
-        match DeclaredInputs::of(function) {
+        match DeclaredInputs::of(function, clock_ms) {
             Ok(inputs) => tests.push(DeclaredTest {
                 stable_id: function.stable_id.clone(),
                 name: function.name.clone(),
@@ -391,8 +426,10 @@ pub fn tests(program: &Program, with_main: bool) -> Result<Vec<DeclaredTest>, Ve
     }
 }
 
-/// Refuse what the declared answers cannot serve, on both engines alike.
-fn admit(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+/// Refuse what the declared answers cannot serve, on every engine alike. The
+/// result is whether any function reads the clock.
+fn admit(program: &ResolvedProgram) -> Result<bool, Diagnostic> {
+    let mut reads_clock = false;
     crate::hir::validate(program)?;
     if !program.interfaces.is_empty() {
         return Err(unsupported("interfaces and imports"));
@@ -403,9 +440,11 @@ fn admit(program: &ResolvedProgram) -> Result<(), Diagnostic> {
         pending.extend(function.requires.iter().chain(&function.ensures));
         while let Some(expression) = pending.pop() {
             if let ResolvedExprKind::HostCommandCall(call) = &expression.kind {
+                reads_clock |= call.operation == Operation::ClockRead;
                 if !matches!(
                     call.operation,
                     Operation::ArgsLen
+                        | Operation::ClockRead
                         | Operation::ArgUtf8
                         | Operation::StdinRead
                         | Operation::StdoutAppend
@@ -431,7 +470,7 @@ fn admit(program: &ResolvedProgram) -> Result<(), Diagnostic> {
             );
         }
     }
-    Ok(())
+    Ok(reads_clock)
 }
 
 fn unsupported(what: &str) -> Diagnostic {
@@ -521,6 +560,7 @@ pub fn interpret(
                     test.inputs.stdin.as_deref().unwrap_or_default().as_bytes(),
                     Some(environment),
                     &mut files,
+                    test.inputs.clock_ms,
                     max_steps,
                 )
             })
@@ -570,8 +610,11 @@ fn identity(program: &ResolvedProgram, test: &DeclaredTest) -> Result<Declaratio
 /// Emit a Core Wasm module that runs `test` on its declared inputs, which are
 /// its data segments. [`wasm_runner`] prints the report [`compiled_run`] reads.
 pub fn emit_wasm(program: &ResolvedProgram, test: &DeclaredTest) -> Result<Vec<u8>, Diagnostic> {
-    admit(program)?;
+    let reads_clock = admit(program)?;
     for (used, what) in [
+        // The module holds every function, also those no test calls, and has
+        // none that gives the time.
+        (reads_clock, "`clock_read`"),
         (crate::wasm::program_uses_box(program), "`Box`"),
         (
             crate::wasm::program_uses_owned_vec(program),

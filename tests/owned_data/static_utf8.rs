@@ -327,19 +327,43 @@ fn main() -> i64 {
     assert_eq!(wire["payload"]["outcome"]["value"], "42");
     super::owned_collection_outcome::run_native(&program, &root);
     super::owned_collection_outcome::run_strict_wasm(&program, &root);
-    // Next to a literal, the owner's own loan still refuses a later owning read.
-    let take = r#"@id("static.take") fn take(left: borrow str, mark: borrow str, size: i64) -> i64 { str_len_bytes(left) + str_len_bytes(mark) + size }
-"#;
-    let overlap = format!("{body}{take}").replace(
+    // A later argument may read the lent owner, which stays in place, but not
+    // take it.
+    let read = format!("{body}{take}", take = r#"@id("static.take") fn take(left: borrow str, mark: borrow str, size: i64) -> i64 { str_len_bytes(left) + str_len_bytes(mark) + size }
+"#).replace(
         "if first == 31",
         "let third = take(string_as_str(owner), str\"x\", string_len(owner)); if third == 7 && first == 31",
     );
-    let overlapping = semaprax::check(&overlap, "mixed.spx").unwrap();
-    let found = hir::resolve(&overlapping).unwrap_err();
-    assert!(
-        found
-            .iter()
-            .any(|d| d.code == "SPX-H006" && !d.message.contains("place origin")),
-        "{found:?}"
+    let program = semaprax::check(&read, "mixed.spx").unwrap();
+    let root = TempDir::new("static-mixed-read");
+    super::owned_collection_outcome::run_native(&program, &root);
+    super::owned_collection_outcome::run_strict_wasm(&program, &root);
+    let owning = format!(
+        "{body}{eat}",
+        eat = r#"@id("static.eat") fn eat(left: borrow str, mark: borrow str, eaten: string) -> i64 { str_len_bytes(left) + str_len_bytes(mark) + string_len(eaten) }
+"#
     );
+    for call in [
+        "eat(string_as_str(owner), str\"x\", owner)",
+        "eat(string_as_str(owner), str\"x\", string_concat(owner, \"d\"))",
+    ] {
+        // Nothing uses the owner afterwards, so only the loan can refuse it.
+        let source = owning.replace(
+            "if first == 31",
+            &format!("let third = {call}; if third == 7 && first == 31"),
+        );
+        let found = semaprax::check(&source, "mixed.spx").unwrap_err();
+        assert!(
+            found.iter().any(|d| d.code == "SPX-T265"),
+            "{call}: {found:?}"
+        );
+        let parsed = semaprax::parse(&source, std::path::Path::new("mixed.spx")).unwrap();
+        let found = hir::resolve(&parsed).unwrap_err();
+        assert!(
+            found
+                .iter()
+                .all(|d| d.code == "SPX-T265" || d.code == "SPX-H006"),
+            "{call}: {found:?}"
+        );
+    }
 }

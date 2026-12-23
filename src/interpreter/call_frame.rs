@@ -14,9 +14,13 @@ impl Evaluator<'_> {
         depth: usize,
     ) -> Result<Value, Flow> {
         let sites = self.self_tail_sites(function);
+        let mut entry = depth == 0;
         loop {
-            match self.call_frame_iteration(function, values, depth, &sites) {
-                Err(Flow::Lexical(lexical_control::ExitFlow::SelfTail(next))) => values = next,
+            match self.call_frame_iteration(function, values, depth, entry, &sites) {
+                Err(Flow::Lexical(lexical_control::ExitFlow::SelfTail(next))) => {
+                    values = next;
+                    entry = false;
+                }
                 outcome => return outcome,
             }
         }
@@ -42,6 +46,7 @@ impl Evaluator<'_> {
         function: &ResolvedFunction,
         values: Vec<(ValueId, Value)>,
         depth: usize,
+        entry: bool,
         sites: &SelfTailSites,
     ) -> Result<Value, Flow> {
         if let Some(receiving) = &self.checked_allocation {
@@ -87,12 +92,12 @@ impl Evaluator<'_> {
             match checked? {
                 Value::Bool(true) => {}
                 Value::Bool(false) => {
-                    return Err(self.contract_failure(
-                        function,
-                        &frame,
-                        ContractPhase::Requires,
-                        index,
-                    ));
+                    let failure =
+                        self.contract_failure(function, &frame, ContractPhase::Requires, index);
+                    if entry {
+                        self.entry_failure(None);
+                    }
+                    return Err(failure);
                 }
                 _ => return Err(Flow::Guard("non-boolean requires clause")),
             }
@@ -160,6 +165,9 @@ impl Evaluator<'_> {
                 Value::Bool(false) => {
                     let failure =
                         self.contract_failure(function, &frame, ContractPhase::Ensures, index);
+                    if entry {
+                        self.entry_failure(Some(&value));
+                    }
                     if frame.control.is_some() {
                         // Remove the contract-only alias before settling the canonical
                         // provisional result; it is never a second owning epoch.

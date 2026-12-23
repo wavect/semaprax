@@ -25,7 +25,9 @@ explicit profile. The canonical command permit inventory remains
 `process.args.read`, `process.stderr.write`, `process.stdin.read`, and
 `process.stdout.write`; each function declares the effects it actually uses.
 Streaming composes with argv inspection and existing single-transcript output
-operations. It excludes snapshot stdin, append-output operations, and the other
+operations, with
+[the same status for a write over 65,536 bytes](BOUNDED-LANGUAGE-COMMAND-IO-V1.md#output).
+It excludes snapshot stdin, append-output operations, and the other
 host I/O families in this version.
 
 ## Closed source vocabulary

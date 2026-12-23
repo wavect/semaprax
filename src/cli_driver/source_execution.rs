@@ -423,7 +423,7 @@ pub(super) fn run_selected_input(options: &cli::execution::ExecutionOptions) -> 
 pub(super) fn run_native_source(path: &Path, arguments: &[String]) -> Result<(), u8> {
     // Source rejection cannot acquire scratch or cleanup authority.
     let (program, text) = checked_with_text(path, false)?;
-    let command = semaprax::source_command::selects(&program.permits);
+    let command = semaprax::source_command::selects_single_file(&program.permits);
     if !command && !arguments.is_empty() {
         return Err(refuse_program_arguments());
     }
@@ -490,7 +490,7 @@ pub(super) fn run_interpreted_source(
         .iter()
         .find(|function| function.name == "main")
         .map_or_else(|| "app.main".to_owned(), |main| main.stable_id.clone());
-    if semaprax::source_command::selects(&program.permits) {
+    if semaprax::source_command::selects_single_file(&program.permits) {
         let resolved = hir::resolve(&program).map_err(|errors| report(&errors, options.json))?;
         return run_source_command(
             &resolved,
@@ -570,8 +570,8 @@ fn refuse_program_arguments() -> u8 {
 
 /// Single-file command-line programs (`docs/TEXT-TOOLKIT-V1.md`): argv after
 /// `--`, read-only file text below the current directory when the module
-/// permits `fs.read`, both staged channels, and `main`'s result as the exit
-/// status.
+/// permits `fs.read`, the time of the start when it permits `clock.read`, both
+/// staged channels, and `main`'s result as the exit status.
 fn run_source_command(
     program: &semaprax::hir::ResolvedProgram,
     entry: &str,
@@ -602,11 +602,12 @@ fn run_source_command(
         .map(|files| files as &mut dyn semaprax::filesystem_provider::FileProvider);
     #[cfg(not(unix))]
     let provider = None;
-    let hosted = hosted_interpreter::execute_source_command(
+    let hosted = hosted_interpreter::execute_source_command_at(
         program,
         entry,
         &options.arguments,
         provider,
+        hosted_interpreter::system_time_ms(),
         interpreter_options.max_steps,
     )
     .map_err(|errors| report(&errors, options.json))?;

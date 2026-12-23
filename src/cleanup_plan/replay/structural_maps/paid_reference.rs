@@ -1,7 +1,7 @@
 //! Same-ledger per-call receiving for the closed reference-coverage family.
 use super::{
-    expression_facts, CleanupTerminator, CleanupTransition, EdgeCondition, ExitContinuation,
-    ReplayBudget, ResolvedFunction, StatusSourceId,
+    expression_facts, unreachable_step, CleanupTerminator, CleanupTransition, EdgeCondition,
+    ExitContinuation, ReplayBudget, ResolvedFunction, StatusSourceId,
 };
 use crate::cleanup_plan::renewal_profile::child_refusal::{ReferenceCoverage, Refusal};
 use crate::cleanup_plan::replay::selected_context::child::{ArrayReceiving, NodeReceiving, Permit};
@@ -129,7 +129,17 @@ pub(in super::super) fn validate(
     for source in &plan.status_sources {
         insert_status!(declared_statuses, &source.id);
     }
-    if status_references != declared_statuses {
+    if status_references != declared_statuses
+        && !match unreachable_step::explains_missing(
+            function,
+            status_references.len(),
+            |source| status_references.contains(source),
+            budget,
+        ) {
+            Ok(explained) => explained,
+            Err(error) => return Err(Error::Owned(error)),
+        }
+    {
         return permit.resolve(Err(Refusal::ReferenceCoverage(
             ReferenceCoverage::StatusDeclarations,
         )

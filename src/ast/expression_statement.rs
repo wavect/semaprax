@@ -48,6 +48,23 @@ pub fn value(statement: &Statement) -> Option<&Expr> {
     Some(value)
 }
 
+/// The hidden binding of a statement whose value is discarded. The parser picks
+/// a name that no identifier of the file uses; [`hidden_names_are_unread`]
+/// confirms that for a tree from anywhere.
+pub fn is_hidden(statement: &Statement) -> bool {
+    value(statement).is_some()
+        || matches!(
+            statement,
+            Statement::Let {
+                syntax: LetSyntax::StatementIf(_) | LetSyntax::BranchTail,
+                name,
+                mutable: false,
+                declared: None,
+                ..
+            } if is_generated_name(name)
+        )
+}
+
 fn retain<'a>(
     names: &mut Vec<&'a str>,
     name: &'a str,
@@ -84,6 +101,24 @@ pub fn projection_with_bindings<'a>(
 pub fn projection_roots<'a>(
     roots: impl Iterator<Item = &'a Expr>,
     bindings: impl Iterator<Item = &'a str>,
+    reserve: impl FnMut(usize) -> bool,
+) -> bool {
+    unread(
+        roots,
+        bindings,
+        |statement| value(statement).is_some(),
+        reserve,
+    )
+}
+/// Whether each hidden name of these expressions is bound once and never used,
+/// so that a scope may leave it out.
+pub fn hidden_names_are_unread<'a>(roots: impl Iterator<Item = &'a Expr>) -> bool {
+    unread(roots, std::iter::empty(), is_hidden, |_| true)
+}
+fn unread<'a>(
+    roots: impl Iterator<Item = &'a Expr>,
+    bindings: impl Iterator<Item = &'a str>,
+    marked: impl Fn(&Statement) -> bool,
     mut reserve: impl FnMut(usize) -> bool,
 ) -> bool {
     // Block children use statement/child positions rather than repeated prefix lookup.
@@ -155,9 +190,7 @@ pub fn projection_roots<'a>(
                     for statement in statements {
                         match statement {
                             Statement::Let { name, .. } => {
-                                let target = if crate::ast::expression_statement::value(statement)
-                                    .is_some()
-                                {
+                                let target = if marked(statement) {
                                     &mut markers
                                 } else {
                                     &mut uses

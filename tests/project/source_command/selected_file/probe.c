@@ -27,7 +27,9 @@ static spx_status_token probe_root(struct spx_context *ctx, int64_t *result) {
     held_fd = state->selected_file;
     assert(held_fd >= 0 && observed_opens == 1 && fcntl(held_fd, F_GETFD) >= 0);
     spx_slice_u8_v1 publication = {.ptr = (const uint8_t *)"published", .len = 9};
-    assert(spx_host_command_stdout_write_v1(ctx, publication) == 9);
+    uint64_t written = 0;
+    assert(spx_host_command_stdout_write_checked_v1(ctx, publication, &written) ==
+        SPX_STATUS_SUCCESS && written == 9);
     if (strcmp(scenario, "held") == 0) {
         assert(unlink((const char *)state->selected_path.data) == 0);
         assert(symlink((const char *)state->command.input->arguments[1].data,

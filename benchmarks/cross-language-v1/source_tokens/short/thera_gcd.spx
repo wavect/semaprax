@@ -1,0 +1,11 @@
+module probe;
+
+@id("app.gcd")
+fn gcd(a: i64, b: i64) -> i64 {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+@id("app.main")
+fn main() -> i64 {
+    gcd(84, 36)
+}

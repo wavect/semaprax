@@ -99,7 +99,6 @@ impl Evaluator<'_> {
                         Value::BorrowedSlice(BorrowedSliceValue::whole(place.root.clone(), bytes)),
                     ),
                     (crate::byte_ops::ByteOp::StrAsBytes, Value::BorrowedStr(value)) => {
-                        string_slot::validate_slice_extent(&value.bytes)?;
                         Ok(Value::BorrowedSlice(BorrowedSliceValue::from_view(
                             value.invocation_root,
                             value.bytes,
@@ -203,6 +202,22 @@ impl Evaluator<'_> {
                         "args_len reached an evaluator without command input",
                     ))?;
                     Ok(Value::Usize(input.arguments.len() as u64))
+                }
+                Operation::ClockRead => {
+                    if !call.args.is_empty() {
+                        return Err(Flow::Guard("invalid clock_read arity"));
+                    }
+                    let input = self.command_input.as_ref();
+                    let ms = input.and_then(|input| input.clock_ms).ok_or(Flow::Guard(
+                        "clock_read reached an evaluator without a host clock",
+                    ))?;
+                    let meter = input.and_then(|input| input.hosted_budget.as_ref());
+                    if let Some(journal) = meter.and_then(hosted_budget::Meter::journal) {
+                        journal
+                            .call(command_journal::JournalCall::ClockRead { ms })
+                            .map_err(|_| Flow::Guard("hosted command journal stopped the run"))?;
+                    }
+                    Ok(Value::Int(ms))
                 }
                 env if environment::handles(env) => {
                     self.evaluate_environment_operation(call, environment, depth)
@@ -334,9 +349,6 @@ impl Evaluator<'_> {
                         .and_then(|length| length.checked_add(bytes.len()))
                         .ok_or(Flow::Guard("command transcript length overflowed"))?;
                     if combined > crate::command_io_ops::MAX_OUTPUT_BYTES as usize {
-                        if matches!(call.operation, Operation::StderrWrite) {
-                            return Err(Flow::Guard(source_command::OUTPUT_OVER_BUDGET));
-                        }
                         return Err(Flow::Failure(normalize_command_output(
                             crate::command_io_ops::OUTPUT_CAPACITY_EXCEEDED,
                         )));
@@ -473,7 +485,7 @@ impl Evaluator<'_> {
                     self.lookup(environment, &place.root)?
                         .ok_or(Flow::Guard("borrowed record owner is unavailable"))?
                 } else {
-                    self.evaluate(scrutinee, environment, depth)?
+                    self.evaluate_scrutinee(scrutinee, environment, depth)?
                 };
                 if let Value::Record(record) = staged {
                     let [arm] = arms.as_slice() else {

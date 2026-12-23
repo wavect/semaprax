@@ -10,9 +10,8 @@ use crate::source_verify::binding::{Availability, Binding};
 use crate::source_verify::declared_type::{
     check_declared_type, check_ownership_mode_ref, function_reaches, function_reaches_any,
     generic_function_arguments_are_forwarded, generic_function_contains_nested_owned_record_slot,
-    generic_function_expression_is_direct_scalar,
-    generic_function_expression_is_owned_record_composition,
-    generic_function_has_owned_record_composition, generic_function_owned_record_slot,
+    generic_function_expression_is_direct_scalar, generic_function_has_owned_record_composition,
+    generic_function_owned_record_slot, generic_function_refused_expression,
     generic_function_signature_slot, owned_record_function_substitutions,
     scalar_function_substitutions,
 };
@@ -22,6 +21,7 @@ use crate::source_verify::diagnostics::{
     require_bool_with_signature_ref, source_identifier,
 };
 use crate::source_verify::iterative::check_expr_with_signature_cell;
+mod returned_owner;
 mod signature_refusal;
 use crate::source_verify::type_table::TypeTable;
 pub(in crate::source_verify) use signature_refusal::SignatureOrigin;
@@ -441,29 +441,29 @@ pub(super) fn check_function_declarations<'p>(
                 .iter()
                 .chain(function.ensures())
                 .any(|expression| !generic_function_expression_is_direct_scalar(expression));
-            let invalid_body = !crate::source_verify::declared_type::generic_variant::body(
+            let refused = if crate::source_verify::declared_type::generic_variant::body(
                 function.payload(),
                 types,
                 function.body(),
-            ) && !generic_result::body(function.payload(), function.body())
-                && !generic_function_expression_is_direct_scalar(function.body())
-                && !generic_function_expression_is_owned_record_composition(
-                    function.payload(),
-                    types,
-                    function.body(),
+            ) || generic_result::body(function.payload(), function.body())
+            {
+                None
+            } else {
+                generic_function_refused_expression(function.payload(), types)
+            };
+            if invalid_contract || refused.is_some() {
+                diagnostics.push(
+                    error(
+                        program,
+                        "SPX-T226",
+                        format!(
+                            "generic function `{}` uses an expression outside the direct-scalar slice",
+                            function.name()
+                        ),
+                        refused.map_or(function.payload().span, |expression| expression.span),
+                    )
+                    .with_help("move it into a function without type parameters and call that function"),
                 );
-            let invalid_body = invalid_body && !(crate::source_verify::generic_collection_profile(function.payload())
-                && crate::source_verify::declared_type::generic_collection_expression_is_admitted(function.body()));
-            if invalid_contract || invalid_body {
-                diagnostics.push(error(
-                    program,
-                    "SPX-T226",
-                    format!(
-                        "generic function `{}` uses an expression outside the direct-scalar slice",
-                        function.name()
-                    ),
-                    function.payload().span,
-                ));
             }
         }
     }
@@ -1321,6 +1321,8 @@ pub(super) fn check_function_bodies<'p>(
                 }
             }
 
+            let returned = returned_owner::mark(function.payload(), &mut variables, types);
+            let checked = diagnostics.len();
             for contract in function.ensures() {
                 contract.visit_calls(&mut |callee, span| {
                     if crate::host_io_ops::by_name(callee).is_some() {
@@ -1353,6 +1355,7 @@ pub(super) fn check_function_bodies<'p>(
                     signature_refusal::origin_ref(program, template, function),
                 );
             }
+            returned_owner::explain(&mut diagnostics[checked..], &returned);
 
             let declared: HashSet<_> = function
                 .payload()

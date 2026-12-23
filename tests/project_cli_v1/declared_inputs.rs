@@ -176,6 +176,79 @@ fn declared_inputs_native_program_has_no_call_that_reaches_the_host() {
     }
 }
 
+/// Build and run one emitted test program, and read its report.
+fn run_declared(c: &str) -> semaprax::declared_inputs::TestRun {
+    let directory = temp_dir::TempDir::new("declared-clock");
+    let path = directory.join(format!("case{}", std::env::consts::EXE_SUFFIX));
+    semaprax::codegen::compile_native_executable(c, &path).unwrap();
+    let output = std::process::Command::new(&path).output().unwrap();
+    semaprax::declared_inputs::compiled_run(&output.stdout, &output.status.to_string())
+}
+
+/// A runner fixes the time; without one, a test that reads it is refused.
+#[test]
+fn declared_inputs_take_a_fixed_time_from_the_runner_on_both_engines() {
+    use semaprax::declared_inputs::{emit_native, interpret, tests, tests_at, TestOutcome};
+    const TIME: i64 = 1_700_000_000_123;
+    let source = r#"module app.main;
+
+permit { clock.read, process.stdout.write }
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}
+
+@id("app.age")
+fn age(born: i64) -> i64
+    uses { clock.read }
+{
+    clock_read() - born
+}
+
+@id("app.test_age")
+fn test_age() -> i64
+    uses { clock.read, process.stdout.write }
+{
+    let first = clock_read();
+    println(string_from_i64(first));
+    if first == clock_read() { age(1700000000000) - 123 } else { 1 }
+}
+
+@id("app.test_timeless")
+fn test_timeless() -> i64
+{
+    0
+}
+"#;
+    let program = semaprax::parse(source, std::path::Path::new("clock.spx")).unwrap();
+    let resolved = semaprax::hir::resolve(&program).unwrap();
+    let refused = tests(&program, false).unwrap_err();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(refused[0].code, "SPX-P131");
+    assert!(refused[0].message.contains("`clock.read`"), "{refused:?}");
+    assert!(tests_at(&program, false, -1).unwrap_err()[0]
+        .message
+        .contains("must be between 0 and"));
+
+    for (time, result) in [(TIME, 0), (TIME + 1, 1)] {
+        let selected = tests_at(&program, false, time).unwrap();
+        assert_eq!(selected.len(), 2);
+        let interpreted = interpret(&resolved, &selected[0], 10_000).unwrap();
+        assert_eq!(interpreted.outcome, TestOutcome::Returned(result));
+        assert_eq!(interpreted.stdout, format!("{time}\n").as_bytes());
+        let timeless = interpret(&resolved, &selected[1], 10_000).unwrap();
+        assert_eq!(selected[1].failure(&timeless), None);
+
+        for (test, expected) in selected.iter().zip([&interpreted, &timeless]) {
+            let c = emit_native(&resolved, test).unwrap();
+            assert!(!c.contains("timespec_get") && !c.contains("time.h"));
+            assert_eq!(&run_declared(&c), expected);
+        }
+    }
+}
+
 #[test]
 fn declared_inputs_report_a_wrong_expectation() {
     let fixture = temp_dir::TempDir::new_canonical("declared-inputs-expect");
@@ -734,5 +807,38 @@ fn declared_inputs_wasm_refuses_what_it_cannot_lower() {
         assert_eq!(compiled, Some(1), "{shown}");
         assert!(shown.contains("SPX-F118"), "{shown}");
         assert!(shown.contains(kind), "{shown}");
+    }
+    // The test reads no clock, but its module holds a `main` that does.
+    let text = r#"module app.main;
+
+permit { clock.read }
+
+@id("app.main")
+fn main() -> i64
+    uses { clock.read }
+{
+    if clock_read() > 0 { 0 } else { 1 }
+}
+
+@id("app.test_pure")
+fn test_pure() -> i64
+{
+    0
+}
+"#;
+    let native: &[&str] = &["--target", "native"];
+    let wasm: &[&str] = &["--target", "wasm"];
+    for more in [&[], native, wasm] {
+        if more == native && !cfg!(unix) {
+            continue;
+        }
+        let (code, _, shown) = run(&fixture, text, more);
+        if more == wasm {
+            assert_eq!(code, Some(1), "{shown}");
+            assert!(shown.contains("SPX-F118"), "{shown}");
+            assert!(shown.contains("`clock_read`"), "{shown}");
+        } else {
+            assert_eq!(code, Some(0), "{shown}");
+        }
     }
 }

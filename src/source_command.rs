@@ -6,7 +6,8 @@
 //! arguments after `--` (or the built program's argv), stage stdout and
 //! stderr until `main` settles, grant `file_read_text` read-only access below
 //! the invocation directory when it permits `fs.read`, and use `main`'s `i64`
-//! result as the process exit status. No other authority is reachable.
+//! result as the process exit status. With `clock.read` they also supply the
+//! time of the invocation. No other authority is reachable.
 //!
 //! A file whose only permit is `process.stdout.write` ([`prints_only`]) runs
 //! in the same profile and keeps the result behavior of a program without
@@ -15,7 +16,8 @@
 use crate::diagnostic::Diagnostic;
 use crate::hir::{ResolvedExpr, ResolvedExprKind, ResolvedHostCommandOperation, ResolvedProgram};
 
-/// The sorted authority a command-line program may permit.
+/// The sorted authority a command-line program may permit. A single file may
+/// also permit the clock ([`admits`]); the frozen Project profiles may not.
 pub(crate) const EFFECTS: [&str; 4] = [
     crate::string_ops::FILE_READ_TEXT_EFFECT,
     crate::command_io_ops::ARGS_READ_EFFECT,
@@ -26,8 +28,18 @@ pub(crate) const EFFECTS: [&str; 4] = [
 /// The exit status range `main` may return.
 pub const EXIT_STATUS_RANGE: std::ops::RangeInclusive<i64> = 0..=255;
 
-/// Whether module permits select the command-line profile.
-pub fn selects(permits: &[String]) -> bool {
+/// Whether a single file may permit `effect` in the command-line profile.
+pub(crate) fn admits(effect: &str) -> bool {
+    EFFECTS.contains(&effect) || effect == crate::clock_ops::EFFECT
+}
+
+/// Whether a single file's permits select the command-line profile.
+pub fn selects_single_file(permits: &[String]) -> bool {
+    !permits.is_empty() && !prints_only(permits) && permits.iter().all(|effect| admits(effect))
+}
+
+/// Whether module permits select the command-line profile of a Project.
+pub(crate) fn selects(permits: &[String]) -> bool {
     !permits.is_empty()
         && !prints_only(permits)
         && permits
@@ -43,7 +55,7 @@ pub fn prints_only(permits: &[String]) -> bool {
 
 /// Whether a single file runs in the command-line profile on both engines.
 pub fn runs_as_command(permits: &[String]) -> bool {
-    selects(permits) || prints_only(permits)
+    selects_single_file(permits) || prints_only(permits)
 }
 
 /// Project v28 is explicitly selected by its table profile. It preserves
@@ -84,7 +96,7 @@ fn validate_authority_inner(
 ) -> Result<(), Diagnostic> {
     if !selected {
         return Err(authority_error(
-            "module permits must be a subset of `fs.read`, `process.args.read`, `process.stderr.write`, and `process.stdout.write`",
+            "module permits must be a subset of `fs.read`, `process.args.read`, `process.stderr.write`, and `process.stdout.write`; a single file may also permit `clock.read`",
         ));
     }
     if !program.interfaces.is_empty() {
@@ -114,6 +126,7 @@ fn validate_authority_inner(
                 let base = matches!(
                     call.operation,
                     ResolvedHostCommandOperation::ArgsLen
+                        | ResolvedHostCommandOperation::ClockRead
                         | ResolvedHostCommandOperation::ArgUtf8
                         | ResolvedHostCommandOperation::StderrWrite
                 );

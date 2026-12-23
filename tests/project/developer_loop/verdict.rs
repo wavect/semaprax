@@ -83,7 +83,8 @@ fn verdict(fixture: &Fixture) -> (Value, i32) {
         &["check", ".", "--contract-verdict", "--json"],
     );
     assert!(output.stderr.is_empty(), "{output:?}");
-    let value: Value = serde_json::from_str(stdout(&output).trim()).expect(stderr(&output));
+    let value: Value = serde_json::from_str(stdout(&output).trim())
+        .unwrap_or_else(|error| panic!("{error}: {}", stderr(&output)));
     assert_eq!(value["schema"], "semaprax.project-contract-verdict.v1");
     assert_eq!(value["counts"]["proved_statically"], 0);
     (value, output.status.code().unwrap())

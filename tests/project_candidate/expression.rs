@@ -212,11 +212,8 @@ fn match_binding_is_visible_only_in_its_guard_and_arm() {
         "    let subtotal = left + right;\n    match subtotal { n if n >= 0 => n, _ => subtotal, }",
     );
     let manifest = fixture.path().join("semaprax.toml");
-    assert_code(
-        with_authenticated_project(&manifest, |_| Ok(())),
-        "SPX-W115",
-    );
-    // The owned-data profile admits scalar matches; the legacy scalar profile does not.
+    // Both the scalar and the owned-data profile admit scalar matches.
+    with_authenticated_project(&manifest, |_| Ok(())).unwrap();
     let source = std::fs::read_to_string(&manifest)
         .unwrap()
         .replace("semaprax.project.v1", "semaprax.project.v8")

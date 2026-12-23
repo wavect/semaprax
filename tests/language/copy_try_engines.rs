@@ -1,6 +1,6 @@
 //! Copy postfix `?` (#2854): one corpus, evaluated by the reference
 //! interpreter, native C11 and Core Wasm. The interpreter re-derives the
-//! verifier's `i64`/`bool` profile, so each case pins the value and any
+//! verifier's Copy scalar profile, so each case pins the value and any
 //! selected failure on all three engines.
 
 use crate::backend_tools::command_available;
@@ -465,16 +465,6 @@ fn shapes_outside_the_copy_profile_stay_refused() {
         }",
     );
     assert_eq!(live[0].0, "SPX-T218", "{live:?}");
-    let narrow = refusals(
-        "@id(\"no.narrow\") fn narrow(value: Option<u8>) -> Option<u8> {
-            let byte = value?;
-            Option<u8>::Some { value: byte }
-        }",
-    );
-    assert!(
-        narrow.iter().any(|(code, _)| *code == "SPX-T218"),
-        "{narrow:?}"
-    );
     let crossed = refusals(
         "@id(\"no.crossed\") fn crossed(n: i64) -> Option<i64> {
             let h = half(n)?;

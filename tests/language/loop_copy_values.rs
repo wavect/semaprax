@@ -225,9 +225,9 @@ fn owned_values_and_abstract_instances_stay_refused() {
         // An owned record is never updated in place in a loop.
         "let mut held = Held { text: \"a\", count: 0 }; for i in 0..2 { held = held with { count: i }; } held.count",
         // A nested refusal is found through each admitted form.
-        "let mut n = 0; for i in 0..2 { n = larger<i64>(i.missing(), n, true); } n",
-        "let mut p = Point { x: 0, y: 0 }; for i in 0..2 { p = p with { x: i.missing() }; } p.x",
-        "let mut p = Point { x: 0, y: 0 }; for i in 0..2 { p = Point { x: i.missing(), y: 0 }; } p.x",
+        "let mut n = 0; for i in 0..2 { n = larger<i64>(if i > 0 { let raw = [1u8]; 1 } else { 0 }, n, true); } n",
+        "let mut p = Point { x: 0, y: 0 }; for i in 0..2 { p = p with { x: if i > 0 { let raw = [1u8]; 1 } else { 0 } }; } p.x",
+        "let mut p = Point { x: 0, y: 0 }; for i in 0..2 { p = Point { x: if i > 0 { let raw = [1u8]; 1 } else { 0 }, y: 0 }; } p.x",
     ] {
         refused(body);
     }

@@ -61,7 +61,11 @@ O0/O2 plus Node/Wasm execution. Compiler-owned ordinary `Option<T>` and
 `Result<T, E>` use the same generic-variant machinery. Generic/prelude evidence
 is hosted green in [run
 31347109201](https://github.com/wavect/semaprax/actions/runs/31347109201).
-The bounded postfix-`?` slice accepts only direct-`i64`/direct-`bool` Copy
+Since #2985, `Option` and `Result` take each Copy scalar as an argument, also in
+postfix `?`, and a record may hold such a value; declared generic types keep
+`i64` and `bool`. Since #2990, a record or class may hold any variant whose
+payloads are Copy scalars or Copy records.
+The original bounded postfix-`?` slice accepted only direct-`i64`/direct-`bool` Copy
 carriers: `Result<T, E>` into `Result<U, E>` with exact `E`, and `Option<T>`
 into `Option<U>`. It authenticates every compiler-owned carrier member,
 evaluates the operand once, stages `Err` or payload-free `None` as a normal

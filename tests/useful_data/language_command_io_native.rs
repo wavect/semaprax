@@ -194,3 +194,34 @@ fn native_o0_o2_process_adapter_round_trips_exact_binary_input() {
         assert_eq!(oversized.stderr, b"SEMAPRAX language command failed\n");
     }
 }
+
+/// Every engine of this profile takes calls of generic functions.
+#[test]
+fn generic_calls_run_on_the_interpreter_and_native() {
+    let source = SOURCE.replace("args_len() == 1usize", "same<bool>(args_len() == 1usize)")
+        + "@id(\"same\") fn same<T>(value: T) -> T { value }\n";
+    let program = resolved(&source);
+    assert_eq!(program.function_instances.len(), 1);
+    let input = HostedCommandInput {
+        arguments: vec!["needle".to_owned()],
+        stdin: vec![0, 1, 2, 255],
+    };
+    let result = execute_language_command(&program, "command.run", &input, 10_000).unwrap();
+    assert_eq!(
+        result.evaluation.outcome,
+        CommandEvaluationOutcome::ReturnedBool(true)
+    );
+    assert_eq!(result.stderr, b"needle");
+    assert_eq!(result.stdout, [0, 1, 2, 255]);
+
+    if !crate::backend_tools::command_available("clang") {
+        return;
+    }
+    let generated = codegen::emit_hir_c_with_language_command_io(&program, "command.run").unwrap();
+    let binary = crate::backend::Binary::program("language_command_generic", &generated, None);
+    let (output, written) = piped_command::run(binary.command().arg("needle"), &[0, 1, 2, 255]);
+    written.unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(output.stdout, [0, 1, 2, 255]);
+    assert_eq!(output.stderr, b"needle");
+}

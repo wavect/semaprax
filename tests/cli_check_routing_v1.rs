@@ -300,6 +300,48 @@ fn lint_rows(root: &Path, source: &str) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// The rule `code` reports exactly the lines of `source` that end in `//!`, and
+/// the review names each finding with one of `subjects` and `labels`.
+fn marked_findings(source: &str, code: &str, subjects: &[&str], labels: &[&str]) {
+    let root = fixture();
+    let mut rows = lint_rows(&root, source);
+    let summary = rows.pop().unwrap();
+    assert_eq!(summary["status"], "verified", "{summary}");
+    let found: Vec<_> = rows
+        .iter()
+        .filter(|row| row["code"] == code)
+        .map(|row| row["location"]["line"].as_u64().unwrap() as usize)
+        .collect();
+    let marked = source.lines().enumerate();
+    let marked: Vec<_> = marked
+        .filter(|(_, line)| line.ends_with("//!"))
+        .map(|(index, _)| index + 1)
+        .collect();
+    assert_eq!(found, marked, "{rows:#?}");
+    let review = cli(&root, &["lint.spx", "--lint", "--review", "--json"]);
+    assert!(review.status.success(), "{review:?}");
+    let review: serde_json::Value = serde_json::from_slice(&review.stdout).unwrap();
+    assert_eq!(review["counts"][code], marked.len());
+    let mut seen: Vec<_> = review["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["code"] == code)
+        .map(|row| row["subject"].as_str().unwrap())
+        .collect();
+    seen.sort_unstable();
+    seen.dedup();
+    let mut expected = subjects.to_vec();
+    expected.sort_unstable();
+    assert_eq!(seen, expected);
+    let lines = cli(&root, &["lint.spx", "--lint", "--review", "--lines"]);
+    let lines = String::from_utf8(lines.stdout).unwrap();
+    for label in labels {
+        assert!(lines.contains(&format!(" {label}\n")), "{lines}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn lint_inert_discards_are_explicit_and_location_sorted() {
     let root = fixture();
@@ -371,9 +413,12 @@ fn main() -> i64 {
 }
 "#,
     );
-    assert_eq!(rows.len(), 2, "{rows:?}");
-    assert_eq!(rows[0]["code"], "SPX-LINT001");
-    assert_eq!(rows[0]["location"]["line"], 14);
+    // The dropped call belongs to another rule.
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert_eq!(rows[0]["code"], "SPX-LINT014");
+    assert_eq!(rows[0]["location"]["line"], 10);
+    assert_eq!(rows[1]["code"], "SPX-LINT001");
+    assert_eq!(rows[1]["location"]["line"], 14);
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -463,9 +508,13 @@ fn main() -> i64 {
 }
 "#;
     let rows = lint_rows(&root, source);
-    assert_eq!(rows.len(), 3, "{rows:?}");
-    for (row, name) in rows.iter().zip(["forgotten", "another"]) {
-        assert_eq!(row["code"], "SPX-LINT003");
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    for (row, (name, code)) in rows.iter().zip([
+        ("forgotten", "SPX-LINT003"),
+        ("intentional", "SPX-LINT014"),
+        ("another", "SPX-LINT003"),
+    ]) {
+        assert_eq!(row["code"], code);
         let start = source.find(name).unwrap();
         assert_eq!(row["location"]["start"], start);
         assert_eq!(row["location"]["end"], start + name.len());
@@ -1181,8 +1230,16 @@ mod diagnostic_edits;
 mod editor_project;
 #[path = "cli_check_routing_v1/editor_session.rs"]
 mod editor_session;
+#[path = "cli_check_routing_v1/lint_arms.rs"]
+mod lint_arms;
+#[path = "cli_check_routing_v1/lint_conditions.rs"]
+mod lint_conditions;
+#[path = "cli_check_routing_v1/lint_contracts.rs"]
+mod lint_contracts;
 #[path = "cli_check_routing_v1/lint_copies.rs"]
 mod lint_copies;
+#[path = "cli_check_routing_v1/lint_endless.rs"]
+mod lint_endless;
 #[path = "cli_check_routing_v1/lint_flow.rs"]
 mod lint_flow;
 #[path = "cli_check_routing_v1/lint_generated.rs"]
@@ -1193,6 +1250,8 @@ mod lint_project;
 mod lint_rename;
 #[path = "cli_check_routing_v1/lint_review.rs"]
 mod lint_review;
+#[path = "cli_check_routing_v1/lint_unread.rs"]
+mod lint_unread;
 #[path = "cli_check_routing_v1/lint_usage.rs"]
 mod lint_usage;
 #[path = "cli_check_routing_v1/lint_vacuous.rs"]

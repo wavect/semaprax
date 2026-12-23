@@ -540,14 +540,25 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     ));
                     results.push(Err(()));
                 }
-                ExprKind::MethodCall { .. } => {
-                    self.diagnostics.push(error(
-                        self.program,
-                        "SPX-T252",
-                        "method calls are not yet admitted in while bodies",
-                        expression.span,
-                    ));
-                    results.push(Err(()));
+                ExprKind::MethodCall {
+                    receiver,
+                    method,
+                    args,
+                    ..
+                } => {
+                    if crate::loop_calls::ast_method_call_admitted(self.program, method) {
+                        frames.push(Frame::JoinAll(2));
+                        frames.push(Frame::CallNext { args, next: 0 });
+                        frames.push(Frame::Expression(receiver));
+                    } else {
+                        self.diagnostics.push(error(
+                            self.program,
+                            "SPX-T252",
+                            crate::loop_calls::method_call_refusal(method),
+                            expression.span,
+                        ));
+                        results.push(Err(()));
+                    }
                 }
                 ExprKind::Project { base, .. } => frames.push(Frame::Expression(base)),
                 ExprKind::ConstructRecord {

@@ -47,6 +47,7 @@ pub(crate) use replay::{
     SelectedReplayUnpaidReason,
 };
 mod validate;
+pub(crate) mod work_limit;
 
 pub(crate) use build::build_plan;
 pub(crate) use build::helper_index::attach_program_plans;
@@ -428,7 +429,8 @@ pub struct FinalizeAction {
     pub source: CleanupPlace,
     pub lifecycle_id: DeclarationId,
     pub guard_flag: LivenessFlagId,
-    pub active_case: Option<VariantCaseGuard>,
+    /// Boxed: few finalizers have one, and a large function lists millions.
+    pub active_case: Option<Box<VariantCaseGuard>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -731,6 +733,7 @@ impl CleanupPlan {
                     .checked_add(action.lifecycle_id.as_str().len())?;
                 if let Some(condition) = &action.active_case {
                     total = total
+                        .checked_add(std::mem::size_of::<VariantCaseGuard>())?
                         .checked_add(storage_bytes(&condition.storage))?
                         .checked_add(condition.variant.as_str().len())?
                         .checked_add(condition.case.as_str().len())?;

@@ -343,17 +343,18 @@ pub(super) fn check_declared_type(
                     | TypeDeclarationKind::Variant { .. }
             ) || arguments
                 .iter()
-                .any(|argument| !matches!(argument, Type::I64 | Type::Bool)))
+                .any(|argument| !crate::prelude::ast_variant_argument(name, argument)))
         {
             diagnostics.push(super::hints::with_optional_help(
                 error(
                     program,
                     "SPX-T223",
                     format!(
-                        "generic copy type `{}` accepts only direct `i64` or `bool` arguments",
+                        "generic copy type `{}` accepts only direct {} arguments",
                         super::private_names::private_label(program, types, name)
                             .as_deref()
-                            .unwrap_or(name)
+                            .unwrap_or(name),
+                        crate::prelude::variant_argument_label(name)
                     ),
                     span,
                 ),
@@ -698,114 +699,6 @@ pub(super) fn owned_record_function_substitutions(parameter_count: usize) -> Vec
         .collect()
 }
 
-pub(super) fn generic_function_expression_is_direct_scalar(expression: &Expr) -> bool {
-    generic_function_expression_is_admitted(expression, false, false)
-}
-
-pub(super) fn generic_function_expression_is_owned_record_composition(
-    function: &Function,
-    types: &TypeTable<'_>,
-    expression: &Expr,
-) -> bool {
-    generic_composition::is_admitted(function, types, expression)
-}
-
-pub(super) fn generic_collection_expression_is_admitted(expression: &Expr) -> bool {
-    generic_function_expression_is_admitted(expression, false, true)
-}
-fn generic_function_expression_is_admitted(
-    expression: &Expr,
-    composition: bool,
-    closures: bool,
-) -> bool {
-    let mut pending = vec![expression];
-    while let Some(expression) = pending.pop() {
-        match &expression.kind {
-            ExprKind::LexicalExit { .. } => return false,
-            ExprKind::Closure { body, .. } => {
-                if !closures {
-                    return false;
-                }
-                pending.push(body);
-            }
-            ExprKind::Int(_)
-            | ExprKind::Int32(_)
-            | ExprKind::Char(_)
-            | ExprKind::Uint8(_)
-            | ExprKind::Usize(_)
-            | ExprKind::Float32(_)
-            | ExprKind::Float64(_)
-            | ExprKind::Bool(_)
-            | ExprKind::String(_)
-            | ExprKind::BorrowedUtf8Literal(_)
-            | ExprKind::Var(_) => {}
-            ExprKind::ArrayU8(_) | ExprKind::RepeatArrayU8 { .. } => return false,
-            ExprKind::Call { args, .. } => pending.extend(args.iter().rev()),
-            ExprKind::VecConstructor { value, .. } | ExprKind::Unary { value, .. } => {
-                pending.push(value)
-            }
-            ExprKind::Binary { left, right, .. } => {
-                pending.push(right);
-                pending.push(left);
-            }
-            ExprKind::Block { statements, tail } => {
-                pending.push(tail);
-                for statement in statements.iter().rev() {
-                    for index in (0..statement.child_count()).rev() {
-                        if let Some(child) = statement.child(index) {
-                            pending.push(child);
-                        }
-                    }
-                }
-            }
-            ExprKind::If {
-                condition,
-                then_branch,
-                else_branch,
-            } => {
-                pending.push(else_branch);
-                pending.push(then_branch);
-                pending.push(condition);
-            }
-            ExprKind::ConstructRecord { fields, .. } => {
-                if !composition {
-                    return false;
-                }
-                pending.extend(fields.iter().rev().map(|field| &field.value));
-            }
-            ExprKind::UpdateRecord { base, fields } => {
-                if !composition {
-                    return false;
-                }
-                pending.extend(fields.iter().rev().map(|field| &field.value));
-                pending.push(base);
-            }
-            ExprKind::Project { base, .. } if composition => pending.push(base),
-            ExprKind::Match {
-                scrutinee, arms, ..
-            } => {
-                if !composition {
-                    return false;
-                }
-                for arm in arms.iter().rev() {
-                    pending.push(&arm.value);
-                    if let Some(guard) = &arm.guard {
-                        pending.push(guard);
-                    }
-                }
-                pending.push(scrutinee);
-            }
-            ExprKind::ConstructVariant { .. }
-            | ExprKind::Project { .. }
-            | ExprKind::Try { .. }
-            | ExprKind::Yield { .. }
-            | ExprKind::MethodCall { .. }
-            | ExprKind::SuperMethod { .. } => return false,
-        }
-    }
-    true
-}
-
 pub(super) fn function_reaches(
     graph: &HashMap<String, Vec<String>>,
     current: &str,
@@ -915,8 +808,11 @@ fn substitute_forwarded_call_arguments(
                 substitute_forwarded_call_arguments(function, arguments, argument)?;
             }
         }
-        ExprKind::VecConstructor { value, .. }
-        | ExprKind::Unary { value, .. }
+        ExprKind::VecConstructor { element, value, .. } => {
+            *element = substitute_function_type(function, arguments, element)?;
+            substitute_forwarded_call_arguments(function, arguments, value)?;
+        }
+        ExprKind::Unary { value, .. }
         | ExprKind::Try { operand: value }
         | ExprKind::Yield { request: value }
         | ExprKind::Project { base: value, .. } => {
@@ -1463,7 +1359,18 @@ pub(super) fn check_record_pattern(
     }
 }
 
+#[cfg(test)]
 mod generic_composition;
+#[cfg(test)]
+use generic_variant::generic_function_expression_is_admitted;
+#[cfg(test)]
+pub(super) use generic_variant::{
+    generic_collection_expression_is_admitted,
+    generic_function_expression_is_owned_record_composition,
+};
+pub(super) use generic_variant::{
+    generic_function_expression_is_direct_scalar, generic_function_refused_expression,
+};
 #[cfg(test)]
 mod tests;
 

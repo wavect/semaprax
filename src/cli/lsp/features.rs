@@ -2,7 +2,7 @@
 //! project modules it imports. Declarations come from the documentation model.
 use super::project::Source;
 use super::text;
-use semaprax::ast::{ModuleUse, Program, Span, TypeDeclarationKind};
+use semaprax::ast::{ModuleUse, Program, Span, Type, TypeDeclarationKind};
 use semaprax::doc::{self, Document, Entry, Member};
 use semaprax::editor_sites::reference::{self, Reference, Selection};
 use semaprax::lexer::{self, Token};
@@ -132,9 +132,14 @@ impl<'a> Module<'a> {
                 Some(self.member(file, entry, field(entry, case.as_deref(), name)?))
             }
             Reference::Field { owner: None, name } => self.unique(|kind| kind == "field", name),
-            Reference::Method(name) => {
-                self.unique(|kind| matches!(kind, "method" | "protocol_method"), name)
-            }
+            Reference::Method {
+                receiver: Some(class),
+                name,
+            } => self.method(class, name),
+            Reference::Method {
+                receiver: None,
+                name,
+            } => self.unique(|kind| matches!(kind, "method" | "protocol_method"), name),
         }
     }
 
@@ -183,6 +188,50 @@ impl<'a> Module<'a> {
             file,
             entries.find(|entry| entry.id == import.persistent_id)?,
         ))
+    }
+
+    /// The method that a value of a class has: its own, or the one of the
+    /// nearest parent.
+    fn method(&self, class: &str, name: &str) -> Option<Target> {
+        let (file, mut class) = self.owner(class)?;
+        for _ in 0..=file.program.types.len() {
+            let owned = |fact: &doc::Fact| fact.label == "Owner" && fact.values.contains(&class.id);
+            if let Some(method) = file.document.entries.iter().find(|entry| {
+                entry.kind == "method" && entry.name == name && entry.facts.iter().any(owned)
+            }) {
+                return Some(self.entry(file, method));
+            }
+            let mut types = file.program.types.iter();
+            let declared = types.find(|ty| ty.name == class.name)?;
+            let Some(Type::Named { name: parent, .. }) = &declared.extends else {
+                return None;
+            };
+            let mut entries = file.document.entries.iter();
+            class = entries.find(|entry| entry.kind == "class" && entry.name == *parent)?;
+        }
+        None
+    }
+
+    /// The identity of the type or protocol under the cursor.
+    pub(super) fn hierarchy_root(&self, offset: usize) -> Option<String> {
+        let selection = self.select(offset)?;
+        let here = &self.files[0];
+        let entry = here.document.entries.iter().find(|entry| {
+            matches!(entry.kind, "class" | "record" | "protocol")
+                && (entry.location.start == selection.start
+                    || matches!(&selection.reference, Reference::Name(name) if *name == entry.name)
+                    || matches!(&selection.reference, Reference::Identity(id) if *id == entry.id))
+        });
+        if let Some(entry) = entry {
+            return Some(entry.id.clone());
+        }
+        let mut imports = here.program.module_uses.iter();
+        let import = imports.find(|import| match &selection.reference {
+            Reference::Name(name) => *name == import.alias,
+            Reference::Identity(id) => *id == import.persistent_id,
+            _ => false,
+        })?;
+        Some(import.persistent_id.clone())
     }
 
     fn provider(&self, import: &ModuleUse) -> Option<&File<'a>> {
@@ -300,9 +349,10 @@ impl<'a> Module<'a> {
             if entry.kind == "class" {
                 let owned = |method: &&Entry| {
                     method.kind == "method"
-                        && method.facts.iter().any(|fact| {
-                            fact.label == "Owner" && fact.values.iter().any(|id| *id == entry.id)
-                        })
+                        && method
+                            .facts
+                            .iter()
+                            .any(|fact| fact.label == "Owner" && fact.values.contains(&entry.id))
                 };
                 for method in file.document.entries.iter().filter(owned) {
                     let name = (method.location.start, method.location.end);
@@ -339,7 +389,7 @@ fn field<'e>(entry: &'e Entry, case: Option<&str>, name: &str) -> Option<&'e Mem
 }
 
 /// The full range of the declaration whose name starts at `name`.
-fn extent(program: &Program, name: usize) -> Option<(usize, usize)> {
+pub(super) fn extent(program: &Program, name: usize) -> Option<(usize, usize)> {
     let functions = program.functions.iter().map(|f| (f.name_span, f.span));
     let types = program.types.iter().flat_map(|ty| {
         let methods = match &ty.kind {

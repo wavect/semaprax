@@ -101,6 +101,7 @@ pub(crate) fn effects_admitted(effects: &[String]) -> bool {
             crate::command_io_ops::ARGS_READ_EFFECT
                 | crate::filesystem_ops::READ_EFFECT
                 | crate::environment_ops::EFFECT
+                | crate::clock_ops::EFFECT
                 | crate::host_io_ops::STDOUT_WRITE_EFFECT
                 | crate::command_io_ops::STDERR_WRITE_EFFECT
         )
@@ -119,6 +120,150 @@ pub(crate) fn ast_result_admitted(program: &dyn ProgramSource, ty: &Type) -> boo
         || crate::source_verify::owned_leaf_source_admitted(program, ty)
         || crate::map_ops::ast_collection(ty)
         || ast_string_vec(ty)
+}
+
+/// A class whose every member, inherited ones included, is a Copy scalar. Its
+/// chain is given nearest first.
+fn ast_copy_class(chain: &[&crate::ast::TypeDeclaration]) -> bool {
+    let mut members = 0usize;
+    for class in chain {
+        let TypeDeclarationKind::Class { fields, .. } = &class.kind else {
+            return false;
+        };
+        if !class.type_parameters.is_empty()
+            || !fields.iter().all(|field| is_scalar_source_type(&field.ty))
+        {
+            return false;
+        }
+        members += fields.len();
+    }
+    members != 0
+}
+
+/// Whether a loop body may call the class method `name`. A method is a function
+/// whose first parameter is its receiver, so the call needs the signature that
+/// a function call needs, and a receiver that is a Copy value: then the
+/// iteration neither moves nor releases it, also when an inherited method takes
+/// the receiver through a prefix upcast.
+///
+/// These checks run before receivers have types, so they refuse a name only
+/// when no class that answers to it, by declaring or inheriting it, qualifies.
+/// HIR validation knows the receiver's class and decides on the exact callee,
+/// with the same diagnostic. A name that no class answers to is left to the
+/// ordinary unknown-method diagnostic.
+pub(crate) fn ast_method_call_admitted(program: &dyn ProgramSource, name: &str) -> bool {
+    let types = program.types();
+    let mut answers = types
+        .iter()
+        .filter(|class| matches!(class.kind, TypeDeclarationKind::Class { .. }))
+        .filter_map(|class| {
+            let mut chain = vec![class];
+            while let Some(Type::Named { name, .. }) = chain[chain.len() - 1].extends.as_ref() {
+                match types.iter().find(|parent| parent.name == *name) {
+                    // Unknown parents and cycles have their own diagnostics.
+                    Some(parent) if chain.len() <= types.len() => chain.push(parent),
+                    _ => break,
+                }
+            }
+            let method = chain.iter().find_map(|holder| match &holder.kind {
+                TypeDeclarationKind::Class { methods, .. } => {
+                    methods.iter().find(|method| method.name == name)
+                }
+                _ => None,
+            })?;
+            Some(ast_copy_class(&chain) && ast_method_admitted(program, method))
+        })
+        .peekable();
+    answers.peek().is_none() || answers.any(|admitted| admitted)
+}
+
+/// The signature half of [`ast_method_call_admitted`].
+fn ast_method_admitted(program: &dyn ProgramSource, method: &crate::ast::Function) -> bool {
+    method.type_parameters.is_empty()
+        && effects_admitted(&method.effects)
+        && ast_result_admitted(program, &method.return_type)
+        && method
+            .params
+            .iter()
+            .skip(1)
+            .all(|param| ast_param_admitted(program, param.mode, &param.ty))
+}
+
+/// The `SPX-T252` refusal for any other class method call in a loop body.
+pub(crate) fn method_call_refusal(name: &str) -> String {
+    format!(
+        "method `{name}` is not admitted in loop bodies; use a class with only Copy scalar fields and scalar/text signatures whose effects only read arguments, files or the environment, or write stdout or stderr"
+    )
+}
+
+/// [`method_call_refusal`] for a call whose receiver has the class `class`.
+pub(crate) fn exact_method_call_refusal(
+    declarations: &crate::hir::DeclarationIndex,
+    method: &crate::hir::DeclarationId,
+    class: &crate::hir::DeclarationId,
+    span: crate::ast::Span,
+) -> crate::diagnostic::Diagnostic {
+    let name = |id: &crate::hir::DeclarationId| {
+        declarations
+            .declaration(id)
+            .map_or_else(|| id.to_string(), |item| item.name.clone())
+    };
+    let mut refusal = crate::diagnostic::Diagnostic::io(
+        "SPX-T252",
+        format!(
+            "{} (receiver class `{}`)",
+            method_call_refusal(&name(method)),
+            name(class)
+        ),
+    );
+    refusal.span = Some(span);
+    refusal
+}
+
+/// The resolved twin of [`ast_copy_class`]: the members of a class include the
+/// inherited ones.
+pub(crate) fn resolved_copy_class(
+    declarations: &crate::hir::DeclarationIndex,
+    ty: &ResolvedType,
+) -> bool {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return false;
+    };
+    arguments.is_empty()
+        && declarations
+            .declaration(declaration)
+            .is_some_and(|item| item.kind == crate::hir::DeclarationKind::Class)
+        && declarations
+            .record_fields(declaration)
+            .is_some_and(|fields| {
+                !fields.is_empty()
+                    && fields
+                        .iter()
+                        .all(|field| crate::hir::is_scalar_resolved_type(&field.ty))
+            })
+}
+
+/// Whether `index` is the receiver of the class method `target` and is a Copy
+/// value.
+pub(crate) fn resolved_receiver_admitted(
+    declarations: &crate::hir::DeclarationIndex,
+    target: &crate::hir::ResolvedFunction,
+    index: usize,
+) -> bool {
+    index == 0
+        && target.params[0].ownership == OwnershipMode::Value
+        && declarations
+            .declaration(&target.id)
+            .and_then(|method| method.owner.as_ref())
+            .is_some_and(|owner| {
+                matches!(&target.params[0].ty, ResolvedType::Nominal { declaration, .. }
+                    if declaration == owner)
+            })
+        && resolved_copy_class(declarations, &target.params[0].ty)
 }
 
 /// The resolved twin of [`ast_param_admitted`].
@@ -322,3 +467,5 @@ pub(crate) fn ast_copy_variant(program: &dyn ProgramSource, ty: &Type) -> bool {
 }
 
 pub(crate) mod byte_writer;
+mod method_names;
+pub(crate) use method_names::undecided as methods_undecided;

@@ -180,7 +180,7 @@ fn quota_refusals_are_profile_outcomes_and_allow_settled_reuse() {
             "value",
             "quota.literal",
             InternalStringOptions {
-                max_string_bytes: 3,
+                max_string_bytes: Some(3),
                 ..Default::default()
             },
             "value_bytes",
@@ -189,7 +189,7 @@ fn quota_refusals_are_profile_outcomes_and_allow_settled_reuse() {
             "live",
             "quota.literal",
             InternalStringOptions {
-                max_live_bytes: 3,
+                max_live_bytes: Some(3),
                 ..Default::default()
             },
             "live_bytes",
@@ -198,7 +198,7 @@ fn quota_refusals_are_profile_outcomes_and_allow_settled_reuse() {
             "cumulative",
             "quota.literal",
             InternalStringOptions {
-                max_cumulative_bytes: 3,
+                max_cumulative_bytes: Some(3),
                 ..Default::default()
             },
             "cumulative_bytes",
@@ -216,7 +216,7 @@ fn quota_refusals_are_profile_outcomes_and_allow_settled_reuse() {
             "concat",
             "quota.concat",
             InternalStringOptions {
-                max_live_bytes: 7,
+                max_live_bytes: Some(7),
                 ..Default::default()
             },
             "live_bytes",
@@ -225,7 +225,7 @@ fn quota_refusals_are_profile_outcomes_and_allow_settled_reuse() {
             "char",
             "quota.char",
             InternalStringOptions {
-                max_string_bytes: 2,
+                max_string_bytes: Some(2),
                 ..Default::default()
             },
             "value_bytes",
@@ -312,15 +312,15 @@ fn admission_is_additive_and_source_rejections_remain_authoritative() {
     );
     for options in [
         InternalStringOptions {
-            max_string_bytes: 65537,
+            max_string_bytes: Some(65537),
             ..Default::default()
         },
         InternalStringOptions {
-            max_live_bytes: 16777217,
+            max_live_bytes: Some(16777217),
             ..Default::default()
         },
         InternalStringOptions {
-            max_cumulative_bytes: 67108865,
+            max_cumulative_bytes: Some(67108865),
             ..Default::default()
         },
         InternalStringOptions {

@@ -108,9 +108,12 @@ a borrowed receiver. That receiver may retain its Own Place HIR mode. Owned
 parameters, unknown targets, wrong result/receiver types, nominal results, loops,
 lexical exits and residual forms remain closed. Discovery binds an exact
 expression identity before evaluation and closes before a caller sequences its
-retained prefix. Only normal paths inside that scope may merge. Failure, residual,
-abrupt, owned-source and pending-own-commit paths stay separate even if their
-metadata matches. No function-wide or statement-run merge is admitted.
+retained prefix. Normal paths of equal state join there and at every later step
+of the function: the continuation already records what an earlier loop or exit
+left behind, and the joined path keeps every observation sequence with its
+multiplicity. Consecutive loops therefore add to the work instead of multiplying
+it. Failure, residual, abrupt, owned-source and pending-own-commit paths stay
+separate even if their metadata matches.
 
 The exact census counts accepted routes per Success, Failure and LoopLatch
 terminal. It distinguishes Known and Exceeded totals from ArithmeticOverflow
@@ -125,9 +128,10 @@ used by LexicalFactored. It does not enumerate either language a second time.
 The retained enumeration allowance is neither refunded nor lent to canonical
 work: that proof debits the same invocation's ordinary free work and can refuse
 at an unfavorable tight frontier. Exceeded cases choose LexicalFactored without
-an enumerating upper. Test-only forcing still executes the complete prior
-Enumerated receiver after its original preflight as the differential oracle. Multiplicity
-overflow, work exhaustion or backing refusal cannot fall back or retry with fresh
+an enumerating upper; so does ArithmeticOverflow, because the weighted proof
+checks its own multiplicities and needs no total. Test-only forcing still executes
+the complete prior Enumerated receiver after its original preflight as the
+differential oracle. Overflow of a weighted multiplicity, work exhaustion or backing refusal cannot fall back or retry with fresh
 credits. The selected physical profile always uses this metered factored route;
 its existing primitive/direct-record provider and Vec/type exclusions are unchanged.
 
@@ -135,8 +139,11 @@ The plan converter emits exact certified return/break markers to their existing
 continuation and exact continue/latch markers to authenticated advancement resumes
 or the third latch terminal. Lexical exits create no epsilon edge. All authored
 children remain structurally scanned, including infeasible Done. The enumerated
-65,536-path ceiling, depth ceiling and 32,000,000 program-wide work budget remain
-unchanged. Actual skeleton debits are observed separately from held reservations.
+65,536-path ceiling and depth ceiling remain unchanged. The work budget of
+32,000,000 units applies to each function and each generic instance. All of a
+program together take at most 2,048 units more for each byte of its written
+function bodies, and 4 GiB of allocation requests where a builder ledger is
+active. Actual skeleton debits are observed separately from held reservations.
 
 Independent small HIR-DAG Cartesian and plan-route multiset oracles include
 duplicates, owning prefixes, borrowed Vec status traces, marker site/owner attacks
@@ -577,3 +584,12 @@ validator, including malformed case/type/storage/lifecycle and duplicate guards,
 selected refusal, exact/one-short backing, and successful allocation through
 Drop. These controls are authored; qualification and the unchanged complete
 ShiftSim acceptance remain pending. No application or agent-cost gain is claimed.
+
+## Exits in a Project module
+
+`break`, `continue`, a `return` inside a loop and a final arm that returns work
+in a module of a Project as in a single file, next to types, imports, calls and
+owned values. A retained module keeps its functions but not its program, and the
+Graph selectors above refuse an exit without one. The graph therefore
+[links the retained modules again](WORKSPACE-SEMANTIC-GRAPH-V1.md#return-beside-calls-records-and-imports)
+and asks that program. The regressions are in `tests/project/lexical_exits.rs`.

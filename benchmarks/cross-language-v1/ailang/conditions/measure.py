@@ -142,6 +142,16 @@ export func main() -> int ! {{}} {{ if {function}({arg}, {value}) then 1 else 0 
 """.encode()
 
 
+def status_line(stderr):
+    """The status line, without the position lines later interpreters add to it."""
+    found = re.fullmatch(
+        rb"([^\n]+\n)  fault: 1 / value in probe\.rhs\n  operands: 1 / 0\n"
+        rb"  source: conditions\.spx:[1-9][0-9]*:[1-9][0-9]*\n",
+        stderr,
+    )
+    return found[1] if found else stderr
+
+
 def check_result(lane, proc, expected, division=False):
     if expected is None and division:
         if lane == "wasm":
@@ -169,7 +179,10 @@ def check_result(lane, proc, expected, division=False):
             ),
         }[lane]
         require(
-            proc.returncode == code and proc.stderr == message and not proc.stdout,
+            proc.returncode == code
+            and (status_line(proc.stderr) if lane == "interpreter" else proc.stderr)
+            == message
+            and not proc.stdout,
             f"unexpected {lane} division outcome {proc.returncode} {proc.stderr[:200]!r}",
         )
         return dict(outcome="division_by_zero", **calendar.record(proc))

@@ -888,11 +888,9 @@ fn is_variant(program: &ResolvedProgram, ty: &ResolvedType) -> Result<bool, Diag
     if arguments.len() != item.type_parameters.len()
         || (!crate::hir::admitted_owned_byte_prelude_instance(declaration, arguments)
             && !crate::hir::is_admitted_concrete_owned_byte_variant(&program.declarations, ty)
-            && arguments.iter().any(|argument| {
-                !matches!(argument, ResolvedType::I64 | ResolvedType::Bool)
-                    && !(declaration.as_str() == crate::prelude::OPTION_ID
-                        && matches!(argument, ResolvedType::U8 | ResolvedType::Usize))
-            }))
+            && arguments
+                .iter()
+                .any(|argument| !crate::hir::variant_argument(declaration, argument)))
     {
         return Err(error(format!(
             "Wasm variant representation requires admitted exact concrete arguments for `{}`",
@@ -1721,6 +1719,11 @@ fn emit_byte_exports_profile(
             "spx_command_owned_bytes_validate_v1",
             owned_validate,
         );
+        if command_io.is_some_and(|plan| plan.clock) {
+            // The same `() -> i64` signature as the argument count.
+            let name = super::command_io::CLOCK_IMPORT_NAME;
+            function_import(&mut imports, "env", name, args_len);
+        }
     }
     if let Some(types) = &network_import_types {
         super::network_io::emit_imports(&mut imports, types);
@@ -2172,13 +2175,14 @@ fn emit_profile(
     test_exports: bool,
     host_output: bool,
 ) -> Result<Vec<u8>, Diagnostic> {
-    emit_profile_with_scalar_exports(program, test_exports, host_output, &[], None)
+    emit_profile_with_scalar_exports(program, test_exports, host_output, false, &[], None)
 }
 
 fn emit_profile_with_scalar_exports(
     program: &ResolvedProgram,
     test_exports: bool,
     host_output: bool,
+    web_output: bool,
     scalar_exports: &[super::scalar_exports::ScalarExportPlan],
     checked_static_utf8: Option<bool>,
 ) -> Result<Vec<u8>, Diagnostic> {
@@ -2418,6 +2422,7 @@ fn emit_profile_with_scalar_exports(
     let owned_leaf_import_count = owned_leaf_types
         .as_ref()
         .map_or(0, vec_owned_leaf::Imports::count);
+    let output_type = web_output.then(|| text_output::import_type(&mut types, &mut type_indexes));
     let map_count = if uses_maps {
         map_collections::IMPORT_COUNT
     } else {
@@ -2460,24 +2465,28 @@ fn emit_profile_with_scalar_exports(
                     + string_import_count
                     + map_count
                     + owned_leaf_import_count
+                    + u32::from(web_output)
                     + u32::from(partition_type.is_some())
                     + text_helper_count
                     + u32::try_from(index).unwrap_or(u32::MAX),
             )
         })
         .collect::<HashMap<_, _>>();
-    let partition_index = partition_type.map(|_| {
-        function_indexes
-            .values()
-            .copied()
-            .min()
-            .expect("checked main function")
-            - text_helper_count
-            - 1
-    });
+    // The partition import is the last one; the output import precedes it.
+    let imports_end = function_indexes
+        .values()
+        .copied()
+        .min()
+        .expect("checked main function")
+        - text_helper_count;
+    let partition_index = partition_type.map(|_| imports_end - 1);
     str_helpers::insert_indexes(text_helper_count, &mut function_indexes)?;
     if let Some(index) = partition_index {
         function_indexes.insert(byte_partition::PARTITION_ID, index);
+    }
+    if web_output {
+        let index = imports_end - 1 - u32::from(partition_type.is_some());
+        text_output::insert_index(&mut function_indexes, index);
     }
 
     let mut module = b"\0asm\x01\0\0\0".to_vec();
@@ -2511,7 +2520,8 @@ fn emit_profile_with_scalar_exports(
             + string_import_count
             + map_count
             + u32::from(partition_type.is_some())
-            + owned_leaf_import_count,
+            + owned_leaf_import_count
+            + u32::from(web_output),
     );
     for name in ["spx_add", "spx_sub", "spx_mul", "spx_div", "spx_rem"] {
         function_import(&mut imports, "env", name, binary_checked);
@@ -2624,6 +2634,9 @@ fn emit_profile_with_scalar_exports(
     }
     if let Some(types) = owned_leaf_types {
         vec_owned_leaf::emit_imports(&mut imports, types);
+    }
+    if let Some(ty) = output_type {
+        function_import(&mut imports, "env", text_output::WEB_IMPORT_NAME, ty);
     }
     if let Some(ty) = partition_type {
         function_import(&mut imports, "env", "spx_bytes_partition", ty);
@@ -2787,7 +2800,7 @@ fn emit_profile_with_scalar_exports(
         .and_then(|value| value.checked_add(string_import_count))
         .and_then(|value| value.checked_add(map_count))
         .and_then(|value| value.checked_add(u32::from(partition_type.is_some())))
-        .and_then(|value| value.checked_add(owned_leaf_import_count))
+        .and_then(|value| value.checked_add(owned_leaf_import_count + u32::from(web_output)))
         .ok_or_else(|| error("aggregate wrapper import count overflows u32"))?
         .checked_add(text_helper_count)
         .ok_or_else(|| error("text helper count overflows u32"))?
@@ -3243,7 +3256,7 @@ fn emit_function_profile(
         }
     }
     emitter.output.push(0x0b);
-    if standalone_strings {
+    if standalone_strings || emitter.stages_output() {
         emitter.emit_string_capacity_cleanup()?;
     }
     drop(emitter);
@@ -6075,9 +6088,12 @@ impl Emitter<'_> {
             if let Some(operation) = crate::string_ops::by_id(callee.as_str()) {
                 return self.emit_internal_string_operation(expr, operation, args);
             }
-            if crate::host_io_ops::by_id(callee.as_str()).is_some() {
-                return self.emit_text_output(expr);
-            }
+        }
+        if (self.standalone_strings || self.stages_output())
+            && instance.is_none()
+            && crate::host_io_ops::by_id(callee.as_str()).is_some()
+        {
+            return self.emit_text_output(expr);
         }
         if instance.is_none() {
             if let Some(op) = crate::list_ops::by_id(callee.as_str()) {
@@ -6837,6 +6853,7 @@ impl Emitter<'_> {
             crate::byte_ops::ByteOp::ReadLe => self.emit_indexed_word_get(expr, &values),
             crate::byte_ops::ByteOp::Get => self.emit_indexed_byte_get(expr, &values),
             crate::byte_ops::ByteOp::Copy => {
+                self.text_copy_bound(&values[0])?;
                 let local = self.plan.expr_scalar(expr)?;
                 self.get_scalar(&values[0]);
                 self.output.push(0x10);
@@ -7333,10 +7350,7 @@ impl Emitter<'_> {
         // Every internal slice may view an owned 128 KiB Bytes result. Entry roots retain their independent 64 KiB limit in `emit_root_admission`.
         self.get_scalar(value);
         self.output.extend([0xa7, 0xad, 0x42]);
-        write_i64(
-            self.output,
-            crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES as i64,
-        );
+        write_i64(self.output, self.max_view_bytes());
         self.output.push(0x58); // i64.le_u
         self.get_scalar(value);
         self.output.extend([0x42, 0x20, 0x88, 0x42]);

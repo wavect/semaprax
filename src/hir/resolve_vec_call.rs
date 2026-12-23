@@ -43,7 +43,7 @@ fn resolve_element(
             return resolver.resolve_function_type_ref(candidate, ty, span);
         }
     }
-    resolver.resolve_type(ty, span)
+    resolver.resolve_call_type_argument(function, ty, span)
 }
 
 pub(super) fn validate_whole_assignment(
@@ -65,6 +65,10 @@ pub(super) fn validate_whole_assignment(
     }
     if (value.ownership != OwnershipMode::Value
         || !(is_scalar_resolved_type(&value.ty)
+            // The type parameter of this function. By value it is a Copy
+            // scalar for each admitted type argument, which validation proves.
+            || matches!(&value.ty, ResolvedType::TypeParameter { owner, .. }
+                if execution.monomorphic_declaration() == Some(owner))
             || crate::hir::copy_record_collection::reassignable(&resolver.declarations, &value.ty)))
         && !crate::string_ops::replacement::admitted(target, value)
         && !scoped_collection_assignment(resolver, execution, target, value)

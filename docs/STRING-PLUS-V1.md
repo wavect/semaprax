@@ -29,6 +29,16 @@ text allocates.
 Both operands are consumed, exactly as by the call. Using a name after
 `a + b` reports `SPX-O101`. `text += more` is the same-owner append of
 [Owned String Loops v1](OWNED-STRING-LOOPS-V1.md), so it works in loops.
+An assignment whose left text is also read by a later operand binds the
+operands up to that one first, still from left to right, and canonical text
+prints the bindings:
+
+| Written | Normalized to |
+| --- | --- |
+| `s += s.to_string();` | `let _if1 = string_from_str(string_as_str(s)); s = string_concat(s, _if1);` |
+
+`s += s;` stays `SPX-O101`: it needs a copy, so write `s += s.to_string();`. The help
+names the copy as the function call, `string_from_str(string_as_str(s))`.
 Numbers need an explicit conversion such as `string_from_i64(n)`.
 
 A `str` operand is only lent, so the parser copies it into the `string` that
@@ -78,6 +88,29 @@ until its pass or block ends. `continue`, `break` and `return` release it.
 `Option<u8>`. There is no `string_split`; the help names `split` of
 [`std.text.ops`](STANDARD-LIBRARY-CATALOG.md), which takes two views. Contracts
 admit only the forms that copy nothing.
+
+## Views from the host
+
+`arg_utf8`, `env_name_utf8` and `env_value_utf8` return a view that no name
+owns, and a borrowed argument is read through a name. In a function body, a call
+that receives one directly gets the name from the parser:
+
+```text
+string_from_str(env_value_utf8(0usize))
+{
+    let view = env_value_utf8(0usize);
+    string_from_str(view)
+}
+```
+
+This applies to every function and method that takes a `str`, and to
+`str_as_bytes(view)` as the argument of another call. It needs the
+operands before the view to be names, literals or `string_as_str(name)`, because
+the lookup may fail and must not move in front of other work. Any other call
+stays as written. In a function that also holds a view of a `string` it is then
+refused with `SPX-H006` at the argument, and the help says to bind it with
+`let`. A view of an unnamed owner, such as `string_as_str(string_trim(t))`, is
+refused with `SPX-T266`, whose help also names the `let`.
 
 The owning gates are `language::string_plus`, `language::text_views` and
 `language::text_exits`.

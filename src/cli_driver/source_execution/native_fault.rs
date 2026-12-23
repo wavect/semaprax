@@ -12,17 +12,23 @@ use std::path::Path;
 /// Exit codes of the generated `main` (`public_failure.c`).
 const ARITHMETIC_EXIT: u8 = 71;
 const OPERATION_EXIT: u8 = 73;
+const CONTRACT_EXIT: u8 = 70;
 const ARITHMETIC_DOMAIN: &str = "semaprax.arithmetic.v1";
 /// Owned text one replay may build; steps do not bound it.
 const REPLAY_TEXT_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Lines for standard error after a native failure, or nothing for a failure
-/// that already names its place (a contract) or has none.
+/// that has no place. The program itself already named a failed contract clause
+/// and its arguments, so a contract gets only the position.
 pub(super) fn location(path: &Path, text: &str, program: &Program, exit: u8) -> String {
     // A program that prints runs in the command-line profile, whose failures
     // all leave with status 1.
     let prints = semaprax::source_command::prints_only(&program.permits);
-    if !matches!(exit, ARITHMETIC_EXIT | OPERATION_EXIT) && !(prints && exit == 1) {
+    let contract = exit == CONTRACT_EXIT;
+    if !matches!(exit, ARITHMETIC_EXIT | OPERATION_EXIT)
+        && !(prints && exit == 1)
+        && !(contract && program.permits.is_empty())
+    {
         return String::new();
     }
     if !program.permits.is_empty() {
@@ -37,6 +43,15 @@ pub(super) fn location(path: &Path, text: &str, program: &Program, exit: u8) -> 
     let replay = observation::unobserved(|| {
         source_entry::interpret_text(text, path, entry, &options, REPLAY_TEXT_BYTES)
     });
+    if contract {
+        return replay
+            .ok()
+            .and_then(|replay| {
+                let failure = replay.failure.as_ref()?.contract()?;
+                Some(contract_detail::source_line(path, failure.clause_span))
+            })
+            .unwrap_or_default();
+    }
     let Ok(replay) = replay else {
         return "  the interpreter cannot replay this program, so its place is unknown\n"
             .to_owned();

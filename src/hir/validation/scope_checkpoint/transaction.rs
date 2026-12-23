@@ -7,6 +7,7 @@ fn count(root: &Root) -> usize {
 fn update(node: &mut tree::Node) {
     node.height = 1 + tree::height(&node.left).max(tree::height(&node.right));
     node.count = 1 + count(&node.left) + count(&node.right);
+    node.settled = tree::settled(&node.value, &node.left, &node.right);
 }
 fn node(
     key: ValueId,
@@ -23,12 +24,14 @@ fn node(
         .checked_add(1)
         .ok_or_else(|| charge::failure(usize::MAX, "scope node height overflowed"))?;
     charge::new_node()?;
+    let settled = tree::settled(&value, &left, &right);
     Ok(Rc::new(tree::Node {
         key,
         value,
         left,
         right,
         height,
+        settled,
         count,
     }))
 }

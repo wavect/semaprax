@@ -87,6 +87,18 @@ def answers(op, a, b):
     }
 
 
+def located(op, a, b):
+    """The answers of later interpreters, which also name the failing expression."""
+    result = answers(op, a, b)
+    if isinstance(oracle(op, a, b), str):
+        left = "(-9223372036854775807 - 1)" if a == MIN else str(a)
+        result["interpreter"]["stderr"] += (
+            f"  fault: {left} {OPERATORS[op]} {b} in app.main\n"
+            f"  operands: {a} {OPERATORS[op]} {b}\n  source: main.spx:6:5\n"
+        )
+    return result
+
+
 def validate(rows: dict, enc: dict) -> None:
     """Check stored observations without executing a compiler or any archived code."""
     e.require(
@@ -102,10 +114,11 @@ def validate(rows: dict, enc: dict) -> None:
         for field, value in (
             ("source", source(op, a, b, enc)),
             ("expected", oracle(op, a, b)),
-            ("runs", answers(op, a, b)),
         ):
             # JSON comparison distinguishes 0/1 from false/true.
             e.require(s.encode(row[field]) == s.encode(value), (key, field))
+        forms = [s.encode(form(op, a, b)) for form in (answers, located)]
+        e.require(s.encode(row["runs"]) in forms, (key, "runs"))
         artifacts = row["artifacts"]
         e.require(
             isinstance(artifacts, dict) and set(artifacts) == set(FILES), (key, "files")
@@ -143,16 +156,18 @@ def run(compiler: Path, node: Path, work: Path, enc: dict) -> dict:
             )
         artifacts = {name: e.file_info(folder / name) for name in FILES}
         runs = {}
-        expected = answers(op, a, b)
+        plain, position = answers(op, a, b), located(op, a, b)
         for mode, command in (
             ("interpreter", [compiler, "run", path.name]),
             ("native", ["./native"]),
             ("web", [node, "--input-type=module", "-e", WEB]),
         ):
-            want = expected[mode]
-            runs[mode], _ = e.observation(
-                command, folder, want["exit"], want["stdout"], err=want["stderr"]
-            )
+            want, later = plain[mode], position[mode]
+            args = (command, folder, want["exit"], want["stdout"])
+            try:
+                runs[mode], _ = e.observation(*args, err=later["stderr"])
+            except ValueError:
+                runs[mode], _ = e.observation(*args, err=want["stderr"])
         e.require(path.read_bytes() == raw, (key, "source drift"))
         e.require(
             artifacts == {name: e.file_info(folder / name) for name in FILES},

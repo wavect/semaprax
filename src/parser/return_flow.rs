@@ -5,7 +5,7 @@
 //! staging, ownership and cleanup stay under the existing independent gates.
 //! Loops, closures and returns embedded in value expressions remain closed.
 
-use crate::ast::{Expr, ExprKind, Span, Statement};
+use crate::ast::{Expr, ExprKind, LetSyntax, Span, Statement};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 
@@ -45,7 +45,8 @@ impl Parser {
     }
 
     /// A final `if` or `match` may return from one arm and give its value in
-    /// another. The normalization has no form for that, the explicit exits do.
+    /// another, and a statement `if` may return from some arms while the others
+    /// go on. The normalization has no form for either, the explicit exits do.
     /// Every other body keeps the diagnostic of the normalization.
     fn guarded_function_body(&mut self) -> Result<Expr, Diagnostic> {
         let start = self.cursor;
@@ -63,7 +64,12 @@ impl Parser {
         let explicit = self.block("function body");
         self.explicit_lexical_exits = false;
         match explicit {
-            Ok(body) if ends_in_returning_choice(&body) => Ok(body),
+            Ok(body)
+                if ends_in_returning_choice(&body)
+                    || (refused.code == "SPX-P210" && returns_from_statements(&body)) =>
+            {
+                Ok(body)
+            }
             _ => {
                 self.cursor = stopped;
                 Err(refused)
@@ -179,7 +185,9 @@ impl Parser {
             let statement = if self.at_keyword("let") {
                 self.let_statement()?
             } else if self.at_assign_statement() {
-                self.assign_statement()?
+                let mut assign = self.assign_statement()?;
+                self.bind_own_reads(&mut assign, &mut statements);
+                assign
             } else if self.at_unsafe_statement() {
                 self.unsafe_statement()?
             } else if self.at_keyword("while") || self.at_loop() {
@@ -435,6 +443,32 @@ fn ends_in_returning_choice(body: &Expr) -> bool {
     matches!(&body.kind, ExprKind::Block { tail, .. }
         if matches!(tail.kind, ExprKind::If { .. } | ExprKind::Match { .. })
             && tail.contains_lexical_exit())
+}
+
+/// Whether every exit of `body` stands in a statement `if` whose other arms
+/// yield nothing, or is its final `return`. An arm that yields a value, which
+/// the code after the `if` would drop, keeps its refusal.
+fn returns_from_statements(body: &Expr) -> bool {
+    let ExprKind::Block { statements, tail } = &body.kind else {
+        return false;
+    };
+    let mut found = false;
+    for statement in statements {
+        match statement {
+            Statement::Let {
+                syntax: LetSyntax::StatementIf(_) | LetSyntax::ExpressionStatement,
+                value,
+                ..
+            } if value.contains_lexical_exit() => {
+                if !crate::source_verify::guard_completion(value, 0) {
+                    return false;
+                }
+                found = true;
+            }
+            _ => {}
+        }
+    }
+    found && (matches!(tail.kind, ExprKind::LexicalExit { .. }) || !tail.contains_lexical_exit())
 }
 
 fn block(span: Span, statements: Vec<Statement>, tail: Expr) -> Expr {

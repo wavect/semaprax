@@ -11,9 +11,10 @@ pub(super) fn execute(
     bytes: &[u8],
     entry: &str,
     input: &HostedCommandInput,
+    clock_ms: Option<i64>,
 ) -> io::Result<Transcript> {
     let invalid = || io::Error::from(io::ErrorKind::InvalidData);
-    let metadata = serde_json::to_vec(&(entry, &input.arguments))?;
+    let metadata = serde_json::to_vec(&(entry, &input.arguments, clock_ms))?;
     let lengths = [metadata.len(), bytes.len()].map(|n| u32::try_from(n).map(u32::to_le_bytes));
     let [Ok(header), Ok(module)] = lengths else {
         return Err(invalid());

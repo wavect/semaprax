@@ -244,6 +244,9 @@ pub struct HostedCommandAccess<'a> {
     pub files: Option<&'a mut crate::filesystem_provider::FileReadAllowlist>,
     /// Records every charged operation, or replays a recording.
     pub journal: Option<crate::interpreter::command_journal::CommandJournal>,
+    /// The time that `clock_read` returns, in milliseconds since 1970. A module
+    /// that permits `clock.read` is refused without it.
+    pub clock_ms: Option<i64>,
 }
 
 /// Execute the command profile with directory-limited file reads, a journal,
@@ -261,7 +264,11 @@ pub fn execute_language_command_with_access(
 ) -> Result<HostedPolicyCommandResult, Vec<Diagnostic>> {
     use crate::filesystem_ops::{INVALID_PATH, STATUS_DOMAIN};
     use crate::interpreter::CommandEvaluationOutcome;
-    let HostedCommandAccess { mut files, journal } = access;
+    let HostedCommandAccess {
+        mut files,
+        journal,
+        clock_ms,
+    } = access;
     if let (Some(files), Some(journal)) = (&mut files, &journal) {
         files.follow(journal.clone());
     }
@@ -270,6 +277,7 @@ pub fn execute_language_command_with_access(
             .as_deref_mut()
             .map(|files| files as &mut dyn crate::filesystem_provider::FileProvider),
         journal: journal.clone(),
+        clock_ms,
     };
     let mut result = execute_budgeted(program, entry_id, input, max_steps, budget, extras)?;
     let mut stopped = journal.and_then(|journal| journal.stop()).is_some();
@@ -434,6 +442,10 @@ pub struct HostedSourceCommand {
     pub stderr: Vec<u8>,
 }
 
+/// The host's own clock for `clock_read`: milliseconds since 1970, or `None`
+/// outside the years 1970 to 9999. A test passes a fixed number instead.
+pub use crate::clock_ops::{system_time_ms, MAX_MS as MAX_CLOCK_MS};
+
 /// Execute a single-file command-line program's `fn main() -> i64` against
 /// caller-owned arguments and an optional explicitly supplied read-only file
 /// provider. Without a provider, `file_read_text` reports
@@ -445,8 +457,21 @@ pub fn execute_source_command(
     files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
     max_steps: usize,
 ) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
+    execute_source_command_at(program, entry_id, arguments, files, None, max_steps)
+}
+
+/// [`execute_source_command`] at an explicitly supplied time, which a program
+/// that permits `clock.read` requires.
+pub fn execute_source_command_at(
+    program: &ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
+    clock_ms: Option<i64>,
+    max_steps: usize,
+) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
     let settled = crate::interpreter::source_command::evaluate_resolved_source_command(
-        program, entry_id, arguments, files, max_steps,
+        program, entry_id, arguments, files, clock_ms, max_steps,
     )?;
     Ok(HostedSourceCommand {
         evaluation: settled.evaluation,

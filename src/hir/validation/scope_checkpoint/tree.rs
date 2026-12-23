@@ -8,7 +8,22 @@ pub(super) struct Node {
     pub(super) left: Option<Rc<Node>>,
     pub(super) right: Option<Rc<Node>>,
     pub(super) height: u8,
+    /// Every binding below is known to have no moved or partial place. A
+    /// mutable access clears it on its path, because the edit follows later.
+    pub(super) settled: bool,
     pub(super) count: usize,
+}
+pub(super) fn settled(
+    value: &ValidationBinding,
+    left: &Option<Rc<Node>>,
+    right: &Option<Rc<Node>>,
+) -> bool {
+    value.moved_places.is_empty()
+        && value.definitely_partial.is_empty()
+        && [left, right]
+            .into_iter()
+            .flatten()
+            .all(|child| child.settled)
 }
 pub(super) fn height(root: &Option<Rc<Node>>) -> u8 {
     root.as_ref().map_or(0, |n| n.height)
@@ -19,6 +34,7 @@ fn count(root: &Option<Rc<Node>>) -> usize {
 fn update(node: &mut Node) {
     node.height = 1 + height(&node.left).max(height(&node.right));
     node.count = 1 + count(&node.left) + count(&node.right);
+    node.settled = settled(&node.value, &node.left, &node.right);
 }
 #[cfg(test)]
 fn rotate_left(mut root: Rc<Node>) -> Rc<Node> {
@@ -76,6 +92,7 @@ pub(super) fn insert(
             left: None,
             right: None,
             height: 1,
+            settled: false,
             count: 1,
         });
     };
@@ -108,6 +125,7 @@ pub(super) fn build(
         left,
         right,
         height: 0,
+        settled: false,
         count: 0,
     };
     update(&mut node);
@@ -128,6 +146,7 @@ pub(super) fn get_mut<'a>(
     key: &ValueId,
 ) -> Option<&'a mut ValidationBinding> {
     let current = Rc::make_mut(root.as_mut()?);
+    current.settled = false;
     match key.cmp(&current.key) {
         std::cmp::Ordering::Equal => Some(Rc::make_mut(&mut current.value)),
         std::cmp::Ordering::Less => get_mut(&mut current.left, key),
@@ -158,12 +177,16 @@ pub(super) fn materialize(
 }
 
 pub(super) fn value<'a>(
-    mut node: Option<&'a Node>,
+    node: Option<&'a Node>,
     key: &ValueId,
 ) -> Option<&'a Rc<ValidationBinding>> {
+    self::node(node, key).map(|node| &node.value)
+}
+
+pub(super) fn node<'a>(mut node: Option<&'a Node>, key: &ValueId) -> Option<&'a Node> {
     while let Some(current) = node {
         match key.cmp(&current.key) {
-            std::cmp::Ordering::Equal => return Some(&current.value),
+            std::cmp::Ordering::Equal => return Some(current),
             std::cmp::Ordering::Less => node = current.left.as_deref(),
             std::cmp::Ordering::Greater => node = current.right.as_deref(),
         }
@@ -192,6 +215,7 @@ pub(super) fn build_fresh<'a>(
         left,
         right,
         height: 0,
+        settled: false,
         count: 0,
     };
     update(&mut node);

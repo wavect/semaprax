@@ -16,16 +16,23 @@ use super::super::{backend_error, CEmitter, COutput, CValue, NativeOutputProfile
 // `mod native_emit`; it must never fall back to `std::format!` here.
 impl<'a, O: COutput> CEmitter<'a, O> {
     pub(super) fn emit_line_charge(&mut self, index: u8) -> Result<(), Diagnostic> {
-        if matches!(
-            self.output_profile,
-            NativeOutputProfile::BudgetedLine(_) | NativeOutputProfile::PolicyLine(..)
-        ) {
-            self.line(&format!(
-                "spx_status = spx_line_charge_v1(spx_ctx, UINT32_C({index}));"
-            ));
+        if self.line_charge(index) {
             self.emit_operation_failure_check()?;
         }
         Ok(())
+    }
+
+    pub(super) fn line_charge(&mut self, index: u8) -> bool {
+        let charged = matches!(
+            self.output_profile,
+            NativeOutputProfile::BudgetedLine(_) | NativeOutputProfile::PolicyLine(..)
+        );
+        if charged {
+            self.line(&format!(
+                "spx_status = spx_line_charge_v1(spx_ctx, UINT32_C({index}));"
+            ));
+        }
+        charged
     }
 
     pub(super) fn emit_host_command_expr(
@@ -137,14 +144,43 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                             return Err(backend_error("args_len arity disagrees with HIR"));
                         }
                         let temporary = self.temporary(&ResolvedType::Usize)?;
-                        self.emit_line_charge(0)?;
+                        if self.line_charge(0) {
+                            self.emit_unplanned_failure_check()?;
+                        }
                         self.line(&format!(
                             "spx_status = spx_host_args_len_v1(spx_ctx, &{temporary});"
+                        ));
+                        // `args_len` never fails, so the cleanup plan holds no
+                        // failure exit for it. Exact routing must not ask for one.
+                        if !self.exact_terminal_routes() {
+                            self.emit_operation_failure_check()?;
+                        }
+                        CValue {
+                            code: temporary,
+                            ty: ResolvedType::Usize,
+                        }
+                    }
+                    Operation::ClockRead => {
+                        if !matches!(
+                            self.output_profile,
+                            NativeOutputProfile::SourceCommand
+                                | NativeOutputProfile::DeclaredInputs
+                                | NativeOutputProfile::LineCommandIo
+                                | NativeOutputProfile::BudgetedLine(_)
+                                | NativeOutputProfile::PolicyLine(..)
+                        ) {
+                            return Err(backend_error(
+                                "clock_read is outside this native command profile",
+                            ));
+                        }
+                        let temporary = self.temporary(&ResolvedType::I64)?;
+                        self.line(&format!(
+                            "spx_status = spx_host_clock_read_v1(spx_ctx, &{temporary});"
                         ));
                         self.emit_operation_failure_check()?;
                         CValue {
                             code: temporary,
-                            ty: ResolvedType::Usize,
+                            ty: ResolvedType::I64,
                         }
                     }
                     Operation::ArgUtf8 => {

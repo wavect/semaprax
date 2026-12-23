@@ -35,7 +35,7 @@ fn slot_reads_aliases_and_owned_call_expiry_consume_only_original_string_budget(
     );
 }
 #[test]
-fn slot_backing_is_same_allocation_and_alias_bytes_enforce_internal_extent() {
+fn slot_backing_is_the_same_allocation() {
     let vector = Arc::new(owned_vec::OwnedVecValue {
         element: ResolvedType::String,
         values: vec![Value::String("x".repeat(131_073))],
@@ -53,22 +53,7 @@ fn slot_backing_is_same_allocation_and_alias_bytes_enforce_internal_extent() {
         generation: 7,
     };
     assert_eq!(backing.as_ref().as_ptr(), pointer);
-    assert_eq!(backing.as_ref().len(), 131_073); // Str extent is not the Slice limit.
-    assert!(validate_slice_extent(&backing).is_err());
-    assert!(validate_slice_extent(&backing.clone()).is_err());
+    assert_eq!(backing.as_ref().len(), 131_073);
     drop(backing);
     assert_eq!(Arc::strong_count(&vector), 1);
-    let exact = Arc::new(owned_vec::OwnedVecValue {
-        element: ResolvedType::String,
-        values: vec![Value::String("x".repeat(131_072))],
-        capacity: 1,
-        generation: 8,
-        place: None,
-    });
-    assert!(validate_slice_extent(&Utf8Backing::VectorStringSlot {
-        vector: exact,
-        index: 0,
-        generation: 8
-    })
-    .is_ok());
 }

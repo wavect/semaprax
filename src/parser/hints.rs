@@ -143,6 +143,8 @@ impl Parser {
         }
         let (message, help) = match word.as_str() {
             "return" => (RETURN_MESSAGE, RETURN_HELP),
+            // `loop[2]` indexes a declared `loop`; no loop starts with `[`.
+            "loop" if *next == TokenKind::LBracket && self.introduces(word) => return None,
             "for" | "loop" => (LOOP_MESSAGE, LOOP_HELP),
             "const" | "static" if matches!(next, TokenKind::Ident(_)) => {
                 ("there is no local constant", LOCAL_CONSTANT_HELP)

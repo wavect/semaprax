@@ -52,6 +52,16 @@ pub(super) struct OwnedVecValue {
     pub(super) place: Option<live::Place>,
 }
 
+/// The value that the list literal `[a, b, …]` of `i64` items builds.
+pub(super) fn i64_list(items: &[i64]) -> Value {
+    Value::Vec(Arc::new(OwnedVecValue {
+        element: ResolvedType::I64,
+        values: items.iter().copied().map(Value::Int).collect(),
+        capacity: items.len(),
+        generation: items.len() as u64,
+    }))
+}
+
 fn scalar_value_matches_type(value: &Value, ty: &ResolvedType) -> bool {
     matches!(
         (value, ty),

@@ -142,7 +142,7 @@ fn reuse() -> i64 {{ string_len(string_format("{{}}", 1)) }}
             "format.reuse".into(),
         ],
         InternalStringOptions {
-            max_cumulative_bytes: 2,
+            max_cumulative_bytes: Some(2),
             ..InternalStringOptions::default()
         },
     )

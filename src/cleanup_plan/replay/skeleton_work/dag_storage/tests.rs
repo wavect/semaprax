@@ -175,10 +175,9 @@ fn lexical_failure_and_abrupt_duplicates_stay_separate() {
         .unwrap();
     assert_eq!(
         merged.len(),
-        2,
-        "normal paths outside a Copy scope stay separate"
+        1,
+        "normal paths of equal state join in every scope (#2978)"
     );
-    // This isolated merge oracle supplies the independently owned region scope.
     work.active_copy_region = Some(function.body.id.clone());
     let merged = work.merged_paths(vec![normal.clone(), normal]).unwrap();
     assert_eq!(merged.len(), 1);

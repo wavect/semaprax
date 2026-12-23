@@ -461,6 +461,32 @@ fn a_directory_without_a_project_is_served_until_one_appears() {
     session.stop();
 }
 
+/// Only the class of the receiver tells that `nest.size()` is refused in a loop.
+#[test]
+fn a_loop_method_is_refused_by_its_receiver_class_on_every_tool() {
+    let mixed = include_str!("../language/receiver_class.spx.txt");
+    let directory = TempDir::new("mcp-language-receiver");
+    let root = project(&directory);
+    let core = root.join("src/core.spx");
+    let text = format!("{}{mixed}", std::fs::read_to_string(&core).unwrap());
+    let program = semaprax::parse(&text, "core.spx").unwrap();
+    std::fs::write(&core, semaprax::format::canonical(&program)).unwrap();
+    let source = format!("module app;\n{mixed}@id(\"app.main\")\nfn main() -> i64 {{ sum() }}\n");
+    let mut session = Session::alias(&root);
+    for (tool, arguments) in [
+        ("check_source", json!({"source":source})),
+        ("run_source", json!({"source":source})),
+        ("check_project", json!({})),
+        ("test_project", json!({})),
+    ] {
+        let rows = session.fails(tool, arguments);
+        for part in ["SPX-T252", "receiver class `Nest`"] {
+            assert!(rows.contains(part), "{tool}: {rows}");
+        }
+    }
+    session.stop();
+}
+
 #[test]
 fn a_broken_project_opens_once_it_checks_and_then_stays_open() {
     let directory = TempDir::new("mcp-language-broken");

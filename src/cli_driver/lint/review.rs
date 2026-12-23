@@ -1,8 +1,8 @@
 //! One source-bound, non-executing review. The advisory CLI and the
 //! original repair policy retain their original inventory and limits.
 use super::{
-    collect, copies, flow, graph, hir, location, repair, report, usage, ExprKind, Program, Rule,
-    Span,
+    advice_alone, collect, copies, flow, graph, hir, location, repair, report, usage, ExprKind,
+    Program, Rule, Span,
 };
 use semaprax::audit_capsule::sha256_digest;
 use serde_json::{json, Value};
@@ -45,6 +45,7 @@ fn inventory<'a>(
         .collect();
     let flows = flow::alone(resolved.into());
     let copies = copies::collect(program);
+    let advice = advice_alone(program, resolved);
     let mut existing = collect(program, resolved);
     if existing.len() > MAX_FINDINGS {
         return Err("finding_limit");
@@ -89,6 +90,8 @@ fn inventory<'a>(
             } else if rule == Rule::Copy {
                 let copy = copies.get(&location(span)).ok_or("missing_finding")?;
                 copy.name.clone()
+            } else if let Some(advice) = advice.get(&key) {
+                advice.subject.clone()
             } else {
                 text.to_owned()
             };
@@ -122,6 +125,10 @@ fn inventory<'a>(
                 let key = (location(clause.span), Rule::Vacuous);
                 if existing.remove(&key).is_some() {
                     add("SPX-LINT012", phase.into(), clause.span)?;
+                }
+                let key = (location(clause.span), Rule::Contract);
+                if existing.remove(&key).is_some() {
+                    add("SPX-LINT017", phase.into(), clause.span)?;
                 }
             }
         }
@@ -230,6 +237,11 @@ pub(super) fn render(
                         "SPX-LINT010" => format!("environment text {}", f.subject),
                         "SPX-LINT011" => format!("repeated copy {}", f.subject),
                         "SPX-LINT012" => format!("{} holds always", f.subject),
+                        "SPX-LINT014" => format!("unread value {}", f.subject),
+                        "SPX-LINT015" => "unreachable arm".into(),
+                        "SPX-LINT016" => format!("condition always {}", f.subject),
+                        "SPX-LINT017" => format!("{} says nothing", f.subject),
+                        "SPX-LINT018" => format!("endless {}", f.subject),
                         _ => return Err("unknown_rule"),
                     };
                     text.push_str(&format!("{}@{} {label}\n", f.line, f.start));

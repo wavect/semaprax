@@ -1,6 +1,9 @@
 //! Exact injected environment carriers across C11 and Core-Wasm.
 use std::process::Command;
 const BODY: &str = "let count=env_len(); let name=env_name_utf8(0usize); let value=env_value_utf8(1usize); count==2usize && str_len_bytes(name)==1 && str_len_bytes(value)==2";
+/// [`BODY`] through a generic function, which every engine of the profile takes.
+const GENERIC_BODY: &str = "let count=env_len(); let name=env_name_utf8(0usize); let value=env_value_utf8(1usize); same<bool>(count==2usize) && str_len_bytes(name)==1 && same<bool>(str_len_bytes(value)==2)";
+const GENERIC: &str = "@id(\"environment.same\") fn same<T>(value: T)->T {value}\n";
 fn effects(body: &str) -> &'static str {
     if body.contains("stdout_append") || body.contains("stderr_append") {
         "process.environment.read, process.stderr.write, process.stdout.write"
@@ -11,6 +14,7 @@ fn effects(body: &str) -> &'static str {
 fn source(body: &str) -> String {
     let effects = effects(body);
     format!("module environment.fixture;\npermit {{{effects}}}\n@id(\"environment.run\") fn run()->bool uses {{{effects}}} {{{body}}}\n@id(\"environment.main\") fn main()->i64 {{0}}\n")
+        + if body.contains("same<") { GENERIC } else { "" }
 }
 struct Fixture(crate::temp_dir::TempDir);
 impl Fixture {
@@ -89,7 +93,6 @@ fn environment_native_snapshots_none_empty_unicode_and_invalid_are_distinct() {
         return;
     }
     let fixture = Fixture::new();
-    let (generated, _) = fixture.emit(BODY);
     let harness = r#"
 static int invoke(const struct spx_environment_snapshot_v1 *env, int success, uint32_t code) {
     struct spx_language_command_input_v1 input={0};
@@ -130,11 +133,12 @@ int main(void) {
     return 0;
 }
 "#;
-    let unit = format!(
-        "{generated}\n{}\n{harness}",
-        include_str!("environment_provider_fixture.c")
-    );
-    for optimization in ["-O0", "-O2"] {
+    for (body, optimization) in [(BODY, "-O0"), (BODY, "-O2"), (GENERIC_BODY, "-O2")] {
+        let (generated, _) = fixture.emit(body);
+        let unit = format!(
+            "{generated}\n{}\n{harness}",
+            include_str!("environment_provider_fixture.c")
+        );
         let binary =
             crate::backend::Binary::with_flags("environment_io", &unit, None, &[optimization]);
         let output = binary.command().output().unwrap();
@@ -156,7 +160,7 @@ fn environment_wasm_success_status_and_hostile_view_results_are_checked() {
         return;
     }
     let fixture = Fixture::new();
-    for (label, body) in [("lookup", BODY), ("empty", "env_len()==0usize"),
+    for (label, body) in [("lookup", BODY), ("lookup", GENERIC_BODY), ("empty", "env_len()==0usize"),
         ("emptyvalue", "let count=env_len(); let value=env_value_utf8(0usize); count==1usize && str_is_empty(value)"),
         ("boundary", "let count=env_len(); let value=env_value_utf8(0usize); count==1usize && str_len_bytes(value)==65535")] {
         let (_, wasm) = fixture.emit(body);
@@ -189,16 +193,16 @@ fn environment_interpreter_combined_input_exact_and_first_over() {
         execute_environment_command, HostedCommandInput, HostedEnvironmentCommandInput,
     };
     use semaprax::interpreter::CommandEvaluationOutcome;
-    let source = source(BODY);
-    let parsed =
-        semaprax::parse(&source, std::path::Path::new("environment-boundary.spx")).unwrap();
-    let program = semaprax::hir::resolve(&parsed).unwrap();
+    let resolved = |body: &str| {
+        let path = std::path::Path::new("environment-boundary.spx");
+        semaprax::hir::resolve(&semaprax::parse(&source(body), path).unwrap()).unwrap()
+    };
     let environment = EnvironmentSnapshot::from_entries(vec![
         ("A".to_owned(), "alpha".to_owned()),
         ("Z".to_owned(), "é".to_owned()),
     ])
     .unwrap();
-    for _ in 0..2 {
+    for program in [BODY, BODY, GENERIC_BODY].map(resolved) {
         let mut input = HostedEnvironmentCommandInput {
             command: HostedCommandInput {
                 arguments: Vec::new(),
@@ -363,4 +367,23 @@ fn environment_production_provider_constructs_one_checked_combined_snapshot() {
         String::from_utf8(output.stdout).unwrap(),
         "environment provider constructor verified\n"
     );
+}
+
+/// A lookup passed directly is named by the parser and emits what the written
+/// `let` emits, on both targets.
+#[test]
+fn environment_views_may_be_passed_directly() {
+    let direct =
+        "str_len_bytes(env_name_utf8(0usize)) + str_len_bytes(env_value_utf8(1usize)) == 3";
+    let parsed = semaprax::parse(&source(direct), std::path::Path::new("environment.spx")).unwrap();
+    let canonical = semaprax::format::canonical(&parsed);
+    assert!(!canonical.contains("(env_"), "{canonical}");
+    let owned = "string_len(string_from_str(env_value_utf8(1usize))) == 2";
+    let (native, wasm) = Fixture::new().emit(direct);
+    assert!(native.contains("spx_environment_command_run_v1"));
+    assert!(!wasm.is_empty());
+    // The environment profile has no owned text on Core Wasm, so this one is
+    // checked and resolved only.
+    let parsed = semaprax::check(&source(owned), "environment.spx").unwrap();
+    semaprax::hir::resolve(&parsed).unwrap();
 }

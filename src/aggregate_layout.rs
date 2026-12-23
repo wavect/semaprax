@@ -468,12 +468,13 @@ fn layout_nominal(
             visiting.remove(&instance_key);
             result
         }
-        ResolvedTypeDeclarationKind::Variant { cases }
-            if arguments.is_empty() && item.type_parameters.is_empty()
-                && cases.iter().all(|case| case.fields.is_empty()) =>
+        ResolvedTypeDeclarationKind::Variant { .. }
+            if crate::hir::generic_result::copy_carrier(&program.declarations, &ResolvedType::Nominal {
+                declaration: declaration.clone(), arguments: arguments.to_vec(),
+            }) =>
         {
             let instance = ResolvedType::Nominal {
-                declaration: declaration.clone(), arguments: Vec::new(),
+                declaration: declaration.clone(), arguments: arguments.to_vec(),
             };
             let layout = crate::variant_layout::VariantLayout::for_type(program, target, &instance)?;
             Ok(ValueLayout {
@@ -482,7 +483,7 @@ fn layout_nominal(
             })
         }
         ResolvedTypeDeclarationKind::Variant { .. } => Err(layout_error(format!(
-            "variant `{declaration}` requires the variant-layout profile; record fields admit only non-generic payload-free variants"
+            "variant `{declaration}` requires the variant-layout profile; record fields admit only variants whose payloads are Copy"
         ))),
     }
 }
@@ -605,6 +606,8 @@ fn bounded_layout_instance_is_admitted(
                     return false;
                 }
             }
+            Frame::Type(ty, _)
+                if crate::hir::generic_result::copy_carrier(&program.declarations, &ty) => {}
             Frame::Type(ResolvedType::Bytes, _) => {
                 owned_leaves += 1;
                 if owned_leaves

@@ -115,7 +115,11 @@ impl<'hir> Canonicalizer<'hir> {
                     if self.states.contains_key(&state) {
                         continue;
                     }
-                    if self.open.contains(&state) {
+                    // Every movement of an acyclic automaton leads to later
+                    // nodes, so a chain longer than its nodes repeats one.
+                    // Searching all open states instead costs the square of
+                    // the longest path.
+                    if self.open.len() > self.automaton.nodes.len() {
                         receiving.refusal =
                             Some(replay_error(function, "cleanup CFG contains a cycle"));
                         receiving.ready = true;
@@ -205,7 +209,9 @@ impl<'hir> Canonicalizer<'hir> {
                     schedule_vector!(state, vector_accepted, vector_successors);
                 }
                 CanonicalFrame::ExitOne(state, accepted, row) => {
-                    self.open.retain(|entry| entry != &state);
+                    // Children close before their parent does.
+                    let closed = self.open.pop();
+                    debug_assert!(closed.is_some_and(|closed| closed == state));
                     attempt!(budget.charge(
                         function,
                         1,
@@ -275,7 +281,9 @@ impl<'hir> Canonicalizer<'hir> {
                     continue;
                 }
                 CanonicalFrame::Exit(state, accepted, mut successors) => {
-                    self.open.retain(|entry| entry != &state);
+                    // Children close before their parent does.
+                    let closed = self.open.pop();
+                    debug_assert!(closed.is_some_and(|closed| closed == state));
                     exit_arity = successors.len();
                     attempt!(budget.charge(
                         function,

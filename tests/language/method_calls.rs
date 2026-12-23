@@ -316,14 +316,13 @@ fn push_may_run_on_one_path_only() {
     // 3 names and 1 size, then the early return, then 2 names and 1 size.
     agree(&source(0), "31020");
     agree(&source(2), "10020");
-    // The copy that a read makes lives as long as the statement.
+    // A read inside the pushed argument no longer needs its own statement
+    // (#2954): it gives the same result on every engine.
     let crossing = source(0).replace(
         "let size = string_len(word); sizes.push(size)",
         "sizes.push(string_len(word))",
     );
-    let (accepted, message) = run(&crossing, false);
-    assert!(!accepted && message.contains("SPX-H006"), "{message}");
-    assert!(message.contains("let n = string_len(s);"), "{message}");
+    agree(&crossing, "31020");
 }
 
 #[test]

@@ -12,6 +12,7 @@
 //! manifest whose bytes differ from its own rendering and names the first
 //! differing line, so agents get a byte-precise fix instead of a shape error.
 
+mod policy;
 mod profiles;
 use super::{
     PROJECT_SCHEMA_V17, PROJECT_SCHEMA_V18, PROJECT_SCHEMA_V26, PROJECT_SCHEMA_V27,
@@ -71,6 +72,7 @@ use crate::project::profile::{
     PROJECT_FILESYSTEM_CAPABILITIES_V1, PROJECT_PROFILE_FILESYSTEM_IO_V1,
 };
 use crate::project::profile::{PROJECT_PROFILE_FILESYSTEM_IO_V2, PROJECT_PROFILE_FILESYSTEM_IO_V3};
+pub use policy::DependencyPolicy;
 
 /// The schema string of the extensible table layout.
 pub const PACKAGE_MANIFEST_SCHEMA: &str = "semaprax.manifest.v1";
@@ -87,13 +89,14 @@ pub const PACKAGE_TARGET_NATIVE64: &str = "native64";
 /// The 32-bit WebAssembly target identity admitted in `[targets] matrix`.
 pub const PACKAGE_TARGET_WASM32: &str = "wasm32";
 /// Tables this toolchain admits, in canonical order.
-pub const PACKAGE_MANIFEST_TABLES: [&str; 9] = [
+pub const PACKAGE_MANIFEST_TABLES: [&str; 10] = [
     "package",
     "modules",
     "exports",
     "command",
     "capabilities",
     "dependencies",
+    policy::TABLE,
     "dependency-sources",
     "rust-dependencies",
     "targets",
@@ -221,6 +224,7 @@ pub(super) struct TableParts {
     pub(super) capabilities: Vec<String>,
     pub(super) tests: Vec<String>,
     pub(super) dependencies: Vec<PackageDependency>,
+    pub(super) dependency_policy: Option<DependencyPolicy>,
     pub(super) dependency_sources: Vec<PackageDependencySource>,
     pub(super) rust_dependencies: Vec<RustDependency>,
     pub(super) target_matrix: Option<Vec<String>>,
@@ -365,6 +369,10 @@ pub(super) fn parse(lines: &[&str], law_layout: bool) -> Result<TableParts, Vec<
         Some(dependencies) => parse_dependencies(dependencies)?,
     };
 
+    let dependency_policy = optional_table(&tables, policy::TABLE)
+        .map(|table| DependencyPolicy::parse(table, !dependencies.is_empty()))
+        .transpose()?;
+
     let dependency_sources = match optional_table(&tables, "dependency-sources") {
         None => Vec::new(),
         Some(sources) => parse_dependency_sources(sources, &dependencies)?,
@@ -436,6 +444,7 @@ pub(super) fn parse(lines: &[&str], law_layout: bool) -> Result<TableParts, Vec<
         capabilities,
         tests,
         dependencies,
+        dependency_policy,
         dependency_sources,
         rust_dependencies,
         target_matrix,
@@ -1108,6 +1117,9 @@ pub(super) fn render(manifest: &ProjectManifest) -> String {
         }
         blocks.push(block);
     }
+    if let Some(policy) = &manifest.dependency_policy {
+        blocks.push(policy.render());
+    }
     if !manifest.dependency_sources.is_empty() {
         let mut block = String::from("[dependency-sources]\n");
         for source in &manifest.dependency_sources {
@@ -1190,6 +1202,11 @@ impl ProjectManifest {
     /// admits their grammar and rejects any project build that declares one.
     pub fn dependencies(&self) -> &[PackageDependency] {
         &self.dependencies
+    }
+
+    /// The declared `[dependency-policy]`, which `semaprax resolve` applies.
+    pub fn dependency_policy(&self) -> Option<&DependencyPolicy> {
+        self.dependency_policy.as_ref()
     }
 
     /// Exact local Subject-v3 files that close ordinary SEMAPRAX dependency
@@ -1376,6 +1393,11 @@ fn parse_assignment<'a>(line: &'a str, table: &str) -> Result<(&'a str, Value), 
             ]);
         }
         return Err(grammar(message));
+    }
+    if table == policy::TABLE {
+        if let Some(value) = policy::value(key, value) {
+            return Ok((key, value));
+        }
     }
     if value.starts_with('[') {
         Ok((key, Value::List(super::parse_array_assignment(line, key)?)))

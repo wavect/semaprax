@@ -201,10 +201,15 @@ module iterator.reuse;
     );
     let bytes = "module iterator.bytes; @id(\"bytes\") fn bytes(value:own Iter<Bytes>)->i64{0} @id(\"app.main\") fn main()->i64{0}";
     semaprax::check(bytes, "iterator-bytes.spx").unwrap();
-    for ty in ["String", "Vec<i64>", "fn(i64)->i64"] {
+    // Rows of scalars are owned elements; `owned_leaf_vec::nested_vec` runs them.
+    for ty in ["String", "Vec<string>", "Vec<Vec<i64>>", "fn(i64)->i64"] {
         let source=format!("module iterator.invalid; @id(\"invalid\") fn invalid(value:own Iter<{ty}>)->i64{{0}} @id(\"app.main\") fn main()->i64{{0}}");
         let first = semaprax::check(&source, "iterator-invalid.spx").unwrap_err();
         let second = semaprax::check(&source, "iterator-invalid.spx").unwrap_err();
+        assert!(
+            first.iter().any(|error| error.code == "SPX-T223"),
+            "{ty}: {first:?}"
+        );
         assert_eq!(format!("{first:?}"), format!("{second:?}"));
     }
 }

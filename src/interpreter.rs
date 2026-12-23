@@ -3316,6 +3316,7 @@ fn evaluate_language_command_inner(
         max_steps,
         budget.as_ref(),
         extras.files.is_some(),
+        extras.clock_ms,
     )?;
     execute_prepared_hosted_command(
         program, &prepared, arguments, stdin, max_steps, budget, extras,
@@ -3327,9 +3328,11 @@ fn evaluate_language_command_inner(
 pub(crate) struct HostedExtras<'a> {
     pub(crate) files: Option<&'a mut dyn crate::filesystem_provider::FileProvider>,
     pub(crate) journal: Option<command_journal::CommandJournal>,
+    pub(crate) clock_ms: Option<i64>,
 }
 
 struct PreparedHostedCommand<'a> {
+    clock_ms: Option<i64>,
     admitted: BTreeMap<&'a str, &'a ResolvedFunction>,
     entry: &'a ResolvedFunction,
 }
@@ -3381,6 +3384,7 @@ fn prepare_hosted_command<'a>(
     max_steps: usize,
     budget: Option<&hosted_budget::HostedCommandBudget>,
     file_reads: bool,
+    clock_ms: Option<i64>,
 ) -> Result<PreparedHostedCommand<'a>, Vec<Diagnostic>> {
     if budget
         .as_ref()
@@ -3394,7 +3398,11 @@ fn prepare_hosted_command<'a>(
     validate_hosted_input(arguments, stdin, max_steps)?;
 
     // Canonical permit order. Only a caller that supplies a file provider also
-    // admits a module that permits `fs.read`.
+    // admits a module that permits `fs.read`, and only one that supplies a time
+    // admits a module that permits `clock.read`.
+    let clock_ms = crate::clock_ops::admit(&program.permits, clock_ms)
+        .map_err(|message| vec![option_error(message)])?;
+    let command_permits = crate::clock_ops::without_clock(&program.permits);
     let command_effects = [
         crate::filesystem_ops::READ_EFFECT,
         crate::command_io_ops::ARGS_READ_EFFECT,
@@ -3408,7 +3416,7 @@ fn prepare_hosted_command<'a>(
             .iter()
             .any(|permit| permit == crate::filesystem_ops::READ_EFFECT);
     let required_effects = &command_effects[usize::from(!reads_files)..];
-    if program.permits.as_slice() != required_effects {
+    if command_permits != required_effects {
         return Err(vec![selection_error(
             REASON_UNSUPPORTED_CALLEE,
             "hosted command requires exactly the Language Command I/O v1 permits".to_owned(),
@@ -3430,7 +3438,7 @@ fn prepare_hosted_command<'a>(
                 && function
                     .effects
                     .iter()
-                    .all(|effect| required_effects.iter().any(|admitted| effect == admitted))
+                    .all(|effect| program.permits.contains(effect))
         })
         .map(|function| (function.id.as_str(), function))
         .collect::<BTreeMap<_, _>>();
@@ -3459,7 +3467,11 @@ fn prepare_hosted_command<'a>(
         )]);
     }
 
-    Ok(PreparedHostedCommand { admitted, entry })
+    Ok(PreparedHostedCommand {
+        clock_ms,
+        admitted,
+        entry,
+    })
 }
 
 fn execute_prepared_hosted_command(
@@ -3486,6 +3498,7 @@ fn execute_prepared_hosted_command(
             .collect(),
         stdin: Arc::from(stdin),
         stdin_consumed: false,
+        clock_ms: prepared.clock_ms,
         network: None,
         // A closure for the same trait-object lifetime reason as
         // `source_command`.

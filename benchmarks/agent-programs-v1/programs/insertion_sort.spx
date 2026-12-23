@@ -1,0 +1,31 @@
+module bench.insertion_sort;
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut values = vec_with_capacity<i64>(3000usize);
+    let mut seed = 7;
+    for i in 0..3000 {
+        seed = (seed * 1103 + 12345) % 1000003;
+        values = vec_push<i64>(values, seed);
+        0
+    }
+    for i in 1usize..3000usize {
+        let item = vec_get<i64>(values, i);
+        let mut at = i;
+        while at > 0usize && vec_get<i64>(values, at - 1usize) > item {
+            let moved = vec_get<i64>(values, at - 1usize);
+            values = vec_set<i64>(values, at, moved);
+            at = at - 1usize;
+            0
+        }
+        values = vec_set<i64>(values, at, item);
+        0
+    }
+    let mut check = 0;
+    for i in 0usize..3000usize {
+        check = (check * 31 + vec_get<i64>(values, i)) % 1000003;
+        0
+    }
+    check
+}

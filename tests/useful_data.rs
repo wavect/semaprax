@@ -52,6 +52,8 @@ mod catalog_normalizer_oracle;
 mod command_frames;
 #[path = "useful_data/command_policy_cli.rs"]
 mod command_policy_cli;
+#[path = "useful_data/command_policy_clock.rs"]
+mod command_policy_clock;
 #[path = "useful_data/command_policy_files.rs"]
 mod command_policy_files;
 #[path = "useful_data/command_policy_replay.rs"]

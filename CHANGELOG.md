@@ -105,6 +105,13 @@
   a 22 KB body with eight instances takes 10 instead of 25 seconds in a debug
   build (#2986).
 
+## Clock capability (2026-12-23)
+
+- `clock_read()` returns [the time of the run](docs/TEXT-TOOLKIT-V1.md#read-the-clock)
+  in a command-line program that permits `clock.read`. The host samples it once
+  or a policy [fixes it](docs/HOSTED-COMMAND-BUDGETS-V1.md#grant-a-clock), and
+  recordings replay it (#2946).
+
 ## Thousands of text comparisons in one program (2026-12-23)
 
 - A program with 10,000 or more text `if`s is checked instead of failing with the

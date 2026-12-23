@@ -115,6 +115,7 @@ pub(crate) fn evaluate_profile(
         arguments: Vec::new(),
         stdin: Arc::from([]),
         stdin_consumed: false,
+        clock_ms: None,
         hosted_budget: None,
     };
     let mut evaluator = Evaluator {

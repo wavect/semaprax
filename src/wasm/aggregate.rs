@@ -1713,6 +1713,11 @@ fn emit_byte_exports_profile(
             "spx_command_owned_bytes_validate_v1",
             owned_validate,
         );
+        if command_io.is_some_and(|plan| plan.clock) {
+            // The same `() -> i64` signature as the argument count.
+            let name = super::command_io::CLOCK_IMPORT_NAME;
+            function_import(&mut imports, "env", name, args_len);
+        }
     }
     if let Some(types) = &network_import_types {
         super::network_io::emit_imports(&mut imports, types);

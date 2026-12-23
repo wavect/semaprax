@@ -9,7 +9,7 @@ function run(frame) {
   const end = 8 + frame.readUInt32LE(0);
   const inputOffset = end + frame.readUInt32LE(4);
   check(inputOffset <= frame.length);
-  const [entry, args] = JSON.parse(frame.toString("utf8", 8, end));
+  const [entry, args, clock] = JSON.parse(frame.toString("utf8", 8, end));
   const module = new WebAssembly.Module(frame.subarray(end, inputOffset));
   const stdin = frame.subarray(inputOffset);
   let used = 0;
@@ -90,6 +90,8 @@ function run(frame) {
     },
     spx_bytes_as_slice(value) { bytes(value, true); return value; },
     spx_command_args_len_v1: () => BigInt(argv.length),
+    // Null without a grant, and then BigInt refuses it.
+    spx_command_clock_read_v1: () => BigInt(clock),
     spx_command_arg_utf8_v1(index, p) {
       const arg = argv[Number(index)];
       if (!arg) return 1;

@@ -113,7 +113,8 @@ Cleanup replay compares such functions factored by cleanup state
 
 A single `.spx` file whose `permit` set is a nonempty subset of
 `fs.read`, `process.args.read`, `process.stderr.write`, and
-`process.stdout.write` is a command-line program. A file that permits exactly
+`process.stdout.write` is a command-line program. It may also permit
+[`clock.read`](#read-the-clock). A file that permits exactly
 `process.stdout.write` runs in the same profile on both engines, but takes no
 arguments, prints the value of `main` after its output and exits with 0
 ([Println](PRINTLN-V1.md#engines)). For the others:
@@ -132,7 +133,8 @@ arguments, prints the value of `main` after its output and exits with 0
   interpreter) and exits with 1.
 - A checked failure (`semaprax.text.v1`, `semaprax.filesystem.v1`,
   arithmetic, contract) discards both channels, prints one line naming the
-  status to stderr, and exits with 1.
+  status to stderr, and exits with 1. The interpreter then
+  [locates the failure](INTERPRETER-V1.md#locate-a-run-time-fault).
 - With `fs.read` permitted, `file_read_text` reads regular files **below the
   directory the program was started in**: relative paths only, no `.` or
   `..` components, no symbolic links (each component is opened relative to
@@ -144,7 +146,7 @@ arguments, prints the value of `main` after its output and exits with 0
 
 The profile admits exactly `stdout_write`, `stderr_write`, `stdout_append`,
 `stderr_append`, `args_len`,
-`arg_utf8`, and `file_read_text` as host operations; anything else, such as
+`arg_utf8`, `file_read_text`, and `clock_read` as host operations; anything else, such as
 the byte-oriented `file_read`, is `SPX-T273`. `--json` on the interpreter
 route prints a `semaprax.single-file-command.v1` envelope with `fuel`,
 `outcome`, `stdout`, and `stderr`.
@@ -158,6 +160,52 @@ Loop helper evidence is in `tests/language/loop_command_input_v1.rs`.
 The interpreter reports a failure as
 `single-file execution failed with language status {…} (meaning)`; native C
 prints `SEMAPRAX operation failure: <domain>/<code>`. Both exit with 1.
+
+### Read the clock
+
+`clock_read() -> i64` (`core.host.clock-read`) returns the time in milliseconds
+since 1970-01-01T00:00:00Z. The module must permit `clock.read`, and each
+function that reads the time, directly or through a call, must declare it.
+
+```spx
+module clock.show;
+permit { clock.read, process.stdout.write }
+
+@id("app.main")
+fn main() -> i64
+    uses { clock.read, process.stdout.write }
+{
+    println(string_from_i64(clock_read()));
+    0
+}
+```
+
+- **One time per run.** The host samples its clock once, before the program
+  starts, and supplies the value like an argument. Every read in one run
+  returns the same number, so a program cannot measure its own duration.
+- **Bounded.** The value is in `0..=253402300799999`, the years 1970 to 9999.
+  A host with another time does not start the program. A read cannot fail.
+- **Never ambient.** Contracts refuse the call (`SPX-T270`) and so do constants,
+  so compiling a program does not read the time. A host that supplies no clock
+  refuses the program before it runs.
+
+`semaprax run`, `run --native` and a built native program supply the system
+clock. A test fixes the time: with
+[`"clock": {"fixed_ms": N}`](HOSTED-COMMAND-BUDGETS-V1.md#grant-a-clock) in a
+command policy, with `hosted_interpreter::execute_source_command_at` in Rust, or
+with `-DSPX_HOST_CLOCK_MS_V1=N` when compiling the emitted C. A runner of
+[declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs) uses
+`declared_inputs::tests_at`. The web profiles do not admit `clock.read`.
+
+#### Time in a Project
+
+A Project module that permits `clock.read` is refused (`SPX-G172`), because the
+Project profiles have a fixed set of effects. A Project that needs the time
+takes it as data: write the logic as a function with a parameter such as
+`now_ms: i64`, and let the host pass the value. A web or component caller passes
+it as an argument of the export. A source command reads it from its arguments,
+for example `app --now-ms "$(date +%s)000"`. A test calls the same function with
+a fixed number.
 
 ## Backends
 

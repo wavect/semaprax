@@ -707,6 +707,7 @@ fn main() -> i64
 | `array_as_slice` | `(a: borrow [u8; N]) -> Slice<u8>` |
 | `stdout_write`, `stderr_write` | `(v: borrow Slice<u8>) -> usize` |
 | `args_len` | `() -> usize` |
+| `clock_read` | `() -> i64` ms since 1970, one value per run; needs `clock.read` |
 | `arg_utf8` | `(i: usize) -> borrow str` |
 | `stdin_read` | `() -> own Bytes` |
 | `file_read` | `(path: borrow Slice<u8>, length: usize, max: usize) -> own Bytes` |
@@ -740,9 +741,9 @@ appends with `out += piece;`, and consuming the enclosing owner is `SPX-T252`.
 ## Command-line programs
 
 Permits: `fs.read`, `process.args.read`, `process.stderr.write`; optional
-`process.stdout.write`. `run lines.spx -- data.txt` supplies `arg_utf8`;
+`process.stdout.write`, `clock.read`. `run lines.spx -- data.txt` supplies `arg_utf8`;
 `--native`: native. `main`: `0..=255`, then output. `file_read_text`
-stays below cwd; failure: one stderr line, exit 1.
+stays below cwd; failure: reason on stderr, exit 1.
 [Text Toolkit][toolkit].
 
 `SPX-T269`: a loop condition or a call cycle cannot write.

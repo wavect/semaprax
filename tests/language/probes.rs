@@ -116,6 +116,18 @@ pub(super) fn run_cli(source: &str, stem: &str, native: bool) -> Output {
     output
 }
 
+/// A failure report without the lines that quote the source and its position:
+/// two spellings of one operation differ only there.
+pub(super) fn failure_meaning(report: &str) -> Vec<&str> {
+    report
+        .lines()
+        .filter(|line| {
+            let line = line.trim_start();
+            !line.starts_with("fault: ") && !line.starts_with("source: ")
+        })
+        .collect()
+}
+
 pub(super) fn native_cli(source: &str, stem: &str) -> (bool, String, String) {
     let output = run_cli(source, stem, true);
     (

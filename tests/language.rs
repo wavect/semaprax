@@ -42,6 +42,8 @@ mod probes;
 mod report_support;
 #[path = "language/resolved_expr_children.rs"]
 mod resolved_expr_children;
+#[path = "language/returned_operands.rs"]
+mod returned_operands;
 #[path = "language/self_tail_calls.rs"]
 mod self_tail_calls;
 #[path = "support/temp_dir.rs"]

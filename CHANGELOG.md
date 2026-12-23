@@ -1,3 +1,8 @@
+## Returned operands inside loops (2026-12-23)
+
+- `return -1;`, `return -x;` and `return (a, b);` work again inside loops. They
+  were read as a subtraction or a call and failed with `SPX-T202` or `SPX-T203`.
+
 ## Printing in web packages (2026-12-23)
 
 - Programs that print run in the [`text-toolkit-v1` web

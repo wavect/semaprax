@@ -128,10 +128,10 @@ const VEC_DROP: (&str, &str) = (
     "\n    if (texts.release(decoded)) return;\n    liveBytes -= resolve(decoded).byteLength;\n    entries.delete(decoded.token);\n    texts.note(entries.size, liveBytes);\n",
 );
 
-/// Whether the texts of `program` may live in module memory. Lists grow the
-/// memory that the arena would take, and build only without texts.
+/// Whether the texts and maps of `program` may live in module memory. Lists grow
+/// the memory that the arena would take, and build only without texts.
 fn selected(program: &ResolvedProgram) -> bool {
-    string_runtime::program_uses_runtime(program)
+    (string_runtime::program_uses_runtime(program) || map_collections::uses(program))
         && !crate::list_ops::resolved_program_uses_list(program)
 }
 
@@ -246,10 +246,16 @@ impl TextMemory {
             functions.extend(maps);
             constants.extend(more);
         }
-        // The module imports a checked operation only if the program uses it.
+        // The module imports a checked operation only if the program uses it, and
+        // the others only with the text runtime.
+        let texts = string_runtime::program_uses_runtime(program);
         functions.retain(|function| {
             text_operation(function.name).is_none_or(|operation| {
-                !text_toolkit::admitted(operation) || toolkit.contains(&operation)
+                if text_toolkit::admitted(operation) {
+                    toolkit.contains(&operation)
+                } else {
+                    texts
+                }
             })
         });
         let types = functions

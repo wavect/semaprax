@@ -180,7 +180,7 @@ pub fn execute_entry_source(
         std::thread::scope(|scope| {
             let worker = std::thread::Builder::new()
                 .name("semaprax-embedded-execution".to_owned())
-                .stack_size(interpreter::EVALUATION_STACK_BYTES)
+                .stack_size(interpreter::evaluation_stack_bytes())
                 .spawn_scoped(scope, || {
                     interpreter::evaluate_prepared_resolved_zero_arg_i64(
                         &resolved,

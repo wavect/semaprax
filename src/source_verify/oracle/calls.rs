@@ -721,15 +721,18 @@ pub(super) fn oracle_call(
             if let Some(actual) = actual {
                 reject_native_unit_value(program, arg, &actual, diagnostics);
                 if !actual.native_unit && !crate::literal_format::accepts_ast_type(&actual.ty) {
-                    diagnostics.push(error(
-                        program,
-                        "SPX-T205",
-                        format!(
+                    diagnostics.push(
+                        error(
+                            program,
+                            "SPX-T205",
+                            format!(
                             "string_format value {} must be i64, u8, usize, bool, or own string",
                             index - 1
                         ),
-                        arg.span,
-                    ));
+                            arg.span,
+                        )
+                        .with_help(hints::FORMAT_VALUE_HELP),
+                    );
                 }
                 let parameter = Param {
                     name: format!("value{}", index - 1),
@@ -997,7 +1000,7 @@ pub(super) fn oracle_call(
                 program,
                 "SPX-T225",
                 format!(
-                    "generic function `{name}` accepts only direct `i64` or `bool` type arguments, except admitted Copy scalars in an owned-record relay"
+                    "generic function `{name}` accepts as type arguments only scalars, `string`, and records or variants of plain data; one that handles a collection or an owned record, variant or `Result` accepts only scalars"
                 ),
                 expr.span,
             ));

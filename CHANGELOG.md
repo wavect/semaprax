@@ -1,4 +1,74 @@
+## One exit status for a failed run; single files read stdin (2026-12-23)
+
+- `semaprax run <file> --native` ends a run-time failure with status 1, as
+  `run` on the interpreter does. It was 70, 71 or 73 for a file without
+  `permit` and 1 for a printing file (#3001). An executable made by
+  `build --target native` from a file without `permit` keeps 70, 71 and 73.
+- A single file may permit `process.stdin.read`: `run` and `run --native` hand
+  `stdin_read()` the whole of standard input, up to 65,536 bytes together with
+  the arguments. Before, the file passed `check` and ran nowhere (`SPX-F102`,
+  then `SPX-B103`). See
+  [read standard input](docs/TEXT-TOOLKIT-V1.md#read-standard-input).
+- `SPX-B103` for a host operation outside the single-file profile now has a
+  help line that names the permits a single file may hold.
+- [One table](docs/TEXT-TOOLKIT-V1.md#exit-status-and-the-value-of-main) states
+  when the value of `main` is printed and when it is the exit status. A
+  command-line program returning a value outside `0..=255` exits with 1 on
+  both engines.
+
+## Everyday text and character operations (2026-12-23)
+
+- `i64_from_char(c)`, also written `c as i64`, gives the Unicode scalar value
+  of a `char` on the interpreter, native C11 and Core Wasm. See
+  [Numeric Functions v1](docs/NUMERIC-FUNCTIONS-V1.md).
+- `string_to_upper(text)` and `string_to_lower(text)` change ASCII letters, and
+  `string_from_f64(x)` prints an `f64` with six decimals, the same bytes on
+  every engine. `string_format` takes an `f64` value the same way. See
+  [case and float text](docs/STRING-PLUS-V1.md#case-and-float-text).
+- `eprintln(text)` prints a line to standard error
+  ([Println v1](docs/PRINTLN-V1.md#standard-error)).
+- `grid[r][c]` reads a cell of a declared `Vec<Vec<T>>` as `vec_cell` does
+  ([List Syntax v1](docs/LIST-SYNTAX-V1.md)); the `SPX-P106` help names it
+  (#3002).
+
+## Corrections from the first-hour probe (2026-12-23)
+
+- The quick reference states that a function owning a `string` refuses `?`
+  (`SPX-T218`) and that Project sources must be canonical (`SPX-G170`).
+- `help diagnostic` has advice for `SPX-T258`, `SPX-B103`, `SPX-W115`,
+  `SPX-W111` and `SPX-T284`, and for `?` beside text under `SPX-T218`.
+- The diagnostics for a statement written as a `match` arm, an aggregate-valued
+  arm, `?` beside text, a whole-value assignment, `char as i64`, a float in
+  `string_format`, a record in `Result` and `stdin_read` in a single file name
+  the rewrite that works in their `help:` line.
+- `help language find:<word>:0` without a match says that it searches library
+  declarations only (#3004).
+
+## Contracts-only view and the rule against weakening contracts (2026-12-23)
+
+- `semaprax doc <file|project> --contracts [--module <source-path>] [--json]`
+  prints, for each declaration with a declared `@id`, its signature, contracts
+  and description, without bodies, and marks functions without a contract. See
+  [the contracts view](docs/DOC-PROJECTION-V1.md#contracts-view) (#3006).
+- The agent skill states: never weaken or delete a contract, test or expected
+  value to make a check pass. It adds the step of breaking the body once to see
+  that a test or contract catches it.
+
 ## Records that hold variants with payloads (2026-12-23)
+
+## Statement `match` and Copy classes (2026-12-23)
+
+- A `match` that begins a statement may have arms without a value:
+  `Some(n) => { total += n; },`, `Some(n) => total += n,` and `None => (),`.
+  They were `SPX-P203` and `SPX-P201`. `fmt` prints the value `match` whose
+  arms yield `0`. See [Pattern Sugar](docs/PATTERN-SUGAR-V1.md) (#3003).
+- A class whose fields are all Copy scalars is replaced whole like a Copy
+  record: `counter = counter.bumped(1);` was `SPX-U105`. See
+  [Explicit Mutation](docs/EXPLICIT-MUTATION-V1.md).
+- `SPX-T258` for `Result<i64, string>` built in `match` or `if let` arms names
+  the scalars to take out and the plain `if` that builds the value; its help
+  recommended `if` to programs that used `if let`. `SPX-T223` for a record or
+  class in `Option` or `Result` names the declared variant.
 
 ## Loop exits in Projects (2026-12-23)
 
@@ -50,6 +120,18 @@
   [beside calls, records and imports](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#return-beside-calls-records-and-imports);
   before, `check` failed with `SPX-G410` (#2985).
 
+## One call-depth rule bounds native stack and live vectors (2026-12-23)
+
+- A function with many hundred values counts as [several of the 256
+  frames](docs/SELF-TAIL-CALLS-V1.md#functions-with-a-large-frame) on every
+  engine, so deep recursion ends with `semaprax.runtime.v1` code 1 and no longer
+  overflows the native host stack (#2993).
+- Native code no longer stops at [64 live vectors](docs/NESTED-VEC-V1.md) with
+  `semaprax.vec.v1` code 3; no engine limits their number.
+- The interpreter names [stack space and the depth
+  reached](docs/INTERPRETER-V1.md) when that ends a call, not the 256-frame
+  limit, and takes a 64 MiB stack on a host that refuses 512 MiB.
+
 ## Long texts in the default Web package (2026-12-23)
 
 - A printing program built with [`--target web`](docs/PRINTLN-V1.md#engines)
@@ -96,6 +178,24 @@
 - `check --lint` reports [`SPX-LINT014`](docs/LINT-V1.md#a-value-that-nothing-reads)
   when a computed local is never read, when an unread `Result` hides an error, or
   when a call without effects is dropped.
+
+## Vectors in generic functions that pass an owner on (2026-12-23)
+
+- A [generic function](docs/EXPLICIT-MUTATION-V1.md#generic-functions) that
+  passes an owned record, variant or `Result<T, Bytes>` on may use vectors, boxes
+  and iterators of `T`. `Result<Bytes, T>` stays without them: `T` can be `Bytes`.
+
+## `let v:Vec<i64>=[1];` without spaces (2026-12-23)
+
+- `>=` directly after the type of a `let` closes the type and assigns. It was
+  read as a comparison and refused with `SPX-P106`.
+
+## Every scalar, text and plain record for `T` (2026-12-23)
+
+- A plain [generic function](docs/EXPLICIT-MUTATION-V1.md#generic-functions) such
+  as `same<T>(x: T) -> T` takes all eight scalar types, `string`, and records and
+  variants of plain data. It took only `i64` and `bool` (`SPX-T225`).
+- A text literal as an argument determines `T`: `same("a")`.
 
 ## List literals in generic functions (2026-12-23)
 

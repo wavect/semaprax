@@ -48,12 +48,14 @@ pub(crate) mod session_protocol;
 mod short_closures;
 mod signed_minimum;
 mod statement_if;
+mod statement_match;
 mod static_text;
 mod string_plus;
 mod test_inputs;
 mod text_for;
 mod text_match;
 mod text_operands;
+mod text_spellings;
 mod tuples;
 mod types;
 mod vec_constructor;
@@ -71,6 +73,7 @@ pub struct Parser {
     path: String,
     /// Names already given to statement-`if` discards in this file.
     discards: statement_if::DiscardNames,
+    statement_match: statement_match::StatementMatch,
     explicit_lexical_exits: bool,
     /// Where the function being parsed omits its result type.
     no_result: Option<Span>,
@@ -1146,16 +1149,14 @@ impl Parser {
                     .span;
                 let span = expression.span.merge(end);
                 self.map_call(&mut name, &mut type_arguments, &mut args, span)?;
+                self.float_values(&name, &mut args);
                 let text = self.text_operands(&mut name, &mut args, span);
                 expression = if let Some(text) = text {
                     self.name_views(text)
                 } else if name == "vec_of" {
                     self.vec_constructor(type_arguments, args, span)?
-                } else if let Some(write) = (name == println::NAME)
-                    .then(|| self.println(&args, span))
-                    .flatten()
-                {
-                    write
+                } else if let Some(spelled) = self.spelled_call(&name, &args, span) {
+                    spelled
                 } else {
                     self.name_views(Expr {
                         kind: ExprKind::Call {
@@ -1423,9 +1424,7 @@ impl Parser {
                 Compound::Bit(op) => self.bit_operation(target, op, value)?,
             };
         }
-        let end = self
-            .expect(&TokenKind::Semicolon, "`;` after assignment")?
-            .span;
+        let end = self.assignment_end()?;
         Ok(Statement::Assign {
             name,
             name_span,
@@ -1598,7 +1597,7 @@ impl Parser {
                 return Err(diagnostic);
             }
             self.expect(&TokenKind::FatArrow, "`=>` after match pattern")?;
-            let value = arm_value(self)?;
+            let value = arm_value(self).map_err(Self::match_arm_help)?;
             let pattern_end = guard
                 .as_ref()
                 .map_or(pattern.span(), |guard| pattern.span().merge(guard.span));

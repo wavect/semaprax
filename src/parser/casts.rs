@@ -50,6 +50,8 @@ fn conversion(from: &Type, to: &Type) -> Option<&'static [&'static str]> {
         (Type::U8, Type::Usize) => &["usize_from_u8"],
         (Type::U8, Type::Char) => &["char_from_u8"],
         (Type::U8, Type::F64) => &["i64_from_u8", "f64_from_i64"],
+        (Type::Char, Type::I64) => &["i64_from_char"],
+        (Type::Char, Type::Usize) => &["i64_from_char", "usize_from_i64"],
         (Type::I32, Type::I64) => &["i64_from_i32"],
         (Type::I32, Type::F64) => &["i64_from_i32", "f64_from_i64"],
         (Type::I32, Type::Usize) => &["i64_from_i32", "usize_from_i64"],
@@ -129,7 +131,11 @@ impl Parser {
                         "there is no conversion from `{}` to `{word}`",
                         spelled(&from)
                     ),
-                    hints::CAST_HELP,
+                    if spelled(&from) == "char" {
+                        hints::CHAR_CAST_HELP
+                    } else {
+                        hints::CAST_HELP
+                    },
                 );
             };
             for function in functions {

@@ -35,6 +35,7 @@ impl Parser {
             cursor: 0,
             path,
             discards: Default::default(),
+            statement_match: Default::default(),
             explicit_lexical_exits: false,
             no_result: None,
             discarded_end: 0,

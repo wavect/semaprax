@@ -41,7 +41,7 @@ static __attribute__((unused)) int spx_public_failure(
         fprintf(
             stderr,
             "SEMAPRAX runtime failure: call depth exceeded (%u frames)\n"
-            "  help: a direct self call in tail position has no frame limit in a scalar function without effects or `ensures`; otherwise use a `while` loop\n",
+            "  help: a direct self call in tail position has no frame limit in a scalar function without effects or `ensures`; otherwise use a `while` loop; a function with many hundred local values counts as several frames\n",
             (unsigned int)SPX_MAX_CALL_DEPTH
         );
         return 73;

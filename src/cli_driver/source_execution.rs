@@ -453,7 +453,7 @@ pub(super) fn run_native_source(path: &Path, arguments: &[String]) -> Result<(),
     if !status.success() {
         let code = child_result_code(&status);
         eprint!("{}", native_fault::location(path, &text, &program, code));
-        return Err(code);
+        return Err(native_fault::run_status(code));
     }
     // Failures retain their exact scratch for inspection. Even successful
     // cleanup cannot replace the child status with a secondary cleanup error.
@@ -561,6 +561,33 @@ pub(super) fn run_interpreted_source(
     })
 }
 
+/// Standard input of a single-file program that permits `process.stdin.read`:
+/// read whole before `main` starts, within the 65,536 bytes it shares with the
+/// arguments. A longer input is refused with the words and the status 2 of the
+/// native adapter. Without the permit nothing is read.
+fn snapshot_stdin(
+    program: &semaprax::hir::ResolvedProgram,
+    arguments: &[String],
+) -> Result<Vec<u8>, u8> {
+    use std::io::Read;
+
+    const CAPACITY: usize = 65_536;
+    if !semaprax::source_command::reads_stdin(&program.permits) {
+        return Ok(Vec::new());
+    }
+    let used: usize = arguments.iter().map(String::len).sum();
+    let mut bytes = Vec::new();
+    let read = std::io::stdin()
+        .lock()
+        .take(CAPACITY as u64 + 1)
+        .read_to_end(&mut bytes);
+    if read.is_err() || bytes.len() > CAPACITY.saturating_sub(used) {
+        eprintln!("{}", semaprax::source_command::STDIN_REFUSAL);
+        return Err(2);
+    }
+    Ok(bytes)
+}
+
 fn refuse_program_arguments() -> u8 {
     eprintln!(
         "run passes arguments after `--` only to a command-line program; add `process.args.read` to the module permits and read them with `args_len()` and `arg_utf8(i)`"
@@ -602,10 +629,12 @@ fn run_source_command(
         .map(|files| files as &mut dyn semaprax::filesystem_provider::FileProvider);
     #[cfg(not(unix))]
     let provider = None;
-    let hosted = hosted_interpreter::execute_source_command_at(
+    let stdin = snapshot_stdin(program, &options.arguments)?;
+    let hosted = hosted_interpreter::execute_source_command_with_stdin(
         program,
         entry,
         &options.arguments,
+        &stdin,
         provider,
         hosted_interpreter::system_time_ms(),
         interpreter_options.max_steps,
@@ -708,9 +737,8 @@ fn run_source_command(
         (None, ResolvedEvaluationOutcome::CallDepthExceeded) => {
             if !options.json {
                 eprintln!(
-                    "single-file execution exceeded the {}-frame call-depth limit\n{}",
-                    interpreter::MAX_CALL_DEPTH,
-                    interpreter::CALL_DEPTH_HELP
+                    "{}",
+                    interpreter::call_depth_refusal("single-file execution")
                 );
             }
             Err(1)
@@ -814,7 +842,7 @@ pub(super) fn run_network_project(options: &cli::execution::NetworkRunOptions) -
             Err(1)
         }
         CommandEvaluationOutcome::CallDepthExceeded => {
-            eprintln!("network command exceeded the call-depth limit");
+            eprintln!("{}", interpreter::call_depth_refusal("network command"));
             Err(1)
         }
         CommandEvaluationOutcome::GuardError(detail) => {
@@ -905,10 +933,8 @@ pub(crate) fn interpretation_text(
             Ok(Err(text))
         }
         Some("fuel_exhausted") => Ok(Err(exhausted())),
-        Some("call_depth_exceeded") => Ok(Err(format!(
-            "single-file execution exceeded the {}-frame call-depth limit\n{}",
-            interpreter::MAX_CALL_DEPTH,
-            interpreter::CALL_DEPTH_HELP
+        Some("call_depth_exceeded") => Ok(Err(interpreter::call_depth_refusal(
+            "single-file execution",
         ))),
         _ => Err(Diagnostic::io(
             "SPX-F106",
@@ -997,9 +1023,8 @@ pub(super) fn publish_interpreted_stdout(
         ResolvedEvaluationOutcome::CallDepthExceeded => {
             if !json {
                 eprintln!(
-                    "single-file execution exceeded the {}-frame call-depth limit\n{}",
-                    interpreter::MAX_CALL_DEPTH,
-                    interpreter::CALL_DEPTH_HELP
+                    "{}",
+                    interpreter::call_depth_refusal("single-file execution")
                 );
             }
             Err(1)

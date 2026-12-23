@@ -499,7 +499,7 @@ fn string_signature_views_match_all_materialized_descriptors_at_zero_identity_bu
         assert_static_signature(CallParameters::String(operation), &owned);
         count += 1;
     }
-    assert_eq!(count, 52);
+    assert_eq!(count, 53);
     use crate::str_ops::StrOp;
     for operation in [
         StrOp::LenBytes,

@@ -25,6 +25,9 @@ pub(super) fn reject_native_unit_value(
     }
 }
 
+/// `if let` is a `match`, so the help names the plain `if` that builds the value.
+pub(super) const AGGREGATE_MATCH_RESULT_HELP: &str = "an arm of `match` or `if let` yields a scalar, a `string`, or a Copy record or variant; take the scalars out of the arms first, `let ok = match o { Some(_) => true, None => false, };` and `let n = match o { Some(n) => n, None => 0, };`, then build the value with a plain `if ok { Ok(n) } else { Err(\"bad\") }`";
+
 pub(super) fn reject_aggregate_match_result(
     program: &dyn ProgramSource,
     expression: &Expr,
@@ -54,9 +57,7 @@ pub(super) fn reject_aggregate_match_result(
                 "aggregate-valued match arms are outside the executable match profile",
                 expression.span,
             )
-            .with_help(
-                "build the aggregate with `if`, or make the match arms extract scalar values",
-            ),
+            .with_help(AGGREGATE_MATCH_RESULT_HELP),
         );
     }
 }

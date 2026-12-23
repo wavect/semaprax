@@ -794,7 +794,7 @@ pub(super) fn check_expr(
                     "SPX-T218",
                     "`?` with a live resource binding is not supported yet",
                     expr.span,
-                ));
+                ).with_help(super::hints::LIVE_OWNER_TRY_HELP));
             }
             if let Some((ok, error_ty)) = ordinary_result_arguments(&operand_value.ty) {
                 let Some((_residual_ok_ty, residual_error_ty)) =

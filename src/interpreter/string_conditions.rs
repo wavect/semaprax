@@ -1,4 +1,4 @@
-//! Dynamically scoped, authenticated no-allocation String condition reads.
+//! `while` evaluation with per-iteration condition temporaries.
 
 use super::*;
 
@@ -10,15 +10,10 @@ impl Evaluator<'_> {
         environment: &mut Environment,
         depth: usize,
     ) -> Result<(), Flow> {
-        let mut reads = crate::string_ops::conditions::condition_reads(condition);
         loop {
             self.charge()?;
-            // Restore the enclosing context before either the body or an
-            // error exit, and reuse the derived set across physical iterations.
-            std::mem::swap(&mut self.string_condition_reads, &mut reads);
             let temporary_base = super::lexical_temporary::checkpoint(environment);
             let condition_value = self.evaluate(condition, environment, depth);
-            std::mem::swap(&mut self.string_condition_reads, &mut reads);
             if condition_value.is_ok() {
                 self.settle_completed_string_scope(environment, temporary_base)?;
                 super::lexical_temporary::truncate(environment, temporary_base);

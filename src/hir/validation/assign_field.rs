@@ -10,7 +10,10 @@ impl HirValidator<'_> {
     pub(super) fn is_reassignable_copy(&self, ty: &ResolvedType, assigned: &ResolvedExpr) -> bool {
         crate::hir::is_scalar_resolved_type(ty)
             || (!matches!(assigned.kind, crate::hir::ResolvedExprKind::Yield { .. })
-                && crate::hir::copy_record_collection::reassignable(&self.program.declarations, ty))
+                && (crate::hir::copy_record_collection::reassignable(
+                    &self.program.declarations,
+                    ty,
+                ) || crate::loop_calls::resolved_copy_class(&self.program.declarations, ty)))
     }
 
     /// Field Mutation v1 oracle check: the targeted field must exist on a

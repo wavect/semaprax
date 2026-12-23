@@ -964,6 +964,7 @@ mod scope_publication_tests;
 #[path = "hir/record_tests.rs"]
 mod record_tests;
 
+pub(crate) mod call_units;
 pub(crate) mod collection_outcome;
 pub(crate) mod copy_record_collection;
 pub(crate) mod declared_collection;
@@ -978,6 +979,7 @@ pub(crate) mod self_tail;
 pub(crate) mod vec_loop_renewal;
 
 pub(crate) mod generic_mapping;
+pub(crate) mod generic_plain;
 
 pub(crate) mod generic_variant;
 

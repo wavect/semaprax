@@ -2,7 +2,8 @@
 //! (`docs/TEXT-TOOLKIT-V1.md`, "Command-line programs").
 //!
 //! Generated semantic functions see only the invocation context. The adapter
-//! snapshots argv before the root runs, stages stdout and stderr in memory,
+//! snapshots argv, and standard input when the module permits
+//! `process.stdin.read`, before the root runs, stages stdout and stderr in memory,
 //! and writes them only after the root and its cleanup settle. `main`'s `i64`
 //! result becomes the process exit status. `file_read_text` reads regular
 //! files below the directory the process started in: the root descriptor is
@@ -272,6 +273,29 @@ static spx_status_token spx_host_file_read_text_v1(
 
 "#;
 
+/// Standard input of a program that permits `process.stdin.read`: read whole
+/// before the root runs, within the bytes the arguments left of the shared
+/// input capacity. `stdin_read` copies it out once.
+const STDIN_SNAPSHOT_C: &str = r#"    static uint8_t spx_source_command_stdin_v1[SPX_COMMAND_INPUT_CAPACITY_V1 + UINT64_C(1)];
+    uint64_t stdin_length = UINT64_C(0);
+#if defined(_WIN32)
+    if (_setmode(_fileno(stdin), _O_BINARY) == -1)
+        return spx_source_command_usage_v1("{refusal}\n");
+#endif
+    while (stdin_length <= SPX_COMMAND_INPUT_CAPACITY_V1) {
+        size_t count = fread(spx_source_command_stdin_v1 + (size_t)stdin_length, sizeof(uint8_t),
+            (size_t)(SPX_COMMAND_INPUT_CAPACITY_V1 + UINT64_C(1) - stdin_length), stdin);
+        stdin_length += (uint64_t)count;
+        if (count == 0u) break;
+    }
+    if (ferror(stdin) != 0 || stdin_length > SPX_COMMAND_INPUT_CAPACITY_V1 - total)
+        return spx_source_command_usage_v1("{refusal}\n");
+    input.stdin_snapshot = (spx_slice_u8_v1){
+        .ptr = stdin_length == UINT64_C(0) ? NULL : spx_source_command_stdin_v1,
+        .len = stdin_length
+    };
+"#;
+
 /// Emit the process `main`: snapshot argv, run the root, settle, then publish
 /// stderr and stdout and exit with the root's result.
 pub(super) fn emit_process_adapter(
@@ -282,6 +306,11 @@ pub(super) fn emit_process_adapter(
     if crate::source_command::prints_only(&program.permits) {
         return emit_printing_adapter(output, root_symbol);
     }
+    let stdin_snapshot = if crate::source_command::reads_stdin(&program.permits) {
+        STDIN_SNAPSHOT_C.replace("{refusal}", crate::source_command::STDIN_REFUSAL)
+    } else {
+        String::new()
+    };
     writeln!(
         output,
         r#"#if defined(_WIN32)
@@ -330,7 +359,7 @@ int main(int argc, char **argv) {{
         }};
         total += length;
     }}
-    if (!spx_language_command_input_is_valid_v1(&input))
+{stdin_snapshot}    if (!spx_language_command_input_is_valid_v1(&input))
         return spx_source_command_usage_v1("SEMAPRAX single-file command arguments are invalid\n");
     state.command.input = &input;
 #if defined(_WIN32)

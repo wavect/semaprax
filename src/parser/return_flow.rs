@@ -157,6 +157,13 @@ impl Parser {
                     let end = self.return_end()?;
                     return Ok(block(start.merge(end), statements, value));
                 }
+                let value = match self.unit_match_statement(value, false)? {
+                    Ok(statement) => {
+                        statements.push(statement);
+                        continue;
+                    }
+                    Err(value) => value,
+                };
                 // A suffix match with no explicit returns keeps the complete
                 // ordinary postfix/binary tail grammar; it is parsed once.
                 let value = self.postfix(value, true)?;

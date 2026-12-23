@@ -169,6 +169,36 @@ fn lex_source(
     .lex_all()
 }
 
+/// Whether a `>` after these tokens closes the type arguments of a `let`, as in
+/// `let xs: Vec<i64>=[1];`. Only a type can stand between that `:` and `=`.
+fn closes_a_let_type(tokens: &[Token]) -> bool {
+    let mut open = 1usize;
+    for (at, token) in tokens.iter().enumerate().rev() {
+        match token.kind {
+            TokenKind::Gt => open += 1,
+            TokenKind::Lt if open == 0 => return false,
+            TokenKind::Lt => open -= 1,
+            TokenKind::Ident(_)
+            | TokenKind::Dot
+            | TokenKind::Comma
+            | TokenKind::LParen
+            | TokenKind::RParen
+            | TokenKind::Arrow => {}
+            TokenKind::Colon => {
+                let word = |back: usize, words: &[&str]| {
+                    at.checked_sub(back).is_some_and(|at| {
+                        matches!(&tokens[at].kind, TokenKind::Ident(word)
+                            if words.is_empty() || words.contains(&word.as_str()))
+                    })
+                };
+                return open == 0 && word(1, &[]) && word(2, &["let", "mut"]);
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
 struct Lexer<'a> {
     source: &'a str,
     path: &'a str,
@@ -191,7 +221,19 @@ impl Lexer<'_> {
             if self.offset >= self.source.len() {
                 break;
             }
-            tokens.push(self.next_token()?);
+            let mut token = self.next_token()?;
+            if token.kind == TokenKind::Ge && closes_a_let_type(&tokens) {
+                token.kind = TokenKind::Eq;
+                let mut close = token.span;
+                close.end = close.start + 1;
+                token.span.start = close.end;
+                token.span.column += 1;
+                tokens.push(Token {
+                    kind: TokenKind::Gt,
+                    span: close,
+                });
+            }
+            tokens.push(token);
             self.token_on_line = true;
             self.previous_token_line = self.line;
         }

@@ -55,7 +55,7 @@ impl Parser {
             }),
             "fn" => self.closure_expression(span),
             "if" => self.if_expression(span),
-            "match" => self.match_expression(span),
+            "match" => self.match_atom(span),
             "yield" => self.yield_expression(span, allow_record_literals),
             _ => self.ident_or_own_closure(value, span),
         }

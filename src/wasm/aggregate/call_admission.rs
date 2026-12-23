@@ -117,6 +117,10 @@ pub(super) fn append_exports(exports: &mut Vec<u8>) {
 }
 
 impl Emitter<'_> {
+    fn call_units(&self) -> u32 {
+        crate::hir::call_units::call_units(&self.program.declarations, self.function)
+    }
+
     /// Refuse admission at the same call-depth ceiling the interpreter and
     /// native C11 backend enforce, before this function's own semantic
     /// charge and before its preconditions. A no-op when admission is not
@@ -126,10 +130,13 @@ impl Emitter<'_> {
             return Ok(());
         };
         let exceeded_global = depth_global + 1;
-        // ++depth
+        let units = i64::from(self.call_units());
+        // depth += units, almost always 1
         self.output.push(0x23);
         write_u32(self.output, depth_global);
-        self.output.extend([0x41, 0x01, 0x6a, 0x24]);
+        self.output.push(0x41);
+        write_i64(self.output, units);
+        self.output.extend([0x6a, 0x24]);
         write_u32(self.output, depth_global);
         // if depth > MAX_CALL_DEPTH
         self.output.push(0x23);
@@ -161,17 +168,20 @@ impl Emitter<'_> {
     }
 }
 
-/// Decrement the live-frame counter at the function's shared exit. Every
+/// Subtract the function's `units` from the live-frame counter at its shared
+/// exit. Every
 /// entered frame -- refused or not -- incremented it exactly once in
 /// [`Emitter::call_depth_admission`], so this runs unconditionally too,
 /// with no entry-guard flag needed (see the module documentation). A no-op
 /// unless admission is active for this build.
-pub(super) fn emit_decrement(body: &mut Vec<u8>) {
+pub(super) fn emit_decrement(body: &mut Vec<u8>, units: u32) {
     let Some(depth_global) = global_index() else {
         return;
     };
     body.push(0x23);
     write_u32(body, depth_global);
-    body.extend([0x41, 0x01, 0x6b, 0x24]);
+    body.push(0x41);
+    write_i64(body, i64::from(units));
+    body.extend([0x6b, 0x24]);
     write_u32(body, depth_global);
 }

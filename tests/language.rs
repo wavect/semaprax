@@ -22,6 +22,8 @@ mod backend_tools;
 mod call_sugar;
 #[path = "language/casts.rs"]
 mod casts;
+#[path = "language/command_exit_status_v1.rs"]
+mod command_exit_status_v1;
 #[path = "language/declaration_sugar.rs"]
 mod declaration_sugar;
 #[path = "language/file_defaults.rs"]
@@ -219,6 +221,8 @@ mod signed_minimum_literals;
 mod stable_id_nul;
 #[path = "language/statement_if.rs"]
 mod statement_if;
+#[path = "language/statement_match.rs"]
+mod statement_match;
 #[path = "language/std_collections_vec_wrappers.rs"]
 mod std_collections_vec_wrappers;
 #[path = "language/string_branch_results.rs"]
@@ -299,6 +303,8 @@ mod stream_text_command;
 
 #[path = "language/owned_string_records_v1.rs"]
 mod owned_string_records_v1;
+#[path = "language/string_operand_reads.rs"]
+mod string_operand_reads;
 #[path = "language/string_ordering.rs"]
 mod string_ordering;
 
@@ -307,6 +313,10 @@ mod owned_text_loop_exits;
 
 #[path = "language/generic_bodies.rs"]
 mod generic_bodies;
+#[path = "language/generic_relay_collections.rs"]
+mod generic_relay_collections;
+#[path = "language/generic_type_arguments.rs"]
+mod generic_type_arguments;
 #[path = "language/owned_text_branch_updates.rs"]
 mod owned_text_branch_updates;
 

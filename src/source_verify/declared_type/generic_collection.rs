@@ -77,6 +77,35 @@ pub(crate) fn profile(function: &Function) -> bool {
     bounded_profile(function)
 }
 
+/// Whether the body may use vectors, boxes and iterators of `T`: always beside
+/// the carriers of [`profile`], and in a function that passes an owned record,
+/// variant or `Result` on when `T` is a scalar there. In a relay of
+/// `Result<Bytes, T>` it may be `Bytes`.
+pub(crate) fn body_takes_collections(program: &dyn ProgramSource, function: &Function) -> bool {
+    if profile(function) {
+        return true;
+    }
+    if !(1..=2).contains(&function.type_parameters.len())
+        || !function
+            .params
+            .iter()
+            .any(|param| param.mode == ParamMode::Own)
+    {
+        return false;
+    }
+    if generic_result::profile(function) {
+        return generic_result::copy_success(function);
+    }
+    let types = TypeTable::new(program);
+    let record = |ty: &Type| generic_function_owned_record_slot(function, ty, &types);
+    generic_variant::profile(function, &types)
+        || (record(&function.return_type)
+            && function
+                .params
+                .iter()
+                .all(|param| param.mode != ParamMode::Own || record(&param.ty)))
+}
+
 pub(in crate::source_verify) fn arguments(function: &Function, arguments: &[Type]) -> bool {
     profile(function)
         && arguments.len() == function.type_parameters.len()

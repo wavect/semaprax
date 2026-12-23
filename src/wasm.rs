@@ -17,6 +17,7 @@ use std::io::Write;
 use std::path::Path;
 mod aggregate;
 mod arithmetic;
+mod checked_i64;
 mod command_io;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
 mod component_status;
@@ -41,6 +42,7 @@ pub mod internal_strings;
 mod legacy_web_output;
 mod line_command_io;
 mod live_entries;
+pub(crate) use live_entries::live_vec_bound;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
 mod nested_record_component_v6;
 mod network_io;
@@ -749,6 +751,8 @@ struct LocalLayout<'a> {
     /// Portable usize arithmetic stages two semantic-u64 operands without
     /// reinterpreting them as host- or pointer-width integers.
     usize_scratch: Option<(u32, u32)>,
+    /// Checked i64 arithmetic computes its result inside the module.
+    i64_scratch: Option<checked_i64::Scratch>,
     /// Refutable Match v1: one staging local per scalar match expression,
     /// keyed by expression identity. The scrutinee evaluates once here and
     /// every arm test re-reads it.
@@ -1882,6 +1886,7 @@ fn emit_resolved_module_internal(
             wide_scratch: [0; 2],
             u8_scratch: None,
             usize_scratch: None,
+            i64_scratch: None,
             match_scratch: HashMap::new(),
             function_scratch: HashMap::new(),
             function_tables: function_table_indexes.clone(),
@@ -1934,6 +1939,17 @@ fn emit_resolved_module_internal(
             layout.declarations.push(ResolvedType::Usize);
             layout.usize_scratch = Some((left_index, left_index + 1));
         }
+        if function
+            .requires
+            .iter()
+            .chain(std::iter::once(&function.body))
+            .chain(&function.ensures)
+            .any(checked_i64::contains)
+        {
+            let first = function.params.len() as u32 + layout.declarations.len() as u32;
+            layout.declarations.extend([const { ResolvedType::I64 }; 3]);
+            layout.i64_scratch = Some([first, first + 1, first + 2]);
+        }
         value_indexes.extend(layout.lets.iter().map(|(id, index)| (id.clone(), *index)));
         value_indexes.insert(function.result_id.clone(), result_local);
         write_u32(&mut body, layout.declarations.len() as u32);
@@ -1941,7 +1957,8 @@ fn emit_resolved_module_internal(
             write_u32(&mut body, 1);
             body.push(wasm_type(ty)?);
         }
-        scalar_call_admission::emit_admission(&mut body, depth_global_index);
+        let units = crate::hir::call_units::call_units(&program.declarations, function);
+        scalar_call_admission::emit_admission(&mut body, depth_global_index, units);
         let self_tail = hir::self_tail::sites(function);
         if !self_tail.is_empty() {
             body.extend_bytes(&[0x03, 0x40]); // loop: self tail calls restart here
@@ -1981,7 +1998,7 @@ fn emit_resolved_module_internal(
             emit_contract_guard(&mut body, Some(2));
         }
         // This function's one normal-return path; see `emit_decrement`.
-        scalar_call_admission::emit_decrement(&mut body, depth_global_index);
+        scalar_call_admission::emit_decrement(&mut body, depth_global_index, units);
         body.push(0x20);
         write_u32(&mut body, result_local);
         body.push(0x0b);

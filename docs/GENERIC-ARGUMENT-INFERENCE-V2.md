@@ -23,7 +23,7 @@ are unification variables. The existing generic-function admission independently
 checks the resulting candidate vector; inference neither broadens a template's
 allowed substitutions nor adds new generic body forms.
 
-Evidence includes v1 scalar literals, checked local and parameter bindings,
+Evidence includes v1 scalar literals, text literals, checked local and parameter bindings,
 and explicitly typed record and variant constructors. The extension also uses
 unary and binary expression types, equal conditional branch result types, and
 declared ordinary function result types with complete authored generic vectors

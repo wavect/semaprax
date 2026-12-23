@@ -164,7 +164,12 @@ fn main() -> i64
 
 `n: usize` needs `n < 5usize` (`SPX-T208`). Join strings with `+`. Casts such as
 `x as i64` (truncates) are checked, never wrap and need a declared operand type
-([Casts](CASTS-V1.md)).
+([Casts](CASTS-V1.md)). `c as i64` is `i64_from_char(c)`, the scalar value.
+`string_from_f64(x)` prints six decimals (`7.500000`); `string_format` takes an
+`f64` the same way. `string_to_upper(text)` and `string_to_lower(text)` change
+ASCII letters only ([case and float text](STRING-PLUS-V1.md#case-and-float-text)).
+`eprintln(text)` is `println` to standard error under `process.stderr.write`.
+`grid[r][c]` reads a cell of a declared `Vec<Vec<T>>`.
 
 ## Control flow, mutation, contracts, effects
 
@@ -264,11 +269,15 @@ fn main() -> i64
 - Effects: the module lists `permit { … }`, and every function that performs
   or calls into an effect declares `uses { … }`. Missing `permit` is
   `SPX-E101`; a missing `uses` is `SPX-E102`.
+- A statement `match` may have arms without a value:
+  `match o { Some(n) => { total += n; }, None => bad += 1, }`; `()` and `{}`
+  do nothing ([Pattern Sugar](PATTERN-SUGAR-V1.md)).
 - `match` on scalars needs a final catch-all arm (`_` or a binding) without a
   guard, else `SPX-T257`.
 - A by-value `match` on a scalar or Copy variant may yield a flat Copy record
-  (1-8 scalar fields) or a Copy variant; for other aggregates (`SPX-T258`)
-  construct with `if` or extract scalars first. Arms and `if` branches may
+  (1-8 scalar fields) or a Copy variant; for other aggregates, also
+  `Result<i64, string>` in `match` or `if let` arms (`SPX-T258`), extract
+  scalars first, then construct with a plain `if`. Arms and `if` branches may
   yield `string`; only the selected one is built.
 - Generic templates reject lexical exits (`SPX-T226`): move `break`, `continue`
   and early `return` into a monomorphic function.
@@ -356,8 +365,9 @@ fn main() -> i64
   value); parameters need `own` or `borrow`; `?` propagates the same error
   type, also inside `return Ok(f(n)?);`. Not in loops, fields or Project signatures
   ([Owned Prelude Strings](OWNED-PRELUDE-STRINGS-V1.md)).
-- If a Copy generic rejects `usize` or `u8` (type `SPX-T223`, function
-  `SPX-T225`), carry the value
+- Generic functions take every scalar for `T`, and `string` and plain records
+  when they only pass values on. If a Copy generic type rejects `usize` or `u8`
+  (`SPX-T223`), carry the value
   as `i64` with the named conversions; a `usize` above `i64::MAX` fails them.
 - `record … with { field: value }` is immutable update. Record construction
   must name every field (`SPX-T213`).
@@ -371,7 +381,9 @@ fn main() -> i64
 
 - Classes hold fields and `fn name(self: Class, …)` methods, called as
   `value.method(args)`. `class Dog : Animal` inherits; `super.method()`
-  dispatches to the parent. Records have no methods.
+  dispatches to the parent. Records have no methods. A class of Copy scalars
+  is replaced whole like a Copy record: `c = c.bumped(1);`. `Option` and
+  `Result` carry no record or class (`SPX-T223`): declare a variant.
 
 ```semaprax
 module app.rules;
@@ -662,7 +674,7 @@ fn main() -> i64
 - `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
   `process.stdout.write` also prints `main` (above: `banana!0`). Args/file/stderr
-  effects select the CLI route; `stdin_read` needs native `useful-data-command.v1`.
+  effects and `process.stdin.read` select the CLI route; any failed run exits 1.
 - Network and filesystem calls need exact capabilities and an injected
   provider: `help language detail:io`.
 - Recursion stops at 256 frames with a capacity report, except a direct
@@ -720,6 +732,7 @@ fn main() -> i64
 | `i64_shl`, `i64_shr`, `i64_ushr` | `(value: i64, count: i64) -> i64` left / arithmetic right / logical right; a count outside `0..=63` fails with `semaprax.convert.v1` code 1 |
 | `i64_min`, `i64_max` | `(a: i64, b: i64) -> i64` |
 | `i64_abs` | `(value: i64) -> i64`; the minimum value fails with `semaprax.arithmetic.v1` code 8 |
+| `i64_from_char` | `(value: char) -> i64` scalar value; never fails |
 | `f64_sqrt`, `f64_floor`, `f64_ceil`, `f64_trunc`, `f64_abs` | `(value: f64) -> f64`; never fails; the root of a negative value is NaN |
 | `box_new<T>` | `(value: T) -> Box<T>` for an explicit admitted Copy scalar |
 | `box_get<T>` | `(value: borrow Box<T>) -> T` Copy read |

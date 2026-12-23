@@ -15,6 +15,7 @@ the explicit form.
 | `v[i]` | `vec_get<T>(v, i)` |
 | `v[i]` with `v: Vec<string>` | `vec_str_at(v, i)`, a borrowed `str` |
 | `v[i] = x;` | `v = vec_set<T>(v, i, x);` |
+| `grid[r][c]` with `grid: Vec<Vec<T>>` | `vec_cell<Vec<T>>(grid, r, c)` ([Nested Vec](NESTED-VEC-V1.md)) |
 
 ```semaprax
 module app.lists;

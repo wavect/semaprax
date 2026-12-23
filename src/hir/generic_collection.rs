@@ -60,14 +60,6 @@ pub(crate) fn profile(template: &ResolvedFunctionTemplate) -> bool {
             )
     })
 }
-/// [`profile`] for a template whose body is known to call this function: a
-/// call of a collection operation is the use that the profile looks for.
-pub(crate) fn admits_operation(
-    template: &ResolvedFunctionTemplate,
-    callee: &DeclarationId,
-) -> bool {
-    is_operation(callee) && signature(template).is_some()
-}
 pub(crate) fn arguments(arguments: &[ResolvedType]) -> bool {
     matches!(arguments, [ty] if scalar(ty))
 }
@@ -108,8 +100,8 @@ pub(super) fn source_parameter(
         .iter()
         .find(|function| function.payload().stable_id == owner.as_str())
         .is_some_and(|function| {
-            crate::source_verify::generic_collection_profile(function.payload())
-                && parameter(ty, owner, function.payload().type_parameters.len())
+            parameter(ty, owner, function.payload().type_parameters.len())
+                && crate::source_verify::generic_body_takes_collections(program, function.payload())
         })
 }
 pub(super) fn source_count(

@@ -61,8 +61,8 @@ const CONDITION_ASSIGN_HELP: &str =
 const TERNARY_HELP: &str =
     "there is no `? :` operator; `if` is an expression: `if <condition> { a } else { b }`";
 pub(super) const CAST_HELP: &str =
-    "`as` converts between `i64`, `usize`, `u8` and `f64`, from `i32`, and from `i64` or `u8` to \
-     `char`; suffix literals such as `5i32`";
+    "`as` converts between `i64`, `usize`, `u8` and `f64`, from `i32`, from `i64` or `u8` to \
+     `char`, and from `char` to `i64` (`i64_from_char(c)`); suffix literals such as `5i32`";
 const BREAK_HELP: &str =
     "use `break;` or `continue;` as an unlabeled exit in the nearest enclosing loop";
 /// `|x| …` or `|| …` where an expression was expected: closure syntax.
@@ -93,7 +93,8 @@ const MACRO_HELP: &str = "there are no macros; build text with `string_concat(a,
                           `string_from_i64(n)`, and print a line with `println(text);` \
                           (`semaprax help language strings`)";
 pub(super) const INDEX_HELP: &str = "`name[index]` reads a named `Vec<T>` or `Map<K, V>` whose declaration spells its types: \
-                          `let name: Vec<T> = …;`; read a byte with `byte_get(view, index)`, which \
+                          `let name: Vec<T> = …;`; `grid[row][column]` reads a cell of a declared \
+                          `Vec<Vec<T>>`, which is `vec_cell<Vec<T>>(grid, row, column)`; read a byte with `byte_get(view, index)`, which \
                           returns `Option<u8>`, after `array_as_slice(array)` or `bytes_as_slice(bytes)`";
 
 impl Parser {

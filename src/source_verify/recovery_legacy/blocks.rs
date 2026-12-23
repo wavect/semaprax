@@ -408,7 +408,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                             self.current.payload(),
                                             &actual.ty,
                                         ) || (!direct_yield
-                                            && crate::source_verify::declared_type::copy_record_collection::reassignable(
+                                            && crate::source_verify::declared_type::copy_record_collection::assignable(
                                                 self.types,
                                                 &actual.ty,
                                             ))))
@@ -419,7 +419,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                         "SPX-U105",
                                         crate::hir::copy_record_collection::REASSIGNMENT_REFUSAL,
                                         value.span,
-                                    ));
+                                    ).with_help(crate::hir::copy_record_collection::REASSIGNMENT_HELP));
                                 }
                             }
                             if mutable && owned_reopen {

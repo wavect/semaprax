@@ -78,7 +78,10 @@ impl Parser {
                         return false;
                     };
                     let ends = self.tokens.get(index + 1).map(|token| &token.kind);
-                    if block.returned && block.arms && ends == Some(&TokenKind::Semicolon) {
+                    // Without `;`, a statement `match` is followed by an item.
+                    let item = matches!(ends, Some(TokenKind::Semicolon | TokenKind::Int(_)))
+                        || matches!(ends, Some(TokenKind::Ident(word)) if !matches!(word.as_str(), "as" | "with"));
+                    if block.returned && block.arms && item {
                         return true;
                     }
                     match open.last_mut() {

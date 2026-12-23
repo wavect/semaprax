@@ -45,6 +45,14 @@ Any other argument keeps `SPX-T203`, and the help names `let text: string = …;
 and `string_from_i64(n)`. A file that declares its own `println` keeps its
 meaning.
 
+## Standard error
+
+`eprintln(text)` is the same line through `stderr_write`, under
+`process.stderr.write`. It takes the same arguments, has the same result, and
+repeats as `stderr_append` where `println` repeats as `stdout_append`. A file
+that introduces the name `eprintln` keeps its meaning, and an argument whose
+type the file does not spell keeps `SPX-T203` with help that names the form.
+
 ## Authority
 
 The rewrite grants nothing. Without the permit or the effect, the ordinary
@@ -136,7 +144,8 @@ interpreter and with `run --native` or `build --target native`, so records
 and helpers with text parameters work. It takes no arguments. After
 its output it prints the value of `main` on its own line, like a program without
 permits, and exits with 0. With a further command permit, the value of `main`
-is the exit status instead.
+is the exit status instead. [One table](TEXT-TOOLKIT-V1.md#exit-status-and-the-value-of-main)
+states the rule for every single file.
 
 `build --target web` builds a file whose permits are only
 `process.stdout.write` and `process.stderr.write`:

@@ -370,8 +370,7 @@ fn step_element<'a>(
 /// Symbolic templates have no executable cleanup plan. Their exact scoped
 /// protocol still belongs to the additive graph grammar before instantiation.
 pub(crate) fn template_contains(template: &ResolvedFunctionTemplate) -> bool {
-    if !(1..=2).contains(&template.type_parameters.len()) || !generic_collection::profile(template)
-    {
+    if !(1..=2).contains(&template.type_parameters.len()) {
         return false;
     }
     let mut pending = vec![&template.body];

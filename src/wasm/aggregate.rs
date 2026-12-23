@@ -3399,7 +3399,8 @@ fn emit_function_profile(
     // Every entered frame incremented the call-depth counter exactly once in
     // `call_depth_admission`, refused or not, so this decrement is
     // unconditional too (see `call_admission`'s module documentation).
-    call_admission::emit_decrement(&mut body);
+    let units = crate::hir::call_units::call_units(&program.declarations, function);
+    call_admission::emit_decrement(&mut body, units);
     super::local_get(&mut body, plan.old_stack);
     body.push(0x24);
     write_u32(&mut body, 0);

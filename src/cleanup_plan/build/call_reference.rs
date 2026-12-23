@@ -213,7 +213,7 @@ impl PlanBuilder<'_> {
                 },
             );
         }
-        let destination = self.expression_slot(expression, region)?;
+        let destination = self.call_result_slot(expression, region)?;
         if let Some(destination) = destination.clone() {
             // Caller result/out storage remains uninitialized until the
             // propagated status is known to be zero.

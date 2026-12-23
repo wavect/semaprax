@@ -97,15 +97,15 @@ pub struct PrivateHost {
 
 // Windows reserves a smaller main-thread stack than the admitted compiler
 // depth requires. One explicit worker keeps the CLI's stack budget identical
-// across targets without changing the library entry points.
-const CLI_STACK_BYTES: usize = 16 * 1024 * 1024;
+// across targets without changing the library entry points. A program with
+// effects is evaluated on this worker, so it has the evaluation stack.
 
 pub fn main_with_host(host: Option<&'static PrivateHost>) -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let recovery_hint = cli::help::usage_recovery_hint(&args, host.is_some());
     let worker = match std::thread::Builder::new()
         .name("semaprax-cli".to_owned())
-        .stack_size(CLI_STACK_BYTES)
+        .stack_size(interpreter::evaluation_stack_bytes())
         .spawn(move || run(args, host))
     {
         Ok(worker) => worker,

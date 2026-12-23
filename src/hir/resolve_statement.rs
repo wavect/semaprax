@@ -200,7 +200,9 @@ impl Resolver<'_, '_> {
         let generic = execution
             .and_then(FunctionExecutionId::monomorphic_declaration)
             .and_then(|owner| self.source_functions_with_id(owner.as_str()).next())
-            .filter(|f| crate::source_verify::generic_collection_profile(f.payload()));
+            .filter(|f| {
+                crate::source_verify::generic_body_takes_collections(self.program, f.payload())
+            });
         enum Item<'a> {
             Expression(&'a Expr),
             Statement(&'a Statement),

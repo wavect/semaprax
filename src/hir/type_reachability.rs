@@ -801,7 +801,7 @@ fn classify_nested_owned_byte_record_head<'a>(
             }
             Frame::Type(ref ty, _)
                 if nested_record_copy_scalar_is_admitted(ty)
-                    || crate::hir::generic_result::copy_outcome(ty) => {}
+                    || crate::hir::generic_result::copy_field(declarations, ty) => {}
             Frame::Type(
                 ResolvedType::Nominal {
                     declaration,

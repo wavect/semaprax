@@ -471,8 +471,8 @@
       "code": "SPX-T258",
       "rows": [
         {
-          "fix": "if let Some(n) = o { return Ok(n); } then the other value as the tail; or let arms yield scalars and build the aggregate with if",
-          "wrote": "aggregate-valued match or if let arm"
+          "fix": "if let Some(n) = o { return Row { name: \"a\", n: n }; } then the other value as the tail; or let arms yield scalars and build the value with a plain if",
+          "wrote": "match or if let arm yields an owned record or a Vec"
         }
       ]
     },

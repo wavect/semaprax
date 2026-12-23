@@ -62,6 +62,33 @@ nothing. An arm with a value before further code, as in
 `if ready { return 1; } else { 2 } 3`, stays `SPX-P210`, because the value would be
 dropped.
 
+### A `let` whose other arms leave
+
+The value of a `let` may be a `match` or an `if` with a final `else` in which
+exactly one arm gives the value and every other arm is a block that ends in
+`return`, `break` or `continue`:
+
+```text
+let value = match find(c) { Some(value) => value, None => { return 5; }, };
+let half = if value % 2 == 0 { value / 2 } else { return value; };
+half + 1
+```
+
+The rest of the block moves, once, into the arm that gives the value, and
+canonical source shows that form:
+
+```text
+match find(c) { Some(value) => { if value % 2 == 0 { let half = value / 2; half + 1 } else { return value; } }, None => { return 5; }, }
+```
+
+A pattern name that the moved code also uses gets a new name, such as `n_1`. The
+checks are those of the form shown, so the function must be able to end in such a
+`match`: a result of `Bytes`, a vector or a variant that owns stays `SPX-T258`, and
+a generic function stays `SPX-T226`. Two arms with values, a `match` inside a
+larger expression, and an assignment stay `SPX-P106`; write the statement form
+above. Each such `let` nests the rest of its block, so a block takes about 60. The
+regressions are in `tests/language/let_exits.rs`.
+
 A generic function does take the plain guard, `if … { return …; }` before the
 rest of its body: that is projected as a value, like below.
 

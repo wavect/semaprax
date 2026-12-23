@@ -253,7 +253,7 @@ fn main() -> i64 { 0 }
     assert_eq!(errors.len(), 2, "{errors:?}");
     for (diagnostic, name) in errors.iter().zip(["Packet", "Other"]) {
         assert_eq!(diagnostic.code, "SPX-T268");
-        assert_eq!(diagnostic.message, format!("owned-Bytes record `{name}` must be a monomorphic acyclic record tree with only `Bytes` or direct Copy scalar leaves"));
+        assert_eq!(diagnostic.message, format!("owned-Bytes record `{name}` must be a monomorphic acyclic record tree whose leaves are `Bytes`, `string`, a collection, a Copy scalar, or an `Option`, `Result` or declared variant of Copy scalars"));
     }
 }
 

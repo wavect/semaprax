@@ -24,12 +24,16 @@ pub(super) fn admits_owned_match_result(
     arms: &[ResolvedMatchArm],
 ) -> bool {
     // Twin of the builder's owned `string` join: every arm yields one owned
-    // `string` leaf, whatever the scrutinee.
+    // `string` leaf, whatever the scrutinee, or leaves through an exit, whose
+    // paths carry no value to the join. Without an exit all arms must yield.
     if expression.ty == ResolvedType::String && expression.ownership == OwnershipMode::Own {
-        return !arms.is_empty()
-            && arms.iter().all(|arm| {
-                arm.value.ty == ResolvedType::String && arm.value.ownership == OwnershipMode::Own
-            });
+        let yields = |arm: &ResolvedMatchArm| {
+            arm.value.ty == ResolvedType::String && arm.value.ownership == OwnershipMode::Own
+        };
+        return arms.iter().any(yields)
+            && arms
+                .iter()
+                .all(|arm| yields(arm) || arm.value.ty == ResolvedType::Never);
     }
     if crate::hir::collection_outcome::match_join(program.declarations(), expression) {
         return expression.ownership == OwnershipMode::Own;

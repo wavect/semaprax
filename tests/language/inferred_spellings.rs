@@ -254,7 +254,7 @@ fn width(text: borrow str) -> i64
 }
 
 @id("m.sort")
-fn sort(values: Vec<i64>) -> Vec<i64>
+fn sort(values: own Vec<i64>) -> Vec<i64>
 {
     let mut sorted = values;
     for i in 1..sorted.len() {
@@ -278,7 +278,8 @@ fn main() -> i64
     let name = "abcd";
     let first = width(name);
     let mut total = v[0] * 100 + v[1] * 10 + v[2];
-    total += make(1).len() * 1000;
+    let length: i64 = make(1).len();
+    total += length * 1000;
     total += if make(1).is_empty() { 0 } else { 10000 };
     total += (first + width(name)) * 100000;
     total
@@ -379,7 +380,7 @@ fn inferred_spellings_change_no_check() {
         (
             "@id(\"a.f\") fn f(s: borrow str, t: string) -> i64 { 0 }",
             "let s = \"a\"; f(s, s)",
-            "SPX-T205",
+            "SPX-T265",
         ),
         // Only a scalar parameter is copied.
         (assigned, "f([1])", "SPX-U101"),

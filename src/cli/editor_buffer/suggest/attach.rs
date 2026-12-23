@@ -223,6 +223,8 @@ fn certain(source: &str, path: &Path, row: &Diagnostic) -> Option<(Edit, Option<
             let new = row
                 .help
                 .as_deref()?
+                .lines()
+                .next()?
                 .strip_prefix("did you mean `")?
                 .strip_suffix("`?")?;
             let rest = part.strip_prefix(name)?;

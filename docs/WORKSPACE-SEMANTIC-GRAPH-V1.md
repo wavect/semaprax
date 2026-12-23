@@ -144,7 +144,7 @@ cover it:
 
 | Outside the closed check | Examples |
 | --- | --- |
-| own module, and the capture recorded that it declined | `Option` or `Result` in a signature, generic function, class, variant, record with an `Option` field or more than eight fields, function value as a parameter |
+| own module, and the capture recorded that it declined | `Option` or `Result` in a signature, generic function, variant, record with an `Option` field or more than eight fields, function value as a parameter |
 | imported helper | `return` in its body, `string`, `str"…"` literal, recursion, generic call, `Option` inside the body |
 | imported type | record with an `Option` field, variant |
 

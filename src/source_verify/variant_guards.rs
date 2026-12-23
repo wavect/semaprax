@@ -18,6 +18,23 @@ pub(super) fn copy_variant(types: &TypeTable<'_>, ty: &Type) -> bool {
     })
 }
 
+/// Source twin of `hir::generic_result::copy_field`: an `Option` or `Result` of
+/// Copy scalars, or a declared variant without type parameters whose payloads
+/// are Copy scalars.
+pub(super) fn copy_field(types: &TypeTable<'_>, ty: &Type) -> bool {
+    crate::prelude::ast_copy_outcome(ty)
+        || (matches!(ty, Type::Named { name, arguments }
+            if arguments.is_empty()
+                && !crate::prelude::is_reserved_type_name(name)
+                && types
+                    .declaration(name)
+                    .is_some_and(|declaration| declaration.type_parameters.is_empty()))
+            && types
+                .variant_cases(ty)
+                .is_some_and(|cases| !cases.is_empty())
+            && copy_variant(types, ty))
+}
+
 pub(super) fn scalar_guard_shape(guard: &Expr, bindings: &HashMap<String, Binding>) -> bool {
     let mut pending = vec![guard];
     while let Some(expression) = pending.pop() {

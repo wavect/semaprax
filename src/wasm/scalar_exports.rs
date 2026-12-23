@@ -442,10 +442,9 @@ fn validate_function_profile(
             function.id
         )));
     }
-    let integer_profile = super::numeric_conversions::used(program);
     let collections = super::aggregate::map_collections::uses(program);
     let admitted = |ty: &ResolvedType| {
-        internal_scalar_type(ty, integer_profile)
+        internal_scalar_type(ty)
             || (!has_internal_owned_records
                 && !collections
                 && hir::generic_result::copy_outcome(ty))
@@ -475,7 +474,7 @@ fn validate_function_profile(
         } else if collections {
             internal_collections::validate_expression(program, expression, &function.id)?;
         } else {
-            validate_expression_profile(expression, &function.id, integer_profile)?;
+            validate_expression_profile(expression, &function.id)?;
         }
     }
     Ok(())
@@ -484,12 +483,11 @@ fn validate_function_profile(
 fn validate_expression_profile(
     expression: &ResolvedExpr,
     function_id: &DeclarationId,
-    integer_profile: bool,
 ) -> Result<(), Diagnostic> {
     let mut pending = vec![expression];
     while let Some(expression) = pending.pop() {
         if expression.ownership != OwnershipMode::Value
-            || (!internal_value_type(&expression.ty, integer_profile)
+            || (!internal_value_type(&expression.ty)
                 // prepare() has independently validated the full HIR first.
                 // Completion is expression-only: never a scalar ABI/storage type.
                 && !(expression.ty == ResolvedType::Never
@@ -583,7 +581,7 @@ fn validate_expression_profile(
                 for statement in statements {
                     if let ResolvedStatement::Let { binding, .. } = statement {
                         if binding.ownership != OwnershipMode::Value
-                            || !internal_value_type(&binding.ty, integer_profile)
+                            || !internal_value_type(&binding.ty)
                         {
                             return Err(admission(format!(
                                 "Public Scalar Export Profile v1 function `{function_id}` binds a non-value scalar"
@@ -617,7 +615,6 @@ fn validate_expression_profile(
                 *mode,
                 scrutinee,
                 arms,
-                integer_profile,
             ) =>
             {
                 pending.push(scrutinee);
@@ -650,15 +647,15 @@ fn validate_expression_profile(
     Ok(())
 }
 
-// Integer Numeric Profile v2 admits portable u64 usize internally. Public
+// A body may use `usize`, which lowers to a portable u64. Public
 // wrappers still use the frozen scalar_type inventory below.
-fn internal_scalar_type(ty: &ResolvedType, integer_profile: bool) -> bool {
-    scalar_type(ty).is_some() || (integer_profile && *ty == ResolvedType::Usize)
+fn internal_scalar_type(ty: &ResolvedType) -> bool {
+    scalar_type(ty).is_some() || *ty == ResolvedType::Usize
 }
 
 /// A value inside a body, which may also be a Copy `Option` or `Result`.
-fn internal_value_type(ty: &ResolvedType, integer_profile: bool) -> bool {
-    internal_scalar_type(ty, integer_profile) || hir::generic_result::copy_outcome(ty)
+fn internal_value_type(ty: &ResolvedType) -> bool {
+    internal_scalar_type(ty) || hir::generic_result::copy_outcome(ty)
 }
 
 fn scalar_type(ty: &ResolvedType) -> Option<ScalarType> {

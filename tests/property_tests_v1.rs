@@ -1143,7 +1143,10 @@ fn guided_runtime_nested_failures_and_vacuity_stay_inconclusive() {
     let path =
         guided_source("(x: i64) -> i64 requires x == 4 && x % 2 == 1 ensures result == x { x }");
     assert_eq!(guided(&path, 1, 4)["filtered"], 1);
+    // `u8` has a domain since #3013; a float has none.
     let path = guided_source("(x: u8) -> u8 ensures result == x { x }");
+    assert_eq!(guided(&path, 1, 4)["mode"], "sample");
+    let path = guided_source("(x: f64) -> f64 ensures result == x { x }");
     assert_eq!(guided(&path, 1, 4)["mode"], "deferred");
 }
 

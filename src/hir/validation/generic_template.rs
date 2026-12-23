@@ -674,7 +674,11 @@ pub(super) fn proof_signature(
             Ok(ResolvedParam {
                 id: parameter.id.clone(),
                 name: parameter.name.clone(),
-                ownership: parameter.ownership,
+                ownership: super::super::generic_plain::ownership(
+                    parameter.ownership,
+                    &parameter.ty,
+                    arguments,
+                ),
                 ty: substitute_type(&parameter.ty, &template.id, arguments)?,
                 span: parameter.span,
             })
@@ -700,7 +704,9 @@ pub(super) fn substitutions(
         super::super::generic_result::substitutions(&template.return_type)
     } else if transparent_owned_wrapper {
         vec_wrapper_substitutions()
-    } else if template_has_owned_record_slot(program, template) {
+    } else if super::super::generic_plain::profile(template)
+        || template_has_owned_record_slot(program, template)
+    {
         resolved_owned_record_substitutions(template.type_parameters.len())
     } else {
         resolved_scalar_substitutions(template.type_parameters.len())

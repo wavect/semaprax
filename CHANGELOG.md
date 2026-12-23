@@ -1,3 +1,10 @@
+## Every scalar, text and plain record for `T` (2026-12-23)
+
+- A plain [generic function](docs/EXPLICIT-MUTATION-V1.md#generic-functions) such
+  as `same<T>(x: T) -> T` takes all eight scalar types, `string`, and records and
+  variants of plain data. It took only `i64` and `bool` (`SPX-T225`).
+- A text literal as an argument determines `T`: `same("a")`.
+
 ## List literals in generic functions (2026-12-23)
 
 - `[x, y]` and [`vec_of<T>`](docs/TYPED-VEC-CONSTRUCTORS-V1.md) take the type

@@ -362,6 +362,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
 mod iterative_verifier_tests;
 
 pub(crate) use declared_type::generic_collection::profile as generic_collection_profile;
+pub(crate) use declared_type::generic_plain::profile as generic_plain_profile;
 
 pub(crate) fn generic_variant_profile(program: &dyn ProgramSource, function: &Function) -> bool {
     declared_type::generic_variant::profile(function, &type_table::TypeTable::new(program))

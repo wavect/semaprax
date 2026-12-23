@@ -12,8 +12,7 @@ use crate::source_verify::declared_type::{
     generic_function_arguments_are_forwarded, generic_function_contains_nested_owned_record_slot,
     generic_function_expression_is_direct_scalar, generic_function_has_owned_record_composition,
     generic_function_owned_record_slot, generic_function_refused_expression,
-    generic_function_signature_slot, owned_record_function_substitutions,
-    scalar_function_substitutions,
+    generic_function_signature_slot, generic_plain,
 };
 use crate::source_verify::declared_type::{declared_collection::reject_function, generic_result};
 use crate::source_verify::diagnostics::{
@@ -1011,7 +1010,10 @@ pub(super) fn check_function_bodies<'p>(
             &cells[..program.functions().len()],
             functions,
         );
-    for (_, template) in cells.iter().take(program.functions().len()) {
+    let declared = &cells[..program.functions().len()];
+    let mut at = 0;
+    while let Some((template, requested)) = generic_plain::next(declared, at, types, diagnostics) {
+        at += 1;
         if let Some(payload) = template.classifier_payload() {
             reject_function(program, payload, types, diagnostics);
         }
@@ -1086,28 +1088,8 @@ pub(super) fn check_function_bodies<'p>(
                 // These clones exist only to validate every admitted direct-scalar
                 // substitution. Executable HIR instances are discovered separately
                 // from reachable explicit calls and never originate here.
-                let owned_record = template.payload().params.iter().any(|param| {
-                    generic_function_owned_record_slot(template.payload(), &param.ty, types)
-                }) || generic_function_owned_record_slot(
-                    template.payload(),
-                    &template.payload().return_type,
-                    types,
-                );
-                let substitutions = if generic_result::profile(template.payload()) {
-                    generic_result::substitutions(template.payload())
-                } else if owned_record
-                    || crate::source_verify::declared_type::generic_variant::profile(
-                        template.payload(),
-                        types,
-                    )
-                    || crate::source_verify::declared_type::generic_collection::profile(
-                        template.payload(),
-                    )
-                {
-                    owned_record_function_substitutions(template.payload().type_parameters.len())
-                } else {
-                    scalar_function_substitutions(template.payload().type_parameters.len())
-                };
+                let substitutions =
+                    generic_plain::substitutions(template.payload(), requested.as_ref(), types);
                 std::borrow::Cow::Owned(
                     substitutions
                         .iter()
@@ -1463,6 +1445,13 @@ pub(super) fn check_function_bodies<'p>(
                 }
             }
         }
+        generic_plain::explain(
+            program,
+            template,
+            requested.as_ref(),
+            types,
+            &mut diagnostics[return_frontier..],
+        );
     }
     if let Some(error) = byte_helpers.failure() {
         diagnostics.push(error.at_path(program.path()));

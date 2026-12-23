@@ -287,6 +287,8 @@ mod owned_text_loop_exits;
 
 #[path = "language/generic_bodies.rs"]
 mod generic_bodies;
+#[path = "language/generic_type_arguments.rs"]
+mod generic_type_arguments;
 #[path = "language/owned_text_branch_updates.rs"]
 mod owned_text_branch_updates;
 

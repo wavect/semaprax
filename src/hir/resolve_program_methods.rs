@@ -136,6 +136,11 @@ impl<'v, 'p> Resolver<'v, 'p> {
         ) {
             return Ok(super::generic_result::arguments(&result_type, arguments));
         }
+        if crate::source_verify::generic_plain_profile(function.payload()) {
+            return Ok(arguments
+                .iter()
+                .all(|argument| super::generic_plain::argument(&self.declarations, argument)));
+        }
         if arguments.iter().any(|argument| {
             !super::type_reachability::nested_record_copy_scalar_is_admitted(argument)
         }) {

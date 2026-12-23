@@ -111,6 +111,15 @@ fn last<T>(x: T, y: T, n: i64) -> T {
 }
 ```
 
+A generic function takes every scalar type for `T`. One whose signature holds
+only `T`, `i64`, `bool` and `string` by value, and that uses no collection, also
+takes `string` and declared records and variants of plain data, as in
+`same<string>("a")`. Such a call uses the function that you get by
+writing the type for `T`: a `string` has one owner, so a body that uses `x` after
+it moved is refused for that call, at the place in the body, and the help names
+the call. A type that needs `own`, such as `Vec<i64>` or a record with a text,
+is refused with `SPX-T225`.
+
 Its locals may have any Copy scalar type. Validation checks the generic body,
 and then the complete function for each admitted type argument. A guard
 `if … { return …; }` before the rest of the body is

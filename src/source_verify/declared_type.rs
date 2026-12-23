@@ -495,6 +495,9 @@ pub(super) fn generic_function_arguments_are_admitted(
     if generic_result::profile(function) {
         return generic_result::arguments(function, arguments);
     }
+    if generic_plain::profile(function) {
+        return generic_plain::arguments(function, arguments, types);
+    }
     let nested = generic_function_contains_nested_owned_record_slot(function, types);
     if arguments.iter().all(direct_function_type_argument) && !nested {
         return true;
@@ -1377,6 +1380,7 @@ pub(super) mod generic_collection;
 pub(super) mod generic_result;
 
 pub(super) mod collection_record;
+pub(crate) mod generic_plain;
 pub(super) mod generic_variant;
 pub(super) mod string_record;
 

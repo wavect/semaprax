@@ -340,7 +340,11 @@ pub(super) fn materialize_function_template(
             Ok(ResolvedParam {
                 id,
                 name: parameter.name.clone(),
-                ownership: parameter.ownership,
+                ownership: super::generic_plain::ownership(
+                    parameter.ownership,
+                    &parameter.ty,
+                    arguments,
+                ),
                 ty: substitute_type(&parameter.ty, &template.id, arguments)?,
                 span: parameter.span,
             })
@@ -949,7 +953,7 @@ pub(super) fn materialize_template_expr(
     Ok(ResolvedExpr {
         id: ExpressionId::new(execution, path),
         ty: substitute_type(&expression.ty, &template.id, arguments)?,
-        ownership: expression.ownership,
+        ownership: super::generic_plain::ownership(expression.ownership, &expression.ty, arguments),
         kind,
         span: expression.span,
     })
@@ -1006,7 +1010,11 @@ fn materialize_statement(
                 binding: ResolvedBinding {
                     id,
                     name: binding.name.clone(),
-                    ownership: binding.ownership,
+                    ownership: super::generic_plain::ownership(
+                        binding.ownership,
+                        &binding.ty,
+                        arguments,
+                    ),
                     ty: substitute_type(&binding.ty, &template.id, arguments)?,
                     span: binding.span,
                 },
@@ -1033,7 +1041,11 @@ fn materialize_statement(
                         .cloned()
                         .ok_or_else(|| hir_error("generic assignment target is out of scope"))?,
                     name: binding.name.clone(),
-                    ownership: binding.ownership,
+                    ownership: super::generic_plain::ownership(
+                        binding.ownership,
+                        &binding.ty,
+                        arguments,
+                    ),
                     ty: substitute_type(&binding.ty, &template.id, arguments)?,
                     span: binding.span,
                 },
@@ -1183,7 +1195,11 @@ fn materialize_pattern(
                             id,
                             name: field.binding.name.clone(),
                             ty: substitute_type(&field.binding.ty, &template.id, arguments)?,
-                            ownership: field.binding.ownership,
+                            ownership: super::generic_plain::ownership(
+                                field.binding.ownership,
+                                &field.binding.ty,
+                                arguments,
+                            ),
                             span: field.binding.span,
                         },
                     })
@@ -1217,7 +1233,11 @@ fn materialize_record_pattern_fields(
                     ResolvedRecordMatchFieldPattern::Binding(ResolvedBinding {
                         id,
                         name: binding.name.clone(),
-                        ownership: binding.ownership,
+                        ownership: super::generic_plain::ownership(
+                            binding.ownership,
+                            &binding.ty,
+                            arguments,
+                        ),
                         ty: substitute_type(&binding.ty, &template.id, arguments)?,
                         span: binding.span,
                     })

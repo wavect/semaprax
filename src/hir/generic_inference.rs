@@ -105,6 +105,7 @@ impl Resolver<'_, '_> {
             ExprKind::Float32(_) => Some(ResolvedType::F32),
             ExprKind::Float64(_) => Some(ResolvedType::F64),
             ExprKind::Bool(_) => Some(ResolvedType::Bool),
+            ExprKind::String(_) => Some(ResolvedType::String),
             ExprKind::Var(name) => Some(bindings.get(name)?.ty.clone()),
             ExprKind::ConstructRecord {
                 type_name,

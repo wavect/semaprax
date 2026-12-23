@@ -1925,7 +1925,8 @@ One diagnostic owns one key. A clone gets its own key, and a drop removes the
 entry. Keys count up; after the last one they start again at 1 and pass over keys
 in use. Keys and table order never reach an output. Lists are cloned and dropped
 without the lock, and a poisoned lock is recovered. In a debug build the language
-server asserts after each publication that the table is empty.
+server asserts after each publication that the table is empty, and the `mcp`
+command that a language tool call added no entry.
 
 ### Canonical source
 

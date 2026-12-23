@@ -366,7 +366,7 @@ example : Budgeted program 2 [0,1,2,3] = false := by decide
         # At legal depth 256 the arithmetic failure still wins. One
         # further frame would throw on entry before attempting division.
         path = self.compile(
-            template.replace(b"count(6,", b"count(254,").replace(
+            template.replace(b"count(6, 0)", b"count(254, 32385)").replace(
                 b"{ acc }", b"{ acc / n }"
             ),
             "last-division",

@@ -203,6 +203,22 @@ fn text_joined_with_itself_still_needs_a_written_copy() {
         ));
         assert_eq!(codes(&source)[0], "SPX-O101", "{join}");
     }
+    let copy = "string_from_str(string_as_str(s))";
+    for join in ["s += s;", "s = s + s;"] {
+        let source = |join: &str| {
+            body(&format!(
+                "    let mut s = \"ab\";\n    {join}\n    string_len(s)"
+            ))
+        };
+        let errors = verify::verify(&program(&source(join)));
+        let help = errors[0].help.as_deref().unwrap();
+        assert!(help.contains(&format!("`{copy}` is a copy")), "{help}");
+        // The copy in place of the second use compiles and joins the text.
+        let repaired = source(&join.replace("s;", &format!("{copy};")));
+        assert_eq!(codes(&repaired), [""; 0], "{repaired}");
+        let output = crate::probes::run_cli(&repaired, "joined-copy", false);
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "4");
+    }
     let source =
         body("    let mut s = \"ab\";\n    s += { s = \"x\"; s.to_string() };\n    string_len(s)");
     let canonical = format::canonical(&program(&source));

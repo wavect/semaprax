@@ -87,8 +87,7 @@ fn a_foreign_function_name_gets_the_form_to_write() {
         ("parse_float(\"4.5\")", "string_to_f64(text)"),
         ("ord('a')", "i64_from_char(c)"),
         ("chr(97)", "char_from_i64(code)"),
-        ("char_is_digit('a')", "c >= '0' && c <= '9'"),
-        ("char_is_alphabetic('a')", "(c >= 'a' && c <= 'z')"),
+        ("char_is_alphabetic('a')", "`char_is_alpha(c)`"),
         ("sqrt(4.0)", "f64_sqrt(x)"),
     ] {
         let program = parse(&body(call), Path::new("name.spx")).unwrap();

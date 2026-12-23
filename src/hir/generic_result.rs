@@ -120,6 +120,40 @@ pub(crate) fn copy_outcome_template(
     }))
 }
 
+/// A Copy variant that a record holds beside a `string`, `Bytes` or vector: an
+/// `Option` or `Result` of Copy scalars, or a declared variant without type
+/// parameters whose payloads are Copy scalars. It reads declarations only, so
+/// the walks that compute type facts may ask it.
+pub(crate) fn copy_field(declarations: &super::DeclarationIndex, ty: &ResolvedType) -> bool {
+    if copy_outcome(ty) {
+        return true;
+    }
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return false;
+    };
+    arguments.is_empty()
+        && declarations.declaration(declaration).is_some_and(|item| {
+            item.kind == super::DeclarationKind::Variant
+                && item.identity_origin != super::IdentityOrigin::CompilerOwned
+        })
+        && declarations
+            .type_parameters(declaration)
+            .is_some_and(|parameters| parameters.is_empty())
+        && declarations
+            .variant_cases(declaration)
+            .is_some_and(|cases| {
+                !cases.is_empty()
+                    && cases
+                        .iter()
+                        .flat_map(|case| &case.fields)
+                        .all(|field| super::is_scalar_resolved_type(&field.ty))
+            })
+}
+
 /// A variant that is plain Copy data, so that a record holds it by value: such
 /// an `Option` or `Result`, a declared generic variant of `i64` and `bool`, or
 /// a variant whose payloads are Copy scalars and Copy records.

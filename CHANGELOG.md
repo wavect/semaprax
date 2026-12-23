@@ -70,6 +70,34 @@
   shorthands included. It admits more than the parser does; names, types and
   ownership stay the checker's work (#3009).
 
+## Leaving from an arm of a `let` (2026-12-23)
+
+- `let v = match find(c) { Some(n) => n, None => { return 5; }, };` works, as do
+  `if` and `if let` with an `else`, and `break` and `continue`, when exactly one arm
+  gives the value; before, `SPX-P106` or `SPX-T312`. The rest of the block moves
+  into that arm, and `semaprax fmt` writes it so
+  ([guard returns](docs/ACYCLIC-GUARD-RETURNS-V1.md#a-let-whose-other-arms-leave),
+  #2990).
+- A function that returns a `string` may end in a `match` on an `Option`, `Result`
+  or variant with a `return` in some arms; before, `check` failed with `SPX-H006`.
+
+## Variants beside owned fields (2026-12-23)
+
+- A record that owns a `string`, `Bytes` or `Vec` also holds a declared variant
+  whose payloads are Copy scalars, and `Option` and `Result` of Copy scalars now
+  stand beside a `Vec` too; before, `SPX-T268` or `SPX-T223`. A field whose
+  variant owns, such as `Option<string>`, stays refused
+  ([RFC-0002](docs/RFC-0002-ALGEBRAIC-DATA.md), #2990).
+- `SPX-T268` names every kind of field that such a record admits.
+
+## `usize` inside web exports (2026-12-23)
+
+- The body of a scalar web export, and any function it calls, uses `usize`
+  values, also in `Option`, `Result` and records. Before, `SPX-W115` unless the
+  program contained a numeric conversion. A `usize` in the signature of a
+  selected export stays refused
+  ([scalar exports](docs/WASM-SCALAR-EXPORTS-V1.md), #2990).
+
 ## One exit status for a failed run; single files read stdin (2026-12-23)
 
 - `semaprax run <file> --native` ends a run-time failure with status 1, as
@@ -161,7 +189,7 @@
 ## Early returns beside text literals (2026-12-23)
 
 - A `return` in a `match` arm of a Project module with `str"…"` literals works when
-  the module or an imported helper uses `Option`, generic functions, classes,
+  the module or an imported helper uses `Option`, generic functions,
   variants, `string` or its own early `return`; before, `check` failed with the
   internal `SPX-G410`
   ([graph contract](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#return-beside-calls-records-and-imports),

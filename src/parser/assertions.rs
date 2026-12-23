@@ -20,14 +20,14 @@ use crate::lexer::{Token, TokenKind};
 
 const NAMES: [&str; 2] = ["assert", "assert_eq"];
 
-fn word(tokens: &[Token], index: usize) -> Option<&str> {
+pub(super) fn word(tokens: &[Token], index: usize) -> Option<&str> {
     match tokens.get(index).map(|token| &token.kind) {
         Some(TokenKind::Ident(word)) => Some(word),
         _ => None,
     }
 }
 
-fn is(tokens: &[Token], index: usize, kind: &TokenKind) -> bool {
+pub(super) fn is(tokens: &[Token], index: usize, kind: &TokenKind) -> bool {
     tokens.get(index).is_some_and(|token| token.kind == *kind)
 }
 
@@ -90,7 +90,7 @@ fn arguments(
 
 /// Whether the `<` at `open` starts type arguments, by the parser's own rule:
 /// a paired list followed by a call, a payload or a case.
-fn type_arguments(tokens: &[Token], closes: &[GenericClose], open: usize) -> bool {
+pub(super) fn type_arguments(tokens: &[Token], closes: &[GenericClose], open: usize) -> bool {
     if closes[open] == GenericClose::Unmatched {
         return false;
     }

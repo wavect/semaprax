@@ -150,7 +150,10 @@ fn collect_record_paths(
                     } else if is_exact_record(program, &field.ty)? {
                         pending.push(Frame::Record(field.ty.clone(), path, depth + 1));
                     } else if matches!(field.ty, ResolvedType::Nominal { .. })
-                        && !crate::hir::generic_result::copy_outcome(&field.ty)
+                        && !crate::hir::generic_result::copy_carrier(
+                            &program.declarations,
+                            &field.ty,
+                        )
                     {
                         return Err(backend_error(
                             "non-record nominal reached nested borrowed byte paths",
@@ -251,7 +254,10 @@ pub(super) fn emit_owned_record_shell(
                             depth + 1,
                         ));
                     } else if matches!(field.ty, ResolvedType::Nominal { .. })
-                        && !crate::hir::generic_result::copy_outcome(&field.ty)
+                        && !crate::hir::generic_result::copy_carrier(
+                            &program.declarations,
+                            &field.ty,
+                        )
                     {
                         return Err(backend_error(
                             "closed field kind reached nested owned result publication",

@@ -1,0 +1,25 @@
+module spxgrep.app;
+use function @id("a.pick.length") from spxgrep.pick as length;
+
+permit { process.stdout.write }
+
+@id("spxgrep.choose")
+fn choose<T>(first: T, second: T, take: bool) -> T
+{
+    if take { first } else { second }
+}
+
+@id("spxgrep.contains")
+fn contains(input: borrow Slice<u8>, needle: borrow Slice<u8>) -> bool
+    uses { process.stdout.write }
+{
+    let empty = byte_len(needle) == 0usize;
+    let expected = length(byte_len(input), empty);
+    if choose<bool>(empty, false, empty) { stdout_write(input) == expected } else { false }
+}
+
+@id("spxgrep.main")
+fn main() -> i64
+{
+    choose<i64>(0, 1, true)
+}

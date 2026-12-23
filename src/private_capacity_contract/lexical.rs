@@ -97,6 +97,7 @@ pub(crate) fn plan_owned_capacity(control: Option<&LexicalControlPlan>) -> Optio
                 .checked_add(action.lifecycle_id.as_str().len())?;
             if let Some(guard) = &action.active_case {
                 bytes = bytes
+                    .checked_add(std::mem::size_of::<crate::cleanup_plan::VariantCaseGuard>())?
                     .checked_add(super::storage_owned_capacity(&guard.storage)?)?
                     .checked_add(guard.variant.as_str().len())?
                     .checked_add(guard.case.as_str().len())?;

@@ -73,6 +73,38 @@
   when a computed local is never read, when an unread `Result` hides an error, or
   when a call without effects is dropped.
 
+## The reason when a generic function is refused (2026-12-23)
+
+- `SPX-T226` for a statement of a
+  [generic function](docs/EXPLICIT-MUTATION-V1.md#generic-functions) names the
+  type that is not available, such as `Vec<i64>`, and also points at the final
+  value of a body. Only known limits of the language get this code; a defect of
+  the compiler stays `SPX-H006` (#2986).
+
+## Generic functions in text programs for the web (2026-12-23)
+
+- The `text-toolkit-v1` web profile takes programs that call
+  [generic functions](docs/WASM-TEXT-TOOLKIT-V1.md#generic-functions). They were
+  refused with `SPX-W111` (#2986).
+
+## Less memory for long functions with many texts (2026-12-23)
+
+- A program with too many text values and branches at once is refused before
+  its cleanup plans are built: three functions with 4,000 text comparisons each
+  took 1.6 GB and now take 185 MB. Accepted programs need up to a third less
+  (#2986).
+
+## Updates and loops in generic functions (2026-12-23)
+
+- A generic function may update locals and
+  [use loops](docs/EXPLICIT-MUTATION-V1.md#generic-functions) without using a
+  collection; before, that ended in the internal `SPX-H006`. Other statements
+  outside the generic profile are refused with `SPX-T226` at their own position
+  and with a rewrite (#2986).
+- Checking a generic function no longer walks its body again for each statement:
+  a 22 KB body with eight instances takes 10 instead of 25 seconds in a debug
+  build (#2986).
+
 ## Thousands of text comparisons in one program (2026-12-23)
 
 - A program with 10,000 or more text `if`s is checked instead of failing with the

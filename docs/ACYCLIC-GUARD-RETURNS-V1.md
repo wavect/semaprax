@@ -62,6 +62,9 @@ nothing. An arm with a value before further code, as in
 `if ready { return 1; } else { 2 } 3`, stays `SPX-P210`, because the value would be
 dropped.
 
+A generic function does take the plain guard, `if … { return …; }` before the
+rest of its body: that is projected as a value, like below.
+
 Canonical source otherwise projects this profile as existing value
 control flow:
 

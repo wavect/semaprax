@@ -1328,7 +1328,15 @@ impl<'a> PlanBuilder<'a> {
                 source: source.clone(),
             },
         );
-        let finalizers = self.finalizers_for(&state, |_| true);
+        let finalizers = match &self.ordinary_index {
+            Some(view) if view.counts_finalizers() => {
+                let conditional = state.conditional_variants.iter().flat_map(|v| &v.cases);
+                let conditional = conditional.map(|(_, flags)| flags.len()).sum::<usize>();
+                view.pay_finalizers(state.live_order.len().saturating_add(conditional))?;
+                Vec::new()
+            }
+            _ => self.finalizers_for(&state, |_| true),
+        };
         self.emit_exit(
             block,
             self.region_chain(region),

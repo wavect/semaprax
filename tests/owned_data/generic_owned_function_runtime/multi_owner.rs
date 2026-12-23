@@ -106,3 +106,72 @@ fn multi_owner_all_scalars_settle_reconstruction_update_and_second_argument_fail
         }
     }
 }
+
+/// A local of the type parameter is updated in a loop beside the owned part of
+/// the record, for each scalar that the parameter admits.
+#[test]
+fn a_type_parameter_local_is_updated_in_an_owned_record_relay() {
+    let source = |bypass: bool| {
+        let mut source = String::from(
+            r#"module test.generic_owned_update;
+@id("o.pair") record Pair<A,B> {@id("o.left") left:A,@id("o.right") right:B,}
+@id("o.change") fn change<T>(value:own Pair<Bytes,T>,next:T,times:i64)->Pair<Bytes,T> {
+    let mut kept=value.right;
+    let mut i=0;
+    while i<times {i+=1;if i==2 {kept=next;}}
+    value with {right:kept}
+}
+"#,
+        );
+        let mut calls = Vec::new();
+        for (ty, first, second) in [
+            ("i64", "7", "3"),
+            ("i32", "7i32", "3i32"),
+            ("u8", "7u8", "3u8"),
+            ("usize", "7usize", "3usize"),
+            ("char", "'x'", "'y'"),
+            ("f32", "1.5f32", "2.5f32"),
+            ("f64", "1.5", "2.5"),
+            ("bool", "true", "false"),
+        ] {
+            let relayed = if bypass {
+                "base".to_owned()
+            } else {
+                format!("change<{ty}>(base,{second},times)")
+            };
+            writeln!(
+                source,
+                r#"@id("o.run.{ty}") fn run_{ty}(times:i64)->i64 {{
+    let text=[9u8];
+    let base=Pair<Bytes,{ty}> {{left:bytes_copy(array_as_slice(text)),right:{first}}};
+    match own {relayed} {{
+        Pair {{left:data,right:marker}}=>if marker=={second} && byte_len(bytes_as_slice(data))==1usize {{1}} else {{0}},
+    }}
+}}"#
+            )
+            .unwrap();
+            calls.push(format!("run_{ty}(3)*10+run_{ty}(1)"));
+        }
+        writeln!(
+            source,
+            "@id(\"app.main\") fn main()->i64 {{{}}}",
+            calls.join("+")
+        )
+        .unwrap();
+        source
+    };
+    let text = source(false);
+    let parsed = semaprax::check(&text, "generic-owned-update.spx").unwrap();
+    let resolved = hir::resolve(&parsed).unwrap();
+    hir::validate(&resolved).unwrap();
+    assert_eq!(resolved.function_instances.len(), 8);
+    let expected = Expected::Value(80);
+    run_interpreter_source("generic-owned-update", &text, expected);
+    let (clang, node) = crate::backend::generic_backends();
+    if clang {
+        run_native(&parsed, expected);
+    }
+    if node {
+        run_wasm_source(&parsed, &source(true), expected);
+    }
+}

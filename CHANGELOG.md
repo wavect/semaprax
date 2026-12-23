@@ -1,3 +1,12 @@
+## Boundary answers for tests with declared inputs (2026-12-23)
+
+- `semaprax test <file.spx> --boundary-answers` runs each test with an empty, a
+  largest, a missing and a non-UTF-8 answer in place of each declared input, and
+  reports each run as `returned`, `refused` or `failed`. See
+  [boundary answers](docs/PROJECT-TEST-CASES-V1.md#boundary-answers) (#3014).
+- `semaprax test` no longer prints `tests failed: 0 of 64` for a test that is only
+  incomplete.
+
 ## One list of host calls for tests (2026-12-23)
 
 - `semaprax test --against` and `@expect_called` with its relatives read the same

@@ -21,6 +21,7 @@ use crate::interpreter::effect_trace::{self, EffectTrace};
 use crate::interpreter::{evaluation_stack_bytes, FailureDetail, ResolvedEvaluationOutcome};
 
 mod answers;
+pub mod boundary;
 mod calls;
 mod recorded;
 pub use answers::MAX_RUNS;

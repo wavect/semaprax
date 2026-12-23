@@ -283,6 +283,51 @@ with `SPX-F118`. `--json` shows them as `calls` for a test that expects some.
 A test that expects calls fails when it makes more than 4,096 of them, or passes
 more than 2 MiB to them, because the rest is not kept.
 
+### Boundary answers
+
+```sh
+semaprax test app.spx --boundary-answers
+```
+
+This runs each test of the file on answers its author may not have thought of
+(#3014). A run changes one declared input and keeps the first given answer of
+each other one:
+
+| Answer | File | Stdin | Arguments | Environment variable |
+| --- | --- | --- | --- | --- |
+| `empty` | No bytes | No bytes | No argument | An empty value |
+| `largest` | 65,536 bytes | What the others leave of their shared 65,536 bytes | 16 equal shares of that rest | That rest |
+| `missing` | No such file | | | No such variable |
+| `invalid_utf8` | The given text and the byte `0xff` | The same | The same, in the first argument | |
+
+The largest answer repeats the given text and fills the rest with `a`. Files hold
+at most 1 MiB together, so a file next to many others may be smaller.
+
+```text
+boundary returned app.test_size, file in.txt empty (0 bytes): returned 1
+boundary refused app.test_size, file in.txt missing (0 bytes): failed with `semaprax.filesystem.v1` status 2
+boundary failed app.test_size, stdin largest (65536 bytes): exceeded its step budget
+boundary answers: 1 returned, 1 refused, 1 failed
+```
+
+The expected output and the result `0` belong to the given answers, so these runs
+do not pass or fail the test. Each has its own ending:
+
+- `returned`: the test returned, with any value;
+- `refused`: a file operation ended the run by its status, or the
+  `invalid_utf8` answer was refused where it is read as text;
+- `failed`: anything else, such as a contract, an index out of range, arithmetic,
+  a read of an undeclared file, or `--max-steps`.
+
+The exit status is 1 when a run `failed`, or when no test declares an input, and
+2 for a wrong option. A run that returned may still have a wrong value: the
+report shows the value and does not judge it. `--json` prints
+`semaprax.boundary-answers.v1` with `passed`, the three counts and `runs`; each
+has `stable_id`, `input`, `answer`, `bytes`, `ending`, `outcome` and `detail`.
+
+The tests' own answers are not run; use `semaprax test` for them. These runs use
+the interpreter and one file, not a Project.
+
 ### A test from a recording
 
 `semaprax test <file.spx> --from-recording <recording.json> [--name test_<name>]`

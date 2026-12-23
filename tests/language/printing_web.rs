@@ -464,3 +464,85 @@ class Brush : Pen {
         &"b\n".repeat(6),
     );
 }
+
+/// A clause of an inherited method, one behind `super` and an overflow behind
+/// `super` have one status on the interpreter, C11 and Core Wasm.
+#[test]
+fn failures_in_inherited_methods_agree_on_every_engine() {
+    let classes = r#"@id("p.gauge")
+class Gauge {
+    @id("p.gauge.top")
+    top: i64,
+
+    @id("p.gauge.set")
+    fn set(self: Gauge, to: i64) -> i64
+        requires to < 5
+        ensures result <= self.top
+    {
+        to + 1
+    }
+
+    @id("p.gauge.grow")
+    fn grow(self: Gauge, by: i64) -> i64
+    {
+        self.top + by
+    }
+}
+
+@id("p.dial")
+class Dial : Gauge {
+    @id("p.dial.step")
+    step: i64,
+
+    @id("p.dial.set")
+    fn set(self: Dial, to: i64) -> i64
+    {
+        super.set(to * self.step)
+    }
+
+    @id("p.dial.grow")
+    fn grow(self: Dial, by: i64) -> i64
+    {
+        super.grow(by) + self.step
+    }
+}
+
+@id("p.plain")
+class Plain : Gauge {
+    @id("p.plain.n")
+    n: i64,
+}
+
+"#;
+    let max = i64::MAX;
+    for (value, call, texts, status) in [
+        (
+            "Plain { top: 9, n: 1 }".to_owned(),
+            "set(I + 4)",
+            ["requires to < 5"; 2],
+            "semaprax.contract.v1 1",
+        ),
+        (
+            "Dial { top: 3, step: 2 }".to_owned(),
+            "set(I + 1)",
+            ["ensures result <= self.top"; 2],
+            "semaprax.contract.v1 2",
+        ),
+        (
+            format!("Dial {{ top: {max}, step: 2 }}"),
+            "grow(I)",
+            ARITHMETIC,
+            "semaprax.arithmetic.v1 1",
+        ),
+    ] {
+        let once = call.replace('I', "1");
+        let looped = call.replace('I', "i");
+        for body in [
+            format!("    let it = {value};\n    println(\"x\");\n    it.{once}"),
+            format!("    let it = {value};\n    println(\"x\");\n    let mut sum = 0;\n    for i in 0..3 {{\n        sum = it.{looped};\n    }}\n    sum"),
+        ] {
+            let source = main_with("process.stdout.write", classes, &body);
+            fails(&source, texts, status);
+        }
+    }
+}

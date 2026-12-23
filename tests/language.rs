@@ -129,6 +129,8 @@ mod guarded_copy_variants;
 mod i32_scalars;
 #[path = "language/indexed_byte_loops_v2.rs"]
 mod indexed_byte_loops_v2;
+#[path = "language/inferred_spellings.rs"]
+mod inferred_spellings;
 #[path = "language/integer_profiles.rs"]
 mod integer_profiles;
 #[path = "language/internal_refusals.rs"]

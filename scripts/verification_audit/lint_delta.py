@@ -52,7 +52,7 @@ def compare(before, after):
             require(
                 key[0] in ids
                 and all(isinstance(x, str) and x for x in key)
-                and re.fullmatch(r"SPX-LINT0(?:0[1-9]|1[0-24-9]|2[01])", key[1]),
+                and re.fullmatch(r"SPX-LINT0(?:0[1-9]|1[0-9]|2[01])", key[1]),
                 "invalid finding",
             )
             start, end = finding["start"], finding["end"]

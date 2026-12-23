@@ -864,6 +864,10 @@ fn main() -> i64
 ```
 
 `nums.txt` lines `4`, ` 5 `, `x`, `10`: `lines: 4`, `sum: 19`, exit 0;
+`check FILE --lint` warns when environment text is output (`SPX-LINT010`) or
+unchecked input becomes a path, host, URL or command (`SPX-LINT013`; compare it
+with literals first). `@audit("reason")` before a one-call statement accepts it.
+
 no args: stderr usage, exit 2. `arg_utf8(i)` may be passed directly; copy with
 `string_from_str` for flags. Loop `string_to_i64` cases:
 `Option::Some { value }`/`Option::None {}`. `string_byte_at(s, i) == 32`: a space, no allocation.

@@ -118,7 +118,7 @@ class Evidence(unittest.TestCase):
             (("functions", 0, "persistent"), False),
             (("findings",), valid["findings"][::-1]),
             (("findings",), valid["findings"][:1] * 2),
-            (("findings", 1, "code"), "SPX-LINT013"),
+            (("findings", 1, "code"), "SPX-LINT014"),
             (("findings", 1, "subject"), digest(b"43")),
             (("findings", 1, "function"), "not-present"),
             (("findings", 0, "line"), 1),

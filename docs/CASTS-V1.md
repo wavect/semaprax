@@ -28,4 +28,23 @@ text prints the function.
 - A cast to the operand's own type changes nothing. Any other pair is refused.
 - `as` binds tighter than `*` and looser than unary `-`.
 
-The owning gate is `language::casts`.
+## Without `as` and without `usize`
+
+Where the declarations around a value already say which of the two counts it is,
+neither has to be written:
+
+- A literal without a suffix is a `usize` where it is the other operand of a
+  `usize`, a `usize` parameter, a declared `usize` binding, result or
+  assignment target, or the other bound of a range: `i + 1`, `for i in
+  0..v.len()`.
+- A `usize` name, field or call is converted with `i64_from_usize` where an
+  `i64` is declared: a result, a parameter, a binding, or the other operand of
+  an `i64` that is not itself a literal.
+
+Only a name, field or call is converted, so no arithmetic changes its type:
+`let x: i64 = v.len() - 1;` stays refused, and each overflow and range check is
+the one the printed form shows. The other direction, `i64` to `usize`, always
+needs `as usize`. Where a type is not declared in the file, such as an imported
+function, nothing is inferred.
+
+The owning gates are `language::casts` and `language::inferred_spellings`.

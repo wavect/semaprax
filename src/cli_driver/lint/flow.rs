@@ -6,9 +6,12 @@
 //! is a source too, so one walk yields a [`Summary`] of its function: what the
 //! result contains and which parameters reach a sink. A call applies the summary
 //! of its callee, also across the modules of a Project. Arithmetic, collections
-//! and closures end a flow. Which operations count is data: see [`rules`].
+//! and closures end a flow, and so does a check that the rule accepts as a
+//! sanitizer. Which operations and checks count is data: see [`rules`].
 use super::{location, Diagnostic, Location, Span};
-use semaprax::ast::{AuditedCall, ExprKind, LetSyntax, LexicalExitKind, Program, Statement};
+use semaprax::ast::{
+    AuditedCall, BinaryOp, ExprKind, LetSyntax, LexicalExitKind, Program, Statement,
+};
 use semaprax::hir::{
     DeclarationId, PlaceProjection, ResolvedExpr, ResolvedExprKind, ResolvedFieldInitializer,
     ResolvedFunction, ResolvedHostCommandOperation as Op, ResolvedMatchPattern,
@@ -18,17 +21,28 @@ use semaprax::hir::{
 use semaprax::project::CheckedModule as Module;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "checks.rs"]
+mod checks;
 #[path = "flow/rules.rs"]
 mod rules;
 #[path = "flow/summary.rs"]
 mod summary;
 #[path = "flow/value.rs"]
 mod value;
-pub(super) use rules::ENVIRONMENT;
 use rules::{At, Rule};
-pub(super) use summary::{alone, collect};
+pub(super) use rules::{ENVIRONMENT, INPUT};
+pub(super) use summary::{alone, collect_all};
 use summary::{Callees, Summary};
-use value::{inside, mixed, part, whole, Read, Source, Sources};
+use value::{inside, mixed, part, whole, Fields, Path, Read, Source, Sources};
+
+/// The flows of every rule in one module.
+#[derive(Clone, Default)]
+pub(super) struct Flows {
+    /// By call and rule code.
+    pub(super) found: BTreeMap<(Location, &'static str), Flow>,
+    /// Where text went into a container or closure.
+    pub(super) ends: BTreeSet<Location>,
+}
 
 /// Bindings whose current value came from a source. `None` is a point that no
 /// execution reaches.
@@ -204,6 +218,16 @@ fn join(state: &mut State, other: State) {
     }
 }
 
+/// `value` with nothing from a source in the part at `path`.
+fn without(fields: &Fields<'_>, value: Sources, path: &[DeclarationId]) -> Sources {
+    let Some((first, rest)) = path.split_first() else {
+        return Sources::new();
+    };
+    let inner = part(&value, std::slice::from_ref(first));
+    let inner = without(fields, inner, rest);
+    fields.replace(value, first, inner)
+}
+
 struct Walk<'a> {
     rule: &'static Rule,
     module: usize,
@@ -213,6 +237,13 @@ struct Walk<'a> {
     /// The last state at each loop head. Starting from it again keeps the
     /// total work of nested loops bounded by the number of sources.
     heads: BTreeMap<Location, State>,
+    /// Bindings that some statement of the function assigns.
+    assigned: BTreeSet<ValueId>,
+    /// A binding that holds the same text as a place for as long as it lives:
+    /// a view or a copy, where neither side is ever assigned.
+    aliases: BTreeMap<ValueId, (ValueId, Path)>,
+    /// Calls and closures where text went somewhere that is not followed.
+    ends: BTreeSet<Location>,
     callees: &'a Callees<'a>,
     summary: Summary,
     flows: BTreeMap<Location, Flow>,
@@ -261,6 +292,53 @@ impl Walk<'_> {
             result.extend(inside(std::slice::from_ref(&field.field), value));
         }
         result
+    }
+
+    /// Text from `sources` goes where no rule follows it.
+    fn end(&mut self, span: Span, sources: &Sources) {
+        for (_, source) in sources {
+            match source {
+                Source::Read(_) => {
+                    self.ends.insert(location(span));
+                }
+                Source::Param(index, path) => {
+                    self.summary.ends.insert((*index, path.clone()));
+                }
+            }
+        }
+    }
+
+    fn remember_alias(&mut self, binding: &ValueId, value: &ResolvedExpr) {
+        if let Some((root, path)) = checks::text_root(value) {
+            if !self.assigned.contains(binding) && !self.assigned.contains(&root) {
+                self.aliases.insert(binding.clone(), (root, path));
+            }
+        }
+    }
+
+    /// The checked places and every other place with the same text.
+    fn same_text(&self, known: &checks::Places) -> checks::Places {
+        let mut places = known.clone();
+        loop {
+            let mut found = Vec::new();
+            for (alias, (root, path)) in &self.aliases {
+                for (binding, fields) in &places {
+                    if binding == alias {
+                        found.push((root.clone(), [path.as_slice(), fields].concat()));
+                    }
+                    if binding == root {
+                        if let Some(rest) = fields.strip_prefix(path.as_slice()) {
+                            found.push((alias.clone(), rest.to_vec()));
+                        }
+                    }
+                }
+            }
+            let before = places.len();
+            places.extend(found);
+            if places.len() == before {
+                return places;
+            }
+        }
     }
 
     fn all(&mut self, arguments: &[ResolvedExpr]) -> Vec<Sources> {
@@ -329,6 +407,10 @@ impl Walk<'_> {
         let argument = |index: &usize, path: &[DeclarationId]| {
             arguments.get(*index).map(|value| part(value, path))
         };
+        for (index, path) in &summary.ends {
+            let sources = argument(index, path).unwrap_or_default();
+            self.end(span, &sources);
+        }
         for ((index, path), writes) in &summary.writes {
             let sources = argument(index, path).unwrap_or_default();
             for (sink, write) in writes {
@@ -349,6 +431,28 @@ impl Walk<'_> {
         result
     }
 
+    fn facts(&self, condition: &ResolvedExpr) -> checks::Facts {
+        let sanitizers = &self.rule.sanitizers;
+        checks::facts(condition, sanitizers, &|call| self.callees.proves(call))
+    }
+
+    /// Record that a check holds for these places from here on: their text no
+    /// longer comes from a source.
+    fn assume(&mut self, known: &Option<checks::Places>) {
+        let Some(known) = known else { return };
+        let places = self.same_text(known);
+        let fields = &self.callees.fields;
+        let Some(state) = &mut self.state else { return };
+        for (binding, path) in &places {
+            if let Some(value) = state.remove(binding) {
+                let kept = without(fields, value, path);
+                if !kept.is_empty() {
+                    state.insert(binding.clone(), kept);
+                }
+            }
+        }
+    }
+
     /// Run one of several alternatives that all start from `before`.
     fn branch(&mut self, before: &State, after: &mut State, body: &ResolvedExpr) -> Sources {
         self.state = before.clone();
@@ -366,7 +470,11 @@ impl Walk<'_> {
         loop {
             self.state = head.clone();
             self.eval(condition);
-            let mut exit = self.state.clone();
+            let facts = self.facts(condition);
+            let tested = self.state.clone();
+            self.assume(&facts.when_false);
+            let mut exit = std::mem::replace(&mut self.state, tested);
+            self.assume(&facts.when_true);
             self.loops.push((None, None));
             self.eval(body);
             let (broken, continued) = self.loops.pop().unwrap_or_default();
@@ -386,8 +494,12 @@ impl Walk<'_> {
     fn statements(&mut self, statements: &[ResolvedStatement]) {
         for statement in statements {
             match statement {
-                ResolvedStatement::Let { binding, value, .. }
-                | ResolvedStatement::Assign {
+                ResolvedStatement::Let { binding, value, .. } => {
+                    let reads = self.eval(value);
+                    self.bind(&binding.id, reads);
+                    self.remember_alias(&binding.id, value);
+                }
+                ResolvedStatement::Assign {
                     binding,
                     field: None,
                     value,
@@ -429,7 +541,14 @@ impl Walk<'_> {
     fn eval(&mut self, expr: &ResolvedExpr) -> Sources {
         use ResolvedExprKind as E;
         match &expr.kind {
-            E::Place(place) | E::BorrowPlace { place, .. } => return self.place(place),
+            E::Place(place) => return self.place(place),
+            // A stdin chunk is a loan of a reader, so it is read here.
+            E::BorrowPlace { operation, place } => {
+                let at = At::Function(operation.as_str());
+                return self
+                    .operation(expr.span, at, &[])
+                    .unwrap_or_else(|| self.place(place));
+            }
             E::HostCommandCall(call) => {
                 let arguments = self.all(&call.args);
                 return self
@@ -449,6 +568,18 @@ impl Walk<'_> {
                 }
                 if let Some(function) = self.callees.find(callee, instance.as_ref()) {
                     return self.call(expr.span, function, &arguments);
+                }
+                // A parse admits nothing but a number.
+                if self.rule.sanitizers.parse.contains(&at) {
+                    return Sources::new();
+                }
+                if rules::STORES.iter().any(|store| {
+                    let id = callee.as_str();
+                    id == *store || (store.ends_with('.') && id.starts_with(store))
+                }) {
+                    for sources in &arguments {
+                        self.end(expr.span, sources);
+                    }
                 }
                 let carried = arguments
                     .into_iter()
@@ -498,10 +629,16 @@ impl Walk<'_> {
                 else_branch,
             } => {
                 self.eval(condition);
-                let before = self.state.take();
+                // Each branch starts from what its own outcome establishes.
+                let facts = self.facts(condition);
+                let tested = self.state.clone();
+                self.assume(&facts.when_true);
+                let when_true = std::mem::replace(&mut self.state, tested);
+                self.assume(&facts.when_false);
+                let when_false = self.state.take();
                 let mut after = None;
-                let mut reads = self.branch(&before, &mut after, then_branch);
-                reads.extend(self.branch(&before, &mut after, else_branch));
+                let mut reads = self.branch(&when_true, &mut after, then_branch);
+                reads.extend(self.branch(&when_false, &mut after, else_branch));
                 self.state = after;
                 return reads;
             }
@@ -529,6 +666,9 @@ impl Walk<'_> {
                         }
                         _ => {}
                     }
+                    let sanitizers = &self.rule.sanitizers;
+                    let parsed = checks::parsed(scrutinee, &arm.pattern, sanitizers);
+                    self.assume(&Some(parsed.into_iter().collect()));
                     if let Some(guard) = &arm.guard {
                         self.eval(guard);
                         join(&mut before, self.state.clone());
@@ -553,10 +693,15 @@ impl Walk<'_> {
                     }
                 }
             }
-            E::Binary { left, right, .. } => {
+            E::Binary { op, left, right } => {
                 self.eval(left);
                 // The right operand of `&&` and `||` may not run.
                 let skipped = self.state.clone();
+                match op {
+                    BinaryOp::And => self.assume(&self.facts(left).when_true),
+                    BinaryOp::Or => self.assume(&self.facts(left).when_false),
+                    _ => {}
+                }
                 self.eval(right);
                 join(&mut self.state, skipped);
             }
@@ -577,7 +722,16 @@ impl Walk<'_> {
             }
             E::Invoke { callable, args } => {
                 self.eval(callable);
-                self.all(args);
+                for sources in self.all(args) {
+                    self.end(expr.span, &sources);
+                }
+            }
+            // A closure body is a separate function.
+            E::Closure { captures, .. } => {
+                for capture in captures {
+                    let sources = self.eval(&capture.value);
+                    self.end(expr.span, &sources);
+                }
             }
             E::VecFieldRead { args, .. } | E::RowLoan { args, .. } => {
                 self.all(args);
@@ -596,9 +750,8 @@ impl Walk<'_> {
                 }
                 return value;
             }
-            // A closure body is a separate function; the rest has no operands.
-            E::Closure { .. }
-            | E::FunctionReference { .. }
+            // The rest has no operands.
+            E::FunctionReference { .. }
             | E::Int(_)
             | E::Int32(_)
             | E::Char(_)

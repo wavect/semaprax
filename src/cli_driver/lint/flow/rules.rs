@@ -3,7 +3,8 @@
 //! The walk and the summaries know no operation by name. To follow another kind
 //! of text, add a [`SourceKind`]; to watch another destination, add a
 //! [`SinkKind`]; to report a new pair, add a [`Rule`] and call
-//! [`collect`](super::collect) with it.
+//! [`collect`](super::collect) with it. A rule whose text a condition can make
+//! harmless lists those conditions in its [`Sanitizers`].
 use super::Op;
 
 /// How checked code calls an operation.
@@ -35,11 +36,33 @@ pub(in super::super) struct SinkKind {
 
 /// Text from any of `sources` must not reach any of `sinks`.
 pub(in super::super) struct Rule {
-    pub(super) code: &'static str,
+    pub(in super::super) code: &'static str,
     /// Most important first: a finding names its first kind.
     pub(super) sources: &'static [SourceKind],
     pub(super) sinks: &'static [SinkKind],
+    pub(super) sanitizers: Sanitizers,
 }
+
+/// The checks on a text that end its flow where they hold. A binding is checked
+/// in the branch that a condition selects, and after a branch that leaves; a
+/// `bool` function whose true result implies such a condition for a parameter
+/// is a check of the same kind.
+pub(in super::super) struct Sanitizers {
+    /// `==` or `!=` against a literal.
+    pub(super) comparison: bool,
+    /// Lookups whose second argument is found among known values.
+    pub(super) membership: &'static [At<'static>],
+    /// Parses of the first argument into a number: the result carries no text,
+    /// and the text is checked in the `Some` arm of a `match` on the call.
+    pub(super) parse: &'static [At<'static>],
+}
+
+/// For a rule that no check can satisfy, such as one about secrecy.
+const NO_SANITIZERS: Sanitizers = Sanitizers {
+    comparison: false,
+    membership: &[],
+    parse: &[],
+};
 
 const fn sink(
     at: At<'static>,
@@ -59,6 +82,8 @@ const fn sink(
 /// path, host or URL is not output data and stays unreported.
 pub(in super::super) static ENVIRONMENT: Rule = Rule {
     code: "SPX-LINT010",
+    // Comparing a secret does not make it safe to show.
+    sanitizers: NO_SANITIZERS,
     sources: &[
         SourceKind {
             at: At::Host(Op::EnvValueUtf8),
@@ -85,3 +110,119 @@ pub(in super::super) static ENVIRONMENT: Rule = Rule {
         sink(At::Host(Op::HttpsPost), 1, "https_post", "the network"),
     ],
 };
+
+const fn input(at: At<'static>, name: &'static str) -> SourceKind {
+    SourceKind {
+        at,
+        name,
+        what: "text",
+        help: "whoever supplies the text chooses what is opened, contacted or run: check the text first (compare it with the allowed values, find it in a set, or parse it as a number); for an intended use, put `@audit(\"reason\")` before a statement that is only this call",
+    }
+}
+
+/// Unchecked input text that names what is opened, contacted or run. A request
+/// body and the bytes sent to a peer are output, not a destination.
+pub(in super::super) static INPUT: Rule = Rule {
+    code: "SPX-LINT013",
+    sanitizers: Sanitizers {
+        comparison: true,
+        membership: &[
+            At::Function("core.collection.set.has.v2"),
+            At::Function("core.collection.map.has.v2"),
+            At::Function("core.map.has"),
+        ],
+        parse: &[At::Function("core.string.to_i64")],
+    },
+    sources: &[
+        input(At::Host(Op::ArgUtf8), "arg_utf8"),
+        input(At::Host(Op::EnvValueUtf8), "env_value_utf8"),
+        input(At::Host(Op::EnvNameUtf8), "env_name_utf8"),
+        input(At::Host(Op::StdinRead), "stdin_read"),
+        input(At::Host(Op::FileRead), "file_read"),
+        input(At::Function("core.host.file-read-text"), "file_read_text"),
+        input(At::Host(Op::FileList), "file_list"),
+        input(At::Host(Op::NetRecv), "net_recv"),
+        input(At::Host(Op::HttpsGet), "https_get"),
+        input(At::Host(Op::HttpsPost), "https_post"),
+        input(At::Host(Op::ProcessRun), "process_run"),
+        input(
+            At::Function("core.stdin-stream.chunk"),
+            "stdin_stream_chunk",
+        ),
+    ],
+    sinks: &[
+        sink(At::Host(Op::FileRead), 0, "file_read", "a file path"),
+        sink(
+            At::Function("core.host.file-read-text"),
+            0,
+            "file_read_text",
+            "a file path",
+        ),
+        sink(
+            At::Host(Op::FileWriteAtomicChecked),
+            0,
+            "file_write_atomic_checked",
+            "a file path",
+        ),
+        sink(At::Host(Op::FileStat), 0, "file_stat", "a file path"),
+        sink(At::Host(Op::FileList), 0, "file_list", "a file path"),
+        sink(
+            At::Host(Op::FileCreateDir),
+            0,
+            "file_create_dir",
+            "a file path",
+        ),
+        sink(At::Host(Op::FileRemove), 0, "file_remove", "a file path"),
+        sink(
+            At::Host(Op::FileWriteNew),
+            0,
+            "file_write_new",
+            "a file path",
+        ),
+        sink(
+            At::Host(Op::FileWriteAtomic),
+            0,
+            "file_write_atomic",
+            "a file path",
+        ),
+        sink(
+            At::Host(Op::FileWriteAtomicChecked),
+            0,
+            "file_write_atomic_checked",
+            "a file path",
+        ),
+        sink(At::Host(Op::NetConnect), 0, "net_connect", "a host"),
+        sink(At::Host(Op::NetTlsConnect), 0, "net_tls_connect", "a host"),
+        sink(At::Host(Op::NetListen), 0, "net_listen", "a host"),
+        sink(At::Host(Op::HttpsGet), 0, "https_get", "a URL"),
+        sink(At::Host(Op::HttpsPost), 0, "https_post", "a URL"),
+        sink(
+            At::Host(Op::ProcessRun),
+            1,
+            "process_run",
+            "a command argument",
+        ),
+        sink(
+            At::Host(Op::ProcessRun),
+            3,
+            "process_run",
+            "the input of a command",
+        ),
+    ],
+};
+
+/// Calls that put an argument into a vector, map, set, list or box. No rule
+/// follows text into one; the lint pass counts the flows that end there.
+pub(super) const STORES: &[&str] = &[
+    "core.vec.push",
+    "core.vec.set",
+    "core.vec.replace",
+    "core.vec.update-field.",
+    "core.map.add",
+    "core.map.set",
+    "core.collection.map.add.",
+    "core.collection.map.set.",
+    "core.collection.set.insert.",
+    "core.box.new",
+    "core.list.cons",
+];

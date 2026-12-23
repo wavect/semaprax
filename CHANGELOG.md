@@ -82,6 +82,27 @@
   ([graph contract](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#return-beside-calls-records-and-imports),
   #2990).
 
+## Input text that names a destination (2026-12-23)
+
+- `check --lint` warns when unchecked argument, environment, stdin, file or
+  network text becomes a path, host, URL or command, also through functions of
+  the file or Project ([`SPX-LINT013`](docs/LINT-V1.md#input-text-that-names-a-destination),
+  #2968). Comparisons with literals, set membership, a number parse and checking
+  predicates clear it, also for views and copies of the checked text.
+- `--lint` counts the flows that ended in a vector, map, set, box or closure.
+
+## Fewer source tokens (2026-12-23)
+
+- A computed argument may stand where a parameter borrows, a `usize` suffix or
+  `as i64` may be left out where the types around it are declared, and a scalar
+  parameter may be assigned (#2988). `fmt` prints the
+  [explicit form](docs/SOURCE-SPELLINGS-V1.md).
+- `values[at] = values[at - 1]` is admitted for scalar elements: the index and
+  the element are named first, in that order. `.len()` follows a computed vector,
+  and a named `string` may be passed where `borrow str` is declared (#2999).
+- The SPX-B107 refusal of a selected Rust import now says that the Rust API
+  index is missing.
+
 ## Records that hold variants with payloads (2026-12-23)
 
 ## Statement `match` and Copy classes (2026-12-23)

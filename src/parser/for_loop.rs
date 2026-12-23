@@ -151,6 +151,15 @@ fn range(
 ) -> Result<(), Diagnostic> {
     let inclusive = parser.take(&TokenKind::Eq);
     let mut limit = parser.expression_with_record_literals(0, false)?;
+    // `0..values.len()`: a literal bound takes the other bound's `usize`.
+    let mut first = first;
+    let usize_bound =
+        |parser: &Parser, value: &Expr| parser.scalar_type(value) == Some(Type::Usize);
+    if usize_bound(parser, &limit) {
+        super::inferred::count(&mut first);
+    } else if usize_bound(parser, &first) {
+        super::inferred::count(&mut limit);
+    }
     let counter_name = parser.discard_name();
     let limit_name = parser.discard_name();
     let (first_span, limit_span) = (first.span, limit.span);

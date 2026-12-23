@@ -32,6 +32,7 @@ fn propose(source: &str, rule: Rule, span: Span) -> Result<Edit, &'static str> {
         Rule::Read => return Err("requires_rename"),
         Rule::Environment
         | Rule::Vacuous
+        | Rule::Input
         | Rule::Unread
         | Rule::Arm
         | Rule::Condition

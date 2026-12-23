@@ -272,3 +272,101 @@ fn lint_project_reads_a_file_with_imports_through_its_project() {
         .contains("SPX-G172"));
     fs::remove_dir_all(root).unwrap();
 }
+
+const CHECKED_MANIFEST: &str = r#"schema = "semaprax.manifest.v1"
+
+[package]
+name = "checked"
+version = "0.1.0"
+profile = "source-command.v1"
+
+[modules]
+entry = "demo.app"
+sources = ["src/app.spx", "src/check.spx", "src/sink.spx", "src/tests.spx"]
+tests = ["demo.tests"]
+
+[exports]
+web = []
+
+[command]
+function = "demo.app.main"
+input = "argv-utf8+file-text.v1"
+
+[capabilities]
+required = ["fs.read", "process.args.read"]
+
+[targets]
+matrix = ["native64"]
+"#;
+const CHECK: &str = r#"module demo.check;
+
+@id("demo.check.allowed")
+fn allowed(name: borrow str) -> bool
+{
+    name == str"a.txt" || name == str"b.txt"
+}
+"#;
+const SINK: &str = r#"module demo.sink;
+
+permit { fs.read }
+
+@id("demo.sink.open")
+fn open(path: borrow str) -> i64
+    uses { fs.read }
+{
+    let text = file_read_text(path);
+    0
+}
+"#;
+const PLAIN_TESTS: &str = r#"module demo.tests;
+
+@id("demo.tests.main")
+fn main() -> i64
+{
+    0
+}
+"#;
+
+/// The source is read here, checked in `demo.check` and opened in `demo.sink`.
+fn command(body: &str) -> String {
+    format!(
+        "module demo.app;\nuse function @id(\"demo.check.allowed\") from demo.check as allowed;\nuse function @id(\"demo.sink.open\") from demo.sink as open;\n\npermit {{ fs.read, process.args.read }}\n\n@id(\"demo.app.main\")\nfn main() -> i64\n    uses {{ fs.read, process.args.read }}\n{{\n    let name = arg_utf8(0usize);\n    {body}\n}}\n"
+    )
+}
+
+#[test]
+fn lint_project_follows_input_from_source_past_a_check_to_a_sink() {
+    let root = fixture();
+    fs::create_dir(root.join("src")).unwrap();
+    for (path, text) in [
+        ("semaprax.toml", CHECKED_MANIFEST),
+        ("src/check.spx", CHECK),
+        ("src/sink.spx", SINK),
+        ("src/tests.spx", PLAIN_TESTS),
+    ] {
+        fs::write(root.join(path), text).unwrap();
+    }
+    let lint = |body: &str| {
+        fs::write(root.join("src/app.spx"), command(body)).unwrap();
+        let mut found = rows(&root, &["semaprax.toml", "--lint", "--json"]);
+        found.pop();
+        found.retain(|row| row["code"] == "SPX-LINT013");
+        found
+    };
+    assert_eq!(
+        lint("if allowed(name) { open(name) } else { 0 }"),
+        Vec::<serde_json::Value>::new()
+    );
+    let found = lint("if allowed(name) { 0 } else { open(name) }");
+    assert_eq!(found.len(), 1, "{found:?}");
+    let found = lint("open(name)");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["path"], "src/app.spx");
+    let message = found[0]["message"].as_str().unwrap();
+    assert!(message.contains("text from `arg_utf8` at "), "{message}");
+    assert!(
+        message.contains("through `open`, which leads to `file_read_text` at src/sink.spx:"),
+        "{message}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}

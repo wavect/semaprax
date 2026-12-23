@@ -211,7 +211,7 @@ fn unsupported_ranges_and_operators_stay_located_diagnostics() {
     }
     // Bounds of different types are refused where the range was written.
     let mixed = program(&main_body(
-        "    let mut t = 0;\n    for i in 0..3usize {\n        t += 1;\n    }\n    t",
+        "    let mut t = 0;\n    for i in 0i32..3usize {\n        t += 1;\n    }\n    t",
     ));
     let errors = verify::verify(&mixed);
     assert!(!errors.is_empty());

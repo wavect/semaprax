@@ -152,16 +152,19 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
             let revision = snapshot.retain_revision();
             let chosen = |path: &str| sources.iter().any(|source| source.path() == path);
             let (shown, totals) = self::warnings(&revision, chosen, MAX_SHOWN)?;
+            // Unfollowed flows are not counted on this route yet.
+            let unfollowed = 0usize;
             Ok(Some((
                 snapshot.project_revision().to_owned(),
                 shown,
                 totals,
+                unfollowed,
             )))
         },
         |errors| cli::manifest_hint::hint_missing_manifest(errors, manifest),
     )
     .map_err(|failure| report_workspace(&failure, json))?;
-    let Some((revision, shown, totals)) = checked else {
+    let Some((revision, shown, totals, unfollowed)) = checked else {
         // The file belongs to no Project, so its imports have no meaning here.
         let (path, _) = only.unwrap_or((manifest, None));
         let program = load(path).map_err(|errors| report(&errors, json))?;
@@ -181,12 +184,15 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
             .iter()
             .map(|(path, total)| serde_json::json!({"path":path,"total":total}))
             .collect();
+        let mut lint = serde_json::json!({"schema":"semaprax.lint.v1","total":total,
+            "shown":shown,"omitted":omitted,"modules":modules});
+        if unfollowed != 0 {
+            lint["unfollowed"] = unfollowed.into();
+        }
         println!(
             "{}",
             serde_json::json!({
-                "status":"verified", "path":path, "revision":revision,
-                "lint":{"schema":"semaprax.lint.v1","total":total,"shown":shown,
-                    "omitted":omitted,"modules":modules}
+                "status":"verified", "path":path, "revision":revision, "lint":lint
             })
         );
     } else {
@@ -195,6 +201,9 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
             println!("  {} lint warnings {total}", terminal_field(path));
         }
         println!("lint warnings {total}, shown {shown}, omitted {omitted}");
+        if unfollowed != 0 {
+            println!("{}", unfollowed_line(unfollowed));
+        }
     }
     if fatal && total != 0 {
         return Err(1);

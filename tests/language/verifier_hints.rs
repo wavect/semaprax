@@ -336,9 +336,9 @@ fn option() -> Option<i64>
 }
 
 #[test]
-fn owned_string_into_a_borrow_str_parameter_names_the_conversion() {
+fn owned_string_into_a_borrow_str_field_names_the_conversion() {
     let diagnostic = only(
-        "module habit.param;\n@id(\"habit.f\")\nfn f(s: borrow str) -> i64\n{\n    if str_is_empty(s) { 0 } else { 1 }\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let owned = \"abc\";\n    f(owned)\n}\n",
+        "module habit.param;\n@id(\"habit.r\")\nrecord R { @id(\"habit.r.text\") text: string, }\n@id(\"habit.f\")\nfn f(s: borrow str) -> i64\n{\n    if str_is_empty(s) { 0 } else { 1 }\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let r = R { text: \"abc\" };\n    f(r.text)\n}\n",
         "SPX-T205",
     );
     assert_eq!(

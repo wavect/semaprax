@@ -178,6 +178,7 @@ impl Sources {
                 read(repository, "src/cli_driver/context_dispatch.rs"),
                 read(repository, "src/cli_driver/hot_reload.rs"),
                 read(repository, "src/cli_driver/lint.rs"),
+                read(repository, "src/cli_driver/lint/checks.rs"),
                 read(repository, "src/cli_driver/lint/flow.rs"),
                 read(repository, "src/cli_driver/lint/flow/rules.rs"),
                 read(repository, "src/cli_driver/lint/flow/summary.rs"),

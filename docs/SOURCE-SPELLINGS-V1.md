@@ -36,6 +36,7 @@ Names that start with `_` are generated.
 | `let r = match o { Some(y) => y, None => 0, };` | `let r = match o { Option::Some { value: y } => y, Option::None {} => 0, };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r: Option<i64> = Option::Some(n);` | `let r: Option<i64> = Option<i64>::Some { value: n };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `loop { break; }` | `while true { break; }` | 0.13.0 | [pattern](PATTERN-SUGAR-V1.md) |
+| `v[0] = v[1];` | `let _if6: i64 = vec_get<i64>(v, 1usize); v = vec_set<i64>(v, 0usize, _if6);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
 | `if let Some(y) = o { x = y; }` | `let _if6 = match o { Option::Some { value: y } => { x = y; 0 }, _ => { 0 }, };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r = if let Some(y) = o { y } else { 0 };` | `let r = match o { Option::Some { value: y } => { y }, _ => { 0 }, };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `match o { Some(y) => { x += y; }, None => {}, }` | `match o { Option::Some { value: y } => { x = x + y; 0 }, Option::None {} => { 0 }, };` | 0.13.0 | [pattern](PATTERN-SUGAR-V1.md) |
@@ -100,6 +101,10 @@ Names that start with `_` are generated.
 | `if n > 0 { x = n; }` | `if n > 0 { x = n; }` | — | [statement if](LANGUAGE-ERGONOMICS-V1.md) |
 | `let r = t == "base";` | `let r = t == str"base";` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r = string_slice(t, 0, 1);` | `let r = string_slice(string_from_str(t), 0, 1);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r = u + 1;` | `let r = u + 1usize;` | 0.13.0 | [casts](CASTS-V1.md) |
+| `let r = x < v.len();` | `let r = x < i64_from_usize(vec_len<i64>(v));` | 0.13.0 | [casts](CASTS-V1.md) |
+| `let r: i64 = v.len();` | `let r: i64 = i64_from_usize(vec_len<i64>(v));` | 0.13.0 | [casts](CASTS-V1.md) |
+| `for i in 0..v.len() { x += i; }` | `for i in 0usize..vec_len<i64>(v) { x = x + i64_from_usize(i); 0 }` | 0.13.0 | [casts](CASTS-V1.md) |
 
 ## Declarations
 
@@ -121,3 +126,5 @@ The file is `spelling.spx`.
 | --- | --- | --- | --- |
 | `module app.x; fn main() -> i64 { 0 }` | `module app.x; @id("app.x.main") fn main() -> i64 { 0 }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
 | `fn main() -> i64 { 0 }` | `module spelling; @id("spelling.main") fn main() -> i64 { 0 }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
+| `@id("app.first") fn first(v: borrow Vec<i64>) -> i64 { v[0] } @id("app.use") fn used() -> i64 { first([1, 2]) }` | `@id("app.first") fn first(v: borrow Vec<i64>) -> i64 { vec_get<i64>(v, 0usize) } @id("app.use") fn used() -> i64 { { let _if9: Vec<i64> = vec_of<i64>(1, 2); first(_if9) } }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
+| `@id("app.up") fn up(n: i64) -> i64 { n += 1; n }` | `@id("app.up") fn up(n: i64) -> i64 { let mut _if6 = n; _if6 = _if6 + 1; _if6 }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |

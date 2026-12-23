@@ -151,14 +151,19 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let (warnings, total) = file(&program, &resolved, MAX_SHOWN);
     let shown = warnings.len();
     let omitted = total - shown;
+    let unfollowed = flows.ends.len();
     report_all(&warnings, json);
     let revision = graph::revision(&program);
     if json {
+        let mut lint = serde_json::json!(
+            {"schema":"semaprax.lint.v1","total":total,"shown":shown,"omitted":omitted});
+        if unfollowed != 0 {
+            lint["unfollowed"] = unfollowed.into();
+        }
         println!(
             "{}",
             serde_json::json!({
-                "status":"verified", "path":program.path, "revision":revision,
-                "lint":{"schema":"semaprax.lint.v1","total":total,"shown":shown,"omitted":omitted}
+                "status":"verified", "path":program.path, "revision":revision, "lint":lint
             })
         );
     } else {
@@ -166,6 +171,9 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         println!(
             "verified {path} ({revision})\nlint warnings {total}, shown {shown}, omitted {omitted}"
         );
+        if unfollowed != 0 {
+            println!("{}", unfollowed_line(unfollowed));
+        }
     }
     if fatal && (total != 0 || !analysis.diagnostics.is_empty()) {
         return Err(1);
@@ -173,11 +181,16 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     Ok(())
 }
 
+/// Silence must not read as safety where a rule stopped following.
+fn unfollowed_line(count: usize) -> String {
+    format!("flows not followed into a vector, map, set, box or closure: {count}")
+}
+
 /// The first `limit` findings of one file as diagnostics.
 fn warnings(
     program: &Program,
     findings: Findings,
-    flows: &BTreeMap<Location, flow::Flow>,
+    flows: &flow::Flows,
     advice: &Advices,
     paths: &[&str],
     limit: usize,
@@ -188,7 +201,10 @@ fn warnings(
         .take(limit)
         .map(|(rule, span)| {
             let warning = match rule {
-                Rule::Environment => flows.get(&location(span)).map(|flow| flow.warning(paths)),
+                Rule::Environment | Rule::Input => flows
+                    .found
+                    .get(&(location(span), rule.warning(span).code))
+                    .map(|flow| flow.warning(paths)),
                 Rule::Copy => copies.get(&location(span)).map(copies::Copy::warning),
                 _ => advice.get(&(location(span), rule)).map(Advice::warning),
             };
@@ -207,6 +223,7 @@ enum Rule {
     Environment,
     Copy,
     Vacuous,
+    Input,
     Unread,
     Arm,
     Condition,
@@ -240,6 +257,9 @@ impl Rule {
             .with_help("state what the function requires or promises, or remove the clause"),
             Self::Environment => {
                 Diagnostic::warning("SPX-LINT010", "environment text reaches an output", span)
+            }
+            Self::Input => {
+                Diagnostic::warning("SPX-LINT013", "input text names a destination", span)
             }
             Self::Copy => {
                 Diagnostic::warning("SPX-LINT011", "a loop copies one text in every pass", span)
@@ -450,7 +470,7 @@ fn advice_alone(program: &Program, resolved: &hir::ResolvedProgram) -> Advices {
 fn findings(
     program: &Program,
     checked: &CheckedModule<'_>,
-    flows: &BTreeMap<Location, flow::Flow>,
+    flows: &flow::Flows,
     advice: &Advices,
 ) -> Findings {
     let mut findings = Findings::new();
@@ -533,7 +553,7 @@ fn findings(
     }
     // Every review consumer binds a finding to its authored function.
     let accepted = flow::accepted(program);
-    for (&key, flow) in flows {
+    for (&(key, code), flow) in &flows.found {
         if accepted.contains_key(&key) {
             continue;
         }
@@ -542,7 +562,12 @@ fn findings(
             .iter()
             .any(|f| f.body.span.start <= key.0 && key.1 <= f.body.span.end)
         {
-            findings.insert((key, Rule::Environment), (Rule::Environment, flow.span));
+            let rule = if code == flow::INPUT.code {
+                Rule::Input
+            } else {
+                Rule::Environment
+            };
+            findings.insert((key, rule), (rule, flow.span));
         }
     }
     for (key, copy) in copies::collect(program) {

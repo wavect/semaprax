@@ -33,6 +33,7 @@ _MESSAGES = {
     "SPX-LINT010": "Environment text reaches an output. Check whether the value may be shown.",
     "SPX-LINT011": "A loop copies one text in every pass. Copy it once before the loop.",
     "SPX-LINT012": "This contract clause holds for every value. State what it should promise or remove it.",
+    "SPX-LINT013": "Input text names a path, host, URL or command. Check it first.",
     "SPX-LINT014": "A computed value is never read. Use it, remove it, or start its name with an underscore.",
     "SPX-LINT015": "The arms above this one leave it nothing to match. Remove, move or correct it.",
     "SPX-LINT016": "This condition has only one possible value. Compare with the intended value.",
@@ -93,6 +94,16 @@ def _subject(code, subject, raw, owner):
                 subject,
             )
         )
+    elif code == "SPX-LINT013":
+        source = (
+            "(?:arg_utf8|env_name_utf8|env_value_utf8|file_list|file_read|https_get"
+            "|https_post|net_recv|process_run|stdin_read|stdin_stream_chunk)"
+        )
+        require(
+            re.fullmatch(
+                rf"{source}(?:\+{source})* to [a-z_]+(?:\+[a-z_]+)*", subject
+            )
+        )
     elif code in ("SPX-LINT012", "SPX-LINT017"):
         require(subject in ("requires", "ensures"))
     elif code == "SPX-LINT015":
@@ -147,7 +158,7 @@ def _validate(raw, source, index):
     for finding in findings:
         _fields(finding, "code function subject start end line")
         code, key, subject = finding["code"], finding["function"], finding["subject"]
-        require(type(code) is str and re.fullmatch(r"SPX-LINT0(?:0[1-9]|1[0-24-9]|2[01])", code))
+        require(type(code) is str and re.fullmatch(r"SPX-LINT0(?:0[1-9]|1[0-9]|2[01])", code))
         require(
             type(key) is str and key in functions and type(subject) is str and subject
         )

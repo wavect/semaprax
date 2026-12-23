@@ -493,3 +493,29 @@ pub(crate) fn is_scalar_source_type(ty: &Type) -> bool {
             | Type::Bool
     )
 }
+
+/// A call of a native import whose arguments do not fit its signature. A
+/// selected import takes that signature from the Rust API index, so without one
+/// there is none to fit.
+pub(super) fn native_signature(
+    program: &dyn ProgramSource,
+    import: &crate::ast::ImportDeclaration,
+    span: Span,
+) -> Diagnostic {
+    if import.index_selected && import.selected_index_digest.is_none() {
+        let name = &import.name;
+        return error(
+            program,
+            "SPX-B107",
+            format!("the authenticated Rust API index of `import rust selected fn {name}` is missing, so its signature is unknown"),
+            span,
+        )
+        .with_help("plain `check`, `run` and `build` read no Rust API index; the indexed Project SDK of `semaprax-native-rust-interop` supplies it, as in `cargo run --locked --manifest-path examples/ri13-m1-regex-url/prepare/Cargo.toml`");
+    }
+    error(
+        program,
+        "SPX-B107",
+        "Native Rust Interop declaration set is unsupported: scalar value signature required",
+        span,
+    )
+}

@@ -67,8 +67,10 @@ An unsuffixed literal index such as `v[0]` is a `usize`. Every other index must
 be a `usize` already (`SPX-T205`). An `i64` needs an explicit `usize_from_i64(i)`, which
 has its own failure for a negative value, so the parser does not insert it.
 
-`v[i] = x;` needs `let mut v`. It consumes `v` before it evaluates `x`, so `x`
-cannot read `v`; bind the read first.
+`v[i] = x;` needs `let mut v`. It consumes `v` before it evaluates `x`. Where
+`i` or `x` reads `v` and the elements are scalars, as in `v[i] = v[i - 1];`, both
+are named first, the index before the element, and `fmt` prints those names.
+Other element types still bind the read first.
 
 A `while` or `for` body cannot build a list (`SPX-T283`), exactly as with
 `vec_of`; reading and replacing elements there is admitted.

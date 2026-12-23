@@ -18,6 +18,9 @@ use crate::ast::{Expr, ExprKind, LetSyntax, Span, Statement, Type};
 use super::{string_plus::Text, Parser};
 
 pub(super) const NAME: &str = "println";
+/// The write of `println`; `eprintln` is the same line through `stderr_write`
+/// (`text_spellings`).
+pub(super) const STDOUT: &str = "stdout_write";
 const STR_CALLS: [&str; 5] = [
     "arg_utf8",
     "env_name_utf8",
@@ -45,13 +48,13 @@ fn text(value: String, span: Span) -> Expr {
 }
 
 impl Parser {
-    /// `println(argument)` as the write it means, or `None` where the file
+    /// `println(argument)` as the `write` it means, or `None` where the file
     /// declares its own `println` or the source does not spell a text type.
-    pub(super) fn println(&mut self, args: &[Expr], span: Span) -> Option<Expr> {
+    pub(super) fn println(&mut self, args: &[Expr], span: Span, write: &str) -> Option<Expr> {
         let [argument] = args else {
             return None;
         };
-        if !self.in_function_body || self.strings.declares_println {
+        if !self.in_function_body || (write == STDOUT && self.strings.declares_println) {
             return None;
         }
         let string = self.is_string_text(argument);
@@ -86,7 +89,7 @@ impl Parser {
         };
         let line = self.bind(line, &mut statements);
         let view = self.bind(call("string_as_str", line, None), &mut statements);
-        let mut write = call("stdout_write", call("str_as_bytes", view, None), None);
+        let mut write = call(write, call("str_as_bytes", view, None), None);
         write.span = span;
         self.strings.printed.insert((span.start, span.end));
         Some(Expr {

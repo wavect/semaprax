@@ -14,6 +14,7 @@ text prints the function.
 | `f64` | `i64`, `usize` | `i64_from_f64` (truncates toward zero), then `usize_from_i64` |
 | `u8` | `i64`, `usize`, `char`, `f64` | `i64_from_u8`, `usize_from_u8`, `char_from_u8` |
 | `i32` | `i64`, `f64`, `usize` | `i64_from_i32`, then the `i64` conversion |
+| `char` | `i64`, `usize` | `i64_from_char`, the Unicode scalar value, then `usize_from_i64` |
 
 - **Checked.** A value that does not fit fails as it does in the function.
   `300 as u8` never wraps, unlike in C or Rust.

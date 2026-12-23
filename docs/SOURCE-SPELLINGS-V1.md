@@ -55,6 +55,7 @@ Names that start with `_` are generated.
 | `let r = names[0];` | `let r = vec_str_at(names, 0usize);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
 | `let r = n as u8;` | `let r = u8_from_i64(n);` | 0.13.0 | [casts](CASTS-V1.md) |
 | `let r = u as i64;` | `let r = i64_from_usize(u);` | 0.13.0 | [casts](CASTS-V1.md) |
+| `let r = 'a' as i64;` | `let r = i64_from_char('a');` | 0.13.0 | [casts](CASTS-V1.md) |
 | `let r = match name { "a" \| "b" => 1, _ => 0, };` | `let r = if name == "a" \|\| name == "b" { 1 } else { 0 };` | 0.13.0 | [call](CALL-SUGAR-V1.md) |
 | `let r = apply(\|y\| y * 3, n);` | `let r = apply(fn(y: i64) -> i64 { y * 3 }, n);` | 0.13.0 | [call](CALL-SUGAR-V1.md) |
 | `for i in 0..n { x = x + i; }` | `for i in 0..n { x = x + i; 0 }` | 0.13.0 | [range for](RANGE-FOR-V1.md) |

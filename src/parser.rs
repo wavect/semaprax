@@ -52,6 +52,7 @@ mod test_inputs;
 mod text_for;
 mod text_match;
 mod text_operands;
+mod text_spellings;
 mod tuples;
 mod types;
 mod vec_constructor;
@@ -1146,16 +1147,14 @@ impl Parser {
                     .span;
                 let span = expression.span.merge(end);
                 self.map_call(&mut name, &mut type_arguments, &mut args, span)?;
+                self.float_values(&name, &mut args);
                 let text = self.text_operands(&mut name, &mut args, span);
                 expression = if let Some(text) = text {
                     self.name_views(text)
                 } else if name == "vec_of" {
                     self.vec_constructor(type_arguments, args, span)?
-                } else if let Some(write) = (name == println::NAME)
-                    .then(|| self.println(&args, span))
-                    .flatten()
-                {
-                    write
+                } else if let Some(spelled) = self.spelled_call(&name, &args, span) {
+                    spelled
                 } else {
                     self.name_views(Expr {
                         kind: ExprKind::Call {

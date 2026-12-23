@@ -112,5 +112,38 @@ refused with `SPX-H006` at the argument, and the help says to bind it with
 `let`. A view of an unnamed owner, such as `string_as_str(string_trim(t))`, is
 refused with `SPX-T266`, whose help also names the `let`.
 
-The owning gates are `language::string_plus`, `language::text_views` and
-`language::text_exits`.
+## Case and float text
+
+Three calls are spellings of a block over functions that every backend already
+lowers, so the interpreter, native C11 and the Core Wasm web package give the
+same bytes. Canonical text prints the block.
+
+| Written | Meaning |
+| --- | --- |
+| `string_to_upper(text)` | a new `string` with `a` to `z` as `A` to `Z` |
+| `string_to_lower(text)` | a new `string` with `A` to `Z` as `a` to `z` |
+| `string_from_f64(x)` | the decimal text of an `f64` with six decimals |
+
+- The case calls change ASCII letters only. Every other scalar, `é` included,
+  is copied. The argument is what `for ch in text` reads: a literal, a compiler
+  text call, a call to a function of the file that returns `string`, or a name
+  declared as `string` or `str`. It is read, not consumed. The block is a
+  [text `for`](TEXT-FOR-V1.md) that appends
+  `string_from_char(char_from_i64(…))` of each `i64_from_char(ch)`.
+- `string_from_f64(7.5)` is `7.500000`, like `%f` in C. The sixth decimal is
+  rounded half up in `f64` arithmetic: the block computes
+  `f64_floor((size - f64_floor(size)) * 1000000.0 + 0.5)` on the magnitude and
+  prints both parts with `string_from_i64`. A negative value that rounds to
+  zero prints `0.000000`. NaN fails with `semaprax.convert.v1` code 2 and a
+  magnitude of 2^63 or more, infinity included, with code 1, exactly as
+  `i64_from_f64` does. The argument is an `f64` whose type the source spells,
+  as for a [cast](CASTS-V1.md).
+- An `f64` value of `string_format` is printed the same way:
+  `string_format("mean={}", mean)` is
+  `string_format("mean={}", string_from_f64(mean))`.
+- A file that introduces one of the names keeps its meaning. A call whose
+  argument type the source does not spell keeps `SPX-T203`, and the help names
+  the typed binding.
+
+The owning gates are `language::string_plus`, `language::text_views`,
+`language::text_exits` and `language::printing_web::everyday`.

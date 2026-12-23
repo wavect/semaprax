@@ -844,3 +844,6 @@ class Plain : Gauge {
         }
     }
 }
+
+#[path = "printing_web/everyday.rs"]
+mod everyday;

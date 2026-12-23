@@ -1,3 +1,18 @@
+## Everyday text and character operations (2026-12-23)
+
+- `i64_from_char(c)`, also written `c as i64`, gives the Unicode scalar value
+  of a `char` on the interpreter, native C11 and Core Wasm. See
+  [Numeric Functions v1](docs/NUMERIC-FUNCTIONS-V1.md).
+- `string_to_upper(text)` and `string_to_lower(text)` change ASCII letters, and
+  `string_from_f64(x)` prints an `f64` with six decimals, the same bytes on
+  every engine. `string_format` takes an `f64` value the same way. See
+  [case and float text](docs/STRING-PLUS-V1.md#case-and-float-text).
+- `eprintln(text)` prints a line to standard error
+  ([Println v1](docs/PRINTLN-V1.md#standard-error)).
+- `grid[r][c]` reads a cell of a declared `Vec<Vec<T>>` as `vec_cell` does
+  ([List Syntax v1](docs/LIST-SYNTAX-V1.md)); the `SPX-P106` help names it
+  (#3002).
+
 ## Records that hold variants with payloads (2026-12-23)
 
 ## Loop exits in Projects (2026-12-23)

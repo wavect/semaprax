@@ -528,6 +528,7 @@ fn evaluate_numeric_function(
         (StringOp::I64BitNot, [Value::Int(value)]) => !value,
         (StringOp::I64Min, [Value::Int(a), Value::Int(b)]) => *a.min(b),
         (StringOp::I64Max, [Value::Int(a), Value::Int(b)]) => *a.max(b),
+        (StringOp::I64FromChar, [Value::Char(scalar)]) => i64::from(*scalar),
         (StringOp::I64Abs, [Value::Int(value)]) => value
             .checked_abs()
             .ok_or_else(|| Flow::Failure(normalize_arithmetic(StatusCase::NegationOverflow)))?,

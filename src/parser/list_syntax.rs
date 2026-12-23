@@ -247,16 +247,25 @@ impl Parser {
                     "copy the element with `vec_clone_at<Bytes>({name}, index)`"
                 )));
         }
-        let (index, end) = self.bracket_index()?;
+        let (index, mut end) = self.bracket_index()?;
+        let mut args = vec![base.clone(), index];
+        // `grid[row][column]` reads one cell of a declared vector of rows.
+        let cell = crate::vec_ops::ast_copy_vec(&element) && self.at(&TokenKind::LBracket);
+        if cell {
+            let (column, close) = self.bracket_index()?;
+            args.push(column);
+            end = close;
+        }
         let (name, type_arguments) = match element {
             Type::String => (string_slot::NAME, Vec::new()),
+            element if cell => (crate::vec_ops::nested::CELL_NAME, vec![element]),
             element => (GET_NAME, vec![element]),
         };
         Ok(Some(Expr {
             kind: ExprKind::Call {
                 name: name.to_owned(),
                 type_arguments,
-                args: vec![base.clone(), index],
+                args,
             },
             span: base.span.merge(end),
         }))

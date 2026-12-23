@@ -58,6 +58,8 @@ pub(super) fn help(owned: bool, method: &str) -> String {
             "concat" | "push_str" | "append" | "add" | "join" => "string_concat(a, b)",
             "as_str" | "borrow" | "view" => "string_as_str(binding)",
             "to_string" | "to_owned" | "clone" => "string_from_str(string_as_str(binding))",
+            "to_upper" | "to_uppercase" | "toUpperCase" | "upper" => "string_to_upper(s)",
+            "to_lower" | "to_lowercase" | "toLowerCase" | "lower" => "string_to_lower(s)",
             "as_bytes" | "bytes" | "to_bytes" => "let view = string_as_str(s); str_as_bytes(view)",
             _ => "",
         }
@@ -104,4 +106,25 @@ pub(super) fn vector_help(element: &str, method: &str) -> String {
               as its argument"
             .to_owned(),
     }
+}
+
+/// A text spelling that did not normalize: the source does not spell the type
+/// of its argument (`docs/SOURCE-SPELLINGS-V1.md`).
+pub(super) fn spelling_help(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "eprintln" => {
+            "`eprintln` prints one `string` or `str` whose type this file spells to standard \
+             error, under `process.stderr.write`: `let text: string = …;` then `eprintln(text);`"
+        }
+        "string_to_upper" | "string_to_lower" => {
+            "`string_to_upper(text)` and `string_to_lower(text)` change the ASCII letters of a \
+             literal, a compiler text call, or a name whose type this file spells: `let text: \
+             string = …;` then `string_to_upper(text)`"
+        }
+        "string_from_f64" => {
+            "`string_from_f64(x)` prints six decimals of an `f64` whose type this file spells: \
+             `let x: f64 = …;` then `string_from_f64(x)`; an integer is `string_from_i64(n)`"
+        }
+        _ => return None,
+    })
 }

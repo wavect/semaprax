@@ -198,7 +198,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 | crate::string_ops::StringOp::F64Abs
                 | crate::string_ops::StringOp::I64Min
                 | crate::string_ops::StringOp::I64Max
-                | crate::string_ops::StringOp::I64Abs => {
+                | crate::string_ops::StringOp::I64Abs
+                | crate::string_ops::StringOp::I64FromChar => {
                     self.emit_numeric_function(op, &arguments, &temporary)?;
                 }
             }
@@ -242,6 +243,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         }
         if op == StringOp::I64BitNot {
             self.line(&format!("{temporary} = ~({a});"));
+            return Ok(());
+        }
+        if op == StringOp::I64FromChar {
+            self.line(&format!("{temporary} = (int64_t)({a});"));
             return Ok(());
         }
         if op == StringOp::I64Abs {

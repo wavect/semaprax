@@ -109,7 +109,7 @@ impl Parser {
         self.parse_with_tokens().map(|(program, _)| program)
     }
 
-    pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
+    pub(super) fn parse_once(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
         let (module, module_span) = self.module_header()?;
         let mut module_uses = Vec::new();
         while self.at_keyword("use") {

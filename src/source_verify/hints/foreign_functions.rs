@@ -1,6 +1,7 @@
 //! Function names that other languages and their libraries use, each with the
 //! form that does the work here. `hints::unknown_function` consults the table
-//! after the exact names of the standard library and before a nearest-name
+//! after the exact names of the standard library and the text entries of
+//! `method_table`, which own `parse_int` or `pad_start`, and before a nearest-name
 //! guess, which would offer `args_len` for `args`.
 //!
 //! To add a row: list the spellings, write the form as it goes into a file, and
@@ -31,8 +32,6 @@ const CLOCK: &str = "write `clock_read()`, the milliseconds since 1970 as an `i6
                      `clock.read` in `permit` and `uses`";
 const DECIMALS: &str = "write `string_format(\"{:.2}\", x)` for an `f64`, with zero to nine \
                         decimals, or `string_from_f64(x)` for six";
-const PAD: &str = "write `string_format(\"{:>8}\", x)` for the right side, `{:<8}` for the left \
-                   side and `{:08}` for zeros before a number";
 
 /// The spellings and the form to write.
 const TABLE: &[(&[&str], &str)] = &[
@@ -128,34 +127,6 @@ const TABLE: &[(&[&str], &str)] = &[
             "f64_round_to",
         ],
         DECIMALS,
-    ),
-    (
-        &[
-            "pad_left",
-            "pad_start",
-            "padStart",
-            "pad_right",
-            "pad_end",
-            "padEnd",
-            "string_pad_left",
-            "string_pad_right",
-            "string_pad_start",
-            "string_pad_end",
-        ],
-        PAD,
-    ),
-    (
-        &[
-            "parse_int",
-            "parseInt",
-            "parse_i64",
-            "atoi",
-            "string_parse_i64",
-            "i64_parse",
-            "i64_from_string",
-        ],
-        "write `string_to_i64(text)`, an `Option<i64>`: `match string_to_i64(text) { \
-         Option::Some { value } => value, Option::None {} => 0, }`",
     ),
     (
         &["ord", "char_code", "char_to_i64", "char_code_at"],

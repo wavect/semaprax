@@ -550,11 +550,12 @@ impl Emitter<'_> {
             for value in &values {
                 self.drop_internal_string(value)?;
             }
-            // The import returns zero for a text over the bound.
+            // The import returns zero for a text over the bound. The plan has
+            // an exit for a refused join.
             self.output.push(0x20);
             write_u32(self.output, destination);
             self.output.push(0x50); // i64.eqz
-            self.fail_unplanned_if(STATUS_TEXT_LIMIT)?;
+            self.emit_vec_failure_if(expr, STATUS_TEXT_LIMIT)?;
         }
         Ok(Value::Scalar {
             local: destination,

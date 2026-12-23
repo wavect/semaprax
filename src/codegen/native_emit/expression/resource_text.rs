@@ -16,7 +16,7 @@ impl<O: COutput> CEmitter<'_, O> {
         self.line(&format!(
             "spx_status = spx_bytes_bounded_check_v1(spx_ctx, ({view}).len, SPX_OWNED_BYTES_MAX_BYTES);"
         ));
-        self.emit_unplanned_failure_check()
+        self.emit_refusal_check()
     }
 
     /// A view whose complete UTF-8 check already ran and cannot have changed.
@@ -210,7 +210,7 @@ impl<O: COutput> CEmitter<'_, O> {
         channel: &str,
     ) -> Result<(), Diagnostic> {
         if self.line_charge(if channel == "stdout" { 2 } else { 3 }) {
-            self.emit_unplanned_failure_check()?;
+            self.emit_refusal_check()?;
         }
         if self.output_profile == NativeOutputProfile::SourceCommand {
             self.line(&format!(
@@ -228,6 +228,6 @@ impl<O: COutput> CEmitter<'_, O> {
         self.line(&format!(
             "spx_status = {helper}(spx_ctx, {value}, &{result});"
         ));
-        self.emit_unplanned_failure_check()
+        self.emit_refusal_check()
     }
 }

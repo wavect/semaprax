@@ -1,7 +1,7 @@
-//! OPT-724 composed fault sites; ordinary native failure policy is unchanged.
-//! Vec refusal settles through status/out. String OOM is fatal outside that
-//! channel: native_runtime.rs/native_scalar_runtime.rs. Process retirement is
-//! neither zero-owner cleanup nor recovery; that part of OPT-724 remains unmet.
+//! OPT-724 composed fault sites. Vec and String refusals settle through
+//! status/out. `Bytes` OOM is still fatal outside that channel. Process
+//! retirement is neither zero-owner cleanup nor recovery; that part of OPT-724
+//! remains unmet.
 use super::{codegen, compile_and_run, fs, symbol, Ordering, OBSERVER, SERIAL, STDIO};
 use semaprax::{format, hir, parse, project};
 #[path = "codec_allocation/string_vectors.rs"]

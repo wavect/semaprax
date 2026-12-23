@@ -81,7 +81,6 @@ fn a_foreign_function_name_gets_the_form_to_write() {
         ("read_line()", "stdin_read()"),
         ("time_now()", "clock_read()"),
         ("to_fixed(1.5, 2)", "{:.2}"),
-        ("string_pad_left(\"a\", 3)", "{:>8}"),
         ("parse_int(\"4\")", "string_to_i64(text)"),
         ("ord('a')", "i64_from_char(c)"),
         ("chr(97)", "char_from_i64(code)"),

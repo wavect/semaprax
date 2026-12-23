@@ -136,6 +136,7 @@ static __attribute__((unused)) spx_status_token spx_host_file_read_text_v1(
     }
     char *result = spx_string_from_literal((const char *)buffer, length);
     free(buffer);
+    if (result == NULL) return spx_string_memory_failure_v1(ctx);
     *result_out = result;
     return SPX_STATUS_SUCCESS;
 #endif

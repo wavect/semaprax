@@ -417,6 +417,8 @@ fn main() -> i64 uses { fs.read, process.args.read, process.stdout.write }
         assert!(generated.contains(
             "spx_status = spx_host_command_stdout_write_resource_str_checked_v1(spx_ctx,"
         ));
-        assert!(generated.contains("if (spx_status != SPX_STATUS_SUCCESS) goto spx_epilogue;"));
+        assert!(
+            generated.contains("if (spx_status != SPX_STATUS_SUCCESS) goto spx_unplanned_exit;")
+        );
     }
 }

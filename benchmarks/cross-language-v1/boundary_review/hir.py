@@ -12,7 +12,9 @@ from .core import digest_of, expect_keys, require, sha256
 
 MAX_NODES = 65_536
 MAX_PATH = 1024
-PROJECT_GRAPH_SCHEMA = "semaprax.project-semantic-graph.v1"
+# The fields read here have the same place and meaning in all of these: a later
+# version only appends members and changes the nonclaims.
+PROJECT_GRAPH_SCHEMAS = tuple(f"semaprax.project-semantic-graph.v{n}" for n in range(1, 9))
 _EXPRESSION_ROOTS = ("requires_graph", "body", "ensures_graph")
 
 
@@ -26,7 +28,8 @@ class ProjectGraph:
     def __init__(self, document: dict, data: bytes) -> None:
         expect_keys(document, ("schema", "project_revision", "declarations", "edges"),
                     "project_graph")
-        require(document["schema"] == PROJECT_GRAPH_SCHEMA, "unknown_project_graph_schema")
+        require(document["schema"] in PROJECT_GRAPH_SCHEMAS,
+                "unknown_project_graph_schema", str(document["schema"]))
         self.schema = document["schema"]
         self.revision = document["project_revision"]
         self.digest = sha256(data)

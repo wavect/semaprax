@@ -1,3 +1,9 @@
+## Review tools read every Project graph version (2026-12-23)
+
+- The agent-task comparison runner, the linked data-flow review and the boundary
+  review read Project graphs v1 to v8; they knew only v1. They refuse another schema
+  and name it (#3000).
+
 ## Ownership refusals name the form to write (2026-12-23)
 
 - `SPX-H006` for `name = f(name);` with a function that borrows its argument,

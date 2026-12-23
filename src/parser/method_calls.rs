@@ -68,6 +68,15 @@ impl Parser {
                 return Some(call(name, Vec::new(), vec![receiver.clone()], span));
             }
         }
+        // `names.join(sep)` on a `Vec<string>` the source spells.
+        if let (true, "join", [separator]) = (named(receiver), method, args) {
+            if self.list_element(receiver) == Some(Type::String) {
+                let name = super::text_spellings::joined::JOIN;
+                self.strings.text_methods.read(name, span);
+                let args = vec![receiver.clone(), separator.clone()];
+                return Some(call(name, Vec::new(), args, span));
+            }
+        }
         let owned = match self.certain_text(receiver) {
             Some(text) => text == Text::Owned,
             None if self.is_string_text(receiver) => true,
@@ -100,6 +109,12 @@ impl Parser {
                 let name = super::text_spellings::split::LINES;
                 self.strings.text_methods.read(name, span);
                 one(name, receiver.clone())
+            }
+            ("ends_with", [suffix]) => {
+                let name = super::text_spellings::joined::ENDS_WITH;
+                self.strings.text_methods.read(name, span);
+                let args = vec![receiver.clone(), suffix.clone()];
+                Some(call(name, Vec::new(), args, span))
             }
             ("contains", [other]) => self.text_test("contains", receiver, owned, other, span),
             ("starts_with", [other]) => self.text_test("starts_with", receiver, owned, other, span),

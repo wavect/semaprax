@@ -7,10 +7,9 @@
 //! is not searched again: `"aaa"` with `"aa"` to `"b"` is `"ba"`. An empty
 //! `from` is a contract failure. The text is read, not consumed.
 
-pub(in crate::parser) const REPLACE: &str = "string_replace";
+use super::split::Function;
 
-/// The method spellings of other languages that mean every occurrence.
-const METHODS: &[&str] = &["replace", "replace_all", "replaceAll"];
+pub(in crate::parser) const REPLACE: &str = "string_replace";
 
 const SOURCE: &str = r#"
 @id("MODULE.string_replace")
@@ -31,9 +30,16 @@ fn string_replace(text: borrow str, from: borrow str, to: borrow str) -> string
 }
 "#;
 
-pub(in crate::parser) const ROW: (&str, &[&str], &str) = (REPLACE, METHODS, SOURCE);
+/// One row for each method spelling that means every occurrence. The hook
+/// skips a row whose function the file holds already, so the source is
+/// brought in once.
+pub(super) const FUNCTIONS: [Function; 3] = [
+    (REPLACE, "replace", SOURCE),
+    (REPLACE, "replace_all", SOURCE),
+    (REPLACE, "replaceAll", SOURCE),
+];
 
 /// Whether `method` is a spelling of [`REPLACE`].
 pub(in crate::parser) fn is_method(method: &str) -> bool {
-    METHODS.contains(&method)
+    FUNCTIONS.iter().any(|(_, spelled, _)| *spelled == method)
 }

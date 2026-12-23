@@ -6,6 +6,19 @@
 - The `struct` help prints a record form with its own `@id`, which verifies
   without `SPX-S108`; the map loop help reads `for (k, v) in m { … }`, names
   that do not collide with the `key` and `value` of the neighbouring lines.
+## Join, ends-with, repeat and pads as provided functions (2026-12-23)
+
+- `string_join(parts, separator)`, `string_ends_with(text, suffix)`,
+  `string_repeat(text, count)`, `string_pad_left(text, width, fill)` and
+  `string_pad_right(text, width, fill)` run in a single file on the
+  interpreter, native C11 and Core Wasm (#3019). Like `string_split` they are
+  source that a file gets when it calls them, 300 to 480 bytes each once `fmt`
+  has written them. `parts.join(separator)` on a named `Vec<string>` and
+  `text.ends_with(suffix)` are the same calls. See
+  [more provided functions](docs/TEXT-TOOLKIT-V1.md#more-provided-functions).
+- The help for `text.parse()`, `parse_int(text)`, `text.repeat(n)`,
+  `text.pad_start(…)` and their kin names the function to write.
+
 ## `string_split` and `string_lines` in a single file (2026-12-23)
 
 - `string_split(text, separator)` and `string_lines(text)`, also written

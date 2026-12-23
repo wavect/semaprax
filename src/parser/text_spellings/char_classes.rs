@@ -9,6 +9,8 @@
 //! and the five characters from tab to carriage return, as C's `isspace`.
 //! No function calls another, so each is brought in alone.
 
+use super::split::Function;
+
 const DIGIT: &str = r#"
 @id("MODULE.char_is_digit")
 fn char_is_digit(c: char) -> bool { c >= '0' && c <= '9' }
@@ -39,43 +41,45 @@ const LOWER: &str = r#"
 fn char_is_lower(c: char) -> bool { c >= 'a' && c <= 'z' }
 "#;
 
-/// The function, its method spellings and its source.
-pub(in crate::parser) const ROWS: [(&str, &[&str], &str); 6] = [
-    (
-        "char_is_digit",
-        &["is_digit", "is_ascii_digit", "isdigit", "isDigit", "is_numeric"],
-        DIGIT,
-    ),
-    (
-        "char_is_alpha",
-        &["is_alpha", "is_alphabetic", "is_ascii_alphabetic", "isalpha", "isLetter", "is_letter"],
-        ALPHA,
-    ),
-    (
-        "char_is_alnum",
-        &["is_alnum", "is_alphanumeric", "is_ascii_alphanumeric", "isalnum", "isLetterOrDigit"],
-        ALNUM,
-    ),
-    (
-        "char_is_whitespace",
-        &["is_whitespace", "is_ascii_whitespace", "isspace", "is_space", "isWhitespace"],
-        WHITESPACE,
-    ),
-    (
-        "char_is_upper",
-        &["is_upper", "is_uppercase", "is_ascii_uppercase", "isupper", "isUpperCase"],
-        UPPER,
-    ),
-    (
-        "char_is_lower",
-        &["is_lower", "is_lowercase", "is_ascii_lowercase", "islower", "isLowerCase"],
-        LOWER,
-    ),
+/// One row for each method spelling. The hook skips a row whose function
+/// the file holds already, so each source is brought in once.
+pub(super) const FUNCTIONS: [Function; 30] = [
+    ("char_is_digit", "is_digit", DIGIT),
+    ("char_is_digit", "is_ascii_digit", DIGIT),
+    ("char_is_digit", "isdigit", DIGIT),
+    ("char_is_digit", "isDigit", DIGIT),
+    ("char_is_digit", "is_numeric", DIGIT),
+    ("char_is_alpha", "is_alpha", ALPHA),
+    ("char_is_alpha", "is_alphabetic", ALPHA),
+    ("char_is_alpha", "is_ascii_alphabetic", ALPHA),
+    ("char_is_alpha", "isalpha", ALPHA),
+    ("char_is_alpha", "isLetter", ALPHA),
+    ("char_is_alnum", "is_alnum", ALNUM),
+    ("char_is_alnum", "is_alphanumeric", ALNUM),
+    ("char_is_alnum", "is_ascii_alphanumeric", ALNUM),
+    ("char_is_alnum", "isalnum", ALNUM),
+    ("char_is_alnum", "isLetterOrDigit", ALNUM),
+    ("char_is_whitespace", "is_whitespace", WHITESPACE),
+    ("char_is_whitespace", "is_ascii_whitespace", WHITESPACE),
+    ("char_is_whitespace", "isspace", WHITESPACE),
+    ("char_is_whitespace", "is_space", WHITESPACE),
+    ("char_is_whitespace", "isWhitespace", WHITESPACE),
+    ("char_is_upper", "is_upper", UPPER),
+    ("char_is_upper", "is_uppercase", UPPER),
+    ("char_is_upper", "is_ascii_uppercase", UPPER),
+    ("char_is_upper", "isupper", UPPER),
+    ("char_is_upper", "isUpperCase", UPPER),
+    ("char_is_lower", "is_lower", LOWER),
+    ("char_is_lower", "is_lowercase", LOWER),
+    ("char_is_lower", "is_ascii_lowercase", LOWER),
+    ("char_is_lower", "islower", LOWER),
+    ("char_is_lower", "isLowerCase", LOWER),
 ];
 
 /// The function that the method spelling `method` means on a `char`.
 pub(in crate::parser) fn function(method: &str) -> Option<&'static str> {
-    ROWS.iter()
-        .find(|(_, methods, _)| methods.contains(&method))
+    FUNCTIONS
+        .iter()
+        .find(|(_, spelled, _)| *spelled == method)
         .map(|(function, _, _)| *function)
 }

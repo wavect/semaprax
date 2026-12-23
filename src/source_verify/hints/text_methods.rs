@@ -32,8 +32,8 @@ fn ambiguous(owned: bool, method: &str) -> Option<&'static str> {
              other Unicode spaces"
         }
         ("ends_with" | "endsWith" | "endswith" | "has_suffix", _) => {
-            "import `ends_with(value, suffix)`, which tests two `str` views, from \
-             `std.text.ops`; see `semaprax help library std.text.ops.ends_with`"
+            "write `string_ends_with(s, suffix)`; `s.ends_with(suffix)` is the same call on a \
+             text the source spells"
         }
         _ => return None,
     })

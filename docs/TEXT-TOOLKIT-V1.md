@@ -127,6 +127,39 @@ Until `fmt` has written it, every part of a provided function has the place of
 the call that brought it in, the first one in the file. A failure inside it,
 such as the empty separator, is reported at that call.
 
+### More provided functions
+
+These are provided by the same rule as [split and lines](#split-and-lines): a
+file gets the source of the ones it calls, `fmt` writes it into the file, and a
+failure inside one is reported at the call. Every text parameter is a
+`borrow str`, so a `string` name or a literal is lent.
+
+| Function | Result | Canonical bytes |
+| --- | --- | --- |
+| `string_join(parts: borrow Vec<string>, separator)` | the parts with `separator` between neighbours; no parts give `""` | 375 |
+| `string_ends_with(text, suffix)` | whether the last bytes of `text` are `suffix`; `""` ends every text | 300 |
+| `string_repeat(text, count)` | `text` `count` times | 308 |
+| `string_pad_left(text, width, fill)` | `fill` in front as often as it fits into `width` characters | 478 |
+| `string_pad_right(text, width, fill)` | `fill` behind, counted the same way | 460 |
+
+The bytes are those of the function as `fmt` writes it for module `app.t`; a
+longer module name adds its length once.
+
+- `parts.join(separator)` on a named `Vec<string>` and `text.ends_with(suffix)`
+  on a text the source spells are the same calls. `string_starts_with` and
+  `string_contains` are compiler-owned functions with their own
+  [method spellings](METHOD-CALLS-V1.md).
+- A pad counts characters, not bytes. A `fill` of one character pads to exactly
+  `width`; a longer `fill` is added only while a whole one fits, and a text of
+  `width` characters or more is returned as it is.
+- `string_repeat` with a negative `count` and a pad with an empty `fill` fail
+  with `semaprax.contract.v1` code 1. A result over the
+  [longest text](#longest-text) fails as `string_concat` does.
+- To read a number, `string_to_i64(text)` is the compiler-owned function: an
+  `Option<i64>` that is `None` unless the text is an optional `-` and digits.
+  The help for `text.parse()`, `parse_int(text)` and their kin names it. There
+  is no text-to-`f64` function.
+
 ### Longest text
 
 `string_concat`, `+` and `+=` build a text of at most 16 MiB (16,777,216 bytes)

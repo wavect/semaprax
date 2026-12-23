@@ -317,7 +317,10 @@ fn collect(program: &Program, resolved: &hir::ResolvedProgram) -> Findings {
                         ..
                     } = statement
                     {
-                        if name.starts_with('_') && name != "_" {
+                        if name.starts_with('_')
+                            && name != "_"
+                            && !expression_statement::is_generated_name(name)
+                        {
                             names.insert(location(*name_span));
                         }
                     }

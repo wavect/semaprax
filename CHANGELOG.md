@@ -6,6 +6,8 @@
   #2923, #2962).
 - `@audit("reason")` before a call
   [accepts an intended output](docs/LINT-V1.md#accept-an-intended-output) (#2962).
+- `check --lint` no longer reports `SPX-LINT002` for the names that `println`,
+  tuples and other constructs generate (#2979).
 - Generated C [appends in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place)
   for `text += more` instead of copying the whole text each time (#2931).
 

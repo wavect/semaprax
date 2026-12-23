@@ -44,8 +44,10 @@ a division by zero or an overflowing operation.
 The second rule pairs authored let spans and variable references with
 resolved binding identities. It reports the first direct read in source
 order for each local, even when two disjoint blocks use the same name.
-The bare `_` binding is exempt. Parameters, generated temporaries,
-assignment targets and unread locals are exempt. Existing shadowing errors
+The bare `_` binding is exempt. Parameters, assignment targets and unread
+locals are exempt, and so is every name of the form `_if1`: the parser gives such
+names to the locals behind `println`, tuples, `for` and other constructs, and
+`fmt` can write them out. Existing shadowing errors
 still use their ordinary compiler diagnostics.
 
 The third rule uses a conservative function-wide source census. It requires

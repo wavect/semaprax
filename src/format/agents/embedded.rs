@@ -24,7 +24,8 @@ pub(in super::super) fn write_function(
         writeln!(output).unwrap();
         write_indent(output, depth);
     }
-    write!(output, "fn {}", function.name).unwrap();
+    let keyword = if function.is_law() { "law" } else { "fn" };
+    write!(output, "{keyword} {}", function.name).unwrap();
     write_type_parameters(output, &function.type_parameters);
     output.write_char('(').unwrap();
     for (index, param) in function.params.iter().enumerate() {
@@ -34,8 +35,11 @@ pub(in super::super) fn write_function(
         write!(output, "{}: {}", param.name, param.mode.source_prefix()).unwrap();
         write_type(output, &param.ty);
     }
-    output.write_str(") -> ").unwrap();
-    write_type(output, &function.return_type);
+    output.write_char(')').unwrap();
+    if !function.is_law() {
+        output.write_str(" -> ").unwrap();
+        write_type(output, &function.return_type);
+    }
     writeln!(output).unwrap();
     if !function.effects.is_empty() {
         write_indent(output, depth + 1);
@@ -81,11 +85,21 @@ pub(in super::super) fn write_contracts(
         write_record_literal_delimited_expr(output, contract);
         writeln!(output).unwrap();
     }
+    if function.is_law() {
+        return;
+    }
     for contract in &function.ensures {
         let _expression_scope = expression_statement::function_scope(contract, &function.params);
         write_indent(output, depth);
         write!(output, "ensures ").unwrap();
         write_record_literal_delimited_expr(output, contract);
+        writeln!(output).unwrap();
+    }
+    if let Some(measure) = crate::ast::measure::of(&function.body) {
+        let _expression_scope = expression_statement::function_scope(measure, &function.params);
+        write_indent(output, depth);
+        write!(output, "decreases ").unwrap();
+        write_record_literal_delimited_expr(output, measure);
         writeln!(output).unwrap();
     }
 }

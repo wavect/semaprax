@@ -3,6 +3,7 @@
 //! [`crate::properties`] evaluates functions over text and lists here, so a
 //! case means what `run` and `interpret` compute for the same call.
 
+use super::measures::{self, MeasureFailure, Sites};
 use super::*;
 
 /// Evaluation steps of one case. A generated count such as `i64::MAX` must not
@@ -32,33 +33,53 @@ pub(crate) enum CaseOutcome {
     DepthExceeded,
     /// The case needed more steps or text than one case may use.
     Limit,
+    /// A `decreases` measure did not decrease.
+    Measure(MeasureFailure),
     Refused,
 }
 
 /// A checked program whose functions can be called with generated inputs.
-pub(crate) struct Cases(hir::ResolvedProgram);
+pub(crate) struct Cases {
+    program: hir::ResolvedProgram,
+    measures: Sites,
+}
 
 impl Cases {
     pub(crate) fn new(program: &Program) -> Option<Self> {
         let desugared = hir::closure::desugar_owning_closures(program);
         hir::resolve(desugared.as_ref().unwrap_or(program))
             .ok()
-            .map(Self)
+            .map(|resolved| Self {
+                program: resolved,
+                measures: measures::sites(program),
+            })
+    }
+
+    /// The functions of a Project program, where imports are resolved. Its
+    /// places belong to several files, so no `decreases` measure is compared.
+    pub(crate) fn linked(program: &hir::ResolvedProgram) -> Self {
+        Self {
+            program: program.clone(),
+            measures: Sites::new(),
+        }
     }
 
     /// The functions that either source profile of `run` admits.
     fn admitted(&self) -> BTreeMap<&str, &ResolvedFunction> {
         let mut admitted = BTreeMap::new();
         for profile in [SourceProfile::InternalStrings, SourceProfile::Legacy] {
-            admitted.extend(admitted_resolved_functions_with_profile(&self.0, profile));
-            source_entry::include_automatic_callees(&mut admitted, &self.0, profile);
+            admitted.extend(admitted_resolved_functions_with_profile(
+                &self.program,
+                profile,
+            ));
+            source_entry::include_automatic_callees(&mut admitted, &self.program, profile);
         }
         admitted
     }
 
     pub(crate) fn admits(&self, function: &str) -> bool {
         let admitted = self.admitted();
-        admitted.contains_key(function) && scan_closure(function, &admitted, &self.0).is_ok()
+        admitted.contains_key(function) && scan_closure(function, &admitted, &self.program).is_ok()
     }
 
     /// Call `function`, which [`Self::admits`], and report the steps used.
@@ -77,18 +98,21 @@ impl Cases {
                 .name("semaprax-property-case".to_owned())
                 .stack_size(evaluation_stack_bytes())
                 .spawn_scoped(scope, || {
-                    let evaluated = function_values::evaluate_with_detail(
-                        entry,
-                        arguments,
-                        &admitted,
-                        &self.0,
-                        fuel.min(CASE_STEPS),
-                        false,
-                        Utf8MaterializationBudget::Bytes(CASE_TEXT_BYTES),
-                    );
-                    let outcome = match evaluated.outcome {
-                        Ok(_) => CaseOutcome::Returned,
-                        Err(flow) => ended(flow, evaluated.failure),
+                    let (evaluated, measure) = measures::watch(&self.measures, || {
+                        function_values::evaluate_with_detail(
+                            entry,
+                            arguments,
+                            &admitted,
+                            &self.program,
+                            fuel.min(CASE_STEPS),
+                            false,
+                            Utf8MaterializationBudget::Bytes(CASE_TEXT_BYTES),
+                        )
+                    });
+                    let outcome = match (measure, evaluated.outcome) {
+                        (Some(failure), _) => CaseOutcome::Measure(failure),
+                        (None, Ok(_)) => CaseOutcome::Returned,
+                        (None, Err(flow)) => ended(flow, evaluated.failure),
                     };
                     (evaluated.steps, outcome)
                 })

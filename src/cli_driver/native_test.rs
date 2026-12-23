@@ -88,6 +88,9 @@ pub(super) fn execute(
     let json = options.json;
     let mut declared = Vec::new();
     let cases = project::with_authenticated_project(manifest, |snapshot| {
+        if snapshot.declares_laws()? {
+            eprintln!("note: the laws of this Project are sampled only without --target");
+        }
         if !limits.collection_record_pure {
             // Wasm has no other way to run a test: it imports no host input.
             let tests = if limits.wasm {
@@ -153,7 +156,7 @@ pub(super) fn execute(
         report(&errors, json)
     })?;
     let Some(cases) = cases else {
-        return declared_tests::publish(&declared, options);
+        return declared_tests::publish(&declared, &[], options);
     };
     let failed = cases.iter().filter(|case| !case.passed()).count();
     if json {

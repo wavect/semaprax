@@ -11,9 +11,10 @@ audit: '@' 'audit' '(' STRING ')'
 testattr: '@' @TESTINPUTS '(' (STRING (',' STRING)* ','?)? ')'
 
 decl: id? testattr* 'pub'? item
-item: function | record | variant | class | resource | const | interface | protocol | session | impl | agent | alias
+item: function | law | record | variant | class | resource | const | interface | protocol | session | impl | agent | alias
 
-function: 'fn' IDENT typarams? '(' params? ')' ('->' type)? clause* body
+function: 'fn' IDENT typarams? '(' params? ')' ('->' type)? clause* ('decreases' expr clause*)? body
+law: 'law' IDENT '(' mparams? ')' ('requires' expr)* block
 params: param (',' param)* ','?
 param: IDENT (':' mode? type)?
 mode: 'own' | 'borrow' | 'shared'
@@ -60,7 +61,7 @@ stmt: audit? 'let' 'mut'? binder (':' type)? '=' expr ';'
   | audit (expr ';' | 'unsafe' block)
   | expr (assign expr)? ';'
   | 'return' expr? ';'
-  | 'while' cond block
+  | 'while' cond ('decreases' expr)? block
   | 'for' ('own' | 'borrow')? binder ('at' IDENT)? 'in' ('own' | 'borrow')? cond ('.' '.' '='? cond)? block
   | 'loop' block
   | blocklike ';'?
@@ -81,12 +82,12 @@ onepat: '-'? literal ('.' '.' '='? '-'? literal)? | path typeargs? ('::' IDENT)?
 fpat: IDENT (':' pattern)? | '.' '.'
 
 expr: operand (binop operand)*
-binop: @BINOP | 'and' | 'or' | '|' '>'
-operand: ('-' | '!' | '~' | 'not')* primary postfix* ('as' type postfix*)*
+binop: @BINOP
+operand: ('-' | '!' | '~')* primary postfix* ('as' type postfix*)*
 primary: literal | IDENT | '(' (expr (',' expr)* ','?)? ')' | '[' (expr (',' expr)* ','? | expr ';' expr)? ']' | blocklike | closure | '?' IDENT? | 'break' | 'continue' | 'return' expr? | 'yield' expr
 literal: INT | FLOAT | STRING | CHAR | 'true' | 'false' | 'b' CHAR | 'str' STRING
-closure: ('own' | 'move' | 'mut')? ('|' (cparam (',' cparam)* ','?)? '|' | '||') ('->' type)? expr
-  | ('own' | 'move' | 'mut')? 'fn' '(' (cparam (',' cparam)* ','?)? ')' ('->' type)? block
+closure: ('|' (cparam (',' cparam)* ','?)? '|' | '||') ('->' type)? expr
+  | ('own' | 'mut')? 'fn' '(' (cparam (',' cparam)* ','?)? ')' ('->' type)? block
 cparam: IDENT (':' mode? type)?
 postfix: '[' expr ']' | '::' IDENT | typeargs | '(' (expr (',' expr)* ','?)? ')' | '.' (IDENT | INT) | '?' | 'with' '{' inits '}' | '{' inits '}'
 inits: (init (',' init)* ','?)?

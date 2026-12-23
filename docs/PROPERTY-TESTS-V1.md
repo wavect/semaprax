@@ -116,6 +116,66 @@ is not a literal leave the full-range sample, and other clauses still filter.
 [`--guided`](PROPERTY-GUIDED-V1.md) reads the same clauses, and also `!=`,
 into an exact domain that it enumerates when it is small.
 
+### `decreases` clauses
+
+A `decreases` clause names an `i64` that gets smaller with every repetition. A
+function has at most one, beside `requires` and `ensures`; a `while` has it after
+its condition. For a size write a conversion, such as `decreases n as i64`.
+
+```semaprax
+module demo.measure;
+
+@id("demo.total")
+fn total(n: i64) -> i64
+    requires 0 <= n && n <= 100
+    decreases n
+{
+    let mut i = 0;
+    while i < n decreases n - i {
+        i += 1;
+    }
+    if n == 0 { 0 } else { i + total(n - 1) }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    total(3)
+}
+```
+
+While a case runs, the measure of a function is compared with that of the nearest
+enclosing call of the same function, also through other functions and for a tail
+call. The measure of a loop is compared with that of the iteration before. The
+value before must be zero or more and the value after smaller. Otherwise the case
+stops with the runtime reason `measure_not_decreasing`, and the function has the
+member `measure_failure` for its first such case:
+
+```json
+{"decreases":"n","line":6,"call":{"line":8,"column":28,"text":"stuck(n)"},"before":"1","after":"1","arguments":[{"name":"n","value":"1"}]}
+```
+
+`line` is that of the clause, `call` the call that repeated the function, or `null`
+for a loop. `--strict` fails such a report.
+
+- The reference interpreter evaluates a function with a clause. Where it refuses
+  the function, the reason is `decreases_clause`.
+- `run` and compiled programs evaluate the measure at the start of the body and
+  compare nothing. An overflow in it stops the program like any other.
+- Sampled cases are not a proof of termination, and no solver discharges the
+  clause. [`check --lint`](LINT-V1.md#a-loop-or-recursion-without-progress) finds
+  a measure that stays the same or grows without running anything.
+- `loop` and `for` take no clause. Use `while`; a `for` always ends.
+- A [`law`](FILE-LAWS-V1.md) takes no clause. A single file compares the measures of
+  the functions a law calls, and one that does not decrease fails the law. The laws
+  of a Project are sampled without this comparison.
+
+### Laws
+
+A [`law`](FILE-LAWS-V1.md) states a fact over several calls, such as
+`add(a, b) == add(b, a)`. It is sampled like a function, and the text of its
+`ensures` clause is the proposition.
+
 ## Output
 
 The report is canonical compact JSON with schema

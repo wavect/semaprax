@@ -5,6 +5,10 @@
 
 use super::*;
 
+mod command_generics;
+pub(crate) use command_generics::{
+    command_generic_instance_admitted, command_generic_template_admitted, LinkedCommandGenerics,
+};
 mod compiler_prelude;
 #[cfg(test)]
 pub(in crate::hir) mod legacy_nominal_before;
@@ -613,13 +617,10 @@ pub(crate) fn link_useful_data_command_workspace(
     module: String,
     entrypoint: DeclarationId,
     linked_functions: Vec<LinkedScalarFunction>,
+    generics: LinkedCommandGenerics,
 ) -> Result<ResolvedProgram, Diagnostic> {
-    link_useful_data_workspace_profile(
-        module,
-        entrypoint,
-        linked_functions,
-        WorkspaceIoProfile::Stdout,
-    )
+    let profile = WorkspaceIoProfile::Stdout;
+    link_useful_data_workspace_generics(module, entrypoint, linked_functions, profile, generics)
 }
 
 /// Assemble the exact Project-v6 bounded language-command closure. This is a
@@ -738,8 +739,19 @@ enum WorkspaceIoProfile {
 fn link_useful_data_workspace_profile(
     module: String,
     entrypoint: DeclarationId,
+    linked_functions: Vec<LinkedScalarFunction>,
+    profile: WorkspaceIoProfile,
+) -> Result<ResolvedProgram, Diagnostic> {
+    let generics = LinkedCommandGenerics::default();
+    link_useful_data_workspace_generics(module, entrypoint, linked_functions, profile, generics)
+}
+
+fn link_useful_data_workspace_generics(
+    module: String,
+    entrypoint: DeclarationId,
     mut linked_functions: Vec<LinkedScalarFunction>,
     profile: WorkspaceIoProfile,
+    generics: LinkedCommandGenerics,
 ) -> Result<ResolvedProgram, Diagnostic> {
     if linked_functions.is_empty() {
         return Err(link_error("workspace useful-data closure has no functions"));
@@ -873,7 +885,13 @@ fn link_useful_data_workspace_profile(
             .type_parameters
             .insert(function.id.clone(), Vec::new());
     }
-    declarations.byte_slice_roots = derive_byte_slice_provenance(&functions, &declarations)?;
+    generics.declare(&mut declarations)?;
+    let instances = generics.instances.iter().map(|instance| &instance.function);
+    declarations.byte_slice_roots =
+        super::byte_slice_provenance::derive_byte_slice_provenance_from(
+            &mut functions.iter().chain(instances),
+            &declarations,
+        )?;
     if !declarations.populate_type_facts() {
         return Err(link_error(
             "workspace useful-data linker could not construct type facts",
@@ -925,9 +943,9 @@ fn link_useful_data_workspace_profile(
         declarations,
         types: compiler_types,
         interfaces: Vec::new(),
-        function_templates: Vec::new(),
+        function_templates: generics.templates.into_iter().map(|t| t.0).collect(),
         functions,
-        function_instances: Vec::new(),
+        function_instances: generics.instances,
     };
     match &profile {
         WorkspaceIoProfile::StdinStreamCommand(command, _)

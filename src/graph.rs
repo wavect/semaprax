@@ -47,6 +47,7 @@ mod owned_text_record_loans;
 mod process;
 mod retained_authority;
 pub(crate) use retained_authority::RetainedAuthority;
+mod laws;
 mod session_protocol_decl;
 mod session_protocol_facet;
 mod session_protocol_follows;
@@ -134,6 +135,7 @@ pub fn to_json(program: &Program) -> Result<String, Vec<Diagnostic>> {
         .and_then(|graph| agent_execution::attach(program, graph))
         .map(|graph| audited_calls::attach(program, graph))
         .map(|graph| test_inputs::attach(program, graph))
+        .map(|graph| laws::attach(program, graph))
         .map_err(|diagnostic| vec![diagnostic])
 }
 

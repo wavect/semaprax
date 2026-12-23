@@ -163,7 +163,7 @@ def recognize(productions, stream):
 
 
 # Joined in the GBNF: the parser wants the two halves to touch.
-GLUED = {("<", "<"), (">", ">"), ("|", ">"), ("<", "<="), (">", ">=")}
+GLUED = {("<", "<"), (">", ">"), ("<", "<="), (">", ">=")}
 
 
 def wordlike(terminal):

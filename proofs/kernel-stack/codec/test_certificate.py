@@ -1,0 +1,83 @@
+"""Check receipts of `build --target wasm --certify` with the module alone."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import certificate as c  # noqa: E402
+
+SOURCE = (HERE / "difference.spx").read_text()
+
+
+class Certificate(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory(dir=os.environ["SCRATCH"])
+        self.addCleanup(scratch.cleanup)
+        self.work = Path(scratch.name)
+
+    def build(self, source, *extra):
+        (self.work / "case.spx").write_text(source)
+        command = [os.environ["SPX"], "build", "case.spx", "-o", "web"]
+        command += ["--target", "wasm", "--certify", *extra]
+        subprocess.run(command, cwd=self.work, check=True, capture_output=True)
+        web = self.work / "web"
+        self.module, self.receipt = web / "app.wasm", web / "app.wasm.receipt.json"
+
+    def check(self):
+        command = [sys.executable, "-I", "-B", HERE / "certificate.py"]
+        command += ["--module", self.module, "--receipt", self.receipt]
+        command += ["--lean", os.environ["LEAN"], "--scratch", self.work]
+        return subprocess.run(command, capture_output=True, timeout=480)
+
+    def refused(self, reason):
+        result = self.check()
+        self.assertEqual((result.returncode, result.stdout), (1, b""))
+        self.assertIn(reason, result.stderr)
+
+    def rewrite(self, **fields):
+        data = json.loads(self.receipt.read_text())
+        self.receipt.write_text(json.dumps(data | fields))
+
+    def test_certified_and_changed_files(self):
+        self.build(SOURCE)
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stderr[-500:])
+        report = json.loads(result.stdout)
+        entry = [dict(name="semaprax_main", status="certified")]
+        self.assertEqual(report["exports"], entry)
+
+        raw = self.module.read_bytes()
+        index = raw.rindex(b"\x42\xc1\x01") + 1  # the literal 193
+        changed = raw[:index] + bytes([raw[index] ^ 1]) + raw[index + 1 :]
+        self.module.write_bytes(changed)
+        self.refused(b"another module")
+        self.rewrite(module=dict(sha256=c.r.sha(changed), bytes=len(changed)))
+        self.refused(b"lean failed")
+
+    def test_source_that_is_not_the_program_is_refused(self):
+        self.build(SOURCE)
+        self.rewrite(source=SOURCE.replace("193", "192"))
+        self.refused(b"lean failed")
+
+    def test_exports_outside_the_profile(self):
+        self.build(
+            SOURCE.replace("i64\n{\n    let", "i64\n    requires a > 0\n{\n    let")
+        )
+        result = self.check()
+        self.assertEqual(result.returncode, c.UNCERTIFIED, result.stderr)
+        [row] = json.loads(result.stdout)["exports"]
+        self.assertEqual(row["status"], "uncertified")
+        self.assertIn("has a contract", row["reason"])
+        # A receipt cannot claim its way into the profile.
+        self.rewrite(exports=[dict(name="semaprax_main", status="claimed")])
+        self.assertEqual(self.check().returncode, c.UNCERTIFIED)
+
+
+if __name__ == "__main__":
+    unittest.main()

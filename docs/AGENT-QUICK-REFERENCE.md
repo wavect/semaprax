@@ -796,8 +796,8 @@ Fake test inputs, between `@id` and `fn`: `@given_file("p", "t")`,
 texts are more answers, one run each. Interpreter only:
 `@expect_called("file_read p")`, `@expect_not_called("c")`,
 `@expect_followed_by("c", "d")`, `@expect_call_count("c", "2")`. Run
-`semaprax test <file.spx|project> [--target native|wasm]`; `<file.spx>
---boundary-answers` tries empty, largest, missing and non-UTF-8 inputs
+`semaprax test <file.spx|project> [--target native|wasm]`;
+`--boundary-answers` tries empty, largest, missing and non-UTF-8 inputs
 ([declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs)).
 `test before.spx --against after.spx` runs the tests of the first file in both
 and reports the first effect call or result that differs; `test <file.spx>

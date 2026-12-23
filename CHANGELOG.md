@@ -1,6 +1,6 @@
 ## Boundary answers for tests with declared inputs (2026-12-23)
 
-- `semaprax test <file.spx> --boundary-answers` runs each test with an empty, a
+- `semaprax test <file.spx|project> --boundary-answers` runs each test with an empty, a
   largest, a missing and a non-UTF-8 answer in place of each declared input, and
   reports each run as `returned`, `refused` or `failed`. See
   [boundary answers](docs/PROJECT-TEST-CASES-V1.md#boundary-answers) (#3014).

@@ -6,7 +6,7 @@ use semaprax::declared_inputs::{self, DeclaredTest, TestOutcome, TestRun};
 use semaprax::hir::ResolvedProgram;
 
 #[path = "declared_tests/boundary.rs"]
-mod boundary;
+pub(crate) mod boundary;
 
 type Mode = fn(&[String]) -> Result<(), u8>;
 

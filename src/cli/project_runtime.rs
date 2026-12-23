@@ -539,6 +539,24 @@ fn decision_text(decision: Option<&project::ProjectTestDecision>) -> String {
     report
 }
 
+/// The tests of a Project on boundary answers; empty when none declares inputs.
+pub(crate) fn boundary_answers(
+    manifest_path: &Path,
+    options: &super::execution::ExecutionOptions,
+) -> Result<Vec<(semaprax::declared_inputs::boundary::BoundaryRun, String)>, u8> {
+    project::with_authenticated_project(manifest_path, |snapshot| {
+        let tests = snapshot.declared_tests()?.unwrap_or_default();
+        declared_tests::boundary::located(snapshot.test_program(), &tests, options, |detail| {
+            let (failure, fault) = snapshot.declared_test_detail(detail);
+            failure_text(failure.as_ref(), fault.as_ref())
+        })
+    })
+    .map_err(|errors| {
+        let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
+        report(&errors, options.json)
+    })
+}
+
 /// Indented lines naming the violated clause and the call's arguments, or the
 /// failing expression and its operands, or nothing without failure detail.
 fn failure_text(

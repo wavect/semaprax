@@ -478,12 +478,62 @@ fn test_show() -> i64 uses { fs.read, process.args.read, process.stdout.write } 
     }
     assert!(reports.windows(2).all(|pair| pair[0] == pair[1]));
     fixture.scratch_empty();
+    // Only `test_show` declares inputs, so only it has boundary runs.
+    let output = fixture.cli(&["test", "--boundary-answers", "--json"]);
+    let shown = format!("{}{}", stdout(&output), stderr(&output));
+    assert_eq!(output.status.code(), Some(1), "{shown}");
+    let found: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let runs = found["runs"].as_array().unwrap().iter();
+    let runs: Vec<_> = runs
+        .map(|row| {
+            assert_eq!(row["stable_id"], "decimal.tests.test_show");
+            let text = |name: &str| row[name].as_str().unwrap().to_owned();
+            format!("{} {} {}", text("input"), text("answer"), text("ending"))
+        })
+        .collect();
+    assert_eq!(
+        runs,
+        [
+            "file app.spx empty returned",
+            "file app.spx largest returned",
+            "file app.spx missing refused",
+            "file app.spx invalid_utf8 refused",
+            "arguments empty failed",
+            // This path is another file, which the test does not declare.
+            "arguments largest failed",
+            "arguments invalid_utf8 refused",
+        ]
+    );
+    let output = fixture.cli(&["test", "--boundary-answers"]);
+    assert!(stdout(&output).contains("app.spx:"), "{output:?}");
     let selected = fixture.cli(&["test", "--case", "decimal.tests.test_show", "--json"]);
     assert_eq!(selected.status.code(), Some(1));
     assert!(
         stdout(&selected).contains("SPX-F118"),
         "{}",
         stdout(&selected)
+    );
+}
+
+/// A Project whose tests declare no input has nothing to replace.
+#[test]
+fn boundary_answers_need_a_declared_input_in_a_project() {
+    let manifest = MANIFEST.replace("[dependencies]\nstd.int.decimal = \"=0.1.0\"\n\n", "");
+    let app = r#"module decimal.command;
+permit { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+@id("decimal.command.main")
+fn main() -> i64 uses { fs.read, process.args.read, process.stderr.write, process.stdout.write } { 0 }
+"#;
+    let tests = r#"module decimal.tests;
+@id("decimal.tests.main") fn main() -> i64 { 0 }
+@id("decimal.tests.test_plain") fn test_plain() -> i64 { 0 }
+"#;
+    let fixture = NativeFixture::with_project("boundary-plain", &manifest, app, tests);
+    let output = fixture.cli(&["test", "--boundary-answers"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        stderr(&output).contains("no test here declares an input"),
+        "{output:?}"
     );
 }
 

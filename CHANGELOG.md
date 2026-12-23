@@ -1,3 +1,21 @@
+## One exit status for a failed run; single files read stdin (2026-12-23)
+
+- `semaprax run <file> --native` ends a run-time failure with status 1, as
+  `run` on the interpreter does. It was 70, 71 or 73 for a file without
+  `permit` and 1 for a printing file (#3001). An executable made by
+  `build --target native` from a file without `permit` keeps 70, 71 and 73.
+- A single file may permit `process.stdin.read`: `run` and `run --native` hand
+  `stdin_read()` the whole of standard input, up to 65,536 bytes together with
+  the arguments. Before, the file passed `check` and ran nowhere (`SPX-F102`,
+  then `SPX-B103`). See
+  [read standard input](docs/TEXT-TOOLKIT-V1.md#read-standard-input).
+- `SPX-B103` for a host operation outside the single-file profile now has a
+  help line that names the permits a single file may hold.
+- [One table](docs/TEXT-TOOLKIT-V1.md#exit-status-and-the-value-of-main) states
+  when the value of `main` is printed and when it is the exit status. A
+  command-line program returning a value outside `0..=255` exits with 1 on
+  both engines.
+
 ## Records that hold variants with payloads (2026-12-23)
 
 ## Loop exits in Projects (2026-12-23)

@@ -661,7 +661,7 @@ fn main() -> i64
 - `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
   `process.stdout.write` also prints `main` (above: `banana!0`). Args/file/stderr
-  effects select the CLI route; `stdin_read` needs native `useful-data-command.v1`.
+  effects and `process.stdin.read` select the CLI route; any failed run exits 1.
 - Network and filesystem calls need exact capabilities and an injected
   provider: `help language detail:io`.
 - Recursion stops at 256 frames with a capacity report, except a direct

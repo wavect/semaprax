@@ -143,14 +143,15 @@ fn run_adds_no_location_to_json_or_to_a_program_that_does_not_fail() {
 }
 
 /// Native code keeps only the kind of a failure; an effect-free program is
-/// replayed in the interpreter for the rest, and the report says so.
+/// replayed in the interpreter for the rest, and the report says so. The
+/// status of `run --native` is 1, as on the interpreter (#3001).
 #[test]
 fn native_run_locates_by_replay_only_without_effects() {
     for (index, code, kind) in [
-        (0, 73, "SEMAPRAX operation failure: semaprax.vec.v1/2\n"),
+        (0, 1, "SEMAPRAX operation failure: semaprax.vec.v1/2\n"),
         (
             1,
-            71,
+            1,
             "SEMAPRAX checked arithmetic failure: addition overflow\n",
         ),
     ] {
@@ -197,7 +198,7 @@ fn native_run_locates_by_replay_only_without_effects() {
             "{HEAD}@id(\"fault.packet\") record Packet {{ @id(\"fault.packet.name\") name: Bytes, @id(\"fault.packet.count\") count: i64 }}\n@id(\"app.main\") fn main() -> i64 {{ {body} }}\n"
         ));
         let (exit, output, error) = cli(&["run", path.to_str().unwrap(), "--native"]);
-        assert_eq!((exit, output.as_str()), (71, ""), "{error}");
+        assert_eq!((exit, output.as_str()), (1, ""), "{error}");
         assert_eq!(
             error.replace("\r\n", "\n"),
             format!("SEMAPRAX checked arithmetic failure: invalid division\n{note}")

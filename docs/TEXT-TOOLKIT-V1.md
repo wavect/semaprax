@@ -114,7 +114,8 @@ Cleanup replay compares such functions factored by cleanup state
 A single `.spx` file whose `permit` set is a nonempty subset of
 `fs.read`, `process.args.read`, `process.stderr.write`, and
 `process.stdout.write` is a command-line program. It may also permit
-[`clock.read`](#read-the-clock). A file that permits exactly
+[`clock.read`](#read-the-clock) and
+[`process.stdin.read`](#read-standard-input). A file that permits exactly
 `process.stdout.write` runs in the same profile on both engines, but takes no
 arguments, prints the value of `main` after its output and exits with 0
 ([Println](PRINTLN-V1.md#engines)). For the others:
@@ -139,14 +140,14 @@ arguments, prints the value of `main` after its output and exits with 0
   directory the program was started in**: relative paths only, no `.` or
   `..` components, no symbolic links (each component is opened relative to
   its parent without following links). Without `fs.read`, or on Windows, the
-  call fails with `AUTHORITY_DENIED`. No write, directory, network, process,
-  environment, or stdin authority is reachable.
+  call fails with `AUTHORITY_DENIED`. No write, directory, network, process
+  or environment authority is reachable.
 - `semaprax run` refuses `-- <arg>` for any other program and treats `-h` or
   `--help` after `--` as program arguments.
 
 The profile admits exactly `stdout_write`, `stderr_write`, `stdout_append`,
 `stderr_append`, `args_len`,
-`arg_utf8`, `file_read_text`, and `clock_read` as host operations; anything else, such as
+`arg_utf8`, `file_read_text`, `clock_read`, and `stdin_read` as host operations; anything else, such as
 the byte-oriented `file_read`, is `SPX-T273`. `--json` on the interpreter
 route prints a `semaprax.single-file-command.v1` envelope with `fuel`,
 `outcome`, `stdout`, and `stderr`.
@@ -160,6 +161,57 @@ Loop helper evidence is in `tests/language/loop_command_input_v1.rs`.
 The interpreter reports a failure as
 `single-file execution failed with language status {…} (meaning)`; native C
 prints `SEMAPRAX operation failure: <domain>/<code>`. Both exit with 1.
+
+### Exit status and the value of `main`
+
+This is the rule for `semaprax run <file>` on the interpreter and with
+`--native`, and the only place that states it:
+
+| Single file | `main` returns | A run-time failure |
+| --- | --- | --- |
+| no `permit` | the output, then the value on its own line; status 0 | status 1 |
+| only `process.stdout.write` | the output, then the value on its own line; status 0 | status 1 |
+| command-line program | both channels, then the value as the status | status 1 |
+
+- A run-time failure is a false contract, an overflow, a division by zero, an
+  index, key or slice out of range, a push over capacity, a refused
+  conversion, a failed host operation, or recursion past the frame limit. It
+  writes nothing to stdout, names the failure on stderr and ends with status 1
+  on both engines.
+- A printed value has no range: `main` returning 300 prints `300` and the
+  status is 0, because the value is not the status there.
+- The value of a command-line program must be in `0..=255`. Any other value
+  is a failure of its own: both channels are discarded, the value is named on
+  stderr (`SPX-F116` on the interpreter) and the status is 1. It is never cut
+  to its low byte.
+- Status 2 is a refused invocation: arguments for a program that takes none,
+  or standard input that does not fit.
+
+An executable that `build --target native` makes from a file without `permit`
+is not a `run`: it keeps the statuses of the generated C `main`, 70 for a
+contract, 71 for arithmetic and 73 for any other failure. One built from a
+printing or command-line program follows the table.
+[Tests](../tests/language/command_exit_status_v1.rs) compare the engines.
+
+### Read standard input
+
+`stdin_read() -> own Bytes` (`core.host.stdin-read`) returns the bytes of
+standard input. The module must permit `process.stdin.read`, and each function
+that reads, directly or through a call, must declare it.
+
+```sh
+printf 'hello\n' | semaprax run count.spx
+printf 'hello\n' | semaprax run count.spx --native
+```
+
+- Standard input is read whole before `main` starts. It shares 65,536 bytes
+  with the arguments; a longer input is refused with status 2 before the
+  program runs.
+- One path calls `stdin_read` at most once (`SPX-T267`).
+- A program that reads standard input stages one `stdout_write` or `println`
+  per path (`SPX-T269`); for more, append with `stdout_append`.
+- A Project reads standard input through its manifest's command profile; this
+  section is about a single file.
 
 ### Read the clock
 

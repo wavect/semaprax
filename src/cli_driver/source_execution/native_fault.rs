@@ -2,7 +2,8 @@
 //! failure, so that programs which do not fail pay nothing for positions. The
 //! reference interpreter knows the expression: an effect-free program is
 //! replayed there, from the text that was compiled and within the default
-//! budgets. The exit code stays the native one.
+//! budgets. `run --native` then leaves with status 1, like `run`
+//! ([`run_status`]).
 
 use super::{contract_detail, interpreter, status_meaning};
 use semaprax::ast::Program;
@@ -16,6 +17,18 @@ const CONTRACT_EXIT: u8 = 70;
 const ARITHMETIC_DOMAIN: &str = "semaprax.arithmetic.v1";
 /// Owned text one replay may build; steps do not bound it.
 const REPLAY_TEXT_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The status `run --native` leaves with after the program left with `exit`.
+/// A language failure is 1 on every engine (`docs/TEXT-TOOLKIT-V1.md`, "Exit
+/// status and the value of `main`"); the kind that the generated `main` encodes
+/// in 70, 71 and 73 is already on standard error. Other statuses stay.
+pub(super) fn run_status(exit: u8) -> u8 {
+    if matches!(exit, ARITHMETIC_EXIT | OPERATION_EXIT | CONTRACT_EXIT) {
+        1
+    } else {
+        exit
+    }
+}
 
 /// Lines for standard error after a native failure, or nothing for a failure
 /// that has no place. The program itself already named a failed contract clause

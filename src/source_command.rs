@@ -7,7 +7,8 @@
 //! stderr until `main` settles, grant `file_read_text` read-only access below
 //! the invocation directory when it permits `fs.read`, and use `main`'s `i64`
 //! result as the process exit status. With `clock.read` they also supply the
-//! time of the invocation. No other authority is reachable.
+//! time of the invocation, and with `process.stdin.read` one bounded snapshot
+//! of standard input for `stdin_read`. No other authority is reachable.
 //!
 //! A file whose only permit is `process.stdout.write` ([`prints_only`]) runs
 //! in the same profile and keeps the result behavior of a program without
@@ -28,14 +29,44 @@ pub(crate) const EFFECTS: [&str; 4] = [
 /// The exit status range `main` may return.
 pub const EXIT_STATUS_RANGE: std::ops::RangeInclusive<i64> = 0..=255;
 
-/// Whether a single file may permit `effect` in the command-line profile.
+/// What both engines print, before status 2, when standard input does not fit
+/// the 65,536 bytes it shares with the arguments or cannot be read.
+pub const STDIN_REFUSAL: &str =
+    "SEMAPRAX single-file command: stdin and arguments must be at most 65536 bytes together";
+
+/// The route that works, for a single file whose host operations fall outside
+/// the command-line profile.
+pub(crate) const PROFILE_HELP: &str =
+    "`semaprax run <file>` and `run <file> --native` run a single \
+     file whose permits are among `fs.read`, `process.args.read`, `process.stdin.read`, \
+     `process.stderr.write`, `process.stdout.write` and `clock.read`; any other host operation \
+     needs a Project whose manifest selects its profile";
+
+/// Whether a file's permits select the repeated-write rewrite of the parser:
+/// the command-line effects and the clock. Standard input is left out, so the
+/// text of a Project that reads it parses as before.
 pub(crate) fn admits(effect: &str) -> bool {
     EFFECTS.contains(&effect) || effect == crate::clock_ops::EFFECT
 }
 
+/// Whether a single file may permit `effect` in the command-line profile:
+/// [`admits`], and the snapshot of standard input that `stdin_read` returns.
+pub(crate) fn admits_single_file(effect: &str) -> bool {
+    admits(effect) || effect == crate::command_io_ops::STDIN_READ_EFFECT
+}
+
 /// Whether a single file's permits select the command-line profile.
 pub fn selects_single_file(permits: &[String]) -> bool {
-    !permits.is_empty() && !prints_only(permits) && permits.iter().all(|effect| admits(effect))
+    !permits.is_empty()
+        && !prints_only(permits)
+        && permits.iter().all(|effect| admits_single_file(effect))
+}
+
+/// Whether a single file reads the snapshot of standard input.
+pub fn reads_stdin(permits: &[String]) -> bool {
+    permits
+        .iter()
+        .any(|effect| effect == crate::command_io_ops::STDIN_READ_EFFECT)
 }
 
 /// Whether module permits select the command-line profile of a Project.
@@ -69,14 +100,14 @@ pub(crate) fn selects_resource_output(permits: &[String]) -> bool {
 /// hosted or native work: permits, per-function effects, and every reachable
 /// host operation.
 pub(crate) fn validate_authority(program: &ResolvedProgram) -> Result<(), Diagnostic> {
-    validate_authority_inner(program, selects(&program.permits), false)
+    validate_authority_inner(program, selects(&program.permits), false, false)
 }
 
 /// Authenticate a single-file program. Beyond [`validate_authority`], which
-/// Project v26 keeps, it admits files that only print and the status-bearing
-/// output appends that repeated writes become.
+/// Project v26 keeps, it admits files that only print, the status-bearing
+/// output appends that repeated writes become, and `stdin_read`.
 pub(crate) fn validate_single_file_authority(program: &ResolvedProgram) -> Result<(), Diagnostic> {
-    validate_authority_inner(program, runs_as_command(&program.permits), true)
+    validate_authority_inner(program, runs_as_command(&program.permits), true, true)
 }
 
 /// Authenticate the additive Project-v28 source command. It retains v26's
@@ -86,17 +117,23 @@ pub(crate) fn validate_single_file_authority(program: &ResolvedProgram) -> Resul
 pub(crate) fn validate_resource_output_authority(
     program: &ResolvedProgram,
 ) -> Result<(), Diagnostic> {
-    validate_authority_inner(program, selects_resource_output(&program.permits), true)
+    validate_authority_inner(
+        program,
+        selects_resource_output(&program.permits),
+        true,
+        false,
+    )
 }
 
 fn validate_authority_inner(
     program: &ResolvedProgram,
     selected: bool,
     appends: bool,
+    stdin: bool,
 ) -> Result<(), Diagnostic> {
     if !selected {
         return Err(authority_error(
-            "module permits must be a subset of `fs.read`, `process.args.read`, `process.stderr.write`, and `process.stdout.write`; a single file may also permit `clock.read`",
+            "module permits must be a subset of `fs.read`, `process.args.read`, `process.stderr.write`, and `process.stdout.write`; a single file may also permit `clock.read` and `process.stdin.read`",
         ));
     }
     if !program.interfaces.is_empty() {
@@ -141,7 +178,8 @@ fn validate_authority_inner(
                         crate::command_io_ops::name(call.operation)
                     )));
                 }
-                if !base && !append {
+                let snapshot = stdin && call.operation == ResolvedHostCommandOperation::StdinRead;
+                if !base && !append && !snapshot {
                     return Err(authority_error(format!(
                         "`{}` is outside the command-line profile; read files with `file_read_text`",
                         crate::command_io_ops::name(call.operation)

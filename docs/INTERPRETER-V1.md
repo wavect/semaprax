@@ -155,7 +155,8 @@ that contains the expression. JSON envelopes and `--failure-site` (whose v1
 Native code keeps only the kind of a failure. After such a failure,
 `run --native` replays a program without `permit` in the interpreter, from the
 text it compiled and within the default step budget, and prints the location
-as found by that replay. The exit code stays the native one. Programs with
+as found by that replay. The status of `run --native` is then 1, as on the
+interpreter ([rule](TEXT-TOOLKIT-V1.md#exit-status-and-the-value-of-main)). Programs with
 effects are never replayed. Command-line programs, native Project tests and
 executables made by `build` print the kind only.
 

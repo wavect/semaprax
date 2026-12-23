@@ -22,6 +22,8 @@ mod backend_tools;
 mod call_sugar;
 #[path = "language/casts.rs"]
 mod casts;
+#[path = "language/command_exit_status_v1.rs"]
+mod command_exit_status_v1;
 #[path = "language/declaration_sugar.rs"]
 mod declaration_sugar;
 #[path = "support/native_names.rs"]

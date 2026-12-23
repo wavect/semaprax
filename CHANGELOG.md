@@ -1,3 +1,11 @@
+## Records inside scalar web exports (2026-12-23)
+
+- A public scalar web export may [use records and classes of Copy scalars in its
+  body](docs/WASM-SCALAR-EXPORTS-V1.md#records-and-classes-inside-a-body), with or
+  without `requires` clauses. Its parameters and its result stay scalar. A refusal
+  with `SPX-W115` now names the variant, record or function that causes it, and a
+  rewrite (#2970).
+
 ## Classes that extend a class in a Project (2026-12-23)
 
 - A Project may declare a class that [extends another

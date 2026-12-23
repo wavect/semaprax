@@ -115,3 +115,44 @@ fn strict_names_deferred_functions_and_exceeded_call_depth() {
         "properties --strict: `generic` is deferred (generic_function)\n"
     );
 }
+
+#[test]
+fn stated_domains_cover_i32_u8_and_usize() {
+    let path = temp_source::write_temp(
+        "module test.probe;\n\n@id(\"probe.narrow\")\nfn narrow(a: i32, b: u8, n: usize) -> i32\n    requires a >= -5i32 && a < 6i32\n    requires b <= 3u8\n    requires n < 4usize\n{ a }\n\n@id(\"app.main\")\nfn main() -> i64 { 0 }\n",
+    );
+    let report = generate_value(&path, &PropertyTestOptions::default());
+    let narrow = function_entry(&report, "narrow");
+    assert_eq!(narrow["outcome"], "analyzed");
+    assert_eq!(narrow["cases_attempted"], 64);
+    assert_eq!(narrow["filtered_cases"], 0);
+    assert_eq!(narrow["discharged_cases"], 64);
+}
+
+#[test]
+fn guided_admits_match_and_carrier_results_over_typed_domains() {
+    let path = guided_source(
+        "(x: i64) -> i64 requires 0 <= x && x <= 7 ensures result < 2
+        { match x { 0 => 0, 1..=5 => 1, _ => 2, } }",
+    );
+    let r = guided(&path, 8, 3);
+    assert_eq!(r["mode"], "product");
+    assert_eq!(r["passed"], 6);
+    assert_eq!(r["observation"]["outcome"], "counterexample");
+    assert_eq!(r["observation"]["case_index"], 6);
+    assert_eq!(r["observation"]["ensures_index"], 0);
+
+    let path = guided_source(
+        "(x: u8) -> Option<u8> requires x <= 3u8
+        ensures match result { Some(v) => v == x, None => x == 0u8, }
+        { if x == 0u8 { None } else { Some(x) } }",
+    );
+    let r = guided(&path, 4, 0);
+    assert_eq!(r["mode"], "product");
+    assert_eq!(r["domains"][0]["type"], "u8");
+    assert_eq!(r["domains"][0]["min"], "0u8");
+    assert_eq!(r["domains"][0]["max"], "3u8");
+    assert_eq!(r["domains"][0]["size"], "4");
+    assert_eq!(r["passed"], 4);
+    assert_eq!(r["complete"], true);
+}

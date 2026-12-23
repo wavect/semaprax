@@ -411,6 +411,46 @@ fn the_default_package_prints_values_outside_the_toolkit() {
     });
 }
 
+/// The checks of a record's `requires` clauses are functions the compiler adds.
+/// A program that prints reaches them too.
+#[test]
+fn a_printing_program_checks_record_invariants_on_every_engine() {
+    let records = "@id(\"p.span\")\nrecord Span {\n    @id(\"p.span.low\")\n    low: i64,\n    @id(\"p.span.high\")\n    high: i64,\n}\n    requires low <= high\n\n";
+    let source = |end: i64| {
+        main_with(
+            "process.stdout.write",
+            records,
+            &format!("    println(\"first\");\n    let mut span = Span {{ low: 1, high: 4 }};\n    span.low = {end};\n    let next = span with {{ high: 9 }};\n    println(string_from_i64(next.high - next.low));\n    span.low"),
+        )
+    };
+    let short = semaprax::parse(&source(3), Path::new("printing.spx")).unwrap();
+    let canonical = semaprax::format::canonical(&short);
+    let again = semaprax::parse(&canonical, Path::new("printing.spx")).unwrap();
+    let graph = |program| semaprax::graph::to_json(program).unwrap();
+    assert_eq!(graph(&short), graph(&again));
+    let broken = source(5);
+    for native in engines() {
+        assert_eq!(
+            run(&canonical, native),
+            (Some(0), "first\n6\n3\n".to_owned(), String::new()),
+            "native={native}"
+        );
+        let (code, stdout, stderr) = run(&broken, native);
+        assert_eq!((code, stdout.as_str()), (Some(1), ""), "native={native}");
+        assert!(stderr.contains("requires low <= high"), "{stderr}");
+    }
+    if command_available("node") {
+        for outcome in main_calls(&canonical) {
+            assert_eq!(outcome["value"], "3", "{outcome}");
+            assert_eq!(outcome["stdout"], "first\n6\n", "{outcome}");
+        }
+        for outcome in main_calls(&broken) {
+            assert_eq!(outcome["failure"], "semaprax.contract.v1 1", "{outcome}");
+            assert_eq!(outcome["stdout"], Value::Null, "{outcome}");
+        }
+    }
+}
+
 /// A program that prints nothing keeps the loader without output.
 #[test]
 fn a_silent_program_gets_no_output_entry() {

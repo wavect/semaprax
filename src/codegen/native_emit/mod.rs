@@ -535,7 +535,14 @@ fn program_uses_strings(program: &ResolvedProgram, include_instances: bool) -> b
             ResolvedTypeDeclarationKind::Record { fields }
                 if fields.iter().any(|field| string_collections::owns_text(&field.ty))
         )
-    }) || string_runtime_functions(program, include_instances).any(function_uses_strings)
+    }) || string_runtime_functions(program, include_instances).any(|function| {
+        // An outcome names its text in no declaration of the program.
+        function
+            .params
+            .iter()
+            .any(|param| crate::hir::variant_owns_string(program, &param.ty))
+            || function_uses_strings(function)
+    })
 }
 
 fn string_runtime_functions(
@@ -2406,6 +2413,8 @@ struct CEmitter<'a, O: COutput> {
     text_memory_used: bool,
     /// The body has a jump to the exit for a refusal that the plan does not name.
     unplanned_exit_used: bool,
+    /// Whether the plan admits one release order for that exit, once asked.
+    shared_unplanned_exit: Option<bool>,
     next_local: usize,
     indent: usize,
 }

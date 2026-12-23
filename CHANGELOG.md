@@ -13,6 +13,13 @@
 - `vec_sort_by`, and `vec_sort` of a flat record, use a binary insertion on the
   interpreter and in native code. The result is the same.
 
+## A cycle of calls must lower its measure (2026-12-23)
+
+- `SPX-LINT018` reports functions of one module that call each other, all with
+  a `decreases` measure, where the fixed changes around a cycle add up to zero
+  or more. The finding names the cycle and the call that does not lower the
+  measure (#3023).
+
 ## Ownership refusals name the form to write (2026-12-23)
 
 - `SPX-H006` for `name = f(name);` with a function that borrows its argument,
@@ -21,6 +28,15 @@
 - `SPX-T265` for a view into a changed vector or text, and `SPX-T252` for a
   text given away in a loop, gained help lines with the copy to write.
   `SPX-O118` no longer follows an `SPX-O001` for the same vector parameter.
+
+## The skill names the text functions that now exist (2026-12-23)
+
+- The first-hour list of the language skill names `text.replace(a, b)`,
+  `string_to_upper`, `c.is_digit()`, `parts.join(sep)`, the `{:.2}`, `{:>6}`
+  and `{:05}` fields of `string_format`, `string_to_f64` and `env_get_or`
+  in place of its list of functions a single file lacked. The quick reference
+  lists the format fields, `string_to_f64` and `env_get_or`; its `SPX-T203` and
+  `SPX-T204` rows name forms that are still refused (#3019).
 
 ## Replace and character classes for single files (2026-12-23)
 
@@ -75,6 +91,21 @@
 - A web export of a scalar Project or file may reach generic functions whose
   instances are scalar; it was `SPX-W115`. See
   [scalar exports](docs/WASM-SCALAR-EXPORTS-V1.md) (#3000).
+
+## Matches as Rust writers spell them; `fmt` keeps `println` (2026-12-23)
+
+- A `match` whose arms are calls, such as
+  `match parsed { Some(n) => show(n), None => show(0), }`, is a statement when
+  another item of the block follows it; it was `SPX-P106` before. Its values
+  are discarded, as after `;`. See
+  [pattern sugar](docs/PATTERN-SUGAR-V1.md) (#3019).
+- A block arm may leave out its `,`: `Some(n) => { total += n; }` and the next
+  arm on the next line. `fmt` prints the `,`. An arm that is no block keeps
+  `SPX-P106`.
+- `fmt` keeps `println(text)` and `eprintln(text)` instead of the block of
+  writes they mean (a program of 770 bytes was 2,213 bytes formatted and is now
+  922). The formatted text is kept only where it is read as the same program.
+  See [println](docs/PRINTLN-V1.md).
 
 ## `fmt` leaves the provided functions out (2026-12-23)
 
@@ -176,6 +207,20 @@
 - `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
   it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
 
+## Newcomer forms from the fourth probe (2026-12-23)
+
+- A `match` item in which every arm has a value may stand before the next
+  block item without its `;`, as in `match r { Ok(v) => println(…), Err(e) =>
+  println(…), }` followed by `0`. It is the discarded `match` that `fmt` prints
+  with the `;`; before, it was `SPX-P106`. A name, keyword or literal must
+  follow; an operator still continues the expression.
+- `SPX-O001` for a `Vec`, `Map`, record or variant parameter without a mode
+  names both forms, `xs: borrow Vec<i64>` to read and `xs: own Vec<i64>` to
+  take. A declared `resource` keeps its help.
+- `string_from_f64(pick(2.5, 1.5, true))` verifies for `fn pick<T>(…) -> T`:
+  without type arguments the parser reads the result of the call from the
+  first argument whose parameter is declared `T`.
+
 ## Help for operators and vectors of `T` in a generic function (2026-12-23)
 
 - `SPX-T208` for `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/` or `%` on a value of
@@ -186,6 +231,13 @@
   `SPX-O001` and `SPX-O118` rows that the same parameter caused in the checks
   of the body for each scalar type are no longer listed.
 - No admission changes: a generic body is still checked for every scalar type.
+- `string_from_f64(pick<f64>(…))` and `let b = pick<f64>(…); string_from_f64(b)`
+  verify for `fn pick<T>(…) -> T`: the parser reads the result of a generic
+  call from the type argument the call spells. A call without type arguments
+  still needs `let b: f64 = …;`.
+- The resolver types arithmetic and negation on a value of a type parameter
+  as that parameter instead of `i64`. No accepted program has such an
+  expression today, because the body check for `bool` refuses it.
 
 ## Refusals that depend on an inferred type (2026-12-23)
 
@@ -271,6 +323,7 @@
 - `counts[word] += 1` stays `SPX-P106`: its help line already gives the
   one-line form, and [the map syntax](docs/MAP-SYNTAX-V1.md) records why the
   missing key is not guessed.
+
 ## A nested `match` that yields a `string` runs natively (2026-12-23)
 
 - A `match` on an `Option`, `Result` or declared variant whose arm value is
@@ -305,16 +358,6 @@
   `file_read`, and a refused file operation counts as a call. A test that expects
   calls and makes more than the list keeps fails instead of being judged on a part
   (#3016).
-
-## Skill install; a line on each channel (2026-12-23)
-
-- `semaprax skills install [<dir>]` writes the language skill to
-  `.claude/skills/semaprax/SKILL.md` and a section to `AGENTS.md`, only between
-  its markers, and prints `created`, `updated` or `unchanged` for each file. An
-  unmanaged skill file is refused. See
-  [installed guidance](docs/INSTALLED-AGENT-GUIDANCE-V1.md) (#3018).
-- A `main` that calls both `eprintln` and `println` on one path is admitted;
-  it was `SPX-T269` while each alone worked (#3018).
 
 ## Unneeded effects in call chains and permits (2026-12-23)
 

@@ -13,10 +13,10 @@ function createReadWindows(imports, instance) {
   }));
   let view = null;
   const region = () => {
-    if (view === null || view.byteLength === 0) {
-      const memory = instance()?.exports.__spx_read_window;
-      view = memory instanceof WebAssembly.Memory ? new DataView(memory.buffer) : null;
-    }
+    const memory = instance()?.exports.__spx_read_window;
+    if (!(memory instanceof WebAssembly.Memory)) return null;
+    // A module with texts grows its memory, and that detaches every earlier view.
+    if (view?.buffer !== memory.buffer) view = new DataView(memory.buffer);
     return view;
   };
   const clear = slot => {
@@ -119,7 +119,7 @@ function createReadWindows(imports, instance) {
       const slot = slots[(Number((carrier >> 32n) & 3n) + block) & 3];
       if (slot.held !== carrier) return imports.spx_bytes_set(carrier, index, value);
       slot.held = null;
-      view.setBigInt64(slot.offset, 0n, true);
+      region().setBigInt64(slot.offset, 0n, true);
       const result = imports.spx_bytes_set(carrier, index, value), at = Number(index);
       if (at >= slot.start && at < slot.end) view.setUint8(slot.offset + HEADER + at - slot.start, value);
       view.setBigInt64(slot.offset, carrier, true);
@@ -137,7 +137,7 @@ function createReadWindows(imports, instance) {
     if (!held && !asked) return write();
     if (asked) slot.asked = null;
     if (held) {
-      view.setBigInt64(slot.offset, 0n, true);
+      region().setBigInt64(slot.offset, 0n, true);
       slot.held = null;
     }
     const result = write();

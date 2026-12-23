@@ -343,6 +343,52 @@ pub(in crate::source_verify) fn settle(
         }
     }
     generic_vector_help(program, diagnostics);
+    for row in diagnostics.iter_mut() {
+        if row.message.starts_with("resource parameter `") {
+            if let Some(help) = parameter_mode_help(program, row) {
+                row.help = Some(help);
+            }
+        }
+    }
+}
+
+/// Both modes for a vector, map, record or variant parameter written without
+/// one: reading leaves the value with the caller, taking moves it. A declared
+/// `resource` keeps the help of the verifier.
+fn parameter_mode_help(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    row: &crate::diagnostic::Diagnostic,
+) -> Option<String> {
+    use crate::ast::{ParamMode, Type, TypeDeclarationKind};
+    let span = row.span?;
+    let functions = program.functions();
+    let (function, param) = functions.iter().find_map(|function| {
+        let param = function.params.iter().find(|param| {
+            param.span.start == span.start
+                && param.span.end == span.end
+                && param.mode == ParamMode::Value
+        })?;
+        Some((function.name.clone(), param))
+    })?;
+    let Type::Named { name, .. } = &param.ty else {
+        return None;
+    };
+    let data = matches!(name.as_str(), "Vec" | "Map")
+        || program.types().iter().any(|declaration| {
+            declaration.name == *name
+                && matches!(
+                    declaration.kind,
+                    TypeDeclarationKind::Record { .. } | TypeDeclarationKind::Variant { .. }
+                )
+        });
+    data.then(|| {
+        format!(
+            "write `{}: borrow {}` when `{function}` only reads it, so the caller keeps it and \
+             may pass it again, or `{}: own {}` when `{function}` takes it or moves a part out \
+             of it; the call stays the same",
+            param.name, param.ty, param.name, param.ty
+        )
+    })
 }
 
 /// An operator on a value of the type parameter: which scalar types lack it,

@@ -22,7 +22,7 @@ use crate::vec_ops::VecOp;
 
 pub(super) const EXPORT: &str = "__spx_read_window";
 /// Above the shadow stack, the range descriptors and the text literals.
-const BASE: u32 = 262_144;
+pub(super) const BASE: u32 = 262_144;
 const HEADER: u32 = 24;
 /// Bytes of elements in one window: the longest vector. Longer bytes and texts
 /// use one window for each block of this size.
@@ -30,9 +30,11 @@ const PAYLOAD: u32 = 65_536;
 const PAYLOAD_BITS: u8 = 16;
 const SLOTS: u32 = 4;
 const STRIDE: u32 = HEADER + PAYLOAD;
-/// Memory pages of a module with windows.
+/// The first byte after the windows.
+pub(super) const END: u32 = BASE + SLOTS * STRIDE;
+/// Memory pages of a module with windows and without texts.
 pub(super) const PAGES: u8 = 9;
-const _: () = assert!(BASE + SLOTS * STRIDE <= PAGES as u32 * 65_536);
+const _: () = assert!(END <= PAGES as u32 * 65_536);
 const RUNTIME: &str = include_str!("read_windows.js");
 const IMPORTS: (&str, &str) = (
     "    imports: byteImports,",
@@ -43,7 +45,7 @@ const IMPORTS: (&str, &str) = (
 const LAYOUT: [(&str, &str); 2] = [
     (
         "            && candidate.buffer.byteLength !== OWNED_UTF8_MEMORY_BYTES)) {",
-        "            && candidate.buffer.byteLength !== OWNED_UTF8_MEMORY_BYTES\n            && candidate.buffer.byteLength !== 589824\n            && candidate.buffer.byteLength !== 17367040)) {",
+        "            && candidate.buffer.byteLength !== OWNED_UTF8_MEMORY_BYTES\n            && !(candidate.buffer.byteLength > OWNED_UTF8_MEMORY_BYTES && candidate.buffer.byteLength <= 17367040))) {",
     ),
     (
         "    return new Uint8Array(candidate.buffer);",
@@ -65,7 +67,7 @@ pub(super) struct Windows {
 }
 
 /// Whether an authored function reads an element of a sequence.
-fn reads_elements(program: &ResolvedProgram) -> bool {
+pub(super) fn reads_elements(program: &ResolvedProgram) -> bool {
     for (function, _) in executable_functions(program) {
         let mut pending = vec![&function.body];
         pending.extend(function.requires.iter().chain(&function.ensures));
@@ -97,7 +99,7 @@ fn reads_elements(program: &ResolvedProgram) -> bool {
 /// of a Web package. A module without either gets the text unchanged.
 pub(in crate::wasm) fn splice(runtime: String, program: &ResolvedProgram) -> String {
     let mut text = text_memory::splice(runtime, program);
-    let texts = text.ends_with(text_memory::RUNTIME);
+    let texts = text.contains(text_memory::RUNTIME_START);
     let windows = reads_elements(program);
     if texts || windows {
         for (marker, replacement) in LAYOUT {

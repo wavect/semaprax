@@ -15,7 +15,9 @@ pub(super) fn collect(
     functions: &Functions<'_>,
     found: &mut Vec<Advice>,
 ) {
-    for (function, checked) in checked_functions(program, checked) {
+    let pairs = checked_functions(program, checked);
+    measure::cycles(&pairs, found);
+    for (function, checked) in pairs {
         measure::collect(function, checked, functions, found);
         let measured = declared::of(&function.body).is_some();
         // Calls that can only return or fail, and reads that copy a value.

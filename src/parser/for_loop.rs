@@ -24,6 +24,8 @@ use super::bit_operators::Compound;
 
 use super::Parser;
 
+// The parent names this file by a path, so its modules need one too.
+#[path = "for_loop/sources.rs"]
 mod sources;
 
 use sources::{Form, Source, Step};

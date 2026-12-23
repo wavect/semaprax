@@ -276,7 +276,7 @@ impl Emitter<'_> {
             self.output.push(0x21);
             write_u32(self.output, local);
             if self.standalone_strings && expression.ty == ResolvedType::String {
-                self.string_capacity_guard(local)?;
+                self.string_capacity_guard(local, &expression.id)?;
             }
             Ok(Value::Scalar {
                 local,

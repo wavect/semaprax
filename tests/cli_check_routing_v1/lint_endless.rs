@@ -98,3 +98,36 @@ fn lint_uses_the_declared_measure_instead_of_the_text() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+/// Calls in a cycle are judged by the sum of their changes. The first cycle
+/// keeps the measure; the others lower it, or have a member without one.
+const CYCLES: &str = r#"module p.n018;
+@id("a") fn even(n: i64) -> i64 decreases n { if n <= 0 { 1 } else { odd(n) } } //!
+@id("b") fn odd(n: i64) -> i64 decreases n { if n <= 0 { 0 } else { even(n) } }
+@id("c") fn c(n: i64) -> i64 decreases n { if n <= 0 { 1 } else { d(n - 1) } }
+@id("d") fn d(n: i64) -> i64 decreases n { if n <= 0 { 0 } else { c(n - 1) } }
+@id("e") fn e(n: i64) -> i64 decreases n { if n <= 0 { 1 } else { f(n) } }
+@id("f") fn f(n: i64) -> i64 decreases n { if n <= 0 { 0 } else { e(n - 1) } }
+@id("g") fn g(n: i64) -> i64 decreases n { if n <= 0 { 1 } else { h(n) } }
+@id("h") fn h(n: i64) -> i64 { if n <= 0 { 0 } else { g(n) } }
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+
+#[test]
+fn lint_reports_a_cycle_of_calls_that_keeps_the_measure() {
+    marked_findings(
+        CYCLES,
+        "SPX-LINT018",
+        &["recursion"],
+        &["endless recursion"],
+    );
+    let root = fixture();
+    let rows = lint_rows(&root, CYCLES);
+    let cycle = rows.iter().find(|row| row["code"] == "SPX-LINT018");
+    assert_eq!(
+        cycle.unwrap()["message"],
+        "the measure of `odd` stays the same in this call from `even`, \
+         and around the cycle `even` -> `odd` -> `even` it stays the same"
+    );
+    fs::remove_dir_all(root).unwrap();
+}

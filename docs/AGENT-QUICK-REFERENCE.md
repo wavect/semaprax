@@ -560,9 +560,9 @@ author:static-utf8` and the
 `help language author:literal-format`, pending gates there.
 
 `text: string` transfers ownership; `text: own string` is `SPX-O002`. Pass
-`string_as_str(text)` to `text: borrow str` before consuming `text`. Reads such
-as `string_len(text)`, `string_contains(text, n)` and `text == n` may stand
-beside a live view; a move or change of `text` may not.
+`string_as_str(text)` to `text: borrow str` before consuming `text`. Reads
+(`string_len(text)`, `text == n`) may stand beside a live view; moves and
+changes may not.
 
 ```semaprax
 module app.bytes;
@@ -599,8 +599,8 @@ fn main() -> i64
 - [Tuples](TUPLES-V1.md) of 2 to 4 scalars or strings: `(1, 2)`,
   `let (a, b) = pair();`, `t.0`, `(a, b) = (b, a);`.
 - `a + b` and `text += more` join and consume strings; a `str` is copied
-  ([String Plus](STRING-PLUS-V1.md)). Copy a view from outside a loop once
-  before it: `let text = string_from_str(t);` (`SPX-LINT011`).
+  ([String Plus](STRING-PLUS-V1.md)). In a loop, copy an outer
+  view once before it (`SPX-LINT011`).
 - [Method Calls](METHOD-CALLS-V1.md) on a spelled `string`, `str` or `Vec<T>`:
   `s.contains(x)`, `s.starts_with(x)`, `s.is_empty()`, `v.len()`, `v.push(x);`.
   No `s.len()`: `string_len(s)` is bytes, `string_len_chars(s)` characters.

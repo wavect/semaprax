@@ -34,6 +34,7 @@ _MESSAGES = {
     "SPX-LINT011": "A loop copies one text in every pass. Copy it once before the loop.",
     "SPX-LINT012": "This contract clause holds for every value. State what it should promise or remove it.",
     "SPX-LINT014": "A computed value is never read. Use it, remove it, or start its name with an underscore.",
+    "SPX-LINT015": "The arms above this one leave it nothing to match. Remove, move or correct it.",
     "SPX-LINT-INCOMPLETE": "Lint coverage is incomplete. Check skipped functions and implicit IDs.",
     "SPX-LINT-UNAVAILABLE": "Checked lint unavailable. Review this snapshot with the standalone compiler.",
 }
@@ -88,6 +89,8 @@ def _subject(code, subject, raw, owner):
         )
     elif code == "SPX-LINT012":
         require(subject in ("requires", "ensures"))
+    elif code == "SPX-LINT015":
+        require(subject == "arm")
     elif code in ("SPX-LINT007", "SPX-LINT008"):
         require(owner["persistent"] and raw != b"main")
         require(subject == ("contract" if code == "SPX-LINT007" else "ensures"))
@@ -128,7 +131,7 @@ def _validate(raw, source, index):
     for finding in findings:
         _fields(finding, "code function subject start end line")
         code, key, subject = finding["code"], finding["function"], finding["subject"]
-        require(type(code) is str and re.fullmatch(r"SPX-LINT0(?:0[1-9]|1[0-24])", code))
+        require(type(code) is str and re.fullmatch(r"SPX-LINT0(?:0[1-9]|1[0-24-5])", code))
         require(
             type(key) is str and key in functions and type(subject) is str and subject
         )

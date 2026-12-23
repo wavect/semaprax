@@ -39,7 +39,7 @@ pub(super) fn collect(program: &Program, checked: &CheckedModule<'_>) -> BTreeMa
 }
 
 /// The value the expression has whenever it is evaluated, when it cannot fail.
-fn always(expr: &ResolvedExpr) -> Option<bool> {
+pub(super) fn always(expr: &ResolvedExpr) -> Option<bool> {
     match &expr.kind {
         E::Bool(value) => Some(*value),
         E::Unary {
@@ -177,7 +177,7 @@ fn exact(ty: &ResolvedType) -> bool {
     )
 }
 
-fn number(expr: &ResolvedExpr) -> Option<i128> {
+pub(super) fn number(expr: &ResolvedExpr) -> Option<i128> {
     Some(match &expr.kind {
         E::Int(value) => i128::from(*value),
         E::Int32(value) => i128::from(*value),
@@ -185,6 +185,11 @@ fn number(expr: &ResolvedExpr) -> Option<i128> {
         E::Usize(value) => i128::from(*value),
         E::Char(value) => i128::from(*value),
         E::Bool(value) => i128::from(*value),
+        // `-3` is a negation of `3`.
+        E::Unary {
+            op: UnaryOp::Neg,
+            value,
+        } => -number(value)?,
         _ => return None,
     })
 }

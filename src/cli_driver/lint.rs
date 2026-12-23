@@ -9,6 +9,8 @@ use semaprax::project::CheckedModule;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+#[path = "lint/arms.rs"]
+mod arms;
 #[path = "lint/copies.rs"]
 mod copies;
 #[path = "lint/flow.rs"]
@@ -25,6 +27,8 @@ mod unread;
 mod usage;
 #[path = "lint/vacuous.rs"]
 mod vacuous;
+#[path = "lint/values.rs"]
+mod values;
 
 const MAX_SHOWN: usize = 64;
 const MAX_INPUT: u64 = 1 << 20;
@@ -115,11 +119,11 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     };
     let module = CheckedModule::from(&resolved);
     let flows = flow::alone(CheckedModule::from(&resolved));
-    let unread = unread_alone(&program, &resolved);
-    let findings = findings(&program, &module, &flows, &unread);
+    let advice = advice_alone(&program, &resolved);
+    let findings = findings(&program, &module, &flows, &advice);
     let total = findings.len();
     let paths = [program.path.as_str()];
-    let warnings = warnings(&program, findings, &flows, &unread, &paths, MAX_SHOWN);
+    let warnings = warnings(&program, findings, &flows, &advice, &paths, MAX_SHOWN);
     let shown = warnings.len();
     let omitted = total - shown;
     report_all(&warnings, json);
@@ -149,7 +153,7 @@ fn warnings(
     program: &Program,
     findings: Findings,
     flows: &BTreeMap<Location, flow::Flow>,
-    unread: &BTreeMap<Location, unread::Unread>,
+    advice: &Advices,
     paths: &[&str],
     limit: usize,
 ) -> Vec<Diagnostic> {
@@ -161,8 +165,7 @@ fn warnings(
             let warning = match rule {
                 Rule::Environment => flows.get(&location(span)).map(|flow| flow.warning(paths)),
                 Rule::Copy => copies.get(&location(span)).map(copies::Copy::warning),
-                Rule::Unread => unread.get(&location(span)).map(unread::Unread::warning),
-                _ => None,
+                _ => advice.get(&(location(span), rule)).map(Advice::warning),
             };
             warning
                 .unwrap_or_else(|| rule.warning(span))
@@ -180,6 +183,7 @@ enum Rule {
     Copy,
     Vacuous,
     Unread,
+    Arm,
 }
 
 impl Rule {
@@ -212,6 +216,7 @@ impl Rule {
             Self::Unread => {
                 Diagnostic::warning("SPX-LINT014", "a computed value is never read", span)
             }
+            Self::Arm => Diagnostic::warning("SPX-LINT015", "a match arm never matches", span),
             Self::Read => {
                 Diagnostic::warning("SPX-LINT002", "an underscore-prefixed local is read", span)
                     .with_help("if the value is intentional, rename the binding and its uses")
@@ -332,24 +337,70 @@ fn location(span: Span) -> Location {
 /// The findings of a standalone file.
 fn collect(program: &Program, resolved: &hir::ResolvedProgram) -> Findings {
     let flows = flow::alone(resolved.into());
-    let unread = unread_alone(program, resolved);
-    findings(program, &resolved.into(), &flows, &unread)
+    let advice = advice_alone(program, resolved);
+    findings(program, &resolved.into(), &flows, &advice)
 }
 
-/// The unread values of a standalone file.
-fn unread_alone(
+/// A finding whose text depends on the place it was found in.
+struct Advice {
+    rule: Rule,
+    span: Span,
+    /// What the review names: a word from the source or the kind of finding.
+    subject: String,
+    message: String,
+    help: String,
+}
+
+type Advices = BTreeMap<(Location, Rule), Advice>;
+
+impl Advice {
+    fn warning(&self) -> Diagnostic {
+        let code = self.rule.warning(self.span).code;
+        Diagnostic::warning(code, self.message.clone(), self.span).with_help(self.help.clone())
+    }
+}
+
+/// Each authored function that is not generic, beside its checked form.
+fn checked_functions<'a>(
+    program: &'a Program,
+    checked: &CheckedModule<'a>,
+) -> Vec<(&'a semaprax::ast::Function, &'a hir::ResolvedFunction)> {
+    let by_id: BTreeMap<_, _> = checked
+        .functions
+        .iter()
+        .map(|f| (f.id.as_str(), *f))
+        .collect();
+    let functions = program.functions.iter();
+    functions
+        .filter_map(|f| Some((f, *by_id.get(f.stable_id.as_str())?)))
+        .collect()
+}
+
+fn advise(
     program: &Program,
-    resolved: &hir::ResolvedProgram,
-) -> BTreeMap<Location, unread::Unread> {
+    checked: &CheckedModule<'_>,
+    functions: &unread::Functions<'_>,
+) -> Advices {
+    let mut found = Vec::new();
+    unread::collect(program, checked, functions, &mut found);
+    arms::collect(program, checked, &mut found);
+    let keyed = found.into_iter();
+    keyed
+        .map(|advice| ((location(advice.span), advice.rule), advice))
+        .collect()
+}
+
+/// The advice on a standalone file.
+fn advice_alone(program: &Program, resolved: &hir::ResolvedProgram) -> Advices {
     let modules = [CheckedModule::from(resolved)];
-    unread::collect(program, &modules[0], &unread::Functions::new(&modules))
+    advise(program, &modules[0], &unread::Functions::new(&modules))
 }
 
 fn findings(
     program: &Program,
     checked: &CheckedModule<'_>,
     flows: &BTreeMap<Location, flow::Flow>,
-    unread: &BTreeMap<Location, unread::Unread>,
+    advice: &Advices,
 ) -> Findings {
     let mut findings = Findings::new();
     let mut names = BTreeSet::new();
@@ -426,8 +477,8 @@ fn findings(
     for (key, span) in vacuous::collect(program, checked) {
         findings.insert((key, Rule::Vacuous), (Rule::Vacuous, span));
     }
-    for (key, value) in unread {
-        findings.insert((*key, Rule::Unread), (Rule::Unread, value.span));
+    for (key, value) in advice {
+        findings.insert(*key, (value.rule, value.span));
     }
     // Every review consumer binds a finding to its authored function.
     let accepted = flow::accepted(program);

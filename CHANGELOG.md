@@ -1,3 +1,8 @@
+## Arms that never match (2026-12-23)
+
+- `check --lint` reports a [`match` arm that never matches](docs/LINT-V1.md#a-match-arm-that-never-matches)
+  (`SPX-LINT015`) (#2991).
+
 ## Values that nothing reads (2026-12-23)
 
 - `check --lint` reports [`SPX-LINT014`](docs/LINT-V1.md#a-value-that-nothing-reads)

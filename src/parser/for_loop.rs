@@ -298,9 +298,12 @@ impl Parser {
         let start = self
             .expect(&TokenKind::LBrace, &format!("`{{` before {description}"))?
             .span;
-        let (statements, tail, end) = self
-            .block_contents(true)
-            .map_err(|diagnostic| Self::attach_block_help(diagnostic, description))?;
+        // The loop item is declared at the `{`, inside the pass.
+        let outer = self.strings.enter_loop(self.cursor - 1);
+        let contents = self.block_contents(true);
+        self.strings.loop_start = outer;
+        let (statements, tail, end) =
+            contents.map_err(|diagnostic| Self::attach_block_help(diagnostic, description))?;
         let span = start.merge(end);
         let tail = tail.unwrap_or_else(|| super::statement_if::zero_at_end(span));
         Ok(Expr {

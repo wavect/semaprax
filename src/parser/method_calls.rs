@@ -77,7 +77,7 @@ impl Parser {
 
     /// `string_<test>` over two owned texts, `str_<test>` where one is a view.
     /// Neither consumes a name.
-    fn text_test(
+    pub(super) fn text_test(
         &mut self,
         test: &str,
         receiver: &Expr,

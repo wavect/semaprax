@@ -299,7 +299,13 @@ pub(super) fn unknown_function(
     }
     // An exact standard-library name outranks a near local spelling: `min`
     // is `std.core`'s, not a typo of `main`.
-    if let Some(owners) = standard_functions().get(name) {
+    // `string_split` means the library function without the prefix.
+    let library = ["string_", "str_"]
+        .iter()
+        .find_map(|prefix| name.strip_prefix(prefix))
+        .filter(|bare| standard_functions().contains_key(*bare))
+        .unwrap_or(name);
+    if let Some(owners) = standard_functions().get(library) {
         let [function] = owners.as_slice() else {
             let choices = owners
                 .iter()
@@ -308,7 +314,7 @@ pub(super) fn unknown_function(
                 .collect::<Vec<_>>()
                 .join(", ");
             return diagnostic.with_help(format!(
-                "`{name}` has {} library matches including {choices}. Compare signatures with `semaprax help library {name}` before choosing an import",
+                "`{library}` has {} library matches including {choices}. Compare signatures with `semaprax help library {library}` before choosing an import",
                 owners.len()
             ));
         };
@@ -322,7 +328,7 @@ pub(super) fn unknown_function(
         return diagnostic.with_help(format!(
             "`{signature}` is in `{provider}`: add `[dependencies] {dependency}` to \
              `semaprax.toml`, select the required `[package] profile = \"{profile}\"`, and import it directly after the `module` line: `use function \
-             @id(\"{id}\") from {provider} as {name};`"
+             @id(\"{id}\") from {provider} as {library};`"
         ));
     }
     match nearest_function_name(name, functions) {
@@ -606,6 +612,13 @@ pub(super) fn argument_view_help(name: &str, expected: &Type, actual: &Type) -> 
         (Type::String, Type::Usize) => format!(
             "`{name}` takes a `string`; render the integer first with `string_from_usize(value)`"
         ),
+        (Type::String, Type::Str) if name == "string_byte_at" => {
+            "`str_byte_at(view, index)` reads a view: it takes a `usize` and returns `Option<u8>`"
+                .to_owned()
+        }
+        (Type::String, Type::Str) => {
+            format!("`{name}` takes a `string`; copy the view with `string_from_str(view)`")
+        }
         (Type::I32 | Type::U8 | Type::Usize, Type::I64) => format!(
             "integer literals are `i64` unless suffixed; pass a `{expected}` value such as \
              `1{expected}`, since there are no numeric conversions"

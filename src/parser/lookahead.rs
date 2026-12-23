@@ -15,12 +15,23 @@ pub(super) enum GenericClose {
 /// Mark only matched openers in the generic fallback alphabet. Counting
 /// backwards needs one integer even for a million sibling comparisons.
 /// The forward depth check resolves the qualifier following each close
-/// with a stack bounded by MAX_SOURCE_NESTING.
+/// with a stack bounded by MAX_SOURCE_NESTING. A touching `<<` is a shift:
+/// type arguments never start with `<`.
 pub(super) fn generic_closes(tokens: &[Token]) -> Vec<GenericClose> {
     let mut closes = vec![GenericClose::Unmatched; tokens.len()];
     let mut available = 0usize;
-    for (token, close) in tokens.iter().zip(&mut closes).rev() {
-        match token.kind {
+    let shift = |index: usize| {
+        tokens[index].kind == TokenKind::Lt
+            && tokens
+                .get(index + 1)
+                .is_some_and(|next| next.kind == TokenKind::Lt)
+            && bit_operators::touches(tokens, index)
+    };
+    for (index, close) in closes.iter_mut().enumerate().rev() {
+        match tokens[index].kind {
+            TokenKind::Lt if shift(index) || index.checked_sub(1).is_some_and(shift) => {
+                available = 0;
+            }
             TokenKind::Gt => available += 1,
             TokenKind::Lt if available != 0 => {
                 *close = GenericClose::Other;

@@ -20,11 +20,7 @@ fn function(identity: &str, execution: CapacityFlow) -> FunctionCapacityInput {
 }
 
 fn copy(site: &str, bytes: u64) -> CapacityFlow {
-    CapacityFlow::BytesCopy {
-        site: site.to_owned(),
-        operation: "bytes_copy",
-        conservative_payload_bytes: bytes,
-    }
+    CapacityFlow::from((site, bytes))
 }
 
 fn call(site: &str, callee: &str) -> CapacityFlow {

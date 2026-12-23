@@ -31,6 +31,8 @@ pub(super) struct Lists {
     literals: Vec<Literal>,
     /// The element type the enclosing `let` or function result declares.
     expected: Option<Type>,
+    /// Maps that the `for` loops around the cursor visit.
+    pub(super) traversed: Vec<String>,
 }
 
 /// The element type of `Vec<T>`.
@@ -211,7 +213,7 @@ impl Parser {
             } => match type_arguments.as_slice() {
                 [element] if by_name(name).is_some_and(returns_the_vector) => Some(element.clone()),
                 [] => self
-                    .declared_result(name)
+                    .declared_result(name, "Vec")
                     .as_ref()
                     .and_then(vec_element)
                     .cloned(),
@@ -221,9 +223,9 @@ impl Parser {
         }
     }
 
-    /// The declared `Vec` result of a function of this file.
-    fn declared_result(&mut self, name: &str) -> Option<Type> {
-        let at = self.strings.returns(&self.tokens, name, "Vec")?;
+    /// The declared result of a function of this file when it starts with `ty`.
+    pub(super) fn declared_result(&mut self, name: &str, ty: &str) -> Option<Type> {
+        let at = self.strings.returns(&self.tokens, name, ty)?;
         let cursor = std::mem::replace(&mut self.cursor, at);
         let result = self.ty().ok();
         self.cursor = cursor;

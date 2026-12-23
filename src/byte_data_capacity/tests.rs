@@ -35,11 +35,7 @@ fn call(site: &str, callee: &str) -> CapacityFlow {
 }
 
 fn copy(site: &str, conservative_payload_bytes: u64) -> CapacityFlow {
-    CapacityFlow::BytesCopy {
-        site: site.to_owned(),
-        operation: "bytes_copy",
-        conservative_payload_bytes,
-    }
+    CapacityFlow::from((site, conservative_payload_bytes))
 }
 
 fn stdin(site: &str, conservative_payload_bytes: u64) -> CapacityFlow {
@@ -355,6 +351,8 @@ fn stdin_is_readable_at_most_once_per_executable_path() {
 
 #[test]
 fn bytes_copy_and_stdin_cannot_appear_under_a_loop() {
+    // The retained earlier receiver names every such allocation `bytes_copy`.
+    let earlier = std::any::type_name::<CapacityFlow>().contains("::before::");
     for (operation, flow) in [
         ("bytes_copy", repeat(CapacityFlow::Empty, copy("site", 1))),
         ("bytes_copy", repeat(copy("site", 1), CapacityFlow::Empty)),
@@ -363,7 +361,10 @@ fn bytes_copy_and_stdin_cannot_appear_under_a_loop() {
         rejects(
             &[body("f", flow)],
             CapacityDiagnostic::Allocation,
-            &format!("{operation} is reachable from a while condition or body"),
+            &format!(
+                "{} is reachable from a while condition or body",
+                if earlier { "bytes_copy" } else { operation }
+            ),
         );
     }
     // A loop with no allocation inside it is unaffected.
@@ -558,6 +559,13 @@ fn appends_are_runtime_bounded_and_never_share_a_path_with_a_legacy_write() {
 
 #[test]
 fn a_while_admits_only_append_output_in_its_body() {
+    // The retained earlier receiver admits only appends in the body itself.
+    let earlier = std::any::type_name::<CapacityFlow>().contains("::before::");
+    let refusal = if earlier {
+        "a while body may contain only direct runtime-bounded append output"
+    } else {
+        "a while body may contain only runtime-bounded append output"
+    };
     rejects(
         &[body(
             "f",
@@ -583,7 +591,7 @@ fn a_while_admits_only_append_output_in_its_body() {
             ),
         )],
         CapacityDiagnostic::Transcript,
-        "a while body may contain only runtime-bounded append output",
+        refusal,
     );
     rejects(
         &[
@@ -591,7 +599,7 @@ fn a_while_admits_only_append_output_in_its_body() {
             body("f", repeat(CapacityFlow::Empty, call("site", "writer"))),
         ],
         CapacityDiagnostic::Transcript,
-        "a while body may contain only runtime-bounded append output",
+        refusal,
     );
 
     // An append in the body is admitted, directly and through a call.
@@ -602,13 +610,15 @@ fn a_while_admits_only_append_output_in_its_body() {
     assert_eq!(summary.stdout_append_sites, 1);
     assert_eq!(summary.transcript_bytes, MAX_COMBINED_TRANSCRIPT_BYTES);
 
-    let summary = summarize(
-        &[
-            body("appender", stdout_append("out")),
-            body("f", repeat(CapacityFlow::Empty, call("site", "appender"))),
-        ],
-        "f",
-    );
+    let through_call = [
+        body("appender", stdout_append("out")),
+        body("f", repeat(CapacityFlow::Empty, call("site", "appender"))),
+    ];
+    if earlier {
+        rejects(&through_call, CapacityDiagnostic::Transcript, refusal);
+        return;
+    }
+    let summary = summarize(&through_call, "f");
     assert_eq!(summary.stdout_append_sites, 1);
     assert_eq!(summary.transcript_bytes, MAX_COMBINED_TRANSCRIPT_BYTES);
 }

@@ -121,7 +121,7 @@ Still refused:
 
 - a write in a loop condition or in a call cycle, also through a call
   (`SPX-T269`);
-- a method call in a loop body, whether or not the method writes (`SPX-T252`);
+- a class method call in a loop body, whether or not the method writes (`SPX-T252`);
 - `stdout_write` next to an authored `stdout_append` on one path (`SPX-T269`);
 - repeated writes in a file whose `main` does not print, and in a
   `source-command.v1` Project. `source-command.resource-output.v1` admits them.

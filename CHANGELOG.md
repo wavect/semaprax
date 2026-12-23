@@ -1,3 +1,10 @@
+## A cycle of calls must lower its measure (2026-12-23)
+
+- `SPX-LINT018` reports functions of one module that call each other, all with
+  a `decreases` measure, where the fixed changes around a cycle add up to zero
+  or more. The finding names the cycle and the call that does not lower the
+  measure (#3023).
+
 ## Ownership refusals name the form to write (2026-12-23)
 
 - `SPX-H006` for `name = f(name);` with a function that borrows its argument,

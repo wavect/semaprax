@@ -560,10 +560,9 @@ author:static-utf8` and the
 `help language author:literal-format`, pending gates there.
 
 `text: string` transfers ownership; `text: own string` is `SPX-O002`. Pass
-`string_as_str(text)` to `text: borrow str` before consuming `text`. Compute
-owning reads before borrowing: in
-`helper(string_as_str(text), string_len(text))` the read overlaps the view
-(`SPX-H006`); bind it first.
+`string_as_str(text)` to `text: borrow str` before consuming `text`. Reads such
+as `string_len(text)`, `string_contains(text, n)` and `text == n` may stand
+beside a live view; a move or change of `text` may not.
 
 ```semaprax
 module app.bytes;
@@ -597,11 +596,13 @@ fn main() -> i64
 }
 ```
 
-- `fn pair() -> (i64, i64) { (1, 2) }`, `let (a, b) = pair();`, `t.0` and
-  `(a, b) = (b, a);` work for 2 to 4 scalars or strings. `fmt` prints a record
-  such as `TupleI64I64` ([Tuples](TUPLES-V1.md)).
-- `a + b` and `text += more` join strings and consume both
-  ([String Plus](STRING-PLUS-V1.md)), as `string_concat` does.
+- [Tuples](TUPLES-V1.md) of 2 to 4 scalars or strings: `(1, 2)`,
+  `let (a, b) = pair();`, `t.0`, `(a, b) = (b, a);`.
+- `a + b` and `text += more` join and consume strings; a `str` is copied
+  ([String Plus](STRING-PLUS-V1.md)).
+- [Method Calls](METHOD-CALLS-V1.md) on a spelled `string`, `str` or `Vec<T>`:
+  `s.contains(x)`, `s.starts_with(x)`, `s.is_empty()`, `v.len()`, `v.push(x);`.
+  No `s.len()`: `string_len(s)` is bytes, `string_len_chars(s)` characters.
 - `string_as_str` borrows a named binding for `borrow str` or
   `str_as_bytes`; literals and calls are `SPX-T266`.
 - `string_take(name)` moves a live named String once its views end; computed
@@ -612,8 +613,7 @@ fn main() -> i64
   `array_as_slice(array_binding)`, or `bytes_as_slice(bytes_binding)`.
 - `string_from_utf8(input: borrow Slice<u8>) -> string` (`core.string.from_utf8`)
   copies strict UTF-8 into a detached owner, keeping NUL/BOM/noncharacters.
-  Malformed input: `semaprax.convert.v1` code 1. Public ABI, capabilities and
-  closed adapter admission are unchanged.
+  Malformed input: `semaprax.convert.v1` code 1.
 - `bytes_zeroed_bounded(requested, 131072usize)` allocates `requested` bytes.
   Operand two is a literal <=131072 (`SPX-T271`), charged in full. A larger
   request fails before allocation: `semaprax.byte-buffer.v1` code 2
@@ -623,8 +623,8 @@ fn main() -> i64
   `bytes_set` takes the prior link, `usize` index, and byte. A bound chain
   freezes for borrowed reads. Re-opening a named binding is `SPX-T271`; a
   literal index >= capacity is `SPX-T272`; a computed one fails before writing
-  with `semaprax.byte-buffer.v1` code 1.
-  [Owned Bounded Byte Buffer v1](OWNED-BOUNDED-BYTE-BUFFER-V1.md) owns the rule.
+  with `semaprax.byte-buffer.v1` code 1
+  ([rule](OWNED-BOUNDED-BYTE-BUFFER-V1.md)).
 - `buffer = bytes_set(buffer, index, value)` is same-owner replacement, the
   only `bytes_set` in a bounded `while`. There `bytes_zeroed`, `bytes_copy` and
   `vec_clone_at` on Bytes-bearing records are `SPX-T267`; borrowed views cannot
@@ -652,19 +652,19 @@ fn main() -> i64
 
 - `stdout_write(slice)` needs both `permit { process.stdout.write }` and
   `uses { process.stdout.write }` and returns the `usize` byte count.
-- `println(text)` writes a `string` or `str` and a newline
-  ([Println](PRINTLN-V1.md)) and needs the permit and effect of `stdout_write`.
-  It may repeat, also directly in a loop body; `fmt` then prints
-  `stdout_append`. One run may write 65,536 bytes; a failed run writes nothing.
+- `println(text)` ([Println](PRINTLN-V1.md)) writes text and a newline with
+  the permit and effect of `stdout_write`. It may repeat, also in loops, up to
+  65,536 bytes a run; a failed run writes nothing. Web:
+  `--profile text-toolkit-v1`.
 - `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
   `process.stdout.write` also prints `main` (above: `banana!0`). Args/file/stderr
   effects select the CLI route; `stdin_read` needs native `useful-data-command.v1`.
 - Network and filesystem calls need exact capabilities and an injected
   provider: `help language detail:io`.
-- Recursion stops at 256 frames on every engine with a capacity report, except
-  a direct self tail call in a scalar function without effects or `ensures`
-  ([Self Tail Calls](SELF-TAIL-CALLS-V1.md)); otherwise use `while`.
+- Recursion stops at 256 frames with a capacity report, except a direct
+  [self tail call](SELF-TAIL-CALLS-V1.md) in a scalar function without effects
+  or `ensures`; otherwise use `while`.
 
 ## Compiler-owned functions
 
@@ -711,7 +711,7 @@ fn main() -> i64
 | `file_write_new`, `file_write_atomic` | `(path: borrow Slice<u8>, length: usize, data: borrow Slice<u8>, data_length: usize) -> usize` |
 | `file_stat`, `file_create_dir`, `file_remove` | `(path: borrow Slice<u8>, length: usize) -> usize` |
 | `file_list` | `(path: borrow Slice<u8>, length: usize, max: usize) -> own Bytes` |
-| `i64_bit_and`, `i64_bit_or`, `i64_bit_xor` | `(a: i64, b: i64) -> i64`; there are no bit operators |
+| `i64_bit_and`, `i64_bit_or`, `i64_bit_xor` | `(a: i64, b: i64) -> i64`; the operators `&`, `\|`, `^`, `~`, `<<` and `>>` mean these functions on declared `i64` operands ([precedence](NUMERIC-FUNCTIONS-V1.md#bit-operators)) |
 | `i64_bit_not` | `(value: i64) -> i64` |
 | `i64_shl`, `i64_shr`, `i64_ushr` | `(value: i64, count: i64) -> i64` left / arithmetic right / logical right; a count outside `0..=63` fails with `semaprax.convert.v1` code 1 |
 | `i64_min`, `i64_max` | `(a: i64, b: i64) -> i64` |
@@ -743,7 +743,7 @@ Permits: `fs.read`, `process.args.read`, `process.stderr.write`; optional
 stays below cwd; failure: one stderr line, exit 1.
 [Text Toolkit][toolkit].
 
-`SPX-T269`: a function called in a loop, a condition or a cycle cannot write.
+`SPX-T269`: a loop condition or a call cycle cannot write.
 Default stdout/stderr: 65,536 combined bytes; v28: 1 MiB staged appends.
 [Transcript rules][transcript],
 [Project v7][v7].
@@ -847,10 +847,13 @@ no args: stderr usage, exit 2. Bind `arg_utf8(i)` before forwarding; copy with
 ## String-keyed maps
 
 `Map<string, i64>` counts or sums by text key. Create it with `let mut counts
-= map_new(capacity);` and update it with `counts
-= map_add(counts, key, delta);` (insert, or add to the value) and `counts =
-map_set(counts, key, value);`, in straight-line code, loop bodies, and `if`
-branches. Entries stay in ascending bytewise key order; visit them by index.
+= map_new<string, i64>(capacity);`. Then `counts[key] = value;` inserts or
+replaces, `counts = map_add(counts, key, delta);` inserts or adds, and
+`counts[key]` reads. A missing key stops the program; use
+`map_get_or(counts, key, 0)` where it is expected. `for (key, value) in counts
+{ … }` and `for key in counts { … }` visit copies in ascending key order; the
+body cannot assign `counts` (`SPX-T284`). There is no `counts[key] += n`
+([Map Syntax](MAP-SYNTAX-V1.md)).
 
 | Function | Signature |
 | --- | --- |
@@ -894,12 +897,11 @@ fn main() -> i64
   monomorphic record fields; `borrow` parameters permit reads. Collections
   are never Copy. Invariant-bearing or generic records stay outside this profile.
 - `Map<K,V>` keys are `string`, `i64`, `bool`; values are String or any Copy
-  scalar. Generic calls require `<K,V>`: `map_new<i64,string>(8usize)`,
-  `map_set<i64,string>(map,1,"one")`, `map_remove<i64,string>(map,1)`.
-  Generic `map_get_or`, `map_has`, `map_len`, `map_key_at`, `map_value_at`
-  take the same type arguments. `map_add<K,i64>` adds with checked overflow.
-  Calls without type arguments keep the `Map<string,i64>` API, including
-  `map_remove(map,key)`.
+  scalar. `map_new<i64,string>(8usize)` spells them, or the declaration does:
+  `let mut m: Map<i64,string> = map_new(8usize);`. Other calls take them from a
+  parameter or local declared as a map: `m = map_set(m,1,"one");`,
+  `m = map_remove(m,1);`, `map_has(m,1)`. `fmt` prints the explicit calls.
+  `map_add` needs `i64` values and checks overflow.
 - `Set<K>` uses `set_new<K>(capacity)`, `set_insert<K>(set,key)`,
   `set_remove<K>(set,key)`, `set_has<K>(set,key)`, `set_len<K>(set)`,
   `set_key_at<K>(set,index)`. Mutations consume and return the collection;
@@ -913,8 +915,8 @@ fn main() -> i64
 - A new key beyond the capacity, an index at or past `map_len`, a capacity
   above 65,536, and an overflowing `map_add` fail with `semaprax.map.v1`
   codes 1-4.
-- Maps iterate in key order. Rank by repeated scans, so
-  "ties by key" is "ties by index". String `<`, `<=`, `>`, `>=` compare unsigned UTF-8 bytes.
+- Rank entries by repeated scans; the first of equal values has the smallest
+  key. String `<`, `<=`, `>`, `>=` compare unsigned UTF-8 bytes.
   [String Collections v1](STRING-COLLECTIONS-V1.md) owns the rules.
 
 ## Lists and iterators
@@ -1196,7 +1198,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | fn f() { 1 }|`SPX-P106`, `SPX-P105`|fn f() -> i64 { 1 }; omit the type only without a value|
 | a[0] on bytes or an undeclared list|SPX-P106|byte_get(array_as_slice(a), 0usize) (Option<u8>); let v: Vec<T> = … then v[0]|
 | Some(1), None with undeclared type|`SPX-T203`, `SPX-T202`|let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }|
-| s.len() on string|SPX-T203|string_len(s); only classes have methods|
+| s.len() on string|SPX-T203|string_len(s) counts bytes, string_len_chars(s) characters; see Method Calls|
 | str_as_bytes/nested string_as_str|`SPX-T263`, `SPX-T266`|Named String: str_as_bytes(string_as_str(text)); bind loop-carried slices beforehand|
 | Bytes allocation capacity: loop/cycle, per-value or full-path bound|SPX-T267|Follow the diagnostic's named limit; reduce complete allocation/input-read demand or per-value capacity. Keep Bytes allocation/copy and allocating calls out of ordinary while/cycles; nonallocating updates may fill a live owner where equivalent. Drops do not refund cumulative limits. Separate finite scratch/fused routes need their own proof/profile and qualification; help grants no admission. [Bytes](OWNED-BOUNDED-BYTE-BUFFER-V1.md)|
 | writes in a loop condition, a call cycle or a file whose main does not print|SPX-T269|println may repeat when main prints, also in a loop body; otherwise write once per path; stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB|
@@ -1554,7 +1556,8 @@ Project profile controls runtime. Qualification pending.
 ### Loop body details
 
 Loop bodies admit Copy-scalar operations, string literals and `string_*` calls. User
-calls declare read-only input effects; take Copy scalars, flat Copy variants,
+calls declare read-only input or stdout/stderr write effects; take Copy scalars,
+flat Copy variants,
 borrowed byte slices, named `str`, compiler-owned `borrow Vec<T>` of Copy
 scalars, consumed strings and `Vec<string>`; and return scalars, flat Copy
 variants, strings or `Vec<string>`. Each iteration releases what it owns.

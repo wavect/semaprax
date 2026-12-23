@@ -6,6 +6,46 @@ fn is_static_text(argument: &ResolvedExpr) -> bool {
     matches!(argument.kind, ResolvedExprKind::BorrowedUtf8Literal(_))
 }
 
+/// Keep `refused` unless `operand` is owned text that a compiler-owned text
+/// function or `==` only reads. Such a call leaves the named owner in place, so
+/// a live view of that owner is not in conflict. Operands that the function
+/// consumes stay refused. Only a refused operand is looked up, once, in the
+/// bounded expression list; accepted plans keep their exact work and bytes.
+pub(super) fn text_read(
+    program: &dyn crate::cleanup::ReplayContext,
+    expressions: &[&ResolvedExpr],
+    operand: &ResolvedExpr,
+    refused: crate::diagnostic::Diagnostic,
+) -> Result<(), crate::diagnostic::Diagnostic> {
+    let is_operand = |argument: &ResolvedExpr| std::ptr::eq(argument, operand);
+    let read = operand.ty == crate::hir::ResolvedType::String
+        && expressions.iter().any(|parent| match &parent.kind {
+            ResolvedExprKind::Binary {
+                op: crate::ast::BinaryOp::Eq | crate::ast::BinaryOp::Ne,
+                left,
+                right,
+            } => is_operand(left) || is_operand(right),
+            ResolvedExprKind::Call {
+                callee,
+                instance: None,
+                args,
+                ..
+            } if program.resolve_call_target(callee, None).is_none() => {
+                crate::string_ops::by_id(callee.as_str()).is_some_and(|op| {
+                    args.iter().enumerate().any(|(index, argument)| {
+                        is_operand(argument) && op.param_ownership(index) == OwnershipMode::Borrow
+                    })
+                })
+            }
+            _ => false,
+        });
+    if read {
+        Ok(())
+    } else {
+        Err(refused)
+    }
+}
+
 // Native loans use the same exact place origins and CFG interval as ordinary
 // borrowed calls. The declared parameter mode is authoritative; a named owned
 // argument remains an owned Place node while the invocation borrows it.

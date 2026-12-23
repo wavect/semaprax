@@ -1,0 +1,263 @@
+//! `test --affected-by` runs the named cases that can reach a declaration.
+
+use crate::cli_fixture::{cli, replace_exactly_once, Fixture};
+use crate::standalone_cli::{stderr, stdout};
+use serde_json::Value;
+use std::fs;
+
+const MANIFEST: &str = r#"schema = "semaprax.manifest.v1"
+
+[package]
+name = "aff"
+version = "0.1.0"
+
+[modules]
+entry = "aff.app"
+sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
+tests = ["aff.tests"]
+
+[exports]
+web = ["aff.add"]
+"#;
+const CORE: &str = r#"module aff.core;
+
+@id("aff.pair")
+record Pair {
+    @id("aff.pair.left")
+    left: i64,
+}
+
+@id("aff.limit")
+fn LIMIT() -> i64
+{
+    3
+}
+
+@id("aff.add")
+fn add(left: i64, right: i64) -> i64
+{
+    left + right
+}
+
+@id("aff.sum")
+fn sum(value: i64) -> i64
+{
+    add(value, LIMIT())
+}
+
+@id("aff.first")
+fn first(value: i64) -> i64
+{
+    let pair = Pair { left: value };
+    pair.left
+}
+
+@id("aff.positive")
+fn positive(value: i64) -> bool
+{
+    value > 0
+}
+
+@id("aff.guarded")
+fn guarded(value: i64) -> i64
+    requires positive(value)
+{
+    value
+}
+
+@id("aff.double")
+fn double(value: i32) -> i32
+{
+    value * 2i32
+}
+
+@id("aff.apply")
+fn apply(value: i32) -> i32
+{
+    let callback: fn(i32) -> i32 = double;
+    callback(value)
+}
+
+@id("aff.unused")
+fn unused(value: i64) -> i64
+{
+    value
+}
+"#;
+const APP: &str = r#"module aff.app;
+use function @id("aff.add") from aff.core as add;
+
+@id("aff.app.main")
+fn main() -> i64
+{
+    add(19, 23)
+}
+"#;
+const TESTS: &str = r#"module aff.tests;
+use function @id("aff.add") from aff.core as add;
+use function @id("aff.sum") from aff.core as sum;
+use function @id("aff.first") from aff.core as first;
+use function @id("aff.guarded") from aff.core as guarded;
+use function @id("aff.apply") from aff.core as apply;
+
+@id("aff.tests.test_add")
+fn test_add() -> i64
+{
+    add(1, 2) - 3
+}
+
+@id("aff.tests.test_apply")
+fn test_apply() -> i64
+{
+    if apply(2i32) == 4i32 { 0 } else { 1 }
+}
+
+@id("aff.tests.test_first")
+fn test_first() -> i64
+{
+    first(5) - 5
+}
+
+@id("aff.tests.test_guarded")
+fn test_guarded() -> i64
+{
+    guarded(1) - 1
+}
+
+@id("aff.tests.test_sum")
+fn test_sum() -> i64
+{
+    sum(1) - 4
+}
+
+@id("aff.tests.main")
+fn main() -> i64
+{
+    test_add() + test_apply() + test_first() + test_guarded() + test_sum()
+}
+"#;
+
+fn project(label: &str) -> Fixture {
+    let fixture = Fixture::new(label);
+    fs::create_dir(fixture.root.join("src")).unwrap();
+    for (path, text) in [
+        ("semaprax.toml", MANIFEST),
+        ("src/core.spx", CORE),
+        ("src/app.spx", APP),
+        ("src/tests.spx", TESTS),
+    ] {
+        fs::write(fixture.root.join(path), text).unwrap();
+    }
+    fixture
+}
+
+/// The `--lines` rows and the stderr count of one successful request.
+fn affected(fixture: &Fixture, ids: &[&str]) -> (Vec<String>, String) {
+    let mut arguments = vec!["test"];
+    for id in ids {
+        arguments.extend(["--affected-by", id]);
+    }
+    let output = cli(&fixture.root, &arguments);
+    assert!(output.status.success(), "{ids:?}: {output:?}");
+    let mut rows: Vec<String> = stdout(&output).lines().map(str::to_owned).collect();
+    rows.sort();
+    (rows, stderr(&output).to_owned())
+}
+
+#[test]
+fn affected_by_follows_calls_types_constants_contracts_and_function_values() {
+    let fixture = project("affected");
+    for (ids, cases) in [
+        // Direct and transitive callers in another module.
+        (&["aff.add"][..], &["test_add", "test_sum"][..]),
+        (&["aff.limit"], &["test_sum"]),
+        (&["aff.positive"], &["test_guarded"]),
+        (&["aff.double"], &["test_apply"]),
+        (&["aff.pair"], &["test_first"]),
+        (&["aff.pair.left"], &["test_first"]),
+        (&["aff.tests.test_add"], &["test_add"]),
+        (&["aff.double", "aff.limit"], &["test_apply", "test_sum"]),
+        (&["aff.unused"], &[]),
+    ] {
+        let (rows, note) = affected(&fixture, ids);
+        let expected: Vec<String> = cases
+            .iter()
+            .map(|case| format!("PASS aff.tests.{case}"))
+            .collect();
+        assert_eq!(rows, expected, "{ids:?}");
+        assert_eq!(
+            note,
+            format!(
+                "affected: {} of 5 test cases selected, {} left out\n",
+                cases.len(),
+                5 - cases.len()
+            ),
+            "{ids:?}"
+        );
+    }
+}
+
+#[test]
+fn affected_by_keeps_the_summary_and_json_shapes() {
+    let fixture = project("affected-shapes");
+    let run = |flags: &[&str]| {
+        let output = cli(&fixture.root, &[&["test"][..], flags].concat());
+        assert!(output.status.success(), "{flags:?}: {output:?}");
+        stdout(&output).to_owned()
+    };
+    assert_eq!(
+        run(&["--affected-by", "aff.add", "--summary"]),
+        "selected 2 passed 0 failed\n"
+    );
+    let selected: Value =
+        serde_json::from_str(&run(&["--affected-by", "aff.add", "--json"])).unwrap();
+    let explicit: Value = serde_json::from_str(&run(&[
+        "--case",
+        "aff.tests.test_add",
+        "--case",
+        "aff.tests.test_sum",
+        "--json",
+    ]))
+    .unwrap();
+    assert_eq!(selected, explicit);
+    let none: Value =
+        serde_json::from_str(&run(&["--affected-by", "aff.unused", "--json"])).unwrap();
+    assert_eq!(none["mode"], "selected");
+    assert_eq!(none["selected"], 0);
+    assert_eq!(none["passed"], true);
+}
+
+#[test]
+fn affected_by_runs_the_whole_suite_when_the_entry_reaches_the_target() {
+    let fixture = project("affected-entry");
+    let path = fixture.root.join("src/tests.spx");
+    let source = replace_exactly_once(TESTS, "test_add() + ", "add(0, 0) + ");
+    fs::write(&path, source).unwrap();
+    let output = cli(
+        &fixture.root,
+        &["test", "--affected-by", "aff.add", "--summary"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(stdout(&output), "suite 6 passed 0 failed 0 skipped\n");
+    assert_eq!(
+        stderr(&output),
+        "affected: the whole suite runs and 0 test cases are left out: \
+         the suite entry reaches it outside the named cases\n"
+    );
+}
+
+#[test]
+fn affected_by_an_unknown_id_names_the_nearest_one() {
+    let fixture = project("affected-unknown");
+    let output = cli(&fixture.root, &["test", "--affected-by", "aff.ad"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let error = stderr(&output);
+    assert!(error.contains("SPX-F117"), "{error}");
+    assert!(error.contains("nearest stable ID is `aff.add`"), "{error}");
+    let both = cli(
+        &fixture.root,
+        &["test", "--affected-by", "aff.add", "--case", "aff.add"],
+    );
+    assert_eq!(both.status.code(), Some(2), "{both:?}");
+}

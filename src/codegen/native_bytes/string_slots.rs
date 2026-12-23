@@ -19,4 +19,17 @@ impl NativeBytesPlan {
                 )
             })
     }
+
+    /// End the slot's ownership without a release: a callee took the owner.
+    pub(in crate::codegen) fn string_consumed(&self, value: &str) -> Option<String> {
+        self.slots
+            .values()
+            .find(|slot| slot.kind == OwnedLeafKind::String && slot.value == value)
+            .map(|slot| {
+                format!(
+                    "if ({}) {{ {} = false; {} = NULL; }}",
+                    slot.flag, slot.flag, slot.value
+                )
+            })
+    }
 }

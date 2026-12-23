@@ -1,0 +1,107 @@
+//! Method spellings on text that the parser does not rewrite
+//! (`docs/METHOD-CALLS-V1.md`).
+
+/// Names that other languages define differently, each with every function that
+/// could be meant.
+fn ambiguous(owned: bool, method: &str) -> Option<&'static str> {
+    Some(match (method, owned) {
+        ("len" | "length" | "size", true) => {
+            "`string_len(s)` counts UTF-8 bytes and `string_len_chars(s)` counts characters; \
+             languages differ in what the length of a text is, so write the one you mean"
+        }
+        ("len" | "length" | "size", false) => {
+            "`str_len_bytes(s)` counts UTF-8 bytes and `string_len_chars(string_from_str(s))` \
+             counts characters; languages differ in what the length of a text is, so write the \
+             one you mean"
+        }
+        ("find" | "index_of" | "indexOf", true) => {
+            "`string_find(s, needle, 0)` returns the first byte offset, or `-1`; \
+             `string_contains(s, needle)` only tests"
+        }
+        ("find" | "index_of" | "indexOf", false) => {
+            "`string_find(string_from_str(s), needle, 0)` returns the first byte offset, or `-1`; \
+             `str_contains(s, needle)` only tests"
+        }
+        ("trim" | "strip", true) => {
+            "`string_trim(s)` removes ASCII whitespace at both ends and keeps other Unicode spaces"
+        }
+        ("trim" | "strip", false) => {
+            "`string_trim(string_from_str(s))` removes ASCII whitespace at both ends and keeps \
+             other Unicode spaces"
+        }
+        ("ends_with" | "endsWith" | "endswith" | "has_suffix", _) => {
+            "import `ends_with(value, suffix)`, which tests two `str` views, from \
+             `std.text.ops`; see `semaprax help library std.text.ops.ends_with`"
+        }
+        _ => return None,
+    })
+}
+
+pub(super) fn help(owned: bool, method: &str) -> String {
+    let family = if owned {
+        "strings"
+    } else {
+        "borrowed `str` views"
+    };
+    if let Some(choice) = ambiguous(owned, method) {
+        return format!("{family} have no method `{method}`: {choice}");
+    }
+    let replacement = if owned {
+        match method {
+            "byte_len" => "string_len(s)",
+            "chars" | "char_count" | "len_chars" | "count" => "string_len_chars(s)",
+            "is_empty" | "empty" => "string_is_empty(s)",
+            "contains" | "includes" => "string_contains(s, needle)",
+            "starts_with" | "startsWith" | "startswith" | "has_prefix" => {
+                "string_starts_with(s, prefix)"
+            }
+            "concat" | "push_str" | "append" | "add" | "join" => "string_concat(a, b)",
+            "as_str" | "borrow" | "view" => "string_as_str(binding)",
+            "to_string" | "to_owned" | "clone" => "string_from_str(string_as_str(binding))",
+            "as_bytes" | "bytes" | "to_bytes" => "let view = string_as_str(s); str_as_bytes(view)",
+            _ => "",
+        }
+    } else {
+        match method {
+            "len_bytes" => "str_len_bytes(s)",
+            "is_empty" | "empty" => "str_is_empty(s)",
+            "contains" | "includes" => "str_contains(s, needle)",
+            "starts_with" | "startsWith" | "startswith" | "has_prefix" => {
+                "str_starts_with(s, prefix)"
+            }
+            "to_string" | "to_owned" | "clone" => "string_from_str(s)",
+            "as_bytes" | "bytes" => "str_as_bytes(s)",
+            _ => "",
+        }
+    };
+    if replacement.is_empty() {
+        return format!(
+            "{family} have no method `{method}`; call a compiler-owned function with the value as \
+             its argument"
+        );
+    }
+    format!("write `{replacement}` with the compiler-owned function")
+}
+
+/// `Vec<element>` has `len`, `is_empty` and the statement `push` on a name
+/// whose type the source spells.
+pub(super) fn vector_help(element: &str, method: &str) -> String {
+    match method {
+        "len" | "length" | "size" | "count" => {
+            format!("write `vec_len<{element}>(v)`, a `usize`, on a named vector")
+        }
+        "is_empty" | "empty" => format!("write `vec_len<{element}>(v) == 0usize`"),
+        "push" | "append" | "add" | "push_back" => format!(
+            "write the statement `v = vec_push<{element}>(v, x);` on a `let mut` name; it returns \
+             the vector and fails when the capacity is used up"
+        ),
+        "get" | "at" | "nth" => format!(
+            "write `v[i]` or `vec_get<{element}>(v, i)` for a Copy element; an index outside the \
+             vector fails instead of returning an `Option`, so compare it with \
+             `vec_len<{element}>(v)` first"
+        ),
+        _ => "vectors have no such method; call a compiler-owned `vec_*` function with the vector \
+              as its argument"
+            .to_owned(),
+    }
+}

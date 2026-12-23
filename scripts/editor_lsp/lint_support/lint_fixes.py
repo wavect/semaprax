@@ -13,7 +13,8 @@ from wire import decode, require
 _DISCARD = "SPX-LINT001"
 _RENAME = "SPX-LINT002"
 _UNUSED = "SPX-LINT003"
-_REPAIRABLE = {_DISCARD, _RENAME, _UNUSED}
+_FLOW = "SPX-LINT010"  # always manual, but counted by the compiler plan
+_REPAIRABLE = {_DISCARD, _RENAME, _UNUSED, _FLOW}
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 
 

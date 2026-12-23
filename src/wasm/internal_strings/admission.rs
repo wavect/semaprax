@@ -6,6 +6,7 @@ use crate::hir::{
     self, IdentityOrigin, OwnershipMode, ResolvedExprKind, ResolvedFunction, ResolvedProgram,
     ResolvedStatement, ResolvedType, ValueId,
 };
+use crate::wasm::aggregate::text_output;
 use std::collections::BTreeSet;
 
 pub(super) fn prepare(
@@ -127,12 +128,21 @@ fn prepare_profile(
                 "whole String replacement requires the explicit string-replacement-v1 profile",
             ));
         }
-        if (!function.effects.is_empty()
-            && !(toolkit
-                && function
-                    .effects
-                    .iter()
-                    .all(|effect| effect == crate::string_ops::FILE_READ_TEXT_EFFECT)))
+        if toolkit {
+            if let Some(effect) = function.effects.iter().find(|effect| {
+                *effect != crate::string_ops::FILE_READ_TEXT_EFFECT
+                    && !text_output::is_effect(effect)
+            }) {
+                return Err(error(
+                    "standalone String internal signature is outside the closed profile",
+                )
+                .with_help(format!(
+                    "`{}` uses `{effect}`; a text-toolkit-v1 export may use only `fs.read`, `process.stderr.write` and `process.stdout.write`",
+                    function.name
+                )));
+            }
+        }
+        if (!toolkit && !function.effects.is_empty())
             || !(signature_type(
                 program,
                 &function.return_type,
@@ -205,6 +215,8 @@ fn prepare_profile(
             .chain(std::iter::once(&function.body))
             .map(|expression| (expression, 1usize))
             .collect::<Vec<_>>();
+        // Direct operands of writes, visited after the write itself.
+        let mut written = BTreeSet::new();
         while let Some((expression, depth)) = expressions.pop() {
             nodes = nodes
                 .checked_add(1)
@@ -253,7 +265,12 @@ fn prepare_profile(
                     "general Copy variant guards require the explicit general-loop-match-v1 profile",
                 ));
             }
+            let write = text_output::written_bytes(expression).filter(|_| toolkit);
+            if let Some(bytes) = write {
+                written.insert(&bytes.id);
+            }
             match &expression.kind {
+                _ if write.is_some() => {}
                 ResolvedExprKind::LexicalExit { kind, target, .. }
                     if function.cleanup_plan.lexical_exit(&expression.id).is_some_and(|(certificate, _)| certificate.kind == *kind && certificate.target == *target) => {}
                 ResolvedExprKind::Float64(_) | ResolvedExprKind::Float32(_) | ResolvedExprKind::Int32(_) if toolkit || general_guards => {}
@@ -287,7 +304,9 @@ fn prepare_profile(
                             operation.as_str(),
                             place,
                             &owned_string_roots,
-                        ) => {}
+                        ) || toolkit
+                        && written.contains(&expression.id)
+                        && admits_written_text(function, expression, operation.as_str(), place, &owned_string_roots) => {}
                 ResolvedExprKind::BorrowPlace { operation, place }
                     if copy_variants && operation.as_str() == crate::byte_ops::ARRAY_AS_SLICE_ID && place.projections.is_empty() => {}
                 ResolvedExprKind::VecConstructor { .. } => return Err(error("Vec constructors are outside the standalone String arena profile")),
@@ -470,6 +489,31 @@ fn include_owned_pattern_strings(
         }
         hir::ResolvedMatchPattern::Wildcard | hir::ResolvedMatchPattern::Literal(_) => {}
     }
+}
+
+/// `str_as_bytes(text)` written in place. It has no slice binding and so no
+/// provenance entry: a view of an owned String is proved by its loan, and a
+/// `str` parameter is borrowed for the whole call.
+fn admits_written_text(
+    function: &ResolvedFunction,
+    expression: &crate::hir::ResolvedExpr,
+    operation: &str,
+    place: &crate::hir::Place,
+    owned_string_roots: &BTreeSet<ValueId>,
+) -> bool {
+    operation == crate::byte_ops::STR_AS_BYTES_ID
+        && expression.ty == ResolvedType::SliceU8
+        && place.projections.is_empty()
+        && (function
+            .params
+            .iter()
+            .any(|parameter| parameter.ty == ResolvedType::Str && parameter.id == place.root)
+            || function.loan_plan.loans.iter().any(|loan| {
+                loan.site == expression.id
+                    && loan.cause == crate::loan_plan::LoanCause::SliceView
+                    && loan.origin.projections.is_empty()
+                    && owned_string_roots.contains(&loan.origin.root)
+            }))
 }
 
 fn admits_owned_string_byte_view(

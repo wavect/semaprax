@@ -259,3 +259,23 @@ pub(super) fn expression_path(expression: &Expr) -> Option<String> {
         _ => None,
     }
 }
+
+impl Parser {
+    pub(super) fn fixed_array_count(&mut self) -> Result<u32, Diagnostic> {
+        let token = self.bump().clone();
+        let value = match token.kind {
+            TokenKind::Int(value) if value >= 0 => u32::try_from(value).ok(),
+            _ => None,
+        }
+        .filter(|value| *value <= 65_536)
+        .ok_or_else(|| {
+            Diagnostic::error(
+                "SPX-T261",
+                "fixed byte-array length must be a decimal constant in 0..=65536",
+                token.span,
+            )
+            .at_path(&self.path)
+        })?;
+        Ok(value)
+    }
+}

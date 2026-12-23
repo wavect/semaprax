@@ -126,6 +126,40 @@ Clause text and argument lists longer than 4096 bytes are cut, with the
 number of omitted bytes. Standard output, exit codes and `run --json` do not
 change. Runs with `--policy` or `--profile` keep only their status.
 
+## Locate a run-time fault
+
+Every other language failure ends `semaprax run` with the expression that
+failed: an overflow, a division by zero, an index or slice bound, a text
+offset, a refused conversion.
+
+```text
+  fault: v[i] in fault.at
+  operands: index 7, length 3
+  source: fault.spx:2:64
+```
+
+- `fault` is the expression as written, so `v[i]` and `total += i` keep their
+  short form. It names the function that contains it. A fault in a generic
+  instance is located in the template; one in a closure names the function
+  the closure is written in.
+- `operands` are the values the operation had already received. Nothing is
+  evaluated again. They follow the rule of contract arguments: a scalar is
+  shown, while text and data appear as kind and length. The line is absent
+  when the evaluator did not keep the operands.
+- When compiler-owned work inside a block failed, only the function is named.
+
+Project `run` and `test` print the same lines, with the path of the module
+that contains the expression. JSON envelopes and `--failure-site` (whose v1
+`site` describes contract clauses) do not change, and neither do statuses.
+
+Native code keeps only the kind of a failure. After such a failure,
+`run --native` replays a program without `permit` in the interpreter, from the
+text it compiled and within the default step budget, and prints the location
+as found by that replay. The exit code stays the native one. Programs with
+effects are never replayed. Command-line programs, native Project tests and
+executables made by `build` print the kind only.
+[Tests](../tests/interpreter_v1/runtime_faults.rs) cover the routes.
+
 ## Optional contract trace
 
 ```sh

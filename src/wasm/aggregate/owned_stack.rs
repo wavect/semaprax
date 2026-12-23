@@ -10,6 +10,8 @@ use super::{error, Diagnostic, FunctionPlan, ResolvedProgram, VariantLayoutCache
 use crate::hir::DeclarationId;
 
 mod closures;
+mod live_entries;
+pub(in crate::wasm) use live_entries::live_entry_bound;
 
 pub(super) fn derive(
     program: &ResolvedProgram,

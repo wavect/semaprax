@@ -1,7 +1,8 @@
 ### Loop body details
 
 Loop bodies admit Copy-scalar operations, string literals and `string_*` calls. User
-calls declare read-only input effects; take Copy scalars, flat Copy variants,
+calls declare read-only input or stdout/stderr write effects; take Copy scalars,
+flat Copy variants,
 borrowed byte slices, named `str`, compiler-owned `borrow Vec<T>` of Copy
 scalars, consumed strings and `Vec<string>`; and return scalars, flat Copy
 variants, strings or `Vec<string>`. Each iteration releases what it owns.

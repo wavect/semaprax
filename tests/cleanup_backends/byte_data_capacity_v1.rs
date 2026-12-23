@@ -36,6 +36,7 @@ fn call(site: &str, callee: &str) -> CapacityFlow {
 fn copy(site: &str, bytes: u64) -> CapacityFlow {
     CapacityFlow::BytesCopy {
         site: site.to_owned(),
+        operation: "bytes_copy",
         conservative_payload_bytes: bytes,
     }
 }
@@ -191,7 +192,7 @@ fn append_transcripts_are_runtime_bounded_and_direct_loop_bodies_are_admitted() 
 }
 
 #[test]
-fn append_capacity_rejects_legacy_mixing_conditions_and_indirect_loop_output() {
+fn append_capacity_rejects_legacy_mixing_conditions_and_indirect_legacy_loop_output() {
     let mixed = analyze(&[function(
         "root",
         vec![],
@@ -216,20 +217,24 @@ fn append_capacity_rejects_legacy_mixing_conditions_and_indirect_loop_output() {
     assert_eq!(condition.diagnostic, CapacityDiagnostic::Transcript);
     assert!(condition.detail.contains("condition"));
 
-    let indirect = analyze(&[
-        function("helper", vec![], stdout_append("helper.append")),
-        function(
-            "root",
-            vec![],
-            CapacityFlow::Loop {
-                condition: Box::new(CapacityFlow::Empty),
-                body: Box::new(call("root.helper", "helper")),
-            },
-        ),
-    ])
-    .unwrap_err();
+    let through_call = |output| {
+        analyze(&[
+            function("helper", vec![], output),
+            function(
+                "root",
+                vec![],
+                CapacityFlow::Loop {
+                    condition: Box::new(CapacityFlow::Empty),
+                    body: Box::new(call("root.helper", "helper")),
+                },
+            ),
+        ])
+    };
+    let indirect = through_call(stdout_write("helper.write")).unwrap_err();
     assert_eq!(indirect.diagnostic, CapacityDiagnostic::Transcript);
-    assert!(indirect.detail.contains("direct runtime-bounded append"));
+    assert!(indirect.detail.contains("runtime-bounded append"));
+    let appended = through_call(stdout_append("helper.append")).unwrap();
+    assert_eq!(appended.function("root").unwrap().stdout_append_sites, 1);
 }
 
 #[test]

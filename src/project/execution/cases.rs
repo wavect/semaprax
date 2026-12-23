@@ -12,8 +12,8 @@ use std::sync::atomic::AtomicBool;
 use crate::diagnostic::Diagnostic;
 use crate::hir;
 use crate::interpreter::{
-    self, ContractFailureDetail, PreparedCancellation, PreparedResolvedEvaluationOutcome,
-    TestDecision,
+    self, ContractFailureDetail, FailureDetail, FaultSource, PreparedCancellation,
+    PreparedResolvedEvaluationOutcome, RuntimeFaultDetail, TestDecision,
 };
 
 use super::{guard_error, ProjectExecutionOptions, ProjectExecutionOutcome};
@@ -45,6 +45,19 @@ pub struct ProjectContractArgument {
     /// Name-independent type key, `i64` or `bool` for the scalar types.
     pub ty: String,
     pub value: String,
+}
+
+/// The expression whose checked operation failed, projected for human reports.
+/// The execution envelope does not carry it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProjectRuntimeFault {
+    /// Stable identity of the function that contains the expression.
+    pub function_id: String,
+    /// The operand values the failed operation had received.
+    pub operands: Option<String>,
+    /// The project-relative path of the declaring module and the expression.
+    /// Absent when only the function is known.
+    pub source: Option<(String, FaultSource)>,
 }
 
 /// The condition that ended a failing test, projected for reports.
@@ -86,6 +99,7 @@ pub struct ProjectTestCase {
     pub(super) steps_used: usize,
     pub(super) max_steps: usize,
     pub(super) failure: Option<ProjectContractFailure>,
+    pub(super) fault: Option<ProjectRuntimeFault>,
     pub(super) decision: Option<ProjectTestDecision>,
 }
 
@@ -112,6 +126,11 @@ impl ProjectTestCase {
 
     pub const fn failure(&self) -> Option<&ProjectContractFailure> {
         self.failure.as_ref()
+    }
+
+    /// The failing expression when the outcome is another language failure.
+    pub const fn fault(&self) -> Option<&ProjectRuntimeFault> {
+        self.fault.as_ref()
     }
 
     pub const fn decision(&self) -> Option<&ProjectTestDecision> {
@@ -174,6 +193,28 @@ pub(super) fn contract_failure(
                 value: argument.value.clone(),
             })
             .collect(),
+    }
+}
+
+/// Project the interpreter's fault detail onto the retained sources.
+pub(super) fn runtime_fault(
+    snapshot: &ProjectRevision,
+    detail: &RuntimeFaultDetail,
+) -> ProjectRuntimeFault {
+    let source = snapshot
+        .semantic
+        .rename_function(&detail.function_id)
+        .and_then(|function| {
+            snapshot
+                .sources
+                .iter()
+                .find(|source| source.path() == function.path)
+        })
+        .and_then(|source| Some((source.path().to_owned(), detail.locate(source.source())?)));
+    ProjectRuntimeFault {
+        function_id: detail.function_id.clone(),
+        operands: detail.operands.clone(),
+        source,
     }
 }
 
@@ -350,11 +391,16 @@ pub(super) fn run_selected<'a>(
                 ))]);
             }
         };
-        let failure = evaluated
+        let detail = evaluated
             .failure
             .as_ref()
-            .filter(|_| matches!(outcome, ProjectExecutionOutcome::LanguageFailure(_)))
+            .filter(|_| matches!(outcome, ProjectExecutionOutcome::LanguageFailure(_)));
+        let failure = detail
+            .and_then(FailureDetail::contract)
             .map(|detail| contract_failure(snapshot, detail));
+        let fault = detail
+            .and_then(FailureDetail::fault)
+            .map(|detail| runtime_fault(snapshot, detail));
         let decision = evaluated
             .decision
             .as_ref()
@@ -366,6 +412,7 @@ pub(super) fn run_selected<'a>(
             steps_used: evaluated.steps_used,
             max_steps: evaluated.max_steps,
             failure,
+            fault,
             decision,
         });
     }

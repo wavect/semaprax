@@ -52,7 +52,9 @@ ownership `Own`, not `Value`; profile admission rejects forged ownership modes
 without widening the public scalar boundary. Ordinary verified literals,
 cloning reads, all seven String intrinsics, String equality/inequality,
 branches, lazy Boolean flow, scalar matching/guards, mutable scalar bindings,
-loops, internal calls, requires and ensures are covered. Later [Owned String Loops v1](OWNED-STRING-LOOPS-V1.md) admits owned
+loops, internal calls, requires and ensures are covered. Text that a contract
+copies for one read is released as soon as that contract holds, before the next
+contract or the body runs (`language::text_contracts`). Later [Owned String Loops v1](OWNED-STRING-LOOPS-V1.md) admits owned
 body storage and same-owner append. [Named String Length Conditions v1](STRING-LENGTH-CONDITIONS-V1.md)
 adds exact `string_len(namedString)` inspection in conditions without a clone.
 [String Condition Lifetimes v1](STRING-CONDITION-LIFETIMES-V1.md) admits

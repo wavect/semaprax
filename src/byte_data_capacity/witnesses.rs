@@ -209,14 +209,12 @@ fn evaluated<'a>(
                     CapacityFlow::StdoutAppend { site } => (
                         Some(site.as_str()),
                         "stdout_append",
-                        matches!(query, Query::AnyOutput)
-                            || matches!(query, Query::LoopBody) && prefix.len != 0,
+                        matches!(query, Query::AnyOutput),
                     ),
                     CapacityFlow::StderrAppend { site } => (
                         Some(site.as_str()),
                         "stderr_append",
-                        matches!(query, Query::AnyOutput)
-                            || matches!(query, Query::LoopBody) && prefix.len != 0,
+                        matches!(query, Query::AnyOutput),
                     ),
                     _ => (None, "", false),
                 };

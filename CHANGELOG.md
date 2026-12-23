@@ -10,6 +10,54 @@
   each branch and scope exit. Checking 800 comparisons in one function takes
   about a quarter of the time; plans and generated code are unchanged (#2940).
 
+## Printing in web packages (2026-12-23)
+
+- Programs that print run in the [`text-toolkit-v1` web
+  package](docs/PRINTLN-V1.md#engines). A successful call returns `stdout` and
+  `stderr` as bytes, with the order and budget of the other engines. Other web
+  packages refuse the program and name this profile (#2958).
+
+## Updates and reads on one path (2026-12-23)
+
+- `if hot { v.push(x); }` needs no `else` [outside a
+  loop](docs/VEC-LOOP-RENEWAL-V1.md#updates-on-one-path-outside-loops), whatever
+  owner was named after the vector. Text functions, `==` and `!=` may read a
+  `string` while [a view of it](docs/SHARED-LOAN-PLAN-V1.md) is in use. A move
+  or change on either path stays refused (#2951).
+
+## Text contracts on Core Wasm (2026-12-22)
+
+- `requires` and `ensures` that read a `string` release their copies on
+  [Core Wasm](docs/WASM-INTERNAL-STRINGS-V1.md) when they hold. The call no
+  longer fails with a poisoned String runtime (#2950).
+
+## Text operators over views (2026-12-22)
+
+- `+`, `+=`, `==` and `string_*` functions such as `string_slice`, `string_len`
+  and `string_trim` now [take a
+  `str`](docs/STRING-PLUS-V1.md#views-in-the-text-functions). The formatter
+  prints the copy, if one is needed. A loop that would copy one text in every
+  pass is refused (#2956).
+
+## Bit operators (2026-12-22)
+
+- Admitted [`&`, `|`, `^`, `<<`, `>>`, `~`](docs/NUMERIC-FUNCTIONS-V1.md#bit-operators)
+  and their compound assignments on declared `i64` operands, in Rust's
+  precedence order. They mean the checked functions, which `fmt` prints (#2936).
+- `!`, `-` and `~` before a negated literal minimum are no longer dropped:
+  `- -9223372036854775808` now fails with the negation overflow status.
+
+## Run only affected tests (2026-12-23)
+
+- `semaprax test --affected-by <stable-id>` runs the named cases that can reach
+  a declaration and says how many it left out (#2948).
+
+## Web packages hold as many strings as the program needs (2026-12-23)
+
+- Web packages no longer stop at 16 live strings. The build
+  [derives the limit](docs/WASM-SCALAR-EXPORTS-V1.md#live-owned-values) from
+  the program, up to 65,536 values and 64 MiB (#2952).
+
 ## Short MCP tool list (2026-12-22)
 
 - `semaprax mcp` lists [nine tools](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md)
@@ -28,6 +76,21 @@
 - Guarded or-patterns over payload-free cases are documented and checked on
   every engine; the conversion spec matches Core Wasm (#2949).
 
+## Located run-time faults (2026-12-22)
+
+- `run` and Project `test` name [the expression, function, operands and
+  position](docs/INTERPRETER-V1.md#locate-a-run-time-fault) of an overflow, a
+  division by zero, an index, slice or conversion fault. `run --native` finds
+  them by replaying programs without effects in the interpreter (#2943).
+
+## Bit operators (2026-12-22)
+
+- Admitted [`&`, `|`, `^`, `<<`, `>>`, `~`](docs/NUMERIC-FUNCTIONS-V1.md#bit-operators)
+  and their compound assignments on declared `i64` operands, in Rust's
+  precedence order. They mean the checked functions, which `fmt` prints (#2936).
+- `!`, `-` and `~` before a negated literal minimum are no longer dropped:
+  `- -9223372036854775808` now fails with the negation overflow status.
+
 ## One-command install first (2026-12-22)
 
 - The README leads with the installers; the install pages pin v0.12.0, and a
@@ -44,6 +107,21 @@
 
 - Added generated `llms.txt` and a language `SKILL.md`, also printed by
   [`skills get language --text`](docs/INSTALLED-AGENT-GUIDANCE-V1.md) (#2922).
+
+## Method calls on text and vectors (2026-12-22)
+
+- Admitted [`text.contains(x)`, `is_empty`, `starts_with`, `as_str` and
+  `to_string`, `v.len()`, `v.is_empty()` and `v.push(x);`](docs/METHOD-CALLS-V1.md)
+  where the source spells the type. `len`, `find` and `trim` of a text and `get`
+  stay refused, because languages differ; the help names each choice (#2937).
+
+## Direct map syntax (2026-12-22)
+
+- Maps now accept [`m[key]`, `m[key] = value;` and `for (key, value) in
+  m`](docs/MAP-SYNTAX-V1.md) where the source spells the map's type, and
+  `map_*` calls take their type arguments from it. A missing key fails like an
+  index outside the map. `map_insert` and `map_contains` name `map_set` and
+  `map_has` (#2938).
 
 ## Record and replay of a command (2026-12-22)
 
@@ -66,6 +144,12 @@
 - The quick reference now matches the compiler on library search, the exit-guard
   `(` diagnostic, conversions on Core Wasm, `SPX-T225`, resource declarations,
   `run --native` with stdout only, and Web app text functions.
+
+## Contract lock for Projects (2026-12-22)
+
+- `semaprax lock --contracts --write` records every contract in
+  `semaprax.contracts.lock`; `--verify` fails when one differs, and `check` warns
+  ([Contract Lock v1](docs/CONTRACT-LOCK-V1.md), #2935).
 
 ## Nested loops over vectors (2026-12-22)
 
@@ -107,6 +191,16 @@
 - `println`, `stdout_write` and `stderr_write` may
   [repeat](docs/PRINTLN-V1.md#repeated-writes) on one path and in loop bodies,
   with 65,536 bytes per run (#2930).
+- A loop body may call functions that print. One text over 65,536 bytes fails
+  with `semaprax.command-output.v1` on both engines (#2957).
+
+## Environment text and appended text (2026-12-22)
+
+- `check --lint` warns when text from the environment reaches an output of the
+  same function ([`SPX-LINT010`](docs/LINT-V1.md#environment-text-that-reaches-an-output),
+  #2923).
+- Generated C [appends in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place)
+  for `text += more` instead of copying the whole text each time (#2931).
 
 ## Contract changes in assurance-diff (2026-12-22)
 
@@ -134,7 +228,6 @@
   (#2870).
 - The generated calculator test calls the project's `add`, and new projects
   carry a `.gitignore` for build output (#2918).
-
 
 ## Text vectors in loops (2026-12-22)
 

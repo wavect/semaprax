@@ -1,0 +1,91 @@
+# Method Calls v1
+
+Status: implemented parse-level normalization with focused local source, graph, interpreter and native C11 evidence; Core Wasm evidence covers the text methods.
+
+Audience: language users, agent authors, and compiler contributors.
+
+Text and vectors have no methods of their own. These spellings normalize in the
+parser to compiler-owned functions. Canonical text prints the function.
+
+| Written | Normalized to |
+| --- | --- |
+| `s.is_empty()` | `string_is_empty(s)` |
+| `s.contains(x)`, `s.starts_with(x)` | `string_contains(s, x)`, `string_starts_with(s, x)` |
+| `s.as_str()` on a name | `string_as_str(s)` |
+| `s.to_string()` on a name | `string_from_str(string_as_str(s))` |
+| `"abc".to_string()`, `make().to_string()` | the value itself, already an owned `string` |
+| `t.is_empty()`, `t.contains(x)`, `t.starts_with(x)` | `str_is_empty(t)`, `str_contains(t, x)`, `str_starts_with(t, x)` |
+| `t.to_string()` | `string_from_str(t)` |
+| `v.len()` | `vec_len<T>(v)`, a `usize` |
+| `v.is_empty()` | `vec_len<T>(v) == 0usize` |
+| `v.push(x);` | `v = vec_push<T>(v, x);` |
+
+Here `s` is a `string`, `t` a `str` and `v` a `Vec<T>`.
+
+```semaprax
+module app.methods;
+
+@id("app.main")
+fn main() -> i64
+{
+    let word = "banana";
+    let mut found = vec_with_capacity<i64>(3usize);
+    for i in 0..3 {
+        if word.contains("nan") && !word.is_empty() {
+            found.push(i * 10);
+        }
+    }
+    if found.len() == 3usize { found[2] } else { 0 }
+}
+```
+
+This returns `20`.
+
+## When a receiver is known
+
+The parser uses only what the source declares, by the rules of
+[String Plus v1](STRING-PLUS-V1.md#when-it-applies) and
+[List Syntax v1](LIST-SYNTAX-V1.md#when-an-element-type-is-known): a parameter
+or local with that type in scope, and for text also a literal or a call that
+returns it. Contracts and record `requires` clauses know their parameters,
+fields and `result`. A vector must be a name, because its functions borrow one.
+
+Any other receiver keeps `SPX-T203`, including a field such as `user.name` and
+the result of an imported function; bind it with a declared type first. A class
+method with the same name is always the method of the class.
+
+## Ownership
+
+Reading methods never consume a name. When one side of `contains` or
+`starts_with` is a `string` and the other a `str`, the named `string` is lent
+through `string_as_str`. A literal or other owned value beside a `str` receiver
+is first bound to a generated name inside a block. Both sides are otherwise
+evaluated left to right, exactly as call arguments.
+
+Each engine admits a method where it admits the function. The Core Wasm text
+profile has the `string_*` functions and refuses `str_contains`,
+`str_starts_with` and `str_is_empty`; it has no vectors.
+
+`v.push(x);` is a statement and needs `let mut v`. It has the rules of
+`vec_push`: it consumes `v` before it evaluates `x`, so bind a read of `v`
+first, and a full vector fails with `semaprax.vec.v1` code 1 instead of growing.
+It may run on one path only, as in `if hot { v.push(x); }`, inside or outside a
+[loop](VEC-LOOP-RENEWAL-V1.md#updates-on-one-path-outside-loops). There, name a
+text read first: `let n = string_len(s); v.push(n);`.
+
+## Names that stay refused
+
+A method that other languages define differently would be accepted with a
+silently different meaning. These keep `SPX-T203`, and the help names each
+function.
+
+| Written | Why | Write |
+| --- | --- | --- |
+| `s.len()` on text | bytes in Rust, characters in Python, UTF-16 units in JavaScript | `string_len(s)` or `str_len_bytes(t)` for UTF-8 bytes, `string_len_chars(s)` for characters |
+| `s.find(x)` | an `Option`, a character index or a byte offset | `string_find(s, x, 0)`, a byte offset or `-1` |
+| `s.trim()` | other languages also remove Unicode spaces | `string_trim(s)`, ASCII whitespace only |
+| `s.ends_with(x)` | there is no compiler-owned function | `ends_with` from [`std.text.ops`](STANDARD-LIBRARY-CATALOG.md) |
+| `v.get(i)` | an `Option` in Rust, a failure in Java | `v[i]`, which fails outside the vector |
+| `v.push(x)` as a value | its result differs between languages | the statement `v.push(x);` |
+
+The owning gate is `language::method_calls`.

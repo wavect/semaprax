@@ -1432,6 +1432,7 @@ impl<'v, 'p> Resolver<'v, 'p> {
                 && !crate::iterator_ops::is_step(&instance)
                 && !owned_record_vec
                 && !crate::vec_ops::resolved_copy_vec(&instance)
+                && !crate::map_ops::is_collection(&instance)
                 && !super::owned_leaf_collection::is_copy_or_leaf_vec(
                     &self.declarations,
                     &instance,

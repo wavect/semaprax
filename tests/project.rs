@@ -101,6 +101,8 @@ mod command_argument_borrow;
 mod command_fixture;
 #[path = "project/concrete_generic_project_prerequisites.rs"]
 mod concrete_generic_project_prerequisites;
+#[path = "project/contract_lock_v1.rs"]
+mod contract_lock_v1;
 #[path = "project/cxx_owned_data_package.rs"]
 mod cxx_owned_data_package;
 #[path = "project/dependency_fixture.rs"]

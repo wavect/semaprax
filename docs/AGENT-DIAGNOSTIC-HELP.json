@@ -321,7 +321,7 @@
           "wrote": "Some(1), None with undeclared type"
         },
         {
-          "fix": "string_len(s); only classes have methods",
+          "fix": "string_len(s) counts bytes, string_len_chars(s) characters; see Method Calls",
           "wrote": "s.len() on string"
         },
         {

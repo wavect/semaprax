@@ -118,6 +118,34 @@ fn main() -> i64
 }
 ```
 
+## Look up values by key
+
+A `Map<K, V>` has `string`, `i64` or `bool` keys. Give it a capacity.
+`stock["fig"] = 5;` inserts or replaces, and `stock["fig"]` reads. Reading a
+missing key stops the program; `map_get_or(stock, "plum", 0)` answers with a
+default instead. A `for` loop visits the entries in key order.
+
+<!-- handbook-smoke: {"stdout":"17\n"} -->
+```semaprax
+module app.stock;
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut stock = map_new<string, i64>(8usize);
+    stock["pear"] = 12;
+    stock["fig"] = 4;
+    stock["fig"] = stock["fig"] + 1;
+    let mut total = map_get_or(stock, "plum", 0);
+    for (name, count) in stock {
+        if string_len(name) > 0 {
+            total += count;
+        }
+    }
+    total
+}
+```
+
 ## Use a fixed byte array
 
 `[97u8, 98u8]` has type `[u8; 2]`. A byte array has no `a[0]` (`SPX-P106`).

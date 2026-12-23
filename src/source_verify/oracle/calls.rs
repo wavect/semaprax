@@ -1160,13 +1160,16 @@ pub(super) fn oracle_method_call(
         return None;
     };
     if !class_arguments.is_empty() {
-        diagnostics.push(error(
-            program,
-            "SPX-T203",
-            format!(
+        diagnostics.push(hints::with_optional_help(
+            error(
+                program,
+                "SPX-T203",
+                format!(
                 "method `{method}` on generic class `{class_name}` is not supported in this slice"
             ),
-            expr.span,
+                expr.span,
+            ),
+            hints::method_receiver_help(&receiver_value.ty, method).filter(|_| class_name == "Vec"),
         ));
         return None;
     }

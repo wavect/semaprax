@@ -32,7 +32,7 @@ use serde_json::{json, Value};
 use crate::assurance_manifest::{self, AssuranceClass, ObligationKind};
 use crate::diagnostic::Diagnostic;
 
-mod contracts;
+pub(crate) mod contracts;
 
 pub const SCHEMA: &str = "semaprax.assurance-policy.v1";
 pub const DELTA_POLICY_SCHEMA: &str = "semaprax.assurance-policy-delta.v1";

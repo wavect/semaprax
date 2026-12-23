@@ -430,7 +430,8 @@ fn reject_cfg_overlaps(
                     drafts,
                     live,
                     expression.span,
-                )?;
+                )
+                .or_else(|refused| text_read(program, &cfg.expressions, expression, refused))?;
             }
         }
         if let ResolvedExprKind::Block { statements, .. }

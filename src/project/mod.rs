@@ -21,6 +21,7 @@ pub use candidate::{
 mod application_starter;
 mod canonical_sources;
 mod canonical_workspace_revision;
+mod contract_lock;
 mod contracts_and_tests_facts;
 mod create;
 pub use application_starter::{
@@ -358,6 +359,10 @@ pub use canonical_workspace_revision::{
     MAX_SEMANTIC_WORKSPACE_AGENT_DEFINITION_INPUT_BYTES, MAX_SEMANTIC_WORKSPACE_REVISION_BYTES,
     SEMANTIC_WORKSPACE_REVISION_COMPATIBILITY, SEMANTIC_WORKSPACE_REVISION_SCHEMA,
 };
+pub use contract_lock::{
+    compare_contract_lock, render_contract_lock, ContractLock, ContractLockComparison,
+    CONTRACT_LOCK_FILE, CONTRACT_LOCK_SCHEMA, MAX_CONTRACT_LOCK_BYTES,
+};
 pub use contracts_and_tests_facts::{
     ContractSourceFact, ContractsAndTestsFacts, DeclaredFunctionContractFacts, DeclaredTestFact,
     CONTRACTS_AND_TESTS_FACTS_SCHEMA, MAX_CONTRACTS_AND_TESTS_FACTS_BYTES,
@@ -374,10 +379,10 @@ pub use exact_program_context::{
     MAX_EXACT_PROGRAM_CONTEXT_V2_BYTES,
 };
 pub use execution::{
-    verify_execution_envelope, ProjectContractArgument, ProjectContractFailure, ProjectExecution,
-    ProjectExecutionOptions, ProjectExecutionOutcome, ProjectExecutionRole, ProjectTestCase,
-    ProjectTestComparison, ProjectTestDecision, SkippedTestCase, DEFAULT_COVERAGE_BYTES,
-    PROJECT_EXECUTION_SCHEMA, TEST_CASE_PREFIX,
+    verify_execution_envelope, AffectedTests, ProjectContractArgument, ProjectContractFailure,
+    ProjectExecution, ProjectExecutionOptions, ProjectExecutionOutcome, ProjectExecutionRole,
+    ProjectRuntimeFault, ProjectTestCase, ProjectTestComparison, ProjectTestDecision,
+    SkippedTestCase, DEFAULT_COVERAGE_BYTES, PROJECT_EXECUTION_SCHEMA, TEST_CASE_PREFIX,
 };
 pub use flat_owned_record::{
     derive_flat_owned_record_api_descriptor, render_flat_owned_record_c_header,

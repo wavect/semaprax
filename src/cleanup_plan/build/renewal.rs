@@ -1,6 +1,7 @@
 use super::*;
 #[cfg(test)]
 mod join_trace;
+const TEMPORARY_HELP: &str = "the replaced owner shares its statement with a temporary owner, such as the text that `string_len(s)` reads in `v = vec_push<i64>(v, string_len(s));`; name that value first: `let n = string_len(s); v = vec_push<i64>(v, n);`";
 impl PlanBuilder<'_> {
     pub(super) fn merge_states(
         &self,
@@ -69,6 +70,8 @@ impl PlanBuilder<'_> {
             let error = plan_error("branch join has conflicting cleanup initialization histories");
             #[cfg(test)]
             let error = error.with_help(join_trace::describe(self, left, right));
+            #[cfg(not(test))]
+            let error = error.with_help(TEMPORARY_HELP);
             return Err(error);
         }
         let left_variants = left

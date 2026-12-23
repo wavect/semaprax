@@ -8,6 +8,9 @@ mod failure_site;
 #[path = "source_execution/contract_detail.rs"]
 pub(crate) mod contract_detail;
 
+#[path = "source_execution/native_fault.rs"]
+mod native_fault;
+
 #[path = "source_execution/command_policy.rs"]
 mod command_policy;
 pub(super) use command_policy::run_with_policy;
@@ -414,7 +417,7 @@ pub(super) fn run_selected_input(options: &cli::execution::ExecutionOptions) -> 
 
 pub(super) fn run_native_source(path: &Path, arguments: &[String]) -> Result<(), u8> {
     // Source rejection cannot acquire scratch or cleanup authority.
-    let program = checked(path)?;
+    let (program, text) = checked_with_text(path, false)?;
     let command = semaprax::source_command::selects(&program.permits);
     if !command && !arguments.is_empty() {
         return Err(refuse_program_arguments());
@@ -443,7 +446,9 @@ pub(super) fn run_native_source(path: &Path, arguments: &[String]) -> Result<(),
         };
     }
     if !status.success() {
-        return Err(child_result_code(&status));
+        let code = child_result_code(&status);
+        eprint!("{}", native_fault::location(path, &text, &program, code));
+        return Err(code);
     }
     // Failures retain their exact scratch for inspection. Even successful
     // cleanup cannot replace the child status with a secondary cleanup error.
@@ -567,7 +572,7 @@ fn run_source_command(
     entry: &str,
     options: &cli::execution::ExecutionOptions,
     interpreter_options: &interpreter::InterpreterOptions,
-    contract_detail: impl Fn(Option<&interpreter::ContractFailureDetail>) -> String,
+    contract_detail: impl Fn(Option<&interpreter::FailureDetail>) -> String,
 ) -> Result<(), u8> {
     use interpreter::ResolvedEvaluationOutcome;
 

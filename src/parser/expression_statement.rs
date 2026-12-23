@@ -14,6 +14,10 @@ impl Parser {
             return Ok(IfItem::Value(value));
         }
         let end = self.bump().span;
+        let value = match self.push_statement(value, end) {
+            Ok(push) => return Ok(IfItem::Statement(push)),
+            Err(value) => value,
+        };
         // A block that needs no value may end with `f(x);`.
         if (self.at(&TokenKind::RBrace) && !optional_tail) || self.at(&TokenKind::Eof) {
             return Err(self.expression_statement(&value));
@@ -194,10 +198,16 @@ impl Parser {
                 block.trailing_if = None;
                 continue;
             }
+            if self.map_assignment(&mut block.statements)? {
+                block.trailing_if = None;
+                continue;
+            }
             let statement = if self.at_keyword("let") {
                 self.let_statement()?
             } else if self.at_assign_statement() {
-                self.assign_statement()?
+                let mut update = self.assign_statement()?;
+                self.name_update_copies(&mut update, &mut block.statements);
+                update
             } else if self.at_unsafe_statement() {
                 self.unsafe_statement()?
             } else if self.at_keyword("while") || self.at_loop() {

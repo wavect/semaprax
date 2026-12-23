@@ -9,6 +9,9 @@ impl Emitter<'_> {
     ) -> Result<Value, Diagnostic> {
         use crate::hir::ResolvedHostCommandOperation as Op;
 
+        if self.standalone_strings {
+            return self.emit_text_output(expr);
+        }
         if call.args.len() != crate::command_io_ops::arity(call.operation) {
             return Err(error(
                 "host command operation arity disagrees with resolved HIR",

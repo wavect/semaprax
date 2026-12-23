@@ -67,6 +67,13 @@
   ended in `SPX-F105` or stopped the native program. A returned `string` stays
   readable (#2989).
 
+## Mistakes in arms, conditions, contracts and loops (2026-12-23)
+
+- `check --lint` reports a [`match` arm that never matches](docs/LINT-V1.md#a-match-arm-that-never-matches)
+  (`SPX-LINT015`), a condition with one possible value (`SPX-LINT016`), a contract
+  that says nothing (`SPX-LINT017`) and a loop or recursion without progress
+  (`SPX-LINT018`) (#2991).
+
 ## Values that nothing reads (2026-12-23)
 
 - `check --lint` reports [`SPX-LINT014`](docs/LINT-V1.md#a-value-that-nothing-reads)

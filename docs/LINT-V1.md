@@ -34,6 +34,10 @@ underscore-prefixed local. Both are separate opt-in routes.
 | `SPX-LINT011` | A loop copies the whole of one text in every pass. | Copy it once before the loop. See [repeated copies](#a-text-copied-in-every-pass). |
 | `SPX-LINT012` | A contract clause holds for every value, so no result can falsify it. | State what the function requires or promises, or remove the clause. See [vacuous contracts](#contract-clauses-that-constrain-nothing). |
 | `SPX-LINT014` | A computed value is never read, or a call without effects is dropped. | Use the value, or start its name with an underscore. See [unread values](#a-value-that-nothing-reads). |
+| `SPX-LINT015` | A `match` arm never matches, because the arms above it cover its values. | Remove, move or correct the arm. See [unreachable arms](#a-match-arm-that-never-matches). |
+| `SPX-LINT016` | An `if` or `while` condition has only one possible value. | Compare with the intended value. See [constant conditions](#a-condition-with-one-possible-value). |
+| `SPX-LINT017` | An `ensures` clause does not mention `result`, or no argument meets the `requires` clauses. | State the promise, or correct the bounds. See [empty contracts](#a-contract-that-says-nothing). |
+| `SPX-LINT018` | Nothing in a loop changes its condition, or a function calls itself with unchanged arguments. | Change a value that is tested. See [endless repetition](#a-loop-or-recursion-without-progress). |
 
 The first rule checks parser-marked [scalar expression statements](SCALAR-EXPRESSION-STATEMENTS-V1.md)
 in function bodies. It recognizes scalar literals and plain scalar variable
@@ -195,11 +199,68 @@ for a dropped call to a function that ends in an integer literal, because a
 function without a result has that form. A name that occurs in two blocks counts
 as read when either is read. Class methods are not read. There is no edit.
 
+### A `match` arm that never matches
+
+`SPX-LINT015` reports an arm of a `match` over `i64`, `i32`, `u8`, `usize`, `char`
+or `bool` when the arms above it match all its values, or when no value satisfies
+its guard. Literals, ranges, `|` and guards that compare the bound name with
+literals count:
+
+```text
+match n { 0..=9 => 1, 5 => 2, _ => 3, }     // `5` is in `0..=9`
+```
+
+The required final arm is never reported, also when the arms above it already
+name every value. An arm that is only partly covered, such as `9 | 10` here, is
+not reported. A guard with a call or another name does not cover anything.
+Repeated text and variant cases are compiler errors.
+
+### A condition with one possible value
+
+`SPX-LINT016` reports a condition of `if` or `while` that is always true or always
+false, such as `n != 1 || n != 2`, `n > 10 && n < 5`, `a < a` or
+`length >= 0usize`. It follows one name at a time through comparisons with
+literals, `!`, `&&` and `||`. A literal `true` or `false` is not reported, so
+`while true` and `loop` stay silent.
+
+Silence is no proof: relations between two names (`a < b && b < a`), arithmetic,
+the results of calls and constants, enclosing conditions and earlier branches are
+not considered. A float compared with itself can differ (`NaN`).
+
+### A contract that says nothing
+
+`SPX-LINT017` reports an `ensures` clause that reads only scalar parameters. They
+keep their value, so the clause says nothing about the result: write it about
+`result` or as a `requires`. A clause that reads a borrowed or owned parameter, a
+field or no name at all is not reported.
+
+It also reports the first `requires` clause after which no argument is left, such
+as `requires n > 5` followed by `requires n < 3`. A literal `false` is not
+reported. A clause that holds for every value is `SPX-LINT012`.
+
+### A loop or recursion without progress
+
+`SPX-LINT018` reports a `while` whose condition reads only scalar names, when the
+body assigns none of them. It also reports a call by which a function without
+effects passes on exactly the parameters it received.
+
+```text
+while i < n { total += i; }                 // `i` never changes
+fn f(n: i64) -> i64 { if n == 0 { 0 } else { 1 + f(n) } }
+```
+
+A loop stays silent when its body has `break`, `continue`, `return`, `?`, a method
+call, a closure or a call with effects, or when its condition reads text or a
+collection. A counter that moves away from its limit is not found.
+
+The rules 015 to 018 read neither generic functions nor class methods. They
+propose no edit and there is no way to accept one finding.
+
 ## Projects and files with imports
 
 `semaprax check <project> --lint` accepts a directory or its `semaprax.toml`. The
 Project must pass its ordinary check first. The rules 001 to 003, 010 to 012 and
-014 then read every source that the manifest lists, whether or not `main` reaches it.
+014 to 018 then read every source that the manifest lists, whether or not `main` reaches it.
 Sources of dependencies are followed but not reported. At most 64 warnings are
 shown for the whole Project, sorted by source path, each with the path of its
 source. Ordinary compiler warnings are not part of this report.
@@ -286,6 +347,7 @@ original bytes in array order. Manual rows carry a review `reason`.
 | `SPX-LINT010` | None. | `requires_decision` because only the author knows whether the value may be shown. |
 | `SPX-LINT012` | None. | `requires_decision` because only the author knows the intended promise. |
 | `SPX-LINT014` | None. | `requires_decision` because the value may be missing where it was meant to be used. |
+| `SPX-LINT015` to `SPX-LINT018` | None. | `requires_decision` because only the author knows which value was meant. |
 | `SPX-LINT003` | Insert one underscore before the name of the unused literal local. | `name_collision` if the new spelling occurs anywhere in the file, including comments. `reserved_name` protects generated discard names. |
 | `SPX-LINT011` | None. | `requires_move` because the copy belongs before the loop. |
 
@@ -322,7 +384,7 @@ semaprax check example.spx --lint --review --json
 ```
 
 All four forms run the same checks over a stable standalone snapshot.
-Use the exact flag order shown. Review includes rules 001–003, 010–012 and 014
+Use the exact flag order shown. Review includes rules 001–003, 010–012 and 014–018
 above and adds these advisory distinctions.
 
 | Code | Finding |
@@ -361,7 +423,8 @@ only when the file [accepts an output](#accept-an-intended-output); each row nam
 the function, the reason and the call. To refuse new acceptances in a review, use
 [`--no-new-accepted`](../scripts/verification_audit/LINT_DELTA.md). For rule 011
 the subject is the name of the copied text. For rule 014 it is the unread name or
-the called function. Repeated occurrences remain separate.
+the called function. For the rules 015 to 018 it is the kind of finding: `arm`,
+`true` or `false`, `requires` or `ensures`, `loop` or `recursion`. Repeated occurrences remain separate.
 
 Brief `semaprax.lint-review-brief.v1` retains counts, coverage and source
 digest. Its `evidence` hashes the full JSON including its final newline.

@@ -1,3 +1,10 @@
+## References in Projects with language operations (2026-12-23)
+
+- `query <project> references`, `check <manifest> --editor-project` and the call
+  hierarchy of a Project work when a function calls an operation of the language,
+  such as `len`; they gave no result. See
+  [references](docs/PROJECT-REFERENCES-V1.md) (#3000).
+
 ## Graph nonclaims for imported generics (2026-12-23)
 
 - A graph with an import of a generic function or type said

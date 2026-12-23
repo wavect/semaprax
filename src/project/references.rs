@@ -85,6 +85,23 @@ fn callables(module: &WorkspaceGraphProjectionModule) -> impl Iterator<Item = Ca
     functions.chain(templates)
 }
 
+/// Whether the compiler declares this callee. No Project source does, so a call
+/// of it is not a reference; its arguments may have some. The command
+/// operations include clock, process, environment, file and network ones.
+fn is_language_operation(id: &str) -> bool {
+    crate::string_ops::by_id(id).is_some()
+        || crate::str_ops::by_id(id).is_some()
+        || crate::byte_ops::by_id(id).is_some()
+        || crate::vec_ops::by_id(id).is_some()
+        || crate::box_ops::by_id(id).is_some()
+        || crate::map_ops::by_id(id).is_some()
+        || crate::list_ops::by_id(id).is_some()
+        || crate::iterator_ops::by_id(id).is_some()
+        || crate::host_io_ops::by_id(id).is_some()
+        || crate::command_io_ops::by_id(id).is_some()
+        || crate::stdin_stream_ops::pure_by_id(id).is_some()
+}
+
 fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
     let modules = revision.semantic.image_modules();
     if modules.len() != revision.sources().len()
@@ -212,6 +229,9 @@ fn inventory(revision: &ProjectRevision) -> Option<Vec<Site<'_>>> {
                 let mut pending = vec![root];
                 while let Some(expr) = pending.pop() {
                     match &expr.kind {
+                        ResolvedExprKind::Call { callee, .. }
+                            if !owners.contains_key(callee.as_str())
+                                && is_language_operation(callee.as_str()) => {}
                         ResolvedExprKind::Call { callee, .. } => {
                             let &(path, _, name) = owners.get(callee.as_str())?;
                             let spelling = if path == source.path() {

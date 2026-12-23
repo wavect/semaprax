@@ -175,6 +175,42 @@ fn both(value: i64) -> i64
 }
 
 #[test]
+fn a_call_of_a_language_operation_is_no_site_and_refuses_nothing() {
+    let root = crate::calculator_project::calculator("symbol-operations");
+    let manifest = root.join("semaprax.toml");
+    let text = std::fs::read_to_string(&manifest).unwrap().replace(
+        "\"src/tests.spx\"]",
+        "\"src/extra.spx\", \"src/tests.spx\"]",
+    );
+    std::fs::write(&manifest, text).unwrap();
+    let extra = r#"module calculator.extra;
+
+@id("extra.half")
+fn half(value: i64) -> i64
+{
+    value / 2
+}
+
+@id("extra.code")
+fn code(value: i64) -> i64
+{
+    i64_from_usize(usize_from_i64(half(value)))
+}
+"#;
+    std::fs::write(root.join("src/extra.spx"), extra).unwrap();
+    // The call in the argument of the two operations is a site.
+    let half = page(&root, &["--id", "extra.half"]);
+    assert_eq!(half["total"], 3);
+    assert_eq!(half["sites"][2]["kind"], "call");
+    assert_eq!(half["sites"][2]["text"], "half");
+    assert_eq!(half["sites"][2]["caller"], "extra.code");
+    assert_eq!(page(&root, &["--id", "calculator.add"])["total"], 8);
+    let offset = extra.find("i64_from_usize").unwrap().to_string();
+    refused(&root, &["--at", "src/extra.spx", &offset], 1);
+    refused(&root, &["--id", "core.string.len"], 1);
+}
+
+#[test]
 fn source_position_resolves_only_checked_half_open_identifier_ranges() {
     let root = crate::calculator_project::calculator("symbol-point");
     let app = root.join("src/app.spx");

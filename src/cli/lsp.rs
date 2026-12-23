@@ -239,7 +239,14 @@ impl<W: Write> Server<W> {
             return Ok(Value::Null);
         };
         let answer = match method {
-            "textDocument/formatting" => features::format(source),
+            // A project source without its header has no name to print.
+            "textDocument/formatting"
+                if semaprax::missing_module_header(source, uri).is_some()
+                    && self.project(uri).is_some() =>
+            {
+                None
+            }
+            "textDocument/formatting" => features::format(uri, source),
             "textDocument/documentSymbol" => {
                 Module::parse(uri, source, &[]).map(|module| module.symbols())
             }
@@ -371,10 +378,11 @@ impl<W: Write> Server<W> {
             (_, None) => Vec::new(),
             (Some(Err(errors)), Some(text)) => rows(&errors, &text, |_| None),
             (None, Some(text)) => {
-                let label = "editor.spx";
+                let label = features::label(uri);
+                let shown = label.display().to_string();
                 let locate =
-                    |path: Option<&str>| (path == Some(label)).then_some((uri, text.as_str()));
-                match semaprax::check_with_diagnostics(&text, label) {
+                    |path: Option<&str>| (path == Some(&shown)).then_some((uri, text.as_str()));
+                match semaprax::check_with_diagnostics(&text, &label) {
                     Ok((_, warnings)) => rows(&warnings, &text, locate),
                     Err(errors) => rows(&errors, &text, locate),
                 }

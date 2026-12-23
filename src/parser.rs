@@ -96,9 +96,7 @@ impl Parser {
     }
 
     pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
-        self.module_header()?;
-        let (module, module_span) = self.qualified_ident("module name")?;
-        self.take(&TokenKind::Semicolon);
+        let (module, module_span) = self.module_header()?;
         let mut module_uses = Vec::new();
         while self.at_keyword("use") {
             module_uses.push(self.module_use()?);

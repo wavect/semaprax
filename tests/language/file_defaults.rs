@@ -1,4 +1,5 @@
-//! What a file may leave out: the identity of `main` and the width of `i64`.
+//! What a file may leave out: the identity of `main`, its header, and the
+//! width of `i64`.
 
 use crate::backend_tools::command_available;
 use std::path::Path;
@@ -216,5 +217,87 @@ fn main() -> int
         let found = verify::verify(&program);
         assert!(found.is_empty(), "{found:?}");
         assert!(format::canonical(&program).contains(": int"));
+    }
+}
+
+const HEADERLESS: &str =
+    "// A tool.\nfn main() -> i64 { helper() }\n@id(\"tool.helper\") fn helper() -> i64 { 7 }\n";
+
+#[test]
+fn a_file_without_a_header_is_named_after_itself() {
+    let source = |module: &str| {
+        format!(
+            "module {module};\n{}",
+            HEADERLESS.replace("fn main", &format!("@id(\"{module}.main\") fn main"))
+        )
+    };
+    for (path, module) in [
+        ("tool.spx", "tool"),
+        ("some/where/tool.spx", "tool"),
+        ("C:\\work\\tool.spx", "tool"),
+        ("my-tool.v2.spx", "my_tool_v2"),
+        ("2048.spx", "_2048"),
+        ("gr\u{fc}\u{df}e.spx", "gr__e"),
+        ("module.spx", "module"),
+    ] {
+        same(HEADERLESS, &source(module), path);
+        assert_eq!(parse(HEADERLESS, Path::new(path)).unwrap().module, module);
+    }
+    answers(HEADERLESS, "header");
+    // Without a source file name, and for anything that is not a SEMAPRAX
+    // declaration, the header is still required.
+    for (text, path) in [
+        (HEADERLESS, "tool"),
+        (HEADERLESS, ".spx"),
+        ("def main(): return 1", "tool.spx"),
+        ("", "tool.spx"),
+    ] {
+        let error = parse(text, Path::new(path)).unwrap_err();
+        assert_eq!(
+            (error.code, &*error.message),
+            ("SPX-P104", "expected `module`")
+        );
+        assert!(error.help.unwrap().contains("module dotted.name;"));
+    }
+    // An import names no header either.
+    let import = "use function @id(\"m.f\") from m as f;\nfn main() -> i64 { f() }\n";
+    assert_eq!(
+        parse(import, Path::new("tool.spx"))
+            .unwrap()
+            .module_uses
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn a_project_source_still_needs_its_header() {
+    let directory = crate::temp_dir::TempDir::new("file-defaults-project");
+    let root = directory.join("app");
+    let cli = |arguments: &[&str]| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .args(arguments)
+            .arg(&root)
+            .output()
+            .unwrap();
+        (
+            output.status.success(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    assert!(cli(&["new"]).0);
+    let core = root.join("src/core.spx");
+    let text = std::fs::read_to_string(&core).unwrap();
+    let (header, rest) = text.split_once('\n').unwrap();
+    assert!(header.starts_with("module "));
+    std::fs::write(&core, rest).unwrap();
+    for (command, code) in [("check", "SPX-G170"), ("fmt", "SPX-P104")] {
+        let (done, error) = cli(&[command]);
+        assert!(!done);
+        assert!(
+            error.contains(code) && error.contains("module dotted.name;"),
+            "{command}: {error}"
+        );
+        assert_eq!(std::fs::read_to_string(&core).unwrap(), rest);
     }
 }

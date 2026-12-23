@@ -576,6 +576,8 @@ thread_local! {
     pub(crate) static TEST_PUBLIC_PARSE_SITES: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
 }
 
+pub use parser::file_defaults::missing_module_header;
+
 #[cfg_attr(test, track_caller)]
 pub fn parse(source: &str, path: impl AsRef<Path>) -> Result<Program, Diagnostic> {
     parse_with_tokens(source, path.as_ref()).map(|(program, _)| program)

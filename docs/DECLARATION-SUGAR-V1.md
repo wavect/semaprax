@@ -15,6 +15,7 @@ parsing. Canonical text prints the function.
 | `return;` in such a function | `return 0;` |
 | `fn main() -> i64 { … }` in module `app.tool` | the same with `@id("app.tool.main")` |
 | `int` as a type | `i64` |
+| no header in `tool.spx` | `module tool;` |
 
 ## Constants
 
@@ -68,5 +69,21 @@ parsing. Canonical text prints the function.
 - A file that declares or imports a type `int`, or has a type parameter with
   that name, keeps that type. `int` is then never `i64` in the file.
 - Agent and session declarations do not use the short name.
+
+## A file without a header
+
+- A single file may leave out `module name;`. Its module is the file name
+  without `.spx`: every character except ASCII letters, digits and `_` becomes
+  `_`, and a digit at the start gets `_` before it. `my-tool.v2.spx` is
+  `my_tool_v2` and `2048.spx` is `_2048`. Folders do not count.
+- Automatic identities and `<module>.main` contain the module name, so renaming
+  the file changes them. `fmt` writes the header and ends that dependency.
+- The file must begin with a declaration, `use` or `permit`. Other text, and
+  source without a name that ends in `.spx`, is refused with `SPX-P104`.
+- A Project requires the header: its manifest names each module. Without it
+  `check` reports `SPX-G170`, `fmt` reports `SPX-P104`, and the language server
+  does not format the source.
+- Tools that receive only text use the name they give it: `editor` for
+  `editor-buffer` and `source` for the MCP language tools.
 
 The owning gates are `language::declaration_sugar` and `language::file_defaults`.

@@ -23,18 +23,20 @@ fn help(diagnostic: &Diagnostic) -> &str {
 
 #[test]
 fn missing_module_header_shows_the_first_line() {
-    let diagnostic = rejection("@id(\"app.main\")\nfn main() -> i64\n{\n    42\n}\n");
+    let diagnostic = rejection("modul app.x;\n@id(\"app.main\")\nfn main() -> i64\n{\n    42\n}\n");
     assert_eq!(diagnostic.code, "SPX-P104");
     assert_eq!(diagnostic.message, "expected `module`");
     assert!(
         help(&diagnostic).contains("`module dotted.name;`"),
         "{diagnostic}"
     );
-    // The header keyword is still required and still parsed the same way.
+    // A file of declarations alone is named after itself; a pasted file is not.
+    let source = "@id(\"app.main\")\nfn main() -> i64\n{\n    42\n}\n";
     assert_eq!(
-        rejection("modul app.x;\n@id(\"app.main\")\nfn main() -> i64\n{\n    42\n}\n").code,
-        "SPX-P104"
+        parse(source, Path::new("habit.spx")).unwrap().module,
+        "habit"
     );
+    assert_eq!(rejection("import os\n").code, "SPX-P104");
 }
 
 fn admitted_lexical(source: &str, expected: &str, stem: &str) {

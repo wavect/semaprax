@@ -191,6 +191,12 @@ pub(crate) fn run(
             )
             .at_path(path.display().to_string())])
         })?;
+        if let Some(missing) = manifest
+            .as_ref()
+            .and_then(|_| semaprax::missing_module_header(&source, &path.display().to_string()))
+        {
+            return Err(report(&[missing]));
+        }
         let (program, comments) =
             semaprax::parse_with_comments(&source, &path).map_err(|error| report(&[error]))?;
         let mut canonical = format::comments::canonical_with_comments(&program, &comments);

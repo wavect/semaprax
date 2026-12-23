@@ -197,7 +197,8 @@ pub(super) fn load_snapshot_building_with_controls<T, E: SnapshotFailure>(
     // type, owned error and return transports are prepaid by the core owner.
     let hints = |errors| {
         let errors = source_hint::hint_unlisted_module(errors, &root, &declared_sources);
-        source_hint::hint_importable_function(errors, &root, &declared_sources)
+        let errors = source_hint::hint_importable_function(errors, &root, &declared_sources);
+        source_hint::hint_missing_header(errors, &root)
     };
     let (map_failure, mapper_controls) = prepare_mapper::<E, (Arc<ProjectRevision>, T), _>(hints);
     let callback_controls = E::build_controls::<T, _>(&build);

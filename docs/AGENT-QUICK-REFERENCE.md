@@ -76,7 +76,8 @@ fn main() -> i64
 }
 ```
 
-- One `module dotted.name;` per file, first.
+- One `module dotted.name;` per file, first. A single file may omit it and is
+  then named after itself ([rule](DECLARATION-SUGAR-V1.md#a-file-without-a-header)).
 - Give every declaration except `main` an `@id("dotted.stable.name")`. Without
   it the compiler warns `SPX-S103`; a function rename then changes its identity.
   `run` calls such a function; `interpret --function`, failure-site and trace

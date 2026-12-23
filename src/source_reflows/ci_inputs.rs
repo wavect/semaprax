@@ -152,6 +152,13 @@ fn historical_entry<'a>(source: &str, expected: &str, current: &'a str) -> Cow<'
             assert_eq!(digest(&prior), expected);
             Cow::Owned(prior)
         }
+        // 988637094 leaves `i64_min` and `i64_max` to functions without parameters.
+        ("src/source_verify/declaration/functions.rs", "418aa8225de804374e76094940255fdef652fbdfb767e31b09dc8bdb539d464e") => {
+            assert_eq!(digest(current), "94291414ddce088add9597eb3a5b1ab76e7f13839ab7c57e229ea1a9cab6b112");
+            let prior = current.replacen("string_ops::reserves(function.payload())", "string_ops::by_name(function.name()).is_some()", 1);
+            assert_eq!(digest(&prior), expected);
+            Cow::Owned(prior)
+        }
 
         ("src/cleanup_plan/replay/factored/oracle_hook.rs", "a0cf6a6604b1909859e78ecfe95f780ba1600072ae6ca9e259d2943c7dbebfa7") => { assert_eq!((current.len(), digest(current)), (13225, "926a833bbcf34fd7c826dfb91498565b683d6d9c1118a1c23e94c8f446f099d4".to_owned())); let before = reader::read(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("e/a0cf6a6604b1909859e78ecfe95f780ba1600072ae6ca9e259d2943c7dbebfa7"), 12521, expected, 2_097_152).unwrap(); assert_eq!(digest(&before), expected); Cow::Owned(before) },
         (

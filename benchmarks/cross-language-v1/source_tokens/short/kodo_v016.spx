@@ -1,0 +1,13 @@
+module kodo.v016;
+
+@id("v016.update_max")
+fn update_max(current: i64, new_val: i64) -> i64
+    ensures result >= current
+{
+    if new_val > current { new_val } else { current }
+}
+
+@id("app.main")
+fn main() -> i64 {
+    update_max(5, 3)
+}

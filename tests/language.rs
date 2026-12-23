@@ -313,6 +313,8 @@ mod stream_text_command;
 mod owned_string_records_v1;
 #[path = "language/string_operand_reads.rs"]
 mod string_operand_reads;
+#[path = "language/wasm_read_windows.rs"]
+mod wasm_read_windows;
 #[path = "language/string_ordering.rs"]
 mod string_ordering;
 

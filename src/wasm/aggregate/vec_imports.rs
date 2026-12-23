@@ -47,6 +47,11 @@ impl VecImports {
         }
     }
 
+    /// The types of the length and element reads of scalar vectors.
+    pub(super) fn read_types(&self) -> Option<[u32; 2]> {
+        self.scalar.map(|[_, _, length, get, _]| [length, get])
+    }
+
     pub(super) fn count(&self) -> u32 {
         count(
             self.scalar.is_some(),

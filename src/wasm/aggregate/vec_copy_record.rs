@@ -26,7 +26,12 @@ impl Emitter<'_> {
     fn cr_count(&mut self, owner: u32, base: u32, capacity: bool) {
         self.cr_get(owner);
         self.cr_tag();
-        self.cr_call(base + if capacity { 3 } else { 2 });
+        let function = if capacity {
+            base + 3
+        } else {
+            self.vec_len_function()
+        };
+        self.cr_call(function);
     }
     fn cr_index(&mut self, index: u32, width: usize, field: usize) {
         self.cr_get(index);
@@ -35,11 +40,11 @@ impl Emitter<'_> {
         self.cr_const(field as u64);
         self.output.push(0x7c);
     }
-    fn cr_word(&mut self, owner: u32, index: u32, width: usize, field: usize, base: u32) {
+    fn cr_word(&mut self, owner: u32, index: u32, width: usize, field: usize) {
         self.cr_get(owner);
         self.cr_tag();
         self.cr_index(index, width, field);
-        self.cr_call(base + 4);
+        self.cr_call(self.vec_get_function());
     }
     fn cr_host_result(
         &mut self,
@@ -198,7 +203,7 @@ impl Emitter<'_> {
                     return Err(error("Copy record field is not scalar memory"));
                 };
                 self.emit_pointer(pointer);
-                self.cr_word(owner, scratch[0], width, index, base);
+                self.cr_word(owner, scratch[0], width, index);
                 match ty {
                     ResolvedType::F64 => self.output.push(0xbf),
                     ResolvedType::F32 => self.output.extend([0xa7, 0xbe]),
@@ -330,7 +335,7 @@ impl Emitter<'_> {
         self.output.push(0x5a);
         self.output.extend([0x0d, 0x01]);
         for index in 0..width {
-            self.cr_word(owner, s[0], width, index, base);
+            self.cr_word(owner, s[0], width, index);
             self.cr_set(s[6 + index]);
         }
         self.cr_get(s[0]);
@@ -352,7 +357,7 @@ impl Emitter<'_> {
             self.output.push(0x7e);
             self.cr_const(index as u64);
             self.output.push(0x7c);
-            self.cr_call(base + 4);
+            self.cr_call(self.vec_get_function());
             self.cr_order_key(&field.ty, s[3]);
             self.cr_set(s[3]);
             self.cr_get(s[6 + index]);
@@ -386,7 +391,7 @@ impl Emitter<'_> {
             self.output.push(0x7e);
             self.cr_const(index as u64);
             self.output.push(0x7c);
-            self.cr_call(base + 4);
+            self.cr_call(self.vec_get_function());
             self.cr_call(base + VEC_IMPORT_COUNT + 1);
             self.cr_host_result(expr, owner, s[5], None)?;
         }

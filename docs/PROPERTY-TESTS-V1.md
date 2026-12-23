@@ -43,7 +43,8 @@ unsupported construct found by the pre-case scan (`record_construction`,
 `record_update`,
 `record_projection`, `match_expression`, `try_expression`, `generic_call`,
 `unresolved_call`, `unresolved_variable`, `unsupported_callee`,
-`ill_typed_expression`) or `evaluation_step_budget_exhausted`.
+`ill_typed_expression`), `property_helper_defined`
+([below](#match--variants-result-and-option)) or `evaluation_step_budget_exhausted`.
 
 For each admitted function the generator produces deterministic candidates:
 the first cases use a fixed boundary lattice per parameter (`0`, `±1`, `±2`,
@@ -99,8 +100,13 @@ generated function, `semaprax.property.case`, which has the same parameters
 and `requires` clauses and discards the result. The first false `ensures`
 clause of the function is its counterexample, with the rendered result. Its
 signature shows the result type as written, for example `Result<i64, i64>`.
-The function stays deferred with `unsupported_result_type` when a parameter
-is not a generated type or is `own`, or when `interpret` refuses the call.
+The result of a counterexample is the case and its payload, `Ok(3)`,
+`Err("no")`, `Some(1)` or `None`. The function stays deferred with
+`unsupported_result_type` when a parameter is not a generated type or is
+`own`, or when `interpret` refuses the call. It is deferred with
+`property_helper_defined` when the file itself declares a function named
+`semaprax_property_case` or the identity `semaprax.property.case`; `--strict`
+then says which name to change.
 
 ### Sample domain
 

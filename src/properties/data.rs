@@ -295,10 +295,15 @@ impl<'a> Analyzer<'a> {
     /// chosen.
     pub(super) fn admit(&mut self, function: &'a Function) -> Option<&'static str> {
         self.route = Route::Open;
-        self.calling = carrier::calling_program(self.program, function);
-        if self.calling.is_some() {
-            self.route = Route::Calling;
-            return None;
+        self.calling = None;
+        match carrier::calling_program(self.program, function) {
+            Ok(calling) => {
+                self.calling = Some(calling);
+                self.route = Route::Calling;
+                return None;
+            }
+            Err(Some(reason)) => return Some(reason),
+            Err(None) => {}
         }
         let mut reason = Self::admission(function)
             .or_else(|| self.scan_function_contracts_and_body(function))?;

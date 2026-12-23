@@ -3,7 +3,7 @@
 //! work. The receiver helps of `hints` and `text_methods` keep their own
 //! entries; this table answers where they had only "call a compiler-owned
 //! function", and before a nearest-name guess such as `string_len` for
-//! `string_lines`.
+//! `text_lines`.
 
 /// What the method is called on.
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -13,24 +13,68 @@ pub(super) enum Receiver {
     Map,
 }
 
-/// Walking a text by a separator: no split or lines exists for a single file.
-const SPLIT: &str = "there is no split for a single file: walk the text with `let found = \
-                     string_find(text, sep, start);` and `string_slice(text, start, end)` in a \
-                     `while start < string_len(text)` loop, where `found < 0` means the rest; a \
-                     Project imports `split` from `std.text.ops`";
-const LINES: &str = "there is no line iterator: walk the text with `let found = string_find(text, \
-                     \"\\n\", start);` and `string_trim(string_slice(text, start, end))` in a `while \
-                     start < string_len(text)` loop, where `found < 0` means the last line";
-const MAP_KEYS: &str = "write `for (key, value) in m { … }`, or `map_key_at(m, i)` and \
+/// The provided functions of `docs/TEXT-TOOLKIT-V1.md`, split and lines. The
+/// parser reads `text.split(sep)` and `text.lines()` itself where the source
+/// spells the receiver as text; these entries answer every other receiver and
+/// the other spellings.
+const SPLIT: &str = "write `string_split(text, sep)`, a `Vec<string>` of every field with the \
+                     empty ones; `text.split(sep)` is the same call on a named text";
+/// Not `string_split(text, " ")` alone: two neighbouring spaces hold an empty
+/// field, and a tab or a line end is no separator.
+const WORDS: &str = "there is no split at runs of whitespace: write `let fields = \
+                     string_split(text, \" \");` and skip the empty fields that two \
+                     neighbouring spaces leave, as in `for field in fields { if \
+                     string_len(field) > 0 { … } }`; a tab or a line end does not separate";
+const LINES: &str = "write `string_lines(text)`, a `Vec<string>` of every line without its \
+                     `\\n` or `\\r\\n`; `text.lines()` is the same call on a named text";
+const PARSE: &str = "write `string_to_i64(text)`, an `Option<i64>` that is `None` unless the \
+                     text is an optional `-` and digits only: `match string_to_i64(text) { \
+                     Some(n) => n, None => fallback, }`";
+const MAP_KEYS: &str = "write `for (k, v) in m { … }`, or `map_key_at(m, i)` and \
                         `map_value_at(m, i)` for `i < map_len(m)`";
 
 /// Receiver, the spellings, and the form to write. `{T}` is the element type
 /// of the vector.
 const TABLE: &[(Receiver, &[&str], &str)] = &[
+    (Receiver::Text, &["split"], SPLIT),
+    (Receiver::Text, &["split_whitespace", "words"], WORDS),
     (
         Receiver::Text,
-        &["split", "split_whitespace", "words"],
-        SPLIT,
+        &["repeat", "repeated", "times"],
+        "write `string_repeat(text, count)`",
+    ),
+    (
+        Receiver::Text,
+        &["pad_left", "pad_start", "padStart", "rjust", "lpad"],
+        "write `string_pad_left(text, width, fill)`, which puts `fill` in front as often as it \
+         fits into `width` characters",
+    ),
+    (
+        Receiver::Text,
+        &["pad_right", "pad_end", "padEnd", "ljust", "rpad"],
+        "write `string_pad_right(text, width, fill)`, which puts `fill` behind as often as it \
+         fits into `width` characters",
+    ),
+    (
+        Receiver::Text,
+        &[
+            "parse",
+            "parse_int",
+            "parseInt",
+            "parse_i64",
+            "to_int",
+            "to_i64",
+            "atoi",
+            "i64_parse",
+            "i64_from_string",
+        ],
+        PARSE,
+    ),
+    (
+        Receiver::Vector,
+        &["join"],
+        "write `string_join(v, sep)` for a `Vec<string>`; `v.join(sep)` is the same call on a \
+         named vector",
     ),
     (
         Receiver::Text,
@@ -114,8 +158,9 @@ pub(super) fn map_help(name: &str) -> String {
 }
 
 /// An unknown function that spells one of the text entries, such as
-/// `string_lines(text)` or `split(text, sep)`. A nearest-name guess would
-/// offer `string_len`.
+/// `lines(text)`, `text_lines(text)` or `split(text, sep)`. A nearest-name
+/// guess would offer `string_len`. `string_split` and `string_lines`
+/// themselves never arrive here: the parser provides them.
 pub(super) fn function(name: &str) -> Option<&'static str> {
     let bare = ["string_", "str_", "text_"]
         .iter()
@@ -127,8 +172,290 @@ pub(super) fn function(name: &str) -> Option<&'static str> {
         .map(|(_, _, form)| *form)
 }
 
+/// `return;` in a function that has a result reads as a value named `return`.
+pub(super) const BARE_RETURN: &str = "`return` needs the value here: write `return 42;`, or end \
+                                      the function with the value as its last expression";
+
 /// `string == str`: the two text types never compare with each other.
 pub(super) const TEXT_EQUALITY: &str = "comparing `string` with `str`: copy the view with \
                                         `string_from_str(view)` to compare two `string` values, \
                                         or borrow the text with `string_as_str(name)` to compare \
                                         two `str` views";
+
+/// The rows the verifier leaves for the whole list: an arity refusal gains
+/// the signature it was measured against, a refused `string_format` field the
+/// fields there are, and `println` is not reported as
+/// unknown when its argument is itself refused, since the refusal of the
+/// argument is the one edit to make.
+pub(in crate::source_verify) fn settle(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    diagnostics: &mut Vec<crate::diagnostic::Diagnostic>,
+) {
+    drop_cascades(program, diagnostics);
+    let refused: Vec<(usize, usize)> = diagnostics
+        .iter()
+        .filter(|row| row.severity.is_error() && !is_unknown_println(row))
+        .filter_map(|row| row.span.map(|span| (span.start, span.end)))
+        .collect();
+    diagnostics.retain(|row| {
+        let Some(span) = row.span.filter(|_| is_unknown_println(row)) else {
+            return true;
+        };
+        !refused
+            .iter()
+            .any(|(start, end)| span.start <= *start && *end <= span.end)
+    });
+    for row in diagnostics.iter_mut() {
+        if row.code == "SPX-T204" && row.help.is_none() {
+            row.help = if row.message == FIELD_REFUSAL {
+                Some(super::foreign_functions::FORMAT_FIELDS.to_owned())
+            } else {
+                arity_help(program, &row.message)
+            };
+        }
+        if row.help.is_none() && row.message.starts_with(ROW_ESCAPES) {
+            row.help = row_help(program, row);
+        }
+    }
+}
+
+/// A `string_format` template with a field it does not take.
+const FIELD_REFUSAL: &str = crate::literal_format::ScanError::InvalidBrace.message();
+
+fn is_unknown_println(row: &crate::diagnostic::Diagnostic) -> bool {
+    row.code == "SPX-T203" && row.message == super::PRINTLN_MESSAGE
+}
+
+/// The signature of the function an arity refusal names, as a hole report
+/// shows it; a method or an unlisted name gains nothing.
+fn arity_help(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    message: &str,
+) -> Option<String> {
+    let (name, rest) = message.strip_prefix('`')?.split_once('`')?;
+    if !rest.starts_with(" expects ") {
+        return None;
+    }
+    let functions = program.functions();
+    let declared = functions.iter().find(|function| function.name == name);
+    crate::name_suggestions::function_line(name, declared)
+        .map(|line| format!("pass the arguments of its signature:\n    {line}"))
+}
+
+/// How the refusal of a whole `for` row starts.
+const ROW_ESCAPES: &str = "record traversal row cannot escape";
+/// The field types a record literal may copy out of a row.
+const COPY_SCALARS: &[&str] = &["i64", "i32", "u8", "usize", "bool", "char", "f64", "f32"];
+
+/// The rows that only follow from a `let` whose value was refused. Such a
+/// binding holds nothing, so a row at a read of it, a `println` or text
+/// spelling that reads it, a `for` over it and the item of that loop are
+/// refused for that alone. Each of these rows disappears with the first one;
+/// the refused value keeps its row, so the program stays refused.
+fn drop_cascades(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    diagnostics: &mut Vec<crate::diagnostic::Diagnostic>,
+) {
+    use crate::ast::{Expr, ExprKind, LetSyntax, Statement, TypeDeclarationKind};
+    let errors: Vec<(usize, usize)> = diagnostics
+        .iter()
+        .filter(|row| row.severity.is_error())
+        .filter_map(|row| row.span.map(|span| (span.start, span.end)))
+        .collect();
+    if errors.len() < 2 {
+        return;
+    }
+    // The reads of a refused binding, the calls that read one, and the loops
+    // over one: the bytes of the statement, of its body, and the item.
+    let mut read_at: Vec<(usize, usize)> = Vec::new();
+    let mut calls: Vec<(usize, usize)> = Vec::new();
+    let mut loops: Vec<(usize, usize, usize, usize, String)> = Vec::new();
+    let mut scan = |root: &Expr| {
+        // Name, and the bytes from the end of the `let` to the end of its block.
+        let mut refused: Vec<(String, usize, usize)> = Vec::new();
+        root.visit_all_nodes(&mut |node| {
+            let ExprKind::Block { statements, .. } = &node.kind else {
+                return;
+            };
+            for statement in statements {
+                if let Statement::Let {
+                    syntax: LetSyntax::Authored,
+                    name,
+                    value,
+                    span,
+                    ..
+                } = statement
+                {
+                    let inside = errors
+                        .iter()
+                        .any(|(start, end)| value.span.start <= *start && *end <= value.span.end);
+                    if inside {
+                        refused.push((name.clone(), span.end, node.span.end));
+                    }
+                }
+            }
+        });
+        if refused.is_empty() {
+            return;
+        }
+        let reads = |read: &Expr| {
+            matches!(&read.kind, ExprKind::Var(name) if refused.iter().any(|(held, from, until)| {
+                held == name && *from <= read.span.start && read.span.end <= *until
+            }))
+        };
+        root.visit_all_nodes(&mut |node| match &node.kind {
+            ExprKind::Var(_) => {
+                if reads(node) {
+                    read_at.push((node.span.start, node.span.end));
+                }
+            }
+            ExprKind::Call { name, args, .. } => {
+                let spelling =
+                    name == "println" || super::text_methods::spelling_help(name).is_some();
+                if spelling && args.iter().any(|argument| reads(argument)) {
+                    calls.push((node.span.start, node.span.end));
+                }
+            }
+            ExprKind::Block { statements, .. } => {
+                for statement in statements {
+                    if let Statement::For {
+                        item,
+                        values,
+                        body,
+                        span,
+                        ..
+                    } = statement
+                    {
+                        if reads(&**values) {
+                            loops.push((
+                                span.start,
+                                span.end,
+                                body.span.start,
+                                body.span.end,
+                                item.clone(),
+                            ));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        });
+    };
+    for function in program.functions().iter() {
+        scan(&function.body);
+    }
+    for declaration in program.types().iter() {
+        if let TypeDeclarationKind::Class { methods, .. } = &declaration.kind {
+            for method in methods {
+                scan(&method.body);
+            }
+        }
+    }
+    if read_at.is_empty() {
+        return;
+    }
+    diagnostics.retain(|row| {
+        let Some(span) = row.span.filter(|_| row.severity.is_error()) else {
+            return true;
+        };
+        if read_at.contains(&(span.start, span.end))
+            || (row.code == "SPX-T203" && calls.contains(&(span.start, span.end)))
+        {
+            return false;
+        }
+        let item = row
+            .message
+            .strip_prefix("unknown value `")
+            .and_then(|rest| rest.split_once('`'))
+            .map(|(name, _)| name);
+        !loops
+            .iter()
+            .any(|(start, end, body_start, body_end, held)| {
+                (row.code == "SPX-T284" && *start <= span.start && span.end <= *end)
+                    || (item == Some(held.as_str())
+                        && *body_start <= span.start
+                        && span.end <= *body_end)
+            })
+    });
+}
+
+/// What to write where a whole row of `for row in rows` was read: the fields,
+/// or for a record of Copy scalars the copy a record literal builds.
+fn row_help(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    row: &crate::diagnostic::Diagnostic,
+) -> Option<String> {
+    use crate::ast::{ExprKind, Statement, TypeDeclarationKind};
+    let span = row.span?;
+    let (function, read) = crate::typed_holes::locate(program, span.start, span.end)?;
+    // A generated call around the row has its bytes; the name is inside.
+    let mut item = None;
+    read.visit_all_nodes(&mut |node| {
+        if let ExprKind::Var(name) = &node.kind {
+            if node.span.start == span.start && node.span.end == span.end {
+                item = Some(name.clone());
+            }
+        }
+    });
+    let item = &item?;
+    // The innermost loop of this item around the read names the vector.
+    let mut source = None;
+    function.body.visit_all_nodes(&mut |node| {
+        let ExprKind::Block { statements, .. } = &node.kind else {
+            return;
+        };
+        for statement in statements {
+            if let Statement::For {
+                item: held,
+                values,
+                body,
+                ..
+            } = statement
+            {
+                if held == item && body.span.start <= span.start && span.end <= body.span.end {
+                    if let ExprKind::Var(vector) = &values.kind {
+                        source = Some(vector.clone());
+                    }
+                }
+            }
+        }
+    });
+    let source = source?;
+    let bindings = crate::typed_holes::lexical_bindings(program, function, read);
+    let (_, ty, _) = bindings.iter().find(|(name, _, _)| *name == source)?;
+    let record = ty.as_deref()?.strip_prefix("Vec<")?.strip_suffix('>')?;
+    let declaration = program
+        .types()
+        .iter()
+        .find(|declaration| declaration.name == record)?;
+    let TypeDeclarationKind::Record { fields } = &declaration.kind else {
+        return None;
+    };
+    if fields.is_empty() {
+        return None;
+    }
+    let copy = fields
+        .iter()
+        .all(|field| COPY_SCALARS.contains(&field.ty.to_string().as_str()));
+    Some(if copy {
+        let copied = fields
+            .iter()
+            .map(|field| format!("{}: {item}.{}", field.name, field.name))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "a row is read in place and is not a value: pass the fields the call needs, or \
+             the copy `{record} {{ {copied} }}`"
+        )
+    } else {
+        let read = fields
+            .iter()
+            .map(|field| format!("`{item}.{}`", field.name))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "a row is read in place and is not a value: pass the fields the call needs \
+             ({read}); a text field goes to a `borrow str` parameter"
+        )
+    })
+}

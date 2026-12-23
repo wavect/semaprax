@@ -22,10 +22,13 @@ mod closures;
 mod declaration_sugar;
 mod depth;
 mod entry;
+mod env_text;
 mod expression_statement;
 pub(crate) mod file_defaults;
 #[path = "parser/for_loop.rs"]
 mod for_loop;
+mod format_fields;
+mod function_paths;
 mod hints;
 #[path = "parser/inferred.rs"]
 mod inferred;
@@ -106,7 +109,7 @@ impl Parser {
         self.parse_with_tokens().map(|(program, _)| program)
     }
 
-    pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
+    pub(super) fn parse_once(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
         let (module, module_span) = self.module_header()?;
         let mut module_uses = Vec::new();
         while self.at_keyword("use") {
@@ -860,6 +863,7 @@ impl Parser {
             .map(|clause| Box::new(FunctionAnnex::Follows(clause)));
         let mut requires = Vec::new();
         let mut ensures = Vec::new();
+        let mut measure = None;
         self.declare_contract_names(&params, &return_type);
         loop {
             if self.at_keyword("requires") {
@@ -868,6 +872,13 @@ impl Parser {
             } else if self.at_keyword("ensures") {
                 self.bump();
                 ensures.push(self.expression_with_record_literals(0, false)?);
+            } else if self.at_keyword("decreases") {
+                if measure.is_some() {
+                    return Err(self
+                        .error_here("SPX-P106", "a function has one `decreases` clause")
+                        .with_help("combine both measures in one `i64` expression"));
+                }
+                measure = Some(self.decreases_clause()?);
             } else {
                 break;
             }
@@ -881,6 +892,7 @@ impl Parser {
         self.return_type = None;
         self.expect_constructors(&mut body, &return_type)?;
         self.settle_lists()?;
+        Self::measure_body(&mut body, measure);
         self.in_function_body = false;
         let end = body.span;
         let function = Function {
@@ -1019,11 +1031,9 @@ impl Parser {
                 Vec::new()
             };
             if self.take(&TokenKind::ColonColon) {
-                let ExprKind::Var(type_name) = expression.kind else {
-                    return Err(self.error_previous(
-                        "SPX-P204",
-                        "variant construction requires a named variant qualifier",
-                    ));
+                let type_name = match expression.kind {
+                    ExprKind::Var(name) => name,
+                    callee => return Err(self.path_refusal(&callee)),
                 };
                 let type_span = expression.span;
                 let (case_name, case_span) = self.ident("variant case name after `::`")?;
@@ -1147,10 +1157,9 @@ impl Parser {
             }
 
             if self.take(&TokenKind::LParen) {
-                let ExprKind::Var(mut name) = expression.kind else {
-                    return Err(
-                        self.error_previous("SPX-P202", "only named functions can be called")
-                    );
+                let mut name = match expression.kind {
+                    ExprKind::Var(name) => name,
+                    callee => return Err(self.callee_refusal(&callee)),
                 };
                 let mut args = Vec::new();
                 if !self.at(&TokenKind::RParen) {

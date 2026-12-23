@@ -43,6 +43,7 @@ _RESERVED = {
     "result",
     "requires",
     "ensures",
+    "decreases",
     "uses",
     "permit",
     "record",

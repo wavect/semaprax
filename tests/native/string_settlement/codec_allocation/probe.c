@@ -34,6 +34,7 @@ static size_t successful_call(bool composed,size_t selected) {
 static size_t baseline(bool composed) {
     return successful_call(composed,0);
 }
+enum fault_outcome { FAULT_VEC_STATUS, FAULT_STRING_STATUS, FAULT_BYTES_ABORT };
 static void child(bool composed,size_t selected,int64_t *publication) {
     struct rlimit cores={0,0}; REQUIRE(setrlimit(RLIMIT_CORE,&cores)==0);
     struct spx_status_entry entries[16]; struct spx_context context={0};
@@ -41,12 +42,14 @@ static void child(bool composed,size_t selected,int64_t *publication) {
     size_t allocated_before=fixture_allocations,freed_before=fixture_frees;
     fault_attempts=0;fault_selected=selected;
     spx_status_token status=invoke_codec(composed,&context,publication);
-    /* Reaching here must be a recoverable Vec allocation refusal, selected
-     * before cleanup. String malloc failure instead aborts in the real runtime. */
+    /* Reaching here must be a recoverable Vec or String allocation refusal,
+     * selected before cleanup. */
     REQUIRE(status!=SPX_STATUS_SUCCESS && fault_attempts==selected);
     const struct spx_normalized_status *normalized=spx_status_resolve(&context,status);
-    REQUIRE(normalized!=NULL && !strcmp(normalized->domain_id,"semaprax.vec.v1"));
-    REQUIRE(normalized->code==3 && *publication==INT64_MIN);
+    REQUIRE(normalized!=NULL);
+    bool string=!strcmp(normalized->domain_id,"semaprax.allocation.v1");
+    REQUIRE(string || !strcmp(normalized->domain_id,"semaprax.vec.v1"));
+    REQUIRE(normalized->code==(string?1:3) && *publication==INT64_MIN);
     REQUIRE(fixture_live==0 && fixture_allocations-allocated_before==selected-1);
     REQUIRE(fixture_frees-freed_before==selected-1);
     for(size_t slot=0;slot<512;++slot)REQUIRE(fixture_table[slot].pointer==NULL);
@@ -59,13 +62,12 @@ static void child(bool composed,size_t selected,int64_t *publication) {
     REQUIRE(invoke_codec(composed,&context,&recovered)==SPX_STATUS_SUCCESS);
     REQUIRE(recovered==724 && context.status_arena.length==1);
     REQUIRE(spx_status_resolve(&context,status)==normalized);
-    REQUIRE(normalized->code==3 && !strcmp(normalized->domain_id,"semaprax.vec.v1"));
+    REQUIRE(normalized->code==(string?1:3));
+    REQUIRE(!strcmp(normalized->domain_id,string?"semaprax.allocation.v1":"semaprax.vec.v1"));
     REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees);
     REQUIRE(context.call_depth==0 && context.borrowed_str_depth==0);
-    _exit(42);
+    _exit(string?43:42);
 }
-enum fault_outcome { FAULT_VEC_STATUS, FAULT_STRING_ABORT, FAULT_BYTES_ABORT };
-
 static enum fault_outcome observe_failure(bool composed, size_t selected, int64_t *publication) {
     int errors[2];
     REQUIRE(pipe(errors) == 0);
@@ -98,20 +100,18 @@ static enum fault_outcome observe_failure(bool composed, size_t selected, int64_
     } while (waited < 0 && errno == EINTR);
     REQUIRE(waited == pid && *publication == INT64_MIN);
     if (WIFEXITED(status)) {
-        REQUIRE(WEXITSTATUS(status) == 42 && length == 0);
-        return FAULT_VEC_STATUS;
+        REQUIRE(length == 0 && (WEXITSTATUS(status) == 42 || WEXITSTATUS(status) == 43));
+        return WEXITSTATUS(status) == 42 ? FAULT_VEC_STATUS : FAULT_STRING_STATUS;
     }
     REQUIRE(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
     /* A fatal native allocation publishes no return value. The child's
      * post-failure heap settlement cannot be observed after SIGABRT. */
-    if (!strcmp(message, "SEMAPRAX native runtime invariant failure: owned byte buffer allocation failed\n"))
-        return FAULT_BYTES_ABORT;
-    const char *string_failure = "SEMAPRAX native runtime invariant failure: string allocation failed\n";
-    if (strcmp(message, string_failure)) {
+    const char *bytes_failure = "SEMAPRAX native runtime invariant failure: owned byte buffer allocation failed\n";
+    if (strcmp(message, bytes_failure)) {
         fprintf(stderr, "unexpected allocation failure: composed=%d ordinal=%zu: %s", composed, selected, message);
     }
-    REQUIRE(!strcmp(message, string_failure));
-    return FAULT_STRING_ABORT;
+    REQUIRE(!strcmp(message, bytes_failure));
+    return FAULT_BYTES_ABORT;
 }
 #ifdef FAULT_REJECT
 #define REQUEST_PREFIX "{\"rows\":[{\"count\":255,\"sku\":\"a\"}],\"ok\":"
@@ -187,7 +187,7 @@ int main(void) {
     int64_t *publication=mmap(NULL,sizeof(*publication),PROT_READ|PROT_WRITE,
                               MAP_SHARED|MAP_ANONYMOUS,-1,0);
     REQUIRE(publication!=MAP_FAILED);
-    size_t returned=0,fatal_decode=0,fatal_encode=0,fatal_encode_bytes=0;
+    size_t returned=0,string_decode=0,string_encode=0,fatal_encode_bytes=0;
     for(unsigned repetition=0;repetition<2;++repetition){
         for(size_t selected=1;selected<=composed;++selected){
             enum fault_outcome observed=observe_failure(true,selected,publication);
@@ -202,14 +202,14 @@ int main(void) {
             }else if(observed==FAULT_VEC_STATUS){
                 ++returned;
             }else{
-                REQUIRE(observed==FAULT_STRING_ABORT);
-                if(selected<=decoded)++fatal_decode;else ++fatal_encode;
+                REQUIRE(observed==FAULT_STRING_STATUS);
+                if(selected<=decoded)++string_decode;else ++string_encode;
             }
             REQUIRE(!memcmp(fault_borrowed_input,fault_input,sizeof fault_input));
         }
     }
-    REQUIRE(returned>0 && fatal_decode>0 && fatal_encode>0 && fatal_encode_bytes==2);
-    REQUIRE(returned+fatal_decode+fatal_encode+fatal_encode_bytes==2*composed);
+    REQUIRE(returned>0 && string_decode>0 && string_encode>0 && fatal_encode_bytes==2);
+    REQUIRE(returned+string_decode+string_encode+fatal_encode_bytes==2*composed);
     REQUIRE(munmap(publication,sizeof(*publication))==0);
     /* Parent inventory is unchanged by subprocess fault observation. */
     REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees);

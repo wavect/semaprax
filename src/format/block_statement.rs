@@ -54,10 +54,15 @@ fn write_block_statement(
             write_indent(output, depth);
             write!(output, "while ").unwrap();
             write_expr(output, condition, 0);
-            writeln!(output, " {{").unwrap();
             let ExprKind::Block { statements, tail } = &body.kind else {
                 unreachable!("while bodies always parse as blocks");
             };
+            let (measure, statements) = crate::ast::measure::split(statements);
+            if let Some(measure) = measure {
+                write!(output, " decreases ").unwrap();
+                write_record_literal_delimited_expr(output, measure);
+            }
+            writeln!(output, " {{").unwrap();
             write_block_items(output, statements, tail, depth + 1, placement);
             placement.closing(output, body.span.end.saturating_sub(1), depth + 1);
             write_indent(output, depth);

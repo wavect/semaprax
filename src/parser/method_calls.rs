@@ -5,7 +5,8 @@
 //! `string`, `str` or `Vec<T>`. Those types have no methods of their own, so a
 //! class method can never be meant. Names whose meaning differs between
 //! languages (`len` of a text, `find`, `trim`, `get`) stay refused by the
-//! verifier, which names the functions to choose from.
+//! verifier, which names the functions to choose from. `text.split(separator)`
+//! and `text.lines()` are the provided functions of `text_spellings::split`.
 
 use crate::ast::{BinaryOp, Expr, ExprKind, Span, Statement, Type};
 use crate::vec_ops::{LEN_NAME, PUSH_NAME};
@@ -61,6 +62,15 @@ impl Parser {
                 }
             }
         }
+        // `names.join(sep)` on a `Vec<string>` the source spells.
+        if let (true, "join", [separator]) = (named(receiver), method, args) {
+            if self.list_element(receiver) == Some(Type::String) {
+                let name = super::text_spellings::joined::JOIN;
+                self.strings.text_methods.read(name, span);
+                let args = vec![receiver.clone(), separator.clone()];
+                return Some(call(name, Vec::new(), args, span));
+            }
+        }
         let owned = match self.certain_text(receiver) {
             Some(text) => text == Text::Owned,
             None if self.is_string_text(receiver) => true,
@@ -75,6 +85,25 @@ impl Parser {
             ("to_string", []) if owned && !named(receiver) => Some(receiver.clone()),
             ("to_string", []) if owned => one("string_from_str", view(receiver)),
             ("to_string", []) => one("string_from_str", receiver.clone()),
+            // Only a text receiver reaches this match, so a class method of
+            // the same name never brings the function in.
+            ("split", [separator]) => {
+                let name = super::text_spellings::split::SPLIT;
+                self.strings.text_methods.read(name, span);
+                let args = vec![receiver.clone(), separator.clone()];
+                Some(call(name, Vec::new(), args, span))
+            }
+            ("lines", []) => {
+                let name = super::text_spellings::split::LINES;
+                self.strings.text_methods.read(name, span);
+                one(name, receiver.clone())
+            }
+            ("ends_with", [suffix]) => {
+                let name = super::text_spellings::joined::ENDS_WITH;
+                self.strings.text_methods.read(name, span);
+                let args = vec![receiver.clone(), suffix.clone()];
+                Some(call(name, Vec::new(), args, span))
+            }
             ("contains", [other]) => self.text_test("contains", receiver, owned, other, span),
             ("starts_with", [other]) => self.text_test("starts_with", receiver, owned, other, span),
             _ => None,

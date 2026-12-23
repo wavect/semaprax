@@ -336,9 +336,9 @@ fn other_operands_keep_their_refusals() {
         ("let n = view + 1; 0", "SPX-T208", ""),
         ("let n = view - \"a\"; 0", "SPX-T250", ""),
         (
-            "let parts = string_split(view, \",\"); 0",
+            "let swapped = string_replace_all(view, \",\"); 0",
             "SPX-T203",
-            "std.text.ops.split",
+            "`std.text.ops`",
         ),
     ] {
         let found = refusal(&body(statements));

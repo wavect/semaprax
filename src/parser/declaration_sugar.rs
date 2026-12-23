@@ -360,7 +360,7 @@ fn closes_body(tokens: &[Token], end: usize) -> bool {
         Some(TokenKind::Eof | TokenKind::At | TokenKind::RBrace) => true,
         Some(TokenKind::Ident(word)) => !matches!(
             word.as_str(),
-            "else" | "requires" | "ensures" | "with" | "as"
+            "else" | "requires" | "ensures" | "decreases" | "with" | "as"
         ),
         _ => false,
     }
@@ -379,7 +379,9 @@ fn valueless_function(tokens: &[Token], open: usize) -> Option<Body> {
             signature + 3
         }
         TokenKind::LBrace => signature,
-        TokenKind::Ident(word) if matches!(word.as_str(), "uses" | "requires" | "ensures") => {
+        TokenKind::Ident(word)
+            if matches!(word.as_str(), "uses" | "requires" | "ensures" | "decreases") =>
+        {
             signature
         }
         _ => return None,

@@ -13,10 +13,13 @@ pub(super) fn emit_runtime(
         output.push_str(include_str!("map_ring.c"));
     }
     if legacy {
-        string_collections::emit_runtime(output, program, typed);
+        string_collections::emit_runtime(output, program, strings, typed);
     }
     if typed {
-        output.push_str(include_str!("map_runtime.c"));
+        output.push_str(&text_allocation::required(
+            strings,
+            include_str!("map_runtime.c"),
+        ));
     }
 }
 fn atom_member(ty: &ResolvedType) -> Result<&'static str, Diagnostic> {

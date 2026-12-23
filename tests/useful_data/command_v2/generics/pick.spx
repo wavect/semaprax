@@ -1,0 +1,13 @@
+module spxgrep.pick;
+
+@id("a.pick")
+fn pick<T>(first: T, second: T, take: bool) -> T
+{
+    if take { first } else { second }
+}
+
+@id("a.pick.length")
+fn length(count: usize, take: bool) -> usize
+{
+    pick<usize>(count, 1usize, take)
+}

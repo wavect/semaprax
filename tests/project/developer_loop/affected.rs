@@ -27,6 +27,13 @@ record Pair {
     left: i64,
 }
 
+@id("aff.bounded")
+record Bounded {
+    @id("aff.bounded.value")
+    value: i64,
+}
+    requires small(value)
+
 @id("aff.counter")
 class Counter {
     @id("aff.counter.value")
@@ -114,6 +121,19 @@ fn count(value: i64) -> i64
     let counter = Counter { value: value };
     counter.get()
 }
+
+@id("aff.small")
+fn small(value: i64) -> bool
+{
+    value < 100
+}
+
+@id("aff.make")
+fn make(value: i64) -> i64
+{
+    let item = Bounded { value: value };
+    item.value
+}
 "#;
 const APP: &str = r#"module aff.app;
 use function @id("aff.add") from aff.core as add;
@@ -131,6 +151,7 @@ use function @id("aff.first") from aff.core as first;
 use function @id("aff.guarded") from aff.core as guarded;
 use function @id("aff.generic") from aff.core as generic;
 use function @id("aff.count") from aff.core as count;
+use function @id("aff.make") from aff.core as make;
 use function @id("aff.apply") from aff.core as apply;
 
 @id("aff.tests.test_add")
@@ -175,10 +196,16 @@ fn test_count() -> i64
     count(3) - 3
 }
 
+@id("aff.tests.test_make")
+fn test_make() -> i64
+{
+    make(3) - 3
+}
+
 @id("aff.tests.main")
 fn main() -> i64
 {
-    test_add() + test_apply() + test_first() + test_guarded() + test_sum() + test_generic() + test_count()
+    test_add() + test_apply() + test_first() + test_guarded() + test_sum() + test_generic() + test_count() + test_make()
 }
 "#;
 
@@ -226,6 +253,9 @@ fn affected_by_follows_calls_types_constants_contracts_and_function_values() {
         (&["aff.counter"], &["test_count"]),
         (&["aff.counter.get"], &["test_count"]),
         (&["aff.identity"], &["test_generic"]),
+        // A record invariant: the record and the function its clause calls.
+        (&["aff.bounded"], &["test_make"]),
+        (&["aff.small"], &["test_make"]),
         (&["aff.unused"], &[]),
     ] {
         let (rows, note) = affected(&fixture, ids);
@@ -237,9 +267,9 @@ fn affected_by_follows_calls_types_constants_contracts_and_function_values() {
         assert_eq!(
             note,
             format!(
-                "affected: {} of 7 test cases selected, {} left out\n",
+                "affected: {} of 8 test cases selected, {} left out\n",
                 cases.len(),
-                7 - cases.len()
+                8 - cases.len()
             ),
             "{ids:?}"
         );
@@ -287,7 +317,7 @@ fn affected_by_runs_the_whole_suite_when_the_entry_reaches_the_target() {
         &["test", "--affected-by", "aff.add", "--summary"],
     );
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(stdout(&output), "suite 8 passed 0 failed 0 skipped\n");
+    assert_eq!(stdout(&output), "suite 9 passed 0 failed 0 skipped\n");
     assert_eq!(
         stderr(&output),
         "affected: the whole suite runs and 0 test cases are left out: \

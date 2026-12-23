@@ -204,3 +204,81 @@ fn a_project_without_contracts_has_nothing_to_prove() {
     let (value, code) = verdict(&fixture);
     assert_eq!((value["verdict"].clone(), code), (json!("no_contracts"), 0));
 }
+
+const BOUNDED: &str = r#"
+@id("aff.bounded")
+record Bounded {
+    @id("aff.bounded.value")
+    value: i64,
+}
+    requires value < 100
+
+@id("aff.make")
+fn make(value: i64) -> i64
+{
+    let item = Bounded { value: value };
+    item.value
+}
+"#;
+
+#[test]
+fn a_record_invariant_is_a_row_that_tests_can_hold_or_violate() {
+    // A record precedes the functions in canonical source.
+    let source = format!("{CORE}{BOUNDED}");
+    let parsed = semaprax::parse(&source, std::path::Path::new("core.spx")).unwrap();
+    let core = semaprax::format::canonical(&parsed);
+    let tests = |argument: &str| {
+        TESTS
+            .replace(
+                "from aff.core as add;\n",
+                "from aff.core as add;\nuse function @id(\"aff.make\") from aff.core as make;\n",
+            )
+            .replace(
+                "add(19, 23) - 42",
+                &format!("add(19, 23) - 42 + make({argument}) - {argument}"),
+            )
+    };
+    let invariant = |value: &Value| {
+        let rows = statuses(value);
+        rows.into_iter()
+            .find(|row| row.1 == "invariant")
+            .unwrap_or_else(|| panic!("{value}"))
+    };
+    let fixture = project("verdict-invariant", &core, &tests("3"));
+    lock(&fixture);
+    let (value, code) = verdict(&fixture);
+    assert_eq!(
+        (value["verdict"].clone(), code),
+        (json!("not_proved"), 0),
+        "{value}"
+    );
+    let row = invariant(&value);
+    assert_eq!(
+        (row.0.as_str(), row.2.as_str()),
+        ("aff.bounded#invariant", "run_time"),
+        "{value}"
+    );
+    let output = cli(&fixture.root, &["check", ".", "--contract-verdict"]);
+    assert!(
+        stdout(&output).contains("sampled, not proved: aff.bounded#invariant invariant[0]"),
+        "{}",
+        stdout(&output)
+    );
+
+    let fixture = project("verdict-invariant-violated", &core, &tests("200"));
+    lock(&fixture);
+    let (value, code) = verdict(&fixture);
+    assert_eq!(
+        (value["verdict"].clone(), code),
+        (json!("counterexample"), 1),
+        "{value}"
+    );
+    assert_eq!(invariant(&value).2, "counterexample", "{value}");
+
+    // No test builds the record.
+    let fixture = project("verdict-invariant-idle", &core, TESTS);
+    lock(&fixture);
+    let (value, code) = verdict(&fixture);
+    assert_eq!((value["verdict"].clone(), code), (json!("incomplete"), 1));
+    assert_eq!(invariant(&value).2, "not_checked", "{value}");
+}

@@ -41,6 +41,10 @@ limits must pass. The selected coordinates must equal the complete supplied
 set, so unused alternatives and incomplete closures fail closed. Ordinary
 subjects cannot replace compiler-bundled `std.*` packages.
 
+A manifest with `[dependency-policy]` also needs a pinned resolution of exactly
+these subjects for each target; see
+[Dependency Cooldown v1](DEPENDENCY-COOLDOWN-V1.md#project-commands).
+
 Only the authenticated canonical source embedded in each selected subject is
 lent to the ordinary workspace linker. A package report's required `main`
 function is a report anchor and is omitted from the linked application; all

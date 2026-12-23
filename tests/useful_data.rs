@@ -90,6 +90,8 @@ mod language_command_io_native;
 mod line_command_io_native;
 #[path = "useful_data/line_filter_project_v7.rs"]
 mod line_filter_project_v7;
+#[path = "useful_data/long_writes.rs"]
+mod long_writes;
 #[path = "useful_data/native.rs"]
 mod native;
 #[path = "useful_data/network_io_interpreter.rs"]
@@ -103,6 +105,8 @@ mod network_io_wasm;
 mod process_io;
 #[path = "useful_data/project.rs"]
 mod project;
+#[path = "useful_data/runtime_limits.rs"]
+mod runtime_limits;
 #[path = "useful_data/task_service_logging_policy.rs"]
 mod task_service_logging_policy;
 #[path = "useful_data/task_service_project.rs"]

@@ -6,7 +6,7 @@ pub(in crate::wasm) fn emit_with_static_text(
     program: &ResolvedProgram,
     selected: bool,
 ) -> Result<Vec<u8>, Diagnostic> {
-    emit_profile_with_scalar_exports(program, false, false, &[], Some(selected))
+    emit_profile_with_scalar_exports(program, false, false, false, &[], Some(selected))
 }
 
 pub(in crate::wasm) fn emit_scalar_exports_with_static_text(
@@ -14,7 +14,7 @@ pub(in crate::wasm) fn emit_scalar_exports_with_static_text(
     plans: &[super::super::scalar_exports::ScalarExportPlan],
     selected: bool,
 ) -> Result<Vec<u8>, Diagnostic> {
-    emit_profile_with_scalar_exports(program, false, false, plans, Some(selected))
+    emit_profile_with_scalar_exports(program, false, false, false, plans, Some(selected))
 }
 
 /// Full compiler proof is separate from the metered current-graph receipt.
@@ -29,5 +29,5 @@ pub(in crate::wasm) fn emit_partition(
         .find(|function| function.name == "main")
         .ok_or_else(|| error("private partition requires current main"))?;
     owner.simultaneous_view_bound(entry, receiving_work)?;
-    emit_profile_with_scalar_exports(owner.program(), false, false, &[], Some(false))
+    emit_profile_with_scalar_exports(owner.program(), false, false, false, &[], Some(false))
 }

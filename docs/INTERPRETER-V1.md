@@ -158,6 +158,11 @@ text it compiled and within the default step budget, and prints the location
 as found by that replay. The exit code stays the native one. Programs with
 effects are never replayed. Command-line programs, native Project tests and
 executables made by `build` print the kind only.
+
+A contract failure needs no replay for its clause: every native executable
+prints the clause of the function or class method and the arguments. For a
+program without `permit`, `run --native` adds the same `source:` line as
+`run`, from the replay.
 [Tests](../tests/interpreter_v1/runtime_faults.rs) cover the routes.
 
 ## Optional contract trace
@@ -273,6 +278,11 @@ class from this temporary read profile (`SPX-F102`, `record_projection`).
 The check is local to expression evaluation. Collection element
 admission stays unchanged.
 
+An [inheritance upcast](CLASS-INHERITANCE-V1.md#value-semantics-and-upcasts) runs
+when the class is a Copy value. Inherited methods and `super` calls therefore run
+with their contract clauses, in and outside loops. Any other upcast refuses with
+`SPX-F102` (`record_projection`).
+
 An update evaluates its base once and evaluates replacements from left to
 right in source order. The first failure stops the update. Each replacement
 must name a distinct declared field and match its substituted type. The
@@ -369,7 +379,9 @@ Outcomes:
   times the given one, up to 160,000,000) and names the steps it needs. Runs
   with effects are not repeated and name only the budget;
 - `{"kind":"call_depth_exceeded"}` at the fixed call-depth ceiling of 256
-  SPX frames. A [self tail call](SELF-TAIL-CALLS-V1.md) reuses its frame.
+  SPX frames. A [self tail call](SELF-TAIL-CALLS-V1.md) reuses its frame. A
+  call that could outgrow the evaluation stack, inside many deeply nested
+  expressions of an unoptimized build, ends the same way.
 
 Evaluation runs on a dedicated fixed-size-stack thread so the depth ceiling
 is reachable without native stack exhaustion; this changes nothing about the

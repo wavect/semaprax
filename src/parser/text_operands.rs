@@ -12,7 +12,7 @@
 //! `str` function gives the same result. `check --lint` reports a copy of one
 //! text that a loop repeats in every pass.
 
-use crate::ast::{BinaryOp, Expr, ExprKind, Span};
+use crate::ast::{BinaryOp, Expr, ExprKind, Span, Statement};
 
 use super::{string_plus::CONCAT, Parser};
 
@@ -229,6 +229,59 @@ impl Parser {
         None
     }
 
+    /// `text += text.to_string();`: joining consumes `text`, so operands up to
+    /// the last one that reads it are bound first, still left to right.
+    pub(super) fn bind_own_reads(
+        &mut self,
+        statement: &mut Statement,
+        statements: &mut Vec<Statement>,
+    ) {
+        let Statement::Assign {
+            name,
+            field: None,
+            value,
+            ..
+        } = statement
+        else {
+            return;
+        };
+        // The operands after `text`, the last one first.
+        let mut operands = Vec::new();
+        let mut joined = value;
+        while matches!(&joined.kind, ExprKind::Call { name: call, args, .. }
+            if call == CONCAT && args.len() == 2)
+        {
+            let ExprKind::Call { args, .. } = &mut joined.kind else {
+                return;
+            };
+            let (left, right) = args.split_at_mut(1);
+            operands.push(&mut right[0]);
+            joined = &mut left[0];
+        }
+        if !matches!(&joined.kind, ExprKind::Var(first) if first == name) {
+            return;
+        }
+        // An operand that assigns `text` already runs after the join took it.
+        if operands.iter().any(|operand| assigns(operand, name)) {
+            return;
+        }
+        let Some(last) = operands.iter().position(|operand| reads(operand, name)) else {
+            return;
+        };
+        for operand in operands.into_iter().skip(last).rev() {
+            if !matches!(operand.kind, ExprKind::String(_)) {
+                let value = std::mem::replace(&mut operand.kind, ExprKind::Bool(false));
+                *operand = self.bind(
+                    Expr {
+                        kind: value,
+                        span: operand.span,
+                    },
+                    statements,
+                );
+            }
+        }
+    }
+
     /// Replace a view by its copy; any other value stays.
     pub(super) fn own_text(&mut self, value: &mut Expr) {
         let kind = std::mem::replace(&mut value.kind, ExprKind::Bool(false));
@@ -237,4 +290,24 @@ impl Parser {
             span: value.span,
         });
     }
+}
+
+/// Whether `value` reads `name` without being it, which would move the text.
+fn reads(value: &Expr, name: &str) -> bool {
+    let is_name = |node: &Expr| matches!(&node.kind, ExprKind::Var(word) if word == name);
+    let mut found = false;
+    value.visit_all_nodes(&mut |node| found |= is_name(node));
+    found && !is_name(value)
+}
+
+fn assigns(value: &Expr, name: &str) -> bool {
+    let mut found = false;
+    value.visit_all_nodes(&mut |node| {
+        if let ExprKind::Block { statements, .. } = &node.kind {
+            found |= statements.iter().any(
+                |statement| matches!(statement, Statement::Assign { name: word, .. } if word == name),
+            );
+        }
+    });
+    found
 }

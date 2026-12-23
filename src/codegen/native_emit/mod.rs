@@ -386,18 +386,20 @@ fn emit_native_prelude_inner(
             native_byte_data::emit_stream_epoch_runtime(output);
         } else if strings.reserved_bytes {
             native_byte_data::emit_reserved_runtime(output);
-        } else if owned_str_views && !strings.resource_strings {
+        } else if owned_str_views {
             native_byte_data::emit_text_view_runtime(output);
         } else {
             native_byte_data::emit_runtime(output);
         }
-        if program_uses_bounded_byte_allocation(program) {
+        if program_uses_bounded_byte_allocation(program)
+            || (program_copies_bytes(program) && (owned_str_views || strings.resource_strings))
+        {
             native_byte_data::emit_bounded_allocation_check(output);
         }
         if program_uses_additive_byte_operations(program) {
             if strings.stream_epochs {
                 native_byte_data::emit_stream_epoch_additive_operations(output);
-            } else if owned_str_views && !strings.reserved_bytes && !strings.resource_strings {
+            } else if owned_str_views && !strings.reserved_bytes {
                 native_byte_data::emit_text_view_additive_operations(output);
             } else {
                 native_byte_data::emit_additive_operations(output);
@@ -460,6 +462,12 @@ fn program_uses_byte_data(program: &ResolvedProgram) -> bool {
         || crate::vec_ops::resolved_program_uses_owned_payload(program)
 }
 fn program_uses_bounded_byte_allocation(program: &ResolvedProgram) -> bool {
+    program_calls_byte_op(program, crate::byte_ops::ByteOp::ZeroedBounded)
+}
+fn program_copies_bytes(program: &ResolvedProgram) -> bool {
+    program_calls_byte_op(program, crate::byte_ops::ByteOp::Copy)
+}
+fn program_calls_byte_op(program: &ResolvedProgram, op: crate::byte_ops::ByteOp) -> bool {
     let mut found = false;
     for function in program
         .functions
@@ -468,7 +476,7 @@ fn program_uses_bounded_byte_allocation(program: &ResolvedProgram) -> bool {
     {
         hir::function_value::walk(function, |expression| {
             found |= matches!(&expression.kind, ResolvedExprKind::Call { callee, .. }
-                if crate::byte_ops::by_id(callee.as_str()) == Some(crate::byte_ops::ByteOp::ZeroedBounded));
+                if crate::byte_ops::by_id(callee.as_str()) == Some(op));
         });
     }
     found

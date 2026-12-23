@@ -201,7 +201,7 @@ nested scalar vectors. It implements construction, push, length, capacity,
 indexed reads and borrows, clone, replace, reserve, sort, explicit sort keys,
 field uniqueness, scalar field updates, clear and consuming iteration, with the
 element limits and `semaprax.vec.v1` status codes of the other engines, and
-raises the live-owner ceiling from 16 to 65,536.
+bounds live owned values as [below](#live-owned-values).
 
 The message of `SPX-W131` names the import and, for the known shapes, the value
 that needs it:
@@ -222,7 +222,7 @@ build derives both numbers:
 | --- | --- |
 | up to 16 `string` and `Bytes` values, or 64 with `string_format` | 16, or 64 |
 | more of them | the derived number, at most 65,536, and 64 MiB of payload together |
-| a `Vec<string>` or flat owned-leaf rows | 65,536, and 64 MiB of payload together |
+| a `Vec` | 65,536, and 64 MiB of payload together |
 | up to 16 maps and sets | 16 |
 | more maps and sets | the derived number, at most 65,536, and 1,048,576 entries together |
 

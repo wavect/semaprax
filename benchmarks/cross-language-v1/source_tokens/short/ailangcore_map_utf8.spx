@@ -1,0 +1,9 @@
+module index;
+
+@id("app.main")
+fn main() -> i64 {
+    let mut m = map_new(2usize);
+    m["café"] = 17;
+    m["café"] = 23;
+    map_get_or(m, "café", -1)
+}

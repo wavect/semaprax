@@ -15,7 +15,8 @@ content-addressed cache of Semantic Package Subject-v3 envelopes, deterministica
 selects one version per package that satisfies the manifest's ranges and their
 transitive requirements, and prints the resolver's evidence, which embeds an
 [Offline Semantic Lock v3](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md). Reading the cache is an explicit effect of `resolve`; `check`, `build`, `run`,
-and `test` never touch it. A scalar project can vendor the selected complete
+and `test` never touch it. With a `[dependency-policy]` they read the
+[pinned resolution](DEPENDENCY-COOLDOWN-V1.md#project-commands). A scalar project can vendor the selected complete
 Subject-v3 closure under `[dependency-sources]`; ordinary Project routes then
 independently replay and resolve those exact held files as specified by
 [Project Dependencies v1](PROJECT-DEPENDENCIES-V1.md).
@@ -23,8 +24,8 @@ independently replay and resolve those exact held files as specified by
 ## Command
 
 ```text
-semaprax resolve <manifest> --target <native64|wasm32> --cache <dir> [--write|--verify] [--max-bytes N]
-semaprax resolve <manifest> --target <native64|wasm32> --cache <dir> --review <baseline-manifest> --baseline-cache <dir> [--strict] [--max-bytes N]
+semaprax resolve <manifest> --target <native64|wasm32> --cache <dir> [--write|--verify] [--index <index.json>] [--as-of <YYYY-MM-DD>] [--max-bytes N]
+semaprax resolve <manifest> --target <native64|wasm32> --cache <dir> --review <baseline-manifest> --baseline-cache <dir> [--baseline-index <index.json>] [--index <index.json>] [--as-of <YYYY-MM-DD>] [--strict] [--max-bytes N]
 ```
 
 `resolve` parses the manifest without building the project, so it can resolve
@@ -38,6 +39,10 @@ to see which direct and transitive dependencies change before updating a pin.
 The manifest `[dependencies]` supply 1 to 4 roots; a manifest that declares
 none has nothing to resolve. `--target` must be `native64` or `wasm32`, and
 must be within the manifest's `[targets] matrix` when one is declared.
+
+A manifest with a `[dependency-policy]` table also needs `--index` and `--as-of`;
+see [Dependency Cooldown v1](DEPENDENCY-COOLDOWN-V1.md). Without that table, both
+options are refused and the output is unchanged.
 
 ## Content-addressed cache
 
@@ -121,6 +126,9 @@ for prioritizing dependency changes. An exact release pin still requires
   runs from a declared root through dependencies to the selected package.
   The report gives one shortest path per reaching root, choosing the first
   by package bytes on ties. A direct root has a one-element path to itself.
+- `dependency_policy` is present only when the two manifests have different
+  [cooldown policies](DEPENDENCY-COOLDOWN-V1.md); it gives both, and the status
+  is `changed`. The baseline replays with the day in its pin and `--baseline-index`.
 - `edges` lists changed dependent and dependency pairs with the required
   range, dependent version and selected dependency version on each side.
   Package rows, root paths and dependent/dependency pairs use byte order.
@@ -144,6 +152,7 @@ exits 1 with no report.
 | Code | Meaning |
 | --- | --- |
 | `SPX-J126` | The manifest declares no dependencies, the target is outside the declared matrix, the cache is missing, oversized, unreadable, or holds a subject that is not content-addressed, the target pin is missing or stale during verification or review, or the review exceeds its output limit. |
+| `SPX-J129` | The [dependency cooldown](DEPENDENCY-COOLDOWN-V1.md) refuses a selected version, or lacks its index or as-of date; or a Project command finds no matching pin. |
 | resolver `SPX-PR6xx` | The requirements cannot be satisfied from the cache: a missing package, an unsatisfiable range, a cycle, or a bound exceeded. |
 
 Usage errors exit with status 2 and a `semaprax resolve --help` hint. A bad

@@ -616,9 +616,17 @@ pub(super) fn argument_view_help(name: &str, expected: &Type, actual: &Type) -> 
             "`str_byte_at(view, index)` reads a view: it takes a `usize` and returns `Option<u8>`"
                 .to_owned()
         }
-        (Type::String, Type::Str) => {
+        (Type::String, Type::Str)
+            if crate::string_ops::by_name(name).is_some()
+                || crate::map_ops::by_name(name).is_some() =>
+        {
             format!("`{name}` takes a `string`; copy the view with `string_from_str(view)`")
         }
+        (Type::String, Type::Str) => format!(
+            "a view `x` stays with its owner and `{name}` takes a `string` of its own: declare \
+             the parameter `borrow str` if `{name}` only reads the text, or copy the view at the \
+             call with `string_from_str(x)`"
+        ),
         (Type::I32 | Type::U8 | Type::Usize, Type::I64) => format!(
             "integer literals are `i64` unless suffixed; pass a `{expected}` value such as \
              `1{expected}`, since there are no numeric conversions"
@@ -1073,7 +1081,7 @@ pub(super) fn equality_types_help(
 pub(super) fn moved_resource_help(ty: &Type, name: &str) -> String {
     match ty {
         Type::String => format!(
-            "owning calls consume `string`; if an application helper only reads the text, change its parameter to `borrow str` and pass `string_as_str({name})` before the first move; otherwise, provide a distinct owned string at each consuming call"
+            "owning calls consume `string`; if an application helper only reads the text, change its parameter to `borrow str` and pass `string_as_str({name})` before the first move; otherwise, provide a distinct owned string at each consuming call: `string_from_str(string_as_str({name}))` is a copy"
         ),
         Type::Bytes => {
             "`own` parameters consume `Bytes`; pass `bytes_as_slice(name)` to a `borrow \

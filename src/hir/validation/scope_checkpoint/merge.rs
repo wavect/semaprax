@@ -340,7 +340,7 @@ pub(in crate::hir::validation) fn availability(
     source: &dyn Read,
     ids: &dyn Ids,
 ) -> Result<(), Diagnostic> {
-    for id in ids.ids() {
+    for id in views::ChangedIds::new(target, ids, [source, source]) {
         let (Some(before), Some(after)) = (target.get(id), source.get(id)) else {
             continue;
         };
@@ -365,7 +365,7 @@ pub(in crate::hir::validation) fn borrows(
     source: &dyn Read,
     ids: &dyn Ids,
 ) -> Result<(), Diagnostic> {
-    for id in ids.ids() {
+    for id in views::ChangedIds::new(target, ids, [source, source]) {
         let (Some(before), Some(after)) = (target.get(id), source.get(id)) else {
             continue;
         };
@@ -402,7 +402,7 @@ pub(in crate::hir::validation) fn conditional(
     if moved_direct::before_selected() {
         return moved_direct::before::conditional(target, source, ids);
     }
-    for id in ids.ids() {
+    for id in views::ChangedIds::new(target, ids, [source, source]) {
         let (Some(before), Some(after)) = (target.get(id), source.get(id)) else {
             continue;
         };
@@ -455,7 +455,7 @@ pub(in crate::hir::validation) fn branches(
     if moved_direct::before_selected() {
         return moved_direct::before::branches(target, left, right, ids);
     }
-    for id in ids.ids() {
+    for id in views::ChangedIds::new(target, ids, [left, right]) {
         let (Some(before), Some(left), Some(right)) = (target.get(id), left.get(id), right.get(id))
         else {
             continue;

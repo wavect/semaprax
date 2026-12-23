@@ -29,6 +29,16 @@ text allocates.
 Both operands are consumed, exactly as by the call. Using a name after
 `a + b` reports `SPX-O101`. `text += more` is the same-owner append of
 [Owned String Loops v1](OWNED-STRING-LOOPS-V1.md), so it works in loops.
+An assignment whose left text is also read by a later operand binds the
+operands up to that one first, still from left to right, and canonical text
+prints the bindings:
+
+| Written | Normalized to |
+| --- | --- |
+| `s += s.to_string();` | `let _if1 = string_from_str(string_as_str(s)); s = string_concat(s, _if1);` |
+
+`s += s;` stays `SPX-O101`: it needs a copy, so write `s += s.to_string();`. The help
+names the copy as the function call, `string_from_str(string_as_str(s))`.
 Numbers need an explicit conversion such as `string_from_i64(n)`.
 
 A `str` operand is only lent, so the parser copies it into the `string` that

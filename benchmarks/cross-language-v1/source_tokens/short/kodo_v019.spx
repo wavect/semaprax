@@ -1,0 +1,23 @@
+module kodo.v019;
+
+@id("v019.bubble_sort")
+fn bubble_sort(values: own Vec<i64>, n: usize) -> Vec<i64>
+    requires n == values.len()
+    ensures result.len() == n
+{
+    let mut out = values;
+    for end in 1usize..n {
+        for j in 0usize..n - end {
+            let a = out[j];
+            let b = out[j + 1usize];
+            if a > b { out[j] = b; out[j + 1usize] = a; }
+        }
+    }
+    out
+}
+
+@id("app.main")
+fn main() -> i64 {
+    let out = bubble_sort([5, 3, 8, 1, 9], 5usize);
+    out.len() as i64
+}

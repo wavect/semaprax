@@ -1,3 +1,9 @@
+## Owned text in `interpret --arg` (2026-12-23)
+
+- `semaprax interpret` [accepts a `string` parameter and
+  result](docs/INTERPRETER-V1.md), so a property counterexample with owned text
+  can be pasted as `--arg`.
+
 ## Argument budgets after an early loop exit (2026-12-23)
 
 - `run --caps ... --policy ... --native` builds a command that calls

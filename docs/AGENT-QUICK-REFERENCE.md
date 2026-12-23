@@ -767,7 +767,7 @@ Test effectful functions without real files: between a test's `@id` and `fn`
 write `@given_file("path", "text")`, `@given_env("NAME", "v")`,
 `@given_stdin("t")`, `@given_args("a")`, `@expect_stdout("t")`,
 `@expect_stderr("t")`, `@expect_file("path", "t")`; keep `uses`. Run
-`semaprax test <file.spx|project> [--target native]`. An undeclared read fails
+`semaprax test <file.spx|project> [--target native|wasm]`. An undeclared read fails
 by name; writes stay in memory
 ([declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs)).
 

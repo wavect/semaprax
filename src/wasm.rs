@@ -21,6 +21,7 @@ mod command_io;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
 mod component_status;
 mod data_exports;
+pub(crate) mod declared_io;
 pub(crate) mod environment_io;
 mod filesystem_ops;
 mod filesystem_v2;
@@ -1083,6 +1084,7 @@ pub fn emit_line_command_policy(
     aggregate::emit_language_command_io(program, &plan)
 }
 
+pub(crate) use command_io::emit_declared_test;
 pub use command_io::emit_line_command_frames;
 pub use network_io::emit_language_network_io_v1;
 fn emit_resolved_module_internal(

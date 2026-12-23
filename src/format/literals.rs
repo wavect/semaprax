@@ -53,6 +53,18 @@ pub(super) fn write_text_literal(output: &mut impl std::fmt::Write, value: &str,
     output.write_char('"').unwrap();
 }
 
+/// One `@given_…` or `@expect_…` attribute in canonical text.
+pub(crate) fn write_test_input(output: &mut impl std::fmt::Write, input: &crate::ast::TestInput) {
+    write!(output, "@{}(", input.kind.name()).unwrap();
+    for (index, value) in input.values.iter().enumerate() {
+        if index != 0 {
+            output.write_str(", ").unwrap();
+        }
+        write_text_literal(output, value, false);
+    }
+    output.write_char(')').unwrap();
+}
+
 /// Explicit static spelling; ordinary canonical_string remains owning.
 pub(crate) fn canonical_borrowed_utf8_literal(value: &str) -> String {
     let mut output = crate::bounded_output::CappedString::new();

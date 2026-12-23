@@ -101,6 +101,13 @@ pub(super) fn execute(
                 return Ok(None);
             }
         }
+        if limits.wasm {
+            return Err(vec![Diagnostic::io(
+                "SPX-F118",
+                "`semaprax test --target wasm` runs tests that declare their inputs, and this test module declares none",
+            )
+            .with_help("run `semaprax test`, or add an attribute such as `@given_file(\"path\", \"text\")` below a test's `@id`")]);
+        }
         let profile = if limits.collection_record_pure {
             project::ProjectNativeTestProfile::CollectionRecordPureV1
         } else {
@@ -236,11 +243,11 @@ fn stop(child: &mut Child) {
 
 /// Run a program that prints a report. The text says how the process ended.
 pub(super) fn run_report(
-    executable: &Path,
+    command: Command,
     directory: &Path,
     limits: NativeTestLimits,
 ) -> (Vec<u8>, String) {
-    let case = run_case(executable, directory, limits);
+    let case = run_command(command, directory, limits);
     let stderr = String::from_utf8_lossy(&case.stderr);
     let ending = match (&case.failure, &case.status) {
         (Some(failure), _) => failure.clone(),
@@ -258,6 +265,10 @@ pub(super) fn run_report(
 }
 
 fn run_case(executable: &Path, cwd: &Path, limits: NativeTestLimits) -> CaseResult {
+    run_command(Command::new(executable), cwd, limits)
+}
+
+fn run_command(mut command: Command, cwd: &Path, limits: NativeTestLimits) -> CaseResult {
     let timing = limits.diagnostic_timing.then(timing::Timing::new);
     let mut case = CaseResult {
         stable_id: String::new(),
@@ -270,7 +281,7 @@ fn run_case(executable: &Path, cwd: &Path, limits: NativeTestLimits) -> CaseResu
         failure: None,
         timing,
     };
-    let mut child = match Command::new(executable)
+    let mut child = match command
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

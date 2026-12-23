@@ -50,6 +50,7 @@ mod session_protocol_facet;
 mod session_protocol_follows;
 mod stdin_stream;
 mod string_replacement;
+mod test_inputs;
 mod vec_loop_renewal;
 mod work_counter;
 pub(crate) use agent_execution::facts as agent_execution_facts;
@@ -130,6 +131,7 @@ pub fn to_json(program: &Program) -> Result<String, Vec<Diagnostic>> {
         .and_then(|graph| session_protocol_follows::attach(program, graph))
         .and_then(|graph| agent_execution::attach(program, graph))
         .map(|graph| audited_calls::attach(program, graph))
+        .map(|graph| test_inputs::attach(program, graph))
         .map_err(|diagnostic| vec![diagnostic])
 }
 

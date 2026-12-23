@@ -30,7 +30,10 @@ impl Emitter<'_> {
         }
         if call.operation == Op::ArgsLen {
             self.output.push(0x10);
-            write_u32(self.output, super::super::command_io::ARGS_LEN_IMPORT);
+            write_u32(
+                self.output,
+                super::super::declared_io::function(super::super::command_io::ARGS_LEN_IMPORT),
+            );
             self.output.push(0x21);
             write_u32(self.output, local);
             self.output.push(0x20);
@@ -88,7 +91,10 @@ impl Emitter<'_> {
             Op::EnvLen => {
                 self.emit_pointer(pointer);
                 self.output.push(0x10);
-                write_u32(self.output, super::super::environment_io::LEN_IMPORT);
+                write_u32(
+                    self.output,
+                    super::super::declared_io::function(super::super::environment_io::LEN_IMPORT),
+                );
             }
             Op::EnvNameUtf8 | Op::EnvValueUtf8 => {
                 self.require_scalar(&arguments[0], &ResolvedType::Usize, "environment index")?;
@@ -97,11 +103,11 @@ impl Emitter<'_> {
                 self.output.push(0x10);
                 write_u32(
                     self.output,
-                    if call.operation == Op::EnvNameUtf8 {
+                    super::super::declared_io::function(if call.operation == Op::EnvNameUtf8 {
                         super::super::environment_io::NAME_UTF8_IMPORT
                     } else {
                         super::super::environment_io::VALUE_UTF8_IMPORT
-                    },
+                    }),
                 );
             }
             filesystem if crate::filesystem_ops::is_filesystem(filesystem) => {
@@ -118,12 +124,20 @@ impl Emitter<'_> {
                 self.get_scalar(&arguments[0]);
                 self.emit_pointer(pointer);
                 self.output.push(0x10);
-                write_u32(self.output, super::super::command_io::ARG_UTF8_IMPORT);
+                write_u32(
+                    self.output,
+                    super::super::declared_io::function(super::super::command_io::ARG_UTF8_IMPORT),
+                );
             }
             Op::StdinRead => {
                 self.emit_pointer(pointer);
                 self.output.push(0x10);
-                write_u32(self.output, super::super::command_io::STDIN_READ_IMPORT);
+                write_u32(
+                    self.output,
+                    super::super::declared_io::function(
+                        super::super::command_io::STDIN_READ_IMPORT,
+                    ),
+                );
             }
             Op::StderrWrite => {
                 self.require_scalar(
@@ -251,7 +265,9 @@ impl Emitter<'_> {
             self.output.push(0x10);
             write_u32(
                 self.output,
-                super::super::command_io::OWNED_BYTES_VALIDATE_IMPORT,
+                super::super::declared_io::function(
+                    super::super::command_io::OWNED_BYTES_VALIDATE_IMPORT,
+                ),
             );
             self.output.push(0x22);
             write_u32(

@@ -54,6 +54,34 @@
   value to make a check pass. It adds the step of breaking the body once to see
   that a test or contract catches it.
 
+## `Option` and `Result` beside `string` and `Bytes` (2026-12-23)
+
+- `record Row { name: string, found: Option<i64>, }` works in executable code on
+  every engine, also with `Bytes` and with `Result` of Copy scalars; before,
+  `SPX-T309` or `SPX-T268` ([algebraic data](docs/RFC-0002-ALGEBRAIC-DATA.md),
+  #2990).
+
+## `Option` and `Result` in generic records (2026-12-23)
+
+- `record Cell<T> { … found: Option<T>, }` is accepted, also with `Result` and
+  with Copy scalar arguments; before, `SPX-T223`
+  ([algebraic data](docs/RFC-0002-ALGEBRAIC-DATA.md), #2990).
+
+## Assignment to an `Option` or `Result` field (2026-12-23)
+
+- `row.found = Option<i64>::Some { value: 4 };` replaces an `Option` or `Result`
+  field of a `let mut` record or class; before, `SPX-U109`
+  ([field mutation](docs/FIELD-MUTATION-V1.md), #2990).
+
+## Early returns beside text literals (2026-12-23)
+
+- A `return` in a `match` arm of a Project module with `str"…"` literals works when
+  the module or an imported helper uses `Option`, generic functions, classes,
+  variants, `string` or its own early `return`; before, `check` failed with the
+  internal `SPX-G410`
+  ([graph contract](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#return-beside-calls-records-and-imports),
+  #2990).
+
 ## Records that hold variants with payloads (2026-12-23)
 
 ## Statement `match` and Copy classes (2026-12-23)
@@ -337,8 +365,6 @@
   each question about the whole program once. Output bytes are unchanged
   (#2966).
 
-## Environment text and appended text (2026-12-22)
-
 ## Runtime limits end with a status (2026-12-23)
 
 - A String over 1 MiB in a [resource-output
@@ -498,28 +524,6 @@
 
 - A public scalar web export that uses a record may now [match on a scalar or on
   the record](docs/WASM-SCALAR-EXPORTS-V1.md#records-and-classes-inside-a-body).
-
-## Records and variants of another module (2026-12-23)
-
-- A scalar Project may import a record or a variant with `use type` when all its
-  members are [Copy](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#records-and-variants-of-another-module);
-  before, only a class could be imported. Other types are still refused with
-  `SPX-G172`, now with a rewrite.
-
-## Records inside scalar web exports (2026-12-23)
-
-- A public scalar web export may [use records and classes of Copy scalars in its
-  body](docs/WASM-SCALAR-EXPORTS-V1.md#records-and-classes-inside-a-body), with or
-  without `requires` clauses. Its parameters and its result stay scalar. A refusal
-  with `SPX-W115` now names the variant, record or function that causes it, and a
-  rewrite (#2970).
-
-## Classes that extend a class in a Project (2026-12-23)
-
-- A Project may declare a class that [extends another
-  class](docs/CLASS-INHERITANCE-V1.md#in-a-project), also across two modules with
-  `use type`; `check` no longer fails with `SPX-G173`. The interpreter runs
-  upcasts, inherited methods and `super` calls (#2974).
 
 ## Printing programs with record invariants (2026-12-23)
 

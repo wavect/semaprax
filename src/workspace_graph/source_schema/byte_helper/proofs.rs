@@ -12,6 +12,8 @@ pub(in crate::workspace_graph) struct Proofs<'a> {
     walk: Option<Box<Walk<'a>>>,
     work: usize,
     pub(in crate::workspace_graph::source_schema) linked: lexical_closure::Linked,
+    /// The module with static text whose exits the linked program answers for.
+    pub(in crate::workspace_graph::source_schema) answered: Option<&'a WorkspaceResolvedModule>,
     #[cfg(test)]
     pub(super) proof_count: usize,
 }
@@ -28,6 +30,7 @@ impl<'a> Proofs<'a> {
             walk: None,
             work: crate::cache_codec::MAX_NODES,
             linked: lexical_closure::Linked::default(),
+            answered: None,
             #[cfg(test)]
             proof_count: 0,
         }

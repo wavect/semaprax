@@ -101,6 +101,7 @@ pub(in crate::source_verify) fn admitted(root: &Type, types: &TypeTable<'_>) -> 
             Frame::Enter(Type::Bytes, _) => {
                 leaves += 1;
             }
+            Frame::Enter(ty, _) if crate::prelude::ast_copy_outcome(&ty) => {}
             Frame::Enter(
                 Type::I64
                 | Type::I32

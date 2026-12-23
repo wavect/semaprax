@@ -193,6 +193,21 @@ pub(crate) fn ast_copy_outcome(ty: &Type) -> bool {
             && arguments.iter().all(crate::source_verify::is_scalar_source_type))
 }
 
+/// The same instances inside a generic record, where an argument may also be one
+/// of the type parameters of that record.
+pub(crate) fn ast_copy_outcome_template(
+    ty: &Type,
+    parameters: &std::collections::HashSet<&str>,
+) -> bool {
+    matches!(ty, Type::Named { name, arguments }
+    if matches!((name.as_str(), arguments.len()), ("Option", 1) | ("Result", 2))
+        && arguments.iter().all(|argument| {
+            crate::source_verify::is_scalar_source_type(argument)
+                || matches!(argument, Type::Named { name, arguments }
+                    if arguments.is_empty() && parameters.contains(name.as_str()))
+        }))
+}
+
 pub(crate) fn is_reserved_type_name(name: &str) -> bool {
     matches!(
         name,

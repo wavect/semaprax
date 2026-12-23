@@ -1007,7 +1007,9 @@ pub(super) fn classify_nested_owned_byte_record(
                     return NestedOwnedRecordAdmission::LimitExceeded;
                 }
             }
-            Frame::Type(ref ty, _) if owned_byte_record_copy_field_is_admitted(ty) => {}
+            Frame::Type(ref ty, _)
+                if owned_byte_record_copy_field_is_admitted(ty)
+                    || crate::prelude::ast_copy_outcome(ty) => {}
             Frame::Type(Type::Named { name, arguments }, depth) => {
                 if depth > MAX_NESTED_OWNED_RECORD_DEPTH {
                     return NestedOwnedRecordAdmission::LimitExceeded;

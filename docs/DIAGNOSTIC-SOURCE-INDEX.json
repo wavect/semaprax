@@ -1410,7 +1410,7 @@
 "SPX-U106":{"areas":["src/source_verify"],"more_areas":0,"test_only":false,"messages":["assignment statements are not allowed in contract expressions"],"more":0},
 "SPX-U107":{"areas":["src/source_verify","src/hir"],"more_areas":0,"test_only":false,"messages":["cannot assign to field of immutable binding `{name}`; declare it with `let mut`"],"more":0},
 "SPX-U108":{"areas":["src/hir","src/source_verify"],"more_areas":0,"test_only":false,"messages":["record `{owner}` has no field `{}`","record `{binding_ty}` has no field `{}`"],"more":0},
-"SPX-U109":{"areas":["src/hir","src/source_verify"],"more_areas":0,"test_only":false,"messages":["field mutation v1 supports only direct scalar Copy record fields"],"more":0},
+"SPX-U109":{"areas":["src/hir","src/source_verify"],"more_areas":0,"test_only":false,"messages":["field mutation v1 supports only direct scalar Copy record fields","field mutation v1 supports only Copy scalar fields, and `Option` or `Result` fields of Copy scalars"],"more":0},
 "SPX-U110":{"areas":["src/hir","src/source_verify"],"more_areas":0,"test_only":false,"messages":["assigned value type `{}` does not exactly match field type `{}`"],"more":0},
 "SPX-U111":{"areas":["src/parser"],"more_areas":0,"test_only":false,"messages":["nested place chains like `a.b.c = ...` are outside field mutation v1"],"more":0},
 "SPX-U112":{"areas":["src/hir","src/source_verify"],"more_areas":0,"test_only":false,"messages":["cannot mutate a field of non-record value `{}`","cannot mutate a field of non-record value `{binding_ty}`"],"more":0},

@@ -52,7 +52,7 @@ for (let round = 0; round < 3; round += 1) {
 }
 "#;
 
-fn owned_data_project(label: &str, sources: [&str; 3], exports: &str) -> Fixture {
+pub(crate) fn owned_data_project(label: &str, sources: [&str; 3], exports: &str) -> Fixture {
     let [parts, main, tests] = sources;
     let fixture = project_with_tests(label, parts, main, tests, exports);
     let path = fixture.root.join("semaprax.toml");

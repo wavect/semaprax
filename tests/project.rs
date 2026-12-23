@@ -282,6 +282,8 @@ mod source_local_future;
 mod source_protocol_law;
 #[path = "project/standard_library.rs"]
 mod standard_library;
+#[path = "project/static_text_returns.rs"]
+mod static_text_returns;
 #[path = "project/std_mem.rs"]
 mod std_mem;
 #[path = "project/test_coverage.rs"]

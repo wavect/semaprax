@@ -1,3 +1,10 @@
+## Ownership nonclaims of graphs with imported generics (2026-12-23)
+
+- Workspace graph v7, Project graph v8, and Context, Impact and Review v2 said that
+  no owned or borrowed value passes between files. They now name what stays excluded.
+  What selects these schemas is unchanged, and so are the bytes of v1. See
+  [the schemas](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#imports-of-generic-declarations) (#3000).
+
 ## The contract verdict counts clauses that hold for every value (2026-12-23)
 
 - `check --contract-verdict` reports a clause as `proved_statically`, with its

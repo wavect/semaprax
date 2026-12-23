@@ -234,6 +234,10 @@ const CASES: &[(&str, &str, u32)] = &[
     ("grown", "ok|1203671048576", 20),
     ("counted", "ok|209436", 0),
     ("removed", "ok|670871", 3200),
+    ("full", "semaprax.map.v1|1", 2),
+    ("over", "semaprax.map.v1|4", 2),
+    ("counted", "ok|209436", 0),
+    ("removed", "ok|670871", 0),
     // The host takes the map over and gives the status.
     ("full", "semaprax.map.v1|1", 2),
     ("over", "semaprax.map.v1|4", 2),

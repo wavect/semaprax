@@ -31,6 +31,7 @@ mod lazy_run;
 mod lexical_exit;
 mod list_syntax;
 mod lookahead;
+mod map_syntax;
 mod member_sugar;
 mod method_calls;
 mod no_result;
@@ -972,12 +973,16 @@ impl Parser {
                 self.raise(1)?;
             }
             if self.at(&TokenKind::LBracket) {
-                if let Some(read) = self.index_read(&expression)? {
+                let read = match self.index_read(&expression)? {
+                    None => self.map_read(&expression)?,
+                    read => read,
+                };
+                if let Some(read) = read {
                     expression = read;
                     continue;
                 }
             }
-            let type_arguments = if self.at(&TokenKind::Lt)
+            let mut type_arguments = if self.at(&TokenKind::Lt)
                 && matches!(&expression.kind, ExprKind::Var(_))
                 && (self.looks_like_generic_variant_qualifier()
                     || self.looks_like_generic_function_call()
@@ -1116,7 +1121,7 @@ impl Parser {
             }
 
             if self.take(&TokenKind::LParen) {
-                let ExprKind::Var(name) = expression.kind else {
+                let ExprKind::Var(mut name) = expression.kind else {
                     return Err(
                         self.error_previous("SPX-P202", "only named functions can be called")
                     );
@@ -1134,6 +1139,7 @@ impl Parser {
                     .expect(&TokenKind::RParen, "`)` after call arguments")?
                     .span;
                 let span = expression.span.merge(end);
+                self.map_call(&mut name, &mut type_arguments, &mut args, span)?;
                 expression = if name == "vec_of" {
                     self.vec_constructor(type_arguments, args, span)?
                 } else if let Some(write) = (name == println::NAME)
@@ -1357,6 +1363,7 @@ impl Parser {
 
     fn assign_statement(&mut self) -> Result<Statement, Diagnostic> {
         let (name, name_span) = self.ident("assignable binding name")?;
+        self.refuse_traversed(&name, name_span)?;
         if self.at(&TokenKind::LBracket) {
             return self.index_assignment(name, name_span);
         }
@@ -1659,24 +1666,6 @@ impl Parser {
         }
         self.expect(&TokenKind::RBrace, "`}` after effect set")?;
         Ok(effects)
-    }
-
-    fn fixed_array_count(&mut self) -> Result<u32, Diagnostic> {
-        let token = self.bump().clone();
-        let value = match token.kind {
-            TokenKind::Int(value) if value >= 0 => u32::try_from(value).ok(),
-            _ => None,
-        }
-        .filter(|value| *value <= 65_536)
-        .ok_or_else(|| {
-            Diagnostic::error(
-                "SPX-T261",
-                "fixed byte-array length must be a decimal constant in 0..=65536",
-                token.span,
-            )
-            .at_path(&self.path)
-        })?;
-        Ok(value)
     }
 
     fn byte_array_literal(&mut self, start: Span) -> Result<Expr, Diagnostic> {

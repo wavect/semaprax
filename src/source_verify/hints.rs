@@ -259,11 +259,11 @@ fn foreign_function_help(name: &str) -> Option<&'static str> {
             "render an integer with the compiler-owned `string_from_i64(value)` or \
              `string_from_usize(value)`",
         ),
-        "map_insert" | "map_put" => Some(
+        "map_put" => Some(
             "use `map_set(map, key, value)`, which inserts or replaces and returns the map \
              (`map_add(map, key, delta)` adds to the value): declare the map with `let mut` and \
-             write `counts = map_set(counts, key, value);`; other key and value types spell \
-             both, as in `map_set<i64, string>(...)`",
+             write `counts = map_set(counts, key, value);`, \
+             or `counts[key] = value;`",
         ),
         "assert" | "assert_eq" | "assertEqual" | "expect" | "panic" => Some(
             "a test function may use the statements `assert(condition);` and \

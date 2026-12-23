@@ -11,6 +11,14 @@
   [derives the limit](docs/WASM-SCALAR-EXPORTS-V1.md#live-owned-values) from
   the program, up to 65,536 values and 64 MiB (#2952).
 
+## Bit operators (2026-12-22)
+
+- Admitted [`&`, `|`, `^`, `<<`, `>>`, `~`](docs/NUMERIC-FUNCTIONS-V1.md#bit-operators)
+  and their compound assignments on declared `i64` operands, in Rust's
+  precedence order. They mean the checked functions, which `fmt` prints (#2936).
+- `!`, `-` and `~` before a negated literal minimum are no longer dropped:
+  `- -9223372036854775808` now fails with the negation overflow status.
+
 ## Short MCP tool list (2026-12-22)
 
 - `semaprax mcp` lists [nine tools](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md)
@@ -21,14 +29,6 @@
 - `semaprax mcp` starts when the project is missing or does not check. Workspace
   tools [return the diagnostics](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md)
   until it does (#2941).
-
-## Bit operators (2026-12-22)
-
-- Admitted [`&`, `|`, `^`, `<<`, `>>`, `~`](docs/NUMERIC-FUNCTIONS-V1.md#bit-operators)
-  and their compound assignments on declared `i64` operands, in Rust's
-  precedence order. They mean the checked functions, which `fmt` prints (#2936).
-- `!`, `-` and `~` before a negated literal minimum are no longer dropped:
-  `- -9223372036854775808` now fails with the negation overflow status.
 
 ## One-command install first (2026-12-22)
 
@@ -53,6 +53,14 @@
   `to_string`, `v.len()`, `v.is_empty()` and `v.push(x);`](docs/METHOD-CALLS-V1.md)
   where the source spells the type. `len`, `find` and `trim` of a text and `get`
   stay refused, because languages differ; the help names each choice (#2937).
+
+## Direct map syntax (2026-12-22)
+
+- Maps now accept [`m[key]`, `m[key] = value;` and `for (key, value) in
+  m`](docs/MAP-SYNTAX-V1.md) where the source spells the map's type, and
+  `map_*` calls take their type arguments from it. A missing key fails like an
+  index outside the map. `map_insert` and `map_contains` name `map_set` and
+  `map_has` (#2938).
 
 ## Record and replay of a command (2026-12-22)
 

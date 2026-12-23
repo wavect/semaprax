@@ -49,15 +49,12 @@ pub(super) fn named(
 }
 
 /// Builds one copy node for the controls that run against both this receiver
-/// and the retained earlier one, whose node has no operation name.
+/// and the retained earlier one, whose node has no operation name. A standard
+/// conversion needs no import, so the shared controls compile wherever a
+/// harness mounts them.
 #[cfg(test)]
-pub(crate) trait CopyNode {
-    fn copy_node(site: &str, conservative_payload_bytes: u64) -> Self;
-}
-
-#[cfg(test)]
-impl CopyNode for CapacityFlow {
-    fn copy_node(site: &str, conservative_payload_bytes: u64) -> Self {
+impl From<(&str, u64)> for CapacityFlow {
+    fn from((site, conservative_payload_bytes): (&str, u64)) -> Self {
         Self::BytesCopy {
             site: site.to_owned(),
             operation: "bytes_copy",
@@ -67,8 +64,8 @@ impl CopyNode for CapacityFlow {
 }
 
 #[cfg(test)]
-impl CopyNode for super::before::CapacityFlow {
-    fn copy_node(site: &str, conservative_payload_bytes: u64) -> Self {
+impl From<(&str, u64)> for super::before::CapacityFlow {
+    fn from((site, conservative_payload_bytes): (&str, u64)) -> Self {
         Self::BytesCopy {
             site: site.to_owned(),
             conservative_payload_bytes,

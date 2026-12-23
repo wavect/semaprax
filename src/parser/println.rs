@@ -113,10 +113,11 @@ impl Parser {
     /// Whether `value` is certainly an owned `string`.
     pub(super) fn is_string_text(&self, value: &Expr) -> bool {
         self.certainly_string(value)
-            || matches!(&value.kind, ExprKind::Call { name, .. }
-                if name == crate::literal_format::NAME
-                    || crate::string_ops::by_name(name)
-                        .is_some_and(|op| op.ast_return_type() == Type::String))
+            || matches!(&value.kind, ExprKind::Call { name, type_arguments, .. }
+                if type_arguments.is_empty()
+                    && (name == crate::literal_format::NAME
+                        || crate::string_ops::by_name(name)
+                            .is_some_and(|op| op.ast_return_type() == Type::String)))
     }
 
     /// Whether `value` is certainly a borrowed `str`.

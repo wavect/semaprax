@@ -157,14 +157,33 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         &mut self,
         guard: &ResolvedExpr,
     ) -> Result<(), Diagnostic> {
-        let anchors = self.scalar_match_string_temporary_anchors(guard);
+        let mut anchors = self.scalar_match_string_temporary_anchors(guard);
+        anchors.extend(self.region_temporaries(guard));
+        self.emit_guard_region_exit(guard, &anchors)
+    }
+
+    /// The condition of a loop has a region of its own only for a `string`
+    /// temporary, so only such a temporary may anchor its exit.
+    fn emit_loop_condition_scope_exit(
+        &mut self,
+        condition: &ResolvedExpr,
+    ) -> Result<(), Diagnostic> {
+        let anchors = self.scalar_match_string_temporary_anchors(condition);
+        self.emit_guard_region_exit(condition, &anchors)
+    }
+
+    fn emit_guard_region_exit(
+        &mut self,
+        guard: &ResolvedExpr,
+        anchors: &BTreeSet<crate::cleanup_plan::StorageId>,
+    ) -> Result<(), Diagnostic> {
         if anchors.is_empty() {
             return Ok(());
         }
         let cleanup = self
             .bytes_plan
             .ok_or_else(|| backend_error("String match guard has no cleanup plan"))?
-            .scalar_match_guard_scope_exit(&guard.id, &anchors)?;
+            .scalar_match_guard_scope_exit(&guard.id, anchors)?;
         for line in cleanup.lines() {
             self.line(line);
         }
@@ -176,7 +195,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         scalar_scrutinee: &ExpressionId,
         value: &ResolvedExpr,
     ) -> Result<(), Diagnostic> {
-        let anchors = self.scalar_match_string_temporary_anchors(value);
+        let mut anchors = self.scalar_match_string_temporary_anchors(value);
+        anchors.extend(self.region_temporaries(value));
         if anchors.is_empty() {
             return Ok(());
         }
@@ -1579,13 +1599,15 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                             ));
                         };
                         let _ = fields;
-                        let cleanup = self
-                            .bytes_plan
-                            .expect("owned match plan checked above")
-                            .scope_exit(&anchors)?;
-                        for line in cleanup.lines() {
-                            self.line(line);
+                    }
+                    match mode {
+                        hir::ResolvedMatchMode::Own => {
+                            self.emit_match_arm_scope_exit(anchors.clone(), &arm.value)?;
                         }
+                        hir::ResolvedMatchMode::Borrow => {
+                            self.emit_match_arm_scope_exit(BTreeSet::new(), &arm.value)?;
+                        }
+                        hir::ResolvedMatchMode::Value => {}
                     }
                     if *mode == hir::ResolvedMatchMode::Own {
                         self.finish_record_match_phase(expr, &anchors, &mut value)?;
@@ -1870,15 +1892,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                                     .collect::<BTreeSet<_>>(),
                                 _ => BTreeSet::new(),
                             };
-                            let cleanup = self
-                                .bytes_plan
-                                .ok_or_else(|| {
-                                    backend_error("owned variant match has no cleanup plan")
-                                })?
-                                .scope_exit(&anchors)?;
-                            for line in cleanup.lines() {
-                                self.line(line);
-                            }
+                            self.emit_match_arm_scope_exit(anchors, &arm.value)?;
+                        } else if *mode == hir::ResolvedMatchMode::Borrow {
+                            self.emit_match_arm_scope_exit(BTreeSet::new(), &arm.value)?;
                         }
                     }
                     self.close_variant_guard(arm.guard.is_some());

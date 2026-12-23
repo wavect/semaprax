@@ -173,6 +173,7 @@ pub(super) fn apply_variant_case_at(
     at: &ExpressionId,
     case: &DeclarationId,
     include_variant_transfer: bool,
+    match_result: Option<&StorageId>,
 ) -> Result<String, Diagnostic> {
     let mut output = String::new();
     for transition in plan.transitions().get(at).into_iter().flatten() {
@@ -186,8 +187,9 @@ pub(super) fn apply_variant_case_at(
                 source,
                 destination,
                 ..
-            } if source.projections.first() == Some(case)
-                || destination.projections.first() == Some(case) =>
+            } if match_result != Some(&source.storage)
+                && (source.projections.first() == Some(case)
+                    || destination.projections.first() == Some(case)) =>
             {
                 for (source, destination) in plan.base().transfer_pairs(source, destination)? {
                     output.push_str(&super::emit_transfer(

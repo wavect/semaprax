@@ -194,7 +194,26 @@ impl Emitter<'_> {
         _scalar_match: &ResolvedExpr,
         guard: &ResolvedExpr,
     ) -> Result<(), Diagnostic> {
-        let owners = self.string_temporary_owner_regions(guard, "guard")?;
+        let mut owners = self.string_temporary_owner_regions(guard, "guard")?;
+        owners.extend(self.temporary_owner_regions(guard, "guard")?);
+        self.emit_guard_region_cleanup(guard, owners)
+    }
+
+    /// The condition of a loop has a region of its own only for a `string`
+    /// temporary, so only such a temporary may anchor its exit.
+    pub(super) fn emit_loop_condition_cleanup(
+        &mut self,
+        condition: &ResolvedExpr,
+    ) -> Result<(), Diagnostic> {
+        let owners = self.string_temporary_owner_regions(condition, "guard")?;
+        self.emit_guard_region_cleanup(condition, owners)
+    }
+
+    fn emit_guard_region_cleanup(
+        &mut self,
+        guard: &ResolvedExpr,
+        owners: std::collections::BTreeSet<crate::cleanup_plan::CleanupRegionId>,
+    ) -> Result<(), Diagnostic> {
         let regions = owners
             .into_iter()
             .map(|owner| self.guard_cleanup_region(owner, &guard.id))
@@ -220,7 +239,8 @@ impl Emitter<'_> {
         scalar_match: &ResolvedExpr,
         value: &ResolvedExpr,
     ) -> Result<(), Diagnostic> {
-        let owners = self.string_temporary_owner_regions(value, "value")?;
+        let mut owners = self.string_temporary_owner_regions(value, "value")?;
+        owners.extend(self.temporary_owner_regions(value, "value")?);
         if owners.is_empty() {
             return Ok(());
         }
@@ -242,6 +262,33 @@ impl Emitter<'_> {
             ));
         }
         self.emit_scalar_match_region_cleanup(region, "value")
+    }
+
+    /// Owned temporaries that `value` evaluates directly in the region around
+    /// it. They anchor a match arm or guard that binds no owner itself.
+    pub(super) fn region_temporaries(
+        &self,
+        value: &ResolvedExpr,
+    ) -> std::collections::BTreeSet<crate::cleanup_plan::StorageId> {
+        let mut anchors = std::collections::BTreeSet::new();
+        super::expressions::region_temporaries(
+            &self.plan.cleanup_storage_types,
+            vec![value],
+            &mut anchors,
+        );
+        anchors.retain(|storage| self.plan.runtime_cleanup_storage.contains(storage));
+        anchors
+    }
+
+    fn temporary_owner_regions(
+        &self,
+        value: &ResolvedExpr,
+        child_kind: &str,
+    ) -> Result<std::collections::BTreeSet<crate::cleanup_plan::CleanupRegionId>, Diagnostic> {
+        self.region_temporaries(value)
+            .iter()
+            .map(|anchor| self.exact_storage_region(anchor, child_kind))
+            .collect()
     }
 
     /// Return the direct owner regions for String temporaries authored under

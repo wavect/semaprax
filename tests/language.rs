@@ -175,6 +175,8 @@ mod owned_match;
 mod owned_prelude_strings;
 #[path = "language/let_exits.rs"]
 mod let_exits;
+#[path = "language/owned_match_handoffs.rs"]
+mod owned_match_handoffs;
 #[path = "language/owned_record_outcomes.rs"]
 mod owned_record_outcomes;
 #[path = "language/owned_record_updates.rs"]

@@ -4,8 +4,8 @@ To compare import targets, ownership and failure contracts alongside exact
 authority, use the [host adapter review](ADAPTERS.md).
 
 This opt-in host tool projects exact literal tokens from a fresh checked module
-graph. It does not change `semaprax.capability-manifest.v1` or its closed
-vocabulary. In particular, `fs.read` and `filesystem.read` are distinct strings.
+graph. It does not change `semaprax.capability-manifest.v1`, which also
+admits `fs.read` as an effect of the language. In particular, `fs.read` and `filesystem.read` are distinct strings.
 Neither one implies a grant of the other. The output grants no authority, enforces
 no sandbox and performs no program I/O.
 
@@ -37,5 +37,5 @@ costs per response. The projections have different semantics. No source is run, 
 
 The [local four-case comparison](local.json) recorded 936 bytes and 394
 `o200k_base` tokens for the file-read fixture's exact inventory. The v1
-manifest returned no payload for that source. This cost measures one new
+manifest of that date returned no payload for that source. This cost measures one new
 response. A refusal cannot serve as a successful cost baseline.

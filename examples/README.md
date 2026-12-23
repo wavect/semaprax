@@ -58,11 +58,10 @@ the authority on what is covered.
 | `examples/iterator-operations.spx` | `map`/`filter`/`fold` over `Iter<T>` with owned `for` loops and scalar closures | `semaprax run examples/iterator-operations.spx` → `1` | [Owning Iterators v1](../docs/OWNING-ITERATORS-V1.md), [Generic Iterator Operations v1](../docs/GENERIC-ITERATOR-OPERATIONS-V1.md) |
 | `examples/lazy-iterator-adapters.spx` | Bounded lazy fused `map`/`filter`/`fold` adapters over `Iter<T>` (`first_if`, `map_filter`, `filter_fold`, `map_fold`) with owned `for` loops and `IterStep` dispatch | `semaprax run examples/lazy-iterator-adapters.spx` → `1` | [Owning Iterators v1](../docs/OWNING-ITERATORS-V1.md), [Bounded Lazy Iterator Adapters v1](../docs/BOUNDED-LAZY-ITERATOR-ADAPTERS-V1.md) |
 
-`examples/effects.spx` is a useful reminder that a report generator can refuse
-a program that checks: `semaprax capability-manifest examples/effects.spx`
-reports `error[SPX-K202]` because `clock.read` is outside that report's
-bounded capability vocabulary. Use `examples/ownership.spx` for a manifest that
-does emit.
+`semaprax capability-manifest examples/effects.spx` lists `clock.read` with its
+[status on each target](../docs/CAPABILITY-MANIFEST-V1.md#language-effects-and-targets).
+A program that checks can still get no manifest: an effect with a name of its
+own, such as `audit.write`, is refused with `SPX-K202`.
 
 ## Scalar types
 

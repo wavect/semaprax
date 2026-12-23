@@ -1,3 +1,10 @@
+## Missing memory for text is a status (2026-12-23)
+
+- A native program for which the host has no memory for a `string` releases what
+  it holds and ends with `semaprax.allocation.v1` code 1. It had aborted. Maps,
+  lists and `Bytes` still abort. See
+  [A host without memory](docs/STRING-OPS-V1.md#a-host-without-memory) (#2993).
+
 ## One exit status for a failed run; single files read stdin (2026-12-23)
 
 - `semaprax run <file> --native` ends a run-time failure with status 1, as

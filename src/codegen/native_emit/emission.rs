@@ -22,7 +22,8 @@ pub(in crate::codegen) fn emit_selected_fused_row_prelude(
         &mut output,
         &resource_abi,
         program,
-        NativeOutputProfile::Legacy.string_runtime(),
+        // The fused lowering does not check its own String constructors.
+        NativeOutputProfile::SelectedPartition.string_runtime(),
     );
     Ok(output.into_string())
 }
@@ -43,7 +44,8 @@ pub(in crate::codegen) fn emit_validated_fused_row_prelude(
         &mut output,
         &resource_abi,
         program,
-        NativeOutputProfile::Legacy.string_runtime(),
+        // The fused lowering does not check its own String constructors.
+        NativeOutputProfile::SelectedPartition.string_runtime(),
     );
     Ok(output.into_string())
 }

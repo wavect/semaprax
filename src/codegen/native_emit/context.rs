@@ -42,6 +42,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             string_owner_moves: crate::literal_format::checked_moving_string_operands(function)?,
             string_appends: string_append::sites(function, emission.output_profile),
             string_condition_reads: crate::string_ops::conditions::function_reads(function),
+            text_memory_used: false,
             next_local: 0,
             indent: 1,
         })

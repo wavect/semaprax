@@ -210,14 +210,34 @@ native execution, Wasm validation and Node execution, maximum `usize`, negative
 `i64`, and helper/import gating. This is focused local evidence; it does not
 promote the broader cross-backend or standard-library completion rows.
 
+## A host without memory
+
+A native program ends with `semaprax.allocation.v1` code 1 when the host has no
+memory for a `string` (#2993). Before, the process aborted. The status is
+reported like any other, so an executable without `permit` exits with 73, and
+every live owner is released first.
+
+- It is a **host status**. It says nothing about the program, so engines need
+  not agree on it, and the interpreter and Wasm do not report it.
+- It covers literals, copies of a `string`, `string_concat`, `+=`,
+  `string_from_char`, `string_from_i64`, `string_from_usize`, `string_from_str`,
+  `string_from_utf8`, `string_trim`, `string_slice` and `file_read_text`.
+- `string_format` keeps its own `semaprax.string-format.v1` code 1.
+- Copies that a map or set makes, and the storage of `Bytes`, maps and lists,
+  still abort. So do the library providers and the stdin-stream commands.
+
+The points of one function share one exit, `spx_text_memory`, which releases
+each owner whose live flag is set. No cleanup plan names it.
+`tests/useful_data/text_memory.rs` fails each allocation of a run once.
+
 ## Proposed checked allocation successor
 
 [Checked String Allocation v1](CHECKED-STRING-ALLOCATION-V1.md) specifies an
 explicit successor profile and a private native allocator-kernel precursor.
 Its direct-constructor physical-failure gate is authored but unexecuted;
 production source/HIR/cleanup/emitter and interpreter/Wasm integration remain
-pending. Ordinary allocation exhaustion and #724's complete typed codec failure
-obligation are not satisfied by that precursor. Existing profiles retain their
+pending. #724's complete typed codec failure obligation is not satisfied by that
+precursor. Existing profiles retain their
 current bytes and allocation policy.
 
 The additive [Owned String Transfer v1](OWNED-STRING-TRANSFER-V1.md) defines

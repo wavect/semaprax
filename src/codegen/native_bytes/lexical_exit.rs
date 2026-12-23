@@ -49,6 +49,20 @@ impl NativeBytesPlan {
         }
         Ok(output)
     }
+    /// Release every owner of the function that is live, for one exit that any
+    /// point may take. The planned exits are not enough: none of them releases
+    /// an operand that waits for the next one, if nothing between can fail.
+    /// With `epilogue`, the shared epilogue follows and releases its own slots.
+    pub(in crate::codegen) fn every_owner(&self, epilogue: bool) -> String {
+        let shared = (self.finalizers.iter())
+            .filter(|_| epilogue)
+            .map(|slot| slot.flag.as_str())
+            .collect::<BTreeSet<_>>();
+        (self.slots.values())
+            .filter(|slot| !shared.contains(slot.flag.as_str()))
+            .map(|slot| self.emit_finalizers(std::slice::from_ref(slot), true))
+            .collect()
+    }
     pub(in crate::codegen) fn finalizers_in_order(
         &self,
         actions: &[crate::cleanup_plan::FinalizeAction],

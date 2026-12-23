@@ -263,7 +263,7 @@ static spx_status_token spx_host_file_read_text_v1(
     }
     *result_out = spx_string_from_literal((const char *)buffer, length);
     free(buffer);
-    return SPX_STATUS_SUCCESS;
+    return *result_out == NULL ? spx_string_memory_failure_v1(spx_ctx) : SPX_STATUS_SUCCESS;
 #endif
 }
 

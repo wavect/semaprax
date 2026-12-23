@@ -125,6 +125,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         ));
                         self.string_drop(left);
                         self.string_drop(right);
+                        self.emit_text_allocation_check(&temporary);
                     }
                 }
                 crate::string_ops::StringOp::StartsWith => {
@@ -148,14 +149,17 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 crate::string_ops::StringOp::FromChar => {
                     let scalar = &arguments[0].code;
                     self.line(&format!("{temporary} = spx_string_from_char({scalar});"));
+                    self.emit_text_allocation_check(&temporary);
                 }
                 crate::string_ops::StringOp::FromI64 => {
                     let value = &arguments[0].code;
                     self.line(&format!("{temporary} = spx_string_from_i64({value});"));
+                    self.emit_text_allocation_check(&temporary);
                 }
                 crate::string_ops::StringOp::FromUsize => {
                     let value = &arguments[0].code;
                     self.line(&format!("{temporary} = spx_string_from_usize({value});"));
+                    self.emit_text_allocation_check(&temporary);
                 }
                 crate::string_ops::StringOp::Slice
                 | crate::string_ops::StringOp::Find
@@ -325,12 +329,14 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 let jump = self.operation_failure_jump()?;
                 self.line(&format!("if (!spx_status_domain_is_utf8((const char *)({operand}).ptr, (size_t)({operand}).len)) {{ if (!spx_status_record_adapter(spx_ctx, \"{}\", UINT32_C(1), SPX_STATUS_CLASS_ADAPTER, SPX_RETRYABILITY_FALSE, &spx_status)) spx_runtime_invariant_failure(\"conversion status could not be recorded\"); {jump} }}", crate::string_ops::CONVERT_STATUS_DOMAIN));
                 self.line(&format!("{temporary} = spx_string_from_literal((const char *)({operand}).ptr, ({operand}).len);"));
+                self.emit_text_allocation_check(temporary);
                 return Ok(());
             }
             StringOp::FromStr => {
                 self.line(&format!(
                     "{temporary} = spx_string_from_literal((const char *)({operand}).data, ({operand}).len);"
                 ));
+                self.emit_text_allocation_check(temporary);
                 return Ok(());
             }
             StringOp::F64FromI64 => {

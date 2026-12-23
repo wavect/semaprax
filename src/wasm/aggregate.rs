@@ -3103,6 +3103,7 @@ fn emit_function_profile(
         string_condition_reads: crate::string_ops::conditions::function_reads(function),
         string_owner_moves: None,
         unplanned_failure: false,
+        shared_release_order: None,
     };
     frame.enter(emitter.output);
     saved_ranges.enter(emitter.output);
@@ -3335,6 +3336,8 @@ struct Emitter<'a> {
     string_owner_moves: Option<std::collections::BTreeSet<ExpressionId>>,
     /// The frame has a failure without an exit in its cleanup plan.
     unplanned_failure: bool,
+    /// Whether the plan admits one release order for those, once asked.
+    shared_release_order: Option<bool>,
 }
 
 impl Emitter<'_> {
@@ -4584,7 +4587,7 @@ impl Emitter<'_> {
                     self.output
                         .extend([0x10, internal_strings::LITERAL_IMPORT as u8, 0x21]);
                     write_u32(self.output, destination);
-                    self.string_capacity_guard(destination)?;
+                    self.string_capacity_guard(destination, &expr.id)?;
                     return Ok(Value::Scalar {
                         local: destination,
                         ty: ResolvedType::String,
@@ -4629,7 +4632,7 @@ impl Emitter<'_> {
                     self.output.push(0x21);
                     write_u32(self.output, local);
                     if self.standalone_strings {
-                        self.string_capacity_guard(local)?;
+                        self.string_capacity_guard(local, &expr.id)?;
                     }
                     return Ok(Value::Scalar {
                         local,
@@ -6795,7 +6798,7 @@ impl Emitter<'_> {
             crate::byte_ops::ByteOp::ReadLe => self.emit_indexed_word_get(expr, &values),
             crate::byte_ops::ByteOp::Get => self.emit_indexed_byte_get(expr, &values),
             crate::byte_ops::ByteOp::Copy => {
-                self.text_copy_bound(&values[0])?;
+                self.text_copy_bound(&values[0], &expr.id)?;
                 let local = self.plan.expr_scalar(expr)?;
                 self.get_scalar(&values[0]);
                 self.output.push(0x10);

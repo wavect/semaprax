@@ -142,7 +142,7 @@ nested scalar vectors. It implements construction, push, length, capacity,
 indexed reads and borrows, clone, replace, reserve, sort, explicit sort keys,
 field uniqueness, scalar field updates, clear and consuming iteration, with the
 element limits and `semaprax.vec.v1` status codes of the other engines, and
-raises the live-owner ceiling from 16 to 65,536.
+bounds live owned values as [below](#live-owned-values).
 
 The message of `SPX-W131` names the import and, for the known shapes, the value
 that needs it:
@@ -155,27 +155,37 @@ that needs it:
 
 ### Live owned values
 
-The loader holds each live `string` and `Bytes` value of a program, including
-compiler temporaries, and bounds how many exist at once. The build derives that
-number for programs without a `Vec`:
+The loader holds each live `string`, `Bytes`, `Map` and `Set` value of a
+program, including compiler temporaries, and bounds how many exist at once. The
+build derives both numbers:
 
 | Program can hold | Limit |
 | --- | --- |
-| up to 16 values, or 64 with `string_format` | 16, or 64; the loader bytes do not change |
-| more | the derived number, at most 65,536, and 64 MiB of payload together |
+| up to 16 `string` and `Bytes` values, or 64 with `string_format` | 16, or 64 |
+| more of them | the derived number, at most 65,536, and 64 MiB of payload together |
+| a `Vec<string>` or flat owned-leaf rows | 65,536, and 64 MiB of payload together |
+| up to 16 maps and sets | 16 |
+| more maps and sets | the derived number, at most 65,536, and 1,048,576 entries together |
+
+A program that fits 16 or 64 keeps the unchanged loader. Text inside maps and
+sets has its own bound of 8 MiB in every package.
 
 The derived number adds the owners of every function on the longest call path,
 or takes 256 times the widest function when functions call each other in a
 cycle, because 256 is the call-depth limit of every engine. A program with more
 than 256 function values and closures gets the ceiling of 65,536.
 
-Two bounds can still stop a program at run time, and `build` cannot tell from
-the source whether it reaches them: 65,536 values (recursion through a function
-with more than 255 owners) and 64 MiB of payload (more than 512 values of
-128 KiB). The errors are `SEMAPRAX owned Bytes live entry limit exceeded` and
-`live byte limit exceeded`. `instantiateBytes(bytes, { maxOwnedByteEntries })`
-lowers the number of values and never raises it. Wasm releases values at the
-same points as native C11; moving work into a helper function keeps fewer alive.
+The ceiling and the payload bounds can still stop a program at run time, and
+`build` cannot tell from the source whether it reaches them. The errors are:
+
+- `SEMAPRAX owned Bytes live entry limit exceeded` and `live byte limit exceeded`;
+- `SEMAPRAX collection arena exhausted`, `collection entry limit exceeded` and
+  `collection byte arena exhausted`.
+
+The options `maxOwnedByteEntries`, `maxOwnedCollections` and
+`maxOwnedCollectionBytes` of `instantiateBytes(bytes, options)` lower a limit
+and never raise it. Wasm releases values at the same points as native C11;
+moving work into a helper function keeps fewer alive.
 
 Aggregate String builds use the private carrier adapter specified by
 [owned String variants v1](OWNED-STRING-VARIANTS-V1.md).

@@ -286,23 +286,21 @@ fn push_keeps_the_capacity_failure() {
         if native && !command_available("clang") {
             continue;
         }
-        // The fault line quotes the source; the status and operands are equal.
-        let failure = |push: &str| {
-            let (success, text) = run(&source(push), native);
-            let kept = |line: &&str| {
-                !["  fault:", "  source:"]
-                    .iter()
-                    .any(|at| line.starts_with(at))
-            };
-            let lines: Vec<_> = text.lines().filter(kept).map(str::to_owned).collect();
-            (success, lines)
-        };
-        let short = failure("v.push(3);");
-        assert!(
-            !short.0 && short.1[0].contains("semaprax.vec.v1"),
-            "{short:?}"
+        let short = run(&source("v.push(3);"), native);
+        assert!(!short.0 && short.1.contains("semaprax.vec.v1"), "{short:?}");
+        let explicit = run(&source("v = vec_push<i64>(v, 3);"), native);
+        assert!(!explicit.0, "{explicit:?}");
+        assert_eq!(
+            crate::probes::failure_meaning(&short.1),
+            crate::probes::failure_meaning(&explicit.1)
         );
-        assert_eq!(short, failure("v = vec_push<i64>(v, 3);"));
+        if !native {
+            assert!(short.1.contains("fault: v.push(3)"), "{short:?}");
+            assert!(
+                explicit.1.contains("fault: vec_push<i64>(v, 3)"),
+                "{explicit:?}"
+            );
+        }
     }
 }
 

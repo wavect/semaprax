@@ -29,6 +29,7 @@ mod owned_function_import;
 use callee_inventory::resolved_function_callees;
 mod agent_execution;
 mod indexed_rust;
+mod invariant_functions;
 mod loan_retention;
 use loan_retention::retained_function_loan_bytes;
 mod native_law;
@@ -523,6 +524,9 @@ struct WorkspaceResolvedModule {
     types: Retained<hir::ResolvedTypeDeclaration>,
     interfaces: Vec<hir::ResolvedInterface>,
     functions: Retained<hir::ResolvedFunction>,
+    /// Synthesized invariant functions of this module's records. Only linking
+    /// reads them; every projection keeps the authored inventory alone.
+    invariants: Vec<hir::ResolvedFunction>,
     function_templates: Retained<hir::ResolvedFunctionTemplate>,
     function_instances: Vec<hir::ResolvedFunctionInstance>,
     signature_types: BTreeMap<String, (hir::DeclarationKind, hir::TypeFacts)>,
@@ -543,6 +547,11 @@ struct WorkspaceResolvedModule {
     record_source_revision: Option<[u8; 32]>,
     // Live-reconstructed on every retention; never serialized or trusted alone.
     scalar_lexical: Option<Box<static_text::scalar_lexical::Inventory>>,
+}
+impl WorkspaceResolvedModule {
+    fn linked_functions(&self) -> impl Iterator<Item = &hir::ResolvedFunction> {
+        self.functions.iter().chain(&self.invariants)
+    }
 }
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) struct WorkspaceEdge {
@@ -1332,7 +1341,7 @@ impl WorkspaceGraphBuild {
             if profile == crate::project::ProjectProfile::ScalarV1 {
                 types.extend(module.types.iter().cloned());
             }
-            for function in &module.functions {
+            for function in module.linked_functions() {
                 // A dependency leaves v1 if its signature or body names an
                 // authored type. The linker retains no authored declarations,
                 // including a type mentioned only in the body.
@@ -1628,7 +1637,7 @@ impl WorkspaceGraphBuild {
 
         let mut available = BTreeMap::<hir::DeclarationId, hir::LinkedScalarFunction>::new();
         for module in &self.hir.modules {
-            for function in &module.functions {
+            for function in module.linked_functions() {
                 let Some(fact) = self.hir.declarations.get(function.id.as_str()) else {
                     return Err(vec![graph_error(
                         "SPX-G173",
@@ -2682,11 +2691,10 @@ impl WorkspaceGraphChangeView {
             .declarations
             .iter()
             .filter(|declaration| {
-                declaration.origin == hir::IdentityOrigin::CompilerOwned
-                    || declaration
-                        .path
-                        .as_deref()
-                        .is_some_and(|path| reachable.contains(path))
+                declaration.path.as_deref().map_or(
+                    declaration.origin == hir::IdentityOrigin::CompilerOwned,
+                    |path| reachable.contains(path),
+                )
             })
             .map(|declaration| WorkspaceGraphProjectionDeclaration {
                 id: crate::bounded_output::budgeted_clone(&declaration.id),
@@ -3219,11 +3227,12 @@ impl AuthenticatedWorkspaceGraphBuild {
             .declarations
             .into_iter()
             .filter_map(|(id, fact)| {
-                let retained = fact.origin == hir::IdentityOrigin::CompilerOwned
-                    || fact
-                        .path
-                        .as_deref()
-                        .is_some_and(|path| reachable_paths.contains(path));
+                let retained = fact
+                    .path
+                    .as_deref()
+                    .map_or(fact.origin == hir::IdentityOrigin::CompilerOwned, |path| {
+                        reachable_paths.contains(path)
+                    });
                 retained.then_some(WorkspaceGraphProjectionDeclaration {
                     id,
                     kind: fact.kind,
@@ -5355,6 +5364,7 @@ fn reconstruct_workspace_declaration_facts_with_authority(
             .iter()
             .find(|program| program.module == *module)
             .expect("resolved workspace module belongs to authenticated source");
+        invariant_functions::verify(source, resolved)?;
         let expected_module_compiler = prelude_binding::expected_module_declaration_facts(
             source,
             programs,
@@ -5375,7 +5385,10 @@ fn reconstruct_workspace_declaration_facts_with_authority(
             && !expected_compiler.contains_key(synthetic_main.as_str());
         let mut compiler = BTreeMap::new();
         for declaration in resolved.declarations.workspace_declarations() {
-            if declaration.identity_origin == hir::IdentityOrigin::CompilerOwned {
+            // An invariant function is compiler-owned, but its record declares it.
+            if declaration.identity_origin == hir::IdentityOrigin::CompilerOwned
+                && !expected.contains_key(declaration.id.as_str())
+            {
                 let fact = WorkspaceDeclarationFact {
                     kind: declaration.kind,
                     origin: declaration.identity_origin,
@@ -5611,7 +5624,7 @@ fn validate_retained_declaration_shapes(
                 )?;
             }
         }
-        for function in &module.functions {
+        for function in module.linked_functions() {
             if facts
                 .get(function.id.as_str())
                 .is_some_and(|fact| fact.owner.is_some())

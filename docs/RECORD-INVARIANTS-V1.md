@@ -5,8 +5,8 @@ Audience: language users, tool authors, and compiler contributors.
 Status: Partial. This tranche adds three source forms that shorten entity-style
 programs: invariants on records, `==`/`!=` on payload-free variants, and
 or-patterns over payload-free variant cases. Evidence lives in
-`tests/language/record_invariants.rs`, `tests/language/payload_free_variants.rs`,
-and `examples/record_rules.spx`.
+`tests/language/record_invariants.rs`, `tests/project/record_invariants.rs`,
+`tests/language/payload_free_variants.rs`, and `examples/record_rules.spx`.
 
 ## Record invariants
 
@@ -73,6 +73,25 @@ production check is implemented. Such a record gets `Name#invariant` without
 `Name#check`: its
 clauses verify, format, reach the graph, and become validation rules in
 `semaprax webapp`, which enforces them in the browser and on the server.
+
+### In a Project
+
+A module of a Project may declare such a record and produce it anywhere the
+module may use a record. Another module cannot import the record; it calls the
+declaring module's functions instead. A clause may call an imported function:
+that dependency belongs to the record, so its `call` edge names the record's
+identity as the caller.
+
+`#invariant` and `#check` are not declarations of a source file, and the graph is
+not believed about them. The compact declaration index, the declaration
+reconstruction, and the call-edge replay each derive both functions from the
+authored record: identities, names, parameters, result, and every clause, plus the
+check around every literal, update, and field assignment. A graph with a missing,
+additional, or altered function, or with an unchecked production, is refused with
+`SPX-G173`. Clauses are compared node by node, with these limits: a block with a
+statement other than `let` is compared by its source span only, and the identity of
+a compiler-owned function, a method, a name bound inside the clause, or a case or
+field of an imported type is not derived again.
 
 Nonclaims: invariants on classes, variants, or generic records; invariants
 that relate several records; static discharge of the checks.

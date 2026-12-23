@@ -34,11 +34,7 @@ impl Parser {
             return self.loop_statement();
         }
         let start = self.keyword("while")?.span;
-        // Each pass evaluates the condition again.
-        let outer = self.strings.enter_loop(self.cursor);
-        let condition = self.expression_with_record_literals(0, false);
-        self.strings.loop_start = outer;
-        let condition = condition?;
+        let condition = self.expression_with_record_literals(0, false)?;
         let body = self.loop_body("`while` body")?;
         let span = start.merge(body.span);
         Ok(Statement::While {

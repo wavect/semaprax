@@ -197,20 +197,20 @@ fn emit_selected(
         descriptor.insert_str(1, "\"literal_format_v1\":true,");
     }
     if toolkit {
-        let capabilities = if resolved.functions.iter().any(|function| {
-            closure.contains(&function.id)
-                && function
-                    .effects
-                    .iter()
-                    .any(|effect| effect == crate::string_ops::FILE_READ_TEXT_EFFECT)
-        }) {
-            "[\"fs.read\"]"
-        } else {
-            "[]"
-        };
+        // Admission left only `fs.read` and the two output effects.
+        let capabilities = resolved
+            .functions
+            .iter()
+            .filter(|function| closure.contains(&function.id))
+            .flat_map(|function| &function.effects)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(|effect| quote_json(effect))
+            .collect::<Vec<_>>()
+            .join(",");
         descriptor.insert_str(
             1,
-            &format!("\"profile\":\"text-toolkit-v1\",\"capabilities\":{capabilities},"),
+            &format!("\"profile\":\"text-toolkit-v1\",\"capabilities\":[{capabilities}],"),
         );
     } else if literal_format {
         descriptor.insert_str(1, "\"profile\":\"literal-format-v1\",");

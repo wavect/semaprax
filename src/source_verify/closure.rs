@@ -150,7 +150,10 @@ pub(crate) fn capture_names_scoped(
                     {
                         return Err(reject(
                             "closure bodies call only ordinary local scalar functions",
-                        ));
+                        )
+                        .with_help(format!(
+                            "write a function in this file that calls `{name}`, and call that here"
+                        )));
                     }
                     pending.extend(args.iter().rev().map(|arg| Item::Expr(arg, locals.clone())));
                 }

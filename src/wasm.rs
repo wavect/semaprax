@@ -39,6 +39,7 @@ mod http_io;
 pub mod internal_strings;
 mod legacy_web_output;
 mod line_command_io;
+mod live_entries;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
 mod nested_record_component_v6;
 mod network_io;
@@ -2101,6 +2102,9 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
             .find(|item| item.severity.is_error())
             .unwrap_or_else(|| Diagnostic::io("SPX-W100", "HIR resolution failed"))
     })?;
+    if let Some(refusal) = aggregate::text_output::refusal(&resolved) {
+        return Err(refusal);
+    }
     let owned_plans = owned::plan(&resolved)?;
     let uses_strings = functions_use_strings(
         resolved.functions.iter().chain(
@@ -2144,6 +2148,8 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     let mut runtime = numeric_conversions::runtime(&resolved);
     if uses_owned_vec {
         runtime = owned_vec_web::splice(&runtime);
+    } else {
+        runtime = live_entries::raise(runtime, &resolved);
     }
     let runtime = runtime
         .replace(
@@ -2217,8 +2223,12 @@ pub fn build_web_with_scalar_exports(
             .find(|item| item.severity.is_error())
             .unwrap_or_else(|| Diagnostic::io("SPX-W100", "HIR resolution failed"))
     })?;
-    let plans = scalar_exports::prepare(&resolved, export_ids)?;
-    let wasm_bytes = emit_resolved_module_internal(&resolved, &plans, &[])?;
+    let emitted = scalar_exports::prepare(&resolved, export_ids).and_then(|plans| {
+        let bytes = emit_resolved_module_internal(&resolved, &plans, &[])?;
+        Ok((plans, bytes))
+    });
+    let (plans, wasm_bytes) =
+        emitted.map_err(|error| aggregate::text_output::refusal(&resolved).unwrap_or(error))?;
     let wasm_sha256 = format!(
         "{:x}",
         crate::digest_hex::LowerHex(Sha256::digest(&wasm_bytes))
@@ -3396,7 +3406,7 @@ fn cleanup_scalar_package(
 }
 
 fn scalar_profile_runtime(wasm_sha256: &str, program: &ResolvedProgram) -> String {
-    numeric_conversions::runtime(program)
+    live_entries::raise(numeric_conversions::runtime(program), program)
         .replace("__SEMAPRAX_OWNED_EXPORTS__", "Object.freeze({})")
         .replace("__SEMAPRAX_WASM_SHA256__", wasm_sha256)
         .replace(

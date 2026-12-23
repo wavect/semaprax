@@ -255,7 +255,11 @@ fn single_file_run_reports_the_failed_clause_and_arguments() {
     // Arithmetic failures have no clause to name.
     let path = write_temp(&SOURCE.replace("outer(7)", "divide(0)"));
     let (_, _, error) = cli(&["run", path.to_str().unwrap()]);
-    assert!(error.ends_with("(division by zero)\n"), "{error}");
+    assert!(
+        error.contains("(division by zero)\n  fault: 10 / n in trace.divide\n")
+            && !error.contains("contract: "),
+        "{error}"
+    );
 }
 
 #[test]

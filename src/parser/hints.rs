@@ -91,7 +91,7 @@ pub(super) const INCREMENT_HELP: &str =
 const MACRO_HELP: &str = "there are no macros; build text with `string_concat(a, b)` and \
                           `string_from_i64(n)`, and print a line with `println(text);` \
                           (`semaprax help language strings`)";
-pub(super) const INDEX_HELP: &str = "`name[index]` reads a named `Vec<T>` whose declaration spells `T`: \
+pub(super) const INDEX_HELP: &str = "`name[index]` reads a named `Vec<T>` or `Map<K, V>` whose declaration spells its types: \
                           `let name: Vec<T> = …;`; read a byte with `byte_get(view, index)`, which \
                           returns `Option<u8>`, after `array_as_slice(array)` or `bytes_as_slice(bytes)`";
 
@@ -164,6 +164,7 @@ impl Parser {
                 | TokenKind::LBracket
                 | TokenKind::LBrace
                 | TokenKind::Bang
+                | TokenKind::Tilde
         );
         begins_operand.then(|| self.error_here("SPX-P106", message).with_help(help))
     }

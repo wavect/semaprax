@@ -114,6 +114,9 @@ fn flat_chains_are_refused_before_they_exhaust_the_stack() {
         format!("let s = {}; 0", long("\"a\"", " + ")),
         long("1", " + "),
         long("1", " * 1 - "),
+        long("1", " | "),
+        long("1", " << 1 & "),
+        format!("{}1", "~".repeat(COUNT)),
         format!("{} else {{ 0 }}", long("if 1 == 2 { 1 }", " else ")),
         format!("{} 0", long("if 1 == 2 { }", " else ")),
         format!(

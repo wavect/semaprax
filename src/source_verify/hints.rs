@@ -22,6 +22,7 @@ use crate::diagnostic::Diagnostic;
 pub(super) mod members;
 mod nested_vec;
 pub(super) mod record_elements;
+mod text_methods;
 
 /// A single file of a multi-file project checked on its own. Both diagnostics
 /// are correct and both leave an agent editing one project module without a
@@ -258,11 +259,11 @@ fn foreign_function_help(name: &str) -> Option<&'static str> {
             "render an integer with the compiler-owned `string_from_i64(value)` or \
              `string_from_usize(value)`",
         ),
-        "map_insert" | "map_put" => Some(
+        "map_put" => Some(
             "use `map_set(map, key, value)`, which inserts or replaces and returns the map \
              (`map_add(map, key, delta)` adds to the value): declare the map with `let mut` and \
-             write `counts = map_set(counts, key, value);`; other key and value types spell \
-             both, as in `map_set<i64, string>(...)`",
+             write `counts = map_set(counts, key, value);`, \
+             or `counts[key] = value;`",
         ),
         "assert" | "assert_eq" | "assertEqual" | "expect" | "panic" => Some(
             "a test function may use the statements `assert(condition);` and \
@@ -298,7 +299,13 @@ pub(super) fn unknown_function(
     }
     // An exact standard-library name outranks a near local spelling: `min`
     // is `std.core`'s, not a typo of `main`.
-    if let Some(owners) = standard_functions().get(name) {
+    // `string_split` means the library function without the prefix.
+    let library = ["string_", "str_"]
+        .iter()
+        .find_map(|prefix| name.strip_prefix(prefix))
+        .filter(|bare| standard_functions().contains_key(*bare))
+        .unwrap_or(name);
+    if let Some(owners) = standard_functions().get(library) {
         let [function] = owners.as_slice() else {
             let choices = owners
                 .iter()
@@ -307,7 +314,7 @@ pub(super) fn unknown_function(
                 .collect::<Vec<_>>()
                 .join(", ");
             return diagnostic.with_help(format!(
-                "`{name}` has {} library matches including {choices}. Compare signatures with `semaprax help library {name}` before choosing an import",
+                "`{library}` has {} library matches including {choices}. Compare signatures with `semaprax help library {library}` before choosing an import",
                 owners.len()
             ));
         };
@@ -321,7 +328,7 @@ pub(super) fn unknown_function(
         return diagnostic.with_help(format!(
             "`{signature}` is in `{provider}`: add `[dependencies] {dependency}` to \
              `semaprax.toml`, select the required `[package] profile = \"{profile}\"`, and import it directly after the `module` line: `use function \
-             @id(\"{id}\") from {provider} as {name};`"
+             @id(\"{id}\") from {provider} as {library};`"
         ));
     }
     match nearest_function_name(name, functions) {
@@ -605,6 +612,13 @@ pub(super) fn argument_view_help(name: &str, expected: &Type, actual: &Type) -> 
         (Type::String, Type::Usize) => format!(
             "`{name}` takes a `string`; render the integer first with `string_from_usize(value)`"
         ),
+        (Type::String, Type::Str) if name == "string_byte_at" => {
+            "`str_byte_at(view, index)` reads a view: it takes a `usize` and returns `Option<u8>`"
+                .to_owned()
+        }
+        (Type::String, Type::Str) => {
+            format!("`{name}` takes a `string`; copy the view with `string_from_str(view)`")
+        }
         (Type::I32 | Type::U8 | Type::Usize, Type::I64) => format!(
             "integer literals are `i64` unless suffixed; pass a `{expected}` value such as \
              `1{expected}`, since there are no numeric conversions"
@@ -657,33 +671,9 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
         return Some(format!("scalars have no methods; write `{call}`"));
     }
     let (family, replacement) = match receiver {
-        Type::String => (
-            "strings",
-            match method {
-                "len" | "length" | "size" | "byte_len" => Some("string_len(s)"),
-                "chars" | "char_count" | "len_chars" | "count" => Some("string_len_chars(s)"),
-                "is_empty" | "empty" => Some("string_is_empty(s)"),
-                "contains" | "includes" | "find" | "index_of" => Some("string_contains(s, needle)"),
-                "starts_with" | "has_prefix" => Some("string_starts_with(s, prefix)"),
-                "concat" | "push_str" | "append" | "add" | "join" => Some("string_concat(a, b)"),
-                "as_str" | "borrow" | "view" => Some("string_as_str(binding)"),
-                "as_bytes" | "bytes" | "to_bytes" => {
-                    Some("let view = string_as_str(s); str_as_bytes(view)")
-                }
-                _ => None,
-            },
-        ),
-        Type::Str => (
-            "borrowed `str` views",
-            match method {
-                "len" | "length" | "size" | "len_bytes" => Some("str_len_bytes(s)"),
-                "is_empty" | "empty" => Some("str_is_empty(s)"),
-                "contains" | "includes" | "find" => Some("str_contains(s, needle)"),
-                "starts_with" | "has_prefix" => Some("str_starts_with(s, prefix)"),
-                "as_bytes" | "bytes" => Some("str_as_bytes(s)"),
-                _ => None,
-            },
-        ),
+        Type::String | Type::Str => {
+            return Some(text_methods::help(*receiver == Type::String, method));
+        }
         Type::SliceU8 | Type::Bytes | Type::ArrayU8(_) => (
             "byte values",
             match method {
@@ -695,6 +685,9 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
                 _ => None,
             },
         ),
+        Type::Named { name, arguments } if name == "Vec" && arguments.len() == 1 => {
+            return Some(text_methods::vector_help(&arguments[0].to_string(), method));
+        }
         Type::Named { .. } => {
             return Some(
                 "records and variants have no methods; call a function with the value as an \
@@ -1112,8 +1105,8 @@ fn authoring_repair_help(code: &str, message: &str) -> Option<&'static str> {
         "SPX-T269" if message == "transcript output is reachable from a while condition" => Some(
             "keep transcript publication out of the while condition; compute the condition without output and publish bounded output once after the loop",
         ),
-        "SPX-T269" if message == "a while body may contain only direct runtime-bounded append output" => Some(
-            "write in the loop body itself, as `println(text);` there does, or build the output within the selected profile's bounds and publish it once after the loop; a loop body cannot call a function that writes",
+        "SPX-T269" if message == "a while body may contain only runtime-bounded append output" => Some(
+            "a write that repeats is `stdout_append` or `stderr_append`, which `println(text);` becomes in a program whose `main` prints; where the profile has no appends, build the output within its bounds and publish it once after the loop",
         ),
         "SPX-T269" if message == "transcript-write executable closure is cyclic" => Some(
             "keep transcript writers out of cyclic call closures; construct output within the selected profile's bounds and publish once from an acyclic caller",
@@ -1276,7 +1269,7 @@ mod authoring_repair_tests {
             "stdout_write path reaches 2 sites; limit is 1",
             "stderr_write path reaches 2 sites; limit is 1",
             "transcript output is reachable from a while condition",
-            "a while body may contain only direct runtime-bounded append output",
+            "a while body may contain only runtime-bounded append output",
             "transcript-write executable closure is cyclic",
         ] {
             assert!(authoring_repair_help("SPX-T269", message).is_some());

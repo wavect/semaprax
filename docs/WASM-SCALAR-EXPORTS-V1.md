@@ -139,9 +139,34 @@ owned-payload family instead, and the builder adds
 push, length, capacity, indexed borrow, clone, replace, reserve, sort, clear
 and consuming iteration, with the element limits and `semaprax.vec.v1` status
 codes of the other engines, and raises the live-owner ceiling from 16 to
-65,536. Packages without that family keep their loader bytes. Rows of two
+65,536. Rows of two
 `Bytes` and one scalar, explicit sort keys, field uniqueness and field updates
 still refuse with `SPX-W131`.
+
+### Live owned values
+
+The loader holds each live `string` and `Bytes` value of a program, including
+compiler temporaries, and bounds how many exist at once. The build derives that
+number for programs without the family above:
+
+| Program can hold | Limit |
+| --- | --- |
+| up to 16 values, or 64 with `string_format` | 16, or 64; the loader bytes do not change |
+| more | the derived number, at most 65,536, and 64 MiB of payload together |
+
+The derived number adds the owners of every function on the longest call path,
+or takes 256 times the widest function when functions call each other in a
+cycle, because 256 is the call-depth limit of every engine. A program with more
+than 256 function values and closures gets the ceiling of 65,536.
+
+Two bounds can still stop a program at run time, and `build` cannot tell from
+the source whether it reaches them: 65,536 values (recursion through a function
+with more than 255 owners) and 64 MiB of payload (more than 512 values of
+128 KiB). The errors are `SEMAPRAX owned Bytes live entry limit exceeded` and
+`live byte limit exceeded`. `instantiateBytes(bytes, { maxOwnedByteEntries })`
+lowers the number of values and never raises it. Wasm releases values at the
+same points as native C11; moving work into a helper function keeps fewer alive.
+
 A program with Strings but no record, class, variant or String-toolkit call keeps
 the older `SPX-W116` refusal, with or without a `Vec<string>`.
 Aggregate String builds use the private carrier adapter specified by

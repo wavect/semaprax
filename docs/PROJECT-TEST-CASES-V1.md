@@ -193,6 +193,11 @@ The human form is two lines indented by two spaces:
 
 `arguments: none` names a zero-parameter function.
 
+Any other language failure, such as an overflow or an index out of bounds,
+prints the [failing expression, its operands and its
+position](INTERPRETER-V1.md#locate-a-run-time-fault) instead. The envelope does
+not carry them.
+
 ## Envelope additions
 
 The `semaprax.project-execution.v1` envelope is unchanged for the entry role

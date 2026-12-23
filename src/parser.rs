@@ -16,6 +16,7 @@ pub(crate) mod agent_embedded_tests;
 mod agent_tests;
 mod agents;
 mod assertions;
+mod bit_operators;
 mod casts;
 mod closures;
 mod declaration_sugar;
@@ -30,7 +31,9 @@ mod lazy_run;
 mod lexical_exit;
 mod list_syntax;
 mod lookahead;
+mod map_syntax;
 mod member_sugar;
+mod method_calls;
 mod no_result;
 mod pattern_sugar;
 mod patterns;
@@ -47,10 +50,12 @@ mod static_text;
 mod string_plus;
 mod text_for;
 mod text_match;
+mod text_operands;
 mod tuples;
 mod types;
 mod vec_constructor;
 mod vec_for;
+use bit_operators::Compound;
 use types::expression_path;
 mod yields;
 pub struct Parser {
@@ -582,6 +587,9 @@ impl Parser {
         // The declaration span stays the braced body; each clause keeps its
         // own expression span.
         let mut invariants = Vec::new();
+        if self.at_keyword("requires") {
+            self.declare_clause_names(fields.iter().map(|field| (field.name.as_str(), &field.ty)));
+        }
         while self.at_keyword("requires") {
             self.bump();
             invariants.push(self.expression_with_record_literals(0, false)?);
@@ -903,8 +911,19 @@ impl Parser {
         if minimum_precedence < casts::UNARY_OPERAND {
             left = self.casts(left)?;
         }
-        while let Some(op) = self.binary_op() {
-            let precedence = op.precedence();
+        loop {
+            // `<<` and `>>` are two tokens, so they are read before `<` and `>`.
+            if let Some(op) = self.bit_operator() {
+                if op.level() < minimum_precedence {
+                    break;
+                }
+                left = self.bit_continuation(left, op, allow_record_literals)?;
+                continue;
+            }
+            let Some(op) = self.binary_op() else {
+                break;
+            };
+            let precedence = bit_operators::level(op);
             if precedence < minimum_precedence {
                 break;
             }
@@ -937,7 +956,9 @@ impl Parser {
             TokenKind::Ident(value) => {
                 self.identifier_atom(value, token.span, allow_record_literals)
             }
-            TokenKind::Minus | TokenKind::Bang => self.unary_atom(token, allow_record_literals),
+            TokenKind::Minus | TokenKind::Bang | TokenKind::Tilde => {
+                self.unary_atom(token, allow_record_literals)
+            }
             TokenKind::LParen => self.parenthesized_atom(token.span),
             TokenKind::LBrace => self.block_after_open(token.span),
             TokenKind::Pipe | TokenKind::OrOr => self.short_closure(token),
@@ -955,12 +976,16 @@ impl Parser {
                 self.raise(1)?;
             }
             if self.at(&TokenKind::LBracket) {
-                if let Some(read) = self.index_read(&expression)? {
+                let read = match self.index_read(&expression)? {
+                    None => self.map_read(&expression)?,
+                    read => read,
+                };
+                if let Some(read) = read {
                     expression = read;
                     continue;
                 }
             }
-            let type_arguments = if self.at(&TokenKind::Lt)
+            let mut type_arguments = if self.at(&TokenKind::Lt)
                 && matches!(&expression.kind, ExprKind::Var(_))
                 && (self.looks_like_generic_variant_qualifier()
                     || self.looks_like_generic_function_call()
@@ -1099,7 +1124,7 @@ impl Parser {
             }
 
             if self.take(&TokenKind::LParen) {
-                let ExprKind::Var(name) = expression.kind else {
+                let ExprKind::Var(mut name) = expression.kind else {
                     return Err(
                         self.error_previous("SPX-P202", "only named functions can be called")
                     );
@@ -1117,7 +1142,13 @@ impl Parser {
                     .expect(&TokenKind::RParen, "`)` after call arguments")?
                     .span;
                 let span = expression.span.merge(end);
-                expression = if name == "vec_of" {
+                let known = match self.map_call(&mut name, &mut type_arguments, &mut args, span)? {
+                    None => self.text_operands(&mut name, &mut args, span)?,
+                    known => known,
+                };
+                expression = if let Some(known) = known {
+                    known
+                } else if name == "vec_of" {
                     self.vec_constructor(type_arguments, args, span)?
                 } else if let Some(write) = (name == println::NAME)
                     .then(|| self.println(&args, span))
@@ -1194,6 +1225,12 @@ impl Parser {
                     span: start.merge(end),
                 });
             }
+            let span = start.merge(end);
+            if method_type_arguments.is_empty() {
+                if let Some(known) = self.known_method(&expression, &field, &args, span) {
+                    return Ok(known);
+                }
+            }
             return Ok(Expr {
                 kind: ExprKind::MethodCall {
                     receiver: Box::new(expression),
@@ -1202,7 +1239,7 @@ impl Parser {
                     type_arguments: method_type_arguments,
                     args,
                 },
-                span: start.merge(end),
+                span,
             });
         }
         if !method_type_arguments.is_empty() {
@@ -1334,6 +1371,7 @@ impl Parser {
 
     fn assign_statement(&mut self) -> Result<Statement, Diagnostic> {
         let (name, name_span) = self.ident("assignable binding name")?;
+        self.refuse_traversed(&name, name_span)?;
         if self.at(&TokenKind::LBracket) {
             return self.index_assignment(name, name_span);
         }
@@ -1358,8 +1396,10 @@ impl Parser {
         let compound = self.compound_operator(self.cursor);
         if compound.is_some() {
             self.bump();
+            self.bump();
+        } else {
+            self.expect(&TokenKind::Eq, "`=` in assignment")?;
         }
-        self.expect(&TokenKind::Eq, "`=` in assignment")?;
         let mut value = self.expression(0)?;
         if let Some(op) = compound {
             let target = Expr {
@@ -1377,7 +1417,10 @@ impl Parser {
                 },
                 None => target,
             };
-            value = self.operation(target, op, value);
+            value = match op {
+                Compound::Plain(op) => self.operation(target, op, value),
+                Compound::Bit(op) => self.bit_operation(target, op, value)?,
+            };
         }
         let end = self
             .expect(&TokenKind::Semicolon, "`;` after assignment")?
@@ -1388,24 +1431,6 @@ impl Parser {
             field,
             value,
             span: name_span.merge(end),
-        })
-    }
-
-    /// Bounded While-Loops v1: `while <condition> { <body> }`. The condition
-    /// excludes record literals exactly like `if` conditions; the body is an
-    /// ordinary block whose discarded value is checked by the verifier.
-    fn while_statement(&mut self) -> Result<Statement, Diagnostic> {
-        if self.at_loop() {
-            return self.loop_statement();
-        }
-        let start = self.keyword("while")?.span;
-        let condition = self.expression_with_record_literals(0, false)?;
-        let body = self.loop_body("`while` body")?;
-        let span = start.merge(body.span);
-        Ok(Statement::While {
-            condition: Box::new(condition),
-            body: Box::new(body),
-            span,
         })
     }
 
@@ -1633,24 +1658,6 @@ impl Parser {
         Ok(effects)
     }
 
-    fn fixed_array_count(&mut self) -> Result<u32, Diagnostic> {
-        let token = self.bump().clone();
-        let value = match token.kind {
-            TokenKind::Int(value) if value >= 0 => u32::try_from(value).ok(),
-            _ => None,
-        }
-        .filter(|value| *value <= 65_536)
-        .ok_or_else(|| {
-            Diagnostic::error(
-                "SPX-T261",
-                "fixed byte-array length must be a decimal constant in 0..=65536",
-                token.span,
-            )
-            .at_path(&self.path)
-        })?;
-        Ok(value)
-    }
-
     fn byte_array_literal(&mut self, start: Span) -> Result<Expr, Diagnostic> {
         if self.at(&TokenKind::RBracket) {
             let end = self.bump().span;
@@ -1755,10 +1762,10 @@ impl Parser {
             )
             .at_path(&self.path)),
             TokenKind::Ident(value) => Ok((value, token.span)),
-            _ => Err(
+            _ => Err(self.reference_refusal(&token).unwrap_or_else(|| {
                 Diagnostic::error("SPX-P105", format!("expected {description}"), token.span)
-                    .at_path(&self.path),
-            ),
+                    .at_path(&self.path)
+            })),
         }
     }
 

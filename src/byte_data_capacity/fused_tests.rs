@@ -20,8 +20,7 @@ fn function(identity: &str, execution: CapacityFlow) -> FunctionCapacityInput {
 }
 
 fn copy(site: &str, bytes: u64) -> CapacityFlow {
-    use crate::byte_data_capacity::operations::CopyNode;
-    CapacityFlow::copy_node(site, bytes)
+    CapacityFlow::from((site, bytes))
 }
 
 fn call(site: &str, callee: &str) -> CapacityFlow {

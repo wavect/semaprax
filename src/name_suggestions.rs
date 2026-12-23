@@ -7,7 +7,9 @@
 //! suggestion is a line of a hole report (`docs/TYPED-HOLES-V1.md`), so one
 //! reader serves both. `docs/TYPE-DETAIL-V1.md` owns the contract.
 
-use crate::ast::Function;
+use crate::ast::program_source::ProgramSource;
+use crate::ast::{ExprKind, Function, TypeDeclarationKind};
+use crate::diagnostic::Diagnostic;
 use crate::source_verify::edit_distance;
 
 /// Candidates longer than this are never suggested.
@@ -106,4 +108,83 @@ pub(crate) fn function_help(name: &str, declared: Option<&Function>) -> String {
         format!("did you mean `{name}`?"),
         function_line(name, declared),
     )
+}
+
+/// A value name shorter than this is neither corrected nor suggested.
+const MIN_VALUE_BYTES: usize = 3;
+
+/// The suggestions that need the whole program and so are made after the
+/// verifier, from its rows alone: the nearest binding for an unknown value,
+/// and the fields of a suggested variant case. The oracle and witness copies
+/// of the verifier produce the same rows, so they stay in step.
+pub(crate) fn complete(program: &dyn ProgramSource, diagnostics: &mut [Diagnostic]) {
+    for diagnostic in diagnostics.iter_mut() {
+        let help = match diagnostic.help.as_deref() {
+            None => value_help(program, diagnostic),
+            Some(help) => case_line(program, help).map(|line| format!("{help}\n    {line}")),
+        };
+        if let Some(help) = help {
+            diagnostic.help = Some(help);
+        }
+    }
+}
+
+/// `did you mean` for an unknown value: the one nearest name the syntax binds
+/// before the read, with its type and mode when the syntax shows the type.
+fn value_help(program: &dyn ProgramSource, diagnostic: &Diagnostic) -> Option<String> {
+    let (name, _) = diagnostic
+        .message
+        .strip_prefix("unknown value `")?
+        .split_once('`')?;
+    if name.len() < MIN_VALUE_BYTES {
+        return None;
+    }
+    let span = diagnostic.span?;
+    let (function, target) = crate::typed_holes::locate(program, span.start, span.end)?;
+    if !matches!(&target.kind, ExprKind::Var(written) if written == name) {
+        return None;
+    }
+    let bindings = crate::typed_holes::lexical_bindings(program, function, target);
+    let names = bindings
+        .iter()
+        .map(|(bound, _, _)| bound)
+        .filter(|bound| bound.len() >= MIN_VALUE_BYTES);
+    let Nearest::Unique(candidate) = nearest(name, names) else {
+        return None;
+    };
+    let line = bindings
+        .iter()
+        .find(|(bound, _, _)| *bound == candidate)
+        .and_then(|(_, ty, mode)| {
+            ty.as_ref()
+                .map(|ty| format!("binding {candidate}: {ty} ({mode})"))
+        });
+    Some(with_line(format!("did you mean `{candidate}`?"), line))
+}
+
+/// The line under ``did you mean `Type::Case { ... }`?``: the case with the
+/// fields it declares.
+fn case_line(program: &dyn ProgramSource, help: &str) -> Option<String> {
+    let (owner, case) = help
+        .strip_prefix("did you mean `")?
+        .strip_suffix(" { ... }`?")?
+        .split_once("::")?;
+    let declaration = program
+        .types()
+        .iter()
+        .find(|declaration| declaration.name == owner)?;
+    let TypeDeclarationKind::Variant { cases } = &declaration.kind else {
+        return None;
+    };
+    let case = cases.iter().find(|declared| declared.name == case)?;
+    if case.fields.is_empty() {
+        return Some(format!("case {owner}::{} {{}}", case.name));
+    }
+    let fields = case
+        .fields
+        .iter()
+        .map(|field| format!("{}: {}", field.name, field.ty))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(format!("case {owner}::{} {{ {fields} }}", case.name))
 }

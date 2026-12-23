@@ -9,7 +9,7 @@ Run `semaprax fmt <file> && semaprax run <file>`, fix the first diagnostic and f
 
 ## Contracts
 
-Never weaken or delete a contract, test or expected value to make a check pass; if the contract is wrong, say so and change it explicitly. After `check` passes, break the body in one way that violates the contract, confirm a test or contract catches it, then restore it. Review: `semaprax doc <path> --contracts`.
+Never weaken or delete a contract, test or expected value to make a check pass; if the contract is wrong, say so and change it explicitly. After `check` passes, break the body once so it violates the contract, confirm a test or contract catches it, then restore it. See `semaprax doc <path> --contracts`.
 
 ## Source
 
@@ -156,9 +156,9 @@ fn main() -> i64
 - `match` on scalars needs a final catch-all arm (`_` or a binding) without a
   guard, else `SPX-T257`.
 - A by-value `match` on a scalar or Copy variant may yield a flat Copy record
-  (1-8 scalar fields) or a Copy variant. Other aggregates, also
-  `Result<i64, string>` in `match` or `if let` arms, are `SPX-T258`: extract
-  scalars, then construct with a plain `if`. Arms and `if` branches may
+  (1-8 scalar fields) or a Copy variant, and arms that each end in `Ok`,
+  `Err`, `Some` or `None` may build a declared `Result<i64, string>`; for
+  other aggregates (`SPX-T258`) extract scalars, then construct with `if`. Arms and `if` branches may
   yield `string`; only the selected one is built.
 - Generic templates reject lexical exits (`SPX-T226`): move `break`, `continue`
   and early `return` into a monomorphic function.

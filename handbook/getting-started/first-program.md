@@ -101,4 +101,28 @@ semaprax help language topics
 
 See [Debugging](../practices/debugging.md) for more.
 
+## The first hour
+
+A probe had an agent write thirty ordinary programs from the reference alone.
+These are the places where a habit from another language met a diagnostic, and
+what works instead:
+
+- A `match` may stand as a statement with arms such as `Some(n) => { total += n; }`.
+  A `match` used as a value needs a value in every arm (`SPX-P203`).
+- `?` passes an error on. Apply it before the function creates an owned
+  `string`, or take the text as `borrow str` (`SPX-T218`).
+- `Option` and `Result` carry scalars and `string`. For a record, declare a
+  variant with one case per outcome (`SPX-T223`).
+- A single file may read standard input with `stdin_read()` under
+  `permit { process.stdin.read }`. A test declares it: `@given_stdin("text")`.
+- `run` prints the value of `main` for a file without `permit` or with only
+  `process.stdout.write`. With any other permit the value is the exit status
+  and must lie in `0..=255`.
+- In a project, run `semaprax fmt <project-dir>` before `check`: project
+  sources must be in canonical form (`SPX-G170`).
+- `?name` in place of an expression is a hole. `check` reports the type it
+  expects and what fits (`SPX-T235`).
+- `semaprax doc <file|project> --contracts` prints signatures and contracts
+  without bodies, for review.
+
 **Next:** [Create a project](first-project.md).

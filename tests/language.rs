@@ -321,6 +321,8 @@ mod owned_string_records_v1;
 mod string_operand_reads;
 #[path = "language/wasm_read_windows.rs"]
 mod wasm_read_windows;
+#[path = "language/wasm_text_memory.rs"]
+mod wasm_text_memory;
 #[path = "language/string_ordering.rs"]
 mod string_ordering;
 

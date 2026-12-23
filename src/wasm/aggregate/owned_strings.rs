@@ -1,6 +1,6 @@
 //! Owned String carrier operations shared by canonical CleanupPlan lowering.
 
-use super::{write_u32, BYTE_DROP_IMPORT};
+use super::write_u32;
 
 pub(super) fn emit_clear(output: &mut Vec<u8>, local: u32) {
     output.extend([0x42, 0x00, 0x21]);
@@ -13,16 +13,16 @@ pub(super) fn emit_empty_guard(output: &mut Vec<u8>, local: u32) {
     output.extend([0x50, 0x45, 0x04, 0x40, 0x00, 0x0b]);
 }
 
-/// Clear physical ownership before calling the finalizer. A host exception is
+/// Clear physical ownership before calling the finalizer `function`. A host exception is
 /// still a poisoned-instance fail-stop, never a recoverable cleanup promise.
-pub(super) fn emit_drop(output: &mut Vec<u8>, local: u32) {
+pub(super) fn emit_drop(output: &mut Vec<u8>, function: u32, local: u32) {
     output.push(0x20);
     write_u32(output, local);
     output.extend([0x50, 0x45, 0x04, 0x40, 0x20]); // i64.eqz; i32.eqz; if; get
     write_u32(output, local);
     emit_clear(output, local);
     output.push(0x10);
-    write_u32(output, BYTE_DROP_IMPORT);
+    write_u32(output, function);
     output.push(0x0b);
 }
 

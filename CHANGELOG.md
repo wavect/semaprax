@@ -7,6 +7,10 @@
 - `text.replace(a, b)` on a spelled text and `c.is_digit()` on a spelled
   `char` are the same calls, with the spellings of other languages
   (`replaceAll`, `is_ascii_digit`, `isdigit`, `isalpha`, `isspace`).
+- `text = string_replace(text, a, b);` and `text = text.replace(a, b);` work:
+  a call of a function of the file that takes the assigned `string` as
+  `borrow str` is bound before the name is replaced. The item of
+  `for c in text` takes the class methods. Replace is linear in its result.
 
 ## One row per mistake in help lines (2026-12-23)
 

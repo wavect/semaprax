@@ -3,7 +3,7 @@
 //! bytes on the interpreter, native C11 and the web package.
 
 use super::{fails, main_with, printing, prints};
-use semaprax::{parse, verify};
+use semaprax::{format, parse, verify};
 use std::path::Path;
 
 /// Counts of digit, upper, lower, alpha, alnum and whitespace characters.
@@ -75,9 +75,10 @@ fn a_file_that_declares_the_name_keeps_its_function() {
 /// method, and the refusal names the function.
 #[test]
 fn an_unspelled_receiver_is_told_the_function() {
-    let source = printing(
-        "    let mut digits = 0;\n    let text: string = \"a1\";\n    for c in text {\n        \
-         if c.isdigit() { digits += 1; }\n    }\n    digits",
+    let source = main_with(
+        "process.stdout.write",
+        "@id(\"test.first\")\nfn first() -> char\n{\n    'a'\n}\n",
+        "    if first().isdigit() { 1 } else { 0 }",
     );
     let found = verify::verify(&parse(&source, Path::new("classes.spx")).unwrap());
     let help: Vec<&str> = found.iter().filter_map(|row| row.help.as_deref()).collect();
@@ -92,4 +93,38 @@ fn an_unspelled_receiver_is_told_the_function() {
         help.iter().any(|text| text.contains("`char_is_alpha(c)`")),
         "{found:?}"
     );
+}
+
+/// `text = string_replace(text, a, b);` lends `text` to the call, so the
+/// result is bound before `text` is replaced. `fmt` prints that form.
+#[test]
+fn a_text_is_replaced_by_a_call_that_was_lent_it() {
+    let declarations = "@id(\"test.lend\")\nfn lend(line: borrow str) -> string\n{\n    \
+                        string_from_str(line) + \"!\"\n}\n@id(\"test.take\")\nfn take(line: \
+                        string) -> string\n{\n    line + \"?\"\n}\n";
+    let body = "    let mut line: string = \"a  b   c\";\n    \
+                while string_contains(line, \"  \") {\n        \
+                line = string_replace(line, \"  \", \" \");\n    }\n    \
+                line = line.replace(\"a\", \"z\");\n    line = lend(line);\n    \
+                line = take(line);\n    line = string_trim(line);\n    \
+                match string_len(line) {\n        7 => { line = string_replace(line, \"z\", \
+                \"y\"); },\n        _ => {},\n    }\n    println(line);\n    0";
+    let source = main_with("process.stdout.write", declarations, body);
+    prints(&source, 0, "y b c!?\n");
+    let printed = format::canonical(&parse(&source, Path::new("classes.spx")).unwrap());
+    assert!(!printed.contains("line = string_replace(line"), "{printed}");
+    assert!(!printed.contains("line = lend(line)"), "{printed}");
+    assert!(printed.contains("line = take(line)"), "{printed}");
+    prints(&printed, 0, "y b c!?\n");
+}
+
+/// The item of `for c in text` is a `char` for the method spellings.
+#[test]
+fn the_item_of_a_text_loop_takes_the_class_methods() {
+    let body = "    let text: string = \"Ab 12\";\n    let mut digits = 0;\n    \
+                let mut letters = 0;\n    for c in text {\n        \
+                if c.is_digit() { digits += 1; }\n        \
+                if c.isalpha() { letters += 1; }\n    }\n    \
+                println(string_from_i64(digits * 10 + letters));\n    0";
+    prints(&printing(body), 0, "22\n");
 }

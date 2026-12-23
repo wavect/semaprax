@@ -178,17 +178,21 @@ the source of the ones it calls and does not declare.
 - The classes are ASCII: `'é'` is in none of them, like `string_to_upper` and
   `string_to_lower`, which are compiler-owned and change ASCII letters only.
 - `string_replace` takes three `borrow str` parameters and returns a new
-  `string`; `text` is not consumed. Assigning the result to the name that was
-  lent, `text = string_replace(text, a, b);`, is `SPX-H006`: bind the result
-  first, `let next = string_replace(text, a, b); text = next;`.
+  `string`; `text` is not consumed. `text = string_replace(text, a, b);`
+  replaces the name that was lent: the parser binds the result first, as
+  `fmt` prints it (`let next = string_replace(text, a, b); text = next;`). It
+  does so for every function of the file that takes the assigned `string` as
+  `borrow str`.
 - An empty `from` fails with `semaprax.contract.v1` code 1. A result over the
   [longest text](#longest-text) fails with `semaprax.runtime.v1` code 3, as
-  `string_concat` does. Each replaced occurrence joins the result once, so the
-  work grows with the length of the result times the number of occurrences.
+  `string_concat` does. The result grows by the same-owner append, so the
+  work is linear in the lengths of the text and the result: about 30
+  interpreter steps for each occurrence, and one million occurrences in a
+  2 MB text take about a second natively.
 - `text.replace(from, to)` on a text the source spells and `c.is_digit()` on a
   `char` literal or a name declared `char` are the same calls
-  ([method spellings](METHOD-CALLS-V1.md)). The variable of `for c in text` is
-  not such a name: write `char_is_digit(c)` there.
+  ([method spellings](METHOD-CALLS-V1.md)). The item of `for c in text` over a
+  spelled text is such a name.
 
 ### Longest text
 

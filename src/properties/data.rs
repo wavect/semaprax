@@ -65,7 +65,7 @@ const ALPHABET: [char; 16] = [
 
 /// Reasons of the scalar evaluator that text, a list, a `match`, `?` or a
 /// variant in the body can cause.
-const DATA_REASONS: [&str; 9] = [
+const DATA_REASONS: [&str; 10] = [
     // The reference interpreter evaluates these; the scalar evaluator does not.
     REASON_MATCH_EXPRESSION,
     REASON_TRY_EXPRESSION,
@@ -76,6 +76,7 @@ const DATA_REASONS: [&str; 9] = [
     REASON_BYTE_DATA_EXPRESSION,
     REASON_UNSUPPORTED_PARAMETER_TYPE,
     REASON_UNSUPPORTED_RESULT_TYPE,
+    REASON_DECREASES_CLAUSE,
 ];
 
 /// Which evaluator computes the cases of the selected function.
@@ -295,7 +296,7 @@ impl<'a> Analyzer<'a> {
     /// chosen.
     pub(super) fn admit(&mut self, function: &'a Function) -> Option<&'static str> {
         self.route = Route::Open;
-        self.calling = carrier::calling_program(self.program, function);
+        self.calling = carrier::calling_program(self.program, function, self.source);
         if self.calling.is_some() {
             self.route = Route::Calling;
             return None;
@@ -400,6 +401,10 @@ impl<'a> Analyzer<'a> {
             CaseOutcome::Status(status) => Case::Runtime(runtime_reason(&status)),
             CaseOutcome::DepthExceeded => Case::Runtime(RuntimeReason::CallDepthExceeded),
             CaseOutcome::Limit => Case::Runtime(RuntimeReason::CaseLimit),
+            CaseOutcome::Measure(failure) => {
+                self.measure_failure = Some(failure);
+                Case::Runtime(RuntimeReason::MeasureNotDecreasing)
+            }
             CaseOutcome::Refused => Case::Unsupported(REASON_UNSUPPORTED_CALLEE),
         }
     }

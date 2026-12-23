@@ -88,4 +88,11 @@ pub(in super::super) fn write_contracts(
         write_record_literal_delimited_expr(output, contract);
         writeln!(output).unwrap();
     }
+    if let Some(measure) = crate::ast::measure::of(&function.body) {
+        let _expression_scope = expression_statement::function_scope(measure, &function.params);
+        write_indent(output, depth);
+        write!(output, "decreases ").unwrap();
+        write_record_literal_delimited_expr(output, measure);
+        writeln!(output).unwrap();
+    }
 }

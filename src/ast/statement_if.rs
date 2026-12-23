@@ -15,6 +15,9 @@ pub enum LetSyntax {
     /// `@audit("reason")` in front of a `let` or expression statement that is
     /// one call. Optional analyses list the reason; checking ignores it.
     Audited(Box<AuditedCall>),
+    /// The `decreases` clause of a function or `while`: the first statement of
+    /// the body binds the measure as `i64` to a name no source can read.
+    Decreases,
 }
 
 /// A recorded reason. It grants no authority and never reaches checked HIR.

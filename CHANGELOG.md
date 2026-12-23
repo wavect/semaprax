@@ -1,3 +1,12 @@
+## A measure for recursion and loops (2026-12-23)
+
+- `decreases n`, a clause of a function or behind a `while` condition, names an
+  `i64` that gets smaller with every repetition. `semaprax properties` compares it
+  on every sampled call and reports the call and both values in `measure_failure`.
+  See [`decreases` clauses](docs/PROPERTY-TESTS-V1.md#decreases-clauses) (#3013).
+- `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
+  it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
+
 ## Unneeded effects in call chains and permits (2026-12-23)
 
 - `SPX-LINT019` also reports `clock.read`, `main`, an effect that a whole call chain

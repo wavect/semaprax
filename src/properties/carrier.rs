@@ -21,7 +21,14 @@ fn is_carrier(ty: &Type) -> bool {
 
 /// The checked program with the function that calls `function`, when the
 /// interpreter admits it.
-pub(super) fn calling_program(program: &Program, function: &Function) -> Option<Cases> {
+///
+/// A failed `decreases` measure is reported by its place in the source, so a
+/// program with one keeps its text in front of the generated function.
+pub(super) fn calling_program(
+    program: &Program,
+    function: &Function,
+    source: Option<&str>,
+) -> Option<Cases> {
     if !is_carrier(&function.return_type)
         || !function.type_parameters.is_empty()
         || !function.effects.is_empty()
@@ -53,9 +60,14 @@ pub(super) fn calling_program(program: &Program, function: &Function) -> Option<
         .iter()
         .map(|clause| format!("    requires {}\n", format::expr(clause, 0)))
         .collect();
+    let measured = !crate::interpreter::measures::sites(program).is_empty();
+    let written = match source.filter(|_| measured) {
+        Some(source) => source.to_owned(),
+        None => format::canonical(program),
+    };
     let source = format!(
         "{}\n@id(\"{CASE_ID}\")\nfn {CASE_NAME}({}) -> i64\n{requires}{{\n    let {RESULT_NAME} = {}({});\n    0\n}}\n",
-        format::canonical(program),
+        written,
         params.join(", "),
         function.name,
         names.join(", "),
@@ -181,7 +193,8 @@ pub(super) fn place(value: Value, (low, high): (i128, i128), sampled: Option<usi
 }
 
 /// Why `--strict` fails a report: every deferred function and every function
-/// with a case that exceeded the call depth.
+/// with a case that exceeded the call depth or whose `decreases` measure did
+/// not decrease.
 pub fn strict_failures(report: &str) -> Vec<String> {
     let Ok(report) = serde_json::from_str::<serde_json::Value>(report) else {
         return vec!["the report is not JSON".to_owned()];
@@ -193,11 +206,11 @@ pub fn strict_failures(report: &str) -> Vec<String> {
             let reason = function["reason"].as_str().unwrap_or_default();
             failures.push(format!("`{name}` is deferred ({reason})"));
         }
-        let deep = function["runtime_reasons"]
-            .as_array()
-            .is_some_and(|reasons| reasons.iter().any(|reason| reason == "call_depth_exceeded"));
-        if deep {
-            failures.push(format!("`{name}` has a case with call_depth_exceeded"));
+        for reason in ["call_depth_exceeded", "measure_not_decreasing"] {
+            let reasons = function["runtime_reasons"].as_array();
+            if reasons.is_some_and(|reasons| reasons.iter().any(|found| found == reason)) {
+                failures.push(format!("`{name}` has a case with {reason}"));
+            }
         }
     }
     let listed = report["functions"].as_array().map_or(0, Vec::len);

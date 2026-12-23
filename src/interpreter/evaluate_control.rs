@@ -353,12 +353,15 @@ impl Evaluator<'_> {
                 if values.len() != function.params.len() {
                     return Err(Flow::Guard("argument arity mismatch"));
                 }
+                let measured = measures::enter_call(expression.span);
                 if environment.self_tail.as_deref().is_some_and(|sites| {
                     sites.contains(&(expression as *const ResolvedExpr as usize))
                 }) {
                     return Err(Flow::Lexical(lexical_control::ExitFlow::SelfTail(values)));
                 }
-                self.call_frame(function, values, depth + 1)
+                let result = self.call_frame(function, values, depth + 1);
+                measures::restore(measured);
+                result
             }
             _ => unreachable!("call expression dispatched by exact kind"),
         }
@@ -383,7 +386,13 @@ impl Evaluator<'_> {
                     match statement {
                         ResolvedStatement::Let { binding, value, .. } => {
                             match self.resolve_let_value(&binding.id, value, environment, depth) {
-                                Ok(value) => environment.push((binding.id.clone(), value)),
+                                Ok(bound) => {
+                                    if let Err(flow) = measures::check(value.span, &bound) {
+                                        interrupted = Some(flow);
+                                        break;
+                                    }
+                                    environment.push((binding.id.clone(), bound));
+                                }
                                 Err(flow) => {
                                     interrupted = Some(flow);
                                     break;

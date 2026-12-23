@@ -10,6 +10,19 @@ impl Evaluator<'_> {
         environment: &mut Environment,
         depth: usize,
     ) -> Result<(), Flow> {
+        let measured = measures::enter_loop();
+        let outcome = self.evaluate_iterations(condition, body, environment, depth);
+        measures::restore(measured);
+        outcome
+    }
+
+    fn evaluate_iterations(
+        &mut self,
+        condition: &ResolvedExpr,
+        body: &ResolvedExpr,
+        environment: &mut Environment,
+        depth: usize,
+    ) -> Result<(), Flow> {
         loop {
             self.charge()?;
             let temporary_base = super::lexical_temporary::checkpoint(environment);

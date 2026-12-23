@@ -26,7 +26,7 @@ fn lint_reports_only_effects_that_nothing_needs() {
 /// `print` needs one of its two effects.
 const CHAIN: &str = r#"module app.effects;
 
-permit { audit.write, clock.read, fs.read, process.args.read, process.stdout.write }
+permit { clock.read, fs.read, process.args.read, process.stdout.write }
 
 @id("app.quiet")
 fn quiet(n: i64) -> i64
@@ -129,7 +129,7 @@ fn lint_effects_follow_a_call_chain_to_the_permits() {
     assert_eq!(
         unneeded(&rows),
         [
-            (3, "module `app.effects` permits `audit.write` and `clock.read` and `fs.read`, but no function needs them"),
+            (3, "module `app.effects` permits `clock.read` and `fs.read`, but no function needs them"),
             (6, "`quiet` declares `clock.read`, but nothing in it needs it"),
             (13, "`pass` declares `clock.read`, but nothing in it needs it"),
             (20, "`print` declares `clock.read`, but nothing in it needs it"),
@@ -164,6 +164,12 @@ fn lint_effects_fix_plan_shortens_a_whole_chain() {
     let reasons: Vec<_> = reasons.map(|row| row["reason"].as_str().unwrap()).collect();
     assert!(reasons.contains(&"comment_in_effects"), "{manual}");
     assert!(reasons.contains(&"candidate_verification"), "{manual}");
+
+    // `run` refuses a file with this permit and accepts it without.
+    let refused = CHAIN.replacen("permit { ", "permit { audit.write, ", 1);
+    let refused = plan(&root, &refused);
+    assert_eq!(refused["edits"].as_array().unwrap().len(), 4, "{refused}");
+    assert_eq!(refused["manual"][0]["reason"], "changes_run_result");
 
     // Without this permit `run` prints the value of `main` instead of returning
     // it as the exit status, so the author decides.

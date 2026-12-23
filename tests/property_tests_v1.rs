@@ -1274,5 +1274,7 @@ fn guided_brief_never_substitutes_for_full_verification() {
 
 #[path = "property_tests_v1/carriers.rs"]
 mod carriers;
+#[path = "property_tests_v1/measures.rs"]
+mod measures;
 #[path = "property_tests_v1/mutations.rs"]
 mod mutations;

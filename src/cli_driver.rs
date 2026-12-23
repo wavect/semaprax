@@ -25,6 +25,8 @@ mod context_dispatch;
 mod declared_tests;
 #[path = "cli_driver/doc_examples.rs"]
 mod doc_examples;
+#[path = "cli_driver/edit_scope.rs"]
+mod edit_scope;
 #[path = "cli_driver/effect_comparison.rs"]
 mod effect_comparison;
 #[path = "cli_driver/graph_batch.rs"]

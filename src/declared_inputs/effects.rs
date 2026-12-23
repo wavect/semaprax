@@ -35,6 +35,8 @@ impl Change {
 
 /// One intended difference: `<case-id>:<position>:<operation>:<change>`.
 ///
+/// The case is the test's identity, followed by `#<run>` when its declared
+/// inputs have several answers. [`compare`] takes the name to match.
 /// The position counts from one: in the second version for `added`, otherwise
 /// in the first.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -146,15 +148,15 @@ impl Run {
 }
 
 /// Run `before` and `after`, one test in two versions of a program, and compare
-/// them. `used` marks each exception that accepted a difference.
+/// them. Exceptions apply to it under the name `case`. `used` marks each exception that accepted a difference.
 pub fn compare(
+    case: &str,
     before: (&ResolvedProgram, &DeclaredTest),
     after: (&ResolvedProgram, &DeclaredTest),
     max_steps: usize,
     exceptions: &[Exception],
     used: &mut [bool],
 ) -> Result<Verdict, Vec<Diagnostic>> {
-    let case = before.1.stable_id();
     let before = Run::of(before.0, before.1, max_steps)?;
     let after = Run::of(after.0, after.1, max_steps)?;
     Ok(walk(case, &before, &after, exceptions, used))

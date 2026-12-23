@@ -437,8 +437,8 @@ by reading the cited source directly, not re-derived from the doc text.
   a record mixing owned `Bytes` fields with a `string` field does not reach
   `admits_field_shape`'s own `return false` branch at all — it is refused
   earlier, during resolution itself, by the pre-existing owned-Bytes record
-  shape rule (`SPX-T268`, "must be a monomorphic acyclic record tree with
-  only `Bytes` or direct Copy scalar leaves"), the same upstream-refusal
+  shape rule (`SPX-T268`, "must be a monomorphic acyclic record tree"), the
+  same upstream-refusal
   pattern the pre-existing `class_declaration_is_refused` and
   `generic_record_is_refused_even_when_instantiated_to_the_exact_field_shape`
   fixtures already rely on via `resolve_if_admitted`. The HIR-side

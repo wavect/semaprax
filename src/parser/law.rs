@@ -76,15 +76,22 @@ pub(super) fn normalize(tokens: Vec<Token>) -> Vec<Token> {
 }
 
 impl Parser {
-    pub(super) fn at_law(&self) -> bool {
-        self.at_keyword("law") && self.follows(|word| word == "fn")
-    }
-
-    pub(super) fn law(
+    /// The declaration of a module that no other keyword opens.
+    pub(super) fn function_or_law(
         &mut self,
         module: &str,
         stable_id: Option<String>,
     ) -> Result<Function, Diagnostic> {
+        if self.at_keyword("law") && self.follows(|word| word == "fn") {
+            return self.law(module, stable_id);
+        }
+        match self.foreign_declaration() {
+            Some(diagnostic) => Err(diagnostic),
+            None => self.function(module, stable_id),
+        }
+    }
+
+    fn law(&mut self, module: &str, stable_id: Option<String>) -> Result<Function, Diagnostic> {
         let start = self.bump().span;
         let refused = |path: &str, span: Span, message: &str| {
             Diagnostic::error("SPX-P104", message, span)

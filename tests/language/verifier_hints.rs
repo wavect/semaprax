@@ -69,7 +69,10 @@ fn misspelled_builtin_suggests_the_nearest_reserved_name() {
         "SPX-T203",
     );
     assert_eq!(diagnostic.message, "unknown function `string_length`");
-    assert_eq!(help(&diagnostic), "did you mean `string_len`?");
+    assert_eq!(
+        help(&diagnostic),
+        "did you mean `string_len`?\n    built-in string_len(s: string) -> i64"
+    );
 }
 
 #[test]
@@ -78,7 +81,10 @@ fn misspelled_declared_function_suggests_the_declaration() {
         "module habit.decl;\n@id(\"habit.compute_total\")\nfn compute_total(v: i64) -> i64\n{\n    v\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    compute_totals(1)\n}\n",
         "SPX-T203",
     );
-    assert_eq!(help(&diagnostic), "did you mean `compute_total`?");
+    assert_eq!(
+        help(&diagnostic),
+        "did you mean `compute_total`?\n    function compute_total(v: i64) -> i64"
+    );
 }
 
 #[test]
@@ -783,11 +789,15 @@ fn collection_typos_use_canonical_operation_names_without_admitting_calls() {
 
 #[test]
 fn collection_typo_ties_do_not_guess_or_override_a_declared_function() {
-    let prefix = "module habit.collection;\n@id(\"habit.put\")\nfn vec_put() -> i64 { 0 }\n";
+    // `vec_pusa` and the compiler-owned `vec_push` both extend `vec_pus` by one byte.
+    let prefix = "module habit.collection;\n@id(\"habit.put\")\nfn vec_pusa() -> i64 { 0 }\n";
     let ambiguous = format!("{prefix}@id(\"app.main\")\nfn main() -> i64 {{ vec_pus() }}\n");
     let diagnostic = only(&ambiguous, "SPX-T203");
     assert!(help(&diagnostic).starts_with("declare `vec_pus`"));
     assert!(!help(&diagnostic).contains("did you mean"));
+    // A prefix match ranks above a name one edit away (issue 3008).
+    let ranked = "module habit.collection;\n@id(\"habit.put\")\nfn vec_put() -> i64 { 0 }\n@id(\"app.main\")\nfn main() -> i64 { vec_pus() }\n";
+    assert_eq!(help(&only(ranked, "SPX-T203")), "did you mean `vec_push`?");
     let declared = "module habit.collection;\n@id(\"habit.pus\")\nfn vec_pus() -> i64 { 7 }\n@id(\"app.main\")\nfn main() -> i64 { vec_pus() }\n";
     assert!(diagnostics(declared).is_empty());
 }
@@ -959,7 +969,7 @@ fn catalog_typo_requires_one_spelling_and_owner_after_local_resolution() {
     let one = "@id(\"habit.local\") fn canonicalizz(v: i64) -> i64 { v }\n";
     assert_eq!(
         help(&unresolved_call("canonicaliz", one)),
-        "did you mean `canonicalizz`?"
+        "did you mean `canonicalizz`?\n    function canonicalizz(v: i64) -> i64"
     );
     let two = format!("{one}@id(\"habit.other\") fn canonicalizy(v: i64) -> i64 {{ v }}\n");
     assert!(help(&unresolved_call("canonicaliz", &two)).starts_with("declare `canonicaliz`"));
@@ -1064,10 +1074,10 @@ fn member_repair(source: &str, code: &str, typo: &str, kind: &str, name: &str) {
     let span = diagnostic.span.unwrap();
     assert!(source[span.start..span.end].contains(typo), "{diagnostic}");
     assert_eq!(diagnostic.path.as_deref(), Some("habit.spx"));
-    assert_eq!(
-        help(&diagnostic),
-        format!("did you mean the {kind} `{name}`?")
-    );
+    let text = help(&diagnostic);
+    let (first, line) = text.split_once('\n').unwrap_or((text, ""));
+    assert_eq!(first, format!("did you mean the {kind} `{name}`?"));
+    assert!(line.starts_with(&format!("    {kind} {name}")), "{text}");
     checked_member(&source.replacen(typo, name, 1));
 }
 

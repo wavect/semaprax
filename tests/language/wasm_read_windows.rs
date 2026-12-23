@@ -123,17 +123,86 @@ fn outside() -> i64
 
 "#;
 
-/// Function, observation, and the most host reads one call may make.
-const CASES: &[(&str, &str, u32)] = &[
-    ("text", "ok|900901", 60),
-    ("vectors", "ok|82088772", 100),
+/// Without text a module has a larger memory, and a captured closure puts
+/// adapters before the functions that read windows.
+const VECTORS: &str = r#"module test.vector_windows;
+
+@id("read.sum")
+fn sum(values: borrow Vec<i64>) -> i64
+{
+    let mut total = 0;
+    for value in values {
+        total = total + value;
+        0
+    }
+    total
+}
+
+@id("read.numbers")
+fn numbers(count: i64) -> Vec<i64>
+{
+    let mut building = vec_with_capacity<i64>(5000usize);
+    for i in 0..count {
+        building = vec_push<i64>(building, i * 7 - 9000);
+        0
+    }
+    building
+}
+
+@id("read.apply")
+fn apply(call: fn(i64) -> i64, value: i64) -> i64
+{
+    call(value)
+}
+
+@id("read.captured")
+fn captured() -> i64
+{
+    let base = sum(numbers(1000));
+    apply(fn(value: i64) -> i64 { value + base }, 5)
+}
+
+@id("read.Point")
+record Point {
+    @id("read.Point.x")
+    x: i64,
+    @id("read.Point.y")
+    y: i64,
+}
+
+@id("read.records")
+fn records() -> i64
+{
+    let mut points = vec_with_capacity<Point>(300usize);
+    for i in 0..300 {
+        points = vec_push<Point>(points, Point { x: i, y: i * 3 });
+        0
+    }
+    let mut total = 0;
+    for i in 0..300 {
+        let point = vec_get<Point>(points, usize_from_i64(i));
+        total = total + point.x * 2 + point.y;
+        0
+    }
+    total
+}
+
+"#;
+
+/// Source, function, observation, and the most host reads one call may make.
+const CASES: &[(&str, &str, &str, u32)] = &[
+    (SOURCE, "text", "ok|900901", 60),
+    (SOURCE, "vectors", "ok|82088772", 100),
     // Every change ends the window, so these reads mostly reach the host.
-    ("changed", "ok|-3792297196", 4000),
-    ("outside", "semaprax.vec.v1|2", 30),
+    (SOURCE, "changed", "ok|-3792297196", 4000),
+    (SOURCE, "outside", "semaprax.vec.v1|2", 30),
+    (VECTORS, "captured", "ok|-5503495", 30),
+    // Each push asks for the length of a new vector.
+    (VECTORS, "records", "ok|224250", 340),
 ];
 
-fn program(name: &str) -> (String, semaprax::ast::Program) {
-    let source = format!("{SOURCE}@id(\"app.main\")\nfn main() -> i64\n{{\n    {name}()\n}}\n");
+fn program(source: &str, name: &str) -> (String, semaprax::ast::Program) {
+    let source = format!("{source}@id(\"app.main\")\nfn main() -> i64\n{{\n    {name}()\n}}\n");
     let program = parse(&source, Path::new("read-windows.spx")).unwrap();
     let diagnostics = verify::verify(&program);
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
@@ -142,8 +211,8 @@ fn program(name: &str) -> (String, semaprax::ast::Program) {
 
 #[test]
 fn window_cases_in_the_interpreter() {
-    for (name, expected, _) in CASES {
-        let (source, _) = program(name);
+    for (source, name, expected, _) in CASES {
+        let (source, _) = program(source, name);
         let fixture = Fixture::new(&source);
         let options = InterpreterOptions {
             max_steps: 5_000_000,
@@ -171,8 +240,8 @@ fn web_modules_read_elements_from_windows() {
     if !command_available("node") {
         return;
     }
-    for (name, expected, reads) in CASES {
-        let (source, program) = program(name);
+    for (source, name, expected, reads) in CASES {
+        let (source, program) = program(source, name);
         let fixture = Fixture::new(&source);
         let root = fixture.root.join("web");
         wasm::build_web(&program, &root).unwrap();

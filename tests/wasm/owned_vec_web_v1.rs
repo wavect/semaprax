@@ -311,3 +311,68 @@ fn packages_without_an_owned_vector_keep_their_runtime_text() {
     assert!(!runtime.contains("createOwnedVecImports"));
     fs::remove_dir_all(Path::new(&root)).unwrap();
 }
+
+/// No expression of this program has a value with `Bytes`, but the parameters
+/// own some, so both backends need their release.
+#[test]
+fn an_unread_parameter_that_owns_bytes_builds_on_both_backends() {
+    let source = "module web.unread;
+
+@id(\"web.unread.row\")
+record Row {
+    @id(\"web.unread.row.name\")
+    name: Bytes,
+}
+
+@id(\"web.unread.outer\")
+record Outer {
+    @id(\"web.unread.outer.row\")
+    row: Row,
+}
+
+@id(\"web.unread.one\")
+fn one(value: own Outer) -> i64
+{
+    1
+}
+
+@id(\"web.unread.two\")
+fn two(value: own Option<Bytes>) -> i64
+{
+    2
+}
+
+@id(\"web.unread.three\")
+fn three(value: borrow Row) -> i64
+{
+    3
+}
+
+@id(\"web.unread.main\")
+fn main() -> i64
+{
+    7
+}
+";
+    assert_eq!(run_both(source), ("7\n".to_owned(), "7\n".to_owned()));
+    let root = temporary();
+    fs::write(root.join("program.spx"), source).unwrap();
+    let built = Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .args([
+            "build",
+            "program.spx",
+            "--target",
+            "native",
+            "-o",
+            "program",
+        ])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    fs::remove_dir_all(&root).unwrap();
+}

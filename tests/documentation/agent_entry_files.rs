@@ -22,8 +22,8 @@ const BULLET_BYTES: usize = 560;
 const CONTRACTS: &str = "## Contracts\n\n\
 Never weaken or delete a contract, test or expected value to make a check pass; \
 if the contract is wrong, say so and change it explicitly. After `check` passes, \
-break the body in one way that violates the contract, confirm a test or \
-contract catches it, then restore it. Review: `semaprax doc <path> --contracts`.\n\n";
+break the body once so it violates the contract, confirm a test or contract \
+catches it, then restore it. See `semaprax doc <path> --contracts`.\n\n";
 
 fn help(arguments: &[&str]) -> String {
     let mut command = vec!["help", "language"];

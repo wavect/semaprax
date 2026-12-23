@@ -37,7 +37,9 @@ The installed compiler prints this page verbatim with
    <stable-id> --direction both --depth 1 --max-bytes 2048 --max-nodes 16`.
    Use `--json` only when you need exact revision and relationship fields.
    After an edit, `semaprax test <project-dir> --coverage` lists functions and
-   branches no test ran.
+   branches no test ran. `semaprax properties <file> --strict` samples each
+   function inside its `requires` ranges and exits 1 when it must skip one,
+   such as a function with effects ([Property Tests](PROPERTY-TESTS-V1.md)).
 5. Ask for narrow help: `semaprax help <command>`, `semaprax help language
    topics`, `semaprax help language <topic>`, `semaprax help diagnostic
    <SPX-code>`, or `semaprax help shapes <kind|stable-id|path#stable-id>`.
@@ -176,6 +178,8 @@ ASCII letters only ([case and float text](STRING-PLUS-V1.md#case-and-float-text)
 `?name` in place of an expression is a hole: `check`
 reports its expected type and the bindings and functions that fit as `SPX-T235`,
 and nothing runs until it is filled ([Typed Holes](TYPED-HOLES-V1.md)).
+`check <file> --type-detail` adds, under a type mismatch, the steps that set the
+expected type and what fits it ([Type Detail](TYPE-DETAIL-V1.md)).
 
 ## Control flow, mutation, contracts, effects
 
@@ -775,6 +779,9 @@ Default stdout/stderr: 65,536 combined bytes; v28: 1 MiB staged appends.
 `check FILE|PROJECT --lint`: `SPX-LINT010` when environment text reaches an
 output; `@audit("reason") println(x);` accepts one
 ([rule](LINT-V1.md#environment-text-that-reaches-an-output)).
+`SPX-LINT019`: an effect in `uses` or `permit` that nothing needs.
+`SPX-LINT020`: a literal argument that a `requires` refuses. `SPX-LINT021`: a
+value replaced before it is read, or an `if` with equal branches.
 
 Source-library CLI (`source-command.v1`, v26): empty web exports, exact
 `[command]` main ID, `argv-utf8+file-text.v1`, sorted capabilities, `native64`.
@@ -794,6 +801,10 @@ texts are more answers, one run each. Interpreter only:
 `@expect_followed_by("c", "d")`, `@expect_call_count("c", "2")`. Run
 `semaprax test <file.spx|project> [--target native|wasm]`
 ([declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs)).
+`test before.spx --against after.spx` runs the tests of the first file in both
+and reports the first effect call or result that differs; `test <file.spx>
+--from-recording <recording.json>` prints a recorded run as a test
+([compare](PROJECT-TEST-CASES-V1.md#compare-two-versions)).
 
 ASCII patterns: `[dependencies]` `std.pattern = "^0.1.0"`, `owned-data-api.v1`;
 import `std.pattern.matcher`/functions by ID. `semaprax help library std.pattern`
@@ -1235,7 +1246,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | explicit fused source account or selection refused|SPX-F130|Use the exact source-only fused-construction-v1 shape with main() -> i64 and explicit managed bytes 1..=1073741824; refusal has no ordinary fallback|
 | output exists|SPX-I307|Fresh --output; no overwrite; remove only confirmed own artifacts|
 | f()? in main; `?` while an owned string made earlier or passed in is live|SPX-T218|Result-only, main matches. With strings: apply `?` before creating the owned value, take borrow str parameters, or match each Result|
-| aggregate-valued match or if let arm|SPX-T258|if let Some(n) = o { return Ok(n); } then the other value as the tail; or let arms yield scalars and build the aggregate with if|
+| match or if let arm yields an owned record or a Vec|SPX-T258|if let Some(n) = o { return Row { name: "a", n: n }; } then the other value as the tail; or let arms yield scalars and build the value with a plain if|
 | loop body assigns the Vec its `for` reads; record row used whole|SPX-T284|Collect into a second Vec and use it after the loop; read a field of the row|
 | native backend refuses a verified file|SPX-B103|A backend limit, not a source error: the message names the shape or the missing profile. Network and provider I/O need a Project profile: help language detail:io|
 | --target web --export in a file with a string function|SPX-W115|Add --profile internal-strings-v1 and export only functions with i64/bool parameters and result; text is printed by main, built without --export|

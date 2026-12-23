@@ -545,7 +545,9 @@ semaprax run examples/effects.spx
 semaprax context examples/effects.spx app.main --depth 1 --filters effects
 ```
 
-`run` prints `42`. `context` shows `clock.read` on both caller and callee, so
+`run` exits with status `42` and prints nothing: with a `permit` other than
+`process.stdout.write` alone, the value of `main` is the
+[exit status](TEXT-TOOLKIT-V1.md#exit-status-and-the-value-of-main). `context` shows `clock.read` on both caller and callee, so
 you can check that authority did not widen silently.
 
 [RFC 0001](RFC-0001.md#effects-and-capabilities) owns the model and

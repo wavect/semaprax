@@ -105,14 +105,16 @@ is not a generated type or is `own`, or when `interpret` refuses the call.
 ### Sample domain
 
 A function states its sample domain in its `requires` clauses. When they give
-both ends for an `i64` parameter, as `-1000 <= x && x <= 1000` or as two
+both ends for an `i64`, `i32`, `u8` or `usize` parameter (zero is the lower
+end of `u8` and `usize` without a clause), as `-1000 <= x && x <= 1000` or as two
 clauses, every candidate for that parameter lies inside: a fixed case outside
 moves to the nearer end, the first two sampled cases are the two ends, and
 the rest spread over the whole interval. The comparisons `<`, `<=`, `>`, `>=`
 and `==` with an integer literal count, on either side, alone or joined by
 `&&`. A one-sided guard such as `x > 0`, a guard under `||`, and a bound that
 is not a literal leave the full-range sample, and other clauses still filter.
-`--guided` reads domains by its own rules.
+[`--guided`](PROPERTY-GUIDED-V1.md) reads the same clauses, and also `!=`,
+into an exact domain that it enumerates when it is small.
 
 ### Laws
 

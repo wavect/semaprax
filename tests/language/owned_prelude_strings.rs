@@ -581,6 +581,23 @@ fn an_owned_value_from_another_arm_shape_names_the_plain_if() {
     assert!(!canonical.contains("_if"), "{canonical}");
 }
 
+/// A payload `match` lists the other arms' cases, so a variant with one case
+/// gets no unreachable catch-all (`SPX-M102`).
+#[test]
+fn a_single_case_scrutinee_builds_an_owned_value_in_its_arms() {
+    let source = "module t; @id(\"t.wrap\") variant Wrap { @id(\"t.wrap.only\") Only { @id(\"t.wrap.only.n\") n: i64 }, } @id(\"t.f\") fn f(w: Wrap) -> Result<i64, string> { match w { Wrap::Only { n } if n > 3 => Ok(n + 1), Wrap::Only { n } => Err(string_from_i64(n)), } } @id(\"app.main\") fn main() -> i64 { match own f(Wrap::Only { n: 4 }) { Ok(v) => v, Err(e) => 0 - 1, } }";
+    let parsed = program(source);
+    let errors = verify::verify(&parsed);
+    assert!(errors.is_empty(), "{errors:?}");
+    let canonical = format::canonical(&parsed);
+    assert!(
+        canonical.contains("value: match w { Wrap::Only { n } => n + 1, } }"),
+        "{canonical}"
+    );
+    assert_eq!(format::canonical(&program(&canonical)), canonical);
+    hir::resolve(&parsed).unwrap();
+}
+
 /// A refused text payload names the shapes that work.
 #[test]
 fn refused_text_payloads_name_an_alternative() {

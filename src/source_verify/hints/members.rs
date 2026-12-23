@@ -64,6 +64,7 @@ pub(in crate::source_verify) fn method(
     }
     let mut owner = types.declaration(class)?;
     let mut names = BTreeSet::new();
+    let mut declared = Vec::new();
     let mut remaining = MAX_NAMES;
     // Each level costs one even when it declares no methods. A cycle,
     // missing parent or excessive chain cannot yield a partial answer.
@@ -78,14 +79,21 @@ pub(in crate::source_verify) fn method(
                 .map(|method| method.name.as_str())
                 .filter(|name| name.len() <= MAX_NAME_BYTES),
         );
+        // The nearest class declares the method a call reaches.
+        declared.extend(methods.iter());
         match &owner.extends {
             None => break,
             Some(Type::Named { name, .. }) => owner = types.declaration(name)?,
             Some(_) => return None,
         }
     }
-    nearest(name, names.into_iter())
-        .map(|candidate| format!("did you mean the method `{candidate}`?"))
+    nearest(name, names.into_iter()).map(|candidate| {
+        let line = declared
+            .iter()
+            .find(|method| method.name == candidate)
+            .map(|method| format!("method {}", crate::typed_holes::signature(method)));
+        crate::name_suggestions::with_line(format!("did you mean the method `{candidate}`?"), line)
+    })
 }
 
 /// In constructors and patterns, look at the entire written list. A field
@@ -118,7 +126,16 @@ pub(in crate::source_verify) fn field<'a>(
         .map(|field| field.name.as_str())
         .filter(|candidate| !used.contains(candidate));
     match nearest(name, candidates) {
-        Some(candidate) => error.with_help(format!("did you mean the field `{candidate}`?")),
+        Some(candidate) => {
+            let line = fields
+                .iter()
+                .find(|field| field.name == candidate)
+                .map(|field| format!("field {}: {}", field.name, field.ty));
+            error.with_help(crate::name_suggestions::with_line(
+                format!("did you mean the field `{candidate}`?"),
+                line,
+            ))
+        }
         None => error,
     }
 }

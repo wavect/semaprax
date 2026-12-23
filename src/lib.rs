@@ -286,6 +286,7 @@ pub mod model_call_receipt;
     reason = "REF-24 (#543) inventoried pre-existing findings in this module; fix forward, never extend"
 )]
 pub mod model_routing;
+pub mod name_suggestions;
 pub mod native_law_source;
 pub mod native_rust_binding;
 #[cfg(any(test, feature = "unstable-native-host-internal"))]
@@ -503,6 +504,7 @@ pub mod verify;
     reason = "REF-24 (#543) inventoried pre-existing findings in this module; fix forward, never extend"
 )]
 pub mod wasm;
+pub mod wasm_receipt;
 pub mod webapp;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
 #[doc(hidden)]

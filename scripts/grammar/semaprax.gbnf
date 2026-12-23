@@ -1,0 +1,69 @@
+# Written by scripts/grammar/check.py --gbnf from semaprax.ebnf. Do not edit.
+root ::= ws program
+program ::= ("module" ws path (";" ws)?)? (use)* ("permit" ws effects (";" ws)?)? (decl)*
+path ::= IDENT ("." ws IDENT)*
+use ::= "use" ws ("function" ws | "type" ws | "protocol" ws) "@" ws IDENT "(" ws STRING ")" ws "from" ws path "as" ws IDENT ";" ws
+effects ::= "{" ws (path ("," ws path)* ("," ws)?)? "}" ws
+attr ::= "@" ws IDENT ("(" ws (expr ("," ws expr)* ("," ws)?)? ")" ws)?
+decl ::= (attr)* ("pub" ws)? item
+item ::= function | law | record | variant | class | resource | const | interface | protocol | session | impl | agent | alias
+function ::= "fn" ws IDENT (typarams)? "(" ws (params)? ")" ws ("->" ws type)? (clause)* body
+law ::= "law" ws IDENT "(" ws (params)? ")" ws ("requires" ws expr)* block
+params ::= param ("," ws param)* ("," ws)?
+param ::= IDENT (":" ws (mode)? type)?
+mode ::= "own" ws | "borrow" ws | "shared" ws
+clause ::= "uses" ws effects | "yields" ws type "->" ws type | "follows" ws "session" ws "protocol" ws STRING | "follows" ws path (typeargs)? | "requires" ws expr | "ensures" ws expr
+body ::= block | "=" ws expr ";" ws
+typarams ::= "<" ws IDENT ("," ws IDENT)* ">" ws
+record ::= ("record" ws | "struct" ws) IDENT (typarams)? "{" ws fields "}" ws ("requires" ws expr)* (";" ws)?
+fields ::= (field (sep field)* (sep)?)?
+sep ::= "," ws | ";" ws
+field ::= (attr)* ("pub" ws)? IDENT ":" ws type
+variant ::= ("variant" ws | "enum" ws) IDENT (typarams)? "{" ws (case (sep case)* (sep)?)? "}" ws
+case ::= (attr)* IDENT ("{" ws fields "}" ws | "(" ws (types)? ")" ws)?
+class ::= "class" ws IDENT (typarams)? (":" ws type)? "{" ws (member)* "}" ws
+member ::= (attr)* ("pub" ws)? (function | IDENT ":" ws type "," ws)
+const ::= "const" ws IDENT ":" ws type "=" ws expr ";" ws
+alias ::= ("type" ws | "typedef" ws) IDENT "=" ws type ";" ws
+resource ::= "resource" ws IDENT (typarams)? rblock
+rword ::= IDENT | STRING | INT | type | "=" ws | ":" ws | "->" ws | "." ws | "<" ws | ">" ws | "(" ws (rword | "," ws)* ")" ws
+rblock ::= "{" ws (attr | rword | ";" ws | "," ws | rblock)* "}" ws
+interface ::= "interface" ws IDENT (rword)* rblock (rblock)*
+protocol ::= "protocol" ws IDENT (rword)* rblock
+session ::= "session" ws (rword)* rblock
+impl ::= "impl" ws (rword)* (rblock | ";" ws)
+agent ::= "agent" ws IDENT (rword)* rblock
+type ::= "fn" ws "(" ws (types)? ")" ws "->" ws type | IDENT "(" ws (types)? ")" ws "->" ws type | "[" ws type ";" ws INT "]" ws | "(" ws (types)? ")" ws | path (typeargs)?
+types ::= type ("," ws type)* ("," ws)?
+typeargs ::= "<" ws types ">" ws
+block ::= "{" ws (stmt)* (tail)? "}" ws
+stmt ::= (attr)* "let" ws ("mut" ws)? binder (":" ws type)? "=" ws expr ";" ws | (attr)* "let" ws ("mut" ws)? binder ":" ws path "<" ws types ">=" ws expr ";" ws | expr (assign expr)? ";" ws | "return" ws (expr)? ";" ws | "while" ws cond block | "for" ws ("own" ws | "borrow" ws)? binder ("at" ws IDENT)? "in" ws ("own" ws | "borrow" ws)? cond ("." ws "." ws ("=" ws)? cond)? block | "loop" ws block | "unsafe" ws (attr)* (STRING)? block | blocklike (";" ws)? | ";" ws
+tail ::= expr | "return" ws (expr)?
+binder ::= IDENT | "(" ws IDENT ("," ws IDENT)* ("," ws)? ")" ws
+assign ::= "=" ws | "+" ws "=" ws | "-" ws "=" ws | "*" ws "=" ws | "/" ws "=" ws | "%" ws "=" ws | "&" ws "=" ws | "|" ws "=" ws | "^" ws "=" ws | "<" ws "<=" ws | ">" ws ">=" ws
+blocklike ::= block | if | match
+if ::= "if" ws cond block (elif)* ("else" ws block)?
+elif ::= "else" ws "if" ws cond block | ("elif" ws | "elseif" ws) cond block
+cond ::= expr | "let" ws pattern "=" ws expr
+match ::= "match" ws ("own" ws | "borrow" ws | "shared" ws)? expr "{" ws (arm (("," ws)? arm)* ("," ws)?)? "}" ws
+arm ::= pattern ("if" ws expr)? "=>" ws (expr | "return" ws (expr)? | stmtarm)
+stmtarm ::= expr assign expr
+pattern ::= onepat ("|" ws onepat)*
+onepat ::= ("-" ws)? literal ("." ws "." ws ("=" ws)? ("-" ws)? literal)? | path (typeargs)? ("::" ws IDENT)? (("{" ws (fpat ("," ws fpat)* ("," ws)?)? "}" ws) | "(" ws (pattern ("," ws pattern)* ("," ws)?)? ")" ws)? | "(" ws (pattern ("," ws pattern)* ("," ws)?)? ")" ws
+fpat ::= IDENT (":" ws pattern)? | "." ws "." ws
+expr ::= operand (binop operand)*
+binop ::= "+" ws | "-" ws | "*" ws | "/" ws | "%" ws | "==" ws | "!=" ws | "<" ws | "<=" ws | ">" ws | ">=" ws | "&&" ws | "||" ws | "&" ws | "|" ws | "^" ws | "<" ws "<" ws | ">" ws ">" ws | "and" ws | "or" ws | "|" ws ">" ws
+operand ::= ("-" ws | "!" ws | "~" ws | "not" ws)* primary (postfix)* ("as" ws type (postfix)*)*
+primary ::= literal | IDENT | "(" ws (expr ("," ws expr)* ("," ws)?)? ")" ws | "[" ws (expr ("," ws expr)* ("," ws)? | expr ";" ws expr)? "]" ws | blocklike | closure | "?" ws (IDENT)? | "break" ws | "continue" ws | "return" ws (expr)? | "yield" ws expr
+literal ::= INT | FLOAT | STRING | CHAR | "true" ws | "false" ws | "b" ws CHAR | "str" ws STRING
+closure ::= ("own" ws | "move" ws | "mut" ws)? ("|" ws (cparam ("," ws cparam)* ("," ws)?)? "|" ws | "||" ws) ("->" ws type)? expr | ("own" ws | "move" ws | "mut" ws)? "fn" ws "(" ws (cparam ("," ws cparam)* ("," ws)?)? ")" ws ("->" ws type)? block
+cparam ::= IDENT (":" ws (mode)? type)?
+postfix ::= "[" ws expr "]" ws | "::" ws IDENT | typeargs | "(" ws (expr ("," ws expr)* ("," ws)?)? ")" ws | "." ws (IDENT | INT) | "?" ws | "with" ws "{" ws inits "}" ws | "{" ws inits "}" ws
+inits ::= (init ("," ws init)* ("," ws)?)?
+init ::= IDENT (":" ws expr)?
+ws ::= ([ \t\r\n] | "//" [^\n]* "\n")*
+IDENT ::= [A-Za-z_] [A-Za-z0-9_]* ws
+FLOAT ::= [0-9]+ "." [0-9]+ ([eE] [+-]? [0-9]+)? ("f32" | "f64")? ws
+INT ::= ("0x" [0-9a-fA-F_]+ | "0o" [0-7_]+ | "0b" [01_]+ | [0-9] [0-9_]*) ("usize" | "i32" | "u8")? ws
+STRING ::= "\"" ([^"\\\n] | "\\" [^\n])* "\"" ws
+CHAR ::= "'" ([^'\\\n] | "\\u{" [0-9a-fA-F]+ "}" | "\\" [^\n]) "'" ws

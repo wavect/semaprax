@@ -28,7 +28,7 @@ fn every_copy_scalar_is_a_payload_on_every_engine() {
         sum.push(format!("both_{kind}(good)"));
     }
     main += &format!(
-        "\n@id(\"shop.all\")\nfn all(good: bool) -> i64\n{{\n    {}\n}}\n\n@id(\"shop.main\")\nfn main() -> i64\n{{\n    all(true) * 1000 + all(false) + i64_from_usize(0usize)\n}}\n",
+        "\n@id(\"shop.all\")\nfn all(good: bool) -> i64\n{{\n    {}\n}}\n\n@id(\"shop.main\")\nfn main() -> i64\n{{\n    all(true) * 1000 + all(false)\n}}\n",
         sum.join(" + ")
     );
     let exports = "\"shop.all\", \"shop.main\"";

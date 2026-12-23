@@ -1,17 +1,30 @@
 //! `semaprax skills`: installed, authority-free agent guidance.
 
+use std::path::{Path, PathBuf};
+
 use semaprax::diagnostic::Diagnostic;
 use semaprax::installed_guidance::{installed_skill, InstalledSkill};
 
 /// The short generated language skill, `skills get language --text`.
 const LANGUAGE_SKILL: &str = include_str!("../../skills/semaprax/SKILL.md");
 
-pub(crate) struct SkillsGet {
-    skill: InstalledSkill,
-    text: bool,
+pub(crate) enum SkillsGet {
+    Get {
+        skill: InstalledSkill,
+        text: bool,
+    },
+    /// `skills install [<dir>]`: the directory, `.` when omitted.
+    Install(PathBuf),
 }
 
 pub(crate) fn parse(args: &[String]) -> Result<SkillsGet, u8> {
+    match args {
+        [command] if command == "install" => return Ok(SkillsGet::Install(PathBuf::from("."))),
+        [command, directory] if command == "install" && !directory.starts_with('-') => {
+            return Ok(SkillsGet::Install(PathBuf::from(directory)));
+        }
+        _ => {}
+    }
     let (command, skill, text) = match args {
         [command, skill] => (command, skill, false),
         [command, skill, option] if skill == "language" && option == "--text" => {
@@ -28,24 +41,175 @@ pub(crate) fn parse(args: &[String]) -> Result<SkillsGet, u8> {
         );
         2
     })?;
-    Ok(SkillsGet { skill, text })
+    Ok(SkillsGet::Get { skill, text })
 }
 
 pub(crate) fn run(request: SkillsGet, report: impl Fn(&[Diagnostic]) -> u8) -> Result<(), u8> {
-    if request.text {
+    let (skill, text) = match request {
+        SkillsGet::Get { skill, text } => (skill, text),
+        SkillsGet::Install(directory) => {
+            return match install(&directory) {
+                Ok(lines) => {
+                    print!("{lines}");
+                    Ok(())
+                }
+                Err(refusal) => {
+                    eprintln!("skills install refused: {refusal}");
+                    Err(1)
+                }
+            };
+        }
+    };
+    if text {
         print!("{LANGUAGE_SKILL}");
         return Ok(());
     }
-    let guidance = installed_skill(request.skill).map_err(|errors| report(&errors))?;
+    let guidance = installed_skill(skill).map_err(|errors| report(&errors))?;
     print!("{}", guidance.to_json());
     Ok(())
 }
 
 fn usage<T>() -> Result<T, u8> {
     eprintln!(
-        "skills requires exactly get <agent|language|graph|stdlib|packages|effects> or get language --text"
+        "skills requires exactly get <agent|language|graph|stdlib|packages|effects>, get language --text, or install [<dir>]"
     );
     Err(2)
+}
+
+/// The managed block of an installed file starts and ends with these lines.
+/// `skills install` writes nothing outside them.
+const START: &str = "<!-- semaprax:skills:start -->";
+const END: &str = "<!-- semaprax:skills:end -->";
+const SKILL_DIRECTORY: [&str; 3] = [".claude", "skills", "semaprax"];
+const SKILL_FILE: &str = ".claude/skills/semaprax/SKILL.md";
+const GUIDE_FILE: &str = "AGENTS.md";
+/// The section of `AGENTS.md`; the skill file holds the rules themselves.
+const GUIDE_BLOCK: &str = "## SEMAPRAX\n\nThis project holds SEMAPRAX source (`.spx` files, `semaprax.toml`). Read\n`.claude/skills/semaprax/SKILL.md` before writing or fixing it. Run\n`semaprax fmt <file> && semaprax check <file>` and follow the `help:` line of the\nfirst diagnostic, or `semaprax help diagnostic <code>`. `semaprax help language\ntopics` lists the reference. `semaprax skills install` refreshes this section.\n";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Change {
+    Created,
+    Updated,
+    Unchanged,
+}
+
+/// What one file becomes: its change and its complete new text.
+///
+/// - No file: `prefix`, then the block between the markers.
+/// - One start marker before one end marker: only the text between them is
+///   replaced.
+/// - No marker: the block is appended when `append` allows it (a guide the
+///   project wrote itself); otherwise the file is unmanaged and refused.
+/// - Any other marker arrangement is refused.
+fn planned(
+    existing: Option<&str>,
+    prefix: &str,
+    block: &str,
+    append: bool,
+) -> Result<(Change, String), &'static str> {
+    let managed = format!("{START}\n{block}{END}");
+    let Some(text) = existing else {
+        return Ok((Change::Created, format!("{prefix}{managed}\n")));
+    };
+    let next = match (text.matches(START).count(), text.matches(END).count()) {
+        (0, 0) if append => {
+            let gap = match text {
+                "" => "",
+                text if text.ends_with("\n\n") => "",
+                text if text.ends_with('\n') => "\n",
+                _ => "\n\n",
+            };
+            format!("{text}{gap}{managed}\n")
+        }
+        (0, 0) => return Err("the file exists without the semaprax:skills markers; it is not managed by this command"),
+        (1, 1) => {
+            let start = text.find(START).expect("counted");
+            let end = text.find(END).expect("counted");
+            if end < start {
+                return Err("the semaprax:skills end marker precedes the start marker");
+            }
+            format!("{}{managed}{}", &text[..start], &text[end + END.len()..])
+        }
+        _ => return Err("the semaprax:skills markers are missing or repeated"),
+    };
+    let change = if next == text {
+        Change::Unchanged
+    } else {
+        Change::Updated
+    };
+    Ok((change, next))
+}
+
+/// The text of a regular file, `None` where nothing exists. A link, a
+/// directory or text that is not UTF-8 is refused: the command follows no
+/// link and replaces no file it cannot read whole.
+fn regular_text(path: &Path) -> Result<Option<String>, String> {
+    match std::fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("cannot inspect it: {error}")),
+        Ok(metadata) if !metadata.file_type().is_file() => {
+            Err("it is not a regular file".to_owned())
+        }
+        Ok(_) => std::fs::read_to_string(path)
+            .map(Some)
+            .map_err(|error| format!("cannot read it as UTF-8 text: {error}")),
+    }
+}
+
+/// Install the language skill and the guide section below `directory`.
+/// Every file is planned before the first write, so a refusal changes
+/// nothing. A second run reports `unchanged` for both files.
+fn install(directory: &Path) -> Result<String, String> {
+    if !std::fs::symlink_metadata(directory).is_ok_and(|metadata| metadata.is_dir()) {
+        return Err(format!(
+            "{} is not an existing directory",
+            directory.display()
+        ));
+    }
+    // A link in the skill path would move the write out of the project.
+    let mut parent = directory.to_path_buf();
+    for component in SKILL_DIRECTORY {
+        parent.push(component);
+        match std::fs::symlink_metadata(&parent) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Ok(metadata) if metadata.is_dir() => {}
+            _ => return Err(format!("{}: it is not a directory", parent.display())),
+        }
+    }
+    let (front, body) = LANGUAGE_SKILL
+        .strip_prefix("---\n")
+        .and_then(|rest| rest.find("\n---\n").map(|end| end + "---\n\n---\n".len()))
+        .map_or(("", LANGUAGE_SKILL), |end| LANGUAGE_SKILL.split_at(end));
+    let body = format!("{}\n", body.trim_matches('\n'));
+    let mut plans = Vec::new();
+    for (name, prefix, block, append) in [
+        (SKILL_FILE, front, body.as_str(), false),
+        (GUIDE_FILE, "", GUIDE_BLOCK, true),
+    ] {
+        let path = directory.join(name);
+        let existing = regular_text(&path).map_err(|reason| format!("{name}: {reason}"))?;
+        let (change, text) = planned(existing.as_deref(), prefix, block, append)
+            .map_err(|reason| format!("{name}: {reason}"))?;
+        plans.push((name, path, change, text));
+    }
+    let mut lines = String::new();
+    for (name, path, change, text) in plans {
+        if change != Change::Unchanged {
+            if name == SKILL_FILE {
+                std::fs::create_dir_all(&parent)
+                    .map_err(|error| format!("{name}: cannot create its directory: {error}"))?;
+            }
+            std::fs::write(&path, text)
+                .map_err(|error| format!("{name}: cannot write it: {error}"))?;
+        }
+        let word = match change {
+            Change::Created => "created",
+            Change::Updated => "updated",
+            Change::Unchanged => "unchanged",
+        };
+        lines.push_str(&format!("{word} {name}\n"));
+    }
+    Ok(lines)
 }
 
 #[cfg(test)]
@@ -64,8 +228,78 @@ mod tests {
             &["list", "agent"][..],
             &["get", "unknown"][..],
             &["get", "agent", "extra"][..],
+            &["install", "a", "b"][..],
+            &["install", "--force"][..],
         ] {
             assert!(parse(&strings(malformed)).is_err(), "{malformed:?}");
         }
+        assert!(matches!(
+            parse(&strings(&["install"])),
+            Ok(SkillsGet::Install(directory)) if directory == Path::new(".")
+        ));
+    }
+
+    #[test]
+    fn install_writes_only_between_its_markers() {
+        let block = "new\n";
+        let fresh = planned(None, "front\n", block, false).unwrap();
+        assert_eq!(
+            fresh,
+            (Change::Created, format!("front\n{START}\nnew\n{END}\n"))
+        );
+        // A second run changes nothing.
+        assert_eq!(
+            planned(Some(&fresh.1), "front\n", block, false).unwrap().0,
+            Change::Unchanged
+        );
+        // Text outside the markers is kept byte for byte.
+        let edited = format!("mine\n{START}\nold\n{END}\ntail");
+        assert_eq!(
+            planned(Some(&edited), "", block, false).unwrap(),
+            (Change::Updated, format!("mine\n{START}\nnew\n{END}\ntail"))
+        );
+        // A guide without markers gains the block; a skill file is refused.
+        assert_eq!(
+            planned(Some("guide"), "", block, true).unwrap(),
+            (Change::Updated, format!("guide\n\n{START}\nnew\n{END}\n"))
+        );
+        assert!(planned(Some("theirs"), "", block, false).is_err());
+        for broken in [
+            format!("{END}\n{START}\n"),
+            format!("{START}\n"),
+            format!("{START}\n{END}\n{START}\n{END}\n"),
+        ] {
+            assert!(planned(Some(&broken), "", block, true).is_err(), "{broken}");
+        }
+    }
+
+    #[test]
+    fn install_is_idempotent_and_refuses_an_unmanaged_skill_file() {
+        let root = std::env::temp_dir().join(format!("spx-skills-install-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(GUIDE_FILE), "# Mine\n").unwrap();
+        assert_eq!(
+            install(&root).unwrap(),
+            format!("created {SKILL_FILE}\nupdated {GUIDE_FILE}\n")
+        );
+        assert_eq!(
+            install(&root).unwrap(),
+            format!("unchanged {SKILL_FILE}\nunchanged {GUIDE_FILE}\n")
+        );
+        let skill = std::fs::read_to_string(root.join(SKILL_FILE)).unwrap();
+        assert!(skill.starts_with("---\nname: semaprax\n"), "{skill}");
+        assert!(std::fs::read_to_string(root.join(GUIDE_FILE))
+            .unwrap()
+            .starts_with("# Mine\n\n<!-- semaprax:skills:start -->\n## SEMAPRAX\n"));
+        // An unmanaged skill file is refused before the guide is touched.
+        std::fs::write(root.join(SKILL_FILE), "theirs\n").unwrap();
+        std::fs::write(root.join(GUIDE_FILE), "# Mine\n").unwrap();
+        assert!(install(&root).unwrap_err().starts_with(SKILL_FILE));
+        assert_eq!(
+            std::fs::read_to_string(root.join(GUIDE_FILE)).unwrap(),
+            "# Mine\n"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

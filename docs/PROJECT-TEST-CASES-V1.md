@@ -366,16 +366,20 @@ After an accepted difference the comparison continues, so a moved call needs one
 `added` and one `removed`. An exception that accepted nothing is an error, unless
 its test did not agree.
 
+A test whose inputs have several answers is compared once for each combination.
+Its runs are named `<case-id>#1`, `<case-id>#2` and so on, also in `--allow`, and
+the report shows their answers.
+
 A test is `incomplete` when the second file lacks it or declares other inputs, or
 when a run exceeds `--max-steps`, reads an undeclared file or makes more than
-4,096 calls. The exit status is 0 only when every test agrees and every
-exception was used; otherwise 1, and 2 for a wrong option. A test that is only in
-the second file is listed and does not fail the run.
+4,096 calls, and when it has more than 64 combinations. The exit status is 0 only when every test agrees and every
+exception was used; otherwise 1, and 2 for a wrong option. A test or an
+answer that is only in the second file is listed and does not fail the run.
 
 `--json` prints `semaprax.effect-comparison.v1` with `passed`, `cases`,
 `only_after` and `unused_exceptions`. Each case has `stable_id`, `status`
 (`agrees`, `differs` or `incomplete`) and `calls` and `allowed`, or `before`,
-`after` and `allow`, or `reason`.
+`after` and `allow`, or `reason`. One of several runs adds `run` and `given`.
 
 The comparison uses the interpreter and takes two single files, not Projects.
 Agreement covers the declared inputs only. A file operation refused before it

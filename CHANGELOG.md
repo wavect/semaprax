@@ -14,11 +14,42 @@
   `SPX-G172`; the [manifest documentation](docs/PROJECT-MANIFEST-V4.md) said
   otherwise (#3000).
 
+## Skill install; a line on each channel (2026-12-23)
+
+- `semaprax skills install [<dir>]` writes the language skill to
+  `.claude/skills/semaprax/SKILL.md` and a section to `AGENTS.md`, only between
+  its markers, and prints `created`, `updated` or `unchanged` for each file. An
+  unmanaged skill file is refused. See
+  [installed guidance](docs/INSTALLED-AGENT-GUIDANCE-V1.md) (#3018).
+- A `main` that calls both `eprintln` and `println` on one path is admitted;
+  it was `SPX-T269` while each alone worked (#3018).
+
 ## Unneeded effects in call chains and permits (2026-12-23)
 
 - `SPX-LINT019` also reports `clock.read`, `main`, an effect that a whole call chain
   only hands on, and entries of `permit` that no function needs. `--fix-plan` and the
   editor remove them ([rule](docs/LINT-V1.md#an-effect-that-nothing-needs), #3014).
+
+## Policy runs name what they deny (2026-12-23)
+
+- `run --policy` on the interpreter accepts a module that permits only some of
+  the four command effects. Another permit is refused by name, and `--native`
+  and `--wasm` name the missing permits (#3016).
+- A run that its policy denies prints the effect and its limit below
+  `SEMAPRAX language command failed`, not only in the `--json` receipt. See
+  [Hosted Command Budgets v1](docs/HOSTED-COMMAND-BUDGETS-V1.md).
+- `semaprax test --against` sees standard streams and arguments again; since the
+  addition of call expectations it recorded files and the environment only. It
+  compares each of several declared answers as its own case.
+
+## A receipt for Wasm builds that a separate tool checks (2026-12-23)
+
+- `semaprax build <file> --target wasm --certify` writes
+  `app.wasm.receipt.json` beside the module and lists each export as `claimed`,
+  or as `uncertified` with a reason. `proofs/kernel-stack/codec/certificate.py`
+  then proves with Lean, from the module and the receipt alone, that the bytes
+  are the file of the source in the receipt. See
+  [Check a module without the compiler](proofs/kernel-stack/codec/README.md#check-a-module-without-the-compiler).
 
 ## Compare the effect calls of two versions (2026-12-23)
 
@@ -53,6 +84,10 @@
 - `properties <file> --strict` exits with status 1 when a function is deferred
   or a case ends with `call_depth_exceeded`. See
   [Property Tests v1](docs/PROPERTY-TESTS-V1.md#sample-domain).
+- `properties --guided` admits the same functions and takes `i32`, `u8` and
+  `usize` parameters beside `i64` and `bool`; stated domains cover those
+  types in the bulk report too. `--mutate-results` keeps its `i64` and `bool`
+  limit.
 
 ## Tests with several answers and expected calls (2026-12-23)
 
@@ -75,6 +110,40 @@
   [static admission](docs/BOUNDED-STDOUT-TRANSCRIPT-V1.md#static-admission-and-bounds).
 - A command budget may name one generic instance by its canonical ID. See
   [limit one generic instance](docs/HOSTED-COMMAND-BUDGETS-V1.md#limit-one-generic-instance).
+
+## A decoding grammar for `.spx` (2026-12-23)
+
+- `scripts/grammar/semaprax.gbnf` constrains a model to the surface syntax,
+  shorthands included. It admits more than the parser does; names, types and
+  ownership stay the checker's work (#3009).
+
+## Leaving from an arm of a `let` (2026-12-23)
+
+- `let v = match find(c) { Some(n) => n, None => { return 5; }, };` works, as do
+  `if` and `if let` with an `else`, and `break` and `continue`, when exactly one arm
+  gives the value; before, `SPX-P106` or `SPX-T312`. The rest of the block moves
+  into that arm, and `semaprax fmt` writes it so
+  ([guard returns](docs/ACYCLIC-GUARD-RETURNS-V1.md#a-let-whose-other-arms-leave),
+  #2990).
+- A function that returns a `string` may end in a `match` on an `Option`, `Result`
+  or variant with a `return` in some arms; before, `check` failed with `SPX-H006`.
+
+## Variants beside owned fields (2026-12-23)
+
+- A record that owns a `string`, `Bytes` or `Vec` also holds a declared variant
+  whose payloads are Copy scalars, and `Option` and `Result` of Copy scalars now
+  stand beside a `Vec` too; before, `SPX-T268` or `SPX-T223`. A field whose
+  variant owns, such as `Option<string>`, stays refused
+  ([RFC-0002](docs/RFC-0002-ALGEBRAIC-DATA.md), #2990).
+- `SPX-T268` names every kind of field that such a record admits.
+
+## `usize` inside web exports (2026-12-23)
+
+- The body of a scalar web export, and any function it calls, uses `usize`
+  values, also in `Option`, `Result` and records. Before, `SPX-W115` unless the
+  program contained a numeric conversion. A `usize` in the signature of a
+  selected export stays refused
+  ([scalar exports](docs/WASM-SCALAR-EXPORTS-V1.md), #2990).
 
 ## One exit status for a failed run; single files read stdin (2026-12-23)
 
@@ -128,10 +197,10 @@
   (`SPX-T218`) and that Project sources must be canonical (`SPX-G170`).
 - `help diagnostic` has advice for `SPX-T258`, `SPX-B103`, `SPX-W115`,
   `SPX-W111` and `SPX-T284`, and for `?` beside text under `SPX-T218`.
-- The diagnostics for a statement written as a `match` arm, an aggregate-valued
-  arm, `?` beside text, a whole-value assignment, `char as i64`, a float in
-  `string_format`, a record in `Result` and `stdin_read` in a single file name
-  the rewrite that works in their `help:` line.
+- The diagnostics for a value `match` with an arm that yields nothing, `?`
+  beside text, a whole-value assignment, a value that `string_format` does not
+  take and a record in `Result` name the rewrite that works in their `help:`
+  line.
 - `help language find:<word>:0` without a match says that it searches library
   declarations only (#3004).
 
@@ -167,7 +236,7 @@
 ## Early returns beside text literals (2026-12-23)
 
 - A `return` in a `match` arm of a Project module with `str"…"` literals works when
-  the module or an imported helper uses `Option`, generic functions, classes,
+  the module or an imported helper uses `Option`, generic functions,
   variants, `string` or its own early `return`; before, `check` failed with the
   internal `SPX-G410`
   ([graph contract](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#return-beside-calls-records-and-imports),
@@ -208,6 +277,20 @@
   clock with `SPX-F118`. It had blamed a missing `clock.read` permit with
   `SPX-H006` (#2994).
 
+## Signatures in name suggestions and a detailed type mode (2026-12-23)
+
+- Every name suggestion carries the signature of the suggested name on a
+  second help line: `function`, `built-in`, `library`, `method` or `field`.
+  For an unknown function a prefix match now ranks above a name found by edit
+  distance, so `total` suggests `total_of` and not `totem`. In a Project,
+  `check` also suggests a near name that only another module declares, with
+  its import. The first help line is unchanged.
+- `semaprax check <file> --type-detail [--json]` writes under each type
+  mismatch (`SPX-T103`, `SPX-T205`, `SPX-T210`, `SPX-T211`, `SPX-T232`) every
+  step that set the expected type, then the bindings and functions of that
+  type. The mode is opt-in and its effect on repair is not measured yet. See
+  [Type Detail v1](docs/TYPE-DETAIL-V1.md) (#3008).
+
 ## Typed holes (2026-12-23)
 
 - `?name` or a bare `?` may stand where an expression is expected. `check`
@@ -229,6 +312,9 @@
 - A statement `match` may put a value arm before a block arm that ends in a
   statement `if`, a loop or another statement `match`, and may match string
   literals; both were `SPX-P203`.
+- A loop body may build, read, pass and replace a class whose fields are all
+  Copy scalars, as in `while i < 3 { c = c.bumped(2); i += 1; }`; it was
+  `SPX-T252`.
 
 ## Statement `match` and Copy classes (2026-12-23)
 

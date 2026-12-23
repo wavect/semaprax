@@ -19,6 +19,8 @@ pub(crate) struct BuildOptions {
     pub(crate) profile: Option<String>,
     pub(crate) fused_account: Option<semaprax::fused_source::RuntimeAccount>,
     pub(crate) json: bool,
+    /// Write the Kernel-0 receipt beside the Wasm module.
+    pub(crate) certify: bool,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -488,6 +490,7 @@ pub(crate) fn parse_with_capabilities(
     let mut profile = None::<String>;
     let mut managed = None;
     let mut json = false;
+    let mut certify = false;
     let mut index = 0;
     while index < args.len() {
         let argument = &args[index];
@@ -497,6 +500,15 @@ pub(crate) fn parse_with_capabilities(
                 return Err(2);
             }
             exports.push(value.to_owned());
+            index += 1;
+            continue;
+        }
+        if argument == "--certify" {
+            if certify {
+                eprintln!("build option `--certify` may not be repeated");
+                return Err(2);
+            }
+            certify = true;
             index += 1;
             continue;
         }
@@ -535,6 +547,7 @@ pub(crate) fn parse_with_capabilities(
                                 | "-o"
                                 | "--output"
                                 | "--json"
+                                | "--certify"
                         )
                         || !value.starts_with('-')
                 })
@@ -667,6 +680,11 @@ pub(crate) fn parse_with_capabilities(
         eprintln!("--function is only valid with --target native-callable");
         return Err(2);
     }
+    if certify && (!matches!(input, BuildInput::Source(_)) || target != "wasm" || profile.is_some())
+    {
+        eprintln!("--certify requires one source file and --target wasm, without --profile");
+        return Err(2);
+    }
     if !exports.is_empty() && !matches!(target.as_str(), "web" | "wasm") {
         eprintln!("--export is only valid with --target web or wasm");
         return Err(2);
@@ -701,6 +719,7 @@ pub(crate) fn parse_with_capabilities(
         profile,
         fused_account,
         json,
+        certify,
     })
 }
 

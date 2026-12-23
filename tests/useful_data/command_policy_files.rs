@@ -26,7 +26,8 @@ fn run() -> bool uses { fs.read, process.args.read, process.stdout.write } {
 "#;
 const CAPS: &str = "process.args.read,process.stdout.write,fs.read";
 const SECRET: &str = "outside secret";
-const FAILED: &[u8] = b"SEMAPRAX language command failed\n";
+const FAILED: &[u8] =
+    b"SEMAPRAX language command failed\n  denied fs.read: outside the allowed directories\n";
 
 fn policy() -> Value {
     json!({"schema":"semaprax.command-policy.v1","entry":"line.run",

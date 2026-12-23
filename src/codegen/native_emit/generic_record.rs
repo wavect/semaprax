@@ -205,7 +205,8 @@ pub(super) fn is_admitted(
                     return Ok(false);
                 }
             }
-            Frame::Enter(ty, _) if crate::hir::generic_result::copy_outcome(&ty) => {}
+            Frame::Enter(ty, _)
+                if crate::hir::generic_result::copy_carrier(&program.declarations, &ty) => {}
             Frame::Enter(
                 ResolvedType::I64
                 | ResolvedType::I32

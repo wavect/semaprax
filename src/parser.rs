@@ -27,12 +27,13 @@ pub(crate) mod file_defaults;
 #[path = "parser/for_loop.rs"]
 mod for_loop;
 mod hints;
-mod int_alias;
 #[path = "parser/inferred.rs"]
 mod inferred;
+mod int_alias;
 mod interface;
 mod law;
 mod lazy_run;
+mod let_exit;
 mod lexical_exit;
 mod list_syntax;
 mod lookahead;
@@ -96,6 +97,8 @@ pub struct Parser {
     lists: list_syntax::Lists,
     /// Tuple shapes this file uses.
     tuples: tuples::Tuples,
+    /// Whether `let_exit` moved tokens out of their source order.
+    reordered: bool,
 }
 
 impl Parser {
@@ -168,13 +171,8 @@ impl Parser {
                     );
                 }
                 implementations.push(self.protocol_implementation(stable_id)?);
-            } else if self.at_law() {
-                functions.push(self.law(&module, stable_id)?);
             } else {
-                if let Some(diagnostic) = self.foreign_declaration() {
-                    return Err(diagnostic);
-                }
-                functions.push(self.function(&module, stable_id)?);
+                functions.push(self.function_or_law(&module, stable_id)?);
             }
         }
         self.reject_duplicate_protocols(&protocols)?;
@@ -199,6 +197,10 @@ impl Parser {
         self.inferred_spellings(&mut program);
         // The rewrites nest, so the depth limit is applied to their result.
         let program = depth::validate_program(program)?;
+        if self.reordered {
+            // Editor tools search these tokens by source offset.
+            self.tokens.sort_by_key(|token| token.span.start);
+        }
         Ok((program, self.tokens))
     }
 

@@ -67,10 +67,6 @@ pub(crate) fn note(operation: &'static str, operands: impl FnOnce() -> Vec<Effec
     });
 }
 
-pub(super) fn is_active() -> bool {
-    ACTIVE.with(|active| active.borrow().is_some())
-}
-
 /// Note a call that the journal of a hosted command also describes.
 pub(super) fn note_journaled(call: JournalCall) {
     let operation = call.name();

@@ -48,7 +48,7 @@ fn main() -> i64
 
 `semaprax properties <file>` reports a law like a function: the same inputs,
 [sample domain](PROPERTY-TESTS-V1.md#sample-domain), reduction and `--strict`.
-Its `ensures` text is the proposition. Give both ends of each `i64` input in the
+Its `ensures` text is the proposition. Give both ends of each integer input in the
 guard to sample inside that interval.
 
 `semaprax test <file.spx|project>` samples every law with the default options of

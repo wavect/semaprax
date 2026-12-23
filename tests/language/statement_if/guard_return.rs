@@ -394,6 +394,13 @@ fn a_return_in_one_arm_of_a_chain_explains_the_two_ways_out() {
         "let mut t = 1; if n > 0 { t = 2; } else { if n == 0 { return 1; } } t",
         "if n > 0 { if n == 1 { return 1; } } 3",
     ] {
+        let source = format!("module guard.chain; @id(\"f\") fn f(n: i64) -> i64 {{ {body} }} @id(\"main\") fn main() -> i64 {{ f(1) }}");
+        semaprax::check(&source, "guard-chain.spx").unwrap();
+    }
+    for body in [
+        "if n > 0 { 2 } else if n == 0 { return 1; } else { 4 } 3",
+        "if n > 0 { return 2; } else { 1 } 3",
+    ] {
         let source = format!("module guard.chain; @id(\"main\") fn f(n: i64) -> i64 {{ {body} }}");
         let error = parse(&source, Path::new("guard-chain.spx")).unwrap_err();
         assert_eq!(error.code, "SPX-P210", "{source}: {error}");

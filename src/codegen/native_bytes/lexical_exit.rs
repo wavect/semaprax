@@ -21,15 +21,24 @@ impl NativeBytesPlan {
     }
     /// Release whatever is live at a point for which the plan names no exit,
     /// newest owner first. Each live owner selects the first of `exits` that
-    /// releases it, and that vector runs verbatim under its live flags.
+    /// releases it, and that vector runs verbatim under its live flags. With
+    /// `epilogue`, the shared epilogue follows and releases its own slots; only
+    /// the owners of inner scopes, which it does not know, are left to do.
     pub(in crate::codegen) fn unplanned_finalizers<'plan>(
         &self,
         exits: impl Iterator<Item = &'plan crate::cleanup_plan::ExitTarget>,
+        epilogue: bool,
     ) -> Result<String, Diagnostic> {
+        let shared = |flag: u32| {
+            let flag = format!("spx_bytes_live_{flag}");
+            epilogue && self.finalizers.iter().any(|slot| slot.flag == flag)
+        };
         let mut selected = BTreeMap::new();
         for exit in exits {
             for action in &exit.finalize_in_order {
-                selected.entry(action.guard_flag.0).or_insert(exit);
+                if !shared(action.guard_flag.0) {
+                    selected.entry(action.guard_flag.0).or_insert(exit);
+                }
             }
         }
         let mut output = String::new();

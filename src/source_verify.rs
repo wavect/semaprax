@@ -62,6 +62,7 @@ pub(crate) use hints::has_unique_library_function;
 use hints::is_foreign_function;
 mod iterative;
 mod lexical_exit;
+pub(crate) use lexical_exit::guard_completion;
 mod loans;
 mod mutable_closure;
 mod owned_buffer;
@@ -362,7 +363,10 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
 #[path = "source_verify/iterative_verifier_tests.rs"]
 mod iterative_verifier_tests;
 
-pub(crate) use declared_type::generic_collection::profile as generic_collection_profile;
+pub(crate) use declared_type::generic_collection::{
+    body_takes_collections as generic_body_takes_collections, profile as generic_collection_profile,
+};
+pub(crate) use declared_type::generic_plain::profile as generic_plain_profile;
 
 pub(crate) fn generic_variant_profile(program: &dyn ProgramSource, function: &Function) -> bool {
     declared_type::generic_variant::profile(function, &type_table::TypeTable::new(program))

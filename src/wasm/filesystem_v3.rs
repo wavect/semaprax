@@ -64,6 +64,10 @@ impl ImportTypes {
         }
     }
 
+    pub(super) fn v2(&self) -> Option<[u32; 5]> {
+        self.v2
+    }
+
     pub(super) fn emit(self, imports: &mut Vec<u8>) {
         if let Some(types) = self.v2 {
             super::filesystem_v2::emit_imports(imports, &types);

@@ -104,11 +104,9 @@ syntax in v1.
 `index < byte_len(value)` and `None` otherwise, including for `usize::MAX`.
 It never emits an unchecked C load, a Wasm out-of-bounds access, a trap, a
 sentinel byte, an arithmetic failure, or a new bounds-status domain. The
-compiler-owned `Option` profile is widened only to the exact Copy payload
-`u8` needed by this operation; `Option<usize>`, non-Copy options, and general
-generic widening are not implied. A local binding may name that result
-(`let b: Option<u8> = byte_get(view, 0usize);`, likewise `str_byte_at`);
-constructors and signatures naming `Option<u8>` remain `SPX-T223`.
+result is an ordinary Copy `Option<u8>`: a local binding may name it
+(`let b: Option<u8> = byte_get(view, 0usize);`, likewise `str_byte_at`), and
+constructors and signatures may use the same type.
 
 ### Bounded little-endian word reads
 
@@ -128,8 +126,7 @@ The operation borrows the current authenticated view and does not allocate a
 byte buffer or transfer ownership. Native code checks the current view before
 reading; Core-Wasm uses the existing byte host operations and adds no host ABI.
 The exact compiler-owned `Option<usize>` result has ordinary Copy metadata and
-layout. This addition does not admit arbitrary generic arguments or widen
-import/export signatures. The cross-backend regression compares dynamic
+layout. This addition does not widen public export signatures. The cross-backend regression compares dynamic
 widths and indices, empty and derived views, and high-bit words against an
 independent scalar byte loop.
 

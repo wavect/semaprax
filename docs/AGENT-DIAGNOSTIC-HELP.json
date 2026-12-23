@@ -1,6 +1,15 @@
 {
   "entries": [
     {
+      "code": "SPX-B103",
+      "rows": [
+        {
+          "fix": "The message names the missing profile. Standard input: semaprax new <dir> --template stdin-stream-text, or a test with @given_stdin(\"text\")",
+          "wrote": "native backend refuses a verified file, e.g. stdin_read in a single file"
+        }
+      ]
+    },
+    {
       "code": "SPX-B104",
       "rows": [
         {
@@ -55,6 +64,10 @@
         {
           "fix": "semaprax fmt <manifest>; blocked discovery: semaprax fmt --manifest <manifest>, then retry",
           "wrote": "noncanonical Project source"
+        },
+        {
+          "fix": "Project sources must be canonical, single files need not be: semaprax fmt <project-dir>",
+          "wrote": "blank line between module and use in a Project source"
         }
       ]
     },
@@ -401,8 +414,8 @@
       "code": "SPX-T218",
       "rows": [
         {
-          "fix": "Result-only; main matches",
-          "wrote": "f()? in main"
+          "fix": "Result-only, main matches. With strings: take borrow str parameters, match each Result, or apply `?` in a helper that receives only the Results",
+          "wrote": "f()? in main; `?` in a function that owns a string parameter or binding"
         }
       ]
     },
@@ -451,6 +464,15 @@
         {
           "fix": "Pure nongeneric call; whole same-type owner return; whole named independent Slice/str borrows [renewal hook](IO-LINES-V1.md#cursor-transitions), executable gate pending",
           "wrote": "Bytes+usize renewal/input views"
+        }
+      ]
+    },
+    {
+      "code": "SPX-T258",
+      "rows": [
+        {
+          "fix": "if let Some(n) = o { return Ok(n); } then the other value as the tail; or let arms yield scalars and build the aggregate with if",
+          "wrote": "aggregate-valued match or if let arm"
         }
       ]
     },
@@ -549,6 +571,15 @@
       ]
     },
     {
+      "code": "SPX-T284",
+      "rows": [
+        {
+          "fix": "Collect into a second Vec and use it after the loop; read a field of the row",
+          "wrote": "loop body assigns the Vec its `for` reads; record row used whole"
+        }
+      ]
+    },
+    {
       "code": "SPX-T309",
       "rows": [
         {
@@ -590,6 +621,24 @@
         {
           "fix": "let mut",
           "wrote": "assign immutable"
+        }
+      ]
+    },
+    {
+      "code": "SPX-W111",
+      "rows": [
+        {
+          "fix": "Export an `@id` function with at most 8 i64/bool parameters and an i64/bool result",
+          "wrote": "--profile internal-strings-v1 or text-toolkit-v1 --export of a function taking or returning string"
+        }
+      ]
+    },
+    {
+      "code": "SPX-W115",
+      "rows": [
+        {
+          "fix": "Add --profile internal-strings-v1 and export only functions with i64/bool parameters and result; text is printed by main, built without --export",
+          "wrote": "--target web --export in a file with a string function"
         }
       ]
     }

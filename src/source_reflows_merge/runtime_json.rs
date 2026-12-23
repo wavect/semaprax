@@ -399,11 +399,18 @@ fn main8_raw_before(source: &str, current: &str) -> String {
     );
     let length = usize::try_from(row["after"]["length"].as_u64().unwrap()).unwrap();
     let sha = row["after"]["sha256"].as_str().unwrap();
+    // Bind the live file on both sides of replay, even when the sealed
+    // main8 recipe starts at an earlier, authenticated source checkpoint.
+    let live = current;
+    let live_sha = digest_hex(live.as_bytes());
+    let checkpoint =
+        crate::source_reflows::declared_history_inputs::expected_value(source, sha, live);
+    let current = checkpoint.as_deref().unwrap_or(live);
     assert_eq!(current.len(), length);
     assert_eq!(digest(current.as_bytes()), main043_raw_pin(sha));
     assert_eq!(
-        main043_raw_file(&root.join(source), length, sha).unwrap(),
-        current
+        main043_raw_file(&root.join(source), live.len(), &live_sha).unwrap(),
+        live
     );
     let mut restored = current.to_owned();
     let mut last = restored.len();
@@ -426,8 +433,8 @@ fn main8_raw_before(source: &str, current: &str) -> String {
     .unwrap();
     assert_eq!(restored, before, "ENTIRE immutable main5b4 RAW input view");
     assert_eq!(
-        main043_raw_file(&root.join(source), length, sha).unwrap(),
-        current
+        main043_raw_file(&root.join(source), live.len(), &live_sha).unwrap(),
+        live
     );
     assert_eq!(
         main043_raw_file(
@@ -468,8 +475,8 @@ fn main043_before_successors(
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let data = main043_raw_file(
         &root.join("docs/evidence/source-coverage-254-20261024/latest-to-successors.json"),
-        1903926,
-        "aabc339f2926a96b4cdcecb7b5df7ba34dc3ee3aba8a060e58635406af070c52",
+        2268895,
+        "82484d9adc544ee6593afe586632ca25e950feca3d2f3823d39c88c3346f258e",
     )
     .unwrap();
     assert_eq!(

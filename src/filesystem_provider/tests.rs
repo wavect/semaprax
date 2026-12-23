@@ -70,7 +70,7 @@ fn fixture_read_create_new_and_denial_preserve_exact_bytes() {
 #[test]
 fn fixture_capacity_and_duplicate_inventory_fail_before_use() {
     assert!(matches!(
-        FixtureFileProvider::new([(b"x".to_vec(), vec![0; MAX_FILE_BYTES + 1])], true),
+        FixtureFileProvider::new([(b"x".to_vec(), vec![0; MAX_TEXT_FILE_BYTES + 1])], true),
         Err(FileFailure::CapacityExceeded)
     ));
     assert!(matches!(
@@ -129,7 +129,7 @@ fn fixture_v2_metadata_listing_directories_removal_and_atomic_replacement() {
         Err(FileFailure::NotFound)
     );
     assert_eq!(
-        fixture.read(b"z", MAX_FILE_BYTES + 1),
+        fixture.read(b"z", MAX_TEXT_FILE_BYTES + 1),
         Err(FileFailure::CapacityExceeded)
     );
     assert_eq!(fixture.read(b"z", 3), Ok(b"new".to_vec()));

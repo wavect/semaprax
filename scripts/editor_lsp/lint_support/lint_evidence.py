@@ -33,6 +33,15 @@ _MESSAGES = {
     "SPX-LINT010": "Environment text reaches an output. Check whether the value may be shown.",
     "SPX-LINT011": "A loop copies one text in every pass. Copy it once before the loop.",
     "SPX-LINT012": "This contract clause holds for every value. State what it should promise or remove it.",
+    "SPX-LINT013": "Input text names a path, host, URL or command. Check it first.",
+    "SPX-LINT014": "A computed value is never read. Use it, remove it, or start its name with an underscore.",
+    "SPX-LINT015": "The arms above this one leave it nothing to match. Remove, move or correct it.",
+    "SPX-LINT016": "This condition has only one possible value. Compare with the intended value.",
+    "SPX-LINT017": "This contract clause promises nothing or no call meets it. Correct the clause.",
+    "SPX-LINT018": "Nothing here brings this loop or recursion to its end. Change a value it tests.",
+    "SPX-LINT019": "Nothing in this function needs a declared effect. Remove it from `uses`.",
+    "SPX-LINT020": "A `requires` clause refuses this argument, so the call fails. Pass another value.",
+    "SPX-LINT021": "This code repeats or replaces other code. Correct one of the two places.",
     "SPX-LINT-INCOMPLETE": "Lint coverage is incomplete. Check skipped functions and implicit IDs.",
     "SPX-LINT-UNAVAILABLE": "Checked lint unavailable. Review this snapshot with the standalone compiler.",
 }
@@ -85,12 +94,34 @@ def _subject(code, subject, raw, owner):
                 subject,
             )
         )
-    elif code == "SPX-LINT012":
+    elif code == "SPX-LINT013":
+        source = (
+            "(?:arg_utf8|env_name_utf8|env_value_utf8|file_list|file_read|https_get"
+            "|https_post|net_recv|process_run|stdin_read|stdin_stream_chunk)"
+        )
+        require(
+            re.fullmatch(
+                rf"{source}(?:\+{source})* to [a-z_]+(?:\+[a-z_]+)*", subject
+            )
+        )
+    elif code in ("SPX-LINT012", "SPX-LINT017"):
         require(subject in ("requires", "ensures"))
+    elif code == "SPX-LINT015":
+        require(subject == "arm")
+    elif code == "SPX-LINT016":
+        require(subject in ("true", "false"))
+    elif code == "SPX-LINT018":
+        require(subject in ("loop", "recursion"))
+    elif code == "SPX-LINT019":
+        require(re.fullmatch(r"(?:process|fs|network)\.[a-z0-9_.,-]+", subject))
+    elif code == "SPX-LINT020":
+        require(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", subject))
+    elif code == "SPX-LINT021":
+        require(subject in ("branches", "condition", "replaced"))
     elif code in ("SPX-LINT007", "SPX-LINT008"):
         require(owner["persistent"] and raw != b"main")
         require(subject == ("contract" if code == "SPX-LINT007" else "ensures"))
-    elif code == "SPX-LINT011":
+    elif code in ("SPX-LINT011", "SPX-LINT014"):
         require(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", subject))
         require(subject.encode() in raw)
     else:
@@ -127,7 +158,7 @@ def _validate(raw, source, index):
     for finding in findings:
         _fields(finding, "code function subject start end line")
         code, key, subject = finding["code"], finding["function"], finding["subject"]
-        require(type(code) is str and re.fullmatch(r"SPX-LINT0(?:0[1-9]|1[0-2])", code))
+        require(type(code) is str and re.fullmatch(r"SPX-LINT0(?:0[1-9]|1[0-9]|2[01])", code))
         require(
             type(key) is str and key in functions and type(subject) is str and subject
         )

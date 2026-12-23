@@ -38,6 +38,27 @@ fn equal(work: &mut usize, a: &str, b: &str) -> Result<bool, Vec<Diagnostic>> {
     }
     Ok(true)
 }
+/// The shape that `preflight` admits, read from the retained declarations.
+pub(in crate::workspace_graph) fn retained_are_flat(
+    types: &(impl crate::hir::items::ItemSource<hir::ResolvedTypeDeclaration> + ?Sized),
+) -> bool {
+    let types = types.view();
+    types.len() <= MAX_RECORDS
+        && types.iter().all(|declaration| {
+            let hir::ResolvedTypeDeclarationKind::Record { fields } = &declaration.kind else {
+                return false;
+            };
+            declaration.type_parameters.is_empty()
+                && (1..=MAX_FIELDS).contains(&fields.len())
+                && fields.iter().all(|field| {
+                    hir::is_scalar_resolved_type(&field.ty)
+                        || matches!(
+                            field.ty,
+                            hir::ResolvedType::String | hir::ResolvedType::Bytes
+                        )
+                })
+        })
+}
 pub(in crate::workspace_graph) fn preflight(
     program: &Program,
     resolved: &hir::ResolvedProgram,

@@ -1,55 +1,25 @@
-//! Explicit-payer funded twins of `condition_reads`, `function_reads` and
-//! `needs_cleanup`. Same pop-from-the-end discipline, same `While`-condition
-//! only statement rule inside condition blocks, and the interpreter
-//! `trace_child_expressions` order for every other node. The pending stacks,
-//! the identity sets (node plus clone payload) and the merge of a condition's
-//! set into the function's are all debited on the caller's payer first, and its
-//! refusal is returned unchanged. No owned temporary `Vec` or set is built
-//! before its debit, and nothing reads the production ACTIVE ledger.
+//! Explicit-payer funded twins of `expression_reads`, `function_reads` and
+//! `needs_cleanup`. Same pop-from-the-end discipline and the interpreter
+//! `trace_child_expressions` order for every node. The pending stacks and the
+//! identity set (node plus clone payload) are debited on the caller's payer
+//! first, and its refusal is returned unchanged. No owned temporary `Vec` or
+//! set is built before its debit, and nothing reads the production ACTIVE
+//! ledger.
 use super::*;
 use crate::hir::funded::{self, FundedError, Reserve};
 
-pub(crate) fn condition_reads_funded<E>(
-    condition: &ResolvedExpr,
+pub(crate) fn expression_reads_funded<E>(
+    root: &ResolvedExpr,
     reserve: Reserve<'_, E>,
 ) -> Result<BTreeSet<ExpressionId>, FundedError<E>> {
     funded::charge(reserve, 0)?;
     let mut reads = BTreeSet::new();
-    let mut pending = funded::singleton(condition, reserve)?;
+    let mut pending = funded::singleton(root, reserve)?;
     while let Some(expression) = pending.pop() {
-        if let Some(arguments) = resolved_operands(expression) {
-            for argument in arguments {
-                funded::insert_cloned_key(&mut reads, &argument.id, reserve)?;
-            }
-            continue;
+        for argument in call_reads(expression).iter() {
+            funded::insert_cloned_key(&mut reads, &argument.id, reserve)?;
         }
-        if let ResolvedExprKind::Block { statements, tail } = &expression.kind {
-            let mut needed = 1usize;
-            for statement in statements {
-                needed += if matches!(statement, ResolvedStatement::While { .. }) {
-                    1
-                } else {
-                    (0..statement.child_count())
-                        .filter(|index| statement.child(*index).is_some())
-                        .count()
-                };
-            }
-            funded::grow(&mut pending, needed, reserve)?;
-            pending.push(tail);
-            for statement in statements {
-                if let ResolvedStatement::While { condition, .. } = statement {
-                    pending.push(condition);
-                } else {
-                    for index in 0..statement.child_count() {
-                        if let Some(child) = statement.child(index) {
-                            pending.push(child);
-                        }
-                    }
-                }
-            }
-        } else {
-            funded::push_trace_children(expression, &mut pending, reserve)?;
-        }
+        funded::push_trace_children(expression, &mut pending, reserve)?;
     }
     Ok(reads)
 }
@@ -58,23 +28,7 @@ pub(crate) fn function_reads_funded<E>(
     function: &ResolvedFunction,
     reserve: Reserve<'_, E>,
 ) -> Result<BTreeSet<ExpressionId>, FundedError<E>> {
-    funded::charge(reserve, 0)?;
-    let mut reads = BTreeSet::new();
-    let mut pending = funded::singleton(&function.body, reserve)?;
-    while let Some(expression) = pending.pop() {
-        if let ResolvedExprKind::Block { statements, .. }
-        | ResolvedExprKind::VecConstructor { statements, .. } = &expression.kind
-        {
-            for statement in statements {
-                if let ResolvedStatement::While { condition, .. } = statement {
-                    let found = condition_reads_funded(condition, reserve)?;
-                    funded::extend_set(&mut reads, found, reserve)?;
-                }
-            }
-        }
-        funded::push_trace_children(expression, &mut pending, reserve)?;
-    }
-    Ok(reads)
+    expression_reads_funded(&function.body, reserve)
 }
 
 #[cfg(test)]
@@ -82,7 +36,7 @@ pub(crate) fn needs_cleanup_funded<E>(
     condition: &ResolvedExpr,
     reserve: Reserve<'_, E>,
 ) -> Result<bool, FundedError<E>> {
-    let reads = condition_reads_funded(condition, reserve)?;
+    let reads = expression_reads_funded(condition, reserve)?;
     let mut pending = funded::singleton(condition, reserve)?;
     while let Some(expression) = pending.pop() {
         if expression.ty == ResolvedType::String && !reads.contains(&expression.id) {
@@ -149,9 +103,9 @@ mod tests {
             // condition (nested while/closure shapes included).
             let mut pending = vec![&function.body];
             while let Some(expression) = pending.pop() {
-                let old = condition_reads(expression);
+                let old = expression_reads(expression);
                 let (value, _, _) = assert_every_boundary(|reserve| {
-                    Ok(ids(&condition_reads_funded(expression, reserve)?))
+                    Ok(ids(&expression_reads_funded(expression, reserve)?))
                 });
                 assert_eq!(value, ids(&old));
                 let (cleanup, _, _) =

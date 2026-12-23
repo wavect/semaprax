@@ -87,6 +87,6 @@ pub(super) fn type_reference_is_admitted(
                     })
                 })
         }
-        Type::Named { .. } => false,
+        Type::Named { .. } => crate::prelude::ast_copy_outcome(ty),
     }
 }

@@ -1,0 +1,5 @@
+fn main() -> int {
+    let mut m = map_new(1usize);
+    m["debt"] = -7;
+    map_get_or(m, "debt", 99)
+}

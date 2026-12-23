@@ -22,10 +22,12 @@ execute them. The native
 carrier allocates immutable cons nodes for the duration of one root invocation,
 so copied lists share tails and all nodes are released at the root return.
 Each constructed spine is limited to 8192 nodes; this is not a total
-allocation limit across several shared lists. Core Wasm uses private immutable
+allocation limit across several shared lists. One more item fails with
+`semaprax.runtime.v1` status 2 on every engine. Core Wasm uses private immutable
 16-byte cells, enforces the same per-list bound, and resets its heap at each
 root invocation. Public adapters, effects and mixed profiles retain the named
-`SPX-W130` refusal.
+`SPX-W130` refusal. The test modules of `semaprax test --target wasm` are the exception:
+their list heap starts behind the test's other memory.
 
 The additive `semaprax.immutable-list-induction-i64.v1` proof profile accepts
 only the exact checked pure `List<i64>` `append(left, suffix)` and

@@ -1,0 +1,120 @@
+# Agent programs v1
+
+Audience: compiler contributors who look for slow paths in any route.
+
+This suite times one compiler on every route a program can take: `check`, the
+native and web builds, the native program, the Wasm program under Node, and the
+interpreter. It covers:
+
+- five programs in [`programs/`](programs/), for work that agents write often;
+- the seven programs of [`native-loops-v1`](../native-loops-v1/README.md);
+- the ten Kōdo comparison programs, `sum64` and `map100000`, which have recorded
+  competitor times.
+
+The first two groups have a JavaScript counterpart in [`js/`](js/) that prints
+the same answer.
+
+| Program | Work in one run |
+| --- | --- |
+| `text_append` | 600,000 appends to one text, 2.3 MB at the end |
+| `word_counters` | 500,000 `map_add` calls over 5,000 text keys |
+| `insertion_sort` | insertion sort of 3,000 `i64` values |
+| `path_count` | recursive path count with a `requires` clause |
+| `line_parse` | builds 1 MiB of `fieldN=value` lines, then finds, slices and parses each |
+
+`line_parse` builds its input in memory. A single-file program cannot read 1 MB:
+`file_read_text` accepts at most 65,536 bytes.
+
+## Run
+
+```sh
+python3 benchmarks/agent-programs-v1/measure.py --semaprax target/release/semaprax \
+  --profile release --commit "$(git rev-parse --short HEAD)" --output receipt.json
+```
+
+Each figure is the median of three interleaved runs. A new executable is started
+once untimed, because macOS inspects it on first start. The receipt also holds
+CPU time, peak memory, retired instructions, every refusal, and the load average
+around each program.
+
+## Results
+
+Measured on 2026-12-23 at `af7edf325` on an arm64 Mac with 11 cores, macOS 26.5.1,
+Apple clang 21.0.0 and Node 24.15.0. The compiler was a release build without LTO
+and with 16 codegen units; the shipped profile uses thin LTO and one unit. Other
+builds kept the load average between 4.6 and 13.7. The full receipt is
+[`results/2026-12-23.json`](results/2026-12-23.json). Times are wall milliseconds.
+
+| Program | `check` | Native build | Native run | Wasm run | Interpreter | Node JS | Native peak MB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `text_append` | 67 | 89 | 16 | refused (a) | 25,859 | 107 | 7.6 |
+| `word_counters` | 84 | 169 | 86 | 1,369 | 1,049 | 107 | 1.8 |
+| `insertion_sort` | 74 | 149 | 24 | 638 | 3,507 | 77 | 1.3 |
+| `path_count` | 75 | 158 | 17 | 196 | 4,339 | 80 | 1.3 |
+| `line_parse` | 80 | 161 | 3,818 | failed (b) | 11,587 | 95 | 8.7 |
+| `byte_scan` | 67 | 110 | 120 | 18,870 | refused (c) | 403 | 1.4 |
+| `map_counting` | 86 | 169 | 116 | 1,544 | 2,332 | 129 | 1.3 |
+| `nested_loops` | 71 | 94 | 107 | 8,770 | refused (c) | 233 | 1.3 |
+| `recursion` | 65 | 85 | 255 | 2,913 | refused (c) | 351 | 1.3 |
+| `string_building` | 68 | 99 | 82 | refused (a) | 3,769 | 136 | 1.5 |
+| `text_index` | 187 | 460 | 10 | 957 | refused (c) | 119 | 1.3 |
+| `vector_sum` | 94 | 155 | 78 | 12,451 | refused (c) | 209 | 1.3 |
+| `map100000` | 76 | 151 | 10 | 226 | 192 | not written | 5.5 |
+| `sum64` | 73 | 165 | 3 | 77 | 73 | not written | 1.4 |
+| Kōdo programs, median of ten | 78 | 162 | 3 | 81 | 78 | not written | 1.3 |
+
+- (a) The default web build refuses the program with `SPX-W116`.
+- (b) The program stops at run time: Wasm text joins are limited to 65,536 bytes.
+- (c) The program needs more than 160,000,000 steps, the highest `--max-steps`.
+
+`text_index` ran while the machine was busy: its `check` took 187 ms of wall time
+but 102 ms of CPU time. Wasm, interpreter and Node times include process start.
+
+## Recorded competitor times
+
+No competitor toolchain is installed on this machine. These are the times
+recorded in earlier reviews, not current ones. Machine load differed, so treat
+small differences as unknown.
+
+| Work | Competitor, as recorded | SEMAPRAX now | Outcome |
+| --- | ---: | ---: | --- |
+| Check one small file | AILANG 1.1.0 (`154bc3a`, December 2026): 26 ms | 78 ms | about 3 times slower |
+| Build a small program | Kōdo `a39961b4` (2026-12-20): 701 ms | 162 ms | faster |
+| Run a small program | Kōdo `a39961b4` (2026-12-20): 5.7 ms | 3.4 ms | faster |
+| `sum64`, native | AiVM beta.58 (`4d7b1431`, 2026-12-21): 13.1 ms | 3.4 ms | faster |
+| `sum64`, Wasm in Node | AiVM beta.58 (`4d7b1431`, 2026-12-21): 78.6 ms | 77.0 ms | no difference shown |
+| `map100000`, native | AiVM beta.58 (`4d7b1431`, 2026-12-21): 85.3 ms | 10.1 ms | faster |
+
+Sources: [AILANG](../../docs/AILANG-SEVENTH-REVIEW.md),
+[Kōdo](../../docs/KODO-SECOND-REVIEW.md),
+[AiVM scale](../../docs/AILANGCORE-SCALE-REVIEW.md), [AiVM execution](../../docs/AILANGCORE-EXECUTION-REVIEW.md).
+
+## Causes of the largest costs
+
+- **Reading a large text copies it.** `string_find` and `string_slice` copy the
+  whole text for each argument, whether it is an owned `string` or a
+  `borrow str`. `line_parse` spends its time in `memmove`, and doubling the text
+  takes about four times as long. With those three copies removed by hand from
+  the generated C, the program prints the same answer in about 20 ms, with
+  344 million instructions in place of 45,930 million.
+  Fixed after this measurement: a named text or view is read in place, and
+  `line_parse` takes about 10 ms of CPU time.
+- **Wasm calls JavaScript for each checked operation.** Addition, subtraction,
+  multiplication and remainder are imported functions, as are vector and byte
+  reads. In `nested_loops` those calls take about three quarters of the time. A
+  hand-written Wasm loop with inline overflow checks gives the same answer in
+  about 340 ms, process start excluded.
+  Fixed after this measurement for programs without vectors, bytes or records:
+  `nested_loops` takes 0.47 seconds and `recursion` 0.33.
+- **The interpreter copies text on append.** `string_concat` copies its input
+  and then builds the joined text. Going from 300,000 to 600,000 appends raised
+  the time from 5.5 to 26.6 seconds.
+  Fixed after this measurement: 200,000 appends went from 28.4 to 0.3 seconds.
+- **Each compiler process verifies its own integer printer.** The source digest
+  uses the canonical formatter, which first replays embedded renderer programs.
+  This takes about 55 ms of CPU time in every `check`, build and run of a program
+  that contains an integer literal. Larger programs add about 0.45 ms per
+  function.
+
+These figures describe one loaded machine and small programs. Node stands in for
+TypeScript; its counterparts do not check integer overflow.

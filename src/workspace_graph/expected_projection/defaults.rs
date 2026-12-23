@@ -96,6 +96,7 @@ pub(super) fn default_expr_expanded_cost_with_layout(
                 identity_carriers: 6,
             })
         }
+        ty if crate::prelude::ast_copy_outcome(ty) => copy_outcome_cost(ty),
         Type::I64
         | Type::I32
         | Type::Char
@@ -328,6 +329,14 @@ pub(super) fn default_expr(
                 }],
             }
         }
+        ty if crate::prelude::ast_copy_outcome(ty) => {
+            let (name, arguments, case, payload) = copy_outcome_constructor(ty);
+            reserve_builder_structure(copy_outcome_bytes(arguments, payload))?;
+            let mut text = |text: &str| -> Result<String, Vec<Diagnostic>> {
+                Ok(crate::bounded_output::budgeted_clone(text))
+            };
+            copy_outcome_default(name, arguments, case, payload, &mut text)?
+        }
         Type::I64 => ExprKind::Int(0),
         Type::I32 => ExprKind::Int32(0),
         Type::Char => ExprKind::Char(0),
@@ -433,6 +442,85 @@ fn collection_constructor(ty: &Type) -> (&'static str, &[Type]) {
         }
         _ => unreachable!("admitted collection default"),
     }
+}
+
+type CopyOutcome<'a> = (&'a str, &'a [Type], &'static str, Option<&'a Type>);
+
+/// The first case of `Option` or `Result`, as for an authored variant, with the
+/// type of its `value`. `ast_copy_outcome` has admitted the type.
+fn copy_outcome_constructor(ty: &Type) -> CopyOutcome<'_> {
+    match ty {
+        Type::Named { name, arguments } if name == "Option" => (name, arguments, "None", None),
+        Type::Named { name, arguments } => (name, arguments, "Ok", arguments.first()),
+        _ => unreachable!("admitted copy outcome default"),
+    }
+}
+
+fn copy_outcome_bytes(arguments: &[Type], payload: Option<&Type>) -> usize {
+    std::mem::size_of_val(arguments)
+        + payload.map_or(0, |_| std::mem::size_of::<FieldInitializer>())
+}
+
+fn copy_outcome_default<E>(
+    name: &str,
+    arguments: &[Type],
+    case: &str,
+    payload: Option<&Type>,
+    text: &mut dyn FnMut(&str) -> Result<String, E>,
+) -> Result<ExprKind, E> {
+    let span = Span::default();
+    let mut fields = Vec::new();
+    if let Some(payload) = payload {
+        let kind = match payload {
+            Type::Bool => ExprKind::Bool(false),
+            Type::I32 => ExprKind::Int32(0),
+            Type::Char => ExprKind::Char(0),
+            Type::U8 => ExprKind::Uint8(0),
+            Type::Usize => ExprKind::Usize(0),
+            Type::F32 => ExprKind::Float32(0),
+            Type::F64 => ExprKind::Float64(0),
+            _ => ExprKind::Int(0),
+        };
+        fields = vec![FieldInitializer {
+            name: text("value")?,
+            name_span: span,
+            value: Expr { kind, span },
+            span,
+        }];
+    }
+    Ok(ExprKind::ConstructVariant {
+        type_name: text(name)?,
+        type_span: span,
+        type_arguments: arguments.to_vec(),
+        case_name: text(case)?,
+        case_span: span,
+        fields,
+    })
+}
+
+fn copy_outcome_cost(ty: &Type) -> Result<ExpandedDefaultCost, Vec<Diagnostic>> {
+    let (name, arguments, case, payload) = copy_outcome_constructor(ty);
+    let mut cost = StructuralCost::structure(std::mem::size_of::<Expr>());
+    cost.add_identity_carriers(3)?;
+    cost.string(name)?;
+    cost.string(case)?;
+    for argument in arguments {
+        super::declaration_cost::ast_type_cost(argument, &mut cost)?;
+    }
+    // The expression, its type, its variant and its case.
+    let mut identity_slots = 6;
+    if payload.is_some() {
+        cost.add(std::mem::size_of::<FieldInitializer>() + std::mem::size_of::<Expr>())?;
+        cost.string("value")?;
+        cost.add_identity_carriers(3)?;
+        identity_slots += 4;
+    }
+    Ok(ExpandedDefaultCost {
+        bytes: cost.total,
+        string_bytes: cost.string_bytes,
+        identity_slots,
+        identity_carriers: cost.identity_carriers,
+    })
 }
 
 #[cfg(test)]

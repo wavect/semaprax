@@ -6,5 +6,5 @@ fn main() -> i64
     let a = "hello";
     let b = "hello";
     let c = "world";
-    if a == b { 1 } else { 0 }
+    if a == b && a != c { 1 } else { 0 }
 }

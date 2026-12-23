@@ -176,10 +176,7 @@ pub(crate) fn execute_held(
                         execution_options.max_steps,
                         needed_steps,
                     ),
-                    _ => format!(
-                        "project execution exceeded its call-depth bound\n{}",
-                        semaprax::interpreter::CALL_DEPTH_HELP
-                    ),
+                    _ => semaprax::interpreter::call_depth_refusal("project execution"),
                 };
                 eprint!(
                     "{line}\n{}",

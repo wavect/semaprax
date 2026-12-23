@@ -1167,28 +1167,52 @@ pub(super) fn compact_selected_edits(
         .filter(|row| row["source"] == source);
     let row = rows.next().unwrap();
     assert!(rows.next().is_none());
-    assert_eq!(super::digest_hex(latest.as_bytes()), row["sha256"]);
+    use crate::source_reflows::declared_history_inputs as history;
+
+    let mut restored = latest.to_owned();
+    let mut edits = Vec::new();
+    let checkpoint = row["sha256"].as_str().unwrap();
+    if super::digest_hex(latest.as_bytes()) != checkpoint {
+        // Replay the sealed source transition first. The compact wire names
+        // unique substrings, whereas the history reader uses byte offsets.
+        let (part, index) = history::slot(source, checkpoint).unwrap();
+        let transition = &history::records(part)[index];
+        let prior = history::restore(source, transition);
+        assert_eq!(latest, history::compiled(source));
+        for edit in transition["inverse"].as_array().unwrap().iter().rev() {
+            let at = usize::try_from(edit[0].as_u64().unwrap()).unwrap();
+            let after = edit[1].as_str().unwrap();
+            let before = edit[2].as_str().unwrap();
+            let end = at + after.len();
+            assert_eq!(&restored[at..end], after);
+            // A blank line alone is ambiguous. Include its following line
+            // unchanged on both sides so the compact replay stays unique.
+            let context = if after == "\n" {
+                restored[end..].lines().next().unwrap()
+            } else {
+                ""
+            };
+            let needle = format!("{after}{context}");
+            assert!(!needle.is_empty());
+            assert_eq!(restored.matches(&needle).count(), 1);
+            edits.push(serde_json::json!({(key): needle, "before": format!("{before}{context}")}));
+            restored.replace_range(at..end, before);
+        }
+        assert_eq!(restored, prior);
+    }
+    assert_eq!(super::digest_hex(restored.as_bytes()), checkpoint);
     assert_eq!(
         super::digest_hex(expected.as_bytes()),
         row["previous_sha256"]
     );
-    let mut restored = latest.to_owned();
-    let edits = row["inverse"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|pair| {
-            let after = pair[0].as_str().unwrap();
-            let before = pair[1].as_str().unwrap();
-            assert!(!after.is_empty());
-            assert_eq!(restored.matches(after).count(), 1);
-            restored = restored.replacen(after, before, 1);
-            let mut row = serde_json::Map::new();
-            row.insert(key.to_owned(), after.into());
-            row.insert("before".to_owned(), before.into());
-            serde_json::Value::Object(row)
-        })
-        .collect();
+    edits.extend(row["inverse"].as_array().unwrap().iter().map(|pair| {
+        let after = pair[0].as_str().unwrap();
+        let before = pair[1].as_str().unwrap();
+        assert!(!after.is_empty());
+        assert_eq!(restored.matches(after).count(), 1);
+        restored = restored.replacen(after, before, 1);
+        serde_json::json!({(key): after, "before": before})
+    }));
     assert_eq!(restored, expected);
     edits
 }

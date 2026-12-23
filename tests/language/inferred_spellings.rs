@@ -1,0 +1,428 @@
+//! A borrowed argument may be an expression, `usize` follows from the declared
+//! types around it, and a scalar parameter may be assigned (#2988). Each is the
+//! explicit source that `fmt` prints (`docs/SOURCE-SPELLINGS-V1.md`).
+
+use std::path::Path;
+
+use semaprax::{format, graph, parse, verify};
+
+const SUGAR: &str = r#"module test.inferred;
+
+@id("v.find")
+fn find(values: borrow Vec<i64>, target: i64) -> i64
+    ensures result >= -1
+{
+    for i in 0..values.len() { if values[i] == target { return i; } }
+    -1
+}
+
+@id("v.bump")
+fn bump(n: i64, step: usize) -> i64
+    ensures result > n
+{
+    n += 1;
+    step += 1;
+    n + step
+}
+
+@id("v.make")
+fn make(seed: i64) -> Vec<i64>
+{
+    [seed, seed + 1, seed + 2]
+}
+
+@id("v.name")
+fn name() -> string
+{
+    "four"
+}
+
+@id("v.width")
+fn width(text: borrow str) -> i64
+{
+    str_len_bytes(text)
+}
+
+@id("v.at")
+fn at(values: borrow Vec<i64>, index: usize) -> i64
+{
+    values[index]
+}
+
+@id("v.two")
+fn two(first: borrow Vec<i64>, second: borrow Vec<i64>) -> i64
+{
+    first[0] * 10 + second[0]
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let values = [3, 1, 4];
+    let mut j = 0usize;
+    j += 1;
+    let mut total = find([3, 1, 4, 1, 5], 4) + bump(1, 2) * 10;
+    total += at([10, 20, 30], 2) * 100;
+    total += two(make(1), make(2)) * 10000;
+    total += if j < 2 { width(name()) } else { 0 };
+    let mut k = 0;
+    while k < find(make(k), 100) + values.len() {
+        k += 1;
+    }
+    total += k * 1000000;
+    total += width(string_as_str(name())) * 10000000;
+    total
+}
+"#;
+
+/// Every borrowed owner is computed between two arguments that print.
+const ORDER: &str = r#"module test.order;
+permit { process.stdout.write }
+
+@id("h.noisy")
+fn noisy(value: i64) -> i64
+    uses { process.stdout.write }
+{
+    println(string_from_i64(value));
+    value
+}
+
+@id("h.make")
+fn make(value: i64) -> Vec<i64>
+    uses { process.stdout.write }
+{
+    println(string_from_i64(value));
+    [value]
+}
+
+@id("h.name")
+fn name() -> string
+    uses { process.stdout.write }
+{
+    println("name");
+    "four"
+}
+
+@id("h.mix")
+fn mix(a: i64, b: borrow Vec<i64>, c: i64, d: borrow Vec<i64>) -> i64
+{
+    a * 1000 + b[0] * 100 + c * 10 + d[0]
+}
+
+@id("h.slot")
+fn slot(value: usize) -> usize
+    uses { process.stdout.write }
+{
+    println(string_from_i64(i64_from_usize(value)));
+    value
+}
+
+@id("app.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let mut v = [5, 6];
+    v[slot(0)] = v[slot(1)];
+    let total = mix(noisy(1), make(2), noisy(3), make(4));
+    stdout_write(str_as_bytes(string_as_str(name())));
+    total
+}
+"#;
+
+fn program(source: &str) -> semaprax::ast::Program {
+    parse(source, Path::new("inferred.spx")).unwrap_or_else(|error| panic!("{error}\n{source}"))
+}
+
+/// The canonical text of `source`, which has the same graph.
+fn explicit(source: &str) -> String {
+    let sugar = program(source);
+    let errors = verify::verify(&sugar);
+    assert!(errors.is_empty(), "{errors:?}");
+    let canonical = format::canonical(&sugar);
+    let explicit = program(&canonical);
+    assert_eq!(format::canonical(&explicit), canonical);
+    assert_eq!(
+        graph::to_json(&sugar).unwrap(),
+        graph::to_json(&explicit).unwrap()
+    );
+    canonical
+}
+
+#[test]
+fn inferred_spellings_print_their_explicit_form() {
+    let canonical = explicit(SUGAR);
+    for part in [
+        "for i in 0usize..vec_len<i64>(values)",
+        "return i64_from_usize(i);",
+        "find(_if",
+        "_if22 = _if22 + 1;",
+        "j = j + 1usize;",
+        "bump(1, 2usize)",
+        "i64_from_usize(vec_len<i64>(values))",
+        "width(string_as_str(_if",
+    ] {
+        assert!(canonical.contains(part), "{part}\n{canonical}");
+    }
+}
+
+#[test]
+fn inferred_spellings_agree_on_every_engine() {
+    returns(SUGAR, "42123056");
+}
+
+/// The interpreter, native C and Core Wasm agree for both spellings.
+fn returns(source: &str, value: &str) {
+    let canonical = explicit(source);
+    for source in [source, canonical.as_str()] {
+        for native in [false, true] {
+            if native && !crate::backend_tools::command_available("clang") {
+                continue;
+            }
+            let output = crate::probes::run_cli(source, "inferred", native);
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let printed = String::from_utf8_lossy(&output.stdout);
+            assert_eq!(printed.trim(), value, "native={native}");
+        }
+        if crate::backend_tools::command_available("node") {
+            assert_eq!(web(source), value);
+        }
+    }
+}
+
+/// `main` of the web package that the CLI builds.
+fn web(source: &str) -> String {
+    const LOADER: &str = r#"import { readFileSync } from "node:fs";
+const module = await import("./semaprax.js");
+const bytes = new Uint8Array(readFileSync(new URL("./app.wasm", import.meta.url)));
+try {
+  const value = module.instantiateBytes
+    ? (await module.instantiateBytes(bytes)).instance.exports.semaprax_main()
+    : (await module.instantiate(bytes)).call("app.main").value;
+  console.log(String(value));
+} catch (error) {
+  console.log(`${error.domainId}/${error.code}`);
+}
+"#;
+    let dir = crate::temp_dir::TempDir::new("inferred-web");
+    let file = dir.join("main.spx");
+    std::fs::write(&file, source).unwrap();
+    let package = dir.join("web");
+    let built = std::process::Command::new(env!("CARGO_BIN_EXE_semaprax"))
+        .arg("build")
+        .arg(&file)
+        .args(["--target", "web", "--output"])
+        .arg(&package)
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    std::fs::write(package.join("load.mjs"), LOADER).unwrap();
+    let run = std::process::Command::new("node")
+        .arg(package.join("load.mjs"))
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    dir.close().unwrap();
+    String::from_utf8_lossy(&run.stdout).trim().to_owned()
+}
+
+/// Elements move within one vector, a computed vector has a length and a named
+/// `string` is lent without being given away.
+const MOVES: &str = r#"module test.moves;
+
+@id("m.make")
+fn make(seed: i64) -> Vec<i64>
+{
+    [seed, seed + 1]
+}
+
+@id("m.width")
+fn width(text: borrow str) -> i64
+{
+    str_len_bytes(text)
+}
+
+@id("m.sort")
+fn sort(values: Vec<i64>) -> Vec<i64>
+{
+    let mut sorted = values;
+    for i in 1..sorted.len() {
+        let value = sorted[i];
+        let mut at = i;
+        while at > 0 && value < sorted[at - 1] {
+            sorted[at] = sorted[at - 1];
+            at = at - 1;
+        }
+        sorted[at] = value;
+    }
+    sorted
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut v = sort([3, 1, 2]);
+    v[v.len() - 1] = v[0] + 7;
+    v = vec_set<i64>(v, 0, vec_get<i64>(v, 1));
+    let name = "abcd";
+    let first = width(name);
+    let mut total = v[0] * 100 + v[1] * 10 + v[2];
+    total += make(1).len() * 1000;
+    total += if make(1).is_empty() { 0 } else { 10000 };
+    total += (first + width(name)) * 100000;
+    total
+}
+"#;
+
+#[test]
+fn elements_move_within_a_vector_and_computed_values_are_borrowed() {
+    let canonical = explicit(MOVES);
+    for part in [
+        "vec_set<i64>(sorted, at, _if",
+        "string_as_str(name)",
+        "vec_len<i64>(_if",
+    ] {
+        assert!(canonical.contains(part), "{part}\n{canonical}");
+    }
+    returns(MOVES, "812228");
+}
+
+/// An index out of range on either side fails like the written calls, on every
+/// engine; a failing element comes before the failing write.
+#[test]
+fn an_element_move_out_of_range_fails_alike_on_every_engine() {
+    let index = ("vector index out of bounds", "semaprax.vec.v1/2");
+    let division = ("division by zero", "semaprax.arithmetic.v1/4");
+    for (write, (reason, status)) in [
+        ("v[0] = v[3];", index),
+        ("v[3] = v[0];", index),
+        ("v[3] = v[0] / zero;", division),
+    ] {
+        let source = module(
+            "",
+            &format!("let zero = 0; let mut v = [1, 2, 3]; {write} 0"),
+        );
+        let canonical = explicit(&source);
+        for source in [&source, &canonical] {
+            for native in [false, true] {
+                if native && !crate::backend_tools::command_available("clang") {
+                    continue;
+                }
+                let output = crate::probes::run_cli(source, "moves", native);
+                let error = String::from_utf8_lossy(&output.stderr);
+                assert!(
+                    !output.status.success() && error.contains(reason),
+                    "{write} native={native}: {error}"
+                );
+            }
+            if crate::backend_tools::command_available("node") {
+                assert_eq!(web(source), status, "{write}");
+            }
+        }
+    }
+}
+
+#[test]
+fn inferred_owners_keep_left_to_right_evaluation() {
+    let canonical = explicit(ORDER);
+    for source in [ORDER, canonical.as_str()] {
+        for native in [false, true] {
+            if native && !crate::backend_tools::command_available("clang") {
+                continue;
+            }
+            let output = crate::probes::run_cli(source, "order", native);
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let printed = String::from_utf8_lossy(&output.stdout);
+            assert_eq!(
+                printed.trim(),
+                "0\n1\n1\n2\n3\n4\nname\nfour1234",
+                "native={native}"
+            );
+        }
+    }
+}
+
+fn module(items: &str, body: &str) -> String {
+    format!("module test.i;\n{items}\n@id(\"app.main\")\nfn main() -> i64\n{{\n    {body}\n}}\n")
+}
+
+#[test]
+fn inferred_spellings_change_no_check() {
+    let owned = "@id(\"a.f\") fn f(n: borrow Vec<i64>) -> i64 { n[0] }";
+    let assigned = "@id(\"a.f\") fn f(n: own Vec<i64>) -> i64 { n = [1]; 0 }";
+    for (items, body, code) in [
+        // `usize` arithmetic is not turned into `i64` arithmetic.
+        (
+            "",
+            "let v = [1, 2]; let x: i64 = v.len() - 1; x",
+            "SPX-T232",
+        ),
+        ("", "let j: usize = -1; 0", "SPX-T232"),
+        // Only a computed value is given an owner.
+        (owned, "f(if true { [1] } else { [2] })", "SPX-O118"),
+        // A lent name is still not given away in the same call.
+        (
+            "@id(\"a.f\") fn f(s: borrow str, t: string) -> i64 { 0 }",
+            "let s = \"a\"; f(s, s)",
+            "SPX-T205",
+        ),
+        // Only a scalar parameter is copied.
+        (assigned, "f([1])", "SPX-U101"),
+    ] {
+        let errors = semaprax::check(&module(items, body), "refused.spx").unwrap_err();
+        assert!(
+            errors.iter().any(|error| error.code == code),
+            "{body}: {errors:?}"
+        );
+    }
+}
+
+#[test]
+fn inferred_types_follow_each_scope_and_the_owner_outlives_the_call() {
+    // The same name is a `usize` in one branch and an `i64` in the other, and
+    // contracts keep reading the argument of an assigned parameter.
+    let items = "@id(\"a.f\") fn f(n: i64, flag: bool) -> i64 ensures result > n { if flag { let i = 0usize; if i < 1 { n += 1; } 0 } else { let i = 5; n += i + 1; 0 } n }\n@id(\"a.s\") fn text() -> string { \"four\" }\n@id(\"a.l\") fn length(s: borrow str) -> i64 { str_len_bytes(s) }\n@id(\"a.r\") record R { @id(\"a.r.items\") items: Vec<i64>, }\n@id(\"a.m\") fn make() -> R { R { items: [1] } }\n@id(\"a.u\") fn use_record(r: borrow R) -> i64 { 1 }";
+    let body = "let s = \"ab\"; f(1, true) + f(1, false) * 10 + length(string_as_str(s)) * 100 + length(\"abc\") * 1000 + length(text()) * 10000 + length(string_as_str(text())) * 100000 + use_record(make()) * 1000000 + str_len_bytes(string_as_str(string_trim(s))) * 0";
+    let source = module(items, body);
+    returns(&source, "1443272");
+}
+
+#[test]
+fn a_selected_rust_import_without_an_index_says_what_is_missing() {
+    for example in [
+        "examples/law-packs/foreign-boundary",
+        "examples/ri13-m1-regex-url/project",
+    ] {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(example)
+            .join("semaprax.toml");
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .arg("check")
+            .arg(manifest)
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{example}");
+        let report = String::from_utf8_lossy(&output.stderr);
+        assert!(report.contains("SPX-B107"), "{report}");
+        assert!(
+            report.contains("authenticated Rust API index") && report.contains("is missing"),
+            "{report}"
+        );
+        assert!(report.contains("ri13-m1-regex-url/prepare"), "{report}");
+    }
+}

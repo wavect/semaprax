@@ -54,6 +54,9 @@ pub(super) struct Inventory {
     pub(super) path: String,
     pub(super) sites: Vec<Site>,
     pub(super) lexical: Option<Box<primitive::Inventory>>,
+    /// The source has a lexical exit and the closed profile did not cover it.
+    /// Any other absence of `lexical` is a refusal.
+    pub(super) declined: bool,
 }
 pub(super) struct Site {
     pub(super) owner: hir::DeclarationId,
@@ -321,11 +324,13 @@ pub(super) fn retain(
     if sites.len() != count || source.iter().any(|site| !site.seen) {
         return Err(fail());
     }
-    let lexical = if lexical {
+    let exits = lexical;
+    let lexical = if exits {
         primitive::capture(program, resolved, authored, authenticated_sources)?
     } else {
         None
     };
+    let declined = exits && lexical.is_none();
     let module = crate::bounded_output::budgeted_clone(&program.module);
     let path = crate::bounded_output::budgeted_clone(&program.path);
     Ok(Some(Box::new(Inventory {
@@ -333,6 +338,7 @@ pub(super) fn retain(
         path,
         sites,
         lexical,
+        declined,
     })))
 }
 

@@ -26,6 +26,11 @@ pub(super) fn normalize_byte_buffer(code: u32) -> NormalizedStatus {
     .expect("compiler-owned owned byte buffer status table is valid")
 }
 
+/// A length over the bound of the allocation, before anything is allocated.
+pub(super) fn capacity_exceeded() -> NormalizedStatus {
+    normalize_byte_buffer(crate::byte_ops::CAPACITY_EXCEEDED_CODE)
+}
+
 /// Charge one allocation site and return the zeroed buffer it allocates.
 pub(super) fn zeroed(
     capacity: u64,
@@ -334,9 +339,7 @@ impl Evaluator<'_> {
             ) => {
                 if requested > bound {
                     self.note_operands(format!("capacity {requested}, bound {bound}"));
-                    return Err(Flow::Failure(normalize_byte_buffer(
-                        crate::byte_ops::CAPACITY_EXCEEDED_CODE,
-                    )));
+                    return Err(Flow::Failure(capacity_exceeded()));
                 }
                 self.zeroed_bytes(*requested).map(Value::Bytes)
             }

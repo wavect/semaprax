@@ -30,6 +30,9 @@ mod text_methods;
 pub(super) const PROJECT_IMPORTS_HELP: &str = "this module imports other modules, so check it \
                                               through the project that owns it: `semaprax check \
                                               <project-dir>` or its `semaprax.toml`";
+/// `?` beside an owned text, and a float handed to `string_format`.
+pub(super) const LIVE_OWNER_TRY_HELP: &str = "take the text as `borrow str` parameters, or `match` each Result; `?` works in a function that owns no `string`";
+pub(super) const FORMAT_VALUE_HELP: &str = "format a float through integers: `let tenths = i64_from_f64(x * 10.0);` then `string_format(\"{}.{}\", tenths / 10, tenths % 10)`; convert other values with their `string_from_…` function";
 pub(super) const LIBRARY_MODULE_HELP: &str = "a module without `fn main() -> i64` is a library \
                                              module: check it through the project that owns it with \
                                              `semaprax check <project-dir>`, or add `main` to run \
@@ -291,6 +294,9 @@ pub(super) fn unknown_function(
     if name == "println" {
         return diagnostic.with_help(PRINTLN_HELP);
     }
+    if let Some(help) = text_methods::spelling_help(name) {
+        return diagnostic.with_help(help);
+    }
     if PRINT_FAMILY.contains(&name) {
         return diagnostic.with_help(PRINT_HELP);
     }
@@ -393,6 +399,7 @@ fn nearest_function_name(
             crate::str_ops::BYTE_AT_NAME,
             crate::str_ops::CHAR_AT_NAME,
             crate::host_io_ops::STDOUT_WRITE_NAME,
+            crate::clock_ops::NAME,
             crate::command_io_ops::ARGS_LEN_NAME,
             crate::command_io_ops::ARG_UTF8_NAME,
             crate::command_io_ops::STDIN_READ_NAME,
@@ -670,6 +677,7 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
     ) {
         let call = match method {
             "to_string" | "toString" if *receiver == Type::Usize => "string_from_usize(x)",
+            "to_string" | "toString" if *receiver == Type::F64 => "string_from_f64(x)",
             "to_string" | "toString" => "string_from_i64(x)",
             _ => return Some(format!(
                 "scalars have no methods; call a function with the value as its argument: `{method}(x)`, \
@@ -789,15 +797,21 @@ fn mentions_string(ty: &Type) -> bool {
 /// `Option<usize>`: a generic Copy type instantiated with an integer that only
 /// `i64` can carry. Names the two conversions that round-trip it.
 pub(super) fn generic_scalar_argument_help(name: &str, arguments: &[Type]) -> Option<String> {
+    let outcome = matches!(name, "Option" | "Result");
     let converted = arguments.iter().find_map(|argument| match argument {
+        _ if outcome => None,
         Type::Usize => Some(("usize", "i64_from_usize", "usize_from_i64")),
         Type::U8 => Some(("u8", "i64_from_u8", "u8_from_i64")),
         _ => None,
     });
     let Some((scalar, widen, narrow)) = converted else {
-        return (matches!(name, "Option" | "Result") && arguments.iter().any(mentions_string)).then(|| {
-            "owned text is admitted as `Option<string>`, or as a `Result` of `string` with `string` or one Copy scalar; for any other payload, declare a variant with a case per outcome"
-                .to_owned()
+        return outcome.then(|| {
+            let help = if arguments.iter().any(mentions_string) {
+                "owned text is admitted as `Option<string>`, or as a `Result` of `string` with `string` or one Copy scalar; for any other payload, declare a variant with a case per outcome"
+            } else {
+                "`Option` and `Result` carry Copy scalars or `string`; for a record or another payload, declare a variant with a case per outcome, such as `Ok { point: Point }` and `Err { code: i64 }`"
+            };
+            help.to_owned()
         });
     };
     let range = if scalar == "usize" {
@@ -1079,7 +1093,7 @@ pub(super) fn equality_types_help(
 pub(super) fn moved_resource_help(ty: &Type, name: &str) -> String {
     match ty {
         Type::String => format!(
-            "owning calls consume `string`; if an application helper only reads the text, change its parameter to `borrow str` and pass `string_as_str({name})` before the first move; otherwise, provide a distinct owned string at each consuming call"
+            "owning calls consume `string`; if an application helper only reads the text, change its parameter to `borrow str` and pass `string_as_str({name})` before the first move; otherwise, provide a distinct owned string at each consuming call: `string_from_str(string_as_str({name}))` is a copy"
         ),
         Type::Bytes => {
             "`own` parameters consume `Bytes`; pass `bytes_as_slice(name)` to a `borrow \
@@ -1207,6 +1221,35 @@ pub(super) fn with_capacity_witness(mut diagnostic: Diagnostic, witness: String)
     composed.push_str(repair);
     diagnostic.help = Some(composed);
     diagnostic
+}
+
+impl super::IterativeVerifier<'_, '_, '_> {
+    /// Typed Holes v1: the report of the hole read in `scope`, with the
+    /// bindings that are still available there.
+    pub(super) fn hole(&self, scope: usize, hole: &crate::ast::Expr) -> Diagnostic {
+        let bindings = self.scopes[scope]
+            .bindings
+            .iter()
+            .filter(|(_, binding)| {
+                binding.availability == super::binding::Availability::Available
+                    && !binding.contract_local
+            })
+            .map(|(name, binding)| crate::typed_holes::ScopeBinding {
+                name: name.clone(),
+                ty: binding.ty.clone(),
+                mode: binding.mode,
+            })
+            .collect();
+        crate::typed_holes::diagnostic(
+            self.program,
+            self.current.name(),
+            Some(self.current.body()),
+            self.result_type
+                .or(Some(&self.current.payload().return_type)),
+            bindings,
+            hole,
+        )
+    }
 }
 
 #[cfg(test)]

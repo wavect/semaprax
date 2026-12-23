@@ -2,7 +2,8 @@
 //! (`docs/TEXT-TOOLKIT-V1.md`, "Command-line programs").
 //!
 //! Generated semantic functions see only the invocation context. The adapter
-//! snapshots argv before the root runs, stages stdout and stderr in memory,
+//! snapshots argv, and standard input when the module permits
+//! `process.stdin.read`, before the root runs, stages stdout and stderr in memory,
 //! and writes them only after the root and its cleanup settle. `main`'s `i64`
 //! result becomes the process exit status. `file_read_text` reads regular
 //! files below the directory the process started in: the root descriptor is
@@ -11,6 +12,23 @@
 //! bound, and aggregate budget are those of Filesystem I/O v1.
 
 use super::COutput;
+use crate::ast::Program;
+use crate::diagnostic::Diagnostic;
+
+/// Resolve source and emit a single-file command-line program
+/// (`docs/TEXT-TOOLKIT-V1.md`): a process whose `main` receives argv, stages
+/// stdout and stderr, reads text files below the invocation directory when it
+/// permits `fs.read`, and exits with `main`'s result. A program that permits
+/// only `process.stdout.write` prints that result after its output instead.
+pub fn emit_c_with_source_command(program: &Program) -> Result<String, Diagnostic> {
+    let resolved = crate::hir::resolve(program).map_err(super::first_backend_diagnostic)?;
+    crate::source_command::validate_single_file_authority(&resolved)?;
+    super::reject_native_rust_for_native(&resolved)?;
+    let labels = super::contract_labels(program, &resolved);
+    let profile = super::NativeOutputProfile::SourceCommand;
+    let source = super::emit_hir_c_with_labels(&resolved, &labels, profile, None)?;
+    super::native_clock::attach(&resolved, source)
+}
 
 /// Emit the argument, two-channel output, and file-text runtime.
 pub(super) fn emit_runtime(output: &mut impl COutput, program: &crate::hir::ResolvedProgram) {
@@ -31,7 +49,6 @@ struct spx_source_command_state_v1 {
     struct spx_language_command_state_v1 command;
     int file_root;
     uint64_t file_operations;
-    uint64_t file_reserved;
 };
 
 _Static_assert(
@@ -125,9 +142,8 @@ pub(super) const FILE_TEXT_RUNTIME_C: &str = r#"#if !defined(_WIN32)
 #include <unistd.h>
 #endif
 #define SPX_SOURCE_FILE_STATUS_DOMAIN_V1 "semaprax.filesystem.v1"
-#define SPX_SOURCE_FILE_TEXT_MAX_V1 UINT64_C(65536)
+#define SPX_SOURCE_FILE_TEXT_MAX_V1 UINT64_C(1048576)
 #define SPX_SOURCE_FILE_OPERATIONS_MAX_V1 UINT64_C(64)
-#define SPX_SOURCE_FILE_RESERVED_MAX_V1 UINT64_C(1048576)
 #define SPX_SOURCE_FILE_PATH_MAX_V1 UINT64_C(4096)
 
 static spx_status_token spx_source_file_status_v1(struct spx_context *spx_ctx, uint32_t code) {
@@ -174,14 +190,12 @@ static spx_status_token spx_host_file_read_text_v1(
         spx_runtime_invariant_failure("file_read_text state is unavailable");
     struct spx_source_command_state_v1 *state =
         (struct spx_source_command_state_v1 *)spx_ctx->target_state;
-    /* Reservation precedes validation and is never refunded. */
-    if (state->file_operations >= SPX_SOURCE_FILE_OPERATIONS_MAX_V1 ||
-        state->file_reserved > SPX_SOURCE_FILE_RESERVED_MAX_V1 - SPX_SOURCE_FILE_TEXT_MAX_V1) {
+    /* An attempt counts before validation. */
+    if (state->file_operations >= SPX_SOURCE_FILE_OPERATIONS_MAX_V1) {
         state->file_operations += UINT64_C(1);
         return spx_source_file_status_v1(spx_ctx, UINT32_C(4));
     }
     state->file_operations += UINT64_C(1);
-    state->file_reserved += SPX_SOURCE_FILE_TEXT_MAX_V1;
     if (!spx_source_path_valid_v1(path)) return spx_source_file_status_v1(spx_ctx, UINT32_C(1));
 #if defined(_WIN32)
     return spx_source_file_status_v1(spx_ctx, UINT32_C(6));
@@ -243,7 +257,7 @@ static spx_status_token spx_host_file_read_text_v1(
         free(buffer);
         return spx_source_file_status_v1(spx_ctx, code);
     }
-    if (!spx_command_utf8_v1(length == UINT64_C(0) ? NULL : buffer, length)) {
+    if (!spx_utf8_within_v1(length == UINT64_C(0) ? NULL : buffer, length, SPX_SOURCE_FILE_TEXT_MAX_V1)) {
         free(buffer);
         return spx_text_failure_v1(spx_ctx, UINT32_C(3));
     }
@@ -253,6 +267,29 @@ static spx_status_token spx_host_file_read_text_v1(
 #endif
 }
 
+"#;
+
+/// Standard input of a program that permits `process.stdin.read`: read whole
+/// before the root runs, within the bytes the arguments left of the shared
+/// input capacity. `stdin_read` copies it out once.
+const STDIN_SNAPSHOT_C: &str = r#"    static uint8_t spx_source_command_stdin_v1[SPX_COMMAND_INPUT_CAPACITY_V1 + UINT64_C(1)];
+    uint64_t stdin_length = UINT64_C(0);
+#if defined(_WIN32)
+    if (_setmode(_fileno(stdin), _O_BINARY) == -1)
+        return spx_source_command_usage_v1("{refusal}\n");
+#endif
+    while (stdin_length <= SPX_COMMAND_INPUT_CAPACITY_V1) {
+        size_t count = fread(spx_source_command_stdin_v1 + (size_t)stdin_length, sizeof(uint8_t),
+            (size_t)(SPX_COMMAND_INPUT_CAPACITY_V1 + UINT64_C(1) - stdin_length), stdin);
+        stdin_length += (uint64_t)count;
+        if (count == 0u) break;
+    }
+    if (ferror(stdin) != 0 || stdin_length > SPX_COMMAND_INPUT_CAPACITY_V1 - total)
+        return spx_source_command_usage_v1("{refusal}\n");
+    input.stdin_snapshot = (spx_slice_u8_v1){
+        .ptr = stdin_length == UINT64_C(0) ? NULL : spx_source_command_stdin_v1,
+        .len = stdin_length
+    };
 "#;
 
 /// Emit the process `main`: snapshot argv, run the root, settle, then publish
@@ -265,6 +302,11 @@ pub(super) fn emit_process_adapter(
     if crate::source_command::prints_only(&program.permits) {
         return emit_printing_adapter(output, root_symbol);
     }
+    let stdin_snapshot = if crate::source_command::reads_stdin(&program.permits) {
+        STDIN_SNAPSHOT_C.replace("{refusal}", crate::source_command::STDIN_REFUSAL)
+    } else {
+        String::new()
+    };
     writeln!(
         output,
         r#"#if defined(_WIN32)
@@ -313,7 +355,7 @@ int main(int argc, char **argv) {{
         }};
         total += length;
     }}
-    if (!spx_language_command_input_is_valid_v1(&input))
+{stdin_snapshot}    if (!spx_language_command_input_is_valid_v1(&input))
         return spx_source_command_usage_v1("SEMAPRAX single-file command arguments are invalid\n");
     state.command.input = &input;
 #if defined(_WIN32)

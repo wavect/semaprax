@@ -269,7 +269,12 @@ fn lint_flow_accepts_an_output_with_a_reason() {
         "let written = stdout_write(str_as_bytes(value));",
         "log(value);",
     ] {
-        let body = format!("    let value = env_value_utf8(0usize); let text: string = string_from_str(value);\n    {write}");
+        let text = if write.contains("(text)") {
+            " let text: string = string_from_str(value);"
+        } else {
+            ""
+        };
+        let body = format!("    let value = env_value_utf8(0usize);{text}\n    {write}");
         let plain = with_functions(helper, &body);
         assert_eq!(flows(&root, &plain).len(), 1, "{write}");
         let accepted = plain.replace(write, &format!("@audit(\"{reason}\") {write}"));

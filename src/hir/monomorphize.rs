@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::ast::Type;
+use crate::ast::{Span, Type};
 use crate::cleanup::CleanupInventory;
 use crate::cleanup_plan::CleanupPlan;
 use crate::diagnostic::Diagnostic;
@@ -340,7 +340,11 @@ pub(super) fn materialize_function_template(
             Ok(ResolvedParam {
                 id,
                 name: parameter.name.clone(),
-                ownership: parameter.ownership,
+                ownership: super::generic_plain::ownership(
+                    parameter.ownership,
+                    &parameter.ty,
+                    arguments,
+                ),
                 ty: substitute_type(&parameter.ty, &template.id, arguments)?,
                 span: parameter.span,
             })
@@ -607,12 +611,12 @@ pub(super) fn materialize_template_expr(
                 == crate::box_ops::by_id(callee.as_str())
                 && instance.is_none()
                 && type_arguments.len() == 1;
-            let collection_call = super::generic_collection::profile(template)
-                && instance.is_none()
+            let collection_call = instance.is_none()
                 && type_arguments.len() == 1
-                && (crate::box_ops::by_id(callee.as_str()).is_some()
-                    || crate::vec_ops::by_id(callee.as_str()).is_some()
-                    || crate::iterator_ops::by_id(callee.as_str()).is_some());
+                && super::generic_collection::is_operation(callee)
+                // Which bodies take one depends on the declared types: the
+                // resolver and the validation of the template decide it.
+                && (path.starts_with("body") || super::generic_collection::profile(template));
             let forwarded_generic_call = instance.as_ref().is_some_and(|instance| {
                 !type_arguments.is_empty()
                     && FunctionInstanceId::derive(callee, type_arguments) == *instance
@@ -711,158 +715,29 @@ pub(super) fn materialize_template_expr(
             let mut block_values = values.clone();
             let mut materialized = Vec::with_capacity(statements.len());
             for (index, statement) in statements.iter().enumerate() {
-                let statement_path = format!("{path}.s{index}");
-                match statement {
-                    ResolvedStatement::CopyDiscard { value, span } => {
-                        let value = materialize_template_expr(
-                            template,
-                            arguments,
-                            execution,
-                            value,
-                            &block_values,
-                            &format!("{statement_path}.value"),
-                        )?;
-                        materialized.push(ResolvedStatement::CopyDiscard { value, span: *span });
-                    }
-                    ResolvedStatement::Let {
-                        binding,
-                        mutable,
-                        value,
-                        span,
-                    } => {
-                        let value = materialize_template_expr(
-                            template,
-                            arguments,
-                            execution,
-                            value,
-                            &block_values,
-                            &format!("{statement_path}.value"),
-                        )?;
-                        let id = ValueId::local(execution, &statement_path);
-                        block_values.insert(binding.id.clone(), id.clone());
-                        materialized.push(ResolvedStatement::Let {
-                            binding: ResolvedBinding {
-                                id,
-                                name: binding.name.clone(),
-                                ownership: binding.ownership,
-                                ty: substitute_type(&binding.ty, &template.id, arguments)?,
-                                span: binding.span,
-                            },
-                            mutable: *mutable,
-                            value,
-                            span: *span,
-                        });
-                    }
-                    ResolvedStatement::Assign {
-                        binding,
-                        field,
-                        value,
-                        span,
-                    } => {
-                        if !super::generic_collection::profile(template) || field.is_some() {
-                            return Err(hir_error(
-                                "generic mutation requires the bounded collection profile",
-                            ));
-                        }
-                        materialized.push(ResolvedStatement::Assign {
-                            binding: ResolvedBinding {
-                                id: block_values.get(&binding.id).cloned().ok_or_else(|| {
-                                    hir_error("generic assignment target is out of scope")
-                                })?,
-                                name: binding.name.clone(),
-                                ownership: binding.ownership,
-                                ty: substitute_type(&binding.ty, &template.id, arguments)?,
-                                span: binding.span,
-                            },
-                            field: None,
-                            value: materialize_template_expr(
-                                template,
-                                arguments,
-                                execution,
-                                value,
-                                &block_values,
-                                &format!("{statement_path}.value"),
-                            )?,
-                            span: *span,
-                        });
-                    }
-                    ResolvedStatement::While {
-                        condition,
-                        body,
-                        span,
-                    }
-                    | ResolvedStatement::LexicalWhile {
-                        condition,
-                        body,
-                        span,
-                        ..
-                    } => {
-                        if !super::generic_collection::profile(template) {
-                            return Err(hir_error(
-                                "generic loops require the bounded collection profile",
-                            ));
-                        }
-                        let condition = Box::new(materialize_template_expr(
-                            template,
-                            arguments,
-                            execution,
-                            condition,
-                            &block_values,
-                            &format!("{statement_path}.condition"),
-                        )?);
-                        let body = Box::new(materialize_template_expr(
-                            template,
-                            arguments,
-                            execution,
-                            body,
-                            &block_values,
-                            &format!("{statement_path}.body"),
-                        )?);
-                        materialized.push(match statement {
-                            ResolvedStatement::LexicalWhile { latch, .. } => {
-                                ResolvedStatement::LexicalWhile {
-                                    condition,
-                                    body,
-                                    latch: super::lexical_exit::rekey::latch(
-                                        latch,
-                                        &FunctionExecutionId::Monomorphic(template.id.clone()),
-                                        execution,
-                                    )?,
-                                    span: *span,
-                                }
-                            }
-                            _ => ResolvedStatement::While {
-                                condition,
-                                body,
-                                span: *span,
-                            },
-                        });
-                    }
-                    ResolvedStatement::Unsafe { audit, body, span } => {
-                        let body = materialize_template_expr(
-                            template,
-                            arguments,
-                            execution,
-                            body,
-                            &block_values,
-                            &format!("{statement_path}.body"),
-                        )?;
-                        materialized.push(ResolvedStatement::Unsafe {
-                            audit: audit.clone(),
-                            body: Box::new(body),
-                            span: *span,
-                        });
-                    }
-                }
+                materialized.push(
+                    materialize_statement(
+                        template,
+                        arguments,
+                        execution,
+                        statement,
+                        &mut block_values,
+                        &format!("{path}.s{index}"),
+                    )
+                    .map_err(|refusal| refusal.refused_at(statement_span(statement)))?,
+                );
             }
-            let tail = Box::new(materialize_template_expr(
-                template,
-                arguments,
-                execution,
-                tail,
-                &block_values,
-                &format!("{path}.tail"),
-            )?);
+            let tail = Box::new(
+                materialize_template_expr(
+                    template,
+                    arguments,
+                    execution,
+                    tail,
+                    &block_values,
+                    &format!("{path}.tail"),
+                )
+                .map_err(|refusal| refusal.refused_at(tail.span))?,
+            );
             if let ResolvedExprKind::VecConstructor { element, count, .. } = &expression.kind {
                 ResolvedExprKind::VecConstructor {
                     element: substitute_type(element, &template.id, arguments)?,
@@ -1076,9 +951,174 @@ pub(super) fn materialize_template_expr(
     Ok(ResolvedExpr {
         id: ExpressionId::new(execution, path),
         ty: substitute_type(&expression.ty, &template.id, arguments)?,
-        ownership: expression.ownership,
+        ownership: super::generic_plain::ownership(expression.ownership, &expression.ty, arguments),
         kind,
         span: expression.span,
+    })
+}
+
+pub(super) fn statement_span(statement: &ResolvedStatement) -> Span {
+    match statement {
+        ResolvedStatement::CopyDiscard { span, .. }
+        | ResolvedStatement::Let { span, .. }
+        | ResolvedStatement::Assign { span, .. }
+        | ResolvedStatement::While { span, .. }
+        | ResolvedStatement::LexicalWhile { span, .. }
+        | ResolvedStatement::Unsafe { span, .. } => *span,
+    }
+}
+
+fn materialize_statement(
+    template: &ResolvedFunctionTemplate,
+    arguments: &[ResolvedType],
+    execution: &FunctionExecutionId,
+    statement: &ResolvedStatement,
+    block_values: &mut BTreeMap<ValueId, ValueId>,
+    path: &str,
+) -> Result<ResolvedStatement, Diagnostic> {
+    Ok(match statement {
+        ResolvedStatement::CopyDiscard { value, span } => {
+            let value = materialize_template_expr(
+                template,
+                arguments,
+                execution,
+                value,
+                block_values,
+                &format!("{path}.value"),
+            )?;
+            ResolvedStatement::CopyDiscard { value, span: *span }
+        }
+        ResolvedStatement::Let {
+            binding,
+            mutable,
+            value,
+            span,
+        } => {
+            let value = materialize_template_expr(
+                template,
+                arguments,
+                execution,
+                value,
+                block_values,
+                &format!("{path}.value"),
+            )?;
+            let id = ValueId::local(execution, path);
+            block_values.insert(binding.id.clone(), id.clone());
+            ResolvedStatement::Let {
+                binding: ResolvedBinding {
+                    id,
+                    name: binding.name.clone(),
+                    ownership: super::generic_plain::ownership(
+                        binding.ownership,
+                        &binding.ty,
+                        arguments,
+                    ),
+                    ty: substitute_type(&binding.ty, &template.id, arguments)?,
+                    span: binding.span,
+                },
+                mutable: *mutable,
+                value,
+                span: *span,
+            }
+        }
+        ResolvedStatement::Assign {
+            binding,
+            field,
+            value,
+            span,
+        } => {
+            if field.is_some() {
+                return Err(hir_error(
+                    "a field of a record cannot be assigned inside a generic function",
+                ));
+            }
+            ResolvedStatement::Assign {
+                binding: ResolvedBinding {
+                    id: block_values
+                        .get(&binding.id)
+                        .cloned()
+                        .ok_or_else(|| hir_error("generic assignment target is out of scope"))?,
+                    name: binding.name.clone(),
+                    ownership: super::generic_plain::ownership(
+                        binding.ownership,
+                        &binding.ty,
+                        arguments,
+                    ),
+                    ty: substitute_type(&binding.ty, &template.id, arguments)?,
+                    span: binding.span,
+                },
+                field: None,
+                value: materialize_template_expr(
+                    template,
+                    arguments,
+                    execution,
+                    value,
+                    block_values,
+                    &format!("{path}.value"),
+                )?,
+                span: *span,
+            }
+        }
+        ResolvedStatement::While {
+            condition,
+            body,
+            span,
+        }
+        | ResolvedStatement::LexicalWhile {
+            condition,
+            body,
+            span,
+            ..
+        } => {
+            let condition = Box::new(materialize_template_expr(
+                template,
+                arguments,
+                execution,
+                condition,
+                block_values,
+                &format!("{path}.condition"),
+            )?);
+            let body = Box::new(materialize_template_expr(
+                template,
+                arguments,
+                execution,
+                body,
+                block_values,
+                &format!("{path}.body"),
+            )?);
+            match statement {
+                ResolvedStatement::LexicalWhile { latch, .. } => ResolvedStatement::LexicalWhile {
+                    condition,
+                    body,
+                    latch: super::lexical_exit::rekey::latch(
+                        latch,
+                        &FunctionExecutionId::Monomorphic(template.id.clone()),
+                        execution,
+                    )?,
+                    span: *span,
+                },
+                _ => ResolvedStatement::While {
+                    condition,
+                    body,
+                    span: *span,
+                },
+            }
+        }
+        ResolvedStatement::Unsafe { audit, body, span } => {
+            let body = materialize_template_expr(
+                template,
+                arguments,
+                execution,
+                body,
+                block_values,
+                &format!("{path}.body"),
+            )?;
+            ResolvedStatement::Unsafe {
+                audit: audit.clone(),
+                body: Box::new(body),
+                span: *span,
+            }
+        }
     })
 }
 
@@ -1153,7 +1193,11 @@ fn materialize_pattern(
                             id,
                             name: field.binding.name.clone(),
                             ty: substitute_type(&field.binding.ty, &template.id, arguments)?,
-                            ownership: field.binding.ownership,
+                            ownership: super::generic_plain::ownership(
+                                field.binding.ownership,
+                                &field.binding.ty,
+                                arguments,
+                            ),
                             span: field.binding.span,
                         },
                     })
@@ -1187,7 +1231,11 @@ fn materialize_record_pattern_fields(
                     ResolvedRecordMatchFieldPattern::Binding(ResolvedBinding {
                         id,
                         name: binding.name.clone(),
-                        ownership: binding.ownership,
+                        ownership: super::generic_plain::ownership(
+                            binding.ownership,
+                            &binding.ty,
+                            arguments,
+                        ),
                         ty: substitute_type(&binding.ty, &template.id, arguments)?,
                         span: binding.span,
                     })

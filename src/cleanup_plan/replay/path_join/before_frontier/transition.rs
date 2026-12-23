@@ -659,7 +659,7 @@ pub(super) fn replay_exit(
             action
                 .active_case
                 .as_ref()
-                .map(|condition| (action.guard_flag, condition.clone()))
+                .map(|condition| (action.guard_flag, condition.as_ref().clone()))
         })
         .collect::<Vec<_>>();
     if actual_conditional != expected_conditional {

@@ -47,8 +47,10 @@ previously admitted signatures, it admits direct `string` parameters with
 the ordinary by-value declaration mode and direct `string` results. Effect
 exclusion, monomorphism, and every existing expression admission check remain
 required; internal functions
-[need no explicit identity](INTERPRETER-V1.md#functions-without-id). This is not generic, aggregate-String,
-mutable-borrow, import, unsafe, or effectful-call support.
+[need no explicit identity](INTERPRETER-V1.md#functions-without-id). The checked
+instances of generic functions belong to the inventory; their bodies follow the
+same rules, so they may call functions that take or return `string`. This is not
+aggregate-String, mutable-borrow, import, unsafe, or effectful-call support.
 
 The ordinary verifier and validated HIR remain the source of meaning. The
 existing evaluator already represents String values as Rust-owned UTF-8;
@@ -134,7 +136,7 @@ package profile, which still excludes String closures.
 The report tests cover deterministic generation, source drift, exact output
 capacity, input bounds, canonical and re-signed hostile envelopes, profile
 cross-pair rejection, unchanged external String rejection, frozen
-effect/import/generic/unsafe rejection, and CLI behavior.
+effect/import/unsafe rejection, and CLI behavior.
 Executed selections and their limits are recorded in the
 [local validation record](WASM-INTERNAL-STRINGS-V1.md#local-validation-record).
 This is partial local evidence, not completion of the cross-platform,

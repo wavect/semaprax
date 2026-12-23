@@ -90,6 +90,7 @@ pub(crate) fn evaluate_profile(
                     .all(|effect| ADMITTED_EFFECTS.contains(&effect.as_str()))
         })
         .map(|function| (function.id.as_str(), function))
+        .chain(crate::interpreter::admitted_instances(program))
         .collect::<BTreeMap<_, _>>();
     let entry = admitted.get(entry_id).copied().ok_or_else(|| {
         selection_error(
@@ -115,6 +116,7 @@ pub(crate) fn evaluate_profile(
         arguments: Vec::new(),
         stdin: Arc::from([]),
         stdin_consumed: false,
+        clock_ms: None,
         hosted_budget: None,
     };
     let mut evaluator = Evaluator {
@@ -128,6 +130,7 @@ pub(crate) fn evaluate_profile(
         partition: None,
         fused: Default::default(),
         box_live_allocations: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        live_vectors: Default::default(),
         utf8_materialization_budget: Utf8MaterializationBudget::UnlimitedLegacy,
         stdout_transcript: Some(Vec::new()),
         stderr_transcript: Some(Vec::new()),
@@ -142,8 +145,10 @@ pub(crate) fn evaluate_profile(
         failure_detail: None,
         resumption: crate::interpreter::resumable::Resumption::Refused,
         semantic: Default::default(),
-        string_condition_reads: Default::default(),
+        in_contract: false,
         self_tail: Default::default(),
+        string_appends: Default::default(),
+        frame_facts: Default::default(),
         checked_allocation: None,
         observer: crate::interpreter::observation::recorder(),
     };

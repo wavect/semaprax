@@ -10,12 +10,15 @@ impl HirValidator<'_> {
     pub(super) fn is_reassignable_copy(&self, ty: &ResolvedType, assigned: &ResolvedExpr) -> bool {
         crate::hir::is_scalar_resolved_type(ty)
             || (!matches!(assigned.kind, crate::hir::ResolvedExprKind::Yield { .. })
-                && crate::hir::copy_record_collection::reassignable(&self.program.declarations, ty))
+                && (crate::hir::copy_record_collection::reassignable(
+                    &self.program.declarations,
+                    ty,
+                ) || crate::loop_calls::resolved_copy_class(&self.program.declarations, ty)))
     }
 
     /// Field Mutation v1 oracle check: the targeted field must exist on a
-    /// record/class base, stay a direct scalar Copy field, and match the
-    /// assigned value's type exactly.
+    /// record/class base, stay a Copy scalar or an outcome of Copy scalars, and
+    /// match the assigned value's type exactly.
     pub(super) fn validate_assign_field(
         &self,
         target_ty: &ResolvedType,
@@ -67,10 +70,12 @@ impl HirValidator<'_> {
             })?;
         self.require_type(&field_ty, &assigned.ty, "field assignment")
             .map_err(|diagnostic| hir_diagnostic_at_span(diagnostic, span))?;
-        if !crate::hir::is_scalar_resolved_type(&field_ty) {
+        if !crate::hir::is_scalar_resolved_type(&field_ty)
+            && !crate::hir::generic_result::copy_outcome(&field_ty)
+        {
             return Err(hir_error_at_span(
                 span,
-                "field mutation v1 supports only direct scalar Copy record fields",
+                "field mutation v1 supports only Copy scalar fields, and `Option` or `Result` fields of Copy scalars",
             ));
         }
         Ok(())

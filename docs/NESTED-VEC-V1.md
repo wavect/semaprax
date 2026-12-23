@@ -69,6 +69,9 @@ rules as `Vec<string>`.
   ([Owned Leaf Collections v1](OWNED-LEAF-COLLECTIONS-V1.md)). `vec_push` and
   `vec_replace` consume the row. Dropping, clearing or replacing settles each
   row exactly once.
+- `vec_into_iter` moves the rows into the iterator. The row of a pass belongs to
+  its binding. `break`, `return`, a failure and an unused iterator release every
+  row that was not visited, exactly once.
 - `vec_cell` and `vec_row_len` borrow the named outer vector for the call. They
   copy one scalar or one length and never clone, allocate or renew an owner.
   The row bound is checked before the column bound.
@@ -77,8 +80,10 @@ rules as `Vec<string>`.
 - The outer capacity is at most 8192 rows; each row keeps its own 8192 bound.
 - Failures use `semaprax.vec.v1`: code 1 for a push beyond capacity, code 2 for
   an index out of bounds, code 3 for a refused allocation.
-- Native C11 allows 64 live vectors per context. A row at rest inside a nested
-  vector does not count against that bound; a row moved or copied out does.
+- No engine limits the number of live vectors. The 256-frame call depth bounds
+  them, and native C11 derives the size of its table from that: 64 entries, or
+  more for a program whose calls can hold more. A row at rest inside a nested
+  vector needs no entry; a row moved or copied out does.
 
 Programs that use a nested vector select prelude contract
 `semaprax.prelude.v20`. Every other program keeps its earlier contract, runtime

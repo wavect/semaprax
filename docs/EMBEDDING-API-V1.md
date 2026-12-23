@@ -80,7 +80,9 @@ command uses) and keeps `diagnostics` in full regardless of `ok`.
 ### No ambient authority
 
 `check_source` opens no file, spawns no process, and reaches no network.
-`unit_name` labels diagnostics only; it is never opened as a path.
+`unit_name` labels diagnostics and names the module of a source without a
+header ([rule](DECLARATION-SUGAR-V1.md#a-file-without-a-header)); it is never
+opened as a path.
 `unit_name_is_never_read_from_disk` proves this concretely: checking valid
 source under a `unit_name` that names a path guaranteed not to exist on the
 running machine still succeeds, because the function's only real input is

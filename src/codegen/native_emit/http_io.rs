@@ -642,7 +642,7 @@ static __attribute__((unused)) spx_status_token spx_host_https_get_v1(
     if (result_out == NULL) spx_runtime_invariant_failure("https_get result slot is unavailable");
     *result_out = (spx_bytes_v1){ .ptr = NULL, .len = UINT64_C(0) };
     struct spx_https_state_v1 *state = spx_https_state_v1(spx_ctx);
-    spx_slice_u8_require_valid(url);
+    spx_slice_u8_require_shape(url);
     if (!state->granted) return spx_http_status_v1(spx_ctx, SPX_HTTP_AUTHORITY_DENIED_V1);
     if (url.len == UINT64_C(0) || url.len > SPX_HTTP_MAX_URL_BYTES_V1 ||
         !spx_command_utf8_v1(url.ptr, url.len)) {
@@ -762,8 +762,8 @@ static __attribute__((unused)) spx_status_token spx_host_https_post_v1(
     if (result_out == NULL) spx_runtime_invariant_failure("https_post result slot is unavailable");
     *result_out = (spx_bytes_v1){ .ptr = NULL, .len = UINT64_C(0) };
     struct spx_https_state_v1 *state = spx_https_state_v1(spx_ctx);
-    spx_slice_u8_require_valid(url);
-    spx_slice_u8_require_valid(body);
+    spx_slice_u8_require_shape(url);
+    spx_slice_u8_require_shape(body);
     if (url.len == UINT64_C(0) || url.len > SPX_HTTP_MAX_URL_BYTES_V1 ||
         !spx_command_utf8_v1(url.ptr, url.len)) {
         return spx_http_status_v1(spx_ctx, SPX_HTTP_INVALID_URL_V1);

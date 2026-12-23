@@ -17,10 +17,12 @@ use std::io::Write;
 use std::path::Path;
 mod aggregate;
 mod arithmetic;
+mod checked_i64;
 mod command_io;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
 mod component_status;
 mod data_exports;
+pub(crate) mod declared_io;
 pub(crate) mod environment_io;
 mod filesystem_ops;
 mod filesystem_v2;
@@ -40,6 +42,7 @@ pub mod internal_strings;
 mod legacy_web_output;
 mod line_command_io;
 mod live_entries;
+pub(crate) use live_entries::live_vec_bound;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
 mod nested_record_component_v6;
 mod network_io;
@@ -53,6 +56,7 @@ mod owned_data_exports;
 mod owned_data_public;
 mod owned_vec_web;
 pub(crate) mod partition_package;
+mod printing_web;
 pub(crate) mod process_io;
 mod public_generic_provider;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
@@ -91,6 +95,7 @@ pub(crate) use aggregate::semantic_work::{
     EVENT_OVERFLOW_EXPORT, EXHAUSTED_EXPORT, FUEL_USED_EXPORT, SEMANTIC_EVENT_CAPACITY,
     SEMANTIC_FUEL_STATUS,
 };
+pub(crate) use aggregate::vec_imports::program_uses_owned_vec;
 pub(crate) use vec_ops::program_uses_vec;
 mod box_ops;
 pub(crate) use box_ops::program_uses_box;
@@ -747,6 +752,8 @@ struct LocalLayout<'a> {
     /// Portable usize arithmetic stages two semantic-u64 operands without
     /// reinterpreting them as host- or pointer-width integers.
     usize_scratch: Option<(u32, u32)>,
+    /// Checked i64 arithmetic computes its result inside the module.
+    i64_scratch: Option<checked_i64::Scratch>,
     /// Refutable Match v1: one staging local per scalar match expression,
     /// keyed by expression identity. The scrutinee evaluates once here and
     /// every arm test re-reads it.
@@ -1083,6 +1090,7 @@ pub fn emit_line_command_policy(
     aggregate::emit_language_command_io(program, &plan)
 }
 
+pub(crate) use command_io::emit_declared_test;
 pub use command_io::emit_line_command_frames;
 pub use network_io::emit_language_network_io_v1;
 fn emit_resolved_module_internal(
@@ -1176,8 +1184,10 @@ fn emit_resolved_module_internal(
         if has_public_profile {
             if !scalar_exports.is_empty()
                 && text_exports.is_empty()
-                && has_authored_aggregate
-                && concrete_variants.is_empty()
+                && (has_authored_aggregate || !concrete_variants.is_empty())
+                && concrete_variants
+                    .layouts()
+                    .all(|layout| hir::generic_result::copy_outcome(&layout.instance))
             {
                 return aggregate::emit_scalar_exports_with_static_text(
                     program,
@@ -1877,6 +1887,7 @@ fn emit_resolved_module_internal(
             wide_scratch: [0; 2],
             u8_scratch: None,
             usize_scratch: None,
+            i64_scratch: None,
             match_scratch: HashMap::new(),
             function_scratch: HashMap::new(),
             function_tables: function_table_indexes.clone(),
@@ -1929,6 +1940,17 @@ fn emit_resolved_module_internal(
             layout.declarations.push(ResolvedType::Usize);
             layout.usize_scratch = Some((left_index, left_index + 1));
         }
+        if function
+            .requires
+            .iter()
+            .chain(std::iter::once(&function.body))
+            .chain(&function.ensures)
+            .any(checked_i64::contains)
+        {
+            let first = function.params.len() as u32 + layout.declarations.len() as u32;
+            layout.declarations.extend([const { ResolvedType::I64 }; 3]);
+            layout.i64_scratch = Some([first, first + 1, first + 2]);
+        }
         value_indexes.extend(layout.lets.iter().map(|(id, index)| (id.clone(), *index)));
         value_indexes.insert(function.result_id.clone(), result_local);
         write_u32(&mut body, layout.declarations.len() as u32);
@@ -1936,7 +1958,8 @@ fn emit_resolved_module_internal(
             write_u32(&mut body, 1);
             body.push(wasm_type(ty)?);
         }
-        scalar_call_admission::emit_admission(&mut body, depth_global_index);
+        let units = crate::hir::call_units::call_units(&program.declarations, function);
+        scalar_call_admission::emit_admission(&mut body, depth_global_index, units);
         let self_tail = hir::self_tail::sites(function);
         if !self_tail.is_empty() {
             body.extend_bytes(&[0x03, 0x40]); // loop: self tail calls restart here
@@ -1976,7 +1999,7 @@ fn emit_resolved_module_internal(
             emit_contract_guard(&mut body, Some(2));
         }
         // This function's one normal-return path; see `emit_decrement`.
-        scalar_call_admission::emit_decrement(&mut body, depth_global_index);
+        scalar_call_admission::emit_decrement(&mut body, depth_global_index, units);
         body.push(0x20);
         write_u32(&mut body, result_local);
         body.push(0x0b);
@@ -2095,7 +2118,8 @@ fn uses_aggregate_operations(program: &ResolvedProgram) -> bool {
 }
 
 /// Whether Strings of `program` take the scalar lowering, whose unversioned
-/// String imports no Web loader supplies.
+/// String imports no Web loader supplies. A Web package lowers such a program
+/// like one with aggregates instead.
 fn uses_scalar_strings(program: &ResolvedProgram) -> Result<bool, Diagnostic> {
     let instances = program.function_instances.iter().map(|item| &item.function);
     Ok(
@@ -2118,20 +2142,26 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
             .find(|item| item.severity.is_error())
             .unwrap_or_else(|| Diagnostic::io("SPX-W100", "HIR resolution failed"))
     })?;
-    if let Some(refusal) = aggregate::text_output::refusal(&resolved) {
-        return Err(refusal);
-    }
+    let writes_output = aggregate::text_output::writes(&resolved);
     let owned_plans = owned::plan(&resolved)?;
-    if uses_scalar_strings(&resolved)? {
+    if writes_output && !aggregate::text_output::web_admits(&resolved, !owned_plans.is_empty()) {
+        return Err(aggregate::text_output::refusal(&resolved).expect("the program writes output"));
+    }
+    let only_text = !writes_output && uses_scalar_strings(&resolved)?;
+    if only_text && !owned_plans.is_empty() {
         return Err(Diagnostic::io(
             "SPX-W116",
-            "legacy scalar Web packages do not supply the required String runtime imports",
+            "string values are outside aggregate and resource WebAssembly lowering",
         )
         .with_help(
-            "for standalone scalar String source, use --profile internal-strings-v1 with admitted scalar exports; aggregate String programs use the aggregate Web lowering",
+            "move the functions with resource parameters to their own file; for one `i64` or `bool` text function, build with `--target web --profile text-toolkit-v1 --export <id>`",
         ));
     }
-    let wasm_bytes = emit_resolved_module(&resolved)?;
+    let wasm_bytes = if writes_output || only_text {
+        aggregate::text_output::emit_web(&resolved)?
+    } else {
+        emit_resolved_module(&resolved)?
+    };
     let uses_owned_vec = web_import_inventory::admit(&wasm_bytes, !owned_plans.is_empty())?;
     let runtime_exports = owned_plans
         .iter()
@@ -2143,6 +2173,11 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
         runtime = owned_vec_web::splice(&runtime);
     }
     runtime = live_entries::raise(runtime, &resolved, uses_owned_vec);
+    let mut page = browser_html().to_owned();
+    if writes_output {
+        runtime = printing_web::splice(&runtime);
+        page = printing_web::page(&page);
+    }
     let runtime = runtime
         .replace(
             "__SEMAPRAX_OWNED_EXPORTS__",
@@ -2177,12 +2212,7 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
                 "SPX-I303",
                 "browser runtime",
             ),
-            (
-                "index.html",
-                browser_html().as_bytes(),
-                "SPX-I304",
-                "web entry page",
-            ),
+            ("index.html", page.as_bytes(), "SPX-I304", "web entry page"),
             (
                 "package.json",
                 b"{\"private\":true,\"type\":\"module\"}\n",

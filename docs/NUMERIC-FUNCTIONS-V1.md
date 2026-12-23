@@ -103,6 +103,12 @@ Operators of one level group from the left.
 | `i64_max` | `core.num.i64_max` | `(a: i64, b: i64) -> i64` | The larger operand |
 | `i64_abs` | `core.num.i64_abs` | `(value: i64) -> i64` | Checked magnitude |
 
+| `i64_from_char` | `core.num.i64_from_char` | `(value: char) -> i64` | The Unicode scalar value |
+
+`i64_from_char` never fails: `i64_from_char('a')` is `97`, and
+`char_from_i64(i64_from_char(c))` is `c`. `c as i64` spells it
+([Casts](CASTS-V1.md)). On Core Wasm it is one `i64.extend_i32_u`.
+
 `i64_min` and `i64_max` never fail. `i64_abs(-9223372036854775808)` has no
 `i64` result. It selects `semaprax.arithmetic.v1` code 8, negation overflow,
 the status that unary `-` selects for the same value.

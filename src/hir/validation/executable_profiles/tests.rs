@@ -333,13 +333,13 @@ fn generic_callable_and_unknown_types_stay_uncached_and_exact() {
 }
 
 #[test]
-fn uppercase_string_source_keeps_complete_original_unknown_type_diagnostic() {
+fn uppercase_string_source_reports_unknown_type_with_specific_text_help() {
     // Retain the complete formerly failing source as an explicit negative.
     let source = crate::parse("module text.validator; @id(\"text.row\") record Row { @id(\"text.row.field\") field: String, } @id(\"text.main\") fn main() -> i64 { 0 }", std::path::Path::new("text-validator.spx")).unwrap();
     let diagnostics = crate::hir::resolve(&source).unwrap_err();
     let expected = Diagnostic::error(
         "SPX-T001",
-        "unknown type `String`; declare it with `resource String;`",
+        "unknown type `String`",
         crate::ast::Span {
             start: 74,
             end: 88,

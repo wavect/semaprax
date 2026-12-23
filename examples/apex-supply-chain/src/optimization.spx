@@ -1,5 +1,6 @@
 module apex.optimization;
 use function @id("apex.demand.forecast") from apex.demand as forecast;
+use function @id("apex.inventory.carrying-cost") from apex.inventory as carrying_cost;
 use function @id("apex.inventory.reorder-point") from apex.inventory as reorder_point;
 use function @id("apex.pricing.final-price") from apex.pricing as final_price;
 use function @id("apex.risk.adjusted-cost") from apex.risk as adjusted_cost;
@@ -33,11 +34,12 @@ fn iterative_cost(seed: i64, iterations: i64) -> i64
     let mut index = 0;
     while index < iterations {
         let candidate = forecast(100, index * 2, index);
-        let reord = reorder_point(candidate, 5, 10);
+        let reorder = reorder_point(candidate, 5, 10);
+        let holding = carrying_cost(reorder, 15);
         let price = final_price(100, candidate, 5, 3);
         let fuel = fuel_cost(candidate, 10, 5);
         let risk = adjusted_cost(20, candidate / 10);
-        let total = landed_cost(price, fuel, risk, 15);
+        let total = landed_cost(price, fuel, risk, holding);
         best = if total < best { total } else { best };
         index = index + 1;
         index < iterations

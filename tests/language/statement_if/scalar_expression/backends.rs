@@ -140,17 +140,11 @@ for(let run=0;run<3;run++) {{ {expected_check} }}
     assert!(output.stderr.is_empty());
 }
 
-// The legacy scalar Web package intentionally lacks String imports. Exercise
-// its refusal separately, then select the existing authenticated String arena
+// The default Web package lowers the String program like one with aggregates.
+// Build it separately, then select the existing authenticated String arena
 // with exactly one i64 export. No String/owning value crosses that host API.
 fn selected_strings(program: &Program, root: &Path, expected: Option<i64>) {
-    assert_eq!(
-        wasm::build_web(program, &root.join("legacy-refused"))
-            .unwrap_err()
-            .code,
-        "SPX-W116"
-    );
-    assert!(!root.join("legacy-refused").exists());
+    wasm::build_web(program, &root.join("default-web")).unwrap();
     let artifact = wasm::internal_strings::emit_module(
         program,
         &["main".to_owned()],

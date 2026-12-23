@@ -40,6 +40,8 @@ mod bounded_language_command_io;
 mod bounded_language_network_io;
 #[path = "useful_data/bounded_stdout_transcript.rs"]
 mod bounded_stdout_transcript;
+#[path = "useful_data/byte_outcome_helpers.rs"]
+mod byte_outcome_helpers;
 #[path = "useful_data/byte_slice_for_runtime.rs"]
 mod byte_slice_for_runtime;
 #[path = "useful_data/catalog_normalizer_application.rs"]
@@ -50,6 +52,8 @@ mod catalog_normalizer_oracle;
 mod command_frames;
 #[path = "useful_data/command_policy_cli.rs"]
 mod command_policy_cli;
+#[path = "useful_data/command_policy_clock.rs"]
+mod command_policy_clock;
 #[path = "useful_data/command_policy_files.rs"]
 mod command_policy_files;
 #[path = "useful_data/command_policy_replay.rs"]
@@ -88,6 +92,10 @@ mod language_command_io_native;
 mod line_command_io_native;
 #[path = "useful_data/line_filter_project_v7.rs"]
 mod line_filter_project_v7;
+#[path = "useful_data/long_texts.rs"]
+mod long_texts;
+#[path = "useful_data/long_writes.rs"]
+mod long_writes;
 #[path = "useful_data/native.rs"]
 mod native;
 #[path = "useful_data/network_io_interpreter.rs"]
@@ -101,6 +109,10 @@ mod network_io_wasm;
 mod process_io;
 #[path = "useful_data/project.rs"]
 mod project;
+#[path = "useful_data/call_limits.rs"]
+mod call_limits;
+#[path = "useful_data/runtime_limits.rs"]
+mod runtime_limits;
 #[path = "useful_data/task_service_logging_policy.rs"]
 mod task_service_logging_policy;
 #[path = "useful_data/task_service_project.rs"]

@@ -106,3 +106,27 @@ fn consecutive_loops_that_break_add_to_the_work_instead_of_multiplying_it() {
         );
     }
 }
+
+/// Bytes held at most until a program with too many finalizers is refused.
+fn refused_peak(count: usize) -> usize {
+    let source = format!(
+        "module test.growth;\n@id(\"main\")\nfn main() -> i64\n{{\n{}}}\n",
+        statements(count)
+    );
+    let program = semaprax::check(&source, "growth.spx").unwrap();
+    let (errors, metrics) = crate::test_allocation_observer::measure_with_capacity(1 << 22, || {
+        semaprax::hir::resolve(&program).unwrap_err()
+    });
+    assert!(!metrics.invalid);
+    assert_eq!(errors.first().unwrap().code, "SPX-P207");
+    metrics.highwater
+}
+
+/// The program lists millions of finalizers, and is refused for them. It once
+/// held them until the refusal (#2986).
+#[test]
+fn a_program_with_too_many_finalizers_is_refused_before_it_holds_them() {
+    let peak = refused_peak(3200);
+    eprintln!("{peak} bytes");
+    assert!(peak < 100 << 20, "{peak} bytes");
+}

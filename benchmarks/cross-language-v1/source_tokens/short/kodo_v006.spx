@@ -1,0 +1,11 @@
+@id("v006.factorial")
+fn factorial(n: int) -> int
+    requires n >= 0 && n <= 12
+    ensures result >= 1
+{
+    if n < 2 { 1 } else { n * factorial(n - 1) }
+}
+
+fn main() -> int {
+    factorial(0)
+}

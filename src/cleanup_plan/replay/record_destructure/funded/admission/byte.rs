@@ -52,7 +52,9 @@ pub(super) fn byte_head<'a>(
                     return Ok(false);
                 }
             }
-            Frame::Type(ref ty, _) if nested_record_copy_scalar_is_admitted(ty) => {}
+            Frame::Type(ref ty, _)
+                if nested_record_copy_scalar_is_admitted(ty)
+                    || crate::hir::generic_result::copy_outcome(ty) => {}
             Frame::Type(
                 ResolvedType::Nominal {
                     declaration,

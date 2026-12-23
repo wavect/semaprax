@@ -224,11 +224,19 @@ impl Diagnostic {
     /// The six-field JSON row, plus an additive `related` member when there is
     /// a location to show.
     pub fn write_json_row(&self, out: &mut (impl fmt::Write + ?Sized)) -> fmt::Result {
-        if self.shown_related().next().is_none() {
+        let hole = crate::typed_holes::json_member(self);
+        if self.shown_related().next().is_none() && hole.is_none() {
             return self.write_json(out);
         }
         let row = self.json();
         out.write_str(row.strip_suffix('}').unwrap_or(&row))?;
+        if let Some(hole) = hole {
+            out.write_str(",\"hole\":")?;
+            out.write_str(&hole)?;
+        }
+        if self.shown_related().next().is_none() {
+            return out.write_char('}');
+        }
         let mut separator = ",\"related\":[";
         for location in self.shown_related() {
             out.write_str(separator)?;

@@ -38,17 +38,6 @@ fn runs(source: &str, value: &str) {
 }
 
 #[test]
-fn a_usize_range_bound_names_the_suffix() {
-    repaired(
-        "",
-        "let n = 3usize; let mut t = 0; for i in 0..n { t += 1; } t",
-        "`0usize..n`",
-        "let n = 3usize; let mut t = 0; for i in 0usize..n { t += 1; } t",
-        3,
-    );
-}
-
-#[test]
 fn a_range_alternative_takes_its_own_arm() {
     for refused in [
         "match 3 { 1 | 3..=4 => 1, _ => 0, }",

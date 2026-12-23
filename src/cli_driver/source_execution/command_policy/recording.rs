@@ -1,6 +1,6 @@
 //! The `semaprax.command-recording.v1` file behind `--record` and `--replay`.
 use super::{refuse, EFFECTS};
-use semaprax::filesystem_provider::{validate_path, FileFailure, MAX_FILE_BYTES};
+use semaprax::filesystem_provider::{validate_path, FileFailure, MAX_TEXT_FILE_BYTES};
 use semaprax::interpreter::command_journal::{JournalCall, MAX_JOURNAL_BYTES, MAX_JOURNAL_CALLS};
 use serde::{de::Error, Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
@@ -38,8 +38,10 @@ impl<'de> Deserialize<'de> for Hex {
             return Err(D::Error::custom("expected whole bytes"));
         }
         text.as_bytes()
-            .chunks_exact(2)
-            .map(|pair| Ok(digit(pair[0])? << 4 | digit(pair[1])?))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&[high, low]| Ok(digit(high)? << 4 | digit(low)?))
             .collect::<Result<_, _>>()
             .map(Hex)
     }
@@ -53,6 +55,9 @@ enum Call {
         index: u64,
     },
     StdinRead {},
+    ClockRead {
+        ms: i64,
+    },
     StdoutWrite {
         bytes: Hex,
     },
@@ -89,11 +94,12 @@ pub(super) struct Recording {
     pub(super) result: Value,
 }
 
-fn granted_names(granted: [bool; 5]) -> Vec<String> {
+fn granted_names(granted: [bool; 6]) -> Vec<String> {
     EFFECTS
         .into_iter()
         .zip(granted)
-        .filter_map(|(effect, allowed)| allowed.then(|| effect.to_owned()))
+        .filter(|(_, allowed)| *allowed)
+        .map(|(effect, _)| effect.to_owned())
         .collect()
 }
 
@@ -111,7 +117,7 @@ impl Recording {
     pub(super) fn new(
         source_digest: String,
         policy_digest: String,
-        granted: [bool; 5],
+        granted: [bool; 6],
         max_steps: usize,
         arguments: Vec<String>,
         stdin: Vec<u8>,
@@ -124,6 +130,7 @@ impl Recording {
                 JournalCall::ArgsLen => Call::ArgsLen {},
                 JournalCall::ArgUtf8 { index } => Call::ArgUtf8 { index },
                 JournalCall::StdinRead => Call::StdinRead {},
+                JournalCall::ClockRead { ms } => Call::ClockRead { ms },
                 JournalCall::StdoutWrite(bytes) => Call::StdoutWrite { bytes: Hex(bytes) },
                 JournalCall::StderrWrite(bytes) => Call::StderrWrite { bytes: Hex(bytes) },
                 JournalCall::FileRead { path, max, result } => Call::FileRead {
@@ -151,7 +158,7 @@ impl Recording {
 
     /// Read a recording as untrusted input. The caller checks its arguments and
     /// stdin against the same bounds as live input.
-    pub(super) fn load(path: &Path, policy_digest: &str, granted: [bool; 5]) -> Result<Self, u8> {
+    pub(super) fn load(path: &Path, policy_digest: &str, granted: [bool; 6]) -> Result<Self, u8> {
         if !path.is_file() {
             return Err(refuse("expected a regular recording file"));
         }
@@ -177,6 +184,16 @@ impl Recording {
         std::mem::take(&mut self.stdin.0)
     }
 
+    /// The time the recorded run saw. A run that never read it keeps none, and a
+    /// changed program that does read it differs at that call.
+    pub(super) fn clock_ms(&self) -> i64 {
+        let read = self.calls.iter().find_map(|call| match call {
+            Call::ClockRead { ms } => Some(*ms),
+            _ => None,
+        });
+        read.unwrap_or(0)
+    }
+
     pub(super) fn take_calls(&mut self) -> Result<Vec<JournalCall>, u8> {
         let mut size = 0usize;
         let calls = std::mem::take(&mut self.calls)
@@ -186,6 +203,7 @@ impl Recording {
                     Call::ArgsLen {} => JournalCall::ArgsLen,
                     Call::ArgUtf8 { index } => JournalCall::ArgUtf8 { index },
                     Call::StdinRead {} => JournalCall::StdinRead,
+                    Call::ClockRead { ms } => JournalCall::ClockRead { ms },
                     Call::StdoutWrite { bytes: Hex(bytes) } => {
                         size += bytes.len();
                         JournalCall::StdoutWrite(bytes)
@@ -203,7 +221,7 @@ impl Recording {
                         size += path.len();
                         let result = match result {
                             Outcome::Bytes(Hex(bytes)) => {
-                                (bytes.len() as u64 <= max && max <= MAX_FILE_BYTES as u64)
+                                (bytes.len() as u64 <= max && max <= MAX_TEXT_FILE_BYTES as u64)
                                     .then_some(())?;
                                 size += bytes.len();
                                 Ok(bytes)

@@ -3,6 +3,7 @@
 use super::*;
 use std::fmt::{self, Write};
 mod byte_helper;
+mod lexical_closure;
 mod nominal_context;
 mod scalar_lexical;
 mod static_text;
@@ -253,8 +254,16 @@ pub(super) fn schema_receiving_paid<'a>(
     }
     let mut lexical_static = false;
     if static_schema.is_some() {
-        lexical_static = static_text::replay_lexical_paid(module, modules, facts, form)
-            .map_err(ViewRefusal::Replay)?;
+        let replayed = static_text::replay_lexical_paid(module, modules, facts, form);
+        lexical_static = matches!(replayed, Ok(true));
+        if !lexical_static {
+            if lexical_closure::answers_beside_text(module, modules, facts, &mut proofs.linked)? {
+                proofs.answered = Some(module);
+                lexical_static = true;
+            } else {
+                replayed.map_err(ViewRefusal::Replay)?;
+            }
+        }
     }
     select(
         module,
@@ -458,6 +467,21 @@ fn select<'a>(
         modules,
         facts,
     };
+    if let Some(program) = proofs.linked.program(module, modules, facts)? {
+        let authority = lexical_closure::Authority {
+            program: &program,
+            renews: &authority,
+        };
+        return graph::graph_schema_from_parts_and_instances_with_renewal_authority(
+            &module.interfaces,
+            &types,
+            &module.functions,
+            &module.function_templates,
+            &module.function_instances,
+            Some(&authority),
+        )
+        .map_err(|error| vec![error]);
+    }
     if !module
         .functions
         .iter()

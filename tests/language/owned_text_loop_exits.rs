@@ -409,11 +409,15 @@ pub(super) fn assert_native_settlement(source: &str, cases: &[(&str, &str, bool)
 
 #[test]
 fn owned_text_loop_exits_core_wasm() {
+    assert_core_wasm(SOURCE, CASES);
+}
+
+pub(super) fn assert_core_wasm(source: &str, cases: &[(&str, &str, bool)]) {
     if !command_available("node") {
         return;
     }
-    let ast = program(SOURCE);
-    let admitted = CASES.iter().filter(|(_, _, wasm)| *wasm);
+    let ast = program(source);
+    let admitted = cases.iter().filter(|(_, _, wasm)| *wasm);
     let ids: Vec<String> = admitted.clone().map(|(id, ..)| (*id).to_owned()).collect();
     let expected: String = admitted
         .map(|(id, observation, _)| format!("{id}|{observation}\n"))
@@ -424,7 +428,7 @@ fn owned_text_loop_exits_core_wasm() {
         "import {{readFileSync}} from 'node:fs';\nimport {{instantiate}} from './runtime.mjs';\nconst api=await instantiate(new Uint8Array(readFileSync('app.wasm')));\nlet last;\nfor(let round=0;round<4;round++){{last='';for(const id of {}){{const r=api.call(id);last+=id+'|'+(r.kind==='success'?'ok|'+r.value:r.domain+'|'+r.code)+'\\n';}}}}\nprocess.stdout.write(last);\n",
         serde_json::to_string(&ids).unwrap()
     );
-    let mut fixture = Fixture::new(SOURCE);
+    let mut fixture = Fixture::new(source);
     fixture.write("app.wasm", artifact.wasm_bytes());
     fixture.write("runtime.mjs", artifact.runtime_source());
     let script = fixture.write("probe.mjs", script);

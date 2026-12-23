@@ -582,6 +582,7 @@ pub(crate) fn cleanup_plan_owned_capacity(
                     .checked_add(action.lifecycle_id.as_str().len())?;
                 match &action.active_case {
                     Some(guard) => bytes
+                        .checked_add(std::mem::size_of::<crate::cleanup_plan::VariantCaseGuard>())?
                         .checked_add(storage_owned_capacity(&guard.storage)?)?
                         .checked_add(guard.variant.as_str().len())?
                         .checked_add(guard.case.as_str().len()),

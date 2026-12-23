@@ -155,7 +155,8 @@ that contains the expression. JSON envelopes and `--failure-site` (whose v1
 Native code keeps only the kind of a failure. After such a failure,
 `run --native` replays a program without `permit` in the interpreter, from the
 text it compiled and within the default step budget, and prints the location
-as found by that replay. The exit code stays the native one. Programs with
+as found by that replay. The status of `run --native` is then 1, as on the
+interpreter ([rule](TEXT-TOOLKIT-V1.md#exit-status-and-the-value-of-main)). Programs with
 effects are never replayed. Command-line programs, native Project tests and
 executables made by `build` print the kind only.
 
@@ -303,8 +304,11 @@ invalid updates.
 
 Local variants with only Copy-scalar payloads also admit construction and
 by-value matching, including `Option<i64>`, `Option<bool>` and
-`Result<i64, bool>`. Existing source generic-argument restrictions remain in
-force. Payload types are substituted
+`Result<i64, bool>`. `Option` and `Result` take each Copy scalar; a declared
+generic variant takes `i64` and `bool`. A record may hold a Copy `Option` or
+`Result`, or a declared variant whose payloads are Copy scalars or Copy records.
+The `Option` that `byte_get`, `str_byte_at` or `string_to_i64` returns is an
+ordinary value of its type wherever it goes. Payload types are substituted
 from the authenticated declaration index; ordinary HIR replay checks exact
 case/field inventories and ownership before evaluation. Named values can be
 matched repeatedly in loops and reused afterwards without cleanup leaves.
@@ -315,8 +319,8 @@ selected boundary, envelope schema, and callee-signature profiles are unchanged.
 ### Copy `Result` and `Option` propagation
 
 Postfix `?` runs for the Copy profile the verifier admits: `Result<T, E>`
-into `Result<U, E>` and `Option<T>` into `Option<U>`, with only direct `i64`
-or `bool` payloads. The interpreter checks the carrier, case and field
+into `Result<U, E>` and `Option<T>` into `Option<U>`, with only direct Copy
+scalar payloads. The interpreter checks the carrier, case and field
 identities and both concrete instances before evaluation.
 
 The operand runs once, in its ordinary left-to-right position. `Ok` and
@@ -377,11 +381,21 @@ Outcomes:
   times the given one, up to 160,000,000) and names the steps it needs. Runs
   with effects are not repeated and name only the budget;
 - `{"kind":"call_depth_exceeded"}` at the fixed call-depth ceiling of 256
-  SPX frames. A [self tail call](SELF-TAIL-CALLS-V1.md) reuses its frame.
+  SPX frames. A [self tail call](SELF-TAIL-CALLS-V1.md) reuses its frame, and a
+  function with a [large frame](SELF-TAIL-CALLS-V1.md#functions-with-a-large-frame)
+  counts as several. A call that could outgrow the evaluation stack has the same
+  outcome kind. For a person, the first case reads `exceeded the 256-frame
+  call-depth limit`, and the second `ran out of evaluation stack space at call
+  depth N, before the 256-frame limit`.
 
-Evaluation runs on a dedicated fixed-size-stack thread so the depth ceiling
-is reachable without native stack exhaustion; this changes nothing about the
-output bytes.
+Evaluation runs on a thread with 512 MiB of reserved stack so that the depth
+ceiling is reachable: 256 calls inside expressions of 100 levels fit even in an
+unoptimized build. The reservation is address space; only pages a program
+reaches use memory. On a host that refuses it, for example with a low `ulimit
+-v`, the thread gets 64 MiB, and a call in deep expressions can run out of stack
+space earlier. This changes nothing else about the output bytes. An embedder
+that evaluates a program with effects does so on its own thread, and should give
+that thread `interpreter::evaluation_stack_bytes()`.
 
 ## Replay verification
 

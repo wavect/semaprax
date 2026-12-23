@@ -142,6 +142,7 @@ pub mod cleanup;
     reason = "REF-24 (#543) inventoried pre-existing findings in this module; fix forward, never extend"
 )]
 pub mod cleanup_plan;
+pub(crate) mod clock_ops;
 #[allow(
     dead_code,
     unused_variables,
@@ -357,6 +358,7 @@ pub mod plugin_manifest;
 mod private_capacity_contract;
 pub(crate) mod process_ops;
 pub mod process_provider;
+mod program_scope;
 #[allow(
     dead_code,
     unused_imports,
@@ -372,7 +374,6 @@ pub mod process_provider;
     clippy::type_complexity,
     reason = "REF-24 (#543) inventoried pre-existing findings in this module; fix forward, never extend"
 )]
-mod program_scope;
 pub mod project;
 pub mod project_revision_store;
 #[doc(hidden)]
@@ -558,6 +559,7 @@ pub mod session_protocol;
     reason = "REF-24 (#543) inventoried pre-existing findings in this module; fix forward, never extend"
 )]
 mod source_verify;
+pub mod typed_holes;
 pub mod typed_workflow;
 #[cfg(feature = "unstable-workflow-profiling")]
 pub mod workflow_profile;
@@ -575,6 +577,8 @@ thread_local! {
     pub(crate) static TEST_PUBLIC_PARSE_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     pub(crate) static TEST_PUBLIC_PARSE_SITES: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
 }
+
+pub use parser::file_defaults::{missing_module_header, write_main_identity};
 
 #[cfg_attr(test, track_caller)]
 pub fn parse(source: &str, path: impl AsRef<Path>) -> Result<Program, Diagnostic> {
@@ -624,6 +628,16 @@ pub fn parse_canonical(
     let (program, comments) = parse_with_comments(source, path)?;
     let canonical = format::comments::canonical_with_comments(&program, &comments);
     Ok((program, canonical))
+}
+
+/// The text `semaprax fmt` prints: [`parse_canonical`] with the identity of a
+/// `main` that leaves it out.
+pub fn formatted(source: &str, path: impl AsRef<Path>) -> Result<String, Diagnostic> {
+    let (mut program, comments) = parse_with_comments(source, path)?;
+    write_main_identity(&mut program);
+    Ok(format::comments::canonical_with_comments(
+        &program, &comments,
+    ))
 }
 
 pub fn check(source: &str, path: impl AsRef<Path>) -> Result<Program, Vec<Diagnostic>> {

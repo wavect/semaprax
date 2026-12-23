@@ -5,7 +5,11 @@ description: Write, check, run and fix SEMAPRAX programs. Use for .spx files, se
 
 # SEMAPRAX
 
-Run `semaprax fmt <file> && semaprax run <file>`, fix the first diagnostic at its line and column, and follow its `help:` line. For a code without one: `semaprax help diagnostic <code>`.
+Run `semaprax fmt <file> && semaprax run <file>`, fix the first diagnostic and follow its `help:` line. For a code without one: `semaprax help diagnostic <code>`.
+
+## Contracts
+
+Never weaken or delete a contract, test or expected value to make a check pass; if the contract is wrong, say so and change it explicitly. After `check` passes, break the body in one way that violates the contract, confirm a test or contract catches it, then restore it. Review: `semaprax doc <path> --contracts`.
 
 ## Source
 
@@ -57,9 +61,10 @@ fn main() -> i64
 }
 ```
 
-- One `module dotted.name;` per file, first.
-- Give every declaration an `@id("dotted.stable.name")`. Without it the
-  compiler warns `SPX-S103`; a function rename then changes its identity.
+- One `module dotted.name;` per file, first. A single file may omit it and is
+  then named after itself.
+- Give every declaration except `main` an `@id("dotted.stable.name")`. Without
+  it the compiler warns `SPX-S103`; a function rename then changes its identity.
   `run` calls such a function; `interpret --function`, failure-site and trace
   reports, Projects and exports need the explicit `@id`.
 - The entry point is exactly `fn main() -> i64`. There is no other signature.

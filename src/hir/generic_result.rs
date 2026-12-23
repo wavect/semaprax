@@ -78,3 +78,98 @@ pub(crate) fn concrete_signature(function: &super::ResolvedFunction) -> bool {
                 || (parameter.ownership == OwnershipMode::Own && carrier(&parameter.ty))
         })
 }
+
+/// Whether a variant may carry this direct Copy argument. A declared generic
+/// variant takes `i64` and `bool`; `Option` and `Result` take each Copy scalar.
+pub(crate) fn variant_argument(declaration: &DeclarationId, argument: &ResolvedType) -> bool {
+    matches!(argument, ResolvedType::I64 | ResolvedType::Bool)
+        || (matches!(
+            declaration.as_str(),
+            crate::prelude::OPTION_ID | crate::prelude::RESULT_ID
+        ) && super::is_scalar_resolved_type(argument))
+}
+
+/// `Option` or `Result` of Copy scalars. These instances are Copy, so they
+/// cross private function boundaries by value; no public boundary admits them.
+pub(crate) fn copy_outcome(ty: &ResolvedType) -> bool {
+    matches!(ty, ResolvedType::Nominal { declaration, arguments }
+        if matches!(
+            (declaration.as_str(), arguments.len()),
+            (crate::prelude::OPTION_ID, 1) | (crate::prelude::RESULT_ID, 2)
+        ) && arguments
+            .iter()
+            .all(super::is_scalar_resolved_type))
+}
+
+/// `copy_outcome` inside the generic record `owner`, where an argument may also
+/// be one of its `parameters` type parameters.
+pub(crate) fn copy_outcome_template(
+    owner: &DeclarationId,
+    parameters: usize,
+    ty: &ResolvedType,
+) -> bool {
+    matches!(ty, ResolvedType::Nominal { declaration, arguments }
+    if matches!(
+        (declaration.as_str(), arguments.len()),
+        (crate::prelude::OPTION_ID, 1) | (crate::prelude::RESULT_ID, 2)
+    ) && arguments.iter().all(|argument| {
+        super::is_scalar_resolved_type(argument)
+            || matches!(argument, ResolvedType::TypeParameter { owner: actual, index }
+                if actual == owner
+                    && usize::try_from(*index).is_ok_and(|index| index < parameters))
+    }))
+}
+
+/// A variant that is plain Copy data, so that a record holds it by value: such
+/// an `Option` or `Result`, a declared generic variant of `i64` and `bool`, or
+/// a variant whose payloads are Copy scalars and Copy records.
+pub(crate) fn copy_carrier(declarations: &super::DeclarationIndex, ty: &ResolvedType) -> bool {
+    if copy_outcome(ty) {
+        return true;
+    }
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return false;
+    };
+    let plain = |field: &super::ResolvedFieldDeclaration| match &field.ty {
+        ResolvedType::TypeParameter { owner, index } => {
+            owner == declaration && arguments.get(*index as usize).is_some()
+        }
+        field if arguments.is_empty() => {
+            super::is_admitted_copy_aggregate_variant_field(declarations, field)
+        }
+        field => super::is_scalar_resolved_type(field),
+    };
+    declarations.declaration(declaration).is_some_and(|item| {
+        item.kind == super::DeclarationKind::Variant
+            && item.identity_origin != super::IdentityOrigin::CompilerOwned
+    }) && declarations
+        .type_parameters(declaration)
+        .is_some_and(|parameters| parameters.len() == arguments.len())
+        && arguments
+            .iter()
+            .all(|argument| variant_argument(declaration, argument))
+        && declarations
+            .variant_cases(declaration)
+            .is_some_and(|cases| {
+                !cases.is_empty() && cases.iter().flat_map(|case| &case.fields).all(plain)
+            })
+}
+
+/// A function that takes or returns such a value, and otherwise Copy scalars.
+pub(crate) fn copy_signature(function: &super::ResolvedFunction) -> bool {
+    let mut types = function
+        .params
+        .iter()
+        .map(|parameter| &parameter.ty)
+        .chain(std::iter::once(&function.return_type));
+    types.clone().any(copy_outcome)
+        && types.all(|ty| copy_outcome(ty) || super::copy_scalar_type(ty))
+        && function
+            .params
+            .iter()
+            .all(|parameter| parameter.ownership == OwnershipMode::Value)
+}

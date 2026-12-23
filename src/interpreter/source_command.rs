@@ -9,12 +9,6 @@ use std::sync::Arc;
 use super::*;
 use crate::filesystem_provider::FileProvider;
 
-/// One single write larger than the output budget. The profiles whose inputs
-/// bound every slice keep it as an evaluation guard. A command-line program
-/// can build a longer text, so there it is the failure of the appends.
-pub(super) const STDOUT_OVER_BUDGET: &str = "stdout transcript exceeds verified capacity";
-pub(super) const OUTPUT_OVER_BUDGET: &str = "combined command transcript exceeds verified capacity";
-
 /// The settled result of one command-line invocation. Both transcripts are
 /// empty unless `main` returned.
 pub(crate) struct SourceCommandEvaluation {
@@ -27,7 +21,9 @@ pub(crate) fn evaluate_resolved_source_command(
     program: &hir::ResolvedProgram,
     entry_id: &str,
     arguments: &[String],
+    stdin: &[u8],
     files: Option<&mut dyn FileProvider>,
+    clock_ms: Option<i64>,
     max_steps: usize,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
@@ -57,15 +53,32 @@ pub(crate) fn evaluate_resolved_source_command(
             crate::command_io_ops::MAX_INPUT_BYTES
         ))]);
     }
+    // The snapshot shares the argument budget, as in the native adapter.
+    if input_bytes.saturating_add(stdin.len()) > crate::command_io_ops::MAX_INPUT_BYTES as usize {
+        return Err(vec![argument_error(format!(
+            "command-line program arguments and stdin exceed {} bytes",
+            crate::command_io_ops::MAX_INPUT_BYTES
+        ))]);
+    }
+    if !stdin.is_empty() && !crate::source_command::reads_stdin(&program.permits) {
+        return Err(vec![argument_error(
+            "a command-line program receives stdin only with the `process.stdin.read` permit"
+                .to_owned(),
+        )]);
+    }
     crate::source_command::validate_single_file_authority(program)
         .map_err(|diagnostic| vec![diagnostic])?;
+    let clock_ms = crate::clock_ops::admit(&program.permits, clock_ms)
+        .map_err(|message| vec![option_error(message)])?;
     if program.entrypoint.as_str() != entry_id {
         return Err(vec![selection_error(
             REASON_UNSUPPORTED_CALLEE,
             format!("command-line entry `{entry_id}` is not the program entry point"),
         )]);
     }
-    evaluate_admitted(program, entry_id, arguments, &[], None, files, max_steps)
+    evaluate_admitted(
+        program, entry_id, arguments, stdin, None, files, clock_ms, max_steps,
+    )
 }
 
 /// Run one test function on the answers it declares for itself. Every channel
@@ -77,6 +90,7 @@ pub(crate) fn evaluate_declared_inputs(
     stdin: &[u8],
     environment: Option<crate::environment_snapshot::EnvironmentSnapshot>,
     files: &mut dyn FileProvider,
+    clock_ms: Option<i64>,
     max_steps: usize,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
@@ -92,6 +106,7 @@ pub(crate) fn evaluate_declared_inputs(
         stdin,
         Some(environment::EnvironmentState::new(environment)),
         Some(files),
+        clock_ms,
         max_steps,
     )
 }
@@ -104,6 +119,7 @@ fn evaluate_admitted(
     stdin: &[u8],
     environment: Option<environment::EnvironmentState>,
     files: Option<&mut dyn FileProvider>,
+    clock_ms: Option<i64>,
     max_steps: usize,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     let admitted = program
@@ -112,6 +128,7 @@ fn evaluate_admitted(
         .filter(|function| super::source_entry::identity_is_admitted(program, function, entry_id))
         .filter(|function| internal_strings::signature_is_admitted(function, &program.declarations))
         .map(|function| (function.id.as_str(), function))
+        .chain(super::admitted_instances(program))
         .collect::<BTreeMap<_, _>>();
     let entry = admitted.get(entry_id).copied().ok_or_else(|| {
         vec![selection_error(
@@ -142,6 +159,7 @@ fn evaluate_admitted(
             .collect(),
         stdin: Arc::from(stdin),
         stdin_consumed: false,
+        clock_ms,
         hosted_budget: None,
     };
     let mut evaluator = Evaluator {
@@ -155,6 +173,7 @@ fn evaluate_admitted(
         partition: None,
         fused: Default::default(),
         box_live_allocations: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        live_vectors: Default::default(),
         utf8_materialization_budget: Utf8MaterializationBudget::UnlimitedLegacy,
         stdout_transcript: Some(Vec::new()),
         stderr_transcript: Some(Vec::new()),
@@ -169,8 +188,10 @@ fn evaluate_admitted(
         failure_detail: None,
         resumption: resumable::Resumption::Refused,
         semantic: Default::default(),
-        string_condition_reads: Default::default(),
+        in_contract: false,
         self_tail: Default::default(),
+        string_appends: Default::default(),
+        frame_facts: Default::default(),
         checked_allocation: None,
         observer: crate::interpreter::observation::recorder(),
     };
@@ -188,11 +209,6 @@ fn evaluate_admitted(
             "command-line entry returned a non-i64 value".to_owned(),
         ),
         Err(Flow::Failure(status)) => ResolvedEvaluationOutcome::LanguageFailure(status),
-        Err(Flow::Guard(STDOUT_OVER_BUDGET | OUTPUT_OVER_BUDGET)) => {
-            ResolvedEvaluationOutcome::LanguageFailure(normalize_command_output(
-                crate::command_io_ops::OUTPUT_CAPACITY_EXCEEDED,
-            ))
-        }
         Err(Flow::Exhausted) => ResolvedEvaluationOutcome::FuelExhausted,
         Err(Flow::DepthExceeded) => ResolvedEvaluationOutcome::CallDepthExceeded,
         Err(Flow::Cancelled { .. }) => ResolvedEvaluationOutcome::GuardError(

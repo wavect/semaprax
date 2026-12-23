@@ -7,6 +7,10 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
 
+#[path = "language_server/lint.rs"]
+mod lint;
+#[path = "language_server/outline.rs"]
+mod outline;
 #[path = "language_server/hierarchy.rs"]
 mod hierarchy;
 
@@ -340,6 +344,49 @@ fn language_server_formats_the_sent_text() {
     session.change(URI, 3, "module demo; fn");
     let edits = session.ask("textDocument/formatting", params);
     assert_eq!(edits["result"], Value::Null);
+    session.stop();
+}
+
+#[test]
+fn language_server_formats_a_file_without_a_header_only_outside_a_project() {
+    let source = "fn main() -> int { 0 }\n";
+    let real = TempDir::new("language-server header");
+    let tool = uri(&real.join("my-tool.spx"));
+    let core = uri(&real.join("src/core.spx"));
+    let ask = |session: &mut Session, uri: &str| {
+        let params = json!({"textDocument": {"uri": uri}, "options": {}});
+        session.ask("textDocument/formatting", params)["result"].take()
+    };
+    // Alone, the file is named after itself. The server only gets its text.
+    let mut session = Session::start(None);
+    assert_eq!(session.open(&tool, source), json!([]));
+    let edits = ask(&mut session, &tool);
+    let formatted = "module my_tool;\n\n@id(\"my_tool.main\")\nfn main() -> i64\n{\n    0\n}\n";
+    assert_eq!(apply(source, &edits[0]), formatted);
+    session.change(&tool, 2, formatted);
+    assert_eq!(ask(&mut session, &tool), json!([]));
+    session.stop();
+
+    // A project names its modules, so the missing header is not guessed.
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/calculator-project");
+    std::fs::create_dir(real.join("src")).unwrap();
+    for file in [
+        "semaprax.toml",
+        "src/app.spx",
+        "src/core.spx",
+        "src/tests.spx",
+    ] {
+        std::fs::copy(example.join(file), real.join(file)).unwrap();
+    }
+    let text = std::fs::read_to_string(real.join("src/core.spx")).unwrap();
+    let (header, rest) = text.split_once('\n').unwrap();
+    assert!(header.starts_with("module "));
+    let mut session = Session::start(Some(real.path()));
+    let document = json!({"uri": core, "languageId": "semaprax", "version": 1, "text": rest});
+    session.tell("textDocument/didOpen", json!({"textDocument": document}));
+    assert_eq!(ask(&mut session, &core), Value::Null);
+    session.change(&core, 2, &text);
+    assert_eq!(ask(&mut session, &core), json!([]));
     session.stop();
 }
 

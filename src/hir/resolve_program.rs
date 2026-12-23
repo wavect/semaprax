@@ -43,6 +43,55 @@ fn refused_in(program: &dyn super::ProgramSource, refusal: Diagnostic) -> Diagno
     }
 }
 
+/// The refusals of a template that source can reach: each names a construct that
+/// the generic profile leaves out. Every other `SPX-H006` is a defect of the
+/// resolved program and keeps its code.
+const TEMPLATE_LIMITS: [&str; 8] = [
+    "a value of type `",
+    "a field of a record cannot be assigned inside a generic function",
+    "generic record match must have one complete unguarded arm",
+    "generic template uses portable byte data outside the generic slice",
+    "generic templates cannot call generic function instances",
+    "generic templates cannot construct literal formats",
+    "generic templates do not admit lexical discard statements",
+    "iterator elements must be concrete Copy scalars",
+];
+/// How the refusal of an element type by a vector or box operation ends.
+const ELEMENT_LIMIT: &str = "` has an inadmissible element type";
+
+/// A generic body passed every source check, but the closed set of shapes that a
+/// template admits is decided here. A shape outside it is a limit of the
+/// language, not a defect, so the refusal names the statement and a rewrite.
+fn template_refusal(program: &dyn super::ProgramSource, refusal: Diagnostic) -> Diagnostic {
+    let owner = refusal.span.and_then(|at| {
+        program.functions().iter().find(|function| {
+            let body = function.payload().body.span;
+            !function.payload().type_parameters.is_empty()
+                && body.start <= at.start
+                && at.end <= body.end
+        })
+    });
+    let limit = matches!(refusal.code, "SPX-H006" | "SPX-T290")
+        && (refusal.message.ends_with(ELEMENT_LIMIT)
+            || TEMPLATE_LIMITS
+                .iter()
+                .any(|limit| refusal.message.starts_with(limit)));
+    let Some(function) = owner.filter(|_| limit) else {
+        return refused_in(program, refusal);
+    };
+    Diagnostic {
+        code: "SPX-T226",
+        message: format!(
+            "generic function `{}` cannot use this statement: {}",
+            function.payload().name,
+            refusal.message
+        )
+        .into(),
+        ..refused_in(program, refusal)
+    }
+    .with_help("move the statement into a function without type parameters and call that function")
+}
+
 /// Cleanup replay names its function instead of carrying a position. Its fixed
 /// work limits, which only a very large function or program reaches, are size
 /// limits of the source like its nesting depth, not defects of the plan, so
@@ -71,7 +120,7 @@ fn placed_refusal(
         })
     };
     let Some(function) = named else {
-        return refused_in(program, refusal);
+        return template_refusal(program, refusal);
     };
     if census {
         // Construction places it at the function it had reached.
@@ -95,7 +144,7 @@ fn placed_refusal(
             "move part of its body into a helper function",
         )
     } else {
-        return refusal;
+        return template_refusal(program, refusal);
     };
     Diagnostic {
         code: "SPX-P207",

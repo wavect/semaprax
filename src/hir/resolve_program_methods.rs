@@ -136,6 +136,11 @@ impl<'v, 'p> Resolver<'v, 'p> {
         ) {
             return Ok(super::generic_result::arguments(&result_type, arguments));
         }
+        if crate::source_verify::generic_plain_profile(function.payload()) {
+            return Ok(arguments
+                .iter()
+                .all(|argument| super::generic_plain::argument(&self.declarations, argument)));
+        }
         if arguments.iter().any(|argument| {
             !super::type_reachability::nested_record_copy_scalar_is_admitted(argument)
         }) {
@@ -488,10 +493,16 @@ impl<'v, 'p> Resolver<'v, 'p> {
         let function_templates = self
             .source_functions()
             .filter(|function| !function.payload().type_parameters.is_empty())
-            .map(|function| self.resolve_function_template_ref(function))
+            .map(|function| {
+                self.resolve_function_template_ref(function)
+                    .map_err(|refusal| {
+                        template_refusal(program, refusal.refused_at(function.payload().body.span))
+                    })
+            })
             .collect::<Result<Vec<_>, _>>()?;
-        let function_instances =
-            self.discover_function_instances(&functions, &function_templates)?;
+        let function_instances = self
+            .discover_function_instances(&functions, &function_templates)
+            .map_err(|refusal| template_refusal(program, refusal))?;
         for agent in self.program.agents() {
             agent
                 .validate_execution_metadata(self.program)

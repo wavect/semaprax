@@ -1320,7 +1320,15 @@ impl<'a> PlanBuilder<'a> {
                 source: source.clone(),
             },
         );
-        let finalizers = self.finalizers_for(&state, |_| true);
+        let finalizers = match &self.ordinary_index {
+            Some(view) if view.counts_finalizers() => {
+                let conditional = state.conditional_variants.iter().flat_map(|v| &v.cases);
+                let conditional = conditional.map(|(_, flags)| flags.len()).sum::<usize>();
+                view.pay_finalizers(state.live_order.len().saturating_add(conditional))?;
+                Vec::new()
+            }
+            _ => self.finalizers_for(&state, |_| true),
+        };
         self.emit_exit(
             block,
             self.region_chain(region),
@@ -5337,7 +5345,7 @@ impl<'a> PlanBuilder<'a> {
             || source_arguments
                 .iter()
                 .chain(target_arguments.iter())
-                .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool))
+                .any(|argument| !crate::hir::is_scalar_resolved_type(argument))
             || expression.ty != source_arguments[0]
             || residual_type != &self.function.return_type
         {
@@ -5474,7 +5482,7 @@ impl<'a> PlanBuilder<'a> {
             || source_arguments
                 .iter()
                 .chain(target_arguments.iter())
-                .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool))
+                .any(|argument| !crate::hir::is_scalar_resolved_type(argument))
             || expression.ty != source_arguments[0]
             || source_arguments[1] != target_arguments[1]
             || residual_type != &self.function.return_type
@@ -5598,7 +5606,7 @@ impl<'a> PlanBuilder<'a> {
             || source_arguments
                 .iter()
                 .chain(target_arguments.iter())
-                .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool))
+                .any(|argument| !crate::hir::is_scalar_resolved_type(argument))
             || expression.ty != source_arguments[0]
             || residual_type != &self.function.return_type
         {

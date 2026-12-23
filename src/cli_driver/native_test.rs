@@ -89,7 +89,13 @@ pub(super) fn execute(
     let mut declared = Vec::new();
     let cases = project::with_authenticated_project(manifest, |snapshot| {
         if !limits.collection_record_pure {
-            if let Some(tests) = snapshot.declared_tests()? {
+            // Wasm has no other way to run a test: it imports no host input.
+            let tests = if limits.wasm {
+                Some(snapshot.tests_on_declared_answers()?)
+            } else {
+                snapshot.declared_tests()?
+            };
+            if let Some(tests) = tests {
                 declared = declared_tests::run(
                     snapshot.test_program(),
                     tests,
@@ -236,11 +242,11 @@ fn stop(child: &mut Child) {
 
 /// Run a program that prints a report. The text says how the process ended.
 pub(super) fn run_report(
-    executable: &Path,
+    command: Command,
     directory: &Path,
     limits: NativeTestLimits,
 ) -> (Vec<u8>, String) {
-    let case = run_case(executable, directory, limits);
+    let case = run_command(command, directory, limits);
     let stderr = String::from_utf8_lossy(&case.stderr);
     let ending = match (&case.failure, &case.status) {
         (Some(failure), _) => failure.clone(),
@@ -258,6 +264,10 @@ pub(super) fn run_report(
 }
 
 fn run_case(executable: &Path, cwd: &Path, limits: NativeTestLimits) -> CaseResult {
+    run_command(Command::new(executable), cwd, limits)
+}
+
+fn run_command(mut command: Command, cwd: &Path, limits: NativeTestLimits) -> CaseResult {
     let timing = limits.diagnostic_timing.then(timing::Timing::new);
     let mut case = CaseResult {
         stable_id: String::new(),
@@ -270,7 +280,7 @@ fn run_case(executable: &Path, cwd: &Path, limits: NativeTestLimits) -> CaseResu
         failure: None,
         timing,
     };
-    let mut child = match Command::new(executable)
+    let mut child = match command
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

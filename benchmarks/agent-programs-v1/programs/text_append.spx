@@ -1,0 +1,14 @@
+module bench.text_append;
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut text = "";
+    for i in 0..200000 {
+        text = string_concat(text, "item ");
+        text = string_concat(text, string_from_i64(i));
+        text = string_concat(text, "\n");
+        0
+    }
+    string_len(text)
+}

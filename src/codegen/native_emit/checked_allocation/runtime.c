@@ -40,11 +40,10 @@ static __attribute__((unused)) bool spx_checked_native_boundary_v1(const char *v
     return at == UINT64_C(0) || at == length || (((const uint8_t *)value)[at] & UINT8_C(0xc0)) != UINT8_C(0x80);
 }
 static __attribute__((unused)) spx_status_token spx_checked_native_slice_v1(
-    struct spx_context *ctx, const char *value, int64_t start, int64_t end, char **out
+    struct spx_context *ctx, const char *value, uint64_t length, int64_t start, int64_t end, char **out
 ) {
     struct spx_checked_string_adapter_v1 *adapter = spx_checked_native_adapter_v1(ctx);
     if (adapter->selected != SPX_STATUS_SUCCESS) return adapter->selected;
-    uint64_t length = spx_string_length_v10(value);
     if (start < INT64_C(0) || start > end || (uint64_t)end > length)
         return spx_checked_native_text_failure_v1(ctx, UINT32_C(1));
     if (!spx_checked_native_boundary_v1(value, length, (uint64_t)start) ||
@@ -55,10 +54,10 @@ static __attribute__((unused)) spx_status_token spx_checked_native_slice_v1(
 static __attribute__((unused)) bool spx_checked_native_space_v1(uint8_t byte) {
     return byte == UINT8_C(0x20) || (byte >= UINT8_C(0x09) && byte <= UINT8_C(0x0d));
 }
-static __attribute__((unused)) spx_status_token spx_checked_native_trim_v1(struct spx_context *ctx, const char *value, char **out) {
+static __attribute__((unused)) spx_status_token spx_checked_native_trim_v1(struct spx_context *ctx, const char *value, uint64_t length, char **out) {
     struct spx_checked_string_adapter_v1 *adapter = spx_checked_native_adapter_v1(ctx);
     if (adapter->selected != SPX_STATUS_SUCCESS) return adapter->selected;
-    uint64_t start = UINT64_C(0), end = spx_string_length_v10(value);
+    uint64_t start = UINT64_C(0), end = length;
     while (start < end && spx_checked_native_space_v1(((const uint8_t *)value)[start])) ++start;
     while (end > start && spx_checked_native_space_v1(((const uint8_t *)value)[end - UINT64_C(1)])) --end;
     return spx_checked_string_adapter_from_literal_v1(adapter, value + start, end - start, out);

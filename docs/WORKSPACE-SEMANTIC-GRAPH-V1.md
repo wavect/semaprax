@@ -91,6 +91,7 @@ A scalar Project may import a type with `use type` if all its members are Copy:
 | --- | --- |
 | class | admitted |
 | record of Copy scalars, or of such records and variants | admitted |
+| record with a Copy `Option` or `Result` member | admitted |
 | variant whose payloads are such values | admitted |
 | type with a `string`, `Bytes` or other owned member | refused, `SPX-G172` |
 | type with a type parameter | refused, `SPX-G172` |
@@ -101,6 +102,60 @@ The three validators above compare every record and variant with its declaration
 the cases, and the identity, name, position, span and type of each member. The
 types of a declaration with a type parameter are not compared. A second check
 requires that the importer states the same shape as the declaring module.
+
+## `Option` and `Result` between functions
+
+A function of a scalar Project may take and return a Copy `Option` or `Result`, in
+its own module and across modules. The linker adds the declarations of the
+compiler only to a program that names one of the two.
+
+| Signature type | Result |
+| --- | --- |
+| `Option` or `Result` with only Copy scalar arguments | admitted |
+| `Option` or `Result` with an `Option` or record argument | refused, `SPX-T223` |
+| `Option` or `Result` with a `string` argument | refused, `SPX-G172` or `SPX-G174` |
+| record, class or variant | refused, `SPX-G172` or `SPX-G174` |
+
+The declaration index and the reconstruction compare both types, as every resolved
+module states them, with the compiler's own declaration: parameters, cases, and the
+identity, name, position and type of each member. A retained module may not declare
+them at all.
+
+## `return` beside calls, records and imports
+
+A `return`, `break` or `continue` that keeps its place in canonical source, such as
+a `return` in an arm of the final `match`, needs the facts of a complete program.
+A retained module holds only its own functions, so the graph links the retained
+modules once more into one program. Linking derives every loan, cleanup and exit
+fact again from the function bodies and validates it.
+
+This program answers for a module only if each function the module retains is equal
+to its linked counterpart. A changed cleanup plan, exit target or exit kind has no
+such counterpart and keeps the refusal `SPX-G410`. If the workspace does not link
+as a whole, the graph links the module with only what it reaches. A module of scalar
+functions without calls keeps its own, narrower check. The regressions are in
+`tests/project/match_arm_returns.rs`.
+
+A module that also has `str"…"` literals has a closed check of its own first. It
+compares every function with facts taken from the source, and covers scalars, text
+views, flat records and pure imported helpers. The linked program answers for such
+a module only when the retained declarations show that the closed check does not
+cover it:
+
+| Outside the closed check | Examples |
+| --- | --- |
+| own module, and the capture recorded that it declined | `Option` or `Result` in a signature, generic function, class, variant, record with an `Option` field or more than eight fields, function value as a parameter |
+| imported helper | `return` in its body, `string`, `str"…"` literal, recursion, generic call, `Option` inside the body |
+| imported type | record with an `Option` field, variant |
+
+The literals are compared with the source in either case. Everything else that has
+source facts is compared with them too, and every function of the program must
+equal the one its module retains. All of these keep the refusal `SPX-G410`: absent
+facts that the capture did not record as declined, a record that claims so for a
+covered module, a pure helper without facts, and a changed plan in any module.
+Bodies without source facts have, as in a module without literals, no comparison
+with the source text; the program validates them as they are. The regressions are
+in `tests/project/static_text_returns.rs`.
 
 ## Public API and command
 

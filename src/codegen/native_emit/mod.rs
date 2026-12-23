@@ -68,6 +68,7 @@ mod string_append;
 mod string_collections;
 mod string_ops;
 mod string_ordering;
+mod string_reads;
 mod string_views;
 mod symbols;
 mod text_toolkit;
@@ -294,6 +295,7 @@ fn emit_native_prelude_inner(
             || strings.provider_carriers,
         vec_authority: native_vec::program_uses_vec(program)
             || native_iter::program_uses_iterator(program),
+        vec_capacity: crate::wasm::live_vec_bound(program),
         box_authority: native_box::program_uses_box(program),
         owned_iterator: native_iter::program_uses_owned_runtime(program),
         immutable_list: crate::list_ops::resolved_program_uses_list(program),
@@ -361,6 +363,9 @@ fn emit_native_prelude_inner(
     {
         output.push_str(text_toolkit::RUNTIME_C);
     }
+    if string_reads::program_reads_views(program, strings.include_instances) {
+        output.push_str(string_reads::RUNTIME_C);
+    }
     map_collections::emit_runtime(output, program, strings);
     if needs_borrowed_str {
         // Borrowed text is a distinct length-aware carrier. Keep it behind a
@@ -386,18 +391,20 @@ fn emit_native_prelude_inner(
             native_byte_data::emit_stream_epoch_runtime(output);
         } else if strings.reserved_bytes {
             native_byte_data::emit_reserved_runtime(output);
-        } else if owned_str_views && !strings.resource_strings {
+        } else if owned_str_views {
             native_byte_data::emit_text_view_runtime(output);
         } else {
             native_byte_data::emit_runtime(output);
         }
-        if program_uses_bounded_byte_allocation(program) {
+        if program_uses_bounded_byte_allocation(program)
+            || (program_copies_bytes(program) && (owned_str_views || strings.resource_strings))
+        {
             native_byte_data::emit_bounded_allocation_check(output);
         }
         if program_uses_additive_byte_operations(program) {
             if strings.stream_epochs {
                 native_byte_data::emit_stream_epoch_additive_operations(output);
-            } else if owned_str_views && !strings.reserved_bytes && !strings.resource_strings {
+            } else if owned_str_views && !strings.reserved_bytes {
                 native_byte_data::emit_text_view_additive_operations(output);
             } else {
                 native_byte_data::emit_additive_operations(output);
@@ -460,6 +467,12 @@ fn program_uses_byte_data(program: &ResolvedProgram) -> bool {
         || crate::vec_ops::resolved_program_uses_owned_payload(program)
 }
 fn program_uses_bounded_byte_allocation(program: &ResolvedProgram) -> bool {
+    program_calls_byte_op(program, crate::byte_ops::ByteOp::ZeroedBounded)
+}
+fn program_copies_bytes(program: &ResolvedProgram) -> bool {
+    program_calls_byte_op(program, crate::byte_ops::ByteOp::Copy)
+}
+fn program_calls_byte_op(program: &ResolvedProgram, op: crate::byte_ops::ByteOp) -> bool {
     let mut found = false;
     for function in program
         .functions
@@ -468,7 +481,7 @@ fn program_uses_bounded_byte_allocation(program: &ResolvedProgram) -> bool {
     {
         hir::function_value::walk(function, |expression| {
             found |= matches!(&expression.kind, ResolvedExprKind::Call { callee, .. }
-                if crate::byte_ops::by_id(callee.as_str()) == Some(crate::byte_ops::ByteOp::ZeroedBounded));
+                if crate::byte_ops::by_id(callee.as_str()) == Some(op));
         });
     }
     found
@@ -760,21 +773,31 @@ fn emit_aggregate_declarations_for_profile(
             .expect("writing to a string cannot fail");
     }
     output.push('\n');
-    read_snapshot::emit_independent_variants(output, program, resource_abi, &variants)?;
     let mut visiting = BTreeSet::new();
     let mut emitted = BTreeSet::new();
+    read_snapshot::emit_independent_variants(
+        output,
+        program,
+        resource_abi,
+        &variants,
+        &records,
+        &mut emitted,
+    )?;
     for record in &records {
         emit_record_declaration(
             output,
             program,
             resource_abi,
-            record_layouts,
+            (record_layouts, variant_layouts),
             &record.instance,
             &mut visiting,
             &mut emitted,
         )?;
     }
-    for variant in variants.iter().filter(|variant| variant.has_payload()) {
+    for variant in variants
+        .iter()
+        .filter(|variant| !emitted.contains(&variant.instance))
+    {
         if profile == NativeOutputProfile::SelectedPartition
             && crate::iterator_ops::is_step(&variant.instance)
             && crate::iterator_ops::element(&variant.instance) == Some(&ResolvedType::Bytes)
@@ -793,7 +816,7 @@ fn emit_record_declaration(
     output: &mut impl COutput,
     program: &ResolvedProgram,
     resource_abi: &native_resource::NativeResourceAbi,
-    layouts: &AggregateLayoutCache,
+    layouts: (&AggregateLayoutCache, &VariantLayoutCache),
     instance: &ResolvedType,
     visiting: &mut BTreeSet<ResolvedType>,
     emitted: &mut BTreeSet<ResolvedType>,
@@ -807,19 +830,41 @@ fn emit_record_declaration(
             instance.identity_key()
         )));
     }
-    let layout = layouts.layout(instance)?.clone();
+    let layout = layouts.0.layout(instance)?.clone();
     layout.validate(program)?;
     for field in &layout.fields {
-        if record_declaration_id(program, &field.ty)?.is_some() {
-            emit_record_declaration(
-                output,
-                program,
-                resource_abi,
-                layouts,
-                &field.ty,
-                visiting,
-                emitted,
-            )?;
+        let carrier = (field.value_kind
+            == crate::aggregate_layout::AggregateFieldValueKind::Aggregate
+            && variant_declaration_id(program, &field.ty)?.is_some()
+            && !emitted.contains(&field.ty))
+        .then(|| layouts.1.layout(&field.ty))
+        .transpose()?;
+        // C needs the records of a payload before the variant, and that before
+        // the record that holds it.
+        let held = carrier.map_or_else(
+            || vec![&field.ty],
+            |carrier| {
+                let cases = carrier.cases.iter();
+                cases
+                    .flat_map(|case| case.fields.iter().map(|field| &field.ty))
+                    .collect()
+            },
+        );
+        for ty in held {
+            if record_declaration_id(program, ty)?.is_some() {
+                emit_record_declaration(
+                    output,
+                    program,
+                    resource_abi,
+                    layouts,
+                    ty,
+                    visiting,
+                    emitted,
+                )?;
+            }
+        }
+        if let Some(carrier) = carrier.filter(|carrier| emitted.insert(carrier.instance.clone())) {
+            emit_variant_declaration(output, program, resource_abi, carrier)?;
         }
     }
 
@@ -1891,7 +1936,13 @@ fn emit_function_with_limits(
     if exact_routes {
         emitter.line("bool spx_canonical_cleanup_done = false;");
     }
-    emitter.line("if (spx_ctx->call_depth >= SPX_MAX_CALL_DEPTH) {");
+    // One frame, except for a function whose own frame is very large.
+    let units = crate::hir::call_units::call_units(&program.declarations, function);
+    emitter.line(&if units == 1 {
+        "if (spx_ctx->call_depth >= SPX_MAX_CALL_DEPTH) {".to_owned()
+    } else {
+        format!("if (spx_ctx->call_depth > SPX_MAX_CALL_DEPTH - UINT32_C({units})) {{")
+    });
     emitter.indent += 1;
     emitter.line("spx_status = spx_rt_call_depth_failure(spx_ctx);");
     emitter.emit_execution_boundary_failure(
@@ -1900,7 +1951,11 @@ fn emit_function_with_limits(
     )?;
     emitter.indent -= 1;
     emitter.line("}");
-    emitter.line("++spx_ctx->call_depth;");
+    emitter.line(&if units == 1 {
+        "++spx_ctx->call_depth;".to_owned()
+    } else {
+        format!("spx_ctx->call_depth += UINT32_C({units});")
+    });
     emitter.line("spx_call_entered = true;");
     emitter.enter_self_tail();
     emitter.semantic_metered = semantic_ordinal.is_some();
@@ -2002,7 +2057,11 @@ fn emit_function_with_limits(
         // Common lexical terminal writes remain valid with or without byte-plan guards.
         output.push_str("    (void)spx_canonical_cleanup_done;\n");
     }
-    output.push_str("    if (spx_call_entered) {\n        if (spx_ctx->call_depth == UINT32_C(0)) spx_runtime_invariant_failure(\"call depth underflow\");\n        --spx_ctx->call_depth;\n    }\n");
+    output.push_str(&if units == 1 {
+        "    if (spx_call_entered) {\n        if (spx_ctx->call_depth == UINT32_C(0)) spx_runtime_invariant_failure(\"call depth underflow\");\n        --spx_ctx->call_depth;\n    }\n".to_owned()
+    } else {
+        format!("    if (spx_call_entered) {{\n        if (spx_ctx->call_depth < UINT32_C({units})) spx_runtime_invariant_failure(\"call depth underflow\");\n        spx_ctx->call_depth -= UINT32_C({units});\n    }}\n")
+    });
     if crate::list_ops::resolved_program_uses_list(program) {
         output.push_str("    if (spx_call_entered && spx_ctx->call_depth == UINT32_C(0)) spx_list_release(spx_ctx);\n");
     }

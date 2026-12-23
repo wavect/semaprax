@@ -9,7 +9,7 @@ use rustix::fs::{self, FileType, Mode, OFlags};
 
 use super::{
     validate_path, CheckedAtomicWriteOutcome, FileAccess, FileFailure, FileKind, FileMetadata,
-    FileProvider, MAX_FILE_BYTES,
+    FileProvider, MAX_FILE_BYTES, MAX_TEXT_FILE_BYTES,
 };
 
 static NEXT_ATOMIC_TEMP: AtomicU64 = AtomicU64::new(0);
@@ -86,7 +86,7 @@ impl FileProvider for ScopedFileProvider {
         if self.access == FileAccess::WriteOnly {
             return Err(FileFailure::AuthorityDenied);
         }
-        if max > MAX_FILE_BYTES {
+        if max > MAX_TEXT_FILE_BYTES {
             return Err(FileFailure::CapacityExceeded);
         }
         let (parent, name) = self.parent(path)?;

@@ -17,25 +17,48 @@ pub(crate) fn callback(ty: &ResolvedType, owner: &DeclarationId, count: usize) -
     let leaf = |ty: &ResolvedType| scalar(ty) || parameter(ty, owner, count);
     matches!(ty, ResolvedType::Function { parameters, result } if parameters.len() <= 8 && parameters.iter().all(leaf) && leaf(result))
 }
-pub(crate) fn profile(template: &ResolvedFunctionTemplate) -> bool {
+/// Whether each slot of the signature fits, and whether one is a carrier.
+fn signature(template: &ResolvedFunctionTemplate) -> Option<bool> {
     let slot = |ty: &ResolvedType| slot(ty, &template.id, template.type_parameters.len());
     let copy = |ty: &ResolvedType| {
         scalar(ty) || parameter(ty, &template.id, template.type_parameters.len())
     };
-    let mut uses = slot(&template.return_type) || template.params.iter().any(|p| slot(&p.ty));
-    super::visit_resolved_calls(&template.body, &mut |id, _, _| {
-        uses |= crate::box_ops::by_id(id.as_str()).is_some()
-            || crate::vec_ops::by_id(id.as_str()).is_some()
-            || crate::iterator_ops::by_id(id.as_str()).is_some();
-    });
-    (1..=2).contains(&template.type_parameters.len())
-        && uses
+    ((1..=2).contains(&template.type_parameters.len())
         && (slot(&template.return_type) || copy(&template.return_type))
         && template.params.iter().all(|p| {
             (slot(&p.ty) && p.ownership == OwnershipMode::Own)
                 || ((copy(&p.ty) || callback(&p.ty, &template.id, template.type_parameters.len()))
                     && p.ownership == OwnershipMode::Value)
-        })
+        }))
+    .then(|| slot(&template.return_type) || template.params.iter().any(|p| slot(&p.ty)))
+}
+pub(super) fn is_operation(id: &DeclarationId) -> bool {
+    crate::box_ops::by_id(id.as_str()).is_some()
+        || crate::vec_ops::by_id(id.as_str()).is_some()
+        || crate::iterator_ops::by_id(id.as_str()).is_some()
+}
+pub(crate) fn profile(template: &ResolvedFunctionTemplate) -> bool {
+    signature(template).is_some_and(|carrier| {
+        carrier
+            || crate::program_scope::template_fact(
+                template,
+                crate::program_scope::TemplateFact::CollectionCall,
+                || {
+                    super::inspection::calls::try_visit_resolved_calls(
+                        &template.body,
+                        &mut |id, _, _| {
+                            crate::program_scope::count(1);
+                            if is_operation(id) {
+                                Err(())
+                            } else {
+                                Ok(())
+                            }
+                        },
+                    )
+                    .is_err()
+                },
+            )
+    })
 }
 pub(crate) fn arguments(arguments: &[ResolvedType]) -> bool {
     matches!(arguments, [ty] if scalar(ty))
@@ -66,6 +89,9 @@ pub(super) fn source_parameter(
     execution: &super::FunctionExecutionId,
     ty: &ResolvedType,
 ) -> bool {
+    if !matches!(ty, ResolvedType::TypeParameter { .. }) {
+        return false;
+    }
     let Some(owner) = execution.monomorphic_declaration() else {
         return false;
     };
@@ -74,8 +100,8 @@ pub(super) fn source_parameter(
         .iter()
         .find(|function| function.payload().stable_id == owner.as_str())
         .is_some_and(|function| {
-            crate::source_verify::generic_collection_profile(function.payload())
-                && parameter(ty, owner, function.payload().type_parameters.len())
+            parameter(ty, owner, function.payload().type_parameters.len())
+                && crate::source_verify::generic_body_takes_collections(program, function.payload())
         })
 }
 pub(super) fn source_count(

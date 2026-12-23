@@ -40,21 +40,27 @@ nonempty subset of `fs.read`, `process.args.read`,
 No stdin, filesystem write, environment, process, network, public carrier,
 `Bytes`, or `Vec` authority is added. Web exports remain empty.
 
-The argv and file-text provider is unchanged. It admits at most 16 UTF-8
+The argv and file-text provider is that of v26. It admits at most 16 UTF-8
 arguments and 65,536 aggregate argument bytes. Each `file_read_text` operation
-reads at most 65,536 UTF-8 bytes below the held invocation directory; the
-existing maximum of 64 reservations and 1,048,576 reserved file bytes remains
-exact. Absolute paths, dot components, symlinks, nonregular files, invalid text,
+reads at most 1,048,576 UTF-8 bytes below the held invocation directory, and one
+run has at most 64 of them. Absolute paths, dot components, symlinks, nonregular files, invalid text,
 and source drift retain the v26 refusals. A v28 command without a reachable
 file-text read does not open the invocation directory.
 
 ## Resource output
 
 One owned length-delimited String may contain at most 1,048,576 bytes. A
+concatenation over that bound records the command-output status below
+(`semaprax.command-output.v1` code 1) before it allocates, releases every live
+owner and publishes nothing; before 2026-12-23 it aborted the process. The bound
+and every accepted program keep their meaning, so this needs no new profile. A
 borrowed byte view may use that bound only when retained HIR provenance proves
 that its root is an immutable borrowed `str`. Ordinary borrowed `Slice<u8>`
 roots remain limited to 65,536 bytes and owned `Bytes` values and views retain
-their existing 131,072-byte internal limit. `bytes_copy` is not widened.
+their existing 131,072-byte internal limit; such a view may be written in full.
+A view of an owned String keeps its length in a `borrow Slice<u8>` parameter.
+`bytes_copy` is not widened: a longer view ends with
+[`semaprax.byte-buffer.v1` code 2](OWNED-BOUNDED-BYTE-BUFFER-V1.md).
 
 Combined staged stdout and stderr are limited to 1,048,576 bytes. Before the
 root executes, the adapter allocates one 2,097,152-byte block containing one
@@ -74,8 +80,8 @@ is live. Root failure, failed postconditions, cleanup failure, invalid exit
 status, or checked append/direct-write capacity failure wipes and frees both
 partitions without publishing application bytes. Success publishes stderr and
 then stdout only after postconditions and non-result cleanup, then wipes and
-frees staging. Infallible String and view-shape invariant violations retain the
-existing abort behavior and carry no cleanup claim. The contract states per-String
+frees staging. A failed host allocation of a String and a view-shape invariant
+violation retain the existing abort behavior and carry no cleanup claim. The contract states per-String
 and staged-output caps; it does not claim an invocation-wide cumulative
 heap-allocation quota.
 

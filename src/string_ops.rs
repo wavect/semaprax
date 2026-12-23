@@ -213,9 +213,15 @@ pub(crate) const TEXT_NOT_CHAR_BOUNDARY_CODE: u32 = 2;
 pub(crate) const TEXT_INVALID_UTF8_CODE: u32 = 3;
 /// The effect `file_read_text` requires.
 pub(crate) const FILE_READ_TEXT_EFFECT: &str = "fs.read";
-/// The bounded file size `file_read_text` admits, equal to the Filesystem
-/// I/O per-file maximum.
-pub(crate) const MAX_FILE_TEXT_BYTES: u64 = 65_536;
+/// The bounded file size `file_read_text` admits.
+pub(crate) const MAX_FILE_TEXT_BYTES: u64 = crate::filesystem_provider::MAX_TEXT_FILE_BYTES as u64;
+/// The longest text a join builds, on every engine. Only joins make a text
+/// longer than its input, so no other operation tests it.
+pub(crate) const MAX_TEXT_BYTES: u64 = 16_777_216;
+/// The status of a `string_concat` over that bound. A literal format over it
+/// ends with its own failure status.
+pub(crate) const TEXT_LIMIT_STATUS_DOMAIN: &str = "semaprax.runtime.v1";
+pub(crate) const TEXT_LIMIT_CODE: u32 = 3;
 
 /// One admitted string operation intrinsic.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -326,6 +332,8 @@ pub(crate) enum StringOp {
     I64Max,
     /// Checked magnitude; the minimum value has none.
     I64Abs,
+    /// The Unicode scalar value of a `char`; it cannot fail.
+    I64FromChar,
 }
 
 impl StringOp {
@@ -436,6 +444,7 @@ impl StringOp {
             StringOp::I64Min => "i64_min",
             StringOp::I64Max => "i64_max",
             StringOp::I64Abs => "i64_abs",
+            StringOp::I64FromChar => "i64_from_char",
         }
     }
 
@@ -494,6 +503,7 @@ impl StringOp {
             StringOp::I64Min => "core.num.i64_min",
             StringOp::I64Max => "core.num.i64_max",
             StringOp::I64Abs => "core.num.i64_abs",
+            StringOp::I64FromChar => "core.num.i64_from_char",
         }
     }
 
@@ -543,7 +553,8 @@ impl StringOp {
             | StringOp::F64Ceil
             | StringOp::F64Trunc
             | StringOp::F64Abs
-            | StringOp::I64Abs => &["value"],
+            | StringOp::I64Abs
+            | StringOp::I64FromChar => &["value"],
             StringOp::I64BitAnd
             | StringOp::I64BitOr
             | StringOp::I64BitXor
@@ -560,7 +571,7 @@ impl StringOp {
             StringOp::Take | StringOp::Len | StringOp::IsEmpty | StringOp::LenChars => {
                 &[ResolvedType::String]
             }
-            StringOp::FromChar => &[ResolvedType::Char],
+            StringOp::FromChar | StringOp::I64FromChar => &[ResolvedType::Char],
             StringOp::FromI64 => &[ResolvedType::I64],
             StringOp::FromUsize => &[ResolvedType::Usize],
             StringOp::Concat | StringOp::StartsWith | StringOp::Contains => {
@@ -752,7 +763,7 @@ impl StringOp {
             | StringOp::I64Min
             | StringOp::I64Max
             | StringOp::I64Abs => ResolvedType::I64,
-            StringOp::I64FromU8 => ResolvedType::I64,
+            StringOp::I64FromU8 | StringOp::I64FromChar => ResolvedType::I64,
             StringOp::I64FromI32 => ResolvedType::I64,
             StringOp::UsizeFromU8 => ResolvedType::Usize,
             StringOp::U8FromI64 => ResolvedType::U8,
@@ -806,7 +817,7 @@ impl StringOp {
             | StringOp::I64Min
             | StringOp::I64Max
             | StringOp::I64Abs => Type::I64,
-            StringOp::I64FromU8 => Type::I64,
+            StringOp::I64FromU8 | StringOp::I64FromChar => Type::I64,
             StringOp::I64FromI32 => Type::I64,
             StringOp::UsizeFromU8 => Type::Usize,
             StringOp::U8FromI64 => Type::U8,

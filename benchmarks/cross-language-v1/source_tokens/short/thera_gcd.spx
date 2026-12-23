@@ -1,0 +1,8 @@
+@id("app.gcd")
+fn gcd(a: int, b: int) -> int {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+fn main() -> int {
+    gcd(84, 36)
+}

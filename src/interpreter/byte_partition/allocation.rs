@@ -114,8 +114,13 @@ impl Evaluator<'_> {
         let length = u64::try_from(value.read(&mut self.fused, <[u8]>::len)?)
             .map_err(|_| Flow::Guard("owned byte payload length does not fit u64"))?;
         if length > crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES {
-            return Err(Flow::Guard(
-                "owned byte payload exceeds the verified profile limit",
+            // Only a view of owned text can be this long.
+            self.note_operands(format!(
+                "capacity {length}, bound {}",
+                crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES
+            ));
+            return Err(Flow::Failure(
+                super::super::owned_buffer::capacity_exceeded(),
             ));
         }
         let next_count = self

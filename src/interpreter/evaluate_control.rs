@@ -305,7 +305,9 @@ impl Evaluator<'_> {
                     if next.checked_add(stderr_length).is_none_or(|combined| {
                         combined > crate::host_io_ops::MAX_STDOUT_TRANSCRIPT_BYTES as usize
                     }) {
-                        return Err(Flow::Guard(source_command::STDOUT_OVER_BUDGET));
+                        return Err(Flow::Failure(normalize_command_output(
+                            crate::command_io_ops::OUTPUT_CAPACITY_EXCEEDED,
+                        )));
                     }
                     transcript.extend_from_slice(value.bytes());
                     return Ok(Value::Usize(value.bytes().len() as u64));
@@ -333,6 +335,16 @@ impl Evaluator<'_> {
                         // stage an alias without tombstoning its caller slot.
                         self.charge()?;
                         self.borrow_nominal_call_argument(environment, argument)?
+                    } else if let (
+                        hir::OwnershipMode::Borrow,
+                        ResolvedType::StringMap,
+                        ResolvedExprKind::Place(place),
+                    ) = (param.ownership, &param.ty, &argument.kind)
+                    {
+                        // As for a nominal owner: the caller keeps the map.
+                        self.begin_expression(argument, depth)?;
+                        self.lookup_place(environment, place)?
+                            .ok_or(Flow::Guard("borrowed map owner is unavailable"))?
                     } else {
                         self.evaluate(argument, environment, depth)?
                     };
@@ -390,6 +402,15 @@ impl Evaluator<'_> {
                             value,
                             ..
                         } => {
+                            if field.is_none() && self.is_string_append(binding, value) {
+                                if let Err(flow) =
+                                    self.append_string(binding, value, environment, depth)
+                                {
+                                    interrupted = Some(flow);
+                                    break;
+                                }
+                                continue;
+                            }
                             let stored =
                                 self.evaluate(value, environment, depth).and_then(|value| {
                                     match field {

@@ -223,6 +223,7 @@ fn validate_selected_with_static_text(
         "hir::validate_selected_with_static_text",
     );
     let _scope = crate::program_scope::enter(program);
+    crate::typed_holes::refuse_resolved(program)?;
     byte_partition::refuse_default(program)?;
     {
         #[cfg(test)]
@@ -322,13 +323,15 @@ pub(crate) use inspection::{
 use inspection::{path_is_prefix, reject_nul_identity, validate_nul_free_identities};
 pub(crate) use inspection::{visit_resolved_calls, visit_workspace_call_sites};
 
+pub(crate) use generic_result::variant_argument;
 pub(crate) use inspection::validate_core_with_storage as validate_core;
 #[cfg(test)]
 pub(crate) use type_reachability::owned_oracle::owned_reachable_types as owned_reachable_types_oracle;
 pub(crate) use type_reachability::{
-    authored_nominal_declarations, is_admitted_nested_owned_byte_record, is_flat_owned_byte_record,
-    member_nominal_declarations, reachable_authored_types, reachable_authored_types_with_roots,
-    reachable_scalar_authored_types, BorrowedTypeInventory,
+    all_member_nominal_declarations, authored_nominal_declarations,
+    is_admitted_nested_owned_byte_record, is_flat_owned_byte_record, member_nominal_declarations,
+    nominal_declarations, reachable_authored_types, reachable_authored_types_with_roots,
+    reachable_scalar_authored_types, template_nominal_declarations, BorrowedTypeInventory,
 };
 pub(crate) use validation::resolved_type_contains_owned_bytes;
 #[cfg(test)]
@@ -337,11 +340,12 @@ pub(crate) use workspace_link::{
     copy_scalar_type, link_https_command_io_workspace, link_https_entry_workspace,
     link_language_command_io_workspace, link_line_command_io_workspace,
     link_network_command_io_workspace, link_network_entry_workspace, link_owned_data_api_workspace,
-    link_package_scalar_workspace, link_scalar_project_exports, link_scalar_project_workspace,
-    link_stdin_stream_command_workspace, link_stdin_stream_data_command_workspace,
-    link_stdin_stream_data_entry_workspace, link_stdin_stream_exit_command_workspace,
-    link_stdin_stream_text_command_workspace, link_stdin_stream_text_entry_workspace,
-    link_useful_data_command_workspace, link_useful_data_workspace, link_useful_text_workspace,
+    link_package_scalar_workspace, link_retained_closure, link_scalar_project_exports,
+    link_scalar_project_workspace, link_stdin_stream_command_workspace,
+    link_stdin_stream_data_command_workspace, link_stdin_stream_data_entry_workspace,
+    link_stdin_stream_exit_command_workspace, link_stdin_stream_text_command_workspace,
+    link_stdin_stream_text_entry_workspace, link_useful_data_command_workspace,
+    link_useful_data_workspace, link_useful_text_workspace,
     owned_data_api_workspace_return_admitted, package_scalar_type,
     stream_collection_record_signature_admitted, stream_data_parameter_admitted,
     stream_nested_outcome_signature_admitted, stream_owned_signature_admitted,
@@ -429,47 +433,60 @@ pub(crate) fn bounded_owned_record_template_for_function<'a>(
     program: &'a dyn crate::cleanup::ReplayContext,
     function: &ResolvedFunction,
 ) -> Option<&'a ResolvedFunctionTemplate> {
-    let mut matched = None;
-    for template in program.function_templates() {
-        let owned = template
-            .params
-            .iter()
-            .filter(|parameter| parameter.ownership == OwnershipMode::Own)
-            .collect::<Vec<_>>();
-        let exact_relay = !owned.is_empty()
-            && type_reachability::is_nested_owned_byte_record_template(
-                program.declarations(),
-                &template.return_type,
-                &template.id,
-                template.type_parameters.len(),
-            )
-            && owned.iter().all(|parameter| {
-                type_reachability::is_nested_owned_byte_record_template(
+    let search = || {
+        let mut matched = None;
+        for (at, template) in program.function_templates().iter().enumerate() {
+            // Equal meaning includes the identity, which costs no substitution.
+            if template.id != function.id {
+                continue;
+            }
+            let owned = template
+                .params
+                .iter()
+                .filter(|parameter| parameter.ownership == OwnershipMode::Own)
+                .collect::<Vec<_>>();
+            let exact_relay = !owned.is_empty()
+                && type_reachability::is_nested_owned_byte_record_template(
                     program.declarations(),
-                    &parameter.ty,
+                    &template.return_type,
                     &template.id,
                     template.type_parameters.len(),
                 )
-            });
-        if !exact_relay || !(1..=2).contains(&template.type_parameters.len()) {
-            continue;
-        }
-        let exact = program.function_instances().iter().any(|instance| {
-            instance.template == template.id
-                && same_function_meaning(&instance.function, function)
-                && is_exact_materialized_function_instance(template, instance)
-        }) || resolved_owned_record_substitutions(template.type_parameters.len())
-            .into_iter()
-            .filter_map(|arguments| materialize_function_template(template, &arguments).ok())
-            .any(|candidate| same_function_meaning(&candidate, function));
-        if exact {
-            if matched.is_some() {
-                return None;
+                && owned.iter().all(|parameter| {
+                    type_reachability::is_nested_owned_byte_record_template(
+                        program.declarations(),
+                        &parameter.ty,
+                        &template.id,
+                        template.type_parameters.len(),
+                    )
+                });
+            if !exact_relay || !(1..=2).contains(&template.type_parameters.len()) {
+                continue;
             }
-            matched = Some(template);
+            let exact = program.function_instances().iter().any(|instance| {
+                instance.template == template.id
+                    && same_function_meaning(&instance.function, function)
+                    && is_exact_materialized_function_instance(template, instance)
+            }) || resolved_owned_record_substitutions(template.type_parameters.len())
+                .into_iter()
+                .filter_map(|arguments| materialize_function_template(template, &arguments).ok())
+                .any(|candidate| same_function_meaning(&candidate, function));
+            if exact {
+                if matched.is_some() {
+                    return None;
+                }
+                matched = Some(at);
+            }
         }
-    }
-    matched
+        matched
+    };
+    crate::program_scope::instance_origin(
+        program,
+        function,
+        crate::program_scope::Origin::OwnedRecord,
+        search,
+    )
+    .map(|at| &program.function_templates()[at])
 }
 pub(crate) use nodes::{
     admitted_owned_byte_prelude_instance, is_refutable_match_scalar, is_scalar_resolved_type,
@@ -948,6 +965,7 @@ mod scope_publication_tests;
 #[path = "hir/record_tests.rs"]
 mod record_tests;
 
+pub(crate) mod call_units;
 pub(crate) mod collection_outcome;
 pub(crate) mod copy_record_collection;
 pub(crate) mod declared_collection;
@@ -962,6 +980,7 @@ pub(crate) mod self_tail;
 pub(crate) mod vec_loop_renewal;
 
 pub(crate) mod generic_mapping;
+pub(crate) mod generic_plain;
 
 pub(crate) mod generic_variant;
 

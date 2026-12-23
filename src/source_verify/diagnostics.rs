@@ -25,6 +25,9 @@ pub(super) fn reject_native_unit_value(
     }
 }
 
+/// `if let` is a `match`, so the help names the plain `if` that builds the value.
+pub(super) const AGGREGATE_MATCH_RESULT_HELP: &str = "an arm of `match` or `if let` yields a scalar, a `string`, or a Copy record or variant; take the scalars out of the arms first, `let ok = match o { Some(_) => true, None => false, };` and `let n = match o { Some(n) => n, None => 0, };`, then build the value with a plain `if ok { Ok(n) } else { Err(\"bad\") }`";
+
 pub(super) fn reject_aggregate_match_result(
     program: &dyn ProgramSource,
     expression: &Expr,
@@ -54,9 +57,7 @@ pub(super) fn reject_aggregate_match_result(
                 "aggregate-valued match arms are outside the executable match profile",
                 expression.span,
             )
-            .with_help(
-                "build the aggregate with `if`, or make the match arms extract scalar values",
-            ),
+            .with_help(AGGREGATE_MATCH_RESULT_HELP),
         );
     }
 }
@@ -490,5 +491,31 @@ pub(crate) fn is_scalar_source_type(ty: &Type) -> bool {
             | Type::F32
             | Type::F64
             | Type::Bool
+    )
+}
+
+/// A call of a native import whose arguments do not fit its signature. A
+/// selected import takes that signature from the Rust API index, so without one
+/// there is none to fit.
+pub(super) fn native_signature(
+    program: &dyn ProgramSource,
+    import: &crate::ast::ImportDeclaration,
+    span: Span,
+) -> Diagnostic {
+    if import.index_selected && import.selected_index_digest.is_none() {
+        let name = &import.name;
+        return error(
+            program,
+            "SPX-B107",
+            format!("the authenticated Rust API index of `import rust selected fn {name}` is missing, so its signature is unknown"),
+            span,
+        )
+        .with_help("plain `check`, `run` and `build` read no Rust API index; the indexed Project SDK of `semaprax-native-rust-interop` supplies it, as in `cargo run --locked --manifest-path examples/ri13-m1-regex-url/prepare/Cargo.toml`");
+    }
+    error(
+        program,
+        "SPX-B107",
+        "Native Rust Interop declaration set is unsupported: scalar value signature required",
+        span,
     )
 }

@@ -899,6 +899,33 @@ fn native_failures_normalize_to_the_network_status_domain() {
     assert!(forged.stdout.is_empty());
 }
 
+/// A view over 64 KiB is an ordinary argument: each operation answers with its
+/// own status.
+#[test]
+fn native_network_operations_refuse_long_views_with_their_status() {
+    if !clang_available() {
+        return;
+    }
+    for (call, code) in [
+        ("net_connect(wide, 80usize)", 2),
+        ("net_send(7usize, wide)", 3),
+    ] {
+        let source = FORGED_HANDLE_SOURCE.replace("network.connect", "network.connect, network.write").replace(
+            "    net_close(7usize) == 0usize",
+            &format!("    let owned = bytes_zeroed(131072usize);\n    let wide = bytes_as_slice(owned);\n    {call} == 0usize"),
+        );
+        let program = resolved(&source, "network-wide.spx");
+        let generated =
+            codegen::emit_hir_c_with_network_io(&program, "network-forged.run").unwrap();
+        let outcome = run_harness(&generated, "wide");
+        assert_eq!(
+            (outcome.domain.as_str(), outcome.code),
+            ("semaprax.network.v1", code),
+            "{call}"
+        );
+    }
+}
+
 /// The native C11 lane has no HTTPS Client I/O v1 adapter. It must reject
 /// `https_get` precisely and *before* emission, naming the profile rather than
 /// borrowing the TLS/listen message, and never emit socket or HTTPS text.
@@ -959,4 +986,42 @@ fn run() -> bool uses { process.stdin.read, process.stdout.write } {
     for forbidden in ["spx_https_get_v1", "SPX_HTTP_"] {
         assert!(!generated.contains(forbidden), "found {forbidden}");
     }
+}
+
+/// The handle is only used when the generic calls gave the right values.
+#[test]
+fn network_generic_calls_run_on_the_interpreter_and_native() {
+    use semaprax::hosted_interpreter::{execute_network_command, HostedCommandInput};
+    use semaprax::interpreter::CommandEvaluationOutcome;
+    use semaprax::network_provider::DeniedNetworkProvider;
+    let source = FORGED_HANDLE_SOURCE.replace(
+        "net_close(7usize) == 0usize",
+        "if same<bool>(true) && same<i64>(7) == 7 { net_close(7usize) == 0usize } else { true }",
+    ) + "@id(\"same\") fn same<T>(value: T) -> T { value }\n";
+    let program = resolved(&source, "network-generic.spx");
+    assert_eq!(program.function_instances.len(), 2);
+    let result = execute_network_command(
+        &program,
+        "network-forged.run",
+        &HostedCommandInput::default(),
+        &mut DeniedNetworkProvider,
+        10_000,
+    )
+    .unwrap();
+    let CommandEvaluationOutcome::LanguageFailure(status) = result.evaluation.outcome else {
+        panic!("{result:?}");
+    };
+    assert_eq!(
+        (status.domain_id(), status.code()),
+        ("semaprax.network.v1", 3)
+    );
+    if !clang_available() {
+        return;
+    }
+    let generated = codegen::emit_hir_c_with_network_io(&program, "network-forged.run").unwrap();
+    let native = run_harness(&generated, "generic");
+    assert_eq!(
+        (native.domain.as_str(), native.code),
+        ("semaprax.network.v1", 3)
+    );
 }

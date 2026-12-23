@@ -64,8 +64,8 @@ static __attribute__((unused)) spx_status_token spx_host_process_run_v1(
 ) {
     if (out == NULL) spx_runtime_invariant_failure("process result slot absent");
     *out = (spx_bytes_v1){NULL, 0};
-    spx_slice_u8_require_valid(argv);
-    spx_slice_u8_require_valid(input);
+    spx_slice_u8_require_shape(argv);
+    spx_slice_u8_require_shape(input);
     if (argv_length > argv.len || input_length > input.len ||
         timeout_ms == 0 || timeout_ms > SPX_PROCESS_MAX_WAIT_MILLIS_V1)
         return spx_process_status_v1(ctx, 1);

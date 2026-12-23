@@ -46,7 +46,8 @@ const FUNCTION_BODY_HELP: &str = "end the function with a value expression or `r
 const MISSING_ELSE_HELP: &str = "`if` is an expression and always has an `else` branch";
 const CALL_PATTERN_HELP: &str =
     "variant patterns name the case and its fields: `Option::Some { value: v }`, or `Some(v)` with one plain binding";
-const MODULE_HELP: &str = "a file starts with `module dotted.name;`, then its `@id`-annotated \
+pub(super) const MODULE_HELP: &str =
+    "a file starts with `module dotted.name;`, then its `@id`-annotated \
                            declarations";
 pub(super) const RETURN_TYPE_HELP: &str =
     "a function whose body ends with a value declares its type after `->`; \
@@ -60,8 +61,8 @@ const CONDITION_ASSIGN_HELP: &str =
 const TERNARY_HELP: &str =
     "there is no `? :` operator; `if` is an expression: `if <condition> { a } else { b }`";
 pub(super) const CAST_HELP: &str =
-    "`as` converts between `i64`, `usize`, `u8` and `f64`, from `i32`, and from `i64` or `u8` to \
-     `char`; suffix literals such as `5i32`";
+    "`as` converts between `i64`, `usize`, `u8` and `f64`, from `i32`, from `i64` or `u8` to \
+     `char`, and from `char` to `i64` (`i64_from_char(c)`); suffix literals such as `5i32`";
 const BREAK_HELP: &str =
     "use `break;` or `continue;` as an unlabeled exit in the nearest enclosing loop";
 /// `|x| …` or `|| …` where an expression was expected: closure syntax.
@@ -86,25 +87,20 @@ const LOCAL_CONSTANT_HELP: &str = "a constant is declared outside functions; wri
                                    `let NAME: i64 = value;` here, or move `const NAME: i64 = value;` \
                                    above this function";
 /// `i++` or `i--`: increment operators from C-family languages.
+pub(super) const CHAR_CAST_HELP: &str =
+    "convert a `char` with `i64_from_char(c)`; `c as i64` is the same conversion";
+const MATCH_ARM_HELP: &str = "a `match` arm is one value, not statements: branch with `if let Some(n) = value { total += n; } else { bad += 1; }`, or assign the selected value: `total += match value { Some(n) => n, None => 0, };`";
 pub(super) const INCREMENT_HELP: &str =
     "there is no `++` or `--`; write `i = i + 1;` with `i` declared `let mut`";
 const MACRO_HELP: &str = "there are no macros; build text with `string_concat(a, b)` and \
                           `string_from_i64(n)`, and print a line with `println(text);` \
                           (`semaprax help language strings`)";
 pub(super) const INDEX_HELP: &str = "`name[index]` reads a named `Vec<T>` or `Map<K, V>` whose declaration spells its types: \
-                          `let name: Vec<T> = …;`; read a byte with `byte_get(view, index)`, which \
+                          `let name: Vec<T> = …;`; `grid[row][column]` reads a cell of a declared \
+                          `Vec<Vec<T>>`, which is `vec_cell<Vec<T>>(grid, row, column)`; read a byte with `byte_get(view, index)`, which \
                           returns `Option<u8>`, after `array_as_slice(array)` or `bytes_as_slice(bytes)`";
 
 impl Parser {
-    /// The mandatory `module dotted.name;` header. A file pasted from another
-    /// language, or a snippet saved without its first line, otherwise fails
-    /// with a bare ``expected `module` `` that names the rule but not the fix.
-    pub(super) fn module_header(&mut self) -> Result<(), Diagnostic> {
-        self.keyword("module")
-            .map(drop)
-            .map_err(|diagnostic| diagnostic.with_help(MODULE_HELP))
-    }
-
     /// `return <expr>`, `for <name> …`, or `loop {` where a statement or the
     /// block's tail expression was expected. The word is an ordinary
     /// identifier to the lexer, so this fires only when the following token
@@ -143,6 +139,8 @@ impl Parser {
         }
         let (message, help) = match word.as_str() {
             "return" => (RETURN_MESSAGE, RETURN_HELP),
+            // `loop[2]` indexes a declared `loop`; no loop starts with `[`.
+            "loop" if *next == TokenKind::LBracket && self.introduces(word) => return None,
             "for" | "loop" => (LOOP_MESSAGE, LOOP_HELP),
             "const" | "static" if matches!(next, TokenKind::Ident(_)) => {
                 ("there is no local constant", LOCAL_CONSTANT_HELP)
@@ -198,6 +196,14 @@ impl Parser {
             _ => return diagnostic,
         };
         diagnostic.with_help(help)
+    }
+
+    /// An arm that was written as a statement, or as a block of them.
+    pub(super) fn match_arm_help(diagnostic: Diagnostic) -> Diagnostic {
+        if matches!(diagnostic.code, "SPX-P201" | "SPX-P203") && diagnostic.help.is_none() {
+            return diagnostic.with_help(MATCH_ARM_HELP);
+        }
+        diagnostic
     }
 
     /// The `else` branch is missing from an `if`.
@@ -452,7 +458,9 @@ impl Parser {
             .checked_sub(1)
             .and_then(|index| self.tokens.get(index))
             .map(|token| &token.kind);
-        if previous == Some(&TokenKind::Question) && !self.at(&TokenKind::RBrace) {
+        if (previous == Some(&TokenKind::Question) && !self.at(&TokenKind::RBrace))
+            || self.at_named_hole()
+        {
             return Some(TERNARY_HELP);
         }
         match &self.current().kind {

@@ -1,0 +1,14 @@
+@id("v007.fib")
+fn fib(n: int) -> int
+    requires n >= 0 && n <= 92
+    ensures result >= 0
+{
+    let mut a = 1;
+    let mut b = 0;
+    for _ in 0..n { (a, b) = (b, a + b); }
+    b
+}
+
+fn main() -> int {
+    fib(0)
+}

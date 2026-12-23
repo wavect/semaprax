@@ -17,6 +17,10 @@ pub(crate) const NIL_ID: &str = "core.list.nil";
 pub(crate) const CONS_ID: &str = "core.list.cons";
 pub(crate) const UNCONS_ID: &str = "core.list.uncons";
 
+/// A list over its length limit, or without memory for a cell.
+pub(crate) const STATUS_DOMAIN: &str = "semaprax.runtime.v1";
+pub(crate) const LIMIT_CODE: u32 = 2;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ListOp {
     Nil,

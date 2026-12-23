@@ -404,11 +404,13 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                             .types
                                             .record_field_type(&binding_ty, declared)
                                             .unwrap_or_else(|| declared.ty.clone());
-                                        if !is_scalar_source_type(&field_ty) {
+                                        if !is_scalar_source_type(&field_ty)
+                                            && !crate::prelude::ast_copy_outcome(&field_ty)
+                                        {
                                             self.diagnostics.push(error(
                                                 self.program,
                                                 "SPX-U109",
-                                                "field mutation v1 supports only direct scalar Copy record fields",
+                                                "field mutation v1 supports only Copy scalar fields, and `Option` or `Result` fields of Copy scalars",
                                                 field.span,
                                             ));
                                         }
@@ -541,7 +543,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                             self.current.payload(),
                                             &actual.ty,
                                         ) || (!direct_yield
-                                            && crate::source_verify::declared_type::copy_record_collection::reassignable(
+                                            && crate::source_verify::declared_type::copy_record_collection::assignable(
                                                 self.types,
                                                 &actual.ty,
                                             ))))
@@ -552,7 +554,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                         "SPX-U105",
                                         crate::hir::copy_record_collection::REASSIGNMENT_REFUSAL,
                                         value.span,
-                                    ));
+                                    ).with_help(crate::hir::copy_record_collection::REASSIGNMENT_HELP));
                                 }
                             }
                             if mutable && owned_reopen {

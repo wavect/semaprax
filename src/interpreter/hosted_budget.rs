@@ -53,6 +53,7 @@ pub fn preview_command_budget(
     max_steps: usize,
     budget: &HostedCommandBudget,
     file_reads: bool,
+    clock_ms: Option<i64>,
 ) -> Result<(), Vec<crate::diagnostic::Diagnostic>> {
     super::prepare_hosted_command(
         program,
@@ -62,6 +63,7 @@ pub fn preview_command_budget(
         max_steps,
         Some(budget),
         file_reads,
+        clock_ms,
     )
     .map(|_| ())
 }
@@ -82,13 +84,15 @@ pub(crate) fn validate_command_frames(
     if budget.functions.is_empty() && budget.invocation.valid() {
         return Ok(());
     }
+    // A compiled command takes its time from the host at run time.
+    let clock = Some(0);
     let prepared =
-        super::prepare_hosted_command(program, entry_id, &[], &[], 1, Some(budget), false)
+        super::prepare_hosted_command(program, entry_id, &[], &[], 1, Some(budget), false, clock)
             .map_err(|errors| {
-                errors.into_iter().next().unwrap_or_else(|| {
-                    super::option_error("compiled command frame admission failed".to_owned())
-                })
-            })?;
+            errors.into_iter().next().unwrap_or_else(|| {
+                super::option_error("compiled command frame admission failed".to_owned())
+            })
+        })?;
     // A failed minimum at the function boundary cannot adopt an owned return.
     for id in budget.functions.keys() {
         if !prepared

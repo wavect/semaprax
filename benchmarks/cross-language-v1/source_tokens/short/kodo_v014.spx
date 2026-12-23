@@ -1,0 +1,12 @@
+@id("v014.find_first")
+fn find_first(values: borrow Vec<int>, target: int) -> int
+    ensures result >= -1
+{
+    for i in 0usize..values.len() { if values[i] == target { return i as int; } }
+    -1
+}
+
+fn main() -> int {
+    let values = [3, 1, 4, 1, 5];
+    find_first(values, 1)
+}

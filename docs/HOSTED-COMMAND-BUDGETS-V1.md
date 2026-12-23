@@ -53,6 +53,7 @@ semantic input or stage output, including a zero-length write.
 | `process.stdout.write` | `stdout` | Write or append output |
 | `process.stderr.write` | `stderr` | Write or append error output |
 | `fs.read` | [`files`](#limit-file-reads-to-named-directories) | Read one file below an allowed directory |
+| `clock.read` | [`clock`](#grant-a-clock) | None; the host supplies one time |
 
 Pass application arguments after `--`. The host refuses supplied arguments
 without a positive argument allowance. It disconnects stdin when stdin
@@ -134,7 +135,8 @@ on files at any depth below those directories. Its module permits exactly
 - `max_reads` counts reads that the policy did not refuse, including one of a
   missing file. The profile ceiling is 64.
 - `max_bytes` counts the bytes returned. The profile ceiling is 1,048,576. One
-  read still returns at most 65,536 bytes.
+  `file_read` returns at most 65,536 bytes and one `file_read_text` at most
+  1,048,576.
 
 A program path selects a directory by whole components, so `data` never
 matches `data-private/x`. The host opens each allowed directory once, before
@@ -171,6 +173,30 @@ The hosted Rust route is `execute_language_command_with_access` with a
 `FileReadAllowlist`. The [file regressions](../tests/useful_data/command_policy_files.rs)
 try each escape, including a component that is swapped while reads run.
 
+### Grant a clock
+
+Grant `clock.read` to supply [`clock_read()`](TEXT-TOOLKIT-V1.md#read-the-clock)
+with one time per run. Its module permits exactly `clock.read` and the four
+command effects. Without the grant the module is refused before it runs. The
+host samples its own clock unless the policy fixes the time:
+
+```json
+{
+  "schema": "semaprax.command-policy.v1",
+  "entry": "line.run",
+  "clock": { "fixed_ms": 1700000000123 }
+}
+```
+
+The `clock` object is optional and requires the grant. `fixed_ms` is in
+`0..=253402300799999`. The interpreter, `--native` and `--wasm` receive the
+same value, as does the interpreter check of a compiled run. Reads are not
+counted, since repeated reads give nothing new. A preview adds
+`clock.fixed_ms`, which is null for the host's clock. The hosted Rust route is
+the `clock_ms` field of `HostedCommandAccess`. The
+[clock regressions](../tests/useful_data/command_policy_clock.rs) compare the
+backends.
+
 ### Record and replay a run
 
 `--record <new-file>` writes everything the run took from its host.
@@ -199,11 +225,13 @@ of schema `semaprax.command-recording.v1`:
 | `result` | The `semaprax.command-run.v1` receipt, including the counts |
 
 Each call is an object with one key: `args_len`, `arg_utf8`, `stdin_read`,
-`stdout_write`, `stderr_write` or `file_read`. A `file_read` holds its path,
+`stdout_write`, `stderr_write`, `clock_read` or `file_read`. A `clock_read`
+holds the time as `ms`, which a replay supplies again. A `file_read` holds its path,
 the most bytes the policy left for it, and either the bytes or the
 [filesystem status](FILESYSTEM-IO-V1.md) of the read. Stdin, paths, contents
 and output are lowercase hexadecimal, since they need not be UTF-8. Equal
-inputs give equal recordings, without a time or a host name.
+inputs give equal recordings, without a host name and with no time but the one
+that the program read.
 
 The host creates the file before it reads any input. It refuses a name that
 exists, including a symbolic link, and lets only the owner read or write the

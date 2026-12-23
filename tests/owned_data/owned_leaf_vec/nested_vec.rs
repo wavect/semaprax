@@ -6,6 +6,11 @@ const SOURCE: &str = include_str!("../../fixtures/nested-vec.spx");
 
 /// `failure` names the expected `semaprax.vec.v1` code and Wasm status.
 fn run(source: &str, failure: Option<(u32, &str)>, mode: &str) {
+    run_counted(source, failure, mode, None);
+}
+
+/// `allocations` also fixes the number of native allocations of one call.
+fn run_counted(source: &str, failure: Option<(u32, &str)>, mode: &str, allocations: Option<u64>) {
     let root = crate::temp_dir::TempDir::new("nested-vec");
     let path = root.join("app.spx");
     std::fs::write(&path, source).unwrap();
@@ -29,7 +34,7 @@ fn run(source: &str, failure: Option<(u32, &str)>, mode: &str) {
         super::super::owned_collection_outcome::run_native_generated_with_allocation_count(
             codegen::emit_c(&program).unwrap(),
             &root,
-            None,
+            allocations,
         );
     }
     let module = root.join("app.wasm");
@@ -214,4 +219,86 @@ fn main() -> i64
     };
     run(&source("item"), None, "none");
     run(&source("borrow item"), None, "none");
+}
+
+/// The rows an iterator has not given out belong to it, and a row it gave out
+/// belongs to the binding. `grid()` allocates its storage and two rows, and no
+/// form of consuming it allocates or copies a row.
+#[test]
+fn an_iterator_over_rows_settles_every_row_at_an_early_exit() {
+    let consume = |declarations: &str, main: &str| {
+        main_with(main).replace(
+            "@id(\"app.main\")",
+            &format!("{declarations}\n@id(\"app.main\")"),
+        )
+    };
+    let next = |arm: &str| {
+        format!(
+            "match own iter_next<Vec<i64>>(vec_into_iter<Vec<i64>>(grid())) {{ IterStep::Done {{}} => 0, IterStep::Yield {{ item, rest }} => {arm}, }}"
+        )
+    };
+    let head = "fn part(rows: own Vec<Vec<i64>>) -> i64 { let mut total = 0; for own cells in vec_into_iter<Vec<i64>>(rows)";
+    let first = "total = total + vec_get<i64>(cells, 1usize);";
+    for (name, declarations, main) in [
+        (
+            "break",
+            format!("@id(\"app.part\") {head} {{ {first} break; }} total }}"),
+            "part(grid()) + 40".to_owned(),
+        ),
+        (
+            "return",
+            format!("@id(\"app.part\") {head} {{ {first} if total == 2 {{ return 42; }} }} total }}"),
+            "part(grid())".to_owned(),
+        ),
+        (
+            "unused iterator",
+            "@id(\"app.part\") fn part(rows: own Iter<Vec<i64>>) -> i64 { 42 }".to_owned(),
+            "part(vec_into_iter<Vec<i64>>(grid()))".to_owned(),
+        ),
+        (
+            "unvisited rest",
+            String::new(),
+            next("vec_get<i64>(item, 1usize) + 40"),
+        ),
+        (
+            "unused row",
+            "@id(\"app.part\") fn part(rows: own Iter<Vec<i64>>) -> i64 { let mut total = 0; for own cells in rows { total = total + vec_get<i64>(cells, 0usize); } total }".to_owned(),
+            next("part(rest) + 39"),
+        ),
+    ] {
+        eprintln!("{name}");
+        run_counted(&consume(&declarations, &main), None, "none", Some(3));
+    }
+    // The first row fails its read while the iterator owns the second, then the
+    // second row fails after the first was released.
+    for column in ["2usize", "if total > 0 { 9usize } else { 0usize }"] {
+        let body = format!("total = total + vec_get<i64>(cells, {column});");
+        let declarations = format!("@id(\"app.part\") {head} {{ {body} }} total }}");
+        run(
+            &consume(&declarations, "part(grid())"),
+            Some((2, "14")),
+            "none",
+        );
+    }
+}
+
+#[test]
+fn an_iterator_over_rows_refuses_reuse_and_deeper_elements() {
+    for (body, code) in [
+        (
+            "let rows = vec_into_iter<Vec<i64>>(grid()); let a = iter_next<Vec<i64>>(rows); let b = iter_next<Vec<i64>>(rows); 0",
+            "SPX-O101",
+        ),
+        (
+            "let rows = grid(); let all = vec_into_iter<Vec<i64>>(rows); sum(rows)",
+            "SPX-O101",
+        ),
+        (
+            "let rows = vec_with_capacity<Vec<string>>(1usize); 0",
+            "SPX-T281",
+        ),
+    ] {
+        let errors = semaprax::check(&main_with(body), "refused.spx").unwrap_err();
+        assert!(errors.iter().any(|error| error.code == code), "{body}: {errors:?}");
+    }
 }

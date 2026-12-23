@@ -40,6 +40,34 @@ impl Parser {
         };
         Ok(expression)
     }
+    /// Typed Holes v1: `?` where an expression starts is a hole, named by an
+    /// identifier that touches it. A hole takes no postfix operator, so the
+    /// postfix `?` of an expression is never read as one.
+    #[inline(never)]
+    pub(super) fn hole_atom(&mut self, question: Span) -> Expr {
+        let mut expression = Expr {
+            kind: ExprKind::Var("?".to_owned()),
+            span: question,
+        };
+        let name = match &self.current().kind {
+            TokenKind::Ident(name) if self.current().span.start == question.end => name.clone(),
+            _ => return expression,
+        };
+        expression.span = question.merge(self.bump().span);
+        expression.kind = ExprKind::Var(format!("?{name}"));
+        expression
+    }
+    /// Whether the cursor sits on `?name`: a `?` that an identifier touches.
+    /// After an expression this starts the next item and is not the postfix
+    /// `?`, which no identifier but `as` and `with` may follow.
+    pub(super) fn at_named_hole(&self) -> bool {
+        let question = self.current();
+        question.kind == TokenKind::Question
+            && self.tokens.get(self.cursor + 1).is_some_and(|next| {
+                next.span.start == question.span.end
+                    && matches!(&next.kind, TokenKind::Ident(word) if word != "as" && word != "with")
+            })
+    }
     #[inline(never)]
     pub(super) fn identifier_atom(
         &mut self,
@@ -55,7 +83,7 @@ impl Parser {
             }),
             "fn" => self.closure_expression(span),
             "if" => self.if_expression(span),
-            "match" => self.match_expression(span),
+            "match" => self.match_atom(span),
             "yield" => self.yield_expression(span, allow_record_literals),
             _ => self.ident_or_own_closure(value, span),
         }

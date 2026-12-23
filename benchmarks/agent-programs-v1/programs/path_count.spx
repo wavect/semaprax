@@ -1,0 +1,14 @@
+module bench.path_count;
+
+@id("bench.ways")
+fn ways(row: i64, column: i64) -> i64
+    requires row >= 0
+{
+    if column < 0 || column > row { 0 } else { if row == 0 { 1 } else { ways(row - 1, column - 1) + ways(row - 1, column) } }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    ways(22, 11)
+}

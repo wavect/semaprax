@@ -21,7 +21,7 @@ pub(super) fn run(path: &Path, preview: Option<&str>) -> Result<(), u8> {
     }
     let program =
         semaprax::parse(&source, path).map_err(|error| report(&[error], preview.is_none()))?;
-    let checked = hir::analyze(&program);
+    let checked = semaprax::verify::analyze(&program);
     let resolved = checked
         .resolved
         .as_ref()
@@ -33,7 +33,10 @@ pub(super) fn run(path: &Path, preview: Option<&str>) -> Result<(), u8> {
     }
     let mut flagged = findings.values().filter(|(rule, _)| *rule == Rule::Read);
     let spans = match (flagged.next(), flagged.next()) {
-        (Some((_, span)), None) => candidate_spans(&source, resolved, *span),
+        (Some((_, span)), None) => {
+            let functions: Vec<_> = resolved.functions.iter().collect();
+            candidate_spans(&source, &functions, *span)
+        }
         _ => None,
     };
     let Some(spans) = spans else {
@@ -51,16 +54,7 @@ pub(super) fn run(path: &Path, preview: Option<&str>) -> Result<(), u8> {
         );
         return Ok(());
     };
-    let edits: Vec<_> = spans
-        .iter()
-        .map(|span| Edit {
-            rule: Rule::Read,
-            span: *span,
-            start: span.start,
-            end: span.start + 1,
-            replacement: "",
-        })
-        .collect();
+    let edits = edits(&spans);
     let candidate = apply(&source, &edits).map_err(|_| 1)?;
     let retained: Vec<_> = findings
         .into_values()
@@ -91,11 +85,23 @@ pub(super) fn run(path: &Path, preview: Option<&str>) -> Result<(), u8> {
     Ok(())
 }
 
+/// Remove the underscore at each of the spans.
+pub(super) fn edits(spans: &[Span]) -> Vec<Edit> {
+    let edit = |span: &Span| Edit {
+        rule: Rule::Read,
+        span: *span,
+        start: span.start,
+        end: span.start + 1,
+        replacement: "",
+    };
+    spans.iter().map(edit).collect()
+}
+
 // Resolve the single advisory read first. Never rescan an entire function
 // separately for every local, and never replace by spelling alone.
-fn candidate_spans(
+pub(super) fn candidate_spans(
     source: &str,
-    resolved: &hir::ResolvedProgram,
+    functions: &[&hir::ResolvedFunction],
     flagged: Span,
 ) -> Option<Vec<Span>> {
     let name = source.get(flagged.start..flagged.end)?;
@@ -139,7 +145,7 @@ fn candidate_spans(
     {
         return None;
     }
-    for function in &resolved.functions {
+    for &function in functions {
         let mut root = None;
         hir::function_value::walk(function, |expr| {
             if location(expr.span) == location(flagged) {

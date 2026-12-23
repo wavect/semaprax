@@ -30,7 +30,17 @@ fn propose(source: &str, rule: Rule, span: Span) -> Result<Edit, &'static str> {
     let text = source.get(span.start..span.end).ok_or("invalid_span")?;
     let (start, end, replacement) = match rule {
         Rule::Read => return Err("requires_rename"),
-        Rule::Environment | Rule::Vacuous => return Err("requires_decision"),
+        Rule::Environment
+        | Rule::Vacuous
+        | Rule::Input
+        | Rule::Unread
+        | Rule::Arm
+        | Rule::Condition
+        | Rule::Contract
+        | Rule::Endless
+        | Rule::Effect
+        | Rule::Argument
+        | Rule::Repeat => return Err("requires_decision"),
         Rule::Copy => return Err("requires_move"),
         Rule::Unused => {
             if text.is_empty()
@@ -138,22 +148,126 @@ fn validate(
     edits: &[Edit],
 ) -> Result<String, &'static str> {
     let program = semaprax::parse(candidate, path).map_err(|_| "candidate_parse")?;
-    let checked = hir::analyze(&program);
+    let checked = semaprax::verify::analyze(&program);
     let Some(resolved) = checked.resolved else {
         return Err("candidate_verification");
     };
     if !diagnostics_match(diagnostics, &checked.diagnostics, edits) {
         return Err("compiler_diagnostics_changed");
     }
-    let findings = collect(&program, &resolved);
-    if findings.len() != retained.len()
-        || retained.iter().any(|&(rule, span)| {
-            shifted(span, edits).is_none_or(|key| !findings.contains_key(&(key, rule)))
-        })
-    {
+    if !kept(retained, edits, &collect(&program, &resolved)) {
         return Err("lint_findings_changed");
     }
     Ok(graph::revision(&program))
+}
+
+/// The edits remove their own findings and change no other one.
+fn kept(retained: &[(Rule, Span)], edits: &[Edit], findings: &Findings) -> bool {
+    findings.len() == retained.len()
+        && retained.iter().all(|&(rule, span)| {
+            shifted(span, edits).is_some_and(|key| findings.contains_key(&(key, rule)))
+        })
+}
+
+/// The edit for one finding, with the text it produces.
+pub(in super::super) struct Fix {
+    rule: Rule,
+    span: Span,
+    edits: Vec<Edit>,
+    retained: Vec<(Rule, Span)>,
+    pub(in super::super) text: String,
+}
+
+impl Fix {
+    pub(super) fn keeps(&self, findings: &Findings) -> bool {
+        kept(&self.retained, &self.edits, findings)
+    }
+
+    /// The rule and place of the finding.
+    pub(in super::super) fn finding(&self) -> (&'static str, usize, usize) {
+        let code = self.rule.warning(self.span).code;
+        (code, self.span.start, self.span.end)
+    }
+
+    pub(in super::super) fn title(&self) -> &'static str {
+        match self.rule {
+            Rule::Discard => "Remove the unused expression",
+            Rule::Read => "Remove the underscore from this name",
+            _ => "Start this name with an underscore",
+        }
+    }
+
+    /// Start, end and new text of every replacement.
+    pub(in super::super) fn edits(
+        &self,
+    ) -> impl Iterator<Item = (usize, usize, &'static str)> + '_ {
+        self.edits
+            .iter()
+            .map(|edit| (edit.start, edit.end, edit.replacement))
+    }
+}
+
+/// An unchecked fix for each finding in `range` that has a mechanical edit.
+pub(super) fn candidates(
+    source: &str,
+    functions: &[&hir::ResolvedFunction],
+    findings: &Findings,
+    range: &std::ops::Range<usize>,
+) -> Vec<Fix> {
+    let near = |span: &Span| span.start <= range.end && range.start <= span.end;
+    let found = findings.values().filter(|(_, span)| near(span));
+    found
+        .take(MAX_SHOWN)
+        .filter_map(|&(rule, span)| {
+            let edits = if rule == Rule::Read {
+                rename_impl::edits(&rename_impl::candidate_spans(source, functions, span)?)
+            } else {
+                vec![propose(source, rule, span).ok()?]
+            };
+            let text = apply(source, &edits).ok()?;
+            let solved = |other: Rule, place: Span| {
+                other == rule && edits.iter().any(|e| location(e.span) == location(place))
+            };
+            let others = findings.values().copied();
+            let retained = others.filter(|&(rule, span)| !solved(rule, span)).collect();
+            Some(Fix {
+                rule,
+                span,
+                edits,
+                retained,
+                text,
+            })
+        })
+        .collect()
+}
+
+/// The checked edits for the findings in `range` of a standalone file.
+pub(in super::super) fn file_fixes(
+    path: &str,
+    source: &str,
+    range: std::ops::Range<usize>,
+) -> Vec<Fix> {
+    let Ok(program) = semaprax::parse(source, path) else {
+        return Vec::new();
+    };
+    let checked = hir::analyze(&program);
+    let Some(resolved) = &checked.resolved else {
+        return Vec::new();
+    };
+    let functions: Vec<_> = resolved.functions.iter().collect();
+    let mut fixes = candidates(source, &functions, &collect(&program, resolved), &range);
+    let before = &checked.diagnostics;
+    fixes.retain(|fix| {
+        validate(
+            Path::new(path),
+            &fix.text,
+            before,
+            &fix.retained,
+            &fix.edits,
+        )
+        .is_ok()
+    });
+    fixes
 }
 
 fn plan(
@@ -266,7 +380,7 @@ pub(super) fn run(path: &Path, json: bool, preview: Option<&str>) -> Result<(), 
         return Err(1);
     }
     let program = semaprax::parse(&source, path).map_err(|error| report(&[error], json))?;
-    let checked = hir::analyze(&program);
+    let checked = semaprax::verify::analyze(&program);
     let Some(resolved) = checked.resolved else {
         return Err(report(&checked.diagnostics, json));
     };

@@ -209,3 +209,38 @@ fn main() -> i64
 fn small_loops_and_branches_with_conditional_prints_are_checked() {
     resolve(SMALL_LOOPS).unwrap();
 }
+
+/// Three generated programs with maps, texts and branches inside loops. Each was
+/// refused with an exhausted cleanup budget until its loops added up instead of
+/// multiplying (#2978); the plans are still replayed in full.
+#[test]
+fn branch_heavy_programs_that_exhausted_the_budget_run_on_both_lanes() {
+    let native = std::process::Command::new("clang")
+        .arg("--version")
+        .output()
+        .is_ok();
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/language/cleanup_capacity");
+    for (file, codes, output, status) in [
+        ("k15015.spx", [1, 73], "", "semaprax.map.v2"),
+        ("k15025.spx", [0, 0], "658786\n", ""),
+        ("k15066.spx", [1, 71], "", "subtraction overflow"),
+    ] {
+        for (lane, code) in [&[][..], &["--native"][..]].into_iter().zip(codes) {
+            if !lane.is_empty() && !native {
+                continue;
+            }
+            let run = std::process::Command::new(env!("CARGO_BIN_EXE_semaprax"))
+                .arg("run")
+                .arg(root.join(file))
+                .args(lane)
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&run.stderr);
+            assert_eq!(run.status.code(), Some(code), "{file} {lane:?}: {stderr}");
+            assert_eq!(String::from_utf8_lossy(&run.stdout), output, "{file}");
+            assert_eq!(stderr.is_empty(), status.is_empty(), "{file}: {stderr}");
+            assert!(stderr.contains(status), "{file} {lane:?}: {stderr}");
+        }
+    }
+}

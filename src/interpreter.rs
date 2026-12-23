@@ -60,6 +60,7 @@
 //! persistence, no hot reload, no debugger mapping, executes no target, and
 //! changes no source.
 mod api_admission;
+mod binding_slots;
 #[allow(
     dead_code,
     reason = "ordinary partition receiving closure pending targets and public copy-out; no Value installer"
@@ -83,6 +84,7 @@ use static_text::{BorrowedRoot, Utf8Backing};
 pub(crate) mod environment;
 mod evaluate_control;
 mod evaluate_remaining;
+mod evaluation_stack;
 mod expression_children;
 mod failure_detail;
 pub mod failure_site;
@@ -126,8 +128,10 @@ pub mod retained_call;
 mod scalar_profile;
 mod semantic_work;
 pub(crate) mod source_command;
+mod string_append;
 mod string_conditions;
 mod string_operations;
+mod string_reads;
 mod value_types;
 use api_admission::{
     owned_utf8_api_result_matches, public_api_argument_matches, public_api_parameter_type_matches,
@@ -189,7 +193,7 @@ pub const MAX_STEPS_LIMIT: usize = 160_000_000;
 pub const MAX_CALL_DEPTH: usize = 256;
 
 /// What a caller can write instead; native C11 prints the same line.
-pub const CALL_DEPTH_HELP: &str = "  help: a direct self call in tail position has no frame limit in a scalar function without effects or `ensures`; otherwise use a `while` loop";
+pub const CALL_DEPTH_HELP: &str = "  help: a direct self call in tail position has no frame limit in a scalar function without effects or `ensures`; otherwise use a `while` loop; a function with many hundred local values counts as several frames";
 
 /// Fixed cumulative logical UTF-8 materialization count for one retained
 /// Project-v10 evaluation. Callers cannot widen this interpreter capacity.
@@ -988,7 +992,7 @@ pub fn evaluate_resolved_owned_data(
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("semaprax-owned-data-evaluate".to_owned())
-            .stack_size(EVALUATION_STACK_BYTES)
+            .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, || {
                 let (evaluated, steps_used, _) = evaluate_resolved_entry(
                     entry, &arguments, &admitted, program, max_steps, false,
@@ -1210,7 +1214,7 @@ pub(crate) fn evaluate_resolved_public_api(
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("semaprax-public-api-evaluate".to_owned())
-            .stack_size(EVALUATION_STACK_BYTES)
+            .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, || {
                 let (evaluated, steps_used, _) = evaluate_resolved_entry(
                     entry, &arguments, &admitted, program, max_steps, false,
@@ -1424,7 +1428,7 @@ pub(crate) fn evaluate_resolved_flat_owned_record_api(
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("semaprax-flat-owned-record-evaluate".to_owned())
-            .stack_size(EVALUATION_STACK_BYTES)
+            .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, || {
                 let (evaluated, steps_used, _) = evaluate_resolved_entry(
                     entry, &arguments, &admitted, program, max_steps, false,
@@ -1632,7 +1636,7 @@ pub(crate) fn evaluate_resolved_owned_utf8_api(
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("semaprax-owned-utf8-api-evaluate".to_owned())
-            .stack_size(EVALUATION_STACK_BYTES)
+            .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, || {
                 let (evaluated, steps_used, _, (utf8_materializations_used, utf8_bytes_used)) =
                     evaluate_resolved_entry_with_utf8_budget(
@@ -2073,11 +2077,13 @@ fn interpret_worker(
     let function_token = function_token.to_owned();
     let arguments = arguments.to_vec();
     let observed = observation::current();
+    let refusal = evaluation_stack::current();
     let stack = std::thread::Builder::new()
         .name("semaprax-interpret".to_owned())
-        .stack_size(EVALUATION_STACK_BYTES)
+        .stack_size(evaluation_stack_bytes())
         .spawn(move || {
             observation::adopt(observed);
+            evaluation_stack::adopt(refusal);
             interpret_on_current_thread(
                 &source_path,
                 &function_token,
@@ -2098,8 +2104,8 @@ fn interpret_worker(
         .unwrap_or_else(|_| Err(vec![guard_error("evaluation thread panicked")]))
 }
 
-/// Fixed evaluation-thread stack size (64 MiB).
-pub const EVALUATION_STACK_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) use evaluation_stack::{adopt as adopt_refusal, current as shared_refusal};
+pub use evaluation_stack::{call_depth_refusal, evaluation_stack_bytes};
 
 fn interpret_on_current_thread(
     source_path: &Path,
@@ -3101,19 +3107,27 @@ fn admitted_resolved_functions_with_profile(
         .filter(|function| profile_signature_is_admitted(function, program, profile))
         .map(|function| (function.id.as_str(), function))
         .collect::<BTreeMap<_, _>>();
-    if matches!(profile, SourceProfile::Legacy) {
-        admitted.extend(
-            program
-                .function_instances
-                .iter()
-                .filter(|instance| {
-                    owned_vec::instance_is_admitted(program, instance)
-                        || owned_box::instance_is_admitted(program, instance)
-                })
-                .map(|instance| (instance.id.as_str(), &instance.function)),
-        );
-    }
+    admitted.extend(admitted_instances(program));
     admitted
+}
+
+/// The instances of generic functions. Each is an ordinary function of the
+/// closure in every source profile; the scan of its body applies the rules of
+/// the profile to what it calls.
+fn admitted_instances(
+    program: &hir::ResolvedProgram,
+) -> impl Iterator<Item = (&str, &ResolvedFunction)> {
+    let admitted = move |instance: &&hir::ResolvedFunctionInstance| {
+        owned_vec::instance_is_admitted(program, instance)
+            || owned_box::instance_is_admitted(program, instance)
+            || (instance.function.effects.is_empty()
+                && internal_strings::signature_is_admitted(
+                    &instance.function,
+                    &program.declarations,
+                ))
+    };
+    let instances = program.function_instances.iter().filter(admitted);
+    instances.map(|instance| (instance.id.as_str(), &instance.function))
 }
 
 fn profile_signature_is_admitted(
@@ -3316,6 +3330,7 @@ fn evaluate_language_command_inner(
         max_steps,
         budget.as_ref(),
         extras.files.is_some(),
+        extras.clock_ms,
     )?;
     execute_prepared_hosted_command(
         program, &prepared, arguments, stdin, max_steps, budget, extras,
@@ -3327,9 +3342,11 @@ fn evaluate_language_command_inner(
 pub(crate) struct HostedExtras<'a> {
     pub(crate) files: Option<&'a mut dyn crate::filesystem_provider::FileProvider>,
     pub(crate) journal: Option<command_journal::CommandJournal>,
+    pub(crate) clock_ms: Option<i64>,
 }
 
 struct PreparedHostedCommand<'a> {
+    clock_ms: Option<i64>,
     admitted: BTreeMap<&'a str, &'a ResolvedFunction>,
     entry: &'a ResolvedFunction,
 }
@@ -3381,6 +3398,7 @@ fn prepare_hosted_command<'a>(
     max_steps: usize,
     budget: Option<&hosted_budget::HostedCommandBudget>,
     file_reads: bool,
+    clock_ms: Option<i64>,
 ) -> Result<PreparedHostedCommand<'a>, Vec<Diagnostic>> {
     if budget
         .as_ref()
@@ -3394,7 +3412,11 @@ fn prepare_hosted_command<'a>(
     validate_hosted_input(arguments, stdin, max_steps)?;
 
     // Canonical permit order. Only a caller that supplies a file provider also
-    // admits a module that permits `fs.read`.
+    // admits a module that permits `fs.read`, and only one that supplies a time
+    // admits a module that permits `clock.read`.
+    let clock_ms = crate::clock_ops::admit(&program.permits, clock_ms)
+        .map_err(|message| vec![option_error(message)])?;
+    let command_permits = crate::clock_ops::without_clock(&program.permits);
     let command_effects = [
         crate::filesystem_ops::READ_EFFECT,
         crate::command_io_ops::ARGS_READ_EFFECT,
@@ -3408,7 +3430,7 @@ fn prepare_hosted_command<'a>(
             .iter()
             .any(|permit| permit == crate::filesystem_ops::READ_EFFECT);
     let required_effects = &command_effects[usize::from(!reads_files)..];
-    if program.permits.as_slice() != required_effects {
+    if command_permits != required_effects {
         return Err(vec![selection_error(
             REASON_UNSUPPORTED_CALLEE,
             "hosted command requires exactly the Language Command I/O v1 permits".to_owned(),
@@ -3430,9 +3452,10 @@ fn prepare_hosted_command<'a>(
                 && function
                     .effects
                     .iter()
-                    .all(|effect| required_effects.iter().any(|admitted| effect == admitted))
+                    .all(|effect| program.permits.contains(effect))
         })
         .map(|function| (function.id.as_str(), function))
+        .chain(admitted_instances(program))
         .collect::<BTreeMap<_, _>>();
     let entry = admitted.get(entry_id).copied().ok_or_else(|| {
         vec![selection_error(
@@ -3448,18 +3471,26 @@ fn prepare_hosted_command<'a>(
     }
     hir::analyze_byte_data_capacity(program).map_err(|diagnostic| vec![diagnostic])?;
     scan_closure(entry_id, &admitted, program)?;
+    let is_instance = |id: &str| {
+        let mut instances = program.function_instances.iter();
+        instances.any(|instance| instance.id.as_str() == id)
+    };
     if budget.as_ref().is_some_and(|budget| {
         budget
             .functions
             .keys()
-            .any(|id| !admitted.contains_key(id.as_str()))
+            .any(|id| !admitted.contains_key(id.as_str()) || is_instance(id.as_str()))
     }) {
         return Err(vec![option_error(
             "budget function is not an admitted persistent function".to_owned(),
         )]);
     }
 
-    Ok(PreparedHostedCommand { admitted, entry })
+    Ok(PreparedHostedCommand {
+        clock_ms,
+        admitted,
+        entry,
+    })
 }
 
 fn execute_prepared_hosted_command(
@@ -3486,6 +3517,7 @@ fn execute_prepared_hosted_command(
             .collect(),
         stdin: Arc::from(stdin),
         stdin_consumed: false,
+        clock_ms: prepared.clock_ms,
         network: None,
         // A closure for the same trait-object lifetime reason as
         // `source_command`.
@@ -3508,6 +3540,7 @@ fn execute_prepared_hosted_command(
         partition: None,
         fused: Default::default(),
         box_live_allocations: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        live_vectors: Default::default(),
         utf8_materialization_budget: Utf8MaterializationBudget::UnlimitedLegacy,
         stdout_transcript: Some(Vec::new()),
         stderr_transcript: Some(Vec::new()),
@@ -3522,8 +3555,10 @@ fn execute_prepared_hosted_command(
         failure_detail: None,
         resumption: resumable::Resumption::Refused,
         semantic: Default::default(),
-        string_condition_reads: Default::default(),
+        in_contract: false,
         self_tail: Default::default(),
+        string_appends: Default::default(),
+        frame_facts: Default::default(),
         checked_allocation: None,
         observer: observation::recorder(),
     };
@@ -3619,8 +3654,10 @@ enum Value {
     CheckedString(checked_allocation::OwnedUtf8),
     BorrowedStr(BorrowedStrValue),
     BorrowedSlice(BorrowedSliceValue),
+    /// A `byte_get` or `str_byte_at` result under the `match` that reads it.
+    /// Every other place holds the ordinary `Variant` carrier.
     OptionU8(Option<u8>),
-    /// The `string_to_i64` result; no other producer reaches the interpreter.
+    /// The `string_to_i64` result, likewise.
     OptionI64(Option<i64>),
     /// Private, monomorphic flat-record carrier. Field lookup is exclusively
     /// by authenticated declaration identity; source display names never
@@ -3843,24 +3880,19 @@ fn normalize_byte_range(code: u32) -> NormalizedStatus {
 /// One call frame with constant-time binding lookup.
 ///
 /// Resolved value identities are unique within a live frame. Blocks truncate
-/// their suffix in structural order, so the index never needs to search or
-/// rebuild the retained prefix.
+/// their suffix in structural order, so a retained binding keeps its position.
 struct Environment {
     self_tail: call_frame::SelfTailSites,
     slot_function: Option<usize>,
     slot_views: bool,
     control: Option<Box<lexical_control::FrameControl>>,
     bindings: Vec<(ValueId, Value)>,
-    slots: HashMap<ValueId, usize>,
+    slots: binding_slots::BindingSlots,
 }
 
 impl From<Vec<(ValueId, Value)>> for Environment {
     fn from(bindings: Vec<(ValueId, Value)>) -> Self {
-        let slots = bindings
-            .iter()
-            .enumerate()
-            .map(|(index, (id, _))| (id.clone(), index))
-            .collect();
+        let slots = binding_slots::BindingSlots::new(&bindings);
         Self {
             self_tail: None,
             slot_function: None,
@@ -3878,10 +3910,12 @@ impl Environment {
     }
 
     fn push(&mut self, binding: (ValueId, Value)) {
-        let index = self.bindings.len();
-        let previous = self.slots.insert(binding.0.clone(), index);
-        debug_assert!(previous.is_none(), "resolved frame identities are unique");
+        debug_assert!(
+            self.position(&binding.0).is_none(),
+            "resolved frame identities are unique"
+        );
         self.bindings.push(binding);
+        self.slots.bound(&self.bindings);
     }
 
     fn extend(&mut self, bindings: impl IntoIterator<Item = (ValueId, Value)>) {
@@ -3891,9 +3925,7 @@ impl Environment {
     }
 
     fn pop(&mut self) -> Option<(ValueId, Value)> {
-        let binding = self.bindings.pop()?;
-        self.slots.remove(&binding.0);
-        Some(binding)
+        self.bindings.pop()
     }
 
     fn truncate(&mut self, length: usize) {
@@ -3902,21 +3934,20 @@ impl Environment {
         }
     }
 
+    fn position(&self, id: &ValueId) -> Option<usize> {
+        self.slots.find(&self.bindings, id)
+    }
+
     fn get(&self, id: &ValueId) -> Option<&Value> {
-        self.slots
-            .get(id)
-            .and_then(|index| self.bindings.get(*index))
-            .map(|(_, value)| value)
+        self.binding(id).map(|(_, value)| value)
     }
 
     fn binding(&self, id: &ValueId) -> Option<&(ValueId, Value)> {
-        self.slots
-            .get(id)
-            .and_then(|index| self.bindings.get(*index))
+        self.bindings.get(self.position(id)?)
     }
 
     fn get_mut(&mut self, id: &ValueId) -> Option<&mut Value> {
-        let index = *self.slots.get(id)?;
+        let index = self.position(id)?;
         self.bindings.get_mut(index).map(|(_, value)| value)
     }
 
@@ -3972,6 +4003,7 @@ struct Evaluator<'a> {
     partition: Option<byte_partition::invocation::Invocation<'a>>,
     fused: construction_fusion::Registry<'a>,
     box_live_allocations: Arc<std::sync::atomic::AtomicUsize>,
+    live_vectors: owned_vec::live::LiveVectors,
     utf8_materialization_budget: Utf8MaterializationBudget,
     stdout_transcript: Option<Vec<u8>>,
     stderr_transcript: Option<Vec<u8>>,
@@ -3986,8 +4018,11 @@ struct Evaluator<'a> {
     failure_detail: Option<FailureDetail>,
     resumption: resumable::Resumption,
     semantic: semantic_work::SemanticMeter,
-    string_condition_reads: BTreeSet<hir::ExpressionId>,
+    /// Whether a contract clause, not a function body, is being evaluated.
+    in_contract: bool,
     self_tail: HashMap<usize, call_frame::SelfTailSites>,
+    string_appends: HashMap<usize, bool>,
+    frame_facts: call_frame::FrameFactCache,
     checked_allocation: Option<checked_allocation::Invocation<'a>>,
     observer: Option<Box<observation::Recorder>>,
 }
@@ -4041,6 +4076,7 @@ impl Evaluator<'_> {
             partition: None,
             fused: Default::default(),
             box_live_allocations: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            live_vectors: Default::default(),
             utf8_materialization_budget: Utf8MaterializationBudget::UnlimitedLegacy,
             stdout_transcript: None,
             stderr_transcript: None,
@@ -4055,8 +4091,10 @@ impl Evaluator<'_> {
             failure_detail: None,
             resumption: resumable::Resumption::Refused,
             semantic: Default::default(),
-            string_condition_reads: Default::default(),
+            in_contract: false,
             self_tail: Default::default(),
+            string_appends: Default::default(),
+            frame_facts: Default::default(),
             checked_allocation: None,
             observer: None,
         }
@@ -4354,7 +4392,11 @@ impl Evaluator<'_> {
         values: Vec<(ValueId, Value)>,
         depth: usize,
     ) -> Result<Value, Flow> {
-        if depth >= MAX_CALL_DEPTH {
+        // A function with a very large native frame counts as several frames.
+        let extra = self.frame_facts(function).0 as usize - 1;
+        if depth + self.frame_facts.extra + extra >= MAX_CALL_DEPTH
+            || evaluation_stack::is_low(depth)
+        {
             if function.cleanup_plan.lexical_control.is_some() {
                 let mut frame = Environment::from(values);
                 frame.control = lexical_control::frame_control(function)?;
@@ -4372,6 +4414,7 @@ impl Evaluator<'_> {
             .as_mut()
             .and_then(|state| state.hosted_budget.as_mut())
             .is_some_and(|meter| meter.enter(function.id.as_str()));
+        self.frame_facts.extra += extra;
         let result = self.observe_frame(function.id.as_str(), |evaluator| {
             if evaluator.trace_limit == 0 {
                 return evaluator.call_frame_inner(function, values, depth);
@@ -4384,6 +4427,7 @@ impl Evaluator<'_> {
             evaluator.trace_phase = previous_phase;
             result
         });
+        self.frame_facts.extra -= extra;
         if matches!(result, Err(Flow::Failure(_))) {
             self.attribute_failure(function);
         }
@@ -4415,9 +4459,9 @@ impl Evaluator<'_> {
             ResolvedExprKind::If { .. } => {
                 self.evaluate_conditional_expression(expression, environment, depth)
             }
-            ResolvedExprKind::Call { .. } => {
-                self.evaluate_call_expression(expression, environment, depth)
-            }
+            ResolvedExprKind::Call { .. } => self
+                .evaluate_call_expression(expression, environment, depth)
+                .and_then(|value| copy_try::named_carrier(&expression.ty, value)),
             ResolvedExprKind::Block { .. } | ResolvedExprKind::VecConstructor { .. } => {
                 self.evaluate_block_expression(expression, environment, depth)
             }
@@ -5492,6 +5536,7 @@ fn main() -> i64 { 0 }
                 partition: None,
                 fused: Default::default(),
                 box_live_allocations: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                live_vectors: Default::default(),
                 utf8_materialization_budget: Utf8MaterializationBudget::UnlimitedLegacy,
                 stdout_transcript: None,
                 stderr_transcript: None,
@@ -5506,8 +5551,10 @@ fn main() -> i64 { 0 }
                 failure_detail: None,
                 resumption: resumable::Resumption::Refused,
                 semantic: Default::default(),
-                string_condition_reads: Default::default(),
+                in_contract: false,
                 self_tail: Default::default(),
+                string_appends: Default::default(),
+                frame_facts: Default::default(),
                 checked_allocation: None,
                 observer: None,
             };
@@ -5586,6 +5633,7 @@ fn inspect(value: borrow Either<Bytes, Bytes>) -> i64 {
                 partition: None,
                 fused: Default::default(),
                 box_live_allocations: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                live_vectors: Default::default(),
                 utf8_materialization_budget: Utf8MaterializationBudget::UnlimitedLegacy,
                 stdout_transcript: None,
                 stderr_transcript: None,
@@ -5600,8 +5648,10 @@ fn inspect(value: borrow Either<Bytes, Bytes>) -> i64 {
                 failure_detail: None,
                 resumption: resumable::Resumption::Refused,
                 semantic: Default::default(),
-                string_condition_reads: Default::default(),
+                in_contract: false,
                 self_tail: Default::default(),
+                string_appends: Default::default(),
+                frame_facts: Default::default(),
                 checked_allocation: None,
                 observer: None,
             };

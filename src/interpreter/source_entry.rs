@@ -85,11 +85,13 @@ fn execute_source(
     let entry = entry_id.to_owned();
     let options = *options;
     let observed = super::observation::current();
+    let refusal = super::evaluation_stack::current();
     let thread = std::thread::Builder::new()
         .name("semaprax-source-entry".to_owned())
-        .stack_size(super::EVALUATION_STACK_BYTES)
+        .stack_size(super::evaluation_stack_bytes())
         .spawn(move || {
             super::observation::adopt(observed);
+            super::evaluation_stack::adopt(refusal);
             let mode = super::EntryMode::AutomaticMain;
             match &text {
                 Some((text, bytes)) => super::interpret_source_on_current_thread(
@@ -154,7 +156,8 @@ pub(super) fn include_automatic_callees<'a>(
     }
 }
 
-/// Identity rule of the single-file host routes: a callee may be automatic,
+/// Identity rule of the single-file host routes: a callee may be automatic or
+/// the check that a record's `requires` clauses synthesize,
 /// but an automatic entry must be the declared `main`.
 pub(super) fn identity_is_admitted(
     program: &crate::hir::ResolvedProgram,
@@ -164,7 +167,9 @@ pub(super) fn identity_is_admitted(
     use crate::hir::IdentityOrigin::{Automatic, Explicit};
     has_origin(program, function, Explicit)
         || resolved_main(program, function, entry_id)
-        || (function.id.as_str() != entry_id && has_origin(program, function, Automatic))
+        || (function.id.as_str() != entry_id
+            && (has_origin(program, function, Automatic)
+                || crate::hir::record_invariants::is_synthesized(&function.name)))
 }
 
 fn has_origin(

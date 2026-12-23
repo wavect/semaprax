@@ -4,11 +4,15 @@ use std::path::Path;
 
 use wasmparser::{ExternalKind, Parser, Payload};
 
+#[path = "project_cli_v1/declared_collections.rs"]
+mod declared_collections;
 #[path = "project_cli_v1/declared_inputs.rs"]
 mod declared_inputs;
 #[path = "project_cli_v1/native_test.rs"]
 mod native_test;
 
+#[path = "support/backend_tools.rs"]
+mod backend_tools;
 #[path = "support/calculator_project.rs"]
 mod calculator_project;
 #[allow(

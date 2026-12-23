@@ -4,7 +4,7 @@ Status: implemented token-level normalization with focused local source, graph, 
 
 Audience: language users, agent authors, and compiler contributors.
 
-Constants and functions without a result rewrite to ordinary functions before
+Constants, functions without a result and what a file leaves out rewrite to ordinary functions before
 parsing. Canonical text prints the function.
 
 | Written | Normalized to |
@@ -13,6 +13,9 @@ parsing. Canonical text prints the function.
 | a use of `LIMIT` | `LIMIT()` |
 | `fn log(n: i64) { f(n); }` or `-> ()` | `fn log(n: i64) -> i64 { f(n); 0 }` |
 | `return;` in such a function | `return 0;` |
+| `fn main() -> i64 { … }` in module `app.tool` | the same with `@id("app.tool.main")` |
+| `int` as a type | `i64` |
+| no header in `tool.spx` | `module tool;` |
 
 ## Constants
 
@@ -42,4 +45,78 @@ parsing. Canonical text prints the function.
 - `main` may use this form and then returns `0`.
 - There is no unit type, and closures still declare their result.
 
+## `main` without `@id`
+
+- The entry function must be named `main`, so its identity needs no protection
+  against a rename. Without `@id` it is accepted without the warning `SPX-S103`.
+- `fmt`, the language server and `format_source` print the identity
+  `<module>.main`. If the file already writes `@id("<module>.main")` for
+  something else, they leave `main` as it is.
+- Until then `main` has the automatic identity `auto:<module>.main`, as before
+  this rule. Reports leave it out of their exports as `automatic_identity`, and
+  graph revisions, patches, evidence and other stored files keep their bytes.
+- Printing the identity changes the graph revision, like any change of an
+  identity. Files stored for the unprinted text are then stale.
+- A Project still needs the written `@id`; `fmt` adds it there too.
+- Every other function without `@id` keeps the warning.
+
+## `int`
+
+- `int` means `i64` wherever a type is written: parameters, results, fields,
+  locals, `as int`, type arguments, tuples and function types. `fmt` prints
+  `i64`.
+- A local, parameter, field, case binding or function named `int` keeps its
+  name, also beside the type.
+- A file that declares or imports a type `int`, or has a type parameter with
+  that name, keeps that type. `int` is then never `i64` in the file.
+- Agent and session declarations do not use the short name.
+
+## A file without a header
+
+- A single file may leave out `module name;`. Its module is the file name
+  without `.spx`: every character except ASCII letters, digits and `_` becomes
+  `_`, and a digit at the start gets `_` before it. `my-tool.v2.spx` is
+  `my_tool_v2` and `2048.spx` is `_2048`. Folders do not count.
+- Automatic identities and `<module>.main` contain the module name, so renaming
+  the file changes them. `fmt` writes the header and ends that dependency.
+- The file must begin with a declaration, `use` or `permit`. Other text, and
+  source without a name that ends in `.spx`, is refused with `SPX-P104`.
+- A Project requires the header: its manifest names each module. Without it
+  `check` reports `SPX-G170`, `fmt` reports `SPX-P104`, and the language server
+  does not format the source.
+- Tools that receive only text use the name they give it: `editor` for
+  `editor-buffer` and `source` for the MCP language tools.
+
+The owning gates are `language::declaration_sugar` and `language::file_defaults`.
 The owning gate is `language::declaration_sugar`.
+
+## A computed value where a parameter borrows
+
+`first([1, 2])` and `size(string_as_str(make()))` name the computed owner in a
+block around the call, so it lives until the call has returned:
+
+```text
+{ let _o: Vec<i64> = vec_of<i64>(1, 2); first(_o) }
+```
+
+This applies to a `borrow` parameter of a function of the file (a vector, map,
+record or `Bytes`), to `vec_len`, `vec_get`, `map_len`, `map_get_or` and
+`map_has`, to a computed `string` passed as `borrow str`, and to `string_as_str`
+of a computed `string`. A named `string` needs no block: `width(s)` is
+`width(string_as_str(s))`. `make().len()` and `.is_empty()` of a computed vector
+name it the same way. Arguments are evaluated left to right: every earlier one that
+could be observed is named too. `if`, `match` and block arguments, arguments
+that assign, and imported functions keep their refusal.
+
+## Assigning to a parameter
+
+A function that assigns a by-value scalar parameter gets a mutable copy at the
+start of its body, and its body reads and writes the copy. Contracts keep reading
+the parameter, which holds the argument:
+
+```text
+fn up(n: i64) -> i64 { n += 1; n }
+fn up(n: i64) -> i64 { let mut _n = n; _n = _n + 1; _n }
+```
+
+The owning gate is `language::inferred_spellings`.

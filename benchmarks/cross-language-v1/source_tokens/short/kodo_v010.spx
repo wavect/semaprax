@@ -1,0 +1,14 @@
+@id("v010.isqrt")
+fn isqrt(n: int) -> int
+    requires n >= 0
+    ensures result >= 0 && result <= 3037000499 && (result == 0 || result <= n / result) && n / (result + 1) < result + 1
+{
+    if n < 2 { return n; }
+    let mut x = n / 2;
+    while x > n / x { x = (x + n / x) / 2; }
+    x
+}
+
+fn main() -> int {
+    isqrt(0)
+}

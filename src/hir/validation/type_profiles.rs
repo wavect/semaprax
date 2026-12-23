@@ -175,6 +175,12 @@ pub(super) fn generic_instance_arguments_are_admitted(
     if super::super::generic_result::profile(template) {
         return super::super::generic_result::arguments(&template.return_type, arguments);
     }
+    if super::super::generic_plain::profile(template) {
+        return arguments.len() == template.type_parameters.len()
+            && arguments.iter().all(|argument| {
+                super::super::generic_plain::argument(&program.declarations, argument)
+            });
+    }
     let nested = template_contains_nested_owned_record_type(program, template);
     (arguments
         .iter()

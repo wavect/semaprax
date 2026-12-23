@@ -47,7 +47,7 @@ fn resolve_element(
             return resolver.resolve_function_type(candidate, ty, span);
         }
     }
-    resolver.resolve_type(ty, span)
+    resolver.resolve_call_type_argument(function, ty, span)
 }
 
 pub(super) fn validate_whole_assignment(
@@ -364,7 +364,8 @@ fn scoped_collection_assignment(
         return false;
     };
     if !resolver.program.functions().iter().any(|f| {
-        f.stable_id == owner.as_str() && crate::source_verify::generic_collection_profile(f)
+        f.stable_id == owner.as_str()
+            && crate::source_verify::generic_body_takes_collections(resolver.program, f)
     }) {
         return false;
     }

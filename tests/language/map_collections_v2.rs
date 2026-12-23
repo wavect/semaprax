@@ -559,7 +559,7 @@ fn map_set_v2_unsupported_shapes_and_wrong_operands_have_stable_diagnostics() {
         ("let values = map_new<char, i64>(1usize); 0", "SPX-T274"),
         ("let keys = set_new<u8>(1usize); 0", "SPX-T274"),
         ("let values = map_new<i64, Bytes>(1usize); 0", "SPX-T274"),
-        ("let values = map_new<i64, i64>(1); 0", "SPX-T205"),
+        ("let values = map_new<i64, i64>(1i32); 0", "SPX-T205"),
         (
             "let values = map_new<i64, i64>(1usize); map_get_or<i64, i64>(values, 0)",
             "SPX-T204",

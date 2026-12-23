@@ -77,7 +77,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                 crate::literal_format::accepts_ast_type,
                             )
                         {
-                            self.diagnostics.push(error(self.program, "SPX-T205", format!("string_format value {} must be i64, u8, usize, bool, or own string", index - 1), argument.span));
+                            self.diagnostics.push(error(self.program, "SPX-T205", format!("string_format value {} must be i64, u8, usize, bool, or own string", index - 1), argument.span).with_help(hints::FORMAT_VALUE_HELP));
                         }
                         let parameter = crate::ast::Param {
                             name: format!("value{}", index - 1),
@@ -715,12 +715,15 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
         if self.scopes[scope].bindings.values().any(|binding| {
             binding.availability != Availability::Moved && self.types.needs_drop(&binding.ty)
         }) {
-            self.diagnostics.push(error(
-                self.program,
-                "SPX-T218",
-                "`?` with a live resource binding is not supported yet",
-                expression.span,
-            ));
+            self.diagnostics.push(
+                error(
+                    self.program,
+                    "SPX-T218",
+                    "`?` with a live resource binding is not supported yet",
+                    expression.span,
+                )
+                .with_help(hints::LIVE_OWNER_TRY_HELP),
+            );
         }
         if let Some((ok, error_ty)) = ordinary_result_arguments(&operand_value.ty) {
             let Some((_residual_ok_ty, residual_error_ty)) =
@@ -748,14 +751,14 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             }
             let exact_owned = exact_owned_result;
             if !exact_owned
-                && (!matches!(ok, Type::I64 | Type::Bool)
-                    || !matches!(error_ty, Type::I64 | Type::Bool)
-                    || !matches!(residual_error_ty, Type::I64 | Type::Bool))
+                && (!crate::source_verify::is_scalar_source_type(ok)
+                    || !crate::source_verify::is_scalar_source_type(error_ty)
+                    || !crate::source_verify::is_scalar_source_type(residual_error_ty))
             {
                 self.diagnostics.push(error(
                     self.program,
                     "SPX-T218",
-                    "Result `?` accepts only direct `i64` or `bool` success and error payloads",
+                    "Result `?` accepts only direct Copy scalar success and error payloads",
                     expression.span,
                 ));
             }
@@ -771,13 +774,13 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     format!("function `{}` must return the ordinary compiler-owned Option to propagate an Option with `?`", self.current.name()),
                     expression.span,
                 ));
-            } else if !matches!(some, Type::I64 | Type::Bool)
-                || outer.is_some_and(|value| !matches!(value, Type::I64 | Type::Bool))
+            } else if !crate::source_verify::is_scalar_source_type(some)
+                || outer.is_some_and(|value| !crate::source_verify::is_scalar_source_type(value))
             {
                 self.diagnostics.push(error(
                     self.program,
                     "SPX-T218",
-                    "Option `?` accepts only direct `i64` or `bool` source and enclosing payloads",
+                    "Option `?` accepts only direct Copy scalar source and enclosing payloads",
                     expression.span,
                 ));
             }

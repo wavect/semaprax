@@ -77,28 +77,35 @@ fn run(fixture: &temp_dir::TempDir, text: &str, more: &[&str]) -> (Option<i32>, 
     (output.status.code(), report, text)
 }
 
-/// Both engines give the same report apart from the target's name.
-fn on_both(fixture: &temp_dir::TempDir, text: &str) -> Value {
+/// Every engine gives the same report apart from the target's name.
+pub(super) fn on_all(fixture: &temp_dir::TempDir, text: &str) -> Value {
     let (code, mut interpreted, shown) = run(fixture, text, &[]);
     assert_ne!(interpreted, Value::Null, "{shown}");
     assert_eq!(interpreted["target"], "interpreter");
-    if cfg!(unix) {
-        let (native_code, mut native, shown) = run(fixture, text, &["--target", "native"]);
-        assert_ne!(native, Value::Null, "{shown}");
-        assert_eq!(native["target"], "native");
-        native["target"] = Value::Null;
-        interpreted["target"] = Value::Null;
-        assert_eq!(native, interpreted);
-        assert_eq!(native_code, code);
+    interpreted["target"] = Value::Null;
+    for target in ["wasm", "native"] {
+        let runs = match target {
+            "wasm" => super::backend_tools::command_available("node"),
+            _ => cfg!(unix),
+        };
+        if !runs {
+            continue;
+        }
+        let (compiled_code, mut compiled, shown) = run(fixture, text, &["--target", target]);
+        assert_ne!(compiled, Value::Null, "{shown}");
+        assert_eq!(compiled["target"], target);
+        compiled["target"] = Value::Null;
+        assert_eq!(compiled, interpreted, "{target}");
+        assert_eq!(compiled_code, code);
     }
     assert_eq!(code == Some(0), interpreted["passed"] == true);
     interpreted
 }
 
 #[test]
-fn declared_inputs_answer_every_channel_and_capture_writes_on_both_engines() {
+fn declared_inputs_answer_every_channel_and_capture_writes_on_every_engine() {
     let fixture = temp_dir::TempDir::new_canonical("declared-inputs-all");
-    let report = on_both(&fixture, &source(PASSING));
+    let report = on_all(&fixture, &source(PASSING));
     assert_eq!(report["schema"], "semaprax.declared-input-tests.v1");
     let test = &report["tests"][0];
     assert_eq!(test["stable_id"], "app.test_all", "{report}");
@@ -123,7 +130,7 @@ fn declared_inputs_name_an_unlisted_read_and_never_open_the_real_file() {
         ))
     };
     // The file is on disk, so opening it would let the first test pass.
-    let report = on_both(&fixture, &test("@given_file(\"in/other.txt\", \"other\")"));
+    let report = on_all(&fixture, &test("@given_file(\"in/other.txt\", \"other\")"));
     let row = &report["tests"][0];
     assert_eq!(row["outcome"], "undeclared_read", "{report}");
     let failure = row["failure"].as_str().unwrap();
@@ -132,7 +139,7 @@ fn declared_inputs_name_an_unlisted_read_and_never_open_the_real_file() {
         "{failure}"
     );
     // The declared text wins over the file at the same path.
-    let report = on_both(
+    let report = on_all(
         &fixture,
         &test("@given_file(\"in/a.txt\", \"faked\")\n@expect_file(\"out/b.txt\", \"faked\")"),
     );
@@ -169,6 +176,79 @@ fn declared_inputs_native_program_has_no_call_that_reaches_the_host() {
     }
 }
 
+/// Build and run one emitted test program, and read its report.
+fn run_declared(c: &str) -> semaprax::declared_inputs::TestRun {
+    let directory = temp_dir::TempDir::new("declared-clock");
+    let path = directory.join(format!("case{}", std::env::consts::EXE_SUFFIX));
+    semaprax::codegen::compile_native_executable(c, &path).unwrap();
+    let output = std::process::Command::new(&path).output().unwrap();
+    semaprax::declared_inputs::compiled_run(&output.stdout, &output.status.to_string())
+}
+
+/// A runner fixes the time; without one, a test that reads it is refused.
+#[test]
+fn declared_inputs_take_a_fixed_time_from_the_runner_on_both_engines() {
+    use semaprax::declared_inputs::{emit_native, interpret, tests, tests_at, TestOutcome};
+    const TIME: i64 = 1_700_000_000_123;
+    let source = r#"module app.main;
+
+permit { clock.read, process.stdout.write }
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}
+
+@id("app.age")
+fn age(born: i64) -> i64
+    uses { clock.read }
+{
+    clock_read() - born
+}
+
+@id("app.test_age")
+fn test_age() -> i64
+    uses { clock.read, process.stdout.write }
+{
+    let first = clock_read();
+    println(string_from_i64(first));
+    if first == clock_read() { age(1700000000000) - 123 } else { 1 }
+}
+
+@id("app.test_timeless")
+fn test_timeless() -> i64
+{
+    0
+}
+"#;
+    let program = semaprax::parse(source, std::path::Path::new("clock.spx")).unwrap();
+    let resolved = semaprax::hir::resolve(&program).unwrap();
+    let refused = tests(&program, false).unwrap_err();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(refused[0].code, "SPX-P131");
+    assert!(refused[0].message.contains("`clock.read`"), "{refused:?}");
+    assert!(tests_at(&program, false, -1).unwrap_err()[0]
+        .message
+        .contains("must be between 0 and"));
+
+    for (time, result) in [(TIME, 0), (TIME + 1, 1)] {
+        let selected = tests_at(&program, false, time).unwrap();
+        assert_eq!(selected.len(), 2);
+        let interpreted = interpret(&resolved, &selected[0], 10_000).unwrap();
+        assert_eq!(interpreted.outcome, TestOutcome::Returned(result));
+        assert_eq!(interpreted.stdout, format!("{time}\n").as_bytes());
+        let timeless = interpret(&resolved, &selected[1], 10_000).unwrap();
+        assert_eq!(selected[1].failure(&timeless), None);
+
+        for (test, expected) in selected.iter().zip([&interpreted, &timeless]) {
+            let c = emit_native(&resolved, test).unwrap();
+            assert!(!c.contains("timespec_get") && !c.contains("time.h"));
+            assert_eq!(&run_declared(&c), expected);
+        }
+    }
+}
+
 #[test]
 fn declared_inputs_report_a_wrong_expectation() {
     let fixture = temp_dir::TempDir::new_canonical("declared-inputs-expect");
@@ -196,7 +276,7 @@ fn declared_inputs_report_a_wrong_expectation() {
         ),
     ] {
         assert!(PASSING.contains(from), "{from}");
-        let report = on_both(&fixture, &source(&PASSING.replace(from, to)));
+        let report = on_all(&fixture, &source(&PASSING.replace(from, to)));
         assert_eq!(report["tests"][0]["failure"], message, "{report}");
     }
 }
@@ -225,6 +305,57 @@ fn declared_inputs_are_checked_against_the_test_and_kept_by_fmt() {
             .collect::<Vec<_>>()
     };
     assert_eq!(items(&program), items(&again));
+
+    // The graph and the documentation show them, before and after `fmt`.
+    let graph = |program: &semaprax::ast::Program| semaprax::graph::to_json(program).unwrap();
+    assert_eq!(graph(&program), graph(&again));
+    let shown: Value = serde_json::from_str(&graph(&program)).unwrap();
+    assert_eq!(shown["test_inputs"]["authority"], "none");
+    let listed = &shown["test_inputs"]["tests"][0];
+    assert_eq!(listed["function"], "app.test_all");
+    let rows = listed["attributes"].as_array().unwrap();
+    let listed: Vec<_> = rows
+        .iter()
+        .map(|row| (row["attribute"].as_str().unwrap(), row["values"].clone()))
+        .collect();
+    let written: Vec<_> = items(&program)
+        .iter()
+        .map(|(kind, values)| (kind.name(), serde_json::json!(values)))
+        .collect();
+    assert_eq!(listed, written);
+    let plain = semaprax::check(&source(""), "case.spx").unwrap();
+    assert!(!graph(&plain).contains("test_inputs"));
+
+    let fixture = temp_dir::TempDir::new_canonical("declared-inputs-doc");
+    let document = |text: &str, more: &[&str]| {
+        std::fs::write(fixture.join("case.spx"), text).unwrap();
+        let output = cli(&fixture, &[&["doc", "case.spx"], more].concat());
+        assert!(output.status.success(), "{}", stderr(&output));
+        stdout(&output).to_owned()
+    };
+    let attribute = "@given_env(\"ZED\", \"last\")";
+    let page = document(&canonical, &[]);
+    assert!(
+        page.contains(&format!(
+            "\n{attribute}\n@given_env(\"ALPHA\", \"first\")\n"
+        )),
+        "{page}"
+    );
+    assert!(page.contains("Test inputs"), "{page}");
+    let data: Value = serde_json::from_str(&document(&canonical, &["--json"])).unwrap();
+    assert!(
+        data.to_string().contains("\"label\":\"Test inputs\""),
+        "{data}"
+    );
+    // Formatting moves the locations and nothing else.
+    let data = |text: &str| {
+        let mut data: Value = serde_json::from_str(&document(text, &["--json"])).unwrap();
+        for entry in data["declarations"].as_array_mut().unwrap() {
+            entry["location"] = Value::Null;
+        }
+        data
+    };
+    assert_eq!(data(&text), data(&canonical));
 
     for (from, to, message) in [
         (
@@ -281,7 +412,7 @@ fn declared_inputs_refuse_operations_without_an_answer() {
         "@id(\"app.report\")",
         "@id(\"app.size\")\nfn size() -> usize\n    uses { fs.read }\n{\n    let name = \"a\";\n    file_stat(str_as_bytes(string_as_str(name)), 1usize)\n}\n\n@id(\"app.report\")",
     );
-    for target in [&[][..], &["--target", "native"]] {
+    for target in [&[][..], &["--target", "native"], &["--target", "wasm"]] {
         let (code, _, shown) = run(&fixture, &text, target);
         assert_eq!(code, Some(1));
         assert!(shown.contains("SPX-F118"), "{shown}");
@@ -290,7 +421,7 @@ fn declared_inputs_refuse_operations_without_an_answer() {
 }
 
 #[test]
-fn a_source_command_project_runs_declared_inputs_on_both_engines() {
+fn a_source_command_project_runs_declared_inputs_on_every_engine() {
     let manifest = MANIFEST.replace("[dependencies]\nstd.int.decimal = \"=0.1.0\"\n\n", "");
     let app = r#"module decimal.command;
 permit { fs.read, process.args.read, process.stderr.write, process.stdout.write }
@@ -330,9 +461,12 @@ fn test_show() -> i64 uses { fs.read, process.args.read, process.stdout.write } 
     let mut reports = Vec::new();
     for target in [
         &["test", "--json"][..],
+        &["test", "--json", "--target", "wasm"],
         &["test", "--json", "--target", "native"],
     ] {
-        if cfg!(windows) && target.len() > 2 {
+        if cfg!(windows) && target.contains(&"native")
+            || target.contains(&"wasm") && !super::backend_tools::command_available("node")
+        {
             continue;
         }
         let output = fixture.cli(target);
@@ -351,4 +485,361 @@ fn test_show() -> i64 uses { fs.read, process.args.read, process.stdout.write } 
         "{}",
         stdout(&selected)
     );
+}
+
+/// Wasm needs no attribute to run a test that reads nothing, and says which
+/// attribute a test that reads something lacks.
+#[test]
+fn a_project_without_declared_inputs_runs_its_tests_on_wasm() {
+    let manifest = MANIFEST.replace("[dependencies]\nstd.int.decimal = \"=0.1.0\"\n\n", "");
+    let app = r#"module decimal.command;
+permit { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+@id("decimal.command.half") fn half(value: i64) -> i64 requires value > 0 { value / 2 }
+@id("decimal.command.count") fn count() -> usize uses { process.args.read } { args_len() }
+@id("decimal.command.main")
+fn main() -> i64 uses { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+{
+    if args_len() == 1usize {
+        let path = arg_utf8(0usize);
+        let text = file_read_text(path);
+        let view = string_as_str(text);
+        if stdout_write(str_as_bytes(view)) > 0usize { 0 } else { 1 }
+    } else {
+        let usage = "nothing to show";
+        let view = string_as_str(usage);
+        let ignored = stderr_write(str_as_bytes(view));
+        1
+    }
+}
+"#;
+    let tests = |case: &str| {
+        format!(
+            r#"module decimal.tests;
+use function @id("decimal.command.half") from decimal.command as half;
+use function @id("decimal.command.count") from decimal.command as count;
+permit {{ process.args.read }}
+@id("decimal.tests.main") fn main() -> i64 {{ 0 }}
+@id("decimal.tests.test_good") fn test_good() -> i64 {{ if half(8) == 4 {{ 0 }} else {{ 1 }} }}
+{case}"#
+        )
+    };
+    let run = |case: &str| {
+        let fixture = NativeFixture::with_project("plain-wasm", &manifest, app, &tests(case));
+        let output = fixture.cli(&["test", "--target", "wasm", "--json"]);
+        let shown = format!("{}{}", stdout(&output), stderr(&output));
+        fixture.scratch_empty();
+        (output.status.code(), shown)
+    };
+    let (code, shown) = run(
+        "@id(\"decimal.tests.test_args\") fn test_args() -> i64 uses { process.args.read } { if count() == 0usize { 0 } else { 1 } }",
+    );
+    assert_eq!(code, Some(1), "{shown}");
+    assert!(shown.contains("SPX-P131"), "{shown}");
+    assert!(shown.contains("declares no `@given_args`"), "{shown}");
+    if !super::backend_tools::command_available("node") {
+        return;
+    }
+    let (code, shown) = run("");
+    assert_eq!(code, Some(0), "{shown}");
+    let report: Value = serde_json::from_str(&shown).unwrap();
+    assert_eq!(report["target"], "wasm");
+    assert_eq!(report["tests"].as_array().unwrap().len(), 2, "{report}");
+    let (code, shown) = run("@id(\"decimal.tests.test_bad\") fn test_bad() -> i64 { half(0) }");
+    assert_eq!(code, Some(1), "{shown}");
+    let report: Value = serde_json::from_str(&shown).unwrap();
+    assert_eq!(
+        report["tests"][2]["failure"],
+        "failed with `semaprax.contract.v1` status 1"
+    );
+}
+
+/// These profiles read larger texts and one file the caller selects, which no
+/// declared answer covers.
+#[test]
+fn declared_inputs_refuse_the_larger_source_command_profiles() {
+    let app = r#"module decimal.command;
+permit { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+@id("decimal.command.main")
+fn main() -> i64 uses { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+{
+    if args_len() == 1usize {
+        let path = arg_utf8(0usize);
+        let text = file_read_text(path);
+        let view = string_as_str(text);
+        if stdout_append(str_as_bytes(view)) > 0usize { 0 } else { 1 }
+    } else {
+        let usage = "nothing to show";
+        let view = string_as_str(usage);
+        let ignored = stderr_append(str_as_bytes(view));
+        1
+    }
+}
+"#;
+    let plain = r#"module decimal.tests;
+permit { process.args.read }
+@id("decimal.tests.main") fn main() -> i64 { 0 }
+@id("decimal.tests.test_args")
+fn test_args() -> i64 uses { process.args.read } { if args_len() == 0usize { 0 } else { 1 } }
+"#;
+    let declared = plain.replace("test_args\")\n", "test_args\")\n@given_args()\n");
+    assert_ne!(declared, plain);
+    let manifest = |profile, input| {
+        MANIFEST
+            .replace("source-command.v1", profile)
+            .replace("argv-utf8+file-text.v1", input)
+            .replace("[dependencies]\nstd.int.decimal = \"=0.1.0\"\n\n", "")
+    };
+    let output = "source-command.resource-output.v1";
+    let selected = "source-command.selected-file.v1";
+    let both = "source-command.selected-file.resource-output.v1";
+    let listed = "argv-utf8+file-text.v1";
+    let chosen = "argv-utf8+selected-file.follow.v1";
+    let chosen_of_256 = "argv-utf8-256+selected-file.follow.v1";
+    let wasm = &["--target", "wasm"][..];
+    let every = &[wasm, &["--target", "native"], &[]][..];
+    for (profile, input, tests, targets) in [
+        (output, listed, plain, &[wasm][..]),
+        (output, listed, &declared, every),
+        (selected, chosen, &declared, every),
+        (both, chosen_of_256, &declared, every),
+    ] {
+        let manifest = manifest(profile, input);
+        // Only the resource-output profiles append.
+        let app = if profile == selected {
+            app.replace("_append", "_write")
+        } else {
+            app.to_owned()
+        };
+        let fixture = NativeFixture::with_project("larger-profile", &manifest, &app, tests);
+        for target in targets {
+            let output = fixture.cli(&[&["test", "--json"], *target].concat());
+            let shown = format!("{}{}", stdout(&output), stderr(&output));
+            assert_eq!(output.status.code(), Some(1), "{shown}");
+            assert!(shown.contains("SPX-F118"), "{shown}");
+            assert!(shown.contains("larger texts and selected files"), "{shown}");
+            fixture.scratch_empty();
+        }
+    }
+}
+
+/// Inputs at the edges of every limit, on tests that mostly fail: `outcome` is
+/// what each one must report.
+const EDGES: &[(&str, &str, &str, &str)] = &[
+    (
+        "bad_utf8",
+        "@given_file(\"w\", \"\")",
+        "    let n = write(0usize, 1usize);\n    let name = \"w\";\n    let text = file_read_text(string_as_str(name));\n    if string_len(text) == 0 { 0usize } else { 1usize }",
+        "`semaprax.text.v1` status 3",
+    ),
+    ("short_data", "", "    write(1usize, 41usize)", "`semaprax.filesystem.v1` status 4"),
+    (
+        "twice",
+        "",
+        "    write(1usize, 1usize) + write(1usize, 1usize)",
+        "`semaprax.filesystem.v1` status 3",
+    ),
+    ("division", "", "    let n = args_len();\n    1usize / n", "`semaprax.arithmetic.v1` status 4"),
+    ("contract", "", "    need(args_len())", "`semaprax.contract.v1` status 1"),
+    ("maximum", "@given_file(\"a\", \"xy\")", "    read(\"a\", 1usize)", "`semaprax.filesystem.v1` status 4"),
+    ("huge", "@given_file(\"a\", \"xy\")", "    read(\"a\", 65537usize)", "`semaprax.filesystem.v1` status 4"),
+    ("path", "", "    read(\"../a\", 1usize)", "`semaprax.filesystem.v1` status 1"),
+    ("text_path", "", "    let name = \"a/./b\";\n    let text = file_read_text(string_as_str(name));\n    if string_len(text) == 0 { 0usize } else { 1usize }", "`semaprax.filesystem.v1` status 1"),
+    ("undeclared", "", "    read(\"é\\\"x\", 9usize)", "read the undeclared file \"é\\\"x\""),
+    ("environment", "", "    let value = env_value_utf8(1usize);\n    if str_len_bytes(value) == 0 { 0usize } else { 1usize }", "`semaprax.environment-input.v1` status 1"),
+    ("argument", "", "    let value = arg_utf8(7usize);\n    if str_len_bytes(value) == 0 { 0usize } else { 1usize }", "`semaprax.command-input.v1` status 1"),
+    ("depth", "", "    deep(300usize)", "exceeded the call-depth bound"),
+    ("empty_stdin", "", "    let input = stdin_read();\n    byte_len(bytes_as_slice(input))", ""),
+    ("empty_file", "@given_file(\"a\", \"\")", "    read(\"a\", 0usize)", ""),
+    (
+        "replaced",
+        "@given_file(\"w\", \"old\")\n@expect_file(\"w\", \"q/w\")",
+        "    let name = \"w\";\n    let path = str_as_bytes(string_as_str(name));\n    let first = \"longer first text\";\n    let one = str_as_bytes(string_as_str(first));\n    let a = file_write_atomic(path, 1usize, one, byte_len(one));\n    let second = \"q/w\";\n    let two = str_as_bytes(string_as_str(second));\n    let b = file_write_atomic(path, 1usize, two, byte_len(two));\n    let text = file_read_text(string_as_str(name));\n    let expected = \"q/w\";\n    if text == expected { 0usize } else { 1usize }",
+        "",
+    ),
+];
+
+const EDGE_FUNCTIONS: &str = r#"module app.edge;
+
+permit { PERMITS }
+
+@id("app.main") fn main() -> i64 { 0 }
+
+@id("app.write")
+fn write(first: usize, size: usize) -> usize
+    uses { fs.write }
+{
+    let name = "w";
+    let bytes = [255u8, 255u8, 255u8, 255u8];
+    let data = array_as_slice(bytes);
+    let path = str_as_bytes(string_as_str(name));
+    if first == 0usize {
+        file_write_atomic(path, 1usize, data, size)
+    } else {
+        file_write_new(path, 1usize, data, size)
+    }
+}
+
+@id("app.read")
+fn read(name: string, size: usize) -> usize
+    uses { fs.read }
+{
+    let path = str_as_bytes(string_as_str(name));
+    let data = file_read(path, byte_len(path), size);
+    byte_len(bytes_as_slice(data))
+}
+
+@id("app.need")
+fn need(count: usize) -> usize
+    requires count > 5usize
+{
+    count
+}
+
+@id("app.deep")
+fn deep(count: usize) -> usize
+{
+    if count == 0usize { 0usize } else { 1usize + deep(count - 1usize) }
+}
+
+"#;
+
+#[test]
+fn declared_inputs_give_equal_results_at_the_edges_on_every_engine() {
+    let mut text = EDGE_FUNCTIONS.replace("PERMITS", PERMITS);
+    let mut add = |name: &str, attributes: &str, body: &str| {
+        text.push_str(&format!(
+            "@id(\"app.{name}_value\")\nfn {name}_value() -> usize\n    uses {{ {PERMITS} }}\n{{\n{body}\n}}\n\n@id(\"app.test_{name}\")\n@given_env(\"A\", \"\")\n@given_stdin(\"\")\n@given_args()\n{attributes}\nfn test_{name}() -> i64\n    uses {{ {PERMITS} }}\n{{\n    if {name}_value() == 0usize {{ 0 }} else {{ 1 }}\n}}\n\n"
+        ));
+    };
+    for (name, attributes, body, _) in EDGES {
+        add(name, attributes, body);
+    }
+    // One read more than the total of the reserved bytes allows.
+    let mut reads = "    let name = \"a\";\n".to_owned();
+    for index in 0..17 {
+        reads.push_str(&format!(
+            "    let b{index} = file_read_text(string_as_str(name));\n"
+        ));
+    }
+    add(
+        "budget",
+        "@given_file(\"a\", \"\")",
+        &(reads + "    0usize"),
+    );
+    let fixture = temp_dir::TempDir::new_canonical("declared-inputs-edges");
+    let report = on_all(&fixture, &text);
+    let rows = report["tests"].as_array().unwrap();
+    assert_eq!(rows.len(), EDGES.len() + 1);
+    let budget = ("budget", "", "", "`semaprax.filesystem.v1` status 4");
+    for (row, (name, _, _, expected)) in rows.iter().zip(EDGES.iter().chain([&budget])) {
+        assert_eq!(row["name"], format!("test_{name}"));
+        match row["failure"].as_str() {
+            None => assert_eq!(*expected, "", "{row}"),
+            Some(failure) => {
+                assert!(!expected.is_empty(), "{row}");
+                assert!(failure.contains(expected), "{row}");
+            }
+        }
+    }
+}
+
+/// The names a module imports, all functions of `env`.
+fn imports(module: &[u8]) -> Vec<String> {
+    let mut names = Vec::new();
+    for payload in Parser::new(0).parse_all(module) {
+        if let Payload::ImportSection(section) = payload.unwrap() {
+            for import in section.into_imports() {
+                let import = import.unwrap();
+                assert_eq!(import.module, "env");
+                assert!(matches!(import.ty, wasmparser::TypeRef::Func(_)));
+                names.push(import.name.to_owned());
+            }
+        }
+    }
+    names
+}
+
+#[test]
+fn declared_inputs_wasm_module_imports_no_file_environment_argument_or_stdin_function() {
+    let text = source(PASSING);
+    let program = semaprax::check(&text, "case.spx").unwrap();
+    let tests = semaprax::declared_inputs::tests(&program, false).unwrap();
+    let resolved = semaprax::hir::resolve(&program).unwrap();
+    let module = semaprax::declared_inputs::emit_wasm(&resolved, &tests[0]).unwrap();
+    let names = imports(&module);
+    assert!(names.len() > 10, "{names:?}");
+    for name in &names {
+        // Arithmetic, byte buffers and texts: functions of their arguments.
+        assert!(
+            [
+                "spx_add",
+                "spx_sub",
+                "spx_mul",
+                "spx_div",
+                "spx_rem",
+                "spx_neg",
+                "spx_contract_fail"
+            ]
+            .contains(&name.as_str())
+                || name.starts_with("spx_bytes_")
+                || name.starts_with("spx_string_"),
+            "{names:?}"
+        );
+    }
+    assert!(module.windows(6).any(|bytes| bytes == b"typed "));
+}
+
+#[test]
+fn declared_inputs_wasm_refuses_what_it_cannot_lower() {
+    let fixture = temp_dir::TempDir::new_canonical("declared-inputs-wasm-refused");
+    for (body, kind) in [
+        (
+            "    let items = vec_with_capacity<Bytes>(1usize);\n    1",
+            "`Vec` of owned values",
+        ),
+        ("    let item = box_new<i64>(1);\n    1", "`Box`"),
+    ] {
+        let text =
+            source(PASSING) + &format!("\n@id(\"app.other\")\nfn other() -> i64\n{{\n{body}\n}}\n");
+        let (interpreted, _, shown) = run(&fixture, &text, &[]);
+        assert_eq!(interpreted, Some(0), "{shown}");
+        let (compiled, _, shown) = run(&fixture, &text, &["--target", "wasm"]);
+        assert_eq!(compiled, Some(1), "{shown}");
+        assert!(shown.contains("SPX-F118"), "{shown}");
+        assert!(shown.contains(kind), "{shown}");
+    }
+    // The test reads no clock, but its module holds a `main` that does.
+    let text = r#"module app.main;
+
+permit { clock.read }
+
+@id("app.main")
+fn main() -> i64
+    uses { clock.read }
+{
+    if clock_read() > 0 { 0 } else { 1 }
+}
+
+@id("app.test_pure")
+fn test_pure() -> i64
+{
+    0
+}
+"#;
+    let interpreter: &[&str] = &[];
+    let native: &[&str] = &["--target", "native"];
+    let wasm: &[&str] = &["--target", "wasm"];
+    for more in [interpreter, native, wasm] {
+        if more == native && !cfg!(unix) {
+            continue;
+        }
+        let (code, _, shown) = run(&fixture, text, more);
+        if more == wasm {
+            assert_eq!(code, Some(1), "{shown}");
+            assert!(shown.contains("SPX-F118"), "{shown}");
+            assert!(shown.contains("`clock_read`"), "{shown}");
+        } else {
+            assert_eq!(code, Some(0), "{shown}");
+        }
+    }
 }

@@ -12,9 +12,36 @@ impl ProjectRevision {
     /// The `main` and the cases of the test module when one of them declares
     /// inputs, else `None`. Once one does, all of them run on declared inputs.
     pub fn declared_tests(&self) -> Result<Option<Vec<DeclaredTest>>, Vec<Diagnostic>> {
-        let Some(program) = self.declaring_test_module()? else {
-            return Ok(None);
-        };
+        match self.declaring_test_module()? {
+            Some(program) => self.admit_declared_tests(&program).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// The `main` and the cases of the test module, for an engine that only has
+    /// declared answers. A test without attributes declares that it reads
+    /// nothing, and one that needs an input is refused.
+    pub fn tests_on_declared_answers(&self) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
+        for source in &self.sources {
+            let program =
+                crate::parse(source.source(), source.path()).map_err(|error| vec![error])?;
+            if program.module == self.manifest.test_module() {
+                return self.admit_declared_tests(&program);
+            }
+        }
+        Err(vec![Diagnostic::io(
+            "SPX-F105",
+            format!(
+                "the Project has no test module `{}`",
+                self.manifest.test_module()
+            ),
+        )])
+    }
+
+    fn admit_declared_tests(
+        &self,
+        program: &crate::ast::Program,
+    ) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
         let profile = self.manifest.project_profile();
         if matches!(
             profile,
@@ -28,7 +55,7 @@ impl ProjectRevision {
             )
             .with_help("use the source-command.v1 profile, or test the functions in a single file with `semaprax test <file.spx>`")]);
         }
-        declared_inputs::tests(&program, true).map(Some)
+        declared_inputs::tests(program, true)
     }
 
     /// The pure runners have no declared answers to give.

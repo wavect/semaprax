@@ -1,0 +1,692 @@
+//! Typed holes: `?name` and bare `?` in expression position.
+//!
+//! A hole is parsed as a variable whose spelling starts with `?`, a spelling no
+//! identifier can have. It therefore never resolves: the source verifier
+//! reports it as `SPX-T235` with the type its position expects and the
+//! bindings and functions that fit, and every route that resolves, runs or
+//! emits a program stops at that error. [`refuse_resolved`] is the independent
+//! check of the HIR validator. `docs/TYPED-HOLES-V1.md` owns the contract.
+//!
+//! The report travels in the diagnostic's `help` text, one item a line, so
+//! that every output that prints a diagnostic shows it. [`json_member`] reads
+//! the same lines back for the additive `hole` member of a JSON row.
+
+use std::fmt::Write as _;
+
+use crate::ast::program_source::ProgramSource;
+use crate::ast::{
+    BinaryOp, Expr, ExprKind, Function, LexicalExitKind, ParamMode, Statement, Type,
+    TypeDeclarationKind, UnaryOp,
+};
+use crate::diagnostic::{quote_json, Diagnostic};
+use crate::hir::{ResolvedExprKind, ResolvedFunction, ResolvedProgram, ResolvedStatement};
+
+/// The stable code of a hole report.
+pub const CODE: &str = "SPX-T235";
+/// Bindings of the expected type, and functions returning it, that one report lists.
+pub const MAX_CANDIDATES: usize = 8;
+/// Bindings one report lists when the position determines no type.
+pub const MAX_SCOPE: usize = 16;
+
+const UNDETERMINED: &str = "not determined by this position";
+const NONE_FIT: &str = "no binding or function of this type is in scope";
+
+/// Compiler-owned functions a report may offer, by result type. A curated
+/// subset with one fixed signature each, in name order.
+const BUILTINS: &[(&str, &str, &str)] = &[
+    ("f64_from_i64", "(value: i64)", "f64"),
+    ("i64_from_i32", "(value: i32)", "i64"),
+    ("i64_from_u8", "(value: u8)", "i64"),
+    ("i64_from_usize", "(value: usize)", "i64"),
+    ("str_contains", "(s: borrow str, other: borrow str)", "bool"),
+    ("str_is_empty", "(s: borrow str)", "bool"),
+    ("str_len_bytes", "(s: borrow str)", "i64"),
+    (
+        "str_starts_with",
+        "(s: borrow str, other: borrow str)",
+        "bool",
+    ),
+    ("string_byte_at", "(s: string, index: i64)", "i64"),
+    ("string_compare", "(a: string, b: string)", "i64"),
+    ("string_concat", "(a: string, b: string)", "string"),
+    ("string_contains", "(s: string, other: string)", "bool"),
+    (
+        "string_find",
+        "(s: string, needle: string, from: i64)",
+        "i64",
+    ),
+    ("string_from_char", "(c: char)", "string"),
+    ("string_from_i64", "(value: i64)", "string"),
+    ("string_from_usize", "(value: usize)", "string"),
+    ("string_is_empty", "(s: string)", "bool"),
+    ("string_len", "(s: string)", "i64"),
+    ("string_len_chars", "(s: string)", "i64"),
+    (
+        "string_slice",
+        "(s: string, start: i64, end: i64)",
+        "string",
+    ),
+    ("string_starts_with", "(s: string, other: string)", "bool"),
+    ("string_trim", "(s: string)", "string"),
+];
+
+/// Whether `name` is the spelling of a hole.
+pub fn is_hole_name(name: &str) -> bool {
+    name.starts_with('?')
+}
+
+/// Whether `expression` is a hole.
+pub fn is_hole(expression: &Expr) -> bool {
+    matches!(&expression.kind, ExprKind::Var(name) if is_hole_name(name))
+}
+
+/// One binding of a report.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HoleBinding {
+    pub name: String,
+    pub ty: String,
+    /// `value`, `own`, `borrow` or `shared`, as the verifier holds the binding.
+    pub mode: String,
+}
+
+/// One function of a report.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HoleFunction {
+    pub name: String,
+    /// `name(parameters) -> result`.
+    pub signature: String,
+    pub builtin: bool,
+}
+
+/// What `check` reports for one hole.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct HoleReport {
+    /// The name after `?`; empty for a bare `?`.
+    pub name: String,
+    /// `None` when the position does not determine a type.
+    pub expected_type: Option<String>,
+    /// Name order. Of the expected type, or the scope when there is none.
+    pub bindings: Vec<HoleBinding>,
+    /// Declared functions in name order, then compiler-owned ones in name order.
+    pub functions: Vec<HoleFunction>,
+    pub omitted_bindings: usize,
+    pub omitted_functions: usize,
+}
+
+impl HoleReport {
+    /// The `help` text of the diagnostic: the expected type, then one
+    /// indented line for each candidate.
+    pub fn help(&self) -> String {
+        let mut text = format!(
+            "expected type: {}",
+            self.expected_type.as_deref().unwrap_or(UNDETERMINED)
+        );
+        for binding in &self.bindings {
+            let _ = write!(
+                text,
+                "\n    binding {}: {} ({})",
+                binding.name, binding.ty, binding.mode
+            );
+        }
+        for function in &self.functions {
+            let kind = if function.builtin {
+                "built-in"
+            } else {
+                "function"
+            };
+            let _ = write!(text, "\n    {kind} {}", function.signature);
+        }
+        if self.omitted_bindings != 0 || self.omitted_functions != 0 {
+            let _ = write!(
+                text,
+                "\n    omitted: {} bindings, {} functions",
+                self.omitted_bindings, self.omitted_functions
+            );
+        }
+        if self.bindings.is_empty() && self.functions.is_empty() && self.expected_type.is_some() {
+            let _ = write!(text, "\n    {NONE_FIT}");
+        }
+        text
+    }
+
+    /// Read a report back from the message and help of its diagnostic.
+    pub fn from_diagnostic(diagnostic: &Diagnostic) -> Option<Self> {
+        if diagnostic.code != CODE {
+            return None;
+        }
+        let name = diagnostic
+            .message
+            .strip_prefix("hole `?")?
+            .split_once('`')?
+            .0
+            .to_owned();
+        let mut report = Self {
+            name,
+            ..Self::default()
+        };
+        let mut lines = diagnostic.help.as_deref()?.lines();
+        let expected = lines.next()?.strip_prefix("expected type: ")?;
+        report.expected_type = (expected != UNDETERMINED).then(|| expected.to_owned());
+        for line in lines {
+            let line = line.trim_start();
+            if let Some(binding) = line.strip_prefix("binding ") {
+                let (binding, mode) = binding.strip_suffix(')')?.rsplit_once(" (")?;
+                let (name, ty) = binding.split_once(": ")?;
+                report.bindings.push(HoleBinding {
+                    name: name.to_owned(),
+                    ty: ty.to_owned(),
+                    mode: mode.to_owned(),
+                });
+            } else if let Some(omitted) = line.strip_prefix("omitted: ") {
+                let (bindings, functions) = omitted.split_once(" bindings, ")?;
+                report.omitted_bindings = bindings.parse().ok()?;
+                report.omitted_functions = functions.strip_suffix(" functions")?.parse().ok()?;
+            } else {
+                let (builtin, signature) = match line.strip_prefix("built-in ") {
+                    Some(signature) => (true, signature),
+                    None => match line.strip_prefix("function ") {
+                        Some(signature) => (false, signature),
+                        None => continue,
+                    },
+                };
+                report.functions.push(HoleFunction {
+                    name: signature.split_once('(')?.0.to_owned(),
+                    signature: signature.to_owned(),
+                    builtin,
+                });
+            }
+        }
+        Some(report)
+    }
+
+    /// The value of the `hole` member of a JSON diagnostic row.
+    pub fn json(&self) -> String {
+        let mut text = format!("{{\"name\":{},\"expected_type\":", quote_json(&self.name));
+        match &self.expected_type {
+            Some(expected) => text.push_str(&quote_json(expected)),
+            None => text.push_str("null"),
+        }
+        text.push_str(",\"bindings\":[");
+        for (index, binding) in self.bindings.iter().enumerate() {
+            let _ = write!(
+                text,
+                "{}{{\"name\":{},\"type\":{},\"mode\":{}}}",
+                if index == 0 { "" } else { "," },
+                quote_json(&binding.name),
+                quote_json(&binding.ty),
+                quote_json(&binding.mode)
+            );
+        }
+        text.push_str("],\"functions\":[");
+        for (index, function) in self.functions.iter().enumerate() {
+            let _ = write!(
+                text,
+                "{}{{\"name\":{},\"signature\":{},\"builtin\":{}}}",
+                if index == 0 { "" } else { "," },
+                quote_json(&function.name),
+                quote_json(&function.signature),
+                function.builtin
+            );
+        }
+        let _ = write!(
+            text,
+            "],\"omitted_bindings\":{},\"omitted_functions\":{}}}",
+            self.omitted_bindings, self.omitted_functions
+        );
+        text
+    }
+}
+
+/// The `hole` member a JSON row of `diagnostic` carries, if it reports a hole.
+pub fn json_member(diagnostic: &Diagnostic) -> Option<String> {
+    HoleReport::from_diagnostic(diagnostic).map(|report| report.json())
+}
+
+/// One binding the verifier holds where a hole is read.
+pub(crate) struct ScopeBinding {
+    pub(crate) name: String,
+    pub(crate) ty: Type,
+    pub(crate) mode: ParamMode,
+}
+
+/// The report of `hole`, read in `function` with `scope` visible. `body` and
+/// `return_type` locate the expected type; without a body there is none.
+pub(crate) fn diagnostic(
+    program: &dyn ProgramSource,
+    function: &str,
+    body: Option<&Expr>,
+    return_type: Option<&Type>,
+    mut scope: Vec<ScopeBinding>,
+    hole: &Expr,
+) -> Diagnostic {
+    let spelling = match &hole.kind {
+        ExprKind::Var(name) => name.as_str(),
+        _ => "?",
+    };
+    scope.retain(|binding| {
+        let mut characters = binding.name.chars();
+        characters
+            .next()
+            .is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
+            && characters.all(|character| character == '_' || character.is_ascii_alphanumeric())
+    });
+    scope.sort_by(|left, right| left.name.cmp(&right.name));
+    let expected = body
+        .and_then(|body| expected_type(program, body, return_type, &scope, hole))
+        .filter(|ty| *ty != Type::Never);
+    let mut report = HoleReport {
+        name: spelling.trim_start_matches('?').to_owned(),
+        expected_type: expected.as_ref().map(ToString::to_string),
+        ..HoleReport::default()
+    };
+    let limit = if expected.is_some() {
+        MAX_CANDIDATES
+    } else {
+        MAX_SCOPE
+    };
+    for binding in scope
+        .iter()
+        .filter(|binding| expected.as_ref().is_none_or(|ty| *ty == binding.ty))
+    {
+        if report.bindings.len() == limit {
+            report.omitted_bindings += 1;
+            continue;
+        }
+        report.bindings.push(HoleBinding {
+            name: binding.name.clone(),
+            ty: binding.ty.to_string(),
+            mode: binding.mode.text().to_owned(),
+        });
+    }
+    if let Some(expected) = &expected {
+        let mut declared = program
+            .functions()
+            .iter()
+            .filter(|candidate| {
+                candidate.type_parameters.is_empty()
+                    && candidate.return_type == *expected
+                    && candidate.name != "main"
+            })
+            .map(|candidate| (candidate.name.clone(), signature(candidate), false))
+            .collect::<Vec<_>>();
+        declared.sort();
+        let text = expected.to_string();
+        let builtins = BUILTINS
+            .iter()
+            .filter(|(_, _, result)| *result == text)
+            .map(|(name, parameters, result)| {
+                (
+                    (*name).to_owned(),
+                    format!("{name}{parameters} -> {result}"),
+                    true,
+                )
+            });
+        for (name, signature, builtin) in declared.into_iter().chain(builtins) {
+            if report.functions.len() == MAX_CANDIDATES {
+                report.omitted_functions += 1;
+                continue;
+            }
+            report.functions.push(HoleFunction {
+                name,
+                signature,
+                builtin,
+            });
+        }
+    }
+    let refusal = match &report.expected_type {
+        Some(expected) => Diagnostic::error(
+            "SPX-T235",
+            format!("hole `{spelling}` in `{function}` expects `{expected}`"),
+            hole.span,
+        ),
+        None => Diagnostic::error(
+            "SPX-T235",
+            format!("hole `{spelling}` in `{function}` has no expected type at this position"),
+            hole.span,
+        ),
+    };
+    refusal.at_path(program.path()).with_help(report.help())
+}
+
+fn signature(function: &Function) -> String {
+    let mut text = format!("{}(", function.name);
+    for (index, parameter) in function.params.iter().enumerate() {
+        let _ = write!(
+            text,
+            "{}{}: {}{}",
+            if index == 0 { "" } else { ", " },
+            parameter.name,
+            parameter.mode.source_prefix(),
+            parameter.ty
+        );
+    }
+    let _ = write!(text, ") -> {}", function.return_type);
+    text
+}
+
+enum Step {
+    Type(Type),
+    /// The hole stands for the value of this enclosing expression.
+    Parent(*const Expr),
+    Unknown,
+}
+
+/// The type the position of `hole` in `body` expects, from syntax alone: a
+/// declared `let`, a `return` or the body's value, an argument of a declared
+/// monomorphic function, a condition, an assignment, a record field, or the
+/// other operand of an operator.
+fn expected_type(
+    program: &dyn ProgramSource,
+    body: &Expr,
+    return_type: Option<&Type>,
+    scope: &[ScopeBinding],
+    hole: &Expr,
+) -> Option<Type> {
+    let mut target: *const Expr = hole;
+    // Each round moves to an enclosing expression, so nesting bounds the loop.
+    for _ in 0..64 {
+        if std::ptr::eq(target, body) {
+            return return_type.cloned();
+        }
+        let mut found = None;
+        body.visit_all_nodes(&mut |node| {
+            if found.is_none() {
+                found = step(program, return_type, scope, node, target);
+            }
+        });
+        match found? {
+            Step::Type(ty) => return Some(ty),
+            Step::Parent(parent) => target = parent,
+            Step::Unknown => return None,
+        }
+    }
+    None
+}
+
+fn step(
+    program: &dyn ProgramSource,
+    return_type: Option<&Type>,
+    scope: &[ScopeBinding],
+    node: &Expr,
+    target: *const Expr,
+) -> Option<Step> {
+    let is = |expression: &Expr| std::ptr::eq(expression, target);
+    let known = |ty: Option<Type>| ty.map_or(Step::Unknown, Step::Type);
+    let found = match &node.kind {
+        ExprKind::LexicalExit {
+            kind: LexicalExitKind::Return,
+            value: Some(value),
+        } if is(value) => Some(known(return_type.cloned())),
+        ExprKind::Call { name, args, .. } => args
+            .iter()
+            .position(|argument| is(argument))
+            .map(|index| known(parameter_type(program, name, index))),
+        ExprKind::Unary { op, value } if is(value) => Some(match op {
+            UnaryOp::Not => Step::Type(Type::Bool),
+            UnaryOp::Neg => Step::Parent(node),
+        }),
+        ExprKind::Binary { op, left, right } if is(left) || is(right) => {
+            let other = if is(left) { right } else { left };
+            let other = simple_type(program, scope, other);
+            Some(match op {
+                BinaryOp::And | BinaryOp::Or => Step::Type(Type::Bool),
+                BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
+                    other.map_or(Step::Parent(node), Step::Type)
+                }
+                BinaryOp::Eq
+                | BinaryOp::Ne
+                | BinaryOp::Lt
+                | BinaryOp::Le
+                | BinaryOp::Gt
+                | BinaryOp::Ge => known(other),
+            })
+        }
+        ExprKind::If {
+            condition,
+            then_branch,
+            else_branch,
+        } => {
+            if is(condition) {
+                Some(Step::Type(Type::Bool))
+            } else if is(then_branch) || is(else_branch) {
+                Some(Step::Parent(node))
+            } else {
+                None
+            }
+        }
+        ExprKind::Block { statements, tail } => {
+            if is(tail) {
+                Some(Step::Parent(node))
+            } else {
+                statements.iter().find_map(|statement| match statement {
+                    Statement::Let {
+                        declared, value, ..
+                    } if is(value) => Some(known(declared.clone())),
+                    Statement::Assign {
+                        name,
+                        field: None,
+                        value,
+                        ..
+                    } if is(value) => Some(known(binding_type(scope, name))),
+                    Statement::While { condition, .. } if is(condition) => {
+                        Some(Step::Type(Type::Bool))
+                    }
+                    _ => None,
+                })
+            }
+        }
+        ExprKind::Match { arms, .. } => arms.iter().find_map(|arm| {
+            if is(&arm.value) {
+                Some(Step::Parent(node))
+            } else if arm.guard.as_deref().is_some_and(is) {
+                Some(Step::Type(Type::Bool))
+            } else {
+                None
+            }
+        }),
+        ExprKind::ConstructRecord {
+            type_name,
+            type_arguments,
+            fields,
+            ..
+        } if type_arguments.is_empty() => fields
+            .iter()
+            .find(|field| is(&field.value))
+            .map(|field| known(field_type(program, type_name, &field.name))),
+        _ => None,
+    };
+    found.or_else(|| node.children().any(is).then_some(Step::Unknown))
+}
+
+fn binding_type(scope: &[ScopeBinding], name: &str) -> Option<Type> {
+    scope
+        .iter()
+        .find(|binding| binding.name == name)
+        .map(|binding| binding.ty.clone())
+}
+
+fn declared_function<'a>(program: &'a dyn ProgramSource, name: &str) -> Option<&'a Function> {
+    program
+        .functions()
+        .iter()
+        .find(|function| function.name == name && function.type_parameters.is_empty())
+}
+
+fn parameter_type(program: &dyn ProgramSource, name: &str, index: usize) -> Option<Type> {
+    declared_function(program, name)?
+        .params
+        .get(index)
+        .map(|parameter| parameter.ty.clone())
+}
+
+fn field_type(program: &dyn ProgramSource, type_name: &str, field: &str) -> Option<Type> {
+    let declaration = program
+        .types()
+        .iter()
+        .find(|declaration| declaration.name == type_name)?;
+    if !declaration.type_parameters.is_empty() {
+        return None;
+    }
+    match &declaration.kind {
+        TypeDeclarationKind::Record { fields } | TypeDeclarationKind::Class { fields, .. } => {
+            fields
+                .iter()
+                .find(|declared| declared.name == field)
+                .map(|declared| declared.ty.clone())
+        }
+        _ => None,
+    }
+}
+
+/// The type of an operand whose type its own spelling states.
+fn simple_type(
+    program: &dyn ProgramSource,
+    scope: &[ScopeBinding],
+    operand: &Expr,
+) -> Option<Type> {
+    match &operand.kind {
+        ExprKind::Var(name) => binding_type(scope, name),
+        ExprKind::Int(_) => Some(Type::I64),
+        ExprKind::Int32(_) => Some(Type::I32),
+        ExprKind::Char(_) => Some(Type::Char),
+        ExprKind::Uint8(_) => Some(Type::U8),
+        ExprKind::Usize(_) => Some(Type::Usize),
+        ExprKind::Float32(_) => Some(Type::F32),
+        ExprKind::Float64(_) => Some(Type::F64),
+        ExprKind::Bool(_) => Some(Type::Bool),
+        ExprKind::String(_) => Some(Type::String),
+        ExprKind::Call { name, .. } => {
+            declared_function(program, name).map(|function| function.return_type.clone())
+        }
+        _ => None,
+    }
+}
+
+/// Close the verifier's report over holes: every hole of `program` has exactly
+/// one `SPX-T235`, and no hole is also reported as an unknown value. A hole the
+/// expression verifier did not reach gets a report without scope.
+pub(crate) fn complete(program: &dyn ProgramSource, diagnostics: &mut Vec<Diagnostic>) {
+    let mut holes = Vec::new();
+    let mut collect = |owner: &str, root: &Expr| {
+        root.visit_all_nodes(&mut |node| {
+            if is_hole(node) {
+                holes.push((owner.to_owned(), node.clone()));
+            }
+        });
+    };
+    let mut roots = |declared: &Function| {
+        for root in declared
+            .requires
+            .iter()
+            .chain(std::iter::once(&declared.body))
+            .chain(&declared.ensures)
+        {
+            collect(&declared.name, root);
+        }
+    };
+    for declared in program.functions().iter() {
+        roots(declared);
+    }
+    for declaration in program.types().iter() {
+        if let TypeDeclarationKind::Class { methods, .. } = &declaration.kind {
+            for method in methods {
+                roots(method);
+            }
+        }
+    }
+    for declaration in program.types().iter() {
+        for invariant in declaration.invariants() {
+            collect(&declaration.name, invariant);
+        }
+    }
+    if holes.is_empty() {
+        return;
+    }
+    let mut reported = Vec::new();
+    diagnostics.retain(|diagnostic| {
+        if diagnostic.message.starts_with("unknown value `?") {
+            return false;
+        }
+        if diagnostic.code != CODE {
+            return true;
+        }
+        let first = !reported.contains(&diagnostic.span);
+        reported.push(diagnostic.span);
+        first
+    });
+    for (owner, hole) in holes {
+        if !reported.contains(&Some(hole.span)) {
+            reported.push(Some(hole.span));
+            diagnostics.push(diagnostic(program, &owner, None, None, Vec::new(), &hole));
+        }
+    }
+}
+
+/// The HIR validator's own refusal: no parameter or local binding of a
+/// resolved program is spelled as a hole, whoever built that program.
+pub(crate) fn refuse_resolved(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    let refusal = |name: &str, span| {
+        Err(Diagnostic::error(
+            "SPX-T235",
+            format!("resolved program holds the hole `{name}`; a hole is never executable"),
+            span,
+        ))
+    };
+    let mut pending: Vec<&crate::hir::ResolvedExpr> = Vec::new();
+    for function in program.functions.iter().chain(
+        program
+            .function_instances
+            .iter()
+            .map(|instance| &instance.function),
+    ) {
+        let function: &ResolvedFunction = function;
+        if let Some(parameter) = function
+            .params
+            .iter()
+            .find(|parameter| is_hole_name(&parameter.name))
+        {
+            return refusal(&parameter.name, parameter.span);
+        }
+        pending.extend(
+            function
+                .requires
+                .iter()
+                .chain(std::iter::once(&function.body))
+                .chain(&function.ensures),
+        );
+        while let Some(expression) = pending.pop() {
+            match &expression.kind {
+                ResolvedExprKind::Block { statements, .. }
+                | ResolvedExprKind::VecConstructor { statements, .. } => {
+                    for statement in statements {
+                        if let ResolvedStatement::Let { binding, .. }
+                        | ResolvedStatement::Assign { binding, .. } = statement
+                        {
+                            if is_hole_name(&binding.name) {
+                                return refusal(&binding.name, binding.span);
+                            }
+                        }
+                    }
+                }
+                ResolvedExprKind::Closure {
+                    parameters, body, ..
+                } => {
+                    if let Some(parameter) = parameters
+                        .iter()
+                        .find(|parameter| is_hole_name(&parameter.name))
+                    {
+                        return refusal(&parameter.name, parameter.span);
+                    }
+                    // The child walk below visits captures only.
+                    pending.push(&**body);
+                }
+                _ => {}
+            }
+            crate::hir::push_resolved_expression_children_in_authored_order(
+                expression,
+                &mut pending,
+            );
+        }
+    }
+    Ok(())
+}

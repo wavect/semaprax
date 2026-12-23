@@ -1,0 +1,11 @@
+@id("v004.bounded_add")
+fn bounded_add(a: int, b: int) -> int
+    requires a >= 0 && b >= 0 && a <= 9223372036854775807 - b
+    ensures result >= 0 && result == a + b
+{
+    a + b
+}
+
+fn main() -> int {
+    bounded_add(3, 4)
+}

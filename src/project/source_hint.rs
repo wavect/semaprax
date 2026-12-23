@@ -50,6 +50,32 @@ pub(super) fn hint_unlisted_module(
         .collect()
 }
 
+/// A source without its header is parsed under its file name, so the graph only
+/// says that it is not canonical. Name the missing line instead of `fmt`.
+fn hint_missing_header(errors: Vec<Diagnostic>, root: &Path) -> Vec<Diagnostic> {
+    errors
+        .into_iter()
+        .map(|diagnostic| {
+            let missing = (diagnostic.code == "SPX-G170")
+                .then(|| {
+                    let path = diagnostic
+                        .message
+                        .strip_prefix("workspace semantic source `")?
+                        .strip_suffix("` is not canonical")?;
+                    crate::missing_module_header(&read_bounded(&root.join(path))?, path)
+                })
+                .flatten();
+            match missing {
+                Some(_) => diagnostic.with_help(
+                    "a project source starts with `module dotted.name;`, the name under \
+                     which `semaprax.toml` and other modules know it",
+                ),
+                None => diagnostic,
+            }
+        })
+        .collect()
+}
+
 fn unresolved_use_help(
     diagnostic: &Diagnostic,
     root: &Path,
@@ -226,7 +252,7 @@ pub(super) fn hint_importable_function(
     declared_sources: &[String],
 ) -> Vec<Diagnostic> {
     let mut declarations: Option<Vec<(String, String, String)>> = None;
-    errors
+    hint_missing_header(errors, root)
         .into_iter()
         .map(|diagnostic| {
             let Some(name) = unknown_function_name(&diagnostic) else {

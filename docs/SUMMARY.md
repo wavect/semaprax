@@ -128,6 +128,9 @@ Audience: all documentation readers.
 - [Intent on test selection, failure sites and observed coverage](INTENT-TESTS-REVIEW.md)
 - [Intent on weak contracts, integer precision and package review](INTENT-TARGETS-REVIEW.md)
 - [Intent on contract coverage, repair and evidence](INTENT-REVIEW.md)
+- [Aver on certificates for delivered bytes, laws and effect lists](AVER-REVIEW.md)
+- [Jacquard on effect rows, grants and comparing two versions by what they do](JACQUARD-REVIEW.md)
+- [Truss on proofs that ship with a package](TRUSS-REVIEW.md)
 - [Vera XV on parallel startup and native output paths](VERA-PARALLEL-REVIEW.md)
 - [Vera XII on bounded input generation, review cost and distinguishing suites](VERA-GENERATION-REVIEW.md)
 - [Vera XI on compiler reuse, fixed contracts and generated inputs](VERA-COVERAGE-REVIEW.md)
@@ -962,6 +965,7 @@ Audience: all documentation readers.
 - [Selected-file LogLens adoption](../experiments/selected-file-input/loglens/README.md)
 
 - [Scalar Expression Statements v1](SCALAR-EXPRESSION-STATEMENTS-V1.md)
+- [Typed Holes v1](TYPED-HOLES-V1.md)
 
 - [Typed Vec Constructors v1](TYPED-VEC-CONSTRUCTORS-V1.md)
 

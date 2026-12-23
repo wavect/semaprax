@@ -201,7 +201,7 @@ const FILE_TEXT_C: &str = r#"static __attribute__((unused)) spx_status_token spx
     if (out == NULL) spx_runtime_invariant_failure("file_read_text result slot is unavailable");
     struct spx_declared_state_v1 *state = spx_declared_state_of_v1(ctx);
     const struct spx_declared_file_v1 *file = NULL;
-    uint32_t code = spx_declared_admit_v1(state, UINT64_C(65536), path.data, path.len, path.len);
+    uint32_t code = spx_declared_admit_v1(state, UINT64_C(0), path.data, path.len, path.len);
     if (code == UINT32_C(0)) code = spx_declared_read_v1(state, path.data, path.len, UINT64_C(65536), &file);
     if (code != UINT32_C(0)) return spx_declared_status_v1(ctx, code);
     if (!spx_command_utf8_v1(file->bytes, file->length)) return spx_text_failure_v1(ctx, UINT32_C(3));
@@ -276,7 +276,7 @@ pub(crate) fn emit_hir_c_with_declared_inputs(
         "    input.stdin_snapshot = (spx_slice_u8_v1){{ {stdin}, {stdin_length} }};\n"
     ));
     c.push_str(MAIN_C);
-    Ok(c)
+    super::native_clock::attach_declared(program, c, inputs.clock_ms)
 }
 
 /// Declared text as C byte arrays. An empty text is a null pointer.

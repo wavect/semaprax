@@ -22,7 +22,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         Ok(())
     }
 
-    fn line_charge(&mut self, index: u8) -> bool {
+    pub(super) fn line_charge(&mut self, index: u8) -> bool {
         let charged = matches!(
             self.output_profile,
             NativeOutputProfile::BudgetedLine(_) | NativeOutputProfile::PolicyLine(..)
@@ -50,7 +50,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 {
                     return Err(backend_error(
                         "command I/O operation requires the native language-command profile",
-                    ));
+                    )
+                    .with_help(crate::source_command::PROFILE_HELP));
                 }
                 if call.expression != expr.id {
                     return Err(backend_error(
@@ -158,6 +159,29 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         CValue {
                             code: temporary,
                             ty: ResolvedType::Usize,
+                        }
+                    }
+                    Operation::ClockRead => {
+                        if !matches!(
+                            self.output_profile,
+                            NativeOutputProfile::SourceCommand
+                                | NativeOutputProfile::DeclaredInputs
+                                | NativeOutputProfile::LineCommandIo
+                                | NativeOutputProfile::BudgetedLine(_)
+                                | NativeOutputProfile::PolicyLine(..)
+                        ) {
+                            return Err(backend_error(
+                                "clock_read is outside this native command profile",
+                            ));
+                        }
+                        let temporary = self.temporary(&ResolvedType::I64)?;
+                        self.line(&format!(
+                            "spx_status = spx_host_clock_read_v1(spx_ctx, &{temporary});"
+                        ));
+                        self.emit_operation_failure_check()?;
+                        CValue {
+                            code: temporary,
+                            ty: ResolvedType::I64,
                         }
                     }
                     Operation::ArgUtf8 => {

@@ -64,12 +64,11 @@ pub(crate) fn function_may_require_record_renewal(function: &ResolvedFunction) -
     has_record_renewal_candidate(&function.body)
 }
 pub(crate) fn template_requires_renewal(template: &ResolvedFunctionTemplate) -> bool {
-    generic_collection::profile(template)
-        && !bindings(
-            &template.body,
-            Some((&template.id, template.type_parameters.len())),
-        )
-        .is_empty()
+    !bindings(
+        &template.body,
+        Some((&template.id, template.type_parameters.len())),
+    )
+    .is_empty()
 }
 pub(crate) fn renewal_binding<'a>(
     program: &'a dyn crate::cleanup::ReplayContext,

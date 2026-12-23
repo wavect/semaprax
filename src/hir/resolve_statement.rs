@@ -129,10 +129,10 @@ impl Resolver<'_, '_> {
                 )
             })?;
         let field_ty = substitute_type(&declared, owner, arguments)?;
-        if !is_scalar_resolved_type(&field_ty) {
+        if !is_scalar_resolved_type(&field_ty) && !super::generic_result::copy_outcome(&field_ty) {
             return Err(self.error(
                 "SPX-U109",
-                "field mutation v1 supports only direct scalar Copy record fields",
+                "field mutation v1 supports only Copy scalar fields, and `Option` or `Result` fields of Copy scalars",
                 field.span,
             ));
         }
@@ -200,7 +200,9 @@ impl Resolver<'_, '_> {
         let generic = execution
             .and_then(FunctionExecutionId::monomorphic_declaration)
             .and_then(|owner| self.source_functions_with_id(owner.as_str()).next())
-            .filter(|f| crate::source_verify::generic_collection_profile(f.payload()));
+            .filter(|f| {
+                crate::source_verify::generic_body_takes_collections(self.program, f.payload())
+            });
         enum Item<'a> {
             Expression(&'a Expr),
             Statement(&'a Statement),

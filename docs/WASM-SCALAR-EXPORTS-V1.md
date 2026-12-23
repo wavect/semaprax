@@ -70,11 +70,31 @@ The complete emitted program must satisfy all of these conditions:
   surface the reference interpreter, `semaprax.abi-report.v1`, and the schema
   projections admit. `usize` is deliberately excluded: its width is a host fact
   rather than a public fact of this profile;
-- no module permits, authored interfaces/imports, resources, variants,
+- no module permits, authored interfaces/imports, resources, authored variants,
   borrowed/shared values, callbacks, or async; records and generic templates or
   instances remain excluded except for internal Copy records and classes, and
   the exact reachable internal flat generic-owned-record composition below;
 - no implicit ABI fallback for an excluded declaration or expression.
+
+### `match`, `Option` and `Result` inside a body
+
+The body of a selected export, and any function it calls, may match on a scalar.
+It may also build, match and unwrap with `?` an `Option` or `Result` whose
+arguments are Copy scalars:
+
+```text
+@id("shop.part")
+fn part(value: i64) -> i64
+{
+    match half(value) { Option::Some { value: part } => part, Option::None {} => 0, }
+}
+```
+
+An internal function such as `half` may take and return such a value. The selected
+export itself may not. Neither appears in the manifest or the bindings. This holds
+with and without records in the program, but not beside a generic owned record. A `usize`
+argument follows the rule for a `usize` value: the program must use a
+[numeric conversion](INTEGER-NUMERIC-PROFILE-V2.md).
 
 ### Records and classes inside a body
 
@@ -164,10 +184,11 @@ export the legacy `semaprax_main`, memory, unselected functions, or owned
 resource adapters. Successful String-free builds without `--export` whose
 imports the generated loader supplies retain the unchanged legacy
 `semaprax.web.v3` package and `semaprax_main` behavior.
-Legacy scalar-only String Web builds reject with `SPX-W116` before output
-creation: that lowering uses the separate internal String import ABI. It is the
-lowering of a program with Strings but no record, class, variant, vector, map or
-String-toolkit call.
+A program with Strings but no record, class, variant, vector, map or
+String-toolkit call takes the lowering of a program with them, whose String
+imports the generated loader supplies. `emit_module` still gives it the separate
+internal String import ABI. Beside an owned resource adapter it is refused with
+`SPX-W116` before output creation.
 Legacy Web builds also reject with `SPX-W131`, before output
 creation, any module with an import outside the inventory the generated
 loader links on the branch it selects: `env` functions from the checked
@@ -181,7 +202,7 @@ nested scalar vectors. It implements construction, push, length, capacity,
 indexed reads and borrows, clone, replace, reserve, sort, explicit sort keys,
 field uniqueness, scalar field updates, clear and consuming iteration, with the
 element limits and `semaprax.vec.v1` status codes of the other engines, and
-raises the live-owner ceiling from 16 to 65,536.
+bounds live owned values as [below](#live-owned-values).
 
 The message of `SPX-W131` names the import and, for the known shapes, the value
 that needs it:
@@ -202,7 +223,7 @@ build derives both numbers:
 | --- | --- |
 | up to 16 `string` and `Bytes` values, or 64 with `string_format` | 16, or 64 |
 | more of them | the derived number, at most 65,536, and 64 MiB of payload together |
-| a `Vec<string>` or flat owned-leaf rows | 65,536, and 64 MiB of payload together |
+| a `Vec` | 65,536, and 64 MiB of payload together |
 | up to 16 maps and sets | 16 |
 | more maps and sets | the derived number, at most 65,536, and 1,048,576 entries together |
 

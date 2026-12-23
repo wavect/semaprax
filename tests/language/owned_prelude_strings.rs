@@ -498,6 +498,30 @@ fn shapes_outside_the_profile_stay_refused() {
     }
 }
 
+/// Issue #3003: `if let` is a `match`, so the refusal of an owned value built
+/// in by-value arms names the plain `if` that builds it, and that rewrite is
+/// admitted.
+#[test]
+fn an_owned_value_built_in_by_value_arms_names_the_plain_if() {
+    let refused = "module t; @id(\"t.parse\") fn parse(text: string) -> Result<i64, string> { if let Some(n) = string_to_i64(text) { Ok(n) } else { Err(\"bad\") } } @id(\"app.main\") fn main() -> i64 { 0 }";
+    let errors = verify::verify(&program(refused));
+    let refusal = errors
+        .iter()
+        .find(|error| error.code == "SPX-T258")
+        .unwrap_or_else(|| panic!("{errors:?}"));
+    let help = refusal.help.as_deref().unwrap();
+    assert!(help.contains("`match` or `if let`"), "{help}");
+    assert!(
+        help.contains("plain `if ok { Ok(n) } else { Err(\"bad\") }`"),
+        "{help}"
+    );
+    let rewritten = "module t; @id(\"t.parse\") fn parse(text: string) -> Result<i64, string> { let o = string_to_i64(text); let ok = match o { Some(_) => true, None => false, }; let n = match o { Some(n) => n, None => 0, }; if ok { Ok(n) } else { Err(\"bad\") } } @id(\"app.main\") fn main() -> i64 { match own parse(\"5\") { Ok(v) => v, Err(e) => 0 - 1, } }";
+    let parsed = program(rewritten);
+    let errors = verify::verify(&parsed);
+    assert!(errors.is_empty(), "{errors:?}");
+    hir::resolve(&parsed).unwrap();
+}
+
 /// A refused text payload names the shapes that work.
 #[test]
 fn refused_text_payloads_name_an_alternative() {

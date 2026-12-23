@@ -54,6 +54,16 @@ fn local(leaf: &str) -> hir::ResolvedProgram {
     );
     crate::hir::resolve(&crate::check(&source, "local.spx").unwrap()).unwrap()
 }
+fn function<'a>(
+    build: &'a mut WorkspaceGraphBuild,
+    module: &str,
+    id: &str,
+) -> &'a mut hir::ResolvedFunction {
+    let mut modules = build.hir.modules.iter_mut();
+    let module = modules.find(|item| item.module == module).unwrap();
+    let mut functions = module.functions.iter_mut();
+    functions.find(|item| item.id.as_str() == id).unwrap()
+}
 #[test]
 fn three_modules_use_actual_scalar_providers_without_literal_inventories_or_name_collisions() {
     let build = build(CALLER, PROVIDER, LEAF).unwrap();
@@ -389,7 +399,13 @@ fn cycles_and_unsupported_scalar_provider_extensions_remain_closed() {
         provider: &str,
         leaf: &str,
     ) -> Result<WorkspaceGraphBuild, Vec<Diagnostic>> {
-        let built = self::build(caller, provider, leaf)?;
+        let mut built = self::build(caller, provider, leaf)?;
+        // These providers are outside the selected profile, so the linked
+        // program answers for them. A changed provider plan has no authority.
+        assert_eq!(schema(&built).unwrap(), "semaprax.graph.v77");
+        let step = function(&mut built, "scalar.helper", "helper.step");
+        step.cleanup_plan.blocks.clear();
+        assert_eq!(schema(&built).unwrap_err(), REPORT.legacy());
         schema(&built)?;
         Ok(built)
     }
@@ -424,12 +440,19 @@ fn complete_ordinary_provider_sources_remain_checked_while_selected_schema_refus
             provider, PROVIDER,
             "every hostile source mutation must occur"
         );
-        let ordinary = build(CALLER, &provider, LEAF).unwrap();
+        let mut ordinary = build(CALLER, &provider, LEAF).unwrap();
         assert_eq!(ordinary.hir.modules.len(), 3);
         assert_eq!(caller(&ordinary).functions[0].id.as_str(), "app.main");
-        let errors = schema(&ordinary).unwrap_err();
-        assert!(!errors.is_empty());
-        assert!(errors.iter().any(|error| error.code == "SPX-G410"));
+        // The linked program answers for the caller. Its own body keeps its
+        // source facts, so another literal in it is refused.
+        assert_eq!(schema(&ordinary).unwrap(), "semaprax.graph.v77");
+        let main = function(&mut ordinary, "scalar.app", "app.main");
+        let hir::ResolvedExprKind::Block { tail, .. } = &mut main.body.kind else {
+            panic!("source body")
+        };
+        assert_eq!(tail.kind, hir::ResolvedExprKind::Int(0));
+        tail.kind = hir::ResolvedExprKind::Int(1);
+        assert_eq!(schema(&ordinary).unwrap_err(), REPORT.legacy());
     }
     let admitted = build(CALLER, PROVIDER, LEAF).unwrap();
     assert_eq!(schema(&admitted).unwrap(), "semaprax.graph.v77");
@@ -747,7 +770,7 @@ fn generic_option_nominal_and_vec_provider_bodies_keep_the_route_closed() {
         // The builder admits each monomorphic scalar-signature import with any
         // checked body; scalar-helper capture omits a non-pure leaf instead of
         // refusing it. The selected source schema is the receiving gate.
-        let build = build(CALLER, PROVIDER, &leaf)
+        let mut build = build(CALLER, PROVIDER, &leaf)
             .unwrap_or_else(|e| panic!("{label} carrier provider builds: {e:?}"));
         let carrier = build
             .hir
@@ -759,13 +782,20 @@ fn generic_option_nominal_and_vec_provider_bodies_keep_the_route_closed() {
             carrier.scalar_helpers.is_none(),
             "{label} carrier captured no scalar facts"
         );
-        let rejected = schema(&build)
-            .err()
-            .unwrap_or_else(|| panic!("{label} carrier provider remains closed"));
-        assert!(
-            rejected.iter().any(|e| e.code == "SPX-G410"),
-            "{label} provider rejection: {rejected:?}"
-        );
+        // The leaf shows that it is outside the profile: the linked program is
+        // the authority.
+        assert_eq!(schema(&build).unwrap(), "semaprax.graph.v77", "{label}");
+        // The same leaf without that carrier is inside the profile, but still
+        // has no source facts: it cannot claim to be outside.
+        let step = function(&mut build, "scalar.leaf", "leaf.step");
+        let hir::ResolvedExprKind::Block { statements, tail } = &mut step.body.kind else {
+            panic!("source body")
+        };
+        statements.clear();
+        if matches!(tail.kind, hir::ResolvedExprKind::Project { .. }) {
+            tail.kind = hir::ResolvedExprKind::Int(0);
+        }
+        assert_eq!(schema(&build).unwrap_err(), REPORT.legacy(), "{label}");
     }
 }
 

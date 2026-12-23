@@ -9,6 +9,8 @@ use crate::command_io_ops::{STDERR_WRITE_EFFECT, STDOUT_WRITE_EFFECT};
 use crate::hir::ResolvedHostCommandOperation as Op;
 
 pub(in crate::wasm) const IMPORT_NAME: &str = "output_write";
+/// The same import of the default Web package.
+pub(in crate::wasm) const WEB_IMPORT_NAME: &str = "spx_output_write_v1";
 /// Private wire status of a write over the budget: the runtime reports it as
 /// `semaprax.command-output.v1` code 1.
 pub(in crate::wasm) const OVER_BUDGET_STATUS: i32 = 72;
@@ -62,9 +64,44 @@ pub(in crate::wasm) fn selected<'a>(
         .any(|function| function.effects.iter().any(|effect| is_effect(effect)))
 }
 
-/// Packages without the staging runtime refuse a program that writes output
-/// and name the profile that has it.
+/// Whether the default Web package can publish what `program` writes: it has
+/// no other effect, no List module and no owned export.
+pub(in crate::wasm) fn web_admits(program: &ResolvedProgram, owned_exports: bool) -> bool {
+    !owned_exports
+        && program.permits.iter().all(|effect| is_effect(effect))
+        && !crate::list_ops::resolved_program_uses_list(program)
+}
+
+/// The default Web module of a program that writes output or uses only text.
+pub(in crate::wasm) fn emit_web(program: &ResolvedProgram) -> Result<Vec<u8>, Diagnostic> {
+    conversions::validate_public_profile(program, false)?;
+    let static_utf8 = crate::hir::validate_with_static_text(program)?;
+    emit_profile_with_scalar_exports(
+        program,
+        false,
+        false,
+        writes(program),
+        &[],
+        Some(static_utf8),
+    )
+}
+
+/// Packages without a staging runtime refuse a program that writes output and
+/// name the ones that have it.
 pub(in crate::wasm) fn refusal(program: &ResolvedProgram) -> Option<Diagnostic> {
+    writes(program).then(|| {
+        Diagnostic::io(
+            "SPX-W116",
+            "this WebAssembly package has no way to publish program output",
+        )
+        .with_help(
+            "a file that permits only `process.stdout.write` and `process.stderr.write` prints from `--target web` without `--export`; for the output of one `i64` or `bool` function, build with `--target web --profile text-toolkit-v1 --export <id>`",
+        )
+    })
+}
+
+/// Whether any body of `program` writes output.
+pub(in crate::wasm) fn writes(program: &ResolvedProgram) -> bool {
     let mut pending = Vec::new();
     for function in program.functions.iter().chain(
         program
@@ -76,23 +113,26 @@ pub(in crate::wasm) fn refusal(program: &ResolvedProgram) -> Option<Diagnostic> 
     }
     while let Some(expression) = pending.pop() {
         if write(expression).is_some() {
-            return Some(
-                Diagnostic::io(
-                    "SPX-W116",
-                    "this WebAssembly package has no way to publish program output",
-                )
-                .with_help(
-                    "build a program that prints with `--target web --profile text-toolkit-v1 --export <id>`, naming an `i64` or `bool` function such as `main`; its call returns the output",
-                ),
-            );
+            return true;
         }
         crate::hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
     }
-    None
+    false
 }
 
 fn import_id() -> FunctionExecutionId {
     FunctionExecutionId::Monomorphic(DeclarationId::new(crate::host_io_ops::STDOUT_WRITE_ID))
+}
+
+pub(super) fn import_type(
+    types: &mut Vec<Signature>,
+    type_indexes: &mut HashMap<Signature, u32>,
+) -> u32 {
+    let signature = Signature {
+        params: vec![I64, I32],
+        results: vec![I32],
+    };
+    intern_type(signature, types, type_indexes)
 }
 
 pub(super) fn insert_index(indexes: &mut HashMap<FunctionExecutionId, u32>, index: u32) {
@@ -100,6 +140,11 @@ pub(super) fn insert_index(indexes: &mut HashMap<FunctionExecutionId, u32>, inde
 }
 
 impl Emitter<'_> {
+    /// Whether this module has the staging import.
+    pub(super) fn stages_output(&self) -> bool {
+        self.function_indexes.contains_key(&import_id())
+    }
+
     /// Stage one write. The import answers zero or a refusal; the value is the
     /// byte count, which the carrier already holds.
     pub(super) fn emit_text_output(
@@ -112,7 +157,8 @@ impl Emitter<'_> {
             .function_indexes
             .get(&import_id())
             .ok_or_else(|| error("text output requires the text-toolkit-v1 profile"))?;
-        if self.is_array_slice(bytes)? {
+        // The default loader reads every kind of carrier.
+        if self.standalone_strings && self.is_array_slice(bytes)? {
             flags |= MEMORY;
         }
         let value = self.emit_expr(bytes)?;
@@ -125,12 +171,7 @@ impl Emitter<'_> {
         self.output.push(0x10);
         write_u32(self.output, import);
         if flags & APPEND == 0 {
-            // A plain write has no exit in the cleanup plan. The frame's
-            // capacity exit settles it, as for a refused String allocation.
-            let source = self.failure_expression.take();
-            let result = self.fail_if(OVER_BUDGET_STATUS);
-            self.failure_expression = source;
-            result?;
+            self.fail_unplanned_if(OVER_BUDGET_STATUS)?;
         } else {
             self.output.push(0x22); // local.tee
             write_u32(self.output, self.plan.status);
@@ -158,17 +199,57 @@ impl Emitter<'_> {
         })
     }
 
-    /// Extends the condition of the frame's capacity exit in a module that
-    /// writes. After an append that failed, no canonical flag is still set.
-    pub(super) fn or_status_over_output_budget(&mut self) {
-        if !self.function_indexes.contains_key(&import_id()) {
-            return;
+    /// Fails an operation that has no exit in the cleanup plan. The frame's
+    /// capacity exit settles it, as for a refused String allocation.
+    pub(super) fn fail_unplanned_if(&mut self, status: i32) -> Result<(), Diagnostic> {
+        self.unplanned_failure = true;
+        let source = self.failure_expression.take();
+        let result = self.fail_if(status);
+        self.failure_expression = source;
+        result
+    }
+
+    /// Whether texts of this module can be longer than a buffer.
+    pub(super) fn holds_long_texts(&self) -> bool {
+        use crate::string_ops::StringOp;
+        !self.standalone_strings
+            && [StringOp::Concat, StringOp::FileReadText]
+                .map(|operation| FunctionExecutionId::Monomorphic(operation.resolved_id()))
+                .iter()
+                .any(|operation| self.function_indexes.contains_key(operation))
+    }
+
+    /// A text of the default package can be longer than a buffer. A copy of its
+    /// bytes is refused as in the other engines. Programs without the text
+    /// runtime have no such text.
+    pub(super) fn text_copy_bound(&mut self, view: &Value) -> Result<(), Diagnostic> {
+        if !self.holds_long_texts() {
+            return Ok(());
         }
-        self.output.push(0x20);
-        write_u32(self.output, self.plan.status);
-        self.output.push(0x41);
-        write_i64(self.output, i64::from(OVER_BUDGET_STATUS));
-        self.output.extend([0x46, 0x72]); // i32.eq, i32.or
+        self.get_scalar(view);
+        self.output.extend([0xa7, 0x41]); // the low 32 bits are the length
+        write_i64(
+            self.output,
+            crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES as i64,
+        );
+        self.output.push(0x4b); // i32.gt_u
+        self.fail_unplanned_if(STATUS_BYTE_BUFFER_CAPACITY_EXCEEDED)
+    }
+
+    /// Extends the condition of the frame's capacity exit with the other
+    /// unplanned failures of this module. After a planned failure exit, no
+    /// canonical flag is still set.
+    pub(super) fn or_status_over_output_budget(&mut self) {
+        let budget = self.stages_output().then_some(OVER_BUDGET_STATUS);
+        let texts = [STATUS_TEXT_LIMIT, STATUS_BYTE_BUFFER_CAPACITY_EXCEEDED];
+        let texts = (!self.standalone_strings).then_some(texts);
+        for status in budget.into_iter().chain(texts.into_iter().flatten()) {
+            self.output.push(0x20);
+            write_u32(self.output, self.plan.status);
+            self.output.push(0x41);
+            write_i64(self.output, i64::from(status));
+            self.output.extend([0x46, 0x72]); // i32.eq, i32.or
+        }
     }
 
     /// Array slices carry a guest address and text slices a String token. Only

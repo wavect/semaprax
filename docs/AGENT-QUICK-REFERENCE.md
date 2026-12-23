@@ -30,7 +30,8 @@ The installed compiler prints this page verbatim with
    ([Agent Context v2](AGENT-CONTEXT-V2.md)).
 4. In an unfamiliar Project, start with `semaprax doc <project-dir>
    --max-bytes 4096`: modules, signatures, effects and contracts within the
-   budget; an `omitted:` line names dropped detail. Locate a declaration with `semaprax query
+   budget; an `omitted:` line names dropped detail. `semaprax doc <path>
+   --contracts` prints signatures and contracts without bodies. Locate a declaration with `semaprax query
    <project-dir> --id <stable-id>`; use `--calls <stable-id>` for callers. Then
    request a bounded neighborhood with `semaprax context <project-dir>
    <stable-id> --direction both --depth 1 --max-bytes 2048 --max-nodes 16`.
@@ -42,7 +43,8 @@ The installed compiler prints this page verbatim with
    <SPX-code>`, or `semaprax help shapes <kind|stable-id|path#stable-id>`.
    For libraries, start with `semaprax help library`, then request an exact
    module, name or stable ID, or search with `semaprax help language
-   find:<word>:0`; `author:find:<word>:0` searches authoring routes. Request
+   find:<word>:0`; `author:find:<word>:0` searches authoring routes. Neither
+   searches syntax: that is `help language <topic>`. Request
    the next page only when needed. Use `help all`,
    `help language all` or `help library all` for an explicit full export.
 
@@ -76,9 +78,10 @@ fn main() -> i64
 }
 ```
 
-- One `module dotted.name;` per file, first.
-- Give every declaration an `@id("dotted.stable.name")`. Without it the
-  compiler warns `SPX-S103`; a function rename then changes its identity.
+- One `module dotted.name;` per file, first. A single file may omit it and is
+  then named after itself ([rule](DECLARATION-SUGAR-V1.md#a-file-without-a-header)).
+- Give every declaration except `main` an `@id("dotted.stable.name")`. Without
+  it the compiler warns `SPX-S103`; a function rename then changes its identity.
   `run` calls such a function; `interpret --function`, failure-site and trace
   reports, Projects and exports need the explicit `@id`.
 - The entry point is exactly `fn main() -> i64`. There is no other signature.
@@ -99,7 +102,6 @@ fn main() -> i64
   function/loop/control-block tails, such as `if done { break; };`. An exit
   guard is a statement boundary: with a normal arm use exact `else { 0 }`
   (its `;` is optional before another statement or the tail). A final `;`
-  before `}` is `SPX-P106`; a next item starting with an operator or `(` is
   before `}` is `SPX-P106`; a next item starting with an operator is
   `SPX-T312` and one starting with `(` is `SPX-P202`, so bind it with `let`. Binding or extending a guard, a nonzero,
   bool, owning or borrowed normal arm, or an exit through initializers,
@@ -164,7 +166,15 @@ fn main() -> i64
 
 `n: usize` needs `n < 5usize` (`SPX-T208`). Join strings with `+`. Casts such as
 `x as i64` (truncates) are checked, never wrap and need a declared operand type
-([Casts](CASTS-V1.md)).
+([Casts](CASTS-V1.md)). `c as i64` is `i64_from_char(c)`, the scalar value.
+`string_from_f64(x)` prints six decimals (`7.500000`); `string_format` takes an
+`f64` the same way. `string_to_upper(text)` and `string_to_lower(text)` change
+ASCII letters only ([case and float text](STRING-PLUS-V1.md#case-and-float-text)).
+`eprintln(text)` is `println` to standard error under `process.stderr.write`.
+`grid[r][c]` reads a cell of a declared `Vec<Vec<T>>`.
+([Casts](CASTS-V1.md)). `?name` in place of an expression is a hole: `check`
+reports its expected type and the bindings and functions that fit as `SPX-T235`,
+and nothing runs until it is filled ([Typed Holes](TYPED-HOLES-V1.md)).
 
 ## Control flow, mutation, contracts, effects
 
@@ -264,11 +274,15 @@ fn main() -> i64
 - Effects: the module lists `permit { … }`, and every function that performs
   or calls into an effect declares `uses { … }`. Missing `permit` is
   `SPX-E101`; a missing `uses` is `SPX-E102`.
+- A statement `match` may have arms without a value:
+  `match o { Some(n) => { total += n; }, None => bad += 1, }`; `()` and `{}`
+  do nothing ([Pattern Sugar](PATTERN-SUGAR-V1.md)).
 - `match` on scalars needs a final catch-all arm (`_` or a binding) without a
   guard, else `SPX-T257`.
 - A by-value `match` on a scalar or Copy variant may yield a flat Copy record
-  (1-8 scalar fields) or a Copy variant; for other aggregates (`SPX-T258`)
-  construct with `if` or extract scalars first. Arms and `if` branches may
+  (1-8 scalar fields) or a Copy variant; for other aggregates, also
+  `Result<i64, string>` in `match` or `if let` arms (`SPX-T258`), extract
+  scalars first, then construct with a plain `if`. Arms and `if` branches may
   yield `string`; only the selected one is built.
 - Generic templates reject lexical exits (`SPX-T226`): move `break`, `continue`
   and early `return` into a monomorphic function.
@@ -356,8 +370,9 @@ fn main() -> i64
   named value); parameters need `own` or `borrow`; `?` propagates the same error
   type, also inside `return Ok(f(n)?);`. Not in loops, fields or Project signatures
   ([Owned Prelude Strings](OWNED-PRELUDE-STRINGS-V1.md)).
-- If a Copy generic rejects `usize` or `u8` (type `SPX-T223`, function
-  `SPX-T225`), carry the value
+- Generic functions take every scalar for `T`, and `string` and plain records
+  when they only pass values on. If a Copy generic type rejects `usize` or `u8`
+  (`SPX-T223`), carry the value
   as `i64` with the named conversions; a `usize` above `i64::MAX` fails them.
 - `record … with { field: value }` is immutable update. Record construction
   must name every field (`SPX-T213`).
@@ -371,7 +386,9 @@ fn main() -> i64
 
 - Classes hold fields and `fn name(self: Class, …)` methods, called as
   `value.method(args)`. `class Dog : Animal` inherits; `super.method()`
-  dispatches to the parent. Records have no methods.
+  dispatches to the parent. Records have no methods. A class of Copy scalars
+  is replaced whole like a Copy record: `c = c.bumped(1);`. `Option` and
+  `Result` carry no record or class (`SPX-T223`): declare a variant.
 
 ```semaprax
 module app.rules;
@@ -657,12 +674,12 @@ fn main() -> i64
   `uses { process.stdout.write }` and returns the `usize` byte count.
 - `println(text)` ([Println](PRINTLN-V1.md)) writes text and a newline with
   the permit and effect of `stdout_write`. It may repeat, also in loops, up to
-  65,536 bytes a run; a failed run writes nothing. Web:
-  `--profile text-toolkit-v1`.
+  65,536 bytes a run; a failed run writes nothing. Works
+  with `--target web` too.
 - `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
   `process.stdout.write` also prints `main` (above: `banana!0`). Args/file/stderr
-  effects select the CLI route; `stdin_read` needs native `useful-data-command.v1`.
+  effects and `process.stdin.read` select the CLI route; any failed run exits 1.
 - Network and filesystem calls need exact capabilities and an injected
   provider: `help language detail:io`.
 - Recursion stops at 256 frames with a capacity report, except a direct
@@ -687,7 +704,7 @@ fn main() -> i64
 | `string_to_i64` | `(s: string) -> Option<i64>` optional `-`, then digits only |
 | `string_trim` | `(s: string) -> string` trims ASCII whitespace |
 | `string_byte_at` | `(s: string, index: i64) -> i64` byte `0..=255` |
-| `file_read_text` | `(path: borrow str) -> string` whole UTF-8 file, at most 64 KiB; needs `fs.read` |
+| `file_read_text` | `(path: borrow str) -> string` whole UTF-8 file, at most 1 MiB; needs `fs.read` |
 | `string_compare` | `(a: string, b: string) -> i64` `-1`/`0`/`1` in bytewise order |
 | `map_*`, `set_*` | Owned `Map<K,V>` / `Set<K>`; see String-keyed maps |
 | `string_as_str` | `(binding: string) -> borrow str` |
@@ -708,6 +725,7 @@ fn main() -> i64
 | `array_as_slice` | `(a: borrow [u8; N]) -> Slice<u8>` |
 | `stdout_write`, `stderr_write` | `(v: borrow Slice<u8>) -> usize` |
 | `args_len` | `() -> usize` |
+| `clock_read` | `() -> i64` ms since 1970, one value per run; needs `clock.read` |
 | `arg_utf8` | `(i: usize) -> borrow str` |
 | `stdin_read` | `() -> own Bytes` |
 | `file_read` | `(path: borrow Slice<u8>, length: usize, max: usize) -> own Bytes` |
@@ -719,6 +737,7 @@ fn main() -> i64
 | `i64_shl`, `i64_shr`, `i64_ushr` | `(value: i64, count: i64) -> i64` left / arithmetic right / logical right; a count outside `0..=63` fails with `semaprax.convert.v1` code 1 |
 | `i64_min`, `i64_max` | `(a: i64, b: i64) -> i64` |
 | `i64_abs` | `(value: i64) -> i64`; the minimum value fails with `semaprax.arithmetic.v1` code 8 |
+| `i64_from_char` | `(value: char) -> i64` scalar value; never fails |
 | `f64_sqrt`, `f64_floor`, `f64_ceil`, `f64_trunc`, `f64_abs` | `(value: f64) -> f64`; never fails; the root of a negative value is NaN |
 | `box_new<T>` | `(value: T) -> Box<T>` for an explicit admitted Copy scalar |
 | `box_get<T>` | `(value: borrow Box<T>) -> T` Copy read |
@@ -741,9 +760,9 @@ appends with `out += piece;`, and consuming the enclosing owner is `SPX-T252`.
 ## Command-line programs
 
 Permits: `fs.read`, `process.args.read`, `process.stderr.write`; optional
-`process.stdout.write`. `run lines.spx -- data.txt` supplies `arg_utf8`;
+`process.stdout.write`, `clock.read`. `run lines.spx -- data.txt` supplies `arg_utf8`;
 `--native`: native. `main`: `0..=255`, then output. `file_read_text`
-stays below cwd; failure: one stderr line, exit 1.
+stays below cwd; failure: reason on stderr, exit 1.
 [Text Toolkit][toolkit].
 
 `SPX-T269`: a loop condition or a call cycle cannot write.
@@ -751,8 +770,8 @@ Default stdout/stderr: 65,536 combined bytes; v28: 1 MiB staged appends.
 [Transcript rules][transcript],
 [Project v7][v7].
 
-`check FILE|PROJECT --lint` warns with `SPX-LINT010` when environment text
-reaches an output. `@audit("reason") println(x);` accepts one output
+`check FILE|PROJECT --lint`: `SPX-LINT010` when environment text reaches an
+output; `@audit("reason") println(x);` accepts one
 ([rule](LINT-V1.md#environment-text-that-reaches-an-output)).
 
 Source-library CLI (`source-command.v1`, v26): empty web exports, exact
@@ -765,12 +784,10 @@ source-command-file-text` pins `std.int.decimal = "=0.1.0"`; import
 `canonicalize`, `add`, `divide` by the IDs from `help library std.int.decimal`,
 build with `--manifest-path semaprax.toml --target native --output app`.
 
-Test effectful functions without real files: between a test's `@id` and `fn`
-write `@given_file("path", "text")`, `@given_env("NAME", "v")`,
-`@given_stdin("t")`, `@given_args("a")`, `@expect_stdout("t")`,
-`@expect_stderr("t")`, `@expect_file("path", "t")`; keep `uses`. Run
-`semaprax test <file.spx|project> [--target native]`. An undeclared read fails
-by name; writes stay in memory
+Fake test inputs, between `@id` and `fn`: `@given_file("p", "t")`,
+`@given_env("N", "v")`, `@given_stdin("t")`, `@given_args("a")`,
+`@expect_stdout("t")`, `@expect_stderr("t")`, `@expect_file("p", "t")`. Run
+`semaprax test <file.spx|project> [--target native|wasm]`
 ([declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs)).
 
 ASCII patterns: `[dependencies]` `std.pattern = "^0.1.0"`, `owned-data-api.v1`;
@@ -778,9 +795,8 @@ import `std.pattern.matcher`/functions by ID. `semaprax help library std.pattern
 gives imports/escapes/renewal. One `Matcher`: `compile` before observers;
 pass its returned owner to `full-match` on independent named inputs.
 Check `result-valid` before packets; captures are input byte offsets.
-Bounded ambiguous searches may refuse at the work limit; no general regex/Unicode.
-Sorted optional `std/packages.json` `api`: catalogue/direct-import
-conformance only; source visibility/verification still required.
+Searches may refuse at the work limit; no general regex/Unicode.
+`std/packages.json` `api` is catalogue conformance only.
 
 Build `lines.spx`: fresh native `--output`, no `--profile`:
 `text-toolkit-v1`/`internal-strings-v1` are Wasm/web exports. `SPX-I307` needs
@@ -794,8 +810,6 @@ ABI escape. End chunk borrows before Next (`SPX-T265`); exact acyclic
 `own StdinReader -> StdinReader` helpers renew. [Stream][stream].
 
 Native v27 starter: `semaprax new <dir> --template stdin-stream-data`.
-
-Exit codes: `help language specifications`.
 
 Pure single-file `run`: `semaprax.interpret.v1`, then internal Strings for owned
 `string` parameters/results (`SPX-F102`). Both refuse: ordinary diagnostic.
@@ -855,9 +869,13 @@ fn main() -> i64
 ```
 
 `nums.txt` lines `4`, ` 5 `, `x`, `10`: `lines: 4`, `sum: 19`, exit 0;
+`check FILE --lint` warns when environment text is output (`SPX-LINT010`) or
+unchecked input becomes a path, host, URL or command (`SPX-LINT013`; compare it
+with literals first). `@audit("reason")` before a one-call statement accepts it.
+
 no args: stderr usage, exit 2. `arg_utf8(i)` may be passed directly; copy with
 `string_from_str` for flags. Loop `string_to_i64` cases:
-`Option::Some { value }`/`Option::None {}`. Loops admit multiple `if`s, `&&`/`||`, `match`es. Bytes: `string_byte_at(s, i) == 32` checks space allocation-free.
+`Option::Some { value }`/`Option::None {}`. `string_byte_at(s, i) == 32`: a space, no allocation.
 
 ## String-keyed maps
 
@@ -1207,10 +1225,16 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | resolved-core builder ledger refusal|`SPX-G171`|Preserve behavior/caps; record source, requested/remaining/floor and compiler stage. Reduce source or optimize its compiler owner. Ledger bytes are not RSS/peak; do not infer unknowns.|
 | factory import lacks exact type|SPX-G172|Directly import exact/nested exposed type identities (help); inference grants no import authority|
 | noncanonical Project source|SPX-G170|semaprax fmt <manifest>; blocked discovery: semaprax fmt --manifest <manifest>, then retry|
+| blank line between module and use in a Project source|SPX-G170|Project sources must be canonical, single files need not be: semaprax fmt <project-dir>|
 | interpreter: source-command.v1/v28 Project|SPX-F102|Interpreter lacks argv/files; semaprax build <manifest> --target native -o <fresh-path>; run in Project dir. Tests: semaprax test <project> --target native [Tests](PROJECT-NATIVE-TEST-V1.md)|
 | explicit fused source account or selection refused|SPX-F130|Use the exact source-only fused-construction-v1 shape with main() -> i64 and explicit managed bytes 1..=1073741824; refusal has no ordinary fallback|
 | output exists|SPX-I307|Fresh --output; no overwrite; remove only confirmed own artifacts|
-| f()? in main|SPX-T218|Result-only; main matches|
+| f()? in main; `?` in a function that owns a string parameter or binding|SPX-T218|Result-only, main matches. With strings: take borrow str parameters, match each Result, or apply `?` in a helper that receives only the Results|
+| aggregate-valued match or if let arm|SPX-T258|if let Some(n) = o { return Ok(n); } then the other value as the tail; or let arms yield scalars and build the aggregate with if|
+| loop body assigns the Vec its `for` reads; record row used whole|SPX-T284|Collect into a second Vec and use it after the loop; read a field of the row|
+| native backend refuses a verified file, e.g. stdin_read in a single file|SPX-B103|The message names the missing profile. Standard input: semaprax new <dir> --template stdin-stream-text, or a test with @given_stdin("text")|
+| --target web --export in a file with a string function|SPX-W115|Add --profile internal-strings-v1 and export only functions with i64/bool parameters and result; text is printed by main, built without --export|
+| --profile internal-strings-v1 or text-toolkit-v1 --export of a function taking or returning string|SPX-W111|Export an `@id` function with at most 8 i64/bool parameters and an i64/bool result|
 | list literal of undeclared type|SPX-T262|let v: Vec<f64> = [1.5]; or vec_of<f64>(1.5); bytes [1u8, 2u8]|
 | fn f() { 1 }|`SPX-P106`, `SPX-P105`|fn f() -> i64 { 1 }; omit the type only without a value|
 | a[0] on bytes or an undeclared list|SPX-P106|byte_get(array_as_slice(a), 0usize) (Option<u8>); let v: Vec<T> = … then v[0]|
@@ -1362,10 +1386,10 @@ Bundled std.*: 0.1.0; unknown packages/ranges: SPX-J121; separate resolution.
 `[targets] matrix = ["wasm32"]`: native refuses, SPX-J122.
 [Tables](PACKAGE-MANIFEST-V1.md); [frozen v1](PROJECT-MANIFEST-V1.md).
 
-After `module`: `use function @id("calculator.add") from calculator.core as add;`.
+After `module`, no blank line: `use function @id("calculator.add") from calculator.core as add;`.
+Noncanonical source: SPX-G170; `semaprax fmt <dir>`.
 `entry`: main module. V1: Copy scalars; profiles add carriers. SPX-G174:
 Unsupported aggregates stay local or need an admitting profile.
-H006, 4096 loan points: extract admitted helpers; other causes differ.
 
 Test `main`: 0 succeeds; each `@id` fn test_<name>() -> i64 runs separately.
 In those, `assert(cond);` and `assert_eq(a, b);` return their position when
@@ -1375,8 +1399,8 @@ need authenticated native roots: `semaprax test <project> --target native`.
 [Bounds](PROJECT-NATIVE-TEST-V1.md); [cases](PROJECT-TEST-CASES-V1.md).
 
 Start with `help library` for the module index; exact lookup:
-`help library <module|name|stable-id>` (exact only).
-Search: `help language find:<word>:0`, then pages.
+`help library <module|name|stable-id>`.
+Library search: `help language find:<word>:0`, then pages.
 Use `help library all` only for an explicit full offline
 [catalog](STANDARD-LIBRARY-CATALOG.md) export. Import IDs/dependencies.
 Vec: `owned-data-api.v1`, `std.collections = "^0.1.0"`, exact

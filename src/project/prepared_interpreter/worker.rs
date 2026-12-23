@@ -267,7 +267,7 @@ pub fn prepare_project_interpreter(
     let worker_revision = Arc::clone(&revision);
     let worker = std::thread::Builder::new()
         .name("semaprax-project-prepared".to_owned())
-        .stack_size(interpreter::EVALUATION_STACK_BYTES)
+        .stack_size(interpreter::evaluation_stack_bytes())
         .spawn(move || worker_loop(worker_revision, closures, receiver))
         .map_err(|error| {
             vec![worker_error(&format!(

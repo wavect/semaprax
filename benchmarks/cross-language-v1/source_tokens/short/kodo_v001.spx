@@ -1,0 +1,11 @@
+@id("v001.abs_val")
+fn abs_val(n: int) -> int
+    requires n > -9223372036854775808
+    ensures result >= 0
+{
+    if n < 0 { -n } else { n }
+}
+
+fn main() -> int {
+    abs_val(-5)
+}

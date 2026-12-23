@@ -490,7 +490,7 @@ impl<'a> Emitter<'a> {
                         let slot = self.slot(&action.source)?;
                         let condition = if let Some(layout) = self.container {
                             if &action.lifecycle_id != lifecycle
-                                || !layout.finalizer(&action.source, action.active_case.as_ref())
+                                || !layout.finalizer(&action.source, action.active_case.as_deref())
                             {
                                 return Err(sdk_error(
                                     "native container finalizer disagrees with its active case",

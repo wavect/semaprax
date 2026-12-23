@@ -487,6 +487,13 @@ pub(super) fn check_declared_fields<'p>(
                         field.span,
                     ));
                 }
+                // `Option<T>` in a record of `T`: no other declaration admits it.
+                if !is_class
+                    && !parameters.is_empty()
+                    && crate::prelude::ast_copy_outcome_template(&field.ty, &parameters)
+                {
+                    continue;
+                }
                 check_declared_type(
                     program,
                     &field.ty,

@@ -231,7 +231,9 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         .and_then(|function| function_value_signature(function.payload()))
                         .map(CheckedValue::value)
                 });
-                if value.is_none() && !self.recovery.reads_refused(scope, name) {
+                if crate::typed_holes::is_hole_name(name) {
+                    self.diagnostics.push(self.hole(scope, expression));
+                } else if value.is_none() && !self.recovery.reads_refused(scope, name) {
                     self.diagnostics.push(hints::with_optional_help(
                         error(
                             self.program,
@@ -403,12 +405,12 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     }
                 } else if let Some(import) = native {
                     if !type_arguments.is_empty() || args.len() != import.params.len() {
-                        self.diagnostics.push(error(
-                            self.program,
-                            "SPX-B107",
-                            "Native Rust Interop declaration set is unsupported: scalar value signature required",
-                            expression.span,
-                        ));
+                        self.diagnostics
+                            .push(crate::source_verify::diagnostics::native_signature(
+                                self.program,
+                                import,
+                                expression.span,
+                            ));
                     }
                     for effect in &import.effects {
                         if !self.current.payload().effects.contains(effect) {
@@ -911,7 +913,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             self.diagnostics.push(error(
                                 self.program,
                                 "SPX-T225",
-                                format!("generic function `{name}` accepts only direct `i64` or `bool` type arguments, except admitted Copy scalars in an owned-record relay"),
+                                format!("generic function `{name}` accepts as type arguments only scalars, `string`, and records or variants of plain data; one that handles a collection or an owned record, variant or `Result` accepts only scalars"),
                                 expression.span,
                             ));
                             return None;

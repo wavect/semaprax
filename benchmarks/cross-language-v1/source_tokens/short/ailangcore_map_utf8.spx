@@ -1,0 +1,6 @@
+fn main() -> int {
+    let mut m = map_new(2usize);
+    m["café"] = 17;
+    m["café"] = 23;
+    map_get_or(m, "café", -1)
+}

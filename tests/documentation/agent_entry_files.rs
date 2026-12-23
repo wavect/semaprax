@@ -17,6 +17,14 @@ const LLMS: [&str; 2] = ["llms.txt", "handbook/llms.txt"];
 /// Longer bullets are profile detail; the topic itself still prints them.
 const BULLET_BYTES: usize = 560;
 
+/// The rule against fitting a contract to its body, and the step that shows a
+/// check can fail.
+const CONTRACTS: &str = "## Contracts\n\n\
+Never weaken or delete a contract, test or expected value to make a check pass; \
+if the contract is wrong, say so and change it explicitly. After `check` passes, \
+break the body in one way that violates the contract, confirm a test or \
+contract catches it, then restore it. Review: `semaprax doc <path> --contracts`.\n\n";
+
 fn help(arguments: &[&str]) -> String {
     let mut command = vec!["help", "language"];
     command.extend_from_slice(arguments);
@@ -142,9 +150,10 @@ name: semaprax\n\
 description: Write, check, run and fix SEMAPRAX programs. Use for .spx files, semaprax.toml projects and SPX- diagnostics.\n\
 ---\n\n\
 # SEMAPRAX\n\n\
-Run `semaprax fmt <file> && semaprax run <file>`, fix the first diagnostic at \
-its line and column, and follow its `help:` line. For a code without one: \
+Run `semaprax fmt <file> && semaprax run <file>`, fix the first diagnostic \
+and follow its `help:` line. For a code without one: \
 `semaprax help diagnostic <code>`.\n\n\
+{CONTRACTS}\
 {guide}\n\
 ## A complete file\n\n{}\n{}\n\
 ## Control flow, contracts, effects\n\n{}\n{}\n\

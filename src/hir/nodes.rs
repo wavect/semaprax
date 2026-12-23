@@ -610,6 +610,7 @@ pub enum ResolvedHostCommandOperation {
     EnvNameUtf8,
     EnvValueUtf8,
     ProcessRun,
+    ClockRead,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

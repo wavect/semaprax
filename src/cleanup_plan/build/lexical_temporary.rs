@@ -28,7 +28,8 @@ impl PlanBuilder<'_> {
         if slot.ty != expression.ty {
             return Ok(false);
         }
-        Ok(self.owns_string_clone(expression) || owns_result(expression))
+        Ok(self.owns_string_clone(expression)
+            || owns_result(expression) && !self.reads_view(expression))
     }
     pub(super) fn require_completed_lexical_finalizers(
         &self,

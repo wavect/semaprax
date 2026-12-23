@@ -36,12 +36,16 @@ Names that start with `_` are generated.
 | `let r = match o { Some(y) => y, None => 0, };` | `let r = match o { Option::Some { value: y } => y, Option::None {} => 0, };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r: Option<i64> = Option::Some(n);` | `let r: Option<i64> = Option<i64>::Some { value: n };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `loop { break; }` | `while true { break; }` | 0.13.0 | [pattern](PATTERN-SUGAR-V1.md) |
+| `v[0] = v[1];` | `let _if6: i64 = vec_get<i64>(v, 1usize); v = vec_set<i64>(v, 0usize, _if6);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
 | `if let Some(y) = o { x = y; }` | `let _if6 = match o { Option::Some { value: y } => { x = y; 0 }, _ => { 0 }, };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r = if let Some(y) = o { y } else { 0 };` | `let r = match o { Option::Some { value: y } => { y }, _ => { 0 }, };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
+| `match o { Some(y) => { x += y; }, None => {}, }` | `match o { Option::Some { value: y } => { x = x + y; 0 }, Option::None {} => { 0 }, };` | 0.13.0 | [pattern](PATTERN-SUGAR-V1.md) |
+| `match o { Some(y) => x += y, None => (), }` | `match o { Option::Some { value: y } => { x = x + y; 0 }, Option::None {} => 0, };` | 0.13.0 | [pattern](PATTERN-SUGAR-V1.md) |
 | `let r = match n { 1..=5 => 1, _ => 0, };` | `let r = match n { _if6 if _if6 >= 1 && _if6 <= 5 => 1, _ => 0, };` | 0.13.0 | [pattern](PATTERN-SUGAR-V1.md) |
 | `let r = 0xff + 0o17 + 0b1010 + 1_000;` | `let r = 255 + 15 + 10 + 1000;` | 0.13.0 | [pattern](PATTERN-SUGAR-V1.md) |
 | `let r = "a" + name;` | `let r = string_concat("a", name);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `s += "!";` | `s = string_concat(s, "!");` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `s += s.to_string();` | `let _if6 = string_from_str(string_as_str(s)); s = string_concat(s, _if6);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r = t + "!";` | `let r = string_concat(string_from_str(t), "!");` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r = string_len(t);` | `let r = str_len_bytes(t);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r = (n, true);` | `let r = TupleI64Bool { first: n, second: true };` | 0.13.0 | [tuples](TUPLES-V1.md) |
@@ -54,6 +58,7 @@ Names that start with `_` are generated.
 | `let r = names[0];` | `let r = vec_str_at(names, 0usize);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
 | `let r = n as u8;` | `let r = u8_from_i64(n);` | 0.13.0 | [casts](CASTS-V1.md) |
 | `let r = u as i64;` | `let r = i64_from_usize(u);` | 0.13.0 | [casts](CASTS-V1.md) |
+| `let r = 'a' as i64;` | `let r = i64_from_char('a');` | 0.13.0 | [casts](CASTS-V1.md) |
 | `let r = match name { "a" \| "b" => 1, _ => 0, };` | `let r = if name == "a" \|\| name == "b" { 1 } else { 0 };` | 0.13.0 | [call](CALL-SUGAR-V1.md) |
 | `let r = apply(\|y\| y * 3, n);` | `let r = apply(fn(y: i64) -> i64 { y * 3 }, n);` | 0.13.0 | [call](CALL-SUGAR-V1.md) |
 | `for i in 0..n { x = x + i; }` | `for i in 0..n { x = x + i; 0 }` | 0.13.0 | [range for](RANGE-FOR-V1.md) |
@@ -92,9 +97,14 @@ Names that start with `_` are generated.
 | `let r = ~n;` | `let r = i64_bit_not(n);` | 0.13.0 | [bit operators](NUMERIC-FUNCTIONS-V1.md) |
 | `x &= n;` | `x = i64_bit_and(x, n);` | 0.13.0 | [bit operators](NUMERIC-FUNCTIONS-V1.md) |
 | `x <<= 1;` | `x = i64_shl(x, 1);` | 0.13.0 | [bit operators](NUMERIC-FUNCTIONS-V1.md) |
+| `let r: int = u as int;` | `let r: i64 = i64_from_usize(u);` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
 | `if n > 0 { x = n; }` | `if n > 0 { x = n; }` | — | [statement if](LANGUAGE-ERGONOMICS-V1.md) |
 | `let r = t == "base";` | `let r = t == str"base";` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r = string_slice(t, 0, 1);` | `let r = string_slice(string_from_str(t), 0, 1);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
+| `let r = u + 1;` | `let r = u + 1usize;` | 0.13.0 | [casts](CASTS-V1.md) |
+| `let r = x < v.len();` | `let r = x < i64_from_usize(vec_len<i64>(v));` | 0.13.0 | [casts](CASTS-V1.md) |
+| `let r: i64 = v.len();` | `let r: i64 = i64_from_usize(vec_len<i64>(v));` | 0.13.0 | [casts](CASTS-V1.md) |
+| `for i in 0..v.len() { x += i; }` | `for i in 0usize..vec_len<i64>(v) { x = x + i64_from_usize(i); 0 }` | 0.13.0 | [casts](CASTS-V1.md) |
 
 ## Declarations
 
@@ -107,3 +117,14 @@ Names that start with `_` are generated.
 | `@id("app.t") fn t(n: i64) -> (i64, bool) { return (n, true); }` | `@id("app.t") fn t(n: i64) -> TupleI64Bool { TupleI64Bool { first: n, second: true } }` | 0.13.0 | [tuples](TUPLES-V1.md) |
 | `@id("app.o") fn o(n: i64) -> Result<i64, string> { if n > 0 { Ok(n) } else { Err("low") } }` | `@id("app.o") fn o(n: i64) -> Result<i64, string> { if n > 0 { Result<i64, string>::Ok { value: n } } else { Result<i64, string>::Err { error: "low" } } }` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `@id("app.one") fn test_one() -> i64 { let n = 1; assert(n == 1); assert_eq(n, 1); 0 }` | `@id("app.one") fn test_one() -> i64 { let n = 1; if !(n == 1) { 1 } else { if n != 1 { 2 } else { 0 } } }` | 0.13.0 | [assertions](PROJECT-TEST-CASES-V1.md) |
+
+## A whole file
+
+The file is `spelling.spx`.
+
+| Written | `fmt` prints | Newer than | Page |
+| --- | --- | --- | --- |
+| `module app.x; fn main() -> i64 { 0 }` | `module app.x; @id("app.x.main") fn main() -> i64 { 0 }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
+| `fn main() -> i64 { 0 }` | `module spelling; @id("spelling.main") fn main() -> i64 { 0 }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
+| `@id("app.first") fn first(v: borrow Vec<i64>) -> i64 { v[0] } @id("app.use") fn used() -> i64 { first([1, 2]) }` | `@id("app.first") fn first(v: borrow Vec<i64>) -> i64 { vec_get<i64>(v, 0usize) } @id("app.use") fn used() -> i64 { { let _if9: Vec<i64> = vec_of<i64>(1, 2); first(_if9) } }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
+| `@id("app.up") fn up(n: i64) -> i64 { n += 1; n }` | `@id("app.up") fn up(n: i64) -> i64 { let mut _if6 = n; _if6 = _if6 + 1; _if6 }` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |

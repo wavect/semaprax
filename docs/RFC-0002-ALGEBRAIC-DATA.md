@@ -61,7 +61,14 @@ O0/O2 plus Node/Wasm execution. Compiler-owned ordinary `Option<T>` and
 `Result<T, E>` use the same generic-variant machinery. Generic/prelude evidence
 is hosted green in [run
 31347109201](https://github.com/wavect/semaprax/actions/runs/31347109201).
-The bounded postfix-`?` slice accepts only direct-`i64`/direct-`bool` Copy
+Since #2985, `Option` and `Result` take each Copy scalar as an argument, also in
+postfix `?`, and a record may hold such a value; declared generic types keep
+`i64` and `bool`. Since #2990, a record or class may hold any variant whose
+payloads are Copy scalars or Copy records. A record that owns a `string`, `Bytes`
+or map also holds `Option` and `Result` of Copy scalars
+(`tests/language/owned_record_outcomes.rs`); an `Option<string>` field, a declared
+variant beside an owner, and `Option` beside a `Vec` stay refused.
+The original bounded postfix-`?` slice accepted only direct-`i64`/direct-`bool` Copy
 carriers: `Result<T, E>` into `Result<U, E>` with exact `E`, and `Option<T>`
 into `Option<U>`. It authenticates every compiler-owned carrier member,
 evaluates the operand once, stages `Err` or payload-free `None` as a normal
@@ -73,7 +80,9 @@ both source/outer layout directions, physical-status separation, poison,
 invalid tags, and re-entry in [run 31360176398, job 93367728277](https://github.com/wavect/semaprax/actions/runs/31360176398/job/93367728277).
 The bounded generic-record slice admits declarations such as `Box<T>` and
 `Duo<T,U>` whose fields are direct scalars or parameters owned by that record,
-with explicit direct `i64`/`bool` instantiation only. Template field identities
+with explicit direct `i64`/`bool` instantiation only. A field may also be an
+`Option` or `Result` whose arguments are Copy scalars or such parameters
+(`tests/language/generic_record_outcomes.rs`). Template field identities
 remain stable while concrete field types are substituted exactly. Full
 record-ID-plus-ordered-argument identity keys HIR facts, deterministic
 Native64/Wasm32 layouts/digests/caches, native symbols, and Graph v12. Cleanup
@@ -178,8 +187,8 @@ evidence is local and unhosted; general generic package signatures and public
 aggregate ABIs remain closed.
 The separate bounded generic-function slice admits one or two owner/index-
 stable parameters with direct `i64`/`bool` or own-parameter by-value signature
-slots and explicit direct-scalar call arguments. Unused templates are checked
-over every `2^N` substitution without materialization; explicitly referenced
+slots and scalar, `string` or plain-data type arguments. Unused templates are
+checked over every scalar substitution without materialization; explicitly referenced
 instances receive exact domain-separated HIR/native/Wasm identities and
 program-wide Graph v14. CleanupPlan v2 stays byte/schema/meaning unchanged and
 template-ID-only, with exact instance authentication in HIR and Graph. Local
@@ -349,7 +358,8 @@ fn example(point: Point, value: Option<i64>) -> i64 {
   inference.
 - Generic functions use the same explicit projection:
   `fn id<T>(value: T) -> T { value }` and `id<i64>(value)`. The bounded function slice accepts one or
-  two parameters and only direct `i64`/`bool` substitutions.
+  two parameters and the type arguments listed under
+  [Generic functions](EXPLICIT-MUTATION-V1.md#generic-functions).
 - Match expressions cannot generally produce nominal aggregates. In addition
   to the authenticated flat generic-owned relay above, where one `match own`
   arm reconstructs the identical owner, the [Copy variant profile](GENERAL-LOOP-MATCH-V1.md)

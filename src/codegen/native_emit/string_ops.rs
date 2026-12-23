@@ -63,6 +63,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         // canonical region finalizer selects their cleanup.
         let mut arguments = Vec::with_capacity(args.len());
         for (index, argument) in args.iter().enumerate() {
+            if let Some(view) = self.emit_view_operand(argument)? {
+                arguments.push(view);
+                continue;
+            }
             let value = self.emit_expr(argument)?;
             self.require_type(
                 &value.ty,
@@ -92,7 +96,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         } else {
             self.temporary(&op.return_type())?
         };
-        if !self.emit_checked_string_operation(op, &arguments, &temporary, expression)? {
+        if !self.emit_checked_string_operation(op, &arguments, &temporary, expression)?
+            && !self.emit_view_read(op, &arguments, &temporary)?
+        {
             match op {
                 crate::string_ops::StringOp::Take => {
                     let input = &arguments[0].code;
@@ -109,9 +115,11 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 crate::string_ops::StringOp::Concat => {
                     let left = &arguments[0].code;
                     let right = &arguments[1].code;
+                    self.emit_text_join_check(left, right)?;
                     if self.string_appends.contains(expression) {
                         self.emit_string_append(&temporary, left, right);
                     } else {
+                        self.emit_resource_concat_check(left, right)?;
                         self.line(&format!(
                             "{temporary} = spx_string_concat({left}, {right});"
                         ));
@@ -197,7 +205,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 | crate::string_ops::StringOp::F64Abs
                 | crate::string_ops::StringOp::I64Min
                 | crate::string_ops::StringOp::I64Max
-                | crate::string_ops::StringOp::I64Abs => {
+                | crate::string_ops::StringOp::I64Abs
+                | crate::string_ops::StringOp::I64FromChar => {
                     self.emit_numeric_function(op, &arguments, &temporary)?;
                 }
             }
@@ -241,6 +250,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         }
         if op == StringOp::I64BitNot {
             self.line(&format!("{temporary} = ~({a});"));
+            return Ok(());
+        }
+        if op == StringOp::I64FromChar {
+            self.line(&format!("{temporary} = (int64_t)({a});"));
             return Ok(());
         }
         if op == StringOp::I64Abs {
@@ -304,11 +317,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 // Slice authority/range came from ordinary argument replay; do
                 // not reapply a foreign-root byte limit to an internal view.
                 // Stream places retain their descriptor, so authenticate its
-                // current epoch and owned-view shape before any pointed read.
+                // current epoch and shape before any pointed read.
                 if self.output_profile.string_runtime().stream_epochs {
-                    self.line(&format!(
-                        "spx_slice_u8_require_owned_view_valid({operand});"
-                    ));
+                    self.line(&format!("spx_slice_u8_require_text_view_valid({operand});"));
                 }
                 self.line(&format!("if (({operand}).len > (uint64_t)SIZE_MAX || (({operand}).len != UINT64_C(0) && ({operand}).ptr == NULL)) spx_runtime_invariant_failure(\"invalid UTF-8 input slice\");"));
                 let jump = self.operation_failure_jump()?;

@@ -21,134 +21,145 @@ impl ScalarNativeImports {
         declarations: &BTreeMap<String, WorkspaceDeclarationFact>,
         require_main_display_name: bool,
     ) -> Result<hir::ResolvedProgram, Diagnostic> {
-        let super::super::owned_generics::RetainedScalarParts {
-            types,
-            class_parents,
-            function_templates,
-            function_instances,
-        } = scalar;
-        let mut declaration_facts = BTreeMap::new();
-        for linked in &functions {
-            let owner = declarations
-                .get(linked.function.id.as_str())
-                .and_then(|fact| fact.owner.as_deref())
-                .map(hir::DeclarationId::new);
-            retain_linked_fact(
-                declarations,
-                &mut declaration_facts,
-                &linked.function.id,
-                hir::DeclarationKind::Function,
-                owner.as_ref(),
-            )?;
-        }
-        for template in &function_templates {
-            retain_linked_fact(
-                declarations,
-                &mut declaration_facts,
-                &template.id,
-                hir::DeclarationKind::Function,
-                None,
-            )?;
-        }
-        for declaration in &types {
-            let kind = match &declaration.kind {
-                hir::ResolvedTypeDeclarationKind::Record { .. } => hir::DeclarationKind::Record,
-                hir::ResolvedTypeDeclarationKind::Class { .. } => hir::DeclarationKind::Class,
-                hir::ResolvedTypeDeclarationKind::Variant { .. } => hir::DeclarationKind::Variant,
-                hir::ResolvedTypeDeclarationKind::Resource { .. } => hir::DeclarationKind::Resource,
-            };
-            retain_linked_fact(
-                declarations,
-                &mut declaration_facts,
-                &declaration.id,
-                kind,
-                None,
-            )?;
-            match &declaration.kind {
-                hir::ResolvedTypeDeclarationKind::Record { fields }
-                | hir::ResolvedTypeDeclarationKind::Class { fields, .. } => {
-                    // Its parent retains every inherited member; the linker
-                    // requires that the parent is linked and its members agree.
-                    let inherited = class_parents
-                        .get(&declaration.id)
-                        .and_then(|parent| types.iter().find(|item| item.id == *parent))
-                        .map_or(0, hir::ResolvedTypeDeclaration::member_count);
-                    for field in fields.iter().skip(inherited) {
-                        retain_linked_fact(
-                            declarations,
-                            &mut declaration_facts,
-                            &field.id,
-                            hir::DeclarationKind::Field,
-                            Some(&declaration.id),
-                        )?;
-                    }
-                }
-                hir::ResolvedTypeDeclarationKind::Variant { cases } => {
-                    for case in cases {
-                        retain_linked_fact(
-                            declarations,
-                            &mut declaration_facts,
-                            &case.id,
-                            hir::DeclarationKind::VariantCase,
-                            Some(&declaration.id),
-                        )?;
-                        for field in &case.fields {
-                            retain_linked_fact(
-                                declarations,
-                                &mut declaration_facts,
-                                &field.id,
-                                hir::DeclarationKind::CaseField,
-                                Some(&case.id),
-                            )?;
-                        }
-                    }
-                }
-                hir::ResolvedTypeDeclarationKind::Resource { drop } => {
-                    retain_linked_fact(
-                        declarations,
-                        &mut declaration_facts,
-                        &drop.id,
-                        hir::DeclarationKind::ResourceDrop,
-                        Some(&declaration.id),
-                    )?;
-                }
-            }
-        }
-        for interface in &self.interfaces {
-            retain_linked_fact(
-                declarations,
-                &mut declaration_facts,
-                &interface.id,
-                hir::DeclarationKind::Interface,
-                None,
-            )?;
-            for import in &interface.imports {
-                retain_linked_fact(
-                    declarations,
-                    &mut declaration_facts,
-                    &import.id,
-                    hir::DeclarationKind::Import,
-                    Some(&interface.id),
-                )?;
-            }
-        }
-        let private_callable_functions =
-            super::super::owned_generics::private_callable_link_ids(&functions, declarations);
-        let parts = hir::LinkedScalarProjectParts {
-            private_callable_functions,
-            types,
-            class_parents,
-            interfaces: self.interfaces,
-            function_templates,
-            function_instances,
-            declaration_facts,
-        };
+        let parts = linked_parts(self.interfaces, &functions, scalar, declarations)?;
         if require_main_display_name {
             hir::link_scalar_project_workspace(module, entrypoint, functions, parts)
         } else {
             hir::link_scalar_project_exports(module, entrypoint, functions, parts)
         }
     }
+}
+
+/// The linker inventory of these functions and declarations, with one
+/// authenticated fact for each of them.
+pub(in crate::workspace_graph) fn linked_parts(
+    interfaces: Vec<hir::ResolvedInterface>,
+    functions: &[hir::LinkedScalarFunction],
+    scalar: super::super::owned_generics::RetainedScalarParts,
+    declarations: &BTreeMap<String, WorkspaceDeclarationFact>,
+) -> Result<hir::LinkedScalarProjectParts, Diagnostic> {
+    let super::super::owned_generics::RetainedScalarParts {
+        types,
+        class_parents,
+        function_templates,
+        function_instances,
+    } = scalar;
+    let mut declaration_facts = BTreeMap::new();
+    for linked in functions {
+        let owner = declarations
+            .get(linked.function.id.as_str())
+            .and_then(|fact| fact.owner.as_deref())
+            .map(hir::DeclarationId::new);
+        retain_linked_fact(
+            declarations,
+            &mut declaration_facts,
+            &linked.function.id,
+            hir::DeclarationKind::Function,
+            owner.as_ref(),
+        )?;
+    }
+    for template in &function_templates {
+        retain_linked_fact(
+            declarations,
+            &mut declaration_facts,
+            &template.id,
+            hir::DeclarationKind::Function,
+            None,
+        )?;
+    }
+    for declaration in &types {
+        let kind = match &declaration.kind {
+            hir::ResolvedTypeDeclarationKind::Record { .. } => hir::DeclarationKind::Record,
+            hir::ResolvedTypeDeclarationKind::Class { .. } => hir::DeclarationKind::Class,
+            hir::ResolvedTypeDeclarationKind::Variant { .. } => hir::DeclarationKind::Variant,
+            hir::ResolvedTypeDeclarationKind::Resource { .. } => hir::DeclarationKind::Resource,
+        };
+        retain_linked_fact(
+            declarations,
+            &mut declaration_facts,
+            &declaration.id,
+            kind,
+            None,
+        )?;
+        match &declaration.kind {
+            hir::ResolvedTypeDeclarationKind::Record { fields }
+            | hir::ResolvedTypeDeclarationKind::Class { fields, .. } => {
+                // Its parent retains every inherited member; the linker
+                // requires that the parent is linked and its members agree.
+                let inherited = class_parents
+                    .get(&declaration.id)
+                    .and_then(|parent| types.iter().find(|item| item.id == *parent))
+                    .map_or(0, hir::ResolvedTypeDeclaration::member_count);
+                for field in fields.iter().skip(inherited) {
+                    retain_linked_fact(
+                        declarations,
+                        &mut declaration_facts,
+                        &field.id,
+                        hir::DeclarationKind::Field,
+                        Some(&declaration.id),
+                    )?;
+                }
+            }
+            hir::ResolvedTypeDeclarationKind::Variant { cases } => {
+                for case in cases {
+                    retain_linked_fact(
+                        declarations,
+                        &mut declaration_facts,
+                        &case.id,
+                        hir::DeclarationKind::VariantCase,
+                        Some(&declaration.id),
+                    )?;
+                    for field in &case.fields {
+                        retain_linked_fact(
+                            declarations,
+                            &mut declaration_facts,
+                            &field.id,
+                            hir::DeclarationKind::CaseField,
+                            Some(&case.id),
+                        )?;
+                    }
+                }
+            }
+            hir::ResolvedTypeDeclarationKind::Resource { drop } => {
+                retain_linked_fact(
+                    declarations,
+                    &mut declaration_facts,
+                    &drop.id,
+                    hir::DeclarationKind::ResourceDrop,
+                    Some(&declaration.id),
+                )?;
+            }
+        }
+    }
+    for interface in &interfaces {
+        retain_linked_fact(
+            declarations,
+            &mut declaration_facts,
+            &interface.id,
+            hir::DeclarationKind::Interface,
+            None,
+        )?;
+        for import in &interface.imports {
+            retain_linked_fact(
+                declarations,
+                &mut declaration_facts,
+                &import.id,
+                hir::DeclarationKind::Import,
+                Some(&interface.id),
+            )?;
+        }
+    }
+    let private_callable_functions =
+        super::super::owned_generics::private_callable_link_ids(functions, declarations);
+    Ok(hir::LinkedScalarProjectParts {
+        private_callable_functions,
+        types,
+        class_parents,
+        interfaces,
+        function_templates,
+        function_instances,
+        declaration_facts,
+    })
 }
 
 fn retain_linked_fact(

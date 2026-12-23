@@ -125,3 +125,113 @@ fn string_plus_consumes_its_operands() {
     );
     assert_eq!(codes(&source), ["SPX-O101"]);
 }
+
+/// Joining consumes the left text, so operands that read it are bound first.
+const OWN_READS: &str = r#"module test.own_reads;
+
+@id("own.loud")
+fn loud(text: borrow str) -> string
+{
+    text + "!"
+}
+
+@id("main")
+fn main() -> i64
+{
+    let mut s = "ab";
+    s += s.to_string();
+    s = s + "-" + string_slice(s, 0, 1) + string_from_i64(string_len(s));
+    for i in 0..2 {
+        if i == 1 {
+            continue;
+        }
+        s += loud(string_as_str(s));
+    }
+    let loop = [5, 6, 7];
+    let last = { loop[2] };
+    if s == "abab-a4abab-a4!" { loop[0] * 6 + loop[1] + last - 1 } else { 0 }
+}
+"#;
+
+#[test]
+fn text_joined_with_a_reading_of_itself_agrees_on_every_engine() {
+    let written = program(OWN_READS);
+    let errors = verify::verify(&written);
+    assert!(errors.is_empty(), "{errors:?}");
+    let canonical = format::canonical(&written);
+    for line in [
+        "let _if1 = string_from_str(string_as_str(s));",
+        "s = string_concat(s, _if1);",
+        "s = string_concat(string_concat(string_concat(s, \"-\"), _if2), _if3);",
+        "s = string_concat(s, _if7);",
+    ] {
+        assert!(canonical.contains(line), "{line}\n{canonical}");
+    }
+    let explicit = program(&canonical);
+    assert_eq!(format::canonical(&explicit), canonical);
+    assert_eq!(
+        graph::to_json(&written).unwrap(),
+        graph::to_json(&explicit).unwrap()
+    );
+    for native in [false, true] {
+        if native && !command_available("clang") {
+            continue;
+        }
+        let output = crate::probes::run_cli(OWN_READS, "own-reads", native);
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            "42",
+            "native={native}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    super::wasm_map_collections_v2::run_with(
+        OWN_READS,
+        "if(instance.exports.semaprax_main()!==42n)throw Error('value changed');",
+        3,
+        16,
+    );
+}
+
+/// A bare second use would need a copy that nobody wrote, and an operand that
+/// assigns the text keeps its place after the join.
+#[test]
+fn text_joined_with_itself_still_needs_a_written_copy() {
+    for join in ["s = s + s;", "s += s;", "s += s + s.to_string();"] {
+        let source = body(&format!(
+            "    let mut s = \"ab\";\n    {join}\n    string_len(s)"
+        ));
+        assert_eq!(codes(&source)[0], "SPX-O101", "{join}");
+    }
+    let copy = "string_from_str(string_as_str(s))";
+    for join in ["s += s;", "s = s + s;"] {
+        let source = |join: &str| {
+            body(&format!(
+                "    let mut s = \"ab\";\n    {join}\n    string_len(s)"
+            ))
+        };
+        let errors = verify::verify(&program(&source(join)));
+        let help = errors[0].help.as_deref().unwrap();
+        assert!(help.contains(&format!("`{copy}` is a copy")), "{help}");
+        // The copy in place of the second use compiles and joins the text.
+        let repaired = source(&join.replace("s;", &format!("{copy};")));
+        assert_eq!(codes(&repaired), [""; 0], "{repaired}");
+        let output = crate::probes::run_cli(&repaired, "joined-copy", false);
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "4");
+    }
+    let source =
+        body("    let mut s = \"ab\";\n    s += { s = \"x\"; s.to_string() };\n    string_len(s)");
+    let canonical = format::canonical(&program(&source));
+    assert!(!canonical.contains("_if"), "{canonical}");
+}
+
+/// Without a declaration `loop[2]` stays a refused loop, and `loop {` is a
+/// loop whatever is declared.
+#[test]
+fn a_value_named_loop_is_indexed_only_when_declared() {
+    let error = semaprax::parse(&body("    loop[2]"), Path::new("plus.spx")).unwrap_err();
+    assert_eq!(error.code, "SPX-P106");
+    let source = body("    let loop = [1, 2];\n    loop {\n        break;\n    }\n    loop[1]");
+    assert!(codes(&source).is_empty());
+    assert!(format::canonical(&program(&source)).contains("while true"));
+}

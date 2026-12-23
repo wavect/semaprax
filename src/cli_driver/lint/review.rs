@@ -1,8 +1,8 @@
 //! One source-bound, non-executing review. The advisory CLI and the
 //! original repair policy retain their original inventory and limits.
 use super::{
-    collect, copies, flow, graph, hir, location, repair, report, usage, ExprKind, Program, Rule,
-    Span,
+    advice_alone, collect, copies, flow, graph, hir, location, repair, report, usage, ExprKind,
+    Program, Rule, Span,
 };
 use semaprax::audit_capsule::sha256_digest;
 use serde_json::{json, Value};
@@ -43,8 +43,9 @@ fn inventory<'a>(
         .iter()
         .map(|f| (f.id.as_str(), f))
         .collect();
-    let flows = flow::alone(resolved.into());
+    let flows = flow::alone(resolved.into()).found;
     let copies = copies::collect(program);
+    let advice = advice_alone(program, resolved);
     let mut existing = collect(program, resolved);
     if existing.len() > MAX_FINDINGS {
         return Err("finding_limit");
@@ -83,16 +84,24 @@ fn inventory<'a>(
             let subject = if rule == Rule::Discard {
                 // Inert expressions can include long comments. Bound their keys.
                 sha256_digest(text.as_bytes())
-            } else if rule == Rule::Environment {
-                let flow = flows.get(&location(span)).ok_or("missing_finding")?;
+            } else if matches!(rule, Rule::Environment | Rule::Input) {
+                let flow = flows
+                    .get(&(location(span), rule.warning(span).code))
+                    .ok_or("missing_finding")?;
                 flow.subject()
             } else if rule == Rule::Copy {
                 let copy = copies.get(&location(span)).ok_or("missing_finding")?;
                 copy.name.clone()
+            } else if let Some(advice) = advice.get(&key) {
+                advice.subject.clone()
             } else {
                 text.to_owned()
             };
             add(rule.warning(span).code, subject, span)?;
+        }
+        if let Some(advice) = advice.get(&(location(f.name_span), Rule::Effect)) {
+            existing.remove(&(location(f.name_span), Rule::Effect));
+            add("SPX-LINT019", advice.subject.clone(), f.name_span)?;
         }
         let skipped = match usage::analyze(f, by_id.get(id).copied()) {
             Ok(items) => {
@@ -123,6 +132,10 @@ fn inventory<'a>(
                 if existing.remove(&key).is_some() {
                     add("SPX-LINT012", phase.into(), clause.span)?;
                 }
+                let key = (location(clause.span), Rule::Contract);
+                if existing.remove(&key).is_some() {
+                    add("SPX-LINT017", phase.into(), clause.span)?;
+                }
             }
         }
     }
@@ -134,18 +147,21 @@ fn inventory<'a>(
 }
 
 /// Every `@audit("reason")` in front of a call, in source order. `subject` is
-/// null where the rule sees no environment text at that call.
+/// null where neither flow rule sees anything at that call.
 pub(super) fn accepted(program: &Program, resolved: &hir::ResolvedProgram) -> Vec<Value> {
     let accepted = flow::accepted(program);
     if accepted.is_empty() {
         return Vec::new();
     }
-    let flows = flow::alone(resolved.into());
+    let flows = flow::alone(resolved.into()).found;
     accepted
         .iter()
         .map(|(key, call)| {
-            json!({"function":call.function,"subject":flows.get(key).map(flow::Flow::subject),
-                "reason":call.reason,"line":call.span.line,"start":call.span.start,"end":call.span.end})
+            let of_call = flows.range((*key, "")..=(*key, "~"));
+            let subjects: Vec<_> = of_call.map(|(_, flow)| flow.subject()).collect();
+            let subject = (!subjects.is_empty()).then(|| subjects.join("; "));
+            json!({"function":call.function,"subject":subject,"reason":call.reason,
+                "line":call.span.line,"start":call.span.start,"end":call.span.end})
         })
         .collect()
 }
@@ -154,7 +170,7 @@ pub(super) fn run(path: &Path, mode: Mode) -> Result<(), u8> {
     let source = repair::snapshot(path)?;
     let json = matches!(mode, Mode::Full | Mode::Brief);
     let program = semaprax::parse(&source, path).map_err(|error| report(&[error], json))?;
-    let checked = hir::analyze(&program);
+    let checked = semaprax::verify::analyze(&program);
     let resolved = checked
         .resolved
         .as_ref()
@@ -230,6 +246,19 @@ pub(super) fn render(
                         "SPX-LINT010" => format!("environment text {}", f.subject),
                         "SPX-LINT011" => format!("repeated copy {}", f.subject),
                         "SPX-LINT012" => format!("{} holds always", f.subject),
+                        "SPX-LINT013" => format!("input text {}", f.subject),
+                        "SPX-LINT014" => format!("unread value {}", f.subject),
+                        "SPX-LINT015" => "unreachable arm".into(),
+                        "SPX-LINT016" => format!("condition always {}", f.subject),
+                        "SPX-LINT017" => format!("{} says nothing", f.subject),
+                        "SPX-LINT018" => format!("endless {}", f.subject),
+                        "SPX-LINT019" => format!("unneeded effect {}", f.subject),
+                        "SPX-LINT020" => format!("refused argument of {}", f.subject),
+                        "SPX-LINT021" => match f.subject.as_str() {
+                            "branches" => "equal branches".into(),
+                            "condition" => "repeated condition".into(),
+                            _ => "replaced value".into(),
+                        },
                         _ => return Err("unknown_rule"),
                     };
                     text.push_str(&format!("{}@{} {label}\n", f.line, f.start));

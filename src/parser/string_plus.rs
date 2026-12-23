@@ -396,6 +396,11 @@ impl Parser {
                     || self.strings.returns(&self.tokens, name, "string").is_some())
                 .then_some(Text::Owned)
             }
+            // A block that ends in a call is what that call is, as the canonical
+            // text of `string_from_f64(x)` spells it.
+            ExprKind::Block { tail, .. } if matches!(tail.kind, ExprKind::Call { .. }) => {
+                self.certain_text(tail)
+            }
             _ => super::map_syntax::read_type(value)
                 .is_some_and(|ty| *ty == Type::String)
                 .then_some(Text::Owned),

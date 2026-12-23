@@ -38,17 +38,32 @@ pub(crate) fn profile(
     program: &dyn crate::cleanup::ReplayContext,
     template: &ResolvedFunctionTemplate,
 ) -> bool {
-    if super::generic_collection::profile(template) {
-        let mut pending = vec![&template.body];
-        while let Some(expression) = pending.pop() {
-            if matches!(&expression.ty, ResolvedType::Nominal { declaration, .. } if declaration.as_str() == crate::iterator_ops::STEP_ID)
-            {
-                return true;
-            }
-            super::push_resolved_expression_children_in_authored_order(expression, &mut pending);
-        }
+    let step = |ty: &ResolvedType| matches!(ty, ResolvedType::Nominal { declaration, .. } if declaration.as_str() == crate::iterator_ops::STEP_ID);
+    if super::generic_collection::profile(template)
+        && (std::iter::once(&template.return_type)
+            .chain(template.params.iter().map(|p| &p.ty))
+            .any(step)
+            || crate::program_scope::template_fact(
+                template,
+                crate::program_scope::TemplateFact::IteratorStep,
+                || {
+                    let mut pending = vec![&template.body];
+                    while let Some(expression) = pending.pop() {
+                        crate::program_scope::count(1);
+                        if step(&expression.ty) {
+                            return true;
+                        }
+                        super::push_resolved_expression_children_in_authored_order(
+                            expression,
+                            &mut pending,
+                        );
+                    }
+                    false
+                },
+            ))
+    {
+        return true;
     }
-    if super::generic_collection::profile(template) && std::iter::once(&template.return_type).chain(template.params.iter().map(|p| &p.ty)).any(|ty| matches!(ty, ResolvedType::Nominal { declaration, .. } if declaration.as_str() == crate::iterator_ops::STEP_ID)) { return true; }
     let carrier = |ty: &ResolvedType| {
         slot(
             program.declarations(),
@@ -82,24 +97,34 @@ pub(crate) fn bounded_template<'a>(
     program: &'a dyn crate::cleanup::ReplayContext,
     function: &ResolvedFunction,
 ) -> Option<&'a ResolvedFunctionTemplate> {
-    let mut matched = None;
-    for template in program.function_templates() {
-        if !profile(program, template) {
-            continue;
-        }
-        let exact = template_substitutions(template).iter().any(|arguments| {
-            super::monomorphize::materialize_function_template(template, arguments).is_ok_and(
-                |expected| super::monomorphize::same_function_meaning(&expected, function),
-            )
-        });
-        if exact {
-            if matched.is_some() {
-                return None;
+    let search = || {
+        let mut matched = None;
+        for (at, template) in program.function_templates().iter().enumerate() {
+            // Equal meaning includes the identity, which costs no substitution.
+            if template.id != function.id || !profile(program, template) {
+                continue;
             }
-            matched = Some(template);
+            let exact = template_substitutions(template).iter().any(|arguments| {
+                super::monomorphize::materialize_function_template(template, arguments).is_ok_and(
+                    |expected| super::monomorphize::same_function_meaning(&expected, function),
+                )
+            });
+            if exact {
+                if matched.is_some() {
+                    return None;
+                }
+                matched = Some(at);
+            }
         }
-    }
-    matched
+        matched
+    };
+    crate::program_scope::instance_origin(
+        program,
+        function,
+        crate::program_scope::Origin::Variant,
+        search,
+    )
+    .map(|at| &program.function_templates()[at])
 }
 pub(crate) fn match_result(
     program: &dyn crate::cleanup::ReplayContext,
@@ -114,12 +139,12 @@ pub(crate) fn match_result(
     if iterator_match_result(program, mode, ty, ownership) {
         return true;
     }
-    bounded_template(program, function).is_some()
-        && ((ownership == OwnershipMode::Value
-            && super::type_reachability::nested_record_copy_scalar_is_admitted(ty))
-            || (mode == ResolvedMatchMode::Own
-                && ownership == OwnershipMode::Own
-                && concrete(program.declarations(), ty)))
+    ((ownership == OwnershipMode::Value
+        && super::type_reachability::nested_record_copy_scalar_is_admitted(ty))
+        || (mode == ResolvedMatchMode::Own
+            && ownership == OwnershipMode::Own
+            && concrete(program.declarations(), ty)))
+        && bounded_template(program, function).is_some()
 }
 pub(crate) fn match_result_execution(
     program: &dyn crate::cleanup::ReplayContext,

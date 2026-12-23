@@ -109,7 +109,7 @@ static spx_status_token spx_host_command_output_write_checked_v1(
     bool resource_text, uint64_t *result_out
 ) {
     if (resource_text) spx_source_resource_slice_require_valid_v1(value);
-    else spx_slice_u8_require_valid(value);
+    else spx_slice_u8_require_shape(value);
     if (result_out == NULL) spx_runtime_invariant_failure("command write result is unavailable");
     *result_out = UINT64_C(0);
     struct spx_command_output_staging_v1 *staging = spx_source_resource_output_v1(spx_ctx);
@@ -156,7 +156,7 @@ static spx_status_token spx_host_command_output_append_v1(
     bool resource_text, uint64_t *result_out
 ) {
     if (resource_text) spx_source_resource_slice_require_valid_v1(value);
-    else spx_slice_u8_require_valid(value);
+    else spx_slice_u8_require_shape(value);
     if (result_out == NULL) spx_runtime_invariant_failure("command append result is unavailable");
     *result_out = UINT64_C(0);
     struct spx_command_output_staging_v1 *staging = spx_source_resource_output_v1(spx_ctx);
@@ -339,7 +339,7 @@ mod tests {
         ));
         assert!(OUTPUT_RUNTIME_C.contains("return spx_source_resource_output_failure_v1(spx_ctx);"));
         assert!(!OUTPUT_RUNTIME_C.contains("combined command output capacity exceeded"));
-        assert!(OUTPUT_RUNTIME_C.contains("else spx_slice_u8_require_valid(value);"));
+        assert!(OUTPUT_RUNTIME_C.contains("else spx_slice_u8_require_shape(value);"));
         assert!(!OUTPUT_RUNTIME_C.contains("#define SPX_SLICE_U8_MAX_BYTES"));
         assert!(!OUTPUT_RUNTIME_C.contains("#define SPX_OWNED_BYTES_MAX_BYTES"));
         let parsed = crate::parse(

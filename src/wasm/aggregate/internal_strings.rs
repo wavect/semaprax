@@ -7,8 +7,8 @@ use super::*;
 // This standalone profile retains its own diagnostic namespace even when it
 // reuses the private owned-data planner.
 use crate::wasm::internal_strings::error;
-use crate::wasm::internal_strings::Export;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use crate::wasm::internal_strings::{Closure, Export};
+use std::collections::{BTreeMap, HashMap};
 
 pub(super) const LITERAL_IMPORT: u32 = 0;
 pub(super) const CLONE_IMPORT: u32 = 1;
@@ -36,21 +36,30 @@ fn canonical_cleanup_emission_work(
 pub(in crate::wasm) fn emit(
     program: &ResolvedProgram,
     exports: &[Export],
-    closure: &BTreeSet<DeclarationId>,
+    closure: &Closure,
     owner_limit: Option<u32>,
     copy_variants: bool,
     toolkit: bool,
 ) -> Result<(Vec<u8>, u32, u32), Diagnostic> {
-    let functions = closure
-        .iter()
+    let selected = closure
+        .calls()
+        .keys()
         .map(|id| {
-            program
-                .functions
-                .iter()
-                .find(|function| &function.id == id)
-                .ok_or_else(|| error("standalone String selected function is absent"))
+            let function = match id {
+                FunctionExecutionId::Monomorphic(id) => {
+                    program.functions.iter().find(|function| &function.id == id)
+                }
+                FunctionExecutionId::Generic(id) => (program.function_instances.iter())
+                    .find(|instance| &instance.id == id)
+                    .map(|instance| &instance.function),
+            };
+            let absent = || error("standalone String selected function is absent");
+            Ok((id, function.ok_or_else(absent)?))
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Vec<_>, Diagnostic>>()?;
+    let functions = (selected.iter())
+        .map(|(_, function)| *function)
+        .collect::<Vec<_>>();
     // Profile admission has authenticated selected types. Discover only the
     // selected closure's concrete layouts, preserving v1's empty layout set.
     let layouts = if copy_variants {
@@ -63,17 +72,10 @@ pub(in crate::wasm) fn emit(
     } else {
         VariantLayoutCache::for_scalar_only(VariantTarget::Wasm32)
     };
-    let calls = crate::call_index::PersistentCallIndex::build(program)?;
-    let edges = calls
-        .calls_by_owner()
-        .iter()
-        .filter(|(id, _)| closure.contains(*id))
-        .map(|(id, callees)| (id.clone(), callees.clone()))
-        .collect();
     let mut frames = BTreeMap::new();
     let mut owners = BTreeMap::new();
     let mut cleanup_action_counts = Vec::new();
-    for function in &functions {
+    for (id, function) in &selected {
         let plan = FunctionPlan::build_profile(program, function, &layouts, true)?;
         cleanup_action_counts.extend(
             function
@@ -97,9 +99,9 @@ pub(in crate::wasm) fn emit(
         // The adapter's capacity exit visits each runtime owner once per frame.
         cleanup_action_counts.push(plan.capacity_cleanup_count());
         cleanup_action_counts.push(literal_format::worker_cleanup_actions(function)?);
-        frames.insert(function.id.clone(), plan.frame_size);
+        frames.insert((*id).clone(), plan.frame_size);
         owners.insert(
-            function.id.clone(),
+            (*id).clone(),
             u32::try_from(plan.cleanup_place_flags.len())
                 .ok()
                 // Rendering calls no authored function and starts only after
@@ -117,18 +119,18 @@ pub(in crate::wasm) fn emit(
     }
     canonical_cleanup_emission_work(cleanup_action_counts)
         .ok_or_else(|| error("standalone String cleanup emission exceeds its work bound"))?;
-    let frame_paths = owned_stack::longest_paths(&frames, &edges)
+    let frame_paths = owned_stack::longest_paths(&frames, closure.calls())
         .map_err(|diagnostic| error(diagnostic.message))?;
-    let owner_paths = owned_stack::longest_paths(&owners, &edges)
+    let owner_paths = owned_stack::longest_paths(&owners, closure.calls())
         .map_err(|diagnostic| error(diagnostic.message))?;
     let stack = exports
         .iter()
-        .map(|export| frame_paths[&export.id])
+        .map(|export| frame_paths[&export.execution()])
         .max()
         .unwrap_or(0);
     let capacity = exports
         .iter()
-        .map(|export| owner_paths[&export.id])
+        .map(|export| owner_paths[&export.execution()])
         .max()
         .unwrap_or(0)
         .checked_add(1)
@@ -214,16 +216,8 @@ pub(in crate::wasm) fn emit(
         )
     });
     let writes_output = toolkit && text_output::selected(functions.iter().copied());
-    let output_type = writes_output.then(|| {
-        intern_type(
-            Signature {
-                params: vec![I64, I32],
-                results: vec![I32],
-            },
-            &mut types,
-            &mut type_indexes,
-        )
-    });
+    let output_type =
+        writes_output.then(|| text_output::import_type(&mut types, &mut type_indexes));
     let collection_import_count = if collection_types.is_some() {
         map_collections::IMPORT_COUNT
     } else {
@@ -275,15 +269,10 @@ pub(in crate::wasm) fn emit(
             &mut type_indexes,
         ));
     }
-    let mut function_indexes = functions
+    let mut function_indexes = selected
         .iter()
         .enumerate()
-        .map(|(index, function)| {
-            (
-                FunctionExecutionId::Monomorphic(function.id.clone()),
-                selected_import_count + index as u32,
-            )
-        })
+        .map(|(index, (id, _))| ((*id).clone(), selected_import_count + index as u32))
         .collect::<HashMap<_, _>>();
     if toolkit {
         for (offset, operation) in [
@@ -416,7 +405,7 @@ pub(in crate::wasm) fn emit(
         append_body(&mut code, body)?;
     }
     for export in exports {
-        let target = function_indexes[&FunctionExecutionId::Monomorphic(export.id.clone())];
+        let target = function_indexes[&export.execution()];
         append_body(&mut code, wrapper(export, target))?;
     }
     section(&mut module, 10, code);

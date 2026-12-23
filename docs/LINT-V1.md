@@ -33,6 +33,15 @@ underscore-prefixed local. Both are separate opt-in routes.
 | `SPX-LINT010` | Text read from the environment reaches an output, directly or through functions of the file or Project. | Check whether the value may be shown. See [environment text](#environment-text-that-reaches-an-output). |
 | `SPX-LINT011` | A loop copies the whole of one text in every pass. | Copy it once before the loop. See [repeated copies](#a-text-copied-in-every-pass). |
 | `SPX-LINT012` | A contract clause holds for every value, so no result can falsify it. | State what the function requires or promises, or remove the clause. See [vacuous contracts](#contract-clauses-that-constrain-nothing). |
+| `SPX-LINT013` | Unchecked input text becomes a path, a host, a URL, a command argument or the input of a command. | Check the text first. See [input text](#input-text-that-names-a-destination). |
+| `SPX-LINT014` | A computed value is never read, or a call without effects is dropped. | Use the value, or start its name with an underscore. See [unread values](#a-value-that-nothing-reads). |
+| `SPX-LINT015` | A `match` arm never matches, because the arms above it cover its values. | Remove, move or correct the arm. See [unreachable arms](#a-match-arm-that-never-matches). |
+| `SPX-LINT016` | An `if` or `while` condition has only one possible value. | Compare with the intended value. See [constant conditions](#a-condition-with-one-possible-value). |
+| `SPX-LINT017` | An `ensures` clause does not mention `result`, or no argument meets the `requires` clauses. | State the promise, or correct the bounds. See [empty contracts](#a-contract-that-says-nothing). |
+| `SPX-LINT018` | Nothing in a loop changes its condition, or a function calls itself with unchanged arguments. | Change a value that is tested. See [endless repetition](#a-loop-or-recursion-without-progress). |
+| `SPX-LINT019` | A function declares an effect of the host that nothing in it needs. | Remove the effect from `uses`. See [unneeded effects](#an-effect-that-nothing-needs). |
+| `SPX-LINT020` | A `requires` clause of the called function refuses a literal argument. | Pass a value that meets the clause. See [refused arguments](#an-argument-that-a-contract-refuses). |
+| `SPX-LINT021` | A value is replaced before it is read, both branches of an `if` are equal, or an `else if` repeats an earlier condition. | Correct one of the two places. See [lost and repeated code](#code-that-is-lost-or-repeated). |
 
 The first rule checks parser-marked [scalar expression statements](SCALAR-EXPRESSION-STATEMENTS-V1.md)
 in function bodies. It recognizes scalar literals and plain scalar variable
@@ -111,7 +120,8 @@ warning[SPX-LINT010]: environment value from `env_value_utf8` at src/log.spx:29:
 - outputs in the bodies of class methods, native Rust imports;
 - arithmetic on the value's bytes or numbers;
 - what a condition reveals, such as writing `on` when the value equals `debug`;
-- a URL, path or host, and the input of a started process.
+- a URL, path or host, and the input of a started process: those are
+  [destinations](#input-text-that-names-a-destination).
 
 #### Accept an intended output
 
@@ -133,6 +143,72 @@ sees no environment text at that call. A reason needs no permit and grants none:
 checking and generated code are the same without it. `semaprax graph` lists it
 under `audited_calls`. It is not an [`unsafe` boundary](UNSAFE-BOUNDARIES-V1.md),
 which uses the same attribute in front of `unsafe { ... }`.
+
+### Input text that names a destination
+
+`SPX-LINT013` warns when text that came from outside the program chooses what
+is opened, contacted or run, which is how injected text turns into an action:
+
+```text
+warning[SPX-LINT013]: text from `arg_utf8` at 7:17 reaches a file path through `file_remove`
+warning[SPX-LINT013]: text from `file_read` at 9:15 reaches a URL through `fetch`, which leads to `https_get` at 20:5
+```
+
+| Sources | Destinations |
+| --- | --- |
+| `arg_utf8`, `env_value_utf8`, `env_name_utf8`, `stdin_read`, `stdin_stream_chunk`, `file_read`, `file_read_text`, `file_list`, `net_recv`, `https_get`, `https_post`, `process_run` | the path of every file operation; the host of `net_connect`, `net_tls_connect` and `net_listen`; the URL of `https_get` and `https_post`; the argument wire and the input of `process_run` |
+
+The text is followed as for [environment text](#environment-text-that-reaches-an-output):
+through `let`, joins, `format`, views, slices, copies, single bytes, record
+fields, variant payloads, `?`, branches and calls, in a
+[Project](#projects-and-files-with-imports) also across modules. A request body and the bytes sent to a peer are not
+destinations. An accepted use takes the same
+[`@audit("reason")`](#accept-an-intended-output).
+
+#### What counts as a check
+
+A check holds for the binding or record field it names, where the condition
+proves it: in the branch it selects, or after a branch that leaves the function.
+The other branch keeps the text unchecked, and so does the code after branches
+that do not all check it.
+
+- `==` or `!=` against a literal (`str"a"` for a `str`, `"a"` for a `string`),
+  also combined with `!`, `&&` and `||`, and a `match` over text literals on the
+  binding itself;
+- membership: `set_has` or `map_has` with the text as the key;
+- a parse: the `Some` arm of `match string_to_i64(text)`; the number itself is
+  never reported;
+- a predicate: a `bool` function of the module, without `return`, whose true
+  result implies one of the above for a parameter, as in `if allowed(name)`.
+  Nothing else makes a function a check, and no name or annotation does.
+
+A length, a prefix, a suffix, a search or a character test does not count,
+because the rest of the text stays free. A literal in the comparison is taken as
+intended, whatever it contains.
+
+A check also covers a view or copy of the same text, made before or inside the
+branch, and the other way round: `string_as_str`, `str_as_bytes`,
+`string_from_str`, `bytes_as_slice`, `bytes_copy` and a field read, as long as
+the function never assigns either binding. A `match` on such a call, as in
+`match string_from_str(name)`, therefore clears `name` in its literal arms. An
+assigned binding, a slice, a join or a call of another function is another text.
+
+**Silence is no proof.** The gaps of the environment rule apply here too:
+vectors, maps, sets, boxes, closures and class methods end a flow, and so does a
+flow that ends inside a dependency. The parameters of an exported function are
+not sources.
+
+For containers and closures `--lint` says how often that happened, counting the
+places where environment or input text was put into one, also through a
+function it was passed to:
+
+```text
+flows not followed into a vector, map, set, box or closure: 2
+```
+
+The JSON summary has the same number as `lint.unfollowed`. Both are absent when
+it is zero. The line is not a warning and does not change the exit status; class
+methods and dependencies are not counted.
 
 ### A text copied in every pass
 
@@ -168,10 +244,132 @@ a contract. Generic functions and class methods are not read. A literal `true`
 clause is the review rule `SPX-LINT009` instead. There is no edit and no way to
 accept one finding.
 
+### A value that nothing reads
+
+`SPX-LINT014` warns when a program computes a value and then ignores it. Often a
+check was called and its answer forgotten:
+
+```text
+warning[SPX-LINT014]: `valid` is never read, so the result of `in_stock` is ignored
+warning[SPX-LINT014]: `parsed` is never read, so an error from `parse_order` goes unnoticed
+warning[SPX-LINT014]: the result of `in_stock` is ignored and the call has no effect
+```
+
+| Reported | Condition |
+| --- | --- |
+| `let name = …;` that is never read or assigned | The initializer has no effect, or its type is `Result`. |
+| `in_stock(order);` | The called function declares no effect. |
+
+A name that starts with `_` states that only a failure matters, such as
+`let _checked = parse_order(text);`. An unread literal is `SPX-LINT003`.
+
+The rule stays silent when evaluation may matter in another way: a call with
+`uses`, such as a written byte count, a moved owner such as a `Vec` or `string`,
+an assignment, `?`, an exit, a method call or a call through a function value. It also stays silent
+for a dropped call to a function that ends in an integer literal, because a
+function without a result has that form. A name that occurs in two blocks counts
+as read when either is read. Class methods are not read. There is no edit.
+
+### A `match` arm that never matches
+
+`SPX-LINT015` reports an arm of a `match` over `i64`, `i32`, `u8`, `usize`, `char`
+or `bool` when the arms above it match all its values, or when no value satisfies
+its guard. Literals, ranges, `|` and guards that compare the bound name with
+literals count:
+
+```text
+match n { 0..=9 => 1, 5 => 2, _ => 3, }     // `5` is in `0..=9`
+```
+
+The required final arm is never reported, also when the arms above it already
+name every value. An arm that is only partly covered, such as `9 | 10` here, is
+not reported. A guard with a call or another name does not cover anything.
+Repeated text and variant cases are compiler errors.
+
+### A condition with one possible value
+
+`SPX-LINT016` reports a condition of `if` or `while` that is always true or always
+false, such as `n != 1 || n != 2`, `n > 10 && n < 5`, `a < a` or
+`length >= 0usize`. It follows one name at a time through comparisons with
+literals, `!`, `&&` and `||`. A literal `true` or `false` is not reported, so
+`while true` and `loop` stay silent.
+
+Silence is no proof: relations between two names (`a < b && b < a`), arithmetic,
+the results of calls and constants, enclosing conditions and earlier branches are
+not considered. A float compared with itself can differ (`NaN`).
+
+### A contract that says nothing
+
+`SPX-LINT017` reports an `ensures` clause that reads only scalar parameters. They
+keep their value, so the clause says nothing about the result: write it about
+`result` or as a `requires`. A clause that reads a borrowed or owned parameter, a
+field or no name at all is not reported.
+
+It also reports the first `requires` clause after which no argument is left, such
+as `requires n > 5` followed by `requires n < 3`. A literal `false` is not
+reported. A clause that holds for every value is `SPX-LINT012`.
+
+### A loop or recursion without progress
+
+`SPX-LINT018` reports a `while` whose condition reads only scalar names, when the
+body assigns none of them. It also reports a call by which a function without
+effects passes on exactly the parameters it received.
+
+```text
+while i < n { total += i; }                 // `i` never changes
+fn f(n: i64) -> i64 { if n == 0 { 0 } else { 1 + f(n) } }
+```
+
+A loop stays silent when its body has `break`, `continue`, `return`, `?`, a method
+call, a closure or a call with effects, or when its condition reads text or a
+collection. A counter that moves away from its limit is not found.
+
+### An effect that nothing needs
+
+`SPX-LINT019` reports an effect in `uses` that starts with `process.`, `fs.` or
+`network.` when no operation and no call in the function needs it. Callers must
+declare it as well, so one unneeded effect grants too much in several places.
+
+Silent: `main`, functions that another module of the Project calls, functions
+with `yields`, effects with other names, and every file or Project with a
+`resource` type. A `permit` entry that no function uses is not reported.
+
+### An argument that a contract refuses
+
+`SPX-LINT020` reports a literal argument that breaks a `requires` clause of the
+called function on its own, such as `divide(4, 0)` with `requires right != 0`. The
+program checks, but the call fails when it runs. Constants, arithmetic, floats and
+clauses that relate two parameters are not considered.
+
+### Code that is lost or repeated
+
+`SPX-LINT021` reports three forms:
+
+```text
+total = price(a); total = price(b);         // the first value is never read
+if ready { 1 } else { 1 }                   // equal branches
+if n < 0 { 1 } else if n < 0 { 2 } else { 3 }  // the second test repeats the first
+```
+
+A replaced value is found when both writes are in the same block. A literal in a
+`let mut`, a value with effects, a `break`, `continue` or `return` between the
+writes and a function with a closure keep the rule silent. Equal arms of a `match`
+are not reported.
+
+The rules 015 to 021 read neither generic functions nor class methods. They
+propose no edit and there is no way to accept one finding.
+
+## In an editor
+
+The [language server](LANGUAGE-SERVER-V1.md) shows the same warnings while you
+type and offers the checked edits as quick fixes.
+
 ## Projects and files with imports
 
 `semaprax check <project> --lint` accepts a directory or its `semaprax.toml`. The
-Project must pass its ordinary check first. The rules 001 to 003 and 010 to 012
+Project must pass its ordinary check first. The rules 001 to 003, 010 to 012 and
+014 to 021 then read every source that the manifest lists, whether or not `main` reaches it.
+Project must pass its ordinary check first. The rules 001 to 003 and 010 to 018
 then read every source that the manifest lists, whether or not `main` reaches it.
 Sources of dependencies are followed but not reported. At most 64 warnings are
 shown for the whole Project, sorted by source path, each with the path of its
@@ -258,8 +456,11 @@ original bytes in array order. Manual rows carry a review `reason`.
 | `SPX-LINT002` | None. | `requires_rename` because the declaration and its reads need coordinated edits. |
 | `SPX-LINT010` | None. | `requires_decision` because only the author knows whether the value may be shown. |
 | `SPX-LINT012` | None. | `requires_decision` because only the author knows the intended promise. |
+| `SPX-LINT014` | None. | `requires_decision` because the value may be missing where it was meant to be used. |
+| `SPX-LINT015` to `SPX-LINT021` | None. | `requires_decision` because only the author knows which value was meant. |
 | `SPX-LINT003` | Insert one underscore before the name of the unused literal local. | `name_collision` if the new spelling occurs anywhere in the file, including comments. `reserved_name` protects generated discard names. |
 | `SPX-LINT011` | None. | `requires_move` because the copy belongs before the loop. |
+| `SPX-LINT013` | None. | `requires_decision` because only the author knows which texts are allowed. |
 
 Every proposed batch must parse, verify and resolve again. Compiler
 diagnostics must match by code, severity, path, text, help and shifted
@@ -294,7 +495,8 @@ semaprax check example.spx --lint --review --json
 ```
 
 All four forms run the same checks over a stable standalone snapshot.
-Use the exact flag order shown. Review includes rules 001–003 and 010–012
+Use the exact flag order shown. Review includes rules 001–003, 010–012 and 014–021
+Use the exact flag order shown. Review includes rules 001–003 and 010–018
 above and adds these advisory distinctions.
 
 | Code | Finding |
@@ -332,7 +534,20 @@ write, such as `env_value_utf8 to stdout_write`. The member `accepted` exists
 only when the file [accepts an output](#accept-an-intended-output); each row names
 the function, the reason and the call. To refuse new acceptances in a review, use
 [`--no-new-accepted`](../scripts/verification_audit/LINT_DELTA.md). For rule 011
-the subject is the name of the copied text. Repeated occurrences remain separate.
+the subject is the name of the copied text. For rule 014 it is the unread name or
+the called function. For the rules 015 to 018 and 021 it is the kind of finding: `arm`,
+`true` or `false`, `requires` or `ensures`, `loop` or `recursion`, `replaced`,
+`branches` or `condition`. For rule 019 it lists the effects, for rule 020 it is the
+called function. Repeated occurrences remain separate.
+write, such as `env_value_utf8 to stdout_write`; for rule 013 the source and the
+destination operation, such as `arg_utf8 to file_remove`. The member `accepted`
+exists only when the file [accepts an output](#accept-an-intended-output); each
+row names the function, the reason and the call. To refuse new acceptances in a
+review, use [`--no-new-accepted`](../scripts/verification_audit/LINT_DELTA.md).
+For rule 011 the subject is the name of the copied text. For rule 014 it is the
+unread name or the called function. For the rules 015 to 018 it is the kind of
+finding: `arm`, `true` or `false`, `requires` or `ensures`, `loop` or
+`recursion`. Repeated occurrences remain separate.
 
 Brief `semaprax.lint-review-brief.v1` retains counts, coverage and source
 digest. Its `evidence` hashes the full JSON including its final newline.

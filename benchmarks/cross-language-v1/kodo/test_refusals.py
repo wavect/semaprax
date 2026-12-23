@@ -8,7 +8,12 @@ from refusals import PROBES, STATUS, probe_source, verify_refusal
 
 class Refusals(unittest.TestCase):
     def test_exact_status_and_reject_unrelated_failures(self):
+        located = (
+            b"  contract: requires right != 0 in v005.safe_div\n"
+            b"  arguments: left = 1, right = 0\n  source: probe.spx:5:14\n"
+        )
         self.assertTrue(verify_refusal(1, b"", STATUS))
+        self.assertTrue(verify_refusal(1, b"", STATUS + located))
         for status, stdout, stderr in [
             (2, b"", STATUS),
             (0, b"", STATUS),
@@ -16,6 +21,9 @@ class Refusals(unittest.TestCase):
             (1, b"output\n", STATUS),
             (1, b"", b"parse error\n"),
             (1, b"", STATUS + b"extra\n"),
+            (1, b"", STATUS + located + b"extra\n"),
+            (1, b"", STATUS + located.replace(b"requires", b"ensures")),
+            (1, b"", located),
             (1, b"", STATUS[:-1]),
         ]:
             with (

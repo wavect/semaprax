@@ -103,8 +103,8 @@ impl<O: COutput> CEmitter<'_, O> {
             StringOp::FromUsize => (A::StringFromUsize, format!("spx_checked_string_adapter_from_usize_v1({adapter}, {}, &{out})", arg(0)), false),
             StringOp::FromStr => (A::StringFromStr, format!("spx_checked_string_adapter_from_str_v1({adapter}, (const char *)({}).data, ({}).len, &{out})", arg(0), arg(0)), false),
             StringOp::FromUtf8 => (A::StringFromUtf8, format!("spx_checked_string_adapter_from_utf8_v1({adapter}, (const uint8_t *)({}).ptr, ({}).len, &{out})", arg(0), arg(0)), true),
-            StringOp::Slice => (A::StringSlice, format!("spx_checked_native_slice_v1(spx_ctx, {}, {}, {}, &{out})", arg(0), arg(1), arg(2)), true),
-            StringOp::Trim => (A::StringTrim, format!("spx_checked_native_trim_v1(spx_ctx, {}, &{out})", arg(0)), false),
+            StringOp::Slice => (A::StringSlice, format!("spx_checked_native_slice_v1(spx_ctx, {}, {}, {}, &{out})", self.text_span(&arguments[0]), arg(1), arg(2)), true),
+            StringOp::Trim => (A::StringTrim, format!("spx_checked_native_trim_v1(spx_ctx, {}, &{out})", self.text_span(&arguments[0])), false),
             _ => return Ok(false),
         };
         self.checked_string_constructor(site, operation, &call, semantic)?;

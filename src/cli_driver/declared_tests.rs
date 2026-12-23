@@ -1,5 +1,5 @@
 //! `semaprax test` for tests that declare their inputs, in a Project or in a
-//! single file, on the interpreter or as native programs.
+//! single file, on the interpreter or as native or WebAssembly programs.
 use super::*;
 use cli::execution::{ExecutionOptions, NativeTestLimits};
 use semaprax::declared_inputs::{self, DeclaredTest, TestOutcome, TestRun};
@@ -28,7 +28,7 @@ pub(crate) fn run(
     let mut finished = Vec::with_capacity(tests.len());
     for test in tests {
         let run = match native {
-            Some(limits) => run_native(program, &test, limits, directory)?,
+            Some(limits) => run_compiled(program, &test, limits, directory)?,
             None => declared_inputs::interpret(program, &test, steps)?,
         };
         let detail = run.detail.as_ref().map(&detail).unwrap_or_default();
@@ -37,7 +37,7 @@ pub(crate) fn run(
     Ok(finished)
 }
 
-fn run_native(
+fn run_compiled(
     program: &ResolvedProgram,
     test: &DeclaredTest,
     limits: NativeTestLimits,
@@ -55,11 +55,20 @@ fn run_native(
             format!("cannot {what}: {error}"),
         )]
     };
-    let c_source = declared_inputs::emit_native(program, test).map_err(|error| vec![error])?;
-    let leaf = format!("test{}", std::env::consts::EXE_SUFFIX);
-    let mut scratch = native_scratch::Scratch::create(&leaf, None)
-        .map_err(|error| host("create native test scratch", error))?;
-    let result = codegen::compile_native_executable(&c_source, scratch.path())
+    let (mut scratch, compiled) = if limits.wasm {
+        let module = declared_inputs::emit_wasm(program, test).map_err(|error| vec![error])?;
+        let scratch = native_scratch::Scratch::create("test.wasm", Some(&module))
+            .map_err(|error| host("create the WebAssembly test module", error))?;
+        (scratch, Ok(()))
+    } else {
+        let c_source = declared_inputs::emit_native(program, test).map_err(|error| vec![error])?;
+        let leaf = format!("test{}", std::env::consts::EXE_SUFFIX);
+        let scratch = native_scratch::Scratch::create(&leaf, None)
+            .map_err(|error| host("create native test scratch", error))?;
+        let compiled = codegen::compile_native_executable(&c_source, scratch.path());
+        (scratch, compiled)
+    };
+    let result = compiled
         .map_err(|error| vec![error])
         .and_then(|()| {
             scratch
@@ -67,8 +76,13 @@ fn run_native(
                 .map_err(|error| host("seal native test executable", error))
         })
         .map(|()| {
+            let command = if limits.wasm {
+                node(scratch.path())
+            } else {
+                std::process::Command::new(scratch.path())
+            };
             native_test::run_report(
-                scratch.path(),
+                command,
                 directory,
                 NativeTestLimits {
                     max_output_bytes: REPORT_BYTES,
@@ -80,7 +94,26 @@ fn run_native(
         .discard()
         .map_err(|error| host("remove native test scratch", error))?;
     let (report, ending) = result?;
-    Ok(declared_inputs::native_run(&report, &ending))
+    Ok(declared_inputs::compiled_run(&report, &ending))
+}
+
+/// Node on the module, without the caller's environment: `NODE_OPTIONS` could
+/// load other code into the runner.
+fn node(module: &Path) -> std::process::Command {
+    let mut command = std::process::Command::new("node");
+    command
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default());
+    // Windows needs it to start a process.
+    #[cfg(windows)]
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        command.env("SystemRoot", root);
+    }
+    command
+        .args(["--input-type=commonjs", "--eval"])
+        .arg(declared_inputs::wasm_runner())
+        .arg(module);
+    command
 }
 
 /// `semaprax test <file.spx>`: every `test_` case of one file.
@@ -111,7 +144,11 @@ pub(super) fn run_source(path: &Path, options: &ExecutionOptions) -> Result<(), 
 
 /// Print the result of all tests and return the command's status.
 pub(crate) fn publish(finished: &[Finished], options: &ExecutionOptions) -> Result<(), u8> {
-    let native = options.native_test.is_some();
+    let target = match options.native_test {
+        None => "interpreter",
+        Some(limits) if limits.wasm => "wasm",
+        Some(_) => "native",
+    };
     let failures: Vec<Option<String>> = finished
         .iter()
         .map(|item| item.test.failure(&item.run))
@@ -153,7 +190,7 @@ pub(crate) fn publish(finished: &[Finished], options: &ExecutionOptions) -> Resu
             "{}",
             serde_json::json!({
                 "schema": "semaprax.declared-input-tests.v1",
-                "target": if native { "native" } else { "interpreter" },
+                "target": target,
                 "passed": failed == 0,
                 "tests": tests,
             })

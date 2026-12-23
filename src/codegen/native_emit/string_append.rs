@@ -116,6 +116,34 @@ pub(super) fn emit_owner_runtime<O: COutput>(
 }
 
 impl<O: COutput> CEmitter<'_, O> {
+    /// Refuse a join over the longest text before it takes its two owners. The
+    /// profiles left out have their own smaller bound.
+    pub(super) fn emit_text_join_check(
+        &mut self,
+        left: &str,
+        right: &str,
+    ) -> Result<(), Diagnostic> {
+        let strings = self.output_profile.string_runtime();
+        if !strings.length_delimited || strings.resource_strings || strings.selected_final_utf8 {
+            return Ok(());
+        }
+        self.line(&format!(
+            "if (spx_string_length_v10({left}) + spx_string_length_v10({right}) > UINT64_C({})) {{",
+            crate::string_ops::MAX_TEXT_BYTES
+        ));
+        self.indent += 1;
+        self.string_drop(left);
+        self.string_drop(right);
+        self.line(&format!(
+            "if (!spx_status_record_adapter(spx_ctx, \"{}\", UINT32_C({}), SPX_STATUS_CLASS_ADAPTER, SPX_RETRYABILITY_FALSE, &spx_status)) spx_runtime_invariant_failure(\"text limit status could not be recorded\");",
+            crate::string_ops::TEXT_LIMIT_STATUS_DOMAIN,
+            crate::string_ops::TEXT_LIMIT_CODE,
+        ));
+        self.indent -= 1;
+        self.line("}");
+        self.emit_unplanned_failure_check()
+    }
+
     /// Emit the append and end the ownership of `left`, which the call took.
     pub(super) fn emit_string_append(&mut self, temporary: &str, left: &str, right: &str) {
         self.line(&format!(

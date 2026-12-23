@@ -1,0 +1,11 @@
+@id("v017.safe_get")
+fn safe_get(values: borrow Vec<int>, index: usize) -> int
+    requires index < values.len()
+{
+    values[index]
+}
+
+fn main() -> int {
+    let values = [10, 20, 30, 40];
+    safe_get(values, 0usize)
+}

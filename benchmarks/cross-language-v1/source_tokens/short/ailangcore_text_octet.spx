@@ -1,0 +1,3 @@
+fn main() -> int {
+    string_byte_at("Aé🙂éé", 3)
+}

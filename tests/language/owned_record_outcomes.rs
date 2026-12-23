@@ -1,0 +1,238 @@
+//! `record Row { name: string, found: Option<i64> }`: a record that owns a
+//! `string` or `Bytes` also holds `Option` and `Result` of Copy scalars.
+
+use super::owned_string_loops_v1::support::Fixture;
+use crate::native_names::declaration as symbol;
+use semaprax::interpreter::{self, InterpreterOptions};
+use semaprax::{codegen, parse, verify, wasm};
+use serde_json::Value;
+use std::path::Path;
+use std::process::Command;
+
+const TEXT: &str = r#"module test.outcomes;
+
+@id("row")
+record Row {
+    @id("row.name")
+    name: string,
+    @id("row.found")
+    found: Option<i64>,
+    @id("row.state")
+    state: Result<u8, char>,
+}
+
+@id("held")
+record Held {
+    @id("held.row")
+    row: Row,
+    @id("held.last")
+    last: Option<bool>,
+}
+
+@id("row.make")
+fn make(value: i64) -> Row {
+    let found = if value > 0 { Option<i64>::Some { value: value } } else { Option<i64>::None {} };
+    Row { name: string_concat("ab", "c"), found: found, state: Result<u8, char>::Err { error: 'x' } }
+}
+
+@id("row.measure")
+fn measure(row: borrow Row) -> i64 {
+    let found = match row.found { Option::Some { value } => value, Option::None {} => 50, };
+    let state = match row.state { Result::Ok { value } => 100, Result::Err { error } => if error == 'x' { 200 } else { 0 }, };
+    found + state + string_len(row.name)
+}
+
+@id("row.forward")
+fn forward(row: own Row) -> Row {
+    row
+}
+
+@id("row.take")
+fn take(row: own Row) -> i64 {
+    match own row {
+        Row { name: name, found: found, state: state } => {
+            let value = match found { Option::Some { value } => value, Option::None {} => 0, };
+            value * 10 + string_len(name)
+        },
+    }
+}
+
+@id("held.take")
+fn unpack(held: own Held) -> i64 {
+    let last = match held.last { Option::Some { value } => if value { 1000 } else { 0 }, Option::None {} => 0, };
+    match own held { Held { row: Row { name: name, found: found, state: state }, last: kept } => last + string_len(name), }
+}
+
+@id("row.failure")
+fn failure() -> i64 {
+    let row = Row { name: string_concat("ab", "c"), found: Option<i64>::Some { value: 1 / 0 }, state: Result<u8, char>::Ok { value: 1u8 } };
+    take(row)
+}
+
+@id("app.main")
+fn main() -> i64 {
+    let row = forward(make(7));
+    let first = measure(row);
+    let changed = row with { found: Option<i64>::Some { value: 9 }, name: "wide" };
+    let second = measure(changed);
+    let third = take(changed);
+    let empty = make(0);
+    let fourth = measure(empty);
+    let held = Held { row: empty, last: Option<bool>::Some { value: true } };
+    fourth + first + second * 1000 + third * 1000000 + unpack(held) * 1000000000
+}
+"#;
+
+// 253; 210; 213; 94; 1003.
+const TEXT_VALUE: i64 = 253 + 210 + 213_000 + 94_000_000 + 1_003_000_000_000;
+
+const DATA: &str = r#"module test.outcomes;
+
+@id("part")
+record Part {
+    @id("part.body")
+    body: Bytes,
+    @id("part.found")
+    found: Option<i64>,
+    @id("part.byte")
+    byte: Option<u8>,
+}
+
+@id("part.make")
+fn make(value: i64) -> Part {
+    Part { body: bytes_zeroed(3usize), found: Option<i64>::Some { value: value }, byte: Option<u8>::None {} }
+}
+
+@id("part.measure")
+fn measure(part: borrow Part) -> i64 {
+    let byte = match part.byte { Option::Some { value } => 100, Option::None {} => 3, };
+    match part.found { Option::Some { value } => value + byte, Option::None {} => byte, }
+}
+
+@id("part.size")
+fn size(part: own Part) -> i64 {
+    let view = bytes_as_slice(part.body);
+    if byte_len(view) == 3usize { 5 } else { 0 }
+}
+
+@id("part.forward")
+fn forward(part: own Part) -> Part {
+    part
+}
+
+@id("part.take")
+fn take(part: own Part) -> i64 {
+    match own part {
+        Part { body: body, found: found, byte: byte } => match found { Option::Some { value } => value * 10, Option::None {} => 5, },
+    }
+}
+
+@id("part.failure")
+fn failure() -> i64 {
+    let part = Part { body: bytes_zeroed(3usize), found: Option<i64>::Some { value: 1 / 0 }, byte: Option<u8>::None {} };
+    take(part)
+}
+
+@id("app.main")
+fn main() -> i64 {
+    let part = forward(make(4));
+    let first = measure(part);
+    first + take(part) * 1000 + size(make(1)) * 1000000
+}
+"#;
+
+const DATA_VALUE: i64 = 7 + 40_000 + 5_000_000;
+
+fn program(source: &str) -> semaprax::ast::Program {
+    let parsed = parse(source, Path::new("owned-record-outcomes.spx")).unwrap();
+    let report = verify::verify(&parsed);
+    assert!(report.is_empty(), "{report:?}");
+    parsed
+}
+
+fn interpret(fixture: &Fixture, id: &str) -> Value {
+    let options = InterpreterOptions::default();
+    let report =
+        interpreter::internal_strings::interpret(&fixture.source, id, &[], &options).unwrap();
+    let envelope: Value = serde_json::from_str(&report.envelope).unwrap();
+    envelope["payload"]["outcome"].clone()
+}
+
+/// The value, one failure while the record is built, and every owner released.
+fn agrees(source: &str, prefix: &str, expected: i64) {
+    let parsed = program(source);
+    let mut fixture = Fixture::new(source);
+    let failing = format!("{prefix}.failure");
+    let outcome = interpret(&fixture, "app.main");
+    assert_eq!(outcome["value"], expected.to_string(), "{outcome}");
+    assert_ne!(interpret(&fixture, &failing)["kind"], "returned");
+
+    let generated = codegen::emit_c(&parsed).unwrap();
+    let probe = format!(
+        "{}\n{}\n{generated}\n#undef malloc\n#undef free\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\nfor(unsigned i=0;i<4;++i) {{ int64_t value=INT64_MIN; REQUIRE({}(&context,&value)==0); REQUIRE(value==INT64_C({expected})); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees); }}\nint64_t value=INT64_MIN; REQUIRE({}(&context,&value)!=0); REQUIRE(value==INT64_MIN); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees);\nreturn 0; }}\n",
+        include_str!("../support/native_fixture_stdio.c"),
+        include_str!("../native_owned_utf8_settlement_v1/allocations.c"),
+        symbol("app.main"),
+        symbol(&failing),
+    );
+    for optimization in ["-O0", "-O2"] {
+        assert_eq!(fixture.native(&probe, optimization), "");
+    }
+
+    let root = fixture.root.join("web");
+    wasm::build_web(&parsed, &root).unwrap();
+    std::fs::write(
+        root.join("probe.mjs"),
+        format!(
+            r#"import {{readFile}} from 'node:fs/promises';
+import {{instantiateBytes}} from './semaprax.js';
+const {{instance}}=await instantiateBytes(await readFile('./app.wasm'),{{maxOwnedByteEntries:16}});
+for(let i=0;i<8;i++) {{ const actual=instance.exports.semaprax_main(); if(actual!=={expected}n) throw Error(`expected {expected}, received ${{actual}}`); }}
+"#
+        ),
+    )
+    .unwrap();
+    let output = Command::new("node")
+        .arg(root.join("probe.mjs"))
+        .current_dir(&root)
+        .output()
+        .expect("Node is required for the owned record Wasm gate");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{errors}");
+    std::fs::remove_dir_all(root).unwrap();
+    fixture.cleanup();
+}
+
+#[test]
+fn a_record_with_a_string_holds_outcomes_on_every_engine() {
+    agrees(TEXT, "row", TEXT_VALUE);
+}
+
+#[test]
+fn a_record_with_bytes_holds_outcomes_on_every_engine() {
+    agrees(DATA, "part", DATA_VALUE);
+}
+
+/// Outcomes that own, and other variants, stay refused by `check`.
+#[test]
+fn an_owning_record_holds_no_owning_outcome_or_declared_variant() {
+    for (source, field) in [(TEXT, "found: Option<i64>,"), (DATA, "found: Option<i64>,")] {
+        let types = &source[..source
+            .find("@id(\"row.make\")")
+            .or(source.find("@id(\"part.make\")"))
+            .unwrap()];
+        let main = "@id(\"app.main\") fn main() -> i64 { 0 }\n@id(\"app.either\") variant Either { @id(\"app.either.a\") A, @id(\"app.either.b\") B, }\n";
+        program(&format!("{types}{main}"));
+        for held in ["Option<string>", "Option<Bytes>", "Either"] {
+            let mut source =
+                format!("{types}{main}").replacen(field, &format!("found: {held},"), 1);
+            source.push_str(if types.contains("Row") {
+                "@id(\"app.use\") fn use_it(value: own Row) -> i64 { 0 }\n"
+            } else {
+                "@id(\"app.use\") fn use_it(value: own Part) -> i64 { 0 }\n"
+            });
+            let parsed = parse(&source, Path::new("refused.spx")).unwrap();
+            assert!(!verify::verify(&parsed).is_empty(), "{held}");
+        }
+    }
+}

@@ -72,7 +72,7 @@ pub(super) fn validate_shape<'a>(
             && operand_arguments
                 .iter()
                 .chain(residual_arguments)
-                .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool)))
+                .any(|argument| !crate::hir::is_scalar_resolved_type(argument)))
     {
         return Err(hir_error(
             "resolved `?` has invalid concrete Result instances",

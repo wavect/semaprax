@@ -30,13 +30,12 @@ impl<'a> ModuleIndex<'a> {
                 ORDINARY_DIRECTORY_WORK,
                 WORK_PER_BYTE,
             ));
+        let finalizers =
+            crate::cleanup_plan::work_limit::allowance(program, FINALIZERS, FINALIZERS_PER_BYTE);
+        // Only function bodies of more than 250 MB together reach the ceiling.
         index
             .finalizers
-            .set(crate::cleanup_plan::work_limit::allowance(
-                program,
-                FINALIZERS,
-                FINALIZERS_PER_BYTE,
-            ));
+            .set(u32::try_from(finalizers).unwrap_or(u32::MAX));
         let remaining = &index.lookup_work;
         let failed = &index.ordinary_failed;
         let mut work = |units| Self::ordinary_units(remaining, failed, units);
@@ -45,9 +44,32 @@ impl<'a> ModuleIndex<'a> {
         Ok(index)
     }
     pub(crate) fn pay_finalizers(&self, count: usize) -> bool {
-        let left = self.finalizers.get().checked_sub(count);
+        let left = u32::try_from(count)
+            .ok()
+            .and_then(|count| self.finalizers.get().checked_sub(count));
         self.finalizers.set(left.unwrap_or(0));
+        self.finalizers_overrun
+            .set(self.finalizers_overrun.get() || left.is_none());
         left.is_some()
+    }
+    pub(crate) fn counts_finalizers(&self) -> bool {
+        self.counting.get()
+    }
+    /// Runs construction that keeps no plan, to learn whether the finalizers of
+    /// the program fit before any are held. Every allowance is restored, so the
+    /// construction that follows decides exactly as it would alone.
+    pub(crate) fn finalizers_fit(&self, count: impl FnOnce()) -> bool {
+        let work = self.lookup_work.get();
+        let failed = self.ordinary_failed.get();
+        let finalizers = self.finalizers.get();
+        self.counting.set(true);
+        self.finalizers_overrun.set(false);
+        count();
+        self.counting.set(false);
+        self.lookup_work.set(work);
+        self.ordinary_failed.set(failed);
+        self.finalizers.set(finalizers);
+        !self.finalizers_overrun.replace(false)
     }
     /// Replay independently rebuilds demanded ordinary directories while its
     /// caller debits the existing replay ledger. Helper discovery is unchanged.

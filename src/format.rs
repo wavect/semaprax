@@ -29,7 +29,7 @@ mod iterative_tests;
 mod kernel_zero_tokens;
 #[path = "format/literals.rs"]
 mod literals;
-pub(crate) use literals::canonical_borrowed_utf8_literal;
+pub(crate) use literals::{canonical_borrowed_utf8_literal, write_test_input};
 #[path = "format/range_for.rs"]
 mod range_for;
 #[path = "format/session_protocol.rs"]

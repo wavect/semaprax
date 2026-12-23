@@ -1,0 +1,7 @@
+fn main() -> int {
+    let mut m = map_new(3usize);
+    m["alpha"] = 7;
+    m["beta"] = 9;
+    m["alpha"] = 11;
+    map_get_or(m, "missing", -5)
+}

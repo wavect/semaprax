@@ -1,0 +1,10 @@
+@id("lib.down")
+fn sum(x: int) -> int
+    requires x >= 0
+{
+    if x == 0 { 0 } else { x + sum(x - 1) }
+}
+
+fn main() -> int {
+    sum(7)
+}

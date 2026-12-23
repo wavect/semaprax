@@ -22,14 +22,20 @@ mod backend_tools;
 mod call_sugar;
 #[path = "language/casts.rs"]
 mod casts;
+#[path = "language/command_exit_status_v1.rs"]
+mod command_exit_status_v1;
 #[path = "language/declaration_sugar.rs"]
 mod declaration_sugar;
+#[path = "language/file_defaults.rs"]
+mod file_defaults;
 #[path = "support/native_names.rs"]
 mod native_names;
 #[path = "support/native_probe.rs"]
 mod native_probe;
 #[path = "support/node_probe.rs"]
 mod node_probe;
+#[path = "language/outcome_field_assignment.rs"]
+mod outcome_field_assignment;
 #[path = "language/pattern_sugar.rs"]
 mod pattern_sugar;
 #[path = "support/plain_graph.rs"]
@@ -40,14 +46,14 @@ mod prelude_shorthand;
 mod probes;
 #[path = "language/receiver_class_routes.rs"]
 mod receiver_class_routes;
-#[path = "language/returned_parameters.rs"]
-mod returned_parameters;
 #[path = "support/report.rs"]
 mod report_support;
 #[path = "language/resolved_expr_children.rs"]
 mod resolved_expr_children;
 #[path = "language/returned_operands.rs"]
 mod returned_operands;
+#[path = "language/returned_parameters.rs"]
+mod returned_parameters;
 #[path = "language/self_tail_calls.rs"]
 mod self_tail_calls;
 #[path = "support/temp_dir.rs"]
@@ -65,6 +71,8 @@ mod borrowed_str_equality;
 mod borrowed_text_byte_at;
 #[path = "language/byte_option_annotation.rs"]
 mod byte_option_annotation;
+#[path = "language/byte_outcomes.rs"]
+mod byte_outcomes;
 #[path = "language/byte_slice_for_traversal.rs"]
 mod byte_slice_for_traversal;
 #[path = "language/byte_widening.rs"]
@@ -83,6 +91,10 @@ mod collection_law_pack;
 mod control_flow;
 #[path = "language/conversions.rs"]
 mod conversions;
+#[path = "support/copy_payloads.rs"]
+mod copy_payloads;
+#[path = "language/copy_scalar_payloads.rs"]
+mod copy_scalar_payloads;
 #[path = "language/copy_try_engines.rs"]
 mod copy_try_engines;
 #[path = "language/try_then_owned.rs"]
@@ -105,6 +117,8 @@ mod general_loop_match;
 mod generic_argument_inference;
 #[path = "language/generic_functions.rs"]
 mod generic_functions;
+#[path = "language/generic_record_outcomes.rs"]
+mod generic_record_outcomes;
 #[path = "language/generic_records.rs"]
 mod generic_records;
 #[path = "language/generic_variants.rs"]
@@ -115,6 +129,8 @@ mod guarded_copy_variants;
 mod i32_scalars;
 #[path = "language/indexed_byte_loops_v2.rs"]
 mod indexed_byte_loops_v2;
+#[path = "language/inferred_spellings.rs"]
+mod inferred_spellings;
 #[path = "language/integer_profiles.rs"]
 mod integer_profiles;
 #[path = "language/internal_refusals.rs"]
@@ -155,6 +171,8 @@ mod owned_byte_buffer_v1;
 mod owned_match;
 #[path = "language/owned_prelude_strings.rs"]
 mod owned_prelude_strings;
+#[path = "language/owned_record_outcomes.rs"]
+mod owned_record_outcomes;
 #[path = "language/owned_result_variants.rs"]
 mod owned_result_variants;
 #[path = "language/owned_string_loops_v1.rs"]
@@ -187,6 +205,8 @@ mod reads_beside_views;
 mod record_invariants;
 #[path = "language/record_patterns.rs"]
 mod record_patterns;
+#[path = "language/record_variant_members.rs"]
+mod record_variant_members;
 #[path = "language/record_vec_traversal.rs"]
 mod record_vec_traversal;
 #[path = "language/records_semantics.rs"]
@@ -211,6 +231,8 @@ mod signed_minimum_literals;
 mod stable_id_nul;
 #[path = "language/statement_if.rs"]
 mod statement_if;
+#[path = "language/statement_match.rs"]
+mod statement_match;
 #[path = "language/std_collections_vec_wrappers.rs"]
 mod std_collections_vec_wrappers;
 #[path = "language/string_branch_results.rs"]
@@ -245,6 +267,8 @@ mod text_views;
 mod tuples;
 #[path = "language/u8_scalars.rs"]
 mod u8_scalars;
+#[path = "support/variant_members.rs"]
+mod variant_members;
 #[path = "language/variants_semantics.rs"]
 mod variants_semantics;
 #[path = "language/vec_for_traversal.rs"]
@@ -289,12 +313,20 @@ mod stream_text_command;
 
 #[path = "language/owned_string_records_v1.rs"]
 mod owned_string_records_v1;
+#[path = "language/string_operand_reads.rs"]
+mod string_operand_reads;
 #[path = "language/string_ordering.rs"]
 mod string_ordering;
 
 #[path = "language/owned_text_loop_exits.rs"]
 mod owned_text_loop_exits;
 
+#[path = "language/generic_bodies.rs"]
+mod generic_bodies;
+#[path = "language/generic_relay_collections.rs"]
+mod generic_relay_collections;
+#[path = "language/generic_type_arguments.rs"]
+mod generic_type_arguments;
 #[path = "language/owned_text_branch_updates.rs"]
 mod owned_text_branch_updates;
 

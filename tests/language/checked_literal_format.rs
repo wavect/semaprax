@@ -142,7 +142,7 @@ fn reuse() -> i64 {{ string_len(string_format("{{}}", 1)) }}
             "format.reuse".into(),
         ],
         InternalStringOptions {
-            max_cumulative_bytes: 2,
+            max_cumulative_bytes: Some(2),
             ..InternalStringOptions::default()
         },
     )
@@ -243,14 +243,9 @@ fn checked_literal_format_aggregate_wasm_host_failure_reenters() {
     let rendered = string_format("{}{}", 1, 2);
     string_len(rendered)
 }"#;
-    let scalar = parse(source, Path::new("format-wasm-scalar-refusal.spx")).unwrap();
-    let refusal = crate::temp_dir::TempDir::new("format-scalar-refusal");
-    let scalar_web = refusal.join("web");
-    assert_eq!(
-        wasm::build_web(&scalar, &scalar_web).unwrap_err().code,
-        "SPX-W116"
-    );
-    assert!(!scalar_web.exists());
+    let scalar = parse(source, Path::new("format-wasm-scalar.spx")).unwrap();
+    let scalar_dir = crate::temp_dir::TempDir::new("format-scalar");
+    wasm::build_web(&scalar, &scalar_dir.join("web")).unwrap();
     let aggregate_source = source.replacen(
         "@id(\"app.main\") fn main() -> i64 {",
         "@id(\"format.private\") record Private { @id(\"format.private.marker\") marker: i64, }\n@id(\"app.main\") fn main() -> i64 {",

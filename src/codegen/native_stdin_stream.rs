@@ -20,8 +20,8 @@ pub(super) fn emit_runtime(output: &mut impl COutput) {
 pub(super) fn emit_command_helper_table(output: &mut impl COutput) {
     output.push_str(
         r#"static __attribute__((unused)) void spx_stream_command_table_v1(void) {
-    (void)&spx_host_command_stdout_write_v1;
-    (void)&spx_host_command_stderr_write_v1;
+    (void)&spx_host_command_stdout_write_checked_v1;
+    (void)&spx_host_command_stderr_write_checked_v1;
     (void)&spx_host_args_len_v1;
     (void)&spx_host_arg_utf8_v1;
     (void)&spx_host_stdin_read_v1;

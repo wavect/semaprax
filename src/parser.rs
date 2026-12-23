@@ -23,9 +23,13 @@ mod declaration_sugar;
 mod depth;
 mod entry;
 mod expression_statement;
+pub(crate) mod file_defaults;
 #[path = "parser/for_loop.rs"]
 mod for_loop;
 mod hints;
+mod int_alias;
+#[path = "parser/inferred.rs"]
+mod inferred;
 mod interface;
 mod lazy_run;
 mod lexical_exit;
@@ -47,12 +51,14 @@ pub(crate) mod session_protocol;
 mod short_closures;
 mod signed_minimum;
 mod statement_if;
+mod statement_match;
 mod static_text;
 mod string_plus;
 mod test_inputs;
 mod text_for;
 mod text_match;
 mod text_operands;
+mod text_spellings;
 mod tuples;
 mod types;
 mod vec_constructor;
@@ -70,6 +76,7 @@ pub struct Parser {
     path: String,
     /// Names already given to statement-`if` discards in this file.
     discards: statement_if::DiscardNames,
+    statement_match: statement_match::StatementMatch,
     explicit_lexical_exits: bool,
     /// Where the function being parsed omits its result type.
     no_result: Option<Span>,
@@ -95,9 +102,7 @@ impl Parser {
     }
 
     pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
-        self.module_header()?;
-        let (module, module_span) = self.qualified_ident("module name")?;
-        self.take(&TokenKind::Semicolon);
+        let (module, module_span) = self.module_header()?;
         let mut module_uses = Vec::new();
         while self.at_keyword("use") {
             module_uses.push(self.module_use()?);
@@ -187,6 +192,9 @@ impl Parser {
             functions,
         })?;
         self.repeated_writes(&mut program);
+        self.inferred_spellings(&mut program);
+        // The rewrites nest, so the depth limit is applied to their result.
+        let program = depth::validate_program(program)?;
         Ok((program, self.tokens))
     }
 
@@ -949,6 +957,9 @@ impl Parser {
 
     fn prefix(&mut self, allow_record_literals: bool) -> Result<Expr, Diagnostic> {
         let expression = self.prefix_atom(allow_record_literals)?;
+        if crate::typed_holes::is_hole(&expression) {
+            return Ok(expression);
+        }
         self.postfix(expression, allow_record_literals)
     }
 
@@ -967,6 +978,7 @@ impl Parser {
             TokenKind::LParen => self.parenthesized_atom(token.span),
             TokenKind::LBrace => self.block_after_open(token.span),
             TokenKind::Pipe | TokenKind::OrOr => self.short_closure(token),
+            TokenKind::Question => Ok(self.hole_atom(token.span)),
             _ => self.literal_atom(token),
         }
     }
@@ -1148,16 +1160,14 @@ impl Parser {
                     .span;
                 let span = expression.span.merge(end);
                 self.map_call(&mut name, &mut type_arguments, &mut args, span)?;
+                self.float_values(&name, &mut args);
                 let text = self.text_operands(&mut name, &mut args, span);
                 expression = if let Some(text) = text {
                     self.name_views(text)
                 } else if name == "vec_of" {
                     self.vec_constructor(type_arguments, args, span)?
-                } else if let Some(write) = (name == println::NAME)
-                    .then(|| self.println(&args, span))
-                    .flatten()
-                {
-                    write
+                } else if let Some(spelled) = self.spelled_call(&name, &args, span) {
+                    spelled
                 } else {
                     self.name_views(Expr {
                         kind: ExprKind::Call {
@@ -1175,7 +1185,7 @@ impl Parser {
                 expression = self.dot_suffix(expression)?;
                 continue;
             }
-            if self.at(&TokenKind::Question) {
+            if self.at(&TokenKind::Question) && !self.at_named_hole() {
                 let start = expression.span;
                 let end = self.bump().span;
                 expression = Expr {
@@ -1425,9 +1435,7 @@ impl Parser {
                 Compound::Bit(op) => self.bit_operation(target, op, value)?,
             };
         }
-        let end = self
-            .expect(&TokenKind::Semicolon, "`;` after assignment")?
-            .span;
+        let end = self.assignment_end()?;
         Ok(Statement::Assign {
             name,
             name_span,
@@ -1600,7 +1608,7 @@ impl Parser {
                 return Err(diagnostic);
             }
             self.expect(&TokenKind::FatArrow, "`=>` after match pattern")?;
-            let value = arm_value(self)?;
+            let value = arm_value(self).map_err(Self::match_arm_help)?;
             let pattern_end = guard
                 .as_ref()
                 .map_or(pattern.span(), |guard| pattern.span().merge(guard.span));

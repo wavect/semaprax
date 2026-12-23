@@ -116,7 +116,10 @@ impl Parser {
         let mut function = self.function(module, stable_id)?;
         let extra = if !function.effects.is_empty() {
             Some("a law cannot use effects")
-        } else if function.yields.is_some() || function.follows.is_some() {
+        } else if function.yields.is_some()
+            || function.follows.is_some()
+            || crate::ast::measure::of(&function.body).is_some()
+        {
             Some("a law takes only `requires` clauses")
         } else if !function.ensures.is_empty() {
             Some("a law has no `ensures`; its body is the proposition")

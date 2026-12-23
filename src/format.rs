@@ -58,6 +58,7 @@ enum ExprFormatFrame<'a> {
     BlockNext(&'a [Statement], Option<&'a Expr>, usize),
     BlockNextAfterUnsafe(&'a [Statement], Option<&'a Expr>, usize),
     WhileBody(&'a Expr),
+    MeasuredBody(&'a Expr),
     RangeBody(&'a Expr),
     BlockNextAfterWhile(&'a [Statement], Option<&'a Expr>, usize),
     StatementIf(
@@ -1085,8 +1086,28 @@ fn write_format_frames(
                 frames.push(Frame::Block(statements, tail, index));
             }
             Frame::WhileBody(body) => {
+                if let Some(measure) = crate::ast::measure::of(body) {
+                    output.write_str(" decreases ").unwrap();
+                    frames.push(Frame::MeasuredBody(body));
+                    if contains_record_construction(measure) {
+                        output.write_char('(').unwrap();
+                        frames.push(Frame::Close(')'));
+                    }
+                    frames.push(Frame::Expr(measure, 0));
+                    continue;
+                }
                 output.write_char(' ').unwrap();
                 frames.push(Frame::Expr(body, 0));
+            }
+            Frame::MeasuredBody(body) => {
+                let ExprKind::Block { statements, tail } = &body.kind else {
+                    unreachable!("while bodies always parse as blocks");
+                };
+                let measured = lengths.is_some();
+                statement_if::begin_measure(&mut frames, measured, body, output.bytes + 1);
+                output.write_str(" { ").unwrap();
+                let (_, statements) = crate::ast::measure::split(statements);
+                frames.push(Frame::Block(statements, Some(tail), 0));
             }
             Frame::RangeBody(body) => {
                 let measured = lengths.is_some();
@@ -1459,6 +1480,8 @@ fn write_indented_function_body(
     let indent = "    ".repeat(depth);
     writeln!(output, "{{").unwrap();
     if let ExprKind::Block { statements, tail } = &body.kind {
+        // The measure stands with the clauses.
+        let (_, statements) = crate::ast::measure::split(statements);
         write_block_items(output, statements, tail, depth, placement);
         placement.closing(output, body.span.end.saturating_sub(1), depth);
     } else {

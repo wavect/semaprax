@@ -21,7 +21,7 @@ const SPLIT: &str = "there is no split for a single file: walk the text with `le
 const LINES: &str = "there is no line iterator: walk the text with `let found = string_find(text, \
                      \"\\n\", start);` and `string_trim(string_slice(text, start, end))` in a `while \
                      start < string_len(text)` loop, where `found < 0` means the last line";
-const MAP_KEYS: &str = "write `for (key, value) in m { … }`, or `map_key_at(m, i)` and \
+const MAP_KEYS: &str = "write `for (k, v) in m { … }`, or `map_key_at(m, i)` and \
                         `map_value_at(m, i)` for `i < map_len(m)`";
 
 /// Receiver, the spellings, and the form to write. `{T}` is the element type
@@ -127,8 +127,60 @@ pub(super) fn function(name: &str) -> Option<&'static str> {
         .map(|(_, _, form)| *form)
 }
 
+/// `return;` in a function that has a result reads as a value named `return`.
+pub(super) const BARE_RETURN: &str = "`return` needs the value here: write `return 42;`, or end \
+                                      the function with the value as its last expression";
+
 /// `string == str`: the two text types never compare with each other.
 pub(super) const TEXT_EQUALITY: &str = "comparing `string` with `str`: copy the view with \
                                         `string_from_str(view)` to compare two `string` values, \
                                         or borrow the text with `string_as_str(name)` to compare \
                                         two `str` views";
+
+/// The rows the verifier leaves for the whole list: an arity refusal gains
+/// the signature it was measured against, and `println` is not reported as
+/// unknown when its argument is itself refused, since the refusal of the
+/// argument is the one edit to make.
+pub(in crate::source_verify) fn settle(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    diagnostics: &mut Vec<crate::diagnostic::Diagnostic>,
+) {
+    let refused: Vec<(usize, usize)> = diagnostics
+        .iter()
+        .filter(|row| row.severity.is_error() && !is_unknown_println(row))
+        .filter_map(|row| row.span.map(|span| (span.start, span.end)))
+        .collect();
+    diagnostics.retain(|row| {
+        let Some(span) = row.span.filter(|_| is_unknown_println(row)) else {
+            return true;
+        };
+        !refused
+            .iter()
+            .any(|(start, end)| span.start <= *start && *end <= span.end)
+    });
+    for row in diagnostics.iter_mut() {
+        if row.code == "SPX-T204" && row.help.is_none() {
+            row.help = arity_help(program, &row.message);
+        }
+    }
+}
+
+fn is_unknown_println(row: &crate::diagnostic::Diagnostic) -> bool {
+    row.code == "SPX-T203" && row.message == "unknown function `println`"
+}
+
+/// The signature of the function an arity refusal names, as a hole report
+/// shows it; a method or an unlisted name gains nothing.
+fn arity_help(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    message: &str,
+) -> Option<String> {
+    let (name, rest) = message.strip_prefix('`')?.split_once('`')?;
+    if !rest.starts_with(" expects ") {
+        return None;
+    }
+    let functions = program.functions();
+    let declared = functions.iter().find(|function| function.name == name);
+    crate::name_suggestions::function_line(name, declared)
+        .map(|line| format!("pass the arguments of its signature:\n    {line}"))
+}

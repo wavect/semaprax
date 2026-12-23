@@ -340,3 +340,74 @@ fn affected_by_an_unknown_id_names_the_nearest_one() {
     );
     assert_eq!(both.status.code(), Some(2), "{both:?}");
 }
+
+/// A law is a case with its own identity: one in an ordinary module that holds,
+/// one in the test module that does not.
+#[test]
+fn laws_are_listed_selected_and_followed_like_cases() {
+    let fixture = project("affected-laws");
+    let guard = "    requires 0 <= left && left <= 9 && 0 <= right && right <= 9\n";
+    let law = |id: &str, name: &str, proposition: &str| {
+        format!(
+            "\n@id(\"{id}\")\nlaw {name}(left: i64, right: i64)\n{guard}{{\n    {proposition}\n}}\n"
+        )
+    };
+    let holds = law(
+        "aff.add.commutes",
+        "add_commutes",
+        "add(left, right) == add(right, left)",
+    );
+    let fails = law("aff.tests.keeps", "keeps", "add(left, right) == left");
+    fs::write(fixture.root.join("src/core.spx"), format!("{CORE}{holds}")).unwrap();
+    fs::write(
+        fixture.root.join("src/tests.spx"),
+        format!("{TESTS}{fails}"),
+    )
+    .unwrap();
+    let run = |flags: &[&str], code: i32| {
+        let output = cli(&fixture.root, &[&["test"][..], flags].concat());
+        assert_eq!(output.status.code(), Some(code), "{flags:?}: {output:?}");
+        (stdout(&output).to_owned(), stderr(&output).to_owned())
+    };
+
+    let list: Value = serde_json::from_str(&run(&["--list", "--json"], 0).0).unwrap();
+    assert_eq!(list["available"], 10);
+    let rows = list["cases"].as_array().unwrap();
+    assert_eq!(rows.len(), 10);
+    assert_eq!(
+        rows[0],
+        serde_json::json!({"stable_id":"aff.add.commutes","name":"add_commutes","kind":"law"})
+    );
+    assert_eq!(rows[1]["stable_id"], "aff.tests.keeps");
+    assert!(rows[2].get("kind").is_none());
+
+    let failure =
+        "FAIL aff.tests.keeps `add(left, right) == left` is false for left = 1, right = 1\n";
+    let both = ["--case", "aff.tests.keeps", "--case", "aff.add.commutes"];
+    let lines = run(&[&both[..], &["--lines"]].concat(), 1).0;
+    assert_eq!(lines, format!("PASS aff.add.commutes\n{failure}"));
+    let one: Value =
+        serde_json::from_str(&run(&["--case", "aff.add.commutes", "--json"], 0).0).unwrap();
+    assert_eq!(
+        one["cases"][0]["outcome"],
+        serde_json::json!({"kind":"law_held","held":64})
+    );
+    assert_eq!(one["passed"], true);
+    let brief: Value =
+        serde_json::from_str(&run(&[&both[..], &["--json", "--brief"]].concat(), 1).0).unwrap();
+    assert_eq!(brief["failures"][0]["index"], 1);
+    assert_eq!(brief["failures"][0]["kind"], "law_failed");
+
+    let (lines, note) = run(&["--affected-by", "aff.add"], 1);
+    assert_eq!(
+        lines,
+        format!(
+            "PASS aff.add.commutes\n{failure}PASS aff.tests.test_add\nPASS aff.tests.test_sum\n"
+        )
+    );
+    assert_eq!(note, "affected: 4 of 10 test cases selected, 6 left out\n");
+    let (lines, _) = run(&["--affected-by", "aff.double"], 0);
+    assert_eq!(lines, "PASS aff.tests.test_apply\n");
+    let (lines, _) = run(&["--affected-by", "aff.add.commutes", "--summary"], 0);
+    assert_eq!(lines, "selected 1 passed 0 failed\n");
+}

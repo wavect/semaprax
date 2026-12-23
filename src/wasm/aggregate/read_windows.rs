@@ -9,9 +9,9 @@
 //!
 //! A window is `key: i64, start: u32, length: u32, total: u32, unused: u32`
 //! and then `length` elements. The key names one carrier, so a read hits only
-//! for the value the host copied; the host clears a window before that value
-//! changes or ends. Reads outside the window, and so every read without a
-//! result, reach the same import as before.
+//! for the value the host copied. Before that value changes or ends, the host
+//! clears the window or writes the change into it. Reads outside the window,
+//! and so every read without a result, reach the same import as before.
 
 use super::vec_imports::VecImports;
 use super::*;
@@ -21,11 +21,35 @@ use crate::str_ops::StrOp;
 use crate::vec_ops::VecOp;
 
 pub(super) const EXPORT: &str = "__spx_read_window";
-/// The first byte after the shadow stack and the range descriptors.
-const BASE: u32 = 131_072;
+/// Above the shadow stack, the range descriptors and the text literals.
+const BASE: u32 = 262_144;
 const HEADER: u32 = 24;
+/// Bytes of elements in one window: the longest vector. Longer bytes and texts
+/// use one window for each block of this size.
+const PAYLOAD: u32 = 65_536;
+const PAYLOAD_BITS: u8 = 16;
+const SLOTS: u32 = 4;
+const STRIDE: u32 = HEADER + PAYLOAD;
+/// Memory pages of a module with windows.
+pub(super) const PAGES: u8 = 9;
+const _: () = assert!(BASE + SLOTS * STRIDE <= PAGES as u32 * 65_536);
 const RUNTIME: &str = include_str!("read_windows.js");
-const MARKER: &str = "    imports: byteImports,";
+/// `(marker, replacement)` pairs; each marker occurs once in the runtime. The
+/// byte runtime keeps seeing the text layout, without the windows above it.
+const EDITS: [(&str, &str); 3] = [
+    (
+        "    imports: byteImports,",
+        "    imports: createReadWindows(byteImports, () => instance),",
+    ),
+    (
+        "            && candidate.buffer.byteLength !== OWNED_UTF8_MEMORY_BYTES)) {",
+        "            && candidate.buffer.byteLength !== OWNED_UTF8_MEMORY_BYTES\n            && candidate.buffer.byteLength !== 589824)) {",
+    ),
+    (
+        "    return new Uint8Array(candidate.buffer);",
+        "    return new Uint8Array(candidate.buffer, 0, Math.min(candidate.buffer.byteLength, OWNED_UTF8_MEMORY_BYTES));",
+    ),
+];
 
 /// Imports that a window answers: the key under which the emitter finds the
 /// function that reads a window first.
@@ -35,8 +59,6 @@ const VEC_LEN: CompilerDeclaration = CompilerDeclaration::VecOperation(VecOp::Le
 const VEC_GET: CompilerDeclaration = CompilerDeclaration::VecOperation(VecOp::Get);
 
 pub(super) struct Windows {
-    slots: u32,
-    stride: u32,
     byte_types: Option<[u32; 2]>,
     vec_types: Option<[u32; 2]>,
 }
@@ -76,16 +98,15 @@ pub(in crate::wasm) fn splice(runtime: String, program: &ResolvedProgram) -> Str
     if !reads_elements(program) {
         return runtime;
     }
-    assert_eq!(
-        runtime.matches(MARKER).count(),
-        1,
-        "Web runtime marker moved"
-    );
-    let mut runtime = runtime.replacen(
-        MARKER,
-        "    imports: createReadWindows(byteImports, () => instance),",
-        1,
-    );
+    let mut runtime = runtime;
+    for (marker, replacement) in EDITS {
+        assert_eq!(
+            runtime.matches(marker).count(),
+            1,
+            "Web runtime marker moved"
+        );
+        runtime = runtime.replacen(marker, replacement, 1);
+    }
     runtime.push('\n');
     runtime.push_str(RUNTIME);
     runtime
@@ -93,37 +114,19 @@ pub(in crate::wasm) fn splice(runtime: String, program: &ResolvedProgram) -> Str
 
 impl Windows {
     /// `byte_types` are the types of `spx_bytes_get` and `spx_bytes_as_slice`
-    /// in a module with byte data, and `text` says whether it reserves the four
-    /// pages of the text profile, whose third page is free. A module without
-    /// byte data chooses its own memory size. Bytes without text keep the exact
-    /// two pages that every host checks, so they have no windows.
+    /// in a module with byte data. `memory_is_taken` holds for an output
+    /// transcript, whose host fixes the memory and has no windows, and for
+    /// lists, which grow the memory and build only without vectors and bytes.
     pub(super) fn select(
         program: &ResolvedProgram,
         byte_types: Option<[u32; 2]>,
-        text: bool,
         vectors: &VecImports,
         memory_is_taken: bool,
     ) -> Option<Self> {
-        if memory_is_taken || (byte_types.is_some() && !text) || !reads_elements(program) {
-            return None;
-        }
-        let (slots, stride) = if byte_types.is_some() {
-            (2, 32_768)
-        } else {
-            (4, HEADER + 65_536) // each holds the longest vector
-        };
-        Some(Self {
-            slots,
-            stride,
+        (!memory_is_taken && reads_elements(program)).then(|| Self {
             byte_types,
             vec_types: vectors.read_types(),
         })
-    }
-
-    /// Memory pages of a module without byte data.
-    pub(super) fn pages(&self) -> u8 {
-        u8::try_from((BASE + self.slots * self.stride).div_ceil(65_536))
-            .expect("read windows take a few pages")
     }
 
     pub(super) fn function_types(&self) -> impl Iterator<Item = u32> + '_ {
@@ -151,12 +154,12 @@ impl Windows {
     pub(super) fn append_bodies(&self, vec_base: u32, code: &mut Vec<u8>) {
         let mut bodies = Vec::new();
         if self.byte_types.is_some() {
-            bodies.push(self.byte_get());
-            bodies.push(self.byte_view());
+            bodies.push(Self::byte_get());
+            bodies.push(Self::byte_view());
         }
         if self.vec_types.is_some() {
-            bodies.push(self.vec_len(vec_base + 2));
-            bodies.push(self.vec_get(vec_base + 4));
+            bodies.push(Self::vec_len(vec_base + 2));
+            bodies.push(Self::vec_get(vec_base + 4));
         }
         for body in bodies {
             write_u32(code, body.len() as u32);
@@ -164,28 +167,12 @@ impl Windows {
         }
     }
 
-    /// Set `slot` to the window a carrier would use. Bytes carry their token in
-    /// the high word; a vector handle is a counter.
-    fn slot(&self, body: &mut Vec<u8>, bytes: bool, slot: u32) {
-        get(body, 0);
-        if bytes {
-            body.extend([0x42, 0x20, 0x88]); // i64.shr_u 32
-        }
-        body.push(0xa7);
-        for (value, operation) in [(self.slots - 1, 0x71), (self.stride, 0x6c), (BASE, 0x6a)] {
-            body.push(0x41);
-            write_i64(body, i64::from(value));
-            body.push(operation);
-        }
-        set(body, slot);
-    }
-
     /// `(carrier, index) -> byte`, or -1 past the end.
-    fn byte_get(&self) -> Vec<u8> {
+    fn byte_get() -> Vec<u8> {
         const SLOT: u32 = 2;
         const AT: u32 = 3;
         let mut body = vec![0x02, 0x01, I32, 0x01, I64];
-        self.slot(&mut body, true, SLOT);
+        select_slot(&mut body, true, Some(1), SLOT);
         key_matches(&mut body, SLOT, |body| get(body, 0));
         inside(&mut body, SLOT, 1, AT);
         body.extend([0x04, I32]);
@@ -200,10 +187,10 @@ impl Windows {
     }
 
     /// `(carrier) -> carrier`, checked. A window exists only for a live one.
-    fn byte_view(&self) -> Vec<u8> {
+    fn byte_view() -> Vec<u8> {
         const SLOT: u32 = 1;
         let mut body = vec![0x01, 0x01, I32];
-        self.slot(&mut body, true, SLOT);
+        select_slot(&mut body, true, None, SLOT);
         key_matches(&mut body, SLOT, |body| get(body, 0));
         body.extend([0x04, I64]);
         get(&mut body, 0);
@@ -215,10 +202,10 @@ impl Windows {
     }
 
     /// `(handle, tag) -> length`.
-    fn vec_len(&self, import: u32) -> Vec<u8> {
+    fn vec_len(import: u32) -> Vec<u8> {
         const SLOT: u32 = 2;
         let mut body = vec![0x01, 0x01, I32];
-        self.slot(&mut body, false, SLOT);
+        select_slot(&mut body, false, None, SLOT);
         key_matches(&mut body, SLOT, vec_key);
         body.extend([0x04, I64]);
         load(&mut body, SLOT, 0x35, 2, 16);
@@ -231,11 +218,11 @@ impl Windows {
     }
 
     /// `(handle, tag, index) -> element bits`. The caller checked the index.
-    fn vec_get(&self, import: u32) -> Vec<u8> {
+    fn vec_get(import: u32) -> Vec<u8> {
         const SLOT: u32 = 3;
         const AT: u32 = 4;
         let mut body = vec![0x02, 0x01, I32, 0x01, I64];
-        self.slot(&mut body, false, SLOT);
+        select_slot(&mut body, false, None, SLOT);
         key_matches(&mut body, SLOT, vec_key);
         inside(&mut body, SLOT, 2, AT);
         body.extend([0x04, I64]);
@@ -270,6 +257,27 @@ fn call(body: &mut Vec<u8>, function: u32) {
 fn load(body: &mut Vec<u8>, slot: u32, operation: u8, align: u8, offset: u8) {
     get(body, slot);
     body.extend([operation, align, offset]);
+}
+
+/// Set `slot` to the window that a carrier uses for its first block, or for the
+/// block of the byte at `index`. Bytes carry their token in the high word; the
+/// low bits of a vector handle are its window.
+fn select_slot(body: &mut Vec<u8>, bytes: bool, index: Option<u32>, slot: u32) {
+    get(body, 0);
+    if bytes {
+        body.extend([0x42, 0x20, 0x88]); // i64.shr_u 32
+    }
+    body.push(0xa7);
+    if let Some(index) = index {
+        get(body, index);
+        body.extend([0x42, PAYLOAD_BITS, 0x88, 0xa7, 0x6a]); // + (index >> 16)
+    }
+    for (value, operation) in [(SLOTS - 1, 0x71), (STRIDE, 0x6c), (BASE, 0x6a)] {
+        body.push(0x41);
+        write_i64(body, i64::from(value));
+        body.push(operation);
+    }
+    set(body, slot);
 }
 
 /// A vector key holds the element tag above the handle, so a read with another

@@ -291,3 +291,35 @@ fn a_forged_instance_for_text_is_refused() {
         hir::validate(&hostile).unwrap_err();
     }
 }
+
+/// `>=` directly after the type of a `let` is the end of the type and `=`.
+#[test]
+fn a_let_type_may_touch_its_equals_sign() {
+    let compact = "module test.compact;\n@id(\"n\") fn n<T>(x: T) -> i64 { let v:Vec<T>=[x]; let mut w:Vec<T>=[]; vec_len<T>(v) as i64 }\n@id(\"main\") fn main() -> i64 { let a = 3; let b = 2; let v:Vec<i64>=[1, 2]; let o:Option<i64>=Some(4); let r:Result<i64, bool>=Ok(5); let more = a >= b && a>=b; if more { n(a) + vec_len<i64>(v) as i64 } else { 0 } }\n";
+    let spaced = compact
+        .replace(":Vec<T>=", ": Vec<T> = ")
+        .replace(":Vec<i64>=", ": Vec<i64> = ")
+        .replace(":Option<i64>=", ": Option<i64> = ")
+        .replace(":Result<i64, bool>=", ": Result<i64, bool> = ")
+        .replace("a>=b", "a >= b");
+    let text = |source: &str| semaprax::format::canonical(&program(source));
+    assert_eq!(text(compact), text(&spaced));
+    assert!(
+        text(compact).contains("let v: Vec<T> = vec_of<T>(x);"),
+        "{}",
+        text(compact)
+    );
+    assert_eq!(text(&text(compact)), text(compact));
+    semaprax::check(compact, "compact.spx").unwrap();
+    // A type that is not closed by `>=` is no type.
+    for wrong in [
+        "let v:Vec<Option<i64>=[];",
+        "let v:i64>=1;",
+        "let v:Vec<i64>>=[1];",
+    ] {
+        let source =
+            format!("module test.wrong;\n@id(\"main\") fn main() -> i64 {{ {wrong} 1 }}\n");
+        let error = semaprax::parse(&source, std::path::Path::new("wrong.spx")).unwrap_err();
+        assert!(error.code.starts_with("SPX-P"), "{wrong}: {error:?}");
+    }
+}

@@ -121,7 +121,8 @@ Still refused:
 
 - a write in a loop condition or in a call cycle, also through a call
   (`SPX-T269`);
-- a method call in a loop body, whether or not the method writes (`SPX-T252`);
+- a method in a loop body when the receiver's class holds more than Copy
+  scalars ([rule](WHILE-LOOPS-V1.md#class-methods), `SPX-T252`);
 - `stdout_write` next to an authored `stdout_append` on one path (`SPX-T269`);
 - repeated writes in a file whose `main` does not print, and in a
   `source-command.v1` Project. `source-command.resource-output.v1` admits them.
@@ -172,9 +173,10 @@ if (outcome.kind === 'success') {
 ```
 
 `outcome.value` is the value of the function; the caller decides whether to
-print it. Order, budget and the rule for failed runs are the same. One text
-over 65,536 bytes with its newline, the case without a checked failure, is the
-capacity outcome `value_bytes`.
+print it. Order, budget and the rule for failed runs are the same, also for
+writes in functions that a loop calls. One text over 65,536 bytes with its
+newline does not fit this profile's text values, so building it is the capacity
+outcome `value_bytes` before any write.
 
 Still refused on Core Wasm:
 

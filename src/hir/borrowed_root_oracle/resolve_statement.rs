@@ -378,19 +378,22 @@ impl Resolver<'_, '_> {
                     }
                     pending.extend(args.iter().rev().map(Item::Expression));
                 }
-                ExprKind::MethodCall { .. } => {
+                ExprKind::MethodCall { method, .. } | ExprKind::SuperMethod { method, .. }
+                    if !crate::loop_calls::ast_method_call_admitted(self.program, method) =>
+                {
                     return Err(self.error(
                         "SPX-T252",
-                        "method calls are not yet admitted in while bodies",
+                        crate::loop_calls::method_call_refusal(method),
                         expression.span,
                     ));
                 }
-                ExprKind::SuperMethod { .. } => {
-                    return Err(self.error(
-                        "SPX-T252",
-                        "super method calls are not yet admitted in while bodies",
-                        expression.span,
-                    ));
+                ExprKind::MethodCall { receiver, args, .. } => {
+                    pending.extend(args.iter().rev().map(Item::Expression));
+                    pending.push(Item::Expression(receiver));
+                }
+                // The receiver is the enclosing method's own `self`.
+                ExprKind::SuperMethod { args, .. } => {
+                    pending.extend(args.iter().rev().map(Item::Expression));
                 }
                 ExprKind::Project { base, .. } => pending.push(Item::Expression(base)),
                 ExprKind::ConstructRecord {

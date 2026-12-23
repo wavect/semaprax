@@ -24,7 +24,8 @@ the standalone internal String v1 selector continue to refuse this shape.
 `wasm::internal_strings::emit_text_toolkit_module` selects 1–32 explicitly
 identified scalar exports. Public parameters/results remain `i64` or `bool`;
 internal checked calls may transport the admitted Copy scalars, String, borrowed
-`str`, Copy variants and records, and independently admitted owned String
+`str`, Copy variants and records, classes whose every field is a Copy scalar with
+their methods and upcasts, and independently admitted owned String
 variants, typed Map/Set and legacy Map values, and bounded owned text records.
 Own/Borrow parameters and aggregate result pointers use the
 same validated internal ABI as aggregate Wasm. Source verification and independent

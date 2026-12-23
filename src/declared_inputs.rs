@@ -582,7 +582,7 @@ pub fn emit_wasm(program: &ResolvedProgram, test: &DeclaredTest) -> Result<Vec<u
         if used {
             return Err(Diagnostic::io(
                 "SPX-F118",
-                format!("declared test inputs do not cover {what} on Core Wasm"),
+                format!("`semaprax test --target wasm` does not cover {what}"),
             )
             .with_help("run these tests with `--target native` or on the interpreter"));
         }

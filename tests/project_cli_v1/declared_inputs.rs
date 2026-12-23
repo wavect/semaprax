@@ -414,6 +414,72 @@ fn test_show() -> i64 uses { fs.read, process.args.read, process.stdout.write } 
     );
 }
 
+/// Wasm needs no attribute to run a test that reads nothing, and says which
+/// attribute a test that reads something lacks.
+#[test]
+fn a_project_without_declared_inputs_runs_its_tests_on_wasm() {
+    let manifest = MANIFEST.replace("[dependencies]\nstd.int.decimal = \"=0.1.0\"\n\n", "");
+    let app = r#"module decimal.command;
+permit { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+@id("decimal.command.half") fn half(value: i64) -> i64 requires value > 0 { value / 2 }
+@id("decimal.command.count") fn count() -> usize uses { process.args.read } { args_len() }
+@id("decimal.command.main")
+fn main() -> i64 uses { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+{
+    if args_len() == 1usize {
+        let path = arg_utf8(0usize);
+        let text = file_read_text(path);
+        let view = string_as_str(text);
+        if stdout_write(str_as_bytes(view)) > 0usize { 0 } else { 1 }
+    } else {
+        let usage = "nothing to show";
+        let view = string_as_str(usage);
+        let ignored = stderr_write(str_as_bytes(view));
+        1
+    }
+}
+"#;
+    let tests = |case: &str| {
+        format!(
+            r#"module decimal.tests;
+use function @id("decimal.command.half") from decimal.command as half;
+use function @id("decimal.command.count") from decimal.command as count;
+permit {{ process.args.read }}
+@id("decimal.tests.main") fn main() -> i64 {{ 0 }}
+@id("decimal.tests.test_good") fn test_good() -> i64 {{ if half(8) == 4 {{ 0 }} else {{ 1 }} }}
+{case}"#
+        )
+    };
+    let run = |case: &str| {
+        let fixture = NativeFixture::with_project("plain-wasm", &manifest, app, &tests(case));
+        let output = fixture.cli(&["test", "--target", "wasm", "--json"]);
+        let shown = format!("{}{}", stdout(&output), stderr(&output));
+        fixture.scratch_empty();
+        (output.status.code(), shown)
+    };
+    let (code, shown) = run(
+        "@id(\"decimal.tests.test_args\") fn test_args() -> i64 uses { process.args.read } { if count() == 0usize { 0 } else { 1 } }",
+    );
+    assert_eq!(code, Some(1), "{shown}");
+    assert!(shown.contains("SPX-P131"), "{shown}");
+    assert!(shown.contains("declares no `@given_args`"), "{shown}");
+    if !super::backend_tools::command_available("node") {
+        return;
+    }
+    let (code, shown) = run("");
+    assert_eq!(code, Some(0), "{shown}");
+    let report: Value = serde_json::from_str(&shown).unwrap();
+    assert_eq!(report["target"], "wasm");
+    assert_eq!(report["tests"].as_array().unwrap().len(), 2, "{report}");
+    let (code, shown) = run("@id(\"decimal.tests.test_bad\") fn test_bad() -> i64 { half(0) }");
+    assert_eq!(code, Some(1), "{shown}");
+    let report: Value = serde_json::from_str(&shown).unwrap();
+    assert_eq!(
+        report["tests"][2]["failure"],
+        "failed with `semaprax.contract.v1` status 1"
+    );
+}
+
 /// Inputs at the edges of every limit, on tests that mostly fail: `outcome` is
 /// what each one must report.
 const EDGES: &[(&str, &str, &str, &str)] = &[
@@ -590,6 +656,7 @@ fn declared_inputs_wasm_refuses_what_it_cannot_lower() {
             "`Vec`",
         ),
         ("    let item = box_new<i64>(1);\n    1", "`Box`"),
+        ("    let items = list_cons(1, list_nil());\n    1", "`List`"),
     ] {
         let text =
             source(PASSING) + &format!("\n@id(\"app.other\")\nfn other() -> i64\n{{\n{body}\n}}\n");

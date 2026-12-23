@@ -89,7 +89,13 @@ pub(super) fn execute(
     let mut declared = Vec::new();
     let cases = project::with_authenticated_project(manifest, |snapshot| {
         if !limits.collection_record_pure {
-            if let Some(tests) = snapshot.declared_tests()? {
+            // Wasm has no other way to run a test: it imports no host input.
+            let tests = if limits.wasm {
+                Some(snapshot.tests_on_declared_answers()?)
+            } else {
+                snapshot.declared_tests()?
+            };
+            if let Some(tests) = tests {
                 declared = declared_tests::run(
                     snapshot.test_program(),
                     tests,
@@ -100,13 +106,6 @@ pub(super) fn execute(
                 )?;
                 return Ok(None);
             }
-        }
-        if limits.wasm {
-            return Err(vec![Diagnostic::io(
-                "SPX-F118",
-                "`semaprax test --target wasm` runs tests that declare their inputs, and this test module declares none",
-            )
-            .with_help("run `semaprax test`, or add an attribute such as `@given_file(\"path\", \"text\")` below a test's `@id`")]);
         }
         let profile = if limits.collection_record_pure {
             project::ProjectNativeTestProfile::CollectionRecordPureV1

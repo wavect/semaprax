@@ -176,7 +176,9 @@ function of the test module declares inputs, `main` and all its cases run on
 declared inputs only, so none of them needs, or gets, real access. Both accept
 `--target native` and `--target wasm`, which compile one program for each test,
 and give equal results. Wasm tests run in Node, found on `PATH`, without the
-caller's environment; the native time limits apply to them. A program
+caller's environment; the native time limits apply to them. `--target wasm` runs
+a Project's tests the same way when none declares inputs; a test there that needs
+arguments, stdin or the environment is then `SPX-P131`. A program
 with a `Vec`, `Box` or `List` is refused there with `SPX-F118`; run its tests on
 another engine. The Project's profile still decides which effects its modules may
 permit; a `source-command.v1` Project needs no native target for such a test.

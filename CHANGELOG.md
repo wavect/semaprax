@@ -3,7 +3,8 @@
 - `semaprax test --target wasm` runs tests with
   [declared inputs](docs/PROJECT-TEST-CASES-V1.md#declared-inputs) as Core Wasm.
   The module holds the texts itself and imports nothing that reaches files, the
-  environment, stdin or arguments (#2980).
+  environment, stdin or arguments. Tests that declare nothing run there too
+  (#2980).
 - The semantic graph lists the attributes under `test_inputs`, and
   `semaprax doc` shows them (#2980).
 

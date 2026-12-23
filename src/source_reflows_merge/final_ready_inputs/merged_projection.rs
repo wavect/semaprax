@@ -165,10 +165,10 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
 // consume their archives, after the complete live join has been verified.
 #[rustfmt::skip]
 const BEFORE_PROJECTION_REFRESH: &[(&str, usize, &str)] = &[
-    ("src/workspace_graph/expected_projection/vec_constructor.rs", 13779, "4831e29cce4d39b5c263ffd3743d3cb2227ffc9c57f94e28763994cd78721e10"),
-    ("src/workspace_graph/expected_projection/call_carriers_tests.rs", 53639, "8e4392620fddd82a84bdfeab2886f1c663aa50c608502ba090f3dbe710a3b711"),
     ("src/workspace_graph/expected_projection/borrowed_imports/typed/alias.rs", 19913, "9c277a8ecb1a8b99f6f03031899a4d7cf413583e9cba285a98f8edfa0cfa9b84"),
     ("src/workspace_graph/expected_projection/borrowed_imports/tests/alias_helpers.rs", 13022, "15d9906bec6769fd96adc9c17d81fcfec5d05b2c6b4bd497fa6e9da3d7ba4067"),
+    ("src/workspace_graph/expected_projection/vec_constructor.rs", 13779, "4831e29cce4d39b5c263ffd3743d3cb2227ffc9c57f94e28763994cd78721e10"),
+    ("src/workspace_graph/expected_projection/call_carriers_tests.rs", 53639, "8e4392620fddd82a84bdfeab2886f1c663aa50c608502ba090f3dbe710a3b711"),
     ("src/workspace_graph/tests.rs", 69130, "c8ea169d80af23c627b95bdfed494f827558a19998415b21ba1c0e2ab912cffd"),
     ("src/hir/inspection/paid_nul/tests.rs", 44961, "20fec806bb107987ad6ce9b739ff9af0039b8e31d76295ad61631f6147d7b62b"),
     ("src/workspace_graph/expected_projection/borrowed_imports/tests/full.rs", 29594, "04214dc37fb912d136d52daeb5b56cd63a88035e97b5c80be4bd31e2300b3d23"),

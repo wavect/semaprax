@@ -68,26 +68,23 @@
 
 ## Environment text and appended text (2026-12-22)
 
-- `check --lint` warns when text from the environment reaches an output, also
-  through functions of the file
-  ([`SPX-LINT010`](docs/LINT-V1.md#environment-text-that-reaches-an-output),
-  #2923, #2962).
-- `@audit("reason")` before a call
-  [accepts an intended output](docs/LINT-V1.md#accept-an-intended-output) (#2962).
-- `check --lint` also reads
-  [Projects and files with imports](docs/LINT-V1.md#projects-and-files-with-imports)
-  and follows environment text across modules and through record fields (#2979).
-- `check --lint` no longer reports `SPX-LINT002` for the names that `println`,
-  tuples and other constructs generate (#2979).
-- `lint_delta.py --no-new-accepted` refuses a change that
-  [accepts another output](scripts/verification_audit/LINT_DELTA.md) (#2979).
-- Generated C [appends in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place)
-  for `text += more` instead of copying the whole text each time (#2931).
+## Over-long writes in command profiles (2026-12-23)
 
-## `match` beside a record in a scalar web export (2026-12-23)
+- One `stdout_write` or `stderr_write` over 65,536 bytes ends a stdin-stream,
+  selected-file, language or line command and a stdout transcript with
+  [`semaprax.command-output.v1` code 1](docs/BOUNDED-LANGUAGE-COMMAND-IO-V1.md#output)
+  and releases every live owner; native commands aborted with exit status 134
+  (#2984). Resource-output commands write up to 128 KiB of owned `Bytes`.
+- `run --policy ... --native` builds a program with an uncalled function that
+  uses a single write. It failed with `SPX-B102` or `SPX-B103`. A language
+  command that uses only one of the two channels builds natively too.
 
-- A public scalar web export that uses a record may now [match on a scalar or on
-  the record](docs/WASM-SCALAR-EXPORTS-V1.md#records-and-classes-inside-a-body).
+## Lower text limits for printing Wasm modules (2026-12-23)
+
+- `InternalStringOptions` byte limits are now `Option<u32>`. A module that prints
+  defaults to 16 MiB live and 64 MiB cumulative text, and every
+  [limit an embedder sets](docs/WASM-TEXT-TOOLKIT-V1.md#program-output) is in
+  force; 1 MiB live was treated as the default before.
 
 ## Records and variants of another module (2026-12-23)
 
@@ -111,6 +108,7 @@
   `use type`; `check` no longer fails with `SPX-G173`. The interpreter runs
   upcasts, inherited methods and `super` calls (#2974), so `run --native` also
   shows the position of a failed contract clause in such programs (#2976).
+
 
 ## Owned text in `interpret --arg` (2026-12-23)
 
@@ -184,6 +182,52 @@
   `arg_utf8`, `env_name_utf8` or `env_value_utf8` directly
   [compile](docs/STRING-PLUS-V1.md#views-from-the-host); the formatter prints
   the `let` (#2963).
+
+
+## Environment text and appended text (2026-12-22)
+
+- `check --lint` warns when text from the environment reaches an output, also
+  through functions of the file
+  ([`SPX-LINT010`](docs/LINT-V1.md#environment-text-that-reaches-an-output),
+  #2923, #2962).
+- `@audit("reason")` before a call
+  [accepts an intended output](docs/LINT-V1.md#accept-an-intended-output) (#2962).
+- `check --lint` also reads
+  [Projects and files with imports](docs/LINT-V1.md#projects-and-files-with-imports)
+  and follows environment text across modules and through record fields (#2979).
+- `check --lint` no longer reports `SPX-LINT002` for the names that `println`,
+  tuples and other constructs generate (#2979).
+- `lint_delta.py --no-new-accepted` refuses a change that
+  [accepts another output](scripts/verification_audit/LINT_DELTA.md) (#2979).
+- Generated C [appends in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place)
+  for `text += more` instead of copying the whole text each time (#2931).
+
+## `match` beside a record in a scalar web export (2026-12-23)
+
+- A public scalar web export that uses a record may now [match on a scalar or on
+  the record](docs/WASM-SCALAR-EXPORTS-V1.md#records-and-classes-inside-a-body).
+
+## Records and variants of another module (2026-12-23)
+
+- A scalar Project may import a record or a variant with `use type` when all its
+  members are [Copy](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#records-and-variants-of-another-module);
+  before, only a class could be imported. Other types are still refused with
+  `SPX-G172`, now with a rewrite.
+
+## Records inside scalar web exports (2026-12-23)
+
+- A public scalar web export may [use records and classes of Copy scalars in its
+  body](docs/WASM-SCALAR-EXPORTS-V1.md#records-and-classes-inside-a-body), with or
+  without `requires` clauses. Its parameters and its result stay scalar. A refusal
+  with `SPX-W115` now names the variant, record or function that causes it, and a
+  rewrite (#2970).
+
+## Classes that extend a class in a Project (2026-12-23)
+
+- A Project may declare a class that [extends another
+  class](docs/CLASS-INHERITANCE-V1.md#in-a-project), also across two modules with
+  `use type`; `check` no longer fails with `SPX-G173`. The interpreter runs
+  upcasts, inherited methods and `super` calls (#2974).
 
 ## Map updates as statements (2026-12-23)
 

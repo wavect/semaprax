@@ -341,6 +341,84 @@ fn every_text_size_ends_with_a_status_on_every_engine() {
     );
 }
 
+/// The larger defaults of a printing module give way to every limit that the
+/// embedder sets, also to one that is the default of other modules.
+#[test]
+fn an_embedder_lowers_the_limits_of_a_printing_module() {
+    use wasm::internal_strings::{emit_text_toolkit_module, InternalStringOptions};
+    let long = format!("{}    println(text);\n    0", sized(1 << 20));
+    let source = main_with(
+        "process.stdout.write",
+        "@id(\"p.short\")\nfn short() -> i64\n    uses { process.stdout.write }\n{\n    println(\"kept\");\n    0\n}\n\n",
+        &long,
+    );
+    let program = semaprax::check(&source, "limits.spx").unwrap();
+    let options = InternalStringOptions::default();
+    for (options, limits, failure) in [
+        (
+            options,
+            [16_777_216, 16_777_216, 67_108_864],
+            "semaprax.command-output.v1 1",
+        ),
+        (
+            InternalStringOptions {
+                max_string_bytes: Some(65_536),
+                ..options
+            },
+            [65_536, 16_777_216, 67_108_864],
+            "value_bytes",
+        ),
+        (
+            InternalStringOptions {
+                max_live_bytes: Some(1_048_576),
+                ..options
+            },
+            [1_048_576, 1_048_576, 67_108_864],
+            "live_bytes",
+        ),
+        (
+            InternalStringOptions {
+                max_cumulative_bytes: Some(262_144),
+                ..options
+            },
+            [16_777_216, 16_777_216, 262_144],
+            "cumulative_bytes",
+        ),
+    ] {
+        let ids = ["main", "p.short"].map(str::to_owned);
+        let module = emit_text_toolkit_module(&program, &ids, options).unwrap();
+        let [string, live, cumulative] = limits;
+        let shown = format!("\"max_string_bytes\":{string},\"max_live_bytes\":{live},\"max_cumulative_bytes\":{cumulative},");
+        assert!(
+            module.descriptor().contains(&shown),
+            "{}",
+            module.descriptor()
+        );
+        if !command_available("node") {
+            continue;
+        }
+        let fixture = Fixture::new(&source);
+        let directory = fixture.root.join("module");
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(directory.join("app.wasm"), module.wasm_bytes()).unwrap();
+        std::fs::write(directory.join("runtime.mjs"), module.runtime_source()).unwrap();
+        let script = LOADER.replace("./semaprax.js", "./runtime.mjs");
+        let found = node(&directory, &script, &["main", "p.short", "main", "p.short"]);
+        for (index, line) in found.lines().enumerate() {
+            let outcome: Value = serde_json::from_str(line).unwrap();
+            if index % 2 == 0 {
+                assert_eq!(outcome["failure"], failure, "{outcome}");
+                assert_eq!(outcome["stdout"], Value::Null, "{outcome}");
+            } else {
+                assert_eq!(outcome["stdout"], "kept\n", "{outcome}");
+            }
+        }
+        assert_eq!(found.lines().count(), 4);
+        std::fs::remove_dir_all(&directory).unwrap();
+        fixture.cleanup();
+    }
+}
+
 /// The bytes of a text in a list have no limit of their own either.
 #[test]
 fn a_long_list_element_ends_with_a_status() {

@@ -54,7 +54,8 @@ One owned length-delimited String may contain at most 1,048,576 bytes. A
 borrowed byte view may use that bound only when retained HIR provenance proves
 that its root is an immutable borrowed `str`. Ordinary borrowed `Slice<u8>`
 roots remain limited to 65,536 bytes and owned `Bytes` values and views retain
-their existing 131,072-byte internal limit. `bytes_copy` is not widened.
+their existing 131,072-byte internal limit; such a view may be written in full.
+`bytes_copy` is not widened.
 
 Combined staged stdout and stderr are limited to 1,048,576 bytes. Before the
 root executes, the adapter allocates one 2,097,152-byte block containing one

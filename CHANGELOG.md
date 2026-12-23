@@ -33,12 +33,15 @@
 
 ## Policy runs name what they deny (2026-12-23)
 
-- `run --policy` on the interpreter accepts a module that permits only some of
-  the four command effects. Another permit is refused by name, and `--native`
-  and `--wasm` name the missing permits (#3016).
+- `run --policy` accepts a module that permits only some of the four command
+  effects, also with `--native` and `--wasm`. Another permit is refused by name
+  (#3016).
 - A run that its policy denies prints the effect and its limit below
   `SEMAPRAX language command failed`, not only in the `--json` receipt. See
   [Hosted Command Budgets v1](docs/HOSTED-COMMAND-BUDGETS-V1.md).
+- `semaprax test <project> --against <project>` compares two versions of a
+  Project. `--json` adds `counts` and the `operation` of each differing call; its
+  fields are [documented](docs/PROJECT-TEST-CASES-V1.md#compare-two-versions).
 - `semaprax test --against` sees standard streams and arguments again; since the
   addition of call expectations it recorded files and the environment only. It
   compares each of several declared answers as its own case.
@@ -285,7 +288,9 @@
   For an unknown function a prefix match now ranks above a name found by edit
   distance, so `total` suggests `total_of` and not `totem`. In a Project,
   `check` also suggests a near name that only another module declares, with
-  its import. The first help line is unchanged.
+  its import. An unknown value is answered with the nearest binding and its
+  type, and a suggested variant case lists its fields. The first help line is
+  unchanged.
 - `semaprax check <file> --type-detail [--json]` writes under each type
   mismatch (`SPX-T103`, `SPX-T205`, `SPX-T210`, `SPX-T211`, `SPX-T232`) every
   step that set the expected type, then the bindings and functions of that

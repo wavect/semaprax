@@ -35,16 +35,25 @@ pub(crate) fn without_clock(permits: &[String]) -> &[String] {
     }
 }
 
+/// `time`, or why no host may supply it.
+pub(crate) fn bounded(time: i64) -> Result<i64, String> {
+    if (0..=MAX_MS).contains(&time) {
+        Ok(time)
+    } else {
+        Err(format!(
+            "the supplied time must be between 0 and {MAX_MS} milliseconds"
+        ))
+    }
+}
+
 /// The admitted host time, or why this program cannot start.
 pub(crate) fn admit(permits: &[String], supplied: Option<i64>) -> Result<Option<i64>, String> {
     match supplied.filter(|_| permitted(permits)) {
-        Some(time) if !(0..=MAX_MS).contains(&time) => Err(format!(
-            "the supplied time must be between 0 and {MAX_MS} milliseconds"
-        )),
+        Some(time) => bounded(time).map(Some),
         None if permitted(permits) => Err(format!(
             "the program permits `{EFFECT}` and its host supplies no clock"
         )),
-        time => Ok(time),
+        None => Ok(None),
     }
 }
 

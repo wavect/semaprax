@@ -164,6 +164,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         if !matches!(
                             self.output_profile,
                             NativeOutputProfile::SourceCommand
+                                | NativeOutputProfile::DeclaredInputs
                                 | NativeOutputProfile::LineCommandIo
                                 | NativeOutputProfile::BudgetedLine(_)
                                 | NativeOutputProfile::PolicyLine(..)

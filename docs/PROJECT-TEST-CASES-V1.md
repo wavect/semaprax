@@ -184,7 +184,12 @@ with `target`, `passed`, and `tests`; each test has `stable_id`, `name`,
 `fuel_exhausted`, `call_depth_exceeded` or `stopped`), `result`, `failure`,
 `stdout`, `stderr` and the written `files`.
 
-A clock is not covered, because no built-in operation reads one. The semantic
+No attribute declares a time yet, so a test that uses
+[`clock.read`](TEXT-TOOLKIT-V1.md#read-the-clock) is `SPX-P131`. A Rust runner
+supplies one fixed time with `declared_inputs::tests_at`: every test that uses
+`clock.read` then reads that number on both engines, and never the real clock.
+Projects do not admit `clock.read`;
+[pass the time in](TEXT-TOOLKIT-V1.md#time-in-a-project) instead. The semantic
 graph does not record these attributes. For the host's own checks, a
 [file allowlist](HOSTED-COMMAND-BUDGETS-V1.md) narrows real reads, and
 `--record` replays them.

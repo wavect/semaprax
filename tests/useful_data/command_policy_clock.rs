@@ -96,6 +96,37 @@ fn command_policy_clock_is_equal_on_every_engine() {
     assert_eq!(output.stdout, b"012345678", "{output:?}");
 }
 
+/// Work between the reads does not move the program's clock.
+#[test]
+fn command_policy_clock_reads_of_one_run_are_equal() {
+    let dir = workspace();
+    let two_reads = DIGIT.replace(
+        "    let start = clock_read();\n",
+        "    let start = clock_read();\n    let mut work = 0;\n    for i in 0..100000 { work = work + i % 7; }\n",
+    );
+    assert_ne!(two_reads, DIGIT);
+    // The last digit of the time is not printed, so equality is the result.
+    let two_reads = two_reads.replace(
+        "stdout_append(view) == byte_len(view) && clock_read() == start",
+        "stdout_append(view) == byte_len(view) && work > 0 && clock_read() == start",
+    );
+    std::fs::write(dir.join("app.spx"), two_reads).unwrap();
+    for (flags, ends) in [
+        (&["--json", "--max-steps", "5000000"][..], "\"true\""),
+        (&["--native"], ""),
+        (&["--wasm"], ""),
+    ] {
+        let before = system_time_ms().unwrap();
+        let output = run(&dir, &policy(None, false), CAPS, flags);
+        let after = system_time_ms().unwrap();
+        assert!(after > before, "the host clock did not move");
+        // A command that returns `false` exits 1.
+        assert_eq!(output.status.code(), Some(0), "{flags:?}: {output:?}");
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(text.contains(ends), "{flags:?}: {text}");
+    }
+}
+
 #[test]
 fn command_policy_clock_is_denied_without_a_grant() {
     let dir = workspace();
@@ -143,6 +174,26 @@ fn command_policy_clock_is_recorded_and_replayed() {
     let replayed = run(&dir, &live, CAPS, &["--replay", "run.json"]);
     assert_eq!(replayed.status.code(), Some(0), "{replayed:?}");
     assert_eq!(replayed.stdout, recorded.stdout);
+    // `--replay` runs in the interpreter; the recorded time gives the compiled
+    // engines the same run.
+    let stored = policy(Some(json!({"fixed_ms":time})), false);
+    for flags in [&[][..], &["--native"], &["--wasm"]] {
+        let output = run(&dir, &stored, CAPS, flags);
+        assert_eq!(output.status.code(), Some(0), "{flags:?}: {output:?}");
+        assert_eq!(output.stdout, recorded.stdout, "{flags:?}");
+    }
+    // The time comes from the file: another digit prints another prefix.
+    let digit = (time.as_i64().unwrap() + 1) % 10;
+    let other = time.as_i64().unwrap() / 10 * 10 + digit;
+    let mut edited = recording.clone();
+    for call in edited["calls"].as_array_mut().unwrap() {
+        if call["clock_read"].is_object() {
+            call["clock_read"]["ms"] = json!(other);
+        }
+    }
+    std::fs::write(dir.join("other.json"), edited.to_string()).unwrap();
+    let output = run(&dir, &live, CAPS, &["--replay", "other.json"]);
+    refused(&output, "command replay differs at call");
     std::fs::write(
         dir.join("app.spx"),
         DIGIT.replace("let start = clock_read();", "let start = 0;"),

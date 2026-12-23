@@ -845,9 +845,14 @@ fn collect_record_type(
             }
         }
     } else if let ResolvedTypeDeclarationKind::Variant { cases } = &item.kind {
-        // Signature-only outcome carriers still require every possible payload
-        // record layout, even when the executable body constructs only errors.
-        if crate::hir::collection_outcome::runtime_admitted(&program.declarations, ty) {
+        // Signature-only carriers still require every possible payload record
+        // layout, even when no executable body constructs that payload. No
+        // variant holds a variant, so this ends.
+        let authored = program
+            .declarations
+            .declaration(declaration)
+            .is_some_and(|item| item.identity_origin != crate::hir::IdentityOrigin::CompilerOwned);
+        if authored || crate::hir::collection_outcome::runtime_admitted(&program.declarations, ty) {
             for field in cases.iter().flat_map(|case| &case.fields) {
                 let field_ty = crate::hir::substitute_type(&field.ty, declaration, arguments)?;
                 collect_record_type(program, &field_ty, instances)?;

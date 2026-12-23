@@ -103,6 +103,24 @@ the cases, and the identity, name, position, span and type of each member. The
 types of a declaration with a type parameter are not compared. A second check
 requires that the importer states the same shape as the declaring module.
 
+## Generic functions of another module
+
+`use function @id("a.pick") from app.pick as pick;` may name a generic function,
+and the importing module calls it with its own type arguments, `pick<i64>(1, 2)`.
+The function must be complete in itself:
+
+- each parameter is by value, and it and the result are a scalar or one of the
+  type parameters;
+- the body and the contracts use literals, parameters, locals, operators, `if`,
+  `let`, assignment and `while`, and call only operations of the language. A call of
+  a function that the module declares or imports is refused with `SPX-G172`, and so
+  is an importer that has a function of the name of a called operation.
+
+For another generic function, import an ordinary function that calls it. The
+instance has the identity that derives from the function and the type arguments,
+and belongs to the module that declares the function. Modules that need the same
+instance share it, whatever name the import has.
+
 ## `Option` and `Result` between functions
 
 A function of a scalar Project may take and return a Copy `Option` or `Result`, in
@@ -930,7 +948,7 @@ JSON. Typed render/digest disagreement is `SPX-G173`.
 
 ## Ordered nonclaims
 
-The exact `nonclaims` array is:
+The exact `nonclaims` array of the v1 schema is:
 
 1. `no_exclusive_lock_stage_publish_apply_or_commit_authority`
 2. `not_patch_evidence_signature_provenance_approval_or_reusable_authorization`
@@ -950,6 +968,9 @@ The exact `nonclaims` array is:
 16. `no_acl_xattr_ads_preservation`
 17. `no_new_patch_source_graph_cleanup_backend_or_runtime_semantics`
 18. `no_external_consumer_compatibility`
+
+A graph that imports a generic declaration has other nonclaims under
+[another schema](#imports-of-generic-declarations).
 
 ## Authority and evidence status
 
@@ -1037,6 +1058,35 @@ module/declaration/edge projection remains intact. Source and selected index
 facts are checked by the [indexed native Rust Project route](NATIVE-RUST-INTEROP-V1.md).
 No selected import means unchanged graph schema and bytes. This addition does
 not add selected-index inputs to managed `ACTIVE` snapshot admission.
+
+### Imports of generic declarations
+
+`no_generic_cross_file_composition` is true of a v1 graph: no retained module
+imports a generic function or type. A graph with such an import selects
+`semaprax.workspace-semantic-graph.v7` or `semaprax.project-semantic-graph.v8`,
+also when it has the facts of an earlier additive schema. Its last member, or in a
+Project graph the last one before `law_modules`, is `generic_imports`:
+
+```text
+generic_imports: base_schema,authority,declarations
+```
+
+`base_schema` is the schema without these imports, `authority` is `"none"`, and
+`declarations` lists the imported identities in order. In the same place of
+`nonclaims`, the following replace `no_generic_cross_file_composition`, and in a
+Project graph `no_generic_resource_interface_ownership_or_lifetime_composition`:
+
+1. `no_imported_generic_function_that_calls_a_function_declared_or_imported_by_its_module`
+2. `no_imported_generic_function_outside_the_self_contained_scalar_form_except_checked_library_wrappers`
+3. `no_imported_generic_type_except_admitted_flat_records`
+4. `no_owned_generic_instance_in_web_exports`
+5. Project graph only: `no_resource_interface_ownership_or_lifetime_composition`
+
+The [self-contained form](#generic-functions-of-another-module) is the one above;
+the library wrappers are the `Vec` and `Box` functions of `std`. The digest domains
+stay as they are. The graph references of a Workspace change and of a Project
+rename name the schema of the graph that they refer to. No generic import means
+unchanged schema and bytes.
 
 ### Explicit native law sources in Project graphs
 

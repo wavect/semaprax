@@ -1,6 +1,5 @@
 """Private global exposure, reset, exception and lossless trace controls."""
 
-import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -56,13 +55,8 @@ class TraceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=trace.HERE) as scratch:
             directory = Path(scratch)
             module, runtime = directory / "app.wasm", directory / "semaprax.js"
-            emitted = (
-                trace.artifacts.RUNTIME.read_bytes()
-                .replace(b"__SEMAPRAX_OWNED_EXPORTS__", b"Object.freeze({})")
-                .replace(
-                    b"__SEMAPRAX_WASM_SHA256__",
-                    hashlib.sha256(RECURSIVE).hexdigest().encode(),
-                )
+            emitted = trace.artifacts.expected_runtime(
+                trace.artifacts.RUNTIME.read_bytes(), RECURSIVE
             )
             module.write_bytes(RECURSIVE)
             runtime.write_bytes(emitted)

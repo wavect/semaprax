@@ -98,9 +98,8 @@ pub(crate) fn canonical(standard: &str) -> Result<String, u8> {
     if text.len() > 1 << 20 {
         return Err(refused());
     }
-    let (program, comments) =
-        semaprax::parse_with_comments(&text, super::LABEL).map_err(|_| refused())?;
-    if semaprax::format::comments::canonical_with_comments(&program, &comments) != standard {
+    // The formatter's own text: it leaves the provided functions out.
+    if semaprax::formatted(&text, super::LABEL).map_err(|_| refused())? != standard {
         return Err(refused());
     }
     Ok(text)

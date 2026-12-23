@@ -104,6 +104,7 @@ pub(super) fn finish_unary(
         (UnaryOp::Neg, ResolvedType::F32) => ResolvedType::F32,
         (UnaryOp::Neg, ResolvedType::F64) => ResolvedType::F64,
         (UnaryOp::Neg, ResolvedType::I32) => ResolvedType::I32,
+        (UnaryOp::Neg, ResolvedType::TypeParameter { .. }) => value.ty.clone(),
         (UnaryOp::Neg, _) => ResolvedType::I64,
         (UnaryOp::Not, _) => ResolvedType::Bool,
     };

@@ -15,7 +15,7 @@ Never weaken or delete a contract, test or expected value to make a check pass; 
 
 - Spell the type of a `let` that holds text, a float or a list: `let text: string = …;`, `let words: Vec<string> = ["a"];`. Loops, methods and `println` need it.
 - `semaprax run file.spx -- in.txt` passes arguments: `arg_utf8(0usize)`, `file_read_text(path)`; stdin: `string_from_utf8(bytes_as_slice(input))` after `let input = stdin_read();`.
-- Not in a single file: `string_replace`, `string_split`, `string_lines`, `char_is_digit`, `{:.2}`. Use `string_find(text, " ", start)` with `string_slice`, `i64_from_char(c)`, `i64_from_f64(x * 100.0 + 0.5)`.
+- Text: `text.split(",")`, `string_lines(text)`, `parts.join("+")`, `text.replace("a", "x")`, `string_to_upper(text)`, `c.is_digit()` in `for c in text`, `string_format("{:.2}|{:>6}|{:05}", 19.987, 42, 7)`; `string_to_f64("2.5")` is an `Option<f64>`.
 - `Vec<Vec<i64>>`: `vec_cell<Vec<i64>>(grid, r, c)`, `vec_row_len<Vec<i64>>(grid, r)`; a row is no value.
 - Generic bodies only pass `T` on: no operator on `T`, no `Vec<T>` parameter; write `max_i64` instead.
 - `Map` values are scalars or `string`, never records: `map_new<string, i64>(16usize)`, `m = map_add(m, key, 1);`, `m.len()`. Sort: `vec_sort_by<Row>(rows, "price:asc")`.
@@ -23,7 +23,7 @@ Never weaken or delete a contract, test or expected value to make a check pass; 
 - A record or list parameter says `own` or `borrow`: `fn show(user: borrow User)`; copy its text with `string_from_str(string_as_str(user.name))`.
 - A call that takes `string` consumes it: declare `text: borrow str` and pass `string_as_str(text)` to keep it.
 - `Option` and `Result` hold scalars and `string`; such a parameter is `own Result<i64, string>`. Use `?` before the function owns a `string`.
-- A test is `fn test_<name>() -> i64` with `assert(c);`, ending in `0`: `semaprax test file.spx`. `@given_env("N", "v")` needs effect `process.environment.read`.
+- A test is `fn test_<name>() -> i64` with `assert(c);`, ending in `0`: `semaprax test file.spx`. `@given_env("N", "v")` answers `env_get_or("N", "none")` under `process.environment.read`, in tests only.
 - Also: `decreases n` after `requires`; `eprintln(text)` under `process.stderr.write`; `match own r { Ok(v) => …, Err(e) => e, }` for an owned `Result`; `let n = match o { Some(n) => n, None => { return -1; }, };` exits early.
 
 Native: `semaprax build <file> --target native -o <path>`. Project: `semaprax help new`. Unknown name: `semaprax help language find:<word>:0`. More: `semaprax help language topics`, `semaprax help library <name>`.

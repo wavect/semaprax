@@ -6,13 +6,18 @@
 //! stood at its end. The functions are ordinary source over `string_find`,
 //! `string_slice` and `Vec<string>`, so every engine runs them as it runs the
 //! file's own functions, with the limits and failure statuses of those
-//! operations, and `fmt` prints them like any other parse-level spelling.
+//! operations. `fmt` keeps the call and leaves the function out (`left_out`).
 //!
 //! The function spelling brings its function in from the tokens. The method
-//! spelling does so only where `method_calls` reads the receiver as text,
-//! which the parse decides: such a file is parsed a second time with the
-//! function. Every token of a provided function has the span of the call that
-//! brought it in, so a failure inside it points at that call.
+//! spelling does so only where `method_calls` knows the type of the receiver,
+//! which the parse decides: such a file is parsed again with the function, and
+//! once more for each function that a typed result then brings in. Every token
+//! of a provided function has the span of the call that brought it in, so a
+//! failure inside it points at that call.
+//!
+//! The functions stand in the order of [`functions`], whichever parse brought
+//! them in. The text that `fmt` prints calls each by its name, so parsing it
+//! gives the same order and `left_out` can leave every one of them out.
 
 use std::sync::{Arc, Mutex};
 
@@ -111,10 +116,10 @@ fn function_call(tokens: &[Token], name: &str) -> Option<Span> {
         .map(|index| tokens[index].span)
 }
 
-/// Whether some value is asked for the method `name`.
-fn method_call(tokens: &[Token], name: &str) -> bool {
+/// Whether some value is asked for one of the `methods`.
+fn method_call(tokens: &[Token], methods: &str) -> bool {
     (1..tokens.len()).any(|index| {
-        word(tokens, index) == Some(name)
+        word(tokens, index).is_some_and(|name| methods.split('|').any(|one| one == name))
             && opens_call(tokens, index)
             && matches!(tokens[index - 1].kind, TokenKind::Dot)
     })
@@ -157,7 +162,8 @@ fn append(tokens: &mut Vec<Token>, source: &str, path: &str, call: Span) -> bool
     true
 }
 
-/// Name, the method that `method_calls` reads for it or `""`, and source.
+/// Name, the methods that `method_calls` reads for it with `|` between them or
+/// `""`, and source.
 pub(super) type Function = (&'static str, &'static str, &'static str);
 
 const OWN: [Function; 2] = [
@@ -167,7 +173,19 @@ const OWN: [Function; 2] = [
 
 /// Every provided function, in the order a file gets them.
 fn functions() -> impl Iterator<Item = Function> {
-    OWN.into_iter().chain(super::joined::FUNCTIONS)
+    OWN.into_iter()
+        .chain(super::joined::FUNCTIONS)
+        .chain(super::replace::FUNCTIONS)
+        .chain(super::char_classes::FUNCTIONS)
+        .chain(super::number::FUNCTIONS)
+        .chain(super::characters::FUNCTIONS)
+        .chain(super::lists::FUNCTIONS)
+        .chain(super::arithmetic::FUNCTIONS)
+}
+
+/// Whether the compiler provides a function `name`.
+pub(in crate::parser) fn provides(name: &str) -> bool {
+    functions().any(|(provided, _, _)| provided == name)
 }
 
 /// The method calls that one parse read where the method means a provided
@@ -189,9 +207,11 @@ impl Methods {
 /// What one parse was given beyond the file.
 #[derive(Default)]
 pub(in crate::parser) struct Provided {
-    /// The tokens of the file, kept while a method call may still bring a
-    /// function in.
-    pending: Option<Vec<Token>>,
+    /// The tokens of the file alone, kept while a method call may still bring
+    /// a function in.
+    file: Option<Vec<Token>>,
+    /// The provided functions that methods asked for, with the first call.
+    read: Vec<(&'static str, Span)>,
     /// The call of each provided function, and whether a token of the file
     /// has that very span: the name of a function call has, a method call
     /// spans several tokens.
@@ -200,49 +220,63 @@ pub(in crate::parser) struct Provided {
 
 /// The tokens of the file followed by the functions that it calls by name and
 /// leaves out.
-pub(in crate::parser) fn provide(mut tokens: Vec<Token>, path: &str) -> (Vec<Token>, Provided) {
+pub(in crate::parser) fn provide(tokens: Vec<Token>, path: &str) -> (Vec<Token>, Provided) {
     let mut provided = Provided::default();
-    let mut open = false;
-    for (name, method, source) in functions() {
-        if declares(&tokens, name) {
-            continue;
-        }
-        match function_call(&tokens, name) {
-            Some(call) => {
-                if append(&mut tokens, source, path, call) {
-                    provided.calls.push((call, true));
-                }
-            }
-            None => open |= !method.is_empty() && method_call(&tokens, method),
-        }
-    }
-    if open {
-        provided.pending = Some(tokens.clone());
-    }
+    let tokens = provided.fill(tokens, path);
     (tokens, provided)
 }
 
 impl Provided {
-    /// The tokens to parse again, when the parse read a method call on text
-    /// whose function the file does not hold yet.
-    pub(in crate::parser) fn again(&mut self, methods: &Methods, path: &str) -> Option<Vec<Token>> {
-        let mut tokens = self.pending.take()?;
-        let calls = methods.0.lock().ok()?.clone();
-        let mut added = false;
-        for (name, _, source) in functions() {
-            let Some((_, call)) = calls.iter().find(|(read, _)| *read == name) else {
-                continue;
-            };
-            let call = *call;
-            if declares(&tokens, name) || function_call(&tokens, name).is_some() {
+    /// The tokens of the file followed by every function that it calls by name
+    /// or that a method in `read` means, in the order of [`functions`].
+    fn fill(&mut self, mut tokens: Vec<Token>, path: &str) -> Vec<Token> {
+        let own = tokens.len();
+        let mut open = false;
+        self.calls.clear();
+        for (name, methods, source) in functions() {
+            if declares(&tokens, name) {
                 continue;
             }
-            if append(&mut tokens, source, path, call) {
-                self.calls.push((call, false));
-                added = true;
+            let by_name = function_call(&tokens, name);
+            let read = self.read.iter().find(|(read, _)| *read == name);
+            match by_name.or(read.map(|(_, call)| *call)) {
+                Some(call) => {
+                    if append(&mut tokens, source, path, call) {
+                        self.calls.push((call, by_name.is_some()));
+                    }
+                }
+                None => open |= !methods.is_empty() && method_call(&tokens, methods),
             }
         }
-        added.then_some(tokens)
+        self.file = open.then(|| {
+            let end = tokens.len().saturating_sub(1);
+            let body = own.saturating_sub(1);
+            tokens[..body]
+                .iter()
+                .chain(&tokens[end..])
+                .cloned()
+                .collect()
+        });
+        tokens
+    }
+
+    /// The tokens to parse again, when the parse read a method call whose
+    /// function the file does not hold yet. `None` ends the rounds: every other
+    /// answer makes `read` longer, by names of [`functions`] only.
+    pub(in crate::parser) fn again(&mut self, methods: &Methods, path: &str) -> Option<Vec<Token>> {
+        let file = self.file.take()?;
+        let known = self.read.len();
+        for (name, call) in methods.0.lock().ok()?.iter() {
+            let held = self.read.iter().any(|(read, _)| read == name);
+            if provides(name)
+                && !held
+                && !declares(&file, name)
+                && function_call(&file, name).is_none()
+            {
+                self.read.push((*name, *call));
+            }
+        }
+        (self.read.len() > known).then(|| self.fill(file, path))
     }
 
     /// Leave the file's own tokens: editor tools search them by source offset.

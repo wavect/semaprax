@@ -94,7 +94,12 @@ let rows = text.lines();
 The functions are ordinary source over `string_find`, `string_slice` and
 `vec_push<string>`, with the identities `<module>.string_split` and
 `<module>.string_lines`. Every engine therefore runs them as it runs the
-file's own functions, and their limits and failures are those of the
+file's own functions: the interpreter, native C11 and the default web package
+(`build --target web`) run every one. The narrower
+[`text-toolkit-v1` web profile](WASM-TEXT-TOOLKIT-V1.md) has no vectors, so it
+refuses `string_split`, `string_lines` and `string_join` with `SPX-W111`, and
+it takes no `str` literal as an argument: there, write
+`let fill = "0";` and pass `fill`. Their limits and failures are those of the
 operations they use:
 
 | Case | Outcome |
@@ -106,12 +111,28 @@ operations they use:
 Each call copies the text once and reads it twice, so the work grows with the
 length of the text and the number of fields.
 
-`fmt` writes a provided function into the file, like every parse-level
-spelling; from then on it is the file's own and is read with the file. The
-canonical text of `string_split` is about 860 bytes and that of `string_lines`
-about 830, plus the module name in each identity (measured for module `app.t`;
-no tokenizer was at hand for a token count). A file that is never formatted
-holds only the call.
+`fmt` keeps the call and leaves the provided function out, so a formatted
+file stays as short as the one that was written: `text.split(",")` is printed
+as `string_split(text, ",")` and the parser brings the function in again. The
+rule is one check: a provided function is left out when the shorter text, read
+again, is the same program. So these stay in the file as the file's own:
+
+- a function with one of these names that the author wrote or changed,
+- one that stands before other functions of the file instead of at its end,
+- one that the rest of the file does not call, and one with a comment inside.
+
+`fmt --check` asks for the short text. The graph, the revision and `check` are
+those of the program with its functions, whichever text the file holds. A
+[semantic patch](SEMANTIC-PATCH-V2.md) writes the whole program, so after
+`semaprax patch` the functions stand in the file in the patch's explicit
+spelling and stay there; a patch that renames a provided function is refused
+while the file leaves it out. A project transaction that asks for canonical
+source wants the text with the functions, which is what it writes.
+
+With its functions the text of `string_split` is about 860 bytes and that of
+`string_lines` about 830, plus the module name in each identity (measured for
+module `app.t`; no tokenizer was at hand for a token count). That is the cost
+of a function an author keeps in the file.
 
 The function spelling brings its function in wherever the file calls the name
 and neither declares nor imports it. The method spelling does so only where
@@ -123,14 +144,14 @@ verifier names `string_split(text, sep)` where the receiver turns out to be
 text. A file that declares its own `string_split` or `string_lines` keeps its
 meaning, and `text.split(x)` then calls that function.
 
-Until `fmt` has written it, every part of a provided function has the place of
+Every part of a provided function has the place of
 the call that brought it in, the first one in the file. A failure inside it,
 such as the empty separator, is reported at that call.
 
 ### More provided functions
 
 These are provided by the same rule as [split and lines](#split-and-lines): a
-file gets the source of the ones it calls, `fmt` writes it into the file, and a
+file gets the source of the ones it calls, `fmt` leaves it out again, and a
 failure inside one is reported at the call. Every text parameter is a
 `borrow str`, so a `string` name or a literal is lent.
 
@@ -139,11 +160,20 @@ failure inside one is reported at the call. Every text parameter is a
 | `string_join(parts: borrow Vec<string>, separator)` | the parts with `separator` between neighbours; no parts give `""` | 375 |
 | `string_ends_with(text, suffix)` | whether the last bytes of `text` are `suffix`; `""` ends every text | 300 |
 | `string_repeat(text, count)` | `text` `count` times | 308 |
-| `string_pad_left(text, width, fill)` | `fill` in front as often as it fits into `width` characters | 478 |
-| `string_pad_right(text, width, fill)` | `fill` behind, counted the same way | 460 |
+| `string_to_f64(text)` | the `Option<f64>` a decimal number spells | 2,357 |
+| `string_to_i64_radix(text, radix: i64)` | the `Option<i64>` that digits of a radix from 2 to 36 spell | 950 |
+| `string_trim_chars(text, set)` | `text` without the characters of `set` at both ends | 504 |
+| `string_trim_start(text, set)`, `string_trim_end(text, set)` | the same at one end | 463, 415 |
+| `string_chars(text)` | every Unicode scalar as a `Vec<char>` | 268 |
+| `vec_reverse<T>(values: own Vec<T>)`, `vec_reverse_string(values: own Vec<string>)` | the elements in the other order; `T` is a Copy scalar | 477, 354 |
+| `vec_index_of_i64(values, wanted)`, also `_f64`, `_char` and `_string` | the first index of `wanted` as an `i64`, or `-1` | 316 to 333 |
+| `vec_sum_i64(values)`, `vec_sum_f64(values)` | the sum from the first element on; `0` for none | 183, 185 |
+| `string_pad_left(text, width, fill)` | `fill` in front as often as it fits into `width` characters | 525 |
+| `string_pad_right(text, width, fill)` | `fill` behind, counted the same way | 470 |
 
-The bytes are those of the function as `fmt` writes it for module `app.t`; a
-longer module name adds its length once.
+The bytes are those of the function in the text of the program for module
+`app.t`, the cost when an author keeps a changed one in the file; a longer
+module name adds its length once.
 
 - `parts.join(separator)` on a named `Vec<string>` and `text.ends_with(suffix)`
   on a text the source spells are the same calls. `string_starts_with` and
@@ -155,10 +185,66 @@ longer module name adds its length once.
 - `string_repeat` with a negative `count` and a pad with an empty `fill` fail
   with `semaprax.contract.v1` code 1. A result over the
   [longest text](#longest-text) fails as `string_concat` does.
+- The calls chain without a spelled type: `let parts = text.split(" ");` and
+  then `parts.join("+")`, or `string_join(string_split(text, ","), "-")`. A
+  `for` reads a name, so write `let parts = text.split(" ");` before
+  `for part in parts { … }` (`SPX-T284` otherwise).
 - To read a number, `string_to_i64(text)` is the compiler-owned function: an
   `Option<i64>` that is `None` unless the text is an optional `-` and digits.
-  The help for `text.parse()`, `parse_int(text)` and their kin names it. There
-  is no text-to-`f64` function.
+  The help for `text.parse()`, `parse_int(text)` and their kin names it.
+- `string_to_f64(text)` reads an optional `-`, digits, and optionally a point
+  with 1 to 54 digits. The digits before the point are an `i64`. The value is
+  the nearest `f64`, the even one of two equally near, which is what the same
+  digits mean as a literal. `None` answers every other text: `""`, `.5`, `5.`,
+  `+1`, `1e5`, `NaN`, a space, a longer fraction. No exponent is read.
+- `string_to_i64_radix(text, radix)` reads an optional `-` and digits in either
+  case, without a `0x`. It reads every `i64`; `None` answers a larger number and
+  every other text. Another `radix` is a contract failure.
+- A `set` is the characters to remove, not a prefix: `"xxyx"` trimmed by `"xy"`
+  is `""`. `string_trim(text)` is the compiler-owned function for ASCII
+  whitespace. `text.trim_chars(set)`, `text.trim_start(set)` and
+  `text.trim_end(set)` are the same calls.
+- `text.chars()` is `string_chars(text)`, and `for c in text.chars()` is
+  `for c in text`, which makes no vector. A vector holds at most 8,192
+  characters; visit a longer text.
+- The vector functions have [method spellings](METHOD-CALLS-V1.md) too, and
+  `v.sort();` is there. They take a borrowed vector, except the two that
+  reverse. The numeric ones are in
+  [Numeric Functions](NUMERIC-FUNCTIONS-V1.md#provided-functions).
+
+### Replace and character classes
+
+Provided by the same rule as [split and lines](#split-and-lines): a file gets
+the source of the ones it calls and does not declare.
+
+| Function | Result |
+| --- | --- |
+| `string_replace(text, from, to)` | `text` with every `from` replaced by `to`, left to right; a replacement is not searched again, so `"aaa"` with `"aa"` to `"b"` is `"ba"` |
+| `char_is_digit(c)` | `'0'` to `'9'` |
+| `char_is_alpha(c)` | `'A'` to `'Z'` or `'a'` to `'z'` |
+| `char_is_alnum(c)` | a digit or a letter of those |
+| `char_is_whitespace(c)` | a space, or tab to carriage return (U+0009 to U+000D), as C's `isspace` |
+| `char_is_upper(c)` | `'A'` to `'Z'` |
+| `char_is_lower(c)` | `'a'` to `'z'` |
+
+- The classes are ASCII: `'é'` is in none of them, like `string_to_upper` and
+  `string_to_lower`, which are compiler-owned and change ASCII letters only.
+- `string_replace` takes three `borrow str` parameters and returns a new
+  `string`; `text` is not consumed. `text = string_replace(text, a, b);`
+  replaces the name that was lent: the parser binds the result first, as
+  `fmt` prints it (`let next = string_replace(text, a, b); text = next;`). It
+  does so for every function of the file that takes the assigned `string` as
+  `borrow str`.
+- An empty `from` fails with `semaprax.contract.v1` code 1. A result over the
+  [longest text](#longest-text) fails with `semaprax.runtime.v1` code 3, as
+  `string_concat` does. The result grows by the same-owner append, so the
+  work is linear in the lengths of the text and the result: about 30
+  interpreter steps for each occurrence, and one million occurrences in a
+  2 MB text take about a second natively.
+- `text.replace(from, to)` on a text the source spells and `c.is_digit()` on a
+  `char` literal or a name declared `char` are the same calls
+  ([method spellings](METHOD-CALLS-V1.md)). The item of `for c in text` over a
+  spelled text is such a name.
 
 ### Longest text
 

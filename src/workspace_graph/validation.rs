@@ -374,10 +374,8 @@ impl WorkspaceValidationIndex {
                                     && stub.params == authority.params
                                     && stub.return_type == authority.return_type
                                     && stub.effects == authority.effects
-                                    && ((stub.vec_wrapper.is_some()
-                                        && stub.vec_wrapper == authority.vec_wrapper)
-                                        || (stub.box_wrapper.is_some()
-                                            && stub.box_wrapper == authority.box_wrapper))
+                                    && stub.vec_wrapper == authority.vec_wrapper
+                                    && stub.box_wrapper == authority.box_wrapper
                             });
                         if !monomorphic_matches && !generic_matches {
                             return Err(vec![graph_error(
@@ -761,7 +759,9 @@ pub(super) fn validate_stub_signatures_authored(
                                 && stub.return_type == authority.return_type
                                 && stub.effects == authority.effects
                         });
-                    let vec_matches = caller_hir
+                    // Import admission proved that this body may be copied; the
+                    // two templates still have to agree on what they wrap.
+                    let generic_matches = caller_hir
                         .function_templates
                         .iter()
                         .find(|item| item.id.as_str() == id)
@@ -772,38 +772,16 @@ pub(super) fn validate_stub_signatures_authored(
                                 .find(|item| item.id.as_str() == id),
                         )
                         .is_some_and(|(stub, authority)| {
-                            crate::vec_ops::hir_wrapper_in_program(caller_hir, stub).is_some_and(
-                                |operation| {
-                                    crate::vec_ops::hir_wrapper_in_program(target_hir, authority)
-                                        == Some(operation)
-                                },
-                            ) && stub.type_parameters == authority.type_parameters
+                            crate::vec_ops::hir_wrapper_in_program(caller_hir, stub)
+                                == crate::vec_ops::hir_wrapper_in_program(target_hir, authority)
+                                && crate::box_ops::hir_wrapper_in_program(caller_hir, stub)
+                                    == crate::box_ops::hir_wrapper_in_program(target_hir, authority)
+                                && stub.type_parameters == authority.type_parameters
                                 && stub.params == authority.params
                                 && stub.return_type == authority.return_type
                                 && stub.effects == authority.effects
                         });
-                    let box_matches = caller_hir
-                        .function_templates
-                        .iter()
-                        .find(|item| item.id.as_str() == id)
-                        .zip(
-                            target_hir
-                                .function_templates
-                                .iter()
-                                .find(|item| item.id.as_str() == id),
-                        )
-                        .is_some_and(|(stub, authority)| {
-                            crate::box_ops::hir_wrapper_in_program(caller_hir, stub).is_some_and(
-                                |operation| {
-                                    crate::box_ops::hir_wrapper_in_program(target_hir, authority)
-                                        == Some(operation)
-                                },
-                            ) && stub.type_parameters == authority.type_parameters
-                                && stub.params == authority.params
-                                && stub.return_type == authority.return_type
-                                && stub.effects == authority.effects
-                        });
-                    if !monomorphic_matches && !vec_matches && !box_matches {
+                    if !monomorphic_matches && !generic_matches {
                         return Err(vec![graph_error(
                             "SPX-G173",
                             "workspace function signature stub disagrees with authored HIR authority",

@@ -1,0 +1,170 @@
+//! Methods of numbers, such as `x.abs()` and `a.min(b)`, and the ones that
+//! read or order a whole vector: `v.contains(x)`, `v.sum()`, `v.sort();`.
+
+use crate::ast::{BinaryOp, Expr, ExprKind, Span, Statement, Type};
+use crate::lexer::TokenKind;
+use crate::vec_ops::{PUSH_NAME, SORT_NAME, SORT_OWNED_NAME};
+
+use super::super::casts::is_scalar;
+use super::super::text_spellings::lists;
+use super::super::Parser;
+use super::{call, named};
+
+impl Parser {
+    /// A method of an `i64` or `f64` whose type the source shows, as the
+    /// function of that type.
+    pub(super) fn number_method(
+        &mut self,
+        receiver: &Expr,
+        method: &str,
+        args: &[Expr],
+        span: Span,
+    ) -> Option<Expr> {
+        let name = match (method, args.len()) {
+            ("abs", 0) => ["i64_abs", "f64_abs"],
+            ("min", 1) => ["i64_min", "f64_min"],
+            ("max", 1) => ["i64_max", "f64_max"],
+            ("clamp", 2) => ["i64_clamp", "f64_clamp"],
+            ("pow", 1) => ["i64_pow", ""],
+            ("powi", 1) => ["", "f64_powi"],
+            ("sqrt", 0) => ["", "f64_sqrt"],
+            ("floor", 0) => ["", "f64_floor"],
+            ("ceil", 0) => ["", "f64_ceil"],
+            ("trunc", 0) => ["", "f64_trunc"],
+            _ => return None,
+        };
+        let name = match self.scalar_type(receiver)? {
+            Type::I64 => name[0],
+            Type::F64 => name[1],
+            _ => return None,
+        };
+        if name.is_empty() {
+            return None;
+        }
+        // A compiler-owned name is no provided function, and brings none in.
+        self.strings.text_methods.read(name, span);
+        let mut values = vec![receiver.clone()];
+        values.extend_from_slice(args);
+        Some(call(name, Vec::new(), values, span))
+    }
+
+    /// `contains`, `index_of`, `sum` and `reverse` of a named vector whose
+    /// element type the source spells. `v.reverse();` stays refused: only a
+    /// compiler-owned function gives a vector back to its name.
+    pub(super) fn list_method(
+        &mut self,
+        receiver: &Expr,
+        method: &str,
+        args: &[Expr],
+        span: Span,
+    ) -> Option<Expr> {
+        if !named(receiver)
+            || !matches!(
+                (method, args.len()),
+                ("contains" | "index_of", 1) | ("sum" | "reverse", 0)
+            )
+        {
+            return None;
+        }
+        let element = self.list_element(receiver)?;
+        let mut types = Vec::new();
+        let name = match method {
+            "contains" | "index_of" => lists::index_of(&element)?,
+            "sum" => lists::sum(&element)?,
+            _ if self.is_whole_statement() => return None,
+            _ if element == Type::String => lists::REVERSE_STRING,
+            _ if is_scalar(&element) => {
+                types.push(element);
+                lists::REVERSE
+            }
+            _ => return None,
+        };
+        self.strings.text_methods.read(name, span);
+        let mut values = vec![receiver.clone()];
+        values.extend_from_slice(args);
+        let found = call(name, types, values, span);
+        if method != "contains" {
+            return Some(found);
+        }
+        let zero = Expr {
+            kind: ExprKind::Int(0),
+            span,
+        };
+        Some(Expr {
+            kind: ExprKind::Binary {
+                op: BinaryOp::Ge,
+                left: Box::new(found),
+                right: Box::new(zero),
+            },
+            span,
+        })
+    }
+
+    /// The kind of the token `back` before the current one.
+    fn before(&self, back: usize) -> Option<&TokenKind> {
+        let at = self.cursor.checked_sub(back)?;
+        self.tokens.get(at).map(|token| &token.kind)
+    }
+
+    /// Whether the call `name.method()` that ends here is a statement.
+    fn is_whole_statement(&self) -> bool {
+        self.at(&TokenKind::Semicolon)
+            && matches!(
+                self.before(6),
+                Some(TokenKind::Semicolon | TokenKind::LBrace | TokenKind::RBrace)
+            )
+    }
+
+    /// Whether the call `name.method()` that ends here is all that a `for`
+    /// visits.
+    pub(super) fn is_visited(&self, receiver: &Expr) -> bool {
+        named(receiver)
+            && self.at(&TokenKind::LBrace)
+            && matches!(self.before(6), Some(TokenKind::Ident(word)) if word == "in")
+    }
+
+    /// The statements `name.push(value);` as `name = vec_push<T>(name, value);`
+    /// and `name.sort();` as `name = vec_sort<T>(name);`, for texts
+    /// `vec_sort_owned<string>`. Any other value, and any other receiver, is
+    /// returned unchanged.
+    pub(in crate::parser) fn push_statement(
+        &mut self,
+        value: Expr,
+        end: Span,
+    ) -> Result<Statement, Expr> {
+        let ExprKind::MethodCall {
+            receiver,
+            method,
+            type_arguments,
+            args,
+            ..
+        } = &value.kind
+        else {
+            return Err(value);
+        };
+        let (ExprKind::Var(name), []) = (&receiver.kind, type_arguments.as_slice()) else {
+            return Err(value);
+        };
+        if !matches!((method.as_str(), args.len()), ("push", 1) | ("sort", 0)) {
+            return Err(value);
+        }
+        let Some(element) = self.list_element(receiver) else {
+            return Err(value);
+        };
+        let function = match method.as_str() {
+            "push" => PUSH_NAME,
+            _ if element == Type::String => SORT_OWNED_NAME,
+            _ if is_scalar(&element) => SORT_NAME,
+            _ => return Err(value),
+        };
+        let mut values = vec![(**receiver).clone()];
+        values.extend_from_slice(args);
+        Ok(Statement::Assign {
+            name: name.clone(),
+            name_span: receiver.span,
+            field: None,
+            value: call(function, vec![element], values, value.span),
+            span: value.span.merge(end),
+        })
+    }
+}

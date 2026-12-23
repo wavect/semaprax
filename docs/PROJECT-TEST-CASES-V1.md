@@ -497,9 +497,9 @@ cases, continues `` , so give each check its own `fn test_<name>() -> i64` in
 the test module to have it reported by name ``.
 
 `semaprax run` keeps its lines `project execution failed with language status
-<status-json>`, `project execution exhausted its step budget`, and `project
-execution exceeded the 256-frame call-depth limit`; the contract-failure lines follow the
-first of them when detail is retained.
+<status-json>`, `project execution exhausted its step budget of <n>; <what it
+needs>`, and `project execution exceeded the 256-frame call-depth limit`; the
+contract-failure lines follow the first of them when detail is retained.
 
 For compiler-owned arithmetic failures, both human commands append the
 [single-file explanation](../src/cli_driver/source_execution.rs) after

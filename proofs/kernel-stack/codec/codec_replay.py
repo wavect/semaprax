@@ -14,7 +14,7 @@ STACK = HERE.parent
 sys.path.insert(0, str(STACK))
 import replay as r  # noqa: E402
 
-V4 = "48b931f9d6ee7cf8b1c3ab3ea926e5895d466aa8b7767f7443dfee1a0fc01554"
+V4 = "b517f389e6e479d561ca706156c7a95cf6a63782831707535ab7bdc3ddbd8bc1"
 PARTS = [
     HERE / (name + ".lean")
     for name in (
@@ -91,7 +91,7 @@ def build(compiler, work, source):
     path.write_bytes(source)
     r.run(work, compiler, "fmt", path.name, "--check")
     graph = r.run(work, compiler, "graph", path.name)
-    r.run(work, compiler, "build", path.name, "--target", "wasm", "-o", "web")
+    r.run(work, compiler, "build", path.name, *r.TARGET, "-o", "web")
     need(r.read(path) == source, "compiler input drift")
     return graph, r.read(work / "web/app.wasm"), r.read(work / "web/semaprax.js")
 

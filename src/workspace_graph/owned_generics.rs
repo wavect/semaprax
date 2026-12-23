@@ -14,9 +14,9 @@ use crate::diagnostic::Diagnostic;
 use crate::{ast::Program, hir};
 
 use super::{
-    graph_error, loan_retention::RetentionScratch, retained_function_loan_bytes,
-    AuthoredDeclaration, WorkspaceDeclarationFact, WorkspaceResolvedModule,
-    GRAPH_ACCOUNTED_RESOLVED_FUNCTION_INSTANCE_BYTES,
+    generic_function_import, graph_error, loan_retention::RetentionScratch,
+    retained_function_loan_bytes, AuthoredDeclaration, WorkspaceDeclarationFact,
+    WorkspaceResolvedModule, GRAPH_ACCOUNTED_RESOLVED_FUNCTION_INSTANCE_BYTES,
 };
 
 mod available;
@@ -137,11 +137,24 @@ pub(super) fn retain_module_instances(
         |item| retention::selected(program, programs, authored, item),
         retained_output_only,
     )?;
-    Ok(retained.into_iter().partition(|item| {
+    let (own, mut imported): (Vec<_>, Vec<_>) = retained.into_iter().partition(|item| {
         authored
             .get(item.template.as_str())
             .is_some_and(|owner| owner.module == program.module)
-    }))
+    });
+    // An import may rename the function; an instance has its declared name in
+    // every module that needs it.
+    for instance in &mut imported {
+        let declared = program
+            .module_uses
+            .iter()
+            .filter(|module_use| module_use.persistent_id == instance.template.as_str())
+            .find_map(|module_use| generic_function_import::imported(programs, module_use));
+        if let Some(function) = declared.filter(|item| item.name != instance.function.name) {
+            instance.function.name = crate::bounded_output::budgeted_clone(&function.name);
+        }
+    }
+    Ok((own, imported))
 }
 
 pub(super) fn merge_imported_vec_instances(
@@ -157,7 +170,7 @@ pub(super) fn merge_imported_vec_instances(
             std::collections::btree_map::Entry::Occupied(_) => {
                 return Err(vec![graph_error(
                     "SPX-G173",
-                    "imported vector wrapper instance meaning is not canonical",
+                    "imported generic instance meaning is not canonical",
                 )]);
             }
         }
@@ -173,29 +186,31 @@ pub(super) fn attach_imported_vec_instances(
         return Ok(());
     }
     for instance in retained.into_values() {
-        let module = if crate::box_ops::wrapper_by_id(instance.template.as_str()).is_some() {
-            crate::box_ops::MODULE
-        } else {
-            crate::vec_ops::MODULE
-        };
         let provider = modules
             .iter_mut()
-            .find(|candidate| candidate.module == module)
+            .find(|module| {
+                let mut templates = module.function_templates.iter();
+                templates.any(|template| template.id == instance.template)
+            })
             .ok_or_else(|| {
                 vec![graph_error(
                     "SPX-G173",
-                    "imported wrapper instances have no authenticated provider module",
+                    "imported generic instance has no authenticated provider template",
                 )]
             })?;
-        if !provider
-            .function_templates
+        // The provider may have the same instance for a call of its own.
+        let own = provider
+            .function_instances
             .iter()
-            .any(|template| template.id == instance.template)
-        {
-            return Err(vec![graph_error(
-                "SPX-G173",
-                "imported wrapper instance has no authenticated provider template",
-            )]);
+            .find(|own| own.id == instance.id);
+        if let Some(own) = own {
+            if *own != instance {
+                return Err(vec![graph_error(
+                    "SPX-G173",
+                    "imported generic instance meaning is not canonical",
+                )]);
+            }
+            continue;
         }
         provider.function_instances.push(instance);
     }

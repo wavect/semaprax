@@ -1,3 +1,103 @@
+## Ownership refusals name the form to write (2026-12-23)
+
+- `SPX-H006` for `name = f(name);` with a function that borrows its argument,
+  as an imported one does in a Project, prints the two statements to write.
+  In a single file the parser writes them itself.
+- `SPX-T265` for a view into a changed vector or text, and `SPX-T252` for a
+  text given away in a loop, gained help lines with the copy to write.
+  `SPX-O118` no longer follows an `SPX-O001` for the same vector parameter.
+
+## The skill names the text functions that now exist (2026-12-23)
+
+- The first-hour list of the language skill names `text.replace(a, b)`,
+  `string_to_upper`, `c.is_digit()`, `parts.join(sep)`, the `{:.2}`, `{:>6}`
+  and `{:05}` fields of `string_format`, `string_to_f64` and `env_get_or`
+  in place of its list of functions a single file lacked. The quick reference
+  lists the format fields, `string_to_f64` and `env_get_or`; its `SPX-T203` and
+  `SPX-T204` rows name forms that are still refused (#3019).
+
+## Replace and character classes for single files (2026-12-23)
+
+- `string_replace(text, from, to)` and `char_is_digit`, `char_is_alpha`,
+  `char_is_alnum`, `char_is_whitespace`, `char_is_upper`, `char_is_lower` are
+  provided as source to a file that calls them, by the rule of `string_split`
+  (#3019). The classes are ASCII.
+- `text.replace(a, b)` on a spelled text and `c.is_digit()` on a spelled
+  `char` are the same calls, with the spellings of other languages
+  (`replaceAll`, `is_ascii_digit`, `isdigit`, `isalpha`, `isspace`).
+- `text = string_replace(text, a, b);` and `text = text.replace(a, b);` work:
+  a call of a function of the file that takes the assigned `string` as
+  `borrow str` is bound before the name is replaced. The item of
+  `for c in text` takes the class methods. Replace is linear in its result.
+
+## One row per mistake in help lines (2026-12-23)
+
+- `println` with a refused argument, as in `println("n=" + 5)`, reports the
+  refusal of the argument only, not also `SPX-T203 unknown function println`.
+- `SPX-T204` shows the signature the argument count was measured against.
+- The `struct` help prints a record form with its own `@id`, which verifies
+  without `SPX-S108`; the map loop help reads `for (k, v) in m { … }`, names
+  that do not collide with the `key` and `value` of the neighbouring lines.
+
+## References in Projects with language operations (2026-12-23)
+
+- `query <project> references`, `check <manifest> --editor-project` and the call
+  hierarchy of a Project work when a function calls an operation of the language,
+  such as `len`; they gave no result. See
+  [references](docs/PROJECT-REFERENCES-V1.md) (#3000).
+
+## Graph nonclaims for imported generics (2026-12-23)
+
+- A graph with an import of a generic function or type said
+  `no_generic_cross_file_composition`. It now selects Workspace graph v7 or Project
+  graph v8, lists the imports and names what stays excluded; Context, Impact and
+  Review over it are v2. A graph without such an import keeps its bytes. See
+  [the schemas](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#imports-of-generic-declarations) (#3000).
+
+## References in Projects with generic functions (2026-12-23)
+
+- `query <project> references`, `check <manifest> --editor-project` and the call
+  hierarchy of a Project work when a module declares generic functions; they gave
+  no result. A generic function is one target for all of its instances. See
+  [references](docs/PROJECT-REFERENCES-V1.md) (#3000).
+
+## Generic functions called from another module (2026-12-23)
+
+- `use function` may import a generic function over scalars and its type
+  parameters whose body calls only operations of the language; it was `SPX-G172`.
+  See [the rules](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#generic-functions-of-another-module) (#3000).
+- A web export of a scalar Project or file may reach generic functions whose
+  instances are scalar; it was `SPX-W115`. See
+  [scalar exports](docs/WASM-SCALAR-EXPORTS-V1.md) (#3000).
+
+## Matches as Rust writers spell them; `fmt` keeps `println` (2026-12-23)
+
+- A `match` whose arms are calls, such as
+  `match parsed { Some(n) => show(n), None => show(0), }`, is a statement when
+  another item of the block follows it; it was `SPX-P106` before. Its values
+  are discarded, as after `;`. See
+  [pattern sugar](docs/PATTERN-SUGAR-V1.md) (#3019).
+- A block arm may leave out its `,`: `Some(n) => { total += n; }` and the next
+  arm on the next line. `fmt` prints the `,`. An arm that is no block keeps
+  `SPX-P106`.
+- `fmt` keeps `println(text)` and `eprintln(text)` instead of the block of
+  writes they mean (a program of 770 bytes was 2,213 bytes formatted and is now
+  922). The formatted text is kept only where it is read as the same program.
+  See [println](docs/PRINTLN-V1.md).
+
+## `fmt` leaves the provided functions out (2026-12-23)
+
+- `fmt` keeps a call such as `string_split(text, ",")` and no longer writes the
+  provided function into the file, so a formatted file stays short (a program
+  of 461 bytes was 3,166 bytes with four of them). A function that the author
+  changed, moved or commented stays. `fmt --compact` and the editor use the same
+  text. See [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines) (#3019).
+- `string_pad_left` and `string_pad_right` name their copies, so the
+  `text-toolkit-v1` web profile runs them; it failed at run time before. That
+  profile has no vectors and refuses `string_split`, `string_lines` and
+  `string_join` with `SPX-W111`, and it takes text arguments by name only. The
+  default web package runs all of them.
+
 ## Decimals, one environment variable, foreign names (2026-12-23)
 
 - `string_format` takes `{:.2}` (0 to 9 decimals of an `f64`, rounded half up in
@@ -7,8 +107,21 @@
 - `env_get_or(name, fallback)` reads one environment variable by its name in a
   test with `@given_env`. See
   [the operations](docs/BOUNDED-ENVIRONMENT-IO-V1.md#operations) (#3019).
+- `string_to_f64(text)` reads a decimal number as an `Option<f64>`, the nearest
+  `f64` on every engine. It is a provided function like `string_split`. See
+  [more provided functions](docs/TEXT-TOOLKIT-V1.md#more-provided-functions)
+  (#3019).
+- Everyday operations work without an import (#3019): `v.sort();` on scalars and
+  texts, `v.reverse()`, `v.contains(x)`, `v.index_of(x)`, `v.sum()`,
+  `text.chars()`, `text.trim_chars(set)`, `string_to_i64_radix(text, 16)`,
+  `f64_min`, `f64_max`, `i64_clamp`, `f64_clamp`, `i64_pow`, `f64_powi`, and the
+  methods of numbers such as `x.abs()` and `n.min(k)`. See
+  [methods](docs/METHOD-CALLS-V1.md) and
+  [provided numeric functions](docs/NUMERIC-FUNCTIONS-V1.md#provided-functions).
+- `vec_sort_owned` takes at most `n * ceil(log2(n))` comparisons on the
+  interpreter and native C11, where it took up to `n * n / 2`.
 - An unknown function with a name from another language, such as `fs_read_utf8`,
-  `getenv`, `to_fixed`, `parse_int` or `char_is_digit`, and a path such as
+  `getenv`, `to_fixed`, `parse_int` or `char_is_letter`, and a path such as
   `std::env::var(…)` name the form to write (#3019).
 
 ## Join, ends-with, repeat and pads as provided functions (2026-12-23)
@@ -17,8 +130,8 @@
   `string_repeat(text, count)`, `string_pad_left(text, width, fill)` and
   `string_pad_right(text, width, fill)` run in a single file on the
   interpreter, native C11 and Core Wasm (#3019). Like `string_split` they are
-  source that a file gets when it calls them, 300 to 480 bytes each once `fmt`
-  has written them. `parts.join(separator)` on a named `Vec<string>` and
+  source that a file gets when it calls them, 300 to 525 bytes each in the
+  text of the program. `parts.join(separator)` on a named `Vec<string>` and
   `text.ends_with(suffix)` are the same calls. See
   [more provided functions](docs/TEXT-TOOLKIT-V1.md#more-provided-functions).
 - The help for `text.parse()`, `parse_int(text)`, `text.repeat(n)`,
@@ -29,8 +142,8 @@
 - `string_split(text, separator)` and `string_lines(text)`, also written
   `text.split(separator)` and `text.lines()`, return a `Vec<string>` on the
   interpreter, native C11 and Core Wasm without a Project dependency (#3019).
-  The compiler provides them as source over `string_find` and `string_slice`,
-  so `fmt` writes the function into the file. See
+  The compiler provides them as source over `string_find` and `string_slice`.
+  See
   [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines) for the limit of
   8,192 fields and the failure statuses.
 - A false `ensures` of a `Result` or `Option` function shows its value in a
@@ -71,6 +184,38 @@
   See [`decreases` clauses](docs/PROPERTY-TESTS-V1.md#decreases-clauses) (#3013).
 - `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
   it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
+
+## Newcomer forms from the fourth probe (2026-12-23)
+
+- A `match` item in which every arm has a value may stand before the next
+  block item without its `;`, as in `match r { Ok(v) => println(…), Err(e) =>
+  println(…), }` followed by `0`. It is the discarded `match` that `fmt` prints
+  with the `;`; before, it was `SPX-P106`. A name, keyword or literal must
+  follow; an operator still continues the expression.
+- `SPX-O001` for a `Vec`, `Map`, record or variant parameter without a mode
+  names both forms, `xs: borrow Vec<i64>` to read and `xs: own Vec<i64>` to
+  take. A declared `resource` keeps its help.
+- `string_from_f64(pick(2.5, 1.5, true))` verifies for `fn pick<T>(…) -> T`:
+  without type arguments the parser reads the result of the call from the
+  first argument whose parameter is declared `T`.
+
+## Help for operators and vectors of `T` in a generic function (2026-12-23)
+
+- `SPX-T208` for `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/` or `%` on a value of
+  a type parameter gains a help line: the scalar types that lack the operator,
+  that `==` and `!=` work on `T`, and the function to write once per type.
+- `SPX-T224` for a parameter `Vec<T>` or `borrow Vec<T>` gains the admitted
+  form `own Vec<T>` and the form for one element type, `borrow Vec<i64>`. The
+  `SPX-O001` and `SPX-O118` rows that the same parameter caused in the checks
+  of the body for each scalar type are no longer listed.
+- No admission changes: a generic body is still checked for every scalar type.
+- `string_from_f64(pick<f64>(…))` and `let b = pick<f64>(…); string_from_f64(b)`
+  verify for `fn pick<T>(…) -> T`: the parser reads the result of a generic
+  call from the type argument the call spells. A call without type arguments
+  still needs `let b: f64 = …;`.
+- The resolver types arithmetic and negation on a value of a type parameter
+  as that parameter instead of `i64`. No accepted program has such an
+  expression today, because the body check for `bool` refuses it.
 
 ## Refusals that depend on an inferred type (2026-12-23)
 

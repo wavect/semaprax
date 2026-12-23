@@ -310,7 +310,7 @@ fn caller_bypass_or_reordered_arguments_refuse_source_association() {
                 "@id(\"payment.main\") fn main() -> i64 { 0 }",
                 "@id(\"payment.main\") fn main() -> i64 { bypass(0, 0, 0) }",
             ),
-            "SPX-W115",
+            "SPX-LP408",
         ),
         (
             source(false).replace("dispatch(state, event) }", "dispatch(event, state) }"),

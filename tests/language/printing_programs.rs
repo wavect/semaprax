@@ -188,6 +188,28 @@ fn repeated_writes_print_in_program_order() {
     prints(&extended, 0, &format!("{expected}end\n0\n"));
 }
 
+/// `fmt` keeps `println`: its text is read as the program whose text spells
+/// every write.
+#[test]
+fn fmt_keeps_the_lines_a_program_prints() {
+    let path = Path::new("printing.spx");
+    let source = printing(
+        "    let t = \"y;}\";\n    println(t);\n    println(\"z \\\"q\\\" {\");\n    println(\"\");\n    \
+         let v = string_as_str(t);\n    println(v);\n    println(string_as_str(t));\n    \
+         println(\"n=\" + string_from_char(';'));\n    \
+         for i in 0..2 {\n        println(string_from_i64(i));\n    }\n    0",
+    );
+    let explicit = round_trips(&source);
+    assert_eq!(explicit.matches("stdout_append(").count(), 7, "{explicit}");
+    let short = semaprax::formatted(&source, path).unwrap();
+    assert!(!short.contains("stdout_"), "{short}");
+    assert_eq!(short.matches("println(").count(), 7, "{short}");
+    assert!(short.contains("    println(t);\n"), "{short}");
+    assert_eq!(semaprax::formatted(&short, path).unwrap(), short);
+    assert_eq!(semaprax::formatted(&explicit, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), explicit);
+}
+
 /// One write per path keeps the write that cannot fail.
 #[test]
 fn single_writes_are_unchanged() {

@@ -1199,10 +1199,7 @@ fn reject_overlap_at<S, N: paid_live::Membership>(
             && loan.origin_span.line > 0
             && loan.origin_span.column > 0
         {
-            diagnostic = diagnostic.with_help(format!(
-                "the active shared loan begins at {}:{}; end its uses before moving, mutating, or transferring the owner",
-                loan.origin_span.line, loan.origin_span.column
-            ));
+            diagnostic = diagnostic.with_help(guidance::overlap(span, loan.origin_span));
         }
         Err(diagnostic)
     } else {

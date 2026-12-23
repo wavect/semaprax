@@ -740,11 +740,11 @@ use function @id("leaf.step") from scalar.leaf as step;
 #[test]
 fn generic_option_nominal_and_vec_provider_bodies_keep_the_route_closed() {
     let generic_caller = CALLER.replace("step(41)", "step<i64>(41)");
-    let generic_provider = r#"module scalar.helper; @id("helper.step") fn step<T>(n:T)->T{n}"#;
+    let generic_provider = r#"module scalar.helper; @id("helper.keep") fn keep<T>(n:T)->T{n} @id("helper.step") fn step<T>(n:T)->T{keep<T>(n)}"#;
     let rejected = build(&generic_caller, generic_provider, LEAF)
         .err()
         .expect("generic provider remains closed");
-    // A generic target is refused at the caller's import, before any provider
+    // A generic target that calls its own module is refused at the caller's import, before any provider
     // body can reach the selected closure.
     assert!(
         rejected.iter().any(|e| e.code == "SPX-G172"

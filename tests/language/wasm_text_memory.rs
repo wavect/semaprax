@@ -116,13 +116,13 @@ fn long() -> i64
 /// Function, observation, and the most host text calls one call may make.
 const CASES: &[(&str, &str, u32)] = &[
     ("numbers", "ok|17844538", 0),
-    ("forked", "ok|143581", 2139),
-    ("lines", "ok|4165750", 2000),
+    ("forked", "ok|143581", 0),
+    ("lines", "ok|4165750", 0),
     ("kept", "ok|300", 0),
-    ("outside", "semaprax.text.v1|1", 1),
-    ("inside", "semaprax.text.v1|2", 1),
+    ("outside", "semaprax.text.v1|1", 0),
+    ("inside", "semaprax.text.v1|2", 0),
     // The last joins pass the room of the module, and the host refuses one.
-    ("long", "semaprax.runtime.v1|3", 125),
+    ("long", "semaprax.runtime.v1|3", 13),
 ];
 
 fn program(name: &str) -> (String, semaprax::ast::Program) {

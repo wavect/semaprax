@@ -238,3 +238,90 @@ fn concat left:i64 right:i64 = i64 | a:i32 b:i32 n:i32 m:i32 place:i32 made:i64
   local.get made call address local.tee place local.get a local.get n memory.copy
   local.get place local.get n i32.add local.get b local.get m memory.copy
   local.get made
+
+;; Whether a text may be cut before byte `index`.
+fn boundary at:i32 length:i64 index:i64 = i32
+  local.get index local.get length i64.eq
+  if i32 i32.const 1
+  else
+    local.get at local.get index i32.wrap_i64 i32.add i32.load8_u 0
+    i32.const 192 i32.and i32.const 128 i32.ne
+  end
+
+fn slice carrier:i64 start:i64 stop:i64 out:i32 = i32 | at:i32 slot:i32 length:i64 made:i64
+  local.get carrier call address local.tee at i32.eqz
+  if - local.get carrier local.get start local.get stop local.get out call host.slice return end
+  local.get carrier i64.const 4294967295 i64.and local.set length
+  local.get start local.get stop i64.gt_u local.get stop local.get length i64.gt_u i32.or
+  if - i32.const 23 return end
+  local.get at local.get length local.get start call boundary
+  local.get at local.get length local.get stop call boundary i32.and i32.eqz
+  if - i32.const 24 return end
+  local.get at local.get start i32.wrap_i64 i32.add local.set at
+  local.get stop local.get start i64.sub local.set length
+  local.get carrier call entry local.tee slot
+  if -
+    local.get length i32.wrap_i64 local.get slot i32.load 8 local.get at call claim local.set made
+  else
+    local.get length i32.wrap_i64 i32.const 0 i32.const 0 call claim local.tee made i64.eqz i32.eqz
+    if - local.get made call address local.get at local.get length i32.wrap_i64 memory.copy end
+  end
+  local.get made i64.eqz
+  if - local.get carrier local.get start local.get stop local.get out call host.slice return end
+  local.get out local.get made i64.store 0
+  i32.const 0
+
+fn find carrier:i64 needle:i64 from:i64 out:i32 = i32 | a:i32 b:i32 m:i32 at:i32 last:i32 k:i32 found:i64
+  local.get carrier call address local.tee a i32.eqz
+  local.get needle call address local.tee b i32.eqz i32.or
+  if - local.get carrier local.get needle local.get from local.get out call host.find return end
+  local.get from local.get carrier i64.const 4294967295 i64.and i64.gt_u
+  if - i32.const 23 return end
+  i64.const -1 local.set found
+  local.get needle i32.wrap_i64 local.set m
+  local.get from i32.wrap_i64 local.set at
+  local.get carrier i32.wrap_i64 local.get m i32.sub local.set last
+  block -
+    loop -
+      local.get at local.get last i32.gt_s br_if 1
+      i32.const 0 local.set k
+      block -
+        loop -
+          local.get k local.get m i32.eq
+          if - local.get at i64.extend_i32_u local.set found br 4 end
+          local.get a local.get at i32.add local.get k i32.add i32.load8_u 0
+          local.get b local.get k i32.add i32.load8_u 0 i32.ne br_if 1
+          local.get k i32.const 1 i32.add local.set k
+          br 0
+        end
+      end
+      local.get at i32.const 1 i32.add local.set at
+      br 0
+    end
+  end
+  local.get out local.get found i64.store 0
+  i32.const 0
+
+;; Writes 1 and the number, or 0 and 0. A magnitude may reach `bound`.
+fn to_i64 carrier:i64 out:i32 = i32 | at:i32 stop:i32 sign:i32 digit:i64 value:i64 bound:i64
+  local.get carrier call address local.tee at i32.eqz
+  if - local.get carrier local.get out call host.to_i64 return end
+  local.get at local.get carrier i32.wrap_i64 i32.add local.set stop
+  local.get out i64.const 0 i64.store 0
+  local.get out i64.const 0 i64.store 8
+  local.get at local.get stop i32.lt_u
+  if - local.get at i32.load8_u 0 i32.const 45 i32.eq local.set sign end
+  local.get at local.get sign i32.add local.tee at local.get stop i32.eq
+  if - i32.const 0 return end
+  i64.const 9223372036854775807 local.get sign i64.extend_i32_u i64.add local.set bound
+  loop -
+    local.get at i64.load8_u 0 i64.const 48 i64.sub local.tee digit i64.const 9 i64.gt_u
+    if - i32.const 0 return end
+    local.get value local.get bound local.get digit i64.sub i64.const 10 i64.div_u i64.gt_u
+    if - i32.const 0 return end
+    local.get value i64.const 10 i64.mul local.get digit i64.add local.set value
+    local.get at i32.const 1 i32.add local.tee at local.get stop i32.lt_u br_if 0
+  end
+  local.get out i64.const 1 i64.store 0
+  local.get out i64.const 0 local.get value i64.sub local.get value local.get sign select i64.store 8
+  i32.const 0

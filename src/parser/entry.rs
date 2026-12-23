@@ -62,8 +62,10 @@ impl Parser {
         let path = self.path.clone();
         let mut parsed = self.parse_once();
         // A function brought in may type a name whose method brings in the
-        // next, as in `text.split(x)` and then `parts.join(y)`. Every round
-        // adds a function, and each is added once.
+        // next, as in `text.split(x)` and then `parts.join(y)`. `again` answers
+        // only when a parse read a provided function that no round before asked
+        // for. The compiler provides a fixed list of them, so there is at most
+        // one round for each.
         while let Some(tokens) = provided.again(&methods, &path) {
             let next = Self::from_tokens(tokens, path.clone())?;
             methods = next.strings.text_methods.clone();

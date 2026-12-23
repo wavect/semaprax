@@ -1,7 +1,7 @@
 //! A `string` constructor without memory ends the call with a status.
 //!
 //! `spx_string_from_literal` and the constructors over it return `NULL`. The
-//! emitted call site then leaves the function through one shared exit, which
+//! emitted call site then leaves the function, mostly through one shared exit, which
 //! releases every live owner in the order that the plan implies. The plan names
 //! no such exit, because the failure belongs to the host and not to the operation.
 
@@ -62,27 +62,37 @@ pub(super) fn required(strings: StringRuntimeSelection, runtime: &str) -> Cow<'_
 }
 
 const EXIT: &str = "spx_text_memory";
+const STATUS: &str = "spx_status = spx_string_memory_failure_v1(spx_ctx);";
 
 impl<O: COutput> CEmitter<'_, O> {
     /// Leave when `value`, a constructor result that owns nothing yet, is `NULL`.
-    pub(super) fn emit_text_allocation_check(&mut self, value: &str) {
-        if let Some(exit) = self.text_memory_exit() {
-            self.line(&format!("if ({value} == NULL) goto {exit};"));
+    pub(super) fn emit_text_allocation_check(&mut self, value: &str) -> Result<(), Diagnostic> {
+        if let Some(leave) = self.text_memory_leave()? {
+            self.line(&format!("if ({value} == NULL) {leave}"));
         }
+        Ok(())
     }
 
-    /// The label of the function's exit, in a profile that has one.
-    pub(super) fn text_memory_exit(&mut self) -> Option<&'static str> {
-        let reports = self.output_profile.string_runtime().allocation_status;
-        self.text_memory_used |= reports;
-        reports.then_some(EXIT)
+    /// The statement that leaves without memory, in a profile that reports it.
+    pub(super) fn text_memory_leave(&mut self) -> Result<Option<String>, Diagnostic> {
+        if !self.output_profile.string_runtime().allocation_status {
+            return Ok(None);
+        }
+        let leave = self.unplanned_leave(EXIT)?;
+        let shared = self.shares_unplanned_exit();
+        self.text_memory_used |= shared;
+        Ok(Some(if shared {
+            leave
+        } else {
+            format!("{{ {STATUS} {leave} }}")
+        }))
     }
 
     /// Record the status where those jumps arrive. The unplanned exit follows.
     pub(super) fn emit_text_memory_status(&mut self) {
         if self.text_memory_used {
             self.label(EXIT);
-            self.line("spx_status = spx_string_memory_failure_v1(spx_ctx);");
+            self.line(STATUS);
         }
     }
 }

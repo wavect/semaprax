@@ -1303,7 +1303,12 @@ impl Resolver<'_, '_> {
                             | BinaryOp::Mul
                             | BinaryOp::Div
                             | BinaryOp::Rem,
-                            ResolvedType::I32 | ResolvedType::U8 | ResolvedType::Usize,
+                            // A value of a type parameter keeps its type: an
+                            // instance substitutes it like every other `T`.
+                            ResolvedType::I32
+                            | ResolvedType::U8
+                            | ResolvedType::Usize
+                            | ResolvedType::TypeParameter { .. },
                         ) => left.ty.clone(),
                         (
                             BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div,

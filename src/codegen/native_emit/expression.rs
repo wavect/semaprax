@@ -537,7 +537,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         c_string(value),
                         value.len()
                     ));
-                    self.emit_text_allocation_check(&temporary);
+                    self.emit_text_allocation_check(&temporary)?;
                 }
                 let value = CValue {
                     code: temporary,
@@ -580,7 +580,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                             &format!("spx_checked_string_adapter_clone_v1(spx_checked_native_adapter_v1(spx_ctx), {}, &{temporary})", value.code), false)?;
                     } else {
                         self.line(&format!("{temporary} = spx_string_clone({});", value.code));
-                        self.emit_text_allocation_check(&temporary);
+                        self.emit_text_allocation_check(&temporary)?;
                     }
                     self.apply_owned_plan_at_value(
                         &expr.id,

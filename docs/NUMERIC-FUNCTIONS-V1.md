@@ -6,7 +6,8 @@ Status: bounded implementation with focused local interpreter, native C11
 (O0 and O2), and scalar and aggregate Core Wasm verification in
 `tests/language/integer_profiles/`. No hosted evidence is claimed. The bit operators are parse-level spellings.
 
-Numeric Functions v1 adds compiler-owned scalar functions. The
+Numeric Functions v1 adds compiler-owned scalar functions, and a few
+[provided as source](#provided-functions). The
 [bit operators](#bit-operators) are a second spelling of the `i64` functions.
 
 ## Bitwise functions on `i64`
@@ -144,6 +145,26 @@ differ between platforms.
 
 `i64_from_f64(f64_floor(x))` gives an integer floor; the conversion still
 fails with its own checked status outside the `i64` range.
+
+## Provided functions
+
+These are source that a file gets when it calls them, by the rule of
+[split and lines](TEXT-TOOLKIT-V1.md#split-and-lines): `fmt` keeps the call and
+leaves the function out, and every backend computes the same result.
+
+| Function | Result |
+| --- | --- |
+| `i64_clamp(value, low, high)`, `f64_clamp(value, low, high)` | `value`, or the limit it is beyond; `low > high` is a contract failure |
+| `f64_min(a, b)` | `b` when it is smaller, else `a` |
+| `f64_max(a, b)` | `b` when it is larger, else `a` |
+| `i64_pow(base, exponent: i64)` | The power; `x^0` is `1`, a negative exponent is a contract failure, and a result outside `i64` is the overflow of `*` |
+| `f64_powi(base, exponent: i64)` | The power by repeated squaring, with the rounding of `*`; `1.0 / …` for a negative exponent |
+
+Every comparison with NaN is false. So `f64_min(a, b)` and `f64_max(a, b)` give
+`a` when either is NaN, and `f64_clamp` returns a NaN `value`. The two zeros are
+equal, so `f64_min(0.0, -0.0)` is `0.0`. `f64_powi` rounds at each step and can
+differ from an exactly rounded power in the last digits. There is no power with
+a fractional exponent.
 
 ## Shared rules
 

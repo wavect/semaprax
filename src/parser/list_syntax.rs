@@ -228,7 +228,12 @@ impl Parser {
                 type_arguments,
                 ..
             } => match type_arguments.as_slice() {
-                [element] if by_name(name).is_some_and(returns_the_vector) => Some(element.clone()),
+                [element]
+                    if name == super::text_spellings::lists::REVERSE
+                        || by_name(name).is_some_and(returns_the_vector) =>
+                {
+                    Some(element.clone())
+                }
                 [] => self
                     .declared_result(name, "Vec")
                     .as_ref()

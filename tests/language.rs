@@ -163,6 +163,8 @@ mod printing_web;
 mod println;
 #[path = "language/project_missing_import.rs"]
 mod project_missing_import;
+#[path = "language/property_data.rs"]
+mod property_data;
 #[path = "language/property_widen.rs"]
 mod property_widen;
 #[path = "language/range_for.rs"]

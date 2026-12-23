@@ -278,7 +278,7 @@ impl Counts {
         self.attempted += 1;
         a.nested_failure = None;
         let case = a.checked_result(f, env.clone());
-        if let Some((id, clause)) = a.nested_failure {
+        if let Some((id, clause)) = a.nested_failure.take() {
             self.first_nested.get_or_insert_with(
                 || json!({"callee_id":id,"ensures_index":clause,"case_index":i}),
             );
@@ -298,19 +298,12 @@ impl Counts {
                     "arguments":env.iter().map(|(name,v)|json!({"name":name,"value":v.render()})).collect::<Vec<_>>() }));
             }
             Err(Case::Failed(ordinal, result)) => {
-                let mut failure = Failure {
-                    original: tuple(&env, result),
-                    arguments: env,
-                    result,
-                    ordinal,
-                    probes: 0,
-                    accepted: 0,
-                };
+                let mut failure = Failure::new(env, result, ordinal);
                 let spent = self.audit.as_ref().map_or(0, |audit| audit.attempted);
                 let stop = failure.reduce(a, f, cap - spent);
                 return Some(
                     json!({"outcome":"counterexample","case_index":i,"ensures_index":ordinal,
-                    "original":failure.original,"reduced":tuple(&failure.arguments,failure.result),
+                    "original":failure.original,"reduced":tuple(&failure.arguments,&failure.result),
                     "probes":failure.probes,"accepted":failure.accepted,"stop":stop}),
                 );
             }

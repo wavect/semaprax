@@ -1,4 +1,5 @@
 //! Deterministic, read-only Property-Test Generation v1.
+mod data;
 mod scalar_types;
 mod witness;
 use witness::Case;
@@ -442,7 +443,7 @@ fn deferred_entry_json(function: &Function, reason: &str) -> String {
     )
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Value {
     Int(i64),
     Int32(i32),
@@ -451,6 +452,10 @@ enum Value {
     Float32(f32),
     Float64(f64),
     Bool(bool),
+    Text(std::sync::Arc<str>),
+    List(std::sync::Arc<[i64]>),
+    /// A result of the reference interpreter in its report rendering.
+    Rendered(std::sync::Arc<str>),
 }
 
 impl Value {
@@ -462,21 +467,26 @@ impl Value {
     /// - floats as their exact big-endian IEEE-754 bit pattern, the same
     ///   convention the interpreter's envelopes use, so `-0.0`, infinities,
     ///   and NaN results stay distinguishable without relying on any
-    ///   platform's decimal formatting.
-    fn render(self) -> String {
+    ///   platform's decimal formatting;
+    /// - text as the JSON string that `interpret --arg` takes, and a list as
+    ///   its literal.
+    fn render(&self) -> String {
         match self {
             Value::Int(value) => value.to_string(),
             Value::Int32(value) => format!("{value}i32"),
             Value::Uint8(value) => format!("{value}u8"),
-            Value::Char(value) => crate::format::canonical_char(value),
+            Value::Char(value) => crate::format::canonical_char(*value),
             Value::Float32(value) => format!("{:08x}", value.to_bits()),
             Value::Float64(value) => format!("{:016x}", value.to_bits()),
             Value::Bool(value) => value.to_string(),
+            Value::Text(value) => data::render_text(value),
+            Value::List(value) => data::render_list(value),
+            Value::Rendered(value) => value.to_string(),
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 enum RuntimeReason {
     ArithmeticOverflow,
     DivisionByZero,
@@ -485,10 +495,13 @@ enum RuntimeReason {
     CallDepthExceeded,
     CalleeRequiresViolated,
     CalleeEnsuresViolated,
+    CaseLimit,
+    /// Any other checked failure, as `domain/code`.
+    Status(std::sync::Arc<str>),
 }
 
 impl RuntimeReason {
-    fn text(self) -> &'static str {
+    fn text(&self) -> &str {
         match self {
             RuntimeReason::ArithmeticOverflow => RUNTIME_ARITHMETIC_OVERFLOW,
             RuntimeReason::DivisionByZero => RUNTIME_DIVISION_BY_ZERO,
@@ -497,6 +510,8 @@ impl RuntimeReason {
             RuntimeReason::CallDepthExceeded => RUNTIME_CALL_DEPTH_EXCEEDED,
             RuntimeReason::CalleeRequiresViolated => RUNTIME_CALLEE_REQUIRES_VIOLATED,
             RuntimeReason::CalleeEnsuresViolated => "callee_ensures_violated",
+            RuntimeReason::CaseLimit => "case_limit",
+            RuntimeReason::Status(status) => status,
         }
     }
 }
@@ -530,15 +545,19 @@ fn lookup(environment: &Environment, name: &str) -> Option<Value> {
         .iter()
         .rev()
         .find(|(key, _)| key == name)
-        .map(|(_, value)| *value)
+        .map(|(_, value)| value.clone())
 }
 
 struct Analyzer<'a> {
+    program: &'a Program,
     admitted: BTreeMap<&'a str, &'a Function>,
     names: BTreeSet<&'a str>,
     steps: usize,
     strict_nested: bool,
-    nested_failure: Option<(&'a str, usize)>,
+    nested_failure: Option<(String, usize)>,
+    route: data::Route,
+    /// The program for [`data::Route::Interpreter`], resolved on first use.
+    cases: Option<Option<crate::interpreter::property_case::Cases>>,
 }
 
 impl<'a> Analyzer<'a> {
@@ -550,11 +569,14 @@ impl<'a> Analyzer<'a> {
             admitted.entry(function.name.as_str()).or_insert(function);
         }
         Self {
+            program,
             admitted,
             names,
             steps: 0,
             strict_nested: false,
             nested_failure: None,
+            route: data::Route::Scalar,
+            cases: None,
         }
     }
 
@@ -925,17 +947,9 @@ impl<'a> Analyzer<'a> {
         function: &'a Function,
         options: &PropertyTestOptions,
     ) -> FunctionOutcome {
-        if let Some(reason) = Self::admission(function) {
+        if let Some(reason) = self.admit(function) {
             return FunctionOutcome::Deferred(reason);
         }
-        if let Some(reason) = self.scan_function_contracts_and_body(function) {
-            return FunctionOutcome::Deferred(reason);
-        }
-        let parameter_kinds: Vec<ScalarKind> = function
-            .params
-            .iter()
-            .map(|param| ScalarKind::of(&param.ty))
-            .collect();
         let mut streams: Vec<u64> = function
             .params
             .iter()
@@ -971,7 +985,7 @@ impl<'a> Analyzer<'a> {
         let mut filtered_cases = 0usize;
         let mut runtime_failure_cases = 0usize;
         let mut discharged_cases = 0usize;
-        let mut runtime_reasons: BTreeSet<&'static str> = BTreeSet::new();
+        let mut runtime_reasons: BTreeSet<String> = BTreeSet::new();
         let mut counterexample: Option<String> = None;
 
         for case_index in 0..options.max_cases {
@@ -979,29 +993,29 @@ impl<'a> Analyzer<'a> {
                 return FunctionOutcome::Exhausted;
             }
             cases_attempted += 1;
-            let mut arguments = Vec::with_capacity(parameter_kinds.len());
-            let mut environment: Environment = Vec::with_capacity(function.params.len());
-            for (position, kind) in parameter_kinds.iter().enumerate() {
-                let value = scalar_value(*kind, &mut streams[position], case_index);
-                arguments.push((function.params[position].name.clone(), value));
-                environment.push((function.params[position].name.clone(), value));
-            }
-            let arguments_json = arguments
-                .iter()
-                .map(|(name, value)| {
-                    bformat!(
-                        "{{\"name\":{},\"value\":{}}}",
-                        quote_json(name),
-                        quote_json(&value.render())
-                    )
-                })
-                .collect::<Vec<_>>()
-                .budgeted_join(",");
+            let environment: Environment = streams
+                .iter_mut()
+                .enumerate()
+                .map(|(position, stream)| data::input(function, position, stream, case_index))
+                .collect();
 
-            match self.classify(function, environment) {
+            match self.classify(function, environment.clone()) {
                 Case::Filtered => filtered_cases += 1,
                 Case::Passed => discharged_cases += 1,
                 Case::Failed(clause_index, result_value) => {
+                    let (arguments, result_value) =
+                        data::reported(self, function, environment, result_value, clause_index);
+                    let arguments_json = arguments
+                        .iter()
+                        .map(|(name, value)| {
+                            bformat!(
+                                "{{\"name\":{},\"value\":{}}}",
+                                quote_json(name),
+                                quote_json(&value.render())
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .budgeted_join(",");
                     counterexample = Some(bformat!(
                         "{{\"index\":{},\"text\":{},\"arguments\":[{}],\"result\":{}}}",
                         clause_index,
@@ -1013,7 +1027,7 @@ impl<'a> Analyzer<'a> {
                 }
                 Case::Runtime(reason) => {
                     runtime_failure_cases += 1;
-                    runtime_reasons.insert(reason.text());
+                    runtime_reasons.insert(reason.text().to_owned());
                 }
                 Case::Unsupported(reason) => return FunctionOutcome::Deferred(reason),
                 Case::Exhausted => return FunctionOutcome::Exhausted,
@@ -1041,12 +1055,12 @@ impl<'a> Analyzer<'a> {
                     bformat!(
                         "{{\"name\":{},\"type\":\"{}\"}}",
                         quote_json(&param.name),
-                        scalar_type_text(&param.ty)
+                        data::parameter_type_text(param)
                     )
                 })
                 .collect::<Vec<_>>()
                 .budgeted_join(","),
-            scalar_type_text(&function.return_type),
+            data::result_type_text(&function.return_type),
             requires_json.budgeted_join(","),
             ensures_json.budgeted_join(","),
             cases_attempted,
@@ -1067,18 +1081,8 @@ impl<'a> Analyzer<'a> {
     }
 }
 
-/// The widened direct scalar boundary: exactly the primitive Copy-scalar
-/// types the interpreter engine evaluates; strings, records, variants, and
-/// generics stay outside the profile.
-fn is_admitted_scalar(ty: &Type) -> bool {
-    matches!(
-        ty,
-        Type::I64 | Type::I32 | Type::U8 | Type::F32 | Type::F64 | Type::Char | Type::Bool
-    )
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum ScalarKind {
+enum InputKind {
     Int,
     Int32,
     Uint8,
@@ -1086,19 +1090,21 @@ enum ScalarKind {
     Float32,
     Float64,
     Bool,
+    Text,
+    List,
 }
 
-impl ScalarKind {
+impl InputKind {
     fn of(ty: &Type) -> Self {
         match ty {
             Type::Never => unreachable!("compiler-only completion marker is not an admitted property scalar"),
-            Type::I64 => ScalarKind::Int,
-            Type::I32 => ScalarKind::Int32,
-            Type::U8 => ScalarKind::Uint8,
-            Type::Char => ScalarKind::Char,
-            Type::F32 => ScalarKind::Float32,
-            Type::F64 => ScalarKind::Float64,
-            Type::Bool => ScalarKind::Bool,
+            Type::I64 => InputKind::Int,
+            Type::I32 => InputKind::Int32,
+            Type::U8 => InputKind::Uint8,
+            Type::Char => InputKind::Char,
+            Type::F32 => InputKind::Float32,
+            Type::F64 => InputKind::Float64,
+            Type::Bool => InputKind::Bool,
             Type::Usize
             | Type::String
             | Type::Str
@@ -1111,7 +1117,7 @@ impl ScalarKind {
             | Type::MutFunctionI64
             | Type::Function { .. }
             | Type::Named { .. } => unreachable!(
-                "ScalarKind::of called for unsupported type `{:?}`; admitted scalars are the seven primitive Copy types",
+                "InputKind::of called for unsupported type `{:?}`; admitted scalars are the seven primitive Copy types",
                 ty
             ),
         }
@@ -1119,41 +1125,49 @@ impl ScalarKind {
 
     fn lattice_len(self) -> usize {
         match self {
-            ScalarKind::Int
-            | ScalarKind::Int32
-            | ScalarKind::Char
-            | ScalarKind::Float32
-            | ScalarKind::Float64 => 11,
-            ScalarKind::Uint8 => U8_LATTICE.len(),
-            ScalarKind::Bool => 2,
+            InputKind::Int
+            | InputKind::Int32
+            | InputKind::Char
+            | InputKind::Float32
+            | InputKind::Float64 => 11,
+            InputKind::Uint8 => U8_LATTICE.len(),
+            InputKind::Bool => 2,
+            InputKind::Text => data::text_lattice_len(),
+            InputKind::List => data::list_lattice_len(),
         }
     }
 }
 
-use scalar_types::scalar_type_text;
+use scalar_types::{is_admitted_scalar, scalar_type_text};
 
 /// Deterministic per-kind candidate values. The first cases walk the fixed
 /// boundary lattice; later cases draw from the parameter's xorshift64* stream.
-fn scalar_value(kind: ScalarKind, state: &mut u64, case_index: usize) -> Value {
+fn input_value(kind: InputKind, state: &mut u64, case_index: usize) -> Value {
+    match kind {
+        InputKind::Text => return data::text_value(state, case_index),
+        InputKind::List => return data::list_value(state, case_index),
+        _ => {}
+    }
     if case_index < kind.lattice_len() {
         return match kind {
-            ScalarKind::Int => Value::Int(I64_LATTICE[case_index]),
-            ScalarKind::Int32 => Value::Int32(I32_LATTICE[case_index]),
-            ScalarKind::Uint8 => Value::Uint8(U8_LATTICE[case_index]),
-            ScalarKind::Char => Value::Char(CHAR_LATTICE[case_index]),
-            ScalarKind::Float32 => Value::Float32(F32_LATTICE[case_index]),
-            ScalarKind::Float64 => Value::Float64(F64_LATTICE[case_index]),
-            ScalarKind::Bool => Value::Bool(case_index == 0),
+            InputKind::Int => Value::Int(I64_LATTICE[case_index]),
+            InputKind::Int32 => Value::Int32(I32_LATTICE[case_index]),
+            InputKind::Uint8 => Value::Uint8(U8_LATTICE[case_index]),
+            InputKind::Char => Value::Char(CHAR_LATTICE[case_index]),
+            InputKind::Float32 => Value::Float32(F32_LATTICE[case_index]),
+            InputKind::Float64 => Value::Float64(F64_LATTICE[case_index]),
+            InputKind::Bool => Value::Bool(case_index == 0),
+            InputKind::Text | InputKind::List => unreachable!("handled above"),
         };
     }
     let sample = next_sample(state);
     match kind {
-        ScalarKind::Int => Value::Int(sample as i64),
-        ScalarKind::Int32 => Value::Int32(sample as i32),
-        ScalarKind::Uint8 => Value::Uint8((sample & 0xFF) as u8),
+        InputKind::Int => Value::Int(sample as i64),
+        InputKind::Int32 => Value::Int32(sample as i32),
+        InputKind::Uint8 => Value::Uint8((sample & 0xFF) as u8),
         // Uniform over the 0x10F800 valid scalars; samples landing in the
         // surrogate range skip past it.
-        ScalarKind::Char => {
+        InputKind::Char => {
             let mut scalar = (sample % CHAR_SCALAR_SPACE) as u32;
             if (0xD800..0xE000).contains(&scalar) {
                 scalar += 0x800;
@@ -1162,7 +1176,7 @@ fn scalar_value(kind: ScalarKind, state: &mut u64, case_index: usize) -> Value {
         }
         // A 24-bit magnitude divided by 2^24 lands exactly in [-1, 1); every
         // sampled float stays finite by construction.
-        ScalarKind::Float32 => {
+        InputKind::Float32 => {
             let magnitude = ((sample & 0x00FF_FFFF) as f32) / 16_777_216.0;
             Value::Float32(if sample >> 63 == 1 {
                 -magnitude
@@ -1171,7 +1185,7 @@ fn scalar_value(kind: ScalarKind, state: &mut u64, case_index: usize) -> Value {
             })
         }
         // Same construction at double precision with a 53-bit magnitude.
-        ScalarKind::Float64 => {
+        InputKind::Float64 => {
             let magnitude = ((sample & 0x000F_FFFF_FFFF_FFFF) as f64) / 9_007_199_254_740_992.0;
             Value::Float64(if sample >> 63 == 1 {
                 -magnitude
@@ -1179,7 +1193,8 @@ fn scalar_value(kind: ScalarKind, state: &mut u64, case_index: usize) -> Value {
                 magnitude
             })
         }
-        ScalarKind::Bool => Value::Bool(sample & 1 == 1),
+        InputKind::Bool => Value::Bool(sample & 1 == 1),
+        InputKind::Text | InputKind::List => unreachable!("handled above"),
     }
 }
 
@@ -1416,17 +1431,17 @@ fn main() -> i64
     #[test]
     fn lattice_covers_boundaries_before_sampling() {
         let mut state = parameter_stream_seed(DEFAULT_SEED, 0, 0);
-        assert_eq!(scalar_value(ScalarKind::Int, &mut state, 0), Value::Int(0));
+        assert_eq!(input_value(InputKind::Int, &mut state, 0), Value::Int(0));
         assert_eq!(
-            scalar_value(ScalarKind::Int, &mut state, 7),
+            input_value(InputKind::Int, &mut state, 7),
             Value::Int(i64::MIN)
         );
         assert_eq!(
-            scalar_value(ScalarKind::Bool, &mut state, 0),
+            input_value(InputKind::Bool, &mut state, 0),
             Value::Bool(true)
         );
         assert_eq!(
-            scalar_value(ScalarKind::Bool, &mut state, 1),
+            input_value(InputKind::Bool, &mut state, 1),
             Value::Bool(false)
         );
     }

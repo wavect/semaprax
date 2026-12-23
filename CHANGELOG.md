@@ -1,8 +1,11 @@
 ## Environment text and appended text (2026-12-22)
 
-- `check --lint` warns when text from the environment reaches an output of the
-  same function ([`SPX-LINT010`](docs/LINT-V1.md#environment-text-that-reaches-an-output),
-  #2923).
+- `check --lint` warns when text from the environment reaches an output, also
+  through functions of the file
+  ([`SPX-LINT010`](docs/LINT-V1.md#environment-text-that-reaches-an-output),
+  #2923, #2962).
+- `@audit("reason")` before a call
+  [accepts an intended output](docs/LINT-V1.md#accept-an-intended-output) (#2962).
 - Generated C [appends in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place)
   for `text += more` instead of copying the whole text each time (#2931).
 

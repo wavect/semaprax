@@ -14,7 +14,8 @@ removal and an addition. A moved occurrence can be paired with another identical
 occurrence, so the count is evidence of inventory changes, not edit provenance.
 
 `--strict` exits 1 if the comparison cannot pass. Refusals exit 2 without a
-report. `--brief` includes the digest of the complete report. `--verify` takes
+report. `--brief` includes the digest of the complete report, and in `accepted`
+the number of outputs accepted with `@audit` before and after. `--verify` takes
 an absolute path to the exact full receipt and regenerates it from the supplied
 inputs before comparing its bytes. The receipt grants no authority and does not
 select the compiler or sources.

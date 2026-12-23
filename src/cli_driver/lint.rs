@@ -347,7 +347,11 @@ fn collect(program: &Program, resolved: &hir::ResolvedProgram) -> Findings {
         findings.insert((location(span), Rule::Read), (Rule::Read, span));
     }
     // Every review consumer binds a finding to its authored function.
+    let accepted = flow::accepted(program);
     for (key, flow) in flow::collect(resolved) {
+        if accepted.contains_key(&key) {
+            continue;
+        }
         if program
             .functions
             .iter()

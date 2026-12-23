@@ -9,7 +9,7 @@ enum PatternFrame<'a> {
 use super::{Expr, ExprKind, LetSyntax, Statement};
 pub fn value(statement: &Statement) -> Option<&Expr> {
     let Statement::Let {
-        syntax: LetSyntax::ExpressionStatement,
+        syntax,
         name,
         name_span,
         mutable: false,
@@ -21,14 +21,22 @@ pub fn value(statement: &Statement) -> Option<&Expr> {
         return None;
     };
     let suffix = name.strip_prefix("_if")?;
-    if suffix.is_empty()
+    // An audited statement starts at its attribute, before its value.
+    let start = match syntax {
+        LetSyntax::ExpressionStatement => {
+            span.start == value.span.start
+                && span.line == value.span.line
+                && span.column == value.span.column
+        }
+        LetSyntax::Audited(audited) => audited.discarded && span.start < value.span.start,
+        _ => false,
+    };
+    if !start
+        || suffix.is_empty()
         || suffix.starts_with('0')
         || !suffix.bytes().all(|byte| byte.is_ascii_digit())
         || *name_span != value.span
-        || span.start != value.span.start
         || span.end <= value.span.end
-        || span.line != value.span.line
-        || span.column != value.span.column
     {
         return None;
     }

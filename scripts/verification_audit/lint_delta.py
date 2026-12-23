@@ -217,6 +217,11 @@ def main():
                     authority="none",
                     evidence=review.digest(raw),
                     counts=result["counts"],
+                    # An accepted output is no finding, so count it apart.
+                    accepted=[
+                        len(result[side].get("accepted", []))
+                        for side in ("before", "after")
+                    ],
                     added_functions=result["added_functions"],
                     compiler_warnings=[
                         result["before"]["compiler_warnings"],

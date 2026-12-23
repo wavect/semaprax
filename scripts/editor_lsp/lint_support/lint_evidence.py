@@ -79,7 +79,7 @@ def _subject(code, subject, raw, owner):
     elif code == "SPX-LINT010":
         require(
             re.fullmatch(
-                r"env_(?:name|value)_utf8(?:\+env_value_utf8)? to [a-z_]+", subject
+                r"env_(?:name|value)_utf8(?:\+env_value_utf8)? to [a-z_]+(?:\+[a-z_]+)*", subject
             )
         )
     elif code in ("SPX-LINT007", "SPX-LINT008"):
@@ -98,6 +98,7 @@ def _subject(code, subject, raw, owner):
 def _validate(raw, source, index):
     require(len(raw) <= _LIMIT and raw.endswith(b"\n") and raw.count(b"\n") == 1)
     doc = decode(raw)
+    accepted = doc.pop("accepted", None)
     _fields(
         doc,
         "schema authority source revision functions complete compiler_warnings total counts findings",
@@ -133,6 +134,14 @@ def _validate(raw, source, index):
         require(type(finding["line"]) is int and finding["line"] == line)
         _subject(code, subject, source[start:end], functions[key])
         rows.append(_row(code, dict(start=start, end=end)))
+    if accepted is not None:
+        require(type(accepted) is list and accepted)
+        for entry in accepted:
+            _fields(entry, "subject reason line start end")
+            index.range(entry["start"], entry["end"])
+            require(entry["subject"] is None or type(entry["subject"]) is str)
+            require(type(entry["reason"]) is str and entry["reason"].strip())
+        doc["accepted"] = accepted
     counts = doc["counts"]
     require(
         type(counts) is dict and all(type(n) is int and n > 0 for n in counts.values())

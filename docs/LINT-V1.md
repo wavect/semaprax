@@ -29,7 +29,7 @@ underscore-prefixed local. Both are separate opt-in routes.
 | `SPX-LINT001` | An intermediate Copy scalar expression statement discards an inert value. | Use the result or remove that statement. |
 | `SPX-LINT002` | An authored local with a leading underscore has a direct read. | If the read is intentional, rename the binding and its uses. |
 | `SPX-LINT003` | An immutable local initialized with a scalar literal has no references. | Use the binding or add a leading underscore for an intentional unused value. |
-| `SPX-LINT010` | Text read from the environment reaches an output of the same function. | Check whether the value may be shown. See [environment text](#environment-text-that-reaches-an-output). |
+| `SPX-LINT010` | Text read from the environment reaches an output, directly or through functions of the module. | Check whether the value may be shown. See [environment text](#environment-text-that-reaches-an-output). |
 
 The first rule checks parser-marked [scalar expression statements](SCALAR-EXPRESSION-STATEMENTS-V1.md)
 in function bodies. It recognizes scalar literals and plain scalar variable
@@ -66,12 +66,14 @@ does not assign special runtime meaning to the underscore prefix.
 
 ### Environment text that reaches an output
 
-`SPX-LINT010` warns when text from `env_value_utf8` or `env_name_utf8` is written
-in the function that read it. The warning stands at the write and names the read
-with its line and column:
+`SPX-LINT010` warns when text from `env_value_utf8` or `env_name_utf8` is written.
+The warning says whether the text is a value or only a name, and names the read
+with its line and column. It stands at the write or, when another function writes
+an argument, at the call that passes the text:
 
 ```text
-warning[SPX-LINT010]: text from `env_value_utf8` at 7:17 reaches standard output through `stdout_write`
+warning[SPX-LINT010]: environment value from `env_value_utf8` at 7:17 reaches standard output through `stdout_write`
+warning[SPX-LINT010]: environment name from `env_name_utf8` at 9:16 reaches standard output through `log`, which leads to `stdout_write` at 20:5
 ```
 
 | Followed | Outputs |
@@ -82,18 +84,43 @@ An assignment replaces what a binding held. A length, a comparison, a search or
 a condition on the value is no flow, and neither is `env_len()`. A path, host or
 URL is a destination and stays unreported.
 
+Calls to functions of the same module are followed in both directions, also
+through several functions, recursion and concrete instances of generic functions.
+Each function has a summary: which parameters its result contains, the first
+value and the first name it returns from the environment, and which parameters
+it writes with which operation.
+
 **Silence is no proof.** The rule does not see:
 
-- calls to other functions, in either direction, including the `std.env`
-  wrappers and a helper that writes its argument;
-- records, variants you construct, vectors, maps, boxes and closures;
+- imported functions, `std.env` included, and Projects: this command reads one
+  standalone module, and a file with imports is refused (`SPX-G172`);
+- records, variants you construct except `Option`, vectors, maps, boxes, closures
+  and calls through a function value;
+- outputs in the bodies of class methods, native Rust imports;
 - arithmetic on the value's bytes or numbers;
 - what a condition reveals, such as writing `on` when the value equals `debug`;
-- a URL, path or host, and the input of a started process;
-- Projects, because this command reads one standalone module.
+- a URL, path or host, and the input of a started process.
 
-There is no way to accept a single finding yet. An intended output keeps its
-warning, and `--fatal-warnings` keeps failing on it.
+#### Accept an intended output
+
+Put `@audit("reason")` before the statement that writes, or before the call that
+passes the text to a function that writes:
+
+```text
+@audit("the prefix setting is public") println(prefix);
+@audit("shown on request") let written = stdout_write(bytes);
+```
+
+The statement must be that one call, ended with `;`. The reason must not be empty
+(`SPX-N103`). It covers only this call: other writes of the same text keep their
+finding, and a reason inside a helper does not accept what its callers pass.
+
+The finding then no longer counts, also for `--fatal-warnings`. `--review` and
+`--fix-plan` list the reason under `accepted`, with `subject` null where the rule
+sees no environment text at that call. A reason needs no permit and grants none:
+checking and generated code are the same without it. `semaprax graph` lists it
+under `audited_calls`. It is not an [`unsafe` boundary](UNSAFE-BOUNDARIES-V1.md),
+which uses the same attribute in front of `unsafe { ... }`.
 
 ## Limits and output
 
@@ -232,7 +259,8 @@ reviewed function inventory. Each finding has a code, function ID,
 one-based line, half-open byte range and subject. The subject is the
 binding name, clause kind, missing contract category or a digest of a
 discarded expression's exact bytes. For rule 010 it names the read and the
-write, such as `env_value_utf8 to stdout_write`. Repeated occurrences remain separate.
+write, such as `env_value_utf8 to stdout_write`. The member `accepted` exists
+only when the file [accepts an output](#accept-an-intended-output). Repeated occurrences remain separate.
 
 Brief `semaprax.lint-review-brief.v1` retains counts, coverage and source
 digest. Its `evidence` hashes the full JSON including its final newline.

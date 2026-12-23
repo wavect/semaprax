@@ -696,7 +696,8 @@ the operator supplies `--run` and a fence declares its expected value.
 [Hierarchy](EDITOR-HIERARCHY-V1.md) in `src/cli/editor_buffer/hierarchy.rs`
 reads the checked static protocol facts and the admitted class declarations.
 The [optional lint](LINT-V1.md) in `src/cli_driver/lint.rs` visits source
-and resolved functions only after ordinary admission.
+and resolved functions only after ordinary admission. `lint/flow.rs` follows
+environment text with one bounded summary per function (`lint/flow/summary.rs`).
 `src/cli_driver/lint/repair.rs` binds proposed edits to source bytes and
 checks the shifted findings on the resulting module before preview.
 Its `repair/rename.rs` submodule resolves coordinated reads before rechecking

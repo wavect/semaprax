@@ -124,6 +124,23 @@ fn inventory<'a>(
     Ok((functions, findings, incomplete))
 }
 
+/// Every `@audit("reason")` in front of a call, in source order. `subject` is
+/// null where the rule sees no environment text at that call.
+pub(super) fn accepted(program: &Program, resolved: &hir::ResolvedProgram) -> Vec<Value> {
+    let accepted = flow::accepted(program);
+    if accepted.is_empty() {
+        return Vec::new();
+    }
+    let flows = flow::collect(resolved);
+    accepted
+        .iter()
+        .map(|(key, call)| {
+            json!({"subject":flows.get(key).map(flow::Flow::subject),"reason":call.reason,
+                "line":call.span.line,"start":call.span.start,"end":call.span.end})
+        })
+        .collect()
+}
+
 pub(super) fn run(path: &Path, mode: Mode) -> Result<(), u8> {
     let source = repair::snapshot(path)?;
     let json = matches!(mode, Mode::Full | Mode::Brief);
@@ -158,6 +175,7 @@ pub(super) fn render(
     mode: Mode,
 ) -> Result<String, &'static str> {
     let (functions, findings, incomplete) = inventory(program, resolved, source)?;
+    let accepted = accepted(program, resolved);
     let mut counts = BTreeMap::new();
     let rows: Vec<_> = findings
         .iter()
@@ -169,10 +187,13 @@ pub(super) fn render(
             })
         })
         .collect();
-    let full = json!({"schema":"semaprax.lint-review.v1","authority":"none",
+    let mut full = json!({"schema":"semaprax.lint-review.v1","authority":"none",
         "source":sha256_digest(source.as_bytes()),"revision":graph::revision(program),
         "functions":functions,"complete":incomplete==0,"compiler_warnings":warnings,
         "total":rows.len(),"counts":counts,"findings":rows});
+    if !accepted.is_empty() {
+        full["accepted"] = json!(accepted);
+    }
     let raw = format!("{full}\n");
     if raw.len() > 1 << 20 {
         return Err("report_limit");
@@ -201,6 +222,14 @@ pub(super) fn render(
                         _ => return Err("unknown_rule"),
                     };
                     text.push_str(&format!("{}@{} {label}\n", f.line, f.start));
+                }
+                for row in &accepted {
+                    let subject = row["subject"].as_str().unwrap_or("nothing found");
+                    // The JSON form of a reason has no control characters.
+                    text.push_str(&format!(
+                        "{}@{} accepted {subject} {}\n",
+                        row["line"], row["start"], row["reason"]
+                    ));
                 }
             }
             text

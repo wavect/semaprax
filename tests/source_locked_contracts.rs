@@ -28,6 +28,9 @@
 //! when it grows: when a split moves text out from under a contract, that
 //! gate names the specific uncovered module.
 
+#[path = "source_locked_contracts/library_lints.rs"]
+mod library_lints;
+
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};

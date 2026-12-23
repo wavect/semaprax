@@ -24,6 +24,8 @@ const REQUIRE_ENV: &str = "SEMAPRAX_REQUIRE_INTERPRETER_BACKEND_PARITY";
 
 const MEANING_PATH: &str = "examples/meaning.spx";
 
+#[path = "interpreter_v1/binding_slots.rs"]
+mod binding_slots;
 #[path = "interpreter_v1/copy_records.rs"]
 mod copy_records;
 #[path = "interpreter_v1/failure_site.rs"]

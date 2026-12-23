@@ -60,6 +60,7 @@
 //! persistence, no hot reload, no debugger mapping, executes no target, and
 //! changes no source.
 mod api_admission;
+mod binding_slots;
 #[allow(
     dead_code,
     reason = "ordinary partition receiving closure pending targets and public copy-out; no Value installer"
@@ -3878,24 +3879,19 @@ fn normalize_byte_range(code: u32) -> NormalizedStatus {
 /// One call frame with constant-time binding lookup.
 ///
 /// Resolved value identities are unique within a live frame. Blocks truncate
-/// their suffix in structural order, so the index never needs to search or
-/// rebuild the retained prefix.
+/// their suffix in structural order, so a retained binding keeps its position.
 struct Environment {
     self_tail: call_frame::SelfTailSites,
     slot_function: Option<usize>,
     slot_views: bool,
     control: Option<Box<lexical_control::FrameControl>>,
     bindings: Vec<(ValueId, Value)>,
-    slots: HashMap<ValueId, usize>,
+    slots: binding_slots::BindingSlots,
 }
 
 impl From<Vec<(ValueId, Value)>> for Environment {
     fn from(bindings: Vec<(ValueId, Value)>) -> Self {
-        let slots = bindings
-            .iter()
-            .enumerate()
-            .map(|(index, (id, _))| (id.clone(), index))
-            .collect();
+        let slots = binding_slots::BindingSlots::new(&bindings);
         Self {
             self_tail: None,
             slot_function: None,
@@ -3913,10 +3909,12 @@ impl Environment {
     }
 
     fn push(&mut self, binding: (ValueId, Value)) {
-        let index = self.bindings.len();
-        let previous = self.slots.insert(binding.0.clone(), index);
-        debug_assert!(previous.is_none(), "resolved frame identities are unique");
+        debug_assert!(
+            self.position(&binding.0).is_none(),
+            "resolved frame identities are unique"
+        );
         self.bindings.push(binding);
+        self.slots.bound(&self.bindings);
     }
 
     fn extend(&mut self, bindings: impl IntoIterator<Item = (ValueId, Value)>) {
@@ -3926,9 +3924,7 @@ impl Environment {
     }
 
     fn pop(&mut self) -> Option<(ValueId, Value)> {
-        let binding = self.bindings.pop()?;
-        self.slots.remove(&binding.0);
-        Some(binding)
+        self.bindings.pop()
     }
 
     fn truncate(&mut self, length: usize) {
@@ -3937,21 +3933,20 @@ impl Environment {
         }
     }
 
+    fn position(&self, id: &ValueId) -> Option<usize> {
+        self.slots.find(&self.bindings, id)
+    }
+
     fn get(&self, id: &ValueId) -> Option<&Value> {
-        self.slots
-            .get(id)
-            .and_then(|index| self.bindings.get(*index))
-            .map(|(_, value)| value)
+        self.binding(id).map(|(_, value)| value)
     }
 
     fn binding(&self, id: &ValueId) -> Option<&(ValueId, Value)> {
-        self.slots
-            .get(id)
-            .and_then(|index| self.bindings.get(*index))
+        self.bindings.get(self.position(id)?)
     }
 
     fn get_mut(&mut self, id: &ValueId) -> Option<&mut Value> {
-        let index = *self.slots.get(id)?;
+        let index = self.position(id)?;
         self.bindings.get_mut(index).map(|(_, value)| value)
     }
 

@@ -55,9 +55,6 @@ pub(super) struct Strings {
     /// The token after `fn name` of each function name. `None` when declared
     /// more than once.
     functions: BTreeMap<String, Option<usize>>,
-    /// The first token that every pass of the innermost loop around the cursor
-    /// evaluates.
-    pub(super) loop_start: Option<usize>,
     /// The token closing the innermost block around each token.
     closes: Vec<usize>,
     /// The scopes of each name in the current function, ordered by `from`.
@@ -130,7 +127,6 @@ impl Strings {
             results,
             introduced,
             functions,
-            loop_start: None,
             closes,
             names: BTreeMap::new(),
             declares_println,
@@ -172,20 +168,6 @@ impl Strings {
             .iter()
             .rev()
             .find(|scope| scope.from <= cursor && cursor <= scope.until)
-    }
-
-    /// Enter a loop whose passes start at `token`; the caller restores the
-    /// returned `loop_start`.
-    pub(super) fn enter_loop(&mut self, token: usize) -> Option<usize> {
-        self.loop_start.replace(token)
-    }
-
-    /// Whether `name` means the same value in every pass of the innermost loop.
-    pub(super) fn outlives_pass(&self, name: &str, cursor: usize) -> bool {
-        self.loop_start.is_some_and(|start| {
-            self.scope(name, cursor)
-                .is_some_and(|scope| scope.from < start)
-        })
     }
 
     pub(super) fn declared(&self, name: &str, cursor: usize) -> Option<&Type> {
@@ -386,13 +368,6 @@ impl Parser {
                 (STRING_CALLS.contains(&name.as_str())
                     || self.strings.returns(&self.tokens, name, "string").is_some())
                 .then_some(Text::Owned)
-            }
-            // A call with its operands bound in front of it.
-            ExprKind::Block { tail, .. }
-                if matches!(&tail.kind, ExprKind::Call { type_arguments, .. }
-                    if type_arguments.is_empty()) =>
-            {
-                self.certain_text(tail)
             }
             _ => super::map_syntax::read_type(value)
                 .is_some_and(|ty| *ty == Type::String)

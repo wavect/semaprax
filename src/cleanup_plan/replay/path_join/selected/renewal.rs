@@ -578,15 +578,49 @@ pub(super) fn renew(
         state.live_order = published;
         return Ok(());
     }
+    if history.contains(&flag)
+        && equal_without_flag!(budget, function, history, state.live_order, flag)
+    {
+        state.live_order = history.history;
+        return Ok(());
+    }
+    // Paid twin of the ordinary boundary: the reserved owners keep their
+    // positions and the owners the new value created follow them.
+    budget.charge(
+        function,
+        history
+            .len()
+            .saturating_add(1)
+            .saturating_mul(state.live_order.len().saturating_add(1)),
+        "selected renewal fresh owner comparison",
+    )?;
+    let mut current = state
+        .live_order
+        .iter()
+        .filter(|candidate| **candidate != flag);
+    let kept = history
+        .iter()
+        .filter(|candidate| **candidate != flag)
+        .all(|candidate| current.next() == Some(candidate));
     if !history.contains(&flag)
-        || !equal_without_flag!(budget, function, history, state.live_order, flag)
+        || !kept
+        || current.clone().any(|candidate| history.contains(candidate))
     {
         return Err(path_error!(
             permit,
             Reason::Finite(Kind::RenewalChangedUnrelatedCleanupInitializationHistory,)
         ));
     }
-    state.live_order = history.history;
+    let capacity = history.len().saturating_add(current.clone().count());
+    budget.reserve_array::<LivenessFlagId>(
+        function,
+        capacity,
+        "selected renewal published owners",
+    )?;
+    let mut published = Vec::with_capacity(capacity);
+    published.extend(history.iter().copied());
+    published.extend(current.copied());
+    state.live_order = published;
     Ok(())
 }
 

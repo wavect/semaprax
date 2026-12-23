@@ -1,4 +1,5 @@
-//! Completed ordinary String clones may settle at a statement-shaped exit.
+//! Completed temporaries may settle at a statement-shaped exit: String clones,
+//! and results that an operation computed, such as a compared concatenation.
 //! This never grants an exit across expression evaluation: independent source/HIR
 //! contour validation must first reject initializer, argument and return-operand
 //! crossings. The builder reaches this predicate only after ordinary evaluation.
@@ -18,13 +19,16 @@ impl PlanBuilder<'_> {
         else {
             return Ok(false);
         };
-        if slot.storage != *storage || slot.ty != ResolvedType::String {
+        if slot.storage != *storage {
             return Ok(false);
         }
         // Re-resolve the exact current body expression; inventory metadata or a
         // temporary-shaped ID alone cannot authorize a physical String drop.
         let expression = lexical_control::expression_at(&self.function.body, expression)?;
-        Ok(self.owns_string_clone(expression))
+        if slot.ty != expression.ty {
+            return Ok(false);
+        }
+        Ok(self.owns_string_clone(expression) || produces_owner(expression))
     }
     pub(super) fn require_completed_lexical_finalizers(
         &self,
@@ -37,6 +41,28 @@ impl PlanBuilder<'_> {
         }
         Ok(())
     }
+}
+/// Whether evaluating this kind creates a new owner in its own temporary. A
+/// place or a scalar literal never does, whatever its inventory slot claims.
+fn produces_owner(expression: &ResolvedExpr) -> bool {
+    matches!(
+        expression.kind,
+        ResolvedExprKind::Call { .. }
+            | ResolvedExprKind::Invoke { .. }
+            | ResolvedExprKind::LiteralFormat { .. }
+            | ResolvedExprKind::HostCommandCall(_)
+            | ResolvedExprKind::NativeRustImportCall(_)
+            | ResolvedExprKind::String(_)
+            | ResolvedExprKind::ConstructRecord { .. }
+            | ResolvedExprKind::ConstructVariant { .. }
+            | ResolvedExprKind::UpdateRecord { .. }
+            | ResolvedExprKind::VecConstructor { .. }
+            | ResolvedExprKind::Block { .. }
+            | ResolvedExprKind::If { .. }
+            | ResolvedExprKind::Match { .. }
+            | ResolvedExprKind::Try { .. }
+            | ResolvedExprKind::TryOption { .. }
+    )
 }
 #[cfg(test)]
 mod tests;

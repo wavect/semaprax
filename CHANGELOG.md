@@ -1,3 +1,9 @@
+## Vector writes and exits beside owned text (2026-12-23)
+
+- A loop may change a vector with a value that reads text, always leave on its
+  first pass, or leave after computing a text; `match` guards with `&&` no
+  longer exhaust the check budget. These programs ended in `SPX-H006` (#2954).
+
 ## Faster checks of functions with many text comparisons (2026-12-23)
 
 - Cleanup planning and its independent replay no longer visit every live flag at

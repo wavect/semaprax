@@ -248,12 +248,22 @@ impl PlanBuilder<'_> {
             .filter(|candidate| **candidate != flag)
             .copied()
             .collect::<Vec<_>>();
-        if expected != actual || !history.contains(&flag) || !state.live_order.contains(&flag) {
+        // Text the new value computed on the way stays live behind the owners
+        // that existed at the reservation; those keep their exact order.
+        if !actual.starts_with(&expected)
+            || actual[expected.len()..]
+                .iter()
+                .any(|candidate| history.contains(candidate))
+            || !history.contains(&flag)
+            || !state.live_order.contains(&flag)
+        {
             return Err(plan_error(
                 "renewal changed unrelated cleanup initialization history",
             ));
         }
-        state.live_order = history.to_vec();
+        let mut published = history.to_vec();
+        published.extend_from_slice(&actual[expected.len()..]);
+        state.live_order = published;
         state
             .renewals
             .remove(at)

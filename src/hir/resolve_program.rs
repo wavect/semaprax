@@ -38,6 +38,21 @@ fn refused_in(program: &dyn super::ProgramSource, refusal: Diagnostic) -> Diagno
     }
 }
 
+/// The cleanup checks of one program share a fixed work limit, which only a
+/// very large function reaches; a smaller one stays below it.
+fn cleanup_limit_help(refusal: Diagnostic) -> Diagnostic {
+    if refusal.help.is_none()
+        && refusal
+            .message
+            .contains("cleanup replay work budget exhausted")
+    {
+        return refusal.with_help(
+            "this function has too many branches and owned values to check at once; move part of its body into a helper function",
+        );
+    }
+    refusal
+}
+
 include!("resolve_program_methods.rs");
 
 #[cfg(test)]

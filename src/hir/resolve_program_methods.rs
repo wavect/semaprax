@@ -625,7 +625,9 @@ impl<'v, 'p> Resolver<'v, 'p> {
             refused_in(
                 program,
                 match named {
-                    Some(function) => refusal.refused_at(function.body.span),
+                    Some(function) => {
+                        cleanup_limit_help(refusal).refused_at(function.body.span)
+                    }
                     None => refusal,
                 },
             )

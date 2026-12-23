@@ -127,6 +127,7 @@ mod path_summary;
 mod skeleton_bound;
 mod skeleton_work;
 mod typed_storage;
+mod unreachable_step;
 use compact_stage::CopySource;
 use path_summary::{
     cleanup_inert_large_decisions_can_be_summarized, cleanup_inert_path_product_can_be_summarized,
@@ -140,6 +141,7 @@ use skeleton_work::{empty_expr_path, Observations, SkeletonWork};
 mod context_tests;
 #[cfg(test)]
 mod copy_success_result_tests;
+mod guard_chain;
 mod guarded_variant;
 mod lexical_boundary;
 mod lexical_census;
@@ -1115,7 +1117,8 @@ fn skeleton_work_upper_with_selection(
         Some(cfg) => cfg,
         None => return Ok(0),
     };
-    let plan_expansion = cfg.skeleton_work;
+    let guard_chains = guard_chain::work_upper(function, cfg.terminal_paths)?;
+    let plan_expansion = checked_skeleton_add(function, cfg.skeleton_work, guard_chains)?;
     let plan_terminals = checked_skeleton_mul(function, cfg.terminal_paths.max(1), 4)?;
     let comparison = checked_skeleton_mul(function, semantic_paths.max(cfg.terminal_paths), 2)?;
     let upper = checked_skeleton_add(

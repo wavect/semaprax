@@ -3361,6 +3361,7 @@ impl<'a> PlanBuilder<'a> {
                 } => {
                     let evaluated = results.pop().expect("block statement result retained");
                     if self.flow_is_closed(evaluated.block) {
+                        self.declare_unreached_next(tail, child_region)?;
                         self.mark_abrupt_region(child_region)?;
                         results.push(evaluated);
                         continue;

@@ -225,21 +225,43 @@ pub(super) fn renew(
         }
         return string_replacement::finish(function, flag, &history, state);
     }
+    // Every owner of the reservation keeps its position. Owners the new value
+    // created on the way, such as a compared text, follow in creation order.
+    let mut current = state
+        .live_order
+        .iter()
+        .filter(|candidate| **candidate != flag);
+    let kept = history
+        .iter()
+        .filter(|candidate| **candidate != flag)
+        .all(|candidate| current.next() == Some(candidate));
+    let fresh = current.clone().count();
+    if fresh != 0 {
+        budget.charge(
+            function,
+            fresh.saturating_mul(history.len()),
+            "renewal fresh owner comparison",
+        )?;
+    }
     if !history.contains(&flag)
-        || history
-            .iter()
-            .filter(|candidate| **candidate != flag)
-            .ne(state
-                .live_order
-                .iter()
-                .filter(|candidate| **candidate != flag))
+        || !kept
+        || current.clone().any(|candidate| history.contains(candidate))
     {
         return Err(replay_error(
             function,
             "renewal changed unrelated cleanup initialization history",
         ));
     }
-    state.live_order = history.history;
+    if fresh == 0 {
+        state.live_order = history.history;
+        return Ok(());
+    }
+    let capacity = history.len().saturating_add(fresh);
+    budget.reserve_array::<LivenessFlagId>(function, capacity, "renewal published owners")?;
+    let mut published = Vec::with_capacity(capacity);
+    published.extend(history.iter().copied());
+    published.extend(current.copied());
+    state.live_order = published;
     Ok(())
 }
 /// A held selected renewal lease names whole String replacement exactly by its

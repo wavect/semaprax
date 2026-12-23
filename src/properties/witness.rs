@@ -31,13 +31,13 @@ impl<'a> Analyzer<'a> {
         let Outcome::Value(value) = result else {
             return result;
         };
-        frame.push(("result".to_owned(), value));
+        frame.push(("result".to_owned(), value.clone()));
         for (index, clause) in callee.ensures.iter().enumerate() {
             match self.evaluate(clause, frame, depth) {
                 Outcome::Value(Value::Bool(true)) => {}
                 Outcome::Value(Value::Bool(false)) => {
                     if self.nested_failure.is_none() {
-                        self.nested_failure = Some((&callee.stable_id, index));
+                        self.nested_failure = Some((callee.stable_id.clone(), index));
                     }
                     return Outcome::Runtime(RuntimeReason::CalleeEnsuresViolated);
                 }
@@ -46,13 +46,6 @@ impl<'a> Analyzer<'a> {
             }
         }
         Outcome::Value(value)
-    }
-
-    /// The generator and reducer must agree even when an earlier predicate
-    /// traps, a guard filters the input, or another clause fails first.
-    pub(super) fn classify(&mut self, f: &Function, env: Environment) -> Case {
-        self.checked_result(f, env)
-            .map_or_else(|case| case, |_| Case::Passed)
     }
 
     fn scalar(&mut self, expr: &Expr, env: &mut Environment) -> Result<Value, Case> {
@@ -64,7 +57,11 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn checked_result(&mut self, f: &Function, mut env: Environment) -> Result<Value, Case> {
+    pub(super) fn checked_result(
+        &mut self,
+        f: &Function,
+        mut env: Environment,
+    ) -> Result<Value, Case> {
         for clause in &f.requires {
             match self.scalar(clause, &mut env)? {
                 Value::Bool(true) => {}
@@ -84,7 +81,7 @@ impl<'a> Analyzer<'a> {
         mut env: Environment,
         result: Value,
     ) -> Result<Value, Case> {
-        env.push(("result".to_owned(), result));
+        env.push(("result".to_owned(), result.clone()));
         for (index, clause) in f.ensures.iter().enumerate() {
             match self.scalar(clause, &mut env)? {
                 Value::Bool(true) => {}
@@ -96,7 +93,7 @@ impl<'a> Analyzer<'a> {
     }
 }
 
-fn tuple(env: &Environment, result: Value) -> Json {
+fn tuple(env: &Environment, result: &Value) -> Json {
     let arguments = env
         .iter()
         .map(|(name, v)| json!({"name":name,"value":v.render()}))
@@ -106,52 +103,60 @@ fn tuple(env: &Environment, result: Value) -> Json {
 
 // Subtract powers of two from the magnitude without negating the signed
 // minimum. Signed values approach zero from their original side.
-fn smaller(value: Value, shift: u32) -> Option<Value> {
+pub(super) fn smaller(value: &Value, shift: u32) -> Option<Value> {
     let amount = 1_i128 << shift;
     let reduce = |n: i128| {
         let magnitude = n.abs();
         (amount <= magnitude).then(|| (magnitude - amount) * n.signum())
     };
     Some(match value {
-        Value::Int(n) => Value::Int(reduce(i128::from(n))? as i64),
-        Value::Int32(n) => Value::Int32(reduce(i128::from(n))? as i32),
-        Value::Uint8(n) => Value::Uint8(reduce(i128::from(n))? as u8),
+        Value::Int(n) => Value::Int(reduce(i128::from(*n))? as i64),
+        Value::Int32(n) => Value::Int32(reduce(i128::from(*n))? as i32),
+        Value::Uint8(n) => Value::Uint8(reduce(i128::from(*n))? as u8),
+        Value::Usize(n) => Value::Usize(reduce(i128::from(*n))? as u64),
         Value::Bool(true) if shift == 0 => Value::Bool(false),
         _ => return None,
     })
 }
 
-struct Failure {
+pub(super) struct Failure {
     original: Json,
-    arguments: Environment,
-    result: Value,
-    ordinal: usize,
-    probes: usize,
-    accepted: usize,
+    pub(super) arguments: Environment,
+    pub(super) result: Value,
+    pub(super) ordinal: usize,
+    pub(super) probes: usize,
+    pub(super) accepted: usize,
 }
 
 impl Failure {
-    fn reduce(&mut self, a: &mut Analyzer<'_>, f: &Function, cap: usize) -> &'static str {
+    pub(super) fn new(arguments: Environment, result: Value, ordinal: usize) -> Self {
+        Self {
+            original: tuple(&arguments, &result),
+            arguments,
+            result,
+            ordinal,
+            probes: 0,
+            accepted: 0,
+        }
+    }
+
+    pub(super) fn reduce(
+        &mut self,
+        a: &mut Analyzer<'_>,
+        f: &Function,
+        cap: usize,
+    ) -> &'static str {
+        self.settle(a, f, cap, Self::reduce_scalars)
+    }
+
+    fn reduce_scalars(&mut self, a: &mut Analyzer<'_>, f: &Function, cap: usize) -> &'static str {
         for position in 0..self.arguments.len() {
             for bit in (0..64).rev() {
-                let Some(next) = smaller(self.arguments[position].1, bit) else {
+                let Some(next) = smaller(&self.arguments[position].1, bit) else {
                     continue;
                 };
-                if self.probes == cap {
-                    return "probe_budget";
-                }
-                let mut candidate = self.arguments.clone();
-                candidate[position].1 = next;
-                self.probes += 1;
-                match a.classify(f, candidate.clone()) {
-                    Case::Failed(index, value) if index == self.ordinal => {
-                        self.arguments = candidate;
-                        self.result = value;
-                        self.accepted += 1;
-                    }
-                    Case::Exhausted => return "step_budget",
-                    Case::Unsupported(_) => return "unsupported",
-                    _ => {}
+                if let Err(stop) = self.probe(a, f, cap, position, next) {
+                    return stop;
                 }
             }
         }
@@ -166,7 +171,7 @@ fn search<'a>(
     options: &PropertyTestOptions,
     cap: usize,
 ) -> Json {
-    if let Some(reason) = Analyzer::admission(f).or_else(|| a.scan_function_contracts_and_body(f)) {
+    if let Some(reason) = a.admit(f) {
         return json!({"outcome":"deferred","reason":reason});
     }
     let mut streams: Vec<_> = (0..f.params.len())
@@ -175,38 +180,25 @@ fn search<'a>(
     let (mut passed, mut filtered, mut runtime) = (0usize, 0usize, 0usize);
     let mut first_nested: Option<Json> = None;
     for i in 0..options.max_cases {
-        let env: Environment = f
-            .params
-            .iter()
-            .zip(&mut streams)
-            .map(|(p, stream)| {
-                (
-                    p.name.clone(),
-                    scalar_value(ScalarKind::of(&p.ty), stream, i),
-                )
-            })
+        let env: Environment = streams
+            .iter_mut()
+            .enumerate()
+            .map(|(position, stream)| data::input(f, position, stream, i))
             .collect();
         a.nested_failure = None;
         let case = a.classify(f, env.clone());
         if first_nested.is_none() {
-            if let Some((id, clause)) = a.nested_failure {
+            if let Some((id, clause)) = a.nested_failure.take() {
                 first_nested = Some(json!({"callee_id":id,"ensures_index":clause,"case_index":i}));
             }
         }
         match case {
             Case::Failed(ordinal, result) => {
-                let mut failure = Failure {
-                    original: tuple(&env, result),
-                    arguments: env,
-                    result,
-                    ordinal,
-                    probes: 0,
-                    accepted: 0,
-                };
+                let mut failure = Failure::new(env, result, ordinal);
                 let stop = failure.reduce(a, f, cap);
                 return with_nested(
                     json!({"outcome":"counterexample","case_index":i,"ensures_index":ordinal,
-                    "original":failure.original,"reduced":tuple(&failure.arguments,failure.result),
+                    "original":failure.original,"reduced":tuple(&failure.arguments,&failure.result),
                     "probes":failure.probes,"accepted":failure.accepted,"stop":stop}),
                     &first_nested,
                 );

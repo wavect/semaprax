@@ -18,7 +18,13 @@ use crate::ast::{Expr, ExprKind, LetSyntax, Span, Statement, Type};
 use super::{string_plus::Text, Parser};
 
 pub(super) const NAME: &str = "println";
-const STR_CALLS: [&str; 3] = ["arg_utf8", "string_as_str", "vec_str_at"];
+const STR_CALLS: [&str; 5] = [
+    "arg_utf8",
+    "env_name_utf8",
+    "env_value_utf8",
+    "string_as_str",
+    "vec_str_at",
+];
 
 fn call(name: &str, argument: Expr, rest: Option<Expr>) -> Expr {
     Expr {

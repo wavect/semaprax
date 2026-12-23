@@ -281,16 +281,23 @@ fn interpret(fixture: &Fixture, id: &str) -> Value {
 
 /// The value, one failure while the record is built, and every owner released.
 pub(super) fn agrees(source: &str, prefix: &str, expected: i64) {
+    let fixture = Fixture::new(source);
+    let outcome = interpret(&fixture, "app.main");
+    assert_eq!(outcome["value"], expected.to_string(), "{outcome}");
+    let failing = format!("{prefix}.failure");
+    assert_ne!(interpret(&fixture, &failing)["kind"], "returned");
+    fixture.cleanup();
+    backends_agree(source, prefix, expected);
+}
+
+/// `agrees` without the interpreter, for a program it does not admit.
+pub(super) fn backends_agree(source: &str, prefix: &str, expected: i64) {
     let parsed = program(source);
     let mut fixture = Fixture::new(source);
     let failing = format!("{prefix}.failure");
-    let outcome = interpret(&fixture, "app.main");
-    assert_eq!(outcome["value"], expected.to_string(), "{outcome}");
-    assert_ne!(interpret(&fixture, &failing)["kind"], "returned");
-
     let generated = codegen::emit_c(&parsed).unwrap();
     let probe = format!(
-        "{}\n{}\n{generated}\n#undef malloc\n#undef free\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\nfor(unsigned i=0;i<4;++i) {{ int64_t value=INT64_MIN; REQUIRE({}(&context,&value)==0); REQUIRE(value==INT64_C({expected})); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees); }}\nint64_t value=INT64_MIN; REQUIRE({}(&context,&value)!=0); REQUIRE(value==INT64_MIN); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees);\nreturn 0; }}\n",
+        "{}\n#define FIXTURE_TRACK_CALLOC 1\n{}\n{generated}\n#undef malloc\n#undef calloc\n#undef free\nint main(void) {{\nREQUIRE(fixture_binary_stdout());\nstruct spx_status_entry entries[32]; struct spx_context context={{0}}; REQUIRE(spx_context_init(&context,19,entries,32,NULL,NULL,NULL));\nfor(unsigned i=0;i<4;++i) {{ int64_t value=INT64_MIN; REQUIRE({}(&context,&value)==0); REQUIRE(value==INT64_C({expected})); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees); }}\nint64_t value=INT64_MIN; REQUIRE({}(&context,&value)!=0); REQUIRE(value==INT64_MIN); REQUIRE(fixture_live==0 && fixture_allocations==fixture_frees);\nreturn 0; }}\n",
         include_str!("../support/native_fixture_stdio.c"),
         include_str!("../native_owned_utf8_settlement_v1/allocations.c"),
         symbol("app.main"),

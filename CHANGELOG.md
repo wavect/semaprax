@@ -1,4 +1,12 @@
 
+## Record updates that take or replace an owner (2026-12-23)
+
+- `row with { tags: tags }` with a `Bytes` or `Map` from a binding, a parameter
+  or a branch stopped the native program with an invariant failure. It now
+  moves the owner into the field, as the interpreter and Core Wasm did (#2990).
+- Updating a record whose only owners are `Bytes` leaked the replaced field on
+  native C11 and Core Wasm. Both now release it.
+
 ## Laws over several calls in a source file (2026-12-23)
 
 - `@id("add.commutes") law commutes(a: i64, b: i64) { add(a, b) == add(b, a) }`

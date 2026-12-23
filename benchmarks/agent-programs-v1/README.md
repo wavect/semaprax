@@ -135,7 +135,20 @@ same value.
 
 The other programs use no text, so their packages did not change. What remains in
 `word_counters`, `map_counting` and `map100000` is one host call for each map
-operation. A module with text has 17 MiB of fixed memory instead of 256 KiB.
+operation.
+
+The memory of a module with text starts at 320 KiB, or 576 KiB if it also reads
+elements, and grows on demand up to 17 MiB. For a program that joins and prints
+"hello world" (medians of 300 starts, compile and run included, load above 40):
+
+| Hello-world package | Memory | Module | Start and run |
+| --- | ---: | ---: | ---: |
+| Texts with the host | 256 KiB | 1,982 bytes | 0.36 ms |
+| Texts in 17 MiB of fixed memory | 16,960 KiB | 3,322 bytes | 0.41 ms |
+| Texts in growing memory | 320 KiB | 3,402 bytes | 0.41 ms |
+
+`text_append` grows to 133 pages and `line_parse` to 69, which took up to 5 ms of
+the run in one comparison. `string_building` never grows.
 
 ## Recorded competitor times
 

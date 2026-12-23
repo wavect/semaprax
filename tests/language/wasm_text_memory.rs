@@ -111,6 +111,47 @@ fn long() -> i64
     string_len(text)
 }
 
+@id("text.weigh")
+fn weigh(data: borrow Slice<u8>) -> i64
+{
+    let mut total = 0;
+    for byte in data {
+        total = total + i64_from_u8(byte);
+        0
+    }
+    total
+}
+
+// The memory grows between reads of a window and a write to what it holds.
+@id("text.grown")
+fn grown() -> i64
+{
+    let mut values = vec_with_capacity<i64>(64usize);
+    for i in 0..64 {
+        values = vec_push<i64>(values, i);
+        0
+    }
+    let mut text = "0123456789abcdef";
+    let mut total = 0;
+    for i in 0..15 {
+        for at in 0..64 {
+            total = total + vec_get<i64>(values, usize_from_i64(at));
+            0
+        }
+        let half = string_slice(text, 0, string_len(text));
+        text = string_concat(text, half);
+        values = vec_set<i64>(values, 63usize, i * 1000);
+        0
+    }
+    let mut bytes = bytes_zeroed(64usize);
+    total = total + weigh(bytes_as_slice(bytes));
+    let more = string_slice(text, 0, string_len(text));
+    text = string_concat(text, more);
+    bytes = bytes_set(bytes, 63usize, 9u8);
+    total = total + weigh(bytes_as_slice(bytes));
+    total * 10000000 + string_len(text)
+}
+
 "#;
 
 /// Function, observation, and the most host text calls one call may make.
@@ -123,6 +164,7 @@ const CASES: &[(&str, &str, u32)] = &[
     ("inside", "semaprax.text.v1|2", 0),
     // The last joins pass the room of the module, and the host refuses one.
     ("long", "semaprax.runtime.v1|3", 13),
+    ("grown", "ok|1203671048576", 20),
 ];
 
 fn program(name: &str) -> (String, semaprax::ast::Program) {
@@ -254,4 +296,24 @@ for (const maxOwnedByteEntries of [302, 301]) {
 SEMAPRAX owned Bytes live entry limit exceeded
 "
     );
+}
+
+/// The memory starts with little room and grows only for texts that need it.
+#[test]
+fn text_memory_grows_on_demand() {
+    if !command_available("node") {
+        return;
+    }
+    let script = r#"import { readFile } from 'node:fs/promises';
+import { instantiateBytes } from './semaprax.js';
+const { instance } = await instantiateBytes(await readFile('./app.wasm'));
+const pages = () => instance.exports.__spx_byte_memory.buffer.byteLength / 65536;
+const before = pages();
+instance.exports.semaprax_main();
+const once = pages();
+instance.exports.semaprax_main();
+console.log(before, once, pages() === once);
+"#;
+    assert_eq!(node("numbers", script), "9 9 true\n");
+    assert_eq!(node("grown", script), "9 73 true\n");
 }

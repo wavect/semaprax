@@ -14,9 +14,15 @@ use crate::byte_ops::ByteOp;
 use crate::string_ops::StringOp;
 
 const SOURCE: &str = include_str!("text_memory.txt");
-pub(super) const RUNTIME: &str = include_str!("text_memory.js");
-/// Fixed memory pages of a module with texts: up to the LIMIT of [`SOURCE`].
-pub(super) const PAGES: u32 = 265;
+const RUNTIME: &str = include_str!("text_memory.js");
+/// What the runtime of a package with module texts contains.
+pub(super) const RUNTIME_START: &str = "function createTextMemory(";
+/// The base in [`RUNTIME`], for a module without read windows.
+const RUNTIME_BASE: &str = "  const BASE = 262144;\n";
+/// Most memory pages of a module with texts, as in [`SOURCE`].
+pub(super) const MAX_PAGES: u32 = 265;
+/// Bytes from the base to the texts: the counts, the free lists and the table.
+const TABLES: u32 = 192 + 2048 * 16;
 
 /// `(marker, replacement)` pairs; each marker occurs once in the runtime after
 /// `live_entries` bounded the payload.
@@ -75,6 +81,15 @@ fn selected(program: &ResolvedProgram) -> bool {
         && !crate::list_ops::resolved_program_uses_list(program)
 }
 
+/// Where the memory of the texts starts: after the windows, if there are any.
+fn base(program: &ResolvedProgram) -> u32 {
+    if read_windows::reads_elements(program) {
+        read_windows::END.next_multiple_of(64)
+    } else {
+        read_windows::BASE
+    }
+}
+
 /// The host side, for the runtime text of a Web package.
 pub(super) fn splice(runtime: String, program: &ResolvedProgram) -> String {
     if !selected(program) {
@@ -89,6 +104,8 @@ pub(super) fn splice(runtime: String, program: &ResolvedProgram) -> String {
     }
     text.push('\n');
     text.push_str(RUNTIME);
+    let base = format!("  const BASE = {};\n", base(program));
+    replace(&mut text, RUNTIME_BASE, &base);
     text
 }
 
@@ -139,6 +156,8 @@ pub(super) struct TextMemory {
     functions: Vec<Function>,
     constants: HashMap<&'static str, i64>,
     types: Vec<u32>,
+    /// Memory pages at the start: they hold the tables and some short texts.
+    pub(super) pages: u32,
 }
 
 impl TextMemory {
@@ -153,8 +172,9 @@ impl TextMemory {
         if taken || !selected(program) {
             return None;
         }
+        let base = base(program);
         let toolkit = text_toolkit::selected(program);
-        let (mut functions, constants) = parse(SOURCE);
+        let (mut functions, constants) = parse(SOURCE, base);
         // The module imports a checked operation only if the program uses it.
         functions.retain(|function| {
             text_operation(function.name).is_none_or(|operation| {
@@ -169,6 +189,7 @@ impl TextMemory {
             functions,
             constants,
             types,
+            pages: (base + TABLES).div_ceil(65_536),
         })
     }
 
@@ -224,19 +245,20 @@ fn wasm_type(name: &str) -> u8 {
     }
 }
 
-fn parse(source: &'static str) -> (Vec<Function>, HashMap<&'static str, i64>) {
+fn parse(source: &'static str, base: u32) -> (Vec<Function>, HashMap<&'static str, i64>) {
     let mut functions = Vec::<Function>::new();
     let mut constants = HashMap::new();
     for line in source.lines() {
         let line = line.split(";;").next().unwrap_or_default();
         let mut words = line.split_whitespace();
         match line.split_whitespace().next() {
-            Some("const") => {
+            Some(kind @ ("const" | "at")) => {
                 let (name, value) = (words.nth(1), words.next());
-                let value = value.and_then(|value| value.parse().ok());
+                let value = value.and_then(|value| value.parse::<i64>().ok());
+                let start = if kind == "at" { i64::from(base) } else { 0 };
                 constants.insert(
                     name.expect("text memory constant name"),
-                    value.expect("text memory constant value"),
+                    start + value.expect("text memory constant value"),
                 );
             }
             Some("fn") => {
@@ -367,6 +389,8 @@ fn instruction(name: &str) -> (&'static [u8], Immediate) {
         "i32.store" => (&[0x36], Offset(2)),
         "i64.store" => (&[0x37], Offset(3)),
         "i32.store8" => (&[0x3a], Offset(0)),
+        "memory.size" => (&[0x3f, 0x00], NONE),
+        "memory.grow" => (&[0x40, 0x00], NONE),
         "i32.const" => (&[0x41], Number),
         "i64.const" => (&[0x42], Number),
         "i32.eqz" => (&[0x45], NONE),
@@ -387,6 +411,7 @@ fn instruction(name: &str) -> (&'static [u8], Immediate) {
         "i32.sub" => (&[0x6b], NONE),
         "i32.and" => (&[0x71], NONE),
         "i32.or" => (&[0x72], NONE),
+        "i32.shr_u" => (&[0x76], NONE),
         "i32.shl" => (&[0x74], NONE),
         "i64.add" => (&[0x7c], NONE),
         "i64.sub" => (&[0x7d], NONE),

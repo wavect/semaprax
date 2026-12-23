@@ -1,3 +1,11 @@
+## `fmt` of a Project prints the text a Project admits (2026-12-23)
+
+- `semaprax fmt <dir>` left the provided functions out of the sources of a
+  Project and kept `println`, and `check` refused that text with `SPX-G170`,
+  whose help says to run `fmt`. It writes both out again. A file outside a
+  Project keeps the short text. See
+  [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines).
+
 ## The contract verdict counts clauses that hold for every value (2026-12-23)
 
 - `check --contract-verdict` reports a clause as `proved_statically`, with its

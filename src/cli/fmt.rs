@@ -196,8 +196,13 @@ pub(crate) fn run(
         {
             return Err(report(&[missing]));
         }
-        let mut canonical =
-            semaprax::formatted(&source, &path).map_err(|error| report(&[error]))?;
+        // A Project admits the explicit text only.
+        let mut canonical = if manifest.is_some() {
+            semaprax::formatted_in_project(&source, &path)
+        } else {
+            semaprax::formatted(&source, &path)
+        }
+        .map_err(|error| report(&[error]))?;
         if compact {
             semaprax::check(&source, &path).map_err(|errors| report(&errors))?;
             canonical = super::editor_buffer::compact_source::canonical(&canonical)?;

@@ -373,7 +373,7 @@ fn private_ascii_pattern_precompiled_table_and_exact_work_witnesses() {
         for segment in case["segments"].as_array().unwrap() {
             let offset = segment["offset"].as_u64().unwrap() as usize;
             let hex = segment["hex"].as_str().unwrap();
-            for (index, pair) in hex.as_bytes().chunks_exact(2).enumerate() {
+            for (index, pair) in hex.as_bytes().as_chunks::<2>().0.iter().enumerate() {
                 storage[offset + index] =
                     u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap();
             }

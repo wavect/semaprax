@@ -300,9 +300,10 @@ impl<'a> Module<'a> {
             if entry.kind == "class" {
                 let owned = |method: &&Entry| {
                     method.kind == "method"
-                        && method.facts.iter().any(|fact| {
-                            fact.label == "Owner" && fact.values.iter().any(|id| *id == entry.id)
-                        })
+                        && method
+                            .facts
+                            .iter()
+                            .any(|fact| fact.label == "Owner" && fact.values.contains(&entry.id))
                 };
                 for method in file.document.entries.iter().filter(owned) {
                     let name = (method.location.start, method.location.end);

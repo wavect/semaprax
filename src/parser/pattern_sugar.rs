@@ -71,7 +71,7 @@ impl Parser {
         if !self.at_range_dots() {
             return Ok((first, None));
         }
-        let (low, low_span) = (low.clone(), *span);
+        let (low, low_span) = (*low, *span);
         self.bump();
         self.bump();
         let inclusive = self.take(&TokenKind::Eq);

@@ -1,3 +1,25 @@
+## Replace and character classes for single files (2026-12-23)
+
+- `string_replace(text, from, to)` and `char_is_digit`, `char_is_alpha`,
+  `char_is_alnum`, `char_is_whitespace`, `char_is_upper`, `char_is_lower` are
+  provided as source to a file that calls them, by the rule of `string_split`
+  (#3019). The classes are ASCII.
+- `text.replace(a, b)` on a spelled text and `c.is_digit()` on a spelled
+  `char` are the same calls, with the spellings of other languages
+  (`replaceAll`, `is_ascii_digit`, `isdigit`, `isalpha`, `isspace`).
+- `text = string_replace(text, a, b);` and `text = text.replace(a, b);` work:
+  a call of a function of the file that takes the assigned `string` as
+  `borrow str` is bound before the name is replaced. The item of
+  `for c in text` takes the class methods. Replace is linear in its result.
+
+## One row per mistake in help lines (2026-12-23)
+
+- `println` with a refused argument, as in `println("n=" + 5)`, reports the
+  refusal of the argument only, not also `SPX-T203 unknown function println`.
+- `SPX-T204` shows the signature the argument count was measured against.
+- The `struct` help prints a record form with its own `@id`, which verifies
+  without `SPX-S108`; the map loop help reads `for (k, v) in m { … }`, names
+  that do not collide with the `key` and `value` of the neighbouring lines.
 ## Decimals, one environment variable, foreign names (2026-12-23)
 
 - `string_format` takes `{:.2}` (0 to 9 decimals of an `f64`, rounded half up in

@@ -167,7 +167,10 @@ const OWN: [Function; 2] = [
 
 /// Every provided function, in the order a file gets them.
 fn functions() -> impl Iterator<Item = Function> {
-    OWN.into_iter().chain(super::joined::FUNCTIONS)
+    OWN.into_iter()
+        .chain(super::joined::FUNCTIONS)
+        .chain(super::replace::FUNCTIONS)
+        .chain(super::char_classes::FUNCTIONS)
 }
 
 /// The method calls that one parse read where the method means a provided

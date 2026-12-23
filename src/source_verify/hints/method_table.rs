@@ -11,6 +11,7 @@ pub(super) enum Receiver {
     Text,
     Vector,
     Map,
+    Char,
 }
 
 /// The provided functions of `docs/TEXT-TOOLKIT-V1.md`, split and lines. The
@@ -37,6 +38,42 @@ const MAP_KEYS: &str = "write `for (k, v) in m { … }`, or `map_key_at(m, i)` a
 /// of the vector.
 const TABLE: &[(Receiver, &[&str], &str)] = &[
     (Receiver::Text, &["split"], SPLIT),
+    (
+        Receiver::Text,
+        &["replace", "replace_all", "replaceAll"],
+        "write `string_replace(text, from, to)`, which replaces every occurrence and reads \
+         `text` without consuming it; `text.replace(from, to)` is the same call on a named text",
+    ),
+    (
+        Receiver::Char,
+        &["is_digit", "is_ascii_digit", "isdigit", "isDigit", "is_numeric"],
+        "write `char_is_digit(c)`, true for `'0'` to `'9'`; `c.is_digit()` is the same call on a name declared `char`",
+    ),
+    (
+        Receiver::Char,
+        &["is_alpha", "is_alphabetic", "is_ascii_alphabetic", "isalpha", "isLetter"],
+        "write `char_is_alpha(c)`, true for an ASCII letter; `c.is_alpha()` is the same call on a name declared `char`",
+    ),
+    (
+        Receiver::Char,
+        &["is_alnum", "is_alphanumeric", "is_ascii_alphanumeric", "isalnum", "isLetterOrDigit"],
+        "write `char_is_alnum(c)`, true for an ASCII letter or digit; `c.is_alnum()` is the same call on a name declared `char`",
+    ),
+    (
+        Receiver::Char,
+        &["is_whitespace", "is_ascii_whitespace", "isspace", "is_space", "isWhitespace"],
+        "write `char_is_whitespace(c)`, true for a space or tab to carriage return; `c.is_whitespace()` is the same call on a name declared `char`",
+    ),
+    (
+        Receiver::Char,
+        &["is_upper", "is_uppercase", "is_ascii_uppercase", "isupper", "isUpperCase"],
+        "write `char_is_upper(c)`, true for `'A'` to `'Z'`; `c.is_upper()` is the same call on a name declared `char`",
+    ),
+    (
+        Receiver::Char,
+        &["is_lower", "is_lowercase", "is_ascii_lowercase", "islower", "isLowerCase"],
+        "write `char_is_lower(c)`, true for `'a'` to `'z'`; `c.is_lower()` is the same call on a name declared `char`",
+    ),
     (Receiver::Text, &["split_whitespace", "words"], WORDS),
     (
         Receiver::Text,
@@ -162,13 +199,15 @@ pub(super) fn map_help(name: &str) -> String {
 /// guess would offer `string_len`. `string_split` and `string_lines`
 /// themselves never arrive here: the parser provides them.
 pub(super) fn function(name: &str) -> Option<&'static str> {
-    let bare = ["string_", "str_", "text_"]
+    let bare = ["string_", "str_", "text_", "char_"]
         .iter()
         .find_map(|prefix| name.strip_prefix(prefix))
         .unwrap_or(name);
     TABLE
         .iter()
-        .find(|(family, names, _)| *family == Receiver::Text && names.contains(&bare))
+        .find(|(family, names, _)| {
+            matches!(family, Receiver::Text | Receiver::Char) && names.contains(&bare)
+        })
         .map(|(_, _, form)| *form)
 }
 

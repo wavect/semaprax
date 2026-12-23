@@ -305,6 +305,7 @@ fn missing_signature_import(
                 )
             })
         }
+        TypeDeclarationKind::Resource { .. } => None,
     }
 }
 

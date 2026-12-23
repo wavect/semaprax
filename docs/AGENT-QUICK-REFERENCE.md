@@ -598,7 +598,7 @@ fn main() -> i64
 
 - [Tuples](TUPLES-V1.md) of 2 to 4 scalars or strings: `(1, 2)`,
   `let (a, b) = pair();`, `t.0`, `(a, b) = (b, a);`.
-- `a + b` and `text += more` join and consume strings
+- `a + b` and `text += more` join and consume strings; a `str` is copied
   ([String Plus](STRING-PLUS-V1.md)).
 - [Method Calls](METHOD-CALLS-V1.md) on a spelled `string`, `str` or `Vec<T>`:
   `s.contains(x)`, `s.starts_with(x)`, `s.is_empty()`, `v.len()`, `v.push(x);`.

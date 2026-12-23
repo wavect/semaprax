@@ -49,11 +49,7 @@ impl Evaluator<'_> {
         let row = usize::try_from(index)
             .ok()
             .and_then(|index| vector.values.get(index))
-            .ok_or_else(|| {
-                Flow::Failure(owned_vec::normalize_vec(
-                    crate::vec_ops::GET_OUT_OF_BOUNDS_CODE,
-                ))
-            })?;
+            .ok_or_else(|| self.index_failure(index, vector.values.len()))?;
         if !owned_vec::element_value_matches_type(self.declarations, row, element) {
             return Err(Flow::Guard("scoped vector row is unauthenticated"));
         }

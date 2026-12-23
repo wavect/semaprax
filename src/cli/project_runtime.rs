@@ -160,7 +160,10 @@ pub(crate) fn execute_held(
                         semaprax::interpreter::CALL_DEPTH_HELP
                     ),
                 };
-                eprint!("{line}\n{}", failure_text(execution.failure()));
+                eprint!(
+                    "{line}\n{}",
+                    failure_text(execution.failure(), execution.fault())
+                );
             }
             Err(1)
         }
@@ -354,7 +357,8 @@ fn skipped_note(skipped: &project::SkippedTestCase) -> String {
 
 /// The human test report. `main` and every named case must return zero; each
 /// failing closure is listed by stable identity with its outcome, and a
-/// contract failure adds the violated clause and the call's arguments.
+/// contract failure adds the violated clause and the call's arguments. Any
+/// other language failure adds the expression, its operands and its position.
 fn report_test(execution: &project::ProjectExecution, json: bool, summary: bool) -> Result<(), u8> {
     let main_failed = !matches!(
         execution.outcome(),
@@ -431,7 +435,7 @@ fn failure_report(
             "failed {}: {}\n{}{}",
             execution.stable_id(),
             outcome_text(execution.outcome()),
-            failure_text(execution.failure()),
+            failure_text(execution.failure(), execution.fault()),
             decision_text(execution.decision())
         ));
     }
@@ -440,7 +444,7 @@ fn failure_report(
             "failed {}: {}\n{}{}",
             case.stable_id(),
             outcome_text(case.outcome()),
-            failure_text(case.failure()),
+            failure_text(case.failure(), case.fault()),
             decision_text(case.decision())
         ));
     }
@@ -517,13 +521,26 @@ fn decision_text(decision: Option<&project::ProjectTestDecision>) -> String {
     report
 }
 
-/// Two indented lines naming the violated clause and the call's arguments, or
-/// nothing when the outcome carries no contract detail.
-fn failure_text(failure: Option<&project::ProjectContractFailure>) -> String {
+/// Indented lines naming the violated clause and the call's arguments, or the
+/// failing expression and its operands, or nothing without failure detail.
+fn failure_text(
+    failure: Option<&project::ProjectContractFailure>,
+    fault: Option<&project::ProjectRuntimeFault>,
+) -> String {
+    use super::super::source_execution::contract_detail;
     let Some(failure) = failure else {
-        return String::new();
+        return fault.map_or_else(String::new, |fault| {
+            contract_detail::fault_lines(
+                &fault.function_id,
+                fault.operands.as_deref(),
+                fault
+                    .source
+                    .as_ref()
+                    .map(|(path, located)| (path.as_str(), located)),
+            )
+        });
     };
-    super::super::source_execution::contract_detail::lines(
+    contract_detail::lines(
         failure.phase,
         &failure.clause,
         &failure.function_id,

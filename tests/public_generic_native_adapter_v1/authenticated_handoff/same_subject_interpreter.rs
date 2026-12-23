@@ -92,7 +92,11 @@ pub(super) fn observe(
         assert_eq!(status.domain_id(), CONTRACT_STATUS_DOMAIN_V1);
         assert_eq!(status.code(), CONTRACT_REQUIRES_FALSE_CODE);
         assert_eq!(status.class(), StatusClass::Contract);
-        let failure = observed.failure.unwrap();
+        let failure = observed
+            .failure
+            .as_ref()
+            .and_then(|detail| detail.contract())
+            .unwrap();
         assert_eq!(failure.function_id, endpoint.export_id());
         assert_eq!(failure.phase_text(), "requires");
         assert_eq!(failure.clause_index, 0);

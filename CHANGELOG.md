@@ -59,6 +59,13 @@
 - Guarded or-patterns over payload-free cases are documented and checked on
   every engine; the conversion spec matches Core Wasm (#2949).
 
+## Located run-time faults (2026-12-22)
+
+- `run` and Project `test` name [the expression, function, operands and
+  position](docs/INTERPRETER-V1.md#locate-a-run-time-fault) of an overflow, a
+  division by zero, an index, slice or conversion fault. `run --native` finds
+  them by replaying programs without effects in the interpreter (#2943).
+
 ## One-command install first (2026-12-22)
 
 - The README leads with the installers; the install pages pin v0.12.0, and a

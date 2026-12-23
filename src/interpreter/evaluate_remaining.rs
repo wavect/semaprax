@@ -126,6 +126,7 @@ impl Evaluator<'_> {
                     return Err(Flow::Guard("ill-typed compiler-owned byte range"));
                 };
                 if start > end {
+                    self.note_operands(format!("start {start}, end {end}"));
                     return Err(Flow::Failure(normalize_byte_range(
                         crate::byte_ops::RANGE_START_AFTER_END_CODE,
                     )));
@@ -136,7 +137,9 @@ impl Evaluator<'_> {
                         crate::byte_ops::RANGE_END_OUT_OF_BOUNDS_CODE,
                     )));
                 };
-                if end > source.read(&mut self.fused, <[u8]>::len)? {
+                let length = source.read(&mut self.fused, <[u8]>::len)?;
+                if end > length {
+                    self.note_operands(format!("start {start}, end {end}, length {length}"));
                     return Err(Flow::Failure(normalize_byte_range(
                         crate::byte_ops::RANGE_END_OUT_OF_BOUNDS_CODE,
                     )));
@@ -148,6 +151,7 @@ impl Evaluator<'_> {
                 match (*op, inner) {
                     (UnaryOp::Neg, Value::Int(inner)) => inner.checked_neg().map_or_else(
                         || {
+                            self.note_operands(failure_detail::value_text(&Value::Int(inner)));
                             Err(Flow::Failure(normalize_arithmetic(
                                 StatusCase::NegationOverflow,
                             )))
@@ -156,6 +160,7 @@ impl Evaluator<'_> {
                     ),
                     (UnaryOp::Neg, Value::Int32(inner)) => inner.checked_neg().map_or_else(
                         || {
+                            self.note_operands(failure_detail::value_text(&Value::Int32(inner)));
                             Err(Flow::Failure(normalize_arithmetic(
                                 StatusCase::NegationOverflow,
                             )))

@@ -64,6 +64,13 @@ fn fmt_leaves_out_what_the_parser_provides_again() {
     assert!(!kept.contains("fn string_lines("), "{kept}");
     assert_eq!(formatted(&kept, path).unwrap(), kept);
 
+    // An earlier `fmt` could leave one function written and the others out,
+    // which puts it before them; unchanged, it is left out all the same.
+    let first = full.find("@id(\"test.p.string_split\")").unwrap();
+    let second = full.find("@id(\"test.p.string_lines\")").unwrap();
+    let one_written = format!("{}{}", &full[..first], &full[second..]);
+    assert_eq!(formatted(&one_written, path).unwrap(), short);
+
     // A function that nothing in the file calls is the file's own.
     let lines = canonical(&printing(
         "    let rows = string_lines(\"a\\nb\");\n    i64_from_usize(rows.len())",

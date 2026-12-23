@@ -6,6 +6,33 @@
   Project keeps the short text. See
   [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines).
 
+## The contract verdict counts clauses that hold for every value (2026-12-23)
+
+- `check --contract-verdict` reports a clause as `proved_statically`, with its
+  `reasoning`, when constants, its shape or the range of one value decide that it
+  holds and it cannot fail. Such a clause says nothing about the function. A
+  Project whose clauses are all of this kind gets the verdict `proved` (#3013).
+- `SPX-LINT012` no longer calls a clause with `-(-9223372036854775808)` true for
+  every value; evaluating it overflows.
+
+## A cycle of calls must lower its measure (2026-12-23)
+
+- `SPX-LINT018` reports functions of one module that call each other, all with
+  a `decreases` measure, where the fixed changes around a cycle add up to zero
+  or more. The finding names the cycle and the call that does not lower the
+  measure (#3023).
+
+## A change that leaves its scope fails (2026-12-23)
+
+- `semaprax test <before> --against <after> --only <stable-id>[,<stable-id>...]`
+  compares the declarations of two source files or two Projects and exits 1
+  when one outside the listed stable IDs changed, was added or was removed,
+  naming each with its ID and `file:line`. Comments and layout do not count,
+  nor does a rename that keeps the `@id`. `--only-file` reads the IDs from a
+  file; `--json` prints `semaprax.edit-scope.v1`. See
+  [Keep a change inside its scope](docs/PROJECT-TEST-CASES-V1.md#keep-a-change-inside-its-scope)
+  (#3024).
+
 ## Ownership refusals name the form to write (2026-12-23)
 
 - `SPX-H006` for `name = f(name);` with a function that borrows its argument,
@@ -78,13 +105,15 @@
   instances are scalar; it was `SPX-W115`. See
   [scalar exports](docs/WASM-SCALAR-EXPORTS-V1.md) (#3000).
 
-## Matches as Rust writers spell them; `fmt` keeps `println` (2026-12-23)
+## `fmt` leaves out every unchanged provided function (2026-12-23)
 
-- A `match` whose arms are calls, such as
-  `match parsed { Some(n) => show(n), None => show(0), }`, is a statement when
-  another item of the block follows it; it was `SPX-P106` before. Its values
-  are discarded, as after `;`. See
-  [pattern sugar](docs/PATTERN-SUGAR-V1.md) (#3019).
+- A file that an earlier `fmt` left with one provided function written, such
+  as `string_repeat` beside `text.split(",")`, is formatted without it: the
+  place of an unchanged provided function no longer keeps it in the file. See
+  [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines) (#3019).
+
+## Block arms without a comma; `fmt` keeps `println` (2026-12-23)
+
 - A block arm may leave out its `,`: `Some(n) => { total += n; }` and the next
   arm on the next line. `fmt` prints the `,`. An arm that is no block keeps
   `SPX-P106`.
@@ -309,6 +338,7 @@
 - `counts[word] += 1` stays `SPX-P106`: its help line already gives the
   one-line form, and [the map syntax](docs/MAP-SYNTAX-V1.md) records why the
   missing key is not guessed.
+
 ## A nested `match` that yields a `string` runs natively (2026-12-23)
 
 - A `match` on an `Option`, `Result` or declared variant whose arm value is
@@ -343,16 +373,6 @@
   `file_read`, and a refused file operation counts as a call. A test that expects
   calls and makes more than the list keeps fails instead of being judged on a part
   (#3016).
-
-## Skill install; a line on each channel (2026-12-23)
-
-- `semaprax skills install [<dir>]` writes the language skill to
-  `.claude/skills/semaprax/SKILL.md` and a section to `AGENTS.md`, only between
-  its markers, and prints `created`, `updated` or `unchanged` for each file. An
-  unmanaged skill file is refused. See
-  [installed guidance](docs/INSTALLED-AGENT-GUIDANCE-V1.md) (#3018).
-- A `main` that calls both `eprintln` and `println` on one path is admitted;
-  it was `SPX-T269` while each alone worked (#3018).
 
 ## Unneeded effects in call chains and permits (2026-12-23)
 

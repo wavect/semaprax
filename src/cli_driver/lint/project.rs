@@ -2,7 +2,8 @@
 use super::super::report_workspace;
 use super::*;
 use semaprax::project::{
-    with_authenticated_project_reporting, ProjectManifest, ProjectRevision, ProjectSource,
+    with_authenticated_project_reporting, ProjectManifest, ProjectProvedClauses, ProjectRevision,
+    ProjectSource,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -66,6 +67,27 @@ struct Judged<'a, 'm> {
     names: &'a [&'m str],
     advice: Advices,
     findings: Findings,
+}
+
+/// The contract clauses of a Project that hold whenever they are evaluated.
+pub(in super::super) fn proved_clauses(
+    revision: &ProjectRevision,
+) -> Result<ProjectProvedClauses, Vec<Diagnostic>> {
+    let checked = revision.checked_modules()?;
+    let modules = checked.modules();
+    let mut proved = ProjectProvedClauses::new();
+    let sources = revision.sources().iter();
+    for source in sources.filter(|s| listed(revision.manifest(), s.path())) {
+        for function in &modules[checked.position(source.path())?].functions {
+            for clause in function.requires.iter().chain(&function.ensures) {
+                if let Some(reasoning) = vacuous::proof(clause) {
+                    let place = (source.path().to_owned(), clause.span.start, clause.span.end);
+                    proved.insert(place, reasoning);
+                }
+            }
+        }
+    }
+    Ok(proved)
 }
 
 type Totals = Vec<(String, usize)>;

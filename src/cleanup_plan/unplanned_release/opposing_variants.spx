@@ -1,0 +1,33 @@
+module app.main;
+
+@id("app.some")
+fn some(a: string) -> Option<string>
+{
+    Option<string>::Some { value: a }
+}
+
+@id("app.keep")
+fn keep(a: string, b: own Option<string>, c: own Option<string>) -> i64
+{
+    string_len(a)
+}
+
+@id("app.fold")
+fn fold(a: string, n: i64) -> i64
+{
+    string_len(a) + n
+}
+
+@id("main")
+fn main() -> i64
+{
+    let outer = some("o");
+    let r = if string_len("c") == 1 {
+        let inner = some("i");
+        let j0 = if string_len("j0") > 1 { 1 } else { 2 };
+        let late = "late";
+        fold("t", fold("u", string_len(late)))
+    } else { 0 };
+    let last = "last";
+    r + string_len(last)
+}

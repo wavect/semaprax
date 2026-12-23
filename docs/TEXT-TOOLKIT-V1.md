@@ -118,8 +118,10 @@ rule is one check: a provided function is left out when the shorter text, read
 again, is the same program. So these stay in the file as the file's own:
 
 - a function with one of these names that the author wrote or changed,
-- one that stands before other functions of the file instead of at its end,
 - one that the rest of the file does not call, and one with a comment inside.
+
+An unchanged one is left out wherever it stands, and the program then has it
+behind the file's own functions, where the parser adds it.
 
 `fmt --check` asks for the short text. The graph, the revision and `check` are
 those of the program with its functions, whichever text the file holds. A

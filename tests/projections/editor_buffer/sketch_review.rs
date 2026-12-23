@@ -43,7 +43,10 @@ fn maps_errors_through_multiple_insertions_and_generated_main() {
             row["range"],
             serde_json::json!([start, start + snippet.len()])
         );
-        assert_eq!(row["help"], "did you mean `clip`?");
+        assert_eq!(
+            row["help"],
+            "did you mean `clip`?\n    function clip(n: i64) -> i64"
+        );
     }
     let corrected = source.replace("clop", "clip");
     assert_eq!(

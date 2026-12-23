@@ -1067,7 +1067,7 @@ fn normalized_input_flat_aggregate_join_matches_recursive_oracle() {
 
 #[test]
 fn member_spelling_advice_matches_recursive_oracle() {
-    let field = "did you mean the field `width`?";
+    let field = "did you mean the field `width`?\n    field width: i64";
     for (body, code) in [
         ("p.widht", "SPX-T214"),
         ("Dimensions { widht: 1, height: 2, weight: 3 }", "SPX-T212"),
@@ -1078,6 +1078,6 @@ fn member_spelling_advice_matches_recursive_oracle() {
         ),false,Some((code,field)));
     }
     compare_scalar_body("module t; record Dimensions { width: i64, height: i64, weight: i64, } fn main(p: Dimensions) -> i64 { p.deight }");
-    compare_receivers("module t; class Size { width: i64, fn distance(self: Size) -> i64 { self.width } } fn main(p: Size) -> i64 { p.distanec() }",false,Some(("SPX-T203","did you mean the method `distance`?")));
+    compare_receivers("module t; class Size { width: i64, fn distance(self: Size) -> i64 { self.width } } fn main(p: Size) -> i64 { p.distanec() }",false,Some(("SPX-T203","did you mean the method `distance`?\n    method distance(self: Size) -> i64")));
     compare_receivers("module t; variant Choice { Box { width: i64, }, } fn main(c: Choice) -> i64 { match c { Choice::Box { widht: x } => x, } }",false,Some(("SPX-M104",field)));
 }

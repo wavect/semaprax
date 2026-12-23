@@ -368,6 +368,54 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     }
 }
 
+/// `check <file> --type-detail [--json]`: the ordinary single-file check,
+/// with the expectation chain under each type mismatch. The mode is opt-in
+/// and changes no other output; `docs/TYPE-DETAIL-V1.md` owns the contract.
+pub(crate) fn detail_selected(args: &[String]) -> bool {
+    args.get(2).is_some_and(|s| s == "--type-detail")
+}
+
+pub(crate) fn detail_run(args: &[String]) -> Result<(), u8> {
+    let request = match args {
+        [_, path, _] => Some((path, false)),
+        [_, path, _, flag] if flag == "--json" => Some((path, true)),
+        _ => None,
+    }
+    .filter(|(path, _)| {
+        !path.is_empty()
+            && !path.starts_with('-')
+            && !Path::new(path.as_str()).is_dir()
+            && !cli::project::is_project_manifest(Path::new(path.as_str()))
+    });
+    let Some((path, json)) = request else {
+        eprintln!("check requires <file> --type-detail [--json]");
+        return Err(2);
+    };
+    let path = Path::new(path.as_str());
+    let (program, _) = super::load_checked(path, json)?;
+    let mut diagnostics = semaprax::verify::analyze(&program).diagnostics;
+    semaprax::typed_holes::explain_types(&program, &mut diagnostics);
+    super::report_all(&diagnostics, json);
+    if diagnostics.iter().any(|item| item.severity.is_error()) {
+        return Err(1);
+    }
+    let name = path.display().to_string();
+    let revision = graph::revision(&program);
+    if json {
+        println!(
+            "{{\"status\":\"verified\",\"path\":{},\"revision\":{}}}",
+            semaprax::diagnostic::quote_json(&name),
+            semaprax::diagnostic::quote_json(&revision)
+        );
+    } else {
+        println!(
+            "verified {} ({revision})",
+            semaprax::diagnostic::terminal_field(&name)
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

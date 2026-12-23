@@ -116,6 +116,20 @@
   clock with `SPX-F118`. It had blamed a missing `clock.read` permit with
   `SPX-H006` (#2994).
 
+## Signatures in name suggestions and a detailed type mode (2026-12-23)
+
+- Every name suggestion carries the signature of the suggested name on a
+  second help line: `function`, `built-in`, `library`, `method` or `field`.
+  For an unknown function a prefix match now ranks above a name found by edit
+  distance, so `total` suggests `total_of` and not `totem`. In a Project,
+  `check` also suggests a near name that only another module declares, with
+  its import. The first help line is unchanged.
+- `semaprax check <file> --type-detail [--json]` writes under each type
+  mismatch (`SPX-T103`, `SPX-T205`, `SPX-T210`, `SPX-T211`, `SPX-T232`) every
+  step that set the expected type, then the bindings and functions of that
+  type. The mode is opt-in and its effect on repair is not measured yet. See
+  [Type Detail v1](docs/TYPE-DETAIL-V1.md) (#3008).
+
 ## Typed holes (2026-12-23)
 
 - `?name` or a bare `?` may stand where an expression is expected. `check`

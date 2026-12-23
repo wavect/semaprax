@@ -287,6 +287,8 @@ fn replacement(input: &str, problem: &Problem) -> Option<(Range<usize>, String)>
     let new = error
         .help
         .as_deref()?
+        .lines()
+        .next()?
         .strip_prefix("did you mean `")?
         .strip_suffix("`?")?;
     if !word(new) || new == old || new == "main" {

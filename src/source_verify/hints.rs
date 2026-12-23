@@ -150,8 +150,8 @@ fn nearby_library_help(name: &str) -> Option<String> {
         return None;
     }
     Some(format!(
-        "did you mean `{candidate}` in `{}`? Check prerequisites with `semaprax help library {}`",
-        owner.provider, owner.id
+        "did you mean `{candidate}` in `{}`? Check prerequisites with `semaprax help library {}`\n    library {}",
+        owner.provider, owner.id, owner.signature
     ))
 }
 
@@ -339,7 +339,9 @@ pub(super) fn unknown_function(
     }
     match nearest_function_name(name, functions) {
         Nearest::Unique(candidate) => {
-            return diagnostic.with_help(format!("did you mean `{candidate}`?"))
+            let declared = functions.get(&candidate).map(|function| function.payload());
+            return diagnostic
+                .with_help(crate::name_suggestions::function_help(&candidate, declared));
         }
         Nearest::Absent => {
             if let Some(help) = nearby_library_help(name) {
@@ -354,17 +356,12 @@ pub(super) fn unknown_function(
     ))
 }
 
-enum Nearest {
-    Unique(String),
-    Tied,
-    Absent,
-}
+use crate::name_suggestions::Nearest;
 
 fn nearest_function_name(
     name: &str,
     functions: &crate::source_verify::function_map::FunctionMap<'_>,
 ) -> Nearest {
-    let threshold = 1 + name.len() / 5;
     let mut candidates = functions
         .keys()
         .map(|key| (*key).to_owned())
@@ -424,27 +421,7 @@ fn nearest_function_name(
     );
     candidates.sort();
     candidates.dedup();
-    let mut nearest = None;
-    let mut nearest_distance = usize::MAX;
-    let mut ambiguous = false;
-    for candidate in candidates {
-        if candidate.len() > 64 || candidate == name {
-            continue;
-        }
-        let distance = edit_distance(name.as_bytes(), candidate.as_bytes());
-        if distance < nearest_distance {
-            nearest = Some(candidate);
-            nearest_distance = distance;
-            ambiguous = false;
-        } else if distance == nearest_distance {
-            ambiguous = true;
-        }
-    }
-    match nearest {
-        Some(_) if nearest_distance <= threshold && ambiguous => Nearest::Tied,
-        Some(candidate) if nearest_distance <= threshold => Nearest::Unique(candidate),
-        _ => Nearest::Absent,
-    }
+    crate::name_suggestions::nearest(name, candidates)
 }
 
 pub(super) fn nearest_variant_case_name(

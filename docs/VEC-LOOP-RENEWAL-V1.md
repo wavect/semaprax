@@ -71,13 +71,11 @@ module branch_vec_renewal;
 Without a reservation the update would move its owner to the end of the history
 on that path only. The two paths then disagree exactly when another owner was
 initialized after the vector: declared or assigned later in an enclosing block,
-or bound by an enclosing consuming match arm. Only such an update is selected;
-every other one keeps its earlier plan and Graph schema. An owner that exists
-only as an unnamed operand of an unfinished call is not counted. Text that the
-update's own operands copy for one read, as in
-`sizes = vec_push<i64>(sizes, string_len(name))`, outlives the renewal and is not
-admitted, inside loops either. Both stay refused (`SPX-H006`), and the help says
-to name the value first: `let size = string_len(name);`.
+or bound by an enclosing consuming match arm. Text that a condition or an
+earlier statement read counts too, because its copy lives until the scope ends:
+`if word == "ab" { values[0] = 7; }`. Only such an update is selected; every
+other one keeps its earlier plan and Graph schema. An owner that exists only as
+an unnamed operand of an unfinished call is not counted; name it first.
 
 The proof below is unchanged. The site classifier supplies no order: the
 constructor and the replay each reserve, renew and join, and compare exact
@@ -91,7 +89,13 @@ RHS, `ReserveRenewal(at, binding)` reserves its one live Vec leaf's position in
 canonical initialization history. Arguments stage left to right and transfer
 together at the existing commit boundary. `Renew(at, source, destination)`
 transfers the successful replacement back to that position. Unrelated live
-owners must retain their exact history; neither constructor nor replay sorts
+owners must retain their exact history. Owners that the new value created and
+that are still live, such as the copy in `vec_push<i64>(sizes,
+string_len(name))`, follow in creation order, so an exit releases them before
+the vector. That is admitted only when the vector owns all it reaches: scalars,
+`Bytes`, `string`, scalar rows, and records of those. Such a value cannot refer
+to another owner, and text moved into it is no longer a live owner of its own.
+The constructor and both replay paths check this; neither constructor nor replay sorts
 or repairs a vector. A branch that skips the update retains the same history.
 Zero iterations execute no update.
 

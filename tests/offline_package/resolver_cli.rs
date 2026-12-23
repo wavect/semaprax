@@ -215,6 +215,10 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "semaprax test [<dir>|semaprax.toml|--manifest-path path] --affected-by <stable-id>... [--summary|--json] [--if-revision <revision>] [--max-steps N] [--max-bytes N]\n",
             "",
         ),
+        (
+            "semaprax test <file.spx> [--json|--summary] [--max-steps N] [--target native [--native-timeout-ms N]]\n",
+            "",
+        ),
     ] {
         assert_eq!(stdout.matches(current).count(), 1);
         stdout = stdout.replacen(current, previous, 1);

@@ -190,10 +190,7 @@ impl Resolver<'_, '_> {
     ) -> Result<(), Diagnostic> {
         if execution
             .and_then(FunctionExecutionId::monomorphic_declaration)
-            .and_then(|owner| {
-                self.source_functions()
-                    .find(|f| f.payload().stable_id == owner.as_str())
-            })
+            .and_then(|owner| self.source_functions_with_id(owner.as_str()).next())
             .is_some_and(|function| {
                 crate::finite_owned_record_loop::source(function.payload(), expression).is_some()
             })
@@ -202,10 +199,7 @@ impl Resolver<'_, '_> {
         }
         let generic = execution
             .and_then(FunctionExecutionId::monomorphic_declaration)
-            .and_then(|owner| {
-                self.source_functions()
-                    .find(|f| f.payload().stable_id == owner.as_str())
-            })
+            .and_then(|owner| self.source_functions_with_id(owner.as_str()).next())
             .filter(|f| crate::source_verify::generic_collection_profile(f.payload()));
         enum Item<'a> {
             Expression(&'a Expr),
@@ -251,8 +245,7 @@ impl Resolver<'_, '_> {
                                     owner
                                         .monomorphic_declaration()
                                         .and_then(|id| {
-                                            self.source_functions()
-                                                .find(|f| f.payload().stable_id == id.as_str())
+                                            self.source_functions_with_id(id.as_str()).next()
                                         })
                                         .is_some_and(|function| {
                                             super::resolve_for::bytes::source_byte_ancestry(

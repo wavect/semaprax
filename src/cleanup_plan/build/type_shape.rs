@@ -79,9 +79,7 @@ impl PlanBuilder<'_> {
         };
         let item = self
             .program
-            .types
-            .iter()
-            .find(|item| item.id == *declaration)
+            .type_declaration(declaration)
             .ok_or_else(|| plan_error(format!("unknown cleanup type `{declaration}`")))?;
         match &item.kind {
             ResolvedTypeDeclarationKind::Resource { drop } => {

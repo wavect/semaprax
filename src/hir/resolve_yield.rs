@@ -144,8 +144,8 @@ impl Resolver<'_, '_> {
         let super::FunctionExecutionId::Monomorphic(id) = function else {
             return request.clone();
         };
-        self.source_functions()
-            .find(|candidate| candidate.payload().stable_id == id.as_str())
+        self.source_functions_with_id(id.as_str())
+            .next()
             .and_then(|candidate| candidate.yields().as_ref())
             .and_then(|clause| self.resolve_type(&clause.response_type, clause.span).ok())
             .unwrap_or_else(|| request.clone())

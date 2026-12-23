@@ -113,9 +113,7 @@ pub(super) fn record_declaration_id<'a>(
         return Ok(None);
     }
     let item = program
-        .types
-        .iter()
-        .find(|item| item.id == *declaration)
+        .type_declaration(declaration)
         .ok_or_else(|| backend_error(format!("unknown native type `{declaration}`")))?;
     if !matches!(
         item.kind,
@@ -148,9 +146,7 @@ pub(super) fn variant_declaration_id<'a>(
         return Ok(None);
     };
     let item = program
-        .types
-        .iter()
-        .find(|item| item.id == *declaration)
+        .type_declaration(declaration)
         .ok_or_else(|| backend_error(format!("unknown native type `{declaration}`")))?;
     if !matches!(item.kind, ResolvedTypeDeclarationKind::Variant { .. }) {
         return Ok(None);

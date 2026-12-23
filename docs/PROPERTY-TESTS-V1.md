@@ -130,7 +130,7 @@ borrowed) are generated. A record or other list parameter stays deferred.
   under the [reduction rules](PROPERTY-WITNESS-V1.md#search-and-reduction).
 
 The report spells a text as a JSON string, which `semaprax interpret --arg`
-takes unchanged for a `str`, a size as its literal, such as `3usize`, and a list
+takes unchanged for a `str` or a `string`, a size as its literal, such as `3usize`, and a list
 as its literal, such as `[1, -2]`. A list has the
 capacity of that literal, its length. The same call fails the same clause in the
 interpreter and in native code. The schema is unchanged.

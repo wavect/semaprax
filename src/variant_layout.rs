@@ -228,6 +228,7 @@ impl VariantLayout {
     }
 
     pub(crate) fn validate(&self, program: &ResolvedProgram) -> Result<(), Diagnostic> {
+        let _scope = crate::program_scope::check(program);
         let expected = Self::for_type(program, self.target, &self.instance)?;
         if *self != expected {
             return Err(layout_error(format!(
@@ -523,11 +524,9 @@ fn unique_variant<'a>(
     program: &'a ResolvedProgram,
     variant: &DeclarationId,
 ) -> Result<&'a crate::hir::ResolvedTypeDeclaration, Diagnostic> {
-    let mut matches = program.types.iter().filter(|item| item.id == *variant);
-    let item = matches
-        .next()
+    let (item, repeated) = crate::program_scope::unique_type(program, variant)
         .ok_or_else(|| layout_error(format!("unknown variant `{variant}`")))?;
-    if matches.next().is_some() {
+    if repeated {
         return Err(layout_error(format!(
             "variant `{variant}` has duplicate declarations"
         )));
@@ -612,9 +611,7 @@ fn collect_variant_type(
         };
         pending.extend(arguments.iter().cloned());
         let item = program
-            .types
-            .iter()
-            .find(|item| item.id == *declaration)
+            .type_declaration(declaration)
             .ok_or_else(|| layout_error(format!("unknown concrete type `{declaration}`")))?;
         match &item.kind {
             ResolvedTypeDeclarationKind::Variant { .. } => {

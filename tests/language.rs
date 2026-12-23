@@ -286,6 +286,15 @@ mod owned_string_records_v1;
 #[path = "language/string_ordering.rs"]
 mod string_ordering;
 
+#[path = "language/owned_text_loop_exits.rs"]
+mod owned_text_loop_exits;
+
+#[path = "language/owned_text_branch_updates.rs"]
+mod owned_text_branch_updates;
+
+#[path = "language/cleanup_capacity.rs"]
+mod cleanup_capacity;
+
 #[path = "language/string_conditions.rs"]
 mod string_conditions;
 

@@ -122,31 +122,37 @@ pub(crate) fn capacity(index: &DeclarationIndex, ty: &ResolvedType) -> u64 {
 }
 
 pub(crate) fn program_uses(program: &super::ResolvedProgram) -> bool {
-    let uses = |ty: &ResolvedType| {
-        is_vec(&program.declarations, ty)
-            || super::collection_outcome::admitted(&program.declarations, ty)
-    };
-    program
-        .functions
-        .iter()
-        .chain(program.function_instances.iter().map(|i| &i.function))
-        .any(|f| {
-            if f.params.iter().any(|p| uses(&p.ty)) || uses(&f.return_type) {
-                return true;
-            }
-            let mut pending = std::iter::once(&f.body)
-                .chain(f.requires.iter())
-                .chain(f.ensures.iter())
-                .collect::<Vec<_>>();
-            while let Some(expression) = pending.pop() {
-                if uses(&expression.ty) {
-                    return true;
-                }
-                super::push_resolved_expression_children_in_authored_order(
-                    expression,
-                    &mut pending,
-                );
-            }
-            false
-        })
+    crate::program_scope::fact(
+        program,
+        crate::program_scope::Fact::CopyRecordCollection,
+        || {
+            let uses = |ty: &ResolvedType| {
+                is_vec(&program.declarations, ty)
+                    || super::collection_outcome::admitted(&program.declarations, ty)
+            };
+            program
+                .functions
+                .iter()
+                .chain(program.function_instances.iter().map(|i| &i.function))
+                .any(|f| {
+                    if f.params.iter().any(|p| uses(&p.ty)) || uses(&f.return_type) {
+                        return true;
+                    }
+                    let mut pending = std::iter::once(&f.body)
+                        .chain(f.requires.iter())
+                        .chain(f.ensures.iter())
+                        .collect::<Vec<_>>();
+                    while let Some(expression) = pending.pop() {
+                        if uses(&expression.ty) {
+                            return true;
+                        }
+                        super::push_resolved_expression_children_in_authored_order(
+                            expression,
+                            &mut pending,
+                        );
+                    }
+                    false
+                })
+        },
+    )
 }

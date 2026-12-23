@@ -155,7 +155,7 @@ fn source_pass<E>(
         &mut *reserve,
     )?;
     (Resolver {
-        function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(program)),
+        function_cells: crate::source_verify::function_cells(program).into(),
         program,
         byte_helpers,
         declarations,
@@ -202,7 +202,7 @@ fn pass<E>(
         &mut *reserve,
     )?;
     (Resolver {
-        function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(program)),
+        function_cells: crate::source_verify::function_cells(program).into(),
         program,
         byte_helpers,
         declarations,

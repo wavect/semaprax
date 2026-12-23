@@ -430,6 +430,9 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         (Some(path), None) => match resolve_positional(path) {
             path if is_project_manifest(&path) => ExecutionInput::Project(path),
             path if allow_source => ExecutionInput::Source(path),
+            path if path.extension().is_some_and(|extension| extension == "spx") => {
+                ExecutionInput::Source(path)
+            }
             path if path.extension().is_none() => ExecutionInput::Project(path),
             _ => {
                 eprintln!("{command} requires a Project v1 semaprax.toml manifest");
@@ -628,6 +631,16 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     } else {
         None
     };
+    if command == "test"
+        && matches!(input, ExecutionInput::Source(_))
+        && (test_selection.is_some()
+            || coverage
+            || max_bytes.is_some()
+            || native_test.is_some_and(|limits| limits.collection_record_pure))
+    {
+        eprintln!("test <file.spx> combines only with --json, --summary, --max-steps, and --target native with its limits");
+        return Err(2);
+    }
     Ok(ExecutionOptions {
         command_policy,
         test_selection,
@@ -848,7 +861,12 @@ mod tests {
                 arguments: Vec::new(),
             }
         );
-        assert!(parse_test(&strings(&["legacy.spx"])).is_err());
+        assert_eq!(
+            parse_test(&strings(&["legacy.spx"])).unwrap().input,
+            ExecutionInput::Source(PathBuf::from("legacy.spx"))
+        );
+        assert!(parse_test(&strings(&["legacy.txt"])).is_err());
+        assert!(parse_test(&strings(&["legacy.spx", "--coverage"])).is_err());
         assert_eq!(
             parse_test(&strings(&["missing-project"])).unwrap().input,
             ExecutionInput::Project(PathBuf::from("missing-project"))

@@ -232,8 +232,10 @@ this command's admission, output, or replay rules.
 
 The selected function must have an explicit stable identity, be monomorphic,
 declare no effects, take only by-value direct parameters of the admitted
-scalar types and return one direct scalar value. Mixed scalar signatures
-are admitted. The closure scan checks every reachable callee against the
+scalar types and return one direct scalar value. It may also take `borrow str`
+or `string`, written as a JSON string of at most 64 KiB, and return a `string`,
+reported with type `string` as a JSON string. A callee that takes or returns a
+`string` is still refused here. Mixed scalar signatures are admitted. The closure scan checks every reachable callee against the
 internal admission rules, including the bounded carrier rules below. A callee
 may have an [automatic identity](#functions-without-id).
 Anything else fails the whole command closed (`SPX-F102`)
@@ -447,7 +449,7 @@ render as their exact big-endian IEEE-754 bit patterns (`f32` eight lowercase
 hex digits, `f64` sixteen), which makes `-0.0`, infinities, and NaN payloads
 directly observable without trusting any platform's decimal formatting.
 
-Nonclaims of this widening: no strings, records, variants, generics, effects,
+Nonclaims of this widening: no records, variants, generics, effects,
 or Option/Result returns are admitted; `--arg` binding stays exact (a bare
 decimal canonically denotes only `i64`; narrower widths require their
 suffix; float literals must carry the matching precision); engine arithmetic,

@@ -2611,6 +2611,9 @@ shape; cache encoding retains its exact ordered type vector and renewal facts.
 lowering and lazy Boolean evaluation, keeping the aggregate orchestration
 module within its recorded size budget as additive operations are composed.
 
+`src/cleanup_plan/build/live_flags.rs` finds the live flags of the storages that
+leave a scope, without visiting the other live flags of the function.
+
 `src/cleanup_plan/build/while_condition.rs` derives optional condition child
 regions, settles them before both Boolean outcomes and checks entry-state
 preservation. String condition read classification remains in
@@ -2739,6 +2742,34 @@ Target Evidence reports the pinned wasmparser 0.264.0 validator. Validator
 version facts participate in report hashes and Evidence v2 replay; dependency
 updates require capsule regeneration without granting target execution or
 publication authority. See [Target Evidence v1](SEMANTIC-TARGET-EVIDENCE-V1.md).
+
+### Lookups in large programs
+
+Most phases visit every function and ask the same questions for each one: which
+function or type has this identity, and does any function use this feature. A
+phase that borrows a `ResolvedProgram` calls `program_scope::enter`. Until the
+guard is dropped, lookups by identity on that thread use sorted ordinals, and
+each question about the whole program is answered once.
+
+The guard holds the borrow, so the program cannot change while its index exists.
+A lookup uses the index only when the queried slice has the address and length
+of the entered one; a clone, a rebuilt program or a selection is searched
+itself. Only the innermost phase counts: entering any program hides the outer
+index until the inner guard is dropped. The answer is always the first match in
+program order, as in a linear search.
+
+An index is access data, not proof. Each validator and replay enters the program
+that it reads, so it never uses an index of the phase that it checks. Layout
+validators run once for each layout; `program_scope::check` gives them a second
+index that emission does not read. Programs with fewer than 64 functions,
+instances and types, and code outside a scope, use the linear search. Source
+resolution keeps the same kind of order for its own functions
+(`hir::source_cells`).
+
+New code that runs once for each function must not scan the program. Use
+`resolve_call_target`, `type_declaration` or `program_scope::fact`. The test
+`phases_do_not_search_the_program_for_every_function` counts lookup steps and
+allocations.
 
 ## Compiler and execution lanes
 

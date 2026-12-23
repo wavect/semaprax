@@ -19,6 +19,27 @@ impl NativeBytesPlan {
     ) -> Result<String, Diagnostic> {
         self.finalizers_in_order(&exit.finalize_in_order, terminal)
     }
+    /// Release whatever is live at a point for which the plan names no exit,
+    /// newest owner first. Each live owner selects the first of `exits` that
+    /// releases it, and that vector runs verbatim under its live flags.
+    pub(in crate::codegen) fn unplanned_finalizers<'plan>(
+        &self,
+        exits: impl Iterator<Item = &'plan crate::cleanup_plan::ExitTarget>,
+    ) -> Result<String, Diagnostic> {
+        let mut selected = BTreeMap::new();
+        for exit in exits {
+            for action in &exit.finalize_in_order {
+                selected.entry(action.guard_flag.0).or_insert(exit);
+            }
+        }
+        let mut output = String::new();
+        for (flag, exit) in selected.into_iter().rev() {
+            output.push_str(&format!("if (spx_bytes_live_{flag}) {{\n"));
+            output.push_str(&self.exit_finalizers(exit, true)?);
+            output.push_str("}\n");
+        }
+        Ok(output)
+    }
     pub(in crate::codegen) fn finalizers_in_order(
         &self,
         actions: &[crate::cleanup_plan::FinalizeAction],

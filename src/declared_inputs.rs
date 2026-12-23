@@ -1,0 +1,648 @@
+//! Tests that declare the files, environment, stdin and arguments they read
+//! (`docs/PROJECT-TEST-CASES-V1.md`, "Declared inputs").
+//!
+//! The declared answers are the whole world of the test. No provider here, and
+//! no line of the generated C, can reach the operating system's files,
+//! environment, stdin or arguments. A path the test did not declare fails the
+//! test by name, and writes are kept in memory for the `@expect_…` checks.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::ast::{Function, Program, Span, TestInputKind, Type};
+use crate::diagnostic::Diagnostic;
+use crate::filesystem_provider::{
+    validate_path, FileFailure, FileProvider, MAX_FILE_BYTES, MAX_TOTAL_BYTES,
+};
+use crate::hir::{
+    DeclarationId, ResolvedExpr, ResolvedExprKind, ResolvedHostCommandOperation as Operation,
+    ResolvedProgram,
+};
+use crate::interpreter::{FailureDetail, ResolvedEvaluationOutcome, EVALUATION_STACK_BYTES};
+
+/// The most files one test declares.
+pub(crate) const MAX_FILES: usize = 64;
+/// The most bytes of text one failure message shows.
+const MAX_SHOWN_BYTES: usize = 256;
+
+const ARGUMENTS: &str = crate::command_io_ops::ARGS_READ_EFFECT;
+const STDIN: &str = crate::command_io_ops::STDIN_READ_EFFECT;
+const STDOUT: &str = crate::command_io_ops::STDOUT_WRITE_EFFECT;
+const STDERR: &str = crate::command_io_ops::STDERR_WRITE_EFFECT;
+const ENVIRONMENT: &str = crate::environment_ops::EFFECT;
+const FILE_READ: &str = crate::filesystem_ops::READ_EFFECT;
+const FILE_WRITE: &str = crate::filesystem_ops::WRITE_EFFECT;
+const EFFECTS: [&str; 7] = [
+    ARGUMENTS,
+    STDIN,
+    STDOUT,
+    STDERR,
+    ENVIRONMENT,
+    FILE_READ,
+    FILE_WRITE,
+];
+
+/// The checked `@given_…` and `@expect_…` attributes of one function.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct DeclaredInputs {
+    pub(crate) files: BTreeMap<String, String>,
+    pub(crate) environment: BTreeMap<String, String>,
+    pub(crate) stdin: Option<String>,
+    pub(crate) arguments: Option<Vec<String>>,
+    stdout: Option<String>,
+    stderr: Option<String>,
+    written: BTreeMap<String, String>,
+}
+
+pub(crate) fn rule_error(span: Span, message: impl Into<String>) -> Diagnostic {
+    Diagnostic::error("SPX-P131", message, span)
+}
+
+impl DeclaredInputs {
+    /// Check the attributes of `function` against its shape and its `uses`
+    /// set. A function without attributes declares nothing, which is only
+    /// sound while it reads nothing.
+    pub(crate) fn of(function: &Function) -> Result<Self, Diagnostic> {
+        let mut inputs = Self::default();
+        let items = function
+            .test_inputs()
+            .map_or(&[][..], |declared| &declared.items);
+        if !items.is_empty() && !is_case(function) {
+            return Err(rule_error(
+                function.name_span,
+                "only a test function can declare inputs",
+            )
+            .with_help("a test is `fn test_<name>() -> i64` with an explicit `@id`"));
+        }
+        let uses = |effect: &str| function.effects.iter().any(|used| used == effect);
+        for item in items {
+            let refuse = |message: String| Err(rule_error(item.span, message));
+            let name = item.kind.name();
+            if item
+                .kind
+                .arity()
+                .is_some_and(|arity| arity != item.values.len())
+            {
+                return refuse(format!("write this attribute as `{}`", item.kind.shape()));
+            }
+            let needed: &[&str] = match item.kind {
+                // A given file can also stand in the way of `file_write_new`.
+                TestInputKind::GivenFile => &[FILE_READ, FILE_WRITE],
+                TestInputKind::GivenEnv => &[ENVIRONMENT],
+                TestInputKind::GivenStdin => &[STDIN],
+                TestInputKind::GivenArgs => &[ARGUMENTS],
+                TestInputKind::ExpectStdout => &[STDOUT],
+                TestInputKind::ExpectStderr => &[STDERR],
+                TestInputKind::ExpectFile => &[FILE_WRITE],
+            };
+            if !needed.iter().any(|effect| uses(effect)) {
+                return Err(rule_error(
+                    item.span,
+                    format!("`@{name}` needs `{}` in the test's `uses`", needed[0]),
+                )
+                .with_help("a declared input answers an effect the test names; it grants none"));
+            }
+            let first = item.values.first().cloned().unwrap_or_default();
+            let second = item.values.get(1).cloned().unwrap_or_default();
+            let repeated = match item.kind {
+                TestInputKind::GivenFile | TestInputKind::ExpectFile => {
+                    if validate_path(first.as_bytes()).is_err() {
+                        return refuse(format!(
+                            "`{first}` is not a relative path of names separated by `/`"
+                        ));
+                    }
+                    if second.len() > MAX_FILE_BYTES {
+                        return refuse(format!("a file holds at most {MAX_FILE_BYTES} bytes"));
+                    }
+                    let files = if item.kind == TestInputKind::GivenFile {
+                        &mut inputs.files
+                    } else {
+                        &mut inputs.written
+                    };
+                    files.insert(first, second).is_some()
+                }
+                TestInputKind::GivenEnv => {
+                    if first.is_empty() || first.contains(['=', '\0']) || second.contains('\0') {
+                        return refuse(
+                            "an environment name is not empty and has no `=`; neither it nor its value has a NUL"
+                                .to_owned(),
+                        );
+                    }
+                    inputs.environment.insert(first, second).is_some()
+                }
+                TestInputKind::GivenArgs => {
+                    if item.values.iter().any(|value| value.contains('\0')) {
+                        return refuse("an argument has no NUL".to_owned());
+                    }
+                    inputs.arguments.replace(item.values.clone()).is_some()
+                }
+                TestInputKind::GivenStdin => inputs.stdin.replace(first).is_some(),
+                TestInputKind::ExpectStdout => inputs.stdout.replace(first).is_some(),
+                TestInputKind::ExpectStderr => inputs.stderr.replace(first).is_some(),
+            };
+            if repeated {
+                return refuse(format!("this `@{name}` is declared twice"));
+            }
+        }
+        inputs.within_limits(function)?;
+        for (effect, declared, shape) in [
+            (
+                ARGUMENTS,
+                inputs.arguments.is_some(),
+                TestInputKind::GivenArgs,
+            ),
+            (STDIN, inputs.stdin.is_some(), TestInputKind::GivenStdin),
+            (
+                ENVIRONMENT,
+                !inputs.environment.is_empty(),
+                TestInputKind::GivenEnv,
+            ),
+        ] {
+            if uses(effect) && !declared {
+                return Err(rule_error(
+                    function.name_span,
+                    format!(
+                        "`{}` uses `{effect}` but declares no `@{}`",
+                        function.name,
+                        shape.name()
+                    ),
+                )
+                .with_help(if is_case(function) {
+                    format!("add `{}` below the test's `@id`", shape.shape())
+                } else {
+                    "only a `test_` function can declare inputs; move the check into one".to_owned()
+                }));
+            }
+        }
+        if let Some(other) = function
+            .effects
+            .iter()
+            .find(|effect| !EFFECTS.contains(&effect.as_str()))
+        {
+            return Err(rule_error(
+                function.name_span,
+                format!("a test cannot declare answers for `{other}`"),
+            )
+            .with_help(
+                "declared inputs cover files, environment, stdin, arguments, stdout and stderr",
+            ));
+        }
+        Ok(inputs)
+    }
+
+    fn within_limits(&self, function: &Function) -> Result<(), Diagnostic> {
+        let command_bytes = self.stdin.iter().map(String::len).sum::<usize>()
+            + self
+                .arguments
+                .iter()
+                .flatten()
+                .map(String::len)
+                .sum::<usize>()
+            + self
+                .environment
+                .iter()
+                .map(|(name, value)| name.len() + value.len())
+                .sum::<usize>();
+        let message = if self.files.len() > MAX_FILES
+            || self.files.values().map(String::len).sum::<usize>() > MAX_TOTAL_BYTES
+        {
+            format!("a test declares at most {MAX_FILES} files and {MAX_TOTAL_BYTES} file bytes")
+        } else if self.arguments.as_ref().map_or(0, Vec::len)
+            > crate::command_io_ops::MAX_ARGUMENTS as usize
+            || self.environment.len() > crate::environment_snapshot::MAX_ENVIRONMENT_ENTRIES
+            || command_bytes > crate::command_io_ops::MAX_INPUT_BYTES as usize
+        {
+            format!(
+                "a test declares at most {} arguments, {} environment variables, and {} bytes of arguments, environment and stdin together",
+                crate::command_io_ops::MAX_ARGUMENTS,
+                crate::environment_snapshot::MAX_ENVIRONMENT_ENTRIES,
+                crate::command_io_ops::MAX_INPUT_BYTES
+            )
+        } else {
+            return Ok(());
+        };
+        Err(rule_error(function.name_span, message))
+    }
+}
+
+/// The shape of a named test case.
+fn is_case(function: &Function) -> bool {
+    function.name.starts_with(crate::project::TEST_CASE_PREFIX)
+        && function.explicit_id
+        && function.params.is_empty()
+        && function.type_parameters.is_empty()
+        && function.return_type == Type::I64
+}
+
+/// One function to run on its declared inputs.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeclaredTest {
+    stable_id: String,
+    name: String,
+    inputs: DeclaredInputs,
+}
+
+impl DeclaredTest {
+    pub fn stable_id(&self) -> &str {
+        &self.stable_id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Why `run` fails this test; `None` when it passes.
+    pub fn failure(&self, run: &TestRun) -> Option<String> {
+        match &run.outcome {
+            TestOutcome::Returned(0) => {}
+            outcome => return Some(outcome.text()),
+        }
+        for (channel, expected, actual) in [
+            ("stdout", &self.inputs.stdout, &run.stdout),
+            ("stderr", &self.inputs.stderr, &run.stderr),
+        ] {
+            if let Some(expected) = expected {
+                if expected.as_bytes() != actual.as_slice() {
+                    return Some(format!(
+                        "{channel} is {}, expected {}",
+                        shown(actual),
+                        shown(expected.as_bytes())
+                    ));
+                }
+            }
+        }
+        for (path, expected) in &self.inputs.written {
+            match run.files.get(path.as_bytes()) {
+                None => return Some(format!("the test did not write `{path}`")),
+                Some(actual) if actual.as_slice() != expected.as_bytes() => {
+                    return Some(format!(
+                        "the file `{path}` is {}, expected {}",
+                        shown(actual),
+                        shown(expected.as_bytes())
+                    ))
+                }
+                Some(_) => {}
+            }
+        }
+        None
+    }
+}
+
+/// Bytes as one quoted, escaped and bounded line.
+fn shown(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    let mut end = text.len().min(MAX_SHOWN_BYTES);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let more = if end < text.len() {
+        format!("… ({} bytes)", bytes.len())
+    } else {
+        String::new()
+    };
+    format!("{:?}{more}", &text[..end])
+}
+
+/// What a test run did. Output and files are empty unless the test returned.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TestRun {
+    pub outcome: TestOutcome,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    /// The files the test wrote, by path.
+    pub files: BTreeMap<Vec<u8>, Vec<u8>>,
+    /// The failing expression or contract, from the interpreter.
+    pub detail: Option<FailureDetail>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TestOutcome {
+    Returned(i64),
+    /// The test read this path without declaring it.
+    Undeclared(String),
+    LanguageFailure {
+        domain: String,
+        code: u32,
+    },
+    FuelExhausted,
+    CallDepthExceeded,
+    /// The native process ended without a report.
+    Stopped(String),
+}
+
+impl TestOutcome {
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Returned(_) => "returned",
+            Self::Undeclared(_) => "undeclared_read",
+            Self::LanguageFailure { .. } => "language_failure",
+            Self::FuelExhausted => "fuel_exhausted",
+            Self::CallDepthExceeded => "call_depth_exceeded",
+            Self::Stopped(_) => "stopped",
+        }
+    }
+
+    fn text(&self) -> String {
+        match self {
+            Self::Returned(value) => format!("returned {value}"),
+            Self::Undeclared(path) => format!(
+                "read the undeclared file {path:?}; add `@given_file({path:?}, \"…\")` to the test"
+            ),
+            Self::LanguageFailure { domain, code } => {
+                format!("failed with `{domain}` status {code}")
+            }
+            Self::FuelExhausted => "exceeded its step budget".to_owned(),
+            Self::CallDepthExceeded => "exceeded the call-depth bound".to_owned(),
+            Self::Stopped(detail) => format!("the native test stopped: {detail}"),
+        }
+    }
+}
+
+/// Whether any function of `program` declares inputs.
+pub fn declares(program: &Program) -> bool {
+    program
+        .functions
+        .iter()
+        .any(|function| function.test_inputs().is_some())
+}
+
+/// The `test_` cases of `program`, after its `main` when `with_main`.
+pub fn tests(program: &Program, with_main: bool) -> Result<Vec<DeclaredTest>, Vec<Diagnostic>> {
+    let main = program
+        .functions
+        .iter()
+        .filter(|function| with_main && function.name == "main");
+    let cases = program.functions.iter().filter(|item| is_case(item));
+    let mut errors = Vec::new();
+    let mut tests = Vec::new();
+    for function in main.chain(cases) {
+        match DeclaredInputs::of(function) {
+            Ok(inputs) => tests.push(DeclaredTest {
+                stable_id: function.stable_id.clone(),
+                name: function.name.clone(),
+                inputs,
+            }),
+            Err(error) => errors.push(error.at_path(&program.path)),
+        }
+    }
+    if errors.is_empty() {
+        Ok(tests)
+    } else {
+        Err(errors)
+    }
+}
+
+/// Refuse what the declared answers cannot serve, on both engines alike.
+fn admit(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    crate::hir::validate(program)?;
+    if !program.interfaces.is_empty() {
+        return Err(unsupported("interfaces and imports"));
+    }
+    let instances = program.function_instances.iter().map(|item| &item.function);
+    for function in program.functions.iter().chain(instances) {
+        let mut pending: Vec<&ResolvedExpr> = vec![&function.body];
+        pending.extend(function.requires.iter().chain(&function.ensures));
+        while let Some(expression) = pending.pop() {
+            if let ResolvedExprKind::HostCommandCall(call) = &expression.kind {
+                if !matches!(
+                    call.operation,
+                    Operation::ArgsLen
+                        | Operation::ArgUtf8
+                        | Operation::StdinRead
+                        | Operation::StdoutAppend
+                        | Operation::StderrWrite
+                        | Operation::StderrAppend
+                        | Operation::EnvLen
+                        | Operation::EnvNameUtf8
+                        | Operation::EnvValueUtf8
+                        | Operation::FileRead
+                        | Operation::FileWriteNew
+                        | Operation::FileWriteAtomic
+                ) {
+                    return Err(unsupported(&format!(
+                        "`{}` in `{}`",
+                        crate::command_io_ops::name(call.operation),
+                        function.id
+                    )));
+                }
+            }
+            crate::hir::push_resolved_expression_children_in_authored_order(
+                expression,
+                &mut pending,
+            );
+        }
+    }
+    Ok(())
+}
+
+fn unsupported(what: &str) -> Diagnostic {
+    Diagnostic::io("SPX-F118", format!("declared test inputs do not cover {what}")).with_help(
+        "test the functions that use it in another file or Project; declared inputs answer `file_read`, `file_read_text`, `file_write_new`, `file_write_atomic`, `args_len`, `arg_utf8`, `stdin_read`, the environment reads, and stdout and stderr writes",
+    )
+}
+
+/// The declared files and what the test wrote. It never opens a real file.
+struct DeclaredFiles {
+    files: BTreeMap<Vec<u8>, Vec<u8>>,
+    written: BTreeSet<Vec<u8>>,
+    undeclared: Option<Vec<u8>>,
+}
+
+impl DeclaredFiles {
+    fn write(&mut self, path: &[u8], data: &[u8]) -> Result<usize, FileFailure> {
+        let replaced = self.files.get(path).map_or(0, Vec::len);
+        let total = self.files.values().map(Vec::len).sum::<usize>() - replaced + data.len();
+        if data.len() > MAX_FILE_BYTES || total > MAX_TOTAL_BYTES {
+            return Err(FileFailure::CapacityExceeded);
+        }
+        self.files.insert(path.to_vec(), data.to_vec());
+        self.written.insert(path.to_vec());
+        Ok(data.len())
+    }
+}
+
+impl FileProvider for DeclaredFiles {
+    fn read(&mut self, path: &[u8], max: usize) -> Result<Vec<u8>, FileFailure> {
+        let Some(bytes) = self.files.get(path) else {
+            self.undeclared = Some(path.to_vec());
+            return Err(FileFailure::NotFound);
+        };
+        if bytes.len() > max {
+            return Err(FileFailure::CapacityExceeded);
+        }
+        Ok(bytes.clone())
+    }
+
+    fn write_new(&mut self, path: &[u8], data: &[u8]) -> Result<usize, FileFailure> {
+        if self.files.contains_key(path) {
+            return Err(FileFailure::AlreadyExists);
+        }
+        self.write(path, data)
+    }
+
+    fn write_atomic(&mut self, path: &[u8], data: &[u8]) -> Result<usize, FileFailure> {
+        self.write(path, data)
+    }
+}
+
+/// Run `test` on the reference interpreter.
+pub fn interpret(
+    program: &ResolvedProgram,
+    test: &DeclaredTest,
+    max_steps: usize,
+) -> Result<TestRun, Vec<Diagnostic>> {
+    admit(program).map_err(|error| vec![error])?;
+    let environment = test
+        .inputs
+        .environment
+        .iter()
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
+    let environment = crate::environment_snapshot::EnvironmentSnapshot::from_entries(environment)
+        .map_err(|error| vec![guard(format!("declared environment: {error:?}"))])?;
+    let mut files = DeclaredFiles {
+        files: test
+            .inputs
+            .files
+            .iter()
+            .map(|(path, text)| (path.clone().into_bytes(), text.clone().into_bytes()))
+            .collect(),
+        written: BTreeSet::new(),
+        undeclared: None,
+    };
+    let settled = std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("semaprax-declared-test".to_owned())
+            .stack_size(EVALUATION_STACK_BYTES)
+            .spawn_scoped(scope, || {
+                crate::interpreter::source_command::evaluate_declared_inputs(
+                    program,
+                    &test.stable_id,
+                    test.inputs.arguments.as_deref().unwrap_or_default(),
+                    test.inputs.stdin.as_deref().unwrap_or_default().as_bytes(),
+                    Some(environment),
+                    &mut files,
+                    max_steps,
+                )
+            })
+            .map_err(|error| vec![guard(format!("cannot start the test thread: {error}"))])?
+            .join()
+            .map_err(|_| vec![guard("the test thread panicked".to_owned())])?
+    })?;
+    let outcome = match settled.evaluation.outcome {
+        ResolvedEvaluationOutcome::ReturnedI64(value) => TestOutcome::Returned(value),
+        ResolvedEvaluationOutcome::LanguageFailure(status) => match &files.undeclared {
+            Some(path) => TestOutcome::Undeclared(String::from_utf8_lossy(path).into_owned()),
+            None => TestOutcome::LanguageFailure {
+                domain: status.domain_id().to_owned(),
+                code: status.code(),
+            },
+        },
+        ResolvedEvaluationOutcome::FuelExhausted => TestOutcome::FuelExhausted,
+        ResolvedEvaluationOutcome::CallDepthExceeded => TestOutcome::CallDepthExceeded,
+        ResolvedEvaluationOutcome::GuardError(detail) => return Err(vec![guard(detail)]),
+    };
+    let returned = matches!(outcome, TestOutcome::Returned(_));
+    let DeclaredFiles {
+        mut files, written, ..
+    } = files;
+    files.retain(|path, _| returned && written.contains(path));
+    Ok(TestRun {
+        outcome,
+        stdout: settled.stdout,
+        stderr: settled.stderr,
+        files,
+        detail: settled.evaluation.failure,
+    })
+}
+
+fn guard(message: String) -> Diagnostic {
+    Diagnostic::io("SPX-F105", message)
+}
+
+/// Emit a program whose `main` runs `test` on its declared inputs and prints
+/// the report [`native_run`] reads.
+pub fn emit_native(program: &ResolvedProgram, test: &DeclaredTest) -> Result<String, Diagnostic> {
+    admit(program)?;
+    let id = program
+        .functions
+        .iter()
+        .map(|function| &function.id)
+        .find(|id: &&DeclarationId| id.as_str() == test.stable_id)
+        .ok_or_else(|| guard(format!("test `{}` is not in the program", test.stable_id)))?
+        .clone();
+    let mut program = std::borrow::Cow::Borrowed(program);
+    if program.entrypoint != id {
+        program.to_mut().entrypoint = id;
+    }
+    crate::codegen::emit_hir_c_with_declared_inputs(&program, &test.inputs)
+}
+
+/// Read the report of a program from [`emit_native`]. `ending` describes how
+/// the process ended when it printed no complete report.
+pub fn native_run(report: &[u8], ending: &str) -> TestRun {
+    parse_report(report).unwrap_or_else(|| TestRun {
+        outcome: TestOutcome::Stopped(ending.to_owned()),
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+        files: BTreeMap::new(),
+        detail: None,
+    })
+}
+
+fn parse_report(report: &[u8]) -> Option<TestRun> {
+    let mut outcome = None;
+    let (mut stdout, mut stderr, mut files) = (Vec::new(), Vec::new(), BTreeMap::new());
+    let mut ended = false;
+    for line in std::str::from_utf8(report).ok()?.lines() {
+        if ended {
+            return None;
+        }
+        let words: Vec<&str> = line.split(' ').collect();
+        match words.as_slice() {
+            ["returned", value] => outcome = Some(TestOutcome::Returned(value.parse().ok()?)),
+            ["undeclared", path] => {
+                outcome = Some(TestOutcome::Undeclared(
+                    String::from_utf8_lossy(&hex(path)?).into_owned(),
+                ))
+            }
+            ["failed", domain, code] => {
+                outcome = Some(TestOutcome::LanguageFailure {
+                    domain: (*domain).to_owned(),
+                    code: code.parse().ok()?,
+                })
+            }
+            ["stdout", bytes] => stdout = hex(bytes)?,
+            ["stderr", bytes] => stderr = hex(bytes)?,
+            ["file", path, bytes] => {
+                files.insert(hex(path)?, hex(bytes)?);
+            }
+            ["end"] => ended = true,
+            _ => return None,
+        }
+    }
+    if !ended {
+        return None;
+    }
+    Some(TestRun {
+        outcome: outcome?,
+        stdout,
+        stderr,
+        files,
+        detail: None,
+    })
+}
+
+/// Bytes written as `x` and two lowercase digits each.
+fn hex(text: &str) -> Option<Vec<u8>> {
+    let digits = text.strip_prefix('x')?.as_bytes();
+    if digits.len() % 2 != 0 {
+        return None;
+    }
+    digits
+        .chunks(2)
+        .map(|pair| {
+            let digit = |byte: u8| char::from(byte).to_digit(16);
+            Some((digit(pair[0])? * 16 + digit(pair[1])?) as u8)
+        })
+        .collect()
+}

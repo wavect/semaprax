@@ -34,6 +34,7 @@ fn reset(root: &Root) -> Result<(Root, bool), Diagnostic> {
             left,
             right,
             height: current.height,
+            settled: current.settled,
             count: current.count,
         })),
         true,

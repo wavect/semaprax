@@ -15,6 +15,7 @@ pub(crate) struct ModuleIndex<'a> {
     ordinary_positions: Vec<(usize, usize)>,
     lookup_work: std::cell::Cell<usize>,
     ordinary_failed: std::cell::Cell<bool>,
+    finalizers: std::cell::Cell<usize>,
     sites: Vec<Sites<'a>>,
     // Discovery directories never replace exact borrowed identity checks.
     functions: Vec<usize>,
@@ -71,7 +72,8 @@ impl<'a> ModuleIndex<'a> {
         };
         let mut cursor = resolved::CensusCursor::new(first)?;
         let mut proof_cursor = None;
-        let mut lookup_work = WORK;
+        let mut lookup_work =
+            crate::cleanup_plan::work_limit::allowance(program, WORK, ordinary::WORK_PER_BYTE);
         let names = textual::Functions::new(&program.functions, &mut lookup_work)?;
         for function in program
             .functions
@@ -168,6 +170,7 @@ impl<'a> ModuleIndex<'a> {
             ordinary_positions: Vec::new(),
             lookup_work: std::cell::Cell::new(lookup_work),
             ordinary_failed: std::cell::Cell::new(false),
+            finalizers: std::cell::Cell::new(0),
             sites,
             functions,
             expressions,

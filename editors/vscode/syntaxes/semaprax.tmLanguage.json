@@ -23,7 +23,7 @@
     },
     "attributes": {
       "name": "meta.attribute.id.semaprax",
-      "begin": "(@)(id)\\s*(\\()",
+      "begin": "(@)(id|given_(?:file|env|stdin|args)|expect_(?:stdout|stderr|file))\\s*(\\()",
       "beginCaptures": {
         "1": { "name": "punctuation.definition.attribute.semaprax" },
         "2": { "name": "entity.other.attribute-name.semaprax" },

@@ -64,10 +64,7 @@ impl Resolver<'_, '_> {
         }
         let source_function = parent
             .monomorphic_declaration()
-            .and_then(|id| {
-                self.source_functions()
-                    .find(|f| f.payload().stable_id == id.as_str())
-            })
+            .and_then(|id| self.source_functions_with_id(id.as_str()).next())
             .ok_or_else(|| hir_error("nested closures are not admitted"))?;
         if !source_function.payload().type_parameters.is_empty()
             && !crate::source_verify::generic_collection_profile(source_function.payload())
@@ -249,14 +246,16 @@ impl Resolver<'_, '_> {
                     let ResolvedType::TypeParameter { owner, .. } = &binding.ty else {
                         continue;
                     };
-                    if let Some(function) = self.source_functions().find(|function| {
-                        function.payload().stable_id == owner.as_str()
-                            && function
-                                .payload()
-                                .type_parameters
-                                .iter()
-                                .any(|parameter| parameter.name == *name)
-                    }) {
+                    if let Some(function) =
+                        self.source_functions_with_id(owner.as_str())
+                            .find(|function| {
+                                function
+                                    .payload()
+                                    .type_parameters
+                                    .iter()
+                                    .any(|parameter| parameter.name == *name)
+                            })
+                    {
                         return self.resolve_function_type_ref(function, ty, span);
                     }
                 }

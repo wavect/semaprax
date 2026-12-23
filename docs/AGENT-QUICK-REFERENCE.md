@@ -113,6 +113,7 @@ fn main() -> i64
 - Source blocks, delimiters, unary chains, and expression trees may nest at
   most 128 levels; `SPX-P207` asks you to extract a named helper. Each `+` of
   a flat sum nests one level and each `else if` two; use a loop or a `match`.
+  A function with too many branches and owned values gets the same code.
 - Let `fmt` lay out the file. The canonical form also spells out the short
   forms below.
 
@@ -763,6 +764,14 @@ source-command-file-text` pins `std.int.decimal = "=0.1.0"`; import
 `canonicalize`, `add`, `divide` by the IDs from `help library std.int.decimal`,
 build with `--manifest-path semaprax.toml --target native --output app`.
 
+Test effectful functions without real files: between a test's `@id` and `fn`
+write `@given_file("path", "text")`, `@given_env("NAME", "v")`,
+`@given_stdin("t")`, `@given_args("a")`, `@expect_stdout("t")`,
+`@expect_stderr("t")`, `@expect_file("path", "t")`; keep `uses`. Run
+`semaprax test <file.spx|project> [--target native]`. An undeclared read fails
+by name; writes stay in memory
+([declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs)).
+
 ASCII patterns: `[dependencies]` `std.pattern = "^0.1.0"`, `owned-data-api.v1`;
 import `std.pattern.matcher`/functions by ID. `semaprax help library std.pattern`
 gives imports/escapes/renewal. One `Matcher`: `compile` before observers;
@@ -1158,6 +1167,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | ---|---|---|
 | vec_of missing type/reserved name/oversized expansion|SPX-P220|Use vec_of<T>(items), one admitted type and existing bounds; vec_of is reserved|
 | forged constructor/generated owner capture|SPX-T318|Reparse canonical vec_of source; use an explicit Vec chain to read intermediate owners|
+| test reads without a declared input|SPX-P131|add the named `@given_…` below the test's `@id`, and its effect to `uses`|
 | native cleanup refusal postcheck|SPX-B104|Check cleanup; String-condition scalar match “parent is not canonical”: backend bug|
 | function ends with statement `if`|SPX-P203|add the result after it, e.g. x|
 | return; without a value|SPX-P106|return 42; or the tail expression 42|

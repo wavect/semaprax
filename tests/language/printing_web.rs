@@ -282,6 +282,86 @@ fn one_text_over_the_limit_fails_on_every_engine() {
     prints(&unwritten, 100 * 1024 + 1023, "ok\n");
 }
 
+/// Statements that build `text` with exactly `length` bytes by doubling it.
+fn sized(length: usize) -> String {
+    let doublings = length.ilog2();
+    format!(
+        "    let mut text = \"x\";\n    for i in 0..{doublings} {{\n        let twin = string_from_str(string_as_str(text));\n        text += twin;\n    }}\n    text += \"{}\";\n",
+        "x".repeat(length - (1 << doublings))
+    )
+}
+
+/// Every size a program can build ends in a checked outcome (#2977).
+#[test]
+fn every_text_size_ends_with_a_status_on_every_engine() {
+    let both = "process.stderr.write, process.stdout.write";
+    for (permit, call, newline) in [
+        ("process.stdout.write", "println(text);", 1),
+        (
+            "process.stdout.write",
+            "let count = stdout_write(str_as_bytes(string_as_str(text)));",
+            0,
+        ),
+        (
+            both,
+            "let count = stderr_write(str_as_bytes(string_as_str(text)));",
+            0,
+        ),
+    ] {
+        let program =
+            |length| main_with(permit, "", &format!("{}    {call}\n    0", sized(length)));
+        let exact = program(65_536 - newline);
+        let written = "x".repeat(65_536 - newline) + &"\n".repeat(newline);
+        if permit == both {
+            for native in engines() {
+                let expected = (Some(0), String::new(), written.clone());
+                assert_eq!(run(&exact, native), expected, "native={native}");
+            }
+            if command_available("node") {
+                let outcome = &calls(&exact, &["main"], &["main"])[0];
+                assert_eq!(outcome["stderr"], written);
+            }
+        } else {
+            prints(&exact, 0, &written);
+        }
+        for length in [65_537 - newline, 1 << 20, 1 << 21] {
+            fails(
+                &program(length),
+                [OVER_BUDGET; 2],
+                "semaprax.command-output.v1 1",
+            );
+        }
+    }
+    // Reading a long text as bytes is not a write.
+    let read = "    let view = string_as_str(text);\n    let bytes = str_as_bytes(view);\n    println(\"ok\");\n    i64_from_usize(byte_len(bytes))";
+    prints(
+        &printing(&format!("{}{read}", sized(1 << 21))),
+        1 << 21,
+        "ok\n",
+    );
+}
+
+/// The bytes of a text in a list have no limit of their own either.
+#[test]
+fn a_long_list_element_ends_with_a_status() {
+    for (length, over) in [(65_536, false), (1 << 18, true)] {
+        let source = printing(&format!(
+            "{}    let rows: Vec<string> = [text];\n    let count = stdout_write(str_as_bytes(rows[0usize]));\n    0",
+            sized(length)
+        ));
+        for native in engines() {
+            let (code, stdout, stderr) = run(&source, native);
+            assert_eq!(code, Some(i32::from(over)), "native={native}: {stderr}");
+            assert_eq!(stdout.is_empty(), over, "native={native}");
+            assert_eq!(
+                stderr.contains(OVER_BUDGET),
+                over,
+                "native={native}: {stderr}"
+            );
+        }
+    }
+}
+
 /// One instance keeps no byte of an earlier call, whether it succeeded,
 /// failed in the source or exceeded the budget.
 #[test]

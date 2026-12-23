@@ -97,13 +97,21 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         .with_help(crate::source_verify::hints::SHADOW_HELP),
                     );
                 } else if let Some(actual) = actual {
-                    if let Some(diagnostic) = crate::source_verify::expression_statement::check(
+                    let refused = crate::source_verify::expression_statement::check(
                         self.program,
                         &statements[index],
                         &actual,
-                    ) {
-                        self.diagnostics.push(diagnostic);
-                    }
+                    );
+                    // Nothing reads this name of a discarded value, and the value
+                    // is a Copy scalar without ownership.
+                    // Every branch copies its scope, so it stays out of it.
+                    let unread = self.hidden_unread
+                        && refused.is_none()
+                        && crate::ast::expression_statement::is_hidden(&statements[index])
+                        && actual.mode == ParamMode::Value
+                        && !actual.native_unit
+                        && (is_scalar_source_type(&actual.ty) || actual.ty == Type::Never);
+                    self.diagnostics.extend(refused);
                     if matches!(actual.ty, Type::SliceU8 | Type::Str) && *mutable {
                         self.diagnostics.push(error(
                             self.program,
@@ -265,22 +273,24 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     if *mutable {
                         self.mutable_sites.insert(name, *name_span);
                     }
-                    self.scopes[block_scope].bindings.insert(
-                        name.clone(),
-                        Binding {
-                            contract_local,
-                            traversal_row: None,
-                            ty: binding_ty,
-                            mode: binding_mode,
-                            availability: Availability::Available,
-                            moved_places: HashMap::new(),
-                            definitely_partial: HashSet::new(),
-                            native_unit_discard: actual.native_unit,
-                            mutable: *mutable,
-                            active_loans: BTreeSet::new(),
-                            borrow_origin,
-                        },
-                    );
+                    if !unread {
+                        self.scopes[block_scope].bindings.insert(
+                            name.clone(),
+                            Binding {
+                                contract_local,
+                                traversal_row: None,
+                                ty: binding_ty,
+                                mode: binding_mode,
+                                availability: Availability::Available,
+                                moved_places: HashMap::new(),
+                                definitely_partial: HashSet::new(),
+                                native_unit_discard: actual.native_unit,
+                                mutable: *mutable,
+                                active_loans: BTreeSet::new(),
+                                borrow_origin,
+                            },
+                        );
+                    }
                     // The refusal view is independent of the actual type,
                     // mode, place state, move effects and activated loan above.
                     // A successful explicit annotation provides a fresh type

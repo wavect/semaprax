@@ -46,7 +46,7 @@ _Static_assert(
     }
 }
 
-fn appends_output(program: &crate::hir::ResolvedProgram) -> bool {
+pub(super) fn appends_output(program: &crate::hir::ResolvedProgram) -> bool {
     use crate::hir::{ResolvedExprKind, ResolvedHostCommandOperation as Operation};
     let instances = program.function_instances.iter().map(|item| &item.function);
     let mut pending: Vec<_> = program

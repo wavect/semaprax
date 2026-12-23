@@ -193,13 +193,33 @@ fn text_and_list_counterexamples_are_short_and_replay_on_both_engines() {
 #[test]
 fn a_text_counterexample_is_an_interpreter_argument() {
     let (_dir, path) = crate::probes::write_corpus(&module(FUNCTIONS));
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_semaprax"))
-        .args(["interpret".as_ref(), path.as_os_str()])
-        .args(["--function", "t.bytes", "--arg", "\"\u{e9}\""])
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("semaprax.contract.v1"), "{stdout}");
+    let run = |id: &str, arguments: &[&str]| {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_semaprax"));
+        command.args(["interpret".as_ref(), path.as_os_str()]);
+        command.args(["--function", id]);
+        for argument in arguments {
+            command.args(["--arg", argument]);
+        }
+        let output = command.output().unwrap();
+        String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned()
+    };
+    // `borrow str`, owned `string` beside a size, and owned results.
+    for id in ["t.bytes", "t.greet", "t.keep", "t.fits"] {
+        let (_, arguments, _) = FAILING.iter().find(|case| case.0 == id).unwrap();
+        let text = run(id, arguments);
+        assert!(text.contains("semaprax.contract.v1"), "{id}: {text}");
+    }
+    let passes = run("t.keep", &["\"a\"", "1usize"]);
+    assert!(
+        passes.contains(r#"{"index":0,"name":"text","type":"string","value":"\"a\""}"#)
+            && passes.contains(r#"{"kind":"returned","type":"string","value":"\"a!\""}"#),
+        "{passes}"
+    );
+    semaprax::interpreter::verify_envelope(passes.trim_end()).unwrap();
+    let forged = passes.replace("\\\"a!\\\"", "a!");
+    assert!(semaprax::interpreter::verify_envelope(forged.trim_end()).is_err());
+    let refused = run("t.keep", &["5", "1usize"]);
+    assert!(refused.contains("SPX-F103"), "{refused}");
 }
 
 #[test]

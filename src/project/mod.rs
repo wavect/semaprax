@@ -73,6 +73,7 @@ mod image_targets;
 pub(crate) mod incremental;
 pub(crate) mod indexed_rust;
 pub use indexed_rust::{with_authenticated_indexed_rust_project, ProjectIndexedRustImport};
+mod declared_tests;
 mod interface_artifact_facts;
 mod manifest;
 mod native_publication;
@@ -150,7 +151,6 @@ pub use agent_lowering::{
     compile_source_program_agents, compile_source_project_agents, CompiledSourceAgents,
     ResolvedSourceAgent, MAX_SOURCE_AGENTS_PER_PROJECT, SOURCE_AGENT_LOWERING_SCHEMA,
 };
-pub use checked_modules::{CheckedModule, CheckedModules};
 pub(crate) use agent_lowering::{select_source_agent, AgentSelectionError};
 use authority::{authentication, DeclaredPathSelection, HeldDirectory, HeldFile};
 #[cfg(all(test, windows))]
@@ -361,6 +361,7 @@ pub use canonical_workspace_revision::{
     MAX_SEMANTIC_WORKSPACE_AGENT_DEFINITION_INPUT_BYTES, MAX_SEMANTIC_WORKSPACE_REVISION_BYTES,
     SEMANTIC_WORKSPACE_REVISION_COMPATIBILITY, SEMANTIC_WORKSPACE_REVISION_SCHEMA,
 };
+pub use checked_modules::{CheckedModule, CheckedModules};
 pub use contract_lock::{
     compare_contract_lock, render_contract_lock, ContractLock, ContractLockComparison,
     CONTRACT_LOCK_FILE, CONTRACT_LOCK_SCHEMA, MAX_CONTRACT_LOCK_BYTES,

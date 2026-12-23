@@ -971,7 +971,7 @@ fn real_shipping_partial_promotion_unwind_drops_both_original_owners() {
     }
 }
 
-const SOURCE_PACKET_SHA: &str = "895662d550d782e05be54fa5d15261c4f735e91a832f58dd3ac28416836896e8";
+const SOURCE_PACKET_SHA: &str = "0b379906a98ed1b22baa5f3cd5c799d5d0bec253cce401ff140fc1ea0abc5e94";
 fn source_digest(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     format!("{:x}", crate::digest_hex::LowerHex(Sha256::digest(bytes)))

@@ -1,3 +1,9 @@
+## Generic functions called from another module (2026-12-23)
+
+- `use function` may import a generic function over scalars and its type
+  parameters whose body calls only operations of the language; it was `SPX-G172`.
+  See [the rules](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#generic-functions-of-another-module) (#3000).
+
 ## A measure for recursion and loops (2026-12-23)
 
 - `decreases n`, a clause of a function or behind a `while` condition, names an

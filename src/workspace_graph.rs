@@ -23,6 +23,7 @@ pub(crate) mod diagnostics;
 mod expected_projection;
 #[cfg(test)]
 pub(crate) mod forecast_observation;
+mod generic_function_import;
 mod generic_type_import;
 mod identity_resolution;
 mod operation_sidecar;

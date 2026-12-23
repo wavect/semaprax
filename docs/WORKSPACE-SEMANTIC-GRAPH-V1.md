@@ -103,6 +103,24 @@ the cases, and the identity, name, position, span and type of each member. The
 types of a declaration with a type parameter are not compared. A second check
 requires that the importer states the same shape as the declaring module.
 
+## Generic functions of another module
+
+`use function @id("a.pick") from app.pick as pick;` may name a generic function,
+and the importing module calls it with its own type arguments, `pick<i64>(1, 2)`.
+The function must be complete in itself:
+
+- each parameter is by value, and it and the result are a scalar or one of the
+  type parameters;
+- the body and the contracts use literals, parameters, locals, operators, `if`,
+  `let`, assignment and `while`, and call only operations of the language. A call of
+  a function that the module declares or imports is refused with `SPX-G172`, and so
+  is an importer that has a function of the name of a called operation.
+
+For another generic function, import an ordinary function that calls it. The
+instance has the identity that derives from the function and the type arguments,
+and belongs to the module that declares the function. Modules that need the same
+instance share it, whatever name the import has.
+
 ## `Option` and `Result` between functions
 
 A function of a scalar Project may take and return a Copy `Option` or `Result`, in

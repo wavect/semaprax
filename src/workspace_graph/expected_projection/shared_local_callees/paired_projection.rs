@@ -96,8 +96,9 @@ pub(in crate::workspace_graph::expected_projection) fn estimate_with_census<'p, 
                 .iter()
                 .find(|provider| provider.module == target.module)
                 .is_some_and(|provider| {
-                    crate::vec_ops::source_wrapper(provider, function).is_some()
-                        || crate::box_ops::source_wrapper(provider, function).is_some()
+                    crate::workspace_graph::generic_function_import::carries_body(
+                        provider, function,
+                    )
                 })
             {
                 ast_function_cost(function, &mut runtime)?;

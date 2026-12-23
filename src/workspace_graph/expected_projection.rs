@@ -483,9 +483,7 @@ fn generic_instance_source_cost_with_imports(
         let Some(provider) = programs.iter().find(|p| p.module == target.module) else {
             continue;
         };
-        if crate::vec_ops::source_wrapper(provider, function).is_none()
-            && crate::box_ops::source_wrapper(provider, function).is_none()
-        {
+        if !super::generic_function_import::carries_body(provider, function) {
             continue;
         }
         let mut instances = 0usize;

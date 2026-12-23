@@ -1,3 +1,11 @@
+## Graph nonclaims for imported generics (2026-12-23)
+
+- A graph with an import of a generic function or type said
+  `no_generic_cross_file_composition`. It now selects Workspace graph v7 or Project
+  graph v8, lists the imports and names what stays excluded; Context, Impact and
+  Review over it are v2. A graph without such an import keeps its bytes. See
+  [the schemas](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#imports-of-generic-declarations) (#3000).
+
 ## References in Projects with generic functions (2026-12-23)
 
 - `query <project> references`, `check <manifest> --editor-project` and the call

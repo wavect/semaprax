@@ -301,7 +301,7 @@ pub(super) fn prepare(
         patch_bytes.len(),
         source_fact_json(&base_source),
         source_fact_json(&candidate_source),
-        quote_json(super::PROJECT_SEMANTIC_GRAPH_SCHEMA),
+        quote_json(graph_schema(candidate.semantic.graph())),
         quote_json(&candidate_graph_digest),
         MAX_PREVIEW_BYTES,
         MAX_STABLE_ID_BYTES,
@@ -480,6 +480,14 @@ fn validate_request_text(name: &str, value: &str, max_bytes: usize) -> Result<()
         )));
     }
     Ok(())
+}
+
+/// The schema that a Project graph states as its first member.
+fn graph_schema(graph: &str) -> &str {
+    graph
+        .strip_prefix("{\"schema\":\"")
+        .and_then(|rest| rest.split('"').next())
+        .expect("a rendered Project graph starts with its schema")
 }
 
 fn source_fact_json(source: &ProjectSource) -> String {

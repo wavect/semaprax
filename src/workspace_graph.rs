@@ -30,6 +30,7 @@ mod operation_sidecar;
 mod owned_function_import;
 use callee_inventory::resolved_function_callees;
 mod agent_execution;
+pub(crate) mod generic_imports;
 mod indexed_rust;
 mod invariant_functions;
 mod loan_retention;
@@ -298,6 +299,7 @@ pub(crate) struct WorkspaceGraphChangeView {
     edges: Vec<WorkspaceEdge>,
     dependency_depths: BTreeMap<String, usize>,
     shared_prelude_ids: Vec<&'static str>,
+    generic_declarations: BTreeSet<String>,
     usage: WorkspaceGraphWorkUsage,
 }
 pub(crate) struct WorkspaceGraphChangeSourceFact {
@@ -362,9 +364,12 @@ pub(crate) struct WorkspaceGraphProjection {
     declarations: Vec<WorkspaceGraphProjectionDeclaration>,
     edges: Vec<WorkspaceEdge>,
     shared_prelude_ids: Vec<&'static str>,
+    /// The generic declarations that a retained module imports.
+    generic_imports: Vec<String>,
     usage: WorkspaceGraphProjectionUsage,
 }
 pub struct WorkspaceSemanticGraph {
+    schema: &'static str,
     workspace_revision: String,
     graph_digest: String,
     entry: WorkspaceSemanticGraphEntry,
@@ -622,6 +627,9 @@ impl WorkspaceGraphProjection {
     pub(crate) fn usage(&self) -> WorkspaceGraphProjectionUsage {
         self.usage
     }
+    pub(crate) fn imports_generics(&self) -> bool {
+        !self.generic_imports.is_empty()
+    }
     #[cfg(test)]
     pub(crate) fn push_analysis_test_edge(
         &mut self,
@@ -772,7 +780,7 @@ impl WorkspaceGraphProjectionUsage {
 }
 impl WorkspaceSemanticGraph {
     pub fn schema(&self) -> &str {
-        WORKSPACE_GRAPH_SCHEMA
+        self.schema
     }
     pub fn workspace_manifest_schema(&self) -> &str {
         WORKSPACE_MANIFEST_SCHEMA
@@ -802,7 +810,7 @@ impl WorkspaceSemanticGraph {
         self.budget
     }
     pub fn nonclaims(&self) -> &'static [&'static str] {
-        &NONCLAIMS
+        generic_imports::workspace_nonclaims(self.schema)
     }
     pub fn to_json(&self) -> &str {
         &self.json
@@ -2047,6 +2055,7 @@ impl WorkspaceGraphBuild {
             )]);
         }
 
+        let generic_declarations = generic_imports::declared(&self.hir.modules);
         let mut dependency_depths = self.hir.dependency_depths;
         let mut modules = Vec::with_capacity(self.hir.modules.len());
         for module in self.hir.modules {
@@ -2125,6 +2134,7 @@ impl WorkspaceGraphBuild {
             },
             modules,
             declarations,
+            generic_imports: generic_imports::imported(&generic_declarations, &edges),
             edges,
             shared_prelude_ids: self.hir.shared_prelude_ids.into_iter().collect(),
         })
@@ -2699,6 +2709,21 @@ impl WorkspaceGraphChangeView {
         format!("{prefix}.0")
     }
 
+    /// The schema of the graph whose digest `projection_digest` gives.
+    pub(crate) fn projection_schema(&self, entry_module: &str) -> &'static str {
+        let entry = self
+            .modules
+            .iter()
+            .find(|module| module.module == entry_module);
+        if entry.is_some_and(|entry| {
+            generic_imports::reached(&self.generic_declarations, &self.edges, &entry.path)
+        }) {
+            generic_imports::SCHEMA
+        } else {
+            WORKSPACE_GRAPH_SCHEMA
+        }
+    }
+
     pub(crate) fn projection_digest(
         &self,
         workspace_revision: &str,
@@ -2844,6 +2869,7 @@ impl WorkspaceGraphChangeView {
         }
         edges.sort();
         let work = self.usage;
+        let generic_imports = generic_imports::imported(&self.generic_declarations, &edges);
         let projection = WorkspaceGraphProjection {
             workspace_revision: crate::bounded_output::budgeted_clone(workspace_revision),
             entry_module: crate::bounded_output::budgeted_clone(entry_module),
@@ -2851,6 +2877,7 @@ impl WorkspaceGraphChangeView {
             declarations,
             edges,
             shared_prelude_ids: self.shared_prelude_ids.clone(),
+            generic_imports,
             usage: WorkspaceGraphProjectionUsage {
                 used_managed_files: work.managed_files,
                 used_total_source_bytes: work.total_source_bytes,
@@ -3285,6 +3312,7 @@ impl AuthenticatedWorkspaceGraphBuild {
             }
         }
 
+        let generic_declarations = generic_imports::declared(&self.graph.hir.modules);
         let mut source_facts = self.sources;
         let mut dependency_depths = self.graph.hir.dependency_depths;
         let mut modules = Vec::with_capacity(reachable_paths.len());
@@ -3398,6 +3426,7 @@ impl AuthenticatedWorkspaceGraphBuild {
             entry_module: entry_module.to_owned(),
             modules,
             declarations,
+            generic_imports: generic_imports::imported(&generic_declarations, &edges),
             edges,
             shared_prelude_ids: self.graph.hir.shared_prelude_ids.into_iter().collect(),
             usage,
@@ -3564,6 +3593,7 @@ fn public_semantic_graph(
     graph_digest: String,
     json: String,
 ) -> WorkspaceSemanticGraph {
+    let schema = generic_imports::workspace_schema(&projection);
     let entry_path = projection
         .modules
         .iter()
@@ -3614,6 +3644,7 @@ fn public_semantic_graph(
         .collect();
     let usage = projection.usage;
     WorkspaceSemanticGraph {
+        schema,
         workspace_revision: projection.workspace_revision,
         graph_digest,
         entry: WorkspaceSemanticGraphEntry {
@@ -3722,18 +3753,9 @@ fn render_graph_json(
             }
         }
     }
+    let schema = generic_imports::workspace_schema(projection);
     output.push_str("{\"schema\":");
-    push_json_string(
-        &mut output,
-        indexed_rust::schema(
-            agent_execution::schema(
-                session_protocol_decl::schema(&session_protocols, &session_protocol_follows),
-                &projection.modules,
-            ),
-            &projection.modules,
-            false,
-        ),
-    );
+    push_json_string(&mut output, schema);
     output.push_str(",\"workspace_manifest_schema\":");
     push_json_string(&mut output, WORKSPACE_MANIFEST_SCHEMA);
     output.push_str(",\"workspace_revision\":");
@@ -3845,7 +3867,10 @@ fn render_graph_json(
     )
     .expect("writing to a string cannot fail");
     output.push_str("},\"nonclaims\":[");
-    for (index, nonclaim) in NONCLAIMS.iter().enumerate() {
+    for (index, nonclaim) in generic_imports::workspace_nonclaims(schema)
+        .iter()
+        .enumerate()
+    {
         if index > 0 {
             output.push(',');
         }
@@ -3861,6 +3886,7 @@ fn render_graph_json(
         &projection.modules,
     ));
     indexed_rust::append(&mut output, &projection.modules);
+    generic_imports::append_workspace(&mut output, projection);
     output.push('}');
     output.into_string()
 }

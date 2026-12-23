@@ -533,7 +533,7 @@ permit { process.args.read }
         "{diagnostics:?}"
     );
     let write = source
-        .replace("process.args.read", "process.stdout.write")
+        .replace("process.args.read", "fs.write")
         .replace("args_len()==0usize", "true");
     let diagnostics = verify::verify(&parse(&write, Path::new("guard-write-refusal.spx")).unwrap());
     let diagnostic = diagnostics

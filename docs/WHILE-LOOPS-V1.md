@@ -131,6 +131,12 @@ method keeps `SPX-T252`; a name that no class has gets its ordinary `SPX-T203`.
 Construction, field reads and results of a class type stay refused in loops:
 bind the value before the loop, and read a field through a method.
 
+The interpreter, C11 and Core Wasm agree on methods of the receiver's own class.
+Inherited methods and `super` run on C11 and Core Wasm; the interpreter refuses
+every upcast with `SPX-F102`, in and outside loops. Methods with text parameters
+or results have interpreter and C11 evidence. The owning gate is
+`language::loop_method_calls`.
+
 [IO Lines v1](IO-LINES-V1.md#cursor-transitions) owns the additive same-owner
 renewal of an explicitly identified one-`Bytes`-plus-`usize` record. Its
 OPT-702 source extension permits independent whole named `Slice<u8>`/`str`

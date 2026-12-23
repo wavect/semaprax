@@ -3,6 +3,8 @@
 //! nothing extra; the interpreter, native C11 and Core Wasm must agree.
 
 use super::copy_try_engines::{engines_fail, engines_return};
+use crate::backend_tools::command_available;
+use crate::probes::{checked_scalar_wasm, native_cli, run_cli};
 use semaprax::{format, hir, parse, verify};
 use std::path::Path;
 
@@ -78,27 +80,49 @@ fn methods_in_loop_bodies_agree() {
         "let mut sum = 0; for i in 0..4 { sum = sum + bird.speak(i); } sum + bird.speak(1)",
         14,
     );
-    // An override, whose own body loops over `super`, as argument and operand.
+    // Nested as an argument and in a condition; `steps` loops over `speak`.
     agree(
-        "let mut sum = 0; for i in 1..3 { sum = sum + bird.speak(dog.speak(i)); } sum",
-        36,
-    );
-    // An inherited method takes the receiver through an upcast, here also in
-    // a condition and below a nested loop.
-    agree(
-        "let mut sum = 0; let mut n = 0; while dog.many() && n < 3 { for i in 0..2 { sum = sum + dog.steps(1); } n = n + 1; } sum",
-        96,
+        "let mut sum = 0; let mut n = 0; while !bird.many() && n < 3 { for i in 0..2 { sum = sum + bird.steps(bird.speak(i)); } n = n + 1; } sum",
+        24,
     );
     engines_fail(
         &program(
             "",
-            "let mut sum = 0; for i in 3..9 { sum = sum + dog.steps(i); } sum",
+            "let mut sum = 0; for i in 3..9 { sum = sum + bird.steps(i); } sum",
         ),
         "a failed `requires` of a method in a loop",
         "semaprax.contract.v1",
         1,
-        "requires limit < 5",
+        "in m.animal.steps",
     );
+}
+
+/// `super` and inherited methods pass the receiver through an upcast. The
+/// interpreter refuses every upcast (`SPX-F102`), also outside loops.
+#[test]
+fn inherited_methods_agree_on_native_and_wasm() {
+    for (body, expected) in [
+        // An override whose own body loops over `super`.
+        (
+            "let mut sum = 0; for i in 1..3 { sum = sum + bird.speak(dog.speak(i)); } sum",
+            "36",
+        ),
+        // Inherited methods in a condition and below a nested loop.
+        (
+            "let mut sum = 0; let mut n = 0; while dog.many() && n < 3 { for i in 0..2 { sum = sum + dog.steps(1); } n = n + 1; } sum",
+            "96",
+        ),
+    ] {
+        let source = program("", body);
+        if command_available("clang") {
+            let (success, stdout, stderr) = native_cli(&source, body);
+            assert!(success, "{body}: {stderr}");
+            assert_eq!(stdout, expected, "{body}");
+        }
+        if let Some(stdout) = checked_scalar_wasm(&source, body, "loop-methods.spx") {
+            assert_eq!(stdout, expected, "{body}");
+        }
+    }
 }
 
 /// A method may read, consume and return text like a function.
@@ -123,14 +147,17 @@ class Label {
     }
 }
 "#;
-    engines_return(
-        &program(
-            label,
-            "let label = Label { width: 6 }; let mut text = \"a\"; let mut n = 0; while label.fits(string_as_str(text)) { text = label.wrap(text); n = n + 1; } n * 100 + string_len(text)",
-        ),
-        "text methods in a loop",
-        307,
+    let source = program(
+        label,
+        "let label = Label { width: 6 }; let mut text = \"a\"; let mut n = 0; while label.fits(string_as_str(text)) { text = label.wrap(text); n = n + 1; } n * 100 + string_len(text)",
     );
+    for native in [false, true] {
+        if !native || command_available("clang") {
+            let output = run_cli(&source, "loop-methods", native);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.stdout, b"307\n", "native={native}: {stderr}");
+        }
+    }
 }
 
 fn refusals(declarations: &str, body: &str) -> Vec<(&'static str, String)> {
@@ -138,17 +165,17 @@ fn refusals(declarations: &str, body: &str) -> Vec<(&'static str, String)> {
     assert!(hir::resolve(&parsed).is_err(), "{body}");
     verify::verify(&parsed)
         .into_iter()
-        .map(|item| (item.code, item.message))
+        .map(|item| (item.code, item.message.into_owned()))
         .collect()
 }
 
 #[test]
 fn other_receivers_and_signatures_stay_refused() {
-    const OWNER: &str = "\n@id(\"m.owner\")\nclass Owner {\n    @id(\"m.owner.data\")\n    data: Bytes,\n    @id(\"m.owner.size\")\n    fn size(self: Owner) -> i64\n    {\n        1\n    }\n}\n";
+    const NEST: &str = "\n@id(\"m.pair\")\nrecord Pair {\n    @id(\"m.pair.a\")\n    a: i64,\n}\n\n@id(\"m.nest\")\nclass Nest {\n    @id(\"m.nest.pair\")\n    pair: Pair,\n    @id(\"m.nest.size\")\n    fn size(self: Nest) -> i64\n    {\n        1\n    }\n}\n";
     const MAKER: &str = "\n@id(\"m.maker\")\nclass Maker {\n    @id(\"m.maker.n\")\n    n: i64,\n    @id(\"m.maker.next\")\n    fn next(self: Maker) -> Maker\n    {\n        Maker { n: self.n + 1 }\n    }\n    @id(\"m.maker.keep\")\n    fn keep(self: Maker, data: own Bytes) -> i64\n    {\n        self.n\n    }\n}\n";
     for (declarations, body, method) in [
-        // The receiver owns storage, which the first pass would consume.
-        (OWNER, "let owner = Owner { data: bytes_zeroed(1usize) }; let mut n = 0; for i in 0..2 { n = n + owner.size(); } n", "size"),
+        // The receiver holds more than Copy scalars.
+        (NEST, "let nest = Nest { pair: Pair { a: 1 } }; let mut n = 0; for i in 0..2 { n = n + nest.size(); } n", "size"),
         // The result or a parameter is outside what functions may use.
         (MAKER, "let maker = Maker { n: 1 }; for i in 0..2 { let next = maker.next(); } 0", "next"),
         (MAKER, "let maker = Maker { n: 1 }; let mut n = 0; for i in 0..2 { n = n + maker.keep(bytes_zeroed(1usize)); } n", "keep"),

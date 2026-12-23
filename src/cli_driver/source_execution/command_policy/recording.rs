@@ -1,6 +1,6 @@
 //! The `semaprax.command-recording.v1` file behind `--record` and `--replay`.
 use super::{refuse, EFFECTS};
-use semaprax::filesystem_provider::{validate_path, FileFailure, MAX_FILE_BYTES};
+use semaprax::filesystem_provider::{validate_path, FileFailure, MAX_TEXT_FILE_BYTES};
 use semaprax::interpreter::command_journal::{JournalCall, MAX_JOURNAL_BYTES, MAX_JOURNAL_CALLS};
 use serde::{de::Error, Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
@@ -206,7 +206,7 @@ impl Recording {
                         size += path.len();
                         let result = match result {
                             Outcome::Bytes(Hex(bytes)) => {
-                                (bytes.len() as u64 <= max && max <= MAX_FILE_BYTES as u64)
+                                (bytes.len() as u64 <= max && max <= MAX_TEXT_FILE_BYTES as u64)
                                     .then_some(())?;
                                 size += bytes.len();
                                 Ok(bytes)

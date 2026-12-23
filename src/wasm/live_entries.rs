@@ -3,8 +3,8 @@
 //! `browser_runtime.js` admits 16 live owned `Bytes` and `string` values, or 64
 //! with a literal format, and 16 live maps and sets. A program that can hold
 //! more gets its own derived limit, and with it a fixed bound on what those
-//! values hold together. A program with an owned-payload `Vec` always gets the
-//! payload bound. Every other program keeps its runtime bytes.
+//! values hold together. Every program gets the payload bound, since one text
+//! can hold 16 MiB.
 
 use crate::hir::ResolvedProgram;
 
@@ -18,7 +18,8 @@ const MAX_COLLECTION_ENTRIES: u32 = 1_048_576;
 const LIMIT: &str = "    options.maxOwnedByteEntries === undefined && formatSelected ? 64 : options.maxOwnedByteEntries,\n    formatSelected ? 64 : 16, \"owned-byte-entry\");\n";
 const LIMIT_END: &str = ", \"owned-byte-entry\");\n";
 const REFUSE: &str = "    if (entries.size >= maxLiveEntries) throw new Error(\"SEMAPRAX owned Bytes live entry limit exceeded\");\n";
-const FORMAT_REFUSE: &str = "      if (bytes.byteLength > 65536 || entries.size >= maxLiveEntries ";
+const FORMAT_REFUSE: &str =
+    "      if (bytes.byteLength > 16777216 || entries.size >= maxLiveEntries ";
 const STORE: &str = "    entries.set(token, owned);\n";
 const DROP: &str = "      resolve(decoded);\n      entries.delete(decoded.token);\n";
 /// The release function `owned_vec_web` adds.
@@ -47,9 +48,7 @@ pub(super) fn raise(runtime: String, program: &ResolvedProgram, uses_owned_vec: 
         let derived = format!("    options.maxOwnedByteEntries, {limit}, \"owned-byte-entry\");\n");
         replace(&mut text, LIMIT, &derived);
     }
-    if raised || uses_owned_vec {
-        bound_payload(&mut text);
-    }
+    bound_payload(&mut text);
     if uses_owned_vec {
         replace(
             &mut text,

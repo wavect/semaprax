@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use super::{
-    validate_path, FileFailure, FileProvider, MAX_FILE_BYTES, MAX_OPERATIONS, MAX_TOTAL_BYTES,
+    validate_path, FileFailure, FileProvider, MAX_OPERATIONS, MAX_TEXT_FILE_BYTES, MAX_TOTAL_BYTES,
 };
 use crate::interpreter::command_journal::CommandJournal;
 
@@ -175,7 +175,7 @@ impl FileProvider for FileReadAllowlist {
         let Some((_, rest, directory)) = selected else {
             return self.deny(FileReadDenial::Scope);
         };
-        if max > MAX_FILE_BYTES {
+        if max > MAX_TEXT_FILE_BYTES {
             return Err(FileFailure::CapacityExceeded);
         }
         let limit = max.min(self.max_bytes - self.bytes);

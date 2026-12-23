@@ -199,6 +199,7 @@ pub(super) const STATUS_BYTE_BUFFER_INDEX_OUT_OF_BOUNDS: i32 = 16;
 pub(super) const STATUS_BYTE_BUFFER_CAPACITY_EXCEEDED: i32 = 35;
 pub(super) const STATUS_BOX_ALLOCATION_FAILURE: i32 = 17;
 pub(super) const STATUS_STRING_FORMAT_FAILURE: i32 = 34;
+pub(super) const STATUS_TEXT_LIMIT: i32 = 36;
 pub(super) const STATUS_LIST_LENGTH_LIMIT: i32 = 19;
 pub(super) const STATUS_LIST_MEMORY_LIMIT: i32 = 20;
 pub(super) const STATUS_INTERNAL_INVALID_TAG: i32 = -1;
@@ -3235,6 +3236,7 @@ fn emit_function_profile(
         byte_get_import: byte_get_import.unwrap_or(BYTE_GET_IMPORT),
         string_condition_reads: crate::string_ops::conditions::function_reads(function),
         string_owner_moves: None,
+        unplanned_failure: false,
     };
     frame.enter(emitter.output);
     saved_ranges.enter(emitter.output);
@@ -3326,7 +3328,7 @@ fn emit_function_profile(
         }
     }
     emitter.output.push(0x0b);
-    if standalone_strings {
+    if standalone_strings || emitter.unplanned_failure {
         emitter.emit_string_capacity_cleanup()?;
     }
     drop(emitter);
@@ -3464,6 +3466,8 @@ struct Emitter<'a> {
     command_limits: Option<&'a command_budget::Budget>,
     string_condition_reads: std::collections::BTreeSet<ExpressionId>,
     string_owner_moves: Option<std::collections::BTreeSet<ExpressionId>>,
+    /// The frame has a failure without an exit in its cleanup plan.
+    unplanned_failure: bool,
 }
 
 impl Emitter<'_> {
@@ -6922,6 +6926,7 @@ impl Emitter<'_> {
             crate::byte_ops::ByteOp::ReadLe => self.emit_indexed_word_get(expr, &values),
             crate::byte_ops::ByteOp::Get => self.emit_indexed_byte_get(expr, &values),
             crate::byte_ops::ByteOp::Copy => {
+                self.text_copy_bound(&values[0])?;
                 let local = self.plan.expr_scalar(expr)?;
                 self.get_scalar(&values[0]);
                 self.output.push(0x10);
@@ -7423,6 +7428,16 @@ impl Emitter<'_> {
             crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES as i64,
         );
         self.output.push(0x58); // i64.le_u
+        if self.holds_long_texts() {
+            // A text view carries a token, not a guest address; the host
+            // checks its length again.
+            self.get_scalar(value);
+            self.output.extend([0xa7, 0xad, 0x42]);
+            write_i64(self.output, crate::string_ops::MAX_TEXT_BYTES as i64);
+            self.output.push(0x58); // i64.le_u
+            self.get_scalar(value);
+            self.output.extend([0x42, 0x00, 0x53, 0x71, 0x72]); // tagged; and; or
+        }
         self.get_scalar(value);
         self.output.extend([0x42, 0x20, 0x88, 0x42]);
         write_i64(self.output, 0x8000_0000u32 as i64);

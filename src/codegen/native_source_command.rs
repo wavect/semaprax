@@ -31,7 +31,6 @@ struct spx_source_command_state_v1 {
     struct spx_language_command_state_v1 command;
     int file_root;
     uint64_t file_operations;
-    uint64_t file_reserved;
 };
 
 _Static_assert(
@@ -125,9 +124,8 @@ pub(super) const FILE_TEXT_RUNTIME_C: &str = r#"#if !defined(_WIN32)
 #include <unistd.h>
 #endif
 #define SPX_SOURCE_FILE_STATUS_DOMAIN_V1 "semaprax.filesystem.v1"
-#define SPX_SOURCE_FILE_TEXT_MAX_V1 UINT64_C(65536)
+#define SPX_SOURCE_FILE_TEXT_MAX_V1 UINT64_C(1048576)
 #define SPX_SOURCE_FILE_OPERATIONS_MAX_V1 UINT64_C(64)
-#define SPX_SOURCE_FILE_RESERVED_MAX_V1 UINT64_C(1048576)
 #define SPX_SOURCE_FILE_PATH_MAX_V1 UINT64_C(4096)
 
 static spx_status_token spx_source_file_status_v1(struct spx_context *spx_ctx, uint32_t code) {
@@ -174,14 +172,12 @@ static spx_status_token spx_host_file_read_text_v1(
         spx_runtime_invariant_failure("file_read_text state is unavailable");
     struct spx_source_command_state_v1 *state =
         (struct spx_source_command_state_v1 *)spx_ctx->target_state;
-    /* Reservation precedes validation and is never refunded. */
-    if (state->file_operations >= SPX_SOURCE_FILE_OPERATIONS_MAX_V1 ||
-        state->file_reserved > SPX_SOURCE_FILE_RESERVED_MAX_V1 - SPX_SOURCE_FILE_TEXT_MAX_V1) {
+    /* An attempt counts before validation. */
+    if (state->file_operations >= SPX_SOURCE_FILE_OPERATIONS_MAX_V1) {
         state->file_operations += UINT64_C(1);
         return spx_source_file_status_v1(spx_ctx, UINT32_C(4));
     }
     state->file_operations += UINT64_C(1);
-    state->file_reserved += SPX_SOURCE_FILE_TEXT_MAX_V1;
     if (!spx_source_path_valid_v1(path)) return spx_source_file_status_v1(spx_ctx, UINT32_C(1));
 #if defined(_WIN32)
     return spx_source_file_status_v1(spx_ctx, UINT32_C(6));
@@ -243,7 +239,7 @@ static spx_status_token spx_host_file_read_text_v1(
         free(buffer);
         return spx_source_file_status_v1(spx_ctx, code);
     }
-    if (!spx_command_utf8_v1(length == UINT64_C(0) ? NULL : buffer, length)) {
+    if (!spx_utf8_within_v1(length == UINT64_C(0) ? NULL : buffer, length, SPX_SOURCE_FILE_TEXT_MAX_V1)) {
         free(buffer);
         return spx_text_failure_v1(spx_ctx, UINT32_C(3));
     }

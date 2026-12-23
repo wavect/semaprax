@@ -55,6 +55,9 @@ impl Evaluator<'_> {
             if materialize_part {
                 self.charge_utf8_materialization(part.len())?;
             }
+            if !text_fits(result.len(), part.len()) {
+                return Err(adapter_failure("semaprax.string-format.v1", 1));
+            }
             self.charge_utf8_join(&result, &part)?;
             result.reserve_exact(part.len());
             result.push_str(&part);
@@ -70,6 +73,12 @@ impl Evaluator<'_> {
                     attempted_materializations: u64::MAX,
                     attempted_bytes: u64::MAX,
                 })?;
+        if !text_fits(left.len(), right.len()) {
+            return Err(adapter_failure(
+                crate::string_ops::TEXT_LIMIT_STATUS_DOMAIN,
+                crate::string_ops::TEXT_LIMIT_CODE,
+            ));
+        }
         self.charge_utf8_materialization(length)?;
         Ok(length)
     }
@@ -591,10 +600,20 @@ fn text_range(text: &str, start: i64, end: i64) -> Result<(usize, usize), Flow> 
     Ok((start as usize, end as usize))
 }
 
+/// Whether a join stays within the longest text every engine builds.
+fn text_fits(left: usize, right: usize) -> bool {
+    left.checked_add(right)
+        .is_some_and(|length| length as u64 <= crate::string_ops::MAX_TEXT_BYTES)
+}
+
 fn text_failure(code: u32) -> Flow {
+    adapter_failure(crate::string_ops::TEXT_STATUS_DOMAIN, code)
+}
+
+fn adapter_failure(domain: &str, code: u32) -> Flow {
     Flow::Failure(
         NormalizedStatus::try_new(
-            crate::string_ops::TEXT_STATUS_DOMAIN,
+            domain,
             code,
             StatusClass::Adapter,
             Retryability::Known(false),

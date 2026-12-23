@@ -72,11 +72,18 @@ pub(in crate::wasm) fn web_admits(program: &ResolvedProgram, owned_exports: bool
         && !crate::list_ops::resolved_program_uses_list(program)
 }
 
-/// The default Web module of a program that writes output.
+/// The default Web module of a program that writes output or uses only text.
 pub(in crate::wasm) fn emit_web(program: &ResolvedProgram) -> Result<Vec<u8>, Diagnostic> {
     conversions::validate_public_profile(program, false)?;
     let static_utf8 = crate::hir::validate_with_static_text(program)?;
-    emit_profile_with_scalar_exports(program, false, false, true, &[], Some(static_utf8))
+    emit_profile_with_scalar_exports(
+        program,
+        false,
+        false,
+        writes(program),
+        &[],
+        Some(static_utf8),
+    )
 }
 
 /// Packages without a staging runtime refuse a program that writes output and
@@ -164,12 +171,7 @@ impl Emitter<'_> {
         self.output.push(0x10);
         write_u32(self.output, import);
         if flags & APPEND == 0 {
-            // A plain write has no exit in the cleanup plan. The frame's
-            // capacity exit settles it, as for a refused String allocation.
-            let source = self.failure_expression.take();
-            let result = self.fail_if(OVER_BUDGET_STATUS);
-            self.failure_expression = source;
-            result?;
+            self.fail_unplanned_if(OVER_BUDGET_STATUS)?;
         } else {
             self.output.push(0x22); // local.tee
             write_u32(self.output, self.plan.status);
@@ -197,17 +199,57 @@ impl Emitter<'_> {
         })
     }
 
-    /// Extends the condition of the frame's capacity exit in a module that
-    /// writes. After an append that failed, no canonical flag is still set.
-    pub(super) fn or_status_over_output_budget(&mut self) {
-        if !self.function_indexes.contains_key(&import_id()) {
-            return;
+    /// Fails an operation that has no exit in the cleanup plan. The frame's
+    /// capacity exit settles it, as for a refused String allocation.
+    pub(super) fn fail_unplanned_if(&mut self, status: i32) -> Result<(), Diagnostic> {
+        self.unplanned_failure = true;
+        let source = self.failure_expression.take();
+        let result = self.fail_if(status);
+        self.failure_expression = source;
+        result
+    }
+
+    /// Whether texts of this module can be longer than a buffer.
+    pub(super) fn holds_long_texts(&self) -> bool {
+        use crate::string_ops::StringOp;
+        !self.standalone_strings
+            && [StringOp::Concat, StringOp::FileReadText]
+                .map(|operation| FunctionExecutionId::Monomorphic(operation.resolved_id()))
+                .iter()
+                .any(|operation| self.function_indexes.contains_key(operation))
+    }
+
+    /// A text of the default package can be longer than a buffer. A copy of its
+    /// bytes is refused as in the other engines. Programs without the text
+    /// runtime have no such text.
+    pub(super) fn text_copy_bound(&mut self, view: &Value) -> Result<(), Diagnostic> {
+        if !self.holds_long_texts() {
+            return Ok(());
         }
-        self.output.push(0x20);
-        write_u32(self.output, self.plan.status);
-        self.output.push(0x41);
-        write_i64(self.output, i64::from(OVER_BUDGET_STATUS));
-        self.output.extend([0x46, 0x72]); // i32.eq, i32.or
+        self.get_scalar(view);
+        self.output.extend([0xa7, 0x41]); // the low 32 bits are the length
+        write_i64(
+            self.output,
+            crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES as i64,
+        );
+        self.output.push(0x4b); // i32.gt_u
+        self.fail_unplanned_if(STATUS_BYTE_BUFFER_CAPACITY_EXCEEDED)
+    }
+
+    /// Extends the condition of the frame's capacity exit with the other
+    /// unplanned failures of this module. After a planned failure exit, no
+    /// canonical flag is still set.
+    pub(super) fn or_status_over_output_budget(&mut self) {
+        let budget = self.stages_output().then_some(OVER_BUDGET_STATUS);
+        let texts = [STATUS_TEXT_LIMIT, STATUS_BYTE_BUFFER_CAPACITY_EXCEEDED];
+        let texts = (!self.standalone_strings).then_some(texts);
+        for status in budget.into_iter().chain(texts.into_iter().flatten()) {
+            self.output.push(0x20);
+            write_u32(self.output, self.plan.status);
+            self.output.push(0x41);
+            write_i64(self.output, i64::from(status));
+            self.output.extend([0x46, 0x72]); // i32.eq, i32.or
+        }
     }
 
     /// Array slices carry a guest address and text slices a String token. Only

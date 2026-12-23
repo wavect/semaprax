@@ -686,7 +686,7 @@ fn main() -> i64
 | `string_to_i64` | `(s: string) -> Option<i64>` optional `-`, then digits only |
 | `string_trim` | `(s: string) -> string` trims ASCII whitespace |
 | `string_byte_at` | `(s: string, index: i64) -> i64` byte `0..=255` |
-| `file_read_text` | `(path: borrow str) -> string` whole UTF-8 file, at most 64 KiB; needs `fs.read` |
+| `file_read_text` | `(path: borrow str) -> string` whole UTF-8 file, at most 1 MiB; needs `fs.read` |
 | `string_compare` | `(a: string, b: string) -> i64` `-1`/`0`/`1` in bytewise order |
 | `map_*`, `set_*` | Owned `Map<K,V>` / `Set<K>`; see String-keyed maps |
 | `string_as_str` | `(binding: string) -> borrow str` |

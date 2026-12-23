@@ -184,10 +184,11 @@ export the legacy `semaprax_main`, memory, unselected functions, or owned
 resource adapters. Successful String-free builds without `--export` whose
 imports the generated loader supplies retain the unchanged legacy
 `semaprax.web.v3` package and `semaprax_main` behavior.
-Legacy scalar-only String Web builds reject with `SPX-W116` before output
-creation: that lowering uses the separate internal String import ABI. It is the
-lowering of a program with Strings but no record, class, variant, vector, map or
-String-toolkit call.
+A program with Strings but no record, class, variant, vector, map or
+String-toolkit call takes the lowering of a program with them, whose String
+imports the generated loader supplies. `emit_module` still gives it the separate
+internal String import ABI. Beside an owned resource adapter it is refused with
+`SPX-W116` before output creation.
 Legacy Web builds also reject with `SPX-W131`, before output
 creation, any module with an import outside the inventory the generated
 loader links on the branch it selects: `env` functions from the checked

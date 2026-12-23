@@ -134,7 +134,8 @@ on files at any depth below those directories. Its module permits exactly
 - `max_reads` counts reads that the policy did not refuse, including one of a
   missing file. The profile ceiling is 64.
 - `max_bytes` counts the bytes returned. The profile ceiling is 1,048,576. One
-  read still returns at most 65,536 bytes.
+  `file_read` returns at most 65,536 bytes and one `file_read_text` at most
+  1,048,576.
 
 A program path selects a directory by whole components, so `data` never
 matches `data-private/x`. The host opens each allowed directory once, before

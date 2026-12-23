@@ -8,6 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_PATH_BYTES: usize = 4096;
 pub const MAX_FILE_BYTES: usize = 65_536;
+/// The most bytes one `file_read_text` returns, and so the most a provider is
+/// asked for. `file_read` asks for at most [`MAX_FILE_BYTES`].
+pub const MAX_TEXT_FILE_BYTES: usize = 1_048_576;
 pub const MAX_TOTAL_BYTES: usize = 1_048_576;
 pub const MAX_OPERATIONS: usize = 64;
 
@@ -168,7 +171,7 @@ impl<'a> ReadOnlyFileProvider<'a> {
 impl FileProvider for ReadOnlyFileProvider<'_> {
     fn read(&mut self, path: &[u8], max: usize) -> Result<Vec<u8>, FileFailure> {
         self.admit(path, false)?;
-        if max > MAX_FILE_BYTES {
+        if max > MAX_TEXT_FILE_BYTES {
             return Err(FileFailure::CapacityExceeded);
         }
         self.inner.read(path, max)
@@ -269,8 +272,8 @@ impl FixtureFileProvider {
             bytes = bytes
                 .checked_add(data.len())
                 .ok_or(FileFailure::CapacityExceeded)?;
-            if data.len() > MAX_FILE_BYTES || bytes > MAX_TOTAL_BYTES || result.files.len() >= 1024
-            {
+            // The total also bounds each file.
+            if bytes > MAX_TOTAL_BYTES || result.files.len() >= 1024 {
                 return Err(FileFailure::CapacityExceeded);
             }
             for (index, byte) in path.iter().enumerate() {
@@ -344,7 +347,7 @@ impl FixtureFileProvider {
 impl FileProvider for FixtureFileProvider {
     fn read(&mut self, path: &[u8], max: usize) -> Result<Vec<u8>, FileFailure> {
         validate_path(path)?;
-        if max > MAX_FILE_BYTES {
+        if max > MAX_TEXT_FILE_BYTES {
             return Err(FileFailure::CapacityExceeded);
         }
         let bytes = self.files.get(path).ok_or(FileFailure::NotFound)?;

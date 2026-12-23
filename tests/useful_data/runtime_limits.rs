@@ -11,7 +11,7 @@ use std::process::{Command, Output};
 /// 256 KiB of text, and views of it.
 const LONG_TEXT: &str = "    let mut text = \"x\";\n    for i in 0..18 {\n        let twin = string_from_str(string_as_str(text));\n        text += twin;\n    }\n    let view = string_as_str(text);\n    let raw = str_as_bytes(view);\n";
 
-fn interpret(source: &str) -> Output {
+pub(super) fn interpret(source: &str) -> Output {
     let dir = TempDir::new("runtime-limits");
     std::fs::write(dir.join("app.spx"), source).unwrap();
     Command::new(env!("CARGO_BIN_EXE_semaprax"))
@@ -28,7 +28,7 @@ fn resolve(source: &str) -> hir::ResolvedProgram {
 }
 
 /// Both engines end `source` with `status`, and native code frees everything.
-fn refuse(label: &str, source: &str, status: &str) {
+pub(super) fn refuse(label: &str, source: &str, status: &str) {
     let out = interpret(source);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(1), "{label}: {out:?}");

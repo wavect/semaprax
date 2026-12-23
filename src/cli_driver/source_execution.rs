@@ -1121,6 +1121,7 @@ pub(super) fn status_meaning(domain: &str, code: u64) -> &'static str {
         ("semaprax.vec.v1", 2) => " (vector index out of bounds)",
         ("semaprax.vec.v1", 3) => " (vector allocation failure)",
         ("semaprax.box.v1", 1) => " (box allocation failure)",
+        ("semaprax.runtime.v1", 3) => " (a joined text holds at most 16777216 bytes)",
         ("semaprax.text.v1", 1) => " (text offset or index out of range)",
         ("semaprax.text.v1", 2) => " (text slice bound splits a UTF-8 character)",
         ("semaprax.text.v1", 3) => " (file text is not valid UTF-8)",
@@ -1132,7 +1133,9 @@ pub(super) fn status_meaning(domain: &str, code: u64) -> &'static str {
         ("semaprax.string-format.v1", 1) => " (checked literal formatting failed)",
         ("semaprax.filesystem.v1", 1) => " (invalid relative file path)",
         ("semaprax.filesystem.v1", 2) => " (file not found)",
-        ("semaprax.filesystem.v1", 4) => " (file exceeds the 65536-byte limit)",
+        ("semaprax.filesystem.v1", 4) => {
+            " (file too large or too many file operations; file_read_text takes 1048576 bytes a file, one run 64 operations)"
+        }
         ("semaprax.filesystem.v1", 5) => " (file I/O failure)",
         ("semaprax.filesystem.v1", 6) => " (file access denied)",
         ("semaprax.filesystem.v1", 7) => " (not a regular file)",

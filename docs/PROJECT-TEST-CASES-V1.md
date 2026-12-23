@@ -162,8 +162,8 @@ Design and rules:
   file and `file_write_atomic` replaces it; neither needs a directory.
 - Paths, sizes and counts keep the limits of
   [Filesystem I/O v1](FILESYSTEM-IO-V1.md) and the command inputs: 64
-  file operations and 1 MiB reserved in total (each `file_read_text` reserves
-  64 KiB), 64 KiB a file, 16 arguments, and 64 KiB of arguments, stdin
+  file operations and 1 MiB reserved in total (`file_read_text` reserves
+  nothing), 64 KiB a file, 16 arguments, and 64 KiB of arguments, stdin
   and environment together. A test declares at most 64 files.
 - `file_stat`, `file_list`, the other file operations, network, processes and
   streamed stdin have no declared answers. A program that contains one is

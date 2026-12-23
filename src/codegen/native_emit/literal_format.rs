@@ -262,6 +262,7 @@ static __attribute__((unused)) spx_status_token spx_format_join_v1(
     uint64_t l = spx_string_length_v10(left), r = spx_string_length_v10(right);
     if (r > UINT64_MAX - l) return spx_format_failure_v1(ctx);
     uint64_t length = l + r;
+    if (length > UINT64_C(16777216)) return spx_format_failure_v1(ctx);
     if (length > (uint64_t)SIZE_MAX - (uint64_t)offsetof(struct spx_string_v10, data) - UINT64_C(1))
         return spx_format_failure_v1(ctx);
     struct spx_string_v10 *value = (struct spx_string_v10 *)malloc(

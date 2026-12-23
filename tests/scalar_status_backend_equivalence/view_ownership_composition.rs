@@ -871,12 +871,9 @@ fn fused_owned_string_byte_view_agrees_across_interpreter_native_and_core_wasm()
     );
     let interpreter_path = root.join("interpret-fused-owned-string-view.spx");
     fs::write(&interpreter_path, FUSED_OWNED_STRING_VIEW_SOURCE).unwrap();
-    // The full owned-String SliceView belongs to the explicitly selected
-    // Toolkit profile; the default scalar Web route remains closed.
-    let refused_package = root.join("default-web");
-    let refusal = wasm::build_web(&program, &refused_package).unwrap_err();
-    assert_eq!(refusal.code, "SPX-W116");
-    assert!(!refused_package.exists());
+    // The default package builds the program too; the values below come from
+    // the explicitly selected Toolkit profile.
+    wasm::build_web(&program, &root.join("default-web")).unwrap();
     let wasm_values = run_fused_string_toolkit(&interpreter_path, &root);
     let wasm_main = wasm_values[1].1;
     let interpreter_values = run_interpreter(&interpreter_path, &FUSED_OWNED_STRING_VIEW_CASES);

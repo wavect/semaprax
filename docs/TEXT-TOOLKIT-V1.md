@@ -56,13 +56,34 @@ Offsets and indexes are **byte** offsets into the UTF-8 encoding.
 - `string_byte_at` returns the byte at `index` as `0..=255`; `index` outside
   `0..string_len(s)` fails with code 1. It classifies characters without
   allocating.
-- `file_read_text` reads one whole file, at most 65,536 bytes, and returns it
+- `file_read_text` reads one whole file, at most 1 MiB, and returns it
   as a `string`. Bytes that are not valid UTF-8 fail with code 3. File
   failures select the existing [Filesystem I/O v1](FILESYSTEM-IO-V1.md)
   statuses: `semaprax.filesystem.v1` code 1 (invalid path), 2 (not found), 4
-  (over 65,536 bytes or the aggregate budget), 5 (I/O failure), 6 (authority
-  denied), 7 (not a regular file). The path grammar, the per-file bound, and
-  the 64-operation / 1 MiB reservation budget are those of `file_read`.
+  (over 1,048,576 bytes, or over 64 file operations in one run), 5 (I/O
+  failure), 6 (authority denied), 7 (not a regular file). The path grammar and
+  the operation count are those of `file_read`. A text read reserves no part of
+  the 1 MiB that the `file_read` and write operations of one run share. A
+  command built for a
+  [selected file](INVOCATION-SELECTED-FILE-INPUT-V1.md) keeps its bound of
+  65,536 bytes.
+
+### Longest text
+
+`string_concat`, `+` and `+=` build a text of at most 16 MiB (16,777,216 bytes)
+on the interpreter, native C11 and the default Web package. A longer result
+fails with `semaprax.runtime.v1` code 3, and `string_format` with
+`semaprax.string-format.v1` code 1. No other operation makes a text longer than
+its input. These profiles have their own smaller limits:
+
+| Profile | Limit | Outcome above it |
+| --- | --- | --- |
+| [Project v28 resource commands](PROJECT-MANIFEST-V28.md#resource-output) | 1 MiB a text | `semaprax.command-output.v1` code 1 |
+| [`text-toolkit-v1` Wasm modules](WASM-TEXT-TOOLKIT-V1.md#limits) | 16 MiB for all live texts together | `kind` `capacity` with its cause |
+| [`internal-strings-v1` Wasm modules](WASM-INTERNAL-STRINGS-V1.md) | 65,536 bytes a text | `kind` `capacity` with its cause |
+
+All live texts and `Bytes` values of a default Web package hold at most 64 MiB
+together. Beyond that the package throws an error.
 
 ### Status domain
 

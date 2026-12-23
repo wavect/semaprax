@@ -28,14 +28,14 @@ pub const LITERAL_FORMAT_RUNTIME_SCHEMA: &str = "semaprax.wasm-literal-format.ru
 
 /// Generation-time String arena policy. Limits cannot be widened by JavaScript.
 /// Every `Some` value is in force exactly as given; `None` selects the default
-/// of the module: a larger one when it writes to stdout or stderr.
+/// of the module: a larger one in the Text Toolkit profile.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct InternalStringOptions {
-    /// Default 65,536, or the live limit in a module that writes.
+    /// Default 65,536, or the live limit in a Text Toolkit module.
     pub max_string_bytes: Option<u32>,
-    /// Default 1,048,576, or 16,777,216 in a module that writes.
+    /// Default 1,048,576, or 16,777,216 in a Text Toolkit module.
     pub max_live_bytes: Option<u32>,
-    /// Default 16,777,216, or 67,108,864 in a module that writes.
+    /// Default 16,777,216, or 67,108,864 in a Text Toolkit module.
     pub max_cumulative_bytes: Option<u32>,
     /// `None` uses the compiler-derived simultaneous owner bound.
     pub max_live_owners: Option<u32>,
@@ -59,16 +59,16 @@ impl InternalStringOptions {
             && self.max_cumulative_bytes.unwrap_or(0) <= MAX_CUMULATIVE_BYTES
     }
 
-    /// A text over the output budget must reach the write that refuses it, so
-    /// the defaults of a module that writes are the hard bounds.
-    fn byte_limits(&self, writes: bool) -> ByteLimits {
-        let (live, cumulative) = if writes {
+    /// A Text Toolkit module reads whole files, and a text over the output budget
+    /// must reach the write that refuses it, so its defaults are the hard bounds.
+    fn byte_limits(&self, toolkit: bool) -> ByteLimits {
+        let (live, cumulative) = if toolkit {
             (MAX_LIVE_BYTES, MAX_CUMULATIVE_BYTES)
         } else {
             (1_048_576, 16_777_216)
         };
         let live = self.max_live_bytes.unwrap_or(live);
-        let string = if writes {
+        let string = if toolkit {
             live.max(MAX_STRING_BYTES)
         } else {
             MAX_STRING_BYTES
@@ -203,11 +203,7 @@ fn emit_selected(
     } else {
         admission::prepare(&resolved, export_ids)?
     };
-    let writes = toolkit
-        && super::aggregate::text_output::selected(
-            (resolved.functions.iter()).filter(|function| closure.contains(&function.id)),
-        );
-    let limits = options.byte_limits(writes);
+    let limits = options.byte_limits(toolkit);
     let (wasm, stack_bytes, derived_owner_capacity) = super::aggregate::internal_strings::emit(
         &resolved,
         &exports,

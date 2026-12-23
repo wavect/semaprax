@@ -138,7 +138,8 @@ pub(super) const TEXT_EQUALITY: &str = "comparing `string` with `str`: copy the 
                                         two `str` views";
 
 /// The rows the verifier leaves for the whole list: an arity refusal gains
-/// the signature it was measured against, and `println` is not reported as
+/// the signature it was measured against, a refused `string_format` field the
+/// fields there are, and `println` is not reported as
 /// unknown when its argument is itself refused, since the refusal of the
 /// argument is the one edit to make.
 pub(in crate::source_verify) fn settle(
@@ -160,10 +161,17 @@ pub(in crate::source_verify) fn settle(
     });
     for row in diagnostics.iter_mut() {
         if row.code == "SPX-T204" && row.help.is_none() {
-            row.help = arity_help(program, &row.message);
+            row.help = if row.message == FIELD_REFUSAL {
+                Some(super::foreign_functions::FORMAT_FIELDS.to_owned())
+            } else {
+                arity_help(program, &row.message)
+            };
         }
     }
 }
+
+/// A `string_format` template with a field it does not take.
+const FIELD_REFUSAL: &str = crate::literal_format::ScanError::InvalidBrace.message();
 
 fn is_unknown_println(row: &crate::diagnostic::Diagnostic) -> bool {
     row.code == "SPX-T203" && row.message == "unknown function `println`"

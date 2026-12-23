@@ -131,7 +131,8 @@ pub(super) fn spelling_help(name: &str) -> Option<&'static str> {
         }
         "string_from_f64" => {
             "`string_from_f64(x)` prints six decimals of an `f64` whose type this file spells: \
-             `let x: f64 = …;` then `string_from_f64(x)`; an integer is `string_from_i64(n)`"
+             `let x: f64 = …;` then `string_from_f64(x)`; two decimals are \
+             `string_format(\"{:.2}\", x)`; an integer is `string_from_i64(n)`"
         }
         _ => return None,
     })

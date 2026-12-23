@@ -59,6 +59,7 @@ mod generic_inference;
 mod hints;
 pub(crate) use hints::edit_distance;
 pub(crate) use hints::has_unique_library_function;
+pub(crate) use hints::path_help as foreign_path_help;
 use hints::is_foreign_function;
 mod iterative;
 mod lexical_exit;

@@ -487,16 +487,32 @@ fn command_line_programs_receive_arguments_files_and_exit_status() {
             );
         }
         // A missing file, an escaping path, and invalid UTF-8 are checked
-        // failures: exit 1, one stderr line, no partial stdout.
-        for (file, status) in [
-            ("missing.txt", "semaprax.filesystem.v1"),
-            ("../numbers.txt", "semaprax.filesystem.v1"),
-            ("binary.txt", "semaprax.text.v1"),
+        // failures: exit 1, no partial stdout. Native code prints the status
+        // only; the interpreter then locates the fault and gives the length of
+        // the path, never its text (docs/INTERPRETER-V1.md, #2943).
+        for (file, domain, status, reason) in [
+            ("missing.txt", "filesystem", 2, "file not found"),
+            (
+                "../numbers.txt",
+                "filesystem",
+                1,
+                "invalid relative file path",
+            ),
+            ("binary.txt", "text", 3, "file text is not valid UTF-8"),
         ] {
-            let (code, stdout, stderr) = run(&fixture, native, &["--", file]);
-            assert_eq!((code, stdout.as_str()), (1, ""), "native={native} {file}");
-            assert!(stderr.contains(status), "native={native} {file}: {stderr}");
-            assert_eq!(stderr.lines().count(), 1, "{stderr}");
+            let expected = if native {
+                format!("SEMAPRAX operation failure: semaprax.{domain}.v1/{status}\n")
+            } else {
+                format!(
+                    "single-file execution failed with language status {{\"schema\":\"semaprax.status.v1\",\"domain_id\":\"semaprax.{domain}.v1\",\"code\":{status},\"class\":\"adapter\",\"retryable\":false}} ({reason})\n  fault: file_read_text(path) in app.report\n  operands: <str {} bytes>\n  source: source.spx:20:16\n",
+                    file.len()
+                )
+            };
+            assert_eq!(
+                run(&fixture, native, &["--", file]),
+                (1, String::new(), expected),
+                "native={native} {file}"
+            );
         }
     }
     // `--json` on the interpreter route publishes one envelope.

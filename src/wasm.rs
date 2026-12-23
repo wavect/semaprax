@@ -365,8 +365,29 @@ fn functions_use_strings<'a>(
     }
     false
 }
+/// Whether a cleanup releases `Bytes`. A function can own them through a
+/// parameter that no expression names.
+fn cleanup_releases_bytes(program: &ResolvedProgram) -> bool {
+    program
+        .functions
+        .iter()
+        .chain(program.function_instances.iter().map(|item| &item.function))
+        .filter(|function| {
+            // Few functions pass this, and an exit list can be very long.
+            function
+                .params
+                .iter()
+                .any(|param| crate::hir::resolved_type_contains_owned_bytes(program, &param.ty))
+        })
+        .flat_map(|function| &function.cleanup_plan.exits)
+        .flat_map(|exit| &exit.finalize_in_order)
+        .any(|action| action.lifecycle_id.as_str() == crate::cleanup::BYTES_DROP_LIFECYCLE_ID)
+}
+
 fn program_uses_byte_data(program: &ResolvedProgram) -> bool {
-    if crate::iterator_ops::resolved_program_uses_owned_iterator(program) {
+    if crate::iterator_ops::resolved_program_uses_owned_iterator(program)
+        || cleanup_releases_bytes(program)
+    {
         return true;
     }
     let mut pending = Vec::new();

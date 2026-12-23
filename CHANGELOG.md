@@ -1,3 +1,8 @@
+## Warn about contract clauses that constrain nothing (2026-12-23)
+
+- `check --lint` reports `SPX-LINT012` for a `requires` or `ensures` clause that
+  holds for every value, such as `result > 0 || true` (#2944).
+
 ## Run only affected tests (2026-12-23)
 
 - `semaprax test --affected-by <stable-id>` runs the named cases that can reach

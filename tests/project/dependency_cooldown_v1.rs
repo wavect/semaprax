@@ -59,26 +59,31 @@ fn fixture(label: &str, policy: &str) -> Fixture {
     let entries = subjects.map(|subject| {
         let file = format!("cache/{}.json", digest_hex(&subject));
         std::fs::write(root.join(file), &subject).unwrap();
-        let fields: Value = serde_json::from_str(&subject).unwrap();
-        let coordinate = &fields["payload"];
-        PublishedEntry {
-            package: coordinate["package"].as_str().unwrap().to_owned(),
-            version: coordinate["version"].as_str().unwrap().to_owned(),
-            content_digest: semaprax::audit_capsule::sha256_digest(subject.as_bytes()),
-            api_digest: semaprax::audit_capsule::sha256_digest(b"api"),
-            license: "Apache-2.0".into(),
-            provenance_digest: None,
-            signature: RegistrySignature {
-                algorithm: "ed25519".into(),
-                identity: "signer".into(),
-                signature: "unverified".into(),
-            },
-            status: PublicationStatus::Active,
-            subject_bytes: subject,
-        }
+        published(subject)
     });
     write(&root, "registry.json", &render_registry_document(&entries));
     Fixture { root }
+}
+
+/// The registry entry for one subject.
+fn published(subject: String) -> PublishedEntry {
+    let fields: Value = serde_json::from_str(&subject).unwrap();
+    let coordinate = &fields["payload"];
+    PublishedEntry {
+        package: coordinate["package"].as_str().unwrap().to_owned(),
+        version: coordinate["version"].as_str().unwrap().to_owned(),
+        content_digest: semaprax::audit_capsule::sha256_digest(subject.as_bytes()),
+        api_digest: semaprax::audit_capsule::sha256_digest(b"api"),
+        license: "Apache-2.0".into(),
+        provenance_digest: None,
+        signature: RegistrySignature {
+            algorithm: "ed25519".into(),
+            identity: "signer".into(),
+            signature: "unverified".into(),
+        },
+        status: PublicationStatus::Active,
+        subject_bytes: subject,
+    }
 }
 
 fn write(root: &Path, name: &str, text: &str) {
@@ -539,4 +544,214 @@ fn dates_follow_the_calendar() {
     ] {
         assert_eq!(Date::parse(text), None, "{text}");
     }
+}
+
+/// A Project that builds with `acme.math@1.0.0` from `[dependency-sources]`.
+/// `targets` is the table to append, if any.
+fn vendored(label: &str, targets: &str) -> crate::image_project::ProjectFixture {
+    let manifest = format!("schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"consumer\"\nversion = \"0.1.0\"\n\n[modules]\nentry = \"consumer.app\"\nsources = [\"src/app.spx\", \"src/tests.spx\"]\ntests = [\"consumer.tests\"]\n\n[exports]\nweb = [\"consumer.answer\"]\n\n[dependencies]\nacme.math = \"^1.0.0\"\nstd.text = \"^0.1.0\"\n\n[dependency-policy]\nminimum-age-days = 7\n\n[dependency-sources]\nacme.math = \"vendor/acme-math.subject.json\"\n{targets}");
+    let fixture = crate::dependency_fixture::project(
+        label,
+        "acme.math",
+        "vendor/acme-math.subject.json",
+        "module acme.math;\n@id(\"acme.math.double\")\nfn double(n: i64) -> i64 { n + n }\n@id(\"acme.math.main\")\nfn main() -> i64 { double(1) }\n",
+        &manifest,
+        &[
+            ("src/app.spx", "module consumer.app;\nuse function @id(\"acme.math.double\") from acme.math as double;\n@id(\"consumer.answer\")\nfn answer() -> i64 { double(21) }\n@id(\"consumer.main\")\nfn main() -> i64 { answer() }\n"),
+            ("src/tests.spx", "module consumer.tests;\n@id(\"consumer.tests.main\")\nfn main() -> i64 { 0 }\n"),
+        ],
+    );
+    let root = fixture.path();
+    let subject = std::fs::read_to_string(root.join("vendor/acme-math.subject.json")).unwrap();
+    std::fs::create_dir(root.join("cache")).unwrap();
+    write(
+        root,
+        &format!("cache/{}.json", digest_hex(&subject)),
+        &subject,
+    );
+    write(
+        root,
+        "registry.json",
+        &render_registry_document(&[published(subject)]),
+    );
+    let index = cli(
+        root,
+        &[
+            "registry",
+            "index",
+            "registry.json",
+            "--published",
+            "acme.math@1.0.0=2026-02-01",
+        ],
+    );
+    assert!(index.status.success(), "{}", stderr(&index));
+    write(root, "index.json", stdout(&index));
+    fixture
+}
+
+const NATIVE: &str = "\n[targets]\nmatrix = [\"native64\"]\n";
+
+fn write_pin(root: &Path, target: &str, day: &str) {
+    let output = cli(
+        root,
+        &[
+            "resolve",
+            "semaprax.toml",
+            "--target",
+            target,
+            "--cache",
+            "cache",
+            "--index",
+            "index.json",
+            "--as-of",
+            day,
+            "--write",
+        ],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+}
+
+fn replace(root: &Path, name: &str, from: &str, to: &str) {
+    let text = std::fs::read_to_string(root.join(name)).unwrap();
+    assert!(text.contains(from), "{name} has no `{from}`");
+    write(root, name, &text.replace(from, to));
+}
+
+#[test]
+fn a_project_with_a_policy_needs_its_pin_on_every_route() {
+    let fixture = vendored("cooldown-project", NATIVE);
+    let root = fixture.path();
+    let routes: [&[&str]; 5] = [
+        &["check", "semaprax.toml"],
+        &["run", "semaprax.toml"],
+        &["test", "semaprax.toml"],
+        &["build", "semaprax.toml", "--target", "native", "-o", "app"],
+        &["lock", "semaprax.toml"],
+    ];
+    for route in routes {
+        refuses(
+            &cli(root, route),
+            &[
+                "SPX-J129",
+                "semaprax.toml:20:1",
+                "`minimum-age-days = 7` needs a matching `semaprax.resolution-native64.json`: it is not beside the manifest",
+                "run `semaprax resolve semaprax.toml --target native64 --cache <dir> --index <index.json> --as-of <YYYY-MM-DD> --write`",
+            ],
+        );
+    }
+    write_pin(root, "native64", "2026-02-08");
+    for route in routes {
+        let output = cli(root, route);
+        assert!(output.status.success(), "{route:?}: {}", stderr(&output));
+    }
+    // No build input names a day, so the answer stays the same later.
+    assert!(stdout(&cli(root, &["run", "semaprax.toml"])).starts_with("42\n"));
+}
+
+#[test]
+fn a_pin_for_another_policy_or_changed_bytes_does_not_count() {
+    let fixture = vendored("cooldown-project-policy", NATIVE);
+    let root = fixture.path();
+    write_pin(root, "native64", "2026-03-10");
+    let check = |fragment: &str| {
+        refuses(
+            &cli(root, &["check", "semaprax.toml"]),
+            &["SPX-J129", fragment],
+        );
+    };
+    replace(
+        root,
+        "semaprax.toml",
+        "minimum-age-days = 7",
+        "minimum-age-days = 30",
+    );
+    check("it records another `[dependency-policy]`");
+    replace(
+        root,
+        "semaprax.toml",
+        "minimum-age-days = 30",
+        "minimum-age-days = 7\nallow-young = [\"acme.math@1.0.0: reviewed\"]",
+    );
+    check("it records another `[dependency-policy]`");
+    replace(
+        root,
+        "semaprax.toml",
+        "\nallow-young = [\"acme.math@1.0.0: reviewed\"]",
+        "",
+    );
+    assert!(cli(root, &["check", "semaprax.toml"]).status.success());
+
+    let pin = std::fs::read_to_string(root.join(PIN)).unwrap();
+    write(root, PIN, &pin.replace("2026-03-10", "2026-03-11"));
+    check("it is not an intact resolution with a dependency policy");
+    // The evidence alone is a pin from before the policy.
+    let document: Value = serde_json::from_str(&pin).unwrap();
+    write(root, PIN, &document["payload"]["resolution"].to_string());
+    check("it is not an intact resolution with a dependency policy");
+}
+
+#[test]
+fn a_pin_for_other_locked_versions_does_not_count() {
+    let fixture = vendored("cooldown-project-versions", NATIVE);
+    let root = fixture.path();
+    write_pin(root, "native64", "2026-02-08");
+    let vendored = root.join("vendor/acme-math.subject.json");
+    let old = std::fs::read_to_string(&vendored).unwrap();
+    let new = subject(
+        "acme.math",
+        "1.1.0",
+        &report(root.join("dependency.spx")),
+        &[],
+    );
+    std::fs::write(&vendored, &new).unwrap();
+    refuses(
+        &cli(root, &["check", "semaprax.toml"]),
+        &[
+            "SPX-J129",
+            "it does not record `acme.math@1.1.0` with the bytes in `[dependency-sources]`",
+        ],
+    );
+    std::fs::write(&vendored, old).unwrap();
+    assert!(cli(root, &["check", "semaprax.toml"]).status.success());
+}
+
+#[test]
+fn every_target_needs_a_pin_of_the_same_decision() {
+    let fixture = vendored("cooldown-project-targets", "");
+    let root = fixture.path();
+    write_pin(root, "native64", "2026-02-08");
+    let check = |fragment: &str| {
+        refuses(
+            &cli(root, &["check", "semaprax.toml"]),
+            &["SPX-J129", "semaprax.resolution-wasm32.json", fragment],
+        );
+    };
+    check("it is not beside the manifest");
+    std::fs::copy(root.join(PIN), root.join("semaprax.resolution-wasm32.json")).unwrap();
+    check("it was resolved for another target");
+    write_pin(root, "wasm32", "2026-02-09");
+    check("it has another index or as-of date than the pin of the first target");
+    write_pin(root, "wasm32", "2026-02-08");
+    let output = cli(root, &["check", "semaprax.toml"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+}
+
+#[test]
+fn a_policy_does_not_apply_to_packages_in_the_compiler() {
+    let fixture = vendored("cooldown-project-bundled", NATIVE);
+    let root = fixture.path();
+    replace(root, "semaprax.toml", "acme.math = \"^1.0.0\"\n", "");
+    replace(
+        root,
+        "semaprax.toml",
+        "\n[dependency-sources]\nacme.math = \"vendor/acme-math.subject.json\"\n",
+        "",
+    );
+    write(
+        root,
+        "src/app.spx",
+        "module consumer.app;\n\n@id(\"consumer.answer\")\nfn answer() -> i64\n{\n    42\n}\n\n@id(\"consumer.main\")\nfn main() -> i64\n{\n    answer()\n}\n",
+    );
+    let output = cli(root, &["check", "semaprax.toml"]);
+    assert!(output.status.success(), "{}", stderr(&output));
 }

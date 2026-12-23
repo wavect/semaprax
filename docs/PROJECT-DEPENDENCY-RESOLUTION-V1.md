@@ -15,7 +15,8 @@ content-addressed cache of Semantic Package Subject-v3 envelopes, deterministica
 selects one version per package that satisfies the manifest's ranges and their
 transitive requirements, and prints the resolver's evidence, which embeds an
 [Offline Semantic Lock v3](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md). Reading the cache is an explicit effect of `resolve`; `check`, `build`, `run`,
-and `test` never touch it. A scalar project can vendor the selected complete
+and `test` never touch it. With a `[dependency-policy]` they read the
+[pinned resolution](DEPENDENCY-COOLDOWN-V1.md#project-commands). A scalar project can vendor the selected complete
 Subject-v3 closure under `[dependency-sources]`; ordinary Project routes then
 independently replay and resolve those exact held files as specified by
 [Project Dependencies v1](PROJECT-DEPENDENCIES-V1.md).
@@ -151,7 +152,7 @@ exits 1 with no report.
 | Code | Meaning |
 | --- | --- |
 | `SPX-J126` | The manifest declares no dependencies, the target is outside the declared matrix, the cache is missing, oversized, unreadable, or holds a subject that is not content-addressed, the target pin is missing or stale during verification or review, or the review exceeds its output limit. |
-| `SPX-J129` | The [dependency cooldown](DEPENDENCY-COOLDOWN-V1.md) refuses a selected version, or lacks its index or as-of date. |
+| `SPX-J129` | The [dependency cooldown](DEPENDENCY-COOLDOWN-V1.md) refuses a selected version, or lacks its index or as-of date; or a Project command finds no matching pin. |
 | resolver `SPX-PR6xx` | The requirements cannot be satisfied from the cache: a missing package, an unsatisfiable range, a cycle, or a bound exceeded. |
 
 Usage errors exit with status 2 and a `semaprax resolve --help` hint. A bad

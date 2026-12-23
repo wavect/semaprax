@@ -4,7 +4,8 @@
   selected version that was published less than seven days before `--as-of`.
   Dates come from a new publication index (`semaprax registry index`); a missing
   date is refused, `allow-young` accepts one version with a reason, and the pin
-  records the policy and the day. `check` and `build` do not apply it
+  records the policy and the day. `check`, `run`, `test` and `build` refuse
+  `[dependency-sources]` without a matching pin
   ([details](docs/DEPENDENCY-COOLDOWN-V1.md), #2987).
 
 ## Thousands of text comparisons in one program (2026-12-23)

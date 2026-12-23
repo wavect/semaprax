@@ -3,7 +3,6 @@
 //! `semaprax::package_registry::cooldown`.
 
 use super::{domain, read_pin, Mode, Parsed, ResolveCliError};
-use semaprax::ast::Span;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::package_registry::cooldown;
 use semaprax::package_registry::publication_index::{
@@ -100,32 +99,12 @@ impl Gate {
     }
 }
 
-/// Point at the `minimum-age-days` line. A parsed manifest is canonical, so its
-/// rendering has the bytes of the file.
 fn located(
     mut refusals: Vec<Diagnostic>,
     parsed: &Parsed,
     manifest: &ProjectManifest,
 ) -> ResolveCliError {
-    let text = manifest.to_canonical_toml();
-    let mut start = 0;
-    let mut span = None;
-    for (index, line) in text.split('\n').enumerate() {
-        if line.starts_with("minimum-age-days = ") {
-            span = Some(Span {
-                start,
-                end: start + line.len(),
-                line: index + 1,
-                column: 1,
-            });
-            break;
-        }
-        start += line.len() + 1;
-    }
-    for refusal in &mut refusals {
-        refusal.path = Some(parsed.manifest.display().to_string());
-        refusal.span = span;
-    }
+    manifest.locate_dependency_policy(&parsed.manifest.display().to_string(), &mut refusals);
     ResolveCliError::Domain(refusals)
 }
 

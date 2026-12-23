@@ -127,9 +127,7 @@ impl Parser {
     fn is_char(&self, value: &Expr) -> bool {
         match &value.kind {
             ExprKind::Char(_) => true,
-            ExprKind::Var(name) => {
-                self.strings.declared(name, self.cursor) == Some(&Type::Char)
-            }
+            ExprKind::Var(name) => self.strings.declared(name, self.cursor) == Some(&Type::Char),
             _ => false,
         }
     }

@@ -1,3 +1,13 @@
+## Replace and character classes for single files (2026-12-23)
+
+- `string_replace(text, from, to)` and `char_is_digit`, `char_is_alpha`,
+  `char_is_alnum`, `char_is_whitespace`, `char_is_upper`, `char_is_lower` are
+  provided as source to a file that calls them, by the rule of `string_split`
+  (#3019). The classes are ASCII.
+- `text.replace(a, b)` on a spelled text and `c.is_digit()` on a spelled
+  `char` are the same calls, with the spellings of other languages
+  (`replaceAll`, `is_ascii_digit`, `isdigit`, `isalpha`, `isspace`).
+
 ## One row per mistake in help lines (2026-12-23)
 
 - `println` with a refused argument, as in `println("n=" + 5)`, reports the

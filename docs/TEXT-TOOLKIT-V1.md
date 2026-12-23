@@ -160,6 +160,36 @@ longer module name adds its length once.
   The help for `text.parse()`, `parse_int(text)` and their kin names it. There
   is no text-to-`f64` function.
 
+### Replace and character classes
+
+Provided by the same rule as [split and lines](#split-and-lines): a file gets
+the source of the ones it calls and does not declare.
+
+| Function | Result |
+| --- | --- |
+| `string_replace(text, from, to)` | `text` with every `from` replaced by `to`, left to right; a replacement is not searched again, so `"aaa"` with `"aa"` to `"b"` is `"ba"` |
+| `char_is_digit(c)` | `'0'` to `'9'` |
+| `char_is_alpha(c)` | `'A'` to `'Z'` or `'a'` to `'z'` |
+| `char_is_alnum(c)` | a digit or a letter of those |
+| `char_is_whitespace(c)` | a space, or tab to carriage return (U+0009 to U+000D), as C's `isspace` |
+| `char_is_upper(c)` | `'A'` to `'Z'` |
+| `char_is_lower(c)` | `'a'` to `'z'` |
+
+- The classes are ASCII: `'é'` is in none of them, like `string_to_upper` and
+  `string_to_lower`, which are compiler-owned and change ASCII letters only.
+- `string_replace` takes three `borrow str` parameters and returns a new
+  `string`; `text` is not consumed. Assigning the result to the name that was
+  lent, `text = string_replace(text, a, b);`, is `SPX-H006`: bind the result
+  first, `let next = string_replace(text, a, b); text = next;`.
+- An empty `from` fails with `semaprax.contract.v1` code 1. A result over the
+  [longest text](#longest-text) fails with `semaprax.runtime.v1` code 3, as
+  `string_concat` does. Each replaced occurrence joins the result once, so the
+  work grows with the length of the result times the number of occurrences.
+- `text.replace(from, to)` on a text the source spells and `c.is_digit()` on a
+  `char` literal or a name declared `char` are the same calls
+  ([method spellings](METHOD-CALLS-V1.md)). The variable of `for c in text` is
+  not such a name: write `char_is_digit(c)` there.
+
 ### Longest text
 
 `string_concat`, `+` and `+=` build a text of at most 16 MiB (16,777,216 bytes)

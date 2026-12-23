@@ -657,6 +657,9 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
             | Type::Bool
             | Type::Char
     ) {
+        if let Some(form) = method_table::method(method_table::Receiver::Char, method, "") {
+            return Some(format!("scalars have no methods; {form}"));
+        }
         let call = match method {
             "to_string" | "toString" if *receiver == Type::Usize => "string_from_usize(x)",
             "to_string" | "toString" if *receiver == Type::F64 => "string_from_f64(x)",

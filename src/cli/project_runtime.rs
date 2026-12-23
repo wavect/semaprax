@@ -215,8 +215,9 @@ fn execute_affected(
         let affected = revision.affected_test_cases(&selection.affected_by)?;
         if let Some(reason) = affected.whole_suite {
             eprintln!("affected: the whole suite runs and 0 test cases are left out: {reason}");
+            let laws = snapshot.sample_laws()?;
             let execution = snapshot.execute_test(execution_options)?;
-            return Ok(Err(execution));
+            return Ok(Err((execution, laws)));
         }
         eprintln!(
             "affected: {} of {} test cases selected, {} left out",
@@ -251,11 +252,12 @@ fn execute_affected(
                 Ok(())
             }
         }
-        Err(execution) => {
+        Err((execution, laws)) => {
             if options.json {
                 println!("{}", execution.envelope());
             }
-            report_test(&execution, options.json, options.summary)
+            let result = report_test(&execution, options.json, options.summary);
+            declared_tests::publish_laws(&laws, options).and(result)
         }
     }
 }
@@ -293,6 +295,8 @@ fn project_selection(
                     }
                 }
                 Some("fuel_exhausted" | "call_depth_exceeded") => {}
+                Some("law_held") => continue,
+                Some("law_failed") => item["reason"] = outcome["reason"].clone(),
                 _ => return Err(invalid()),
             }
             failures.push(item);
@@ -329,6 +333,13 @@ fn project_selection(
                         Some(phase) => phase.to_owned(),
                         None => format!("language_failure {}", item["code"]),
                     },
+                    // One line per case, also for a proposition of several.
+                    "law_failed" => item["reason"]
+                        .as_str()
+                        .ok_or_else(invalid)?
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" "),
                     _ => kind.to_owned(),
                 };
                 output.push_str(&format!("FAIL {id} {reason}"));

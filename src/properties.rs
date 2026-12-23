@@ -3,6 +3,7 @@ mod carrier;
 mod data;
 mod laws;
 pub use carrier::strict_failures;
+pub(crate) use laws::sample_selected_laws;
 pub use laws::{sample_laws, LawSample};
 mod sampler;
 mod scalar_types;

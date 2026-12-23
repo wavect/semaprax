@@ -1,3 +1,12 @@
+## Laws as selectable test cases (2026-12-23)
+
+- `semaprax test --list`, `--case` and `--affected-by` know the laws of a
+  Project. A row of a law has `"kind":"law"`, and its outcome is `law_held` or
+  `law_failed`. A Project without laws keeps its bytes. See
+  [File laws](docs/FILE-LAWS-V1.md) (#3013).
+- `semaprax test <project> --target native|wasm` says on stderr that it does not
+  sample laws, as for a file.
+
 ## Generic functions in command Projects (2026-12-23)
 
 - A Project with the profile `useful-data-command.v1` or `.v2` may declare and

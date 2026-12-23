@@ -61,7 +61,8 @@ fn test_add() -> i64
 ```
 
 `semaprax test` also samples every [`law`](FILE-LAWS-V1.md) of the Project or the
-file. A law is no case: `--list` and `--case` leave it out.
+file. `--list`, `--case` and `--affected-by` treat a law as a case; the counts of
+the ordinary report do not include it.
 
 ## Assertions
 

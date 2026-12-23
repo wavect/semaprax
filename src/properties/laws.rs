@@ -8,6 +8,7 @@ use crate::interpreter::property_case::Cases;
 #[derive(Clone, Debug)]
 pub struct LawSample {
     stable_id: String,
+    name: String,
     proposition: String,
     /// The entry that `properties` reports, or the reason of a deferral.
     entry: Result<serde_json::Value, String>,
@@ -17,12 +18,21 @@ pub struct LawSample {
 /// default. `linked` are the programs of a Project that resolve its imports;
 /// the first one that holds a law evaluates its calls into other modules.
 pub fn sample_laws(program: &Program, linked: &[&ResolvedProgram]) -> Vec<LawSample> {
+    sample_selected_laws(program, linked, &|_| true)
+}
+
+/// `sample_laws` for the laws whose stable identity `selected` accepts.
+pub(crate) fn sample_selected_laws(
+    program: &Program,
+    linked: &[&ResolvedProgram],
+    selected: &dyn Fn(&str) -> bool,
+) -> Vec<LawSample> {
     let options = PropertyTestOptions::default();
     let mut analyzer = Analyzer::new(program);
     let mut held = None;
     let mut samples = Vec::new();
     for (index, law) in program.functions.iter().enumerate() {
-        if !law.is_law() {
+        if !law.is_law() || !selected(&law.stable_id) {
             continue;
         }
         let holder = linked.iter().position(|linked| {
@@ -46,6 +56,7 @@ pub fn sample_laws(program: &Program, linked: &[&ResolvedProgram]) -> Vec<LawSam
         };
         samples.push(LawSample {
             stable_id: law.stable_id.clone(),
+            name: law.name.clone(),
             proposition: law.ensures_text(0),
             entry,
         });
@@ -56,6 +67,10 @@ pub fn sample_laws(program: &Program, linked: &[&ResolvedProgram]) -> Vec<LawSam
 impl LawSample {
     pub fn stable_id(&self) -> &str {
         &self.stable_id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
     /// The number of samples for which it held.

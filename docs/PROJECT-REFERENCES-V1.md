@@ -73,8 +73,10 @@ and [standalone editor profile](EDITOR-CALL-SITES-V1.md) retain their own
 contracts.
 
 The supported inventory has one retained module for each manifest source
-and explicitly identified monomorphic free functions with direct calls.
-Templates and instances, class methods, agents, type invariants, closures,
+and explicitly identified free functions with direct calls. A generic function
+is one target under its own identity, whatever type arguments a call has; its
+instances add no sites. A call of an operation of the language, such as `len`,
+is not a site either; calls in its arguments are. Class methods, agents, type invariants, closures,
 indirect calls, function references and unresolved token joins refuse the
 inventory. The limits are 4096 functions, 65536 indexed sites, 256 bytes per
 identity, 128 bytes per declared name and 1024 bytes per source token.

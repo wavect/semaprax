@@ -172,6 +172,7 @@ impl Evaluator<'_> {
         }
         if op.is_text_toolkit() {
             let outcome = self.evaluate_text_toolkit(op, &values);
+            self.note_failed_call(&outcome, &values);
             if outcome.is_ok() {
                 self.retain_completed_string_arguments(op, args, &mut values, environment)?;
             }
@@ -179,16 +180,20 @@ impl Evaluator<'_> {
         }
         if op.is_collection() {
             let outcome = self.evaluate_collection(op, &mut values);
+            self.note_failed_call(&outcome, &values);
             if outcome.is_ok() {
                 self.retain_completed_string_arguments(op, args, &mut values, environment)?;
             }
             return outcome;
         }
         if op.is_numeric_function() {
-            return evaluate_numeric_function(op, &values);
+            let outcome = evaluate_numeric_function(op, &values);
+            self.note_failed_call(&outcome, &values);
+            return outcome;
         }
         if op.is_conversion() {
             let outcome = self.evaluate_conversion(op, &values);
+            self.note_failed_call(&outcome, &values);
             if outcome.is_ok() {
                 self.retain_completed_string_arguments(op, args, &mut values, environment)?;
             }

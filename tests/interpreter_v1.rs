@@ -32,6 +32,8 @@ mod failure_site;
 mod report_support;
 #[path = "interpreter_v1/retained_call.rs"]
 mod retained_call;
+#[path = "interpreter_v1/runtime_faults.rs"]
+mod runtime_faults;
 #[path = "interpreter_v1/step_profile.rs"]
 mod step_profile;
 #[path = "support/temp_dir.rs"]

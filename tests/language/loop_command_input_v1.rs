@@ -220,9 +220,9 @@ fn loop_input_preserves_effect_ownership_and_single_read_refusals() {
         );
     }
     let effectful = r#"module test.loop_write;
-permit { process.stdout.write }
-@id("write.helper") fn helper(value: i64) -> i64 uses { process.stdout.write } { value }
-@id("app.main") fn main() -> i64 uses { process.stdout.write } {
+permit { process.stdin.read }
+@id("write.helper") fn helper(value: i64) -> i64 uses { process.stdin.read } { value }
+@id("app.main") fn main() -> i64 uses { process.stdin.read } {
     let mut index = 0;
     while index < 2 { index = helper(index + 1); 0 }
     index
@@ -231,8 +231,9 @@ permit { process.stdout.write }
     let program = parse(effectful, Path::new("loop-write-refused.spx")).unwrap();
     assert!(verify::verify(&program).iter().any(|diagnostic| {
         diagnostic.code == "SPX-T252"
-            && diagnostic.message.contains("read-only input effects")
-            && diagnostic.message.contains("write it once afterwards")
+            && diagnostic
+                .message
+                .contains("only read arguments, files or the environment")
     }));
 }
 

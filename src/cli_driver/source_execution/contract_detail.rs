@@ -1,10 +1,11 @@
-//! Human repair facts for a failed contract: which clause of which function
-//! was false, and what the call's arguments were. The status line above these
-//! lines stays the authority; nothing here selects an outcome or exit code.
+//! Human repair facts for a language failure: which clause of which function
+//! was false and what the call's arguments were, or which expression failed
+//! and what its operands were. The status line above these lines stays the
+//! authority; nothing here selects an outcome or exit code.
 
 use semaprax::ast::Span;
 use semaprax::diagnostic::terminal_field;
-use semaprax::interpreter::ContractFailureDetail;
+use semaprax::interpreter::{FailureDetail, FaultSource, RuntimeFaultDetail};
 use std::path::Path;
 
 /// The most bytes one reported line spends on program text or values.
@@ -43,6 +44,40 @@ pub(crate) fn lines<'a>(
     )
 }
 
+/// The lines that locate a failure other than a contract clause. `source` is
+/// the declaring file and the expression.
+pub(crate) fn fault_lines(
+    function: &str,
+    operands: Option<&str>,
+    source: Option<(&str, &FaultSource)>,
+) -> String {
+    let mut report = match source {
+        Some((_, located)) => format!(
+            "  fault: {} in {function}\n",
+            bounded(
+                &terminal_field(&located.expression).to_string(),
+                MAX_TEXT_BYTES
+            )
+        ),
+        None => format!("  fault: in {function}\n"),
+    };
+    if let Some(operands) = operands {
+        report.push_str(&format!(
+            "  operands: {}\n",
+            bounded(operands, MAX_TEXT_BYTES)
+        ));
+    }
+    if let Some((path, located)) = source {
+        report.push_str(&format!(
+            "  source: {}:{}:{}\n",
+            terminal_field(path),
+            located.line,
+            located.column
+        ));
+    }
+    report
+}
+
 /// The one-line source text of `span`, without control characters.
 pub(crate) fn source_text(source: &str, span: Span) -> Option<String> {
     let text = source.get(span.start..span.end)?;
@@ -55,14 +90,12 @@ pub(crate) fn source_text(source: &str, span: Span) -> Option<String> {
     (!shown.is_empty()).then(|| terminal_field(shown).to_string())
 }
 
-/// Detail for a single-file run, or nothing when no clause failed.
-pub(crate) fn single_file(
-    path: &Path,
-    source: &str,
-    failure: Option<&ContractFailureDetail>,
-) -> String {
-    let Some(failure) = failure else {
-        return String::new();
+/// Detail for a single-file run, or nothing when no failure was recorded.
+pub(crate) fn single_file(path: &Path, source: &str, failure: Option<&FailureDetail>) -> String {
+    let failure = match failure {
+        Some(FailureDetail::Contract(failure)) => failure,
+        Some(FailureDetail::Fault(fault)) => return single_file_fault(path, source, fault),
+        None => return String::new(),
     };
     let span = failure.clause_span;
     let clause = source_text(source, span).unwrap_or_else(|| failure.clause_id.clone());
@@ -84,9 +117,33 @@ pub(crate) fn single_file(
     report
 }
 
+fn single_file_fault(path: &Path, source: &str, fault: &RuntimeFaultDetail) -> String {
+    let path = path.to_string_lossy();
+    let located = fault.locate(source);
+    fault_lines(
+        &fault.function_id,
+        fault.operands.as_deref(),
+        located.as_ref().map(|located| (path.as_ref(), located)),
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{bounded, lines};
+    use super::{bounded, fault_lines, lines, FaultSource};
+
+    #[test]
+    fn a_fault_without_a_known_expression_names_only_its_function() {
+        assert_eq!(fault_lines("app.f", None, None), "  fault: in app.f\n");
+        let located = FaultSource {
+            line: 2,
+            column: 3,
+            expression: "x / y".to_owned(),
+        };
+        assert_eq!(
+            fault_lines("app.f", Some("7 / 0"), Some(("a.spx", &located))),
+            "  fault: x / y in app.f\n  operands: 7 / 0\n  source: a.spx:2:3\n"
+        );
+    }
 
     #[test]
     fn long_text_is_cut_at_a_character_boundary() {

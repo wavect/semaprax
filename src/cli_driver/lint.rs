@@ -10,6 +10,8 @@ use std::path::Path;
 
 #[path = "lint/copies.rs"]
 mod copies;
+#[path = "lint/flow.rs"]
+mod flow;
 #[path = "lint/repair.rs"]
 mod repair;
 #[path = "lint/review.rs"]
@@ -93,13 +95,19 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     };
     let findings = collect(&program, &resolved);
     let total = findings.len();
+    let flows = flow::collect(&resolved);
     let copies = copies::collect(&program);
     let warnings: Vec<_> = findings
         .into_values()
         .take(MAX_SHOWN)
         .map(|(rule, span)| {
-            let copy = copies.get(&location(span)).filter(|_| rule == Rule::Copy);
-            copy.map_or_else(|| rule.warning(span), copies::Copy::warning)
+            let warning = match rule {
+                Rule::Environment => flows.get(&location(span)).map(flow::Flow::warning),
+                Rule::Copy => copies.get(&location(span)).map(copies::Copy::warning),
+                _ => None,
+            };
+            warning
+                .unwrap_or_else(|| rule.warning(span))
                 .at_path(&program.path)
         })
         .collect();
@@ -132,6 +140,7 @@ enum Rule {
     Discard,
     Read,
     Unused,
+    Environment,
     Copy,
 }
 
@@ -150,6 +159,9 @@ impl Rule {
                 span,
             )
             .with_help("use the binding or prefix its name with an underscore if intentional"),
+            Self::Environment => {
+                Diagnostic::warning("SPX-LINT010", "environment text reaches an output", span)
+            }
             Self::Copy => {
                 Diagnostic::warning("SPX-LINT011", "a loop copies one text in every pass", span)
             }
@@ -343,6 +355,16 @@ fn collect(program: &Program, resolved: &hir::ResolvedProgram) -> Findings {
     }
     for span in first.into_values() {
         findings.insert((location(span), Rule::Read), (Rule::Read, span));
+    }
+    // Every review consumer binds a finding to its authored function.
+    for (key, flow) in flow::collect(resolved) {
+        if program
+            .functions
+            .iter()
+            .any(|f| f.body.span.start <= key.0 && key.1 <= f.body.span.end)
+        {
+            findings.insert((key, Rule::Environment), (Rule::Environment, flow.span));
+        }
     }
     for (key, copy) in copies::collect(program) {
         findings.insert((key, Rule::Copy), (Rule::Copy, copy.span));

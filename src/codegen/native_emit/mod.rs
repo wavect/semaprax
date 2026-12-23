@@ -64,6 +64,7 @@ mod owned_strings;
 mod resource_strings;
 mod scope_anchors;
 mod str_char_at;
+mod string_append;
 mod string_collections;
 mod string_ops;
 mod string_ordering;
@@ -320,13 +321,13 @@ fn emit_native_prelude_inner(
             output.push_str(NATIVE_LENGTH_DELIMITED_STRING_RUNTIME_C);
             output.push_str(super::selected_final_utf8::STRING_RUNTIME);
         } else {
-            output.push_str(if strings.resource_strings {
-                resource_strings::LENGTH_DELIMITED_RUNTIME_C
+            if strings.resource_strings {
+                output.push_str(resource_strings::LENGTH_DELIMITED_RUNTIME_C);
             } else if strings.length_delimited {
-                NATIVE_LENGTH_DELIMITED_STRING_RUNTIME_C
+                string_append::emit_owner_runtime(output, program, strings);
             } else {
-                NATIVE_STRING_RUNTIME_C
-            });
+                output.push_str(NATIVE_STRING_RUNTIME_C);
+            }
         }
     }
     string_ordering::emit_runtime(output, program, strings);
@@ -2329,6 +2330,7 @@ struct CEmitter<'a, O: COutput> {
     owned_strings: Option<owned_strings::OwnedStrings>,
     try_target_enabled: bool,
     string_owner_moves: BTreeSet<hir::ExpressionId>,
+    string_appends: BTreeSet<hir::ExpressionId>,
     string_condition_reads: BTreeSet<hir::ExpressionId>,
     next_local: usize,
     indent: usize,

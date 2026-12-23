@@ -61,6 +61,8 @@ pub(super) struct Strings {
     names: BTreeMap<String, Vec<Scope>>,
     /// The file declares its own `println`, which keeps its meaning.
     pub(super) declares_println: bool,
+    /// The `println` calls this parse rewrote.
+    pub(super) printed: super::repeated_writes::Printed,
 }
 
 fn word(tokens: &[Token], index: usize) -> Option<&str> {
@@ -128,6 +130,7 @@ impl Strings {
             closes,
             names: BTreeMap::new(),
             declares_println,
+            printed: Default::default(),
         }
     }
 

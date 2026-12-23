@@ -137,7 +137,9 @@ use api_admission::{
     validate_public_api_borrowed_input_bound,
 };
 use expression_children::child_expressions;
-pub use failure_detail::{ContractArgument, ContractFailureDetail};
+pub use failure_detail::{
+    ContractArgument, ContractFailureDetail, FailureDetail, FaultSource, RuntimeFaultDetail,
+};
 use hir::ResolvedHostCommandOperation as Operation;
 pub(crate) use prepared::prepare_resolved_i64_with_profile;
 pub(crate) use resolved_case::{
@@ -633,9 +635,9 @@ fn parse_float_argument(
 pub struct Interpretation {
     pub envelope: String,
     pub returned: bool,
-    /// The violated clause and call frame of a contract failure, for human
-    /// reports. The envelope does not carry it.
-    pub failure: Option<ContractFailureDetail>,
+    /// Where a language failure happened, for human reports. The envelope does
+    /// not carry it.
+    pub failure: Option<FailureDetail>,
 }
 
 /// Deterministic facts from evaluating one already-validated resolved entry.
@@ -649,9 +651,9 @@ pub struct ResolvedEvaluation {
     pub outcome: ResolvedEvaluationOutcome,
     pub steps_used: usize,
     pub max_steps: usize,
-    /// The violated clause and call frame when `outcome` is a contract failure
-    /// observed by an evaluator that records frame detail.
-    pub failure: Option<ContractFailureDetail>,
+    /// Where the failure happened when `outcome` is a language failure observed
+    /// by an evaluator that records it.
+    pub failure: Option<FailureDetail>,
     /// The condition that ended the entry with a nonzero result, when the
     /// evaluator observed one.
     pub decision: Option<TestDecision>,
@@ -3946,7 +3948,7 @@ struct Evaluator<'a> {
     current_function: Option<Arc<str>>,
     trace_identities: BTreeMap<String, Arc<str>>,
     trace_phase: ResolvedTracePhase,
-    failure_detail: Option<ContractFailureDetail>,
+    failure_detail: Option<FailureDetail>,
     resumption: resumable::Resumption,
     semantic: semantic_work::SemanticMeter,
     string_condition_reads: BTreeSet<hir::ExpressionId>,
@@ -4339,6 +4341,9 @@ impl Evaluator<'_> {
             evaluator.trace_phase = previous_phase;
             result
         });
+        if matches!(result, Err(Flow::Failure(_))) {
+            self.attribute_failure(function);
+        }
         if selected
             && self
                 .command_input
@@ -4360,7 +4365,7 @@ impl Evaluator<'_> {
         depth: usize,
     ) -> Result<Value, Flow> {
         self.begin_expression(expression, depth)?;
-        match &expression.kind {
+        let outcome = match &expression.kind {
             ResolvedExprKind::Binary { .. } => {
                 self.evaluate_binary_expression(expression, environment, depth)
             }
@@ -4374,7 +4379,11 @@ impl Evaluator<'_> {
                 self.evaluate_block_expression(expression, environment, depth)
             }
             _ => self.evaluate_remaining(expression, environment, depth),
+        };
+        if matches!(outcome, Err(Flow::Failure(_))) {
+            self.site_failure(expression);
         }
+        outcome
     }
 
     fn intern_trace_identity(&mut self, identity: &str) -> Arc<str> {
@@ -4398,6 +4407,15 @@ impl Evaluator<'_> {
 /// on verified programs); `Some(Err(..))` is the exact compiler-owned failure
 /// status selected by the checked operation.
 fn combine(op: BinaryOp, lhs: Value, rhs: Value) -> Option<Result<Value, NormalizedStatus>> {
+    combine_operands(op, &lhs, &rhs)
+}
+
+/// [`combine`] for a caller that still reports its operands afterwards.
+fn combine_operands(
+    op: BinaryOp,
+    lhs: &Value,
+    rhs: &Value,
+) -> Option<Result<Value, NormalizedStatus>> {
     // The status owns its domain text; build it only for an actual failure.
     let arithmetic = |outcome: Option<Value>, case: StatusCase| {
         outcome.map_or_else(
@@ -4418,7 +4436,7 @@ fn combine(op: BinaryOp, lhs: Value, rhs: Value) -> Option<Result<Value, Normali
         Some(Ok(Value::Bool(value)))
     };
     match (lhs, rhs) {
-        (Value::Int(a), Value::Int(b)) => match op {
+        (&Value::Int(a), &Value::Int(b)) => match op {
             BinaryOp::Add => arithmetic(a.checked_add(b).map(Value::Int), StatusCase::AddOverflow),
             BinaryOp::Sub => arithmetic(a.checked_sub(b).map(Value::Int), StatusCase::SubOverflow),
             BinaryOp::Mul => arithmetic(a.checked_mul(b).map(Value::Int), StatusCase::MulOverflow),
@@ -4442,7 +4460,7 @@ fn combine(op: BinaryOp, lhs: Value, rhs: Value) -> Option<Result<Value, Normali
             }
             _ => ordered(a < b, a == b),
         },
-        (Value::Int32(a), Value::Int32(b)) => match op {
+        (&Value::Int32(a), &Value::Int32(b)) => match op {
             BinaryOp::Add => {
                 arithmetic(a.checked_add(b).map(Value::Int32), StatusCase::AddOverflow)
             }
@@ -4472,7 +4490,7 @@ fn combine(op: BinaryOp, lhs: Value, rhs: Value) -> Option<Result<Value, Normali
             }
             _ => ordered(a < b, a == b),
         },
-        (Value::Uint8(a), Value::Uint8(b)) => match op {
+        (&Value::Uint8(a), &Value::Uint8(b)) => match op {
             BinaryOp::Add => {
                 arithmetic(a.checked_add(b).map(Value::Uint8), StatusCase::AddOverflow)
             }
@@ -4495,7 +4513,7 @@ fn combine(op: BinaryOp, lhs: Value, rhs: Value) -> Option<Result<Value, Normali
             ),
             _ => ordered(a < b, a == b),
         },
-        (Value::Usize(a), Value::Usize(b)) => match op {
+        (&Value::Usize(a), &Value::Usize(b)) => match op {
             BinaryOp::Add => {
                 arithmetic(a.checked_add(b).map(Value::Usize), StatusCase::AddOverflow)
             }
@@ -4515,22 +4533,22 @@ fn combine(op: BinaryOp, lhs: Value, rhs: Value) -> Option<Result<Value, Normali
             ),
             _ => ordered(a < b, a == b),
         },
-        (Value::Char(a), Value::Char(b)) => ordered(a < b, a == b),
-        (Value::Float32(a), Value::Float32(b)) => match op {
+        (&Value::Char(a), &Value::Char(b)) => ordered(a < b, a == b),
+        (&Value::Float32(a), &Value::Float32(b)) => match op {
             BinaryOp::Add => Some(Ok(Value::Float32(a + b))),
             BinaryOp::Sub => Some(Ok(Value::Float32(a - b))),
             BinaryOp::Mul => Some(Ok(Value::Float32(a * b))),
             BinaryOp::Div => Some(Ok(Value::Float32(a / b))),
             _ => float_ordered(op, a.partial_cmp(&b), a == b).map(Ok),
         },
-        (Value::Float64(a), Value::Float64(b)) => match op {
+        (&Value::Float64(a), &Value::Float64(b)) => match op {
             BinaryOp::Add => Some(Ok(Value::Float64(a + b))),
             BinaryOp::Sub => Some(Ok(Value::Float64(a - b))),
             BinaryOp::Mul => Some(Ok(Value::Float64(a * b))),
             BinaryOp::Div => Some(Ok(Value::Float64(a / b))),
             _ => float_ordered(op, a.partial_cmp(&b), a == b).map(Ok),
         },
-        (Value::Bool(a), Value::Bool(b)) => match op {
+        (&Value::Bool(a), &Value::Bool(b)) => match op {
             BinaryOp::Eq => Some(Ok(Value::Bool(a == b))),
             BinaryOp::Ne => Some(Ok(Value::Bool(a != b))),
             _ => None,

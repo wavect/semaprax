@@ -3,8 +3,8 @@
 Audience: language users, agent authors, and compiler contributors.
 
 Status: Partial — implemented for the reference interpreter and generated C11
-(`run`, `run --native`, `build --target native`). Every Core Wasm lane refuses
-the family with one stable diagnostic (`SPX-W116`). It builds on
+(`run`, `run --native`, `build --target native`). On Core Wasm, the
+[`text-toolkit-v1` web profile](WASM-TEXT-TOOLKIT-V1.md) runs it. It builds on
 [Owned String Loops v1](OWNED-STRING-LOOPS-V1.md) and the
 [string operations](STRING-OPS-V1.md).
 
@@ -113,17 +113,20 @@ Cleanup replay compares such functions factored by cleanup state
 
 A single `.spx` file whose `permit` set is a nonempty subset of
 `fs.read`, `process.args.read`, `process.stderr.write`, and
-`process.stdout.write` — anything except exactly `process.stdout.write`,
-which keeps the [stdout transcript](BOUNDED-STDOUT-TRANSCRIPT-V1.md)
-behavior — is a command-line program:
+`process.stdout.write` is a command-line program. A file that permits exactly
+`process.stdout.write` runs in the same profile on both engines, but takes no
+arguments, prints the value of `main` after its output and exits with 0
+([Println](PRINTLN-V1.md#engines)). For the others:
 
 - `semaprax run <file> [--native] -- <arg>...` passes the arguments after
   `--` to `args_len()` and `arg_utf8(i)`. A built program
   (`semaprax build <file> --target native`) receives its own argv. At most 16
   arguments of strict UTF-8, 65,536 bytes in total.
 - `stdout_write` and `stderr_write` stage at most one write per channel and
-  path (the existing capacity rule); both are published, stderr first, only
-  after `main` returns and its cleanup settles.
+  path. A program that [repeats them](PRINTLN-V1.md#repeated-writes) uses
+  `stdout_append` and `stderr_append`, with 65,536 bytes for both channels
+  together. Both are published, stderr first, only after `main` returns and its
+  cleanup settles.
 - `main`'s `i64` result is the process exit status and is not printed. It
   must be in `0..=255`; anything else is reported (`SPX-F116` on the
   interpreter) and exits with 1.
@@ -139,7 +142,8 @@ behavior — is a command-line program:
 - `semaprax run` refuses `-- <arg>` for any other program and treats `-h` or
   `--help` after `--` as program arguments.
 
-The profile admits exactly `stdout_write`, `stderr_write`, `args_len`,
+The profile admits exactly `stdout_write`, `stderr_write`, `stdout_append`,
+`stderr_append`, `args_len`,
 `arg_utf8`, and `file_read_text` as host operations; anything else, such as
 the byte-oriented `file_read`, is `SPX-T273`. `--json` on the interpreter
 route prints a `semaprax.single-file-command.v1` envelope with `fuel`,
@@ -161,7 +165,7 @@ prints `SEMAPRAX operation failure: <domain>/<code>`. Both exit with 1.
 | --- | --- |
 | Reference interpreter | Executes all six; the command-line route uses a read-only scoped provider rooted at the current directory (Unix). |
 | Native C11 | Executes all six in length-delimited String profiles; `file_read_text` only in the command-line profile (`SPX-B103` elsewhere). |
-| Core Wasm (every lane) | `SPX-W116` before any operand is emitted. |
+| Core Wasm | The [`text-toolkit-v1` web profile](WASM-TEXT-TOOLKIT-V1.md) runs them, also in [programs that print](PRINTLN-V1.md#engines). Lanes without it refuse. |
 
 ## Evidence
 

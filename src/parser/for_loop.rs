@@ -88,6 +88,26 @@ pub(super) fn parse(
     if !consuming && !borrowing && super::vec_for::admits(parser, &values) {
         return super::vec_for::parse(parser, statements, start, (item, item_span), values);
     }
+    // A cast names the binder: the traversal index counts in `usize` and an
+    // item of a declared scalar vector has its element type.
+    let element = match &values.kind {
+        ExprKind::Var(name) if !consuming => parser
+            .strings
+            .element(name, parser.cursor)
+            .filter(|ty| super::casts::is_scalar(ty))
+            .cloned(),
+        _ => None,
+    };
+    let binders = element
+        .as_ref()
+        .map(|ty| (item.as_str(), ty))
+        .into_iter()
+        .chain(
+            index
+                .as_ref()
+                .map(|index| (index.name.as_str(), &Type::Usize)),
+        );
+    parser.declare_parameters(binders);
     let body = parser.loop_body("`for` body")?;
     // Records are lent, never copied out of their vector: `for item in items`
     // over a declared record vector is the scoped row traversal.

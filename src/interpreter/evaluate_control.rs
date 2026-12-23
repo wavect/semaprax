@@ -125,7 +125,10 @@ impl Evaluator<'_> {
                         },
                         crate::str_ops::StrOp::CharAt => match values.as_slice() {
                             [Value::BorrowedStr(text), Value::Usize(offset)] => {
-                                string_operations::char_at(text.bytes.as_ref(), *offset)
+                                let outcome =
+                                    string_operations::char_at(text.bytes.as_ref(), *offset);
+                                self.note_failed_call(&outcome, &values);
+                                outcome
                             }
                             _ => Err(Flow::Guard("ill-typed borrowed string scalar read")),
                         },
@@ -302,7 +305,7 @@ impl Evaluator<'_> {
                     if next.checked_add(stderr_length).is_none_or(|combined| {
                         combined > crate::host_io_ops::MAX_STDOUT_TRANSCRIPT_BYTES as usize
                     }) {
-                        return Err(Flow::Guard("stdout transcript exceeds verified capacity"));
+                        return Err(Flow::Guard(source_command::STDOUT_OVER_BUDGET));
                     }
                     transcript.extend_from_slice(value.bytes());
                     return Ok(Value::Usize(value.bytes().len() as u64));

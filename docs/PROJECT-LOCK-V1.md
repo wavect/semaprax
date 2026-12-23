@@ -44,7 +44,8 @@ acts:
 `--compare <baseline.lock>` renders the current project lock and classifies it
 against the baseline (see below). Select only one of `--write`, `--verify`, or
 `--compare`. `check`, `run`, `test`, and `build` never read or write the
-lock.
+lock. `--contracts` selects a separate file with its own rules, the opt-in
+[Contract Lock v1](CONTRACT-LOCK-V1.md).
 
 ## Compatibility comparison
 

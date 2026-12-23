@@ -30,6 +30,7 @@ fn propose(source: &str, rule: Rule, span: Span) -> Result<Edit, &'static str> {
     let text = source.get(span.start..span.end).ok_or("invalid_span")?;
     let (start, end, replacement) = match rule {
         Rule::Read => return Err("requires_rename"),
+        Rule::Environment => return Err("requires_decision"),
         Rule::Copy => return Err("requires_move"),
         Rule::Unused => {
             if text.is_empty()

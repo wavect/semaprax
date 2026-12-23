@@ -27,6 +27,20 @@ A stale lock fails `--verify` with `SPX-J123`; run `--write` again or restore
 the sources. `--compare-interface` takes an interface file made by
 `--emit-interface` (`SPX-J124` for anything else).
 
+## Lock the contracts
+
+```sh
+semaprax lock . --contracts --write          # create or update semaprax.contracts.lock
+semaprax lock . --contracts --verify         # CI: exit 1 when a contract differs
+```
+
+Commit `semaprax.contracts.lock`. `--verify` then fails with `SPX-J132` and shows
+both texts when a `requires` or `ensures` was removed, changed
+or added, and when a function a contract calls was changed. `check` prints the
+same as a warning. Restore the contract, or, if the change was requested, update
+the lock. Anyone who can write files can also run the update, so what protects
+you is the review of that file's diff.
+
 ## Resolve dependencies
 
 ```sh

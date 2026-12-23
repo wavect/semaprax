@@ -26,7 +26,7 @@ fn numbers(x: f64, text: string, c: char) -> string
 {
     let n: i64 = match string_to_i64(text) { Option::Some { value } => value, Option::None {} => 0, };
     let shown = "2.5";
-    let read: f64 = match string_to_f64(string_as_str(shown)) { Some(x) => x, None => 0.0, };
+    let read: f64 = match string_to_f64(string_as_str(shown)) { Some(got) => got, None => 0.0, };
     let back = string_from_char(char_from_i64(i64_from_char(c)));
     let r = f64_sqrt(x) + f64_floor(x) + f64_ceil(x) + f64_trunc(x) + f64_abs(x) + read;
     back + string_format("{:.2} {:>8} {:<8} {:08}", r, n, n, n) + string_from_f64(x)

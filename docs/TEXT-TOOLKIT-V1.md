@@ -128,8 +128,10 @@ those of the program with its functions, whichever text the file holds. A
 [semantic patch](SEMANTIC-PATCH-V2.md) writes the whole program, so after
 `semaprax patch` the functions stand in the file in the patch's explicit
 spelling and stay there; a patch that renames a provided function is refused
-while the file leaves it out. A project transaction that asks for canonical
-source wants the text with the functions, which is what it writes.
+while the file leaves it out. A Project admits only the text with the functions
+(`SPX-G170`), so `semaprax fmt <dir>` writes them into its sources, and a
+project transaction writes the same text. `fmt` of a single file of a Project
+prints the short text: format the directory.
 
 With its functions the text of `string_split` is about 860 bytes and that of
 `string_lines` about 830, plus the module name in each identity (measured for

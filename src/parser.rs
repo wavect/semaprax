@@ -39,6 +39,7 @@ mod map_syntax;
 mod member_sugar;
 mod method_calls;
 mod no_result;
+mod owned_arms;
 mod pattern_sugar;
 mod patterns;
 mod prefix_atoms;

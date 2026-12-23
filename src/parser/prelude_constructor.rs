@@ -110,7 +110,7 @@ impl Parser {
         if arguments.is_empty() && !tuples::is_name(type_name) {
             return Ok(());
         }
-        let mut pending = vec![root];
+        let mut pending = vec![&mut *root];
         while let Some(value) = pending.pop() {
             self.expand_short_constructor(value, type_name);
             if let Some(element) = vec_element(expected) {
@@ -152,6 +152,7 @@ impl Parser {
                 _ => {}
             }
         }
+        self.split_owned_arms(root, type_name, arguments);
         Ok(())
     }
 

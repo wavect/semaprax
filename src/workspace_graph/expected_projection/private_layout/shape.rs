@@ -100,18 +100,21 @@ pub(super) fn explicit_only<'x, A: Lookup<'x>>(
     }
     Ok(Absence::Absent)
 }
+/// A member without a declaration of its own that holds no owner: a Copy scalar,
+/// or an `Option` or `Result` of them, whose names the compiler reserves.
 pub(super) fn scalar(ty: &Type) -> bool {
-    matches!(
-        ty,
-        Type::I64
-            | Type::I32
-            | Type::U8
-            | Type::Usize
-            | Type::Char
-            | Type::F32
-            | Type::F64
-            | Type::Bool
-    )
+    crate::prelude::ast_copy_outcome(ty)
+        || matches!(
+            ty,
+            Type::I64
+                | Type::I32
+                | Type::U8
+                | Type::Usize
+                | Type::Char
+                | Type::F32
+                | Type::F64
+                | Type::Bool
+        )
 }
 fn header(declaration: &TypeDeclaration) -> bool {
     declaration.explicit_id

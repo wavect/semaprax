@@ -60,15 +60,28 @@ impl<'a, O: COutput> CEmitter<'a, O> {
     }
 }
 
+/// Whether a record holds this carrier by value, so that C needs it first.
+pub(super) fn precedes_records(
+    variant: &crate::variant_layout::VariantLayout,
+    records: &[&crate::aggregate_layout::AggregateLayout],
+) -> bool {
+    !variant.has_payload()
+        || records
+            .iter()
+            .flat_map(|record| &record.fields)
+            .any(|field| field.ty == variant.instance)
+}
+
 /// Complete independent leaf carriers before records embed them by value.
 pub(super) fn emit_independent_variants(
     output: &mut impl COutput,
     program: &hir::ResolvedProgram,
     resource_abi: &crate::codegen::native_resource::NativeResourceAbi,
     variants: &[&crate::variant_layout::VariantLayout],
+    records: &[&crate::aggregate_layout::AggregateLayout],
 ) -> Result<(), Diagnostic> {
     for variant in variants {
-        if !variant.has_payload() {
+        if precedes_records(variant, records) {
             super::emit_variant_declaration(output, program, resource_abi, variant)?;
         }
     }

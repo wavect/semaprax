@@ -2692,11 +2692,6 @@ impl<'a> HirValidator<'a> {
                     case,
                     fields,
                 } => {
-                    if expression.ty.is_compiler_byte_option() {
-                        return Err(hir_error(
-                            "Option<u8> may be produced only by compiler-owned byte_get",
-                        ));
-                    }
                     let ResolvedType::Nominal {
                         declaration: instance,
                         arguments,
@@ -5785,7 +5780,7 @@ impl<'a> HirValidator<'a> {
                 || operand_arguments
                     .iter()
                     .chain(residual_arguments)
-                    .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool))
+                    .any(|argument| !crate::hir::is_scalar_resolved_type(argument))
             {
                 return Err(hir_error(
                     "resolved Option `?` has invalid concrete Option instances",
@@ -7110,11 +7105,6 @@ impl<'a> HirValidator<'a> {
                 case,
                 fields,
             } => {
-                if expression.ty.is_compiler_byte_option() {
-                    return Err(hir_error(
-                        "Option<u8> may be produced only by compiler-owned byte_get",
-                    ));
-                }
                 let ResolvedType::Nominal {
                     declaration: instance_variant,
                     arguments,
@@ -7949,7 +7939,7 @@ impl<'a> HirValidator<'a> {
                     || operand_arguments
                         .iter()
                         .chain(residual_arguments)
-                        .any(|argument| !matches!(argument, ResolvedType::I64 | ResolvedType::Bool))
+                        .any(|argument| !crate::hir::is_scalar_resolved_type(argument))
                 {
                     return Err(hir_error(
                         "resolved Option `?` has invalid concrete Option instances",

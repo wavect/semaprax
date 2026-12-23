@@ -79,7 +79,17 @@ pub(crate) fn concrete_signature(function: &super::ResolvedFunction) -> bool {
         })
 }
 
-/// `Option` or `Result` of `i64` and `bool`. These instances are Copy, so they
+/// Whether a variant may carry this direct Copy argument. A declared generic
+/// variant takes `i64` and `bool`; `Option` and `Result` take each Copy scalar.
+pub(crate) fn variant_argument(declaration: &DeclarationId, argument: &ResolvedType) -> bool {
+    matches!(argument, ResolvedType::I64 | ResolvedType::Bool)
+        || (matches!(
+            declaration.as_str(),
+            crate::prelude::OPTION_ID | crate::prelude::RESULT_ID
+        ) && super::is_scalar_resolved_type(argument))
+}
+
+/// `Option` or `Result` of Copy scalars. These instances are Copy, so they
 /// cross private function boundaries by value; no public boundary admits them.
 pub(crate) fn copy_outcome(ty: &ResolvedType) -> bool {
     matches!(ty, ResolvedType::Nominal { declaration, arguments }
@@ -88,7 +98,7 @@ pub(crate) fn copy_outcome(ty: &ResolvedType) -> bool {
             (crate::prelude::OPTION_ID, 1) | (crate::prelude::RESULT_ID, 2)
         ) && arguments
             .iter()
-            .all(|argument| matches!(argument, ResolvedType::I64 | ResolvedType::Bool)))
+            .all(super::is_scalar_resolved_type))
 }
 
 /// A function that takes or returns such a value, and otherwise Copy scalars.

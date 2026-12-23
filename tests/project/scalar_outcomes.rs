@@ -9,7 +9,7 @@ use semaprax::{codegen, project, wasm};
 use std::fs;
 use std::process::Command;
 
-const PARTS: &str = r#"module shop.parts;
+pub(crate) const PARTS: &str = r#"module shop.parts;
 
 @id("shop.half")
 fn half(value: i64) -> Option<i64>
@@ -44,7 +44,7 @@ fn known(flag: Option<bool>, seen: Result<bool, i64>) -> i64
 }
 "#;
 
-const MAIN: &str = r#"module shop.main;
+pub(crate) const MAIN: &str = r#"module shop.main;
 use function @id("shop.half") from shop.parts as half;
 use function @id("shop.known") from shop.parts as known;
 use function @id("shop.priced") from shop.parts as priced;
@@ -92,7 +92,7 @@ fn main() -> i64
 }
 "#;
 
-const TESTS: &str = r#"module shop.tests;
+pub(crate) const TESTS: &str = r#"module shop.tests;
 use function @id("shop.quarter") from shop.parts as quarter;
 
 @id("shop.tests.main")
@@ -106,6 +106,16 @@ fn main() -> i64
 const RETURNED: i64 = 20_414_008;
 
 fn project(label: &str, parts: &str, main: &str, exports: &str) -> Fixture {
+    project_with_tests(label, parts, main, TESTS, exports)
+}
+
+pub(crate) fn project_with_tests(
+    label: &str,
+    parts: &str,
+    main: &str,
+    tests: &str,
+    exports: &str,
+) -> Fixture {
     let fixture = Fixture::new(label);
     fs::create_dir(fixture.root.join("src")).unwrap();
     let manifest = format!("schema = \"semaprax.project.v1\"\nname = \"shop\"\nentry = \"shop.main\"\nsources = [\"src/main.spx\", \"src/parts.spx\", \"src/tests.spx\"]\nweb_exports = [{exports}]\ntests = [\"shop.tests\"]\n");
@@ -113,7 +123,7 @@ fn project(label: &str, parts: &str, main: &str, exports: &str) -> Fixture {
     for (file, source) in [
         ("main.spx", main),
         ("parts.spx", parts),
-        ("tests.spx", TESTS),
+        ("tests.spx", tests),
     ] {
         let path = fixture.root.join("src").join(file);
         let program = semaprax::parse(source, &path).unwrap();
@@ -124,7 +134,7 @@ fn project(label: &str, parts: &str, main: &str, exports: &str) -> Fixture {
 
 /// The interpreter, C at two levels, internal Core Wasm and the web package,
 /// whose calls `script` checks.
-fn on_every_engine(fixture: &Fixture, returned: i64, script: &str) {
+pub(crate) fn on_every_engine(fixture: &Fixture, returned: i64, script: &str) {
     let root = fixture.root.path();
     for command in ["check", "run", "test"] {
         let output = crate::cli_fixture::cli(root, &[command]);

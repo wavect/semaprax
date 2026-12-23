@@ -92,7 +92,7 @@ impl Body<'_> {
         }
         Err(self.refuse(
             format_args!("uses a value of type `{}`", ty.identity_key()),
-            "a web export may use Copy scalars, `Option` and `Result` of `i64` and `bool`, and records \
+            "a web export may use Copy scalars, `Option` and `Result` of Copy scalars, and records \
              and classes that hold only Copy scalars; \
              keep other values in functions that no export and no `main` reaches",
         ))

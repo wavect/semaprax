@@ -760,7 +760,7 @@ fn emit_aggregate_declarations_for_profile(
             .expect("writing to a string cannot fail");
     }
     output.push('\n');
-    read_snapshot::emit_independent_variants(output, program, resource_abi, &variants)?;
+    read_snapshot::emit_independent_variants(output, program, resource_abi, &variants, &records)?;
     let mut visiting = BTreeSet::new();
     let mut emitted = BTreeSet::new();
     for record in &records {
@@ -774,7 +774,10 @@ fn emit_aggregate_declarations_for_profile(
             &mut emitted,
         )?;
     }
-    for variant in variants.iter().filter(|variant| variant.has_payload()) {
+    for variant in variants
+        .iter()
+        .filter(|variant| !read_snapshot::precedes_records(variant, &records))
+    {
         if profile == NativeOutputProfile::SelectedPartition
             && crate::iterator_ops::is_step(&variant.instance)
             && crate::iterator_ops::element(&variant.instance) == Some(&ResolvedType::Bytes)

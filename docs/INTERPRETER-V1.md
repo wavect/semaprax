@@ -293,8 +293,9 @@ invalid updates.
 
 Local variants with only Copy-scalar payloads also admit construction and
 by-value matching, including `Option<i64>`, `Option<bool>` and
-`Result<i64, bool>`. Existing source generic-argument restrictions remain in
-force. Payload types are substituted
+`Result<i64, bool>`. `Option` and `Result` take each Copy scalar; a declared
+generic variant takes `i64` and `bool`. A record may hold a Copy `Option` or
+`Result`. Payload types are substituted
 from the authenticated declaration index; ordinary HIR replay checks exact
 case/field inventories and ownership before evaluation. Named values can be
 matched repeatedly in loops and reused afterwards without cleanup leaves.
@@ -305,8 +306,8 @@ selected boundary, envelope schema, and callee-signature profiles are unchanged.
 ### Copy `Result` and `Option` propagation
 
 Postfix `?` runs for the Copy profile the verifier admits: `Result<T, E>`
-into `Result<U, E>` and `Option<T>` into `Option<U>`, with only direct `i64`
-or `bool` payloads. The interpreter checks the carrier, case and field
+into `Result<U, E>` and `Option<T>` into `Option<U>`, with only direct Copy
+scalar payloads. The interpreter checks the carrier, case and field
 identities and both concrete instances before evaluation.
 
 The operand runs once, in its ordinary left-to-right position. `Ok` and

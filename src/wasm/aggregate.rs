@@ -887,11 +887,9 @@ fn is_variant(program: &ResolvedProgram, ty: &ResolvedType) -> Result<bool, Diag
     if arguments.len() != item.type_parameters.len()
         || (!crate::hir::admitted_owned_byte_prelude_instance(declaration, arguments)
             && !crate::hir::is_admitted_concrete_owned_byte_variant(&program.declarations, ty)
-            && arguments.iter().any(|argument| {
-                !matches!(argument, ResolvedType::I64 | ResolvedType::Bool)
-                    && !(declaration.as_str() == crate::prelude::OPTION_ID
-                        && matches!(argument, ResolvedType::U8 | ResolvedType::Usize))
-            }))
+            && arguments
+                .iter()
+                .any(|argument| !crate::hir::variant_argument(declaration, argument)))
     {
         return Err(error(format!(
             "Wasm variant representation requires admitted exact concrete arguments for `{}`",

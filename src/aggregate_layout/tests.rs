@@ -818,6 +818,48 @@ module test.record_variant_layout;
 }
 
 #[test]
+fn an_outcome_member_binds_its_arguments_and_offsets_on_both_targets() {
+    let source = |member: &str| {
+        format!(
+            "module test.outcome_layout;\n@id(\"purse\") record Purse {{ @id(\"purse.open\") open: bool, @id(\"purse.cash\") cash: {member}, @id(\"purse.last\") last: u8, }}\n@id(\"use\") fn use_purse(purse: Purse) -> bool {{ purse.open }}\n@id(\"app.main\") fn main() -> i64 {{ 0 }}\n"
+        )
+    };
+    let resolved = |member: &str| {
+        hir::resolve(&parse(&source(member), Path::new("outcome-layout.spx")).unwrap()).unwrap()
+    };
+    let program = resolved("Option<i64>");
+    let other = resolved("Option<f64>");
+    for target in [AggregateTarget::Native64, AggregateTarget::Wasm32] {
+        let purse = DeclarationId::new("purse");
+        let layout = AggregateLayout::for_record(&program, target, &purse).unwrap();
+        layout.validate(&program).unwrap();
+        let cash = &layout.fields[1];
+        assert_eq!(cash.value_kind, AggregateFieldValueKind::Aggregate);
+        // A tag, its padding, and eight bytes.
+        assert_eq!((cash.offset, cash.size, cash.align), (8, 16, 8));
+        assert_eq!((layout.fields[2].offset, layout.size), (24, 32));
+        assert_ne!(
+            layout.digest(),
+            AggregateLayout::for_record(&other, target, &purse)
+                .unwrap()
+                .digest()
+        );
+        assert!(layout.validate(&other).is_err());
+        let edits: [fn(&mut AggregateLayout); 4] = [
+            |layout| layout.fields[1].offset = 0,
+            |layout| layout.fields[1].size = 8,
+            |layout| layout.fields[1].value_kind = AggregateFieldValueKind::Copy,
+            |layout| layout.fields[1].ty = ResolvedType::I64,
+        ];
+        for (index, edit) in edits.iter().enumerate() {
+            let mut hostile = layout.clone();
+            edit(&mut hostile);
+            assert!(hostile.validate(&program).is_err(), "{index}");
+        }
+    }
+}
+
+#[test]
 fn internal_collection_record_layout_authenticates_owning_leaves_on_both_targets() {
     let source = r#"module test.collection_record_layout;
 @id("carrier") record Carrier {

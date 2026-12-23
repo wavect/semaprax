@@ -13,7 +13,7 @@ use crate::diagnostic::Diagnostic;
 use crate::hir::{
     DeclarationId, ResolvedExpr, ResolvedExprKind, ResolvedFieldDeclaration, ResolvedProgram,
     ResolvedResourceDropKind, ResolvedStatement, ResolvedType, ResolvedTypeDeclaration,
-    ResolvedTypeDeclarationKind,
+    ResolvedTypeDeclarationKind, ResolvedVariantCaseDeclaration,
 };
 
 const LAYOUT_DIGEST_DOMAIN: &[u8] = b"semaprax.aggregate-layout.v1\0";
@@ -469,11 +469,10 @@ fn layout_nominal(
             result
         }
         ResolvedTypeDeclarationKind::Variant { cases }
-            if arguments.is_empty() && item.type_parameters.is_empty()
-                && cases.iter().all(|case| case.fields.is_empty()) =>
+            if embeds_by_value(item, cases, declaration, arguments) =>
         {
             let instance = ResolvedType::Nominal {
-                declaration: declaration.clone(), arguments: Vec::new(),
+                declaration: declaration.clone(), arguments: arguments.to_vec(),
             };
             let layout = crate::variant_layout::VariantLayout::for_type(program, target, &instance)?;
             Ok(ValueLayout {
@@ -482,9 +481,26 @@ fn layout_nominal(
             })
         }
         ResolvedTypeDeclarationKind::Variant { .. } => Err(layout_error(format!(
-            "variant `{declaration}` requires the variant-layout profile; record fields admit only non-generic payload-free variants"
+            "variant `{declaration}` requires the variant-layout profile; record fields admit only non-generic payload-free variants, and `Option` and `Result` of Copy scalars"
         ))),
     }
+}
+
+/// A variant that a record holds by value: one without a payload, or an
+/// `Option` or `Result` of Copy scalars.
+fn embeds_by_value(
+    item: &ResolvedTypeDeclaration,
+    cases: &[ResolvedVariantCaseDeclaration],
+    declaration: &DeclarationId,
+    arguments: &[ResolvedType],
+) -> bool {
+    (arguments.is_empty()
+        && item.type_parameters.is_empty()
+        && cases.iter().all(|case| case.fields.is_empty()))
+        || crate::hir::generic_result::copy_outcome(&ResolvedType::Nominal {
+            declaration: declaration.clone(),
+            arguments: arguments.to_vec(),
+        })
 }
 
 const MAX_CONCRETE_ARGUMENT_RECORD_DEPTH: usize = 64;
@@ -605,6 +621,7 @@ fn bounded_layout_instance_is_admitted(
                     return false;
                 }
             }
+            Frame::Type(ty, _) if crate::hir::generic_result::copy_outcome(&ty) => {}
             Frame::Type(ResolvedType::Bytes, _) => {
                 owned_leaves += 1;
                 if owned_leaves

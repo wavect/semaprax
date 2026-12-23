@@ -343,17 +343,18 @@ pub(super) fn check_declared_type(
                     | TypeDeclarationKind::Variant { .. }
             ) || arguments
                 .iter()
-                .any(|argument| !matches!(argument, Type::I64 | Type::Bool)))
+                .any(|argument| !crate::prelude::ast_variant_argument(name, argument)))
         {
             diagnostics.push(super::hints::with_optional_help(
                 error(
                     program,
                     "SPX-T223",
                     format!(
-                        "generic copy type `{}` accepts only direct `i64` or `bool` arguments",
+                        "generic copy type `{}` accepts only direct {} arguments",
                         super::private_names::private_label(program, types, name)
                             .as_deref()
-                            .unwrap_or(name)
+                            .unwrap_or(name),
+                        crate::prelude::variant_argument_label(name)
                     ),
                     span,
                 ),

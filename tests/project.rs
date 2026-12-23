@@ -32,6 +32,8 @@ mod calculator_project;
 mod cli_fixture;
 #[path = "support/concrete_generic_record_product.rs"]
 mod concrete_generic_record_product;
+#[path = "support/copy_payloads.rs"]
+mod copy_payloads;
 #[path = "support/diagnostic.rs"]
 mod diagnostic;
 #[path = "support/flat_record_product.rs"]
@@ -168,6 +170,8 @@ mod manifest_v6;
 mod manifest_v7;
 #[path = "project/manifest_v8.rs"]
 mod manifest_v8;
+#[path = "project/match_arm_returns.rs"]
+mod match_arm_returns;
 #[path = "project/method_imports.rs"]
 mod method_imports;
 #[path = "project/native_law_v1.rs"]
@@ -192,6 +196,8 @@ mod npm_package;
 mod owned_bounded_vec_dependencies;
 #[path = "project/owned_bytes_npm.rs"]
 mod owned_bytes_npm;
+#[path = "project/owned_data_outcomes.rs"]
+mod owned_data_outcomes;
 #[path = "project/owned_failure_fsm.rs"]
 mod owned_failure_fsm;
 #[path = "project/owned_inactive_cleanup.rs"]
@@ -242,6 +248,8 @@ mod scaffold;
 mod scaffold_cli;
 #[path = "project/scalar_outcomes.rs"]
 mod scalar_outcomes;
+#[path = "project/scalar_payloads.rs"]
+mod scalar_payloads;
 #[path = "project/scalar_web_records.rs"]
 mod scalar_web_records;
 #[path = "project/scalar_wit_interface.rs"]

@@ -45,7 +45,8 @@ Such a body is not normalized. It uses the
 [lexical exits](LEXICAL-STRUCTURED-EXITS-V1.md), so canonical source keeps the
 `return`, and that profile's type, ownership and target checks apply. A generic
 function does not take it (`SPX-T226`): give both arms a value there. The
-regressions are in `tests/language/returned_operands.rs`.
+regressions are in `tests/language/returned_operands.rs`, and for a Project in
+`tests/project/match_arm_returns.rs`.
 
 Canonical source otherwise projects this profile as existing value
 control flow:

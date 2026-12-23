@@ -68,9 +68,8 @@ these invariants.
 
 Dynamic failures are sticky in domain `semaprax.vec.v1`: code 1 is push at
 full capacity, code 2 is get or set outside the initialized length, and code 3
-is an observable construction or reserve allocation failure. No engine limits
-how many vectors live at once; see [Nested Vec v1](NESTED-VEC-V1.md). Cleanup
-cannot replace the selected status.
+is an observable construction or reserve allocation failure. Cleanup cannot
+replace the selected status.
 
 ## Length of the provisional result
 

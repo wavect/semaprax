@@ -112,12 +112,13 @@ fn main() -> i64
   target the nearest loop (`SPX-T313`). `return` keeps the declared result type
   and owning transfer (`SPX-T103`/`SPX-O104`). Public unit/bottom values
   remain closed. See `help language author:lexical-exits`.
-- Source blocks, delimiters, unary chains, and expression trees may nest at
-  most 128 levels; `SPX-P207` asks you to extract a named helper. Each `+` of
-  a flat sum nests one level and each `else if` two; use a loop or a `match`.
-  A function with too many branches and owned values gets the same code.
 - Let `fmt` lay out the file. The canonical form also spells out the short
   forms below.
+
+Source blocks, delimiters, unary chains, and expression trees may nest at
+most 128 levels; `SPX-P207` asks you to extract a named helper. Each `+` of
+a flat sum nests one level and each `else if` two; use a loop or a `match`.
+A function with too many branches and owned values gets the same code.
 
 For exact unsigned integers beyond `i64`, depend on `std.int.decimal = "^0.1.0"`
 with profile `owned-data-api.v1`: `add`, `subtract` (nonnegative result),
@@ -172,7 +173,7 @@ fn main() -> i64
 ASCII letters only ([case and float text](STRING-PLUS-V1.md#case-and-float-text)).
 `eprintln(text)` is `println` to standard error under `process.stderr.write`.
 `grid[r][c]` reads a cell of a declared `Vec<Vec<T>>`.
-([Casts](CASTS-V1.md)). `?name` in place of an expression is a hole: `check`
+`?name` in place of an expression is a hole: `check`
 reports its expected type and the bindings and functions that fit as `SPX-T235`,
 and nothing runs until it is filled ([Typed Holes](TYPED-HOLES-V1.md)).
 
@@ -280,9 +281,9 @@ fn main() -> i64
 - `match` on scalars needs a final catch-all arm (`_` or a binding) without a
   guard, else `SPX-T257`.
 - A by-value `match` on a scalar or Copy variant may yield a flat Copy record
-  (1-8 scalar fields) or a Copy variant; for other aggregates, also
-  `Result<i64, string>` in `match` or `if let` arms (`SPX-T258`), extract
-  scalars first, then construct with a plain `if`. Arms and `if` branches may
+  (1-8 scalar fields) or a Copy variant, and arms that each end in `Ok`,
+  `Err`, `Some` or `None` may build a declared `Result<i64, string>`; for
+  other aggregates (`SPX-T258`) extract scalars, then construct with `if`. Arms and `if` branches may
   yield `string`; only the selected one is built.
 - Generic templates reject lexical exits (`SPX-T226`): move `break`, `continue`
   and early `return` into a monomorphic function.
@@ -366,19 +367,19 @@ fn main() -> i64
   ([Prelude Shorthand](PRELUDE-SHORTHAND-V1.md)). Generic calls spell type
   arguments: `identity<i64>(4)`.
 - `Option<string>` and `Result<i64, string>` carry messages; any Copy scalar may
-  pair with `string`. Read with `match own` (or `match borrow` for a named
-  value); parameters need `own` or `borrow`; `?` propagates the same error
-  type, also inside `return Ok(f(n)?);`. Not in loops, fields or Project signatures
+  pair with `string`. `match` and `if let` consume them (`match borrow` reads a
+  named value); parameters need `own` or `borrow`; `?` propagates the same error
+  type, also inside `return Ok(f(n)?);`. Not in loops, fields or Project
+  signatures, nor while an owned `string` made earlier or passed in is live
+  (`SPX-T218`): apply `?` first, or take `borrow str`
   ([Owned Prelude Strings](OWNED-PRELUDE-STRINGS-V1.md)).
 - Generic functions take every scalar for `T`, and `string` and plain records
   when they only pass values on. If a Copy generic type rejects `usize` or `u8`
-  (`SPX-T223`), carry the value
-  as `i64` with the named conversions; a `usize` above `i64::MAX` fails them.
+  (`SPX-T223`), carry the value as `i64` with the named conversions.
 - `record … with { field: value }` is immutable update. Record construction
   must name every field (`SPX-T213`).
-- Owned String/Bytes records, whole-subtree binding, finite record loops and
-  Copy/owned-leaf record Vecs have exact admitting profiles; some are pending:
-  `help language detail:records`, `author:copy-record-vec`, `author:owned-data`.
+- Owned String/Bytes records, record loops and record Vecs have exact
+  admitting profiles, some pending: `help language detail:records`, `author:copy-record-vec`, `author:owned-data`.
 
 - Import every type you name with `use type`, including nested types,
   factory results, annotations, patterns and constructors (`SPX-G172`); see
@@ -386,7 +387,7 @@ fn main() -> i64
 
 - Classes hold fields and `fn name(self: Class, …)` methods, called as
   `value.method(args)`. `class Dog : Animal` inherits; `super.method()`
-  dispatches to the parent. Records have no methods. A class of Copy scalars
+  dispatches to the parent. A class of Copy scalars
   is replaced whole like a Copy record: `c = c.bumped(1);`. `Option` and
   `Result` carry no record or class (`SPX-T223`): declare a variant.
 
@@ -432,12 +433,10 @@ fn main() -> i64
 - `==` and `!=` compare one non-generic variant whose cases all lack payloads:
   `status == Status::Done {}`; otherwise `SPX-T207`, so `match`. Parenthesize a
   condition or contract ending in `Type::Case {}`.
-- `A {} | B {}` joins payload-free cases in one arm, guarded or not; a
-  payload case is `SPX-M105`.
 - `requires` after a record declares effect-free `bool` field invariants,
   re-checked by literals, `with` and assignments (`SPX-C101`/`C102`). Generic
   records refuse them (`SPX-C103`), as do executable owned records
-  (`SPX-C104`); direct string fields keep the graph/webapp exception.
+  (`SPX-C104`).
 
 ## Ownership and resources
 
@@ -786,7 +785,10 @@ build with `--manifest-path semaprax.toml --target native --output app`.
 
 Fake test inputs, between `@id` and `fn`: `@given_file("p", "t")`,
 `@given_env("N", "v")`, `@given_stdin("t")`, `@given_args("a")`,
-`@expect_stdout("t")`, `@expect_stderr("t")`, `@expect_file("p", "t")`. Run
+`@expect_stdout("t")`, `@expect_stderr("t")`, `@expect_file("p", "t")`. More
+texts are more answers, one run each. Interpreter only:
+`@expect_called("file_read p")`, `@expect_not_called("c")`,
+`@expect_followed_by("c", "d")`, `@expect_call_count("c", "2")`. Run
 `semaprax test <file.spx|project> [--target native|wasm]`
 ([declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs)).
 
@@ -1214,6 +1216,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | assign immutable|SPX-U101|let mut|
 | bool main|SPX-T104|i64; CLI 0 succeeds|
 | reuse after own|SPX-O101|Callee borrow or fresh value|
+| plain match on an owned Option/Result that is borrowed or imported|SPX-O111|write match own load(n) { Ok(v) => v, Err(e) => 0, }; match borrow r for a borrowed name; one arm per case, no _ or guard|
 | struct/enum/static|SPX-P104|record/variant/const|
 | missing arm comma|SPX-P106|Arm commas; last field/case comma optional|
 | ternary expression|SPX-P106|if c { a } else { b }|
@@ -1228,10 +1231,10 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | interpreter: source-command.v1/v28 Project|SPX-F102|Interpreter lacks argv/files; semaprax build <manifest> --target native -o <fresh-path>; run in Project dir. Tests: semaprax test <project> --target native [Tests](PROJECT-NATIVE-TEST-V1.md)|
 | explicit fused source account or selection refused|SPX-F130|Use the exact source-only fused-construction-v1 shape with main() -> i64 and explicit managed bytes 1..=1073741824; refusal has no ordinary fallback|
 | output exists|SPX-I307|Fresh --output; no overwrite; remove only confirmed own artifacts|
-| f()? in main; `?` in a function that owns a string parameter or binding|SPX-T218|Result-only, main matches. With strings: take borrow str parameters, match each Result, or apply `?` in a helper that receives only the Results|
+| f()? in main; `?` while an owned string made earlier or passed in is live|SPX-T218|Result-only, main matches. With strings: apply `?` before creating the owned value, take borrow str parameters, or match each Result|
 | aggregate-valued match or if let arm|SPX-T258|if let Some(n) = o { return Ok(n); } then the other value as the tail; or let arms yield scalars and build the aggregate with if|
 | loop body assigns the Vec its `for` reads; record row used whole|SPX-T284|Collect into a second Vec and use it after the loop; read a field of the row|
-| native backend refuses a verified file, e.g. stdin_read in a single file|SPX-B103|The message names the missing profile. Standard input: semaprax new <dir> --template stdin-stream-text, or a test with @given_stdin("text")|
+| native backend refuses a verified file|SPX-B103|A backend limit, not a source error: the message names the shape or the missing profile. Network and provider I/O need a Project profile: help language detail:io|
 | --target web --export in a file with a string function|SPX-W115|Add --profile internal-strings-v1 and export only functions with i64/bool parameters and result; text is printed by main, built without --export|
 | --profile internal-strings-v1 or text-toolkit-v1 --export of a function taking or returning string|SPX-W111|Export an `@id` function with at most 8 i64/bool parameters and an i64/bool result|
 | list literal of undeclared type|SPX-T262|let v: Vec<f64> = [1.5]; or vec_of<f64>(1.5); bytes [1u8, 2u8]|

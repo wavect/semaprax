@@ -522,8 +522,9 @@ fn main() -> i64 { 0 }
         ("generic", "generic_function"),
         ("effectful", "declared_effects"),
         ("constructs", "record_construction"),
-        ("branches", "variant_construction"),
     ];
+    // The reference interpreter evaluates a variant `match` since #3013.
+    assert_eq!(function_entry(&report, "branches")["outcome"], "analyzed");
     for (name, reason) in expected {
         let entry = function_entry(&report, name);
         assert_eq!(entry["outcome"], "deferred", "{name}");

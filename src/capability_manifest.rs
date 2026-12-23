@@ -8,8 +8,11 @@
 //! authority assertion over the five admitted domains (`filesystem`, `home`,
 //! `network`, `process`, `secrets`). Every capability token anywhere in the
 //! module — module permits, interface permits, function effects, and
-//! interface-import effects — must fall inside that closed vocabulary;
-//! anything else fails the whole command closed before any bytes are emitted.
+//! interface-import effects — must fall inside that closed vocabulary or be an
+//! effect of the language ([`LANGUAGE_EFFECTS`]); anything else fails the whole
+//! command closed before any bytes are emitted. Every language effect that the
+//! module requires has a row in `language_effects`, which states for each
+//! target whether it is provided, host-bound or unsupported.
 //! The ambient authority section is derived only from the required
 //! inventories (module permits plus declared function and import effects);
 //! an interface permit that no import consumes is still fail-closed-checked
@@ -22,7 +25,8 @@
 //! [`verify_envelope`] independently replays one envelope: exact envelope
 //! shape, declared byte count, domain-separated payload digest, closed
 //! vocabulary over every listed token, and equality of the embedded ambient
-//! authority section with its derivation from the listed inventories.
+//! authority section and language effect rows with their derivation from the
+//! listed inventories.
 //! [`verify_envelope_against_source`] additionally rebinds the current source
 //! bytes to the embedded source digest and fails closed on drift.
 //!
@@ -59,6 +63,84 @@ pub const AMBIENT_DOMAINS: [&str; 5] = ["filesystem", "home", "network", "proces
 
 const AMBIENT_NONE: &str = "none";
 const AMBIENT_DECLARED: &str = "declared";
+
+/// The target runs the effect without anything from the caller.
+const PROVIDED: &str = "provided";
+/// The target runs the effect only with a provider or imports that the caller
+/// supplies.
+const HOST_BOUND: &str = "host_bound";
+/// The target refuses every operation with the effect.
+const UNSUPPORTED: &str = "unsupported";
+
+/// The targets of a [`LANGUAGE_EFFECTS`] row, in order: `semaprax run`, the
+/// generated C11 program and the Core Wasm module.
+const TARGETS: [&str; 3] = ["interpreter", "native", "wasm"];
+
+/// Every effect that an operation of the language needs, in bytewise order,
+/// with its status on each of the [`TARGETS`].
+const LANGUAGE_EFFECTS: [(&str, [&str; 3]); 16] = [
+    (crate::clock_ops::EFFECT, [PROVIDED, PROVIDED, HOST_BOUND]),
+    (
+        crate::filesystem_ops::READ_EFFECT,
+        [PROVIDED, PROVIDED, HOST_BOUND],
+    ),
+    (
+        crate::filesystem_ops::WRITE_EFFECT,
+        [HOST_BOUND, HOST_BOUND, HOST_BOUND],
+    ),
+    (
+        crate::network_io_ops::NETWORK_ACCEPT_EFFECT,
+        [HOST_BOUND, UNSUPPORTED, UNSUPPORTED],
+    ),
+    (
+        crate::network_io_ops::NETWORK_CONNECT_EFFECT,
+        [HOST_BOUND, PROVIDED, HOST_BOUND],
+    ),
+    (
+        crate::network_io_ops::NETWORK_HTTP_EFFECT,
+        [HOST_BOUND, PROVIDED, HOST_BOUND],
+    ),
+    (
+        crate::network_io_ops::NETWORK_LISTEN_EFFECT,
+        [HOST_BOUND, UNSUPPORTED, UNSUPPORTED],
+    ),
+    (
+        crate::network_io_ops::NETWORK_READ_EFFECT,
+        [HOST_BOUND, PROVIDED, HOST_BOUND],
+    ),
+    (
+        crate::network_io_ops::NETWORK_TLS_EFFECT,
+        [HOST_BOUND, UNSUPPORTED, UNSUPPORTED],
+    ),
+    (
+        crate::network_io_ops::NETWORK_WRITE_EFFECT,
+        [HOST_BOUND, PROVIDED, HOST_BOUND],
+    ),
+    (
+        crate::command_io_ops::ARGS_READ_EFFECT,
+        [PROVIDED, PROVIDED, HOST_BOUND],
+    ),
+    (
+        crate::environment_ops::EFFECT,
+        [HOST_BOUND, HOST_BOUND, HOST_BOUND],
+    ),
+    (
+        crate::process_ops::EFFECT,
+        [HOST_BOUND, HOST_BOUND, HOST_BOUND],
+    ),
+    (
+        crate::command_io_ops::STDERR_WRITE_EFFECT,
+        [PROVIDED, PROVIDED, HOST_BOUND],
+    ),
+    (
+        crate::command_io_ops::STDIN_READ_EFFECT,
+        [PROVIDED, PROVIDED, HOST_BOUND],
+    ),
+    (
+        crate::host_io_ops::STDOUT_WRITE_EFFECT,
+        [PROVIDED, PROVIDED, HOST_BOUND],
+    ),
+];
 
 const NONCLAIMS_JSON: &str = "\"no_sandbox_enforcement\",\
 \"no_dependency_resolution_or_lockfile\",\
@@ -101,7 +183,7 @@ fn vocabulary_error(token: &str) -> Diagnostic {
     Diagnostic::io(
         "SPX-K202",
         format!(
-            "capability `{token}` is outside the admitted bounded vocabulary {}; refusing to emit a manifest",
+            "capability `{token}` is outside the admitted bounded vocabulary {} and is no effect of the language; refusing to emit a manifest",
             AMBIENT_DOMAINS.join(", ")
         ),
     )
@@ -150,8 +232,8 @@ pub fn generate(
     let revision = graph::revision(&program);
 
     // Every capability token anywhere in the module must sit inside the
-    // closed vocabulary; only the required inventories below drive the
-    // ambient authority assertion.
+    // closed vocabulary or be a language effect; only the required
+    // inventories below drive the ambient authority assertion.
     let mut required = BTreeSet::new();
     for permit in &program.permits {
         require_vocabulary(permit)?;
@@ -227,7 +309,8 @@ pub fn generate(
 /// Recomputes the outer payload digest over the exact serialized payload
 /// bytes, re-checks the declared byte count, replays the closed-vocabulary
 /// admission over every listed capability token, and re-derives the embedded
-/// ambient authority section from the listed inventories.
+/// ambient authority section and language effect rows from the listed
+/// inventories.
 pub fn verify_envelope(envelope: &str) -> Result<(), Diagnostic> {
     let value: serde_json::Value = serde_json::from_str(envelope)
         .map_err(|error| consistency_error(format!("envelope is not valid JSON: {error}")))?;
@@ -310,7 +393,7 @@ pub fn verify_envelope(envelope: &str) -> Result<(), Diagnostic> {
         collect_tokens(import["effects"].as_array(), &mut tokens)?;
     }
     for token in &tokens {
-        if !within_vocabulary(token) {
+        if !admitted(token) {
             return Err(consistency_error(format!(
                 "capability `{token}` is outside the admitted bounded vocabulary"
             )));
@@ -322,6 +405,18 @@ pub fn verify_envelope(envelope: &str) -> Result<(), Diagnostic> {
     if payload_value["ambient_authority"] != expected_ambient {
         return Err(consistency_error(
             "embedded ambient authority disagrees with its derivation from the declared capabilities".to_owned(),
+        ));
+    }
+    let expected_rows: serde_json::Value = serde_json::from_str(&language_effects_json(&tokens))
+        .expect("derived language effects are valid JSON");
+    let rows_agree = match payload_value.get("language_effects") {
+        Some(rows) => *rows == expected_rows && expected_rows != serde_json::json!([]),
+        None => expected_rows == serde_json::json!([]),
+    };
+    if !rows_agree {
+        return Err(consistency_error(
+            "embedded language effects disagree with their derivation from the declared capabilities"
+                .to_owned(),
         ));
     }
     Ok(())
@@ -380,10 +475,35 @@ fn collect_tokens(
 }
 
 fn require_vocabulary(token: &str) -> Result<(), Vec<Diagnostic>> {
-    if !within_vocabulary(token) {
+    if !admitted(token) {
         return Err(vec![vocabulary_error(token)]);
     }
     Ok(())
+}
+
+/// Whether the manifest admits `token`. A plugin manifest admits only
+/// [`within_vocabulary`].
+fn admitted(token: &str) -> bool {
+    within_vocabulary(token) || LANGUAGE_EFFECTS.iter().any(|(effect, _)| *effect == token)
+}
+
+/// The rows of the language effects among `tokens`.
+fn language_effects_json(tokens: &BTreeSet<String>) -> String {
+    let rows = LANGUAGE_EFFECTS
+        .iter()
+        .filter(|(effect, _)| tokens.contains(*effect))
+        .map(|(effect, states)| {
+            let targets = TARGETS
+                .iter()
+                .zip(states)
+                .map(|(target, state)| format!("\"{target}\":\"{state}\""))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!("{{\"effect\":\"{effect}\",\"targets\":{{{targets}}}}}")
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("[{rows}]")
 }
 
 pub(crate) fn within_vocabulary(token: &str) -> bool {
@@ -397,6 +517,7 @@ pub(crate) fn within_vocabulary(token: &str) -> bool {
 
 fn names_domain(token: &str, domain: &str) -> bool {
     token == domain
+        || (domain == "filesystem" && crate::filesystem_ops::FILESYSTEM_EFFECTS.contains(&token))
         || token
             .strip_prefix(domain)
             .is_some_and(|rest| rest.starts_with('.'))
@@ -485,6 +606,11 @@ fn render(
     }
     let ambient =
         crate::bounded_output::budgeted_format(format_args!("{}", ambient_authority_json(&tokens)));
+    // Absent when empty, so a module without a language effect keeps its bytes.
+    let language_effects = match language_effects_json(&tokens) {
+        rows if rows == "[]" => String::new(),
+        rows => bformat!("\"language_effects\":{rows},"),
+    };
 
     let payload = bformat!(
         "{{\"schema\":\"{}\",\"source\":{{\"path\":{},\"revision\":{},\"sha256\":{}}},\
@@ -492,7 +618,7 @@ fn render(
 \"module\":{{\"name\":{},\"permits_total\":{},\"functions_total\":{},\"imports_total\":{}}},\
 \"module_permits\":[{}],\
 \"functions\":[{}],\"imports\":[{}],\
-\"ambient_authority\":{},\"nonclaims\":[{}]}}",
+\"ambient_authority\":{},{}\"nonclaims\":[{}]}}",
         SCHEMA,
         quote_json(path_text),
         quote_json(revision),
@@ -506,6 +632,7 @@ fn render(
         function_entries.budgeted_join(","),
         import_entries.budgeted_join(","),
         ambient,
+        language_effects,
         NONCLAIMS_JSON,
     );
     bformat!(
@@ -558,6 +685,21 @@ mod tests {
         assert!(declared.contains("\"network\":\"declared\""));
         assert!(declared.contains("\"process\":\"declared\""));
         assert!(declared.contains("\"home\":\"none\""));
+    }
+
+    #[test]
+    fn every_effect_of_an_operation_has_one_row_in_bytewise_order() {
+        let effects = LANGUAGE_EFFECTS.map(|(effect, _)| effect);
+        assert!(effects.windows(2).all(|pair| pair[0] < pair[1]));
+        for effect in crate::network_io_ops::NETWORK_EFFECTS
+            .iter()
+            .chain(&crate::filesystem_ops::FILESYSTEM_EFFECTS)
+            .chain(&crate::source_command::EFFECTS)
+        {
+            assert!(effects.contains(effect), "{effect}");
+        }
+        assert!(!within_vocabulary("clock.read"));
+        assert!(!within_vocabulary("fs.read"));
     }
 
     #[test]

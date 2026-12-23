@@ -113,7 +113,7 @@ def _subject(code, subject, raw, owner):
     elif code == "SPX-LINT018":
         require(subject in ("loop", "recursion"))
     elif code == "SPX-LINT019":
-        require(re.fullmatch(r"(?:process|fs|network)\.[a-z0-9_.,-]+", subject))
+        require(re.fullmatch(r"(?:clock|process|fs|network)\.[a-z0-9_.,-]+", subject))
     elif code == "SPX-LINT020":
         require(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", subject))
     elif code == "SPX-LINT021":

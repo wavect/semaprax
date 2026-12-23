@@ -8,6 +8,8 @@ use wasmparser::{ExternalKind, Parser, Payload};
 mod declared_collections;
 #[path = "project_cli_v1/declared_inputs.rs"]
 mod declared_inputs;
+#[path = "project_cli_v1/effect_comparison.rs"]
+mod effect_comparison;
 #[path = "project_cli_v1/native_test.rs"]
 mod native_test;
 

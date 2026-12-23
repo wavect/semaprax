@@ -159,6 +159,15 @@ impl Recording {
     /// Read a recording as untrusted input. The caller checks its arguments and
     /// stdin against the same bounds as live input.
     pub(super) fn load(path: &Path, policy_digest: &str, granted: [bool; 6]) -> Result<Self, u8> {
+        let recording = Self::read(path)?;
+        if recording.policy_digest != policy_digest || recording.granted != granted_names(granted) {
+            return Err(refuse("recording was made under another policy or grant"));
+        }
+        Ok(recording)
+    }
+
+    /// Read a recording without the policy it was made under.
+    pub(super) fn read(path: &Path) -> Result<Self, u8> {
         if !path.is_file() {
             return Err(refuse("expected a regular recording file"));
         }
@@ -173,9 +182,6 @@ impl Recording {
             serde_json::from_slice(&bytes).map_err(|_| refuse("invalid recording"))?;
         if recording.schema != SCHEMA || !recording.result.is_object() {
             return Err(refuse("invalid recording"));
-        }
-        if recording.policy_digest != policy_digest || recording.granted != granted_names(granted) {
-            return Err(refuse("recording was made under another policy or grant"));
         }
         Ok(recording)
     }

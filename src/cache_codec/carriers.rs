@@ -232,7 +232,8 @@ mod ast {
     });
     codec_enum!(TestInputKind {
         0 => GivenFile, 1 => GivenEnv, 2 => GivenStdin, 3 => GivenArgs,
-        4 => ExpectStdout, 5 => ExpectStderr, 6 => ExpectFile
+        4 => ExpectStdout, 5 => ExpectStderr, 6 => ExpectFile,
+        7 => ExpectCalled, 8 => ExpectNotCalled, 9 => ExpectFollowedBy, 10 => ExpectCallCount
     });
     codec_struct!(TestInput { kind, values, span });
     codec_struct!(TestInputs { items });

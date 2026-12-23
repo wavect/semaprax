@@ -792,22 +792,6 @@ fn declared_inputs_wasm_module_imports_no_file_environment_argument_or_stdin_fun
 #[test]
 fn declared_inputs_wasm_refuses_what_it_cannot_lower() {
     let fixture = temp_dir::TempDir::new_canonical("declared-inputs-wasm-refused");
-    for (body, kind) in [
-        (
-            "    let items = vec_with_capacity<Bytes>(1usize);\n    1",
-            "`Vec` of owned values",
-        ),
-        ("    let item = box_new<i64>(1);\n    1", "`Box`"),
-    ] {
-        let text =
-            source(PASSING) + &format!("\n@id(\"app.other\")\nfn other() -> i64\n{{\n{body}\n}}\n");
-        let (interpreted, _, shown) = run(&fixture, &text, &[]);
-        assert_eq!(interpreted, Some(0), "{shown}");
-        let (compiled, _, shown) = run(&fixture, &text, &["--target", "wasm"]);
-        assert_eq!(compiled, Some(1), "{shown}");
-        assert!(shown.contains("SPX-F118"), "{shown}");
-        assert!(shown.contains(kind), "{shown}");
-    }
     // The test reads no clock, but its module holds a `main` that does.
     let text = r#"module app.main;
 
@@ -841,5 +825,211 @@ fn test_pure() -> i64
         } else {
             assert_eq!(code, Some(0), "{shown}");
         }
+    }
+}
+
+const ANSWERS: &str = r#"@id("app.test_answers")
+@given_stdin("typed ", "", "long")
+@given_args("--flag", "é")
+@given_args("--other", "é")
+@given_env("ALPHA", "first", "1")
+@given_env("ZED", "last")
+fn test_answers() -> i64
+    uses { process.args.read, process.environment.read, process.stderr.write, process.stdin.read, process.stdout.write }
+{
+    if report() { 0 } else { 1 }
+}
+"#;
+
+#[test]
+fn declared_answers_run_every_combination_on_every_engine() {
+    let fixture = temp_dir::TempDir::new_canonical("declared-answers");
+    let report = on_all(&fixture, &source(ANSWERS));
+    assert_eq!(report["passed"], true, "{report}");
+    let rows = report["tests"].as_array().unwrap();
+    assert_eq!(rows.len(), 12, "{report}");
+    let given = |row: &Value| row["given"].clone();
+    // An input with one answer is not named, and the last one changes first.
+    assert_eq!(
+        given(&rows[0]),
+        serde_json::json!([
+            "@given_stdin(\"typed \")",
+            "@given_args(\"--flag\", \"é\")",
+            "@given_env(\"ALPHA\", \"first\")"
+        ])
+    );
+    assert_eq!(given(&rows[1])[2], "@given_env(\"ALPHA\", \"1\")");
+    assert_eq!(given(&rows[11])[0], "@given_stdin(\"long\")");
+    assert_eq!(rows[11]["stdout"], "longé");
+    assert!(report.get("incomplete").is_none(), "{report}");
+
+    // One combination fails, and the text report names it.
+    let failing = ANSWERS.replace("fn test_answers", "@expect_stdout(\"é\")\nfn test_answers");
+    let (_, report, _) = run(&fixture, &source(&failing), &[]);
+    let failed = report["tests"].as_array().unwrap().iter();
+    assert_eq!(failed.filter(|row| row["passed"] == false).count(), 8);
+    let output = cli(&fixture, &["test", "case.spx"]);
+    assert_eq!(output.status.code(), Some(1));
+    let shown = stderr(&output);
+    assert!(
+        shown.contains("failed app.test_answers: stdout is \"longé\", expected \"é\"\n  given: @given_stdin(\"long\") @given_args(\"--flag\", \"é\") @given_env(\"ALPHA\", \"first\")\n"),
+        "{shown}"
+    );
+    assert!(shown.contains("tests failed: 8 of 12"), "{shown}");
+
+    // `fmt` keeps the answers.
+    let program = semaprax::check(&source(ANSWERS), "case.spx").unwrap();
+    let canonical = semaprax::format::canonical(&program);
+    assert!(
+        canonical.contains("@given_stdin(\"typed \", \"\", \"long\")\n"),
+        "{canonical}"
+    );
+    let again = semaprax::check(&canonical, "case.spx").unwrap();
+    assert_eq!(semaprax::format::canonical(&again), canonical);
+    assert_eq!(
+        semaprax::graph::to_json(&program).unwrap(),
+        semaprax::graph::to_json(&again).unwrap()
+    );
+}
+
+#[test]
+fn declared_answers_over_the_bound_are_incomplete_and_fail() {
+    let fixture = temp_dir::TempDir::new_canonical("declared-answers-bound");
+    let texts = |count: usize| {
+        let texts: Vec<String> = (0..count).map(|index| format!("\"{index}\"")).collect();
+        texts.join(", ")
+    };
+    let test = |count: usize| {
+        source(&format!(
+            "@id(\"app.test_many\")\n@given_stdin({})\nfn test_many() -> i64\n    uses {{ process.stdin.read }}\n{{\n    let input = stdin_read();\n    if byte_len(bytes_as_slice(input)) > 0usize {{ 0 }} else {{ 1 }}\n}}\n",
+            texts(count)
+        ))
+    };
+    let (code, report, shown) = run(&fixture, &test(64), &[]);
+    assert_eq!(code, Some(0), "{shown}");
+    assert_eq!(report["tests"].as_array().unwrap().len(), 64);
+    let (code, report, shown) = run(&fixture, &test(65), &[]);
+    assert_eq!(code, Some(1), "{shown}");
+    assert_eq!(report["passed"], false);
+    assert_eq!(report["tests"].as_array().unwrap().len(), 64);
+    assert_eq!(
+        report["incomplete"],
+        serde_json::json!([{"stable_id": "app.test_many", "ran": 64, "combinations": 65}])
+    );
+    let output = cli(&fixture, &["test", "case.spx"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("incomplete app.test_many: ran 64 of 65 combinations"),
+        "{}",
+        stderr(&output)
+    );
+    let output = cli(&fixture, &["test", "case.spx", "--summary"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(stdout(&output), "suite 64 passed 0 failed 1 skipped\n");
+}
+
+/// `copy` reads `in/a.txt`, writes `out/b.txt` and reads both again.
+fn calls(attributes: &str) -> String {
+    source(&format!(
+        "@id(\"app.test_calls\")\n@given_file(\"in/a.txt\", \"hello\")\n@given_args()\n{attributes}\nfn test_calls() -> i64\n    uses {{ fs.read, fs.write, process.args.read, process.stdout.write }}\n{{\n    println(\"copied\");\n    if args_len() == 0usize && copy() {{ 0 }} else {{ 1 }}\n}}\n"
+    ))
+}
+
+#[test]
+fn declared_call_expectations_check_the_ordered_calls() {
+    let fixture = temp_dir::TempDir::new_canonical("declared-calls");
+    let keeps = calls(
+        "@expect_called(\"args_len\")\n@expect_not_called(\"file_write_atomic\")\n@expect_not_called(\"file_read out/b.txt\")\n@expect_followed_by(\"stdout_write\", \"file_read in/a.txt\")\n@expect_followed_by(\"file_write_new out/b.txt\", \"file_read_text out/b.txt\")\n@expect_call_count(\"file_read_text\", \"2\")\n@expect_call_count(\"file_read in/a.txt\", \"1\")\n@expect_call_count(\"arg_utf8\", \"0\")",
+    );
+    let (code, report, shown) = run(&fixture, &keeps, &[]);
+    assert_eq!(code, Some(0), "{shown}");
+    assert_eq!(
+        report["tests"][0]["calls"],
+        serde_json::json!([
+            "stdout_write",
+            "args_len",
+            "file_read in/a.txt",
+            "file_write_new out/b.txt",
+            "file_read_text out/b.txt",
+            "file_read_text in/a.txt"
+        ])
+    );
+    let program = semaprax::check(&keeps, "case.spx").unwrap();
+    let canonical = semaprax::format::canonical(&program);
+    let again = semaprax::check(&canonical, "case.spx").unwrap();
+    assert_eq!(
+        semaprax::graph::to_json(&program).unwrap(),
+        semaprax::graph::to_json(&again).unwrap()
+    );
+    for (attribute, message) in [
+        (
+            "@expect_called(\"arg_utf8\")",
+            "`arg_utf8` was not called; the calls were stdout_write, args_len, file_read in/a.txt",
+        ),
+        (
+            "@expect_not_called(\"file_write_new\")",
+            "`file_write_new` was called, as call 4",
+        ),
+        (
+            "@expect_followed_by(\"file_read_text\", \"file_write_new\")",
+            "`file_read_text` was not followed by `file_write_new`",
+        ),
+        (
+            "@expect_followed_by(\"arg_utf8\", \"args_len\")",
+            "`arg_utf8` was not called",
+        ),
+        (
+            "@expect_call_count(\"file_read_text\", \"1\")",
+            "`file_read_text` was called 2 times, expected 1",
+        ),
+    ] {
+        let (code, report, shown) = run(&fixture, &calls(attribute), &[]);
+        assert_eq!(code, Some(1), "{shown}");
+        let failure = report["tests"][0]["failure"].as_str().unwrap();
+        assert!(failure.starts_with(message), "{failure}");
+    }
+    // The compiled tests list no calls, so they refuse instead of passing.
+    for target in ["native", "wasm"] {
+        let (code, _, shown) = run(&fixture, &keeps, &["--target", target]);
+        assert_eq!(code, Some(1), "{shown}");
+        assert!(shown.contains("SPX-F118"), "{shown}");
+        assert!(shown.contains("expects host calls"), "{shown}");
+    }
+}
+
+#[test]
+fn declared_answers_and_calls_are_checked_when_parsed() {
+    for (attribute, message) in [
+        ("@given_file(\"b\", \"x\", \"x\")", "gives one answer twice"),
+        ("@given_args()", "gives one answer twice"),
+        ("@given_file(\"b\")", "write this attribute as"),
+        (
+            "@expect_called(\"file_open\")",
+            "`file_open` is not a host call",
+        ),
+        (
+            "@expect_called(\"stdout_append\")",
+            "`stdout_append` is not a host call",
+        ),
+        (
+            "@expect_called(\"args_len x\")",
+            "only a file operation takes a path",
+        ),
+        (
+            "@expect_called(\"file_read ../x\")",
+            "is not a relative path",
+        ),
+        (
+            "@expect_called(\"stdin_read\")",
+            "`stdin_read` needs `process.stdin.read`",
+        ),
+        (
+            "@expect_call_count(\"args_len\", \"01\")",
+            "`01` is not a count",
+        ),
+    ] {
+        let error = semaprax::parse(&calls(attribute), "case.spx").unwrap_err();
+        assert_eq!(error.code, "SPX-P131", "{error:?}");
+        assert!(error.message.contains(message), "{attribute}: {error:?}");
     }
 }

@@ -67,10 +67,11 @@ pub(super) fn session_review(
 pub(super) fn file(
     program: &Program,
     resolved: &hir::ResolvedProgram,
+    source: &str,
     limit: usize,
 ) -> (Vec<Diagnostic>, usize) {
     let flows = flow::alone(resolved.into());
-    let advice = advice_alone(program, resolved);
+    let advice = advice_alone(program, resolved, source);
     let findings = findings(program, &resolved.into(), &flows, &advice);
     let total = findings.len();
     let paths = [program.path.as_str()];
@@ -148,7 +149,8 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let Some(resolved) = analysis.resolved else {
         return Err(1);
     };
-    let (warnings, total) = file(&program, &resolved, MAX_SHOWN);
+    let source = repair::snapshot(path)?;
+    let (warnings, total) = file(&program, &resolved, &source, MAX_SHOWN);
     let shown = warnings.len();
     let omitted = total - shown;
     let unfollowed = flow::alone((&resolved).into()).ends.len();
@@ -400,9 +402,9 @@ fn location(span: Span) -> Location {
 }
 
 /// The findings of a standalone file.
-fn collect(program: &Program, resolved: &hir::ResolvedProgram) -> Findings {
+fn collect(program: &Program, resolved: &hir::ResolvedProgram, source: &str) -> Findings {
     let flows = flow::alone(resolved.into());
-    let advice = advice_alone(program, resolved);
+    let advice = advice_alone(program, resolved, source);
     findings(program, &resolved.into(), &flows, &advice)
 }
 
@@ -445,6 +447,8 @@ fn advise(
     program: &Program,
     checked: &CheckedModule<'_>,
     functions: &unread::Functions<'_>,
+    source: &str,
+    required: Option<&[String]>,
 ) -> Advices {
     let mut found = Vec::new();
     unread::collect(program, checked, functions, &mut found);
@@ -452,7 +456,7 @@ fn advise(
     conditions::collect(program, checked, &mut found);
     contracts::collect(program, checked, &mut found);
     endless::collect(program, checked, functions, &mut found);
-    effects::collect(program, checked, functions, &mut found);
+    effects::collect(program, checked, functions, source, required, &mut found);
     arguments::collect(program, checked, functions, &mut found);
     repeats::collect(program, checked, functions, &mut found);
     let keyed = found.into_iter();
@@ -461,10 +465,15 @@ fn advise(
         .collect()
 }
 
-/// The advice on a standalone file.
-fn advice_alone(program: &Program, resolved: &hir::ResolvedProgram) -> Advices {
+/// The advice on a standalone file. Below a manifest the Project may fix its
+/// permits, so only the Project judges them.
+fn advice_alone(program: &Program, resolved: &hir::ResolvedProgram, source: &str) -> Advices {
     let modules = [CheckedModule::from(resolved)];
-    advise(program, &modules[0], &unread::Functions::new(&modules))
+    let functions = unread::Functions::new(&modules);
+    let alone = project::manifest_of(Path::new(&program.path)).is_none();
+    let nothing: &[String] = &[];
+    let required = alone.then_some(nothing);
+    advise(program, &modules[0], &functions, source, required)
 }
 
 fn findings(

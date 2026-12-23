@@ -37,7 +37,8 @@ impl CommandEffectLimits {
 pub struct HostedCommandBudget {
     /// One fresh frame for the whole command invocation.
     pub invocation: CommandEffectLimits,
-    /// Optional fresh frames for calls to the selected persistent function IDs.
+    /// Optional fresh frames for calls to the selected functions, each named by
+    /// its persistent ID or by the canonical ID of one generic instance.
     pub functions: BTreeMap<String, CommandEffectLimits>,
     /// Maximum retained redacted events (0..=256).
     pub max_events: usize,
@@ -66,6 +67,38 @@ pub fn preview_command_budget(
         clock_ms,
     )
     .map(|_| ())
+}
+
+/// The ID by which a budget selects `function`. An instance keeps the
+/// declaration ID of its template, so its own ID is read from its body.
+pub(crate) fn scope_id(function: &crate::hir::ResolvedFunction) -> &str {
+    let body = function.body.id.as_str();
+    body.strip_suffix(":expression:4:body")
+        .filter(|id| id.starts_with("semaprax.function-instance.v1:"))
+        .unwrap_or(function.id.as_str())
+}
+
+/// Why `budget` names something that this command cannot call, if it does.
+pub(super) fn unknown_scope(
+    program: &crate::hir::ResolvedProgram,
+    budget: &HostedCommandBudget,
+    admitted: &BTreeMap<&str, &crate::hir::ResolvedFunction>,
+) -> Option<String> {
+    let id = budget
+        .functions
+        .keys()
+        .find(|id| !admitted.contains_key(id.as_str()))?;
+    let mut instances = program.function_instances.iter();
+    Some(
+        match instances.find(|instance| instance.template.as_str() == id) {
+            Some(instance) => format!(
+                "budget function `{id}` is generic; name one of its instances, such as `{}`",
+                instance.id
+            ),
+            None => "budget function is not an admitted persistent function or generic instance"
+                .to_owned(),
+        },
+    )
 }
 
 /// Reuse hosted admission without evaluating a command or accessing its inputs.

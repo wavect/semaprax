@@ -40,7 +40,9 @@ fn judge(
         let index = checked.position(source.path())?;
         let program = semaprax::parse(source.source(), Path::new(source.path()))
             .map_err(|error| vec![error])?;
-        let advice = advise(&program, &modules[index], &functions);
+        let required = Some(revision.manifest().capabilities());
+        let (module, text) = (&modules[index], source.source());
+        let advice = advise(&program, module, &functions, text, required);
         let findings = findings(&program, &modules[index], &flows[index], &advice);
         each(
             source,
@@ -68,17 +70,19 @@ struct Judged<'a, 'm> {
 
 type Totals = Vec<(String, usize)>;
 
-/// The warnings of the chosen sources, at most `limit`, and the number of
-/// findings in each source.
+/// The warnings of the chosen sources, at most `limit`, the number of findings
+/// in each source, and the number of flows in them that no analysis follows.
 pub(in super::super) fn warnings(
     revision: &ProjectRevision,
     chosen: impl Fn(&str) -> bool,
     limit: usize,
-) -> Result<(Vec<Diagnostic>, Totals), Vec<Diagnostic>> {
+) -> Result<(Vec<Diagnostic>, Totals, usize), Vec<Diagnostic>> {
     let mut shown = Vec::new();
     let mut totals = Vec::new();
+    let mut unfollowed = 0;
     judge(revision, chosen, |source, judged| {
         totals.push((source.path().to_owned(), judged.findings.len()));
+        unfollowed += judged.flows.ends.len();
         shown.extend(super::warnings(
             judged.program,
             judged.findings.clone(),
@@ -88,7 +92,7 @@ pub(in super::super) fn warnings(
             limit - shown.len(),
         ));
     })?;
-    Ok((shown, totals))
+    Ok((shown, totals, unfollowed))
 }
 
 /// The checked edits for the findings in `range` of one source. `rebuild`
@@ -105,7 +109,8 @@ pub(in super::super) fn fixes(
         |source| source == path,
         |source, judged| {
             let functions = &judged.module.functions;
-            candidates = repair::candidates(source.source(), functions, &judged.findings, &range);
+            let (findings, advice) = (&judged.findings, &judged.advice);
+            candidates = repair::candidates(source.source(), functions, findings, advice, &range);
         },
     );
     if read.is_err() {
@@ -151,9 +156,7 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
             }
             let revision = snapshot.retain_revision();
             let chosen = |path: &str| sources.iter().any(|source| source.path() == path);
-            let (shown, totals) = self::warnings(&revision, chosen, MAX_SHOWN)?;
-            // Unfollowed flows are not counted on this route yet.
-            let unfollowed = 0usize;
+            let (shown, totals, unfollowed) = self::warnings(&revision, chosen, MAX_SHOWN)?;
             Ok(Some((
                 snapshot.project_revision().to_owned(),
                 shown,

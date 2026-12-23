@@ -202,7 +202,7 @@ impl Parser {
         if !permits.iter().any(|name| output.contains(&name.as_str()))
             || !permits
                 .iter()
-                .all(|name| crate::source_command::admits(name))
+                .all(|name| crate::source_command::admits_single_file(name))
         {
             return;
         }

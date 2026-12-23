@@ -183,10 +183,10 @@ gate a change.
 generates both envelopes, applies `evaluate_delta`, and compares the contract
 clauses of the same two checked programs. `assurance-diff` prints this report,
 `semaprax.assurance-policy-delta.v2` (#2919). It has every v1 field plus
-`contracts`, its own `nonclaims`, and a stricter `ci_status`:
+`contracts` and `effects`, its own `nonclaims`, and a stricter `ci_status`:
 
 ```text
-schema, profile, delta, new_open_obligations, contracts, ci_status, nonclaims
+schema, profile, delta, new_open_obligations, contracts, effects, ci_status, nonclaims
 contracts: { counts, functions }
 counts:    { added, changed, removed, weakened, policy_violations }
 functions: [{ stable_id, function, base_name, candidate_name, clauses }]
@@ -216,6 +216,28 @@ already had. Any violation makes `ci_status` `"fail"` under every profile except
 `report-only`, which reports the same facts and passes. A removed `requires` and
 the clauses of a new function are reported without a violation. A function given
 a new `@id` counts as one removed and one new function.
+
+`effects` lists, in the same order and by the same matching, each function whose
+declared effects or effect calls differ (#3016):
+
+```text
+effects:   { counts, functions }
+counts:    { added_calls, added_effects, removed_calls, removed_effects, reordered }
+functions: [{ stable_id, function, base_name, candidate_name, effects, calls }]
+effects:   { added, removed }
+calls:     { added: [{ call, count }], removed: [{ call, count }], reordered }
+```
+
+- An effect call is a compiler-owned operation that needs an effect, under the
+  name a [recording](HOSTED-COMMAND-BUDGETS-V1.md) gives it, or a call of a
+  function that declares an effect, as `@<stable-id>`. `stdout_append` and
+  `println` are both `stdout_write`.
+- Calls are counted where a function body writes them. A call in a loop counts
+  once; calls in contracts are not counted. `reordered` is `true` when both
+  bodies hold the same calls in another order. Changed operands are not shown.
+- These facts never change `ci_status`. To compare what two versions do when
+  they run, use
+  [`semaprax test --against`](PROJECT-TEST-CASES-V1.md#compare-two-versions).
 
 ## CLI
 
@@ -355,4 +377,6 @@ contract_clauses_are_compared_as_canonical_text_not_as_meaning
 a_changed_clause_is_not_claimed_to_be_weaker_or_stronger
 an_unchanged_clause_does_not_show_that_the_body_parameters_or_called_functions_are_unchanged
 record_invariants_and_clause_order_are_not_compared
+effect_calls_are_counted_in_the_source_not_observed_in_a_run
+effect_changes_do_not_alter_the_ci_status
 ```

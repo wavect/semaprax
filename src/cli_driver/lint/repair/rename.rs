@@ -26,7 +26,7 @@ pub(super) fn run(path: &Path, preview: Option<&str>) -> Result<(), u8> {
         .resolved
         .as_ref()
         .ok_or_else(|| report(&checked.diagnostics, preview.is_none()))?;
-    let findings = collect(&program, resolved);
+    let findings = collect(&program, resolved, &source);
     if findings.len() > MAX_SHOWN {
         eprintln!("lint rename refused too_many_findings");
         return Err(1);
@@ -92,7 +92,7 @@ pub(super) fn edits(spans: &[Span]) -> Vec<Edit> {
         span: *span,
         start: span.start,
         end: span.start + 1,
-        replacement: "",
+        replacement: String::new(),
     };
     spans.iter().map(edit).collect()
 }

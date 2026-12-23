@@ -52,6 +52,8 @@ other generic type gains a `string` argument.
   them with `let`, and return them from functions.
 - Pass them as `own` or `borrow` parameters. A parameter without a mode is
   refused with `SPX-T263`.
+- A plain `match` or `if let` over a value that the file declares as owned is
+  [`match own`](PATTERN-SUGAR-V1.md#rules).
 - `match own` consumes the value and moves the payload into the arm. The arm may
   use it, ignore it, or return it. All arms yield one Copy scalar type, `string`,
   or one admitted type from the list above.

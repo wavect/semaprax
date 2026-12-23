@@ -81,6 +81,7 @@ pub mod partition_source;
 use construction_fusion::{BorrowedSliceValue, OwnedBytesValue};
 mod static_text;
 use static_text::{BorrowedRoot, Utf8Backing};
+pub mod effect_trace;
 pub(crate) mod environment;
 mod evaluate_control;
 mod evaluate_remaining;
@@ -3187,6 +3188,7 @@ pub(crate) fn evaluate_resolved_stdout_transcript(
                     .all(|effect| effect == crate::host_io_ops::STDOUT_WRITE_EFFECT)
         })
         .map(|function| (function.id.as_str(), function))
+        .chain(admitted_instances(program))
         .collect::<BTreeMap<_, _>>();
     let entry = admitted.get(entry_id).copied().ok_or_else(|| {
         vec![selection_error(
@@ -3471,19 +3473,10 @@ fn prepare_hosted_command<'a>(
     }
     hir::analyze_byte_data_capacity(program).map_err(|diagnostic| vec![diagnostic])?;
     scan_closure(entry_id, &admitted, program)?;
-    let is_instance = |id: &str| {
-        let mut instances = program.function_instances.iter();
-        instances.any(|instance| instance.id.as_str() == id)
-    };
-    if budget.as_ref().is_some_and(|budget| {
-        budget
-            .functions
-            .keys()
-            .any(|id| !admitted.contains_key(id.as_str()) || is_instance(id.as_str()))
-    }) {
-        return Err(vec![option_error(
-            "budget function is not an admitted persistent function".to_owned(),
-        )]);
+    if let Some(message) =
+        budget.and_then(|budget| hosted_budget::unknown_scope(program, budget, &admitted))
+    {
+        return Err(vec![option_error(message)]);
     }
 
     Ok(PreparedHostedCommand {
@@ -3528,6 +3521,7 @@ fn execute_prepared_hosted_command(
         environment: None,
         process: None,
         hosted_budget: budget.map(|spec| hosted_budget::Meter::new(spec, extras.journal)),
+        calls: None,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&prepared.admitted),
@@ -4035,6 +4029,16 @@ impl Evaluator<'_> {
         effect: hosted_budget::CommandEffect,
         call: impl FnOnce() -> command_journal::JournalCall,
     ) -> Result<(), Flow> {
+        // A declared test has no meter.
+        if self.notes_host_calls() {
+            self.note_host_call(call().name(), None);
+            return Ok(());
+        }
+        // Declared inputs have no budget and no journal.
+        if effect_trace::is_active() {
+            effect_trace::note_journaled(call());
+            return Ok(());
+        }
         if let Some(meter) = self
             .command_input
             .as_mut()
@@ -4410,7 +4414,7 @@ impl Evaluator<'_> {
             .command_input
             .as_mut()
             .and_then(|state| state.hosted_budget.as_mut())
-            .is_some_and(|meter| meter.enter(function.id.as_str()));
+            .is_some_and(|meter| meter.enter(hosted_budget::scope_id(function)));
         self.frame_facts.extra += extra;
         let result = self.observe_frame(function.id.as_str(), |evaluator| {
             if evaluator.trace_limit == 0 {

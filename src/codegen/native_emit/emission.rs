@@ -521,11 +521,12 @@ fn emit_hir_c_with_validated_kind(
         }
     }
     for instance in &program.function_instances {
-        emit_function(
+        emit_function_with_limits(
             &mut output,
             &instance.function,
             &FunctionExecutionId::Generic(instance.id.clone()),
             &emission,
+            line_frames.and_then(|budget| budget.functions.get(instance.id.as_str())),
         )?;
     }
     if closure::enabled(program) {

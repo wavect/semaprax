@@ -302,6 +302,17 @@ pub(super) fn emit_process_adapter(
     if crate::source_command::prints_only(&program.permits) {
         return emit_printing_adapter(output, root_symbol);
     }
+    // Line and column of `main`, as the interpreter's SPX-F116 gives them.
+    let main_at = program
+        .functions
+        .iter()
+        .find(|function| function.id == program.entrypoint)
+        .map_or_else(String::new, |main| {
+            format!(
+                " (`main` at line {}, column {})",
+                main.span.line, main.span.column
+            )
+        });
     let stdin_snapshot = if crate::source_command::reads_stdin(&program.permits) {
         STDIN_SNAPSHOT_C.replace("{refusal}", crate::source_command::STDIN_REFUSAL)
     } else {
@@ -379,7 +390,7 @@ int main(int argc, char **argv) {{
         return 1;
     }}
     if (result < INT64_C(0) || result > INT64_C(255)) {{
-        fprintf(stderr, "SEMAPRAX single-file command: main returned %lld, outside the exit status range 0..=255\n", (long long)result);
+        fprintf(stderr, "SEMAPRAX single-file command: main returned %lld, outside the exit status range 0..=255{main_at}\n", (long long)result);
         return 1;
     }}
     if (!spx_source_command_flush_v1(stderr, state.command.output.stderr_bytes, state.command.output.stderr_length) ||

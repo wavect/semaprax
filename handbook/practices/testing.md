@@ -164,6 +164,13 @@ semaprax lock . --compare base.lock         # CI: fail on breaking interfaces
 `fmt .` parses every file before it rewrites any. `check`, `test`, `build` and
 `fmt` accept `.`, a directory, `semaprax.toml` or `--manifest-path`.
 
+## Compare two versions
+
+`semaprax test before.spx --against after.spx` runs each test of the first file in
+both files, on its declared inputs, and reports the first effect call or result
+that differs. `--allow <case-id>:<position>:<operation>:<changed|added|removed>`
+accepts one intended difference; the report prints the option to use.
+
 ## Check handbook examples
 
 If you edit these docs, run from the repository root:

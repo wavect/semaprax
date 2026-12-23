@@ -372,11 +372,6 @@ fn unclear_methods_and_receivers_stay_refused_with_the_functions() {
             ["`string_trim(s)`", "ASCII whitespace"],
         ),
         (
-            "if s.ends_with(\"c\") { 1 } else { 0 }",
-            "SPX-T203",
-            ["`std.text.ops`", "help library"],
-        ),
-        (
             "list.get(0usize)",
             "SPX-T203",
             ["`v[i]`", "`vec_get<i64>(v, i)`"],

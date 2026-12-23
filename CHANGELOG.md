@@ -1,3 +1,8 @@
+## `match` beside a record in a scalar web export (2026-12-23)
+
+- A public scalar web export that uses a record may now [match on a scalar or on
+  the record](docs/WASM-SCALAR-EXPORTS-V1.md#records-and-classes-inside-a-body).
+
 ## Records and variants of another module (2026-12-23)
 
 - A scalar Project may import a record or a variant with `use type` when all its

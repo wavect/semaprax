@@ -15,6 +15,12 @@
   ended in `SPX-F105` or stopped the native program. A returned `string` stays
   readable (#2989).
 
+## Values that nothing reads (2026-12-23)
+
+- `check --lint` reports [`SPX-LINT014`](docs/LINT-V1.md#a-value-that-nothing-reads)
+  when a computed local is never read, when an unread `Result` hides an error, or
+  when a call without effects is dropped.
+
 ## Thousands of text comparisons in one program (2026-12-23)
 
 - A program with 10,000 or more text `if`s is checked instead of failing with the

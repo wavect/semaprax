@@ -7,6 +7,7 @@
 use super::{ARGUMENTS, ENVIRONMENT, FILE_READ, FILE_WRITE, STDERR, STDIN, STDOUT};
 use crate::ast::{TestInput, TestInputKind};
 use crate::filesystem_provider::validate_path;
+use crate::interpreter::effect_trace::{EffectCall, EffectOperand};
 
 /// The most calls one failure message lists.
 const MAX_LISTED: usize = 16;
@@ -57,6 +58,16 @@ pub(super) fn effect(call: &str) -> Result<&'static str, String> {
             "`{path}` is not a relative path of names separated by `/`"
         )),
         _ => Ok(*effect),
+    }
+}
+
+/// A call the test made, in the form an expectation names it.
+pub(super) fn made(call: &EffectCall) -> String {
+    match call.operands.first() {
+        Some(EffectOperand::Bytes(path)) if call.operation.starts_with("file_") => {
+            format!("{} {}", call.operation, String::from_utf8_lossy(path))
+        }
+        _ => call.operation.to_owned(),
     }
 }
 

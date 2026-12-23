@@ -1,3 +1,11 @@
+## One list of host calls for tests (2026-12-23)
+
+- `semaprax test --against` and `@expect_called` with its relatives read the same
+  list of host calls. In `--against`, `file_read_text` is now named so instead of
+  `file_read`, and a refused file operation counts as a call. A test that expects
+  calls and makes more than the list keeps fails instead of being judged on a part
+  (#3016).
+
 ## Unneeded effects in call chains and permits (2026-12-23)
 
 - `SPX-LINT019` also reports `clock.read`, `main`, an effect that a whole call chain

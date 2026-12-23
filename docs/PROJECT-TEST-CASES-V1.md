@@ -280,6 +280,8 @@ call comes after its last one. A failure lists the calls:
 after the test returned `0`, like the other expectations. Only the interpreter
 keeps the calls, so `--target native` and `--target wasm` refuse such a test
 with `SPX-F118`. `--json` shows them as `calls` for a test that expects some.
+A test that expects calls fails when it makes more than 4,096 of them, or passes
+more than 2 MiB to them, because the rest is not kept.
 
 ### A test from a recording
 
@@ -347,7 +349,8 @@ agrees app.test_empty: 3 calls
 
 A call is its operation, named as in a
 [recording](HOSTED-COMMAND-BUDGETS-V1.md), and its operands: the bytes written,
-the path and limit of a read, the index of an argument. The report shows the
+the path and the limit of a read, the index of an argument.
+`file_read_text` has its own name and no limit. The report shows the
 first call that differs in each test. Later calls of that test are not judged.
 
 `--allow <case-id>:<position>:<operation>:<change>` accepts one intended
@@ -379,9 +382,8 @@ answer that is only in the second file is listed and does not fail the run.
 `after` and `allow`, or `reason`. One of several runs adds `run` and `given`.
 
 The comparison uses the interpreter and takes two single files, not Projects.
-Agreement covers the declared inputs only. A file operation refused before it
-reaches the declared files, such as one with an invalid path, shows only in the
-result.
+Agreement covers the declared inputs only. A file operation counts as a call also
+when it is refused, such as one with an invalid path.
 
 ## Human report
 

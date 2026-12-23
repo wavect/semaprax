@@ -80,6 +80,7 @@ fn collect_paid(
     owner: &CfgReservation,
     plans: &mut Staging,
 ) -> Result<(), Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
     owner.reserve(0).map_err(|_| refused())?;
     for index in 0..group.len(program) {
         let plan = match crate::loan_plan::build_plan_with_reservation(
@@ -110,6 +111,7 @@ fn collect(
     group: Group,
     captured: Option<&CfgReservation>,
 ) -> Result<Vec<LoanPlan>, Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
     let Some(owner) = captured else {
         // Keep the original unobserved planner and exact-size collection route.
         return (0..group.len(program))

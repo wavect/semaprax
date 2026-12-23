@@ -209,11 +209,7 @@ pub(crate) fn resolved_type_contains_owned_bytes(
                 if !visited.insert(declaration) {
                     continue;
                 }
-                let Some(item) = program
-                    .types
-                    .iter()
-                    .find(|candidate| candidate.id == *declaration)
-                else {
+                let Some(item) = program.type_declaration(declaration) else {
                     continue;
                 };
                 match &item.kind {

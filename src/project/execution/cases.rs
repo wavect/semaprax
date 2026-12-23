@@ -149,7 +149,7 @@ pub(super) enum CaseRun {
 }
 
 /// Project the interpreter's frame detail onto the retained sources.
-pub(super) fn contract_failure(
+pub(in crate::project) fn contract_failure(
     snapshot: &ProjectRevision,
     detail: &ContractFailureDetail,
 ) -> ProjectContractFailure {
@@ -197,7 +197,7 @@ pub(super) fn contract_failure(
 }
 
 /// Project the interpreter's fault detail onto the retained sources.
-pub(super) fn runtime_fault(
+pub(in crate::project) fn runtime_fault(
     snapshot: &ProjectRevision,
     detail: &RuntimeFaultDetail,
 ) -> ProjectRuntimeFault {

@@ -134,7 +134,10 @@ pub(super) fn checked_for_output(path: &Path, json: bool) -> Result<semaprax::as
     checked_with_text(path, json).map(|(program, _)| program)
 }
 
-fn checked_with_text(path: &Path, json: bool) -> Result<(semaprax::ast::Program, String), u8> {
+pub(super) fn checked_with_text(
+    path: &Path,
+    json: bool,
+) -> Result<(semaprax::ast::Program, String), u8> {
     let (program, text) = load_with_text(path).map_err(|errors| report(&errors, json))?;
     let diagnostics = verify::verify(&program);
     if diagnostics.iter().any(|item| item.severity.is_error()) {

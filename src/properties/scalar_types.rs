@@ -28,3 +28,13 @@ pub(super) fn scalar_type_text(ty: &Type) -> &'static str {
         ),
     }
 }
+
+/// The widened direct scalar boundary: exactly the primitive Copy-scalar
+/// types the interpreter engine evaluates; strings, records, variants, and
+/// generics stay outside the profile.
+pub(super) fn is_admitted_scalar(ty: &Type) -> bool {
+    matches!(
+        ty,
+        Type::I64 | Type::I32 | Type::U8 | Type::F32 | Type::F64 | Type::Char | Type::Bool
+    )
+}

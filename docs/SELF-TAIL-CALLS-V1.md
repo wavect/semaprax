@@ -54,5 +54,8 @@ a rewrite to a `while` loop in the resolved program could not express.
 
 The [Kernel-0 lowering proof](../proofs/kernel-stack/README.md) models calls
 only. It refuses a module that contains a self tail call.
+A [separate theorem](../proofs/kernel-stack/README.md#self-tail-calls) proves
+for that model that the restart loop and the ordinary call have the same
+results. It does not check compiler output.
 
 The owning gate is `language::self_tail_calls`.

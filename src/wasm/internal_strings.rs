@@ -47,6 +47,32 @@ impl Default for InternalStringOptions {
     }
 }
 
+impl InternalStringOptions {
+    /// A text over the output budget must reach the write that refuses it, so
+    /// the default limits of a module that writes are the hard bounds. A
+    /// smaller limit stays in force.
+    fn for_writes(self) -> Self {
+        let default = Self::default();
+        let widen =
+            |value: u32, default: u32, bound: u32| if value == default { bound } else { value };
+        let max_live_bytes = widen(self.max_live_bytes, default.max_live_bytes, 16_777_216);
+        Self {
+            max_string_bytes: widen(
+                self.max_string_bytes,
+                default.max_string_bytes,
+                max_live_bytes.max(default.max_string_bytes),
+            ),
+            max_live_bytes,
+            max_cumulative_bytes: widen(
+                self.max_cumulative_bytes,
+                default.max_cumulative_bytes,
+                67_108_864,
+            ),
+            max_live_owners: self.max_live_owners,
+        }
+    }
+}
+
 /// Immutable compiler output, not an independently replayed authority receipt.
 #[derive(Debug)]
 pub struct InternalStringModule {
@@ -171,6 +197,15 @@ fn emit_selected(
         admission::prepare_copy_variants(&resolved, export_ids)?
     } else {
         admission::prepare(&resolved, export_ids)?
+    };
+    let writes = toolkit
+        && super::aggregate::text_output::selected(
+            (resolved.functions.iter()).filter(|function| closure.contains(&function.id)),
+        );
+    let options = if writes {
+        options.for_writes()
+    } else {
+        options
     };
     let (wasm, stack_bytes, derived_owner_capacity) = super::aggregate::internal_strings::emit(
         &resolved,

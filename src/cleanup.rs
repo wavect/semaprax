@@ -461,9 +461,7 @@ pub(crate) fn type_needs_resource_cleanup(
                     return Ok(true);
                 }
                 let item = program
-                    .types()
-                    .iter()
-                    .find(|item| item.id == declaration)
+                    .type_declaration(&declaration)
                     .ok_or_else(|| format!("unknown cleanup type `{declaration}`"))?;
                 match &item.kind {
                     ResolvedTypeDeclarationKind::Resource { .. } => return Ok(true),
@@ -548,6 +546,7 @@ fn shape_contains_variant(shape: &FieldLivenessShape) -> bool {
 }
 
 pub(crate) fn validate_program(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
     for function in program.functions() {
         let expected = build_inventory(program, function)?;
         if !inventories_equal(&function.cleanup, &expected)? {

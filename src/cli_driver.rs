@@ -21,6 +21,8 @@ mod check_batch;
 mod cli;
 #[path = "cli_driver/context_dispatch.rs"]
 mod context_dispatch;
+#[path = "cli_driver/declared_tests.rs"]
+mod declared_tests;
 #[path = "cli_driver/doc_examples.rs"]
 mod doc_examples;
 #[path = "cli_driver/graph_batch.rs"]
@@ -784,13 +786,16 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         }
         CommandId::Test => {
             let options = cli::execution::parse_test(&args[1..])?;
-            let cli::execution::ExecutionInput::Project(manifest_path) = &options.input else {
-                unreachable!("project test parser rejects source inputs")
-            };
-            if let Some(limits) = options.native_test {
-                native_test::execute(manifest_path, limits, options.json)
-            } else {
-                cli::project_runtime::execute_held("test", manifest_path, &options)
+            match &options.input {
+                cli::execution::ExecutionInput::Source(path) => {
+                    declared_tests::run_source(path, &options)
+                }
+                cli::execution::ExecutionInput::Project(path) if options.native_test.is_some() => {
+                    native_test::execute(path, &options)
+                }
+                cli::execution::ExecutionInput::Project(path) => {
+                    cli::project_runtime::execute_held("test", path, &options)
+                }
             }
         }
         CommandId::Fmt => {

@@ -7,7 +7,7 @@ use crate::lexer::TokenKind;
 use super::Parser;
 
 impl Parser {
-    fn follows(&self, admitted: impl Fn(&str) -> bool) -> bool {
+    pub(super) fn follows(&self, admitted: impl Fn(&str) -> bool) -> bool {
         matches!(
             self.tokens.get(self.cursor + 1).map(|token| &token.kind),
             Some(TokenKind::Ident(word)) if admitted(word)

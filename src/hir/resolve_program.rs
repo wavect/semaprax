@@ -101,6 +101,7 @@ fn placed_refusal(
 }
 
 include!("resolve_program_methods.rs");
+include!("resolve_type_methods.rs");
 
 #[cfg(test)]
 mod tests;

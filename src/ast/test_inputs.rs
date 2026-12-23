@@ -1,0 +1,105 @@
+//! The inputs a test function declares for itself, and the outputs it expects
+//! (`docs/PROJECT-TEST-CASES-V1.md`, "Declared inputs").
+
+use super::{Function, SessionProtocolFollowsClause, Span};
+
+/// A rare addition to a function's signature. The variants exclude each other:
+/// a `follows` clause needs an endpoint parameter, and a test has none.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum FunctionAnnex {
+    Follows(SessionProtocolFollowsClause),
+    TestInputs(TestInputs),
+}
+
+/// The `@given_…` and `@expect_…` attributes in source order.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TestInputs {
+    pub items: Vec<TestInput>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TestInput {
+    pub kind: TestInputKind,
+    pub values: Vec<String>,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TestInputKind {
+    GivenFile,
+    GivenEnv,
+    GivenStdin,
+    GivenArgs,
+    ExpectStdout,
+    ExpectStderr,
+    ExpectFile,
+}
+
+impl TestInputKind {
+    const ALL: [Self; 7] = [
+        Self::GivenFile,
+        Self::GivenEnv,
+        Self::GivenStdin,
+        Self::GivenArgs,
+        Self::ExpectStdout,
+        Self::ExpectStderr,
+        Self::ExpectFile,
+    ];
+
+    /// The attribute's name without `@`.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::GivenFile => "given_file",
+            Self::GivenEnv => "given_env",
+            Self::GivenStdin => "given_stdin",
+            Self::GivenArgs => "given_args",
+            Self::ExpectStdout => "expect_stdout",
+            Self::ExpectStderr => "expect_stderr",
+            Self::ExpectFile => "expect_file",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+
+    /// The attribute as it is written.
+    pub const fn shape(self) -> &'static str {
+        match self {
+            Self::GivenFile => "@given_file(\"path\", \"text\")",
+            Self::GivenEnv => "@given_env(\"NAME\", \"value\")",
+            Self::GivenStdin => "@given_stdin(\"text\")",
+            Self::GivenArgs => "@given_args(\"first\", \"second\")",
+            Self::ExpectStdout => "@expect_stdout(\"text\")",
+            Self::ExpectStderr => "@expect_stderr(\"text\")",
+            Self::ExpectFile => "@expect_file(\"path\", \"text\")",
+        }
+    }
+
+    /// How many strings the attribute takes; `None` for any number.
+    pub const fn arity(self) -> Option<usize> {
+        match self {
+            Self::GivenArgs => None,
+            Self::GivenFile | Self::GivenEnv | Self::ExpectFile => Some(2),
+            Self::GivenStdin | Self::ExpectStdout | Self::ExpectStderr => Some(1),
+        }
+    }
+}
+
+impl Function {
+    /// The `follows session protocol` clause.
+    pub fn session_follows(&self) -> Option<&SessionProtocolFollowsClause> {
+        match self.follows.as_deref() {
+            Some(FunctionAnnex::Follows(clause)) => Some(clause),
+            _ => None,
+        }
+    }
+
+    /// The inputs this test declares for itself.
+    pub fn test_inputs(&self) -> Option<&TestInputs> {
+        match self.follows.as_deref() {
+            Some(FunctionAnnex::TestInputs(inputs)) => Some(inputs),
+            _ => None,
+        }
+    }
+}

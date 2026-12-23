@@ -106,10 +106,10 @@ fn resolve_element(
     span: Span,
 ) -> Result<ResolvedType, Diagnostic> {
     if let FunctionExecutionId::Monomorphic(owner) = function {
-        if let Some(candidate) = resolver.source_functions().find(|candidate| {
-            candidate.payload().stable_id == owner.as_str()
-                && crate::source_verify::generic_collection_profile(candidate.payload())
-        }) {
+        if let Some(candidate) = resolver
+            .source_functions_with_id(owner.as_str())
+            .find(|candidate| crate::source_verify::generic_collection_profile(candidate.payload()))
+        {
             return resolver.resolve_function_type_ref(candidate, ty, span);
         }
     }

@@ -31,10 +31,7 @@ impl Resolver<'_, '_> {
         }
         let owner = parent
             .monomorphic_declaration()
-            .and_then(|id| {
-                self.source_functions()
-                    .find(|f| f.payload().stable_id == id.as_str())
-            })
+            .and_then(|id| self.source_functions_with_id(id.as_str()).next())
             .ok_or_else(|| {
                 hir_error("mutable closures require an ordinary lexical creation site")
             })?;

@@ -153,6 +153,7 @@ pub(in crate::cleanup_plan) fn validate_program_context(
             "allocation replay requires the held complete program",
         )
     })?;
+    let _scope = crate::program_scope::enter(full);
     let mut budget = ReplayBudget::new();
     budget.remaining =
         crate::cleanup_plan::work_limit::allowance(full, MAX_REPLAY_WORK_UNITS, WORK_PER_BYTE);

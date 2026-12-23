@@ -176,6 +176,8 @@ ASCII letters only ([case and float text](STRING-PLUS-V1.md#case-and-float-text)
 `?name` in place of an expression is a hole: `check`
 reports its expected type and the bindings and functions that fit as `SPX-T235`,
 and nothing runs until it is filled ([Typed Holes](TYPED-HOLES-V1.md)).
+`check <file> --type-detail` adds, under a type mismatch, the steps that set the
+expected type and what fits it ([Type Detail](TYPE-DETAIL-V1.md)).
 
 ## Control flow, mutation, contracts, effects
 

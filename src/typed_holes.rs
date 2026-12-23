@@ -263,6 +263,29 @@ pub(crate) fn diagnostic(
         ExprKind::Var(name) => name.as_str(),
         _ => "?",
     };
+    order_scope(&mut scope);
+    let expected = body
+        .and_then(|body| expected_type(program, body, return_type, &scope, hole))
+        .filter(|ty| *ty != Type::Never);
+    let mut report = candidates(program, expected.as_ref(), &scope);
+    report.name = spelling.trim_start_matches('?').to_owned();
+    let refusal = match &report.expected_type {
+        Some(expected) => Diagnostic::error(
+            "SPX-T235",
+            format!("hole `{spelling}` in `{function}` expects `{expected}`"),
+            hole.span,
+        ),
+        None => Diagnostic::error(
+            "SPX-T235",
+            format!("hole `{spelling}` in `{function}` has no expected type at this position"),
+            hole.span,
+        ),
+    };
+    refusal.at_path(program.path()).with_help(report.help())
+}
+
+/// Keep the bindings a program can name, in name order.
+pub(crate) fn order_scope(scope: &mut Vec<ScopeBinding>) {
     scope.retain(|binding| {
         let mut characters = binding.name.chars();
         characters
@@ -271,12 +294,17 @@ pub(crate) fn diagnostic(
             && characters.all(|character| character == '_' || character.is_ascii_alphanumeric())
     });
     scope.sort_by(|left, right| left.name.cmp(&right.name));
-    let expected = body
-        .and_then(|body| expected_type(program, body, return_type, &scope, hole))
-        .filter(|ty| *ty != Type::Never);
+}
+
+/// What fits a position that expects `expected`: the bindings of `scope` of
+/// that type and the functions returning it, or the scope when there is none.
+pub(crate) fn candidates(
+    program: &dyn ProgramSource,
+    expected: Option<&Type>,
+    scope: &[ScopeBinding],
+) -> HoleReport {
     let mut report = HoleReport {
-        name: spelling.trim_start_matches('?').to_owned(),
-        expected_type: expected.as_ref().map(ToString::to_string),
+        expected_type: expected.map(ToString::to_string),
         ..HoleReport::default()
     };
     let limit = if expected.is_some() {
@@ -286,7 +314,7 @@ pub(crate) fn diagnostic(
     };
     for binding in scope
         .iter()
-        .filter(|binding| expected.as_ref().is_none_or(|ty| *ty == binding.ty))
+        .filter(|binding| expected.is_none_or(|ty| *ty == binding.ty))
     {
         if report.bindings.len() == limit {
             report.omitted_bindings += 1;
@@ -298,7 +326,7 @@ pub(crate) fn diagnostic(
             mode: binding.mode.text().to_owned(),
         });
     }
-    if let Some(expected) = &expected {
+    if let Some(expected) = expected {
         let mut declared = program
             .functions()
             .iter()
@@ -333,23 +361,34 @@ pub(crate) fn diagnostic(
             });
         }
     }
-    let refusal = match &report.expected_type {
-        Some(expected) => Diagnostic::error(
-            "SPX-T235",
-            format!("hole `{spelling}` in `{function}` expects `{expected}`"),
-            hole.span,
-        ),
-        None => Diagnostic::error(
-            "SPX-T235",
-            format!("hole `{spelling}` in `{function}` has no expected type at this position"),
-            hole.span,
-        ),
-    };
-    refusal.at_path(program.path()).with_help(report.help())
+    report
 }
 
-fn signature(function: &Function) -> String {
-    let mut text = format!("{}(", function.name);
+/// The signature of a compiler-owned function of the curated list.
+pub(crate) fn builtin_signature(name: &str) -> Option<String> {
+    BUILTINS
+        .iter()
+        .find(|(builtin, _, _)| *builtin == name)
+        .map(|(name, parameters, result)| format!("{name}{parameters} -> {result}"))
+}
+
+/// `name(parameters) -> result`, as a report shows a declared function.
+pub(crate) fn signature(function: &Function) -> String {
+    signature_as(&function.name, function)
+}
+
+/// The signature of `function` under the name `shown`, which an import may
+/// have chosen. Type parameters follow the name.
+pub(crate) fn signature_as(shown: &str, function: &Function) -> String {
+    let mut text = shown.to_owned();
+    for (index, parameter) in function.type_parameters.iter().enumerate() {
+        text.push_str(if index == 0 { "<" } else { ", " });
+        text.push_str(&parameter.name);
+    }
+    if !function.type_parameters.is_empty() {
+        text.push('>');
+    }
+    text.push('(');
     for (index, parameter) in function.params.iter().enumerate() {
         let _ = write!(
             text,
@@ -401,6 +440,289 @@ fn expected_type(
         }
     }
     None
+}
+
+/// Every step from `target` outwards that decides what its position expects,
+/// innermost first, and the type they arrive at. The steps are the ones
+/// [`expected_type`] takes.
+pub(crate) fn expectation_chain(
+    program: &dyn ProgramSource,
+    function: &Function,
+    scope: &[ScopeBinding],
+    target: &Expr,
+) -> (Vec<String>, Option<Type>) {
+    let body = &function.body;
+    let return_type = Some(&function.return_type);
+    let mut steps = Vec::new();
+    let mut target: *const Expr = target;
+    for _ in 0..64 {
+        if std::ptr::eq(target, body) {
+            steps.push(format!(
+                "the value of `{}`, declared `-> {}` at {}:{}",
+                function.name,
+                function.return_type,
+                function.name_span.line,
+                function.name_span.column
+            ));
+            let result = Some(function.return_type.clone()).filter(|ty| *ty != Type::Never);
+            return (steps, result);
+        }
+        let mut found = None;
+        body.visit_all_nodes(&mut |node| {
+            if found.is_none() {
+                found = step(program, return_type, scope, node, target)
+                    .map(|taken| (taken, relation(program, function, node, target)));
+            }
+        });
+        let Some((taken, text)) = found else {
+            return (steps, None);
+        };
+        match taken {
+            Step::Type(ty) => {
+                steps.push(format!("{text}: expects `{ty}`"));
+                return (steps, Some(ty).filter(|ty| *ty != Type::Never));
+            }
+            Step::Parent(parent) => {
+                steps.push(text);
+                target = parent;
+            }
+            Step::Unknown => {
+                steps.push(format!("{text}: decides no type"));
+                return (steps, None);
+            }
+        }
+    }
+    (steps, None)
+}
+
+/// How `target` stands in `node`, with the position of what decides.
+fn relation(
+    program: &dyn ProgramSource,
+    function: &Function,
+    node: &Expr,
+    target: *const Expr,
+) -> String {
+    let is = |expression: &Expr| std::ptr::eq(expression, target);
+    let at = format!("{}:{}", node.span.line, node.span.column);
+    match &node.kind {
+        ExprKind::LexicalExit { .. } => format!(
+            "the value of `return` at {at}, in `{}` declared `-> {}` at {}:{}",
+            function.name, function.return_type, function.name_span.line, function.name_span.column
+        ),
+        ExprKind::Call { name, args, .. } => {
+            let index = args.iter().position(|argument| is(argument)).unwrap_or(0);
+            match declared_function(program, name).and_then(|callee| {
+                let parameter = callee.params.get(index)?;
+                Some(format!(
+                    "argument {} of `{name}` at {at}, parameter `{}: {}{}` declared at {}:{}",
+                    index + 1,
+                    parameter.name,
+                    parameter.mode.source_prefix(),
+                    parameter.ty,
+                    parameter.span.line,
+                    parameter.span.column
+                ))
+            }) {
+                Some(text) => text,
+                None => format!("argument {} of `{name}` at {at}", index + 1),
+            }
+        }
+        ExprKind::Unary { .. } => format!("operand of the unary operator at {at}"),
+        ExprKind::Binary { op, left, .. } => format!(
+            "{} operand of `{}` at {at}",
+            if is(left) { "left" } else { "right" },
+            op.text()
+        ),
+        ExprKind::If { condition, .. } => {
+            if is(condition) {
+                format!("condition of `if` at {at}")
+            } else {
+                format!("value of a branch of `if` at {at}")
+            }
+        }
+        ExprKind::Block { statements, tail } => {
+            if is(tail) {
+                return format!("value of the block at {at}");
+            }
+            statements
+                .iter()
+                .find_map(|statement| match statement {
+                    Statement::Let {
+                        name,
+                        name_span,
+                        declared,
+                        value,
+                        ..
+                    } if is(value) => Some(match declared {
+                        Some(ty) => format!(
+                            "initializer of `let {name}: {ty}` at {}:{}",
+                            name_span.line, name_span.column
+                        ),
+                        None => format!(
+                            "initializer of `let {name}` without a declared type at {}:{}",
+                            name_span.line, name_span.column
+                        ),
+                    }),
+                    Statement::Assign {
+                        name,
+                        name_span,
+                        value,
+                        ..
+                    } if is(value) => Some(format!(
+                        "value assigned to `{name}` at {}:{}",
+                        name_span.line, name_span.column
+                    )),
+                    Statement::While { condition, .. } if is(condition) => {
+                        Some(format!("condition of `while` at {at}"))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| format!("part of a statement of the block at {at}"))
+        }
+        ExprKind::Match { arms, .. } => {
+            if arms.iter().any(|arm| is(&arm.value)) {
+                format!("value of an arm of `match` at {at}")
+            } else if arms.iter().any(|arm| arm.guard.as_deref().is_some_and(is)) {
+                format!("guard of an arm of `match` at {at}")
+            } else {
+                format!("scrutinee of `match` at {at}")
+            }
+        }
+        ExprKind::ConstructRecord {
+            type_name, fields, ..
+        } => match fields.iter().find(|field| is(&field.value)) {
+            Some(field) => format!("field `{}` of `{type_name}` at {at}", field.name),
+            None => format!("part of `{type_name}` at {at}"),
+        },
+        _ => format!("part of the expression at {at}"),
+    }
+}
+
+/// The codes, after `SPX-`, of a type mismatch whose position is the
+/// expression of the wrong type, or the body of the function whose value is.
+pub const DETAILED_CODES: &[&str] = &["T103", "T205", "T210", "T211", "T232"];
+
+/// The first line of the text [`explain_types`] adds to a help.
+pub const CHAIN_HEADING: &str = "expectation chain:";
+
+/// The detailed type-diagnostic mode. Under each type mismatch of `program`
+/// it writes every step that set the expected type, innermost first, then the
+/// type and what of it is in reach, in the lines of a hole report. A row it
+/// cannot place in a function body is left as it is.
+pub fn explain_types(program: &crate::ast::Program, diagnostics: &mut [Diagnostic]) {
+    for diagnostic in diagnostics.iter_mut() {
+        let detailed = diagnostic
+            .code
+            .strip_prefix("SPX-")
+            .is_some_and(|code| DETAILED_CODES.contains(&code));
+        if !detailed {
+            continue;
+        }
+        let Some(span) = diagnostic.span else {
+            continue;
+        };
+        let Some((function, target)) = locate(program, span.start, span.end) else {
+            continue;
+        };
+        let mut scope = lexical_scope(function, target);
+        order_scope(&mut scope);
+        let (steps, expected) = expectation_chain(program, function, &scope, target);
+        if steps.is_empty() {
+            continue;
+        }
+        let mut text = match diagnostic.help.take() {
+            Some(help) => format!("{help}\n{CHAIN_HEADING}"),
+            None => CHAIN_HEADING.to_owned(),
+        };
+        for (index, step) in steps.iter().enumerate() {
+            let _ = write!(text, "\n    {}. {step}", index + 1);
+        }
+        let mut value = target;
+        while let ExprKind::Block { tail, .. } = &value.kind {
+            value = &**tail;
+        }
+        if !std::ptr::eq(value, target) {
+            let _ = write!(
+                text,
+                "\n    value: the last expression of the block, at {}:{}",
+                value.span.line, value.span.column
+            );
+        }
+        text.push('\n');
+        text.push_str(&candidates(program, expected.as_ref(), &scope).help());
+        diagnostic.help = Some(text);
+    }
+}
+
+/// The function whose body holds an expression of exactly these bytes, and
+/// that expression; the body itself for the bytes of the whole function.
+fn locate(program: &crate::ast::Program, start: usize, end: usize) -> Option<(&Function, &Expr)> {
+    let methods = program
+        .types
+        .iter()
+        .filter_map(|declaration| match &declaration.kind {
+            TypeDeclarationKind::Class { methods, .. } => Some(methods.iter()),
+            _ => None,
+        })
+        .flatten();
+    for function in program.functions.iter().chain(methods) {
+        if function.span.start == start && function.span.end == end {
+            return Some((function, &function.body));
+        }
+        if function.body.span.start > start || function.body.span.end < end {
+            continue;
+        }
+        let mut pending = vec![&function.body];
+        while let Some(node) = pending.pop() {
+            if node.span.start == start && node.span.end == end {
+                return Some((function, node));
+            }
+            pending.extend(node.children());
+        }
+    }
+    None
+}
+
+/// The parameters of `function` and the `let` bindings with a declared type
+/// that a block around `target` holds before it. A later binding of a name
+/// replaces an earlier one.
+fn lexical_scope(function: &Function, target: &Expr) -> Vec<ScopeBinding> {
+    let mut scope = function
+        .params
+        .iter()
+        .map(|parameter| ScopeBinding {
+            name: parameter.name.clone(),
+            ty: parameter.ty.clone(),
+            mode: parameter.mode,
+        })
+        .collect::<Vec<_>>();
+    function.body.visit_all_nodes(&mut |node| {
+        let ExprKind::Block { statements, .. } = &node.kind else {
+            return;
+        };
+        if node.span.start > target.span.start || node.span.end < target.span.end {
+            return;
+        }
+        for statement in statements {
+            if let Statement::Let {
+                name,
+                declared: Some(ty),
+                span,
+                ..
+            } = statement
+            {
+                if span.end <= target.span.start {
+                    scope.retain(|binding| binding.name != *name);
+                    scope.push(ScopeBinding {
+                        name: name.clone(),
+                        ty: ty.clone(),
+                        mode: ParamMode::Value,
+                    });
+                }
+            }
+        }
+    });
+    scope
 }
 
 fn step(

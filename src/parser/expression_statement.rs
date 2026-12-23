@@ -281,7 +281,16 @@ impl Parser {
                 if let Some(diagnostic) = self.foreign_statement() {
                     return Err(diagnostic);
                 }
+                self.mark_statement_match();
                 let value = self.expression(0)?;
+                let value = match self.unit_match_statement(value, block.optional_tail)? {
+                    Ok(statement) => {
+                        block.statements.push(statement);
+                        block.trailing_if = None;
+                        continue;
+                    }
+                    Err(value) => value,
+                };
                 match self.scalar_statement(value, block.optional_tail)? {
                     statement_if::IfItem::Statement(statement) => statement,
                     statement_if::IfItem::Value(value) => {

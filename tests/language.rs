@@ -215,6 +215,8 @@ mod signed_minimum_literals;
 mod stable_id_nul;
 #[path = "language/statement_if.rs"]
 mod statement_if;
+#[path = "language/statement_match.rs"]
+mod statement_match;
 #[path = "language/std_collections_vec_wrappers.rs"]
 mod std_collections_vec_wrappers;
 #[path = "language/string_branch_results.rs"]

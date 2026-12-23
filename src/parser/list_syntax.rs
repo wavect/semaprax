@@ -337,9 +337,7 @@ impl Parser {
         }
         self.expect(&TokenKind::Eq, "`=` in assignment")?;
         let value = self.expression(0)?;
-        let end = self
-            .expect(&TokenKind::Semicolon, "`;` after assignment")?
-            .span;
+        let end = self.assignment_end()?;
         let span = name_span.merge(end);
         Ok(Statement::Assign {
             value: Expr {

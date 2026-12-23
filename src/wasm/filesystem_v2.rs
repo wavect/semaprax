@@ -53,13 +53,15 @@ pub(super) fn append_export(exports: &mut Vec<u8>) {
     write_u32(exports, super::filesystem_ops::STATUS_GLOBAL);
 }
 pub(super) fn needs_list_scan(program: &ResolvedProgram) -> bool {
-    let mut found = false;
-    for function in &program.functions {
-        crate::hir::function_value::walk(function, |expr| {
-            if let crate::hir::ResolvedExprKind::HostCommandCall(call) = &expr.kind {
-                found |= call.operation == crate::hir::ResolvedHostCommandOperation::FileList;
-            }
-        });
-    }
-    found
+    crate::program_scope::fact(program, crate::program_scope::Fact::FileListScan, || {
+        let mut found = false;
+        for function in &program.functions {
+            crate::hir::function_value::walk(function, |expr| {
+                if let crate::hir::ResolvedExprKind::HostCommandCall(call) = &expr.kind {
+                    found |= call.operation == crate::hir::ResolvedHostCommandOperation::FileList;
+                }
+            });
+        }
+        found
+    })
 }

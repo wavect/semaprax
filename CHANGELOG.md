@@ -17,6 +17,126 @@
   stays `SPX-O101`. A variable named `loop` can be indexed where a statement or
   the value of a block starts (#2975).
 
+## Tests with declared inputs (2026-12-23)
+
+- A test can declare the files, environment, stdin and arguments it reads and
+  the output it expects: `@given_file("a.txt", "text")`, `@expect_stdout("…")`
+  and [five more](docs/PROJECT-TEST-CASES-V1.md#declared-inputs). It runs on
+  exactly those, on the interpreter and as a native program; an undeclared read
+  fails it by name, and no real file is opened. `semaprax test <file.spx>` runs
+  the tests of one file (#2980).
+
+## Build time grows with the program, not with its square (2026-12-23)
+
+- Large programs check and build faster: each phase looks up functions and types
+  through [an index](docs/ARCHITECTURE.md#lookups-in-large-programs) and asks
+  each question about the whole program once. Output bytes are unchanged
+  (#2966).
+
+## Environment text and appended text (2026-12-22)
+
+- `check --lint` warns when text from the environment reaches an output, also
+  through functions of the file
+  ([`SPX-LINT010`](docs/LINT-V1.md#environment-text-that-reaches-an-output),
+  #2923, #2962).
+- `@audit("reason")` before a call
+  [accepts an intended output](docs/LINT-V1.md#accept-an-intended-output) (#2962).
+- `check --lint` also reads
+  [Projects and files with imports](docs/LINT-V1.md#projects-and-files-with-imports)
+  and follows environment text across modules and through record fields (#2979).
+- `check --lint` no longer reports `SPX-LINT002` for the names that `println`,
+  tuples and other constructs generate (#2979).
+- `lint_delta.py --no-new-accepted` refuses a change that
+  [accepts another output](scripts/verification_audit/LINT_DELTA.md) (#2979).
+- Generated C [appends in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place)
+  for `text += more` instead of copying the whole text each time (#2931).
+
+## `match` beside a record in a scalar web export (2026-12-23)
+
+- A public scalar web export that uses a record may now [match on a scalar or on
+  the record](docs/WASM-SCALAR-EXPORTS-V1.md#records-and-classes-inside-a-body).
+
+## Records and variants of another module (2026-12-23)
+
+- A scalar Project may import a record or a variant with `use type` when all its
+  members are [Copy](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#records-and-variants-of-another-module);
+  before, only a class could be imported. Other types are still refused with
+  `SPX-G172`, now with a rewrite.
+
+## Records inside scalar web exports (2026-12-23)
+
+- A public scalar web export may [use records and classes of Copy scalars in its
+  body](docs/WASM-SCALAR-EXPORTS-V1.md#records-and-classes-inside-a-body), with or
+  without `requires` clauses. Its parameters and its result stay scalar. A refusal
+  with `SPX-W115` now names the variant, record or function that causes it, and a
+  rewrite (#2970).
+
+## Classes that extend a class in a Project (2026-12-23)
+
+- A Project may declare a class that [extends another
+  class](docs/CLASS-INHERITANCE-V1.md#in-a-project), also across two modules with
+  `use type`; `check` no longer fails with `SPX-G173`. The interpreter runs
+  upcasts, inherited methods and `super` calls (#2974).
+
+## Owned text in `interpret --arg` (2026-12-23)
+
+- `semaprax interpret` [accepts a `string` parameter and
+  result](docs/INTERPRETER-V1.md), so a property counterexample with owned text
+  can be pasted as `--arg`.
+
+## Argument budgets after an early loop exit (2026-12-23)
+
+- `run --caps ... --policy ... --native` builds a command that calls
+  `args_len()` in a function whose loop uses `continue`, `break` or `return`. It
+  failed with `SPX-B103`. A refused call releases every live owner.
+
+## Very large printed texts (2026-12-23)
+
+- A native program that prints a text over 128 KiB
+  [ends](docs/PRINTLN-V1.md#engines) with `semaprax.command-output.v1` code 1
+  instead of aborting with exit status 134, and `byte_len` and reads of such a
+  text work. A `text-toolkit-v1` web package that prints may hold 16 MiB of text
+  and build 64 MiB, before 1 MiB and 16 MiB (#2977).
+
+## Argument counts after an early loop exit (2026-12-23)
+
+- `args_len()` in a function whose loop uses `continue`, `break` or `return`
+  builds natively again. It failed with `SPX-B103` although `check` accepted the
+  program (#2973).
+
+## Long texts printed in web packages (2026-12-23)
+
+- One text over 65,536 bytes that a `text-toolkit-v1` web package prints
+  [fails](docs/PRINTLN-V1.md#engines) with `semaprax.command-output.v1` code 1,
+  as on the other engines, instead of the capacity outcome `value_bytes`. The
+  capacity cause `output_bytes` is gone.
+
+## Property test sampling (2026-12-23)
+
+- `semaprax properties` and the witness, targeted, guided and mutation searches
+  repeated each scalar sample after 8 draws. They now use splitmix64, so more
+  cases mean more inputs, and `f64` samples cover -1 to 1. **Reports whose cases
+  go beyond the fixed values change for the same seed**; the schemas do not
+  (#2972).
+- `string` and `usize` parameters are
+  [generated](docs/PROPERTY-TESTS-V1.md#text-and-lists) instead of deferred, and
+  so are functions that use a `usize` inside.
+
+## Text and lists in property tests (2026-12-23)
+
+- `semaprax properties` [generates `borrow str` and `Vec<i64>`
+  inputs](docs/PROPERTY-TESTS-V1.md#text-and-lists), including empty, multi-byte
+  and overflowing ones, and reports a short counterexample. A scalar function
+  that uses text inside, such as a `main` returning `f(str"x")`, is no longer
+  deferred (#2945).
+
+## Host views as arguments (2026-12-23)
+
+- `string_from_str(env_value_utf8(0usize))` and other calls that receive
+  `arg_utf8`, `env_name_utf8` or `env_value_utf8` directly
+  [compile](docs/STRING-PLUS-V1.md#views-from-the-host); the formatter prints
+  the `let` (#2963).
+
 ## Map updates as statements (2026-12-23)
 
 - `map_set(m, k, v);`, `map_insert(m, k, v);` and `map_remove(m, k);` assign a

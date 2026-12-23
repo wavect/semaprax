@@ -5,6 +5,8 @@ use std::path::Path;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project;
 
+use super::super::declared_tests;
+
 pub(crate) fn execute_held(
     command: &str,
     manifest_path: &Path,
@@ -52,74 +54,93 @@ pub(crate) fn execute_held(
         };
     }
     let mut needed_steps = None;
-    let (execution, command_note, coverage) =
-        project::with_authenticated_project(manifest_path, |snapshot| {
-            let command_note = if command == "run"
-                && matches!(
-                    snapshot.manifest().project_profile(),
-                    project::ProjectProfile::UsefulDataCommandV2
-                        | project::ProjectProfile::LanguageCommandIoV1
-                        | project::ProjectProfile::StdinStreamCommandIoV1
-                        | project::ProjectProfile::StdinStreamCommandIoV2
-                        | project::ProjectProfile::StdinStreamTextCommandIoV1
-                        | project::ProjectProfile::StdinStreamDataCommandIoV1
-                        | project::ProjectProfile::StdinStreamDataCommandIoV2
-                        | project::ProjectProfile::StdinStreamOwnedDataCommandIoV1
-                        | project::ProjectProfile::StdinStreamCollectionRecordCommandIoV1
-                        | project::ProjectProfile::StdinStreamNestedOutcomeCommandIoV1
-                        | project::ProjectProfile::LineCommandIoV1
-                        | project::ProjectProfile::NetworkCommandIoV1
-                        | project::ProjectProfile::HttpsCommandIoV1
-                ) {
-                snapshot.manifest().command().map(|command_id| {
-                    (
-                        snapshot.entry_program().entrypoint.as_str().to_owned(),
-                        command_id.to_owned(),
-                        snapshot.manifest().project_profile().is_stdin_stream(),
-                    )
-                })
-            } else {
-                None
-            };
-            if options.coverage {
-                let (execution, coverage) = snapshot.retain_revision().execute_test_with_coverage(
-                    &execution_options,
-                    options.max_bytes.unwrap_or(project::DEFAULT_COVERAGE_BYTES),
+    let mut declared = Vec::new();
+    let completed = project::with_authenticated_project(manifest_path, |snapshot| {
+        if command == "test" && !options.coverage {
+            if let Some(tests) = snapshot.declared_tests()? {
+                declared = declared_tests::run(
+                    snapshot.test_program(),
+                    tests,
+                    options.max_steps,
+                    None,
+                    snapshot.root(),
+                    |detail| {
+                        let (failure, fault) = snapshot.declared_test_detail(detail);
+                        failure_text(failure.as_ref(), fault.as_ref())
+                    },
                 )?;
-                return Ok((execution, command_note, Some(coverage)));
+                return Ok(None);
             }
-            let execution = match command {
-                "run" => snapshot.execute_entry(&execution_options),
-                "test" => snapshot.execute_test(&execution_options),
-                _ => unreachable!("validated project execution command"),
-            }?;
-            // An entry run is effect-free and deterministic: measure what it needs.
-            if command == "run"
-                && !options.json
-                && matches!(
-                    execution.outcome(),
-                    project::ProjectExecutionOutcome::FuelExhausted
+        }
+        let command_note = if command == "run"
+            && matches!(
+                snapshot.manifest().project_profile(),
+                project::ProjectProfile::UsefulDataCommandV2
+                    | project::ProjectProfile::LanguageCommandIoV1
+                    | project::ProjectProfile::StdinStreamCommandIoV1
+                    | project::ProjectProfile::StdinStreamCommandIoV2
+                    | project::ProjectProfile::StdinStreamTextCommandIoV1
+                    | project::ProjectProfile::StdinStreamDataCommandIoV1
+                    | project::ProjectProfile::StdinStreamDataCommandIoV2
+                    | project::ProjectProfile::StdinStreamOwnedDataCommandIoV1
+                    | project::ProjectProfile::StdinStreamCollectionRecordCommandIoV1
+                    | project::ProjectProfile::StdinStreamNestedOutcomeCommandIoV1
+                    | project::ProjectProfile::LineCommandIoV1
+                    | project::ProjectProfile::NetworkCommandIoV1
+                    | project::ProjectProfile::HttpsCommandIoV1
+            ) {
+            snapshot.manifest().command().map(|command_id| {
+                (
+                    snapshot.entry_program().entrypoint.as_str().to_owned(),
+                    command_id.to_owned(),
+                    snapshot.manifest().project_profile().is_stdin_stream(),
                 )
-            {
-                if let Some(steps) = super::step_budget::measurement(execution_options.max_steps) {
-                    let limits =
-                        project::ProjectExecutionOptions::new(execution_options.max_bytes, steps)
-                            .map_err(|error| vec![error])?;
-                    let measured = semaprax::interpreter::observation::unobserved(|| {
-                        snapshot.execute_entry(&limits)
-                    })?;
-                    needed_steps = Some(match measured.outcome() {
-                        project::ProjectExecutionOutcome::FuelExhausted => Err(steps),
-                        _ => Ok(measured.steps_used()),
-                    });
-                }
+            })
+        } else {
+            None
+        };
+        if options.coverage {
+            let (execution, coverage) = snapshot.retain_revision().execute_test_with_coverage(
+                &execution_options,
+                options.max_bytes.unwrap_or(project::DEFAULT_COVERAGE_BYTES),
+            )?;
+            return Ok(Some((execution, command_note, Some(coverage))));
+        }
+        let execution = match command {
+            "run" => snapshot.execute_entry(&execution_options),
+            "test" => snapshot.execute_test(&execution_options),
+            _ => unreachable!("validated project execution command"),
+        }?;
+        // An entry run is effect-free and deterministic: measure what it needs.
+        if command == "run"
+            && !options.json
+            && matches!(
+                execution.outcome(),
+                project::ProjectExecutionOutcome::FuelExhausted
+            )
+        {
+            if let Some(steps) = super::step_budget::measurement(execution_options.max_steps) {
+                let limits =
+                    project::ProjectExecutionOptions::new(execution_options.max_bytes, steps)
+                        .map_err(|error| vec![error])?;
+                let measured = semaprax::interpreter::observation::unobserved(|| {
+                    snapshot.execute_entry(&limits)
+                })?;
+                needed_steps = Some(match measured.outcome() {
+                    project::ProjectExecutionOutcome::FuelExhausted => Err(steps),
+                    _ => Ok(measured.steps_used()),
+                });
             }
-            Ok((execution, command_note, None))
-        })
-        .map_err(|errors| {
-            let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
-            report(&errors, options.json)
-        })?;
+        }
+        Ok(Some((execution, command_note, None)))
+    })
+    .map_err(|errors| {
+        let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
+        report(&errors, options.json)
+    })?;
+    let Some((execution, command_note, coverage)) = completed else {
+        return declared_tests::publish(&declared, options);
+    };
 
     if !options.json {
         if let Some((entry_id, command_id, streaming)) = command_note {

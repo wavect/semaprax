@@ -381,9 +381,58 @@ impl<'a> OwnedGenericInventory<'a> {
 }
 
 pub(super) struct RetainedScalarParts {
+    pub(super) class_parents: BTreeMap<hir::DeclarationId, hir::DeclarationId>,
     pub(super) types: Vec<hir::ResolvedTypeDeclaration>,
     pub(super) function_templates: Vec<hir::ResolvedFunctionTemplate>,
     pub(super) function_instances: Vec<hir::ResolvedFunctionInstance>,
+}
+
+/// The declarations that the selected functions name, with the ancestors of each
+/// class and the types of every member. Unlike `reachable_scalar_types`, this
+/// closure admits classes; the linker still refuses what its profile excludes.
+fn reachable_class_types(
+    modules: &[WorkspaceResolvedModule],
+    functions: &[hir::LinkedScalarFunction],
+    instances: &[hir::ResolvedFunctionInstance],
+) -> Vec<hir::ResolvedTypeDeclaration> {
+    let mut pending = functions
+        .iter()
+        .map(|linked| &linked.function)
+        .chain(instances.iter().map(|instance| &instance.function))
+        .flat_map(hir::authored_nominal_declarations)
+        .collect::<Vec<_>>();
+    let mut selected = BTreeSet::new();
+    while let Some(id) = pending.pop() {
+        if !selected.insert(id.clone()) {
+            continue;
+        }
+        let owner = modules
+            .iter()
+            .find_map(|module| Some((module, module.types.iter().find(|item| item.id == id)?)));
+        if let Some((module, declaration)) = owner {
+            pending.extend(module.class_parent(&id).cloned());
+            pending.extend(hir::member_nominal_declarations(declaration));
+        }
+    }
+    modules
+        .iter()
+        .flat_map(|module| module.types.iter())
+        .filter(|item| selected.contains(&item.id))
+        .cloned()
+        .collect()
+}
+
+/// The retained parents of the selected classes.
+fn class_parents(
+    modules: &[WorkspaceResolvedModule],
+    types: &[hir::ResolvedTypeDeclaration],
+) -> BTreeMap<hir::DeclarationId, hir::DeclarationId> {
+    modules
+        .iter()
+        .flat_map(WorkspaceResolvedModule::class_parents)
+        .filter(|(class, _)| types.iter().any(|item| item.id == **class))
+        .map(|(class, parent)| (class.clone(), parent.clone()))
+        .collect()
 }
 
 pub(super) fn retained_scalar_generics(
@@ -408,6 +457,7 @@ pub(super) fn retained_scalar_generics(
     let generics = OwnedGenericInventory::collect(modules, declarations)?;
     let closure = close_owned_data_closure(&available, &generics, roots)?;
     Ok(RetainedScalarParts {
+        class_parents: class_parents(modules, &types),
         types,
         function_templates: generics.retained_templates(&closure.templates)?,
         function_instances: generics.retained_instances(functions, &closure)?,
@@ -456,21 +506,21 @@ pub(super) fn retained_scalar_parts(
     declarations: &BTreeMap<String, WorkspaceDeclarationFact>,
     functions: &[hir::LinkedScalarFunction],
     closure: &OwnedGenericClosure,
-    base_types: Vec<hir::ResolvedTypeDeclaration>,
+    base_types: &[hir::ResolvedTypeDeclaration],
 ) -> Result<RetainedScalarParts, Vec<Diagnostic>> {
     let generics = OwnedGenericInventory::collect(modules, declarations)?;
     let templates = generics.retained_templates(&closure.templates)?;
     let instances = generics.retained_instances(functions, closure)?;
-    let types = if functions.iter().any(|linked| {
-        declarations
-            .get(linked.function.id.as_str())
-            .is_some_and(|fact| fact.owner.is_some())
-    }) {
-        base_types
+    let types = if base_types
+        .iter()
+        .any(|item| matches!(item.kind, hir::ResolvedTypeDeclarationKind::Class { .. }))
+    {
+        reachable_class_types(modules, functions, &instances)
     } else {
         reachable_scalar_types(modules, functions, &instances)?
     };
     Ok(RetainedScalarParts {
+        class_parents: class_parents(modules, &types),
         types,
         function_templates: templates,
         function_instances: instances,

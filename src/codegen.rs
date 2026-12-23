@@ -34,9 +34,11 @@ mod native_cleanup;
 mod native_cleanup_emit;
 mod native_command;
 mod native_command_io;
+mod native_declared_inputs;
 pub use native_command_io::{
     emit_hir_c_with_line_command_frames, emit_hir_c_with_line_command_policy,
 };
+pub(crate) use native_declared_inputs::emit_hir_c_with_declared_inputs;
 #[cfg(test)]
 mod native_conformance;
 #[cfg(test)]

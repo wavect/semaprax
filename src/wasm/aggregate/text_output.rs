@@ -11,14 +11,14 @@ use crate::hir::ResolvedHostCommandOperation as Op;
 pub(in crate::wasm) const IMPORT_NAME: &str = "output_write";
 /// The same import of the default Web package.
 pub(in crate::wasm) const WEB_IMPORT_NAME: &str = "spx_output_write_v1";
-/// Private wire status of an append over the budget: the runtime reports it as
+/// Private wire status of a write over the budget: the runtime reports it as
 /// `semaprax.command-output.v1` code 1.
 pub(in crate::wasm) const OVER_BUDGET_STATUS: i32 = 72;
 
 const STDERR: i32 = 1;
 /// The slice is a fixed array in guest memory, not a String token.
 const MEMORY: i32 = 2;
-/// The write has a checked budget failure.
+/// The cleanup plan has a failure exit for the write. Not passed to the import.
 const APPEND: i32 = 4;
 
 /// One write: its import flags without `MEMORY`, and the bytes it writes.
@@ -160,14 +160,14 @@ impl Emitter<'_> {
         self.apply_call_commit(&expression.id)?;
         self.get_scalar(&value);
         self.output.push(0x41);
-        write_i64(self.output, i64::from(flags));
+        write_i64(self.output, i64::from(flags & !APPEND));
         self.output.push(0x10);
         write_u32(self.output, import);
         if flags & APPEND == 0 {
-            // A plain write has no source failure: a refused one ends the call
-            // as a capacity outcome, like a refused String allocation.
+            // A plain write has no exit in the cleanup plan. The frame's
+            // capacity exit settles it, as for a refused String allocation.
             let source = self.failure_expression.take();
-            let result = self.fail_if(11);
+            let result = self.fail_if(OVER_BUDGET_STATUS);
             self.failure_expression = source;
             result?;
         } else {
@@ -195,6 +195,19 @@ impl Emitter<'_> {
             local,
             ty: ResolvedType::Usize,
         })
+    }
+
+    /// Extends the condition of the frame's capacity exit in a module that
+    /// writes. After an append that failed, no canonical flag is still set.
+    pub(super) fn or_status_over_output_budget(&mut self) {
+        if !self.function_indexes.contains_key(&import_id()) {
+            return;
+        }
+        self.output.push(0x20);
+        write_u32(self.output, self.plan.status);
+        self.output.push(0x41);
+        write_i64(self.output, i64::from(OVER_BUDGET_STATUS));
+        self.output.extend([0x46, 0x72]); // i32.eq, i32.or
     }
 
     /// Array slices carry a guest address and text slices a String token. Only

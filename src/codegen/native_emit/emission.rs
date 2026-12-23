@@ -323,6 +323,7 @@ fn emit_hir_c_with_validated_kind(
     } else {
         program
     };
+    let _scope = crate::program_scope::enter(program);
     if (output_profile.is_stdin_stream()
         || matches!(
             output_profile,
@@ -449,6 +450,8 @@ fn emit_hir_c_with_validated_kind(
         crate::codegen::native_selected_file_command::emit_resource_runtime(&mut output);
     } else if output_profile == NativeOutputProfile::SourceSelectedFileCommand {
         crate::codegen::native_selected_file_command::emit_runtime(&mut output, program);
+    } else if output_profile == NativeOutputProfile::DeclaredInputs {
+        crate::codegen::native_declared_inputs::emit_runtime(&mut output, program);
     } else if output_profile == NativeOutputProfile::SourceCommand {
         native_source_command::emit_runtime(&mut output, program);
     } else if output_profile == NativeOutputProfile::SourceResourceCommand {
@@ -637,6 +640,10 @@ fn emit_hir_c_with_validated_kind(
         }
         if output_profile == NativeOutputProfile::SourceSelectedFileCommand {
             crate::codegen::native_selected_file_command::emit_process_adapter(&mut output, symbol);
+            return Ok(output.into_string());
+        }
+        if output_profile == NativeOutputProfile::DeclaredInputs {
+            crate::codegen::native_declared_inputs::emit_root(&mut output, symbol);
             return Ok(output.into_string());
         }
         if output_profile == NativeOutputProfile::SourceCommand {

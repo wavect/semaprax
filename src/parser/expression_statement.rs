@@ -1,7 +1,7 @@
 //! Intermediate scalar expression statements use the ordinary immutable Let.
 use super::statement_if::{IfItem, OpenChain};
 use super::{for_loop, statement_if, Parser};
-use crate::ast::{Expr, LetSyntax, Span, Statement};
+use crate::ast::{AuditedCall, Expr, LetSyntax, Span, Statement};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 impl Parser {
@@ -35,6 +35,60 @@ impl Parser {
             span: value.span.merge(end),
             value,
         }))
+    }
+}
+
+impl Parser {
+    /// The statement behind `@audit("reason")` that is no `unsafe` block:
+    /// `f(x);` or `let name = f(x);`. The reason is source provenance only.
+    pub(super) fn audited_call(
+        &mut self,
+        reason: String,
+        attribute: Span,
+    ) -> Result<Statement, Diagnostic> {
+        let refuse = |parser: &Self, message| {
+            Diagnostic::error("SPX-N103", message, attribute)
+                .at_path(&parser.path)
+                .with_help("write `@audit(\"reason\") f(x);`, `@audit(\"reason\") let name = f(x);` or `@audit(\"summary\") unsafe { ... }`")
+        };
+        if reason.trim().is_empty() {
+            return Err(refuse(self, "@audit needs a reason, not only spaces"));
+        }
+        let mut statement = if self.at_keyword("let") {
+            self.let_statement()?
+        } else {
+            let value = self.expression(0)?;
+            if !self.at(&TokenKind::Semicolon) {
+                return Err(refuse(self, "@audit covers a statement that ends with `;`"));
+            }
+            let end = self.bump().span;
+            Statement::Let {
+                syntax: LetSyntax::ExpressionStatement,
+                name: self.discard_name(),
+                name_span: value.span,
+                mutable: false,
+                declared: None,
+                span: value.span.merge(end),
+                value,
+            }
+        };
+        if let Statement::Let {
+            syntax,
+            value,
+            span,
+            ..
+        } = &mut statement
+        {
+            if AuditedCall::call(value).is_none() {
+                return Err(refuse(self, "@audit covers exactly one call"));
+            }
+            *span = attribute.merge(*span);
+            *syntax = LetSyntax::Audited(Box::new(AuditedCall {
+                reason,
+                discarded: *syntax == LetSyntax::ExpressionStatement,
+            }));
+        }
+        Ok(statement)
     }
 }
 

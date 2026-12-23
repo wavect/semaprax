@@ -1153,7 +1153,7 @@ fn widened_envelopes_replay_and_are_deterministic() {
 }
 
 #[test]
-fn scope_guards_keep_strings_aggregates_and_generics_closed() {
+fn scope_guards_keep_aggregates_and_generics_closed() {
     let guarded = r#"
 module test.interpreter_widen_guard;
 
@@ -1189,8 +1189,15 @@ fn main() -> i64 { 0 }
             "{token}: {errors:?}"
         );
     };
-    expects_reason("guard.string.param", "unsupported_parameter_type");
-    expects_reason("guard.string.result", "unsupported_result_type");
+    // Owned text crosses the boundary of `interpret`, bound like a `str`.
+    let returned = |token: &str, arguments: &[&str], outcome: &str| {
+        let envelope = interpret_case(&path, token, arguments).expect("envelope");
+        assert!(envelope.contains(outcome), "{envelope}");
+    };
+    let value = r#""outcome":{"kind":"returned","type":"i64","value":"0"}"#;
+    returned("guard.string.param", &["\"in\""], value);
+    let text = r#""outcome":{"kind":"returned","type":"string","value":"\"outside\""}"#;
+    returned("guard.string.result", &[], text);
     expects_reason("guard.record.result", "unsupported_result_type");
     expects_reason("guard.generic", "generic_function");
 }

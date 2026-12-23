@@ -775,7 +775,7 @@ type CommonEqSequences<'a> = (
     [CommonSequenceFrame<'a, crate::ast::TypeParameterDeclaration>; 4],
     [CommonSequenceFrame<'a, String>; 4],
     CommonCompareFrame<'a, Option<crate::ast::YieldsClause>>,
-    CommonCompareFrame<'a, Option<Box<crate::ast::SessionProtocolFollowsClause>>>,
+    CommonCompareFrame<'a, Option<Box<crate::ast::FunctionAnnex>>>,
 );
 type CommonCallerEqSlots<'a> = (
     CommonFacadeSlots<'a>,

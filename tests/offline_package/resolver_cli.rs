@@ -180,8 +180,8 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax check <semaprax.toml> --editor-project [--contracts] [--overlay|--if-revision <digest>] --json\n", ""),
         ("semaprax check <semaprax.toml> --editor-project [--contracts] --wide [--overlay] [--if-revision <revision>] --json\n", ""),
         ("semaprax check <semaprax.toml> --editor-project [--contracts] --session [--wide] --json\n", ""),
-        ("semaprax check <file> --lint [--json]\n", ""),
-        ("semaprax check <file> --lint --fatal-warnings [--json]\n", ""),
+        ("semaprax check <file|project> --lint [--json]\n", ""),
+        ("semaprax check <file|project> --lint --fatal-warnings [--json]\n", ""),
         ("semaprax check <file> --lint --fix-plan [--json]\n", ""),
         ("semaprax check <file> --lint --fix-preview <source-sha256>\n", ""),
         ("semaprax check <file> --lint --review [--brief] --json\n", ""),
@@ -213,6 +213,10 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax check <project> --contract-verdict [--json]\n", ""),
         (
             "semaprax test [<dir>|semaprax.toml|--manifest-path path] --affected-by <stable-id>... [--summary|--json] [--if-revision <revision>] [--max-steps N] [--max-bytes N]\n",
+            "",
+        ),
+        (
+            "semaprax test <file.spx> [--json|--summary] [--max-steps N] [--target native [--native-timeout-ms N]]\n",
             "",
         ),
     ] {

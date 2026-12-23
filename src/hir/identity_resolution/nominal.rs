@@ -78,8 +78,8 @@ fn source_pass_nominal<E>(
         &mut *reserve,
     )?;
     let function_cells = match cells {
-        Some(cells) => std::borrow::Cow::Borrowed(cells),
-        None => std::borrow::Cow::Owned(crate::source_verify::function_cells(program)),
+        Some(cells) => crate::hir::source_cells::SourceCells::from(cells),
+        None => crate::source_verify::function_cells(program).into(),
     };
     (Resolver {
         function_cells,
@@ -112,7 +112,7 @@ fn pass_nominal<E>(
         &mut *reserve,
     )?;
     (Resolver {
-        function_cells: std::borrow::Cow::Owned(crate::source_verify::function_cells(program)),
+        function_cells: crate::source_verify::function_cells(program).into(),
         program,
         byte_helpers,
         declarations,

@@ -364,3 +364,22 @@ fn environment_production_provider_constructs_one_checked_combined_snapshot() {
         "environment provider constructor verified\n"
     );
 }
+
+/// A lookup passed directly is named by the parser and emits what the written
+/// `let` emits, on both targets.
+#[test]
+fn environment_views_may_be_passed_directly() {
+    let direct =
+        "str_len_bytes(env_name_utf8(0usize)) + str_len_bytes(env_value_utf8(1usize)) == 3";
+    let parsed = semaprax::parse(&source(direct), std::path::Path::new("environment.spx")).unwrap();
+    let canonical = semaprax::format::canonical(&parsed);
+    assert!(!canonical.contains("(env_"), "{canonical}");
+    let owned = "string_len(string_from_str(env_value_utf8(1usize))) == 2";
+    let (native, wasm) = Fixture::new().emit(direct);
+    assert!(native.contains("spx_environment_command_run_v1"));
+    assert!(!wasm.is_empty());
+    // The environment profile has no owned text on Core Wasm, so this one is
+    // checked and resolved only.
+    let parsed = semaprax::check(&source(owned), "environment.spx").unwrap();
+    semaprax::hir::resolve(&parsed).unwrap();
+}

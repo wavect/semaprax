@@ -33,6 +33,13 @@ const SAME: [(&str, &str); 2] = [
     ("string_is_empty", "str_is_empty"),
 ];
 
+/// Host operations that return a `str` which no name of the program owns. A
+/// borrowed argument must be read through a name.
+const HOST_VIEWS: [&str; 3] = ["arg_utf8", "env_name_utf8", "env_value_utf8"];
+
+/// The bytes of a `str`, as a view of the same storage.
+const BYTES: &str = "str_as_bytes";
+
 fn call(name: &str, argument: Expr) -> Expr {
     Expr {
         span: argument.span,
@@ -63,7 +70,70 @@ fn named_view(value: &Expr) -> bool {
     }
 }
 
+fn is_host_view(value: &Expr) -> bool {
+    matches!(&value.kind, ExprKind::Call { name, .. } if HOST_VIEWS.contains(&name.as_str()))
+}
+
+/// Whether evaluating `value` later cannot be observed.
+fn cannot_fail(value: &Expr) -> bool {
+    match &value.kind {
+        ExprKind::Var(_)
+        | ExprKind::Int(_)
+        | ExprKind::Usize(_)
+        | ExprKind::Bool(_)
+        | ExprKind::Char(_)
+        | ExprKind::String(_)
+        | ExprKind::BorrowedUtf8Literal(_) => true,
+        ExprKind::Call { name, args, .. } => {
+            name == "string_as_str" && args.iter().all(cannot_fail)
+        }
+        _ => false,
+    }
+}
+
 impl Parser {
+    /// `f(arg_utf8(i))` as `{ let view = arg_utf8(i); f(view) }`. Naming a view
+    /// moves it before the operands in front of it, so every one of those must
+    /// be free of effects and failure. Otherwise the call keeps its refusal,
+    /// which names the `let`.
+    pub(super) fn name_views(&mut self, mut value: Expr) -> Expr {
+        let mut statements = Vec::new();
+        if self.in_function_body {
+            let operands = match &mut value.kind {
+                // Its result borrows the view, so the call around it needs the
+                // name to outlive this one.
+                ExprKind::Call { name, .. } if name == BYTES => return value,
+                ExprKind::Call { args, .. } => (None, args),
+                ExprKind::MethodCall { receiver, args, .. } => (Some(receiver.as_mut()), args),
+                _ => return value,
+            };
+            for operand in operands.0.into_iter().chain(operands.1) {
+                let operand = match &mut operand.kind {
+                    ExprKind::Call { name, args, .. } if name == BYTES && args.len() == 1 => {
+                        &mut args[0]
+                    }
+                    _ => operand,
+                };
+                if is_host_view(operand) {
+                    *operand = self.bind(operand.clone(), &mut statements);
+                } else if !cannot_fail(operand) {
+                    break;
+                }
+            }
+        }
+        if statements.is_empty() {
+            return value;
+        }
+        let span = value.span;
+        Expr {
+            kind: ExprKind::Block {
+                statements,
+                tail: Box::new(value),
+            },
+            span,
+        }
+    }
+
     /// `value` as an owned `string`: a view is copied, any other value stays.
     pub(super) fn owned_text(&mut self, value: Expr) -> Expr {
         if !self.is_str_text(&value) {

@@ -482,7 +482,9 @@ pub(crate) fn scalar_json(value: &ArgumentValue) -> Value {
             json!({"tag": "f64", "bits": format!("{:016x}", value.to_bits())})
         }
         ArgumentValue::Bool(value) => json!({"tag": "bool", "value": value}),
-        ArgumentValue::BorrowedStr(_) | ArgumentValue::BorrowedSlice(_) => {
+        ArgumentValue::BorrowedStr(_)
+        | ArgumentValue::BorrowedSlice(_)
+        | ArgumentValue::ListI64(_) => {
             unreachable!("only admitted resumable scalars are checkpointed")
         }
     }

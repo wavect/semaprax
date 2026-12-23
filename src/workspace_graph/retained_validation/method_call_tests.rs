@@ -7,7 +7,7 @@ use super::super::{
     build_owned, index_authored, synthetic_program, verify_resolved_call_edges, WorkspaceEdge,
     WorkspaceGraphBuild, WorkspaceSource,
 };
-use super::{compact_calls, validate_retained_call_projection};
+use super::{compact_calls, validate_retained_call_projection, validate_retained_facts};
 use crate::ast::Program;
 use crate::hir::{self, ResolvedExprKind, ResolvedFunction};
 
@@ -240,4 +240,112 @@ fn callee(call: &mut hir::ResolvedExpr) -> &mut hir::DeclarationId {
         panic!("call")
     };
     callee
+}
+
+const COIN: &str = r#"module till.coin;
+
+@id("till.coin")
+record Coin {
+    @id("till.coin.value")
+    value: i64,
+}
+
+@id("till.note")
+record Note {
+    @id("till.note.value")
+    value: i64,
+}
+
+@id("till.none")
+fn none() -> i64
+{
+    0
+}
+"#;
+
+const PURSE: &str = r#"module till.purse;
+use type @id("till.coin") from till.coin as Coin;
+use type @id("till.note") from till.coin as Note;
+
+@id("till.purse")
+class Purse {
+    @id("till.purse.sum")
+    sum: i64,
+
+    @id("till.purse.change")
+    fn change(self: Purse, paid: Coin) -> Coin
+{
+        let coin: Coin = Coin { value: paid.value - self.sum };
+        coin
+    }
+}
+
+@id("till.main")
+fn main() -> i64
+{
+    0
+}
+"#;
+
+#[test]
+fn an_imported_type_of_a_method_is_an_edge_of_the_method() {
+    const CHANGE: &str = "till.purse.change";
+    let sources = [("coin.spx", COIN), ("purse.spx", PURSE)].map(|(path, source)| {
+        let program = crate::parse(source, Path::new(path)).unwrap();
+        WorkspaceSource {
+            path: path.to_owned(),
+            source: crate::format::canonical(&program),
+        }
+    });
+    let programs = sources
+        .iter()
+        .map(|source| crate::parse(&source.source, Path::new(&source.path)).unwrap())
+        .collect::<Vec<_>>();
+    let build = build_owned(sources.into()).unwrap();
+    let accepted =
+        |edges: &[_]| validate_retained_facts(&programs, &build.hir.modules, edges).is_ok();
+    assert!(accepted(&build.edges));
+    let types = (0..build.edges.len())
+        .filter(|at| {
+            let edge = &build.edges[*at];
+            edge.kind == "type_reference" && edge.caller == CHANGE
+        })
+        .collect::<Vec<_>>();
+    let paths = types
+        .iter()
+        .map(|at| build.edges[*at].ast_path.as_str())
+        .collect::<BTreeSet<_>>();
+    // The receiver has the type of its own module, so it is no edge.
+    for path in [
+        "function.till.purse.change.param.1",
+        "function.till.purse.change.return",
+    ] {
+        assert!(paths.contains(path), "{paths:?}");
+    }
+    assert!(
+        paths.iter().any(|path| path.starts_with("body.")),
+        "{paths:?}"
+    );
+    for at in types {
+        let edits: [(&str, fn(&mut Vec<WorkspaceEdge>, usize)); 4] = [
+            ("missing", |edges, at| {
+                edges.remove(at);
+            }),
+            ("duplicated", |edges, at| {
+                let copy = edges[at].clone();
+                edges.push(copy);
+            }),
+            ("redirected", |edges, at| {
+                edges[at].target = "till.note".to_owned();
+            }),
+            ("another caller", |edges, at| {
+                edges[at].caller = "till.main".to_owned();
+            }),
+        ];
+        for (case, edit) in edits {
+            let mut edges = build.edges.clone();
+            edit(&mut edges, at);
+            assert!(!accepted(&edges), "{case}: {:?}", build.edges[at]);
+        }
+    }
 }

@@ -33,8 +33,8 @@ fn resolve_element(
 ) -> Result<ResolvedType, Diagnostic> {
     if let FunctionExecutionId::Monomorphic(owner) = function {
         if let Some(candidate) = resolver
-            .source_functions()
-            .find(|candidate| candidate.payload().stable_id == owner.as_str())
+            .source_functions_with_id(owner.as_str())
+            .next()
             .filter(|candidate| {
                 crate::vec_ops::source_wrapper_ref(resolver.program, candidate) == Some(op)
                     || crate::source_verify::generic_collection_profile(candidate.payload())
@@ -109,10 +109,7 @@ fn record_owner_renewal(
     else {
         return false;
     };
-    let Some(target) = resolver
-        .source_functions()
-        .find(|function| function.payload().stable_id == callee.as_str())
-    else {
+    let Some(target) = resolver.source_functions_with_id(callee.as_str()).next() else {
         return false;
     };
     target.payload().effects.is_empty()
@@ -349,15 +346,16 @@ fn scoped_collection_assignment(
 ) -> bool {
     if let ResolvedType::TypeParameter { owner, .. } = &value.ty {
         if value.ownership == OwnershipMode::Value
-            && resolver.source_functions().any(|function| {
-                function.payload().stable_id == owner.as_str()
-                    && crate::source_verify::generic_collection_profile(function.payload())
-                    && super::generic_collection::parameter(
-                        &value.ty,
-                        owner,
-                        function.payload().type_parameters.len(),
-                    )
-            })
+            && resolver
+                .source_functions_with_id(owner.as_str())
+                .any(|function| {
+                    crate::source_verify::generic_collection_profile(function.payload())
+                        && super::generic_collection::parameter(
+                            &value.ty,
+                            owner,
+                            function.payload().type_parameters.len(),
+                        )
+                })
         {
             return true;
         }
@@ -365,10 +363,10 @@ fn scoped_collection_assignment(
     let Some(owner) = execution.monomorphic_declaration() else {
         return false;
     };
-    if !resolver.source_functions().any(|f| {
-        f.payload().stable_id == owner.as_str()
-            && crate::source_verify::generic_collection_profile(f.payload())
-    }) {
+    if !resolver
+        .source_functions_with_id(owner.as_str())
+        .any(|f| crate::source_verify::generic_collection_profile(f.payload()))
+    {
         return false;
     }
     if value.ownership == OwnershipMode::Value
@@ -418,10 +416,7 @@ fn byte_helper_renewal(
     else {
         return false;
     };
-    let Some(target) = resolver
-        .source_functions()
-        .find(|f| f.payload().stable_id == callee.as_str())
-    else {
+    let Some(target) = resolver.source_functions_with_id(callee.as_str()).next() else {
         return false;
     };
     binding.ty == super::ResolvedType::Bytes && value.ty == binding.ty

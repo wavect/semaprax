@@ -749,6 +749,10 @@ Default stdout/stderr: 65,536 combined bytes; v28: 1 MiB staged appends.
 [Transcript rules][transcript],
 [Project v7][v7].
 
+`check FILE|PROJECT --lint` warns with `SPX-LINT010` when environment text
+reaches an output. `@audit("reason") println(x);` accepts one output
+([rule](LINT-V1.md#environment-text-that-reaches-an-output)).
+
 Source-library CLI (`source-command.v1`, v26): empty web exports, exact
 `[command]` main ID, `argv-utf8+file-text.v1`, sorted capabilities, `native64`.
 Web/Wasm/npm and interpretation refuse; test with `semaprax test . --target
@@ -758,6 +762,14 @@ Strings, authenticated text borrows and combined staged output ([V26][v26],
 source-command-file-text` pins `std.int.decimal = "=0.1.0"`; import
 `canonicalize`, `add`, `divide` by the IDs from `help library std.int.decimal`,
 build with `--manifest-path semaprax.toml --target native --output app`.
+
+Test effectful functions without real files: between a test's `@id` and `fn`
+write `@given_file("path", "text")`, `@given_env("NAME", "v")`,
+`@given_stdin("t")`, `@given_args("a")`, `@expect_stdout("t")`,
+`@expect_stderr("t")`, `@expect_file("path", "t")`; keep `uses`. Run
+`semaprax test <file.spx|project> [--target native]`. An undeclared read fails
+by name; writes stay in memory
+([declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs)).
 
 ASCII patterns: `[dependencies]` `std.pattern = "^0.1.0"`, `owned-data-api.v1`;
 import `std.pattern.matcher`/functions by ID. `semaprax help library std.pattern`
@@ -841,7 +853,7 @@ fn main() -> i64
 ```
 
 `nums.txt` lines `4`, ` 5 `, `x`, `10`: `lines: 4`, `sum: 19`, exit 0;
-no args: stderr usage, exit 2. Bind `arg_utf8(i)` before forwarding; copy with
+no args: stderr usage, exit 2. `arg_utf8(i)` may be passed directly; copy with
 `string_from_str` for flags. Loop `string_to_i64` cases:
 `Option::Some { value }`/`Option::None {}`. Loops admit multiple `if`s, `&&`/`||`, `match`es. Bytes: `string_byte_at(s, i) == 32` checks space allocation-free.
 
@@ -1154,6 +1166,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | ---|---|---|
 | vec_of missing type/reserved name/oversized expansion|SPX-P220|Use vec_of<T>(items), one admitted type and existing bounds; vec_of is reserved|
 | forged constructor/generated owner capture|SPX-T318|Reparse canonical vec_of source; use an explicit Vec chain to read intermediate owners|
+| test reads without a declared input|SPX-P131|add the named `@given_…` below the test's `@id`, and its effect to `uses`|
 | native cleanup refusal postcheck|SPX-B104|Check cleanup; String-condition scalar match “parent is not canonical”: backend bug|
 | function ends with statement `if`|SPX-P203|add the result after it, e.g. x|
 | return; without a value|SPX-P106|return 42; or the tail expression 42|

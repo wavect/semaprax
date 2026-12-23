@@ -846,9 +846,7 @@ fn is_record(program: &ResolvedProgram, ty: &ResolvedType) -> Result<bool, Diagn
         return Ok(false);
     };
     let item = program
-        .types
-        .iter()
-        .find(|item| item.id == *declaration)
+        .type_declaration(declaration)
         .ok_or_else(|| error(format!("unknown aggregate type `{declaration}`")))?;
     if !matches!(
         item.kind,
@@ -881,9 +879,7 @@ fn is_variant(program: &ResolvedProgram, ty: &ResolvedType) -> Result<bool, Diag
         return Ok(false);
     };
     let item = program
-        .types
-        .iter()
-        .find(|item| item.id == *declaration)
+        .type_declaration(declaration)
         .ok_or_else(|| error(format!("unknown aggregate type `{declaration}`")))?;
     if !matches!(item.kind, ResolvedTypeDeclarationKind::Variant { .. }) {
         return Ok(false);
@@ -2108,6 +2104,7 @@ fn emit_profile_with_scalar_exports(
     scalar_exports: &[super::scalar_exports::ScalarExportPlan],
     checked_static_utf8: Option<bool>,
 ) -> Result<Vec<u8>, Diagnostic> {
+    let _scope = crate::program_scope::enter(program);
     string_runtime::refuse_unimplemented_collections(program)?;
     let uses_string_runtime = string_runtime::program_uses_runtime(program);
     let text_helper_count = u32::from(program_uses_str_ops(program)) * 2;

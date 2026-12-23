@@ -385,6 +385,8 @@ fn runtime_status_arithmetic_explanation_preserves_machine_envelopes() {
 mod affected;
 #[path = "developer_loop/selection.rs"]
 mod selection;
+#[path = "developer_loop/verdict.rs"]
+mod verdict;
 
 const DECIDED_CASES: &str = r#"
 @id("calculator.tests.test_a")

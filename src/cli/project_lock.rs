@@ -109,6 +109,20 @@ fn write_mode(snapshot: &ProjectSnapshot) -> Result<String, Vec<Diagnostic>> {
     ))
 }
 
+/// `--verify` as a fact for a report that continues without a lock.
+pub(crate) fn status(snapshot: &ProjectSnapshot) -> project::ProjectLockStatus {
+    let path = snapshot.root().join(PROJECT_LOCK_FILE);
+    if std::fs::symlink_metadata(&path)
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    {
+        return project::ProjectLockStatus::Missing;
+    }
+    match verify_mode(snapshot) {
+        Ok(_) => project::ProjectLockStatus::Verified,
+        Err(_) => project::ProjectLockStatus::Mismatch,
+    }
+}
+
 fn verify_mode(snapshot: &ProjectSnapshot) -> Result<String, Vec<Diagnostic>> {
     let path = snapshot.root().join(PROJECT_LOCK_FILE);
     let lock = read_lock(&path)?;

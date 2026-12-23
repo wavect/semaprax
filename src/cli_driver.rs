@@ -178,6 +178,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         }
         CommandId::Check if check_batch::selected(&args[1..]) => check_batch::run(&args[1..]),
         CommandId::Check if matrix::selected(&args) => matrix::run(&args, host.is_some()),
+        CommandId::Check if contract_verdict::selected(&args) => contract_verdict::run(&args),
         CommandId::Check if diagnostic_pages::selected(&args) => diagnostic_pages::run(&args),
         CommandId::Check if doc_examples::selected(&args) => doc_examples::run(&args),
         CommandId::Check if lint::selected(&args) => lint::run(&args),

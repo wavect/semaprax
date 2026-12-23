@@ -112,6 +112,8 @@ pub(super) fn run_contract_trace(args: &[String], path: &Path) -> Result<(), u8>
         Err(1)
     }
 }
+#[path = "source_execution/contract_verdict.rs"]
+pub(super) mod contract_verdict;
 #[path = "source_execution/diagnostic_pages.rs"]
 pub(super) mod diagnostic_pages;
 #[path = "source_execution/fused_profile.rs"]

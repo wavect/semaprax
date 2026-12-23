@@ -1,3 +1,9 @@
+## One contract verdict for a Project (2026-12-23)
+
+- `check <project> --contract-verdict` combines the check, contract clauses,
+  property samples, tests and `lock --verify`, and never calls a clause proved
+  (#2947).
+
 ## Warn about contract clauses that constrain nothing (2026-12-23)
 
 - `check --lint` reports `SPX-LINT012` for a `requires` or `ensures` clause that

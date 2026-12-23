@@ -210,6 +210,10 @@ impl Sources {
                         repository,
                         "src/cli_driver/source_execution/fused_profile.rs",
                     ),
+                    read(
+                        repository,
+                        "src/cli_driver/source_execution/contract_verdict.rs",
+                    ),
                     read(repository, "src/cli_driver/source_execution/matrix.rs"),
                     read(
                         repository,

@@ -1415,6 +1415,9 @@ and temporaries refuse. [Uniqueness](BORROWED-RECORD-FIELD-UNIQUENESS-V1.md).
 --verify checks; --compare <base.lock>: breaking interfaces (CI nonzero).
 Ranges: ^/~/=. `resolve semaprax.toml --target native64 --cache <dir> --write`
 pins targets; --verify checks. Build links no dependencies.
+`lock --contracts --verify`: SPX-J132 when contracts differ from
+`semaprax.contracts.lock`; restore them, do not re-lock unasked
+([Contract Lock](CONTRACT-LOCK-V1.md)).
 [Lock](PROJECT-LOCK-V1.md); [resolution](PROJECT-DEPENDENCY-RESOLUTION-V1.md).
 
 ## JSON documents and cursors

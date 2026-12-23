@@ -119,7 +119,7 @@ impl fmt::Display for JsonHex<'_> {
 fn write_hex(output: &mut impl fmt::Write, bytes: &[u8]) -> fmt::Result {
     let mut encoded = [0u8; 64];
     for chunk in bytes.chunks(32) {
-        for (pair, &byte) in encoded.chunks_exact_mut(2).zip(chunk) {
+        for (pair, &byte) in encoded.as_chunks_mut::<2>().0.iter_mut().zip(chunk) {
             pair[0] = LOWER[usize::from(byte >> 4)];
             pair[1] = LOWER[usize::from(byte & 15)];
         }

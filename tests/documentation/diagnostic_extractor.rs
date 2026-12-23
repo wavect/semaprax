@@ -230,7 +230,7 @@ fn punct(tokens: &[Token], index: usize, expected: char) -> bool {
     tokens.get(index) == Some(&Token::Punct(expected))
 }
 
-fn word<'a>(tokens: &'a [Token], index: usize) -> Option<&'a str> {
+fn word(tokens: &[Token], index: usize) -> Option<&str> {
     match tokens.get(index) {
         Some(Token::Word(word)) => Some(word),
         _ => None,
@@ -347,8 +347,8 @@ fn helper_messages(tokens: &[Token], name: &str) -> Vec<String> {
             continue;
         }
         let mut depth = 0usize;
-        for j in i + 1..tokens.len() {
-            match &tokens[j] {
+        for token in &tokens[i + 1..] {
+            match token {
                 Token::Punct('(' | '[' | '{') => depth += 1,
                 Token::Punct(')' | ']' | '}') => {
                     depth -= 1;

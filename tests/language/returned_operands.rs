@@ -115,3 +115,142 @@ fn a_binding_named_return_keeps_its_arithmetic() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+const MIXED: &str = r#"module test.mixed;
+
+@id("mixed.arm")
+fn arm(n: i64) -> i64 { match n { 1 => { return 10; }, _ => 2, } }
+
+@id("mixed.guarded")
+fn guarded(n: i64) -> i64
+    ensures result > 0
+{
+    match n { k if k > 2 => k, 1 => { let twice = n * 2; return twice; }, _ => { 7 }, }
+}
+
+@id("mixed.branch")
+fn branch(n: i64) -> i64 { if n == 1 { return -n; } else { 2 } }
+
+@id("mixed.last")
+fn last(n: i64) -> i64 { if n == 1 { 5 } else { let k = n * 2; return k; } }
+
+@id("mixed.chain")
+fn chain(n: i64) -> i64
+{
+    if n == 9 { return 9; }
+    let next = n + 1;
+    if n == 1 { return next; } else if n == 2 { next * 2 } else { return 0; }
+}
+
+@id("mixed.nested")
+fn nested(n: i64) -> i64
+{
+    if n > 0 { match n { 1 => { return 1; }, _ => 3, } } else { if n == 0 { return 4; } 5 }
+}
+
+@id("mixed.optional")
+fn optional(value: Option<i64>) -> i64 { if let Some(v) = value { return v; } else { 8 } }
+
+@id("mixed.made")
+fn made(n: i64) -> Option<i64> { if n == 1 { return Some(6); } else { None } }
+
+@id("mixed.down")
+fn down(n: i64, total: i64) -> i64 { if n == 0 { return total; } else { down(n - 1, total + 1) } }
+
+@id("app.main")
+fn main() -> i64
+{
+    BODY
+}
+"#;
+
+/// The last `if` or `match` of a function returns from one arm and gives its
+/// value in another.
+#[test]
+fn a_final_choice_may_return_from_one_arm_only() {
+    for (calls, expected) in [
+        ("arm(1) * 10 + arm(3)", 102),
+        ("guarded(1) * 100 + guarded(2) * 10 + guarded(5)", 275),
+        ("branch(1) * 10 + branch(2)", -8),
+        ("last(1) * 10 + last(2)", 54),
+        (
+            "chain(9) * 1000 + chain(1) * 100 + chain(2) * 10 + chain(3)",
+            9260,
+        ),
+        (
+            "nested(1) * 1000 + nested(2) * 100 + nested(0) * 10 + nested(-1)",
+            1345,
+        ),
+        ("optional(made(1)) * 10 + optional(made(2))", 68),
+        ("down(200, 0)", 200),
+    ] {
+        let source = MIXED.replace("BODY", calls);
+        let written = program(&source);
+        let errors = verify::verify(&written);
+        assert!(errors.is_empty(), "{errors:?}");
+        let canonical = format::canonical(&written);
+        assert!(canonical.contains("return 10;"), "{canonical}");
+        let explicit = program(&canonical);
+        assert_eq!(format::canonical(&explicit), canonical);
+        assert_eq!(
+            graph::to_json(&written).unwrap(),
+            graph::to_json(&explicit).unwrap()
+        );
+        crate::copy_try_engines::engines_return(&source, calls, expected);
+    }
+}
+
+/// The arm that is not taken still releases its text.
+#[test]
+fn a_final_choice_returns_owned_text_from_either_arm() {
+    let source = r#"module test.mixed;
+@id("mixed.text")
+fn text(n: i64, own_text: string) -> string { if n == 1 { return "abc"; } else { own_text } }
+@id("mixed.joined")
+fn joined(n: i64, tail: string) -> string
+{
+    let head = string_concat("<", ">");
+    match n { 1 => { let all = string_concat(head, tail); return all; }, _ => tail, }
+}
+@id("app.main")
+fn main() -> i64
+{
+    let first = string_len(text(1, "a")) * 1000 + string_len(text(2, "b")) * 100;
+    first + string_len(joined(1, "cd")) * 10 + string_len(joined(2, "ef"))
+}
+"#;
+    let written = program(source);
+    let explicit = program(&format::canonical(&written));
+    assert_eq!(
+        graph::to_json(&written).unwrap(),
+        graph::to_json(&explicit).unwrap()
+    );
+    for native in [false, true] {
+        let output = crate::probes::run_cli(source, "returned-operands", native);
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            "3142",
+            "native: {native}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+/// A choice that is not the final value keeps its refusal and its rewrite.
+#[test]
+fn a_mixed_choice_before_other_code_names_the_rewrite() {
+    for body in [
+        "if n == 1 { return 1; } else { 2 } 3",
+        "match n { 1 => { return 1; }, _ => 2, } + 3",
+        "if n > 0 { if n == 1 { return 1; } } 3",
+    ] {
+        let source = format!("module test.mixed;\n@id(\"f\")\nfn f(n: i64) -> i64 {{ {body} }}\n");
+        let found = parse(&source, Path::new("mixed.spx")).unwrap_err();
+        assert_eq!(found.code, "SPX-P210", "{body}: {found}");
+        let help = found.help.unwrap_or_default();
+        assert!(help.contains("if a && b { return value; }"), "{help}");
+    }
+    let source = "module test.mixed;\n@id(\"f\")\nfn f(n: i64) -> i64 { let y = { return 1; }; if n == 1 { y } else { 2 } }\n";
+    let found = parse(source, Path::new("mixed.spx")).unwrap_err();
+    assert_eq!(found.code, "SPX-P106", "{found}");
+}

@@ -7,6 +7,17 @@ enum PatternFrame<'a> {
 }
 
 use super::{Expr, ExprKind, LetSyntax, Statement};
+
+/// Whether `name` has the form `_if1` that the parser gives to every local it
+/// makes. `fmt` writes such names out, so provenance alone does not tell.
+pub fn is_generated_name(name: &str) -> bool {
+    name.strip_prefix("_if").is_some_and(|number| {
+        !number.is_empty()
+            && !number.starts_with('0')
+            && number.bytes().all(|byte| byte.is_ascii_digit())
+    })
+}
+
 pub fn value(statement: &Statement) -> Option<&Expr> {
     let Statement::Let {
         syntax,
@@ -20,7 +31,6 @@ pub fn value(statement: &Statement) -> Option<&Expr> {
     else {
         return None;
     };
-    let suffix = name.strip_prefix("_if")?;
     // An audited statement starts at its attribute, before its value.
     let start = match syntax {
         LetSyntax::ExpressionStatement => {
@@ -31,12 +41,7 @@ pub fn value(statement: &Statement) -> Option<&Expr> {
         LetSyntax::Audited(audited) => audited.discarded && span.start < value.span.start,
         _ => false,
     };
-    if !start
-        || suffix.is_empty()
-        || suffix.starts_with('0')
-        || !suffix.bytes().all(|byte| byte.is_ascii_digit())
-        || *name_span != value.span
-        || span.end <= value.span.end
+    if !start || !is_generated_name(name) || *name_span != value.span || span.end <= value.span.end
     {
         return None;
     }

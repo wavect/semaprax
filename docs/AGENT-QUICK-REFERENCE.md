@@ -92,8 +92,8 @@ fn main() -> i64
   `fn log(n: i64) { … }` declares no result; its body ends without a value or
   with `;`.
 - A function may also end with `return value;`, guard with
-  `if condition { return value; }`, or end in a `match` whose block arms all
-  return ([acyclic returns](ACYCLIC-GUARD-RETURNS-V1.md)). The
+  `if condition { return value; }`, or end in `if … else` or `match`, whose arms
+  give a value or return ([acyclic returns](ACYCLIC-GUARD-RETURNS-V1.md)). The
   [lexical exits](LEXICAL-STRUCTURED-EXITS-V1.md) profile (qualification
   pending) admits `break;`, `continue;` and `return value;` as direct
   function/loop/control-block tails, such as `if done { break; };`. An exit
@@ -748,6 +748,10 @@ stays below cwd; failure: one stderr line, exit 1.
 Default stdout/stderr: 65,536 combined bytes; v28: 1 MiB staged appends.
 [Transcript rules][transcript],
 [Project v7][v7].
+
+`check FILE|PROJECT --lint` warns with `SPX-LINT010` when environment text
+reaches an output. `@audit("reason") println(x);` accepts one output
+([rule](LINT-V1.md#environment-text-that-reaches-an-output)).
 
 Source-library CLI (`source-command.v1`, v26): empty web exports, exact
 `[command]` main ID, `argv-utf8+file-text.v1`, sorted capabilities, `native64`.

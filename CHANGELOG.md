@@ -2,14 +2,39 @@
 
 - `check --lint` warns when unchecked argument, environment, stdin, file or
   network text becomes a path, host, URL or command, also through functions of
-  the file ([`SPX-LINT013`](docs/LINT-V1.md#input-text-that-names-a-destination),
+  the file or Project ([`SPX-LINT013`](docs/LINT-V1.md#input-text-that-names-a-destination),
   #2968). Comparisons with literals, set membership, a number parse and checking
   predicates clear it.
+
+## Environment text and appended text (2026-12-22)
+
+- `check --lint` warns when text from the environment reaches an output, also
+  through functions of the file
+  ([`SPX-LINT010`](docs/LINT-V1.md#environment-text-that-reaches-an-output),
+  #2923, #2962).
+- `@audit("reason")` before a call
+  [accepts an intended output](docs/LINT-V1.md#accept-an-intended-output) (#2962).
+- `check --lint` also reads
+  [Projects and files with imports](docs/LINT-V1.md#projects-and-files-with-imports)
+  and follows environment text across modules and through record fields (#2979).
+- `check --lint` no longer reports `SPX-LINT002` for the names that `println`,
+  tuples and other constructs generate (#2979).
+- `lint_delta.py --no-new-accepted` refuses a change that
+  [accepts another output](scripts/verification_audit/LINT_DELTA.md) (#2979).
+- Generated C [appends in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place)
+  for `text += more` instead of copying the whole text each time (#2931).
 
 ## Map updates as statements (2026-12-23)
 
 - `map_set(m, k, v);`, `map_insert(m, k, v);` and `map_remove(m, k);` assign a
   `let mut` map, as `v.push(x);` does for a vector (#2938).
+
+## Class methods call imported functions (2026-12-23)
+
+- In a Project, a class method may call a function of another module, also in
+  `requires` and `ensures`; `check` no longer fails with `SPX-G173`
+  ([Workspace Semantic Graph v1](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#calls-in-class-methods),
+  #2969).
 
 ## Record invariants in Projects (2026-12-23)
 
@@ -42,7 +67,17 @@
 
 - `return -1;`, `return -x;` and `return (a, b);` work again inside loops. They
   were read as a subtraction or a call and failed with `SPX-T202` or `SPX-T203`.
+- The final `if … else` or `match` of a function may [return from one
+  arm](docs/ACYCLIC-GUARD-RETURNS-V1.md#mixed-arms-in-the-final-value) and give
+  its value in another: `match n { 1 => { return 1; }, _ => 2, }`.
 
+
+## Web packages with scalar vectors (2026-12-23)
+
+- `build --target web` builds programs with `Vec<i64>` and other scalar,
+  Copy-record and nested vectors, sort keys, field uniqueness and field updates;
+  it no longer refuses text beside a vector. `SPX-W131` [names the shape and a
+  rewrite](docs/WASM-SCALAR-EXPORTS-V1.md#wasm-and-binding-abi) (#2965).
 
 ## Printing in web packages (2026-12-23)
 
@@ -76,17 +111,6 @@
 - A text result used without a name, such as `string_len(string_trim(t))`, may
   now stand before `continue`, `break` or `return` in a loop. It failed with
   `SPX-H006` (#2964).
-
-## Environment text and appended text (2026-12-22)
-
-- `check --lint` warns when text from the environment reaches an output, also
-  through functions of the file
-  ([`SPX-LINT010`](docs/LINT-V1.md#environment-text-that-reaches-an-output),
-  #2923, #2962).
-- `@audit("reason")` before a call
-  [accepts an intended output](docs/LINT-V1.md#accept-an-intended-output) (#2962).
-- Generated C [appends in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place)
-  for `text += more` instead of copying the whole text each time (#2931).
 
 ## Bit operators (2026-12-22)
 

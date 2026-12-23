@@ -155,6 +155,29 @@ fn lint_input_is_silent_once_the_text_is_checked() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// The lines of the findings, where `run`'s body starts at line 7.
+fn lines(root: &Path, source: &str) -> Vec<u64> {
+    let mut rows = lint_rows(root, source);
+    rows.pop();
+    rows.iter()
+        .filter(|row| row["code"] == "SPX-LINT013")
+        .map(|row| row["location"]["line"].as_u64().unwrap())
+        .collect()
+}
+
+#[test]
+fn lint_input_a_check_covers_only_where_it_holds() {
+    let root = fixture();
+    // One comparison, the same removal in both branches and after them.
+    let body = format!("let value = arg_utf8(0usize);\n    if value == str\"a\" {{\n    {REMOVE}\n    0 }} else {{\n    {REMOVE}\n    0 }};\n    {REMOVE}");
+    assert_eq!(lines(&root, &module(&body, "")), [11, 13]);
+    // Checking one field of a record leaves the other one unchecked.
+    let pair = "@id(\"input.pair\") record Pair { @id(\"input.pair.name\") name: string, @id(\"input.pair.other\") other: string }";
+    let body = "let a = arg_utf8(0usize); let b = arg_utf8(1usize); let pair = Pair { name: string_from_str(a), other: string_from_str(b) };\n    if pair.name == \"a\" {\n    let first = string_as_str(pair.name); let one = file_remove(str_as_bytes(first), 1usize);\n    let second = string_as_str(pair.other); let two = file_remove(str_as_bytes(second), 1usize);\n    0 } else { 0 };";
+    assert_eq!(lines(&root, &module(body, pair)), [10]);
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn lint_input_follows_strings_and_functions_and_can_be_accepted() {
     let root = fixture();

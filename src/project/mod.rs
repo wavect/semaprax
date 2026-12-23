@@ -21,6 +21,7 @@ pub use candidate::{
 mod application_starter;
 mod canonical_sources;
 mod canonical_workspace_revision;
+mod checked_modules;
 mod contract_lock;
 mod contracts_and_tests_facts;
 mod create;
@@ -359,6 +360,7 @@ pub use canonical_workspace_revision::{
     MAX_SEMANTIC_WORKSPACE_AGENT_DEFINITION_INPUT_BYTES, MAX_SEMANTIC_WORKSPACE_REVISION_BYTES,
     SEMANTIC_WORKSPACE_REVISION_COMPATIBILITY, SEMANTIC_WORKSPACE_REVISION_SCHEMA,
 };
+pub use checked_modules::{CheckedModule, CheckedModules};
 pub use contract_lock::{
     compare_contract_lock, render_contract_lock, ContractLock, ContractLockComparison,
     CONTRACT_LOCK_FILE, CONTRACT_LOCK_SCHEMA, MAX_CONTRACT_LOCK_BYTES,

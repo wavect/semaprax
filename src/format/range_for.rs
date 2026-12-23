@@ -20,7 +20,7 @@ pub(super) struct RangeFor<'a> {
     pub width: usize,
 }
 
-fn minted<'a>(statement: &'a Statement, mutability: bool) -> Option<(&'a str, &'a Expr)> {
+fn minted(statement: &Statement, mutability: bool) -> Option<(&str, &Expr)> {
     match statement {
         Statement::Let {
             syntax: LetSyntax::RangeFor,

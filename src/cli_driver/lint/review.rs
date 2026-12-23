@@ -43,7 +43,7 @@ fn inventory<'a>(
         .iter()
         .map(|f| (f.id.as_str(), f))
         .collect();
-    let flows = flow::collect(resolved);
+    let flows = flow::alone(resolved.into());
     let copies = copies::collect(program);
     let mut existing = collect(program, resolved);
     if existing.len() > MAX_FINDINGS {
@@ -84,13 +84,8 @@ fn inventory<'a>(
                 // Inert expressions can include long comments. Bound their keys.
                 sha256_digest(text.as_bytes())
             } else if matches!(rule, Rule::Environment | Rule::Input) {
-                let class = if rule == Rule::Input {
-                    flow::Class::Destination
-                } else {
-                    flow::Class::Output
-                };
                 let flow = flows
-                    .get(&(location(span), class))
+                    .get(&(location(span), rule.warning(span).code))
                     .ok_or("missing_finding")?;
                 flow.subject()
             } else if rule == Rule::Copy {
@@ -147,16 +142,14 @@ pub(super) fn accepted(program: &Program, resolved: &hir::ResolvedProgram) -> Ve
     if accepted.is_empty() {
         return Vec::new();
     }
-    let flows = flow::collect(resolved);
+    let flows = flow::alone(resolved.into());
     accepted
         .iter()
         .map(|(key, call)| {
-            let subjects: Vec<_> = [flow::Class::Output, flow::Class::Destination]
-                .into_iter()
-                .filter_map(|class| flows.get(&(*key, class)).map(flow::Flow::subject))
-                .collect();
+            let of_call = flows.range((*key, "")..=(*key, "~"));
+            let subjects: Vec<_> = of_call.map(|(_, flow)| flow.subject()).collect();
             let subject = (!subjects.is_empty()).then(|| subjects.join("; "));
-            json!({"subject":subject,"reason":call.reason,
+            json!({"function":call.function,"subject":subject,"reason":call.reason,
                 "line":call.span.line,"start":call.span.start,"end":call.span.end})
         })
         .collect()

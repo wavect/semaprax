@@ -1,189 +1,140 @@
-//! Flows of environment text to an output (`SPX-LINT010`) and of input text to
-//! a destination (`SPX-LINT013`), inside functions and through calls.
+//! Flows of text from outside the program to a place where it takes effect.
 //!
 //! The walk follows evaluation order over resolved bindings. A binding carries
-//! the sources its current value came from; an assignment replaces them,
-//! branches join them and loops repeat until nothing changes. A parameter is a
-//! source too, so one walk yields a [`Summary`] of its function: what the result
-//! contains, which parameters are written and which a predicate checks. A call
-//! applies the summary of its callee. Arithmetic, records, collections and
-//! closures end a flow. A check marks a source as checked: it no longer counts
-//! for a destination, and still counts for an output.
+//! the sources of its current value, field by field; an assignment replaces
+//! them, branches join them and loops repeat until nothing changes. A parameter
+//! is a source too, so one walk yields a [`Summary`] of its function: what the
+//! result contains and which parameters reach a sink. A call applies the summary
+//! of its callee, also across the modules of a Project. Arithmetic, collections
+//! and closures end a flow, and so does a check that the rule accepts as a
+//! sanitizer. Which operations and checks count is data: see [`rules`].
 use super::{location, Diagnostic, Location, Span};
 use semaprax::ast::{
     AuditedCall, BinaryOp, ExprKind, LetSyntax, LexicalExitKind, Program, Statement,
 };
 use semaprax::hir::{
-    ResolvedExpr, ResolvedExprKind, ResolvedFunction, ResolvedHostCommandOperation as Op,
-    ResolvedMatchPattern, ResolvedProgram, ResolvedStatement, ValueId,
+    DeclarationId, PlaceProjection, ResolvedExpr, ResolvedExprKind, ResolvedFieldInitializer,
+    ResolvedFunction, ResolvedHostCommandOperation as Op, ResolvedMatchPattern,
+    ResolvedRecordMatchFieldPattern as FieldPattern, ResolvedRecordMatchPatternField,
+    ResolvedStatement, ValueId,
 };
+use semaprax::project::CheckedModule as Module;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[path = "checks.rs"]
 mod checks;
+#[path = "flow/rules.rs"]
+mod rules;
 #[path = "flow/summary.rs"]
 mod summary;
-pub(super) use summary::collect;
+#[path = "flow/value.rs"]
+mod value;
+use rules::{At, Rule};
+pub(super) use rules::{ENVIRONMENT, INPUT};
+pub(super) use summary::{alone, collect_all};
 use summary::{Callees, Summary};
+use value::{inside, mixed, part, whole, Read, Source, Sources};
 
-#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
-struct Read {
-    start: usize,
-    line: usize,
-    column: usize,
-    name: &'static str,
-}
+/// The flows of every rule in one module, by call and rule code.
+pub(super) type Flows = BTreeMap<(Location, &'static str), Flow>;
 
-#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
-enum Origin {
-    Read(Read),
-    Param(usize),
-}
-
-#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
-struct Source {
-    origin: Origin,
-    checked: bool,
-}
-
-type Sources = BTreeSet<Source>;
-
-fn unchecked(origin: Origin) -> Source {
-    Source {
-        origin,
-        checked: false,
-    }
-}
-
-fn checked(sources: Sources) -> Sources {
-    let mark = |source: Source| Source {
-        checked: true,
-        ..source
-    };
-    sources.into_iter().map(mark).collect()
-}
 /// Bindings whose current value came from a source. `None` is a point that no
 /// execution reaches.
 type State = Option<BTreeMap<ValueId, Sources>>;
 
-/// What an operand does with the text that reaches it.
-#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
-pub(super) enum Class {
-    /// Written out: only environment text counts.
-    Output,
-    /// Names what is opened, contacted or run: unchecked input text counts.
-    Destination,
-}
-
-/// The place an operation's data goes to, and where that operation is.
+/// The first position of a sink.
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 struct Write {
+    module: usize,
     line: usize,
     column: usize,
-    target: &'static str,
 }
 
-/// Every written operation once, with its first position.
-type Writes = BTreeMap<(Class, &'static str), Write>;
+/// Every reached sink once, by its index in the rule.
+type Writes = BTreeMap<usize, Write>;
 
 #[derive(Clone)]
 pub(super) struct Flow {
+    rule: &'static Rule,
+    module: usize,
     pub(super) span: Span,
-    class: Class,
-    /// The called function that writes, unless the call itself is the output.
+    /// The called function that writes, unless the call itself is the sink.
     through: Option<String>,
     writes: Writes,
     reads: BTreeSet<Read>,
 }
 
 impl Flow {
-    pub(super) fn warning(&self) -> Diagnostic {
+    /// `paths` names the modules that [`collect`] was given.
+    pub(super) fn warning(&self, paths: &[&str]) -> Diagnostic {
+        let position = |module: usize, line: usize, column: usize| {
+            if module == self.module {
+                format!("{line}:{column}")
+            } else {
+                format!("{}:{line}:{column}", paths[module])
+            }
+        };
+        let sinks = &self.rule.sinks;
         let mut message = String::new();
-        // A value matters more than a name, so it is named first.
-        let first = self.reads.iter().min_by_key(|read| (kind(read), **read));
-        if let Some(read) = first {
-            let targets: BTreeSet<_> = self.writes.values().map(|write| write.target).collect();
+        let mut help = "";
+        if let Some(read) = self.reads.first() {
+            let source = &self.rule.sources[read.kind];
+            let targets: BTreeSet<_> = self.writes.keys().map(|sink| sinks[*sink].target).collect();
             let targets: Vec<_> = targets.into_iter().collect();
-            let text = match self.class {
-                Class::Output => format!("environment {}", kind(read).1),
-                Class::Destination => "text".to_owned(),
-            };
             message = format!(
-                "{text} from `{}` at {}:{} reaches {} through ",
-                read.name,
-                read.line,
-                read.column,
+                "{} from `{}` at {} reaches {} through ",
+                source.what,
+                source.name,
+                position(read.module, read.line, read.column),
                 targets.join(" and ")
             );
+            help = source.help;
         }
-        match &self.through {
-            None => {
-                let names: Vec<_> = self
-                    .writes
-                    .keys()
-                    .map(|(_, name)| format!("`{name}`"))
-                    .collect();
-                message.push_str(&names.join(" and "));
-            }
-            Some(function) => {
-                let writes: Vec<_> = self
-                    .writes
-                    .iter()
-                    .map(|((_, name), write)| {
-                        format!("`{name}` at {}:{}", write.line, write.column)
-                    })
-                    .collect();
-                message.push_str(&format!(
-                    "`{function}`, which leads to {}",
-                    writes.join(" and ")
-                ));
-            }
+        let write = |(sink, at): (&usize, &Write)| match &self.through {
+            None => format!("`{}`", sinks[*sink].name),
+            Some(_) => format!(
+                "`{}` at {}",
+                sinks[*sink].name,
+                position(at.module, at.line, at.column)
+            ),
+        };
+        let writes: BTreeSet<_> = self.writes.iter().map(write).collect();
+        let writes: Vec<_> = writes.into_iter().collect();
+        if let Some(function) = &self.through {
+            message.push_str(&format!("`{function}`, which leads to "));
         }
+        message.push_str(&writes.join(" and "));
         if self.reads.len() > 1 {
             message.push_str(&format!(" (and {} more)", self.reads.len() - 1));
         }
-        if self.class == Class::Destination {
-            let help = "whoever supplies the text chooses what is opened, contacted or run: check the text first (compare it with the allowed values, find it in a set, or parse it as a number); for an intended use, put `@audit(\"reason\")` before a statement that is only this call";
-            return Diagnostic::warning("SPX-LINT013", message, self.span).with_help(help);
-        }
-        let help = if first.is_some_and(|read| kind(read).0 == 0) {
-            "environment values often hold secrets: write a fixed text or a property such as the length; for an intended output, put `@audit(\"reason\")` before a statement that is only this call"
-        } else {
-            "only the name is written, not its value, but names show which secrets exist: write a fixed text; for an intended output, put `@audit(\"reason\")` before a statement that is only this call"
-        };
-        Diagnostic::warning("SPX-LINT010", message, self.span).with_help(help)
+        Diagnostic::warning(self.rule.code, message, self.span).with_help(help)
     }
 
     /// Names only, so that a comparison of two reviews survives moved lines.
     pub(super) fn subject(&self) -> String {
-        let names: BTreeSet<_> = self.reads.iter().map(|read| read.name).collect();
-        let names: Vec<_> = names.into_iter().collect();
-        let writes: Vec<_> = self.writes.keys().map(|(_, name)| *name).collect();
-        format!("{} to {}", names.join("+"), writes.join("+"))
+        let sources = self.reads.iter();
+        let sources = sources.map(|read| self.rule.sources[read.kind].name);
+        let sinks = self.writes.keys().map(|sink| self.rule.sinks[*sink].name);
+        let join = |names: BTreeSet<&str>| names.into_iter().collect::<Vec<_>>().join("+");
+        format!("{} to {}", join(sources.collect()), join(sinks.collect()))
     }
 
     fn merge(&mut self, other: Self) {
         self.reads.extend(other.reads);
-        for (name, write) in other.writes {
-            add_write(&mut self.writes, name, write);
+        for (sink, write) in other.writes {
+            add_write(&mut self.writes, sink, write);
         }
     }
 }
 
-fn kind(read: &Read) -> (u8, &'static str) {
-    match read.name {
-        "env_name_utf8" => (1, "name"),
-        _ => (0, "value"),
-    }
-}
-
-fn add_write(writes: &mut Writes, name: (Class, &'static str), write: Write) {
-    let first = writes.entry(name).or_insert(write);
+fn add_write(writes: &mut Writes, sink: usize, write: Write) {
+    let first = writes.entry(sink).or_insert(write);
     *first = write.min(*first);
 }
 
 /// One `@audit("reason")` and the only call it covers.
 pub(super) struct Accepted {
+    pub(super) function: String,
     pub(super) span: Span,
     pub(super) reason: String,
 }
@@ -205,6 +156,7 @@ pub(super) fn accepted(program: &Program) -> BTreeMap<Location, Accepted> {
                 {
                     if let Some(call) = AuditedCall::call(value) {
                         let entry = Accepted {
+                            function: function.stable_id.clone(),
                             span: call.span,
                             reason: audited.reason().to_owned(),
                         };
@@ -215,71 +167,6 @@ pub(super) fn accepted(program: &Program) -> BTreeMap<Location, Accepted> {
         });
     }
     accepted
-}
-
-fn read_name(operation: Op) -> Option<&'static str> {
-    Some(match operation {
-        Op::EnvNameUtf8 => "env_name_utf8",
-        Op::EnvValueUtf8 => "env_value_utf8",
-        Op::ArgUtf8 => "arg_utf8",
-        Op::StdinRead => "stdin_read",
-        Op::FileRead => "file_read",
-        Op::FileList => "file_list",
-        Op::NetRecv => "net_recv",
-        Op::HttpsGet => "https_get",
-        Op::HttpsPost => "https_post",
-        Op::ProcessRun => "process_run",
-        // Counts, sizes and handles are not text.
-        _ => return None,
-    })
-}
-
-/// The streaming reader hands out its input through a pure view.
-const STREAM_CHUNK: &str = "core.stdin-stream.chunk";
-
-/// The operands of an operation that take text somewhere. A request body and
-/// the bytes sent to a peer are output, not a destination.
-fn command_sinks(operation: Op) -> &'static [(usize, Class, &'static str, &'static str)] {
-    use Class::{Destination as D, Output as O};
-    const PATH: &str = "a file path";
-    const HOST: &str = "a host";
-    const URL: &str = "a URL";
-    match operation {
-        Op::StdoutAppend => &[(0, O, "stdout_append", "standard output")],
-        Op::StderrWrite => &[(0, O, "stderr_write", "standard error")],
-        Op::StderrAppend => &[(0, O, "stderr_append", "standard error")],
-        Op::FileRead => &[(0, D, "file_read", PATH)],
-        Op::FileStat => &[(0, D, "file_stat", PATH)],
-        Op::FileList => &[(0, D, "file_list", PATH)],
-        Op::FileCreateDir => &[(0, D, "file_create_dir", PATH)],
-        Op::FileRemove => &[(0, D, "file_remove", PATH)],
-        Op::FileWriteNew => &[
-            (0, D, "file_write_new", PATH),
-            (2, O, "file_write_new", "a file"),
-        ],
-        Op::FileWriteAtomic => &[
-            (0, D, "file_write_atomic", PATH),
-            (2, O, "file_write_atomic", "a file"),
-        ],
-        Op::FileWriteAtomicChecked => &[
-            (0, D, "file_write_atomic_checked", PATH),
-            (2, O, "file_write_atomic_checked", "a file"),
-        ],
-        Op::NetConnect => &[(0, D, "net_connect", HOST)],
-        Op::NetTlsConnect => &[(0, D, "net_tls_connect", HOST)],
-        Op::NetListen => &[(0, D, "net_listen", HOST)],
-        Op::NetSend => &[(1, O, "net_send", "the network")],
-        Op::HttpsGet => &[(0, D, "https_get", URL)],
-        Op::HttpsPost => &[
-            (0, D, "https_post", URL),
-            (1, O, "https_post", "the network"),
-        ],
-        Op::ProcessRun => &[
-            (1, D, "process_run", "a command argument"),
-            (3, D, "process_run", "the input of a command"),
-        ],
-        _ => &[],
-    }
 }
 
 /// Whether the result of a compiler-owned operation contains argument `index`.
@@ -325,24 +212,9 @@ fn join(state: &mut State, other: State) {
     }
 }
 
-fn read(span: Span, name: &'static str) -> Source {
-    unchecked(Origin::Read(Read {
-        start: span.start,
-        line: span.line,
-        column: span.column,
-        name,
-    }))
-}
-
-fn at(span: Span, target: &'static str) -> Write {
-    Write {
-        line: span.line,
-        column: span.column,
-        target,
-    }
-}
-
 struct Walk<'a> {
+    rule: &'static Rule,
+    module: usize,
     state: State,
     /// States at the `break` and `continue` statements of the open loops.
     loops: Vec<(State, State)>,
@@ -351,7 +223,7 @@ struct Walk<'a> {
     heads: BTreeMap<Location, State>,
     callees: &'a Callees<'a>,
     summary: Summary,
-    flows: BTreeMap<(Location, Class), Flow>,
+    flows: BTreeMap<Location, Flow>,
 }
 
 impl Walk<'_> {
@@ -366,97 +238,150 @@ impl Walk<'_> {
     }
 
     fn place(&self, place: &semaprax::hir::Place) -> Sources {
-        if !place.projections.is_empty() {
-            return Sources::new();
-        }
         let state = self.state.as_ref();
-        state
-            .and_then(|state| state.get(&place.root))
-            .cloned()
-            .unwrap_or_default()
+        let Some(value) = state.and_then(|state| state.get(&place.root)) else {
+            return Sources::new();
+        };
+        let fields = place.projections.iter().map(|projection| {
+            let (PlaceProjection::Field(field) | PlaceProjection::VariantField { field, .. }) =
+                projection;
+            field.clone()
+        });
+        part(value, &fields.collect::<Vec<_>>())
+    }
+
+    /// Bind the names of a record pattern to the parts they take.
+    fn bind_fields(&mut self, fields: &[ResolvedRecordMatchPatternField], value: &Sources) {
+        for field in fields {
+            let taken = part(value, std::slice::from_ref(&field.field));
+            match &field.pattern {
+                FieldPattern::Binding(binding) => self.bind(&binding.id, taken),
+                FieldPattern::Record { fields, .. } => self.bind_fields(fields, &taken),
+                FieldPattern::Wildcard => {}
+            }
+        }
+    }
+
+    fn construct(&mut self, fields: &[ResolvedFieldInitializer]) -> Sources {
+        let mut result = Sources::new();
+        for field in fields {
+            let value = self.eval(&field.value);
+            result.extend(inside(std::slice::from_ref(&field.field), value));
+        }
+        result
     }
 
     fn all(&mut self, arguments: &[ResolvedExpr]) -> Vec<Sources> {
         arguments.iter().map(|value| self.eval(value)).collect()
     }
 
-    /// Data from `sources` leaves the program at `span`, here or in `through`.
+    /// Text from `sources` reaches a sink at `span`, here or in `through`.
     fn write(
         &mut self,
         span: Span,
         through: Option<&str>,
-        name: (Class, &'static str),
+        sink: usize,
         write: Write,
-        sources: Option<&Sources>,
+        sources: &Sources,
     ) {
-        let class = name.0;
-        for source in sources.into_iter().flatten() {
-            if class == Class::Destination && source.checked {
-                continue;
-            }
-            match source.origin {
-                Origin::Param(index) => {
-                    let writes = self.summary.writes.entry(index).or_default();
-                    add_write(writes, name, write);
+        for (_, source) in sources {
+            match source {
+                Source::Param(index, path) => {
+                    let key = (*index, path.clone());
+                    let writes = self.summary.writes.entry(key).or_default();
+                    add_write(writes, sink, write);
                 }
-                // Only the environment is secret enough to watch at an output.
-                Origin::Read(read) if class == Class::Output && !read.name.starts_with("env_") => {}
-                Origin::Read(read) => {
-                    let key = (location(span), class);
-                    let flow = self.flows.entry(key).or_insert_with(|| Flow {
+                Source::Read(read) => {
+                    let flow = self.flows.entry(location(span)).or_insert_with(|| Flow {
+                        rule: self.rule,
+                        module: self.module,
                         span,
-                        class,
                         through: through.map(str::to_owned),
                         writes: Writes::new(),
                         reads: BTreeSet::new(),
                     });
-                    flow.reads.insert(read);
-                    add_write(&mut flow.writes, name, write);
+                    flow.reads.insert(*read);
+                    add_write(&mut flow.writes, sink, write);
                 }
             }
         }
     }
 
-    /// Record that these bindings hold checked text from here on.
-    fn assume(&mut self, known: &Option<BTreeSet<ValueId>>) {
-        let Some(state) = &mut self.state else { return };
-        for binding in known.iter().flatten() {
-            if let Some(sources) = state.get_mut(binding) {
-                *sources = checked(std::mem::take(sources));
+    /// Report the operation if it is a sink; its text if it is a source.
+    fn operation(&mut self, span: Span, at: At<'_>, arguments: &[Sources]) -> Option<Sources> {
+        let rule = self.rule;
+        for (index, sink) in rule.sinks.iter().enumerate() {
+            if let (true, Some(sources)) = (sink.at == at, arguments.get(sink.argument)) {
+                let write = Write {
+                    module: self.module,
+                    line: span.line,
+                    column: span.column,
+                };
+                self.write(span, None, index, write, sources);
             }
         }
+        let kind = rule.sources.iter().position(|source| source.at == at)?;
+        Some(whole(Source::Read(Read {
+            kind,
+            module: self.module,
+            start: span.start,
+            line: span.line,
+            column: span.column,
+        })))
     }
 
-    fn facts(&self, condition: &ResolvedExpr) -> checks::Facts {
-        checks::facts(condition, &|call| self.callees.proves(call))
-    }
-
-    /// The sources in the result of a call to a function of this module.
+    /// The sources in the result of a call to a function with a summary.
     fn call(&mut self, span: Span, function: usize, arguments: &[Sources]) -> Sources {
         let callees = self.callees;
         let (name, summary) = callees.summary(function);
-        for (index, writes) in &summary.writes {
-            for (operation, write) in writes {
-                self.write(span, Some(name), *operation, *write, arguments.get(*index));
+        let argument = |index: &usize, path: &[DeclarationId]| {
+            arguments.get(*index).map(|value| part(value, path))
+        };
+        for ((index, path), writes) in &summary.writes {
+            let sources = argument(index, path).unwrap_or_default();
+            for (sink, write) in writes {
+                self.write(span, Some(name), *sink, *write, &sources);
             }
         }
         let mut result = Sources::new();
-        for source in &summary.result {
-            match source.origin {
-                Origin::Read(_) => {
-                    result.insert(*source);
+        for (at, source) in &summary.result {
+            match source {
+                Source::Read(_) => {
+                    result.insert((at.clone(), source.clone()));
                 }
-                Origin::Param(index) => {
-                    let passed = arguments.get(index).cloned().unwrap_or_default();
-                    result.extend(if source.checked {
-                        checked(passed)
-                    } else {
-                        passed
-                    });
+                Source::Param(index, path) => {
+                    result.extend(inside(at, argument(index, path).unwrap_or_default()));
                 }
             }
         }
         result
+    }
+
+    fn facts(&self, condition: &ResolvedExpr) -> checks::Facts {
+        let sanitizers = &self.rule.sanitizers;
+        checks::facts(condition, sanitizers, &|call| self.callees.proves(call))
+    }
+
+    /// Record that a check holds for these places from here on: their text no
+    /// longer comes from a source.
+    fn assume(&mut self, known: &Option<checks::Places>) {
+        let fields = &self.callees.fields;
+        let Some(state) = &mut self.state else { return };
+        for (binding, path) in known.iter().flatten() {
+            match path.as_slice() {
+                [] => {
+                    state.remove(binding);
+                }
+                [field] => {
+                    if let Some(value) = state.remove(binding) {
+                        let kept = fields.replace(value, field, Sources::new());
+                        state.insert(binding.clone(), kept);
+                    }
+                }
+                // A deeper field keeps its sources.
+                _ => {}
+            }
+        }
     }
 
     /// Run one of several alternatives that all start from `before`.
@@ -516,8 +441,20 @@ impl Walk<'_> {
                 | ResolvedStatement::LexicalWhile {
                     condition, body, ..
                 } => self.repeat(condition, body),
-                ResolvedStatement::Assign { value, .. }
-                | ResolvedStatement::CopyDiscard { value, .. } => {
+                ResolvedStatement::Assign {
+                    binding,
+                    field: Some(field),
+                    value,
+                    ..
+                } => {
+                    let new = self.eval(value);
+                    let state = self.state.as_ref();
+                    let old = state.and_then(|state| state.get(&binding.id)).cloned();
+                    let fields = &self.callees.fields;
+                    let value = fields.replace(old.unwrap_or_default(), field, new);
+                    self.bind(&binding.id, value);
+                }
+                ResolvedStatement::CopyDiscard { value, .. } => {
                     self.eval(value);
                 }
                 ResolvedStatement::Unsafe { body, .. } => {
@@ -534,15 +471,9 @@ impl Walk<'_> {
             E::Place(place) | E::BorrowPlace { place, .. } => return self.place(place),
             E::HostCommandCall(call) => {
                 let arguments = self.all(&call.args);
-                for (index, class, name, target) in command_sinks(call.operation) {
-                    let write = at(expr.span, target);
-                    let sources = arguments.get(*index);
-                    self.write(expr.span, None, (*class, *name), write, sources);
-                }
-                return read_name(call.operation)
-                    .map(|name| read(expr.span, name))
-                    .into_iter()
-                    .collect();
+                return self
+                    .operation(expr.span, At::Host(call.operation), &arguments)
+                    .unwrap_or_default();
             }
             E::Call {
                 callee,
@@ -551,31 +482,27 @@ impl Walk<'_> {
                 ..
             } => {
                 let arguments = self.all(args);
+                let at = At::Function(callee.as_str());
+                if let Some(read) = self.operation(expr.span, at, &arguments) {
+                    return read;
+                }
                 if let Some(function) = self.callees.find(callee, instance.as_ref()) {
                     return self.call(expr.span, function, &arguments);
                 }
-                if callee.as_str() == "core.host.stdout-write" {
-                    let write = at(expr.span, "standard output");
-                    let name = (Class::Output, "stdout_write");
-                    self.write(expr.span, None, name, write, arguments.first());
+                // A parse admits nothing but a number.
+                if self.rule.sanitizers.parse.contains(&at) {
+                    return Sources::new();
                 }
-                if callee.as_str() == STREAM_CHUNK {
-                    return [read(expr.span, "stdin_stream_chunk")].into();
-                }
-                let result: Sources = arguments
+                let carried = arguments
                     .into_iter()
                     .enumerate()
                     .filter(|(index, _)| carries(callee.as_str(), *index))
-                    .flat_map(|(_, reads)| reads)
-                    .collect();
-                // A parse admits nothing but a number.
-                return if callee.as_str() == "core.string.to_i64" {
-                    checked(result)
-                } else {
-                    result
-                };
+                    .flat_map(|(_, sources)| sources);
+                return mixed(carried.collect());
             }
-            E::LiteralFormat { args, .. } => return self.all(args).into_iter().flatten().collect(),
+            E::LiteralFormat { args, .. } => {
+                return mixed(self.all(args).into_iter().flatten().collect())
+            }
             E::ByteRange {
                 source, start, end, ..
             } => {
@@ -584,7 +511,26 @@ impl Walk<'_> {
                 self.eval(end);
                 return reads;
             }
-            E::Try { operand, .. } | E::TryOption { operand, .. } => return self.eval(operand),
+            E::Try {
+                operand,
+                ok_field,
+                err_field,
+                ..
+            } => {
+                let value = self.eval(operand);
+                // `?` may return the error to the caller.
+                let error = std::slice::from_ref(err_field);
+                let returned = inside(error, part(&value, error));
+                if self.state.is_some() {
+                    self.summary.result.extend(returned);
+                }
+                return part(&value, std::slice::from_ref(ok_field));
+            }
+            E::TryOption {
+                operand,
+                some_field,
+                ..
+            } => return part(&self.eval(operand), std::slice::from_ref(some_field)),
             E::Block { statements, tail } => {
                 self.statements(statements);
                 return self.eval(tail);
@@ -595,10 +541,11 @@ impl Walk<'_> {
                 else_branch,
             } => {
                 self.eval(condition);
+                // Each branch starts from what its own outcome establishes.
                 let facts = self.facts(condition);
-                let before = self.state.clone();
+                let tested = self.state.clone();
                 self.assume(&facts.when_true);
-                let when_true = std::mem::replace(&mut self.state, before);
+                let when_true = std::mem::replace(&mut self.state, tested);
                 self.assume(&facts.when_false);
                 let when_false = self.state.take();
                 let mut after = None;
@@ -622,13 +569,18 @@ impl Walk<'_> {
                         }
                         ResolvedMatchPattern::Variant { fields, .. } => {
                             for field in fields {
-                                self.bind(&field.binding.id, matched.clone());
+                                let taken = part(&matched, std::slice::from_ref(&field.field));
+                                self.bind(&field.binding.id, taken);
                             }
+                        }
+                        ResolvedMatchPattern::Record { fields, .. } => {
+                            self.bind_fields(fields, &matched);
                         }
                         _ => {}
                     }
-                    let parsed = checks::parsed(scrutinee, &arm.pattern);
-                    self.assume(&Some(parsed.into_iter().cloned().collect()));
+                    let sanitizers = &self.rule.sanitizers;
+                    let parsed = checks::parsed(scrutinee, &arm.pattern, sanitizers);
+                    self.assume(&Some(parsed.into_iter().collect()));
                     if let Some(guard) = &arm.guard {
                         self.eval(guard);
                         join(&mut before, self.state.clone());
@@ -672,10 +624,12 @@ impl Walk<'_> {
                 self.statements(statements);
                 self.eval(tail);
             }
-            E::Unary { value, .. }
-            | E::Project { base: value, .. }
-            | E::Upcast { source: value }
-            | E::Yield { request: value } => {
+            E::Project { base, field } => {
+                return part(&self.eval(base), std::slice::from_ref(field));
+            }
+            // An ancestor has the first fields of its descendant.
+            E::Upcast { source } => return self.eval(source),
+            E::Unary { value, .. } | E::Yield { request: value } => {
                 self.eval(value);
             }
             E::Invoke { callable, args } => {
@@ -688,23 +642,16 @@ impl Walk<'_> {
             E::NativeRustImportCall(call) => {
                 self.all(&call.args);
             }
-            // `Option` has one payload, so its match arm reads exactly this.
-            E::ConstructVariant {
-                variant, fields, ..
-            } if variant.as_str() == "core.option" => {
-                let payloads = fields.iter().map(|field| self.eval(&field.value));
-                return payloads.flatten().collect();
-            }
             E::ConstructRecord { fields, .. } | E::ConstructVariant { fields, .. } => {
-                for field in fields {
-                    self.eval(&field.value);
-                }
+                return self.construct(fields);
             }
             E::UpdateRecord { base, fields, .. } => {
-                self.eval(base);
+                let mut value = self.eval(base);
                 for field in fields {
-                    self.eval(&field.value);
+                    let new = self.eval(&field.value);
+                    value = self.callees.fields.replace(value, &field.field, new);
                 }
+                return value;
             }
             // A closure body is a separate function; the rest has no operands.
             E::Closure { .. }

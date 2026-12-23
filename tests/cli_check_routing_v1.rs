@@ -1230,6 +1230,8 @@ mod diagnostic_edits;
 mod editor_project;
 #[path = "cli_check_routing_v1/editor_session.rs"]
 mod editor_session;
+#[path = "cli_check_routing_v1/lint_arguments.rs"]
+mod lint_arguments;
 #[path = "cli_check_routing_v1/lint_arms.rs"]
 mod lint_arms;
 #[path = "cli_check_routing_v1/lint_conditions.rs"]
@@ -1238,6 +1240,8 @@ mod lint_conditions;
 mod lint_contracts;
 #[path = "cli_check_routing_v1/lint_copies.rs"]
 mod lint_copies;
+#[path = "cli_check_routing_v1/lint_effects.rs"]
+mod lint_effects;
 #[path = "cli_check_routing_v1/lint_endless.rs"]
 mod lint_endless;
 #[path = "cli_check_routing_v1/lint_flow.rs"]
@@ -1248,6 +1252,8 @@ mod lint_generated;
 mod lint_project;
 #[path = "cli_check_routing_v1/lint_rename.rs"]
 mod lint_rename;
+#[path = "cli_check_routing_v1/lint_repeats.rs"]
+mod lint_repeats;
 #[path = "cli_check_routing_v1/lint_review.rs"]
 mod lint_review;
 #[path = "cli_check_routing_v1/lint_unread.rs"]

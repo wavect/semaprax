@@ -27,7 +27,7 @@ version. Known optional fields are listed below. Omit unused fields.
 | Field | Meaning |
 | --- | --- |
 | `function` | Exact persistent function ID present in this review. An implicit ID cannot be selected. |
-| `code` | One exact rule from `SPX-LINT001` through `SPX-LINT012` or `SPX-LINT014` through `SPX-LINT018`. |
+| `code` | One exact rule from `SPX-LINT001` through `SPX-LINT012` or `SPX-LINT014` through `SPX-LINT021`. |
 | `limit` | At most this many items per page. Integer from 1 to 64, default 16. |
 | `maxBytes` | Budget for the compact UTF-8 JSON result object, including metadata and cursor. Integer from 1 to 1,048,576, default 4,096. JSON-RPC envelope, framing and error replies are separate. |
 | `cursor` | Opaque non-null `nextCursor` returned on the previous page. |

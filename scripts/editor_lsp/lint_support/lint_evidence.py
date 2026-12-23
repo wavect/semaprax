@@ -38,6 +38,9 @@ _MESSAGES = {
     "SPX-LINT016": "This condition has only one possible value. Compare with the intended value.",
     "SPX-LINT017": "This contract clause promises nothing or no call meets it. Correct the clause.",
     "SPX-LINT018": "Nothing here brings this loop or recursion to its end. Change a value it tests.",
+    "SPX-LINT019": "Nothing in this function needs a declared effect. Remove it from `uses`.",
+    "SPX-LINT020": "A `requires` clause refuses this argument, so the call fails. Pass another value.",
+    "SPX-LINT021": "This code repeats or replaces other code. Correct one of the two places.",
     "SPX-LINT-INCOMPLETE": "Lint coverage is incomplete. Check skipped functions and implicit IDs.",
     "SPX-LINT-UNAVAILABLE": "Checked lint unavailable. Review this snapshot with the standalone compiler.",
 }
@@ -98,6 +101,12 @@ def _subject(code, subject, raw, owner):
         require(subject in ("true", "false"))
     elif code == "SPX-LINT018":
         require(subject in ("loop", "recursion"))
+    elif code == "SPX-LINT019":
+        require(re.fullmatch(r"(?:process|fs|network)\.[a-z0-9_.,-]+", subject))
+    elif code == "SPX-LINT020":
+        require(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", subject))
+    elif code == "SPX-LINT021":
+        require(subject in ("branches", "condition", "replaced"))
     elif code in ("SPX-LINT007", "SPX-LINT008"):
         require(owner["persistent"] and raw != b"main")
         require(subject == ("contract" if code == "SPX-LINT007" else "ensures"))
@@ -138,7 +147,7 @@ def _validate(raw, source, index):
     for finding in findings:
         _fields(finding, "code function subject start end line")
         code, key, subject = finding["code"], finding["function"], finding["subject"]
-        require(type(code) is str and re.fullmatch(r"SPX-LINT0(?:0[1-9]|1[0-24-8])", code))
+        require(type(code) is str and re.fullmatch(r"SPX-LINT0(?:0[1-9]|1[0-24-9]|2[01])", code))
         require(
             type(key) is str and key in functions and type(subject) is str and subject
         )

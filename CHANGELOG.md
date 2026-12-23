@@ -1,3 +1,9 @@
+## Review tools read every Project graph version (2026-12-23)
+
+- The agent-task comparison runner, the linked data-flow review and the boundary
+  review read Project graphs v1 to v8; they knew only v1. They refuse another schema
+  and name it (#3000).
+
 ## Graph nonclaims for owned and borrowed imports (2026-12-23)
 
 - A graph with an import of an owned or borrowed value said

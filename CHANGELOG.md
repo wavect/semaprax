@@ -1,3 +1,14 @@
+## Over-long writes in command profiles (2026-12-23)
+
+- One `stdout_write` or `stderr_write` over 65,536 bytes ends a stdin-stream,
+  selected-file, language or line command and a stdout transcript with
+  [`semaprax.command-output.v1` code 1](docs/BOUNDED-LANGUAGE-COMMAND-IO-V1.md#output)
+  and releases every live owner; native commands aborted with exit status 134
+  (#2984). Resource-output commands write up to 128 KiB of owned `Bytes`.
+- `run --policy ... --native` builds a program with an uncalled function that
+  uses a single write. It failed with `SPX-B102` or `SPX-B103`. A language
+  command that uses only one of the two channels builds natively too.
+
 ## Lower text limits for printing Wasm modules (2026-12-23)
 
 - `InternalStringOptions` byte limits are now `Option<u32>`. A module that prints

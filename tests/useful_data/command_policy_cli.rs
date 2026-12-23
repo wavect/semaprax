@@ -314,6 +314,31 @@ fn command_policy_cli_counts_arguments_beside_an_early_loop_exit() {
     }
 }
 
+/// A function that the command does not call may hold a single write, below an
+/// early loop exit as well. It is compiled, although only appends run.
+#[test]
+fn command_policy_cli_builds_uncalled_single_writes() {
+    for channel in ["stdout", "stderr"] {
+        for exit in ["", "if i == 2 { continue; } else { }"] {
+            let source = format!("module test.line_command;\npermit {{ process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }}\n@id(\"line.other\")\nfn other(data: borrow Slice<u8>) -> usize\n    uses {{ process.{channel}.write }}\n{{\n    let owned = bytes_copy(data);\n    let mut i = 0;\n    while i < 4 {{\n        i = i + 1;\n        {exit}\n        i < 4\n    }}\n    {channel}_write(data)\n}}\n@id(\"line.run\")\nfn run() -> bool\n    uses {{ process.stdin.read, process.stdout.write }}\n{{\n    let owned = stdin_read();\n    let input = bytes_as_slice(owned);\n    let view = byte_range(input, 0usize, byte_len(input));\n    let n = stdout_append(view);\n    n == byte_len(view)\n}}\n@id(\"main\") fn main() -> i64 {{ 0 }}\n");
+            for (maximum, status, stdout) in [(1, 0, &b"abc"[..]), (0, 2, b"")] {
+                let p = json!({"schema":"semaprax.command-policy.v1","entry":"line.run",
+                    "invocation":{"stdout":{"max":maximum}}});
+                for mode in [&[][..], &["--native"], &["--wasm"]] {
+                    let caps = "process.args.read,process.stderr.write,process.stdin.read,process.stdout.write";
+                    let out = invoke(&source, &p.to_string(), caps, mode, b"abc");
+                    assert_eq!(
+                        out.status.code(),
+                        Some(status),
+                        "{mode:?} {out:?}\n{source}"
+                    );
+                    assert_eq!(out.stdout, stdout, "{mode:?}");
+                }
+            }
+        }
+    }
+}
+
 /// A refused call releases what is live there, exactly once.
 #[test]
 fn a_refused_argument_count_releases_every_native_owner() {
@@ -321,7 +346,7 @@ fn a_refused_argument_count_releases_every_native_owner() {
     if !crate::backend_tools::command_available("clang") {
         return;
     }
-    const COUNTER: &str = "#include <stdio.h>\n#include <stdlib.h>\nstatic long spx_test_live;\nstatic void spx_test_report(void) { fprintf(stderr, \"live %ld\\n\", spx_test_live); }\nstatic void *spx_test_malloc(size_t size) { static int once; if (!once) { once = 1; atexit(spx_test_report); } void *found = malloc(size); if (found) ++spx_test_live; return found; }\nstatic void spx_test_free(void *value) { if (value) --spx_test_live; free(value); }\n#define malloc spx_test_malloc\n#define free spx_test_free\n";
+    use crate::long_writes::COUNTER;
     let program = semaprax::check(COUNTED, "counted.spx").unwrap();
     let program = semaprax::hir::resolve(&program).unwrap();
     for (maximum, status) in [(4, 0), (3, 2), (1, 2)] {

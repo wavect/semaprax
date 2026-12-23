@@ -22,7 +22,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         Ok(())
     }
 
-    fn line_charge(&mut self, index: u8) -> bool {
+    pub(super) fn line_charge(&mut self, index: u8) -> bool {
         let charged = matches!(
             self.output_profile,
             NativeOutputProfile::BudgetedLine(_) | NativeOutputProfile::PolicyLine(..)

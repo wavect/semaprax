@@ -304,11 +304,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 // Slice authority/range came from ordinary argument replay; do
                 // not reapply a foreign-root byte limit to an internal view.
                 // Stream places retain their descriptor, so authenticate its
-                // current epoch and owned-view shape before any pointed read.
+                // current epoch and shape before any pointed read.
                 if self.output_profile.string_runtime().stream_epochs {
-                    self.line(&format!(
-                        "spx_slice_u8_require_owned_view_valid({operand});"
-                    ));
+                    self.line(&format!("spx_slice_u8_require_text_view_valid({operand});"));
                 }
                 self.line(&format!("if (({operand}).len > (uint64_t)SIZE_MAX || (({operand}).len != UINT64_C(0) && ({operand}).ptr == NULL)) spx_runtime_invariant_failure(\"invalid UTF-8 input slice\");"));
                 let jump = self.operation_failure_jump()?;

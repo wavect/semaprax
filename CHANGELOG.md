@@ -36,6 +36,20 @@
   the plan implies, in native code and in Wasm alike. Both had used slot numbers.
   See [the order](docs/STRING-OPS-V1.md#a-host-without-memory) (#2993).
 
+## A first-hour list in the language skill (2026-12-23)
+
+- The generated skill opens with a "First hour" list written from the 18 probe
+  programs that were refused as first written: typed `let` for text and lists,
+  `run file.spx -- args`, `file_read_text`, the text helpers a single file lacks,
+  `vec_cell` for nested lists, generic bodies, `Map` values, record loops,
+  `own Result`, tests with `@given_env`, `decreases`, `eprintln`, `match own`
+  and `let` with an early exit. It replaces the Source, Project and Discovery
+  sections of `semaprax help language` in the skill, of which one line of
+  commands remains (#3019).
+- `semaprax help diagnostic` gains rows for `SPX-T203` (text helpers a single
+  file lacks), `SPX-T204` (`{:.2}`), `SPX-T208` and `SPX-T224` (generic bodies),
+  `SPX-T274` (a `Map` of records) and `SPX-T281` (`grid[r][c]`).
+
 ## A measure for recursion and loops (2026-12-23)
 
 - `decreases n`, a clause of a function or behind a `while` condition, names an

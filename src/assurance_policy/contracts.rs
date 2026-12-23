@@ -48,37 +48,42 @@ impl ContractDelta {
     }
 }
 
+/// Every function, and every class method as `Class.method`, of one module.
+pub(crate) fn functions(program: &Program) -> impl Iterator<Item = (String, &Function)> {
+    let methods = program.types.iter().flat_map(|declaration| {
+        let methods = match &declaration.kind {
+            TypeDeclarationKind::Class { methods, .. } => methods.as_slice(),
+            _ => &[],
+        };
+        methods
+            .iter()
+            .map(move |method| (format!("{}.{}", declaration.name, method.name), method))
+    });
+    program
+        .functions
+        .iter()
+        .map(|function| (function.name.clone(), function))
+        .chain(methods)
+}
+
 /// Every function and class method with its canonical clause texts, by stable
 /// identity. The verifier already rejected duplicate identities.
 fn contracts(program: &Program) -> BTreeMap<&str, Contracts> {
     let texts = |clauses: &[Expr]| clauses.iter().map(contract_text).collect();
-    let entry = |name: String, function: &Function| Contracts {
-        name,
-        requires: texts(&function.requires),
-        ensures: texts(&function.ensures),
-    };
-    let mut map = BTreeMap::new();
-    for function in &program.functions {
-        map.insert(
-            function.stable_id.as_str(),
-            entry(function.name.clone(), function),
-        );
-    }
-    for declaration in &program.types {
-        if let TypeDeclarationKind::Class { methods, .. } = &declaration.kind {
-            for method in methods {
-                map.insert(
-                    method.stable_id.as_str(),
-                    entry(format!("{}.{}", declaration.name, method.name), method),
-                );
-            }
-        }
-    }
-    map
+    functions(program)
+        .map(|(name, function)| {
+            let entry = Contracts {
+                name,
+                requires: texts(&function.requires),
+                ensures: texts(&function.ensures),
+            };
+            (function.stable_id.as_str(), entry)
+        })
+        .collect()
 }
 
 /// Clauses of `from` left after pairing off each equal text in `other` once.
-fn unmatched<'a>(from: &'a [String], other: &[String]) -> Vec<(usize, &'a str)> {
+pub(crate) fn unmatched<'a>(from: &'a [String], other: &[String]) -> Vec<(usize, &'a str)> {
     let mut available: BTreeMap<&str, usize> = BTreeMap::new();
     for text in other {
         *available.entry(text).or_default() += 1;

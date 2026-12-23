@@ -90,7 +90,7 @@ fn classify(
     expression: &ResolvedExpr,
     selection: &Selection,
 ) -> Result<(), Diagnostic> {
-    if selection.operation(expression).is_some() {
+    if selection.operation(expression).is_some() || selection.reads_view(expression) {
         return Ok(());
     }
     // The once-closure protocol constructs and invokes an environment whose

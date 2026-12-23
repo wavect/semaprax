@@ -43,28 +43,12 @@ impl Evaluator<'_> {
                 _ => Err(Flow::Guard("checked String take owner is unavailable")),
             };
         }
-        // Preserve the exact existing condition inspection: each expression is
-        // charged in order, but the authenticated owner is never cloned.
-        if matches!(operation, S::Len | S::IsEmpty | S::StartsWith | S::Contains)
-            && arguments
-                .iter()
-                .all(|argument| self.string_condition_reads.contains(&argument.id))
-        {
-            let mut texts = [None; 2];
-            for (index, argument) in arguments.iter().enumerate() {
-                if index == texts.len() {
-                    return Err(Flow::Guard("checked String condition arity"));
-                }
-                self.begin_expression(argument, depth)?;
-                let ResolvedExprKind::Place(place) = &argument.kind else {
-                    return Err(Flow::Guard("checked String condition is not storage"));
-                };
-                if !place.projections.is_empty() {
-                    return Err(Flow::Guard("checked String condition is not whole storage"));
-                }
-                texts[index] = environment.get(&place.root).and_then(text);
-            }
-            return scalar(operation, texts[0], texts[1]);
+        if matches!(
+            operation,
+            S::Len | S::IsEmpty | S::StartsWith | S::Contains | S::LenChars | S::Slice | S::Trim
+        ) {
+            let operands = self.evaluate_text_operands(operation, arguments, environment, depth)?;
+            return self.checked_text_read(operation, &operands, environment);
         }
         if arguments.len() > 3 || arguments.len() != operation.arity() {
             return Err(Flow::Guard("checked String operation arity"));
@@ -118,55 +102,55 @@ impl Evaluator<'_> {
                 let decimal = decimal(&mut bytes, magnitude, negative);
                 self.checked_utf8(&[decimal]).map(Value::CheckedString)
             }
-            S::Slice | S::Trim => {
-                let value = values[0]
-                    .as_ref()
-                    .and_then(text)
-                    .ok_or(Flow::Guard("checked text owner"))?;
-                let range = if operation == S::Trim {
-                    crate::string_ops::trim_range(value.as_bytes())
-                } else {
-                    let (Some(Value::Int(start)), Some(Value::Int(end))) =
-                        (values[1].as_ref(), values[2].as_ref())
-                    else {
-                        return Err(Flow::Guard("checked slice offsets"));
-                    };
-                    if *start < 0 || *start > *end || *end > value.len() as i64 {
-                        return Err(self
-                            .checked_allocation
-                            .as_mut()
-                            .unwrap()
-                            .text_failure(crate::string_ops::TEXT_OUT_OF_RANGE_CODE));
-                    }
-                    let range = *start as usize..*end as usize;
-                    if !value.is_char_boundary(range.start) || !value.is_char_boundary(range.end) {
-                        return Err(self
-                            .checked_allocation
-                            .as_mut()
-                            .unwrap()
-                            .text_failure(crate::string_ops::TEXT_NOT_CHAR_BOUNDARY_CODE));
-                    }
-                    range
-                };
-                self.checked_utf8(&[&value[range]])
-                    .map(Value::CheckedString)
-            }
-            S::LenChars => {
-                let value = values[0]
-                    .as_ref()
-                    .and_then(text)
-                    .ok_or(Flow::Guard("checked text owner"))?;
-                Ok(Value::Int(value.chars().count() as i64))
-            }
-            S::Len | S::IsEmpty | S::StartsWith | S::Contains => scalar(
-                operation,
-                values[0].as_ref().and_then(text),
-                values[1].as_ref().and_then(text),
-            ),
             _ => Err(Flow::Guard(
                 "checked String operation receiver is not joined",
             )),
         }
+    }
+    fn checked_text_read(
+        &mut self,
+        operation: crate::string_ops::StringOp,
+        operands: &string_reads::Operands<'_>,
+        environment: &Environment,
+    ) -> Result<Value, Flow> {
+        use crate::string_ops::StringOp as S;
+        let value = operands.text(0, environment)?;
+        let range = match operation {
+            S::Len => return Ok(Value::Int(value.len() as i64)),
+            S::IsEmpty => return Ok(Value::Bool(value.is_empty())),
+            S::LenChars => return Ok(Value::Int(value.chars().count() as i64)),
+            S::StartsWith => {
+                let prefix = operands.text(1, environment)?;
+                return Ok(Value::Bool(value.starts_with(prefix)));
+            }
+            S::Contains => {
+                let needle = operands.text(1, environment)?;
+                return Ok(Value::Bool(value.contains(needle)));
+            }
+            S::Trim => crate::string_ops::trim_range(value.as_bytes()),
+            _ => {
+                let (start, end) = (operands.int(1)?, operands.int(2)?);
+                let code = if start < 0 || start > end || end > value.len() as i64 {
+                    Some(crate::string_ops::TEXT_OUT_OF_RANGE_CODE)
+                } else if !value.is_char_boundary(start as usize)
+                    || !value.is_char_boundary(end as usize)
+                {
+                    Some(crate::string_ops::TEXT_NOT_CHAR_BOUNDARY_CODE)
+                } else {
+                    None
+                };
+                if let Some(code) = code {
+                    return Err(self
+                        .checked_allocation
+                        .as_mut()
+                        .ok_or(Flow::Guard("checked UTF8 provider is absent"))?
+                        .text_failure(code));
+                }
+                start as usize..end as usize
+            }
+        };
+        self.checked_utf8(&[&value[range]])
+            .map(Value::CheckedString)
     }
 }
 fn text(value: &Value) -> Option<&str> {
@@ -176,26 +160,6 @@ fn text(value: &Value) -> Option<&str> {
         None
     }
 }
-fn scalar(
-    operation: crate::string_ops::StringOp,
-    left: Option<&str>,
-    right: Option<&str>,
-) -> Result<Value, Flow> {
-    use crate::string_ops::StringOp as S;
-    let left = left.ok_or(Flow::Guard("checked String owner is unavailable"))?;
-    match operation {
-        S::Len => Ok(Value::Int(left.len() as i64)),
-        S::IsEmpty => Ok(Value::Bool(left.is_empty())),
-        S::StartsWith => Ok(Value::Bool(
-            left.starts_with(right.ok_or(Flow::Guard("checked prefix owner"))?),
-        )),
-        S::Contains => Ok(Value::Bool(
-            left.contains(right.ok_or(Flow::Guard("checked needle owner"))?),
-        )),
-        _ => Err(Flow::Guard("checked String scalar operation is not joined")),
-    }
-}
-
 // Exactly 20 bytes cover i64::MIN including its sign and u64::MAX. No
 // intermediate System String exists before the physical provider is called.
 fn decimal(bytes: &mut [u8; 20], mut magnitude: u64, negative: bool) -> &str {

@@ -274,7 +274,7 @@ pub(super) fn evaluate_with_detail<'a>(
         failure_detail: None,
         resumption: crate::interpreter::resumable::Resumption::Refused,
         semantic: Default::default(),
-        string_condition_reads: Default::default(),
+        in_contract: false,
         self_tail: Default::default(),
         checked_allocation: None,
         observer: crate::interpreter::observation::recorder(),

@@ -64,7 +64,7 @@ impl PlanBuilder<'_> {
                 "allocation projection changed its current subject",
             ));
         }
-        let Some(operation) = operation(expression) else {
+        let Some(operation) = operation(expression).filter(|_| !self.reads_view(expression)) else {
             return Ok((block, state));
         };
         let source = StatusSourceId {

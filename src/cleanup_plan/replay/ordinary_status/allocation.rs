@@ -16,6 +16,11 @@ impl Selection {
             reads: crate::string_ops::conditions::function_reads(function),
         })
     }
+    /// A conversion whose view is read in place allocates nothing.
+    pub(in crate::cleanup_plan) fn reads_view(&self, expression: &ResolvedExpr) -> bool {
+        self.reads.contains(&expression.id)
+            && crate::string_ops::conditions::view_source(expression).is_some()
+    }
     pub(in crate::cleanup_plan) fn operation(&self, expression: &ResolvedExpr) -> Option<A> {
         Self::operation_with(expression, &self.moves, &self.reads)
     }
@@ -48,6 +53,7 @@ impl Selection {
                         S::FromChar => Some(A::StringFromChar),
                         S::FromI64 => Some(A::StringFromI64),
                         S::FromUsize => Some(A::StringFromUsize),
+                        S::FromStr if reads.contains(&expression.id) => None,
                         S::FromStr => Some(A::StringFromStr),
                         S::FromUtf8 => Some(A::StringFromUtf8),
                         S::Slice => Some(A::StringSlice),

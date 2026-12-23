@@ -1,112 +1,206 @@
-//! Condition-only, allocation-free inspection of named String owners.
+//! Allocation-free operands of read-only String operations.
 //!
-//! HIR keeps the reserved String operation and each owner's ordinary Place
-//! type/mode. This derived set changes only the admitted synchronous borrowed
-//! reads: they neither create clones nor supply owned transfer sources. Full
-//! HIR validation separately authenticates binding availability and types.
+//! HIR keeps the reserved String operation and each operand's ordinary type and
+//! mode. This derived set names the operands an operation reads in place: a
+//! named whole String owner, or a named `str` view that the operation would
+//! otherwise copy into a String. They neither create storage nor supply owned
+//! transfer sources. Full HIR validation separately authenticates binding
+//! availability and types.
+//!
+//! The runtime reads the operand after all arguments were evaluated, so an
+//! operand is admitted only when no later argument can write, move or end the
+//! owner it reads. Everything else keeps its own copy.
 
 use std::collections::BTreeSet;
 
 use crate::hir::{
-    ExpressionId, OwnershipMode, ResolvedExpr, ResolvedExprKind, ResolvedFunction,
-    ResolvedStatement, ResolvedType,
+    ExpressionId, OwnershipMode, ResolvedExpr, ResolvedExprKind, ResolvedFunction, ResolvedType,
 };
 
 mod funded;
 pub(crate) use funded::function_reads_funded;
 pub(crate) use funded::reads_into;
 
-fn is_condition_read(op: super::StringOp) -> bool {
+/// Later arguments are inspected up to this many nodes; a larger one keeps the
+/// copy. The bound makes the inspection constant work per call.
+const LATER_NODES: u32 = 16;
+
+pub(crate) fn is_read_only(op: super::StringOp) -> bool {
+    use super::StringOp as S;
     matches!(
         op,
-        super::StringOp::Len
-            | super::StringOp::IsEmpty
-            | super::StringOp::StartsWith
-            | super::StringOp::Contains
+        S::Len
+            | S::IsEmpty
+            | S::StartsWith
+            | S::Contains
+            | S::LenChars
+            | S::Slice
+            | S::Find
+            | S::ToI64
+            | S::Trim
+            | S::ByteAt
+            | S::Compare
     )
 }
 
-pub(crate) fn resolved_operands(expression: &ResolvedExpr) -> Option<&[ResolvedExpr]> {
+/// The named `str` view behind a conversion that exists only to be read.
+pub(crate) fn view_source(argument: &ResolvedExpr) -> Option<&ResolvedExpr> {
     let ResolvedExprKind::Call {
         callee,
         type_arguments,
-        instance,
+        instance: None,
         args,
-    } = &expression.kind
+    } = &argument.kind
     else {
         return None;
     };
-    let op = super::by_id(callee.as_str())?;
-    if !is_condition_read(op)
-        || !type_arguments.is_empty()
-        || instance.is_some()
-        || expression.ty != op.return_type()
-        || expression.ownership != OwnershipMode::Value
-        || args.len() != op.arity()
-    {
+    let [view] = args.as_slice() else {
         return None;
-    }
-    args.iter()
-        .enumerate()
-        .all(|(index, argument)| {
-            op.param_ownership(index) == OwnershipMode::Borrow
-                && argument.ty == ResolvedType::String
-                && argument.ownership == OwnershipMode::Own
-                && matches!(&argument.kind, ResolvedExprKind::Place(place) if place.projections.is_empty())
-        })
-        .then_some(args)
+    };
+    (callee.as_str() == super::StringOp::FromStr.id()
+        && type_arguments.is_empty()
+        && view.ty == ResolvedType::Str
+        && matches!(&view.kind, ResolvedExprKind::Place(place) if place.projections.is_empty()))
+    .then_some(view)
 }
 
-pub(crate) fn condition_reads(condition: &ResolvedExpr) -> BTreeSet<ExpressionId> {
-    let mut reads = BTreeSet::new();
-    let mut pending = vec![condition];
-    while let Some(expression) = pending.pop() {
-        if let Some(arguments) = resolved_operands(expression) {
-            reads.extend(arguments.iter().map(|argument| argument.id.clone()));
+/// Whether evaluating `expression` leaves every named owner and view in place.
+/// Statements, closures, branches and calls that receive an owner are refused.
+fn leaves_owners(expression: &ResolvedExpr, nodes: &mut u32) -> bool {
+    let Some(rest) = nodes.checked_sub(1) else {
+        return false;
+    };
+    *nodes = rest;
+    match &expression.kind {
+        ResolvedExprKind::Int(_)
+        | ResolvedExprKind::Int32(_)
+        | ResolvedExprKind::Char(_)
+        | ResolvedExprKind::Uint8(_)
+        | ResolvedExprKind::Usize(_)
+        | ResolvedExprKind::Bool(_)
+        | ResolvedExprKind::String(_)
+        | ResolvedExprKind::BorrowedUtf8Literal(_)
+        | ResolvedExprKind::Place(_) => true,
+        ResolvedExprKind::Unary { value, .. } => leaves_owners(value, nodes),
+        ResolvedExprKind::Binary { left, right, .. } => {
+            leaves_owners(left, nodes) && leaves_owners(right, nodes)
+        }
+        ResolvedExprKind::Call { callee, args, .. } => {
+            let reads_only = super::by_id(callee.as_str())
+                .is_some_and(|op| op != super::StringOp::Take && !op.reopens_map())
+                || crate::str_ops::by_id(callee.as_str()).is_some()
+                || args.iter().all(|argument| is_scalar(&argument.ty));
+            reads_only && args.iter().all(|argument| leaves_owners(argument, nodes))
+        }
+        _ => false,
+    }
+}
+
+fn is_scalar(ty: &ResolvedType) -> bool {
+    matches!(
+        ty,
+        ResolvedType::I64
+            | ResolvedType::I32
+            | ResolvedType::U8
+            | ResolvedType::Usize
+            | ResolvedType::Bool
+            | ResolvedType::Char
+    )
+}
+
+/// The operands one read-only String operation reads in place.
+#[derive(Clone, Copy)]
+pub(crate) struct Reads<'a> {
+    args: &'a [ResolvedExpr],
+    mask: u8,
+}
+
+impl<'a> Reads<'a> {
+    pub(crate) const fn none() -> Self {
+        Self { args: &[], mask: 0 }
+    }
+
+    pub(crate) fn contains(self, index: usize) -> bool {
+        index < 8 && self.mask & (1 << index) != 0
+    }
+
+    pub(crate) fn iter(self) -> impl Iterator<Item = &'a ResolvedExpr> {
+        self.args
+            .iter()
+            .enumerate()
+            .filter(move |(index, _)| self.contains(*index))
+            .map(|(_, argument)| argument)
+    }
+}
+
+pub(crate) fn operand_reads(op: super::StringOp, args: &[ResolvedExpr]) -> Reads<'_> {
+    if !is_read_only(op) || args.len() != op.arity() {
+        return Reads::none();
+    }
+    let mut mask = 0;
+    for (index, argument) in args.iter().enumerate() {
+        if argument.ty != ResolvedType::String
+            || argument.ownership != OwnershipMode::Own
+            || op.param_ownership(index) != OwnershipMode::Borrow
+        {
             continue;
         }
-        if let ResolvedExprKind::Block { statements, tail } = &expression.kind {
-            pending.push(tail);
-            for statement in statements {
-                if let ResolvedStatement::While { condition, .. } = statement {
-                    pending.push(condition);
-                } else {
-                    for index in 0..statement.child_count() {
-                        if let Some(child) = statement.child(index) {
-                            pending.push(child);
-                        }
-                    }
-                }
-            }
-        } else {
-            pending.extend(crate::interpreter::trace_child_expressions(expression));
+        let named = matches!(&argument.kind,
+            ResolvedExprKind::Place(place) if place.projections.is_empty());
+        if !named && view_source(argument).is_none() {
+            continue;
+        }
+        let mut nodes = LATER_NODES;
+        if args[index + 1..]
+            .iter()
+            .all(|later| leaves_owners(later, &mut nodes))
+        {
+            mask |= 1 << index;
         }
     }
-    reads
+    Reads { args, mask }
 }
 
-pub(crate) fn function_reads(function: &ResolvedFunction) -> BTreeSet<ExpressionId> {
-    let mut reads = BTreeSet::new();
-    let mut pending = vec![&function.body];
-    while let Some(expression) = pending.pop() {
-        if let ResolvedExprKind::Block { statements, .. }
-        | ResolvedExprKind::VecConstructor { statements, .. } = &expression.kind
-        {
-            for statement in statements {
-                if let ResolvedStatement::While { condition, .. } = statement {
-                    reads.extend(condition_reads(condition));
-                }
-            }
+pub(crate) fn call_reads(expression: &ResolvedExpr) -> Reads<'_> {
+    let ResolvedExprKind::Call {
+        callee,
+        type_arguments,
+        instance: None,
+        args,
+    } = &expression.kind
+    else {
+        return Reads::none();
+    };
+    match super::by_id(callee.as_str()) {
+        Some(op) if type_arguments.is_empty() && expression.ty == op.return_type() => {
+            operand_reads(op, args)
         }
+        _ => Reads::none(),
+    }
+}
+
+fn expression_reads(root: &ResolvedExpr) -> BTreeSet<ExpressionId> {
+    let mut reads = BTreeSet::new();
+    let mut pending = vec![root];
+    while let Some(expression) = pending.pop() {
+        reads.extend(
+            call_reads(expression)
+                .iter()
+                .map(|argument| argument.id.clone()),
+        );
         pending.extend(crate::interpreter::trace_child_expressions(expression));
     }
     reads
 }
 
+pub(crate) fn function_reads(function: &ResolvedFunction) -> BTreeSet<ExpressionId> {
+    expression_reads(&function.body)
+}
+
 /// A condition needs its own lifetime if it creates String storage beyond
 /// authenticated allocation-free reads. Independently derived from core HIR.
 pub(crate) fn needs_cleanup(condition: &ResolvedExpr) -> bool {
-    let reads = condition_reads(condition);
+    let reads = expression_reads(condition);
     let mut pending = vec![condition];
     while let Some(expression) = pending.pop() {
         if expression.ty == ResolvedType::String && !reads.contains(&expression.id) {
@@ -120,44 +214,24 @@ pub(crate) fn needs_cleanup(condition: &ResolvedExpr) -> bool {
 #[cfg(test)]
 pub(crate) use funded::work::function_reads_funded_with_work;
 
+/// The most work `call_reads` performs: the operand checks of three arguments
+/// and one bounded inspection for each.
 #[cfg(test)]
-pub(crate) fn resolved_operands_with_work<'a, E>(
+const CALL_READ_UNITS: usize = 8 + 3 * (5 + LATER_NODES as usize);
+
+#[cfg(test)]
+pub(crate) fn call_reads_with_work<'a, E>(
     expression: &'a ResolvedExpr,
     work: crate::hir::funded::work::Work<'_, E>,
-) -> Result<Option<&'a [ResolvedExpr]>, crate::hir::funded::FundedError<E>> {
+) -> Result<Reads<'a>, crate::hir::funded::FundedError<E>> {
     use crate::hir::funded::work as paid;
     paid::tick(work, 1)?;
-    let ResolvedExprKind::Call {
-        callee,
-        type_arguments,
-        instance,
-        args,
-    } = &expression.kind
-    else {
-        return Ok(None);
+    let ResolvedExprKind::Call { callee, .. } = &expression.kind else {
+        return Ok(Reads::none());
     };
-    let Some(op) = super::by_id_with_work(callee.as_str(), work)? else {
-        return Ok(None);
-    };
-    paid::tick(work, 7)?;
-    if !is_condition_read(op)
-        || !type_arguments.is_empty()
-        || instance.is_some()
-        || expression.ty != op.return_type()
-        || expression.ownership != OwnershipMode::Value
-        || args.len() != op.arity()
-    {
-        return Ok(None);
+    if super::by_id_with_work(callee.as_str(), work)?.is_none() {
+        return Ok(Reads::none());
     }
-    for (index, argument) in args.iter().enumerate() {
-        paid::tick(work, 5)?;
-        if op.param_ownership(index) != OwnershipMode::Borrow
-            || argument.ty != ResolvedType::String
-            || argument.ownership != OwnershipMode::Own
-            || !matches!(&argument.kind,ResolvedExprKind::Place(place) if place.projections.is_empty())
-        {
-            return Ok(None);
-        }
-    }
-    Ok(Some(args))
+    paid::tick(work, CALL_READ_UNITS)?;
+    Ok(call_reads(expression))
 }

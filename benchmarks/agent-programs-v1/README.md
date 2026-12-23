@@ -97,6 +97,8 @@ Sources: [AILANG](../../docs/AILANG-SEVENTH-REVIEW.md),
   takes about four times as long. With those three copies removed by hand from
   the generated C, the program prints the same answer in about 20 ms, with
   344 million instructions in place of 45,930 million.
+  Fixed after this measurement: a named text or view is read in place, and
+  `line_parse` takes about 10 ms of CPU time.
 - **Wasm calls JavaScript for each checked operation.** Addition, subtraction,
   multiplication and remainder are imported functions, as are vector and byte
   reads. In `nested_loops` those calls take about three quarters of the time. A

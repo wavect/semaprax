@@ -256,21 +256,6 @@ pub(crate) fn push_trace_children<'a, E>(
     Ok(())
 }
 
-/// `BTreeSet::extend` from an owned set: keys move, only new keys need a node.
-pub(crate) fn extend_set<K: Ord, E>(
-    target: &mut BTreeSet<K>,
-    source: BTreeSet<K>,
-    reserve: Reserve<'_, E>,
-) -> Result<(), FundedError<E>> {
-    for key in source {
-        if !target.contains(&key) {
-            reserve_node::<K, (), E>(reserve)?;
-        }
-        target.insert(key);
-    }
-    Ok(())
-}
-
 /// The original `children` temporary and the tagged `extend`, both reserved.
 pub(crate) fn extend_children<'a, T, E>(
     expression: &'a ResolvedExpr,

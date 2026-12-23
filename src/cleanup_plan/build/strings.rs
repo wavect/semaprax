@@ -19,8 +19,16 @@ impl PlanBuilder<'_> {
             && !self.string_condition_reads.contains(&expression.id)
     }
 
-    /// A consuming move or condition inspection never initializes its inventory
-    /// temporary, but that storage still belongs to the clone's lexical region.
+    /// A `str` view that a read-only String operation reads in place. Its
+    /// conversion keeps its call and status but creates no String.
+    pub(super) fn reads_view(&self, expression: &ResolvedExpr) -> bool {
+        self.string_condition_reads.contains(&expression.id)
+            && crate::string_ops::conditions::view_source(expression).is_some()
+    }
+
+    /// A consuming move or an operand read in place never initializes its
+    /// inventory temporary, but that storage still belongs to the copy's
+    /// lexical region.
     pub(super) fn assign_moved_string_slot(
         &mut self,
         expression: &ResolvedExpr,
@@ -36,6 +44,17 @@ impl PlanBuilder<'_> {
             self.expression_slot(expression, region)?;
         }
         Ok(())
+    }
+
+    /// The owned result slot of a completed call, absent when the call is a
+    /// view read in place.
+    pub(super) fn call_result_slot(
+        &mut self,
+        expression: &ResolvedExpr,
+        region: CleanupRegionId,
+    ) -> Result<Option<CleanupPlace>, Diagnostic> {
+        let slot = self.expression_slot(expression, region)?;
+        Ok(slot.filter(|_| !self.reads_view(expression)))
     }
 
     /// Staging a same-owner append operand reserves the binding's position.

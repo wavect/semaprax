@@ -9,15 +9,8 @@ pub(crate) fn reads_into<E>(
     let mut reads = BTreeSet::new();
     let mut pending = funded::singleton(&function.body, reserve)?;
     while let Some(expression) = pending.pop() {
-        if let ResolvedExprKind::Block { statements, .. }
-        | ResolvedExprKind::VecConstructor { statements, .. } = &expression.kind
-        {
-            for statement in statements {
-                if let ResolvedStatement::While { condition, .. } = statement {
-                    let found = condition_reads_funded(condition, reserve)?;
-                    funded::extend_set(&mut reads, found, reserve)?;
-                }
-            }
+        for argument in call_reads(expression).iter() {
+            funded::insert_cloned_key(&mut reads, &argument.id, reserve)?;
         }
         funded::push_trace_children(expression, &mut pending, reserve)?;
     }

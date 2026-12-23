@@ -54,7 +54,7 @@ impl PlanBuilder<'_> {
         if let Some(commits) = deferred {
             self.commit_arguments(expression, success, &mut success_state, commits)?;
         }
-        let destination = self.expression_slot(expression, active_region)?;
+        let destination = self.call_result_slot(expression, active_region)?;
         if let Some(destination) = destination.clone() {
             self.initialize_owned_result(success, expression, destination, &mut success_state)?;
         }

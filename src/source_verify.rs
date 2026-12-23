@@ -67,6 +67,7 @@ mod mutable_closure;
 mod owned_buffer;
 mod owning_closure;
 mod place;
+mod plain_match;
 pub(crate) mod private_names;
 mod record_invariants;
 mod record_traversal;

@@ -477,12 +477,16 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             .is_some_and(|value| self.types.needs_drop(&value.ty));
         if let Some(scrutinee_value) = &scrutinee_value {
             match match_mode {
-                MatchMode::Value if variant_needs_drop => self.diagnostics.push(error(
-                    self.program,
-                    "SPX-O111",
-                    "plain variant match requires a Copy scrutinee",
-                    scrutinee.span,
-                )),
+                MatchMode::Value if variant_needs_drop => {
+                    self.diagnostics
+                        .push(crate::source_verify::plain_match::refusal(
+                            self.program,
+                            scrutinee,
+                            scrutinee_value.mode,
+                            declared_cases,
+                            arms,
+                        ));
+                }
                 MatchMode::Own
                     if !variant_needs_drop
                         || !(self.types.is_flat_owned_byte_variant(&scrutinee_value.ty)

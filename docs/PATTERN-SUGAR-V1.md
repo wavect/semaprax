@@ -28,6 +28,12 @@ admits. Canonical text prints the explicit form.
   (`SPX-T312`).
 - An operator after a value `if let` continues it, as after a value `if`.
 - `if let None = v` names the empty case unless the file declares its own `None`.
+- `if let` and a plain `match` consume an owned `Option` or `Result` such as
+  `Result<i64, string>`: they become `match own`, and a final `_` or `else`
+  becomes the pattern of the case that is left. The file must declare the value:
+  a call of one of its functions, a local bound to such a call or with a type,
+  or an `own` parameter. A borrowed value, an imported call or a guarded arm is
+  refused with one `SPX-O111` whose help writes the accepted `match`.
 - Range bounds are integer literals of one type. An empty range, a mixed type,
   an open end or a `char` bound is refused with `SPX-P206`. An arm's own guard
   runs after both bounds hold. Ranges do not combine with `|`;
@@ -37,4 +43,4 @@ admits. Canonical text prints the explicit form.
 - `while let` is not admitted. Write
   `loop { if let Some(v) = next(x) { … } else { break; } }`.
 
-The owning gate is `language::pattern_sugar`.
+The owning gates are `language::pattern_sugar` and `language::owned_match`.

@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ast::{BinaryOp, Expr, ExprKind, Param, Type};
+use crate::ast::{BinaryOp, Expr, ExprKind, Param, ParamMode, Type};
 use crate::lexer::{Token, TokenKind};
 
 use super::{lazy_run, list_syntax::vec_element, Parser};
@@ -41,6 +41,8 @@ struct Scope {
     from: usize,
     until: usize,
     ty: Type,
+    /// The body owns the value: a local or an `own` parameter.
+    owned: bool,
 }
 
 /// What a file declares about strings and lists, keyed by token positions so a
@@ -179,6 +181,13 @@ impl Strings {
         self.scope(name, cursor).map(|scope| &scope.ty)
     }
 
+    /// The type of `name` when the body owns its value.
+    pub(super) fn owned(&self, name: &str, cursor: usize) -> Option<&Type> {
+        self.scope(name, cursor)
+            .filter(|scope| scope.owned)
+            .map(|scope| &scope.ty)
+    }
+
     /// The element type of a name declared as `Vec<T>`.
     pub(super) fn element(&self, name: &str, cursor: usize) -> Option<&Type> {
         vec_element(self.declared(name, cursor)?)
@@ -227,6 +236,16 @@ impl Parser {
         self.declare_names(params, until);
     }
 
+    /// Mark the `own` parameters that `declare_parameters` just recorded.
+    pub(super) fn own_parameters(&mut self, params: &[Param]) {
+        for param in params.iter().filter(|param| param.mode == ParamMode::Own) {
+            let scopes = self.strings.names.get_mut(&param.name);
+            for scope in scopes.into_iter().flatten() {
+                scope.owned |= scope.from == self.cursor;
+            }
+        }
+    }
+
     /// Record the parameters and `result` for the contract clauses at the
     /// cursor. The body declares its own names again.
     pub(super) fn declare_contract_names(&mut self, params: &[Param], result: &Type) {
@@ -257,6 +276,7 @@ impl Parser {
                 from: self.cursor,
                 until,
                 ty: ty.clone(),
+                owned: false,
             };
             self.strings.declare(name, scope);
         }
@@ -281,6 +301,7 @@ impl Parser {
             known
                 .or_else(|| self.scalar_type(value))
                 .or_else(|| self.certain_type(value).as_deref().map(word_type))
+                .or_else(|| self.prelude_result(value))
         });
         self.declare_type(name, ty);
     }
@@ -295,6 +316,7 @@ impl Parser {
                 from: self.cursor,
                 until: self.strings.closes[self.cursor],
                 ty,
+                owned: true,
             };
             self.strings.declare(name, scope);
         }

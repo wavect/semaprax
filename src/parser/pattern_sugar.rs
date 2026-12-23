@@ -227,9 +227,10 @@ impl Parser {
         }
     }
 
-    /// `match scrutinee { pattern => then, _ => otherwise, }`
+    /// `match scrutinee { pattern => then, _ => otherwise, }`, or `match own`
+    /// where the scrutinee is an owned value (`owned_match.rs`).
     pub(super) fn if_let_match(
-        &self,
+        &mut self,
         start: Span,
         pattern: MatchPattern,
         scrutinee: Expr,
@@ -243,15 +244,17 @@ impl Parser {
             guard: None,
             value,
         };
+        let mut arms = vec![
+            arm(self.bare_none(pattern), then_branch),
+            arm(MatchPattern::Wildcard { span: end }, otherwise),
+        ];
+        let mode = self.settle_match_mode(MatchMode::Value, &scrutinee, &mut arms);
         Expr {
             span: start.merge(end),
             kind: ExprKind::Match {
-                mode: MatchMode::Value,
+                mode,
                 scrutinee: Box::new(scrutinee),
-                arms: vec![
-                    arm(self.bare_none(pattern), then_branch),
-                    arm(MatchPattern::Wildcard { span: end }, otherwise),
-                ],
+                arms,
             },
         }
     }

@@ -35,6 +35,7 @@ mod map_syntax;
 mod member_sugar;
 mod method_calls;
 mod no_result;
+mod owned_match;
 mod pattern_sugar;
 mod patterns;
 mod prefix_atoms;
@@ -859,6 +860,7 @@ impl Parser {
         }
         self.in_function_body = true;
         self.declare_parameters(params.iter().map(|param| (param.name.as_str(), &param.ty)));
+        self.own_parameters(&params);
         self.return_type = Some(return_type.clone());
         self.expect_list_type(Some(&return_type));
         let mut body = self.function_return_body()?;
@@ -1612,6 +1614,7 @@ impl Parser {
             self.expect(&TokenKind::Comma, "`,` after match arm")?;
         }
         self.settle_none_arms(&mut arms);
+        let mode = self.settle_match_mode(mode, &scrutinee, &mut arms);
         let end = self
             .expect(&TokenKind::RBrace, "`}` after match arms")?
             .span;

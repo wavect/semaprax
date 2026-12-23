@@ -444,19 +444,10 @@ class Brush : Pen {
     };
     prints(&lines(64), 0, &format!("{line}\n").repeat(64));
     fails(&lines(65), [OVER_BUDGET; 2], "semaprax.command-output.v1 1");
-    // Inherited methods and `super`: the interpreter refuses every upcast.
-    let inherited = source("    let brush = Brush { width: 2, coats: 2 };\n    let text = \"b\";\n    let mut sum = 0;\n    for i in 0..2 {\n        sum += brush.put(string_as_str(text)) + brush.paint(string_as_str(text));\n    }\n    sum");
-    let written = "b\n".repeat(6);
-    if command_available("clang") {
-        assert_eq!(
-            run(&inherited, true),
-            (Some(0), format!("{written}12\n"), String::new())
-        );
-    }
-    if command_available("node") {
-        for outcome in calls(&inherited, &["main"], &["main"; 2]) {
-            assert_eq!(outcome["value"], "12", "{outcome}");
-            assert_eq!(outcome["stdout"], written);
-        }
-    }
+    // Inherited methods and `super`.
+    prints(
+        &source("    let brush = Brush { width: 2, coats: 2 };\n    let text = \"b\";\n    let mut sum = 0;\n    for i in 0..2 {\n        sum += brush.put(string_as_str(text)) + brush.paint(string_as_str(text));\n    }\n    sum"),
+        12,
+        &"b\n".repeat(6),
+    );
 }

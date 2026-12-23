@@ -11,7 +11,8 @@
 - A Project may declare a class that [extends another
   class](docs/CLASS-INHERITANCE-V1.md#in-a-project), also across two modules with
   `use type`; `check` no longer fails with `SPX-G173`. The interpreter runs
-  upcasts, inherited methods and `super` calls (#2974).
+  upcasts, inherited methods and `super` calls (#2974), so `run --native` also
+  shows the position of a failed contract clause in such programs (#2976).
 
 ## Methods in loops (2026-12-23)
 

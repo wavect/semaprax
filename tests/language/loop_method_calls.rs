@@ -4,7 +4,7 @@
 
 use super::copy_try_engines::{engines_fail, engines_return};
 use crate::backend_tools::command_available;
-use crate::probes::{checked_scalar_wasm, native_cli, run_cli};
+use crate::probes::run_cli;
 use semaprax::{format, hir, parse, verify};
 use std::path::Path;
 
@@ -97,31 +97,125 @@ fn methods_in_loop_bodies_agree() {
     );
 }
 
-/// `super` and inherited methods pass the receiver through an upcast. The
-/// interpreter refuses every upcast (`SPX-F102`), also outside loops.
+/// `super` and inherited methods pass the receiver through an upcast.
 #[test]
-fn inherited_methods_agree_on_native_and_wasm() {
+fn inherited_methods_agree_on_every_engine() {
     for (body, expected) in [
         // An override whose own body loops over `super`.
         (
             "let mut sum = 0; for i in 1..3 { sum = sum + bird.speak(dog.speak(i)); } sum",
-            "36",
+            36,
         ),
         // Inherited methods in a condition and below a nested loop.
         (
             "let mut sum = 0; let mut n = 0; while dog.many() && n < 3 { for i in 0..2 { sum = sum + dog.steps(1); } n = n + 1; } sum",
-            "96",
+            96,
+        ),
+        // The same outside loops; the receiver stays usable.
+        (
+            "dog.steps(1) * 100 + dog.speak(2) + (if dog.many() { 1000 } else { 0 }) + dog.bark",
+            2614,
+        ),
+        // The upcast as a value: the parent's method runs.
+        (
+            "let plain: Animal = dog; plain.speak(3) + plain.legs + dog.speak(3)",
+            34,
         ),
     ] {
-        let source = program("", body);
-        if command_available("clang") {
-            let (success, stdout, stderr) = native_cli(&source, body);
-            assert!(success, "{body}: {stderr}");
-            assert_eq!(stdout, expected, "{body}");
-        }
-        if let Some(stdout) = checked_scalar_wasm(&source, body, "loop-methods.spx") {
-            assert_eq!(stdout, expected, "{body}");
-        }
+        agree(body, expected);
+    }
+    for body in [
+        "dog.steps(5)",
+        "let mut sum = 0; for i in 3..9 { sum = sum + dog.steps(i); } sum",
+    ] {
+        engines_fail(
+            &program("", body),
+            body,
+            "semaprax.contract.v1",
+            1,
+            "in m.animal.steps",
+        );
+    }
+    engines_fail(
+        &program(
+            "",
+            "let big = Dog { legs: 9223372036854775807, bark: 1 }; big.speak(1)",
+        ),
+        "an overflow behind `super`",
+        "semaprax.arithmetic.v1",
+        1,
+        "m.dog.speak",
+    );
+}
+
+/// Ancestors two levels up, nested record members and a class without members.
+#[test]
+fn every_class_shape_upcasts_on_every_engine() {
+    const SHAPES: &str = r#"
+@id("m.point")
+record Point {
+    @id("m.point.x")
+    x: i64,
+    @id("m.point.on")
+    on: bool,
+}
+
+@id("m.mark")
+class Mark {
+    @id("m.mark.at")
+    at: Point,
+
+    @id("m.mark.where")
+    fn place(self: Mark) -> i64
+    {
+        if self.at.on { self.at.x } else { 0 }
+    }
+}
+
+@id("m.sized")
+class Sized : Mark {
+    @id("m.sized.size")
+    size: f64,
+}
+
+@id("m.named")
+class Coded : Sized {
+    @id("m.named.code")
+    code: char,
+
+    @id("m.named.where")
+    fn place(self: Coded) -> i64
+    {
+        super.place() + 1
+    }
+}
+
+@id("m.none")
+class Nothing {
+    @id("m.none.one")
+    fn one(self: Nothing) -> i64
+    {
+        1
+    }
+}
+
+@id("m.some")
+class Something : Nothing {
+    @id("m.some.n")
+    n: i64,
+}
+"#;
+    let coded = "Coded { at: Point { x: 40, on: true }, size: 1.5, code: 'c' }";
+    for (body, expected) in [
+        (format!("let c = {coded}; c.place()"), 41),
+        (format!("let m: Mark = {coded}; m.place()"), 40),
+        (
+            format!("let s: Sized = {coded}; let m: Mark = s; m.at.x + 2"),
+            42,
+        ),
+        ("let s = Something { n: 5 }; s.one() + 1".to_owned(), 2),
+    ] {
+        engines_return(&program(SHAPES, &body), &body, expected);
     }
 }
 
@@ -143,6 +237,24 @@ class Gauge {
         to + 1
     }
 }
+
+@id("m.dial")
+class Dial : Gauge {
+    @id("m.dial.step")
+    step: i64,
+
+    @id("m.dial.set")
+    fn set(self: Dial, to: i64) -> i64
+    {
+        super.set(to * self.step)
+    }
+}
+
+@id("m.plain")
+class Plain : Gauge {
+    @id("m.plain.n")
+    n: i64,
+}
 "#;
     if !command_available("clang") {
         return;
@@ -159,6 +271,23 @@ class Gauge {
         ),
         (
             "let g = Gauge { top: 3 }; let mut n = 0; for i in 0..9 { n = n + g.set(i); } n",
+            "ensures result <= self.top",
+        ),
+        // Inherited, and through `super`.
+        (
+            "let p = Plain { top: 9, n: 1 }; p.set(7)",
+            "requires to < 5",
+        ),
+        (
+            "let d = Dial { top: 3, step: 2 }; d.set(2)",
+            "ensures result <= self.top",
+        ),
+        (
+            "let d = Dial { top: 9, step: 2 }; let mut n = 0; for i in 0..9 { n = n + d.set(i); } n",
+            "requires to < 5",
+        ),
+        (
+            "let p = Plain { top: 3, n: 1 }; let mut n = 0; for i in 0..9 { n = n + p.set(i); } n",
             "ensures result <= self.top",
         ),
     ] {

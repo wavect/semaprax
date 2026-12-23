@@ -132,11 +132,9 @@ that no class has gets its ordinary `SPX-T203`. Construction, field reads and
 results of a class type stay refused in loops: bind the value before the loop,
 and read a field through a method.
 
-The interpreter, C11 and Core Wasm agree on methods of the receiver's own class,
-also when they print or take and return text; on Core Wasm the
-[`text-toolkit-v1` package](WASM-TEXT-TOOLKIT-V1.md) runs those. Inherited methods and
-`super` run on C11 and Core Wasm; the interpreter refuses every upcast with
-`SPX-F102`, in and outside loops. The owning gates are
+The interpreter, C11 and Core Wasm agree on own and inherited methods and on
+`super`, also when they print or take and return text; on Core Wasm the
+[`text-toolkit-v1` package](WASM-TEXT-TOOLKIT-V1.md) runs those. The owning gates are
 `language::loop_method_calls` and `language::printing_web`.
 
 [IO Lines v1](IO-LINES-V1.md#cursor-transitions) owns the additive same-owner

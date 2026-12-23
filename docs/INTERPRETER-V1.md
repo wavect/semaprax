@@ -276,6 +276,11 @@ class from this temporary read profile (`SPX-F102`, `record_projection`).
 The check is local to expression evaluation. Collection element
 admission stays unchanged.
 
+An [inheritance upcast](CLASS-INHERITANCE-V1.md#value-semantics-and-upcasts) runs
+when the class is a Copy value. Inherited methods and `super` calls therefore run
+with their contract clauses, in and outside loops. Any other upcast refuses with
+`SPX-F102` (`record_projection`).
+
 An update evaluates its base once and evaluates replacements from left to
 right in source order. The first failure stops the update. Each replacement
 must name a distinct declared field and match its substituted type. The

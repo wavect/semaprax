@@ -290,6 +290,16 @@ and more than 256 call scopes are refused. Publication fields are optional
 nonnegative byte ceilings representable as host `usize`. They can only
 further restrict release after successful settlement.
 
+#### Limit one generic instance
+
+A generic function has no single body to limit, so naming it is refused. Name
+an instance by its canonical ID, for example
+`semaprax.function-instance.v1:9:line.pick:1:5:usize` for `pick<usize>` with
+the ID `line.pick`. `semaprax graph` lists the instances of a program, and the
+refusal for the generic function names one. Generic functions are effect-free,
+and arguments are charged to the caller. A maximum on an instance therefore
+always holds and a positive minimum always fails. All three engines agree.
+
 The default interpreter accepts independent `--max-steps N` and `--json`.
 The latter suppresses both application transcripts and emits one
 `semaprax.command-run.v1` object after evaluation, including the entry ID,
@@ -329,12 +339,13 @@ Call `hosted_interpreter::execute_language_command_budgeted` with the checked
 `ResolvedProgram`, selected stable entry ID, `HostedCommandInput`, fuel and a
 `HostedCommandBudget`. The existing unbudgeted API retains its old behavior.
 The budget has one invocation-wide `CommandEffectLimits` and an optional map
-from admitted persistent function IDs to per-call limits. Limits independently
-cover `arguments_read`, `stdin_read`, `stdout_write` and `stderr_write`.
-Every limit has a minimum (default zero) and optional maximum (`None` means
-unlimited, `Some(0)` denies the first operation). Minimum greater than maximum,
-unknown/non-admitted function IDs, more than 256 function limits or an event
-limit above 256 are refused before execution.
+from admitted function IDs to per-call limits. An ID is the persistent ID of a
+function or the ID of [one generic instance](#limit-one-generic-instance).
+Limits independently cover `arguments_read`, `stdin_read`, `stdout_write` and
+`stderr_write`. Every limit has a minimum (default zero) and optional maximum
+(`None` means unlimited, `Some(0)` denies the first operation). Minimum greater
+than maximum, unknown/non-admitted function IDs, more than 256 function limits
+or an event limit above 256 are refused before execution.
 
 Each relevant semantic operation is charged once. `args_len` and `arg_utf8`
 charge argument reads. `stdin_read` charges stdin reads. `stdout_write` and
@@ -482,7 +493,7 @@ required at execution time. The ordinary target runtime and command imports
 are still required. An empty function map with zero event capacity preserves
 the invocation-only policy artifact.
 
-The shared admission check requires persistent admitted function IDs and
+The shared admission check requires admitted function or instance IDs and
 valid ranges. Each configured function must return a scalar. A minimum
 failure after cleanup can therefore suppress the pending result without
 taking ownership of a returned value. Calls to unconfigured helpers still

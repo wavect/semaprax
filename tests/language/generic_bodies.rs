@@ -127,14 +127,47 @@ fn generic_bodies_roundtrip() {
 
 #[test]
 fn generic_bodies_interpreter() {
-    // The text profile of the interpreter takes no generic calls, and the other
-    // one no call that returns a text, so `run.nested` has two engines.
-    let cases: Vec<_> = CASES
-        .iter()
-        .copied()
-        .filter(|(id, ..)| *id != "run.nested")
-        .collect();
-    assert_interpreter(&source(), &cases);
+    assert_interpreter(&source(), CASES);
+}
+
+/// A program that prints calls generic functions too, and these a function that
+/// returns a text.
+#[test]
+fn a_program_that_prints_calls_generic_functions_on_both_lanes() {
+    let source = r#"module test.generic_print;
+permit { process.stdout.write }
+@id("sign") fn sign(n: i64) -> string { if n == 0 { "-" } else { "+" } }
+@id("width") fn width<T>(x: T, n: i64) -> i64 { let mut all = ""; for i in 0..n { all += sign(i); } string_len(all) }
+@id("same") fn same<T>(x: T) -> T { x }
+@id("main") fn main() -> i64 uses { process.stdout.write } { println(string_from_i64(width<bool>(true, 3) * 10 + same<i64>(4))); 0 }
+"#;
+    let root = crate::temp_dir::TempDir::new("generic-print");
+    let path = root.path().join("print.spx");
+    std::fs::write(&path, source).unwrap();
+    let native = std::process::Command::new("clang")
+        .arg("--version")
+        .output()
+        .is_ok();
+    for lane in [&[][..], &["--native"][..]] {
+        if !lane.is_empty() && !native {
+            continue;
+        }
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .arg("run")
+            .arg(&path)
+            .args(lane)
+            .output()
+            .unwrap();
+        assert_eq!(
+            (
+                output.status.code(),
+                String::from_utf8_lossy(&output.stdout).as_ref(),
+                String::from_utf8_lossy(&output.stderr).as_ref()
+            ),
+            (Some(0), "34\n0\n", ""),
+            "{lane:?}"
+        );
+    }
 }
 
 #[test]

@@ -1232,6 +1232,8 @@ mod editor_project;
 mod editor_session;
 #[path = "cli_check_routing_v1/lint_arms.rs"]
 mod lint_arms;
+#[path = "cli_check_routing_v1/lint_conditions.rs"]
+mod lint_conditions;
 #[path = "cli_check_routing_v1/lint_copies.rs"]
 mod lint_copies;
 #[path = "cli_check_routing_v1/lint_flow.rs"]

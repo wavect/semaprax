@@ -183,6 +183,7 @@ impl Sources {
                 read(repository, "src/cli_driver/lint/flow/summary.rs"),
                 read(repository, "src/cli_driver/lint/flow/value.rs"),
                 read(repository, "src/cli_driver/lint/arms.rs"),
+                read(repository, "src/cli_driver/lint/conditions.rs"),
                 read(repository, "src/cli_driver/lint/copies.rs"),
                 read(repository, "src/cli_driver/lint/project.rs"),
                 read(repository, "src/cli_driver/lint/repair.rs"),

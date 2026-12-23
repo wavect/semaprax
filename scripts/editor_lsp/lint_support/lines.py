@@ -17,6 +17,7 @@ _LABELS = {
     "SPX-LINT012": "vacuous contract",
     "SPX-LINT014": "unread value",
     "SPX-LINT015": "unreachable arm",
+    "SPX-LINT016": "constant condition",
 }
 
 

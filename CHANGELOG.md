@@ -1,7 +1,7 @@
-## Arms that never match (2026-12-23)
+## Mistakes in arms and conditions (2026-12-23)
 
 - `check --lint` reports a [`match` arm that never matches](docs/LINT-V1.md#a-match-arm-that-never-matches)
-  (`SPX-LINT015`) (#2991).
+  (`SPX-LINT015`) and a condition with one possible value (`SPX-LINT016`) (#2991).
 
 ## Values that nothing reads (2026-12-23)
 

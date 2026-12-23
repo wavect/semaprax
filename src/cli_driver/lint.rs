@@ -11,6 +11,8 @@ use std::path::Path;
 
 #[path = "lint/arms.rs"]
 mod arms;
+#[path = "lint/conditions.rs"]
+mod conditions;
 #[path = "lint/copies.rs"]
 mod copies;
 #[path = "lint/flow.rs"]
@@ -184,6 +186,7 @@ enum Rule {
     Vacuous,
     Unread,
     Arm,
+    Condition,
 }
 
 impl Rule {
@@ -217,6 +220,9 @@ impl Rule {
                 Diagnostic::warning("SPX-LINT014", "a computed value is never read", span)
             }
             Self::Arm => Diagnostic::warning("SPX-LINT015", "a match arm never matches", span),
+            Self::Condition => {
+                Diagnostic::warning("SPX-LINT016", "a condition has one possible value", span)
+            }
             Self::Read => {
                 Diagnostic::warning("SPX-LINT002", "an underscore-prefixed local is read", span)
                     .with_help("if the value is intentional, rename the binding and its uses")
@@ -384,6 +390,7 @@ fn advise(
     let mut found = Vec::new();
     unread::collect(program, checked, functions, &mut found);
     arms::collect(program, checked, &mut found);
+    conditions::collect(program, checked, &mut found);
     let keyed = found.into_iter();
     keyed
         .map(|advice| ((location(advice.span), advice.rule), advice))

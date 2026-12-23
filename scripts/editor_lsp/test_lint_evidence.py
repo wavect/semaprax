@@ -212,6 +212,7 @@ class Evidence(unittest.TestCase):
             found,
             {
                 "SPX-LINT015": "arm",
+                "SPX-LINT016": "false",
             },
         )
 

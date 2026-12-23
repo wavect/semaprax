@@ -274,7 +274,7 @@ fn check_with(checker: &dyn SourceChecker, unit_name: &str, source: &str) -> Che
                      source; report it against the compiler"
                         .to_owned(),
                 ),
-                related: Vec::new(),
+                related: None,
             }],
             revision: None,
         },
@@ -369,7 +369,7 @@ fn format_with(formatter: &dyn SourceFormatter, unit_name: &str, source: &str) -
                      source; report it against the compiler"
                         .to_owned(),
                 ),
-                related: Vec::new(),
+                related: None,
             }],
             canonical_source: None,
         },
@@ -478,7 +478,7 @@ fn graph_with(grapher: &dyn SourceGrapher, unit_name: &str, source: &str) -> Gra
                      source; report it against the compiler"
                         .to_owned(),
                 ),
-                related: Vec::new(),
+                related: None,
             }],
             graph_json: None,
         },
@@ -706,7 +706,7 @@ fn context_with(
                      source; report it against the compiler"
                         .to_owned(),
                 ),
-                related: Vec::new(),
+                related: None,
             }],
             context_json: None,
         },
@@ -915,7 +915,7 @@ fn context_v2_with(
                      source; report it against the compiler"
                         .to_owned(),
                 ),
-                related: Vec::new(),
+                related: None,
             }],
             context_json: None,
         },

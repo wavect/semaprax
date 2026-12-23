@@ -680,6 +680,8 @@ fn project_v8_is_activated_only_by_manifest_and_profile_admission() {
         include_str!("../../src/wasm/web_import_inventory.rs"),
         include_str!("../../src/wasm/output_parent.rs"),
         include_str!("../../src/wasm/legacy_web_output.rs"),
+        include_str!("../../src/wasm/live_entries.rs"),
+        include_str!("../../src/wasm/owned_vec_web.rs"),
         include_str!("../../src/wasm/partition_package.rs")
     );
 

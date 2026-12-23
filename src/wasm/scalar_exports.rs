@@ -15,6 +15,7 @@ use crate::hir::{
 use super::{write_i32, write_u32, ByteOutput, F32, F64, I32, I64};
 
 mod internal_collections;
+mod internal_copy_record;
 mod internal_owned_record;
 
 const MAX_EXPORTS: usize = 32;
@@ -322,11 +323,13 @@ pub(super) fn prepare(
                         admission(format!(
                             "selected scalar export identity `{stable_id}` has a non-scalar parameter"
                         ))
+                        .with_help("take each field as a parameter and build the record in the body")
                     })?,
                 result: scalar_type(&function.return_type).ok_or_else(|| {
                     admission(format!(
                         "selected scalar export identity `{stable_id}` has a non-scalar result"
                     ))
+                    .with_help("return one field, and select one export for each field you need")
                 })?,
                 stable_id,
             })
@@ -386,9 +389,17 @@ fn validate_program_profile(program: &ResolvedProgram) -> Result<(), Diagnostic>
             .declaration(&declaration.id)
             .is_none_or(|item| item.identity_origin != IdentityOrigin::CompilerOwned)
     });
+    let has_generics =
+        !program.function_templates.is_empty() || !program.function_instances.is_empty();
+    if has_authored_types && !has_generics && internal_copy_record::selected(program) {
+        return program
+            .functions
+            .iter()
+            .try_for_each(|function| internal_copy_record::validate_function(program, function));
+    }
     if has_authored_types {
         internal_owned_record::validate_program(program)?;
-    } else if !program.function_templates.is_empty() || !program.function_instances.is_empty() {
+    } else if has_generics {
         return Err(admission(
             "Public Scalar Export Profile v1 does not admit generic function templates or instances",
         ));

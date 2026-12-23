@@ -15,6 +15,20 @@ pub(super) fn admitted(program: &ResolvedProgram, expression: &ResolvedExpr) -> 
         })
 }
 
+/// An upcast of a Copy class. It reads the inherited members and leaves the
+/// source as it is.
+pub(super) fn upcast_admitted(program: &ResolvedProgram, expression: &ResolvedExpr) -> bool {
+    let ResolvedExprKind::Upcast { source } = &expression.kind else {
+        return false;
+    };
+    source.ownership == OwnershipMode::Value
+        && expression.ownership == OwnershipMode::Value
+        && program
+            .declarations
+            .type_facts(&source.ty)
+            .is_some_and(|facts| facts.copy && !facts.needs_drop)
+}
+
 // Keep this admission local to a scalar read; the collection profile accepts
 // only identified records. Identities are internal to one evaluation, so a
 // record or class written without `@id` reads like any other (#2909).
@@ -67,5 +81,37 @@ impl Evaluator<'_> {
             .map(|(_, value)| value)
             .ok_or(Flow::Guard("Copy projection field"))?;
         self.clone_value(value)
+    }
+    pub(super) fn evaluate_copy_upcast(
+        &mut self,
+        expression: &ResolvedExpr,
+        environment: &mut Environment,
+        depth: usize,
+    ) -> Result<Value, Flow> {
+        let ResolvedExprKind::Upcast { source } = &expression.kind else {
+            return Err(Flow::Guard("Copy upcast shape"));
+        };
+        let ResolvedType::Nominal { declaration, .. } = &expression.ty else {
+            return Err(Flow::Guard("Copy upcast type"));
+        };
+        let Value::Record(record) = self.evaluate(source, environment, depth)? else {
+            return Err(Flow::Guard("Copy upcast carrier"));
+        };
+        let declarations = self.declarations;
+        let members = declarations
+            .record_fields(declaration)
+            .ok_or(Flow::Guard("Copy upcast ancestor"))?;
+        let mut fields = BTreeMap::new();
+        for member in members {
+            let value = record
+                .fields
+                .get(&member.id)
+                .ok_or(Flow::Guard("Copy upcast member"))?;
+            fields.insert(member.id.clone(), self.clone_value(value)?);
+        }
+        Ok(Value::Record(Arc::new(OwnedRecordValue {
+            record: declaration.clone(),
+            fields,
+        })))
     }
 }

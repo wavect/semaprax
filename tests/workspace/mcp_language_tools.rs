@@ -297,6 +297,44 @@ fn sources_are_checked_and_run_without_effects_and_within_budgets() {
     session.stop();
 }
 
+/// A debug server ends with a failure when a call leaves a location behind.
+#[test]
+fn a_long_session_keeps_no_related_location_between_calls() {
+    let directory = TempDir::new("mcp-related-locations");
+    let root = project(&directory);
+    let mut session = Session::alias(&root);
+    let source = |value: &str| {
+        format!("module app;\n@id(\"app.main\")\nfn main() -> i64 {{\n  let total: i64 =\n    {value};\n  total\n}}\n")
+    };
+    let expected = "error[SPX-T232]: declared binding type `i64` does not accept value type `bool` at source.spx:5:5\n  related: 4:7 `total` is declared here\n";
+    for _ in 0..100 {
+        for tool in ["check_source", "run_source"] {
+            assert_eq!(
+                session.fails(tool, json!({"source":source("false")})),
+                expected
+            );
+        }
+        assert_eq!(
+            session.succeeds("check_source", json!({"source":source("7")})),
+            "verified\n"
+        );
+    }
+
+    // The same for a Project on disk, read again for every call.
+    let core = root.join("src/core.spx");
+    let good = std::fs::read_to_string(&core).unwrap();
+    let bad = format!("{good}\n@id(\"demo.wrong\")\nfn wrong() -> i64\n{{\n    let mut n = 0;\n    n = false;\n    n\n}}\n");
+    for _ in 0..10 {
+        std::fs::write(&core, &bad).unwrap();
+        let rows = session.fails("check_project", json!({}));
+        assert_eq!(rows.matches("\n  related: ").count(), 1, "{rows}");
+        assert!(rows.contains(" `n` is declared here\n"), "{rows}");
+        std::fs::write(&core, &good).unwrap();
+        session.succeeds("check_project", json!({}));
+    }
+    session.stop();
+}
+
 #[test]
 fn help_topics_are_found_by_name_and_bounded() {
     let directory = TempDir::new("mcp-language-help");

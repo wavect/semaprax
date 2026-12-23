@@ -11,7 +11,7 @@ use crate::ast::Span;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::num::NonZeroU32;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// Shown locations per diagnostic, so that a report stays cheap to read.
 pub const MAX_RELATED: usize = 2;
@@ -28,37 +28,51 @@ pub struct RelatedLocation {
 
 /// The locations of one diagnostic, kept beside it under a four-byte key.
 ///
-/// The graph builder charges every fallible step for the inline size of its
-/// error and publishes that sum in `used_builder_bytes`. A list or a pointer in
-/// [`Diagnostic`] would therefore cost every program, and change its graph, for
-/// locations that only a failed check has. The key fits into the padding after
-/// `severity`; a diagnostic without a location holds no key and never locks.
+/// `docs/ARCHITECTURE.md` ("Related locations live outside the diagnostic")
+/// explains why. The key fits into the padding after `severity`; a diagnostic
+/// without a location holds no key and never locks.
+///
+/// Each value owns its key alone. A clone gets a new key for the same list, and
+/// a drop removes the entry, so no value can reach the list of another one.
+/// `mem::forget` leaves an unreachable entry, as it does with any allocation.
+/// No output shows a key or walks the table.
 pub struct RelatedLocations(NonZeroU32);
 
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(
     std::mem::size_of::<Diagnostic>() == 136,
-    "a larger Diagnostic changes the published builder bytes of every program"
+    "a larger Diagnostic changes the published builder bytes of every program: see \
+     `Related locations live outside the diagnostic` in docs/ARCHITECTURE.md"
 );
 
-struct Kept {
+/// Lists under keys. Keys count up. After the last one they start again at 1
+/// and pass over every key in use; a removed key has no holder left.
+///
+/// Public only for the integration tests of the wrap.
+#[doc(hidden)]
+pub struct Table<T>(Mutex<Kept<T>>);
+
+struct Kept<T> {
     last: NonZeroU32,
-    lists: BTreeMap<NonZeroU32, Vec<RelatedLocation>>,
+    lists: BTreeMap<NonZeroU32, Arc<Vec<T>>>,
 }
 
-static KEPT: Mutex<Kept> = Mutex::new(Kept {
-    last: NonZeroU32::MIN,
-    lists: BTreeMap::new(),
-});
+impl<T> Table<T> {
+    pub const fn starting_after(last: NonZeroU32) -> Self {
+        Self(Mutex::new(Kept {
+            last,
+            lists: BTreeMap::new(),
+        }))
+    }
 
-/// Every change of the table is one call, so a poisoned lock is still whole.
-fn kept() -> MutexGuard<'static, Kept> {
-    KEPT.lock().unwrap_or_else(PoisonError::into_inner)
-}
+    /// Every change is one map operation and lists are cloned, changed and
+    /// dropped without the lock, so a poisoned lock still guards a whole table.
+    fn lock(&self) -> MutexGuard<'_, Kept<T>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 
-impl RelatedLocations {
-    fn new(locations: Vec<RelatedLocation>) -> Self {
-        let mut kept = kept();
+    pub fn insert(&self, list: Arc<Vec<T>>) -> NonZeroU32 {
+        let mut kept = self.lock();
         let mut key = kept.last;
         loop {
             key = key.checked_add(1).unwrap_or(NonZeroU32::MIN);
@@ -67,32 +81,71 @@ impl RelatedLocations {
             }
         }
         kept.last = key;
-        kept.lists.insert(key, locations);
-        Self(key)
+        kept.lists.insert(key, list);
+        key
+    }
+
+    pub fn get(&self, key: NonZeroU32) -> Arc<Vec<T>> {
+        let found = self.lock().lists.get(&key).cloned();
+        found.unwrap_or_default()
+    }
+
+    fn replace(&self, key: NonZeroU32, list: Arc<Vec<T>>) {
+        let previous = self.lock().lists.insert(key, list);
+        drop(previous);
+    }
+
+    pub fn remove(&self, key: NonZeroU32) {
+        let removed = self.lock().lists.remove(&key);
+        drop(removed);
+    }
+
+    /// Continue as after the last key.
+    pub fn wrap(&self) {
+        self.lock().last = NonZeroU32::MAX;
+    }
+
+    /// Show the number of entries to `look` while the lock is held. `look` must
+    /// not use the table.
+    pub fn inspect<R>(&self, look: impl FnOnce(usize) -> R) -> R {
+        let kept = self.lock();
+        look(kept.lists.len())
+    }
+}
+
+static KEPT: Table<RelatedLocation> = Table::starting_after(NonZeroU32::MIN);
+
+/// [`Table::inspect`] on the table of this process. For leak checks.
+#[doc(hidden)]
+pub fn inspect<R>(look: impl FnOnce(usize) -> R) -> R {
+    KEPT.inspect(look)
+}
+
+impl RelatedLocations {
+    fn new(locations: Vec<RelatedLocation>) -> Self {
+        Self(KEPT.insert(Arc::new(locations)))
     }
 
     pub(crate) fn to_vec(&self) -> Vec<RelatedLocation> {
-        kept().lists.get(&self.0).cloned().unwrap_or_default()
+        KEPT.get(self.0).to_vec()
     }
 
     pub(crate) fn update(&mut self, change: impl FnOnce(&mut Vec<RelatedLocation>)) {
-        // The change runs without the lock, so it may use other diagnostics.
         let mut locations = self.to_vec();
         change(&mut locations);
-        kept().lists.insert(self.0, locations);
+        KEPT.replace(self.0, Arc::new(locations));
     }
 }
 
 impl Clone for RelatedLocations {
     fn clone(&self) -> Self {
-        Self::new(self.to_vec())
+        Self(KEPT.insert(KEPT.get(self.0)))
     }
 }
 
 impl Drop for RelatedLocations {
     fn drop(&mut self) {
-        let removed = kept().lists.remove(&self.0);
-        drop(removed);
+        KEPT.remove(self.0);
     }
 }
 

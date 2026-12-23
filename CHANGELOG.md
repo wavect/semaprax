@@ -6,6 +6,12 @@
   value of a body. Only known limits of the language get this code; a defect of
   the compiler stays `SPX-H006` (#2986).
 
+## Generic functions in text programs for the web (2026-12-23)
+
+- The `text-toolkit-v1` web profile takes programs that call
+  [generic functions](docs/WASM-TEXT-TOOLKIT-V1.md#generic-functions). They were
+  refused with `SPX-W111` (#2986).
+
 ## Less memory for long functions with many texts (2026-12-23)
 
 - A program with too many text values and branches at once is refused before

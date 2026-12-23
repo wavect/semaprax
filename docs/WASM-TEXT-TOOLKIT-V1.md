@@ -96,6 +96,14 @@ with prefix-before-extension ordering. Borrowed-to-owned conversion copies.
 File reads preserve the existing path grammar and operation/reservation/file
 bounds and validate the complete file as UTF-8 before publishing an owner.
 
+## Generic functions
+
+A selected function may call a generic function. Its checked instances, one for
+each used list of type arguments, are lowered like authored functions: the same
+type and expression rules apply to each, and the bounds on functions, nodes,
+stack, owners and cleanup work count each. The other String selectors refuse
+such a call with `SPX-W111`. Exports stay authored functions.
+
 ## Program output
 
 A function may write with `stdout_write`, `stderr_write`, `stdout_append`,

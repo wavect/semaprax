@@ -57,7 +57,7 @@ fn literal_format_status_is_bound_once_and_does_not_reclassify_conversion_failur
 "#;
     let ast = crate::check(source, "format-runtime.spx").unwrap();
     let program = crate::hir::resolve(&ast).unwrap();
-    let closure = std::collections::BTreeSet::from([crate::hir::DeclarationId::new("render")]);
+    let closure = super::super::Closure::authored([crate::hir::DeclarationId::new("render")]);
     for enabled in [false, true] {
         let runtime = super::render_toolkit("{}", "digest", 0, &program, &closure, enabled);
         assert_eq!(runtime.contains("status===34"), enabled);
@@ -133,11 +133,7 @@ fn borrowed_toolkit_selection_preserves_artifacts_and_excludes_unselected_hir() 
         assert_eq!(actual.0, text_toolkit::selected(&filtered));
         assert_eq!(actual.1, text_toolkit::uses_byte_get(&filtered));
         assert_eq!(collections, map_collections::uses(&filtered));
-        let all = filtered
-            .functions
-            .iter()
-            .map(|f| f.id.clone())
-            .collect::<BTreeSet<DeclarationId>>();
+        let all = super::super::Closure::authored(filtered.functions.iter().map(|f| f.id.clone()));
         assert_eq!(
             super::render_toolkit("{}", "digest", 0, &program, &closure, false),
             super::render_toolkit("{}", "digest", 0, &filtered, &all, false),

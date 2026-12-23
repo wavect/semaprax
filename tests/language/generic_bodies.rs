@@ -1,7 +1,7 @@
 //! Local updates and loops in the body of a generic function, and the located
 //! refusal of the statements that such a body does not admit (#2986).
 use super::owned_text_loop_exits::{
-    assert_interpreter, assert_native_settlement, assert_roundtrip, program,
+    assert_core_wasm, assert_interpreter, assert_native_settlement, assert_roundtrip, program,
 };
 use super::payload_free_variants::run_wasm;
 use semaprax::hir::{self, ResolvedExpr, ResolvedExprKind, ResolvedStatement, ResolvedType};
@@ -68,6 +68,18 @@ fn items<T>(xs: own Vec<T>, x: T, n: i64) -> i64
     vec_len<T>(all) as i64
 }
 
+@id("body.outer")
+fn outer<T>(x: T, n: i64) -> i64
+    requires string_len(helper(n)) > 0
+{
+    let mut all = "";
+    for i in 0..n { all += helper(i); }
+    text<T>(x, 3) - string_len(all) * 3
+}
+
+@id("body.helper")
+fn helper(n: i64) -> string { if n == 0 { "-" } else { "+" } }
+
 // A guard that returns before the rest of the body is a value of the body.
 @id("body.guards")
 fn guards<T>(x: T, y: T, n: i64) -> T
@@ -84,6 +96,7 @@ fn guards<T>(x: T, y: T, n: i64) -> T
 @id("run.guards") fn run_guards() -> i64 {
     guards<i64>(1, 2, 0 - 1) * 1000 + guards<i64>(1, 2, 0) * 100 + guards<i64>(1, 2, 2) * 10 + guards<i64>(1, 2, 4) + guards<i64>(0, 9, 12)
 }
+@id("run.nested") fn run_nested() -> i64 { outer<i64>(1, 3) + outer<bool>(true, 1) }
 @id("run.text") fn run_text() -> i64 { text<i64>(1, 4) }
 @id("run.text-failure") fn run_text_failure() -> i64 { text<bool>(true, 2) }
 @id("run.items") fn run_items() -> i64 { items<char>(vec_with_capacity<char>(3usize), 'a', 3) }
@@ -99,9 +112,10 @@ const CASES: &[(&str, &str, bool)] = &[
     ("run.first", "ok|4", true),
     ("run.sum", "ok|1000", true),
     ("run.scalars", "ok|10", true),
-    ("run.text", "ok|36", false),
-    ("run.text-failure", "semaprax.arithmetic.v1|4", false),
-    ("run.guards", "ok|2121", false),
+    ("run.text", "ok|36", true),
+    ("run.text-failure", "semaprax.arithmetic.v1|4", true),
+    ("run.guards", "ok|2121", true),
+    ("run.nested", "ok|52", true),
     ("run.items", "ok|3", false),
     ("run.items-failure", "semaprax.vec.v1|1", false),
 ];
@@ -113,12 +127,24 @@ fn generic_bodies_roundtrip() {
 
 #[test]
 fn generic_bodies_interpreter() {
-    assert_interpreter(&source(), CASES);
+    // The text profile of the interpreter takes no generic calls, and the other
+    // one no call that returns a text, so `run.nested` has two engines.
+    let cases: Vec<_> = CASES
+        .iter()
+        .copied()
+        .filter(|(id, ..)| *id != "run.nested")
+        .collect();
+    assert_interpreter(&source(), &cases);
 }
 
 #[test]
 fn generic_bodies_native_settlement() {
     assert_native_settlement(&source(), CASES);
+}
+
+#[test]
+fn generic_bodies_core_wasm_text_profile() {
+    assert_core_wasm(&source(), CASES);
 }
 
 #[test]

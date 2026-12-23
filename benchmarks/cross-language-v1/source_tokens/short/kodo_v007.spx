@@ -1,7 +1,5 @@
-module kodo.v007;
-
 @id("v007.fib")
-fn fib(n: i64) -> i64
+fn fib(n: int) -> int
     requires n >= 0 && n <= 92
     ensures result >= 0
 {
@@ -11,7 +9,6 @@ fn fib(n: i64) -> i64
     b
 }
 
-@id("app.main")
-fn main() -> i64 {
+fn main() -> int {
     fib(0)
 }

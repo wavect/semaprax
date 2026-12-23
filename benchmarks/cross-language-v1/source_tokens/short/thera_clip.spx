@@ -1,11 +1,8 @@
-module probe;
-
 @id("app.clip")
-fn clip(x: i64, limit: i64) -> i64 {
+fn clip(x: int, limit: int) -> int {
     if x > limit { limit } else { x }
 }
 
-@id("app.main")
-fn main() -> i64 {
+fn main() -> int {
     clip(27, 21)
 }

@@ -1,7 +1,5 @@
-module kodo.v008;
-
 @id("v008.gcd")
-fn gcd(a: i64, b: i64) -> i64
+fn gcd(a: int, b: int) -> int
     requires a > 0 && b > 0
     ensures result > 0
 {
@@ -11,7 +9,6 @@ fn gcd(a: i64, b: i64) -> i64
     x
 }
 
-@id("app.main")
-fn main() -> i64 {
+fn main() -> int {
     gcd(12, 8)
 }

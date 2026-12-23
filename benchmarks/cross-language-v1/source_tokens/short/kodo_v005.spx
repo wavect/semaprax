@@ -1,14 +1,11 @@
-module kodo.v005;
-
 @id("v005.safe_div")
-fn safe_div(a: i64, b: i64) -> i64
+fn safe_div(a: int, b: int) -> int
     requires b != 0 && (a != -9223372036854775808 || b != -1)
     ensures result == a / b
 {
     a / b
 }
 
-@id("app.main")
-fn main() -> i64 {
+fn main() -> int {
     safe_div(20, 4)
 }

@@ -1,14 +1,11 @@
-module kodo.v009;
-
 @id("v009.power")
-fn power(base: i64, exp: i64) -> i64
+fn power(base: int, exp: int) -> int
     requires base >= 0 && base <= 10 && exp >= 0 && exp <= 18
     ensures result >= 0
 {
     if exp == 0 { 1 } else { base * power(base, exp - 1) }
 }
 
-@id("app.main")
-fn main() -> i64 {
+fn main() -> int {
     power(2, 10)
 }

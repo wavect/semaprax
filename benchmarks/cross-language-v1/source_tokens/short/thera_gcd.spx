@@ -1,11 +1,8 @@
-module probe;
-
 @id("app.gcd")
-fn gcd(a: i64, b: i64) -> i64 {
+fn gcd(a: int, b: int) -> int {
     if b == 0 { a } else { gcd(b, a % b) }
 }
 
-@id("app.main")
-fn main() -> i64 {
+fn main() -> int {
     gcd(84, 36)
 }

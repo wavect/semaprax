@@ -1,7 +1,5 @@
-module kodo.v010;
-
 @id("v010.isqrt")
-fn isqrt(n: i64) -> i64
+fn isqrt(n: int) -> int
     requires n >= 0
     ensures result >= 0 && result <= 3037000499 && (result == 0 || result <= n / result) && n / (result + 1) < result + 1
 {
@@ -11,7 +9,6 @@ fn isqrt(n: i64) -> i64
     x
 }
 
-@id("app.main")
-fn main() -> i64 {
+fn main() -> int {
     isqrt(0)
 }

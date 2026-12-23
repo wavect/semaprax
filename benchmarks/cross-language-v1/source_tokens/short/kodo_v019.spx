@@ -1,7 +1,5 @@
-module kodo.v019;
-
 @id("v019.bubble_sort")
-fn bubble_sort(values: own Vec<i64>, n: usize) -> Vec<i64>
+fn bubble_sort(values: own Vec<int>, n: usize) -> Vec<int>
     requires n == values.len()
     ensures result.len() == n
 {
@@ -16,8 +14,7 @@ fn bubble_sort(values: own Vec<i64>, n: usize) -> Vec<i64>
     out
 }
 
-@id("app.main")
-fn main() -> i64 {
+fn main() -> int {
     let out = bubble_sort([5, 3, 8, 1, 9], 5usize);
-    out.len() as i64
+    out.len() as int
 }

@@ -1,14 +1,11 @@
-module kodo.v002;
-
 @id("v002.clamp")
-fn clamp(val: i64, lo: i64, hi: i64) -> i64
+fn clamp(val: int, lo: int, hi: int) -> int
     requires lo <= hi
     ensures result >= lo && result <= hi
 {
     if val < lo { lo } else if val > hi { hi } else { val }
 }
 
-@id("app.main")
-fn main() -> i64 {
+fn main() -> int {
     clamp(3, 1, 10)
 }

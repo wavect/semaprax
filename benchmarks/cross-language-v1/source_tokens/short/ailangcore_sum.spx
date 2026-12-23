@@ -1,13 +1,10 @@
-module probe;
-
 @id("lib.down")
-fn sum(x: i64) -> i64
+fn sum(x: int) -> int
     requires x >= 0
 {
     if x == 0 { 0 } else { x + sum(x - 1) }
 }
 
-@id("app.main")
-fn main() -> i64 {
+fn main() -> int {
     sum(7)
 }

@@ -1,7 +1,5 @@
-module kodo.v011;
-
 @id("v011.sum_list")
-fn sum_list(values: borrow Vec<i64>) -> i64
+fn sum_list(values: borrow Vec<int>) -> int
     requires !values.is_empty()
 {
     let mut total = 0;
@@ -9,8 +7,7 @@ fn sum_list(values: borrow Vec<i64>) -> i64
     total
 }
 
-@id("app.main")
-fn main() -> i64 {
+fn main() -> int {
     let values = [1, 2, 3, 4, 5];
     sum_list(values)
 }

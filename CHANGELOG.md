@@ -10,6 +10,9 @@
 - `use function` may import a generic function over scalars and its type
   parameters whose body calls only operations of the language; it was `SPX-G172`.
   See [the rules](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#generic-functions-of-another-module) (#3000).
+- A web export of a scalar Project or file may reach generic functions whose
+  instances are scalar; it was `SPX-W115`. See
+  [scalar exports](docs/WASM-SCALAR-EXPORTS-V1.md) (#3000).
 
 ## A measure for recursion and loops (2026-12-23)
 

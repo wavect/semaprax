@@ -171,7 +171,7 @@ fn native_run_locates_by_replay_only_without_effects() {
     }
 
     let path = write_temp(
-        "module fault;\npermit { process.environment.read }\n@id(\"app.main\") fn main() -> i64 { let zero = 0; 7 / zero }\n",
+        "module fault;\npermit { process.stdout.write }\n@id(\"app.main\") fn main() -> i64 { let zero = 0; 7 / zero }\n",
     );
     let (exit, output, error) = cli(&["run", path.to_str().unwrap(), "--native"]);
     // A printing program runs in the command-line profile: status 1, as on

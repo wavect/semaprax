@@ -10,7 +10,7 @@
 //! Rendering and comparison are pure. Only the explicit command in
 //! `cli::project_lock` writes the file, and the lock carries no authority.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -811,10 +811,10 @@ impl Current {
             .collect();
         let mut predicates = BTreeMap::new();
         while let Some(id) = pending.pop() {
-            if !predicates.contains_key(&id) {
-                let predicate = catalog.predicate(&id);
+            if let Entry::Vacant(entry) = predicates.entry(id) {
+                let predicate = catalog.predicate(entry.key());
                 pending.extend(predicate.calls.iter().cloned());
-                predicates.insert(id, predicate);
+                entry.insert(predicate);
             }
         }
         payload.predicates = predicates.into_values().collect();

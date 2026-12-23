@@ -39,18 +39,25 @@ fn refused_in(program: &dyn super::ProgramSource, refusal: Diagnostic) -> Diagno
 }
 
 /// The cleanup checks of one program share a fixed work limit, which only a
-/// very large function reaches; a smaller one stays below it.
-fn cleanup_limit_help(refusal: Diagnostic) -> Diagnostic {
-    if refusal.help.is_none()
-        && refusal
-            .message
-            .contains("cleanup replay work budget exhausted")
+/// very large function reaches. That is a size limit of the source like its
+/// nesting depth, not a defect of the plan, so it carries the same code.
+fn capacity_refusal(refusal: Diagnostic, function: &ResolvedFunction) -> Diagnostic {
+    if !refusal
+        .message
+        .contains("cleanup replay work budget exhausted")
     {
-        return refusal.with_help(
-            "this function has too many branches and owned values to check at once; move part of its body into a helper function",
-        );
+        return refusal;
     }
-    refusal
+    let message = format!(
+        "function `{}` exceeds the admitted cleanup work: too many branches and owned values to check at once",
+        function.id
+    );
+    Diagnostic {
+        code: "SPX-P207",
+        message: message.into(),
+        ..refusal
+    }
+    .with_help("move part of its body into a helper function")
 }
 
 include!("resolve_program_methods.rs");

@@ -622,15 +622,11 @@ impl<'v, 'p> Resolver<'v, 'p> {
                         .message
                         .contains(&format!("function `{}`", function.id))
             });
-            refused_in(
-                program,
-                match named {
-                    Some(function) => {
-                        cleanup_limit_help(refusal).refused_at(function.body.span)
-                    }
-                    None => refusal,
-                },
-            )
+            let Some(function) = named else {
+                return refused_in(program, refusal);
+            };
+            let refusal = refused_in(program, refusal.refused_at(function.body.span));
+            capacity_refusal(refusal, function)
         })?;
         Ok((resolved, self.function_work))
     }

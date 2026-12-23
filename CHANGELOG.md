@@ -1,3 +1,9 @@
+## Oversized functions get an ordinary refusal (2026-12-23)
+
+- A function with too many branches and owned values for the cleanup check is
+  refused with [`SPX-P207`](docs/RFC-0001.md) at its body and the advice to
+  split it, instead of the internal `SPX-H006`.
+
 ## Vector updates beside text that was read (2026-12-23)
 
 - `if word == "ab" { values[0] = 7; }` works [outside loops](docs/VEC-LOOP-RENEWAL-V1.md#updates-on-one-path-outside-loops),

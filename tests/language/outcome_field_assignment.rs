@@ -99,7 +99,7 @@ fn an_outcome_field_is_replaced_on_every_engine() {
 
 fn codes(source: &str) -> Vec<&'static str> {
     let program = semaprax::parse(source, Path::new("fields.spx")).unwrap();
-    let report = semaprax::verify(&program);
+    let report = semaprax::verify::verify(&program);
     report.iter().map(|item| item.code).collect()
 }
 

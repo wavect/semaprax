@@ -26,12 +26,6 @@ record Both<A, B> {
 "#;
 
 const BODY: &str = r#"
-@id("app.fill")
-fn fill<T>(cell: Cell<T>, value: T) -> Cell<T>
-{
-    Cell<T> { key: cell.key + 1, found: Option<T>::Some { value: value }, byte: cell.byte }
-}
-
 @id("app.number")
 fn number(cell: Cell<i64>) -> i64
 {
@@ -72,12 +66,12 @@ fn sides(both: Both<i64, bool>) -> i64
 fn main() -> i64
 {
     let empty = Cell<i64> { key: 2, found: Option<i64>::None {}, byte: Option<u8>::Some { value: 9u8 } };
-    let mut full = fill<i64>(empty, 7);
+    let mut full = empty with { key: 3, found: Option<i64>::Some { value: 7 } };
     let first = number(full);
     full.found = Option<i64>::Some { value: 8 };
     full.byte = Option<u8>::None {};
     let flags = Cell<bool> { key: 0, found: Option<bool>::None {}, byte: Option<u8>::None {} };
-    let marks = flag(flags) * 10 + flag(fill<bool>(flags, true));
+    let marks = flag(flags) * 10 + flag(flags with { found: Option<bool>::Some { value: true } });
     let both = Both<i64, bool> {
         state: Result<i64, bool>::Err { error: false },
         other: Result<bool, i64>::Err { error: 8 },
@@ -99,7 +93,7 @@ fn a_generic_record_holds_outcomes_on_every_engine() {
 
 fn codes(source: &str) -> Vec<&'static str> {
     let program = semaprax::parse(source, Path::new("cells.spx")).unwrap();
-    let report = semaprax::verify(&program);
+    let report = semaprax::verify::verify(&program);
     report.iter().map(|item| item.code).collect()
 }
 

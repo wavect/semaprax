@@ -76,13 +76,15 @@ fn main() -> i64 {
     let changed = row with { found: Option<i64>::Some { value: 9 }, name: "wide" };
     let second = measure(changed);
     let third = take(changed);
-    let held = Held { row: make(0), last: Option<bool>::Some { value: true } };
-    first + second * 1000 + third * 1000000 + measure(held.row) * 1000000000 + unpack(held)
+    let empty = make(0);
+    let fourth = measure(empty);
+    let held = Held { row: empty, last: Option<bool>::Some { value: true } };
+    fourth + first + second * 1000 + third * 1000000 + unpack(held) * 1000000000
 }
 "#;
 
-// 210; 213; 94; 253; 1003.
-const TEXT_VALUE: i64 = 210 + 213_000 + 94_000_000 + 253_000_000_000 + 1_003;
+// 253; 210; 213; 94; 1003.
+const TEXT_VALUE: i64 = 253 + 210 + 213_000 + 94_000_000 + 1_003_000_000_000;
 
 const DATA: &str = r#"module test.outcomes;
 
@@ -103,10 +105,14 @@ fn make(value: i64) -> Part {
 
 @id("part.measure")
 fn measure(part: borrow Part) -> i64 {
+    let byte = match part.byte { Option::Some { value } => 100, Option::None {} => 3, };
+    match part.found { Option::Some { value } => value + byte, Option::None {} => byte, }
+}
+
+@id("part.size")
+fn size(part: own Part) -> i64 {
     let view = bytes_as_slice(part.body);
-    let size = if byte_len(view) == 3usize { 3 } else { 0 };
-    let byte = match part.byte { Option::Some { value } => 100, Option::None {} => 0, };
-    match part.found { Option::Some { value } => value + size + byte, Option::None {} => size + byte, }
+    if byte_len(view) == 3usize { 5 } else { 0 }
 }
 
 @id("part.forward")
@@ -131,11 +137,11 @@ fn failure() -> i64 {
 fn main() -> i64 {
     let part = forward(make(4));
     let first = measure(part);
-    first + take(part) * 1000
+    first + take(part) * 1000 + size(make(1)) * 1000000
 }
 "#;
 
-const DATA_VALUE: i64 = 7 + 40_000;
+const DATA_VALUE: i64 = 7 + 40_000 + 5_000_000;
 
 fn program(source: &str) -> semaprax::ast::Program {
     let parsed = parse(source, Path::new("owned-record-outcomes.spx")).unwrap();

@@ -658,8 +658,8 @@ fn main() -> i64
   `uses { process.stdout.write }` and returns the `usize` byte count.
 - `println(text)` writes a `string` or `str` and a newline
   ([Println](PRINTLN-V1.md)) and needs the permit and effect of `stdout_write`.
-  It may repeat, also in loops; `fmt` prints `stdout_append`. A run may
-  write 65,536 bytes; a failed run writes none.
+  It may repeat, also directly in a loop body; `fmt` then prints
+  `stdout_append`. One run may write 65,536 bytes; a failed run writes nothing.
 - `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
   `process.stdout.write` also prints `main` (above: `banana!0`). Args/file/stderr

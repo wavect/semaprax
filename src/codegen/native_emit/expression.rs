@@ -537,6 +537,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                         c_string(value),
                         value.len()
                     ));
+                    self.emit_text_allocation_check(&temporary);
                 }
                 let value = CValue {
                     code: temporary,
@@ -579,6 +580,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                             &format!("spx_checked_string_adapter_clone_v1(spx_checked_native_adapter_v1(spx_ctx), {}, &{temporary})", value.code), false)?;
                     } else {
                         self.line(&format!("{temporary} = spx_string_clone({});", value.code));
+                        self.emit_text_allocation_check(&temporary);
                     }
                     self.apply_owned_plan_at_value(
                         &expr.id,
@@ -1803,11 +1805,15 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     if value.ty != ResolvedType::Never {
                         if is_direct_plan_owned(self.program, &expr.ty) {
                             if expr.ty == ResolvedType::String
-                                && matches!(arm.value.kind, ResolvedExprKind::If { .. })
+                                && matches!(
+                                    arm.value.kind,
+                                    ResolvedExprKind::If { .. } | ResolvedExprKind::Match { .. }
+                                )
                             {
-                                // The If settled its selected branch into its own
-                                // result slot. Replay only that slot's handoff to
-                                // this match, not the already applied branch joins.
+                                // The If or the nested match settled its selected
+                                // branch into its own result slot. Replay only that
+                                // slot's handoff to this match, not the already
+                                // applied branch or arm joins.
                                 let transitions =
                                     self.bytes_plan.expect("checked above").transfer_field_at(
                                         &arm.value.id,

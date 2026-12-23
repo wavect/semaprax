@@ -156,6 +156,39 @@ fn regular_text(path: &Path) -> Result<Option<String>, String> {
     }
 }
 
+/// Put `text` at `path` through a new file beside it and one rename, so a
+/// reader sees the old text or the new one. The target must still hold
+/// `planned_from`, the text the plan was made from: a file that another writer
+/// created, changed or removed in between is refused and left as it is.
+fn replace(path: &Path, planned_from: Option<&str>, text: &str) -> Result<(), String> {
+    use std::io::Write;
+
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("its name is not UTF-8")?;
+    let staged = path.with_file_name(format!(".{name}.semaprax-skills-{}", std::process::id()));
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&staged)
+        .and_then(|mut file| {
+            file.write_all(text.as_bytes())?;
+            file.sync_all()
+        })
+        .map_err(|error| format!("cannot write beside it: {error}"));
+    let published = written.and_then(|()| {
+        if regular_text(path)?.as_deref() != planned_from {
+            return Err("it changed while the command ran; nothing was written to it".to_owned());
+        }
+        std::fs::rename(&staged, path).map_err(|error| format!("cannot replace it: {error}"))
+    });
+    if published.is_err() {
+        let _ = std::fs::remove_file(&staged);
+    }
+    published
+}
+
 /// Install the language skill and the guide section below `directory`.
 /// Every file is planned before the first write, so a refusal changes
 /// nothing. A second run reports `unchanged` for both files.
@@ -190,17 +223,17 @@ fn install(directory: &Path) -> Result<String, String> {
         let existing = regular_text(&path).map_err(|reason| format!("{name}: {reason}"))?;
         let (change, text) = planned(existing.as_deref(), prefix, block, append)
             .map_err(|reason| format!("{name}: {reason}"))?;
-        plans.push((name, path, change, text));
+        plans.push((name, path, existing, change, text));
     }
     let mut lines = String::new();
-    for (name, path, change, text) in plans {
+    for (name, path, existing, change, text) in plans {
         if change != Change::Unchanged {
             if name == SKILL_FILE {
                 std::fs::create_dir_all(&parent)
                     .map_err(|error| format!("{name}: cannot create its directory: {error}"))?;
             }
-            std::fs::write(&path, text)
-                .map_err(|error| format!("{name}: cannot write it: {error}"))?;
+            replace(&path, existing.as_deref(), &text)
+                .map_err(|reason| format!("{name}: {reason}"))?;
         }
         let word = match change {
             Change::Created => "created",
@@ -300,6 +333,15 @@ mod tests {
             std::fs::read_to_string(root.join(GUIDE_FILE)).unwrap(),
             "# Mine\n"
         );
+        // A target that changed after the plan was made is refused, and no
+        // staged file stays behind.
+        let guide = root.join(GUIDE_FILE);
+        assert!(replace(&guide, Some("# Other\n"), "new").is_err());
+        assert!(replace(&guide, None, "new").is_err());
+        assert_eq!(std::fs::read_to_string(&guide).unwrap(), "# Mine\n");
+        replace(&guide, Some("# Mine\n"), "new").unwrap();
+        assert_eq!(std::fs::read_to_string(&guide).unwrap(), "new");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 2);
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

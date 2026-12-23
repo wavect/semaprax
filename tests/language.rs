@@ -65,6 +65,8 @@ mod test_assertions;
 
 #[path = "language/automatic_callees.rs"]
 mod automatic_callees;
+#[path = "language/automatic_projection.rs"]
+mod automatic_projection;
 #[path = "language/borrowed_str_equality.rs"]
 mod borrowed_str_equality;
 #[path = "language/borrowed_text_byte_at.rs"]
@@ -109,6 +111,8 @@ mod flat_chains;
 mod floating_point_scalars;
 #[path = "language/for_mutable_source.rs"]
 mod for_mutable_source;
+#[path = "language/foreign_functions.rs"]
+mod foreign_functions;
 #[path = "language/foreign_syntax_hints.rs"]
 mod foreign_syntax_hints;
 #[path = "language/general_loop_match.rs"]
@@ -175,6 +179,8 @@ mod owned_prelude_strings;
 mod let_exits;
 #[path = "language/owned_record_outcomes.rs"]
 mod owned_record_outcomes;
+#[path = "language/owned_record_updates.rs"]
+mod owned_record_updates;
 #[path = "language/owned_result_variants.rs"]
 mod owned_result_variants;
 #[path = "language/owned_string_loops_v1.rs"]

@@ -237,7 +237,7 @@ mod ast {
     });
     codec_struct!(TestInput { kind, values, span });
     codec_struct!(TestInputs { items });
-    codec_enum!(FunctionAnnex { 0 => Follows(clause), 1 => TestInputs(inputs) });
+    codec_enum!(FunctionAnnex { 0 => Follows(clause), 1 => TestInputs(inputs), 2 => Law });
     codec_struct!(Param {
         name,
         mode,
@@ -304,7 +304,7 @@ mod ast {
     codec_struct!(FieldTarget { name, span });
     codec_enum!(LetSyntax {
         0 => Authored, 1 => StatementIf(syntax), 2 => BranchTail, 3 => ExpressionStatement,
-        4 => RangeFor, 5 => Audited(audited)
+        4 => RangeFor, 5 => Audited(audited), 6 => Decreases
     });
     codec_struct!(AuditedCall { reason, discarded });
     codec_struct!(StatementIfSyntax {
@@ -609,6 +609,7 @@ mod tests {
         roundtrip(&LetSyntax::BranchTail);
         roundtrip(&LetSyntax::ExpressionStatement);
         roundtrip(&LetSyntax::RangeFor);
+        roundtrip(&LetSyntax::Decreases);
         roundtrip(&LetSyntax::Audited(Box::new(crate::ast::AuditedCall {
             reason: "shown on purpose".into(),
             discarded: true,

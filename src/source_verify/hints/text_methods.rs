@@ -1,6 +1,8 @@
 //! Method spellings on text that the parser does not rewrite
 //! (`docs/METHOD-CALLS-V1.md`).
 
+use super::method_table::Receiver;
+
 /// Names that other languages define differently, each with every function that
 /// could be meant.
 fn ambiguous(owned: bool, method: &str) -> Option<&'static str> {
@@ -30,8 +32,8 @@ fn ambiguous(owned: bool, method: &str) -> Option<&'static str> {
              other Unicode spaces"
         }
         ("ends_with" | "endsWith" | "endswith" | "has_suffix", _) => {
-            "import `ends_with(value, suffix)`, which tests two `str` views, from \
-             `std.text.ops`; see `semaprax help library std.text.ops.ends_with`"
+            "write `string_ends_with(s, suffix)`; `s.ends_with(suffix)` is the same call on a \
+             text the source spells"
         }
         _ => return None,
     })
@@ -77,6 +79,9 @@ pub(super) fn help(owned: bool, method: &str) -> String {
         }
     };
     if replacement.is_empty() {
+        if let Some(form) = super::method_table::method(Receiver::Text, method, "") {
+            return format!("{family} have no method `{method}`; {form}");
+        }
         return format!(
             "{family} have no method `{method}`; call a compiler-owned function with the value as \
              its argument"
@@ -102,9 +107,12 @@ pub(super) fn vector_help(element: &str, method: &str) -> String {
              vector fails instead of returning an `Option`, so compare it with \
              `vec_len<{element}>(v)` first"
         ),
-        _ => "vectors have no such method; call a compiler-owned `vec_*` function with the vector \
-              as its argument"
-            .to_owned(),
+        _ => match super::method_table::method(Receiver::Vector, method, element) {
+            Some(form) => format!("vectors have no method `{method}`; {form}"),
+            None => "vectors have no such method; call a compiler-owned `vec_*` function with \
+                     the vector as its argument"
+                .to_owned(),
+        },
     }
 }
 
@@ -123,7 +131,8 @@ pub(super) fn spelling_help(name: &str) -> Option<&'static str> {
         }
         "string_from_f64" => {
             "`string_from_f64(x)` prints six decimals of an `f64` whose type this file spells: \
-             `let x: f64 = …;` then `string_from_f64(x)`; an integer is `string_from_i64(n)`"
+             `let x: f64 = …;` then `string_from_f64(x)`; two decimals are \
+             `string_format(\"{:.2}\", x)`; an integer is `string_from_i64(n)`"
         }
         _ => return None,
     })

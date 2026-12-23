@@ -48,6 +48,8 @@ error[SPX-T235]: hole `?total` in `main` expects `i64` at holes.spx:17:22
 - `binding` lines name the bindings in scope whose type is the expected type
   and that have not been moved, in name order, with the mode the verifier holds
   for them: `value`, `own`, `borrow` or `shared`.
+- A binding whose `let` declares a type is listed with that type, also after
+  its initializer was refused.
 - `function` lines give the declared monomorphic functions of the module whose
   result is the expected type, except `main`, in name order. `built-in` lines
   follow with compiler-owned functions from a fixed list of scalar and text

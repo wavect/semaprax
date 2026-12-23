@@ -22,6 +22,7 @@ use super::{
 mod available;
 #[cfg(test)]
 mod borrowed_inventory_tests;
+pub(super) mod command;
 mod retention;
 use available::BorrowedFunction;
 
@@ -325,8 +326,11 @@ impl<'a> OwnedGenericInventory<'a> {
         let mut ordered = Vec::new();
         let mut seen = BTreeSet::new();
         let mut pending = std::collections::VecDeque::new();
-        for linked in functions {
-            visit_call_sites(&linked.function, &mut |_, instance, _| {
+        // Every linker sorts its functions by identity, and the replay reads them so.
+        let mut roots = functions.iter().map(|f| &f.function).collect::<Vec<_>>();
+        roots.sort_by(|left, right| left.id.cmp(&right.id));
+        for function in roots {
+            visit_call_sites(function, &mut |_, instance, _| {
                 if let Some(instance) = instance {
                     pending.push_back(instance.clone());
                 }

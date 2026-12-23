@@ -74,10 +74,14 @@ by [Bounded Stdout Transcript v1](BOUNDED-STDOUT-TRANSCRIPT-V1.md). Only the
 fixed command adapter owns the final physical stdout write, and an adapter
 failure cannot turn into semantic success.
 
-Functions of the command may be generic. Each instance follows the same rules as
-a declared function: profile types only, no contract, no recursion, no write.
-Instances count toward the limit of 256 functions. The command itself is one
-declared function.
+A module of this profile, or of `useful-data-command.v2`, may declare generic
+functions and call them. The linker keeps each instance that the entry or the
+command reaches once, under its stable instance identity. A generic function
+follows the same rules as another one: profile types only, no contract, no
+recursion, no write. A generic function with a contract, or an instance with
+another type in its signature, is refused with `SPX-G172`. A generic function is
+called in its own module; another module imports an ordinary function that calls
+it. Instances count toward the limit of 256 functions.
 
 This profile does not add language-level stdin or argv, files, arbitrary
 commands, environment access, stderr, multiple writes, streaming, async,

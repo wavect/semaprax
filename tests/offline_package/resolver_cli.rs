@@ -182,6 +182,8 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax test [<dir>|semaprax.toml|--manifest-path path] --coverage [--summary] [--max-steps N] [--max-bytes N]\n", ""),
         ("semaprax interpret <file> --function <stable-id> [--arg <literal>]... --failure-site [--max-steps N] [--max-bytes N] [--verify <receipt>]\n", ""),
         ("semaprax properties <file> --guided <stable-id> [--mutate-results] [--max-cases N] [--seed N] [--max-probes N] [--strict] [--verify <receipt>] [--brief|--expand <sha256>]\n", ""),
+        ("semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N] [--strict]\n", "semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N]\n"),
+        ("semaprax build <file> --target wasm --certify [--export stable-id ...] [-o|--output path] [--json]\n", ""),
         ("semaprax project-assurance-manifest <semaprax.toml> --goal-catalog --json\n", ""),
         ("semaprax project-assurance-manifest <semaprax.toml> --goals [--strict] --json\n", ""),
         ("semaprax check <semaprax.toml> --editor-project [--contracts] [--overlay|--if-revision <digest>] --json\n", ""),
@@ -229,7 +231,14 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ),
         (
             "semaprax test <file.spx> --from-recording <recording.json> [--name test_<name>]\n",
-            "semaprax test <before.spx> --against <after.spx> [--allow <case-id>:<position>:<operation>:<changed|added|removed>]... [--max-steps N] [--json]\n",
+            "",
+        ),
+        (
+            "semaprax test [<file.spx>|<dir>|semaprax.toml|--manifest-path path] --boundary-answers [--max-steps N] [--json]\n",
+            "",
+        ),
+        (
+            "semaprax test <before.spx|project> --against <after.spx|project> [--allow <case-id>:<position>:<operation>:<changed|added|removed>]... [--max-steps N] [--json]\n",
             "",
         ),
     ] {

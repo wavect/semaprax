@@ -17,7 +17,7 @@ use crate::lexer::TokenKind;
 use super::{hints, Parser};
 
 /// The words that may open a file which leaves out its header.
-const OPENERS: [&str; 13] = [
+const OPENERS: [&str; 14] = [
     "use",
     "permit",
     "pub",
@@ -31,12 +31,13 @@ const OPENERS: [&str; 13] = [
     "session",
     "impl",
     "agent",
+    "law",
 ];
 
 /// The module name of a source file: its file name without `.spx`, with `_` for
 /// every character except ASCII letters, digits and `_`, and before a digit at
 /// the start.
-fn module_of(path: &str) -> Option<String> {
+pub(super) fn module_of(path: &str) -> Option<String> {
     let name = path.rsplit(['/', '\\']).next()?;
     let stem = name.strip_suffix(".spx").filter(|stem| !stem.is_empty())?;
     let mut module = String::with_capacity(stem.len() + 1);

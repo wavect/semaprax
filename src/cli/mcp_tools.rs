@@ -77,12 +77,17 @@ impl ProjectTools {
         let steps = number(arguments, "max_steps", defaults.max_steps, 1, MAX_STEPS)?;
         let options = ProjectExecutionOptions::new(defaults.max_bytes, steps)
             .map_err(|error| rows(&[error]))?;
-        let execution =
-            with_authenticated_project(&self.manifest, |snapshot| snapshot.execute_test(&options))
-                .map_err(|errors| self.refusal(errors))?;
-        match super::project_runtime::test_text(&execution) {
-            (true, text) => Ok(text),
-            (false, text) => Err(text),
+        let (execution, laws) = with_authenticated_project(&self.manifest, |snapshot| {
+            Ok((snapshot.execute_test(&options)?, snapshot.sample_laws()?))
+        })
+        .map_err(|errors| self.refusal(errors))?;
+        let (passed, text) = super::project_runtime::test_text(&execution);
+        let (failed, held, failures) = super::super::declared_tests::laws_text(&laws);
+        let text = text + &held + &failures;
+        if passed && failed == 0 {
+            Ok(text)
+        } else {
+            Err(text)
         }
     }
 }

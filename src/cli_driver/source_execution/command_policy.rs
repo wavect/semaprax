@@ -250,6 +250,32 @@ fn plan(options: &CommandPolicy) -> Result<Plan, u8> {
     })
 }
 
+/// The compiled command adapters exist for the four command permits together.
+/// A module that permits fewer runs in the same adapter: its functions declare
+/// no other effect, and an absent operation has nothing to meter.
+fn permit_every_command_effect(program: &mut hir::ResolvedProgram) -> Result<(), u8> {
+    let known = |permit: &str| permit == CLOCK_READ || EFFECTS[..4].contains(&permit);
+    let other: Vec<&str> = program
+        .permits
+        .iter()
+        .map(String::as_str)
+        .filter(|permit| !known(permit))
+        .collect();
+    if !other.is_empty() {
+        return Err(refuse(&format!(
+            "`--native` and `--wasm` do not admit the module's permit of {}",
+            other.join(", ")
+        )));
+    }
+    let mut permits: Vec<String> = EFFECTS[..4].iter().map(|&effect| effect.into()).collect();
+    if program.permits.iter().any(|permit| permit == CLOCK_READ) {
+        permits.push(CLOCK_READ.to_owned());
+    }
+    permits.sort_unstable();
+    program.permits = permits;
+    Ok(())
+}
+
 pub(crate) fn run_with_policy(
     options: &ExecutionOptions,
     policy: &CommandPolicy,
@@ -293,24 +319,16 @@ pub(crate) fn run_with_policy(
         return Err(refuse("expected a regular source file for preview"));
     }
     let (source, text) = checked_with_text(path, options.json)?;
-    let program = hir::resolve(&source).map_err(|errors| report(&errors, options.json))?;
+    let mut program = hir::resolve(&source).map_err(|errors| report(&errors, options.json))?;
     if !plan.granted[5] && program.permits.iter().any(|permit| permit == CLOCK_READ) {
         return Err(refuse(
             "the program permits clock.read, which is not granted",
         ));
     }
-    // Only the interpreter runs a module that permits fewer than the four
-    // command effects: the compiled adapters exist for the whole set.
-    let absent: Vec<&str> = EFFECTS[..4]
-        .iter()
-        .filter(|effect| !program.permits.iter().any(|permit| permit == *effect))
-        .copied()
-        .collect();
-    if (options.native || policy.wasm) && !absent.is_empty() {
-        return Err(refuse(&format!(
-            "`--native` and `--wasm` need all four command permits; add {} to the module's `permit`, or run on the interpreter",
-            absent.join(", ")
-        )));
+    let authored = program.permits.clone();
+    let reads_stdin = authored.iter().any(|permit| permit == EFFECTS[1]);
+    if options.native || policy.wasm {
+        permit_every_command_effect(&mut program)?;
     }
     let compiled = if options.native {
         Some(Artifact::Native(
@@ -358,13 +376,14 @@ pub(crate) fn run_with_policy(
         return preview(
             &plan,
             &program,
+            &authored,
             &text,
             backend,
             uses_interpreter.then_some(fuel.max_steps),
         );
     }
     // A module without the permit cannot read it, so do not wait for it.
-    let allow_stdin = grants_stdin && !absent.contains(&EFFECTS[1]);
+    let allow_stdin = grants_stdin && reads_stdin;
     let source_digest = sha256_digest(text.as_bytes());
     drop(text);
     // One sample per run, like the other inputs, so that a compiled run and its
@@ -421,22 +440,25 @@ pub(crate) fn run_with_policy(
     // Keep an independent check of the compiled frame implementation. Both
     // executions use one snapshot and neither may release its own transcript.
     if let Some(artifact) = compiled {
-        let expected = if plan.budget.functions.is_empty() {
-            None
-        } else {
-            let checked = host::execute_language_command_with_access(
+        let interpret = |budget: HostedCommandBudget| {
+            host::execute_language_command_with_access(
                 &program,
                 &plan.entry,
                 &input,
                 fuel.max_steps,
-                plan.budget,
+                budget,
                 &plan.publication,
                 HostedCommandAccess {
                     clock_ms,
                     ..HostedCommandAccess::default()
                 },
             )
-            .map_err(|errors| report(&errors, false))?;
+        };
+        let expected = if plan.budget.functions.is_empty() {
+            None
+        } else {
+            let checked =
+                interpret(plan.budget.clone()).map_err(|errors| report(&errors, false))?;
             if !checked.result.completed {
                 cli::help::mark_program_exit_status();
                 let (receipt, status) = receipt(&checked, None);
@@ -456,7 +478,16 @@ pub(crate) fn run_with_policy(
             Artifact::Wasm(bytes) => policy_wasm::execute(&bytes, &plan.entry, &input, clock_ms),
         };
         let Ok(actual) = actual else {
-            return denied();
+            // A compiled program reports no reason. Unless the interpreter
+            // already completed this run, ask it for one on the same inputs.
+            let reason = match expected {
+                Some(_) => None,
+                None => interpret(plan.budget.clone()).ok().and_then(|checked| {
+                    let (receipt, _) = receipt(&checked, None);
+                    denial(&checked, &receipt, &plan.publication)
+                }),
+            };
+            return denied(reason.as_deref());
         };
         if let Some(expected) = expected {
             let command = expected.result.command;
@@ -465,7 +496,7 @@ pub(crate) fn run_with_policy(
                 || actual.stdout != command.stdout
                 || actual.stderr != command.stderr
             {
-                return denied();
+                return denied(None);
             }
         }
         return actual.release();
@@ -587,6 +618,7 @@ fn preview_limits(limits: &CommandEffectLimits) -> Value {
 fn preview(
     plan: &Plan,
     program: &hir::ResolvedProgram,
+    permits: &[String],
     source: &str,
     backend: &str,
     interpreter_max_steps: Option<usize>,
@@ -616,7 +648,7 @@ fn preview(
         "entry":plan.entry,
         "backend":backend,
         "interpreter_max_steps":interpreter_max_steps,
-        "permits":program.permits,
+        "permits":permits,
         "declared":entry.effects,
         "granted":granted,
         "invocation":preview_limits(&plan.budget.invocation),
@@ -762,10 +794,7 @@ fn publish(
             .write_all(&command.stdout)
             .map_err(|_| 2u8)?;
     } else {
-        eprintln!("SEMAPRAX language command failed");
-        if let Some(denial) = denial {
-            eprintln!("  {denial}");
-        }
+        return denied(denial);
     }
     if status == 0 {
         Ok(())
@@ -812,8 +841,11 @@ fn with_time(source: String, clock_ms: Option<i64>) -> String {
     }
 }
 
-fn denied() -> Result<(), u8> {
+fn denied(reason: Option<&str>) -> Result<(), u8> {
     eprintln!("SEMAPRAX language command failed");
+    if let Some(reason) = reason {
+        eprintln!("  {reason}");
+    }
     Err(2)
 }
 

@@ -70,6 +70,9 @@ A later run replaces only the text between the markers and prints one line for
 each file: `created`, `updated` or `unchanged`. It refuses, with status 1 and
 before writing anything, a skill file without the markers, markers that are
 missing, repeated or reversed, a link, and text that is not UTF-8.
+Each file is written beside its target and renamed over it. A target that
+changed after it was read is refused and left as it is. The refusals are plain
+messages, like the other `skills` usage errors.
 
 `--text` is admitted for `language` alone and prints the short Markdown skill
 [`skills/semaprax/SKILL.md`](../skills/semaprax/SKILL.md) instead of the JSON

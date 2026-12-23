@@ -345,12 +345,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             )));
         }
         let temporary = self.temporary(&expr.ty)?;
-        if self.record_contains_owned_bytes(&expr.ty)? {
-            self.zero_owned_record_bytes(&temporary, &expr.ty)?;
-            self.move_owned_record_fields(&temporary, &base.code, &expr.ty)?;
-        } else {
-            self.line(&format!("{temporary} = {};", base.code));
-        }
+        self.line(&format!("{temporary} = {};", base.code));
         for replacement in fields {
             let field = layout.field(&replacement.field).cloned().ok_or_else(|| {
                 backend_error(format!(
@@ -360,10 +355,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             })?;
             let value = self.emit_expr(&replacement.value)?;
             self.require_type(&value.ty, &field.ty, "record update field")?;
-            if field.size != 0 && self.record_contains_owned_bytes(&field.ty)? {
-                let destination = format!("{temporary}.{}", c_field_symbol(&field.field));
-                self.move_owned_record_fields(&destination, &value.code, &field.ty)?;
-            } else if field.size != 0 {
+            if field.size != 0 {
                 self.line(&format!(
                     "{temporary}.{} = {};",
                     c_field_symbol(&field.field),
@@ -413,10 +405,28 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             }
             let value = self.emit_expr(&replacement.value)?;
             self.require_type(&value.ty, &field.ty, "nested record update field")?;
-            if field.size == 0
-                || matches!(field.ty, ResolvedType::Bytes | ResolvedType::String)
+            if field.size == 0 {
+                continue;
+            }
+            if matches!(field.ty, ResolvedType::Bytes | ResolvedType::String)
                 || crate::map_ops::is_collection(&field.ty)
             {
+                // A place or a branch leaves its field transfer to this
+                // consumer, as in record construction.
+                let transitions = self
+                    .bytes_plan
+                    .ok_or_else(|| backend_error("nested record update has no cleanup plan"))?
+                    .transfer_field_at(
+                        &replacement.value.id,
+                        &value.code,
+                        &crate::cleanup_plan::CleanupPlace {
+                            storage: crate::cleanup_plan::StorageId::Temporary(expr.id.clone()),
+                            projections: vec![field.field.clone()],
+                        },
+                    )?;
+                for line in transitions.lines() {
+                    self.line(line);
+                }
                 continue;
             }
             let target = format!("{destination}.{}", c_field_symbol(&field.field));
@@ -486,23 +496,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         self.classify_owned_record(ty)
     }
 
-    fn record_is_nested_owned(&self, ty: &ResolvedType) -> Result<bool, Diagnostic> {
-        if !self.record_contains_owned_bytes(ty)? {
-            return Ok(false);
-        }
-        for field in &self.record_layout(ty)?.fields {
-            if self.record_contains_owned_bytes(&field.ty)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-
+    /// Every owning record takes this route: its plan moves the retained leaves
+    /// and settles the replaced ones at the end of the update's region.
     fn record_update_uses_owned_plan(&self, ty: &ResolvedType) -> Result<bool, Diagnostic> {
-        let generic_flat = matches!(ty, ResolvedType::Nominal { arguments, .. } if !arguments.is_empty())
-            && crate::hir::is_flat_owned_byte_record(&self.program.declarations, ty);
-        Ok(self.record_is_nested_owned(ty)?
-            || generic_flat
+        Ok(self.record_contains_owned_bytes(ty)?
             || crate::hir::owned_text_record::admitted(ty, &self.program.declarations))
     }
 

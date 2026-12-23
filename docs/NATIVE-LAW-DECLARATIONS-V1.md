@@ -6,6 +6,10 @@ Status: bounded LAW-02 source profile. The executable gate is recorded with
 LAW-02. This specification extends [Law Set v1](LAW-SET-V1.md) with a
 canonical `.spx` projection with an additive scalar relational selector.
 
+For a sampled fact over several calls in an ordinary source file, such as
+`add(a, b) == add(b, a)`, use a [file law](FILE-LAWS-V1.md). It has a name and no
+`evidence`, and does not reach the proof routes of this profile.
+
 ## Source form
 
 A native law file has an ordinary module header and one or more declarations.

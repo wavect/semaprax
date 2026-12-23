@@ -19,7 +19,10 @@ use crate::ast::{
 };
 use crate::diagnostic::Diagnostic;
 
+mod foreign_functions;
 pub(super) mod members;
+pub(crate) use foreign_functions::path_help;
+pub(super) mod method_table;
 mod nested_vec;
 pub(super) mod record_elements;
 mod text_methods;
@@ -32,7 +35,8 @@ pub(super) const PROJECT_IMPORTS_HELP: &str = "this module imports other modules
                                               <project-dir>` or its `semaprax.toml`";
 /// `?` beside an owned text, and a value `string_format` does not take.
 pub(super) const LIVE_OWNER_TRY_HELP: &str = "apply `?` before the owned value is created, take the text as `borrow str` parameters, or `match` each Result";
-pub(super) const FORMAT_VALUE_HELP: &str = "convert the value to text first, as in `string_from_char(c)`, and pass that `string`";
+pub(super) const FORMAT_VALUE_HELP: &str =
+    "convert the value to text first, as in `string_from_char(c)`, and pass that `string`";
 pub(super) const LIBRARY_MODULE_HELP: &str = "a module without `fn main() -> i64` is a library \
                                              module: check it through the project that owns it with \
                                              `semaprax check <project-dir>`, or add `main` to run \
@@ -53,6 +57,9 @@ const PRINT_HELP: &str =
     "print one line with `println(text);`, or exact bytes with `let view = string_as_str(text); \
                           let written = stdout_write(str_as_bytes(view));`, under `permit { \
                           process.stdout.write }` and `uses { process.stdout.write }`";
+/// What the row of a `println` that did not normalize says. The name is
+/// known; the argument is what the file does not spell as a text.
+const PRINTLN_MESSAGE: &str = "`println` takes one `string` or `str` whose type this file spells";
 /// `println(x)` that did not normalize: its argument is not visibly a text.
 const PRINTLN_HELP: &str = "`println` prints one `string` or `str` whose type this file spells: \
                             `let text: string = …;` then `println(text);`; print a number with \
@@ -292,7 +299,9 @@ pub(super) fn unknown_function(
         span,
     );
     if name == "println" {
-        return diagnostic.with_help(PRINTLN_HELP);
+        let mut diagnostic = diagnostic.with_help(PRINTLN_HELP);
+        diagnostic.message = PRINTLN_MESSAGE.into();
+        return diagnostic;
     }
     if let Some(help) = text_methods::spelling_help(name) {
         return diagnostic.with_help(help);
@@ -305,7 +314,7 @@ pub(super) fn unknown_function(
     }
     // An exact standard-library name outranks a near local spelling: `min`
     // is `std.core`'s, not a typo of `main`.
-    // `string_split` means the library function without the prefix.
+    // `string_replace_all` means the library function without the prefix.
     let library = ["string_", "str_"]
         .iter()
         .find_map(|prefix| name.strip_prefix(prefix))
@@ -336,6 +345,9 @@ pub(super) fn unknown_function(
              `semaprax.toml`, select the required `[package] profile = \"{profile}\"`, and import it directly after the `module` line: `use function \
              @id(\"{id}\") from {provider} as {library};`"
         ));
+    }
+    if let Some(help) = method_table::function(name).or_else(|| foreign_functions::function(name)) {
+        return diagnostic.with_help(help);
     }
     match nearest_function_name(name, functions) {
         Nearest::Unique(candidate) => {
@@ -635,6 +647,7 @@ pub(super) fn variant_shorthand_help(name: &str) -> Option<&'static str> {
             "there is no null; an absent value is `Option<T>::None {}` and a present one \
              `Option<T>::Some { value: … }`",
         ),
+        "return" => Some(method_table::BARE_RETURN),
         _ => None,
     }
 }
@@ -681,6 +694,8 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
         Type::Named { name, arguments } if name == "Vec" && arguments.len() == 1 => {
             return Some(text_methods::vector_help(&arguments[0].to_string(), method));
         }
+        Type::StringMap => return Some(method_table::map_help(method)),
+        Type::Named { name, .. } if name == "Map" => return Some(method_table::map_help(method)),
         Type::Named { .. } => {
             return Some(
                 "records and variants have no methods; call a function with the value as an \
@@ -1055,6 +1070,12 @@ pub(super) fn equality_types_help(
              `match` over text literals takes a `string` value, as in a parameter `s: string`"
                 .to_owned(),
         );
+    }
+    if matches!(
+        (left_type, right_type),
+        (Type::String, Type::Str) | (Type::Str, Type::String)
+    ) {
+        return Some(method_table::TEXT_EQUALITY.to_owned());
     }
     Some(match literal_suffix_help(typed_side, left, right) {
         Some(suffix) => format!("comparing `{left_type}` with `{right_type}`: {suffix}"),

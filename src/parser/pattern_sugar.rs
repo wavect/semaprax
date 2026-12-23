@@ -2,8 +2,8 @@
 //! `match`, a guarded binding, and `while true`.
 
 use crate::ast::{
-    BinaryOp, Expr, ExprKind, MatchArm, MatchMode, MatchPattern, PatternLiteral, Span, Statement,
-    Type, UnaryOp,
+    BinaryOp, Expr, ExprKind, LetSyntax, MatchArm, MatchMode, MatchPattern, PatternLiteral, Span,
+    Statement, Type, UnaryOp,
 };
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
@@ -35,13 +35,39 @@ impl Parser {
         }
         let start = self.keyword("while")?.span;
         let condition = self.expression_with_record_literals(0, false)?;
-        let body = self.loop_body("`while` body")?;
+        let measure = self
+            .at_keyword("decreases")
+            .then(|| self.decreases_clause())
+            .transpose()?;
+        let mut body = self.loop_body("`while` body")?;
+        Self::measure_body(&mut body, measure);
         let span = start.merge(body.span);
         Ok(Statement::While {
             condition: Box::new(condition),
             body: Box::new(body),
             span,
         })
+    }
+
+    /// `decreases measure` as the hidden binding that starts the body.
+    pub(super) fn decreases_clause(&mut self) -> Result<Statement, Diagnostic> {
+        let start = self.bump().span;
+        let value = self.expression_with_record_literals(0, false)?;
+        Ok(Statement::Let {
+            syntax: LetSyntax::Decreases,
+            name: self.discard_name(),
+            name_span: start,
+            mutable: false,
+            declared: Some(Type::I64),
+            span: start.merge(value.span),
+            value,
+        })
+    }
+
+    pub(super) fn measure_body(body: &mut Expr, measure: Option<Statement>) {
+        if let (ExprKind::Block { statements, .. }, Some(measure)) = (&mut body.kind, measure) {
+            statements.insert(0, measure);
+        }
     }
 
     /// `loop { body }` is `while true { body }`.

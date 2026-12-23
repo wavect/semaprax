@@ -4,6 +4,9 @@ use std::process::{Command, Stdio};
 
 use semaprax::project;
 
+#[path = "command_v2/generics.rs"]
+mod generics;
+
 fn fixture_v5() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/spxgrep-native-command-project")
 }

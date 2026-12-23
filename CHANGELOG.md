@@ -1,3 +1,196 @@
+## Decimals, one environment variable, foreign names (2026-12-23)
+
+- `string_format` takes `{:.2}` (0 to 9 decimals of an `f64`, rounded half up in
+  `f64` arithmetic), `{:>8}`, `{:<8}` and `{:08}`, with the same bytes on every
+  engine. Another field is `SPX-T204` with the list of fields. See
+  [case and float text](docs/STRING-PLUS-V1.md#case-and-float-text) (#3019).
+- `env_get_or(name, fallback)` reads one environment variable by its name in a
+  test with `@given_env`. See
+  [the operations](docs/BOUNDED-ENVIRONMENT-IO-V1.md#operations) (#3019).
+- An unknown function with a name from another language, such as `fs_read_utf8`,
+  `getenv`, `to_fixed`, `parse_int` or `char_is_digit`, and a path such as
+  `std::env::var(…)` name the form to write (#3019).
+
+## Join, ends-with, repeat and pads as provided functions (2026-12-23)
+
+- `string_join(parts, separator)`, `string_ends_with(text, suffix)`,
+  `string_repeat(text, count)`, `string_pad_left(text, width, fill)` and
+  `string_pad_right(text, width, fill)` run in a single file on the
+  interpreter, native C11 and Core Wasm (#3019). Like `string_split` they are
+  source that a file gets when it calls them, 300 to 480 bytes each once `fmt`
+  has written them. `parts.join(separator)` on a named `Vec<string>` and
+  `text.ends_with(suffix)` are the same calls. See
+  [more provided functions](docs/TEXT-TOOLKIT-V1.md#more-provided-functions).
+- The help for `text.parse()`, `parse_int(text)`, `text.repeat(n)`,
+  `text.pad_start(…)` and their kin names the function to write.
+
+## `string_split` and `string_lines` in a single file (2026-12-23)
+
+- `string_split(text, separator)` and `string_lines(text)`, also written
+  `text.split(separator)` and `text.lines()`, return a `Vec<string>` on the
+  interpreter, native C11 and Core Wasm without a Project dependency (#3019).
+  The compiler provides them as source over `string_find` and `string_slice`,
+  so `fmt` writes the function into the file. See
+  [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines) for the limit of
+  8,192 fields and the failure statuses.
+- A false `ensures` of a `Result` or `Option` function shows its value in a
+  `properties` counterexample, `Ok(1)` instead of `<data>`, and a file that
+  defines `semaprax_property_case` is told so (`property_helper_defined`).
+
+## Missing memory for text is a status (2026-12-23)
+
+- A native program for which the host has no memory for a `string` releases what
+  it holds and ends with `semaprax.allocation.v1` code 1. It had aborted. Maps,
+  lists and `Bytes` still abort. See
+  [A host without memory](docs/STRING-OPS-V1.md#a-host-without-memory) (#2993).
+- A native `bytes_copy` or single write that is refused also releases a call
+  argument or record field that waits for it; that owner had leaked (#2993).
+- Refusals without an exit in the cleanup plan release their owners in the order
+  the plan implies, in native code and in Wasm alike. Both had used slot numbers.
+  See [the order](docs/STRING-OPS-V1.md#a-host-without-memory) (#2993).
+
+## A first-hour list in the language skill (2026-12-23)
+
+- The generated skill opens with a "First hour" list written from the 18 probe
+  programs that were refused as first written: typed `let` for text and lists,
+  `run file.spx -- args`, `file_read_text`, the text helpers a single file lacks,
+  `vec_cell` for nested lists, generic bodies, `Map` values, record loops,
+  `own Result`, tests with `@given_env`, `decreases`, `eprintln`, `match own`
+  and `let` with an early exit. It replaces the Source, Project and Discovery
+  sections of `semaprax help language` in the skill, of which one line of
+  commands remains (#3019).
+- `semaprax help diagnostic` gains rows for `SPX-T203` (text helpers a single
+  file lacks), `SPX-T204` (`{:.2}`), `SPX-T208` and `SPX-T224` (generic bodies),
+  `SPX-T274` (a `Map` of records) and `SPX-T281` (`grid[r][c]`).
+
+## A measure for recursion and loops (2026-12-23)
+
+- `decreases n`, a clause of a function or behind a `while` condition, names an
+  `i64` that gets smaller with every repetition. `semaprax properties` compares it
+  on every sampled call and reports the call and both values in `measure_failure`.
+  See [`decreases` clauses](docs/PROPERTY-TESTS-V1.md#decreases-clauses) (#3013).
+- `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
+  it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
+
+## Refusals that depend on an inferred type (2026-12-23)
+
+- `println(account.describe())` verifies when every `fn describe` of the file
+  declares the result `string` or `str`; a function that returns `str` is read
+  the same way. Where the file does not spell a text, the `SPX-T203` row now
+  reads "`println` takes one `string` or `str` whose type this file spells"
+  instead of calling `println` unknown.
+- After a `let` whose value was refused, the rows that only follow from the
+  untyped binding are dropped: a row at a read of it, a `println` or text
+  spelling that reads it, a `for` over it and the unknown loop item. The
+  refused value keeps its row.
+- The refusal of a whole `for` row (`SPX-T284`) carries a help line: the copy
+  to write for a record of Copy scalars, `Order { qty: order.qty, … }`, or the
+  fields to pass (#3019).
+
+## One row per mistake in help lines (2026-12-23)
+
+- `println` with a refused argument, as in `println("n=" + 5)`, reports the
+  refusal of the argument only, not also `SPX-T203 unknown function println`.
+- `SPX-T204` shows the signature the argument count was measured against.
+- The `struct` help prints a record form with its own `@id`, which verifies
+  without `SPX-S108`; the map loop help reads `for (k, v) in m { … }`, names
+  that do not collide with the `key` and `value` of the neighbouring lines.
+
+## Help lines checked as printed (2026-12-23)
+
+- Every replacement form of the foreign-method table was written into a file
+  exactly as the help prints it and run on the interpreter and natively; all
+  verify and run alike, and the three files are a test of the verifier.
+- `return;` where a value is due was refused as an unknown value named
+  `return` with no help line; it now names `return 42;` and the tail
+  expression.
+
+## Laws as selectable test cases (2026-12-23)
+
+- `semaprax test --list`, `--case` and `--affected-by` know the laws of a
+  Project. A row of a law has `"kind":"law"`, and its outcome is `law_held` or
+  `law_failed`. A Project without laws keeps its bytes. See
+  [File laws](docs/FILE-LAWS-V1.md) (#3013).
+- `semaprax test <project> --target native|wasm` says on stderr that it does not
+  sample laws, as for a file.
+
+## Generic functions in command Projects (2026-12-23)
+
+- A Project with the profile `useful-data-command.v1` or `.v2` may declare and
+  call generic functions; it was `SPX-G172`. Contracts on them and other types
+  stay refused. See [the rules](docs/PROJECT-MANIFEST-V4.md) (#3000).
+- A Project with generic calls in two modules was refused with `SPX-H006` when
+  the paths of the modules and the identities of their functions sort differently.
+
+## Record updates that take or replace an owner (2026-12-23)
+
+- `row with { tags: tags }` with a `Bytes` or `Map` from a binding, a parameter
+  or a branch stopped the native program with an invariant failure. It now
+  moves the owner into the field, as the interpreter and Core Wasm did (#2990).
+- Updating a record whose only owners are `Bytes` leaked the replaced field on
+  native C11 and Core Wasm. Both now release it.
+
+## Laws over several calls in a source file (2026-12-23)
+
+- `@id("add.commutes") law commutes(a: i64, b: i64) { add(a, b) == add(b, a) }`
+  states a fact with named inputs and an optional `requires` guard.
+  `semaprax properties` samples it, and `semaprax test` fails when a sample is
+  false or none decides it. No solver sees it yet. See
+  [File laws](docs/FILE-LAWS-V1.md) (#3013).
+
+## A budget on a generic instance on every engine (2026-12-23)
+
+- The interpreter and Core Wasm ignored a command budget that names a generic
+  instance; native C11 applied it. All three now fail a positive minimum (#3000).
+
+## Help lines that name the function (2026-12-23)
+
+- `m.len()` on a `Map` whose type the source spells is `map_len` (#3019).
+- A method spelling of another language on text, a vector or a map (`split`,
+  `lines`, `sort_by`, `contains`, `get`, `insert`, `keys`) names the form to
+  write instead of "call a compiler-owned function". `string_lines(text)` no
+  longer suggests `string_len`.
+- `SPX-T207` for a `string` against a `str` names `string_from_str` and
+  `string_as_str`, and `SPX-T262` shows a declaration with the element type
+  the list was written with.
+- `counts[word] += 1` stays `SPX-P106`: its help line already gives the
+  one-line form, and [the map syntax](docs/MAP-SYNTAX-V1.md) records why the
+  missing key is not guessed.
+## A nested `match` that yields a `string` runs natively (2026-12-23)
+
+- A `match` on an `Option`, `Result` or declared variant whose arm value is
+  itself a `match` yielding a `string` aborted the native executable with
+  `owned plan transfer liveness`; the interpreter and the web package ran it.
+  The native emitter now replays the handoff of the inner result to the
+  enclosing `match` that the cleanup plan already held (#3019).
+
+## Skill install; a line on each channel (2026-12-23)
+
+- `semaprax skills install [<dir>]` writes the language skill to
+  `.claude/skills/semaprax/SKILL.md` and a section to `AGENTS.md`, only between
+  its markers, and prints `created`, `updated` or `unchanged` for each file. An
+  unmanaged skill file is refused. See
+  [installed guidance](docs/INSTALLED-AGENT-GUIDANCE-V1.md) (#3018).
+- A `main` that calls both `eprintln` and `println` on one path is admitted;
+  it was `SPX-T269` while each alone worked (#3018).
+
+## Boundary answers for tests with declared inputs (2026-12-23)
+
+- `semaprax test <file.spx|project> --boundary-answers` runs each test with an empty, a
+  largest, a missing and a non-UTF-8 answer in place of each declared input, and
+  reports each run as `returned`, `refused` or `failed`. See
+  [boundary answers](docs/PROJECT-TEST-CASES-V1.md#boundary-answers) (#3014).
+- `semaprax test` no longer prints `tests failed: 0 of 64` for a test that is only
+  incomplete.
+
+## One list of host calls for tests (2026-12-23)
+
+- `semaprax test --against` and `@expect_called` with its relatives read the same
+  list of host calls. In `--against`, `file_read_text` is now named so instead of
+  `file_read`, and a refused file operation counts as a call. A test that expects
+  calls and makes more than the list keeps fails instead of being judged on a part
+  (#3016).
+
 ## Skill install; a line on each channel (2026-12-23)
 
 - `semaprax skills install [<dir>]` writes the language skill to
@@ -16,12 +209,15 @@
 
 ## Policy runs name what they deny (2026-12-23)
 
-- `run --policy` on the interpreter accepts a module that permits only some of
-  the four command effects. Another permit is refused by name, and `--native`
-  and `--wasm` name the missing permits (#3016).
+- `run --policy` accepts a module that permits only some of the four command
+  effects, also with `--native` and `--wasm`. Another permit is refused by name
+  (#3016).
 - A run that its policy denies prints the effect and its limit below
   `SEMAPRAX language command failed`, not only in the `--json` receipt. See
   [Hosted Command Budgets v1](docs/HOSTED-COMMAND-BUDGETS-V1.md).
+- `semaprax test <project> --against <project>` compares two versions of a
+  Project. `--json` adds `counts` and the `operation` of each differing call; its
+  fields are [documented](docs/PROJECT-TEST-CASES-V1.md#compare-two-versions).
 - `semaprax test --against` sees standard streams and arguments again; since the
   addition of call expectations it recorded files and the environment only. It
   compares each of several declared answers as its own case.
@@ -268,7 +464,9 @@
   For an unknown function a prefix match now ranks above a name found by edit
   distance, so `total` suggests `total_of` and not `totem`. In a Project,
   `check` also suggests a near name that only another module declares, with
-  its import. The first help line is unchanged.
+  its import. An unknown value is answered with the nearest binding and its
+  type, and a suggested variant case lists its fields. The first help line is
+  unchanged.
 - `semaprax check <file> --type-detail [--json]` writes under each type
   mismatch (`SPX-T103`, `SPX-T205`, `SPX-T210`, `SPX-T211`, `SPX-T232`) every
   step that set the expected type, then the bindings and functions of that

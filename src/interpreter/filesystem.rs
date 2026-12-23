@@ -1,5 +1,6 @@
 //! Invocation-scoped filesystem authority and checked owned-byte publication.
 pub(crate) mod command;
+use super::effect_trace::{self, EffectOperand};
 use super::{Environment, Evaluator, Flow, OwnedBytesValue, Value};
 use crate::conformance::{NormalizedStatus, Retryability, StatusClass};
 use crate::filesystem_ops as ops;
@@ -55,6 +56,27 @@ fn prefix(bytes: &[u8], length: u64) -> Result<&[u8], Flow> {
         .get(..count)
         .ok_or_else(|| failure(FileFailure::CapacityExceeded))
 }
+/// Note the call with its path, then the limit of a read or the bytes of a
+/// write. A length beyond its slice, which the operation refuses, notes none.
+fn note_call(operation: Op, values: &[Value]) {
+    effect_trace::note(ops::name(operation), || {
+        let bytes = |bytes: &[u8], length: u64| {
+            EffectOperand::Bytes(prefix(bytes, length).unwrap_or_default().to_vec())
+        };
+        let [Value::BorrowedSlice(path), Value::Usize(length), rest @ ..] = values else {
+            return Vec::new();
+        };
+        let mut operands = vec![bytes(path.bytes(), *length)];
+        match rest {
+            [Value::Usize(max)] => operands.push(EffectOperand::Number(*max)),
+            [Value::BorrowedSlice(data), Value::Usize(length)] => {
+                operands.push(bytes(data.bytes(), *length));
+            }
+            _ => {}
+        }
+        operands
+    });
+}
 impl Evaluator<'_> {
     pub(super) fn evaluate_filesystem_operation(
         &mut self,
@@ -69,10 +91,7 @@ impl Evaluator<'_> {
         for argument in &call.args {
             values.push(self.evaluate(argument, environment, depth)?);
         }
-        if let [Value::BorrowedSlice(path), Value::Usize(length), ..] = values.as_slice() {
-            let path = prefix(path.bytes(), *length).unwrap_or_default();
-            self.note_host_call(ops::name(call.operation), Some(path));
-        }
+        note_call(call.operation, &values);
         let state = self
             .command_input
             .as_mut()
@@ -212,7 +231,9 @@ impl Evaluator<'_> {
     /// bounds what a run reads, so it reserves no bytes. Absent authority is `AUTHORITY_DENIED`.
     pub(super) fn read_file_text(&mut self, path: &[u8]) -> Result<Vec<u8>, Flow> {
         let max = crate::string_ops::MAX_FILE_TEXT_BYTES;
-        self.note_host_call(crate::string_ops::FILE_READ_TEXT_NAME, Some(path));
+        effect_trace::note(crate::string_ops::FILE_READ_TEXT_NAME, || {
+            vec![EffectOperand::Bytes(path.to_vec())]
+        });
         let state = self
             .command_input
             .as_mut()

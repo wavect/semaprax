@@ -268,9 +268,6 @@ fn main() -> i64
   { "a" | "b" => 1, _ => 0, }` matches text, `apply(|x| x * 3, 5)` takes its
   types from `apply`, and a method may take a bare `self`
   ([Call Sugar](CALL-SUGAR-V1.md)).
-- A `while` condition is a `bool`, checked before every iteration. Loop bodies
-  admit a bounded profile of operations, calls and aggregates: see
-  `help language detail:loops`. Moving an outer owner there is `SPX-T252`.
 - Bindings and parameters are immutable unless `let mut`. Assignment is a
   statement (`x += 1;`, `point.x = 5;`). Replacing a `let mut` string releases
   the old owner after the RHS succeeds; active views prevent it
@@ -294,8 +291,13 @@ fn main() -> i64
   `Err`, `Some` or `None` may build a declared `Result<i64, string>`; for
   other aggregates (`SPX-T258`) extract scalars, then construct with `if`. Arms and `if` branches may
   yield `string`; only the selected one is built.
-- Generic templates reject lexical exits (`SPX-T226`): move `break`, `continue`
-  and early `return` into a monomorphic function.
+
+Generic templates reject lexical exits (`SPX-T226`): move `break`, `continue`
+and early `return` into a monomorphic function.
+
+A `while` condition is a `bool`, checked before every iteration. Loop bodies
+admit a bounded profile of operations, calls and aggregates: see
+`help language detail:loops`. Moving an outer owner there is `SPX-T252`.
 
 ## Records, variants, classes
 
@@ -1265,6 +1267,12 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | string_as_str("literal")|SPX-T266|let s = "literal"; string_as_str(s)|
 | variant List, record Option or another built-in type name|SPX-S113|Rename it, e.g. MyList; a type cannot contain itself, so a sequence is a Vec<T>|
 | println(4)|SPX-T203|println(string_from_i64(4)); give other values a type: let text: string = …|
+| string_replace, string_split, char_is_digit, fs_read_utf8 in one file|SPX-T203|string_find(text, " ", start) with string_slice; i64_from_char(c); file_read_text(path)|
+| {:.2} in string_format|SPX-T204|Only {}: scale first, i64_from_f64(x * 100.0 + 0.5), then print units and hundredths|
+| a > b on T in a generic body|SPX-T208|No operator on T: write the function per type, max_i64(a, b)|
+| fn first<T>(items: Vec<T>)|SPX-T224|Generic parameters are scalars by value: per type, items: borrow Vec<i64>|
+| Map<string, Item> of records|SPX-T274|Values are scalars or string: one Map per field, or a Vec<Item>|
+| grid[r][c] on Vec<Vec<i64>>|SPX-T281|vec_cell<Vec<i64>>(grid, r, c); vec_row_len<Vec<i64>>(grid, r)|
 | payload/generic ==|SPX-T207|Match; == only payload-free/nongeneric variants|
 | invalid/duplicate pattern binding|SPX-M104|Fresh unique local; result is reserved; record/variant payloads: field: fresh_alias; keep field names unchanged|
 | payload in or-pattern|SPX-M105|Payload-free only; split payload arms|

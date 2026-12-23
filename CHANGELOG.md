@@ -1,3 +1,9 @@
+## A decoding grammar for `.spx` (2026-12-23)
+
+- `scripts/grammar/semaprax.gbnf` constrains a model to the surface syntax,
+  shorthands included. It admits more than the parser does; names, types and
+  ownership stay the checker's work (#3009).
+
 ## One exit status for a failed run; single files read stdin (2026-12-23)
 
 - `semaprax run <file> --native` ends a run-time failure with status 1, as

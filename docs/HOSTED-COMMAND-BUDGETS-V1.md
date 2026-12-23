@@ -32,6 +32,22 @@ printf abc | semaprax "$@" --native
 printf abc | semaprax "$@" --wasm
 ```
 
+On the interpreter the module may permit any part of the four command permits,
+so it can declare only those it uses. A grant beyond them gives it nothing. A
+module with another permit is refused with `SPX-F102`, which names the permit.
+`--native` and `--wasm` need all four permits and name the missing ones.
+
+A denied run exits 2, releases no output and prints the reason:
+
+```text
+SEMAPRAX language command failed
+  denied process.stdout.write: limit 1, used 1
+```
+
+The second line names the effect and its limit, a minimum that was not met, or
+the publication limit, and never a path or data. A compiled run prints it only
+when its interpreter check refuses; otherwise it prints the first line alone.
+
 The two options must appear together on `run` for one source file.
 They select an explicit persistent `() -> bool` entry in place of
 ordinary source execution. They cannot select a project, another
@@ -126,8 +142,8 @@ and the object require each other, and all three fields are mandatory.
 
 `semaprax run cat.spx --caps process.args.read,process.stdout.write,fs.read
 --policy policy.json -- data/in/a.txt` then lets the program call `file_read`
-on files at any depth below those directories. Its module permits exactly
-`fs.read` and the four command effects.
+on files at any depth below those directories. Its module may permit
+`fs.read` and any of the four command effects.
 
 - `directories` lists up to 64 distinct paths below the working directory.
   They follow the [provider path grammar](FILESYSTEM-IO-V1.md#path-and-payload-bounds):
@@ -149,7 +165,7 @@ These reads are refused, and always in the same way: a path outside every
 allowed directory, an absolute path, one with an empty, `.` or `..` component,
 one with a symbolic link anywhere below the allowed directory (even a link that
 stays inside), and one that names a directory or another special file. The
-command exits 2 with the fixed failure message and releases no output, as for
+command exits 2 with one failure message and releases no output, as for
 any denied channel. `--json` reports `budget_denied` with a `failure` whose
 `effect` is `fs.read` and whose `kind` is `scope`, `maximum` for the read count
 or `maximum_bytes`. It never names the path, and the host never looks at a
@@ -176,7 +192,7 @@ try each escape, including a component that is swapped while reads run.
 ### Grant a clock
 
 Grant `clock.read` to supply [`clock_read()`](TEXT-TOOLKIT-V1.md#read-the-clock)
-with one time per run. Its module permits exactly `clock.read` and the four
+with one time per run. Its module may permit `clock.read` and any of the four
 command effects. Without the grant the module is refused before it runs. The
 host samples its own clock unless the policy fixes the time:
 

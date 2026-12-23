@@ -127,6 +127,43 @@ fn effect_comparison_never_passes_a_case_it_could_not_compare() {
     incomplete(&before, &["--max-steps", "3"], "step budget");
 }
 
+/// Each combination of several answers is one case, and an exception names it.
+#[test]
+fn effect_comparison_runs_every_declared_answer() {
+    let several = |body: &str| {
+        source(body, &[("ann", "Ann")])
+            .replace("@given_stdin(\"Ann\")", "@given_stdin(\"\", \"Ann\")")
+    };
+    let before = several(&format!("{HELLO}{ECHO}"));
+    let (code, same) = report(&before, &before, &[]);
+    assert_eq!(code, Some(0), "{same}");
+    assert_eq!(same["cases"].as_array().unwrap().len(), 2, "{same}");
+
+    let after = several(HELLO);
+    let (code, found) = report(&before, &after, &[]);
+    assert_eq!(code, Some(1), "{found}");
+    assert_eq!(found["cases"][1]["stable_id"], ANN);
+    assert_eq!(found["cases"][1]["run"], 2);
+    let second = "app.test_ann#2:3:stdout_write:removed";
+    assert_eq!(found["cases"][1]["allow"], json!([second]));
+    let first = "app.test_ann#1:3:stdout_write:removed";
+    let (code, found) = report(&before, &after, &["--allow", first]);
+    assert_eq!(code, Some(1), "{found}");
+    assert_eq!(found["cases"][0]["status"], "agrees");
+    assert_eq!(found["cases"][1]["status"], "differs");
+    let (code, found) = report(&before, &after, &["--allow", first, "--allow", second]);
+    assert_eq!(code, Some(0), "{found}");
+
+    // An answer that only one version declares is never compared in silence.
+    let single = source(&format!("{HELLO}{ECHO}"), &[("ann", "Ann")]);
+    let (code, found) = report(&before, &single, &[]);
+    assert_eq!(code, Some(1), "{found}");
+    assert_eq!(found["cases"][0]["status"], "incomplete");
+    assert_eq!(found["cases"][1]["status"], "agrees");
+    let (_, found) = report(&single, &before, &[]);
+    assert_eq!(found["only_after"], json!([ANN]));
+}
+
 #[test]
 fn effect_comparison_refuses_options_it_cannot_follow() {
     let before = source(ECHO, &[("ann", "Ann")]);

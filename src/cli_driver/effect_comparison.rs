@@ -156,15 +156,39 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let mut rows = Vec::new();
     let mut lines = String::new();
     let mut agreeing = 0;
-    for case in &cases {
+    let pairs = |case: &DeclaredTest, other: &DeclaredTest| {
+        case.stable_id() == other.stable_id() && case.same_inputs(other)
+    };
+    let mut run = 0;
+    for (index, case) in cases.iter().enumerate() {
         let id = case.stable_id();
-        let other = others.iter().find(|other| other.stable_id() == id);
-        let verdict = match other {
-            None => Verdict::Incomplete("the second version has no such test".to_owned()),
-            Some(other) if !case.same_inputs(other) => {
-                Verdict::Incomplete("the second version declares other inputs".to_owned())
+        // The runs of one test stand together.
+        run = if index > 0 && cases[index - 1].stable_id() == id {
+            run + 1
+        } else {
+            1
+        };
+        let label = if case.given().is_empty() {
+            id.to_owned()
+        } else {
+            format!("{id}#{run}")
+        };
+        if run == 1 && case.combinations() > declared_inputs::MAX_RUNS {
+            let reason = format!(
+                "ran {} of {} combinations of its answers",
+                declared_inputs::MAX_RUNS,
+                case.combinations()
+            );
+            lines.push_str(&format!("incomplete {}: {reason}\n", terminal_field(id)));
+            rows.push(json!({ "stable_id": id, "status": "incomplete", "reason": reason }));
+        }
+        let verdict = match others.iter().find(|other| pairs(case, other)) {
+            None if others.iter().all(|other| other.stable_id() != id) => {
+                Verdict::Incomplete("the second version has no such test".to_owned())
             }
+            None => Verdict::Incomplete("the second version declares other inputs".to_owned()),
             Some(other) => compare(
+                &label,
                 (&before, case),
                 (&after, other),
                 options.max_steps,
@@ -179,13 +203,26 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         } else {
             // Its later calls were not judged, so its exceptions may be needed.
             for (used, exception) in used.iter_mut().zip(&options.exceptions) {
-                *used |= exception.case == id;
+                *used |= exception.case == label;
             }
         }
         row["stable_id"] = json!(id);
         row["status"] = json!(status);
+        let mut given = String::new();
+        if !case.given().is_empty() {
+            row["run"] = json!(run);
+            row["given"] = json!(case.given());
+            let answers = case.given().iter();
+            let answers: Vec<_> = answers
+                .map(|item| declared_inputs::shortened(item))
+                .collect();
+            given = format!("  given: {}\n", answers.join(" "));
+        }
         rows.push(row);
-        lines.push_str(&format!("{status} {}:{text}\n", terminal_field(id)));
+        lines.push_str(&format!(
+            "{status} {}:{text}\n{given}",
+            terminal_field(&label)
+        ));
     }
     let unused: Vec<String> = options
         .exceptions
@@ -194,12 +231,14 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         .filter(|(_, used)| !**used)
         .map(|(exception, _)| exception.text())
         .collect();
-    let new: Vec<&str> = others
+    let mut new: Vec<&str> = others
         .iter()
+        .filter(|other| !cases.iter().any(|case| pairs(case, other)))
         .map(DeclaredTest::stable_id)
-        .filter(|id| cases.iter().all(|case| case.stable_id() != *id))
         .collect();
-    let passed = agreeing == cases.len() && unused.is_empty();
+    new.dedup();
+    let total = rows.len();
+    let passed = agreeing == total && unused.is_empty();
     if options.json {
         println!(
             "{}",
@@ -215,14 +254,14 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         print!("{lines}");
         for id in &new {
             println!(
-                "not compared {}: only in the second version",
+                "not compared {}: inputs only in the second version",
                 terminal_field(id)
             );
         }
         for exception in &unused {
             println!("unused exception {}", terminal_field(exception));
         }
-        println!("{agreeing} of {} cases agree", cases.len());
+        println!("{agreeing} of {total} cases agree");
     }
     if passed {
         Ok(())

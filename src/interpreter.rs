@@ -3432,7 +3432,29 @@ fn prepare_hosted_command<'a>(
             .iter()
             .any(|permit| permit == crate::filesystem_ops::READ_EFFECT);
     let required_effects = &command_effects[usize::from(!reads_files)..];
-    if command_permits != required_effects {
+    if budget.is_some() {
+        // A budget meters every operation, so a module may permit only the
+        // effects it uses.
+        let other: Vec<&str> = command_permits
+            .iter()
+            .map(String::as_str)
+            .filter(|permit| !required_effects.contains(permit))
+            .collect();
+        if !other.is_empty() {
+            return Err(vec![selection_error(
+                REASON_UNSUPPORTED_CALLEE,
+                format!(
+                    "a hosted command under a budget does not admit the module's permit of {}",
+                    other.join(", ")
+                ),
+            )
+            .with_help(
+                "under `run --policy`, `fs.read` needs its `--caps` grant and a `files` \
+                 allowlist, and only the four command permits and `clock.read` are admitted \
+                 beside it; remove every other permit",
+            )]);
+        }
+    } else if command_permits != required_effects {
         return Err(vec![selection_error(
             REASON_UNSUPPORTED_CALLEE,
             "hosted command requires exactly the Language Command I/O v1 permits".to_owned(),
@@ -4029,14 +4051,11 @@ impl Evaluator<'_> {
         effect: hosted_budget::CommandEffect,
         call: impl FnOnce() -> command_journal::JournalCall,
     ) -> Result<(), Flow> {
-        // A declared test has no meter.
+        // A declared test has no meter. Both recorders see each of its calls.
         if self.notes_host_calls() {
-            self.note_host_call(call().name(), None);
-            return Ok(());
-        }
-        // Declared inputs have no budget and no journal.
-        if effect_trace::is_active() {
-            effect_trace::note_journaled(call());
+            let call = call();
+            self.note_host_call(call.name(), None);
+            effect_trace::note_journaled(call);
             return Ok(());
         }
         if let Some(meter) = self

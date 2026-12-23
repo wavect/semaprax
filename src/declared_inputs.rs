@@ -376,6 +376,7 @@ impl DeclaredTest {
                 stdout: None,
                 stderr: None,
                 written: BTreeMap::new(),
+                calls: Vec::new(),
                 ..inputs
             }
         };

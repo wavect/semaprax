@@ -4,6 +4,18 @@
   only hands on, and entries of `permit` that no function needs. `--fix-plan` and the
   editor remove them ([rule](docs/LINT-V1.md#an-effect-that-nothing-needs), #3014).
 
+## Policy runs name what they deny (2026-12-23)
+
+- `run --policy` on the interpreter accepts a module that permits only some of
+  the four command effects. Another permit is refused by name, and `--native`
+  and `--wasm` name the missing permits (#3016).
+- A run that its policy denies prints the effect and its limit below
+  `SEMAPRAX language command failed`, not only in the `--json` receipt. See
+  [Hosted Command Budgets v1](docs/HOSTED-COMMAND-BUDGETS-V1.md).
+- `semaprax test --against` sees standard streams and arguments again; since the
+  addition of call expectations it recorded files and the environment only. It
+  compares each of several declared answers as its own case.
+
 ## Compare the effect calls of two versions (2026-12-23)
 
 - `semaprax test before.spx --against after.spx` runs each test of the first file

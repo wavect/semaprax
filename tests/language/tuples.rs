@@ -302,3 +302,94 @@ fn a_function_named_return_keeps_its_calls() {
     let own = "module test.ret;\n@id(\"app.main\")\nfn main() -> i64\n{\n    if 1 < 2 {\n        return (3 + 4) * 2;\n    }\n    0\n}\n";
     engines_return(own, "return", 14);
 }
+
+/// Interpreter and native C agree, and canonical text means the same program.
+fn owned_engines_return(source: &str, expected: &str) {
+    canonical(source);
+    let output = run_cli(source, "owned tuples", false);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{source}\n{stderr}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), expected);
+    if command_available("clang") {
+        let (success, stdout, stderr) = native_cli(source, "owned tuples");
+        assert!(success, "{source}\n{stderr}");
+        assert_eq!(stdout, expected, "{source}");
+    }
+}
+
+fn split_main(statements: &str) -> String {
+    format!(
+        "module test.loops;\n@id(\"l.pair\")\nfn pair(n: i64) -> (string, i64)\n{{\n    (\"ab\", n)\n}}\n\
+         @id(\"l.once\")\nfn once(n: i64) -> i64\n{{\n    let (s, k): (string, i64) = pair(n);\n    let mut t = 0;\n    for c in s {{\n        t += 1;\n        return 5;\n    }}\n    t + k\n}}\n\
+         @id(\"app.main\")\nfn main() -> i64\n{{\n    {statements}\n}}\n"
+    )
+}
+
+/// The text a tuple held can be looped over, and so can any other text after a
+/// part of the tuple was moved (#2953).
+#[test]
+fn text_from_a_tuple_can_be_looped_over() {
+    for (statements, expected) in [
+        ("let (s, k) = pair(3); let mut t = 0; for c in s { t += k; } t", "6"),
+        ("let (s, k): (string, i64) = pair(3); let mut t = 0; for c in s { if c == 'b' { break; } t += k; } t", "3"),
+        ("let p = pair(3); let s = p.0; let mut t = 0; for c in s { t += p.1; } t + string_len(s)", "8"),
+        ("let (s, k) = pair(1); let u = \"xyz\"; let mut t = k; for c in u { t += 1; } t + string_len(s)", "6"),
+        ("let c = true; let (s, k) = (if c { \"abc\" } else { \"d\" }, 2); let mut t = 0; for ch in s { t += k; } t", "6"),
+        ("once(1)", "5"),
+    ] {
+        owned_engines_return(&split_main(statements), expected);
+    }
+    // Moving a part inside the loop still changes the loop's ownership.
+    let moved = split_main(
+        "let p = pair(3); let mut t = 0; while t < 1 { let s = p.0; t += string_len(s); } t",
+    );
+    assert!(verify::verify(&program(&moved))
+        .iter()
+        .any(|error| error.code == "SPX-T252"));
+    let twice = split_main(
+        "let p = pair(3); let s = p.0; let mut t = 0; for c in s { let again = p.0; t += 1; } t",
+    );
+    assert!(verify::verify(&program(&twice))
+        .iter()
+        .any(|error| error.severity.is_error()));
+}
+
+/// An assigned name keeps its text until the assignment releases it (#2955).
+#[test]
+fn strings_can_be_swapped() {
+    for (statements, expected) in [
+        ("let mut a = \"ab\"; let mut b = \"xyz\"; (a, b) = (b, a); string_len(a) * 10 + string_len(b)", "32"),
+        ("let mut a = \"ab\"; let mut n = 0; for i in 0..3 { (a, n) = (a + \"-\", n + string_len(a)); } string_len(a) * 10 + n", "59"),
+        ("let mut a = \"ab\"; let mut b = \"x\"; (a, b) = (b + a, a); string_len(a) * 10 + string_len(b)", "32"),
+    ] {
+        owned_engines_return(&split_main(statements), expected);
+    }
+    let moved = split_main("let mut a = \"ab\"; let t = a + \"x\"; a = t; string_len(a)");
+    let errors = verify::verify(&program(&moved));
+    let refusal = errors
+        .iter()
+        .find(|error| error.code == "SPX-O101")
+        .unwrap();
+    assert!(refusal
+        .help
+        .as_deref()
+        .unwrap_or_default()
+        .contains("string_as_str(a)"));
+}
+
+#[test]
+fn a_parenthesized_return_leaves_a_loop() {
+    for (body, expected) in [
+        ("for i in 0..9 { if i == n { return (i + 1) * 2; } } 0", 8),
+        (
+            "let mut i = 0; while i < 9 { i += 1; if i > n { return (i, 1).0; } } 0",
+            4,
+        ),
+    ] {
+        let source = format!(
+            "module test.ret;\n@id(\"r.f\")\nfn f(n: i64) -> i64\n{{\n    {body}\n}}\n@id(\"r.g\")\nfn g(n: i64) -> (i64, i64)\n{{\n    for i in 0..n {{ if i == 2 {{ return (i, n); }} }}\n    (0, 0)\n}}\n@id(\"app.main\")\nfn main() -> i64\n{{\n    f(3) + g(3).0 * 100 + g(1).1\n}}\n"
+        );
+        canonical(&source);
+        engines_return(&source, body, expected + 200);
+    }
+}

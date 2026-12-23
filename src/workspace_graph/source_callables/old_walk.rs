@@ -241,11 +241,17 @@ pub(super) fn visit_ast_expression_sites(
         | ExprKind::String(_)
         | ExprKind::BorrowedUtf8Literal(_)
         | ExprKind::Var(_) => {}
-        // Method calls resolve to hoisted functions in HIR; the AST-level
-        // call-site walk sees them through the resolved Call edge instead.
-        ExprKind::MethodCall { .. } => {}
-        // `super.method(...)` also resolves to a hoisted parent method in HIR.
-        ExprKind::SuperMethod { .. } => {}
+        ExprKind::MethodCall { receiver, args, .. } => {
+            visit_ast_expression_sites(receiver, &format!("{path}.arg.0"), visit)?;
+            for (index, argument) in args.iter().enumerate() {
+                visit_ast_expression_sites(argument, &format!("{path}.arg.{}", index + 1), visit)?;
+            }
+        }
+        ExprKind::SuperMethod { args, .. } => {
+            for (index, argument) in args.iter().enumerate() {
+                visit_ast_expression_sites(argument, &format!("{path}.arg.{}", index + 1), visit)?;
+            }
+        }
     }
     Ok(())
 }

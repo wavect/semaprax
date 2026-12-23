@@ -1,14 +1,14 @@
-//! Owned-payload `Vec` support for generated Web packages.
+//! `Vec` support for generated Web packages.
 //!
 //! `browser_runtime.js` stays unchanged for every module that imports none of
 //! [`IMPORT_NAMES`]. A module that does gets [`splice`]d runtime text: the same
 //! byte and String runtime, whose table also stores the vector's leaves, plus
-//! the imports of `owned_vec_runtime.js`. The unversioned scalar `spx_vec_*`
-//! family, two-Bytes record rows, explicit sort keys, field uniqueness and
-//! field updates have no Web implementation and stay refused by the inventory.
+//! the imports of `owned_vec_runtime.js`. Rows of two `Bytes` and one scalar,
+//! the consuming iterators of `Vec<Bytes>` and those rows, and `Box` have no Web
+//! implementation; the inventory refuses them by shape.
 
 /// Imports `createOwnedVecImports` supplies, in its declaration order.
-pub(super) const IMPORT_NAMES: [&str; 19] = [
+pub(super) const IMPORT_NAMES: [&str; 34] = [
     "spx_vec_with_capacity_v2",
     "spx_vec_push_v2",
     "spx_vec_len_v2",
@@ -28,6 +28,21 @@ pub(super) const IMPORT_NAMES: [&str; 19] = [
     "spx_vec_leaf_into_iter_v1",
     "spx_vec_leaf_iter_next_v1",
     "spx_vec_leaf_iter_drop_v1",
+    "spx_vec_leaf_row_len_v1",
+    "spx_vec_leaf_cell_v1",
+    "spx_vec_sort_v3",
+    "spx_vec_sort_by_v1",
+    "spx_vec_unique_by_v1",
+    "spx_vec_update_field_v1",
+    "spx_vec_with_capacity",
+    "spx_vec_push",
+    "spx_vec_len",
+    "spx_vec_capacity",
+    "spx_vec_get",
+    "spx_vec_drop",
+    "spx_vec_reserve_exact",
+    "spx_vec_set",
+    "spx_vec_clear",
 ];
 
 const RUNTIME: &str = include_str!("owned_vec_runtime.js");

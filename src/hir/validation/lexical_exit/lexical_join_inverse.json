@@ -17,8 +17,8 @@
     {
       "source": "src/hir/validation/lexical_exit.rs",
       "current": {
-        "length": 49690,
-        "sha256": "34000196b76eac82438e2df5a5fbd04cea79a6ec79a3dde87135373eef368c02"
+        "length": 49694,
+        "sha256": "b220ea30581de6d2c729daf9c691da84b2ac3b356a8f2f200c54e2d36f8424bb"
       },
       "before": {
         "length": 48536,

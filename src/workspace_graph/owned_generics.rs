@@ -993,7 +993,7 @@ impl super::WorkspaceGraphBuild {
         let mut available = BTreeMap::<hir::DeclarationId, BorrowedFunction<'_>>::new();
         let mut entrypoints = Vec::new();
         for module in &self.hir.modules {
-            for function in &module.functions {
+            for function in module.linked_functions() {
                 let Some(fact) = self.hir.declarations.get(function.id.as_str()) else {
                     return Err(vec![graph_error(
                         "SPX-G173",

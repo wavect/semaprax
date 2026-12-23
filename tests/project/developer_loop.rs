@@ -426,6 +426,8 @@ fn a_fault_in_another_module_is_located_in_that_module() {
 
 #[path = "developer_loop/selection.rs"]
 mod selection;
+#[path = "developer_loop/verdict.rs"]
+mod verdict;
 
 const DECIDED_CASES: &str = r#"
 @id("calculator.tests.test_a")

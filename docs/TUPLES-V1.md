@@ -65,7 +65,14 @@ introduces the name `return` itself keeps reading this as a call.
 The value is evaluated once, elements left to right, before any name is bound
 or assigned. A name of the list is therefore not in scope in the value, and a
 swap reads both old values. Taking a `string` element moves it out of the
-tuple; taking it twice reports `SPX-O109`.
+tuple; taking it twice reports `SPX-O109`. A loop may follow, and the taken
+text may be its source: `let (name, n) = split(line); for ch in name { … }`.
+
+An assignment releases the old text of a `string` name, so the name must still
+own it. Where a value of the list is such a name, or joins one with `+`, the
+parser reads it through a copy: `(a, b) = (b, a);` over strings prints
+`let _if1 = string_from_str(string_as_str(b));`. Other uses that move the name,
+such as passing it to a function, report `SPX-O101`.
 
 ## Outside this profile
 

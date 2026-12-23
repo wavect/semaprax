@@ -31,6 +31,7 @@ underscore-prefixed local. Both are separate opt-in routes.
 | `SPX-LINT003` | An immutable local initialized with a scalar literal has no references. | Use the binding or add a leading underscore for an intentional unused value. |
 | `SPX-LINT010` | Text read from the environment reaches an output of the same function. | Check whether the value may be shown. See [environment text](#environment-text-that-reaches-an-output). |
 | `SPX-LINT011` | A loop copies the whole of one text in every pass. | Copy it once before the loop. See [repeated copies](#a-text-copied-in-every-pass). |
+| `SPX-LINT012` | A contract clause holds for every value, so no result can falsify it. | State what the function requires or promises, or remove the clause. See [vacuous contracts](#contract-clauses-that-constrain-nothing). |
 
 The first rule checks parser-marked [scalar expression statements](SCALAR-EXPRESSION-STATEMENTS-V1.md)
 in function bodies. It recognizes scalar literals and plain scalar variable
@@ -115,6 +116,21 @@ declares or assigns is a new text. Search needles, joined pieces, computed views
 and `vec_str_at(names, i)` are not reported. For `string_as_str(owner)` the help
 says to pass the `string` itself.
 
+### Contract clauses that constrain nothing
+
+`SPX-LINT012` warns about a `requires` or `ensures` clause of a top-level
+function that is true whatever its names hold, such as
+`ensures result > 0 || true`, `ensures result == result`,
+`requires a < b || a >= b` or `ensures result >= 0usize`.
+
+The rule reports only what it establishes from literals, plain names, `!`,
+`&&`, `||` and comparisons, where evaluation cannot fail. It stays silent for a
+clause with a call, arithmetic (which can overflow), a field or index access,
+or a float compared with itself, so silence says nothing about the strength of
+a contract. Generic functions and class methods are not read. A literal `true`
+clause is the review rule `SPX-LINT009` instead. There is no edit and no way to
+accept one finding.
+
 ## Limits and output
 
 Supply a regular source file of at most 1 MiB at the input metadata check.
@@ -183,6 +199,7 @@ original bytes in array order. Manual rows carry a review `reason`.
 | `SPX-LINT001` | Delete an isolated inert statement line including its semicolon, indentation and line ending. | `requires_isolated_line` for comments, shared lines or ambiguous delimiters. |
 | `SPX-LINT002` | None. | `requires_rename` because the declaration and its reads need coordinated edits. |
 | `SPX-LINT010` | None. | `requires_decision` because only the author knows whether the value may be shown. |
+| `SPX-LINT012` | None. | `requires_decision` because only the author knows the intended promise. |
 | `SPX-LINT003` | Insert one underscore before the name of the unused literal local. | `name_collision` if the new spelling occurs anywhere in the file, including comments. `reserved_name` protects generated discard names. |
 | `SPX-LINT011` | None. | `requires_move` because the copy belongs before the loop. |
 
@@ -219,7 +236,7 @@ semaprax check example.spx --lint --review --json
 ```
 
 All four forms run the same checks over a stable standalone snapshot.
-Use the exact flag order shown. Review includes rules 001–003, 010 and 011
+Use the exact flag order shown. Review includes rules 001–003 and 010–012
 above and adds these advisory distinctions.
 
 | Code | Finding |

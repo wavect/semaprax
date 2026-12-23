@@ -6,7 +6,10 @@ Audience: language users, agent authors, and compiler contributors.
 
 These spellings normalize in the parser to the functions of
 [String Collections v2](STRING-COLLECTIONS-V2.md). They add no runtime
-operation. Canonical text prints the explicit form.
+operation. `fmt` prints the right column below. `Map<string, i64>` is the
+default of the `map_*` functions, so a call written as a function keeps no type
+arguments for such a map and gets the declared `<K, V>` for every other one.
+`m[key]`, `m[key] = value;` and `for` print `<K, V>` for every map.
 
 | Written | Normalized to |
 | --- | --- |
@@ -14,10 +17,12 @@ operation. Canonical text prints the explicit form.
 | `m[key] = value;` | `m = map_set<K, V>(m, key, value);` |
 | `for (key, value) in m { … }` | the indexed `while` over `map_key_at` and `map_value_at` |
 | `for key in m { … }` | the same loop without the value |
-| `map_insert(m, key, value)` | `map_set<K, V>(m, key, value)` |
-| `map_contains(m, key)`, `map_contains_key(m, key)` | `map_has<K, V>(m, key)` |
-| `map_len(m)` and every other `map_*` call without type arguments | the same call with the types `m` declares |
-| `let m: Map<K, V> = map_new(n);` | `map_new<K, V>(n)` |
+| `map_insert(m, key, value)` | `map_set(m, key, value)` |
+| `map_contains(m, key)`, `map_contains_key(m, key)` | `map_has(m, key)` |
+| `map_len(m)` and every other `map_*` call without type arguments | the same call |
+| `let m: Map<K, V> = map_new(n);` | `map_new(n)` |
+| `map_set(m, key, value);`, `map_insert(m, key, value);` | `m = map_set(m, key, value);` |
+| `map_remove(m, key);` | `m = map_remove(m, key);` |
 
 ```semaprax
 module app.words;
@@ -71,6 +76,14 @@ to fresh names before the call. This admits `m[key] = m[key] + 1;`.
 
 Where a map takes a `string`, a `str` view is copied with `string_from_str`.
 This applies to keys and values in all of the forms above and in `map_*` calls.
+
+## Update statements
+
+`map_set(m, key, value);`, `map_insert(m, key, value);` and
+`map_remove(m, key);` assign `m`, which must be `let mut` (`SPX-U101`). Like
+`v.push(x);`, the statement is exactly the assignment it prints: it consumes
+`m` before the other operands, so bind a read of `m` first. `m[key] = value;`
+does that itself.
 
 ## Traversal
 

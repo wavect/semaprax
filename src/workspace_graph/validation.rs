@@ -186,6 +186,8 @@ impl WorkspaceValidationIndex {
             self.resolved_record_iterator = true;
         }
         let private = Current::derive(authority, source, programs, authored)?;
+        super::invariant_functions::verify(source, resolved)?;
+        replay_invariant_clauses(source, resolved)?;
         let expected_module_compiler = prelude_binding::expected_module_declaration_facts(
             source,
             programs,
@@ -202,7 +204,10 @@ impl WorkspaceValidationIndex {
             && !self.expected_compiler.contains_key(synthetic_main.as_str());
         let mut compiler = BTreeMap::new();
         for declaration in resolved.declarations.workspace_declarations() {
-            if declaration.identity_origin == hir::IdentityOrigin::CompilerOwned {
+            // An invariant function is compiler-owned, but its record declares it.
+            if declaration.identity_origin == hir::IdentityOrigin::CompilerOwned
+                && !self.expected.contains_key(declaration.id.as_str())
+            {
                 reserve_validation_entry::<WorkspaceDeclarationFact>()?;
                 let fact = WorkspaceDeclarationFact {
                     kind: declaration.kind,
@@ -816,6 +821,43 @@ pub(super) fn validate_stub_signatures_authored(
     Ok(())
 }
 
+/// A second reading of Record Invariants v1, sharing nothing with
+/// `invariant_functions`: every authored clause occurs as one precondition, in
+/// order and at its authored span, and no other precondition claims to be one.
+/// The spans come from the parser, so a derivation that lost, moved or invented
+/// a clause cannot satisfy both readings.
+fn replay_invariant_clauses(
+    source: &Program,
+    resolved: &hir::ResolvedProgram,
+) -> Result<(), Vec<Diagnostic>> {
+    let mut authored = Vec::new();
+    for item in &source.types {
+        for clause in item.invariants.iter().flat_map(|clauses| clauses.iter()) {
+            authored.push((item.stable_id.as_str(), clause.span));
+        }
+    }
+    let mut stated = Vec::new();
+    for function in &resolved.functions {
+        if let Some((record, "invariant")) = function.id.as_str().rsplit_once('#') {
+            stated.extend(function.requires.iter().map(|clause| (record, clause.span)));
+        }
+    }
+    // Both sorts are stable, so clauses keep their order within one record.
+    authored.sort_by_key(|(record, _)| *record);
+    stated.sort_by_key(|(record, _)| *record);
+    if authored != stated {
+        return Err(vec![graph_error(
+            "SPX-G173",
+            "record invariant preconditions disagree with the authored clauses",
+        )]);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "invariant_functions/clause_replay_tests.rs"]
+mod clause_replay_tests;
+
 pub(super) fn expected_declaration_facts(
     programs: &[Program],
 ) -> Result<BTreeMap<String, WorkspaceDeclarationFact>, Vec<Diagnostic>> {
@@ -906,6 +948,18 @@ pub(super) fn expected_declaration_facts(
                         }
                     }
                 }
+            }
+        }
+        for derived in super::invariant_functions::derive(program) {
+            for id in derived.function_ids() {
+                insert_expected_declaration(
+                    &mut facts,
+                    program,
+                    &id,
+                    hir::DeclarationKind::Function,
+                    hir::IdentityOrigin::CompilerOwned,
+                    None,
+                )?;
             }
         }
         for interface in &program.interfaces {

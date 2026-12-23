@@ -163,6 +163,17 @@ pub(super) fn contract_failure(
                 .iter()
                 .find(|source| source.path() == function.path)
         })
+        .or_else(|| {
+            // A record clause fails in the synthesized `#invariant` function.
+            // No other module can import that record, so one source names it.
+            let record = detail.function_id.strip_suffix("#invariant")?;
+            let attribute = format!("@id(\"{record}\")");
+            let mut declaring = snapshot
+                .sources
+                .iter()
+                .filter(|source| source.source().contains(&attribute));
+            declaring.next().filter(|_| declaring.next().is_none())
+        })
         .and_then(|source| source.source().get(span.start..span.end))
         .map(|text| text.trim().to_owned())
         .filter(|text| {

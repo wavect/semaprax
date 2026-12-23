@@ -155,6 +155,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax fmt <dir>|semaprax.toml --check --batch\n", ""),
         ("semaprax fmt --compact <file.spx> [--check [--json|--edits]]\n", ""),
         ("semaprax doc <file|project> --max-bytes N [--module <source-path>]\n", ""),
+        ("semaprax lock [<dir>|semaprax.toml] --contracts [--write|--verify]\n", ""),
         (
             "semaprax assurance-diff <base-file> <candidate-file> --profile <require-static|allow-runtime-guard|allow-test-evidence|report-only> [--as-of YYYY-MM-DD] [--max-bytes N] [--max-obligations N] [--strict]\n",
             "semaprax assurance-diff <base-file> <candidate-file> --profile <require-static|allow-runtime-guard|allow-test-evidence|report-only> [--as-of YYYY-MM-DD] [--max-bytes N] [--max-obligations N]\n",
@@ -208,6 +209,11 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         (
             "semaprax add <dir>|semaprax.toml <package> <range> [--external]\n",
             "semaprax add <dir>|semaprax.toml <package> <range>\n",
+        ),
+        ("semaprax check <project> --contract-verdict [--json]\n", ""),
+        (
+            "semaprax test [<dir>|semaprax.toml|--manifest-path path] --affected-by <stable-id>... [--summary|--json] [--if-revision <revision>] [--max-steps N] [--max-bytes N]\n",
+            "",
         ),
     ] {
         assert_eq!(stdout.matches(current).count(), 1);

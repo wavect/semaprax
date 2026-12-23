@@ -10,6 +10,8 @@ use super::{error, Diagnostic, FunctionPlan, ResolvedProgram, VariantLayoutCache
 use crate::hir::DeclarationId;
 
 mod closures;
+mod live_entries;
+pub(in crate::wasm) use live_entries::live_entry_bounds;
 
 pub(super) fn derive(
     program: &ResolvedProgram,
@@ -136,32 +138,43 @@ pub(super) fn longest_paths<K: Ord + Clone>(
     {
         return Err(error("owned-data stack call inventory is incomplete"));
     }
+    // Settle callees before callers, visiting every call edge once. This avoids
+    // recursion and fails closed on a self-edge or cycle.
+    let mut callers: BTreeMap<&K, Vec<&K>> = BTreeMap::new();
+    let mut waiting: BTreeMap<&K, usize> = BTreeMap::new();
+    let mut ready = Vec::new();
+    for (owner, callees) in calls {
+        for callee in callees {
+            callers.entry(callee).or_default().push(owner);
+        }
+        waiting.insert(owner, callees.len());
+        if callees.is_empty() {
+            ready.push(owner);
+        }
+    }
     let mut extents: BTreeMap<K, u32> = BTreeMap::new();
-    // At most one pass per admitted function. This avoids recursion and fails
-    // closed if no leaf can be resolved (including a self-edge or cycle).
-    while extents.len() != frames.len() {
-        let before = extents.len();
-        for (owner, frame) in frames {
-            if extents.contains_key(owner) {
-                continue;
+    while let Some(owner) = ready.pop() {
+        let child = calls[owner]
+            .iter()
+            .map(|callee| extents[callee])
+            .max()
+            .unwrap_or(0);
+        let extent = frames[owner]
+            .checked_add(child)
+            .ok_or_else(|| error("owned-data stack extent overflows"))?;
+        extents.insert(owner.clone(), extent);
+        for caller in callers.get(owner).into_iter().flatten() {
+            let count = waiting
+                .get_mut(caller)
+                .expect("caller comes from the call map");
+            *count -= 1;
+            if *count == 0 {
+                ready.push(caller);
             }
-            let callees = &calls[owner];
-            if callees.iter().any(|callee| !extents.contains_key(callee)) {
-                continue;
-            }
-            let child = callees
-                .iter()
-                .map(|callee| extents[callee])
-                .max()
-                .unwrap_or(0);
-            let extent = frame
-                .checked_add(child)
-                .ok_or_else(|| error("owned-data stack extent overflows"))?;
-            extents.insert(owner.clone(), extent);
         }
-        if extents.len() == before {
-            return Err(error("owned-data stack call graph is cyclic"));
-        }
+    }
+    if extents.len() != frames.len() {
+        return Err(error("owned-data stack call graph is cyclic"));
     }
     Ok(extents)
 }

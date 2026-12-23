@@ -47,7 +47,7 @@ mod children;
 #[cfg(test)]
 mod children_tests;
 mod compact_ids;
-use call_arguments::borrowed_call_arguments;
+use call_arguments::{borrowed_call_arguments, text_read};
 use children::evaluation_children;
 mod directory_access;
 mod funded_flat;
@@ -1107,18 +1107,14 @@ fn reject_cfg_overlaps(
 ) -> Result<(), Diagnostic> {
     let mut nonconsuming = BTreeSet::new();
     for expression in &cfg.expressions {
-        for (_, argument) in borrowed_call_arguments(program, expression) {
-            nonconsuming.insert(argument.id.clone());
-        }
+        call_arguments::insert_reads(program, expression, &mut nonconsuming);
         match &expression.kind {
             ResolvedExprKind::Match {
                 mode: crate::hir::ResolvedMatchMode::Borrow,
-                scrutinee,
+                scrutinee: source,
                 ..
-            } => {
-                nonconsuming.insert(scrutinee.id.clone());
             }
-            ResolvedExprKind::ByteRange { source, .. } => {
+            | ResolvedExprKind::ByteRange { source, .. } => {
                 nonconsuming.insert(source.id.clone());
             }
             _ => {}
@@ -1136,7 +1132,8 @@ fn reject_cfg_overlaps(
                     drafts,
                     live,
                     expression.span,
-                )?;
+                )
+                .or_else(|refused| text_read(program, &cfg.expressions, expression, refused))?;
             }
         }
         if let ResolvedExprKind::Block { statements, .. }

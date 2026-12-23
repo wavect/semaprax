@@ -3,7 +3,7 @@
 
 use crate::ast::{
     BinaryOp, Expr, ExprKind, MatchArm, MatchMode, MatchPattern, PatternLiteral, Span, Statement,
-    UnaryOp,
+    Type, UnaryOp,
 };
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
@@ -24,6 +24,24 @@ impl Parser {
         self.tokens
             .get(self.cursor + 1)
             .is_some_and(|token| token.kind == *kind)
+    }
+
+    /// Bounded While-Loops v1: `while <condition> { <body> }`. The condition
+    /// excludes record literals exactly like `if` conditions; the body is an
+    /// ordinary block whose discarded value is checked by the verifier.
+    pub(super) fn while_statement(&mut self) -> Result<Statement, Diagnostic> {
+        if self.at_loop() {
+            return self.loop_statement();
+        }
+        let start = self.keyword("while")?.span;
+        let condition = self.expression_with_record_literals(0, false)?;
+        let body = self.loop_body("`while` body")?;
+        let span = start.merge(body.span);
+        Ok(Statement::While {
+            condition: Box::new(condition),
+            body: Box::new(body),
+            span,
+        })
     }
 
     /// `loop { body }` is `while true { body }`.
@@ -160,7 +178,53 @@ impl Parser {
         let pattern = self.match_pattern()?;
         self.expect(&TokenKind::Eq, "`=` after `if let` pattern")?;
         let scrutinee = self.expression_with_record_literals(0, false)?;
+        self.declare_payload(&pattern, &scrutinee);
         Ok((pattern, scrutinee))
+    }
+
+    /// Record the scalar payload that `Some(name)` binds in the block at the
+    /// cursor, when the source spells the scrutinee as `Option<scalar>`.
+    fn declare_payload(&mut self, pattern: &MatchPattern, scrutinee: &Expr) {
+        let MatchPattern::Variant {
+            type_name,
+            case_name,
+            fields,
+            ..
+        } = pattern
+        else {
+            return;
+        };
+        let [field] = fields.as_slice() else {
+            return;
+        };
+        if type_name != "Option" || case_name != "Some" {
+            return;
+        }
+        let payload = match &scrutinee.kind {
+            ExprKind::Var(name) => match self.strings.declared(name, self.cursor) {
+                Some(Type::Named { name, arguments }) if name == "Option" => {
+                    arguments.first().cloned()
+                }
+                _ => None,
+            },
+            ExprKind::Call { name, .. } => self.option_result(name),
+            _ => None,
+        };
+        if let Some(payload) = payload.filter(super::casts::is_scalar) {
+            self.declare_parameters(std::iter::once((field.binding.as_str(), &payload)));
+        }
+    }
+
+    /// The payload of a function of this file declared `-> Option<scalar>`.
+    fn option_result(&self, name: &str) -> Option<Type> {
+        let at = self.strings.returns(&self.tokens, name, "Option")?;
+        let kind = |index: usize| self.tokens.get(index).map(|token| &token.kind);
+        match (kind(at + 1), kind(at + 2), kind(at + 3)) {
+            (Some(TokenKind::Lt), Some(TokenKind::Ident(word)), Some(TokenKind::Gt)) => {
+                super::casts::scalar_word(word)
+            }
+            _ => None,
+        }
     }
 
     /// `match scrutinee { pattern => then, _ => otherwise, }`

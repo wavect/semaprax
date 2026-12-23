@@ -9,6 +9,94 @@
 - Generated C [appends in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place)
   for `text += more` instead of copying the whole text each time (#2931).
 
+## Map updates as statements (2026-12-23)
+
+- `map_set(m, k, v);`, `map_insert(m, k, v);` and `map_remove(m, k);` assign a
+  `let mut` map, as `v.push(x);` does for a vector (#2938).
+
+## Class methods call imported functions (2026-12-23)
+
+- In a Project, a class method may call a function of another module, also in
+  `requires` and `ensures`; `check` no longer fails with `SPX-G173`
+  ([Workspace Semantic Graph v1](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#calls-in-class-methods),
+  #2969).
+
+## Record invariants in Projects (2026-12-23)
+
+- A Project may declare a record with `requires` clauses; `check` no longer fails
+  with `SPX-G173`, and every engine enforces the clauses
+  ([Record Invariants v1](docs/RECORD-INVARIANTS-V1.md#in-a-project), #2959).
+
+## Which spellings stay accepted (2026-12-23)
+
+- [Source spellings](docs/SOURCE-SPELLINGS-V1.md) lists each shorthand, the form
+  `fmt` prints and the promise for both, checked against the compiler (#2967).
+
+## The verdict report says what is not proved (2026-12-23)
+
+- The `--contract-verdict` text report writes `sampled, not proved` on every
+  clause that rests on run-time evidence.
+
+## One contract verdict for a Project (2026-12-23)
+
+- `check <project> --contract-verdict` combines the check, contract clauses,
+  property samples, tests and `lock --verify`, and never calls a clause proved
+  (#2947).
+
+## Warn about contract clauses that constrain nothing (2026-12-23)
+
+- `check --lint` reports `SPX-LINT012` for a `requires` or `ensures` clause that
+  holds for every value, such as `result > 0 || true` (#2944).
+
+## Returned operands inside loops (2026-12-23)
+
+- `return -1;`, `return -x;` and `return (a, b);` work again inside loops. They
+  were read as a subtraction or a call and failed with `SPX-T202` or `SPX-T203`.
+- The final `if … else` or `match` of a function may [return from one
+  arm](docs/ACYCLIC-GUARD-RETURNS-V1.md#mixed-arms-in-the-final-value) and give
+  its value in another: `match n { 1 => { return 1; }, _ => 2, }`.
+
+
+## Web packages with scalar vectors (2026-12-23)
+
+- `build --target web` builds programs with `Vec<i64>` and other scalar,
+  Copy-record and nested vectors, sort keys, field uniqueness and field updates;
+  it no longer refuses text beside a vector. `SPX-W131` [names the shape and a
+  rewrite](docs/WASM-SCALAR-EXPORTS-V1.md#wasm-and-binding-abi) (#2965).
+
+## Printing in web packages (2026-12-23)
+
+- Programs that print run in the [`text-toolkit-v1` web
+  package](docs/PRINTLN-V1.md#engines). A successful call returns `stdout` and
+  `stderr` as bytes, with the order and budget of the other engines. Other web
+  packages refuse the program and name this profile (#2958).
+
+## Updates and reads on one path (2026-12-23)
+
+- `if hot { v.push(x); }` needs no `else` [outside a
+  loop](docs/VEC-LOOP-RENEWAL-V1.md#updates-on-one-path-outside-loops), whatever
+  owner was named after the vector. Text functions, `==` and `!=` may read a
+  `string` while [a view of it](docs/SHARED-LOAN-PLAN-V1.md) is in use. A move
+  or change on either path stays refused (#2951).
+
+## Text contracts on Core Wasm (2026-12-22)
+
+- `requires` and `ensures` that read a `string` release their copies on
+  [Core Wasm](docs/WASM-INTERNAL-STRINGS-V1.md) when they hold. The call no
+  longer fails with a poisoned String runtime (#2950).
+
+## Text operators over views (2026-12-22)
+
+- `+`, `+=`, `==` and `string_*` functions such as `string_slice`, `string_len`
+  and `string_trim` now [take a
+  `str`](docs/STRING-PLUS-V1.md#views-in-the-text-functions). The formatter
+  prints the copy, if one is needed (#2956).
+- `check --lint` warns when a loop copies one whole text in every pass
+  ([`SPX-LINT011`](docs/LINT-V1.md#a-text-copied-in-every-pass), #2964).
+- A text result used without a name, such as `string_len(string_trim(t))`, may
+  now stand before `continue`, `break` or `return` in a loop. It failed with
+  `SPX-H006` (#2964).
+
 ## Bit operators (2026-12-22)
 
 - Admitted [`&`, `|`, `^`, `<<`, `>>`, `~`](docs/NUMERIC-FUNCTIONS-V1.md#bit-operators)
@@ -16,6 +104,36 @@
   precedence order. They mean the checked functions, which `fmt` prints (#2936).
 - `!`, `-` and `~` before a negated literal minimum are no longer dropped:
   `- -9223372036854775808` now fails with the negation overflow status.
+
+## Run only affected tests (2026-12-23)
+
+- `semaprax test --affected-by <stable-id>` runs the named cases that can reach
+  a declaration and says how many it left out (#2948).
+
+
+
+
+## Web packages hold as many maps and sets as the program needs (2026-12-23)
+
+- Web packages no longer stop at 16 live maps and sets. The build
+  [derives the limit](docs/WASM-SCALAR-EXPORTS-V1.md#live-owned-values);
+  1,048,576 entries together stay the bound. Packages with a `Vec<string>` now
+  hold at most 64 MiB of text (#2960).
+
+## Web packages hold as many strings as the program needs (2026-12-23)
+
+- Web packages no longer stop at 16 live strings. The build
+  [derives the limit](docs/WASM-SCALAR-EXPORTS-V1.md#live-owned-values) from
+  the program, up to 65,536 values and 64 MiB (#2952).
+
+
+
+## Contract lock for Projects (2026-12-22)
+
+- `semaprax lock --contracts --write` records every contract in
+  `semaprax.contracts.lock`; `--verify` fails when one differs, and `check` warns
+  ([Contract Lock v1](docs/CONTRACT-LOCK-V1.md), #2935).
+
 
 ## Short MCP tool list (2026-12-22)
 
@@ -34,6 +152,13 @@
   compiler function results, traversal indices and scalar loop items.
 - Guarded or-patterns over payload-free cases are documented and checked on
   every engine; the conversion spec matches Core Wasm (#2949).
+
+## Located run-time faults (2026-12-22)
+
+- `run` and Project `test` name [the expression, function, operands and
+  position](docs/INTERPRETER-V1.md#locate-a-run-time-fault) of an overflow, a
+  division by zero, an index, slice or conversion fault. `run --native` finds
+  them by replaying programs without effects in the interpreter (#2943).
 
 ## One-command install first (2026-12-22)
 
@@ -129,6 +254,16 @@
 - `println`, `stdout_write` and `stderr_write` may
   [repeat](docs/PRINTLN-V1.md#repeated-writes) on one path and in loop bodies,
   with 65,536 bytes per run (#2930).
+- A loop body may call functions that print. One text over 65,536 bytes fails
+  with `semaprax.command-output.v1` on both engines (#2957).
+
+## Environment text and appended text (2026-12-22)
+
+- `check --lint` warns when text from the environment reaches an output of the
+  same function ([`SPX-LINT010`](docs/LINT-V1.md#environment-text-that-reaches-an-output),
+  #2923).
+- Generated C [appends in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place)
+  for `text += more` instead of copying the whole text each time (#2931).
 
 ## Contract changes in assurance-diff (2026-12-22)
 
@@ -156,7 +291,6 @@
   (#2870).
 - The generated calculator test calls the project's `add`, and new projects
   carry a `.gitignore` for build output (#2918).
-
 
 ## Text vectors in loops (2026-12-22)
 

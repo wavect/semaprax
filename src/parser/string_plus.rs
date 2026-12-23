@@ -1,8 +1,8 @@
 //! `a + b` over strings: parse-level spelling of `string_concat(a, b)`.
 //!
 //! `+` never had a string meaning, so the rewrite applies only where an operand
-//! is certainly a `string` from what the source spells: a literal, a call whose
-//! declared result is `string`, or a name declared as one. No accepted program
+//! is certainly a `string` or a `str` from what the source spells: a literal, a
+//! call with that result, or a name declared as one. No accepted program
 //! changes meaning. Contracts keep the operator refusal, because concatenation
 //! allocates and consumes.
 
@@ -13,7 +13,7 @@ use crate::lexer::{Token, TokenKind};
 
 use super::{lazy_run, list_syntax::vec_element, Parser};
 
-const CONCAT: &str = "string_concat";
+pub(super) const CONCAT: &str = "string_concat";
 const STRING_CALLS: [&str; 8] = [
     CONCAT,
     "string_from_char",
@@ -144,6 +144,11 @@ impl Strings {
         scopes.insert(at, scope);
     }
 
+    /// The token closing the block that `open` opens.
+    pub(super) fn closing(&self, open: usize) -> usize {
+        self.closes.get(open).copied().unwrap_or(self.closes.len())
+    }
+
     /// End the scopes of `name` that start at `from`.
     pub(super) fn end_scope(&mut self, name: &str, from: usize, until: usize) {
         for scope in self.names.get_mut(name).into_iter().flatten().rev() {
@@ -271,11 +276,11 @@ impl Parser {
                 arguments: vec![element],
             });
             let known = list.or_else(|| self.map_type(value));
-            known.or_else(|| self.scalar_type(value)).or_else(|| {
-                // `+` joins only names whose own initializer is a string.
-                let word = self.certain_type(value).filter(|word| word != "string");
-                word.as_deref().map(word_type)
-            })
+            // Text from a tuple counts too, so the `let` a destructuring prints
+            // declares what the destructuring declared.
+            known
+                .or_else(|| self.scalar_type(value))
+                .or_else(|| self.certain_type(value).as_deref().map(word_type))
         });
         self.declare_type(name, ty);
     }
@@ -324,10 +329,10 @@ impl Parser {
     }
 
     /// `left op right`, with string `+` spelled as the call it means.
-    pub(super) fn operation(&self, left: Expr, op: BinaryOp, right: Expr) -> Expr {
+    pub(super) fn operation(&mut self, left: Expr, op: BinaryOp, right: Expr) -> Expr {
+        let (left, right) = self.compared(left, op, right);
         let joins = op == BinaryOp::Add
-            && self.in_function_body
-            && (self.certainly_string(&left) || self.certainly_string(&right))
+            && self.joins(&left, &right)
             && !certainly_scalar(&left)
             && !certainly_scalar(&right);
         if !joins {
@@ -338,7 +343,7 @@ impl Parser {
             kind: ExprKind::Call {
                 name: CONCAT.to_owned(),
                 type_arguments: Vec::new(),
-                args: vec![left, right],
+                args: vec![self.owned_text(left), self.owned_text(right)],
             },
         }
     }

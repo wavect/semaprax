@@ -45,11 +45,11 @@ fn fails(source: &str, interpreter: &str, native_text: &str) {
     }
 }
 
-fn main_with(permits: &str, declarations: &str, body: &str) -> String {
+pub(super) fn main_with(permits: &str, declarations: &str, body: &str) -> String {
     format!("module test.p;\npermit {{ {permits} }}\n{declarations}@id(\"main\")\nfn main() -> i64\n    uses {{ {permits} }}\n{{\n{body}\n}}\n")
 }
 
-fn printing(body: &str) -> String {
+pub(super) fn printing(body: &str) -> String {
     main_with("process.stdout.write", "", body)
 }
 
@@ -73,7 +73,7 @@ fn round_trips(source: &str) -> String {
     canonical
 }
 
-const RECORDS: &str = r#"@id("p.point")
+pub(super) const RECORDS: &str = r#"@id("p.point")
 record Point {
     @id("p.point.x")
     x: i64,
@@ -128,7 +128,7 @@ fn a_program_that_only_prints_gains_no_authority() {
     }
 }
 
-const REPEATED: &str = r#"module test.p;
+pub(super) const REPEATED: &str = r#"module test.p;
 permit { process.stdout.write }
 
 @id("p.show")
@@ -237,26 +237,166 @@ fn a_failed_run_publishes_no_line() {
     fails(&lines(65), OVER_BUDGET, OVER_BUDGET);
 }
 
-/// Writers called from a loop, call cycles and mixed explicit operations stay
-/// refused, and the help names a form that compiles.
+const HELPERS: &str = r#"@id("p.each")
+fn each(item: borrow str)
+    uses { process.stdout.write }
+{
+    show(string_from_str(item));
+}
+
+@id("p.show")
+fn show(text: string)
+    uses { process.stdout.write }
+{
+    println("<" + text + ">");
+}
+
+@id("p.pair")
+fn pair(value: i64) -> i64
+    uses { process.stdout.write }
+{
+    show(string_from_i64(value));
+    show("-");
+    value * 2
+}
+
+"#;
+
+/// A loop body may call functions that print, directly and through another
+/// function. Every write shares the run's budget and keeps program order.
+#[test]
+fn a_loop_may_call_functions_that_print() {
+    let body = r#"    let mut items = vec_with_capacity<string>(2usize);
+    items = vec_push<string>(items, "a");
+    items = vec_push<string>(items, "b");
+    for item in items {
+        each(item);
+    }
+    let mut total = 0;
+    for i in 0..2 {
+        total += pair(i);
+        show("next");
+    }
+    let mut left = 2;
+    while left > 0 {
+        if left == 1 { show("last"); }
+        left -= 1;
+    }
+    total"#;
+    let source = main_with("process.stdout.write", HELPERS, body);
+    assert!(errors(&source).is_empty(), "{:?}", errors(&source));
+    let lines = "<a>\n<b>\n<0>\n<->\n<next>\n<1>\n<->\n<next>\n<last>\n";
+    prints(&source, 0, &format!("{lines}2\n"));
+    let canonical = round_trips(&source);
+    assert!(!canonical.contains("stdout_write("), "{canonical}");
+    prints(&canonical, 0, &format!("{lines}2\n"));
+
+    // Both channels, in a program whose status is `main`'s value.
+    let note = "@id(\"p.note\")\nfn note(n: i64) -> i64\n    uses { process.stderr.write, process.stdout.write }\n{\n    let text = string_from_i64(n);\n    let count = stderr_write(str_as_bytes(string_as_str(text)));\n    println(\"out\");\n    n\n}\n";
+    let source = main_with(
+        "process.stderr.write, process.stdout.write",
+        note,
+        "    let mut sum = 0;\n    for i in 1..3 { sum += note(i); }\n    sum",
+    );
+    for native in engines() {
+        let (code, stdout, stderr) = run(&source, native);
+        assert_eq!(
+            (code, stdout.as_str(), stderr.as_str()),
+            (Some(3), "out\nout\n", "12"),
+            "native={native}"
+        );
+    }
+}
+
+/// The budget counts what functions called from a loop write, and a failure
+/// inside or after them publishes nothing.
+#[test]
+fn functions_called_from_a_loop_share_the_budget() {
+    let line = "x".repeat(1021);
+    let lines = |count: usize| {
+        let body = format!("    for i in 0..{count} {{\n        show(\"{line}\");\n    }}\n    0");
+        main_with("process.stdout.write", HELPERS, &body)
+    };
+    let full = format!("<{line}>\n").repeat(64);
+    assert_eq!(full.len(), 65_536);
+    prints(&lines(64), 0, &format!("{full}0\n"));
+    fails(&lines(65), OVER_BUDGET, OVER_BUDGET);
+    fails(
+        &main_with(
+            "process.stdout.write",
+            HELPERS,
+            "    let mut total = 0;\n    for i in 0..3 {\n        total += pair(i);\n        total += 1 / (1 - i);\n    }\n    total",
+        ),
+        "semaprax.arithmetic.v1",
+        "checked arithmetic failure",
+    );
+}
+
+/// One text over the budget fails like repeated ones, on every engine.
+#[test]
+fn one_text_over_the_budget_is_the_same_failure() {
+    let text = |count: usize| {
+        format!(
+            "    let mut text = \"\";\n    for i in 0..{count} {{ text += \"{}\"; }}\n",
+            "x".repeat(1024)
+        )
+    };
+    let write = "    let written = stdout_write(str_as_bytes(string_as_str(text)));\n    0";
+    let exact = printing(&format!("{}{write}", text(64)));
+    assert!(round_trips(&exact).contains("stdout_write("));
+    prints(&exact, 0, &format!("{}0\n", "x".repeat(65_536)));
+    fails(
+        &printing(&format!("{}{write}", text(65))),
+        OVER_BUDGET,
+        OVER_BUDGET,
+    );
+    fails(
+        &printing(&format!("{}    println(text);\n    0", text(64))),
+        OVER_BUDGET,
+        OVER_BUDGET,
+    );
+    let command = main_with(
+        "process.args.read, process.stderr.write",
+        "",
+        &format!("{}{}", text(65), write.replace("stdout", "stderr")),
+    );
+    for native in engines() {
+        let (code, stdout, stderr) = run(&command, native);
+        assert_eq!((code, stdout.as_str()), (Some(1), ""), "{native}");
+        assert!(stderr.contains(OVER_BUDGET) && !stderr.contains("xx"));
+    }
+}
+
+/// Conditions, call cycles, single writes in loops and mixed explicit
+/// operations stay refused, and the help names a form that compiles.
 #[test]
 fn unsupported_repetition_stays_refused_with_a_way_out() {
-    let writer = "@id(\"p.say\")\nfn say(text: string) -> i64\n    uses { process.stdout.write }\n{\n    println(text);\n    0\n}\n";
-    let helper = main_with(
+    // `main` does not print, so the write stays the one that cannot repeat.
+    let single = "module test.p;\npermit { process.stdout.write }\n@id(\"p.say\")\nfn say(n: i64) -> i64\n    uses { process.stdout.write }\n{\n    println(\"x\");\n    n\n}\n@id(\"p.all\")\nfn all() -> i64\n    uses { process.stdout.write }\n{\n    let mut n = 0;\n    for i in 0..3 { n += say(i); }\n    n\n}\n@id(\"main\")\nfn main() -> i64 { 0 }\n";
+    let found = errors(single);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].code, "SPX-T269");
+    assert!(found[0]
+        .help
+        .as_deref()
+        .unwrap()
+        .contains("whose `main` prints"));
+
+    let condition = main_with(
         "process.stdout.write",
-        writer,
-        "    for i in 0..3 {\n        let said = say(\"x\");\n    }\n    0",
+        "@id(\"p.more\")\nfn more(n: i64) -> bool\n    uses { process.stdout.write }\n{\n    println(\"more\");\n    n < 2\n}\n",
+        "    let mut n = 0;\n    while more(n) { n += 1; }\n    n",
     );
-    let found = errors(&helper);
+    let found = errors(&condition);
     assert!(
-        found.iter().any(|item| item.code == "SPX-T252"),
+        found.iter().any(|item| item.code == "SPX-T269"),
         "{found:?}"
     );
 
     let cycle = main_with(
         "process.stdout.write",
         "@id(\"p.down\")\nfn down(n: i64) -> i64\n    uses { process.stdout.write }\n{\n    println(string_from_i64(n));\n    println(\"-\");\n    if n == 0 { 0 } else { down(n - 1) }\n}\n",
-        "    down(3)",
+        "    let mut n = 0;\n    for i in 0..2 { n += down(i); }\n    n",
     );
     assert_eq!(errors(&cycle)[0].code, "SPX-T269");
 

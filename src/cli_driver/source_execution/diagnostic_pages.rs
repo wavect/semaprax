@@ -13,7 +13,8 @@ const MAX_OCCURRENCES: usize = 4096;
 const MAX_BYTES: usize = 32768;
 
 pub(crate) fn selected(args: &[String]) -> bool {
-    args.get(2).is_some_and(|s| s == "--diagnostics")
+    args.get(2)
+        .is_some_and(|s| s == "--diagnostics" || s == "--type-detail")
 }
 
 struct Request<'a> {
@@ -341,6 +342,9 @@ fn page(req: &Request<'_>, report: &Report) -> Result<Vec<u8>, &'static str> {
 }
 
 pub(crate) fn run(args: &[String]) -> Result<(), u8> {
+    if args.get(2).is_some_and(|s| s == "--type-detail") {
+        return detail_run(args);
+    }
     let req = request(args).ok_or_else(|| {
         eprintln!(
             "check requires <file> --diagnostics <1..128|runs> [--code <SPX-code>] [--after <cursor>]"
@@ -371,11 +375,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
 /// `check <file> --type-detail [--json]`: the ordinary single-file check,
 /// with the expectation chain under each type mismatch. The mode is opt-in
 /// and changes no other output; `docs/TYPE-DETAIL-V1.md` owns the contract.
-pub(crate) fn detail_selected(args: &[String]) -> bool {
-    args.get(2).is_some_and(|s| s == "--type-detail")
-}
-
-pub(crate) fn detail_run(args: &[String]) -> Result<(), u8> {
+fn detail_run(args: &[String]) -> Result<(), u8> {
     let request = match args {
         [_, path, _] => Some((path, false)),
         [_, path, _, flag] if flag == "--json" => Some((path, true)),

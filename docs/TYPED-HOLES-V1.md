@@ -25,7 +25,8 @@ expression and a hole starts one. Two rules keep them apart:
 - After an expression, a `?` that an identifier touches starts a hole, as in
   `if ready { step(); } ?rest`. `as` and `with` are excepted, so `value?as i64`
   and `value?with { … }` keep their meaning. A bare `?` after an expression is
-  always the postfix operator; name the hole there.
+  always the postfix operator; name the hole there. The same holds after
+  `return`: `return ?value;` returns a hole, and a bare `?` is not read as one.
 
 `fmt` writes a hole as it was written.
 

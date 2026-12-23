@@ -1,3 +1,12 @@
+## Bytes, maps and sets without memory end with a status (2026-12-23)
+
+- A native program ends with `semaprax.allocation.v1` code 1, after it releases
+  its owners, when the host has no memory for `bytes_copy`, `bytes_zeroed`, a map
+  or a set. It aborted before (#2993). Library providers, stdin-stream commands
+  and the older command profiles still abort.
+- The default Web package reports the same status, but releases nothing; discard
+  the instance. The interpreter does not report it.
+
 ## A cycle of calls must lower its measure (2026-12-23)
 
 - `SPX-LINT018` reports functions of one module that call each other, all with

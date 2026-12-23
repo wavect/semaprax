@@ -334,9 +334,9 @@ fn emit_native_prelude_inner(
             } else {
                 output.push_str(NATIVE_STRING_RUNTIME_C);
             }
-            text_allocation::emit_runtime(output, strings);
         }
     }
+    text_allocation::emit_runtime(output, program, strings);
     string_ordering::emit_runtime(output, program, strings);
     if program_uses_string_ops(program, strings.include_instances) {
         // String operation helpers stay out of programs that cannot reach
@@ -397,10 +397,8 @@ fn emit_native_prelude_inner(
             native_byte_data::emit_stream_epoch_runtime(output);
         } else if strings.reserved_bytes {
             native_byte_data::emit_reserved_runtime(output);
-        } else if owned_str_views {
-            native_byte_data::emit_text_view_runtime(output);
         } else {
-            native_byte_data::emit_runtime(output);
+            native_byte_data::emit_owned(output, owned_str_views, strings.allocation_status);
         }
         if program_uses_bounded_byte_allocation(program)
             || (program_copies_bytes(program) && (owned_str_views || strings.resource_strings))

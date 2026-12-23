@@ -1,0 +1,14 @@
+module spxgrep.tests;
+use function @id("a.pick.length") from spxgrep.pick as length;
+
+@id("spxgrep.tests.first")
+fn first<T>(value: T) -> T
+{
+    value
+}
+
+@id("spxgrep.tests.main")
+fn main() -> i64
+{
+    if first<usize>(length(7usize, true)) == 7usize && length(7usize, false) == 1usize { 0 } else { 1 }
+}

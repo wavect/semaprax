@@ -1357,6 +1357,7 @@ impl WorkspaceGraphBuild {
                 retained_validation::permits_admitted(profile, module, entry_module, &natives);
             let project_shape_admitted = profile.is_owned_api()
                 || matches!(profile, crate::project::ProjectProfile::ScalarV1)
+                || owned_generics::command::shape_admitted(profile, module)
                 || (module.types.is_empty()
                     && module.interfaces.is_empty()
                     && module.function_templates.is_empty()
@@ -1538,18 +1539,18 @@ impl WorkspaceGraphBuild {
             | crate::project::ProjectProfile::UsefulDataV2 => {
                 hir::link_useful_data_workspace(entry_module.to_owned(), entrypoint, functions)
             }
-            crate::project::ProjectProfile::UsefulDataCommandV1 => {
+            crate::project::ProjectProfile::UsefulDataCommandV1
+            | crate::project::ProjectProfile::UsefulDataCommandV2 => {
+                let generics = owned_generics::command::retained(
+                    &self.hir.modules,
+                    &self.hir.declarations,
+                    &functions,
+                )?;
                 hir::link_useful_data_command_workspace(
                     entry_module.to_owned(),
                     entrypoint,
                     functions,
-                )
-            }
-            crate::project::ProjectProfile::UsefulDataCommandV2 => {
-                hir::link_useful_data_command_workspace(
-                    entry_module.to_owned(),
-                    entrypoint,
-                    functions,
+                    generics,
                 )
             }
             crate::project::ProjectProfile::LanguageCommandIoV1
@@ -1730,7 +1731,14 @@ impl WorkspaceGraphBuild {
                 web_entrypoint.clone(),
             )?)
         } else {
-            None
+            owned_generics::command::select_roots(
+                profile,
+                &self.hir.modules,
+                &self.hir.declarations,
+                &available,
+                &base.functions,
+                additional_roots,
+            )?
         };
         let mut retained = if let Some(closure) = &scalar_closure {
             closure.functions.clone()
@@ -1820,11 +1828,14 @@ impl WorkspaceGraphBuild {
             | crate::project::ProjectProfile::UsefulDataV2 => {
                 hir::link_useful_data_workspace(module, entrypoint, functions)
             }
-            crate::project::ProjectProfile::UsefulDataCommandV1 => {
-                hir::link_useful_data_command_workspace(module, entrypoint, functions)
-            }
-            crate::project::ProjectProfile::UsefulDataCommandV2 => {
-                hir::link_useful_data_command_workspace(module, entrypoint, functions)
+            crate::project::ProjectProfile::UsefulDataCommandV1
+            | crate::project::ProjectProfile::UsefulDataCommandV2 => {
+                let generics = owned_generics::command::retained(
+                    &self.hir.modules,
+                    &self.hir.declarations,
+                    &functions,
+                )?;
+                hir::link_useful_data_command_workspace(module, entrypoint, functions, generics)
             }
             crate::project::ProjectProfile::LanguageCommandIoV1
             | crate::project::ProjectProfile::StdinStreamCommandIoV1
@@ -2155,6 +2166,7 @@ impl WorkspaceGraphBuild {
                         | P::StdinStreamNestedOutcomeCommandIoV1
                 ) && retained_validation::record_project_shape(module))
                 || matches!(profile, crate::project::ProjectProfile::ScalarV1)
+                || owned_generics::command::shape_admitted(profile, module)
                 || (module.types.is_empty()
                     && module.interfaces.is_empty()
                     && module.function_templates.is_empty()

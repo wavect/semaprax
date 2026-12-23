@@ -16,6 +16,23 @@
   `return` with no help line; it now names `return 42;` and the tail
   expression.
 
+## Laws as selectable test cases (2026-12-23)
+
+- `semaprax test --list`, `--case` and `--affected-by` know the laws of a
+  Project. A row of a law has `"kind":"law"`, and its outcome is `law_held` or
+  `law_failed`. A Project without laws keeps its bytes. See
+  [File laws](docs/FILE-LAWS-V1.md) (#3013).
+- `semaprax test <project> --target native|wasm` says on stderr that it does not
+  sample laws, as for a file.
+
+## Generic functions in command Projects (2026-12-23)
+
+- A Project with the profile `useful-data-command.v1` or `.v2` may declare and
+  call generic functions; it was `SPX-G172`. Contracts on them and other types
+  stay refused. See [the rules](docs/PROJECT-MANIFEST-V4.md) (#3000).
+- A Project with generic calls in two modules was refused with `SPX-H006` when
+  the paths of the modules and the identities of their functions sort differently.
+
 ## Laws over several calls in a source file (2026-12-23)
 
 - `@id("add.commutes") law commutes(a: i64, b: i64) { add(a, b) == add(b, a) }`
@@ -27,10 +44,7 @@
 ## A budget on a generic instance on every engine (2026-12-23)
 
 - The interpreter and Core Wasm ignored a command budget that names a generic
-  instance; native C11 applied it. All three now fail a positive minimum. A
-  Project of a command profile still refuses a generic declaration with
-  `SPX-G172`; the [manifest documentation](docs/PROJECT-MANIFEST-V4.md) said
-  otherwise (#3000).
+  instance; native C11 applied it. All three now fail a positive minimum (#3000).
 
 ## Help lines that name the function (2026-12-23)
 

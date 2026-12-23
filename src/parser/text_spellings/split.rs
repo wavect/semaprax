@@ -9,10 +9,10 @@
 //! operations, and `fmt` prints them like any other parse-level spelling.
 //!
 //! The function spelling brings its function in from the tokens. The method
-//! spelling does so only where `method_calls` reads the receiver as text,
-//! which the parse decides: such a file is parsed a second time with the
-//! function. Every token of a provided function has the span of the call that
-//! brought it in, so a failure inside it points at that call.
+//! spelling does so only where `method_calls` knows the type of the receiver,
+//! which the parse decides: such a file is parsed again with the function. Every
+//! token of a provided function has the span of the call that brought it in, so
+//! a failure inside it points at that call.
 
 use std::sync::{Arc, Mutex};
 
@@ -111,10 +111,10 @@ fn function_call(tokens: &[Token], name: &str) -> Option<Span> {
         .map(|index| tokens[index].span)
 }
 
-/// Whether some value is asked for the method `name`.
-fn method_call(tokens: &[Token], name: &str) -> bool {
+/// Whether some value is asked for one of the `methods`.
+fn method_call(tokens: &[Token], methods: &str) -> bool {
     (1..tokens.len()).any(|index| {
-        word(tokens, index) == Some(name)
+        word(tokens, index).is_some_and(|name| methods.split('|').any(|one| one == name))
             && opens_call(tokens, index)
             && matches!(tokens[index - 1].kind, TokenKind::Dot)
     })
@@ -157,7 +157,8 @@ fn append(tokens: &mut Vec<Token>, source: &str, path: &str, call: Span) -> bool
     true
 }
 
-/// Name, the method that `method_calls` reads for it or `""`, and source.
+/// Name, the methods that `method_calls` reads for it with `|` between them or
+/// `""`, and source.
 pub(super) type Function = (&'static str, &'static str, &'static str);
 
 const OWN: [Function; 2] = [
@@ -170,6 +171,9 @@ fn functions() -> impl Iterator<Item = Function> {
     OWN.into_iter()
         .chain(super::joined::FUNCTIONS)
         .chain(super::number::FUNCTIONS)
+        .chain(super::characters::FUNCTIONS)
+        .chain(super::lists::FUNCTIONS)
+        .chain(super::arithmetic::FUNCTIONS)
 }
 
 /// The method calls that one parse read where the method means a provided
@@ -225,8 +229,9 @@ pub(in crate::parser) fn provide(mut tokens: Vec<Token>, path: &str) -> (Vec<Tok
 }
 
 impl Provided {
-    /// The tokens to parse again, when the parse read a method call on text
-    /// whose function the file does not hold yet.
+    /// The tokens to parse again, when the parse read a method call whose
+    /// function the file does not hold yet. That parse may read further ones,
+    /// past the place where this one stopped.
     pub(in crate::parser) fn again(&mut self, methods: &Methods, path: &str) -> Option<Vec<Token>> {
         let mut tokens = self.pending.take()?;
         let calls = methods.0.lock().ok()?.clone();
@@ -243,6 +248,9 @@ impl Provided {
                 self.calls.push((call, false));
                 added = true;
             }
+        }
+        if added {
+            self.pending = Some(tokens.clone());
         }
         added.then_some(tokens)
     }

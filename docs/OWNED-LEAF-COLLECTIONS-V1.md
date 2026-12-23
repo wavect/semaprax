@@ -119,6 +119,11 @@ carriers and never clones, drops, calls user comparison code, or obtains effects
 while comparing. The private representation must keep the leaf's exact owner
 identity and current generation. No untyped scalar handle is an owning value.
 
+The interpreter and native C11 insert each row at the place a binary search
+finds, so `n` rows take at most `n * ceil(log2(n))` comparisons, 106,496 for the
+largest vector of 8,192, and move rows only inside the vector. The web host uses
+the stable sort of JavaScript.
+
 Sort is infallible after ordinary argument evaluation and authentication. It
 uses the existing row storage and authority entry; it does not allocate a
 replacement row array, clone payloads or mint another owner. Core-Wasm host

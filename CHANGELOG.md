@@ -11,6 +11,15 @@
   `f64` on every engine. It is a provided function like `string_split`. See
   [more provided functions](docs/TEXT-TOOLKIT-V1.md#more-provided-functions)
   (#3019).
+- Everyday operations work without an import (#3019): `v.sort();` on scalars and
+  texts, `v.reverse()`, `v.contains(x)`, `v.index_of(x)`, `v.sum()`,
+  `text.chars()`, `text.trim_chars(set)`, `string_to_i64_radix(text, 16)`,
+  `f64_min`, `f64_max`, `i64_clamp`, `f64_clamp`, `i64_pow`, `f64_powi`, and the
+  methods of numbers such as `x.abs()` and `n.min(k)`. See
+  [methods](docs/METHOD-CALLS-V1.md) and
+  [provided numeric functions](docs/NUMERIC-FUNCTIONS-V1.md#provided-functions).
+- `vec_sort_owned` takes at most `n * ceil(log2(n))` comparisons on the
+  interpreter and native C11, where it took up to `n * n / 2`.
 - An unknown function with a name from another language, such as `fs_read_utf8`,
   `getenv`, `to_fixed`, `parse_int` or `char_is_digit`, and a path such as
   `std::env::var(…)` name the form to write (#3019).

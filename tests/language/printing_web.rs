@@ -864,6 +864,8 @@ class Plain : Gauge {
     }
 }
 
+#[path = "printing_web/basics.rs"]
+mod basics;
 #[path = "printing_web/everyday.rs"]
 mod everyday;
 #[path = "printing_web/joined.rs"]

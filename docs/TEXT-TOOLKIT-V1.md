@@ -142,6 +142,13 @@ failure inside one is reported at the call. Every text parameter is a
 | `string_pad_left(text, width, fill)` | `fill` in front as often as it fits into `width` characters | 478 |
 | `string_pad_right(text, width, fill)` | `fill` behind, counted the same way | 460 |
 | `string_to_f64(text)` | the `Option<f64>` a decimal number spells | 2,357 |
+| `string_to_i64_radix(text, radix: i64)` | the `Option<i64>` that digits of a radix from 2 to 36 spell | 950 |
+| `string_trim_chars(text, set)` | `text` without the characters of `set` at both ends | 504 |
+| `string_trim_start(text, set)`, `string_trim_end(text, set)` | the same at one end | 463, 415 |
+| `string_chars(text)` | every Unicode scalar as a `Vec<char>` | 268 |
+| `vec_reverse<T>(values: own Vec<T>)`, `vec_reverse_string(values: own Vec<string>)` | the elements in the other order; `T` is a Copy scalar | 477, 354 |
+| `vec_index_of_i64(values, wanted)`, also `_f64`, `_char` and `_string` | the first index of `wanted` as an `i64`, or `-1` | 316 to 333 |
+| `vec_sum_i64(values)`, `vec_sum_f64(values)` | the sum from the first element on; `0` for none | 183, 185 |
 
 The bytes are those of the function as `fmt` writes it for module `app.t`; a
 longer module name adds its length once.
@@ -164,6 +171,20 @@ longer module name adds its length once.
   the nearest `f64`, the even one of two equally near, which is what the same
   digits mean as a literal. `None` answers every other text: `""`, `.5`, `5.`,
   `+1`, `1e5`, `NaN`, a space, a longer fraction. No exponent is read.
+- `string_to_i64_radix(text, radix)` reads an optional `-` and digits in either
+  case, without a `0x`. It reads every `i64`; `None` answers a larger number and
+  every other text. Another `radix` is a contract failure.
+- A `set` is the characters to remove, not a prefix: `"xxyx"` trimmed by `"xy"`
+  is `""`. `string_trim(text)` is the compiler-owned function for ASCII
+  whitespace. `text.trim_chars(set)`, `text.trim_start(set)` and
+  `text.trim_end(set)` are the same calls.
+- `text.chars()` is `string_chars(text)`, and `for c in text.chars()` is
+  `for c in text`, which makes no vector. A vector holds at most 8,192
+  characters; visit a longer text.
+- The vector functions have [method spellings](METHOD-CALLS-V1.md) too, and
+  `v.sort();` is there. They take a borrowed vector, except the two that
+  reverse. The numeric ones are in
+  [Numeric Functions](NUMERIC-FUNCTIONS-V1.md#provided-functions).
 
 ### Longest text
 

@@ -321,6 +321,10 @@ pub(super) fn unknown_function(
         .filter(|bare| standard_functions().contains_key(*bare))
         .unwrap_or(name);
     if let Some(owners) = standard_functions().get(library) {
+        // `min` and `pow` have a form that needs no Project and no import.
+        let local = foreign_functions::function(name)
+            .map(|form| format!("; without the import, {form}"))
+            .unwrap_or_default();
         let [function] = owners.as_slice() else {
             let choices = owners
                 .iter()
@@ -329,7 +333,7 @@ pub(super) fn unknown_function(
                 .collect::<Vec<_>>()
                 .join(", ");
             return diagnostic.with_help(format!(
-                "`{library}` has {} library matches including {choices}. Compare signatures with `semaprax help library {library}` before choosing an import",
+                "`{library}` has {} library matches including {choices}. Compare signatures with `semaprax help library {library}` before choosing an import{local}",
                 owners.len()
             ));
         };
@@ -343,7 +347,7 @@ pub(super) fn unknown_function(
         return diagnostic.with_help(format!(
             "`{signature}` is in `{provider}`: add `[dependencies] {dependency}` to \
              `semaprax.toml`, select the required `[package] profile = \"{profile}\"`, and import it directly after the `module` line: `use function \
-             @id(\"{id}\") from {provider} as {library};`"
+             @id(\"{id}\") from {provider} as {library};`{local}"
         ));
     }
     if let Some(help) = method_table::function(name).or_else(|| foreign_functions::function(name)) {
@@ -668,7 +672,14 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
         let call = match method {
             "to_string" | "toString" if *receiver == Type::Usize => "string_from_usize(x)",
             "to_string" | "toString" if *receiver == Type::F64 => "string_from_f64(x)",
+            "to_string" | "toString" if *receiver == Type::Char => "string_from_char(x)",
             "to_string" | "toString" => "string_from_i64(x)",
+            "abs" if *receiver == Type::I64 => "i64_abs(x)",
+            "abs" if *receiver == Type::F64 => "f64_abs(x)",
+            "min" | "max" if *receiver == Type::I64 => "i64_min(x, y)` or `i64_max(x, y)",
+            "min" | "max" if *receiver == Type::F64 => "f64_min(x, y)` or `f64_max(x, y)",
+            "pow" if *receiver == Type::I64 => "i64_pow(x, exponent)",
+            "pow" | "powi" | "powf" if *receiver == Type::F64 => "f64_powi(x, exponent)",
             _ => return Some(format!(
                 "scalars have no methods; call a function with the value as its argument: `{method}(x)`, \
                  importing it if it comes from the standard library"

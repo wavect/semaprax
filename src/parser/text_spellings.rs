@@ -32,7 +32,10 @@ use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement, Type};
 
 use super::{string_plus::Text, Parser};
 
+mod arithmetic;
+pub(super) mod characters;
 pub(super) mod joined;
+pub(super) mod lists;
 mod number;
 pub(super) mod split;
 

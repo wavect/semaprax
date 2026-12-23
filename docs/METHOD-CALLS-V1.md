@@ -18,13 +18,23 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `t.to_string()` | `string_from_str(t)` |
 | `s.split(x)`, `s.lines()` on a `string` or `str` | `string_split(s, x)`, `string_lines(s)`, the [provided functions](TEXT-TOOLKIT-V1.md#split-and-lines) |
 | `s.ends_with(x)` on a `string` or `str` | `string_ends_with(s, x)`, a [provided function](TEXT-TOOLKIT-V1.md#more-provided-functions) |
+| `s.trim_chars(x)`, `s.trim_start(x)`, `s.trim_end(x)`, `s.chars()` | `string_trim_chars(s, x)` and so on, likewise |
+| `for c in s.chars()` | `for c in s` |
 | `v.join(x)` on a named `Vec<string>` | `string_join(v, x)`, likewise |
+| `v.index_of(x)`, `v.contains(x)` for `i64`, `f64`, `char` or `string` | `vec_index_of_i64(v, x)`, `vec_index_of_i64(v, x) >= 0`, by element type, likewise |
+| `v.sum()` for `i64` or `f64` | `vec_sum_i64(v)`, by element type, likewise |
+| `v.reverse()` as a value | `vec_reverse<T>(v)`, for texts `vec_reverse_string(v)`, likewise; it takes `v` |
+| `v.sort();` for Copy scalars and texts | `v = vec_sort<T>(v);`, for texts `v = vec_sort_owned<string>(v);` |
 | `v.len()` | `vec_len<T>(v)`, a `usize` |
 | `v.is_empty()` | `vec_len<T>(v) == 0usize` |
 | `v.push(x);` | `v = vec_push<T>(v, x);` |
 | `m.len()` | `map_len<K, V>(m)`, a `usize` |
+| `n.abs()`, `n.min(k)`, `n.max(k)`, `n.clamp(a, b)`, `n.pow(k)` | `i64_abs(n)` and so on |
+| `x.abs()`, `x.min(y)`, `x.max(y)`, `x.clamp(a, b)`, `x.powi(k)`, `x.sqrt()`, `x.floor()`, `x.ceil()`, `x.trunc()` | `f64_abs(x)` and so on |
 
-Here `s` is a `string`, `t` a `str`, `v` a `Vec<T>` and `m` a `Map<K, V>`.
+Here `s` is a `string`, `t` a `str`, `v` a `Vec<T>`, `m` a `Map<K, V>`, `n` an
+`i64` and `x` an `f64` whose type the source shows. The functions of numbers are
+in [Numeric Functions](NUMERIC-FUNCTIONS-V1.md).
 
 A method that is not rewritten is `SPX-T203`. For the common spellings on
 text, vectors and maps (`split`, `lines`, `sort_by`, `contains`, `get`,
@@ -93,6 +103,8 @@ function.
 | `s.find(x)` | an `Option`, a character index or a byte offset | `string_find(s, x, 0)`, a byte offset or `-1` |
 | `s.trim()` | other languages also remove Unicode spaces | `string_trim(s)`, ASCII whitespace only |
 | `v.get(i)` | an `Option` in Rust, a failure in Java | `v[i]`, which fails outside the vector |
+| `v.reverse();` as a statement | only a compiler-owned function gives a vector back to its name | `let turned = v.reverse();` |
+| `v.sort()` as a value | a new list or nothing, by language | the statement `v.sort();` |
 | `v.push(x)` as a value | its result differs between languages | the statement `v.push(x);` |
 
 The owning gate is `language::method_calls`.

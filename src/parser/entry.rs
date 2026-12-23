@@ -53,16 +53,19 @@ impl Parser {
         })
     }
 
-    /// Parse the tokens, a second time with the function that a method call
-    /// on text brought in (`text_spellings::split`). The tokens returned are
+    /// Parse the tokens, and again with every function that a method call
+    /// brought in (`text_spellings::split`). The tokens returned are
     /// the file's own.
     pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
-        let methods = self.strings.text_methods.clone();
+        let mut methods = self.strings.text_methods.clone();
         let mut provided = std::mem::take(&mut self.strings.provided);
         let path = self.path.clone();
         let mut parsed = self.parse_once();
-        if let Some(tokens) = provided.again(&methods, &path) {
-            parsed = Self::from_tokens(tokens, path)?.parse_once();
+        // Each round adds a function the file lacked, so the rounds end.
+        while let Some(tokens) = provided.again(&methods, &path) {
+            let mut next = Self::from_tokens(tokens, path.clone())?;
+            methods = next.strings.text_methods.clone();
+            parsed = next.parse_once();
         }
         let (program, mut tokens) = parsed?;
         provided.strip(&mut tokens);

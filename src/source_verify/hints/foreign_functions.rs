@@ -219,7 +219,90 @@ const TABLE: &[(&[&str], &str)] = &[
         &["trunc", "math_trunc"],
         "write `f64_trunc(x)` for an `f64`",
     ),
-    (&["fabs"], "write `f64_abs(x)` for an `f64`"),
+    (
+        &["abs", "fabs", "math_abs"],
+        "write `i64_abs(x)` or `f64_abs(x)`",
+    ),
+    (
+        &["min", "fmin", "math_min"],
+        "write `i64_min(a, b)` or `f64_min(a, b)`",
+    ),
+    (
+        &["max", "fmax", "math_max"],
+        "write `i64_max(a, b)` or `f64_max(a, b)`",
+    ),
+    (
+        &["clamp"],
+        "write `i64_clamp(x, low, high)` or `f64_clamp(x, low, high)`",
+    ),
+    (
+        &[
+            "pow", "powi", "powf", "ipow", "math_pow", "f64_pow", "f64_powf",
+        ],
+        "write `i64_pow(base, exponent)`, or `f64_powi(x, exponent)` for an `f64`; the exponent \
+         is an `i64`, and there is no power with a fractional one",
+    ),
+    (
+        &["round", "math_round", "f64_round"],
+        "write `f64_floor(x + 0.5)`, which rounds a half up; `string_format(\"{:.2}\", x)` prints \
+         an `f64` with two decimals",
+    ),
+    (
+        &[
+            "sort",
+            "sorted",
+            "sort_vec",
+            "vec_sorted",
+            "vec_sort_string",
+        ],
+        "write `v.sort();` on a `let mut` vector of scalars or texts, which is `v = \
+         vec_sort<i64>(v);`, for texts `v = vec_sort_owned<string>(v);`",
+    ),
+    (
+        &["reverse", "reversed", "vec_reversed"],
+        "write `let turned = vec_reverse(v);` for a vector of scalars and \
+         `vec_reverse_string(v)` for texts; both take `v`",
+    ),
+    (
+        &["sum", "vec_sum", "array_sum"],
+        "write `v.sum()` on a named `Vec<i64>` or `Vec<f64>`, which is `vec_sum_i64(v)` or \
+         `vec_sum_f64(v)`",
+    ),
+    (
+        &["vec_contains", "vec_includes", "vec_has"],
+        "write `v.contains(x)` on a named vector of `i64`, `f64`, `char` or `string`, or compare \
+         in a loop",
+    ),
+    (
+        &["vec_index_of", "vec_find", "vec_position"],
+        "write `v.index_of(x)` on a named vector of `i64`, `f64`, `char` or `string`: the first \
+         index as an `i64`, or `-1`",
+    ),
+    (
+        &[
+            "index_of",
+            "indexOf",
+            "string_index_of",
+            "str_index_of",
+            "str_find",
+            "strpos",
+        ],
+        "write `string_find(text, needle, 0)`, the first byte offset or `-1`; \
+         `v.index_of(x)` searches a named vector",
+    ),
+    (
+        &[
+            "from_str_radix",
+            "i64_from_str_radix",
+            "string_to_i64_base",
+            "string_to_int_radix",
+            "parse_radix",
+            "parse_hex",
+            "strtol",
+        ],
+        "write `string_to_i64_radix(text, 16)`, an `Option<i64>`, for a radix from 2 to 36 and \
+         no `0x` in front",
+    ),
     (
         &["http_get", "https_fetch"],
         "write `https_get(url, max)`, with `network.http` in `permit` and `uses`, in a Project \

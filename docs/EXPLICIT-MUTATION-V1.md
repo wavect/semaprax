@@ -112,10 +112,15 @@ fn last<T>(x: T, y: T, n: i64) -> T {
 ```
 
 Its locals may have any Copy scalar type. Validation checks the generic body,
-and then the complete function for each admitted type argument. Lexical exits,
+and then the complete function for each admitted type argument. A guard
+`if … { return …; }` before the rest of the body is
+[a value of the body](ACYCLIC-GUARD-RETURNS-V1.md) and stays available.
+
+`break`, `continue`, a `return` in a loop or in one arm of the final `if`,
 construction of records, field updates and collections with a fixed element
-type stay outside generic bodies. `SPX-T226` names the first such place; move it
-into a function without type parameters.
+type stay outside generic bodies, and a body that takes a `Result` apart with
+`?` has no updates. `SPX-T226` names the first such place and the reason, for
+example the type of the value; move it into a function without type parameters.
 
 ## Diagnostics (family SPX-U1xx)
 

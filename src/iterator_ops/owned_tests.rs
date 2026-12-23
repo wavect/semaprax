@@ -140,7 +140,7 @@ fn owned_iterator_unused_generic_fixed_payload_stays_outside_template_profile() 
     assert!(
         errors.iter().any(|error| error.code == "SPX-T226"
             && error.span.is_some()
-            && error.message.contains("a value of this type")),
+            && error.message.contains("a value of type `Iter<Bytes>`")),
         "{errors:?}"
     );
 }

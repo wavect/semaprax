@@ -1398,6 +1398,10 @@ impl<'a> HirValidator<'a> {
         aggregate_context: (bool, bool),
     ) -> Result<(), Diagnostic> {
         let (_allow_record_reconstruction, allow_aggregate_root) = aggregate_context;
+        // Before the ownership, which a type outside the profile cannot have.
+        if generic_template::body_type_requires_validation(self.program, template, &expression.ty) {
+            generic_template::validate_body_type(self.program, template, &expression.ty)?;
+        }
         if !expression.id.matches(execution, path)
             || !identity_insert::expression(&mut self.expression_ids, &expression.id)?
             || !generic_template::expression_ownership_is_valid(self.program, template, expression)
@@ -1406,9 +1410,6 @@ impl<'a> HirValidator<'a> {
                 "generic template `{}` has invalid expression identity or ownership",
                 template.id
             )));
-        }
-        if generic_template::body_type_requires_validation(self.program, template, &expression.ty) {
-            generic_template::validate_body_type(self.program, template, &expression.ty)?;
         }
         if generic_variant::handles(self.program, template, expression) {
             return self
@@ -1577,7 +1578,8 @@ impl<'a> HirValidator<'a> {
                     &mut block_values,
                     &format!("{path}.tail"),
                     (false, allow_aggregate_root),
-                )?;
+                )
+                .map_err(|refusal| refusal.refused_at(tail.span))?;
             }
             ResolvedExprKind::If {
                 condition,

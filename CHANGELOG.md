@@ -1,3 +1,11 @@
+## The reason when a generic function is refused (2026-12-23)
+
+- `SPX-T226` for a statement of a
+  [generic function](docs/EXPLICIT-MUTATION-V1.md#generic-functions) names the
+  type that is not available, such as `Vec<i64>`, and also points at the final
+  value of a body. Only known limits of the language get this code; a defect of
+  the compiler stays `SPX-H006` (#2986).
+
 ## Less memory for long functions with many texts (2026-12-23)
 
 - A program with too many text values and branches at once is refused before

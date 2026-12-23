@@ -725,14 +725,17 @@ pub(super) fn materialize_template_expr(
                     .map_err(|refusal| refusal.refused_at(statement_span(statement)))?,
                 );
             }
-            let tail = Box::new(materialize_template_expr(
-                template,
-                arguments,
-                execution,
-                tail,
-                &block_values,
-                &format!("{path}.tail"),
-            )?);
+            let tail = Box::new(
+                materialize_template_expr(
+                    template,
+                    arguments,
+                    execution,
+                    tail,
+                    &block_values,
+                    &format!("{path}.tail"),
+                )
+                .map_err(|refusal| refusal.refused_at(tail.span))?,
+            );
             if let ResolvedExprKind::VecConstructor { element, count, .. } = &expression.kind {
                 ResolvedExprKind::VecConstructor {
                     element: substitute_type(element, &template.id, arguments)?,

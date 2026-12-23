@@ -522,7 +522,7 @@
 "SPX-H003":{"areas":["src/hir"],"more_areas":0,"test_only":false,"messages":["unresolved function `{name}`","function identity `{template}` has no declaration"],"more":0},
 "SPX-H004":{"areas":["src/hir"],"more_areas":0,"test_only":false,"messages":["semantic facts are unavailable for type `{}`"],"more":0},
 "SPX-H005":{"areas":["src/hir"],"more_areas":0,"test_only":false,"messages":["verified program has no resolved entry point"],"more":0},
-"SPX-H006":{"areas":["src/cleanup","src/cleanup_plan","src/cli_driver"],"more_areas":24,"test_only":false,"messages":["cleanup owned-leaf count overflowed","cleanup record depth overflowed","cleanup visited-field count overflowed"],"more":1147},
+"SPX-H006":{"areas":["src/cleanup","src/cleanup_plan","src/cli_driver"],"more_areas":24,"test_only":false,"messages":["cleanup owned-leaf count overflowed","cleanup record depth overflowed","cleanup visited-field count overflowed"],"more":1148},
 "SPX-H007":{"areas":["src/aggregate_layout"],"more_areas":0,"test_only":false,"messages":["aggregate layout: {}"],"more":0},
 "SPX-H999":{"areas":["src/cleanup_plan"],"more_areas":0,"test_only":false,"messages":[],"more":0},
 "SPX-HPA001":{"areas":["crates/semaprax-harness"],"more_areas":0,"test_only":false,"messages":["invalid UTF-8 at byte {}"],"more":0},

@@ -38,6 +38,19 @@ fn refused_in(program: &dyn super::ProgramSource, refusal: Diagnostic) -> Diagno
     }
 }
 
+/// The refusals of a template that source can reach: each names a construct that
+/// the generic profile leaves out. Every other `SPX-H006` is a defect of the
+/// resolved program and keeps its code.
+const TEMPLATE_LIMITS: [&str; 7] = [
+    "a value of type `",
+    "a field of a record cannot be assigned inside a generic function",
+    "generic record match must have one complete unguarded arm",
+    "generic template uses portable byte data outside the generic slice",
+    "generic templates cannot call generic function instances",
+    "generic templates cannot construct literal formats",
+    "generic templates do not admit lexical discard statements",
+];
+
 /// A generic body passed every source check, but the closed set of shapes that a
 /// template admits is decided here. A shape outside it is a limit of the
 /// language, not a defect, so the refusal names the statement and a rewrite.
@@ -50,7 +63,11 @@ fn template_refusal(program: &dyn super::ProgramSource, refusal: Diagnostic) -> 
                 && at.end <= body.end
         })
     });
-    let Some(function) = owner.filter(|_| refusal.code == "SPX-H006") else {
+    let limit = refusal.code == "SPX-H006"
+        && TEMPLATE_LIMITS
+            .iter()
+            .any(|limit| refusal.message.starts_with(limit));
+    let Some(function) = owner.filter(|_| limit) else {
         return refused_in(program, refusal);
     };
     Diagnostic {

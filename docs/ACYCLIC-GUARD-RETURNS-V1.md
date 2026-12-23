@@ -47,6 +47,9 @@ Such a body is not normalized. It uses the
 function does not take it (`SPX-T226`): give both arms a value there. The
 regressions are in `tests/language/returned_operands.rs`.
 
+A generic function does take the plain guard, `if … { return …; }` before the
+rest of its body: that is projected as a value, like below.
+
 Canonical source otherwise projects this profile as existing value
 control flow:
 

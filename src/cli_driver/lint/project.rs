@@ -1,6 +1,6 @@
 //! The lint pass over the sources of a Project.
+use super::super::report_workspace;
 use super::*;
-use crate::cli_driver::report_workspace;
 use semaprax::project::with_authenticated_project_reporting;
 use std::path::PathBuf;
 

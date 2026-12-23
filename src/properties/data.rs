@@ -63,8 +63,13 @@ const ALPHABET: [char; 16] = [
     '\u{1f600}',
 ];
 
-/// Reasons of the scalar evaluator that text or a list in the body can cause.
-const DATA_REASONS: [&str; 6] = [
+/// Reasons of the scalar evaluator that text, a list, a `match`, `?` or a
+/// variant in the body can cause.
+const DATA_REASONS: [&str; 9] = [
+    // The reference interpreter evaluates these; the scalar evaluator does not.
+    REASON_MATCH_EXPRESSION,
+    REASON_TRY_EXPRESSION,
+    REASON_VARIANT_CONSTRUCTION,
     REASON_ILL_TYPED_EXPRESSION,
     REASON_UNRESOLVED_CALL,
     REASON_GENERIC_CALL,
@@ -83,6 +88,9 @@ pub(super) enum Route {
     Open,
     /// The reference interpreter.
     Interpreter,
+    /// The reference interpreter, through the function of [`carrier`] that
+    /// calls one with a `Result` or `Option` result.
+    Calling,
 }
 
 fn is_list(ty: &Type) -> bool {
@@ -102,6 +110,11 @@ fn input_kind(param: &crate::ast::Param) -> Option<InputKind> {
         (ParamMode::Value, ty) if is_admitted_scalar(ty) => Some(InputKind::of(ty)),
         _ => None,
     }
+}
+
+/// Whether an input is generated for `param`.
+pub(super) fn generates(param: &crate::ast::Param) -> bool {
+    input_kind(param).is_some()
 }
 
 fn takes_data(function: &Function) -> bool {
@@ -126,17 +139,20 @@ pub(super) fn parameter_type_text(param: &crate::ast::Param) -> String {
     if param.mode == ParamMode::Borrow {
         return format!("borrow {text}");
     }
-    text.to_owned()
+    text
 }
 
-pub(super) fn result_type_text(ty: &Type) -> &'static str {
-    match ty {
+pub(super) fn result_type_text(ty: &Type) -> String {
+    let text = match ty {
         Type::Str => "str",
         Type::String => "string",
         Type::Usize => "usize",
         ty if is_list(ty) => "Vec<i64>",
+        // The `Result` or `Option` of a function that `carrier` calls.
+        Type::Named { .. } => return ty.to_string(),
         ty => scalar_type_text(ty),
-    }
+    };
+    text.to_owned()
 }
 
 /// The input of one parameter in one case.
@@ -148,15 +164,19 @@ pub(super) fn input(
 ) -> (String, Value) {
     let param = &function.params[position];
     let kind = input_kind(param).expect("admitted property parameter");
-    let value = match input_value(kind, stream, case_index) {
+    let sampled = case_index.checked_sub(kind.lattice_len());
+    let stated = carrier::domain(function, &param.name);
+    let value = match (input_value(kind, stream, case_index), stated) {
+        // The function states where its inputs lie.
+        (Value::Int(n), Some(bounds)) => Value::Int(carrier::place(n, bounds, sampled)),
         // Beside text or a list an integer is often an index or a count, which
         // a full-range sample never hits.
-        Value::Int(n)
-            if case_index >= kind.lattice_len() && case_index % 2 == 1 && takes_data(function) =>
+        (Value::Int(n), None)
+            if sampled.is_some() && case_index % 2 == 1 && takes_data(function) =>
         {
             Value::Int(n.rem_euclid(21) - 2)
         }
-        value => value,
+        (value, _) => value,
     };
     (param.name.clone(), value)
 }
@@ -275,6 +295,11 @@ impl<'a> Analyzer<'a> {
     /// chosen.
     pub(super) fn admit(&mut self, function: &'a Function) -> Option<&'static str> {
         self.route = Route::Open;
+        self.calling = carrier::calling_program(self.program, function);
+        if self.calling.is_some() {
+            self.route = Route::Calling;
+            return None;
+        }
         let mut reason = Self::admission(function)
             .or_else(|| self.scan_function_contracts_and_body(function))?;
         if self.use_interpreter(function, reason) {
@@ -313,7 +338,7 @@ impl<'a> Analyzer<'a> {
     /// traps, a guard filters the input, or another clause fails first.
     pub(super) fn classify(&mut self, function: &Function, env: Environment) -> Case {
         let retry = match self.route {
-            Route::Interpreter => return self.interpret(function, &env),
+            Route::Interpreter | Route::Calling => return self.interpret(function, &env),
             Route::Open => Some(env.clone()),
             Route::Scalar => None,
         };
@@ -333,11 +358,20 @@ impl<'a> Analyzer<'a> {
             .iter()
             .map(|(name, value)| Some((name.clone(), argument(value)?)))
             .collect();
-        let (Some(arguments), Some(Some(cases))) = (arguments, &self.cases) else {
+        let calling = self.route == Route::Calling;
+        let (cases, entry) = if calling {
+            (self.calling.as_ref(), carrier::CASE_ID)
+        } else {
+            (
+                self.cases.as_ref().and_then(Option::as_ref),
+                function.stable_id.as_str(),
+            )
+        };
+        let (Some(arguments), Some(cases)) = (arguments, cases) else {
             return Case::Unsupported(REASON_UNSUPPORTED_CALLEE);
         };
         let fuel = MAX_TOTAL_STEPS.saturating_sub(self.steps);
-        let (steps, outcome) = cases.run(&function.stable_id, &arguments, fuel);
+        let (steps, outcome) = cases.run(entry, &arguments, fuel);
         self.steps += steps.max(1);
         if self.steps >= MAX_TOTAL_STEPS {
             return Case::Exhausted;
@@ -349,7 +383,17 @@ impl<'a> Analyzer<'a> {
                 Case::Failed(clause, Value::Rendered(result.into()))
             }
             CaseOutcome::CalleeRequires => Case::Runtime(RuntimeReason::CalleeRequiresViolated),
-            CaseOutcome::CalleeEnsures { function, clause } => {
+            // The generated function calls only the selected one.
+            CaseOutcome::CalleeEnsures {
+                function: callee,
+                clause,
+                result,
+            } if calling && callee == function.stable_id => {
+                Case::Failed(clause, Value::Rendered(result.into()))
+            }
+            CaseOutcome::CalleeEnsures {
+                function, clause, ..
+            } => {
                 self.nested_failure.get_or_insert((function, clause));
                 Case::Runtime(RuntimeReason::CalleeEnsuresViolated)
             }

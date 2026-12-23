@@ -7,6 +7,18 @@
 - `run --profile fused-construction-v1 --native` ends a run-time failure with
   status 1, like the other `run` routes.
 
+## `properties` admits `match` and `Result`, states domains, has `--strict` (2026-12-23)
+
+- `semaprax properties` evaluates a function with a `match`, a `?` or a
+  variant construction, and one that returns `Result` or `Option`, in the
+  reference interpreter. They were deferred with `match_expression` and
+  `unsupported_result_type` (#3013).
+- `requires -1000 <= x && x <= 1000` is the sample domain of `x`: every
+  candidate lies inside instead of being filtered.
+- `properties <file> --strict` exits with status 1 when a function is deferred
+  or a case ends with `call_depth_exceeded`. See
+  [Property Tests v1](docs/PROPERTY-TESTS-V1.md#sample-domain).
+
 ## One exit status for a failed run; single files read stdin (2026-12-23)
 
 - `semaprax run <file> --native` ends a run-time failure with status 1, as

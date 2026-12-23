@@ -17,6 +17,7 @@ use crate::hir::{
     DeclarationId, ResolvedExpr, ResolvedExprKind, ResolvedHostCommandOperation as Operation,
     ResolvedProgram,
 };
+use crate::interpreter::effect_trace::{self, EffectOperand, EffectTrace};
 use crate::interpreter::{evaluation_stack_bytes, FailureDetail, ResolvedEvaluationOutcome};
 
 mod answers;
@@ -25,6 +26,7 @@ mod recorded;
 pub use answers::MAX_RUNS;
 use calls::CallRule;
 pub use recorded::{case_from_recording, RecordedRun};
+pub mod effects;
 
 /// The most files one test declares.
 pub(crate) const MAX_FILES: usize = 64;
@@ -366,6 +368,20 @@ impl DeclaredTest {
         !self.inputs.calls.is_empty()
     }
 
+    /// Whether `other` declares the same answers. Expectations may differ.
+    pub fn same_inputs(&self, other: &Self) -> bool {
+        let given = |test: &Self| {
+            let inputs = test.inputs.clone();
+            DeclaredInputs {
+                stdout: None,
+                stderr: None,
+                written: BTreeMap::new(),
+                ..inputs
+            }
+        };
+        given(self) == given(other)
+    }
+
     /// Why `run` fails this test; `None` when it passes.
     pub fn failure(&self, run: &TestRun) -> Option<String> {
         match &run.outcome {
@@ -624,6 +640,12 @@ impl DeclaredFiles {
 
 impl FileProvider for DeclaredFiles {
     fn read(&mut self, path: &[u8], max: usize) -> Result<Vec<u8>, FileFailure> {
+        effect_trace::note("file_read", || {
+            vec![
+                EffectOperand::Bytes(path.to_vec()),
+                EffectOperand::Number(max as u64),
+            ]
+        });
         let Some(bytes) = self.files.get(path) else {
             self.undeclared = Some(path.to_vec());
             return Err(FileFailure::NotFound);
@@ -635,6 +657,7 @@ impl FileProvider for DeclaredFiles {
     }
 
     fn write_new(&mut self, path: &[u8], data: &[u8]) -> Result<usize, FileFailure> {
+        note_write("file_write_new", path, data);
         if self.files.contains_key(path) {
             return Err(FileFailure::AlreadyExists);
         }
@@ -642,8 +665,18 @@ impl FileProvider for DeclaredFiles {
     }
 
     fn write_atomic(&mut self, path: &[u8], data: &[u8]) -> Result<usize, FileFailure> {
+        note_write("file_write_atomic", path, data);
         self.write(path, data)
     }
+}
+
+fn note_write(operation: &'static str, path: &[u8], data: &[u8]) {
+    effect_trace::note(operation, || {
+        vec![
+            EffectOperand::Bytes(path.to_vec()),
+            EffectOperand::Bytes(data.to_vec()),
+        ]
+    });
 }
 
 /// Run `test` on the reference interpreter.
@@ -652,6 +685,16 @@ pub fn interpret(
     test: &DeclaredTest,
     max_steps: usize,
 ) -> Result<TestRun, Vec<Diagnostic>> {
+    interpret_with(program, test, max_steps, false).map(|(run, _)| run)
+}
+
+/// [`interpret`], also returning the effect calls when `traced`.
+fn interpret_with(
+    program: &ResolvedProgram,
+    test: &DeclaredTest,
+    max_steps: usize,
+    traced: bool,
+) -> Result<(TestRun, EffectTrace), Vec<Diagnostic>> {
     admit(program).map_err(|error| vec![error])?;
     let environment = test
         .inputs
@@ -671,21 +714,29 @@ pub fn interpret(
         written: BTreeSet::new(),
         undeclared: None,
     };
-    let settled = std::thread::scope(|scope| {
+    let (settled, trace) = std::thread::scope(|scope| {
         std::thread::Builder::new()
             .name("semaprax-declared-test".to_owned())
             .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, || {
-                crate::interpreter::source_command::evaluate_declared_inputs(
-                    program,
-                    &test.stable_id,
-                    test.inputs.arguments.as_deref().unwrap_or_default(),
-                    test.inputs.stdin.as_deref().unwrap_or_default().as_bytes(),
-                    Some(environment),
-                    &mut files,
-                    test.inputs.clock_ms,
-                    max_steps,
-                )
+                let run = || {
+                    crate::interpreter::source_command::evaluate_declared_inputs(
+                        program,
+                        &test.stable_id,
+                        test.inputs.arguments.as_deref().unwrap_or_default(),
+                        test.inputs.stdin.as_deref().unwrap_or_default().as_bytes(),
+                        Some(environment),
+                        &mut files,
+                        test.inputs.clock_ms,
+                        max_steps,
+                    )
+                };
+                let (settled, trace) = if traced {
+                    effect_trace::observe(run)
+                } else {
+                    (run(), EffectTrace::default())
+                };
+                settled.map(|settled| (settled, trace))
             })
             .map_err(|error| vec![guard(format!("cannot start the test thread: {error}"))])?
             .join()
@@ -709,7 +760,7 @@ pub fn interpret(
         mut files, written, ..
     } = files;
     files.retain(|path, _| returned && written.contains(path));
-    Ok(TestRun {
+    let run = TestRun {
         outcome,
         stdout: settled.stdout,
         stderr: settled.stderr,
@@ -720,7 +771,8 @@ pub fn interpret(
             Vec::new()
         },
         detail: settled.evaluation.failure,
-    })
+    };
+    Ok((run, trace))
 }
 
 fn guard(message: String) -> Diagnostic {

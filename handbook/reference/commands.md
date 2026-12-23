@@ -27,6 +27,7 @@ options. Help can describe a route your binary cannot run.
 | `fmt <input> [--check]` | Rewrites source to canonical form. | [Style](../practices/style.md) |
 | `run <input> [--native] [--json] [--max-steps N] [--max-bytes N]` | Runs `main` in the interpreter; `--native` runs a single file as C11. | [First program](../getting-started/first-program.md) |
 | `test [<dir>\|semaprax.toml] [--json]` | Runs every `test_` function in the project's test modules. | [Testing](../practices/testing.md) |
+| `test <before.spx> --against <after.spx>` | Compares the effect calls of two versions on the declared inputs of each test. | [Testing](../practices/testing.md#compare-two-versions) |
 | `build <input> --target native\|native-callable\|web\|wasm\|npm\|oci` | Emits an artifact. | [Targets](../projects/targets.md) |
 | `network-run <project> --fixture f.json [--arg s] [--stdin p]` | Runs a project against recorded network replies. | [Input and output](../language/io.md) |
 | `dev <semaprax.toml> --jsonl\|--human` | Hot-reload session for the interpreter. | [Targets](../projects/targets.md#edit-and-re-run-hot-reload) |

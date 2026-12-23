@@ -25,6 +25,8 @@ mod context_dispatch;
 mod declared_tests;
 #[path = "cli_driver/doc_examples.rs"]
 mod doc_examples;
+#[path = "cli_driver/effect_comparison.rs"]
+mod effect_comparison;
 #[path = "cli_driver/graph_batch.rs"]
 mod graph_batch;
 #[path = "cli_driver/help_dispatch.rs"]
@@ -786,6 +788,9 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         }
         CommandId::Test if args.iter().any(|argument| argument == "--from-recording") => {
             print_case(&args[1..])
+        }
+        CommandId::Test if args.iter().any(|argument| argument == "--against") => {
+            effect_comparison::run(&args[1..])
         }
         CommandId::Test => {
             let options = cli::execution::parse_test(&args[1..])?;

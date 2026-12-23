@@ -4,6 +4,19 @@
   only hands on, and entries of `permit` that no function needs. `--fix-plan` and the
   editor remove them ([rule](docs/LINT-V1.md#an-effect-that-nothing-needs), #3014).
 
+## Compare the effect calls of two versions (2026-12-23)
+
+- `semaprax test before.spx --against after.spx` runs each test of the first file
+  in both, on its declared inputs, and reports the first effect call or result
+  that differs. `--allow <case-id>:<position>:<operation>:<change>` accepts one
+  intended difference; an unused one is an error. See
+  [compare two versions](docs/PROJECT-TEST-CASES-V1.md#compare-two-versions)
+  (#3016).
+- `semaprax assurance-diff` has an `effects` member: per function, the effects
+  and effect calls added or removed, and whether equal calls changed order. It
+  does not change `ci_status`. See
+  [Assurance Policy v1](docs/ASSURANCE-POLICY-V1.md) (#3016).
+
 ## Remainders of the exit status rule (2026-12-23)
 
 - A single file that reads standard input may `println` repeatedly, also in

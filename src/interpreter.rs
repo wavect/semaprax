@@ -81,6 +81,7 @@ pub mod partition_source;
 use construction_fusion::{BorrowedSliceValue, OwnedBytesValue};
 mod static_text;
 use static_text::{BorrowedRoot, Utf8Backing};
+pub mod effect_trace;
 pub(crate) mod environment;
 mod evaluate_control;
 mod evaluate_remaining;
@@ -4031,6 +4032,11 @@ impl Evaluator<'_> {
         // A declared test has no meter.
         if self.notes_host_calls() {
             self.note_host_call(call().name(), None);
+            return Ok(());
+        }
+        // Declared inputs have no budget and no journal.
+        if effect_trace::is_active() {
+            effect_trace::note_journaled(call());
             return Ok(());
         }
         if let Some(meter) = self

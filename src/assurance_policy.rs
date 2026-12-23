@@ -33,11 +33,12 @@ use crate::assurance_manifest::{self, AssuranceClass, ObligationKind};
 use crate::diagnostic::Diagnostic;
 
 pub(crate) mod contracts;
+mod effects;
 
 pub const SCHEMA: &str = "semaprax.assurance-policy.v1";
 pub const DELTA_POLICY_SCHEMA: &str = "semaprax.assurance-policy-delta.v1";
 /// The source-bound delta [`evaluate_source_delta`] renders: v1's obligation
-/// delta plus every changed contract clause.
+/// delta plus every changed contract clause and effect call.
 pub const SOURCE_DELTA_POLICY_SCHEMA: &str = "semaprax.assurance-policy-delta.v2";
 pub const MAX_POLICY_REPORT_BYTES: usize = 16 * 1024 * 1024;
 
@@ -59,6 +60,8 @@ const SOURCE_DELTA_NONCLAIMS: &[&str] = &[
     "a_changed_clause_is_not_claimed_to_be_weaker_or_stronger",
     "an_unchanged_clause_does_not_show_that_the_body_parameters_or_called_functions_are_unchanged",
     "record_invariants_and_clause_order_are_not_compared",
+    "effect_calls_are_counted_in_the_source_not_observed_in_a_run",
+    "effect_changes_do_not_alter_the_ci_status",
 ];
 
 type Result<T> = std::result::Result<T, Diagnostic>;
@@ -532,7 +535,8 @@ pub fn evaluate_delta(
 
 /// Generate both envelopes from source, apply [`evaluate_delta`], and also
 /// report every added, removed and changed `requires`/`ensures` clause per
-/// stable function identity, with its canonical text on both sides.
+/// stable function identity, with its canonical text on both sides, and the
+/// effects and effect calls each function gained or lost.
 ///
 /// Besides the [`evaluate_delta`] conditions, every profile except
 /// [`PolicyProfile::ReportOnly`] fails on a removed or changed `ensures`, and
@@ -556,6 +560,7 @@ pub fn evaluate_source_delta(
         report["ci_status"] = json!("fail");
     }
     report["contracts"] = contracts.into_json();
+    report["effects"] = effects::compare(&base, &candidate)?;
     report["nonclaims"] = json!(SOURCE_DELTA_NONCLAIMS);
     report["schema"] = json!(SOURCE_DELTA_POLICY_SCHEMA);
     render(report, MAX_POLICY_REPORT_BYTES).map_err(|error| vec![error])

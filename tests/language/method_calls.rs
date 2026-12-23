@@ -278,24 +278,29 @@ fn method_calls_on_vectors_are_the_functions() {
     agree(LISTS, "63142");
 }
 
-/// A full vector fails with the status of `vec_push`.
+/// `v.push(x);` reserves room when a vector of Copy scalars is full (#3020);
+/// the function `vec_push` keeps its capacity failure.
 #[test]
-fn push_keeps_the_capacity_failure() {
-    let source = |push: &str| body(&format!("    let mut v = [1, 2];\n    {push}\n    0"));
+fn push_grows_and_the_function_keeps_the_capacity_failure() {
+    let source = |push: &str| {
+        body(&format!(
+            "    let mut v = [1, 2];\n    v = vec_reserve_exact<i64>(v, 0usize);\n    {push}\n    i64_from_usize(v.len())"
+        ))
+    };
     for native in [false, true] {
         if native && !command_available("clang") {
             continue;
         }
-        let short = run(&source("v.push(3);"), native);
-        assert!(!short.0 && short.1.contains("semaprax.vec.v1"), "{short:?}");
-        let explicit = run(&source("v = vec_push<i64>(v, 3);"), native);
-        assert!(!explicit.0, "{explicit:?}");
         assert_eq!(
-            crate::probes::failure_meaning(&short.1),
-            crate::probes::failure_meaning(&explicit.1)
+            run(&source("v.push(3);"), native),
+            (true, "3".to_owned())
+        );
+        let explicit = run(&source("v = vec_push<i64>(v, 3);"), native);
+        assert!(
+            !explicit.0 && explicit.1.contains("semaprax.vec.v1"),
+            "{explicit:?}"
         );
         if !native {
-            assert!(short.1.contains("fault: v.push(3)"), "{short:?}");
             assert!(
                 explicit.1.contains("fault: vec_push<i64>(v, 3)"),
                 "{explicit:?}"
@@ -379,7 +384,7 @@ fn unclear_methods_and_receivers_stay_refused_with_the_functions() {
         (
             "let more = list.push(3);\n    0",
             "SPX-T203",
-            ["`v = vec_push<i64>(v, x);`", "`let mut` name"],
+            ["`items.push(x);`", "`let mut` name"],
         ),
         (
             "i64_from_usize(items().len())",

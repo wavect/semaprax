@@ -163,8 +163,9 @@ status of the successful semantic invocation.
 - **"Public" means an explicit persistent `@id`.** Project export membership is
   not checked because the foreign fixture is a single source file.
 - **Project inputs give call edges only.** `semaprax graph semaprax.toml` emits
-  `semaprax.project-semantic-graph.v1`, which has declarations and cross-file
-  call edges but no bodies, effects or cleanup plans. Project sides report
+  `semaprax.project-semantic-graph.v1` to `v8`, which have declarations and
+  cross-file call edges but no bodies, effects or cleanup plans. Another schema is
+  refused by name. Project sides report
   `reachable_functions` and list every other fact as `not_projected`. Target
   admission still comes from real builds.
 - **The interpreter has no compile-only admission route.** It is `unevaluated`

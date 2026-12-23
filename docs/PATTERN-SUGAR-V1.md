@@ -31,9 +31,10 @@ admits. Canonical text prints the explicit form.
   (`SPX-T312`).
 - A `match` whose arms all end with a value is a statement too when another
   item of the block follows its `}`:
-  `match o { Some(n) => show(n), None => show(0), }` and then `total`. Its
-  values are discarded as after `;`. Before an operator or the end of the block
-  it stays a value.
+  `match o { Some(n) => show(n), None => show(0), }` and then `total`. It is
+  that `match` followed by `;`: the arms are unchanged and agree on a type as
+  before. A name, a keyword other than `as` and `with`, or a literal must
+  follow; before an operator or the end of the block it stays a value.
 - An arm that is a block may leave out its `,`, also the last one:
   `Some(n) => { total += n; }` and the next arm on the next line. The
   canonical text has the `,`, and every other arm needs it (`SPX-P106`).

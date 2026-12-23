@@ -7,6 +7,9 @@ MAX_CALLS = 1024
 MAX_SLOTS = 16
 MAX_DEPTH = 96
 MAX_STEPS = 100_000
+# The fields read here have the same place and meaning in all of these: a later
+# version only appends members and changes the nonclaims.
+PROJECT_GRAPHS = tuple(f"semaprax.project-semantic-graph.v{n}" for n in range(1, 9))
 
 
 def require(ok, message):
@@ -64,8 +67,8 @@ class Analysis:
         if doc["project"] is not None:
             graph = doc["project"]
             require(
-                graph["schema"] == "semaprax.project-semantic-graph.v1",
-                "unexpected project graph",
+                graph["schema"] in PROJECT_GRAPHS,
+                f"unexpected project graph {graph['schema']!r}",
             )
             for d in graph["declarations"]:
                 if d["kind"] == "function" and d["identity_origin"] == "explicit":

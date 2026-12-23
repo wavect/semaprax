@@ -241,6 +241,10 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "semaprax test <before.spx|project> --against <after.spx|project> [--allow <case-id>:<position>:<operation>:<changed|added|removed>]... [--max-steps N] [--json]\n",
             "",
         ),
+        (
+            "semaprax test <before.spx|project> --against <after.spx|project> (--only <stable-id>[,<stable-id>...]|--only-file <path>)... [--json]\n",
+            "",
+        ),
     ] {
         assert_eq!(stdout.matches(current).count(), 1);
         stdout = stdout.replacen(current, previous, 1);

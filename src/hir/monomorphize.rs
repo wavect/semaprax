@@ -340,7 +340,11 @@ pub(super) fn materialize_function_template(
             Ok(ResolvedParam {
                 id,
                 name: parameter.name.clone(),
-                ownership: parameter.ownership,
+                ownership: super::generic_plain::ownership(
+                    parameter.ownership,
+                    &parameter.ty,
+                    arguments,
+                ),
                 ty: substitute_type(&parameter.ty, &template.id, arguments)?,
                 span: parameter.span,
             })
@@ -609,12 +613,10 @@ pub(super) fn materialize_template_expr(
                 && type_arguments.len() == 1;
             let collection_call = instance.is_none()
                 && type_arguments.len() == 1
-                && if path.starts_with("body") {
-                    super::generic_collection::admits_operation(template, callee)
-                } else {
-                    super::generic_collection::is_operation(callee)
-                        && super::generic_collection::profile(template)
-                };
+                && super::generic_collection::is_operation(callee)
+                // Which bodies take one depends on the declared types: the
+                // resolver and the validation of the template decide it.
+                && (path.starts_with("body") || super::generic_collection::profile(template));
             let forwarded_generic_call = instance.as_ref().is_some_and(|instance| {
                 !type_arguments.is_empty()
                     && FunctionInstanceId::derive(callee, type_arguments) == *instance
@@ -949,7 +951,7 @@ pub(super) fn materialize_template_expr(
     Ok(ResolvedExpr {
         id: ExpressionId::new(execution, path),
         ty: substitute_type(&expression.ty, &template.id, arguments)?,
-        ownership: expression.ownership,
+        ownership: super::generic_plain::ownership(expression.ownership, &expression.ty, arguments),
         kind,
         span: expression.span,
     })
@@ -1006,7 +1008,11 @@ fn materialize_statement(
                 binding: ResolvedBinding {
                     id,
                     name: binding.name.clone(),
-                    ownership: binding.ownership,
+                    ownership: super::generic_plain::ownership(
+                        binding.ownership,
+                        &binding.ty,
+                        arguments,
+                    ),
                     ty: substitute_type(&binding.ty, &template.id, arguments)?,
                     span: binding.span,
                 },
@@ -1033,7 +1039,11 @@ fn materialize_statement(
                         .cloned()
                         .ok_or_else(|| hir_error("generic assignment target is out of scope"))?,
                     name: binding.name.clone(),
-                    ownership: binding.ownership,
+                    ownership: super::generic_plain::ownership(
+                        binding.ownership,
+                        &binding.ty,
+                        arguments,
+                    ),
                     ty: substitute_type(&binding.ty, &template.id, arguments)?,
                     span: binding.span,
                 },
@@ -1183,7 +1193,11 @@ fn materialize_pattern(
                             id,
                             name: field.binding.name.clone(),
                             ty: substitute_type(&field.binding.ty, &template.id, arguments)?,
-                            ownership: field.binding.ownership,
+                            ownership: super::generic_plain::ownership(
+                                field.binding.ownership,
+                                &field.binding.ty,
+                                arguments,
+                            ),
                             span: field.binding.span,
                         },
                     })
@@ -1217,7 +1231,11 @@ fn materialize_record_pattern_fields(
                     ResolvedRecordMatchFieldPattern::Binding(ResolvedBinding {
                         id,
                         name: binding.name.clone(),
-                        ownership: binding.ownership,
+                        ownership: super::generic_plain::ownership(
+                            binding.ownership,
+                            &binding.ty,
+                            arguments,
+                        ),
                         ty: substitute_type(&binding.ty, &template.id, arguments)?,
                         span: binding.span,
                     })

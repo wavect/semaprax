@@ -364,7 +364,8 @@ fn scoped_collection_assignment(
         return false;
     };
     if !resolver.program.functions().iter().any(|f| {
-        f.stable_id == owner.as_str() && crate::source_verify::generic_collection_profile(f)
+        f.stable_id == owner.as_str()
+            && crate::source_verify::generic_body_takes_collections(resolver.program, f)
     }) {
         return false;
     }

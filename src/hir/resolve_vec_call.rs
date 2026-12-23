@@ -368,10 +368,9 @@ fn scoped_collection_assignment(
     let Some(owner) = execution.monomorphic_declaration() else {
         return false;
     };
-    if !resolver
-        .source_functions_with_id(owner.as_str())
-        .any(|f| crate::source_verify::generic_collection_profile(f.payload()))
-    {
+    if !resolver.source_functions_with_id(owner.as_str()).any(|f| {
+        crate::source_verify::generic_body_takes_collections(resolver.program, f.payload())
+    }) {
         return false;
     }
     if value.ownership == OwnershipMode::Value

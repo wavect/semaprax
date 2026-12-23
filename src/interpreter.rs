@@ -3119,6 +3119,11 @@ fn admitted_instances(
     let admitted = move |instance: &&hir::ResolvedFunctionInstance| {
         owned_vec::instance_is_admitted(program, instance)
             || owned_box::instance_is_admitted(program, instance)
+            || (instance.function.effects.is_empty()
+                && internal_strings::signature_is_admitted(
+                    &instance.function,
+                    &program.declarations,
+                ))
     };
     let instances = program.function_instances.iter().filter(admitted);
     instances.map(|instance| (instance.id.as_str(), &instance.function))

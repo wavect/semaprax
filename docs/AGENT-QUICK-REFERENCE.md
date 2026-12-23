@@ -364,8 +364,9 @@ fn main() -> i64
   value); parameters need `own` or `borrow`; `?` propagates the same error
   type, also inside `return Ok(f(n)?);`. Not in loops, fields or Project signatures
   ([Owned Prelude Strings](OWNED-PRELUDE-STRINGS-V1.md)).
-- If a Copy generic rejects `usize` or `u8` (type `SPX-T223`, function
-  `SPX-T225`), carry the value
+- Generic functions take every scalar for `T`, and `string` and plain records
+  when they only pass values on. If a Copy generic type rejects `usize` or `u8`
+  (`SPX-T223`), carry the value
   as `i64` with the named conversions; a `usize` above `i64::MAX` fails them.
 - `record … with { field: value }` is immutable update. Record construction
   must name every field (`SPX-T213`).

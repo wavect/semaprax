@@ -115,6 +115,15 @@ fn last<T>(x: T, y: T, n: i64) -> T {
 }
 ```
 
+A generic function takes every scalar type for `T`. One whose signature holds
+only `T`, `i64`, `bool` and `string` by value, and that uses no collection, also
+takes `string` and declared records and variants of plain data, as in
+`same<string>("a")`. Such a call uses the function that you get by
+writing the type for `T`: a `string` has one owner, so a body that uses `x` after
+it moved is refused for that call, at the place in the body, and the help names
+the call. A type that needs `own`, such as `Vec<i64>` or a record with a text,
+is refused with `SPX-T225`.
+
 Its locals may have any Copy scalar type. Validation checks the generic body,
 and then the complete function for each admitted type argument. A guard
 `if … { return …; }` before the rest of the body is
@@ -122,9 +131,10 @@ and then the complete function for each admitted type argument. A guard
 
 `break`, `continue`, a `return` in a loop or in one arm of the final `if`,
 construction of records, field updates and collections with a fixed element
-type stay outside generic bodies. So do all vectors, boxes and iterators in a
-function that passes an owned record, variant or `Result` on, and a body that takes a `Result` apart with
-`?` has no updates. `SPX-T226` names the first such place and the reason, for
+type stay outside generic bodies. A function that passes an owned record,
+variant or `Result<T, Bytes>` on may use vectors, boxes and iterators of `T`; one
+that passes a `Result<Bytes, T>` on may not, because `T` can be `Bytes` there. A
+body that takes a `Result` apart with `?` has no updates. `SPX-T226` names the first such place and the reason, for
 example the type of the value; move it into a function without type parameters.
 
 ## Diagnostics (family SPX-U1xx)

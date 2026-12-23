@@ -185,6 +185,7 @@ fn evidence(
         ExprKind::Float32(_) => Type::F32,
         ExprKind::Float64(_) => Type::F64,
         ExprKind::Bool(_) => Type::Bool,
+        ExprKind::String(_) => Type::String,
         ExprKind::Var(name) => bindings.get(name)?.ty.clone(),
         ExprKind::ConstructRecord {
             type_name,

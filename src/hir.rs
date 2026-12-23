@@ -979,6 +979,7 @@ pub(crate) mod self_tail;
 pub(crate) mod vec_loop_renewal;
 
 pub(crate) mod generic_mapping;
+pub(crate) mod generic_plain;
 
 pub(crate) mod generic_variant;
 

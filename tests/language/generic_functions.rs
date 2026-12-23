@@ -757,11 +757,13 @@ fn nested_owning_generic_relay_uses_the_existing_global_owned_leaf_bound() {
 #[test]
 fn direct_scalar_generics_and_owned_relay_template_hostility_keep_stable_diagnostics() {
     let direct = r#"
-module test.direct_u8_stays_closed;
+module test.direct_u8;
 @id("generic.direct.id") fn id<T>(value: T) -> T { value }
 @id("app.main") fn main() -> i64 { if id<u8>(1u8) == 1u8 { 0 } else { 1 } }
 "#;
-    assert_eq!(error_codes(direct), ["SPX-T225"]);
+    assert!(error_codes(direct).is_empty());
+    let owner = direct.replace("id<u8>(1u8) == 1u8", "id<Bytes>(1u8) == 1u8");
+    assert!(error_codes(&owner).contains(&"SPX-T225"));
 
     let noncopy = r#"
 module test.generic_owned_relay_noncopy;
@@ -797,7 +799,7 @@ fn make<T>(marker: T) -> Pair<Bytes, T> { marker }
     assert!(diagnostics.iter().any(|diagnostic| {
         diagnostic.code == "SPX-T225"
             && diagnostic.message
-                == "generic function `make` accepts only direct `i64` or `bool` type arguments, except admitted Copy scalars in an owned-record relay"
+                == "generic function `make` accepts as type arguments only scalars, `string`, and records or variants of plain data; one that handles a collection or an owned record, variant or `Result` accepts only scalars"
     }), "{diagnostics:?}");
 }
 
@@ -1323,9 +1325,9 @@ fn generic_function_source_boundaries_are_closed() {
         ),
         (
             r#"module test.nominal_args;
-@id("test.box") record Box { @id("test.box.value") value: i64, }
+@id("test.box") record Box { @id("test.box.value") value: string, }
 @id("test.id") fn id<T>(value: T) -> T { value }
-@id("app.main") fn main() -> i64 { let value = Box { value: 0 }; id<Box>(value).value }"#,
+@id("app.main") fn main() -> i64 { let value = Box { value: "" }; let same = id<Box>(value); 0 }"#,
             "SPX-T225",
         ),
         (

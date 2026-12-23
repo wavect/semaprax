@@ -182,8 +182,8 @@ evidence is local and unhosted; general generic package signatures and public
 aggregate ABIs remain closed.
 The separate bounded generic-function slice admits one or two owner/index-
 stable parameters with direct `i64`/`bool` or own-parameter by-value signature
-slots and explicit direct-scalar call arguments. Unused templates are checked
-over every `2^N` substitution without materialization; explicitly referenced
+slots and scalar, `string` or plain-data type arguments. Unused templates are
+checked over every scalar substitution without materialization; explicitly referenced
 instances receive exact domain-separated HIR/native/Wasm identities and
 program-wide Graph v14. CleanupPlan v2 stays byte/schema/meaning unchanged and
 template-ID-only, with exact instance authentication in HIR and Graph. Local
@@ -353,7 +353,8 @@ fn example(point: Point, value: Option<i64>) -> i64 {
   inference.
 - Generic functions use the same explicit projection:
   `fn id<T>(value: T) -> T { value }` and `id<i64>(value)`. The bounded function slice accepts one or
-  two parameters and only direct `i64`/`bool` substitutions.
+  two parameters and the type arguments listed under
+  [Generic functions](EXPLICIT-MUTATION-V1.md#generic-functions).
 - Match expressions cannot generally produce nominal aggregates. In addition
   to the authenticated flat generic-owned relay above, where one `match own`
   arm reconstructs the identical owner, the [Copy variant profile](GENERAL-LOOP-MATCH-V1.md)

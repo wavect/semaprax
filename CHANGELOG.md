@@ -156,6 +156,24 @@
   when a computed local is never read, when an unread `Result` hides an error, or
   when a call without effects is dropped.
 
+## Vectors in generic functions that pass an owner on (2026-12-23)
+
+- A [generic function](docs/EXPLICIT-MUTATION-V1.md#generic-functions) that
+  passes an owned record, variant or `Result<T, Bytes>` on may use vectors, boxes
+  and iterators of `T`. `Result<Bytes, T>` stays without them: `T` can be `Bytes`.
+
+## `let v:Vec<i64>=[1];` without spaces (2026-12-23)
+
+- `>=` directly after the type of a `let` closes the type and assigns. It was
+  read as a comparison and refused with `SPX-P106`.
+
+## Every scalar, text and plain record for `T` (2026-12-23)
+
+- A plain [generic function](docs/EXPLICIT-MUTATION-V1.md#generic-functions) such
+  as `same<T>(x: T) -> T` takes all eight scalar types, `string`, and records and
+  variants of plain data. It took only `i64` and `bool` (`SPX-T225`).
+- A text literal as an argument determines `T`: `same("a")`.
+
 ## List literals in generic functions (2026-12-23)
 
 - `[x, y]` and [`vec_of<T>`](docs/TYPED-VEC-CONSTRUCTORS-V1.md) take the type

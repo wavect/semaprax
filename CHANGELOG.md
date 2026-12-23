@@ -1,3 +1,10 @@
+## Printing from the default web package (2026-12-23)
+
+- `build --target web` builds a file that permits only output. The page shows
+  what it printed, and [`output()`](docs/PRINTLN-V1.md#engines) returns the bytes
+  of the last call. Vectors, maps and static text work, and no profile is
+  needed.
+
 ## A text joined with a reading of itself (2026-12-23)
 
 - `s += s.to_string();` and `s = s + string_slice(s, 0, 1);` work: the operands

@@ -214,16 +214,8 @@ pub(in crate::wasm) fn emit(
         )
     });
     let writes_output = toolkit && text_output::selected(functions.iter().copied());
-    let output_type = writes_output.then(|| {
-        intern_type(
-            Signature {
-                params: vec![I64, I32],
-                results: vec![I32],
-            },
-            &mut types,
-            &mut type_indexes,
-        )
-    });
+    let output_type =
+        writes_output.then(|| text_output::import_type(&mut types, &mut type_indexes));
     let collection_import_count = if collection_types.is_some() {
         map_collections::IMPORT_COUNT
     } else {

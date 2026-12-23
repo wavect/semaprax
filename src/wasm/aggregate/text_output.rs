@@ -9,6 +9,8 @@ use crate::command_io_ops::{STDERR_WRITE_EFFECT, STDOUT_WRITE_EFFECT};
 use crate::hir::ResolvedHostCommandOperation as Op;
 
 pub(in crate::wasm) const IMPORT_NAME: &str = "output_write";
+/// The same import of the default Web package.
+pub(in crate::wasm) const WEB_IMPORT_NAME: &str = "spx_output_write_v1";
 /// Private wire status of an append over the budget: the runtime reports it as
 /// `semaprax.command-output.v1` code 1.
 pub(in crate::wasm) const OVER_BUDGET_STATUS: i32 = 72;
@@ -62,9 +64,37 @@ pub(in crate::wasm) fn selected<'a>(
         .any(|function| function.effects.iter().any(|effect| is_effect(effect)))
 }
 
-/// Packages without the staging runtime refuse a program that writes output
-/// and name the profile that has it.
+/// Whether the default Web package can publish what `program` writes: it has
+/// no other effect, no List module and no owned export.
+pub(in crate::wasm) fn web_admits(program: &ResolvedProgram, owned_exports: bool) -> bool {
+    !owned_exports
+        && program.permits.iter().all(|effect| is_effect(effect))
+        && !crate::list_ops::resolved_program_uses_list(program)
+}
+
+/// The default Web module of a program that writes output.
+pub(in crate::wasm) fn emit_web(program: &ResolvedProgram) -> Result<Vec<u8>, Diagnostic> {
+    conversions::validate_public_profile(program, false)?;
+    let static_utf8 = crate::hir::validate_with_static_text(program)?;
+    emit_profile_with_scalar_exports(program, false, false, true, &[], Some(static_utf8))
+}
+
+/// Packages without a staging runtime refuse a program that writes output and
+/// name the ones that have it.
 pub(in crate::wasm) fn refusal(program: &ResolvedProgram) -> Option<Diagnostic> {
+    writes(program).then(|| {
+        Diagnostic::io(
+            "SPX-W116",
+            "this WebAssembly package has no way to publish program output",
+        )
+        .with_help(
+            "a file that permits only `process.stdout.write` and `process.stderr.write` prints from `--target web` without `--export`; for the output of one `i64` or `bool` function, build with `--target web --profile text-toolkit-v1 --export <id>`",
+        )
+    })
+}
+
+/// Whether any body of `program` writes output.
+pub(in crate::wasm) fn writes(program: &ResolvedProgram) -> bool {
     let mut pending = Vec::new();
     for function in program.functions.iter().chain(
         program
@@ -76,23 +106,26 @@ pub(in crate::wasm) fn refusal(program: &ResolvedProgram) -> Option<Diagnostic> 
     }
     while let Some(expression) = pending.pop() {
         if write(expression).is_some() {
-            return Some(
-                Diagnostic::io(
-                    "SPX-W116",
-                    "this WebAssembly package has no way to publish program output",
-                )
-                .with_help(
-                    "build a program that prints with `--target web --profile text-toolkit-v1 --export <id>`, naming an `i64` or `bool` function such as `main`; its call returns the output",
-                ),
-            );
+            return true;
         }
         crate::hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
     }
-    None
+    false
 }
 
 fn import_id() -> FunctionExecutionId {
     FunctionExecutionId::Monomorphic(DeclarationId::new(crate::host_io_ops::STDOUT_WRITE_ID))
+}
+
+pub(super) fn import_type(
+    types: &mut Vec<Signature>,
+    type_indexes: &mut HashMap<Signature, u32>,
+) -> u32 {
+    let signature = Signature {
+        params: vec![I64, I32],
+        results: vec![I32],
+    };
+    intern_type(signature, types, type_indexes)
 }
 
 pub(super) fn insert_index(indexes: &mut HashMap<FunctionExecutionId, u32>, index: u32) {
@@ -100,6 +133,11 @@ pub(super) fn insert_index(indexes: &mut HashMap<FunctionExecutionId, u32>, inde
 }
 
 impl Emitter<'_> {
+    /// Whether this module has the staging import.
+    pub(super) fn stages_output(&self) -> bool {
+        self.function_indexes.contains_key(&import_id())
+    }
+
     /// Stage one write. The import answers zero or a refusal; the value is the
     /// byte count, which the carrier already holds.
     pub(super) fn emit_text_output(
@@ -112,7 +150,8 @@ impl Emitter<'_> {
             .function_indexes
             .get(&import_id())
             .ok_or_else(|| error("text output requires the text-toolkit-v1 profile"))?;
-        if self.is_array_slice(bytes)? {
+        // The default loader reads every kind of carrier.
+        if self.standalone_strings && self.is_array_slice(bytes)? {
             flags |= MEMORY;
         }
         let value = self.emit_expr(bytes)?;

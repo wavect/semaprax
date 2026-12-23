@@ -163,7 +163,7 @@ build derives both numbers:
 | --- | --- |
 | up to 16 `string` and `Bytes` values, or 64 with `string_format` | 16, or 64 |
 | more of them | the derived number, at most 65,536, and 64 MiB of payload together |
-| a `Vec<string>` or flat owned-leaf rows | 65,536, and 64 MiB of payload together |
+| a `Vec` | 65,536, and 64 MiB of payload together |
 | up to 16 maps and sets | 16 |
 | more maps and sets | the derived number, at most 65,536, and 1,048,576 entries together |
 

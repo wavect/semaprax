@@ -136,15 +136,31 @@ its output it prints the value of `main` on its own line, like a program without
 permits, and exits with 0. With a further command permit, the value of `main`
 is the exit status instead.
 
-On Core Wasm, the
-[`text-toolkit-v1` web package](WASM-TEXT-TOOLKIT-V1.md#program-output) runs
-programs that print:
+`build --target web` builds a file whose permits are only
+`process.stdout.write` and `process.stderr.write`:
+
+```sh
+semaprax build app.spx --target web -o web
+```
+
+The page shows stderr, stdout and the value of `main`. A program that loads the
+package reads the bytes of the last call with `output()`; after a failed call
+they are empty:
+
+```js
+const { instance, output } = await instantiateBytes(bytes);
+const value = instance.exports.semaprax_main();
+const { stdout, stderr } = output();
+```
+
+To call functions other than `main`, use the
+[`text-toolkit-v1` web package](WASM-TEXT-TOOLKIT-V1.md#program-output):
 
 ```sh
 semaprax build app.spx --target web --profile text-toolkit-v1 --export app.main -o web
 ```
 
-The module has no console access. A successful `call` returns the bytes, and the
+Neither module has console access. In this package, a successful `call` returns the bytes, and the
 page or the Node program publishes them, stderr first:
 
 ```js
@@ -162,10 +178,11 @@ capacity outcome `value_bytes`.
 
 Still refused on Core Wasm:
 
-- every other package, with `SPX-W116` and help that names this profile;
-- functions with effects other than `fs.read`, `process.stderr.write` and
+- every other package, a file with further permits, `List`, and a file with
+  owned resource exports, with `SPX-W116` and help that names both packages;
+- in the profile, functions with effects other than `fs.read`, `process.stderr.write` and
   `process.stdout.write`, such as `args_len` (`SPX-W111`);
-- values outside the profile, such as `Vec` and a name bound to a static
+- in the profile, values outside it, such as `Vec` and a name bound to a static
   `str"..."` (`SPX-W111`).
 
 The owning gates are `language::println`, `language::printing_programs` and

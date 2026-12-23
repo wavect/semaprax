@@ -98,8 +98,11 @@ pub(crate) fn canonical(standard: &str) -> Result<String, u8> {
     if text.len() > 1 << 20 {
         return Err(refused());
     }
-    // The formatter's own text: it leaves the provided functions out.
-    if semaprax::formatted(&text, super::LABEL).map_err(|_| refused())? != standard {
+    // The formatter's own text: short for a file alone, explicit in a Project.
+    let short = semaprax::formatted(&text, super::LABEL).map_err(|_| refused())?;
+    if short != standard
+        && semaprax::formatted_in_project(&text, super::LABEL).map_err(|_| refused())? != standard
+    {
         return Err(refused());
     }
     Ok(text)

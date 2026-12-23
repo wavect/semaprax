@@ -60,6 +60,14 @@
   or more. The finding names the cycle and the call that does not lower the
   measure (#3023).
 
+## Every format route prints what the file's Project admits (2026-12-23)
+
+- `semaprax fmt <file>`, `fmt --compact <file>` and the language server's
+  format print the text with every write and provided function for a file that
+  the nearest `semaprax.toml` above it lists as a source, as `fmt <dir>` does.
+  They printed the short text, which the Project then refused with `SPX-G170`.
+  A file that no Project lists keeps the short text (#3019).
+
 ## The text web profile reads an unnamed copy of a view (2026-12-23)
 
 - In a `text-toolkit-v1` web package, `string_len`, `string_len_chars`,

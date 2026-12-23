@@ -156,6 +156,114 @@ fn ordinary_vec_renewal_settles_untouched_owners_on_every_engine() {
     }
 }
 
+/// Updates on one path only, outside every loop. Each later owner makes the
+/// updating path disagree with the other one unless the update keeps its place.
+const BRANCHES: &str = r#"module test.branch_updates;
+@id("app.main") fn main()->i64 {
+ let mut values=vec_with_capacity<i64>(4usize);
+ let mut untouched=vec_with_capacity<i64>(1usize);
+ let n=1;
+ if n==1 { values=vec_push<i64>(values,2); }
+ if n==2 { values=vec_push<i64>(values,3); }
+ let one=if n==1 { values=vec_push<i64>(values,4); untouched=vec_push<i64>(untouched,5); 1 } else { 0 };
+ if n==1 {
+  let inner=vec_with_capacity<i64>(1usize);
+  if vec_len<i64>(inner)==0usize { values=vec_set<i64>(values,0usize,7); } else { values=vec_clear<i64>(values); }
+ }
+ let skipped=n==1 || { values=vec_push<i64>(values,9); true };
+ let matched=match n { 1 => { values=vec_push<i64>(values,6); 0 }, _ => 0, };
+ let late=vec_with_capacity<i64>(1usize);
+ let sizes=vec_len<i64>(values)==3usize && vec_len<i64>(untouched)==1usize && vec_len<i64>(late)==0usize;
+ if skipped && sizes && one+matched==1 { vec_get<i64>(values,0usize) } else { 0 }
+}
+"#;
+
+#[test]
+fn branch_updates_outside_loops_settle_on_every_engine() {
+    let full = BRANCHES.replace("(4usize)", "(2usize)");
+    for (index, source, code) in [(0, BRANCHES.to_owned(), 0), (1, full, 1)] {
+        let root = crate::temp_dir::TempDir::new(&format!("vec-branch-renewal-{index}"));
+        let path = root.join("program.spx");
+        std::fs::write(&path, &source).unwrap();
+        let checked = semaprax::check(&source, &path).unwrap_or_else(|errors| panic!("{errors:?}"));
+        let result = interpreter::interpret(
+            &path,
+            "app.main",
+            &[],
+            &interpreter::InterpreterOptions::default(),
+        )
+        .unwrap();
+        let envelope: serde_json::Value = serde_json::from_str(&result.envelope).unwrap();
+        let outcome = &envelope["payload"]["outcome"];
+        if code == 0 {
+            assert_eq!(outcome["value"], "7", "{outcome}");
+        } else {
+            assert_eq!(outcome["status"]["domain_id"], "semaprax.vec.v1");
+            assert_eq!(outcome["status"]["code"], code);
+        }
+        native(&checked, &root, code);
+        core_wasm(&checked, &root, code);
+    }
+}
+
+/// Only an update that would disagree at its join selects the renewal, and a
+/// move on one path is still a move.
+#[test]
+fn branch_updates_change_no_other_plan_and_admit_no_move() {
+    let program = |body: &str| {
+        format!(
+            "module test.branch_plan;\n@id(\"app.main\") fn main()->i64 {{\n let n=1;\n {body}\n}}\n"
+        )
+    };
+    let plan = |body: &str| {
+        let checked = semaprax::check(&program(body), "branch-plan.spx")
+            .unwrap_or_else(|errors| panic!("{body}: {errors:?}"));
+        let resolved = hir::resolve(&checked).unwrap();
+        hir::validate(&resolved).unwrap();
+        graph::verify_json(&checked, &graph::to_json(&checked).unwrap()).unwrap();
+        resolved.functions[0].cleanup_plan.schema.to_owned()
+    };
+    let make = "vec_with_capacity<i64>(2usize)";
+    let push = "if n==1 { v=vec_push<i64>(v,2); }";
+    let v15 = "semaprax.cleanup-plan.v15";
+    for body in [
+        format!("let mut v={make}; {push} 0"),
+        format!("let s={make}; let mut v={make}; {push} 0"),
+        format!("let mut v={make}; {push} let s={make}; 0"),
+        format!("let mut v={make}; let s={make}; v=vec_push<i64>(v,1); {push} 0"),
+        format!("let mut v={make}; let s={make}; v=vec_push<i64>(v,1); 0"),
+        format!("let mut v={make}; if n==1 {{ let s={make}; v=vec_push<i64>(v,2); }} 0"),
+        // Text that the update itself copies is no later owner.
+        format!("let mut v={make}; if n==1 {{ v=vec_push<i64>(v,string_len(\"ab\")); }} 0"),
+    ] {
+        assert_ne!(plan(&body), v15, "{body}");
+    }
+    for body in [
+        format!("let mut v={make}; let s={make}; {push} 0"),
+        format!("let mut v={make}; let mut w={make}; v=vec_push<i64>(v,1); if n==1 {{ w=vec_push<i64>(w,2); }} 0"),
+        format!("let mut v={make}; if n>0 {{ let s={make}; {push} }} 0"),
+    ] {
+        assert_eq!(plan(&body), v15, "{body}");
+    }
+    for (body, code) in [
+        (
+            format!("let mut v={make}; let s={make}; if n==1 {{ let moved=v; }} i64_from_usize(vec_len<i64>(v))"),
+            "SPX-O107",
+        ),
+        (
+            format!("let mut v={make}; let mut s={make}; if n==1 {{ v=vec_push<i64>(s,2); }} 0"),
+            "SPX-U105",
+        ),
+        (
+            format!("let v={make}; let s={make}; {push} 0"),
+            "SPX-U101",
+        ),
+    ] {
+        let errors = semaprax::check(&program(&body), "branch-move.spx").unwrap_err();
+        assert!(errors.iter().any(|error| error.code == code), "{body}: {errors:?}");
+    }
+}
+
 fn native(checked: &semaprax::ast::Program, root: &std::path::Path, code: u32) {
     let generated = codegen::emit_c(checked)
         .unwrap()

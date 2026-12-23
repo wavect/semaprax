@@ -69,6 +69,9 @@ profile has the `string_*` functions and refuses `str_contains`,
 `v.push(x);` is a statement and needs `let mut v`. It has the rules of
 `vec_push`: it consumes `v` before it evaluates `x`, so bind a read of `v`
 first, and a full vector fails with `semaprax.vec.v1` code 1 instead of growing.
+It may run on one path only, as in `if hot { v.push(x); }`, inside or outside a
+[loop](VEC-LOOP-RENEWAL-V1.md#updates-on-one-path-outside-loops). There, name a
+text read first: `let n = string_len(s); v.push(n);`.
 
 ## Names that stay refused
 

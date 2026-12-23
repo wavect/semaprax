@@ -560,10 +560,9 @@ author:static-utf8` and the
 `help language author:literal-format`, pending gates there.
 
 `text: string` transfers ownership; `text: own string` is `SPX-O002`. Pass
-`string_as_str(text)` to `text: borrow str` before consuming `text`. Compute
-owning reads before borrowing: in
-`helper(string_as_str(text), string_len(text))` the read overlaps the view
-(`SPX-H006`); bind it first.
+`string_as_str(text)` to `text: borrow str` before consuming `text`. Reads such
+as `string_len(text)`, `string_contains(text, n)` and `text == n` may stand
+beside a live view; a move or change of `text` may not.
 
 ```semaprax
 module app.bytes;
@@ -601,7 +600,10 @@ fn main() -> i64
   `(a, b) = (b, a);` work for 2 to 4 scalars or strings. `fmt` prints a record
   such as `TupleI64I64` ([Tuples](TUPLES-V1.md)).
 - `a + b` and `text += more` join strings and consume both
-  ([String Plus](STRING-PLUS-V1.md)), as `string_concat` does.
+  ([String Plus](STRING-PLUS-V1.md)), as `string_concat` does. A `str` is copied
+  instead: with `t` from `for t in names`, `s += t;`, `string_slice(t, 0, 1)`,
+  `string_trim(t)`, `string_len(t)` and `t == "a"` work. For a view from outside
+  a loop, copy it once before: `let text = string_from_str(t);` (`SPX-T205`).
 - `s.contains(x)`, `s.starts_with(x)`, `s.is_empty()`, `s.as_str()`,
   `s.to_string()`, `v.len()`, `v.is_empty()` and `v.push(x);` work where the
   source spells `string`, `str` or `Vec<T>` ([Method Calls](METHOD-CALLS-V1.md)).
@@ -660,6 +662,7 @@ fn main() -> i64
   ([Println](PRINTLN-V1.md)) and needs the permit and effect of `stdout_write`.
   It may repeat, also directly in a loop body; `fmt` then prints
   `stdout_append`. One run may write 65,536 bytes; a failed run writes nothing.
+  On the web, use `--profile text-toolkit-v1`; a call returns the output.
 - `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
   `process.stdout.write` also prints `main` (above: `banana!0`). Args/file/stderr

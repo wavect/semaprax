@@ -1096,3 +1096,44 @@ fn declared_answers_and_calls_are_checked_when_parsed() {
         assert!(error.message.contains(message), "{attribute}: {error:?}");
     }
 }
+
+/// A scalar Project resolves a law's calls into another module.
+#[test]
+fn a_project_samples_its_laws() {
+    let manifest = "schema = \"semaprax.project.v1\"\nname = \"laws\"\nentry = \"laws.app\"\nsources = [\"app.spx\", \"core.spx\", \"tests.spx\"]\nweb_exports = [\"laws.core.add\"]\ntests = [\"laws.tests\"]\n";
+    let app = "module laws.app;\nuse function @id(\"laws.core.add\") from laws.core as add;\n@id(\"laws.app.main\") fn main() -> i64 { add(0, 0) }\n";
+    let core = "module laws.core;\n\n@id(\"laws.core.add\")\nfn add(a: i64, b: i64) -> i64\n{\n    a + b\n}\n";
+    let tests = |proposition: &str| {
+        format!("module laws.tests;\nuse function @id(\"laws.core.add\") from laws.core as add;\n@id(\"laws.tests.law\") law stated(a: i64, b: i64) requires 0 <= a && a <= 9 && 0 <= b && b <= 9 {{ {proposition} }}\n@id(\"laws.tests.main\") fn main() -> i64 {{ 0 }}\n")
+    };
+    for (proposition, code, message) in [
+        (
+            "add(a, b) == add(b, a)",
+            0,
+            "law laws.tests.law held on 64 samples, not proved\n",
+        ),
+        (
+            "add(a, b) == a",
+            1,
+            "failed laws.tests.law: `add(a, b) == a` is false for a = ",
+        ),
+    ] {
+        let fixture = NativeFixture::with_project("laws", manifest, app, &tests(proposition));
+        std::fs::write(fixture.root.join("core.spx"), core).unwrap();
+        let plain = fixture.cli(&["test", "semaprax.toml"]);
+        let shown = format!(
+            "{}{}",
+            String::from_utf8_lossy(&plain.stdout),
+            String::from_utf8_lossy(&plain.stderr)
+        );
+        assert_eq!(plain.status.code(), Some(code), "{shown}");
+        assert!(shown.contains("project tests passed\n"), "{shown}");
+        assert!(shown.contains(message), "{shown}");
+        // The envelope stays closed; the law is on stderr.
+        let json = fixture.cli(&["test", "semaprax.toml", "--json"]);
+        assert_eq!(json.status.code(), Some(code));
+        let report: Value = serde_json::from_slice(&json.stdout).unwrap();
+        assert!(report.get("laws").is_none());
+        assert!(String::from_utf8_lossy(&json.stderr).contains(message));
+    }
+}

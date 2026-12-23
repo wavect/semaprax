@@ -265,10 +265,15 @@ fn write_function_header(output: &mut String, function: &Function, indent: &str)
     for input in test_inputs(function) {
         writeln!(output, "{indent}{input}").unwrap();
     }
-    write!(output, "{indent}fn {}", function.name).unwrap();
+    let keyword = if function.is_law() { "law" } else { "fn" };
+    write!(output, "{indent}{keyword} {}", function.name).unwrap();
     write_type_parameters(output, &function.type_parameters);
     write_params(output, &function.params);
     write_type(output, &function.return_type);
+    if function.is_law() {
+        // The result type and `ensures result` are not written in the source.
+        output.truncate(output.len() - " -> bool".len());
+    }
     output.push('\n');
     if !function.effects.is_empty() {
         write!(output, "{indent}    uses {{ ").unwrap();
@@ -280,7 +285,7 @@ fn write_function_header(output: &mut String, function: &Function, indent: &str)
         write_record_literal_delimited_expr(output, contract);
         output.push('\n');
     }
-    for contract in &function.ensures {
+    for contract in function.ensures.iter().filter(|_| !function.is_law()) {
         write!(output, "{indent}    ensures ").unwrap();
         write_record_literal_delimited_expr(output, contract);
         output.push('\n');
@@ -389,7 +394,11 @@ fn function_entry(function: &Function, placement: &Placement, kind: &'static str
     push_fact(
         &mut facts,
         "Ensures",
-        function.ensures.iter().map(contract_text).collect(),
+        if function.is_law() {
+            vec![contract_text(function.proposition())]
+        } else {
+            function.ensures.iter().map(contract_text).collect()
+        },
     );
     Entry {
         kind,

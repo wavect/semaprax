@@ -74,10 +74,11 @@ by [Bounded Stdout Transcript v1](BOUNDED-STDOUT-TRANSCRIPT-V1.md). Only the
 fixed command adapter owns the final physical stdout write, and an adapter
 failure cannot turn into semantic success.
 
-Functions of the command may be generic. Each instance follows the same rules as
-a declared function: profile types only, no contract, no recursion, no write.
-Instances count toward the limit of 256 functions. The command itself is one
-declared function.
+A Project of this profile declares no generic function: the Project linker
+refuses it with `SPX-G172`. The command admission and its native C11 and Core Wasm
+emitters take calls of generic functions from one resolved program. There each
+instance follows the same rules as a declared function: profile types only, no
+contract, no recursion, no write. Instances count toward the limit of 256 functions.
 
 This profile does not add language-level stdin or argv, files, arbitrary
 commands, environment access, stderr, multiple writes, streaming, async,

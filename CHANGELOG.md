@@ -1,3 +1,30 @@
+
+## Laws over several calls in a source file (2026-12-23)
+
+- `@id("add.commutes") law commutes(a: i64, b: i64) { add(a, b) == add(b, a) }`
+  states a fact with named inputs and an optional `requires` guard.
+  `semaprax properties` samples it, and `semaprax test` fails when a sample is
+  false or none decides it. No solver sees it yet. See
+  [File laws](docs/FILE-LAWS-V1.md) (#3013).
+
+## A budget on a generic instance on every engine (2026-12-23)
+
+- The interpreter and Core Wasm ignored a command budget that names a generic
+  instance; native C11 applied it. All three now fail a positive minimum. A
+  Project of a command profile still refuses a generic declaration with
+  `SPX-G172`; the [manifest documentation](docs/PROJECT-MANIFEST-V4.md) said
+  otherwise (#3000).
+
+## Skill install; a line on each channel (2026-12-23)
+
+- `semaprax skills install [<dir>]` writes the language skill to
+  `.claude/skills/semaprax/SKILL.md` and a section to `AGENTS.md`, only between
+  its markers, and prints `created`, `updated` or `unchanged` for each file. An
+  unmanaged skill file is refused. See
+  [installed guidance](docs/INSTALLED-AGENT-GUIDANCE-V1.md) (#3018).
+- A `main` that calls both `eprintln` and `println` on one path is admitted;
+  it was `SPX-T269` while each alone worked (#3018).
+
 ## Boundary answers for tests with declared inputs (2026-12-23)
 
 - `semaprax test <file.spx|project> --boundary-answers` runs each test with an empty, a

@@ -1,3 +1,12 @@
+## Methods in loops (2026-12-23)
+
+- A loop body may call a [class method](docs/WHILE-LOOPS-V1.md#class-methods),
+  also an inherited one or `super.method()`, when the class has only Copy scalar
+  fields and the method has a signature that a function called in a loop may
+  have. The three engines agree. Other methods keep `SPX-T252`.
+- `SPX-T205` for a view passed as a `string` names both repairs: `borrow str`
+  for the parameter, or `string_from_str(x)` at the call.
+
 ## Printing in web packages (2026-12-23)
 
 - Programs that print run in the [`text-toolkit-v1` web

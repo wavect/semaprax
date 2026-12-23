@@ -2,7 +2,7 @@
 //! and native C11 publish the bytes that a successful call returns (#2958).
 
 use super::owned_string_loops_v1::support::Fixture;
-use super::printing_programs::{main_with, printing, RECORDS, REPEATED};
+use super::printing_programs::{main_with, printing, HELPERS, RECORDS, REPEATED};
 use crate::backend_tools::command_available;
 use semaprax::wasm::{self, internal_strings::build_toolkit_web_from_source};
 use serde_json::Value;
@@ -172,6 +172,33 @@ fn the_output_budget_agrees_on_every_engine() {
     assert_eq!(full.len(), 65_536);
     prints(&lines(64), 0, &full);
     fails(&lines(65), [OVER_BUDGET; 2], "semaprax.command-output.v1 1");
+}
+
+/// The appends run in functions below the loop, so no single call and no single
+/// pass is over the budget; only the sum of the nested ones is (#2957).
+#[test]
+fn nested_appends_share_the_budget_on_every_engine() {
+    let text = "x".repeat(509);
+    let twice = "@id(\"p.twice\")\nfn twice(text: borrow str)\n    uses { process.stdout.write }\n{\n    for i in 0..2 {\n        each(text);\n    }\n}\n\n";
+    let lines = |count: usize, more: &str| {
+        main_with(
+            "process.stdout.write",
+            &format!("{HELPERS}{twice}"),
+            &format!("    let line = \"{text}\";\n    for i in 0..{count} {{\n        twice(string_as_str(line));\n    }}\n{more}    0"),
+        )
+    };
+    let full = format!("<{text}>\n").repeat(128);
+    assert_eq!(full.len(), 65_536);
+    prints(&lines(64, ""), 0, &full);
+    for source in [
+        lines(65, ""),
+        // One more byte, written by `main` itself.
+        lines(64, "    println(\"\");\n"),
+        // The failing append is the first of its pass.
+        lines(63, "    println(\"\");\n    twice(string_as_str(line));\n"),
+    ] {
+        fails(&source, [OVER_BUDGET; 2], "semaprax.command-output.v1 1");
+    }
 }
 
 #[test]

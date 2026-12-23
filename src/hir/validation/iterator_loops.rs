@@ -108,6 +108,10 @@ impl HirValidator<'_> {
                             &expression.ty,
                         )
                         || crate::loop_calls::resolved_string_vec(&expression.ty)
+                        || crate::loop_calls::resolved_copy_class(
+                            &self.program.declarations,
+                            &expression.ty,
+                        )
                         || (matches!(expression.ty, ResolvedType::Nominal { .. })
                             && crate::loop_calls::resolved_match_scrutinee_admitted(
                                 &self.program.declarations,
@@ -541,8 +545,9 @@ impl HirValidator<'_> {
                     let scalar_signature = byte_helper
                         || crate::loop_calls::effects_admitted(&target.effects)
                         && crate::loop_calls::resolved_result_admitted(&self.program.declarations, &target.return_type)
-                        && target.params.iter().zip(args).all(|(param, argument)| {
+                        && target.params.iter().zip(args).enumerate().all(|(index, (param, argument))| {
                             crate::loop_calls::resolved_param_admitted(&self.program.declarations, param.ownership, &param.ty)
+                                || crate::loop_calls::resolved_receiver_admitted(&self.program.declarations, target, index)
                                 || (param.ownership == OwnershipMode::Borrow
                                     && crate::hir::iterator_loop::is_owner_renewal_record(
                                         &self.program.declarations,
@@ -647,8 +652,16 @@ impl HirValidator<'_> {
                         "while loops cannot contain native Rust import calls",
                     ));
                 }
-                ResolvedExprKind::Upcast { .. } => {
-                    return Err(hir_error("while loops cannot contain inheritance upcasts"));
+                // The prefix of a Copy class is a Copy value like the class.
+                ResolvedExprKind::Upcast { source } => {
+                    if ![&source.ty, &expression.ty].into_iter().all(|ty| {
+                        crate::loop_calls::resolved_copy_class(&self.program.declarations, ty)
+                    }) {
+                        return Err(hir_error(
+                            "while loops upcast only classes with only Copy scalar fields",
+                        ));
+                    }
+                    pending.push(source);
                 }
                 ResolvedExprKind::Project { base, .. } => {
                     if !crate::hir::owned_leaf_collection::copy_or_leaf_admitted(

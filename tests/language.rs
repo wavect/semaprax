@@ -121,6 +121,8 @@ mod list_syntax;
 mod loop_command_input_v1;
 #[path = "language/loop_copy_values.rs"]
 mod loop_copy_values;
+#[path = "language/loop_method_calls.rs"]
+mod loop_method_calls;
 #[path = "language/map_collections_v2.rs"]
 mod map_collections_v2;
 #[path = "language/map_syntax.rs"]

@@ -111,8 +111,25 @@ Operands are scanned like any other loop expression, evaluation stays left to
 right, and an update completes before the binding is replaced. These keep
 `SPX-T252`: generic calls with an owned, borrowed or `own` parameter or an owned
 result, calls whose type arguments are abstract inside a template, updates of
-records with owned or nested fields, methods, and classes. `Vec<R>` elements keep
+records with owned or nested fields, and classes. `Vec<R>` elements keep
 the narrower record shape of their own profile.
+
+### Class methods
+
+`value.method(args)` is a call whose first argument is the receiver. A loop
+body or condition admits it, and `super.method(args)`, when
+
+- every class that has a method of that name, inherited or its own, has only
+  Copy scalar fields, inherited ones included, so that no pass moves or releases
+  the receiver, not even through the upcast to the parent; and
+- the method has the parameters, result and effects that a function called in a
+  loop may have.
+
+The rule looks at every class with the name because loop admission runs before
+receivers have types; HIR validation checks the exact callee again. Another
+method keeps `SPX-T252`; a name that no class has gets its ordinary `SPX-T203`.
+Construction, field reads and results of a class type stay refused in loops:
+bind the value before the loop, and read a field through a method.
 
 [IO Lines v1](IO-LINES-V1.md#cursor-transitions) owns the additive same-owner
 renewal of an explicitly identified one-`Bytes`-plus-`usize` record. Its

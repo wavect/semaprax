@@ -104,7 +104,7 @@ fn coverage_reports_unreached_functions_and_branches_within_a_budget() {
     assert!(covered.stderr.is_empty());
     let text = stdout(&covered);
     // The ordinary report is an unchanged prefix.
-    let report = text.strip_prefix(&stdout(&plain)).unwrap();
+    let report = text.strip_prefix(stdout(&plain)).unwrap();
     let mut rows = report.lines();
     assert_eq!(
         rows.next().unwrap(),
@@ -134,7 +134,7 @@ fn coverage_reports_unreached_functions_and_branches_within_a_budget() {
     let small = cli(&fixture.root, &["test", "--coverage", "--max-bytes", "200"]);
     assert!(small.status.success(), "{}", stderr(&small));
     let small = stdout(&small);
-    let small = small.strip_prefix(&stdout(&plain)).unwrap();
+    let small = small.strip_prefix(stdout(&plain)).unwrap();
     assert!(small.len() <= 200, "{small}");
     assert!(small.ends_with(" more; raise --max-bytes\n"), "{small}");
     assert!(report.starts_with(small.rsplit_once("omitted: ").unwrap().0));

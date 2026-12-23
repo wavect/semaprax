@@ -27,48 +27,56 @@ pub const LITERAL_FORMAT_SCHEMA: &str = "semaprax.wasm-literal-format.v1";
 pub const LITERAL_FORMAT_RUNTIME_SCHEMA: &str = "semaprax.wasm-literal-format.runtime.v1";
 
 /// Generation-time String arena policy. Limits cannot be widened by JavaScript.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// Every `Some` value is in force exactly as given; `None` selects the default
+/// of the module: a larger one when it writes to stdout or stderr.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct InternalStringOptions {
-    pub max_string_bytes: u32,
-    pub max_live_bytes: u32,
-    pub max_cumulative_bytes: u32,
+    /// Default 65,536, or the live limit in a module that writes.
+    pub max_string_bytes: Option<u32>,
+    /// Default 1,048,576, or 16,777,216 in a module that writes.
+    pub max_live_bytes: Option<u32>,
+    /// Default 16,777,216, or 67,108,864 in a module that writes.
+    pub max_cumulative_bytes: Option<u32>,
     /// `None` uses the compiler-derived simultaneous owner bound.
     pub max_live_owners: Option<u32>,
 }
 
-impl Default for InternalStringOptions {
-    fn default() -> Self {
-        Self {
-            max_string_bytes: 65_536,
-            max_live_bytes: 1_048_576,
-            max_cumulative_bytes: 16_777_216,
-            max_live_owners: None,
-        }
-    }
+const MAX_STRING_BYTES: u32 = 65_536;
+const MAX_LIVE_BYTES: u32 = 16_777_216;
+const MAX_CUMULATIVE_BYTES: u32 = 67_108_864;
+
+/// The byte limits in force for one module.
+struct ByteLimits {
+    string: u32,
+    live: u32,
+    cumulative: u32,
 }
 
 impl InternalStringOptions {
+    fn within_bounds(&self) -> bool {
+        self.max_string_bytes.unwrap_or(0) <= MAX_STRING_BYTES
+            && self.max_live_bytes.unwrap_or(0) <= MAX_LIVE_BYTES
+            && self.max_cumulative_bytes.unwrap_or(0) <= MAX_CUMULATIVE_BYTES
+    }
+
     /// A text over the output budget must reach the write that refuses it, so
-    /// the default limits of a module that writes are the hard bounds. A
-    /// smaller limit stays in force.
-    fn for_writes(self) -> Self {
-        let default = Self::default();
-        let widen =
-            |value: u32, default: u32, bound: u32| if value == default { bound } else { value };
-        let max_live_bytes = widen(self.max_live_bytes, default.max_live_bytes, 16_777_216);
-        Self {
-            max_string_bytes: widen(
-                self.max_string_bytes,
-                default.max_string_bytes,
-                max_live_bytes.max(default.max_string_bytes),
-            ),
-            max_live_bytes,
-            max_cumulative_bytes: widen(
-                self.max_cumulative_bytes,
-                default.max_cumulative_bytes,
-                67_108_864,
-            ),
-            max_live_owners: self.max_live_owners,
+    /// the defaults of a module that writes are the hard bounds.
+    fn byte_limits(&self, writes: bool) -> ByteLimits {
+        let (live, cumulative) = if writes {
+            (MAX_LIVE_BYTES, MAX_CUMULATIVE_BYTES)
+        } else {
+            (1_048_576, 16_777_216)
+        };
+        let live = self.max_live_bytes.unwrap_or(live);
+        let string = if writes {
+            live.max(MAX_STRING_BYTES)
+        } else {
+            MAX_STRING_BYTES
+        };
+        ByteLimits {
+            string: self.max_string_bytes.unwrap_or(string),
+            live,
+            cumulative: self.max_cumulative_bytes.unwrap_or(cumulative),
         }
     }
 }
@@ -175,10 +183,7 @@ fn emit_selected(
     } else {
         crate::string_ops::refuse_collections_for_wasm(&resolved)?;
     }
-    if options.max_string_bytes > 65_536
-        || options.max_live_bytes > 16_777_216
-        || options.max_cumulative_bytes > 67_108_864
-    {
+    if !options.within_bounds() {
         return Err(error(
             "standalone String byte policy exceeds its hard bounds",
         ));
@@ -202,11 +207,7 @@ fn emit_selected(
         && super::aggregate::text_output::selected(
             (resolved.functions.iter()).filter(|function| closure.contains(&function.id)),
         );
-    let options = if writes {
-        options.for_writes()
-    } else {
-        options
-    };
+    let limits = options.byte_limits(writes);
     let (wasm, stack_bytes, derived_owner_capacity) = super::aggregate::internal_strings::emit(
         &resolved,
         &exports,
@@ -225,8 +226,8 @@ fn emit_selected(
     let mut descriptor = format!(
         "{{\"schema\":{},\"runtime_schema\":{},\"wasm_sha256\":{},\"wasm_bytes\":{},\"memory_pages\":4,\"result_offset\":65536,\"literal_offset\":196608,\"stack_bytes\":{},\"derived_owner_capacity\":{},\"limits\":{{\"max_string_bytes\":{},\"max_live_bytes\":{},\"max_cumulative_bytes\":{},\"max_live_owners\":{}}},\"exports\":[",
         quote_json(if toolkit { TOOLKIT_SCHEMA } else if literal_format { LITERAL_FORMAT_SCHEMA } else { SCHEMA }), quote_json(if toolkit { TOOLKIT_RUNTIME_SCHEMA } else if literal_format { LITERAL_FORMAT_RUNTIME_SCHEMA } else { RUNTIME_SCHEMA }), quote_json(&wasm_sha256), wasm.len(),
-        stack_bytes, derived_owner_capacity, options.max_string_bytes, options.max_live_bytes,
-        options.max_cumulative_bytes, owners
+        stack_bytes, derived_owner_capacity, limits.string, limits.live,
+        limits.cumulative, owners
     );
     if literal_format {
         descriptor.insert_str(1, "\"literal_format_v1\":true,");

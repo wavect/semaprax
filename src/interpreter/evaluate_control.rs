@@ -305,7 +305,9 @@ impl Evaluator<'_> {
                     if next.checked_add(stderr_length).is_none_or(|combined| {
                         combined > crate::host_io_ops::MAX_STDOUT_TRANSCRIPT_BYTES as usize
                     }) {
-                        return Err(Flow::Guard(source_command::STDOUT_OVER_BUDGET));
+                        return Err(Flow::Failure(normalize_command_output(
+                            crate::command_io_ops::OUTPUT_CAPACITY_EXCEEDED,
+                        )));
                     }
                     transcript.extend_from_slice(value.bytes());
                     return Ok(Value::Usize(value.bytes().len() as u64));

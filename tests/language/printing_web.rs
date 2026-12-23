@@ -2,7 +2,7 @@
 //! and native C11 publish the bytes that a successful call returns (#2958).
 
 use super::owned_string_loops_v1::support::Fixture;
-use super::printing_programs::{main_with, printing, RECORDS, REPEATED};
+use super::printing_programs::{main_with, printing, HELPERS, RECORDS, REPEATED};
 use crate::backend_tools::command_available;
 use semaprax::wasm::{self, internal_strings::build_toolkit_web_from_source};
 use serde_json::Value;
@@ -230,6 +230,33 @@ fn the_output_budget_agrees_on_every_engine() {
     fails(&lines(65), [OVER_BUDGET; 2], "semaprax.command-output.v1 1");
 }
 
+/// The appends run in functions below the loop, so no single call and no single
+/// pass is over the budget; only the sum of the nested ones is (#2957).
+#[test]
+fn nested_appends_share_the_budget_on_every_engine() {
+    let text = "x".repeat(509);
+    let twice = "@id(\"p.twice\")\nfn twice(text: borrow str)\n    uses { process.stdout.write }\n{\n    for i in 0..2 {\n        each(text);\n    }\n}\n\n";
+    let lines = |count: usize, more: &str| {
+        main_with(
+            "process.stdout.write",
+            &format!("{HELPERS}{twice}"),
+            &format!("    let line = \"{text}\";\n    for i in 0..{count} {{\n        twice(string_as_str(line));\n    }}\n{more}    0"),
+        )
+    };
+    let full = format!("<{text}>\n").repeat(128);
+    assert_eq!(full.len(), 65_536);
+    prints(&lines(64, ""), 0, &full);
+    for source in [
+        lines(65, ""),
+        // One more byte, written by `main` itself.
+        lines(64, "    println(\"\");\n"),
+        // The failing append is the first of its pass.
+        lines(63, "    println(\"\");\n    twice(string_as_str(line));\n"),
+    ] {
+        fails(&source, [OVER_BUDGET; 2], "semaprax.command-output.v1 1");
+    }
+}
+
 #[test]
 fn a_failure_after_output_publishes_nothing_on_every_engine() {
     let division = "    println(\"first\");\n    let zero = 0;\n    let bad = 1 / zero;\n    println(\"second\");\n    0";
@@ -369,6 +396,84 @@ fn every_text_size_ends_with_a_status_on_every_engine() {
         1 << 21,
         "ok\n",
     );
+}
+
+/// The larger defaults of a printing module give way to every limit that the
+/// embedder sets, also to one that is the default of other modules.
+#[test]
+fn an_embedder_lowers_the_limits_of_a_printing_module() {
+    use wasm::internal_strings::{emit_text_toolkit_module, InternalStringOptions};
+    let long = format!("{}    println(text);\n    0", sized(1 << 20));
+    let source = main_with(
+        "process.stdout.write",
+        "@id(\"p.short\")\nfn short() -> i64\n    uses { process.stdout.write }\n{\n    println(\"kept\");\n    0\n}\n\n",
+        &long,
+    );
+    let program = semaprax::check(&source, "limits.spx").unwrap();
+    let options = InternalStringOptions::default();
+    for (options, limits, failure) in [
+        (
+            options,
+            [16_777_216, 16_777_216, 67_108_864],
+            "semaprax.command-output.v1 1",
+        ),
+        (
+            InternalStringOptions {
+                max_string_bytes: Some(65_536),
+                ..options
+            },
+            [65_536, 16_777_216, 67_108_864],
+            "value_bytes",
+        ),
+        (
+            InternalStringOptions {
+                max_live_bytes: Some(1_048_576),
+                ..options
+            },
+            [1_048_576, 1_048_576, 67_108_864],
+            "live_bytes",
+        ),
+        (
+            InternalStringOptions {
+                max_cumulative_bytes: Some(262_144),
+                ..options
+            },
+            [16_777_216, 16_777_216, 262_144],
+            "cumulative_bytes",
+        ),
+    ] {
+        let ids = ["main", "p.short"].map(str::to_owned);
+        let module = emit_text_toolkit_module(&program, &ids, options).unwrap();
+        let [string, live, cumulative] = limits;
+        let shown = format!("\"max_string_bytes\":{string},\"max_live_bytes\":{live},\"max_cumulative_bytes\":{cumulative},");
+        assert!(
+            module.descriptor().contains(&shown),
+            "{}",
+            module.descriptor()
+        );
+        if !command_available("node") {
+            continue;
+        }
+        let fixture = Fixture::new(&source);
+        let directory = fixture.root.join("module");
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(directory.join("app.wasm"), module.wasm_bytes()).unwrap();
+        std::fs::write(directory.join("runtime.mjs"), module.runtime_source()).unwrap();
+        let script = LOADER.replace("./semaprax.js", "./runtime.mjs");
+        let found = node(&directory, &script, &["main", "p.short", "main", "p.short"]);
+        for (index, line) in found.lines().enumerate() {
+            let outcome: Value = serde_json::from_str(line).unwrap();
+            if index % 2 == 0 {
+                assert_eq!(outcome["failure"], failure, "{outcome}");
+                assert_eq!(outcome["stdout"], Value::Null, "{outcome}");
+            } else {
+                assert_eq!(outcome["stdout"], "kept\n", "{outcome}");
+            }
+        }
+        assert_eq!(found.lines().count(), 4);
+        std::fs::remove_dir_all(&directory).unwrap();
+        fixture.cleanup();
+    }
 }
 
 /// The bytes of a text in a list have no limit of their own either.
@@ -586,6 +691,156 @@ fn refused_packages_name_the_profile_that_prints() {
         assert_eq!(error.code, "SPX-W111", "{error:?}");
         if let Some(part) = help {
             assert!(error.help.unwrap().contains(part), "{source}");
+        }
+    }
+}
+
+/// Methods that print, take text and return text, called from a loop.
+#[test]
+fn methods_in_loops_print_on_every_engine() {
+    let classes = r#"@id("p.pen")
+class Pen {
+    @id("p.pen.width")
+    width: i64,
+
+    @id("p.pen.wrap")
+    fn wrap(self: Pen, text: string) -> string
+    {
+        "<" + text + ">"
+    }
+
+    @id("p.pen.fits")
+    fn fits(self: Pen, text: borrow str) -> bool
+    {
+        string_len(string_from_str(text)) < self.width
+    }
+
+    @id("p.pen.put")
+    fn put(self: Pen, text: borrow str) -> i64
+        uses { process.stdout.write }
+    {
+        println(text);
+        self.width
+    }
+}
+
+@id("p.brush")
+class Brush : Pen {
+    @id("p.brush.coats")
+    coats: i64,
+
+    @id("p.brush.paint")
+    fn paint(self: Brush, text: borrow str) -> i64
+        uses { process.stdout.write }
+    {
+        let mut sum = 0;
+        for i in 0..self.coats {
+            sum += super.put(text);
+        }
+        sum
+    }
+}
+
+"#;
+    let source = |body: &str| main_with("process.stdout.write", classes, body);
+    prints(
+        &source("    let pen = Pen { width: 6 };\n    let mut text = \"a\";\n    let mut sum = 0;\n    while pen.fits(string_as_str(text)) {\n        sum += pen.put(string_as_str(text));\n        text = pen.wrap(text);\n    }\n    println(text);\n    sum"),
+        18,
+        "a\n<a>\n<<a>>\n<<<a>>>\n",
+    );
+    // The budget is the one of the call.
+    let line = "x".repeat(1023);
+    let lines = |count: usize| {
+        source(&format!("    let pen = Pen {{ width: 0 }};\n    let line = \"{line}\";\n    let mut sum = 0;\n    for i in 0..{count} {{\n        sum += pen.put(string_as_str(line));\n    }}\n    sum"))
+    };
+    prints(&lines(64), 0, &format!("{line}\n").repeat(64));
+    fails(&lines(65), [OVER_BUDGET; 2], "semaprax.command-output.v1 1");
+    // Inherited methods and `super`.
+    prints(
+        &source("    let brush = Brush { width: 2, coats: 2 };\n    let text = \"b\";\n    let mut sum = 0;\n    for i in 0..2 {\n        sum += brush.put(string_as_str(text)) + brush.paint(string_as_str(text));\n    }\n    sum"),
+        12,
+        &"b\n".repeat(6),
+    );
+}
+
+/// A clause of an inherited method, one behind `super` and an overflow behind
+/// `super` have one status on the interpreter, C11 and Core Wasm.
+#[test]
+fn failures_in_inherited_methods_agree_on_every_engine() {
+    let classes = r#"@id("p.gauge")
+class Gauge {
+    @id("p.gauge.top")
+    top: i64,
+
+    @id("p.gauge.set")
+    fn set(self: Gauge, to: i64) -> i64
+        requires to < 5
+        ensures result <= self.top
+    {
+        to + 1
+    }
+
+    @id("p.gauge.grow")
+    fn grow(self: Gauge, by: i64) -> i64
+    {
+        self.top + by
+    }
+}
+
+@id("p.dial")
+class Dial : Gauge {
+    @id("p.dial.step")
+    step: i64,
+
+    @id("p.dial.set")
+    fn set(self: Dial, to: i64) -> i64
+    {
+        super.set(to * self.step)
+    }
+
+    @id("p.dial.grow")
+    fn grow(self: Dial, by: i64) -> i64
+    {
+        super.grow(by) + self.step
+    }
+}
+
+@id("p.plain")
+class Plain : Gauge {
+    @id("p.plain.n")
+    n: i64,
+}
+
+"#;
+    let max = i64::MAX;
+    for (value, call, texts, status) in [
+        (
+            "Plain { top: 9, n: 1 }".to_owned(),
+            "set(I + 4)",
+            ["requires to < 5"; 2],
+            "semaprax.contract.v1 1",
+        ),
+        (
+            "Dial { top: 3, step: 2 }".to_owned(),
+            "set(I + 1)",
+            ["ensures result <= self.top"; 2],
+            "semaprax.contract.v1 2",
+        ),
+        (
+            format!("Dial {{ top: {max}, step: 2 }}"),
+            "grow(I)",
+            ARITHMETIC,
+            "semaprax.arithmetic.v1 1",
+        ),
+    ] {
+        let once = call.replace('I', "1");
+        let looped = call.replace('I', "i");
+        for body in [
+            format!("    let it = {value};\n    println(\"x\");\n    it.{once}"),
+            format!("    let it = {value};\n    println(\"x\");\n    let mut sum = 0;\n    for i in 0..3 {{\n        sum = it.{looped};\n    }}\n    sum"),
+        ] {
+            let source = main_with("process.stdout.write", classes, &body);
+            fails(&source, texts, status);
         }
     }
 }

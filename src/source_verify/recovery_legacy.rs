@@ -251,6 +251,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             current,
             constructor_hygiene: None,
             byte_helpers: None,
+            hidden_unread: false,
             functions,
             types,
             result_type,

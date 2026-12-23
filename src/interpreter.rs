@@ -83,6 +83,7 @@ use static_text::{BorrowedRoot, Utf8Backing};
 pub(crate) mod environment;
 mod evaluate_control;
 mod evaluate_remaining;
+mod evaluation_stack;
 mod expression_children;
 mod failure_detail;
 pub mod failure_site;
@@ -2098,8 +2099,7 @@ fn interpret_worker(
         .unwrap_or_else(|_| Err(vec![guard_error("evaluation thread panicked")]))
 }
 
-/// Fixed evaluation-thread stack size (64 MiB).
-pub const EVALUATION_STACK_BYTES: usize = 64 * 1024 * 1024;
+pub use evaluation_stack::EVALUATION_STACK_BYTES;
 
 fn interpret_on_current_thread(
     source_path: &Path,
@@ -4354,7 +4354,7 @@ impl Evaluator<'_> {
         values: Vec<(ValueId, Value)>,
         depth: usize,
     ) -> Result<Value, Flow> {
-        if depth >= MAX_CALL_DEPTH {
+        if depth >= MAX_CALL_DEPTH || evaluation_stack::is_low() {
             if function.cleanup_plan.lexical_control.is_some() {
                 let mut frame = Environment::from(values);
                 frame.control = lexical_control::frame_control(function)?;

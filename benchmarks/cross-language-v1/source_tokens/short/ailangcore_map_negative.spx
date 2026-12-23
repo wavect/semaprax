@@ -1,0 +1,8 @@
+module index;
+
+@id("app.main")
+fn main() -> i64 {
+    let mut m = map_new(1usize);
+    m["debt"] = -7;
+    map_get_or(m, "debt", 99)
+}

@@ -1,0 +1,14 @@
+module kodo.v004;
+
+@id("v004.bounded_add")
+fn bounded_add(a: i64, b: i64) -> i64
+    requires a >= 0 && b >= 0 && a <= 9223372036854775807 - b
+    ensures result >= 0 && result == a + b
+{
+    a + b
+}
+
+@id("app.main")
+fn main() -> i64 {
+    bounded_add(3, 4)
+}

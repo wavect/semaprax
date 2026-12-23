@@ -1932,6 +1932,10 @@ without the lock, and a poisoned lock is recovered. In a debug build the languag
 server asserts after each publication that the table is empty, and the `mcp`
 command that a language tool call added no entry.
 
+`used_builder_bytes` also contains the size of the loop helper index
+(`loop_calls/byte_writer/module_index.rs`) once for every index that is built. An
+assertion keeps that type at 168 bytes; its finalizer count is a `u32` in padding.
+
 ### Canonical source
 
 `src/parser/lazy_run.rs` collects a contiguous run in a single precedence
@@ -2610,6 +2614,9 @@ shape; cache encoding retains its exact ordered type vector and renewal facts.
 `src/wasm/aggregate/binary_ops.rs` owns aggregate Wasm scalar/String binary
 lowering and lazy Boolean evaluation, keeping the aggregate orchestration
 module within its recorded size budget as additive operations are composed.
+
+`src/cleanup_plan/build/live_flags.rs` finds the live flags of the storages that
+leave a scope, without visiting the other live flags of the function.
 
 `src/cleanup_plan/build/while_condition.rs` derives optional condition child
 regions, settles them before both Boolean outcomes and checks entry-state

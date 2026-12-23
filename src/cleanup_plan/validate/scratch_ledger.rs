@@ -12,12 +12,14 @@
 //! The charges count allocation requests, not live bytes: carriers freed
 //! inside one member stay debited (3,635,613,686 bytes for the unfactored
 //! ShiftSim schedule). The ledger therefore refuses only a runaway counter;
-//! replay itself stays bounded by `MAX_REPLAY_WORK_UNITS`. Exhaustion is the
-//! existing `SPX-H006` refusal. Raw public HIR validation selects a coupled
-//! child of its caller's ledger, preserving the same scratch ceiling and
-//! caller floor; explicit staged workspace validation retains the detached
-//! owner. Without an active ledger replay stays unobserved, and an already
-//! refused enclosing ledger keeps its route.
+//! replay itself stays bounded by `MAX_REPLAY_WORK_UNITS` for each function and
+//! by an allowance for the program that grows with its written bodies
+//! (`replay::fact_preflight`). Exhaustion of this ledger is the existing
+//! `SPX-H006` refusal. Raw public HIR validation selects a coupled child of its
+//! caller's ledger, preserving the same scratch ceiling and caller floor;
+//! explicit staged workspace validation retains the detached owner. Without an
+//! active ledger replay stays unobserved, and an already refused enclosing
+//! ledger keeps its route.
 use crate::diagnostic::Diagnostic;
 use crate::hir::ResolvedProgram;
 

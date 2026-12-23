@@ -206,6 +206,8 @@ struct IterativeVerifier<'a, 'v, 'p> {
     current: &'v FunctionRef<'p>,
     constructor_hygiene: Option<bool>,
     byte_helpers: Option<&'a dyn crate::loop_calls::byte_writer::SourceHelpers>,
+    /// Nothing in the checked expression reads a hidden name of a discarded value.
+    hidden_unread: bool,
     functions: &'p crate::source_verify::function_map::FunctionMap<'p>,
     types: &'p TypeTable<'p>,
     result_type: Option<&'p Type>,
@@ -310,6 +312,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             current,
             constructor_hygiene: None,
             byte_helpers: None,
+            hidden_unread: false,
             functions,
             types,
             result_type,

@@ -38,6 +38,10 @@ mod plain_graph;
 mod prelude_shorthand;
 #[path = "language/probes.rs"]
 mod probes;
+#[path = "language/receiver_class_routes.rs"]
+mod receiver_class_routes;
+#[path = "language/returned_parameters.rs"]
+mod returned_parameters;
 #[path = "support/report.rs"]
 mod report_support;
 #[path = "language/resolved_expr_children.rs"]
@@ -127,6 +131,8 @@ mod list_syntax;
 mod loop_command_input_v1;
 #[path = "language/loop_copy_values.rs"]
 mod loop_copy_values;
+#[path = "language/loop_method_calls.rs"]
+mod loop_method_calls;
 #[path = "language/map_collections_v2.rs"]
 mod map_collections_v2;
 #[path = "language/map_syntax.rs"]
@@ -285,6 +291,15 @@ mod stream_text_command;
 mod owned_string_records_v1;
 #[path = "language/string_ordering.rs"]
 mod string_ordering;
+
+#[path = "language/owned_text_loop_exits.rs"]
+mod owned_text_loop_exits;
+
+#[path = "language/owned_text_branch_updates.rs"]
+mod owned_text_branch_updates;
+
+#[path = "language/cleanup_capacity.rs"]
+mod cleanup_capacity;
 
 #[path = "language/string_conditions.rs"]
 mod string_conditions;

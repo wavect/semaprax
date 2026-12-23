@@ -1,0 +1,17 @@
+module kodo.v007;
+
+@id("v007.fib")
+fn fib(n: i64) -> i64
+    requires n >= 0 && n <= 92
+    ensures result >= 0
+{
+    let mut a = 1;
+    let mut b = 0;
+    for _ in 0..n { (a, b) = (b, a + b); }
+    b
+}
+
+@id("app.main")
+fn main() -> i64 {
+    fib(0)
+}

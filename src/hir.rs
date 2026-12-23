@@ -135,6 +135,8 @@ pub(crate) use function_directory::retained_scalar_directory_bound;
 pub mod function_value;
 mod ids;
 mod inspection;
+mod loop_methods;
+pub(crate) use loop_methods::refusal as loop_method_refusal;
 mod monomorphize;
 mod nodes;
 mod owned_result_try;

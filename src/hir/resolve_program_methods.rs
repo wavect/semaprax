@@ -575,7 +575,7 @@ impl<'v, 'p> Resolver<'v, 'p> {
             HirCleanupPlans,
             crate::cleanup_plan::attach_program_plans(&mut resolved)
         )
-        .map_err(|refusal| refused_in(program, refusal))?;
+        .map_err(|refusal| placed_refusal(program, &resolved, refusal))?;
         staged!(
             HirYieldProfiles,
             (|| {
@@ -628,22 +628,7 @@ impl<'v, 'p> Resolver<'v, 'p> {
                 )
             }
         )
-        .map_err(|refusal| {
-            // Cleanup replay names its function instead of carrying a position.
-            let named = resolved.functions.iter().find(|function| {
-                refusal.span.is_none()
-                    && refusal
-                        .message
-                        .contains(&format!("function `{}`", function.id))
-            });
-            refused_in(
-                program,
-                match named {
-                    Some(function) => refusal.refused_at(function.body.span),
-                    None => refusal,
-                },
-            )
-        })?;
+        .map_err(|refusal| placed_refusal(program, &resolved, refusal))?;
         Ok((resolved, self.function_work))
     }
 

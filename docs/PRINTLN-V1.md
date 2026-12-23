@@ -121,7 +121,8 @@ Still refused:
 
 - a write in a loop condition or in a call cycle, also through a call
   (`SPX-T269`);
-- a method call in a loop body, whether or not the method writes (`SPX-T252`);
+- a method in a loop body when the receiver's class holds more than Copy
+  scalars ([rule](WHILE-LOOPS-V1.md#class-methods), `SPX-T252`);
 - `stdout_write` next to an authored `stdout_append` on one path (`SPX-T269`);
 - repeated writes in a file whose `main` does not print, and in a
   `source-command.v1` Project. `source-command.resource-output.v1` admits them.
@@ -172,11 +173,13 @@ if (outcome.kind === 'success') {
 ```
 
 `outcome.value` is the value of the function; the caller decides whether to
-print it. Order, budget and the rule for failed runs are the same. One text over
-the budget, however long, ends with `semaprax.command-output.v1` code 1 on every
-engine. A module holds at most 16 MiB of text at a time and builds at most
-64 MiB; beyond that it ends with the capacity outcome `live_bytes` or
-`cumulative_bytes`. `println(text)` holds the text three times.
+print it. Order, budget and the rule for failed runs are the same, also for
+writes in functions that a loop calls. One text over the budget, however long,
+ends with `semaprax.command-output.v1` code 1 on every engine. By default a
+module holds at most 16 MiB of text at a time and builds at most 64 MiB; beyond
+that it ends with the capacity outcome `live_bytes` or `cumulative_bytes`. An
+embedder can [lower these limits](WASM-TEXT-TOOLKIT-V1.md#program-output).
+`println(text)` holds the text three times.
 
 Still refused on Core Wasm:
 

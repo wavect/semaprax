@@ -1,6 +1,9 @@
 //! Contract-failure status emission for one native function.
 use super::*;
 
+/// `SPX_STATUS_ARGUMENTS_MAX_BYTES` of the status runtime.
+const MAX_ARGUMENT_BYTES: usize = 1024;
+
 pub(super) fn contract_label<'a>(
     expression: &'a ResolvedExpr,
     labels: &'a HashMap<ExpressionId, String>,
@@ -60,12 +63,23 @@ pub(super) fn emit_contract_status<O: COutput>(
     if format.is_empty() {
         format.push_str("none");
     }
+    // Rendered values take at most 32 bytes each. A list that can outgrow the
+    // detail is cut with an ellipsis, so the failure keeps its own status.
+    let refusal = if format.len() + 32 * function.params.len() < MAX_ARGUMENT_BYTES {
+        "spx_runtime_invariant_failure(\"contract argument formatting overflow\");".to_owned()
+    } else {
+        let end = MAX_ARGUMENT_BYTES - 1;
+        format!(
+            "{{ for (size_t spx_at = {}u; spx_at < {end}u; ++spx_at) spx_contract_arguments[spx_at] = '.'; spx_contract_arguments[{end}] = '\\0'; }}",
+            end - 3
+        )
+    };
     emitter.line("char spx_contract_arguments[SPX_STATUS_ARGUMENTS_MAX_BYTES];");
     emitter.line(&format!(
         "int spx_contract_arguments_written = snprintf(spx_contract_arguments, sizeof spx_contract_arguments, \"{}\"{});",
         c_string(&format), values
     ));
-    emitter.line("if (spx_contract_arguments_written < 0 || (size_t)spx_contract_arguments_written >= sizeof spx_contract_arguments) spx_runtime_invariant_failure(\"contract argument formatting overflow\");");
+    emitter.line(&format!("if (spx_contract_arguments_written < 0 || (size_t)spx_contract_arguments_written >= sizeof spx_contract_arguments) {refusal}"));
     emitter.line(&format!(
         "spx_status = spx_rt_contract_with_arguments(spx_ctx, {code}, \"{phase}\", \"{}\", \"{}\", spx_contract_arguments);",
         c_string(function.id.as_str()),

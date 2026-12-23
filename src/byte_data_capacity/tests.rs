@@ -558,7 +558,7 @@ fn appends_are_runtime_bounded_and_never_share_a_path_with_a_legacy_write() {
 }
 
 #[test]
-fn a_while_admits_only_direct_append_output_in_its_body() {
+fn a_while_admits_only_append_output_in_its_body() {
     rejects(
         &[body(
             "f",
@@ -584,10 +584,18 @@ fn a_while_admits_only_direct_append_output_in_its_body() {
             ),
         )],
         CapacityDiagnostic::Transcript,
-        "a while body may contain only direct runtime-bounded append output",
+        "a while body may contain only runtime-bounded append output",
+    );
+    rejects(
+        &[
+            body("writer", stdout("out", TranscriptSource::Fixed(1))),
+            body("f", repeat(CapacityFlow::Empty, call("site", "writer"))),
+        ],
+        CapacityDiagnostic::Transcript,
+        "a while body may contain only runtime-bounded append output",
     );
 
-    // A direct append in the body is the one admitted shape.
+    // An append in the body is admitted, directly and through a call.
     let summary = summarize(
         &[body("f", repeat(CapacityFlow::Empty, stdout_append("out")))],
         "f",
@@ -595,16 +603,15 @@ fn a_while_admits_only_direct_append_output_in_its_body() {
     assert_eq!(summary.stdout_append_sites, 1);
     assert_eq!(summary.transcript_bytes, MAX_COMBINED_TRANSCRIPT_BYTES);
 
-    // The same append reached through a call is indirect, and a while body may
-    // not contain it.
-    rejects(
+    let summary = summarize(
         &[
             body("appender", stdout_append("out")),
             body("f", repeat(CapacityFlow::Empty, call("site", "appender"))),
         ],
-        CapacityDiagnostic::Transcript,
-        "a while body may contain only direct runtime-bounded append output",
+        "f",
     );
+    assert_eq!(summary.stdout_append_sites, 1);
+    assert_eq!(summary.transcript_bytes, MAX_COMBINED_TRANSCRIPT_BYTES);
 }
 
 #[test]

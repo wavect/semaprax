@@ -55,15 +55,15 @@ replacement when the file already has a `permit` or `uses` set.
 
 `println(text)` has the value of the write: the `usize` byte count, newline
 included. As a statement it discards that count. This hides no failed write. A
-repeated write that exceeds the budget fails the run. A single write has no
-checked failure: one text over 65,536 bytes stops the run without output, with
-`SPX-F105` on the interpreter and a runtime invariant abort in native code.
+write that exceeds the budget fails the run, and nothing is published. In a
+single file this also holds for one text that is longer than the whole budget.
 Physical output happens after `main` settles, and a failure there fails
 the process with an error.
 
 ## Repeated writes
 
-A program may print as often as it needs, also in the body of a loop:
+A program may print as often as it needs, also in the body of a loop and in
+functions that a loop calls:
 
 ```semaprax
 module app.count;
@@ -76,15 +76,22 @@ fn main() -> i64
 {
     println("start");
     for i in 0..3 {
-        println(string_from_i64(i));
+        show(i);
     }
     println("done");
     0
 }
+
+@id("app.show")
+fn show(value: i64)
+    uses { process.stdout.write }
+{
+    println("value " + string_from_i64(value));
+}
 ```
 
 When `main` prints and some path of the file writes twice to one channel, or a
-loop body writes, the writes of the file become `stdout_append` and
+loop body writes or calls a function that writes, the writes of the file become `stdout_append` and
 `stderr_append`, and canonical text prints those names. A file with at most one
 write per path keeps `stdout_write` and its graph. The rule covers `println`,
 `stdout_write` and `stderr_write` in files whose permits are a subset of
@@ -112,9 +119,9 @@ single files now admit them too.
 
 Still refused:
 
-- a loop body that calls a function that writes (`SPX-T252`): write in the loop
-  body itself;
-- a write in a loop condition or in a call cycle (`SPX-T269`);
+- a write in a loop condition or in a call cycle, also through a call
+  (`SPX-T269`);
+- a method call in a loop body, whether or not the method writes (`SPX-T252`);
 - `stdout_write` next to an authored `stdout_append` on one path (`SPX-T269`);
 - repeated writes in a file whose `main` does not print, and in a
   `source-command.v1` Project. `source-command.resource-output.v1` admits them.

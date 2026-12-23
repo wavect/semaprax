@@ -1092,8 +1092,8 @@ fn authoring_repair_help(code: &str, message: &str) -> Option<&'static str> {
         "SPX-T269" if message == "transcript output is reachable from a while condition" => Some(
             "keep transcript publication out of the while condition; compute the condition without output and publish bounded output once after the loop",
         ),
-        "SPX-T269" if message == "a while body may contain only direct runtime-bounded append output" => Some(
-            "write in the loop body itself, as `println(text);` there does, or build the output within the selected profile's bounds and publish it once after the loop; a loop body cannot call a function that writes",
+        "SPX-T269" if message == "a while body may contain only runtime-bounded append output" => Some(
+            "a write that repeats is `stdout_append` or `stderr_append`, which `println(text);` becomes in a program whose `main` prints; where the profile has no appends, build the output within its bounds and publish it once after the loop",
         ),
         "SPX-T269" if message == "transcript-write executable closure is cyclic" => Some(
             "keep transcript writers out of cyclic call closures; construct output within the selected profile's bounds and publish once from an acyclic caller",
@@ -1256,7 +1256,7 @@ mod authoring_repair_tests {
             "stdout_write path reaches 2 sites; limit is 1",
             "stderr_write path reaches 2 sites; limit is 1",
             "transcript output is reachable from a while condition",
-            "a while body may contain only direct runtime-bounded append output",
+            "a while body may contain only runtime-bounded append output",
             "transcript-write executable closure is cyclic",
         ] {
             assert!(authoring_repair_help("SPX-T269", message).is_some());

@@ -12,8 +12,45 @@ pub(super) const RUN_SYMBOL: &str = "spx_stdout_transcript_run_v1";
 /// byte-for-byte unchanged: this profile needs a combined output budget and
 /// therefore cannot safely reinterpret its `target_state` carrier.
 pub(super) fn emit_language_command_runtime(output: &mut impl COutput) {
-    output.push_str(
-        r#"#define SPX_COMMAND_OUTPUT_CAPACITY_V1 UINT64_C(65536)
+    output.push_str(COMMAND_RUNTIME_C);
+}
+
+/// Emit the single-write runtime of a command-line program. Such a program can
+/// build a text longer than the whole budget, so that write ends the run with
+/// the failure of the appends instead of an aborted invariant. The operation has
+/// no failure edge in its caller; the process ends here, with nothing published.
+pub(super) fn emit_source_command_runtime(output: &mut impl COutput) {
+    output.push_str(APPEND_STATUS_C);
+    output.push_str(OVER_BUDGET_C);
+    output.push_str(&COMMAND_RUNTIME_C.replacen(VALID_C, SHAPE_C, 1).replacen(
+        "spx_runtime_invariant_failure(\"combined command output capacity exceeded\");",
+        "spx_command_output_over_budget_v1(spx_ctx);",
+        1,
+    ));
+}
+
+const VALID_C: &str = "spx_slice_u8_require_valid(value);";
+const SHAPE_C: &str = "spx_slice_u8_require_shape(value);";
+
+const OVER_BUDGET_C: &str = r#"static void spx_command_output_over_budget_v1(struct spx_context *spx_ctx) {
+    spx_status_token token = SPX_STATUS_SUCCESS;
+    if (!spx_status_record_adapter(
+        spx_ctx,
+        SPX_COMMAND_OUTPUT_STATUS_DOMAIN_V1,
+        SPX_COMMAND_OUTPUT_CAPACITY_FAILURE_V1,
+        SPX_STATUS_CLASS_ADAPTER,
+        SPX_RETRYABILITY_FALSE,
+        &token
+    )) {
+        spx_runtime_invariant_failure("command output status could not be recorded");
+    }
+    (void)spx_public_failure(spx_ctx, token);
+    exit(1);
+}
+
+"#;
+
+const COMMAND_RUNTIME_C: &str = r#"#define SPX_COMMAND_OUTPUT_CAPACITY_V1 UINT64_C(65536)
 
 struct spx_command_output_staging_v1 {
     uint64_t stdout_length;
@@ -64,9 +101,7 @@ static uint64_t spx_host_command_stderr_write_v1(
     return spx_host_command_output_write_v1(spx_ctx, value, true);
 }
 
-"#,
-    );
-}
+"#;
 
 /// Emit the additive line-command output runtime. Legacy command generation
 /// continues to call `emit_language_command_runtime`, keeping its C projection
@@ -90,14 +125,9 @@ pub(super) fn emit_line_command_runtime(output: &mut impl COutput) {
 /// Emit the append helpers beside the single-write runtime of a single-file
 /// command, whose staging carrier they share.
 pub(super) fn emit_command_append_runtime(output: &mut impl COutput) {
-    output.push_str(APPEND_STATUS_C);
     // A text may be longer than the whole budget. The budget check below it
     // reports that as the checked status, as the interpreter does.
-    output.push_str(&APPEND_RUNTIME_C.replacen(
-        "spx_slice_u8_require_valid(value);",
-        "spx_slice_u8_require_shape(value);",
-        1,
-    ));
+    output.push_str(&APPEND_RUNTIME_C.replacen(VALID_C, SHAPE_C, 1));
 }
 
 const APPEND_STATUS_C: &str = r##"#define SPX_COMMAND_OUTPUT_STATUS_DOMAIN_V1 "semaprax.command-output.v1"

@@ -53,6 +53,13 @@ impl Writes {
     fn repeated(self) -> bool {
         self.looped || self.stdout > 1 || self.stderr > 1
     }
+
+    /// Both channels on one path. Two lines of `println` and `eprintln` have
+    /// no static bound for the budget the channels share, so they were
+    /// `SPX-T269` too.
+    fn mixed(self) -> bool {
+        self.stdout != 0 && self.stderr != 0
+    }
 }
 
 /// A name, and whether it names class methods. Methods of several classes share
@@ -171,8 +178,9 @@ fn methods(program: &Program) -> impl Iterator<Item = &Function> {
         })
 }
 
-/// Whether `main` prints and some function writes repeatedly.
-fn repeats(program: &Program, appended: bool) -> bool {
+/// Whether `main` prints and some function writes repeatedly, or, in a
+/// program that spells `println` or `eprintln`, to both channels on one path.
+fn repeats(program: &Program, appended: bool, printed: bool) -> bool {
     let mut functions = BTreeMap::<Callee, Vec<&Function>>::new();
     let declared = program.functions.iter().map(|function| (false, function));
     for (method, function) in declared.chain(methods(program).map(|item| (true, item))) {
@@ -189,9 +197,10 @@ fn repeats(program: &Program, appended: bool) -> bool {
         return false;
     }
     appended
-        || names
-            .into_iter()
-            .any(|name| census.function(name).repeated())
+        || names.into_iter().any(|name| {
+            let writes = census.function(name);
+            writes.repeated() || (printed && writes.mixed())
+        })
 }
 
 impl Parser {
@@ -215,7 +224,7 @@ impl Parser {
                 });
             }
         }
-        if !repeats(program, appended) {
+        if !repeats(program, appended, !self.strings.printed.is_empty()) {
             return;
         }
         for function in &mut program.functions {

@@ -98,7 +98,8 @@ fn show(value: i64)
 }
 ```
 
-When `main` prints and some path of the file writes twice to one channel, or a
+When `main` prints and some path of the file writes twice to one channel, or
+once to each in a file that spells `println` or `eprintln`, or a
 loop body writes or calls a function that writes, the writes of the file become `stdout_append` and
 `stderr_append`, and canonical text prints those names. A file with at most one
 write per path keeps `stdout_write` and its graph. The rule covers `println`,

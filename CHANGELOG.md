@@ -5,18 +5,60 @@
   each question about the whole program once. Output bytes are unchanged
   (#2966).
 
-## Web packages hold as many maps and sets as the program needs (2026-12-23)
+## Map updates as statements (2026-12-23)
 
-- Web packages no longer stop at 16 live maps and sets. The build
-  [derives the limit](docs/WASM-SCALAR-EXPORTS-V1.md#live-owned-values);
-  1,048,576 entries together stay the bound. Packages with a `Vec<string>` now
-  hold at most 64 MiB of text (#2960).
+- `map_set(m, k, v);`, `map_insert(m, k, v);` and `map_remove(m, k);` assign a
+  `let mut` map, as `v.push(x);` does for a vector (#2938).
 
-## Web packages hold as many strings as the program needs (2026-12-23)
+## Class methods call imported functions (2026-12-23)
 
-- Web packages no longer stop at 16 live strings. The build
-  [derives the limit](docs/WASM-SCALAR-EXPORTS-V1.md#live-owned-values) from
-  the program, up to 65,536 values and 64 MiB (#2952).
+- In a Project, a class method may call a function of another module, also in
+  `requires` and `ensures`; `check` no longer fails with `SPX-G173`
+  ([Workspace Semantic Graph v1](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#calls-in-class-methods),
+  #2969).
+
+## Record invariants in Projects (2026-12-23)
+
+- A Project may declare a record with `requires` clauses; `check` no longer fails
+  with `SPX-G173`, and every engine enforces the clauses
+  ([Record Invariants v1](docs/RECORD-INVARIANTS-V1.md#in-a-project), #2959).
+
+## Which spellings stay accepted (2026-12-23)
+
+- [Source spellings](docs/SOURCE-SPELLINGS-V1.md) lists each shorthand, the form
+  `fmt` prints and the promise for both, checked against the compiler (#2967).
+
+## The verdict report says what is not proved (2026-12-23)
+
+- The `--contract-verdict` text report writes `sampled, not proved` on every
+  clause that rests on run-time evidence.
+
+## One contract verdict for a Project (2026-12-23)
+
+- `check <project> --contract-verdict` combines the check, contract clauses,
+  property samples, tests and `lock --verify`, and never calls a clause proved
+  (#2947).
+
+## Warn about contract clauses that constrain nothing (2026-12-23)
+
+- `check --lint` reports `SPX-LINT012` for a `requires` or `ensures` clause that
+  holds for every value, such as `result > 0 || true` (#2944).
+
+## Returned operands inside loops (2026-12-23)
+
+- `return -1;`, `return -x;` and `return (a, b);` work again inside loops. They
+  were read as a subtraction or a call and failed with `SPX-T202` or `SPX-T203`.
+- The final `if … else` or `match` of a function may [return from one
+  arm](docs/ACYCLIC-GUARD-RETURNS-V1.md#mixed-arms-in-the-final-value) and give
+  its value in another: `match n { 1 => { return 1; }, _ => 2, }`.
+
+
+## Web packages with scalar vectors (2026-12-23)
+
+- `build --target web` builds programs with `Vec<i64>` and other scalar,
+  Copy-record and nested vectors, sort keys, field uniqueness and field updates;
+  it no longer refuses text beside a vector. `SPX-W131` [names the shape and a
+  rewrite](docs/WASM-SCALAR-EXPORTS-V1.md#wasm-and-binding-abi) (#2965).
 
 ## Printing in web packages (2026-12-23)
 
@@ -44,8 +86,12 @@
 - `+`, `+=`, `==` and `string_*` functions such as `string_slice`, `string_len`
   and `string_trim` now [take a
   `str`](docs/STRING-PLUS-V1.md#views-in-the-text-functions). The formatter
-  prints the copy, if one is needed. A loop that would copy one text in every
-  pass is refused (#2956).
+  prints the copy, if one is needed (#2956).
+- `check --lint` warns when a loop copies one whole text in every pass
+  ([`SPX-LINT011`](docs/LINT-V1.md#a-text-copied-in-every-pass), #2964).
+- A text result used without a name, such as `string_len(string_trim(t))`, may
+  now stand before `continue`, `break` or `return` in a loop. It failed with
+  `SPX-H006` (#2964).
 
 ## Bit operators (2026-12-22)
 
@@ -59,6 +105,31 @@
 
 - `semaprax test --affected-by <stable-id>` runs the named cases that can reach
   a declaration and says how many it left out (#2948).
+
+
+
+
+## Web packages hold as many maps and sets as the program needs (2026-12-23)
+
+- Web packages no longer stop at 16 live maps and sets. The build
+  [derives the limit](docs/WASM-SCALAR-EXPORTS-V1.md#live-owned-values);
+  1,048,576 entries together stay the bound. Packages with a `Vec<string>` now
+  hold at most 64 MiB of text (#2960).
+
+## Web packages hold as many strings as the program needs (2026-12-23)
+
+- Web packages no longer stop at 16 live strings. The build
+  [derives the limit](docs/WASM-SCALAR-EXPORTS-V1.md#live-owned-values) from
+  the program, up to 65,536 values and 64 MiB (#2952).
+
+
+
+## Contract lock for Projects (2026-12-22)
+
+- `semaprax lock --contracts --write` records every contract in
+  `semaprax.contracts.lock`; `--verify` fails when one differs, and `check` warns
+  ([Contract Lock v1](docs/CONTRACT-LOCK-V1.md), #2935).
+
 
 ## Short MCP tool list (2026-12-22)
 
@@ -138,12 +209,6 @@
 - The quick reference now matches the compiler on library search, the exit-guard
   `(` diagnostic, conversions on Core Wasm, `SPX-T225`, resource declarations,
   `run --native` with stdout only, and Web app text functions.
-
-## Contract lock for Projects (2026-12-22)
-
-- `semaprax lock --contracts --write` records every contract in
-  `semaprax.contracts.lock`; `--verify` fails when one differs, and `check` warns
-  ([Contract Lock v1](docs/CONTRACT-LOCK-V1.md), #2935).
 
 ## Nested loops over vectors (2026-12-22)
 
@@ -378,6 +443,7 @@
 ## Text helpers in loops (2026-12-22)
 
 ## Text helpers in loops and mixed text arguments (2026-12-22)
+
 
 - Loop bodies may call helpers that return
   [`Vec<string>`](docs/OWNED-STRING-LOOPS-V2.md#user-calls-in-loop-bodies);
@@ -1554,6 +1620,7 @@
 
 ## CI repair: preserve requested source views before older projections
 
+
 - Restore the complete flat cleanup-plan verifier as the ordinary default.
   Keep the unqualified immutable-history optimization behind explicit scoped
   unit-test selection; preserve its full producer, comparison and refusal
@@ -1701,6 +1768,7 @@
   Complete old controls and strict paid-reduction gate remain; NEXT qualification
   and actual application effects are pending.
 
+
 - Preserve Main043 as an independent complete 75-input live source-audit domain and 14-control historical helper, alongside the unchanged nine a82e tables and five-proof helper. Keep incoming CI diagnostics and all original snapshots; joined Rust qualification remains pending.
 - Add bounded exact-profile JSON task guidance from the paired ShiftSim specimen, including existing full-host assembly, native pure tests, complete input/dependency inventories and exact signatures. Existing task pages remain; ordinary admission and execution qualification are pending, with no measured agent-cost claim.
 - Track completeness for every formatted checked instance-key fragment, including zero-argument nominals and final rematerialization; calibrate floor refusals at the actual write frontier while retaining exact/short/zero, sticky retry, key-producer and Drop controls. Qualification remains pending.
@@ -1832,6 +1900,7 @@
 
 - Refresh browser graph pins from complete hosted 75b314f70 records after an observed 4,756-byte builder-bill decrease, preserving every prior whole-wire bridge and source control.
 
+
 - Compare every private expression-path field explicitly in vector-reuse controls, retaining the production carrier's existing traits and all parity assertions.
 
 - Clone ownership-classifier leaf types without acquiring a recursive census cursor, preserving sticky authentication and the full paid recursive fallback.
@@ -1839,6 +1908,7 @@
 - Restore artifact-free release-blocking test jobs by removing failed-unit executable uploads and their unused collector.
 
 - Reuse an already-owned same-capacity path vector for a single successor, funding the complete receiving frame and preserving original fallback, canonical fields, logical work, materializations and future growth under unchanged limits.
+
 
 - Preserve the first HIR diagnostic before selecting lexical Copy-discard graph profiles, retaining current native-import and finite-composition guards after HIR authentication.
 
@@ -2692,6 +2762,7 @@
   source-index/repair and scalar/view/alias/hostile allocation-budget regressions.
   Owning execution and application qualification remain pending; no efficiency claim.
 
+
 - Author bounded nested-request streaming derivation with a source-derived fully
   escaped spelling envelope, unchanged strict normalizer and one-call typed owning
   result; limits stay fixed and owning/application execution remains pending.
@@ -3424,6 +3495,7 @@ format: `Unreleased` then release buckets, grouped by impact.
 - Correct Catalog sorted-owner names, preserve canonical prefixed codec-plan digests, and reuse the canonical command manifest for the full 264-value UTF-8 oracle. Source-only Bytes writer imports independently authenticate their current nonallocating provider before forwarding an owner; public export profiles are unchanged.
 
 - Generated identifier-view JSON encoders renew one String prefix through ordinary consuming append, avoiding scope-long immutable prefix owners without changing wire bytes or limits. The codec-plan regression now authenticates unchanged dependency bytes and SHA-256 separately from canonical generated members, and checks canonical idempotence for every candidate.
+
 
 - Authored finite owned-iterator Bytes scratch capacity replay (OPT741): exact immutable Vec constructor provenance, cumulative allocation bounds and selective Graph v78; owning execution remains pending.
 
@@ -5112,6 +5184,7 @@ public support through a release tag.
   refresh the pinned agent skill bundle for the current diagnostic catalog.
   Resolve the compact CLI's plain-project test fixture from either package
   manifest so the root and full-toolchain binaries test the same project.
+
 
 - Add a closed acceptance-record format for #328's Kernel-0 rung-2 decision.
   It requires every local receipt to bind to one selected revision or an exact
@@ -8907,6 +8980,7 @@ public support through a release tag.
   `--compare` stays. `tests/project.rs::project_lock_v1` and the
   `scalar_wit_compare` unit tests pin it.
 
+
 - The `useful-data.v1` byte-data profile admits `requires` and `ensures`
   contracts throughout its function inventory. The Core-Wasm data emitter
   walks contracts with bodies and lets a false contract publish status 9 or
@@ -9347,6 +9421,7 @@ are authored. Qualification is pending; Catalog corpus and limits are unchanged.
   receiver, get/auth/work behavior and original callable/phase gates. Actual
   focused qualification and graph-pin phases remain pending; no admission or
   measured saving is claimed.
+
 
 - OPT798 next source transport keeps complete live Rust audit inputs compiled
   as separate pieces and joins only inside existing unmeasured integration

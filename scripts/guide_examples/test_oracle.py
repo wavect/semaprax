@@ -116,7 +116,7 @@ class Live(unittest.TestCase):
             self.assertEqual([r["case"] for r in doc["results"]], doc["requested"])
             self.assertEqual(
                 [r["i64"] for r in doc["results"]],
-                [42, 25, 55, 30, 2, 3, 0, 0, 2, 42, 42],
+                [42, 25, 55, 30, 2, 3, 0, 2, 42],
             )
             self.assertEqual(list(Path(d).iterdir()), [])
             receipt = Path(d) / "receipt"

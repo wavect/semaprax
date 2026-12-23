@@ -31,6 +31,8 @@ _MESSAGES = {
     "SPX-LINT008": "Preconditions alone leave the result unspecified. Consider an ensures clause.",
     "SPX-LINT009": "A literal true contract imposes no constraint. Review this clause.",
     "SPX-LINT010": "Environment text reaches an output. Check whether the value may be shown.",
+    "SPX-LINT011": "A loop copies one text in every pass. Copy it once before the loop.",
+    "SPX-LINT012": "This contract clause holds for every value. State what it should promise or remove it.",
     "SPX-LINT-INCOMPLETE": "Lint coverage is incomplete. Check skipped functions and implicit IDs.",
     "SPX-LINT-UNAVAILABLE": "Checked lint unavailable. Review this snapshot with the standalone compiler.",
 }
@@ -82,9 +84,14 @@ def _subject(code, subject, raw, owner):
                 r"env_(?:name|value)_utf8(?:\+env_value_utf8)? to [a-z_]+", subject
             )
         )
+    elif code == "SPX-LINT012":
+        require(subject in ("requires", "ensures"))
     elif code in ("SPX-LINT007", "SPX-LINT008"):
         require(owner["persistent"] and raw != b"main")
         require(subject == ("contract" if code == "SPX-LINT007" else "ensures"))
+    elif code == "SPX-LINT011":
+        require(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", subject))
+        require(subject.encode() in raw)
     else:
         require(subject.encode() == raw)
         if code in ("SPX-LINT004", "SPX-LINT005", "SPX-LINT006"):
@@ -118,7 +125,7 @@ def _validate(raw, source, index):
     for finding in findings:
         _fields(finding, "code function subject start end line")
         code, key, subject = finding["code"], finding["function"], finding["subject"]
-        require(type(code) is str and re.fullmatch(r"SPX-LINT0(?:0[1-9]|10)", code))
+        require(type(code) is str and re.fullmatch(r"SPX-LINT0(?:0[1-9]|1[0-2])", code))
         require(
             type(key) is str and key in functions and type(subject) is str and subject
         )

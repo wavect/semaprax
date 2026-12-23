@@ -166,6 +166,8 @@ mod manifest_v6;
 mod manifest_v7;
 #[path = "project/manifest_v8.rs"]
 mod manifest_v8;
+#[path = "project/method_imports.rs"]
+mod method_imports;
 #[path = "project/native_law_v1.rs"]
 mod native_law_v1;
 #[path = "project/native_publication.rs"]
@@ -224,6 +226,8 @@ mod project_lock_v1;
 mod project_runtime;
 #[path = "project/public_generic_wasm_provider.rs"]
 mod public_generic_wasm_provider;
+#[path = "project/record_invariants.rs"]
+mod record_invariants;
 #[path = "project/resource_free_record_evolution.rs"]
 mod resource_free_record_evolution;
 #[path = "project/retained_owned_api.rs"]

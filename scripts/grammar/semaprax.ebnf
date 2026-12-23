@@ -9,9 +9,10 @@ effects: '{' (path (',' path)* ','?)? '}'
 attr: '@' IDENT ('(' (expr (',' expr)* ','?)? ')')?
 
 decl: attr* 'pub'? item
-item: function | record | variant | class | resource | const | interface | protocol | session | impl | agent | alias
+item: function | law | record | variant | class | resource | const | interface | protocol | session | impl | agent | alias
 
 function: 'fn' IDENT typarams? '(' params? ')' ('->' type)? clause* body
+law: 'law' IDENT '(' params? ')' ('requires' expr)* block
 params: param (',' param)* ','?
 param: IDENT (':' mode? type)?
 mode: 'own' | 'borrow' | 'shared'

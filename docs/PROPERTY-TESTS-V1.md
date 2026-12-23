@@ -116,6 +116,12 @@ is not a literal leave the full-range sample, and other clauses still filter.
 [`--guided`](PROPERTY-GUIDED-V1.md) reads the same clauses, and also `!=`,
 into an exact domain that it enumerates when it is small.
 
+### Laws
+
+A [`law`](FILE-LAWS-V1.md) states a fact over several calls, such as
+`add(a, b) == add(b, a)`. It is sampled like a function, and the text of its
+`ensures` clause is the proposition.
+
 ## Output
 
 The report is canonical compact JSON with schema

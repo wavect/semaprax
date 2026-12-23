@@ -86,8 +86,9 @@ checks are those of the form shown, so the function must be able to end in such 
 `match`: a result of `Bytes`, a vector or a variant that owns stays `SPX-T258`, and
 a generic function stays `SPX-T226`. Two arms with values, a `match` inside a
 larger expression, and an assignment stay `SPX-P106`; write the statement form
-above. Each such `let` nests the rest of its block, so a block takes about 60. The
-regressions are in `tests/language/let_exits.rs`.
+above. Each such `let` nests the rest of its block, so a block takes about 60; a longer
+chain keeps its form and stays `SPX-P106`. The regressions are in
+`tests/language/let_exits.rs`.
 
 A generic function does take the plain guard, `if … { return …; }` before the
 rest of its body: that is projected as a value, like below.

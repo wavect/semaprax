@@ -226,8 +226,10 @@ impl Evaluator<'_> {
             return Err(Flow::Guard("ill-typed Text Toolkit operand"));
         };
         let bytes = self.read_file_text(path.bytes.as_ref())?;
-        let text = String::from_utf8(bytes)
-            .map_err(|_| text_failure(crate::string_ops::TEXT_INVALID_UTF8_CODE))?;
+        let text = String::from_utf8(bytes).map_err(|_| {
+            effect_trace::note_not_utf8();
+            text_failure(crate::string_ops::TEXT_INVALID_UTF8_CODE)
+        })?;
         self.charge_utf8_materialization(text.len())?;
         Ok(Value::String(text))
     }
@@ -364,8 +366,10 @@ impl Evaluator<'_> {
         use crate::string_ops::{StringOp, CONVERT_NAN_CODE, CONVERT_OUT_OF_RANGE_CODE};
         match (op, values) {
             (StringOp::FromUtf8, [Value::BorrowedSlice(bytes)]) => {
-                let text = std::str::from_utf8(bytes.bytes())
-                    .map_err(|_| convert_failure(CONVERT_OUT_OF_RANGE_CODE))?;
+                let text = std::str::from_utf8(bytes.bytes()).map_err(|_| {
+                    effect_trace::note_not_utf8();
+                    convert_failure(CONVERT_OUT_OF_RANGE_CODE)
+                })?;
                 Ok(Value::String(self.materialize_utf8_copy(text)?))
             }
             (StringOp::FromStr, [Value::BorrowedStr(text)]) => {

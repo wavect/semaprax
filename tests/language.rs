@@ -65,6 +65,8 @@ mod test_assertions;
 
 #[path = "language/automatic_callees.rs"]
 mod automatic_callees;
+#[path = "language/automatic_projection.rs"]
+mod automatic_projection;
 #[path = "language/borrowed_str_equality.rs"]
 mod borrowed_str_equality;
 #[path = "language/borrowed_text_byte_at.rs"]

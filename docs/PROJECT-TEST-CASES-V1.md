@@ -60,6 +60,9 @@ fn test_add() -> i64
 }
 ```
 
+`semaprax test` also samples every [`law`](FILE-LAWS-V1.md) of the Project or the
+file. A law is no case: `--list` and `--case` leave it out.
+
 ## Assertions
 
 In a function of the exact shape `fn test_<name>() -> i64`, two statements end
@@ -263,7 +266,8 @@ fn test_reads_before_writing() -> i64
     let second = "b.txt";
     let one: string = file_read_text(string_as_str(first));
     let two: string = file_read_text(string_as_str(second));
-    println(one + two);
+    let both = string_concat(one, two);
+    let count = stdout_write(str_as_bytes(string_as_str(both)));
     0
 }
 
@@ -289,7 +293,7 @@ more than 2 MiB to them, because the rest is not kept.
 semaprax test app.spx --boundary-answers
 ```
 
-This runs each test of the file on answers its author may not have thought of
+This runs each test of the file, or of a Project, on answers its author may not have thought of
 (#3014). A run changes one declared input and keeps the first given answer of
 each other one:
 
@@ -326,7 +330,8 @@ report shows the value and does not judge it. `--json` prints
 has `stable_id`, `input`, `answer`, `bytes`, `ending`, `outcome` and `detail`.
 
 The tests' own answers are not run; use `semaprax test` for them. These runs use
-the interpreter and one file, not a Project.
+the interpreter. `--target native`, `--case`, `--coverage` and `--summary` do not
+go with the option.
 
 ### A test from a recording
 
@@ -375,9 +380,10 @@ supplies one fixed time with `declared_inputs::tests_at`: every test that uses
 
 ```sh
 semaprax test before.spx --against after.spx
+semaprax test old-project --against .
 ```
 
-This runs each test of the first file in both files, on its declared inputs, and
+This runs each test of the first version in both versions, on its declared inputs, and
 compares the effect calls in the order they are made, then the test's result
 (#3016). Tests are paired by `@id`. A test can call the function of interest, or
 `main`, and needs no expected value: `@expect_…` attributes and the pass rule are
@@ -421,12 +427,37 @@ when a run exceeds `--max-steps`, reads an undeclared file or makes more than
 exception was used; otherwise 1, and 2 for a wrong option. A test or an
 answer that is only in the second file is listed and does not fail the run.
 
-`--json` prints `semaprax.effect-comparison.v1` with `passed`, `cases`,
-`only_after` and `unused_exceptions`. Each case has `stable_id`, `status`
-(`agrees`, `differs` or `incomplete`) and `calls` and `allowed`, or `before`,
-`after` and `allow`, or `reason`. One of several runs adds `run` and `given`.
+`--json` prints one object on one line, with the same exit status:
 
-The comparison uses the interpreter and takes two single files, not Projects.
+```text
+schema            "semaprax.effect-comparison.v1"
+passed            true exactly when the exit status is 0
+counts            { agrees, differs, incomplete }: numbers of cases
+cases             one entry for each run, in the order of the first version
+only_after        identities of tests with inputs only in the second version
+unused_exceptions the `--allow` texts that accepted nothing
+```
+
+Every case has `stable_id` and `status`; one of several runs adds its number `run`
+and its answers `given`. The other fields depend on `status`:
+
+| `status` | Fields |
+| --- | --- |
+| `agrees` | `calls`, the number in the first version, and `allowed`, the differences that exceptions accepted |
+| `differs` | `before` and `after`, each `{ position, operation, call }`, and `allow`, the exceptions to pass if the difference is intended |
+| `incomplete` | `reason`, a sentence for a person |
+
+`operation` is `result` when that version had no call left; `call` is a shortened
+text for a person. A source that does not check prints its diagnostics
+instead of this object, and a wrong option prints text on stderr.
+
+Two Projects are named by their directory or `semaprax.toml`. The `main` and the
+cases of the test module are compared, and the calls of the functions they reach
+in any module; `@given_…` attributes are not required. Compare two commits of
+one Project through a second checkout, such as `git worktree add ../base main`.
+A file and a Project cannot be compared.
+
+The comparison uses the interpreter.
 Agreement covers the declared inputs only. A file operation counts as a call also
 when it is refused, such as one with an invalid path.
 

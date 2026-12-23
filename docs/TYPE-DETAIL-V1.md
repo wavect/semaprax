@@ -28,10 +28,24 @@ error[SPX-T203]: unknown function `total` at names.spx:29:13
 | a method of the receiver's class or of a class it extends | `method <signature>` |
 | a field of the record, class or variant case | `field <name>: <type>` |
 | another module's function in a Project | `function <signature>` |
+| a binding, for an unknown value | `binding <name>: <type> (<mode>)` |
+| a variant case | `case <Type>::<Case> { <field>: <type>, … }` |
 
 A compiler-owned function outside the fixed list, such as a collection
-operation, is suggested by name alone. The suggestion of a variant case names
-the case pattern as before.
+operation, is suggested by name alone.
+
+An unknown value (`SPX-T202`) of at least 3 bytes is answered with the one
+nearest name that the syntax binds before it: a parameter, or a `let` of a
+block around the read. Names are ranked as function names are. The `binding`
+line is present when the parameter or `let` declares its type or the `let`
+holds a literal or a call of a declared function. Bindings of a `for`, a
+`match` arm or a closure are not candidates. These two lines are added after
+the verifier, from its rows and the program, so every copy of the verifier
+yields them alike.
+
+The language server shows the help under the message of its diagnostic, and
+the MCP tools `check_source`, `run_source` and `check_project` print it, so
+both carry the same lines.
 
 ### Ranking of function names
 

@@ -248,6 +248,7 @@ impl Evaluator<'_> {
                             ))
                         })?;
                     if std::str::from_utf8(bytes.as_ref()).is_err() {
+                        effect_trace::note_not_utf8();
                         return Err(Flow::Failure(normalize_command_input(
                             crate::command_io_ops::ARG_INVALID_UTF8,
                         )));

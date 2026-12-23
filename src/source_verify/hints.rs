@@ -22,7 +22,7 @@ use crate::diagnostic::Diagnostic;
 pub(super) mod members;
 mod nested_vec;
 pub(super) mod record_elements;
-mod method_table;
+pub(super) mod method_table;
 mod text_methods;
 
 /// A single file of a multi-file project checked on its own. Both diagnostics
@@ -639,6 +639,7 @@ pub(super) fn variant_shorthand_help(name: &str) -> Option<&'static str> {
             "there is no null; an absent value is `Option<T>::None {}` and a present one \
              `Option<T>::Some { value: … }`",
         ),
+        "return" => Some(method_table::BARE_RETURN),
         _ => None,
     }
 }

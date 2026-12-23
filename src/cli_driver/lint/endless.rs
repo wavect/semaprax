@@ -1,8 +1,11 @@
 //! SPX-LINT018: a loop whose condition nothing in its body can change, and a
 //! function without effects that calls itself with the arguments it received.
+//! A declared `decreases` measure decides instead, in `measure`.
 use super::unread::{copied, Functions};
-use super::{checked_functions, location, scalar_literal, Advice, CheckedModule, Program, Rule};
-use semaprax::ast::{Expr, ExprKind, Statement};
+use super::{
+    checked_functions, location, measure, scalar_literal, Advice, CheckedModule, Program, Rule,
+};
+use semaprax::ast::{measure as declared, Expr, ExprKind, Statement};
 use semaprax::hir::{self, ResolvedExprKind as E};
 use std::collections::BTreeSet;
 
@@ -13,6 +16,8 @@ pub(super) fn collect(
     found: &mut Vec<Advice>,
 ) {
     for (function, checked) in checked_functions(program, checked) {
+        measure::collect(function, checked, functions, found);
+        let measured = declared::of(&function.body).is_some();
         // Calls that can only return or fail, and reads that copy a value.
         let mut calls = BTreeSet::new();
         let mut copies = BTreeSet::new();
@@ -34,7 +39,7 @@ pub(super) fn collect(
                             if place.root == param.id && place.projections.is_empty())
                     });
                 // A contract may not call its own function, so this is the body.
-                if effectless && *callee == checked.id && same {
+                if effectless && !measured && *callee == checked.id && same {
                     found.push(Advice {
                         rule: Rule::Endless,
                         span: expr.span,
@@ -61,6 +66,9 @@ pub(super) fn collect(
                 else {
                     continue;
                 };
+                if declared::of(body).is_some() {
+                    continue;
+                }
                 let Some(names) = read(condition, &calls, &copies) else {
                     continue;
                 };

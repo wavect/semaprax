@@ -315,6 +315,8 @@ fn block_sequence(body: &Expr) -> Option<Sequence> {
 
 /// One item per authored statement; a normalized range, text or vector `for` is one item.
 fn statement_items(statements: &[Statement]) -> Vec<Item> {
+    // A measure stands before the body.
+    let (_, statements) = crate::ast::measure::split(statements);
     let mut items = Vec::with_capacity(statements.len() + 1);
     let mut index = 0;
     while let Some(statement) = statements.get(index) {

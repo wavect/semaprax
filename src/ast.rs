@@ -16,6 +16,9 @@ mod drop_original;
 
 #[doc(hidden)]
 pub mod expression_statement;
+#[doc(hidden)]
+#[path = "ast/measure.rs"]
+pub mod measure;
 #[path = "ast/session_protocol.rs"]
 mod session_protocol;
 #[path = "ast/statement_if.rs"]

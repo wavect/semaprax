@@ -577,3 +577,17 @@ validator, including malformed case/type/storage/lifecycle and duplicate guards,
 selected refusal, exact/one-short backing, and successful allocation through
 Drop. These controls are authored; qualification and the unchanged complete
 ShiftSim acceptance remain pending. No application or agent-cost gain is claimed.
+
+## Exits in a Project module
+
+`break`, `continue`, a `return` inside a loop and a final arm that returns work
+in a module of a Project as in a single file, next to types, imports, calls and
+owned values. A retained module keeps its functions but not its program, and the
+Graph selectors above refuse an exit without one. So while retention still holds
+the complete checked program, `src/workspace_graph/lexical_authority.rs` runs the
+full-program Graph selection on it, with its HIR, exit and cleanup replay, and
+seals the schema with a SHA-256 digest of every type, function, template,
+instance and signature fact that the module retains. Reception computes the
+digest again. A module that differs in any of them has no authority and keeps
+`SPX-G410`. The closed scalar family without types, calls or imports keeps its
+own receiver, which replays from the current source.

@@ -1,3 +1,10 @@
+## Loop exits in Projects (2026-12-23)
+
+- A module of a Project may use `break`, `continue`, a `return` inside a loop and
+  a returning final arm, also beside types, imports and calls. `check` refused
+  most of them with `SPX-G410`. See
+  [exits in a Project module](docs/LEXICAL-STRUCTURED-EXITS-V1.md#exits-in-a-project-module).
+
 ## Printing programs with record invariants (2026-12-23)
 
 - `run` on the interpreter admits a program that prints and declares a record with

@@ -240,6 +240,8 @@ mod ri13_m3;
 mod scaffold;
 #[path = "project/scaffold_cli.rs"]
 mod scaffold_cli;
+#[path = "project/lexical_exits.rs"]
+mod lexical_exits;
 #[path = "project/scalar_web_records.rs"]
 mod scalar_web_records;
 #[path = "project/scalar_wit_interface.rs"]

@@ -31,6 +31,7 @@ use callee_inventory::resolved_function_callees;
 mod agent_execution;
 mod indexed_rust;
 mod invariant_functions;
+mod lexical_authority;
 mod loan_retention;
 use loan_retention::retained_function_loan_bytes;
 mod native_law;
@@ -509,6 +510,9 @@ enum LinkFact {
         class: hir::DeclarationId,
         parent: hir::DeclarationId,
     },
+    /// Not for linking: it shares the list so that a module without lexical
+    /// exits costs the graph builder nothing.
+    Lexical(lexical_authority::Seal),
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct WorkspaceDeclarationFact {
@@ -567,7 +571,7 @@ impl WorkspaceResolvedModule {
     fn invariants(&self) -> impl Iterator<Item = &hir::ResolvedFunction> {
         self.link_facts.iter().filter_map(|fact| match fact {
             LinkFact::Invariant(function) => Some(function.as_ref()),
-            LinkFact::Parent { .. } => None,
+            LinkFact::Parent { .. } | LinkFact::Lexical(_) => None,
         })
     }
 
@@ -575,7 +579,7 @@ impl WorkspaceResolvedModule {
     fn class_parents(&self) -> impl Iterator<Item = (&hir::DeclarationId, &hir::DeclarationId)> {
         self.link_facts.iter().filter_map(|fact| match fact {
             LinkFact::Parent { class, parent } => Some((class, parent)),
-            LinkFact::Invariant(_) => None,
+            LinkFact::Invariant(_) | LinkFact::Lexical(_) => None,
         })
     }
 

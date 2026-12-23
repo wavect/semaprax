@@ -1,7 +1,9 @@
 //! Deterministic, read-only Property-Test Generation v1.
 mod carrier;
 mod data;
+mod laws;
 pub use carrier::strict_failures;
+pub use laws::{sample_laws, LawSample};
 mod sampler;
 mod scalar_types;
 mod witness;
@@ -993,11 +995,11 @@ impl<'a> Analyzer<'a> {
             .ensures
             .iter()
             .enumerate()
-            .map(|(index, clause)| {
+            .map(|(index, _)| {
                 bformat!(
                     "{{\"index\":{},\"text\":{}}}",
                     index,
-                    quote_json(&format::expr(clause, 0))
+                    quote_json(&function.ensures_text(index))
                 )
             })
             .collect();
@@ -1040,7 +1042,7 @@ impl<'a> Analyzer<'a> {
                     counterexample = Some(bformat!(
                         "{{\"index\":{},\"text\":{},\"arguments\":[{}],\"result\":{}}}",
                         clause_index,
-                        quote_json(&format::expr(&function.ensures[clause_index], 0)),
+                        quote_json(&function.ensures_text(clause_index)),
                         arguments_json,
                         quote_json(&result_value.render())
                     ));

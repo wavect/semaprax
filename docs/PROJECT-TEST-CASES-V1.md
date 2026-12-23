@@ -60,6 +60,9 @@ fn test_add() -> i64
 }
 ```
 
+`semaprax test` also samples every [`law`](FILE-LAWS-V1.md) of the Project or the
+file. A law is no case: `--list` and `--case` leave it out.
+
 ## Assertions
 
 In a function of the exact shape `fn test_<name>() -> i64`, two statements end

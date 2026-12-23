@@ -114,6 +114,12 @@ and `==` with an integer literal count, on either side, alone or joined by
 is not a literal leave the full-range sample, and other clauses still filter.
 `--guided` reads domains by its own rules.
 
+### Laws
+
+A [`law`](FILE-LAWS-V1.md) states a fact over several calls, such as
+`add(a, b) == add(b, a)`. It is sampled like a function, and the text of its
+`ensures` clause is the proposition.
+
 ## Output
 
 The report is canonical compact JSON with schema

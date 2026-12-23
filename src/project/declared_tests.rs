@@ -4,6 +4,7 @@
 use crate::declared_inputs::{self, DeclaredTest};
 use crate::diagnostic::Diagnostic;
 use crate::interpreter::FailureDetail;
+use crate::properties::{sample_laws, LawSample};
 
 use super::execution::cases;
 use super::{ProjectContractFailure, ProjectProfile, ProjectRevision, ProjectRuntimeFault};
@@ -56,6 +57,27 @@ impl ProjectRevision {
             .with_help("use the source-command.v1 profile, or test the functions in a single file with `semaprax test <file.spx>`")]);
         }
         declared_inputs::tests(program, true)
+    }
+
+    /// Sample the laws of every source outside `dependencies/`, in source order
+    /// (`docs/FILE-LAWS-V1.md`). A law may call an imported function when the
+    /// test or entry program of the Project profile retains the law.
+    pub fn sample_laws(&self) -> Result<Vec<LawSample>, Vec<Diagnostic>> {
+        let linked = [&self.test_program, &self.entry_program];
+        let mut samples = Vec::new();
+        for source in &self.sources {
+            // Only a source that spells a law is parsed again.
+            if source.path().starts_with("dependencies/")
+                || source.source_graph_schema() == "semaprax.native-law.v1"
+                || !source.source().contains("law ")
+            {
+                continue;
+            }
+            let program =
+                crate::parse(source.source(), source.path()).map_err(|error| vec![error])?;
+            samples.extend(sample_laws(&program, &linked));
+        }
+        Ok(samples)
     }
 
     /// The pure runners have no declared answers to give.

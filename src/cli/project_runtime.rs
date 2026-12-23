@@ -55,8 +55,10 @@ pub(crate) fn execute_held(
     }
     let mut needed_steps = None;
     let mut declared = Vec::new();
+    let mut laws = Vec::new();
     let completed = project::with_authenticated_project(manifest_path, |snapshot| {
         if command == "test" && !options.coverage {
+            laws = snapshot.sample_laws()?;
             if let Some(tests) = snapshot.declared_tests()? {
                 declared = declared_tests::run(
                     snapshot.test_program(),
@@ -139,7 +141,7 @@ pub(crate) fn execute_held(
         report(&errors, options.json)
     })?;
     let Some((execution, command_note, coverage)) = completed else {
-        return declared_tests::publish(&declared, options);
+        return declared_tests::publish(&declared, &laws, options);
     };
 
     if !options.json {
@@ -190,7 +192,7 @@ pub(crate) fn execute_held(
             if let Some(coverage) = coverage {
                 print!("{coverage}");
             }
-            result
+            declared_tests::publish_laws(&laws, options).and(result)
         }
         _ => unreachable!("validated project execution command"),
     }

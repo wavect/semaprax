@@ -1,3 +1,11 @@
+## Laws over several calls in a source file (2026-12-23)
+
+- `@id("add.commutes") law commutes(a: i64, b: i64) { add(a, b) == add(b, a) }`
+  states a fact with named inputs and an optional `requires` guard.
+  `semaprax properties` samples it, and `semaprax test` fails when a sample is
+  false or none decides it. No solver sees it yet. See
+  [File laws](docs/FILE-LAWS-V1.md) (#3013).
+
 ## A budget on a generic instance on every engine (2026-12-23)
 
 - The interpreter and Core Wasm ignored a command budget that names a generic

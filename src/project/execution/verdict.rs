@@ -120,7 +120,12 @@ fn clauses(revision: &ProjectRevision) -> Result<Vec<Clause>, Vec<Diagnostic>> {
         }
         for function in &program.functions {
             add(&function.stable_id, "requires", &function.requires);
-            add(&function.stable_id, "ensures", &function.ensures);
+            if function.is_law() {
+                let proposition = std::slice::from_ref(function.proposition());
+                add(&function.stable_id, "ensures", proposition);
+            } else {
+                add(&function.stable_id, "ensures", &function.ensures);
+            }
         }
     }
     Ok(found)
@@ -255,6 +260,24 @@ fn sample(revision: &ProjectRevision, clauses: &mut [Clause]) -> Result<usize, V
                     .join(", ");
                 clause.violated = Some(format!("property sample with {arguments}"));
             }
+        }
+    }
+    // A law may call another module, which the sample of one source leaves out.
+    for law in revision.sample_laws()? {
+        let open = clauses.iter_mut().find(|clause| {
+            clause.owner == law.stable_id()
+                && clause.phase == "ensures"
+                && clause.status() == "not_checked"
+        });
+        let Some(clause) = open else {
+            continue;
+        };
+        match law.failure() {
+            None => clause
+                .evaluated
+                .push(format!("held on {} sampled inputs", law.held())),
+            Some(failure) if law.has_counterexample() => clause.violated = Some(failure),
+            Some(_) => {}
         }
     }
     Ok(sampled)

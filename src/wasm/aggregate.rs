@@ -70,7 +70,7 @@ pub(crate) fn owned_arena_capacity(
     let layouts = VariantLayoutCache::build(program, crate::variant_layout::VariantTarget::Wasm32)?;
     owned_stack::arena_capacity(program, &layouts, roots)
 }
-pub(super) use owned_stack::live_entry_bound;
+pub(super) use owned_stack::live_entry_bounds;
 mod numeric_conversions;
 
 use super::{

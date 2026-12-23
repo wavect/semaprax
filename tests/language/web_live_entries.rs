@@ -1,5 +1,6 @@
-//! Live-entry limit of generated Web packages (#2952): derived from the
-//! program, so a package runs what the interpreter and native C11 run.
+//! Live-value limits of generated Web packages, for text (#2952) and for maps
+//! and sets (#2960): derived from the program, so a package runs what the
+//! interpreter and native C11 run.
 
 use crate::backend_tools::command_available;
 use crate::probes::{interpret_main, native_cli};
@@ -46,7 +47,40 @@ fn recursive(text: &str, depth: usize) -> String {
     )
 }
 
-/// Runs the package with the default limit and returns its `semaprax.js`.
+fn maps(count: usize) -> String {
+    let lines = (0..count)
+        .map(|n| {
+            format!("let mut m{n} = map_new<i64, i64>(2usize); m{n} = map_set<i64, i64>(m{n}, 1, {n});\n")
+        })
+        .collect::<String>();
+    let sum = (0..count)
+        .map(|n| format!("t += map_get_or<i64, i64>(m{n}, 1, 0);\n"))
+        .collect::<String>();
+    module("", &format!("{lines}let mut t = 0;\n{sum}t"))
+}
+
+fn recursive_sets(depth: usize) -> String {
+    module(
+        "@id(\"live.sets\")\nfn sets(n: i64) -> i64\n{\n    let mut s = set_new<i64>(3usize);\n    s = set_insert<i64>(s, n);\n    s = set_insert<i64>(s, 0 - 1);\n    s = set_insert<i64>(s, 0 - 2);\n    s = set_remove<i64>(s, 0 - 2);\n    let below = if n <= 0 { 0 } else { sets(n - 1) };\n    if set_has<i64>(s, n) { below + 1 } else { 0 }\n}\n",
+        &format!("sets({depth})"),
+    )
+}
+
+fn texts(count: usize) -> String {
+    let pushes = "    v = vec_push<string>(v, \"abc\");\n".repeat(count);
+    module(
+        RECORD,
+        &format!(
+            "    let p = P {{ a: \"x\", b: 1 }};\n    let mut v = vec_with_capacity<string>({count}usize);\n{pushes}    i64_from_usize(vec_len<string>(v)) + p.b"
+        ),
+    )
+}
+
+/// Runs the package with its default limits and returns its `semaprax.js`.
+///
+/// Every limit the build added must hold the real peak, cannot be raised, and
+/// refuses one unit below the peak. Five runs at the exact payload peak show
+/// that releases are counted.
 fn web(source: &str, expected: i64) -> String {
     let program = parse(source, Path::new("live.spx")).unwrap();
     let dir = TempDir::new("web-live-entries");
@@ -60,29 +94,50 @@ fn web(source: &str, expected: i64) -> String {
 import {{ readFile, writeFile }} from "node:fs/promises";
 const bytes = await readFile("./app.wasm");
 const text = await readFile("./semaprax.js", "utf8");
-const edited = async (name, from, to) => {{
+let serial = 0;
+const edited = async (from, to) => {{
   assert.equal(text.split(from).length, 2, from);
-  await writeFile(name, text.replace(from, to));
+  const name = `./edited-${{serial++}}.mjs`;
+  await writeFile(name, text.replace(from, () => to));
   return import(name);
 }};
-const {{ instantiateBytes }} = await import("./semaprax.js");
-const plain = await instantiateBytes(bytes);
-for (let round = 0; round < 3; round++) assert.equal(plain.instance.exports.semaprax_main(), {expected}n);
-const derived = text.match(/options\.maxOwnedByteEntries, (\d+), "owned-byte-entry"/);
-if (derived !== null) {{
-  const limit = Number(derived[1]);
+const run = async (loader, options, rounds = 1) => {{
+  const {{ instance }} = await loader.instantiateBytes(bytes, options);
+  for (let round = 0; round < rounds; round++) assert.equal(instance.exports.semaprax_main(), {expected}n);
+}};
+const loader = await import("./semaprax.js");
+await run(loader, {{}}, 3);
+const peakOf = async (marker, value) => {{
   globalThis.peak = 0;
-  const store = "    entries.set(token, owned);\n";
-  const counted = await edited("./counted.mjs", store, store + "    globalThis.peak = Math.max(globalThis.peak, entries.size);\n");
-  (await counted.instantiateBytes(bytes)).instance.exports.semaprax_main();
-  assert.ok(globalThis.peak <= limit, `${{globalThis.peak}} live values exceed ${{limit}}`);
-  const run = async options => (await instantiateBytes(bytes, options)).instance.exports.semaprax_main();
-  assert.equal(await run({{ maxOwnedByteEntries: limit }}), {expected}n);
-  await assert.rejects(run({{ maxOwnedByteEntries: limit + 1 }}), RangeError);
-  await assert.rejects(run({{ maxOwnedByteEntries: 2 }}));
-  const small = await edited("./small.mjs", "const maxLiveBytes = 67108864;", "const maxLiveBytes = 3;");
-  const {{ instance }} = await small.instantiateBytes(bytes);
-  assert.throws(() => instance.exports.semaprax_main());
+  await run(await edited(marker, `${{marker}}\nglobalThis.peak = Math.max(globalThis.peak, ${{value}});\n`), {{}});
+  return globalThis.peak;
+}};
+const limits = [
+  ["maxOwnedByteEntries", /options\.maxOwnedByteEntries, (\d+), /, "    entries.set(token, owned);\n", "entries.size"],
+  ["maxOwnedCollections", /options\.maxOwnedCollections, (\d+), /, "size: 0, edge: 0 }});", "collections.size"],
+];
+for (const [option, pattern, marker, value] of limits) {{
+  const found = text.match(pattern);
+  if (found === null) continue;
+  const limit = Number(found[1]), peak = await peakOf(marker, value);
+  assert.ok(peak <= limit, `${{option}}: ${{peak}} live values exceed ${{limit}}`);
+  await run(loader, {{ [option]: limit }});
+  await assert.rejects(run(loader, {{ [option]: limit + 1 }}), RangeError);
+  if (peak > 1) {{
+    await run(loader, {{ [option]: peak }}, 5);
+    await assert.rejects(run(loader, {{ [option]: peak - 1 }}));
+  }}
+}}
+const payloads = [
+  ["const maxLiveBytes = 67108864;", "const maxLiveBytes = ", "    liveBytes += owned.byteLength;\n", "liveBytes"],
+  ["const maxCollectionEntries = 1048576;", "const maxCollectionEntries = ", "collectionEntries++;", "collectionEntries"],
+];
+for (const [declared, prefix, marker, value] of payloads) {{
+  if (!text.includes(declared)) continue;
+  const peak = await peakOf(marker, value);
+  if (peak === 0) continue;
+  await run(await edited(declared, `${{prefix}}${{peak}};`), {{}}, 5);
+  await assert.rejects(run(await edited(declared, `${{prefix}}${{peak - 1}};`), {{}}));
 }}
 "#
         ),
@@ -140,4 +195,27 @@ fn web_live_entries_keep_the_loader_of_a_small_program() {
     let loader = engines(&records(1), 1);
     assert!(!derived(&loader));
     assert!(loader.contains("formatSelected ? 64 : 16, \"owned-byte-entry\""));
+}
+
+#[test]
+fn web_live_collections_follow_the_program() {
+    let raised = "const maxCollectionEntries = 1048576;";
+    let loader = engines(&maps(20), 190);
+    assert!(loader.contains(raised));
+    assert!(loader.contains("formatSelected ? 64 : 16, \"owned-byte-entry\""));
+    assert!(engines(&recursive_sets(99), 100).contains(raised));
+}
+
+#[test]
+fn web_live_collections_keep_the_loader_of_a_small_program() {
+    let loader = engines(&maps(2), 1);
+    assert!(!loader.contains("maxCollectionEntries"));
+    assert!(loader.contains("boundedLimit(options.maxOwnedCollections, 16, "));
+}
+
+#[test]
+fn web_text_vectors_have_a_payload_bound() {
+    let loader = engines(&texts(20), 21);
+    assert!(derived(&loader));
+    assert!(loader.contains("options.maxOwnedByteEntries, 65536, "));
 }

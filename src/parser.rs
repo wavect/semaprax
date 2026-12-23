@@ -31,6 +31,7 @@ mod hints;
 mod inferred;
 mod int_alias;
 mod interface;
+mod law;
 mod lazy_run;
 mod let_exit;
 mod lexical_exit;
@@ -171,10 +172,7 @@ impl Parser {
                 }
                 implementations.push(self.protocol_implementation(stable_id)?);
             } else {
-                if let Some(diagnostic) = self.foreign_declaration() {
-                    return Err(diagnostic);
-                }
-                functions.push(self.function(&module, stable_id)?);
+                functions.push(self.function_or_law(&module, stable_id)?);
             }
         }
         self.reject_duplicate_protocols(&protocols)?;

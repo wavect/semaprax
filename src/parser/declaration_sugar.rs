@@ -118,11 +118,11 @@ pub(super) fn normalize(tokens: Vec<Token>, path: &str) -> Result<Vec<Token>, Di
     Ok(output)
 }
 
-fn at(kind: TokenKind, span: Span) -> Token {
+pub(super) fn at(kind: TokenKind, span: Span) -> Token {
     Token { kind, span }
 }
 
-fn word(text: &str, span: Span) -> Token {
+pub(super) fn word(text: &str, span: Span) -> Token {
     at(TokenKind::Ident(text.to_owned()), span)
 }
 
@@ -142,11 +142,11 @@ fn start_of(span: Span) -> Span {
     }
 }
 
-fn kind(tokens: &[Token], index: usize) -> Option<&TokenKind> {
+pub(super) fn kind(tokens: &[Token], index: usize) -> Option<&TokenKind> {
     tokens.get(index).map(|token| &token.kind)
 }
 
-fn ident(tokens: &[Token], index: usize) -> Option<&str> {
+pub(super) fn ident(tokens: &[Token], index: usize) -> Option<&str> {
     match kind(tokens, index) {
         Some(TokenKind::Ident(word)) => Some(word),
         _ => None,
@@ -336,7 +336,7 @@ fn valueless_functions(tokens: &[Token]) -> Vec<Body> {
     found
 }
 
-fn matching(tokens: &[Token], start: usize) -> Option<usize> {
+pub(super) fn matching(tokens: &[Token], start: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (index, token) in tokens.iter().enumerate().skip(start) {
         match token.kind {

@@ -478,12 +478,62 @@ fn test_show() -> i64 uses { fs.read, process.args.read, process.stdout.write } 
     }
     assert!(reports.windows(2).all(|pair| pair[0] == pair[1]));
     fixture.scratch_empty();
+    // Only `test_show` declares inputs, so only it has boundary runs.
+    let output = fixture.cli(&["test", "--boundary-answers", "--json"]);
+    let shown = format!("{}{}", stdout(&output), stderr(&output));
+    assert_eq!(output.status.code(), Some(1), "{shown}");
+    let found: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let runs = found["runs"].as_array().unwrap().iter();
+    let runs: Vec<_> = runs
+        .map(|row| {
+            assert_eq!(row["stable_id"], "decimal.tests.test_show");
+            let text = |name: &str| row[name].as_str().unwrap().to_owned();
+            format!("{} {} {}", text("input"), text("answer"), text("ending"))
+        })
+        .collect();
+    assert_eq!(
+        runs,
+        [
+            "file app.spx empty returned",
+            "file app.spx largest returned",
+            "file app.spx missing refused",
+            "file app.spx invalid_utf8 refused",
+            "arguments empty failed",
+            // This path is another file, which the test does not declare.
+            "arguments largest failed",
+            "arguments invalid_utf8 refused",
+        ]
+    );
+    let output = fixture.cli(&["test", "--boundary-answers"]);
+    assert!(stdout(&output).contains("app.spx:"), "{output:?}");
     let selected = fixture.cli(&["test", "--case", "decimal.tests.test_show", "--json"]);
     assert_eq!(selected.status.code(), Some(1));
     assert!(
         stdout(&selected).contains("SPX-F118"),
         "{}",
         stdout(&selected)
+    );
+}
+
+/// A Project whose tests declare no input has nothing to replace.
+#[test]
+fn boundary_answers_need_a_declared_input_in_a_project() {
+    let manifest = MANIFEST.replace("[dependencies]\nstd.int.decimal = \"=0.1.0\"\n\n", "");
+    let app = r#"module decimal.command;
+permit { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+@id("decimal.command.main")
+fn main() -> i64 uses { fs.read, process.args.read, process.stderr.write, process.stdout.write } { 0 }
+"#;
+    let tests = r#"module decimal.tests;
+@id("decimal.tests.main") fn main() -> i64 { 0 }
+@id("decimal.tests.test_plain") fn test_plain() -> i64 { 0 }
+"#;
+    let fixture = NativeFixture::with_project("boundary-plain", &manifest, app, tests);
+    let output = fixture.cli(&["test", "--boundary-answers"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        stderr(&output).contains("no test here declares an input"),
+        "{output:?}"
     );
 }
 
@@ -923,6 +973,8 @@ fn declared_answers_over_the_bound_are_incomplete_and_fail() {
         "{}",
         stderr(&output)
     );
+    // No run failed, so none is counted as failed.
+    assert!(!stderr(&output).contains("tests failed"), "{output:?}");
     let output = cli(&fixture, &["test", "case.spx", "--summary"]);
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(stdout(&output), "suite 64 passed 0 failed 1 skipped\n");
@@ -988,6 +1040,17 @@ fn declared_call_expectations_check_the_ordered_calls() {
         let failure = report["tests"][0]["failure"].as_str().unwrap();
         assert!(failure.starts_with(message), "{failure}");
     }
+    // A test that made more calls than are kept is not judged on the first ones.
+    let many = "module app.main;\n\npermit { process.args.read }\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n\n@id(\"app.test_many\")\n@given_args()\n@expect_not_called(\"arg_utf8\")\nfn test_many() -> i64\n    uses { process.args.read }\n{\n    let mut count = 0usize;\n    while count < 4096usize {\n        count = count + 1usize + args_len();\n    }\n    0\n}\n";
+    let (code, _, shown) = run(&fixture, many, &[]);
+    assert_eq!(code, Some(0), "{shown}");
+    let (code, report, shown) = run(&fixture, &many.replace("4096usize", "4097usize"), &[]);
+    assert_eq!(code, Some(1), "{shown}");
+    let failure = report["tests"][0]["failure"].as_str().unwrap();
+    assert!(
+        failure.contains("more host calls than are kept"),
+        "{failure}"
+    );
     // The compiled tests list no calls, so they refuse instead of passing.
     for target in ["native", "wasm"] {
         let (code, _, shown) = run(&fixture, &keeps, &["--target", target]);
@@ -1031,5 +1094,46 @@ fn declared_answers_and_calls_are_checked_when_parsed() {
         let error = semaprax::parse(&calls(attribute), "case.spx").unwrap_err();
         assert_eq!(error.code, "SPX-P131", "{error:?}");
         assert!(error.message.contains(message), "{attribute}: {error:?}");
+    }
+}
+
+/// A scalar Project resolves a law's calls into another module.
+#[test]
+fn a_project_samples_its_laws() {
+    let manifest = "schema = \"semaprax.project.v1\"\nname = \"laws\"\nentry = \"laws.app\"\nsources = [\"app.spx\", \"core.spx\", \"tests.spx\"]\nweb_exports = [\"laws.core.add\"]\ntests = [\"laws.tests\"]\n";
+    let app = "module laws.app;\nuse function @id(\"laws.core.add\") from laws.core as add;\n@id(\"laws.app.main\") fn main() -> i64 { add(0, 0) }\n";
+    let core = "module laws.core;\n\n@id(\"laws.core.add\")\nfn add(a: i64, b: i64) -> i64\n{\n    a + b\n}\n";
+    let tests = |proposition: &str| {
+        format!("module laws.tests;\nuse function @id(\"laws.core.add\") from laws.core as add;\n@id(\"laws.tests.law\") law stated(a: i64, b: i64) requires 0 <= a && a <= 9 && 0 <= b && b <= 9 {{ {proposition} }}\n@id(\"laws.tests.main\") fn main() -> i64 {{ 0 }}\n")
+    };
+    for (proposition, code, message) in [
+        (
+            "add(a, b) == add(b, a)",
+            0,
+            "law laws.tests.law held on 64 samples, not proved\n",
+        ),
+        (
+            "add(a, b) == a",
+            1,
+            "failed laws.tests.law: `add(a, b) == a` is false for a = ",
+        ),
+    ] {
+        let fixture = NativeFixture::with_project("laws", manifest, app, &tests(proposition));
+        std::fs::write(fixture.root.join("core.spx"), core).unwrap();
+        let plain = fixture.cli(&["test", "semaprax.toml"]);
+        let shown = format!(
+            "{}{}",
+            String::from_utf8_lossy(&plain.stdout),
+            String::from_utf8_lossy(&plain.stderr)
+        );
+        assert_eq!(plain.status.code(), Some(code), "{shown}");
+        assert!(shown.contains("project tests passed\n"), "{shown}");
+        assert!(shown.contains(message), "{shown}");
+        // The envelope stays closed; the law is on stderr.
+        let json = fixture.cli(&["test", "semaprax.toml", "--json"]);
+        assert_eq!(json.status.code(), Some(code));
+        let report: Value = serde_json::from_slice(&json.stdout).unwrap();
+        assert!(report.get("laws").is_none());
+        assert!(String::from_utf8_lossy(&json.stderr).contains(message));
     }
 }

@@ -266,73 +266,15 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         | CommandId::SemanticCacheLoad
         | CommandId::SemanticCacheEvict
         | CommandId::SemanticCacheLifecycle => {
-            let arity = if command == "semantic-cache-init" {
-                2
-            } else {
-                3
-            };
-            if args.len() != arity
-                || args[1..]
-                    .iter()
-                    .any(|argument| argument.is_empty() || argument.starts_with('-'))
-            {
-                eprintln!("{command} requires its exact positional operands; see --help");
-                return Err(2);
-            }
-            let output = match command {
-                "semantic-cache-init" => cli::semantic_cache::initialize(Path::new(&args[1])),
-                "semantic-cache-persist" => {
-                    cli::semantic_cache::persist(Path::new(&args[1]), Path::new(&args[2]))
-                }
-                "semantic-cache-load" => cli::semantic_cache::load(Path::new(&args[1]), &args[2]),
-                "semantic-cache-evict" => cli::semantic_cache::evict(Path::new(&args[1]), &args[2]),
-                _ => cli::semantic_cache::lifecycle(Path::new(&args[1]), Path::new(&args[2])),
-            }
-            .map_err(|errors| report(&errors, false))?;
-            print!("{output}");
-            Ok(())
+            persistence_dispatch::semantic_cache_store(command, &args)
         }
         CommandId::SemanticCacheColdOpen
         | CommandId::SemanticCacheWarmOpen
         | CommandId::SemanticCacheRefresh => {
-            let arity = if command == "semantic-cache-cold-open" {
-                2
-            } else {
-                4
-            };
-            if args.len() != arity
-                || args[1..]
-                    .iter()
-                    .any(|argument| argument.is_empty() || argument.starts_with('-'))
-            {
-                eprintln!("{command} requires its exact positional operands; see --help");
-                return Err(2);
-            }
-            let output = match command {
-                "semantic-cache-cold-open" => cli::semantic_cache::cold_open(Path::new(&args[1])),
-                "semantic-cache-warm-open" => cli::semantic_cache::warm_open(
-                    Path::new(&args[1]),
-                    Path::new(&args[2]),
-                    &args[3],
-                ),
-                "semantic-cache-refresh" => {
-                    cli::semantic_cache::refresh(Path::new(&args[1]), Path::new(&args[2]), &args[3])
-                }
-                _ => unreachable!("semantic-cache command selector disagrees with its command ID"),
-            }
-            .map_err(|errors| report(&errors, false))?;
-            print!("{output}");
-            Ok(())
+            persistence_dispatch::semantic_cache_open(command, &args)
         }
         CommandId::RetentionMetadataInventory => {
-            if args.len() != 2 || args[1].is_empty() || args[1].starts_with('-') {
-                eprintln!("{command} requires exactly <declarations.json>");
-                return Err(2);
-            }
-            let output = cli::retention_metadata::inventory(Path::new(&args[1]))
-                .map_err(|errors| report(&errors, false))?;
-            print!("{output}");
-            Ok(())
+            persistence_dispatch::retention_metadata_inventory(command, &args)
         }
         CommandId::RetentionMetadataPlan => {
             persistence_dispatch::retention_metadata_plan(command, &args)
@@ -786,13 +728,10 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             let options = cli::execution::parse_network_run(&args[1..])?;
             run_network_project(&options)
         }
-        CommandId::Test if args.iter().any(|argument| argument == "--from-recording") => {
-            print_case(&args[1..])
-        }
-        CommandId::Test if args.iter().any(|argument| argument == "--against") => {
-            effect_comparison::run(&args[1..])
-        }
         CommandId::Test => {
+            if let Some(mode) = declared_tests::mode(&args[1..]) {
+                return mode(&args[1..]);
+            }
             let options = cli::execution::parse_test(&args[1..])?;
             match &options.input {
                 cli::execution::ExecutionInput::Source(path) => {

@@ -55,6 +55,15 @@ impl Cases {
             })
     }
 
+    /// The functions of a Project program, where imports are resolved. Its
+    /// places belong to several files, so no `decreases` measure is compared.
+    pub(crate) fn linked(program: &hir::ResolvedProgram) -> Self {
+        Self {
+            program: program.clone(),
+            measures: Sites::new(),
+        }
+    }
+
     /// The functions that either source profile of `run` admits.
     fn admitted(&self) -> BTreeMap<&str, &ResolvedFunction> {
         let mut admitted = BTreeMap::new();

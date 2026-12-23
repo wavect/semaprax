@@ -166,6 +166,15 @@ for a loop. `--strict` fails such a report.
   clause. [`check --lint`](LINT-V1.md#a-loop-or-recursion-without-progress) finds
   a measure that stays the same or grows without running anything.
 - `loop` and `for` take no clause. Use `while`; a `for` always ends.
+- A [`law`](FILE-LAWS-V1.md) takes no clause. A single file compares the measures of
+  the functions a law calls, and one that does not decrease fails the law. The laws
+  of a Project are sampled without this comparison.
+
+### Laws
+
+A [`law`](FILE-LAWS-V1.md) states a fact over several calls, such as
+`add(a, b) == add(b, a)`. It is sampled like a function, and the text of its
+`ensures` clause is the proposition.
 
 ## Output
 

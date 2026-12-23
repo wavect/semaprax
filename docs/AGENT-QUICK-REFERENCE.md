@@ -278,6 +278,9 @@ fn main() -> i64
 - `requires`/`ensures` lines sit between signature and body; `result` names
   the return value. They are checked at run time. `ensures` cannot read an
   `own` parameter that the body returns (`SPX-O101`).
+- `@id("add.commutes") law commutes(a: i64, b: i64) requires a > 0 { add(a, b) == add(b, a) }`
+  states a fact over calls; `semaprax test` and `properties` sample it
+  ([File Laws](FILE-LAWS-V1.md)).
 - Effects: the module lists `permit { … }`, and every function that performs
   or calls into an effect declares `uses { … }`. Missing `permit` is
   `SPX-E101`; a missing `uses` is `SPX-E102`.
@@ -798,7 +801,8 @@ Fake test inputs, between `@id` and `fn`: `@given_file("p", "t")`,
 texts are more answers, one run each. Interpreter only:
 `@expect_called("file_read p")`, `@expect_not_called("c")`,
 `@expect_followed_by("c", "d")`, `@expect_call_count("c", "2")`. Run
-`semaprax test <file.spx|project> [--target native|wasm]`
+`semaprax test <file.spx|project> [--target native|wasm]`;
+`--boundary-answers` tries empty, largest, missing and non-UTF-8 inputs
 ([declared inputs](PROJECT-TEST-CASES-V1.md#declared-inputs)).
 `test before.spx --against after.spx` runs the tests of the first file in both
 and reports the first effect call or result that differs; `test <file.spx>

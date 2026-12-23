@@ -1,7 +1,7 @@
 //! `f(p).x` reads a field of a temporary whose record or class has no `@id` on
 //! the interpreter as native C11 and Core Wasm do (#2909).
 
-use super::copy_try_engines::engines_return;
+use crate::copy_try_engines::engines_return;
 
 #[test]
 fn a_field_of_a_temporary_without_identity_agrees_on_every_engine() {

@@ -128,6 +128,16 @@ impl Parser {
         entry(self.strings.declared(name, self.cursor)?)
     }
 
+    /// `name.len()` on a name whose map type the source spells, as
+    /// `map_len<K, V>(name)`.
+    pub(super) fn map_length(&self, receiver: &Expr, span: Span) -> Option<Expr> {
+        let ExprKind::Var(name) = &receiver.kind else {
+            return None;
+        };
+        let entry = self.entry_of(name)?;
+        Some(call(MapOp::Len, &entry, vec![receiver.clone()], span))
+    }
+
     /// The map type `value` certainly has, for the name it initializes.
     pub(super) fn map_type(&mut self, value: &Expr) -> Option<Type> {
         match &value.kind {

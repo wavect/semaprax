@@ -902,6 +902,15 @@ impl<'a> HirValidator<'a> {
                                             hir_error("type parameter index does not fit usize")
                                         })?)
                                         .is_some() => {}
+                            outcome
+                                if matches!(
+                                    declaration.kind,
+                                    ResolvedTypeDeclarationKind::Record { .. }
+                                ) && super::generic_result::copy_outcome_template(
+                                    &declaration.id,
+                                    declaration.type_parameters.len(),
+                                    outcome,
+                                ) => {}
                             ResolvedType::Unit
                             | ResolvedType::TypeParameter { .. }
                             | ResolvedType::Nominal { .. } => {

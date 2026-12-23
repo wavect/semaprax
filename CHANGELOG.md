@@ -1,3 +1,9 @@
+## `Option` and `Result` in generic records (2026-12-23)
+
+- `record Cell<T> { … found: Option<T>, }` is accepted, also with `Result` and
+  with Copy scalar arguments; before, `SPX-T223`
+  ([algebraic data](docs/RFC-0002-ALGEBRAIC-DATA.md), #2990).
+
 ## Assignment to an `Option` or `Result` field (2026-12-23)
 
 - `row.found = Option<i64>::Some { value: 4 };` replaces an `Option` or `Result`

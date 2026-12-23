@@ -111,6 +111,8 @@ mod general_loop_match;
 mod generic_argument_inference;
 #[path = "language/generic_functions.rs"]
 mod generic_functions;
+#[path = "language/generic_record_outcomes.rs"]
+mod generic_record_outcomes;
 #[path = "language/generic_records.rs"]
 mod generic_records;
 #[path = "language/generic_variants.rs"]

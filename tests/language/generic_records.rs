@@ -239,7 +239,7 @@ record Box<T> { @id("test.box.value") value: T, }
 
     let nested_template = format!(
         "module test.nested_template;\n{}\n@id(\"app.main\") fn main() -> i64 {{ 0 }}",
-        declaration.replace("value: T", "value: Option<T>")
+        declaration.replace("value: T", "value: Option<Option<T>>")
     );
     assert!(errors(&nested_template).contains(&"SPX-T223"));
 

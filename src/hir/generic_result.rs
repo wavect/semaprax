@@ -101,6 +101,25 @@ pub(crate) fn copy_outcome(ty: &ResolvedType) -> bool {
             .all(super::is_scalar_resolved_type))
 }
 
+/// `copy_outcome` inside the generic record `owner`, where an argument may also
+/// be one of its `parameters` type parameters.
+pub(crate) fn copy_outcome_template(
+    owner: &DeclarationId,
+    parameters: usize,
+    ty: &ResolvedType,
+) -> bool {
+    matches!(ty, ResolvedType::Nominal { declaration, arguments }
+    if matches!(
+        (declaration.as_str(), arguments.len()),
+        (crate::prelude::OPTION_ID, 1) | (crate::prelude::RESULT_ID, 2)
+    ) && arguments.iter().all(|argument| {
+        super::is_scalar_resolved_type(argument)
+            || matches!(argument, ResolvedType::TypeParameter { owner: actual, index }
+                if actual == owner
+                    && usize::try_from(*index).is_ok_and(|index| index < parameters))
+    }))
+}
+
 /// A variant that is plain Copy data, so that a record holds it by value: such
 /// an `Option` or `Result`, a declared generic variant of `i64` and `bool`, or
 /// a variant whose payloads are Copy scalars and Copy records.

@@ -1,3 +1,11 @@
+## A budget on a generic instance on every engine (2026-12-23)
+
+- The interpreter and Core Wasm ignored a command budget that names a generic
+  instance; native C11 applied it. All three now fail a positive minimum. A
+  Project of a command profile still refuses a generic declaration with
+  `SPX-G172`; the [manifest documentation](docs/PROJECT-MANIFEST-V4.md) said
+  otherwise (#3000).
+
 ## Unneeded effects in call chains and permits (2026-12-23)
 
 - `SPX-LINT019` also reports `clock.read`, `main`, an effect that a whole call chain

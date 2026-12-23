@@ -46,6 +46,13 @@
   its value in another: `match n { 1 => { return 1; }, _ => 2, }`.
 
 
+## Web packages with scalar vectors (2026-12-23)
+
+- `build --target web` builds programs with `Vec<i64>` and other scalar,
+  Copy-record and nested vectors, sort keys, field uniqueness and field updates;
+  it no longer refuses text beside a vector. `SPX-W131` [names the shape and a
+  rewrite](docs/WASM-SCALAR-EXPORTS-V1.md#wasm-and-binding-abi) (#2965).
+
 ## Printing in web packages (2026-12-23)
 
 - Programs that print run in the [`text-toolkit-v1` web

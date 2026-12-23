@@ -1166,25 +1166,11 @@ fn emit_resolved_module_internal(
         };
     }
     let concrete_variants = VariantLayoutCache::build(program, VariantTarget::Wasm32)?;
-    let has_authored_aggregate = program.types.iter().any(|declaration| {
-        matches!(
-            &declaration.kind,
-            ResolvedTypeDeclarationKind::Record { .. }
-                | ResolvedTypeDeclarationKind::Class { .. }
-                | ResolvedTypeDeclarationKind::Variant { .. }
-        ) && !program
-            .declarations
-            .declaration(&declaration.id)
-            .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
-    });
+    let has_authored_aggregate = has_authored_aggregate(program);
     if static_utf8
         || has_authored_aggregate
         || !concrete_variants.is_empty()
-        || program_uses_byte_data(program)
-        || program_uses_vec(program)
-        || program_uses_box(program)
-        || aggregate::conversions::program_uses_float_conversion(program)
-        || aggregate::text_toolkit::program_uses_toolkit(program)
+        || uses_aggregate_operations(program)
     {
         if has_public_profile {
             if !scalar_exports.is_empty()
@@ -2083,15 +2069,44 @@ fn emit_resolved_module_internal(
     }
     Ok(module.into_vec())
 }
-/// `Option<string>` and the admitted `Result` twins always take the aggregate
-/// lowering, whose Web runtime supplies the String imports.
-fn uses_owned_prelude_string(program: &ResolvedProgram) -> Result<bool, Diagnostic> {
-    let layouts = VariantLayoutCache::build(program, VariantTarget::Wasm32)?;
-    let found = layouts.layouts().any(|layout| {
-        matches!(&layout.instance, ResolvedType::Nominal { declaration, arguments }
-            if hir::collection_outcome::prelude_string_instance(declaration, arguments))
-    });
-    Ok(found)
+
+fn has_authored_aggregate(program: &ResolvedProgram) -> bool {
+    program.types.iter().any(|declaration| {
+        matches!(
+            &declaration.kind,
+            ResolvedTypeDeclarationKind::Record { .. }
+                | ResolvedTypeDeclarationKind::Class { .. }
+                | ResolvedTypeDeclarationKind::Variant { .. }
+        ) && !program
+            .declarations
+            .declaration(&declaration.id)
+            .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
+    })
+}
+
+/// Operations that only the aggregate lowering has.
+fn uses_aggregate_operations(program: &ResolvedProgram) -> bool {
+    program_uses_byte_data(program)
+        || program_uses_vec(program)
+        || program_uses_box(program)
+        || aggregate::conversions::program_uses_float_conversion(program)
+        || aggregate::text_toolkit::program_uses_toolkit(program)
+}
+
+/// Whether Strings of `program` take the scalar lowering, whose unversioned
+/// String imports no Web loader supplies.
+fn uses_scalar_strings(program: &ResolvedProgram) -> Result<bool, Diagnostic> {
+    let instances = program.function_instances.iter().map(|item| &item.function);
+    Ok(
+        functions_use_strings(program.functions.iter().chain(instances))
+            && !has_authored_aggregate(program)
+            && !uses_aggregate_operations(program)
+            && !aggregate::map_collections::uses(program)
+            && !crate::list_ops::resolved_program_uses_list(program)
+            && !hir::closure::requires_runtime_closures(program)
+            && VariantLayoutCache::build(program, VariantTarget::Wasm32)?.is_empty()
+            && !hir::validate_with_static_text(program)?,
+    )
 }
 
 pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
@@ -2106,30 +2121,7 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
         return Err(refusal);
     }
     let owned_plans = owned::plan(&resolved)?;
-    let uses_strings = functions_use_strings(
-        resolved.functions.iter().chain(
-            resolved
-                .function_instances
-                .iter()
-                .map(|instance| &instance.function),
-        ),
-    );
-    let has_authored_aggregate = resolved.types.iter().any(|declaration| {
-        matches!(
-            &declaration.kind,
-            ResolvedTypeDeclarationKind::Record { .. }
-                | ResolvedTypeDeclarationKind::Class { .. }
-                | ResolvedTypeDeclarationKind::Variant { .. }
-        ) && !resolved
-            .declarations
-            .declaration(&declaration.id)
-            .is_some_and(|item| item.identity_origin == IdentityOrigin::CompilerOwned)
-    });
-    if uses_strings
-        && !has_authored_aggregate
-        && !aggregate::text_toolkit::program_uses_toolkit(&resolved)
-        && !uses_owned_prelude_string(&resolved)?
-    {
+    if uses_scalar_strings(&resolved)? {
         return Err(Diagnostic::io(
             "SPX-W116",
             "legacy scalar Web packages do not supply the required String runtime imports",

@@ -86,6 +86,9 @@ file equals the model in the tests.
 - A denied run without `--json` prints `SEMAPRAX language command failed` and
   nothing else. The effect name is only in the JSON receipt.
 
+Both have since changed (#3016): see
+[Hosted Command Budgets v1](HOSTED-COMMAND-BUDGETS-V1.md#run-a-command-under-policy).
+
 ## Not comparable, and not verified
 
 - Jacquard has no ownership, no static contracts and, by its own LIMITS, no

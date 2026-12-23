@@ -17,10 +17,11 @@ use crate::hir::{
     DeclarationId, ResolvedExpr, ResolvedExprKind, ResolvedHostCommandOperation as Operation,
     ResolvedProgram,
 };
-use crate::interpreter::effect_trace::{self, EffectOperand, EffectTrace};
+use crate::interpreter::effect_trace::{self, EffectTrace};
 use crate::interpreter::{evaluation_stack_bytes, FailureDetail, ResolvedEvaluationOutcome};
 
 mod answers;
+pub mod boundary;
 mod calls;
 mod recorded;
 pub use answers::MAX_RUNS;
@@ -376,6 +377,7 @@ impl DeclaredTest {
                 stdout: None,
                 stderr: None,
                 written: BTreeMap::new(),
+                calls: Vec::new(),
                 ..inputs
             }
         };
@@ -414,6 +416,12 @@ impl DeclaredTest {
                 }
                 Some(_) => {}
             }
+        }
+        if run.more_calls {
+            return Some(format!(
+                "the test made more host calls than are kept, {} here, so its expected calls cannot be checked",
+                run.calls.len()
+            ));
         }
         self.inputs
             .calls
@@ -458,6 +466,8 @@ pub struct TestRun {
     /// The host calls in order, each a name and for a file operation its path.
     /// Kept only for a test that expects calls.
     pub calls: Vec<String>,
+    /// The test made further host calls, which are not in `calls`.
+    pub more_calls: bool,
     /// The failing expression or contract, from the interpreter.
     pub detail: Option<FailureDetail>,
 }
@@ -622,6 +632,8 @@ fn unsupported(what: &str) -> Diagnostic {
 struct DeclaredFiles {
     files: BTreeMap<Vec<u8>, Vec<u8>>,
     written: BTreeSet<Vec<u8>>,
+    /// A path declared to have no file.
+    missing: Option<Vec<u8>>,
     undeclared: Option<Vec<u8>>,
 }
 
@@ -640,14 +652,10 @@ impl DeclaredFiles {
 
 impl FileProvider for DeclaredFiles {
     fn read(&mut self, path: &[u8], max: usize) -> Result<Vec<u8>, FileFailure> {
-        effect_trace::note("file_read", || {
-            vec![
-                EffectOperand::Bytes(path.to_vec()),
-                EffectOperand::Number(max as u64),
-            ]
-        });
         let Some(bytes) = self.files.get(path) else {
-            self.undeclared = Some(path.to_vec());
+            if self.missing.as_deref() != Some(path) {
+                self.undeclared = Some(path.to_vec());
+            }
             return Err(FileFailure::NotFound);
         };
         if bytes.len() > max {
@@ -657,7 +665,6 @@ impl FileProvider for DeclaredFiles {
     }
 
     fn write_new(&mut self, path: &[u8], data: &[u8]) -> Result<usize, FileFailure> {
-        note_write("file_write_new", path, data);
         if self.files.contains_key(path) {
             return Err(FileFailure::AlreadyExists);
         }
@@ -665,18 +672,8 @@ impl FileProvider for DeclaredFiles {
     }
 
     fn write_atomic(&mut self, path: &[u8], data: &[u8]) -> Result<usize, FileFailure> {
-        note_write("file_write_atomic", path, data);
         self.write(path, data)
     }
-}
-
-fn note_write(operation: &'static str, path: &[u8], data: &[u8]) {
-    effect_trace::note(operation, || {
-        vec![
-            EffectOperand::Bytes(path.to_vec()),
-            EffectOperand::Bytes(data.to_vec()),
-        ]
-    });
 }
 
 /// Run `test` on the reference interpreter.
@@ -695,23 +692,68 @@ fn interpret_with(
     max_steps: usize,
     traced: bool,
 ) -> Result<(TestRun, EffectTrace), Vec<Diagnostic>> {
+    let expects = test.expects_calls();
+    let (mut run, trace) = evaluate(
+        program,
+        &test.stable_id,
+        Answers::of(&test.inputs),
+        max_steps,
+        traced || expects,
+    )?;
+    if expects {
+        run.calls = trace.calls.iter().map(calls::made).collect();
+        run.more_calls = trace.truncated;
+    }
+    Ok((run, trace))
+}
+
+/// The answers of one run as the bytes a host gives. Unlike the attributes,
+/// they need not be UTF-8.
+#[derive(Clone)]
+struct Answers {
+    files: BTreeMap<Vec<u8>, Vec<u8>>,
+    /// A declared path that has no file in this run.
+    missing: Option<Vec<u8>>,
+    environment: BTreeMap<String, String>,
+    stdin: Vec<u8>,
+    arguments: Vec<Vec<u8>>,
+    clock_ms: Option<i64>,
+}
+
+impl Answers {
+    fn of(inputs: &DeclaredInputs) -> Self {
+        let bytes = |text: &String| text.clone().into_bytes();
+        Self {
+            files: inputs
+                .files
+                .iter()
+                .map(|(path, text)| (bytes(path), bytes(text)))
+                .collect(),
+            missing: None,
+            environment: inputs.environment.clone(),
+            stdin: inputs.stdin.iter().flat_map(bytes).collect(),
+            arguments: inputs.arguments.iter().flatten().map(bytes).collect(),
+            clock_ms: inputs.clock_ms,
+        }
+    }
+}
+
+/// Run the test `stable_id` on `answers`.
+fn evaluate(
+    program: &ResolvedProgram,
+    stable_id: &str,
+    answers: Answers,
+    max_steps: usize,
+    traced: bool,
+) -> Result<(TestRun, EffectTrace), Vec<Diagnostic>> {
     admit(program).map_err(|error| vec![error])?;
-    let environment = test
-        .inputs
-        .environment
-        .iter()
-        .map(|(name, value)| (name.clone(), value.clone()))
-        .collect();
+    let environment = answers.environment.into_iter().collect();
     let environment = crate::environment_snapshot::EnvironmentSnapshot::from_entries(environment)
         .map_err(|error| vec![guard(format!("declared environment: {error:?}"))])?;
     let mut files = DeclaredFiles {
-        files: test
-            .inputs
-            .files
-            .iter()
-            .map(|(path, text)| (path.clone().into_bytes(), text.clone().into_bytes()))
-            .collect(),
+        files: answers.files,
         written: BTreeSet::new(),
+        missing: answers.missing,
         undeclared: None,
     };
     let (settled, trace) = std::thread::scope(|scope| {
@@ -722,12 +764,12 @@ fn interpret_with(
                 let run = || {
                     crate::interpreter::source_command::evaluate_declared_inputs(
                         program,
-                        &test.stable_id,
-                        test.inputs.arguments.as_deref().unwrap_or_default(),
-                        test.inputs.stdin.as_deref().unwrap_or_default().as_bytes(),
+                        stable_id,
+                        &answers.arguments,
+                        &answers.stdin,
                         Some(environment),
                         &mut files,
-                        test.inputs.clock_ms,
+                        answers.clock_ms,
                         max_steps,
                     )
                 };
@@ -765,11 +807,8 @@ fn interpret_with(
         stdout: settled.stdout,
         stderr: settled.stderr,
         files,
-        calls: if test.expects_calls() {
-            settled.calls
-        } else {
-            Vec::new()
-        },
+        calls: Vec::new(),
+        more_calls: false,
         detail: settled.evaluation.failure,
     };
     Ok((run, trace))
@@ -852,6 +891,7 @@ pub fn compiled_run(report: &[u8], ending: &str) -> TestRun {
         stderr: Vec::new(),
         files: BTreeMap::new(),
         calls: Vec::new(),
+        more_calls: false,
         detail: None,
     })
 }
@@ -917,6 +957,7 @@ fn parse_report(report: &[u8]) -> Option<TestRun> {
         stderr,
         files,
         calls: Vec::new(),
+        more_calls: false,
         detail: None,
     })
 }

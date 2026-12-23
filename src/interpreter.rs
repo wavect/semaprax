@@ -122,6 +122,7 @@ mod string_slot;
 mod vec_field;
 pub use public_api_argument::PublicApiArgument;
 mod map_collections;
+pub(crate) mod measures;
 mod resolved_case;
 pub mod resumable;
 mod resumable_entry;
@@ -3432,7 +3433,29 @@ fn prepare_hosted_command<'a>(
             .iter()
             .any(|permit| permit == crate::filesystem_ops::READ_EFFECT);
     let required_effects = &command_effects[usize::from(!reads_files)..];
-    if command_permits != required_effects {
+    if budget.is_some() {
+        // A budget meters every operation, so a module may permit only the
+        // effects it uses.
+        let other: Vec<&str> = command_permits
+            .iter()
+            .map(String::as_str)
+            .filter(|permit| !required_effects.contains(permit))
+            .collect();
+        if !other.is_empty() {
+            return Err(vec![selection_error(
+                REASON_UNSUPPORTED_CALLEE,
+                format!(
+                    "a hosted command under a budget does not admit the module's permit of {}",
+                    other.join(", ")
+                ),
+            )
+            .with_help(
+                "under `run --policy`, `fs.read` needs its `--caps` grant and a `files` \
+                 allowlist, and only the four command permits and `clock.read` are admitted \
+                 beside it; remove every other permit",
+            )]);
+        }
+    } else if command_permits != required_effects {
         return Err(vec![selection_error(
             REASON_UNSUPPORTED_CALLEE,
             "hosted command requires exactly the Language Command I/O v1 permits".to_owned(),
@@ -3521,7 +3544,6 @@ fn execute_prepared_hosted_command(
         environment: None,
         process: None,
         hosted_budget: budget.map(|spec| hosted_budget::Meter::new(spec, extras.journal)),
-        calls: None,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&prepared.admitted),
@@ -4029,11 +4051,6 @@ impl Evaluator<'_> {
         effect: hosted_budget::CommandEffect,
         call: impl FnOnce() -> command_journal::JournalCall,
     ) -> Result<(), Flow> {
-        // A declared test has no meter.
-        if self.notes_host_calls() {
-            self.note_host_call(call().name(), None);
-            return Ok(());
-        }
         // Declared inputs have no budget and no journal.
         if effect_trace::is_active() {
             effect_trace::note_journaled(call());
@@ -4416,6 +4433,7 @@ impl Evaluator<'_> {
             .and_then(|state| state.hosted_budget.as_mut())
             .is_some_and(|meter| meter.enter(hosted_budget::scope_id(function)));
         self.frame_facts.extra += extra;
+        let measured = measures::mark();
         let result = self.observe_frame(function.id.as_str(), |evaluator| {
             if evaluator.trace_limit == 0 {
                 return evaluator.call_frame_inner(function, values, depth);
@@ -4428,6 +4446,7 @@ impl Evaluator<'_> {
             evaluator.trace_phase = previous_phase;
             result
         });
+        measures::restore(measured);
         self.frame_facts.extra -= extra;
         if matches!(result, Err(Flow::Failure(_))) {
             self.attribute_failure(function);

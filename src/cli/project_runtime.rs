@@ -55,8 +55,10 @@ pub(crate) fn execute_held(
     }
     let mut needed_steps = None;
     let mut declared = Vec::new();
+    let mut laws = Vec::new();
     let completed = project::with_authenticated_project(manifest_path, |snapshot| {
         if command == "test" && !options.coverage {
+            laws = snapshot.sample_laws()?;
             if let Some(tests) = snapshot.declared_tests()? {
                 declared = declared_tests::run(
                     snapshot.test_program(),
@@ -139,7 +141,7 @@ pub(crate) fn execute_held(
         report(&errors, options.json)
     })?;
     let Some((execution, command_note, coverage)) = completed else {
-        return declared_tests::publish(&declared, options);
+        return declared_tests::publish(&declared, &laws, options);
     };
 
     if !options.json {
@@ -190,7 +192,7 @@ pub(crate) fn execute_held(
             if let Some(coverage) = coverage {
                 print!("{coverage}");
             }
-            result
+            declared_tests::publish_laws(&laws, options).and(result)
         }
         _ => unreachable!("validated project execution command"),
     }
@@ -213,8 +215,9 @@ fn execute_affected(
         let affected = revision.affected_test_cases(&selection.affected_by)?;
         if let Some(reason) = affected.whole_suite {
             eprintln!("affected: the whole suite runs and 0 test cases are left out: {reason}");
+            let laws = snapshot.sample_laws()?;
             let execution = snapshot.execute_test(execution_options)?;
-            return Ok(Err(execution));
+            return Ok(Err((execution, laws)));
         }
         eprintln!(
             "affected: {} of {} test cases selected, {} left out",
@@ -249,11 +252,12 @@ fn execute_affected(
                 Ok(())
             }
         }
-        Err(execution) => {
+        Err((execution, laws)) => {
             if options.json {
                 println!("{}", execution.envelope());
             }
-            report_test(&execution, options.json, options.summary)
+            let result = report_test(&execution, options.json, options.summary);
+            declared_tests::publish_laws(&laws, options).and(result)
         }
     }
 }
@@ -291,6 +295,8 @@ fn project_selection(
                     }
                 }
                 Some("fuel_exhausted" | "call_depth_exceeded") => {}
+                Some("law_held") => continue,
+                Some("law_failed") => item["reason"] = outcome["reason"].clone(),
                 _ => return Err(invalid()),
             }
             failures.push(item);
@@ -327,6 +333,13 @@ fn project_selection(
                         Some(phase) => phase.to_owned(),
                         None => format!("language_failure {}", item["code"]),
                     },
+                    // One line per case, also for a proposition of several.
+                    "law_failed" => item["reason"]
+                        .as_str()
+                        .ok_or_else(invalid)?
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" "),
                     _ => kind.to_owned(),
                 };
                 output.push_str(&format!("FAIL {id} {reason}"));
@@ -537,6 +550,24 @@ fn decision_text(decision: Option<&project::ProjectTestDecision>) -> String {
         report.push('\n');
     }
     report
+}
+
+/// The tests of a Project on boundary answers; empty when none declares inputs.
+pub(crate) fn boundary_answers(
+    manifest_path: &Path,
+    options: &super::execution::ExecutionOptions,
+) -> Result<Vec<(semaprax::declared_inputs::boundary::BoundaryRun, String)>, u8> {
+    project::with_authenticated_project(manifest_path, |snapshot| {
+        let tests = snapshot.declared_tests()?.unwrap_or_default();
+        declared_tests::boundary::located(snapshot.test_program(), &tests, options, |detail| {
+            let (failure, fault) = snapshot.declared_test_detail(detail);
+            failure_text(failure.as_ref(), fault.as_ref())
+        })
+    })
+    .map_err(|errors| {
+        let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
+        report(&errors, options.json)
+    })
 }
 
 /// Indented lines naming the violated clause and the call's arguments, or the

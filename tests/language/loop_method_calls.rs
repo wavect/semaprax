@@ -369,8 +369,7 @@ fn other_receivers_and_signatures_stay_refused() {
     for (declarations, body, method) in [
         // The receiver holds more than Copy scalars.
         (NEST, "let nest = Nest { pair: Pair { a: 1 } }; let mut n = 0; for i in 0..2 { n = n + nest.size(); } n", "size"),
-        // The result or a parameter is outside what functions may use.
-        (MAKER, "let maker = Maker { n: 1 }; for i in 0..2 { let next = maker.next(); } 0", "next"),
+        // A parameter is outside what functions may use.
         (MAKER, "let maker = Maker { n: 1 }; let mut n = 0; for i in 0..2 { n = n + maker.keep(bytes_zeroed(1usize)); } n", "keep"),
     ] {
         let found = refusals(declarations, body);
@@ -380,6 +379,15 @@ fn other_receivers_and_signatures_stay_refused() {
             "{body}: {found:?}"
         );
     }
+    // Issue #3018: a result that is a class of Copy scalars is a Copy value.
+    engines_return(
+        &program(
+            MAKER,
+            "let mut maker = Maker { n: 1 }; for i in 0..2 { maker = maker.next(); } maker.n",
+        ),
+        "a method that returns its Copy class",
+        3,
+    );
     // Another class with the name decides nothing: the receiver's class does,
     // also in a condition, in a method body and through an upcast.
     const OTHERS: &str = "\n@id(\"m.box\")\nclass Crate {\n    @id(\"m.box.n\")\n    n: i64,\n    @id(\"m.box.size\")\n    fn size(self: Crate) -> i64\n    {\n        self.n\n    }\n}\n\n@id(\"m.big\")\nclass Big : Crate {\n    @id(\"m.big.pair\")\n    pair: Pair,\n    @id(\"m.big.sum\")\n    fn sum(self: Big) -> i64\n    {\n        let mut n = 0;\n        LOOP\n        n\n    }\n}\n";

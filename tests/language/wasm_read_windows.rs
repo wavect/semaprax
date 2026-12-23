@@ -187,15 +187,111 @@ fn records() -> i64
     total
 }
 
+@id("read.sorted")
+fn sorted() -> i64
+{
+    let mut values = vec_with_capacity<i64>(300usize);
+    let mut seed = 7;
+    for i in 0..300 {
+        seed = (seed * 1103 + 12345) % 1000003;
+        values = vec_push<i64>(values, seed);
+        0
+    }
+    for i in 1usize..300usize {
+        let item = vec_get<i64>(values, i);
+        let mut at = i;
+        while at > 0usize && vec_get<i64>(values, at - 1usize) > item {
+            let moved = vec_get<i64>(values, at - 1usize);
+            values = vec_set<i64>(values, at, moved);
+            at = at - 1usize;
+            0
+        }
+        values = vec_set<i64>(values, at, item);
+        0
+    }
+    let mut check = 0;
+    for i in 0usize..300usize {
+        check = (check * 31 + vec_get<i64>(values, i)) % 1000003;
+        0
+    }
+    check
+}
+
+"#;
+
+/// Bytes without text, and reads in no order across two windows.
+const BYTES: &str = r#"module test.byte_windows;
+
+@id("read.count")
+fn count(flags: borrow Slice<u8>) -> i64
+{
+    let mut total = 0;
+    for flag in flags {
+        total = total + i64_from_u8(flag);
+        0
+    }
+    total
+}
+
+@id("read.flags")
+fn flags() -> i64
+{
+    let mut flags = bytes_zeroed(50000usize);
+    for i in 0..50000 {
+        flags = bytes_set(flags, usize_from_i64(i), u8_from_i64(i * i % 251));
+        0
+    }
+    let mut total = 0;
+    for round in 0..20 {
+        flags = bytes_set(flags, usize_from_i64(round * 2499), 7u8);
+        total = total + round;
+        0
+    }
+    let view = bytes_as_slice(flags);
+    for round in 0..3 {
+        total = total + count(view);
+        0
+    }
+    total
+}
+
+@id("read.pick")
+fn pick(data: borrow Slice<u8>, steps: i64, size: i64) -> i64
+{
+    let mut at = 1;
+    let mut total = 0;
+    for i in 0..steps {
+        at = (at * 7919 + 13) % size;
+        total = total + match byte_get(data, usize_from_i64(at)) { Option::Some { value } => i64_from_u8(value), Option::None {} => 1000000, };
+        0
+    }
+    total
+}
+
+@id("read.random")
+fn random() -> i64
+{
+    let mut data = bytes_zeroed(131072usize);
+    for i in 0..131072 {
+        data = bytes_set(data, usize_from_i64(i), u8_from_i64(i * 7 % 253));
+        0
+    }
+    pick(bytes_as_slice(data), 30000, 131071)
+}
+
 "#;
 
 /// Source, function, observation, and the most host reads one call may make.
 const CASES: &[(&str, &str, &str, u32)] = &[
     (SOURCE, "text", "ok|900901", 60),
     (SOURCE, "vectors", "ok|82088772", 100),
-    // Every change ends the window, so these reads mostly reach the host.
-    (SOURCE, "changed", "ok|-3792297196", 4000),
+    // A write of one element keeps the window.
+    (SOURCE, "changed", "ok|-3792297196", 60),
     (SOURCE, "outside", "semaprax.vec.v1|2", 30),
+    (VECTORS, "sorted", "ok|835311", 30),
+    (BYTES, "flags", "ok|17692570", 40),
+    // 30,000 reads in no order: they pay for two whole windows first.
+    (BYTES, "random", "ok|3788838", 17_000),
     (VECTORS, "captured", "ok|-5503495", 30),
     // Each push asks for the length of a new vector.
     (VECTORS, "records", "ok|224250", 340),

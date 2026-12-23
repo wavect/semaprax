@@ -93,8 +93,10 @@ copies the value: earlier copies, earlier operands, earlier call arguments and
 the payload bindings of a `match` on the target keep what they read.
 
 A class whose fields, inherited ones included, are all Copy scalars is replaced
-the same way in straight-line code: `counter = counter.bumped(1);`. The value
-must have exactly the class of the binding (`SPX-U102`).
+the same way, in straight-line code and in loop bodies:
+`counter = counter.bumped(1);`. A loop body may also build it, read its fields
+and pass it to or receive it from a function or method. The value must have
+exactly the class of the binding (`SPX-U102`).
 
 Classes that hold anything else, nested records, fixed-array fields, record
 payloads, owned, borrowed and resource values keep `SPX-U105`. Loop bodies may build and replace the same

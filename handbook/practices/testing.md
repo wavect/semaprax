@@ -169,7 +169,8 @@ semaprax lock . --compare base.lock         # CI: fail on breaking interfaces
 `semaprax test before.spx --against after.spx` runs each test of the first file in
 both files, on its declared inputs, and reports the first effect call or result
 that differs. `--allow <case-id>:<position>:<operation>:<changed|added|removed>`
-accepts one intended difference; the report prints the option to use.
+accepts one intended difference; the report prints the option to use. Two Project
+directories work the same way, and `--json` gives the report to a program.
 
 ## Check handbook examples
 

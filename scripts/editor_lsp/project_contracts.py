@@ -9,6 +9,7 @@ _LIMIT = 65536
 # The compiler supplies the boundaries. Check the surrounding tokens too,
 # so a nested block or a brace inside a comment cannot expose the body.
 _MARKERS = re.compile(rb"""//[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\w+|->|\S""")
+_CLAUSES = (b"requires", b"ensures", b"decreases")
 _TRIVIA = re.compile(rb"//[^\n]*|\s+")
 
 
@@ -42,7 +43,7 @@ def _check_boundaries(source, function, end, clauses):
             require(
                 depth >= 0 and (not opened or depth or token.end() == function["end"])
             )
-        elif not depth and not parens and value in (b"requires", b"ensures"):
+        elif not depth and not parens and value in _CLAUSES:
             # These words can also name parameters, types and operands.
             # Do not discard all markers inside reported spans. A forged
             # span could otherwise silently absorb the next clause.
@@ -60,10 +61,14 @@ def _check_boundaries(source, function, end, clauses):
             if not operand and previous != b"->":
                 markers.append((pos, token.end(), value.decode()))
         previous = value
+    # A `decreases` clause ends the one before it but has no row of its own.
+    ends = [start for start, _, word in markers if word == "decreases"]
+    markers = [marker for marker in markers if marker[2] != "decreases"]
     require(opened and depth == 0 and not parens and len(markers) == len(clauses))
     for i, (start, stop, phase, _) in enumerate(clauses):
         _, keyword_end, word = markers[i]
         before_next = markers[i + 1][0] if i + 1 < len(markers) else end
+        before_next = min([before_next, *(e for e in ends if e > keyword_end)])
         require(phase == word and keyword_end <= start < stop <= before_next)
         left = _TRIVIA.sub(b"", source[keyword_end:start])
         right = _TRIVIA.sub(b"", source[stop:before_next])

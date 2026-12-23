@@ -1,5 +1,5 @@
 //! The ordered effect calls of one evaluation on declared inputs, for
-//! `semaprax test <file> --against <file>`.
+//! `semaprax test <file> --against <file>` and the `@expect_…call…` attributes.
 //!
 //! A call is noted when the program makes it, before its answer. Nothing is
 //! noted outside [`observe`], and noting changes no value, step or status.
@@ -25,6 +25,8 @@ pub struct EffectTrace {
     pub calls: Vec<EffectCall>,
     /// A call beyond the bounds of a recording was made and not kept.
     pub truncated: bool,
+    /// An operation that reads bytes as text refused them.
+    pub not_utf8: bool,
     bytes: usize,
 }
 
@@ -64,6 +66,15 @@ pub(crate) fn note(operation: &'static str, operands: impl FnOnce() -> Vec<Effec
             operation,
             operands,
         });
+    });
+}
+
+/// Note that the operation which now fails read bytes that are not UTF-8.
+pub(super) fn note_not_utf8() {
+    ACTIVE.with(|active| {
+        if let Some(trace) = active.borrow_mut().as_mut() {
+            trace.not_utf8 = true;
+        }
     });
 }
 

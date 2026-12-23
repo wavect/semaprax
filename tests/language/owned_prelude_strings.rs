@@ -114,6 +114,60 @@ fn split(value: i64) -> Result<i64, string>
     match value { 0 => Err(string_concat("no ", string_from_i64(1 / value))), n => Ok(10 / (n - 5)), }
 }
 
+@id("text.half")
+fn half(value: i64) -> Option<i64>
+{
+    if value % 2 == 0 { Some(value / 2) } else { None }
+}
+
+@id("text.nested")
+fn nested(text: string) -> string
+{
+    match read(text) {
+        Ok(n) => match half(n) { Some(h) => string_concat("half is ", string_from_i64(h)), None => "odd", },
+        Err(message) => message,
+    }
+}
+
+@id("text.ranked")
+fn ranked(value: i64) -> string
+{
+    match half(value) {
+        Some(h) => match h { 21 => "half", _ => match half(h) { Some(k) => string_from_i64(1 / k), None => "other", }, },
+        None => string_from_i64(value),
+    }
+}
+
+@id("case.nested")
+fn nested_arms() -> i64
+{
+    let kept = match half(8) { Some(h) => match half(h) { Some(k) => "even", None => "odd", }, None => string_from_i64(8), };
+    string_len(nested("42")) + string_len(nested("7")) * 10 + string_len(nested("x")) * 100 + string_len(ranked(42)) * 1000 + string_len(ranked(8)) * 10000 + string_len(ranked(6)) * 100000 + string_len(ranked(7)) * 1000000 + string_len(kept) * 10000000
+}
+
+@id("text.guarded")
+fn guarded(value: i64) -> string
+{
+    match half(value) {
+        Some(h) if h > 3 => match half(h) { Some(k) => "half", None => "odd", },
+        Some(h) => "y",
+        None => "x",
+    }
+}
+
+@id("case.nested-guard")
+fn nested_guarded_arms() -> i64
+{
+    string_len(guarded(8)) * 100 + string_len(guarded(10)) * 10 + string_len(guarded(2))
+}
+
+@id("case.nested-fail")
+fn fail_in_nested_arm() -> i64
+{
+    let held = find(1);
+    string_len(ranked(0))
+}
+
 @id("case.arms")
 fn built_in_arms() -> i64
 {
@@ -239,6 +293,11 @@ const CASES: &[(&str, &str)] = &[
     // Issue #3018: owned values built in the arms of a by-value `match`.
     ("case.arms", "ok|107"),
     ("case.arms-fail", "semaprax.arithmetic.v1|4"),
+    // Issue #3019: a `match` that is the value of a variant arm hands its
+    // `string` to the enclosing `match`.
+    ("case.nested", "ok|41514340"),
+    ("case.nested-guard", "ok|431"),
+    ("case.nested-fail", "semaprax.arithmetic.v1|4"),
     ("app.main", "ok|226660"),
 ];
 
@@ -456,6 +515,8 @@ fn default_web_package_settles_every_prelude_string() {
         ("fail_in_arm()", "semaprax.arithmetic.v1|4"),
         ("fail_in_argument()", "semaprax.arithmetic.v1|4"),
         ("fail_in_postcondition()", "semaprax.contract.v1|2"),
+        ("fail_in_nested_arm()", "semaprax.arithmetic.v1|4"),
+        ("nested_arms() + nested_guarded_arms()", "ok|41514771"),
         ("bind() + borrow_then_move() + drop_unused() + move_out() + convert() + propagate() + propagate_changed()", "ok|226660"),
     ] {
         let (head, _) = SOURCE.split_once("@id(\"app.main\")").unwrap();
@@ -579,6 +640,23 @@ fn an_owned_value_from_another_arm_shape_names_the_plain_if() {
     let canonical = format::canonical(&copy);
     assert!(canonical.contains("match n % 2 { 0 => Result<i64, i64>::Ok"), "{canonical}");
     assert!(!canonical.contains("_if"), "{canonical}");
+}
+
+/// A payload `match` lists the other arms' cases, so a variant with one case
+/// gets no unreachable catch-all (`SPX-M102`).
+#[test]
+fn a_single_case_scrutinee_builds_an_owned_value_in_its_arms() {
+    let source = "module t; @id(\"t.wrap\") variant Wrap { @id(\"t.wrap.only\") Only { @id(\"t.wrap.only.n\") n: i64 }, } @id(\"t.f\") fn f(w: Wrap) -> Result<i64, string> { match w { Wrap::Only { n } if n > 3 => Ok(n + 1), Wrap::Only { n } => Err(string_from_i64(n)), } } @id(\"app.main\") fn main() -> i64 { match own f(Wrap::Only { n: 4 }) { Ok(v) => v, Err(e) => 0 - 1, } }";
+    let parsed = program(source);
+    let errors = verify::verify(&parsed);
+    assert!(errors.is_empty(), "{errors:?}");
+    let canonical = format::canonical(&parsed);
+    assert!(
+        canonical.contains("value: match w { Wrap::Only { n } => n + 1, } }"),
+        "{canonical}"
+    );
+    assert_eq!(format::canonical(&program(&canonical)), canonical);
+    hir::resolve(&parsed).unwrap();
 }
 
 /// A refused text payload names the shapes that work.

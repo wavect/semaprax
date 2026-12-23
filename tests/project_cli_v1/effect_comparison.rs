@@ -1,5 +1,6 @@
 //! `semaprax test <file> --against <file>` (docs/PROJECT-TEST-CASES-V1.md,
 //! "Compare two versions").
+use super::native_test::{NativeFixture, MANIFEST};
 use super::*;
 use serde_json::{json, Value};
 
@@ -127,6 +128,160 @@ fn effect_comparison_never_passes_a_case_it_could_not_compare() {
     incomplete(&before, &["--max-steps", "3"], "step budget");
 }
 
+/// Each combination of several answers is one case, and an exception names it.
+#[test]
+fn effect_comparison_runs_every_declared_answer() {
+    let several = |body: &str| {
+        source(body, &[("ann", "Ann")])
+            .replace("@given_stdin(\"Ann\")", "@given_stdin(\"\", \"Ann\")")
+    };
+    let before = several(&format!("{HELLO}{ECHO}"));
+    let (code, same) = report(&before, &before, &[]);
+    assert_eq!(code, Some(0), "{same}");
+    assert_eq!(same["cases"].as_array().unwrap().len(), 2, "{same}");
+
+    let after = several(HELLO);
+    let (code, found) = report(&before, &after, &[]);
+    assert_eq!(code, Some(1), "{found}");
+    assert_eq!(found["cases"][1]["stable_id"], ANN);
+    assert_eq!(found["cases"][1]["run"], 2);
+    let second = "app.test_ann#2:3:stdout_write:removed";
+    assert_eq!(found["cases"][1]["allow"], json!([second]));
+    let first = "app.test_ann#1:3:stdout_write:removed";
+    let (code, found) = report(&before, &after, &["--allow", first]);
+    assert_eq!(code, Some(1), "{found}");
+    assert_eq!(found["cases"][0]["status"], "agrees");
+    assert_eq!(found["cases"][1]["status"], "differs");
+    let (code, found) = report(&before, &after, &["--allow", first, "--allow", second]);
+    assert_eq!(code, Some(0), "{found}");
+
+    // An answer that only one version declares is never compared in silence.
+    let single = source(&format!("{HELLO}{ECHO}"), &[("ann", "Ann")]);
+    let (code, found) = report(&before, &single, &[]);
+    assert_eq!(code, Some(1), "{found}");
+    assert_eq!(found["cases"][0]["status"], "incomplete");
+    assert_eq!(found["cases"][1]["status"], "agrees");
+    let (_, found) = report(&single, &before, &[]);
+    assert_eq!(found["only_after"], json!([ANN]));
+}
+
+/// Both features read one list, which has each file call under its own name and
+/// also one that is refused before it reaches the declared files.
+#[test]
+fn effect_comparison_lists_file_calls_by_name() {
+    let source = |first: &str, second: &str| {
+        format!(
+            "module app.main;\n\npermit {{ fs.read }}\n\n@id(\"app.main\")\nfn main() -> i64\n{{\n    0\n}}\n\n\
+             @id(\"app.test_read\")\n@given_file(\"a.txt\", \"x\")\n@given_file(\"b.txt\", \"y\")\n\
+             fn test_read() -> i64\n    uses {{ fs.read }}\n{{\n    let first = \"{first}\";\n    let second = \"{second}\";\n    \
+             let one: string = file_read_text(string_as_str(first));\n    \
+             let two: string = file_read_text(string_as_str(second));\n    \
+             string_len(one) + string_len(two)\n}}\n"
+        )
+    };
+    let before = source("a.txt", "b.txt");
+    let (code, found) = report(&before, &before, &[]);
+    assert_eq!(code, Some(0), "{found}");
+    assert_eq!(found["cases"][0]["calls"], 2);
+    let (code, found) = report(&before, &source("b.txt", "a.txt"), &[]);
+    assert_eq!(code, Some(1), "{found}");
+    assert_eq!(
+        found["cases"][0]["before"]["call"],
+        "file_read_text(\"a.txt\")"
+    );
+    assert_eq!(
+        found["cases"][0]["after"]["call"],
+        "file_read_text(\"b.txt\")"
+    );
+    let (code, found) = report(&before, &source("a.txt", "../b.txt"), &[]);
+    assert_eq!(code, Some(1), "{found}");
+    assert_eq!(
+        found["cases"][0]["after"]["call"],
+        "file_read_text(\"../b.txt\")"
+    );
+}
+
+const PROJECT_APP: &str = r#"module decimal.command;
+permit { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+@id("decimal.command.show")
+fn show() -> bool uses { fs.read, process.args.read, process.stdout.write }
+{
+    let path = arg_utf8(0usize);
+    let text = file_read_text(path);
+    let view = string_as_str(text);
+    stdout_write(str_as_bytes(view)) > 0usize
+}
+@id("decimal.command.main")
+fn main() -> i64 uses { fs.read, process.args.read, process.stderr.write, process.stdout.write }
+{
+    if args_len() == 1usize {
+        if show() { 0 } else { 1 }
+    } else {
+        let usage = "nothing";
+        let view = string_as_str(usage);
+        let ignored = stderr_write(str_as_bytes(view));
+        1
+    }
+}
+"#;
+const PROJECT_TESTS: &str = r#"module decimal.tests;
+use function @id("decimal.command.show") from decimal.command as show;
+permit { fs.read, process.args.read, process.stdout.write }
+@id("decimal.tests.main") fn main() -> i64 { 0 }
+@id("decimal.tests.test_show")
+@given_args("app.spx")
+@given_file("app.spx", "declared")
+fn test_show() -> i64 uses { fs.read, process.args.read, process.stdout.write } { if show() { 0 } else { 1 } }
+"#;
+
+/// Two directories hold two versions of one Project. The changed function is
+/// in another module than its test.
+#[test]
+fn effect_comparison_takes_two_projects() {
+    let manifest = MANIFEST.replace("[dependencies]\nstd.int.decimal = \"=0.1.0\"\n\n", "");
+    let project =
+        |label: &str, app: &str| NativeFixture::with_project(label, &manifest, app, PROJECT_TESTS);
+    let before = project("against-before", PROJECT_APP);
+    let same = project("against-same", PROJECT_APP);
+    let after = project(
+        "against-after",
+        &PROJECT_APP.replace(
+            "    let path = arg_utf8(0usize);\n",
+            "    let count = args_len();\n    let path = arg_utf8(0usize);\n",
+        ),
+    );
+    let compare = |other: &NativeFixture, more: &[&str]| {
+        let other = other.root.to_str().unwrap();
+        let output = before.cli(&[&["test", ".", "--against", other, "--json"], more].concat());
+        let shown = format!("{}{}", stdout(&output), stderr(&output));
+        let report: Value = serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|error| panic!("{error}: {shown}"));
+        (output.status.code(), report)
+    };
+    let (code, report) = compare(&same, &[]);
+    assert_eq!(code, Some(0), "{report}");
+    assert_eq!(
+        report["counts"],
+        json!({ "agrees": 2, "differs": 0, "incomplete": 0 })
+    );
+    let (code, report) = compare(&after, &[]);
+    assert_eq!(code, Some(1), "{report}");
+    assert_eq!(report["counts"]["differs"], 1);
+    let row = &report["cases"][1];
+    assert_eq!(row["stable_id"], "decimal.tests.test_show");
+    assert_eq!(row["before"]["operation"], "arg_utf8");
+    assert_eq!(row["after"]["operation"], "args_len");
+    let allowed = row["allow"][0].as_str().unwrap();
+    assert_eq!(allowed, "decimal.tests.test_show:1:args_len:added");
+    let (code, report) = compare(&after, &["--allow", allowed]);
+    assert_eq!(code, Some(0), "{report}");
+
+    // A Project and a single file have no tests to pair.
+    let output = before.cli(&["test", ".", "--against", "app.spx"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("two Projects"));
+}
+
 #[test]
 fn effect_comparison_refuses_options_it_cannot_follow() {
     let before = source(ECHO, &[("ann", "Ann")]);
@@ -140,6 +295,6 @@ fn effect_comparison_refuses_options_it_cannot_follow() {
     for more in refused {
         let (code, text) = against(&before, &before, more);
         assert_eq!(code, Some(2), "{more:?}: {text}");
-        assert!(text.contains("--against <after.spx>"), "{text}");
+        assert!(text.contains("--against <after.spx|project>"), "{text}");
     }
 }

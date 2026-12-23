@@ -206,3 +206,85 @@ fn verify_status(program: &semaprax::ast::Program, ordinal: usize, contents: imp
         String::from_utf8_lossy(&result.stderr)
     );
 }
+
+/// Beside byte values these calls once took indexes of absent imports and
+/// globals, and the package did not load.
+#[test]
+fn host_commands_beside_byte_values_are_refused() {
+    let program = semaprax::check(
+        include_str!("../../examples/net_http_get.spx"),
+        "net_http_get.spx",
+    )
+    .unwrap();
+    let error = semaprax::wasm::emit_module(&program).unwrap_err();
+    assert_eq!(error.code, "SPX-W114");
+    assert!(error.message.contains("command I/O"), "{}", error.message);
+}
+
+/// The module has one memory page and must not place literals above it.
+#[test]
+fn text_in_an_unused_template_leaves_a_loadable_module() {
+    let program = semaprax::check(
+        "module test.template;
+
+@id(\"test.unused\")
+fn unused<T>(value: T) -> i64
+{
+    let key = str\"x\";
+    str_len_bytes(key)
+}
+
+@id(\"test.main\")
+fn main() -> i64
+{
+    0
+}
+",
+        "template.spx",
+    )
+    .unwrap();
+    let module = semaprax::wasm::emit_module(&program).unwrap();
+    Validator::new().validate_all(&module).unwrap();
+    // The data section has id 11 and is the last one when it is present.
+    assert!(wasmparser::Parser::new(0)
+        .parse_all(&module)
+        .all(|part| !matches!(part.unwrap(), wasmparser::Payload::DataSection(_))));
+}
+
+/// A function value goes through result memory beside owned values.
+#[test]
+fn a_returned_function_value_beside_bytes_runs() {
+    let program = semaprax::check(
+        "module test.function_result;
+
+@id(\"test.add\")
+fn add(value: i64) -> i64
+{
+    value + 1
+}
+
+@id(\"test.pick\")
+fn pick(flag: bool) -> fn(i64) -> i64
+{
+    if flag { add } else { add }
+}
+
+@id(\"test.size\")
+fn size(value: own Bytes) -> i64
+{
+    if byte_len(bytes_as_slice(value)) == 0usize { 6 } else { 0 }
+}
+
+@id(\"test.main\")
+fn main() -> i64
+{
+    let callback = pick(true);
+    callback(size(bytes_zeroed(0usize)))
+}
+",
+        "function_result.spx",
+    )
+    .unwrap();
+    let module = semaprax::wasm::emit_module(&program).unwrap();
+    Validator::new().validate_all(&module).unwrap();
+}

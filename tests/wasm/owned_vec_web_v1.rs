@@ -355,6 +355,10 @@ fn main() -> i64
 }
 ";
     assert_eq!(run_both(source), ("7\n".to_owned(), "7\n".to_owned()));
+    build_native(source);
+}
+
+fn build_native(source: &str) {
     let root = temporary();
     fs::write(root.join("program.spx"), source).unwrap();
     let built = Command::new(env!("CARGO_BIN_EXE_semaprax"))
@@ -375,4 +379,58 @@ fn main() -> i64
         String::from_utf8_lossy(&built.stderr)
     );
     fs::remove_dir_all(&root).unwrap();
+}
+
+/// `Inner` is only the payload of a variant, which only signatures and a
+/// record field name.
+#[test]
+fn an_unbuilt_payload_record_is_declared_on_both_backends() {
+    let source = "module web.payload;
+
+@id(\"web.payload.inner\")
+record Inner {
+    @id(\"web.payload.inner.x\")
+    x: i64,
+}
+
+@id(\"web.payload.proposal\")
+variant Proposal {
+    @id(\"web.payload.proposal.wrapped\")
+    Wrapped {
+        @id(\"web.payload.proposal.wrapped.value\")
+        value: Inner,
+    },
+    @id(\"web.payload.proposal.plain\")
+    Plain {
+        @id(\"web.payload.proposal.plain.value\")
+        value: i64,
+    },
+}
+
+@id(\"web.payload.outer\")
+record Outer {
+    @id(\"web.payload.outer.proposal\")
+    proposal: Proposal,
+}
+
+@id(\"web.payload.same\")
+fn same(proposal: Proposal) -> Proposal
+{
+    proposal
+}
+
+@id(\"web.payload.hold\")
+fn hold(outer: Outer) -> i64
+{
+    1
+}
+
+@id(\"web.payload.main\")
+fn main() -> i64
+{
+    7
+}
+";
+    assert_eq!(run_both(source), ("7\n".to_owned(), "7\n".to_owned()));
+    build_native(source);
 }

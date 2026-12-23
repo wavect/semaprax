@@ -6,7 +6,7 @@
 //! stable diagnostic rather than a broken carrier.
 
 use crate::diagnostic::Diagnostic;
-use crate::hir::{ResolvedProgram, ResolvedTypeDeclarationKind};
+use crate::hir::{ResolvedExprKind, ResolvedProgram, ResolvedTypeDeclarationKind};
 
 /// Refuse every semantic profile the aggregate lane cannot lower.
 ///
@@ -24,6 +24,30 @@ pub(super) fn reject_unsupported_profiles(program: &ResolvedProgram) -> Result<(
         .any(|item| matches!(item.kind, ResolvedTypeDeclarationKind::Resource { .. }))
     {
         return Err(super::resource_gate());
+    }
+    Ok(())
+}
+
+/// Refuse command input, files, network and processes in a module without the
+/// imports and globals of the command lane. Output has its own refusal.
+pub(super) fn reject_host_commands(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    for (function, _) in super::executable_functions(program) {
+        let mut pending = vec![&function.body];
+        pending.extend(function.requires.iter().chain(&function.ensures));
+        while let Some(expression) = pending.pop() {
+            if matches!(expression.kind, ResolvedExprKind::HostCommandCall(_))
+                && super::text_output::written_bytes(expression).is_none()
+            {
+                return Err(Diagnostic::io(
+                    "SPX-W114",
+                    "command I/O operations require the Language Command I/O v1 WebAssembly lane",
+                ));
+            }
+            crate::hir::push_resolved_expression_children_in_authored_order(
+                expression,
+                &mut pending,
+            );
+        }
     }
     Ok(())
 }

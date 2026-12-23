@@ -687,14 +687,21 @@ pub(super) fn replay_exit(
             }
         }
     }
+    // A search of all live flags for each of many finalizers would make one
+    // exit cost the square of the function before it.
+    let live = (exit.finalize_in_order.len() > 8)
+        .then(|| state.live_order.iter().copied().collect::<BTreeSet<_>>());
     let actual = exit
         .finalize_in_order
         .iter()
         .filter_map(|action| {
-            state
-                .live_order
-                .contains(&action.guard_flag)
-                .then_some(action.guard_flag)
+            let flag = &action.guard_flag;
+            live.as_ref()
+                .map_or_else(
+                    || state.live_order.contains(flag),
+                    |live| live.contains(flag),
+                )
+                .then_some(*flag)
         })
         .collect::<Vec<_>>();
     if actual != expected {

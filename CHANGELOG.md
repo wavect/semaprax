@@ -1,3 +1,9 @@
+## Thousands of text comparisons in one program (2026-12-23)
+
+- A program with 10,000 or more text `if`s is checked instead of failing with the
+  internal `SPX-H006`. A program past the cleanup limit gets `SPX-P207` with the
+  name of its costliest function (#2981).
+
 ## Many loops with `break` in one function (2026-12-23)
 
 - Loops in a row add to the cleanup check instead of doubling it: 160 loops that

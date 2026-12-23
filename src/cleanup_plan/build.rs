@@ -1298,6 +1298,9 @@ impl<'a> PlanBuilder<'a> {
         finalize_in_order: Vec<FinalizeAction>,
         continuation: ExitContinuation,
     ) -> Result<ExitTargetId, Diagnostic> {
+        if let Some(view) = &self.ordinary_index {
+            view.pay_finalizers(finalize_in_order.len())?;
+        }
         let index =
             u32::try_from(self.exits.len()).map_err(|_| plan_error("too many cleanup exits"))?;
         let id = ExitTargetId(index);

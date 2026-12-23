@@ -9,14 +9,14 @@ pub(in crate::source_verify) fn admitted(types: &TypeTable<'_>, ty: &Type) -> bo
     arguments.is_empty() && types.declaration(name).is_some_and(declaration_admitted)
 }
 
-/// What a whole-value assignment may replace: a flat Copy record or variant,
-/// or a class whose every field, inherited ones included, is a Copy scalar.
+/// What a whole-value assignment may replace: [`reassignable`].
 pub(in crate::source_verify) fn assignable(types: &TypeTable<'_>, ty: &Type) -> bool {
     reassignable(types, ty)
-        || matches!(ty, Type::Named { name, arguments } if arguments.is_empty()
-        && types.declaration(name).is_some_and(|declaration| {
-            matches!(declaration.kind, TypeDeclarationKind::Class { .. })
-        })
+}
+
+/// A class whose every field, inherited ones included, is a Copy scalar.
+fn copy_class(types: &TypeTable<'_>, ty: &Type) -> bool {
+    matches!(ty, Type::Named { arguments, .. } if arguments.is_empty())
         && crate::source_verify::type_table::effective_record_fields(types, ty).is_some_and(
             |fields| {
                 !fields.is_empty()
@@ -24,7 +24,7 @@ pub(in crate::source_verify) fn assignable(types: &TypeTable<'_>, ty: &Type) -> 
                         .iter()
                         .all(|field| crate::source_verify::is_scalar_source_type(&field.ty))
             },
-        ))
+        )
 }
 
 /// `Result<Point, i64>`: the declared variant that carries a record.
@@ -71,7 +71,8 @@ pub(in crate::source_verify) fn reassignable(types: &TypeTable<'_>, ty: &Type) -
         TypeDeclarationKind::Variant { cases } => {
             cases.iter().all(|case| case.fields.iter().all(scalar))
         }
-        TypeDeclarationKind::Resource { .. } | TypeDeclarationKind::Class { .. } => false,
+        TypeDeclarationKind::Class { .. } => copy_class(types, ty),
+        TypeDeclarationKind::Resource { .. } => false,
     }
 }
 

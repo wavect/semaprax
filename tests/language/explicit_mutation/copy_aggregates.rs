@@ -386,6 +386,51 @@ fn a_copy_class_is_reassigned_on_every_backend() {
     }
 }
 
+/// Issue #3018: a loop body builds, reads, passes and replaces such a class
+/// like a flat Copy record.
+const CLASS_LOOPS: &str = r#"
+module reassign.class_loops;
+
+@id("l.counter")
+class Counter {
+    @id("l.counter.value")
+    value: i64,
+
+    @id("l.counter.bumped")
+    fn bumped(self, amount: i64) -> Counter
+    {
+        Counter { value: self.value + amount }
+    }
+}
+
+@id("l.step")
+fn step(c: Counter) -> Counter
+{
+    Counter { value: c.value + 1 }
+}
+
+@id("l.main")
+fn main() -> i64
+{
+    let mut c = Counter { value: 1 };
+    let mut i = 0;
+    while i < 3 {
+        c = c.bumped(2);
+        c = Counter { value: c.value + 10 };
+        c = step(c);
+        c.value = c.value + 100;
+        i = i + 1;
+        0
+    }
+    c.value
+}
+"#;
+
+#[test]
+fn a_copy_class_is_built_and_replaced_in_a_loop_on_every_backend() {
+    all_backends(CLASS_LOOPS, "l.main", Expected::Value(340));
+}
+
 /// `Option` and `Result` carry no record or class; the refusal names the
 /// declared variant that does.
 #[test]

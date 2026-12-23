@@ -1881,6 +1881,7 @@
         "src/hir/collection_outcome/nested/tests.rs",
         "src/hir/collection_outcome/owned.rs",
         "src/hir/collection_outcome/owned/tests.rs",
+        "src/hir/collection_outcome/prelude_string.rs",
         "src/hir/collection_outcome/stream_input.rs",
         "src/hir/collection_outcome/stream_input/flat_tests.rs",
         "src/hir/collection_outcome/stream_input/tests.rs",
@@ -2733,6 +2734,7 @@
         "src/hir/collection_outcome/nested.rs",
         "src/hir/collection_outcome/nested/profile.rs",
         "src/hir/collection_outcome/owned.rs",
+        "src/hir/collection_outcome/prelude_string.rs",
         "src/hir/collection_outcome/stream_input.rs",
         "src/hir/copy_discard.rs",
         "src/hir/declaration_index/flags/paid.rs",
@@ -3244,9 +3246,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "f5cab6e4ac532ab4cc1bdf5fb46a84c6ef6535479dd15bf1ddc4f49691666eb1",
-      "full_raw_sha256": "08dedf441c82b02c3d5dcb83b33ee97be95f776967a6fcb2325a571aa0eed44b",
-      "full_authenticated_production_sha256": "0acee37da977df0db96871eb2863162f11f28a8e7890073f3771f536f63e4cdc"
+      "full_manifest_sha256": "4bd1ded2a905dc667e994720bf2b96d13d60138258b43c849befd308fea5adfb",
+      "full_raw_sha256": "9499ce340e8a3206cd151ebcbaa97002f4fc05f985498549c91d24bac56ad22b",
+      "full_authenticated_production_sha256": "794534968ec6e610af41ba7f4270076e6094d4b990fc635d39fbc274b960799d"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -4169,6 +4171,7 @@
         "src/hir/collection_outcome/nested.rs",
         "src/hir/collection_outcome/nested/profile.rs",
         "src/hir/collection_outcome/owned.rs",
+        "src/hir/collection_outcome/prelude_string.rs",
         "src/hir/collection_outcome/stream_input.rs",
         "src/hir/copy_discard.rs",
         "src/hir/copy_record_collection.rs",
@@ -4342,6 +4345,7 @@
         "src/hir/selected_function.rs",
         "src/hir/selected_fused_candidate.rs",
         "src/hir/selected_fused_candidate/resolution.rs",
+        "src/hir/self_tail.rs",
         "src/hir/static_text.rs",
         "src/hir/static_text/backing.rs",
         "src/hir/static_text/origin.rs",
@@ -4537,9 +4541,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "ac838703b2e02da7a373a2a8113ecab94538300ffde183d222c5ed7bbf37fbd3",
-      "full_raw_sha256": "3d44fc2305435b5c6be924c0b81b82fc6782db46509edb5521d4c348ad1742d0",
-      "full_authenticated_production_sha256": "004ef9837aeb887e8399e65b40d974f0494a88f2a323003e493174e54c79bccb"
+      "full_manifest_sha256": "e441979669fe6a41b4e81080cacb707fae5e75153f7ce3329ea63e16b3708fed",
+      "full_raw_sha256": "cfd326dde186bdb8adde175130b5690af2a5a99f30a84afaa1279bc9e5ab3aec",
+      "full_authenticated_production_sha256": "515bc0b1568fd5c3d86d5f2cb885ac380f0112cdfbf44a7deb963616c2f9a0c8"
     }
   }
 }

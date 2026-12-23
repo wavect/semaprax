@@ -1183,6 +1183,8 @@ mod editor_project;
 mod editor_session;
 #[path = "cli_check_routing_v1/lint_copies.rs"]
 mod lint_copies;
+#[path = "cli_check_routing_v1/lint_effects.rs"]
+mod lint_effects;
 #[path = "cli_check_routing_v1/lint_flow.rs"]
 mod lint_flow;
 #[path = "cli_check_routing_v1/lint_generated.rs"]

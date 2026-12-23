@@ -81,6 +81,25 @@ fn walk_with<'a>(function: &'a ResolvedFunction, visit: &mut dyn FnMut(&'a Resol
         super::push_resolved_expression_children_in_authored_order(expr, &mut pending);
     }
 }
+/// The effects that evaluating `expr` performs itself, without its operands and
+/// without the function a call names. `None` when only a declaration decides
+/// them: a native import, a closure, a call through a value, or a `yield`.
+pub fn performed_effects(expr: &ResolvedExpr) -> Option<Vec<&'static str>> {
+    match &expr.kind {
+        ResolvedExprKind::HostCommandCall(call) => {
+            Some(crate::command_io_ops::required_effects(call.operation).collect())
+        }
+        ResolvedExprKind::Call { callee, .. } => {
+            let operation = crate::host_io_ops::by_id(callee.as_str());
+            Some(operation.map(|op| op.effect()).into_iter().collect())
+        }
+        ResolvedExprKind::NativeRustImportCall(_)
+        | ResolvedExprKind::Closure { .. }
+        | ResolvedExprKind::Invoke { .. }
+        | ResolvedExprKind::Yield { .. } => None,
+        _ => Some(Vec::new()),
+    }
+}
 mod paid_walk;
 pub(crate) use paid_walk::walk as try_walk;
 mod funded;

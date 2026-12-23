@@ -1,8 +1,8 @@
 //! Read-only repair of standalone modules. Derive edits from this invocation's
 //! verified source, never from a caller-supplied plan or offsets.
 use super::{
-    collect, graph, hir, location, report, Diagnostic, Findings, Location, Rule, Span, MAX_INPUT,
-    MAX_SHOWN,
+    collect, effects, graph, hir, location, report, Diagnostic, Findings, Location, Rule, Span,
+    MAX_INPUT, MAX_SHOWN,
 };
 use semaprax::audit_capsule::sha256_digest;
 use serde_json::{json, Value};
@@ -14,7 +14,7 @@ struct Edit {
     span: Span,
     start: usize,
     end: usize,
-    replacement: &'static str,
+    replacement: String,
 }
 
 impl Edit {
@@ -26,7 +26,12 @@ impl Edit {
 
 // The finding span covers the value, not its semicolon. Restrict removal
 // to one complete physical line with no surrounding code or comments.
-fn propose(source: &str, rule: Rule, span: Span) -> Result<Edit, &'static str> {
+fn propose(
+    source: &str,
+    rule: Rule,
+    span: Span,
+    surpluses: &effects::Surpluses,
+) -> Result<Edit, &'static str> {
     let text = source.get(span.start..span.end).ok_or("invalid_span")?;
     let (start, end, replacement) = match rule {
         Rule::Read => return Err("requires_rename"),
@@ -44,7 +49,7 @@ fn propose(source: &str, rule: Rule, span: Span) -> Result<Edit, &'static str> {
             if source.contains(&format!("_{text}")) {
                 return Err("name_collision");
             }
-            (span.start, span.start, "_")
+            (span.start, span.start, "_".to_owned())
         }
         Rule::Discard => {
             let start = source[..span.start].rfind('\n').map_or(0, |i| i + 1);
@@ -63,7 +68,25 @@ fn propose(source: &str, rule: Rule, span: Span) -> Result<Edit, &'static str> {
             {
                 return Err("requires_isolated_line");
             }
-            (start, end, "")
+            (start, end, String::new())
+        }
+        Rule::Effects => {
+            let surplus = surpluses.get(&location(span)).ok_or("invalid_span")?;
+            if text.contains("//") {
+                return Err("comment_in_effects");
+            }
+            let replacement = surplus.replacement();
+            let start = source[..span.start].rfind('\n').map_or(0, |i| i + 1);
+            let end = source[span.end..]
+                .find('\n')
+                .map_or(source.len(), |i| span.end + i + 1);
+            let alone = source[start..span.start].trim().is_empty()
+                && source[span.end..end].trim().is_empty();
+            if replacement.is_empty() && alone {
+                (start, end, replacement)
+            } else {
+                (span.start, span.end, replacement)
+            }
         }
     };
     Ok(Edit {
@@ -84,7 +107,7 @@ fn apply(source: &str, edits: &[Edit]) -> Result<String, &'static str> {
             return Err("overlapping_edits");
         }
         out.push_str(source.get(cursor..edit.start).ok_or("invalid_span")?);
-        out.push_str(edit.replacement);
+        out.push_str(&edit.replacement);
         cursor = edit.end;
         previous = Some(edit.start);
     }
@@ -145,7 +168,7 @@ fn validate(
     if !diagnostics_match(diagnostics, &checked.diagnostics, edits) {
         return Err("compiler_diagnostics_changed");
     }
-    let findings = collect(&program, &resolved);
+    let findings = collect(candidate, &program, &resolved);
     if findings.len() != retained.len()
         || retained.iter().any(|&(rule, span)| {
             shifted(span, edits).is_none_or(|key| !findings.contains_key(&(key, rule)))
@@ -161,6 +184,7 @@ fn plan(
     source: &str,
     diagnostics: &[Diagnostic],
     findings: Findings,
+    surpluses: &effects::Surpluses,
     result: &mut Value,
 ) -> Result<Option<String>, &'static str> {
     if findings.len() > MAX_SHOWN {
@@ -170,7 +194,7 @@ fn plan(
     let mut retained = Vec::new();
     let mut manual = Vec::new();
     for (rule, span) in findings.into_values() {
-        match propose(source, rule, span) {
+        match propose(source, rule, span, surpluses) {
             Ok(edit) => edits.push(edit),
             Err(reason) => {
                 retained.push((rule, span));
@@ -206,11 +230,16 @@ fn human(result: &Value) {
     );
     for key in ["edits", "manual"] {
         for item in result[key].as_array().unwrap() {
-            let action = item["reason"].as_str().unwrap_or_else(|| {
+            let reason = item["reason"].as_str().map(str::to_owned);
+            let action = reason.unwrap_or_else(|| {
                 if item["replacement"] == "_" {
-                    "insert _"
+                    "insert _".to_owned()
+                } else if item["code"] != "SPX-LINT019" {
+                    "delete line".to_owned()
+                } else if item["replacement"] == "" {
+                    "delete list".to_owned()
                 } else {
-                    "delete line"
+                    format!("write {}", item["replacement"].as_str().unwrap())
                 }
             });
             println!(
@@ -270,7 +299,8 @@ pub(super) fn run(path: &Path, json: bool, preview: Option<&str>) -> Result<(), 
     let Some(resolved) = checked.resolved else {
         return Err(report(&checked.diagnostics, json));
     };
-    let findings = collect(&program, &resolved);
+    let findings = collect(&source, &program, &resolved);
+    let surpluses = effects::alone(&source, &program, &resolved);
     let accepted = super::review::accepted(&program, &resolved);
     drop(resolved);
     let mut result = json!({"schema":"semaprax.lint-fix.v1", "source":digest,
@@ -280,7 +310,14 @@ pub(super) fn run(path: &Path, json: bool, preview: Option<&str>) -> Result<(), 
         result["accepted"] = Value::Array(accepted);
     }
     drop(program);
-    let candidate = plan(path, &source, &checked.diagnostics, findings, &mut result);
+    let candidate = plan(
+        path,
+        &source,
+        &checked.diagnostics,
+        findings,
+        &surpluses,
+        &mut result,
+    );
     if let Err(reason) = &candidate {
         result["reason"] = json!(reason);
     }

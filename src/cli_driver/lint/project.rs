@@ -46,16 +46,33 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
             let modules = checked.modules();
             let names: Vec<_> = modules.iter().map(|module| module.path).collect();
             let flows = flow::collect(&modules, &flow::ENVIRONMENT);
+            let declared = effects::declared(&modules);
+            let resources = effects::resources(&modules);
+            let capabilities: BTreeSet<_> = snapshot.manifest().capabilities().iter().collect();
             let mut shown = Vec::new();
             let mut totals = Vec::new();
             for source in sources {
                 let index = checked.position(source.path())?;
                 let program = semaprax::parse(source.source(), Path::new(source.path()))
                     .map_err(|error| vec![error])?;
-                let findings = findings(&program, &modules[index], &flows[index]);
+                // The capabilities of a Project bound the permits of its modules.
+                let permits: BTreeSet<_> = program.permits.iter().collect();
+                let fixed = permits.is_subset(&capabilities);
+                let surpluses = effects::collect(
+                    source.source(),
+                    &program,
+                    &modules[index],
+                    &declared,
+                    resources,
+                    fixed,
+                );
+                let mut findings = findings(&program, &modules[index], &flows[index]);
+                effects::add(&mut findings, &surpluses);
                 totals.push((source.path().to_owned(), findings.len()));
                 let limit = MAX_SHOWN - shown.len();
-                shown.extend(warnings(&program, findings, &flows[index], &names, limit));
+                let mut warnings = warnings(&program, findings, &flows[index], &names, limit);
+                effects::explain(&mut warnings, &surpluses);
+                shown.extend(warnings);
             }
             Ok(Some((
                 snapshot.project_revision().to_owned(),

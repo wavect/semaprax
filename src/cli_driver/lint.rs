@@ -11,6 +11,8 @@ use std::path::Path;
 
 #[path = "lint/copies.rs"]
 mod copies;
+#[path = "lint/effects.rs"]
+mod effects;
 #[path = "lint/flow.rs"]
 mod flow;
 #[path = "lint/project.rs"]
@@ -113,9 +115,13 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     };
     let module = CheckedModule::from(&resolved);
     let flows = flow::alone(CheckedModule::from(&resolved));
-    let findings = findings(&program, &module, &flows);
+    let source = repair::snapshot(path)?;
+    let surpluses = effects::alone(&source, &program, &resolved);
+    let mut findings = findings(&program, &module, &flows);
+    effects::add(&mut findings, &surpluses);
     let total = findings.len();
-    let warnings = warnings(&program, findings, &flows, &[&program.path], MAX_SHOWN);
+    let mut warnings = warnings(&program, findings, &flows, &[&program.path], MAX_SHOWN);
+    effects::explain(&mut warnings, &surpluses);
     let shown = warnings.len();
     let omitted = total - shown;
     report_all(&warnings, json);
@@ -173,6 +179,7 @@ enum Rule {
     Environment,
     Copy,
     Vacuous,
+    Effects,
 }
 
 impl Rule {
@@ -201,6 +208,9 @@ impl Rule {
             }
             Self::Copy => {
                 Diagnostic::warning("SPX-LINT011", "a loop copies one text in every pass", span)
+            }
+            Self::Effects => {
+                Diagnostic::warning("SPX-LINT019", "a declared effect is never performed", span)
             }
             Self::Read => {
                 Diagnostic::warning("SPX-LINT002", "an underscore-prefixed local is read", span)
@@ -320,9 +330,11 @@ fn location(span: Span) -> Location {
 }
 
 /// The findings of a standalone file.
-fn collect(program: &Program, resolved: &hir::ResolvedProgram) -> Findings {
+fn collect(source: &str, program: &Program, resolved: &hir::ResolvedProgram) -> Findings {
     let flows = flow::alone(resolved.into());
-    findings(program, &resolved.into(), &flows)
+    let mut findings = findings(program, &resolved.into(), &flows);
+    effects::add(&mut findings, &effects::alone(source, program, resolved));
+    findings
 }
 
 fn findings(

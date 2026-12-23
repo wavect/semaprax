@@ -1,8 +1,8 @@
 //! One source-bound, non-executing review. The advisory CLI and the
 //! original repair policy retain their original inventory and limits.
 use super::{
-    collect, copies, flow, graph, hir, location, repair, report, usage, ExprKind, Program, Rule,
-    Span,
+    collect, copies, effects, flow, graph, hir, location, repair, report, usage, ExprKind, Program,
+    Rule, Span,
 };
 use semaprax::audit_capsule::sha256_digest;
 use serde_json::{json, Value};
@@ -45,7 +45,8 @@ fn inventory<'a>(
         .collect();
     let flows = flow::alone(resolved.into());
     let copies = copies::collect(program);
-    let mut existing = collect(program, resolved);
+    let surpluses = effects::alone(source, program, resolved);
+    let mut existing = collect(source, program, resolved);
     if existing.len() > MAX_FINDINGS {
         return Err("finding_limit");
     }
@@ -125,6 +126,27 @@ fn inventory<'a>(
                 }
             }
         }
+    }
+    // These lists stand before a body, and `permit` belongs to the module.
+    for (key, surplus) in &surpluses {
+        if existing.remove(&(*key, Rule::Effects)).is_none() {
+            continue;
+        }
+        if findings.len() >= MAX_FINDINGS {
+            return Err("finding_limit");
+        }
+        let owner = program
+            .functions
+            .iter()
+            .find(|f| f.span.start <= key.0 && key.1 <= f.span.end);
+        findings.push(Finding {
+            code: "SPX-LINT019",
+            function: owner.map_or(program.module.as_str(), |f| f.stable_id.as_str()),
+            subject: surplus.extra.join(", "),
+            start: key.0,
+            end: key.1,
+            line: surplus.span.line,
+        });
     }
     if !existing.is_empty() {
         return Err("unbound_finding");
@@ -230,6 +252,7 @@ pub(super) fn render(
                         "SPX-LINT010" => format!("environment text {}", f.subject),
                         "SPX-LINT011" => format!("repeated copy {}", f.subject),
                         "SPX-LINT012" => format!("{} holds always", f.subject),
+                        "SPX-LINT019" => format!("never performed {}", f.subject),
                         _ => return Err("unknown_rule"),
                     };
                     text.push_str(&format!("{}@{} {label}\n", f.line, f.start));

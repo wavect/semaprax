@@ -452,6 +452,11 @@ fn select<'a>(
             schema
         });
     }
+    // Every selector above has replayed this module; what is left needs the
+    // program that owns its lexical exits.
+    if let Some(schema) = lexical_authority::receive(module) {
+        return Ok(schema);
+    }
     reserve_builder_structure(nominal_context::RECEIVING_CONTROLS)?;
     let types = nominal_context::Types {
         module,

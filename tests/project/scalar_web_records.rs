@@ -134,7 +134,7 @@ fn main() -> i64
 
 const TESTS: &str = "module shop.tests;\nuse function @id(\"shop.fixed\") from shop.app as fixed;\n\n@id(\"shop.tests.main\")\nfn main() -> i64\n{\n    fixed() - 47\n}\n";
 
-fn project(label: &str, app: &str, main: &str, exports: &str) -> Fixture {
+pub(crate) fn project(label: &str, app: &str, main: &str, exports: &str) -> Fixture {
     let fixture = Fixture::new(label);
     fs::create_dir(fixture.root.join("src")).unwrap();
     let manifest = format!("schema = \"semaprax.project.v1\"\nname = \"shop\"\nentry = \"shop.main\"\nsources = [\"src/app.spx\", \"src/main.spx\", \"src/tests.spx\"]\nweb_exports = [{exports}]\ntests = [\"shop.tests\"]\n");

@@ -1,4 +1,4 @@
-//! What a file may leave out: the identity of `main`.
+//! What a file may leave out: the identity of `main` and the width of `i64`.
 
 use crate::backend_tools::command_available;
 use std::path::Path;
@@ -90,4 +90,131 @@ fn main_without_an_identity_has_a_fixed_one() {
     assert!(verify::verify(&taken)
         .iter()
         .all(|found| found.code == "SPX-S103"));
+}
+
+const WIDTHS: &str = r#"module app.tool;
+
+@id("app.limit")
+const LIMIT: int = 3;
+
+@id("app.point")
+record Point {
+    @id("app.point.x")
+    x: int,
+}
+
+@id("app.box")
+record Pair<T, U> {
+    @id("app.box.left")
+    left: T,
+    @id("app.box.right")
+    right: U,
+}
+
+@id("app.shape")
+variant Shape {
+    @id("app.shape.dot")
+    Dot,
+    @id("app.shape.line")
+    Line {
+        @id("app.shape.line.length")
+        length: int,
+    },
+}
+
+@id("app.apply")
+fn apply(f: fn(int) -> int, value: int) -> int { f(value) }
+
+@id("app.both")
+fn both(n: int) -> (int, bool) { (n, true) }
+
+@id("app.pick")
+fn pick(values: borrow Vec<int>, o: Option<int>) -> int
+    requires values.len() as int > 0
+{
+    match o { Some(n) => n, None => values[0], }
+}
+
+fn main() -> int
+{
+    let list: Vec<int> = [1, 2];
+    let mut sum: int = 0;
+    for item in 0..LIMIT { sum += item; }
+    let m: Map<string, int> = map_new(4usize);
+    let p: Pair<int, bool> = Pair<int, bool> { left: 1, right: true };
+    let t: (int, bool) = both(1);
+    let s = Shape::Line { length: 1 };
+    let l = match s { Shape::Line { length: n } => n, Shape::Dot {} => 0, };
+    let o: Option<int> = None;
+    let q = apply(fn(y: int) -> int { y - 1 }, 1) + pick(list, o) - 1;
+    if p.right && t.1 { sum + p.left + t.0 + l + q + map_len(m) as int + 1 } else { 0 }
+}
+"#;
+
+#[test]
+fn int_is_i64_wherever_a_type_is_written() {
+    let explicit = WIDTHS
+        .replace("int", "i64")
+        .replace("Poi64", "Point")
+        .replace("poi64", "point");
+    same_types(WIDTHS, &explicit);
+    answers(WIDTHS, "int");
+}
+
+/// Like [`same`]; `explicit` still has its other short forms.
+fn same_types(short: &str, explicit: &str) {
+    same(short, explicit, "tool.spx");
+    assert!(!format::canonical(&parse(short, Path::new("tool.spx")).unwrap()).contains(": int"));
+}
+
+#[test]
+fn a_name_int_keeps_its_meaning() {
+    let source = r#"module app.tool;
+
+@id("app.cell")
+record Cell {
+    @id("app.cell.int")
+    int: i64,
+}
+
+@id("app.twice")
+fn twice(int: int) -> int { int + int }
+
+@id("app.main")
+fn main() -> int
+{
+    let int = 1;
+    let cell = Cell { int: int };
+    let small: int = twice(int);
+    let next = if int < small && small > int { int } else { 0 };
+    match Option<int>::Some { value: int } { Some(kept) => kept + cell.int + small + next + int + 1, None => 0, }
+}
+"#;
+    let program = parse(source, Path::new("tool.spx")).unwrap();
+    let canonical = format::canonical(&program);
+    assert!(
+        canonical.contains("fn twice(int: i64) -> i64"),
+        "{canonical}"
+    );
+    assert!(canonical.contains("Cell { int: int }"), "{canonical}");
+    assert!(
+        canonical.contains("let small: i64 = twice(int);"),
+        "{canonical}"
+    );
+    assert!(canonical.contains("{ value: int }"), "{canonical}");
+    let found = verify::verify(&program);
+    assert!(found.is_empty(), "{found:?}");
+    answers(source, "int-name");
+
+    // A file's own type `int` is that type everywhere in the file.
+    for own in [
+        "@id(\"t\") record int { @id(\"t.v\") v: i64, }\n@id(\"f\") fn f(a: int) -> i64 { a.v }",
+        "@id(\"t\") record Box<int> { @id(\"t.v\") v: int, }\n@id(\"f\") fn f(a: Box<bool>) -> i64 { if a.v { 1 } else { 0 } }",
+    ] {
+        let source = format!("module app.tool;\n{own}\n@id(\"m\") fn main() -> i64 {{ 7 }}\n");
+        let program = parse(&source, Path::new("tool.spx")).unwrap();
+        let found = verify::verify(&program);
+        assert!(found.is_empty(), "{found:?}");
+        assert!(format::canonical(&program).contains(": int"));
+    }
 }

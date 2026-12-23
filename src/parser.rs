@@ -27,6 +27,7 @@ pub(crate) mod file_defaults;
 #[path = "parser/for_loop.rs"]
 mod for_loop;
 mod hints;
+mod int_alias;
 mod interface;
 mod lazy_run;
 mod lexical_exit;

@@ -92,6 +92,7 @@ Names that start with `_` are generated.
 | `let r = ~n;` | `let r = i64_bit_not(n);` | 0.13.0 | [bit operators](NUMERIC-FUNCTIONS-V1.md) |
 | `x &= n;` | `x = i64_bit_and(x, n);` | 0.13.0 | [bit operators](NUMERIC-FUNCTIONS-V1.md) |
 | `x <<= 1;` | `x = i64_shl(x, 1);` | 0.13.0 | [bit operators](NUMERIC-FUNCTIONS-V1.md) |
+| `let r: int = u as int;` | `let r: i64 = i64_from_usize(u);` | 0.13.0 | [declaration](DECLARATION-SUGAR-V1.md) |
 | `if n > 0 { x = n; }` | `if n > 0 { x = n; }` | — | [statement if](LANGUAGE-ERGONOMICS-V1.md) |
 | `let r = t == "base";` | `let r = t == str"base";` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |
 | `let r = string_slice(t, 0, 1);` | `let r = string_slice(string_from_str(t), 0, 1);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |

@@ -14,6 +14,7 @@ parsing. Canonical text prints the function.
 | `fn log(n: i64) { f(n); }` or `-> ()` | `fn log(n: i64) -> i64 { f(n); 0 }` |
 | `return;` in such a function | `return 0;` |
 | `fn main() -> i64 { … }` in module `app.tool` | the same with `@id("app.tool.main")` |
+| `int` as a type | `i64` |
 
 ## Constants
 
@@ -56,5 +57,16 @@ parsing. Canonical text prints the function.
   keeps the automatic identity `auto:<module>.main` and the warning.
 - Before this rule every `main` without `@id` had that automatic identity.
   Stored files that name `auto:<module>.main` must be made again.
+
+## `int`
+
+- `int` means `i64` wherever a type is written: parameters, results, fields,
+  locals, `as int`, type arguments, tuples and function types. `fmt` prints
+  `i64`.
+- A local, parameter, field, case binding or function named `int` keeps its
+  name, also beside the type.
+- A file that declares or imports a type `int`, or has a type parameter with
+  that name, keeps that type. `int` is then never `i64` in the file.
+- Agent and session declarations do not use the short name.
 
 The owning gates are `language::declaration_sugar` and `language::file_defaults`.

@@ -39,6 +39,7 @@ mod http_io;
 pub mod internal_strings;
 mod legacy_web_output;
 mod line_command_io;
+mod live_entries;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
 mod nested_record_component_v6;
 mod network_io;
@@ -2147,6 +2148,8 @@ pub fn build_web(program: &Program, output: &Path) -> Result<(), Diagnostic> {
     let mut runtime = numeric_conversions::runtime(&resolved);
     if uses_owned_vec {
         runtime = owned_vec_web::splice(&runtime);
+    } else {
+        runtime = live_entries::raise(runtime, &resolved);
     }
     let runtime = runtime
         .replace(
@@ -3403,7 +3406,7 @@ fn cleanup_scalar_package(
 }
 
 fn scalar_profile_runtime(wasm_sha256: &str, program: &ResolvedProgram) -> String {
-    numeric_conversions::runtime(program)
+    live_entries::raise(numeric_conversions::runtime(program), program)
         .replace("__SEMAPRAX_OWNED_EXPORTS__", "Object.freeze({})")
         .replace("__SEMAPRAX_WASM_SHA256__", wasm_sha256)
         .replace(

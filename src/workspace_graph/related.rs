@@ -9,15 +9,20 @@ use crate::diagnostic::{Diagnostic, RelatedLocation};
 
 pub(super) fn place(mut errors: Vec<Diagnostic>, programs: &[Program]) -> Vec<Diagnostic> {
     for error in &mut errors {
-        error.related.retain_mut(|location| {
-            let Some(owner) = location.owner.as_deref() else {
-                return true;
-            };
-            let provider = programs
-                .iter()
-                .find(|program| declares(program, owner, location));
-            location.path = provider.map(|program| program.path.clone());
-            provider.is_some()
+        let Some(related) = &mut error.related else {
+            continue;
+        };
+        related.update(|locations| {
+            locations.retain_mut(|location| {
+                let Some(owner) = location.owner.as_deref() else {
+                    return true;
+                };
+                let provider = programs
+                    .iter()
+                    .find(|program| declares(program, owner, location));
+                location.path = provider.map(|program| program.path.clone());
+                provider.is_some()
+            })
         });
     }
     errors

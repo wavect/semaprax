@@ -12,7 +12,7 @@ pub(super) fn run(scratch: &Path, role: &str, module: &[u8], expected: i64) {
     let text = runtime::splice(include_str!("../../../src/wasm/browser_runtime.js"))
         .replace("__SEMAPRAX_OWNED_EXPORTS__", "Object.freeze({})")
         .replace("__SEMAPRAX_WASM_SHA256__", &sha);
-    let names = serde_json::to_string(&runtime::IMPORT_NAMES).unwrap();
+    let names = serde_json::to_string(&runtime::IMPORT_NAMES[..]).unwrap();
     std::fs::write(scratch.join("owned-vec-runtime.mjs"), text).unwrap();
     std::fs::write(scratch.join("owned-vec.wasm"), module).unwrap();
     std::fs::write(

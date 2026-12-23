@@ -28,7 +28,7 @@ impl PlanBuilder<'_> {
         if slot.ty != expression.ty {
             return Ok(false);
         }
-        Ok(self.owns_string_clone(expression) || produces_owner(expression))
+        Ok(self.owns_string_clone(expression) || owns_result(expression))
     }
     pub(super) fn require_completed_lexical_finalizers(
         &self,
@@ -42,27 +42,30 @@ impl PlanBuilder<'_> {
         Ok(())
     }
 }
-/// Whether evaluating this kind creates a new owner in its own temporary. A
-/// place or a scalar literal never does, whatever its inventory slot claims.
-fn produces_owner(expression: &ResolvedExpr) -> bool {
-    matches!(
-        expression.kind,
-        ResolvedExprKind::Call { .. }
-            | ResolvedExprKind::Invoke { .. }
-            | ResolvedExprKind::LiteralFormat { .. }
-            | ResolvedExprKind::HostCommandCall(_)
-            | ResolvedExprKind::NativeRustImportCall(_)
-            | ResolvedExprKind::String(_)
-            | ResolvedExprKind::ConstructRecord { .. }
-            | ResolvedExprKind::ConstructVariant { .. }
-            | ResolvedExprKind::UpdateRecord { .. }
-            | ResolvedExprKind::VecConstructor { .. }
-            | ResolvedExprKind::Block { .. }
-            | ResolvedExprKind::If { .. }
-            | ResolvedExprKind::Match { .. }
-            | ResolvedExprKind::Try { .. }
-            | ResolvedExprKind::TryOption { .. }
-    )
+/// An operation that produced a new owner in its own temporary, of any type. It
+/// is live only after the whole operation completed, because the operands and
+/// branches inside it have settled or transferred their own storage by then. A
+/// place or a scalar literal never creates one, whatever its slot claims.
+fn owns_result(expression: &ResolvedExpr) -> bool {
+    expression.ownership == OwnershipMode::Own
+        && matches!(
+            expression.kind,
+            ResolvedExprKind::Call { .. }
+                | ResolvedExprKind::Invoke { .. }
+                | ResolvedExprKind::LiteralFormat { .. }
+                | ResolvedExprKind::HostCommandCall(_)
+                | ResolvedExprKind::NativeRustImportCall(_)
+                | ResolvedExprKind::String(_)
+                | ResolvedExprKind::ConstructRecord { .. }
+                | ResolvedExprKind::ConstructVariant { .. }
+                | ResolvedExprKind::UpdateRecord { .. }
+                | ResolvedExprKind::VecConstructor { .. }
+                | ResolvedExprKind::Block { .. }
+                | ResolvedExprKind::If { .. }
+                | ResolvedExprKind::Match { .. }
+                | ResolvedExprKind::Try { .. }
+                | ResolvedExprKind::TryOption { .. }
+        )
 }
 #[cfg(test)]
 mod tests;

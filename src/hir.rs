@@ -333,7 +333,7 @@ pub(crate) use type_reachability::{
     nominal_declarations, reachable_authored_types, reachable_authored_types_with_roots,
     reachable_scalar_authored_types, template_nominal_declarations, BorrowedTypeInventory,
 };
-pub(crate) use validation::resolved_type_contains_owned_bytes;
+pub(crate) use validation::{resolved_type_contains_owned_bytes, variant_owns_string};
 #[cfg(test)]
 use validation::HirValidator;
 pub(crate) use workspace_link::{

@@ -203,10 +203,11 @@ fn byte_conversion_is_compiler_owned_and_typo_names_intrinsic() {
     assert!(help(&diagnostic).contains("i64_from_u8"));
 }
 
+/// An assigned scalar parameter is a spelling of that copy; a record is not.
 #[test]
 fn immutable_parameter_names_the_mutable_copy_repair() {
     let diagnostic = only(
-        "module habit.param_mut;\n@id(\"habit.bump\")\nfn bump(value: i64) -> i64\n{\n    value = value + 1;\n    value\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    bump(1)\n}\n",
+        "module habit.param_mut;\n@id(\"habit.count\")\nrecord Count { @id(\"habit.count.at\") at: i64, }\n@id(\"habit.bump\")\nfn bump(value: Count) -> i64\n{\n    value = Count { at: value.at + 1 };\n    value.at\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
         "SPX-U101",
     );
     assert!(
@@ -275,20 +276,21 @@ fn misspelled_variant_case_suggests_nearest_without_cascades() {
     assert!(help(errors[0]).contains("Shape::Dot"));
 }
 
+/// A literal beside a `usize` takes that type; `inferred_spellings.rs` has it.
 #[test]
 fn unsuffixed_literal_against_a_narrower_operand_names_the_suffix() {
     let diagnostic = only(
-        "module habit.suffix;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let n = 3usize;\n    if n < 5 { 1 } else { 0 }\n}\n",
+        "module habit.suffix;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let n = 3u8;\n    if n < 5 { 1 } else { 0 }\n}\n",
         "SPX-T208",
     );
-    assert_eq!(diagnostic.message, "operator `<` expects usize operands");
-    assert!(help(&diagnostic).contains("5usize"), "{diagnostic}");
+    assert_eq!(diagnostic.message, "operator `<` expects u8 operands");
+    assert!(help(&diagnostic).contains("5u8"), "{diagnostic}");
 }
 
 #[test]
 fn unsuffixed_literal_in_narrow_integer_arithmetic_is_rejected_at_check() {
     for (declaration, expression, expected_help) in [
-        ("let n = 3usize;", "n + 1", "1usize"),
+        ("let n = 3u8;", "n + 1", "1u8"),
         ("let n = 3u8;", "n * 1", "1u8"),
         ("let n = 3i32;", "n - 1", "1i32"),
     ] {
@@ -304,7 +306,7 @@ fn unsuffixed_literal_in_narrow_integer_arithmetic_is_rejected_at_check() {
 #[test]
 fn mismatched_non_literal_operands_get_no_literal_hint() {
     let diagnostic = only(
-        "module habit.nolit;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let n = 3usize;\n    let m = 4;\n    if n < m { 1 } else { 0 }\n}\n",
+        "module habit.nolit;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let n = 3u8;\n    let m = 4;\n    if n < m { 1 } else { 0 }\n}\n",
         "SPX-T208",
     );
     assert!(diagnostic.help.is_none(), "{diagnostic}");
@@ -719,14 +721,14 @@ fn borrowed_returns_and_scalar_methods_name_the_admitted_form() {
     );
 
     let method = only(
-        "module habit.m;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let x = 3;\n    x.abs()\n}\n",
+        "module habit.m;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let x = 3;\n    x.signum()\n}\n",
         "SPX-T203",
     );
     assert!(
         help(&method).contains("scalars have no methods"),
         "{method}"
     );
-    assert!(help(&method).contains("`abs(x)`"), "{method}");
+    assert!(help(&method).contains("`signum(x)`"), "{method}");
 }
 
 #[test]
@@ -1328,8 +1330,8 @@ fn foreign_methods_on_text_vectors_and_maps_name_the_form_to_write() {
         ),
         (
             "",
-            "    let values: Vec<i64> = [1, 2];\n    if values.contains(2) { 1 } else { 0 }",
-            "there is no vector search",
+            "    let values: Vec<u8> = [1u8, 2u8];\n    if values.contains(2u8) { 1 } else { 0 }",
+            "compare any other in a loop",
         ),
         (
             "",
@@ -1374,10 +1376,12 @@ fn a_text_function_of_the_table_is_not_answered_with_a_near_name() {
     assert!(!help(&refusal).contains("did you mean"), "{refusal}");
 }
 
+/// An owner that the parser knows as text is borrowed in place; the result of
+/// a call is not.
 #[test]
 fn comparing_a_string_with_a_view_names_the_conversion() {
     let refusal = only(
-        "module habit.equal;\n@id(\"habit.same\")\nfn same(view: borrow str) -> bool\n{\n    let owned = \"a\" + \"b\";\n    owned == view\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
+        "module habit.equal;\n@id(\"habit.made\")\nfn made() -> string\n{\n    \"ab\"\n}\n@id(\"habit.same\")\nfn same(view: borrow str) -> bool\n{\n    made() == view\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
         "SPX-T207",
     );
     assert!(
@@ -1489,4 +1493,24 @@ fn the_aggregate_arm_help_example_verifies_as_printed() {
         "module habit.arms;\n@id(\"a.make\")\nfn make(o: Option<i64>) -> Result<i64, string>\n{\n    let ok = match o { Some(_) => true, None => false, };\n    let n = match o { Some(n) => n, None => 0, };\n    if ok { Ok(n) } else { Err(\"bad\") }\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let o: Option<i64> = Some(4);\n    match make(o) { Ok(v) => v, Err(e) => 1, }\n}\n",
     );
     assert!(found.is_empty(), "{found:?}");
+}
+
+/// A vector or record parameter written without a mode names both modes; a
+/// declared `resource` keeps the one form.
+#[test]
+fn a_data_parameter_without_a_mode_names_both_modes() {
+    let vector = only(
+        "module habit.modes;\n@id(\"a.total\")\nfn total(xs: Vec<i64>) -> i64\n{\n    let mut t = 0;\n    for x in xs { t += x; }\n    t\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let xs: Vec<i64> = [1, 2, 3];\n    total(xs) + total(xs)\n}\n",
+        "SPX-O001",
+    );
+    assert_eq!(
+        vector.help.as_deref(),
+        Some(
+            "write `xs: borrow Vec<i64>` when `total` only reads it, so the caller keeps it and may pass it again, or `xs: own Vec<i64>` when `total` takes it or moves a part out of it; the call stays the same"
+        )
+    );
+    let written = diagnostics(
+        "module habit.modes;\n@id(\"a.total\")\nfn total(xs: borrow Vec<i64>) -> i64\n{\n    let mut t = 0;\n    for x in xs { t += x; }\n    t\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let xs: Vec<i64> = [1, 2, 3];\n    total(xs) + total(xs)\n}\n",
+    );
+    assert!(written.is_empty(), "{written:?}");
 }

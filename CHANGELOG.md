@@ -15,6 +15,12 @@
   field of a record, names the `let mut` vector to build first.
 - A `v.push(x);` that finds room costs twelve interpreter steps more than
   before, for the test of the capacity.
+## A cycle of calls must lower its measure (2026-12-23)
+
+- `SPX-LINT018` reports functions of one module that call each other, all with
+  a `decreases` measure, where the fixed changes around a cycle add up to zero
+  or more. The finding names the cycle and the call that does not lower the
+  measure (#3023).
 
 ## Ownership refusals name the form to write (2026-12-23)
 
@@ -24,6 +30,15 @@
 - `SPX-T265` for a view into a changed vector or text, and `SPX-T252` for a
   text given away in a loop, gained help lines with the copy to write.
   `SPX-O118` no longer follows an `SPX-O001` for the same vector parameter.
+
+## The skill names the text functions that now exist (2026-12-23)
+
+- The first-hour list of the language skill names `text.replace(a, b)`,
+  `string_to_upper`, `c.is_digit()`, `parts.join(sep)`, the `{:.2}`, `{:>6}`
+  and `{:05}` fields of `string_format`, `string_to_f64` and `env_get_or`
+  in place of its list of functions a single file lacked. The quick reference
+  lists the format fields, `string_to_f64` and `env_get_or`; its `SPX-T203` and
+  `SPX-T204` rows name forms that are still refused (#3019).
 
 ## Replace and character classes for single files (2026-12-23)
 
@@ -79,6 +94,34 @@
   instances are scalar; it was `SPX-W115`. See
   [scalar exports](docs/WASM-SCALAR-EXPORTS-V1.md) (#3000).
 
+## Matches as Rust writers spell them; `fmt` keeps `println` (2026-12-23)
+
+- A `match` whose arms are calls, such as
+  `match parsed { Some(n) => show(n), None => show(0), }`, is a statement when
+  another item of the block follows it; it was `SPX-P106` before. Its values
+  are discarded, as after `;`. See
+  [pattern sugar](docs/PATTERN-SUGAR-V1.md) (#3019).
+- A block arm may leave out its `,`: `Some(n) => { total += n; }` and the next
+  arm on the next line. `fmt` prints the `,`. An arm that is no block keeps
+  `SPX-P106`.
+- `fmt` keeps `println(text)` and `eprintln(text)` instead of the block of
+  writes they mean (a program of 770 bytes was 2,213 bytes formatted and is now
+  922). The formatted text is kept only where it is read as the same program.
+  See [println](docs/PRINTLN-V1.md).
+
+## `fmt` leaves the provided functions out (2026-12-23)
+
+- `fmt` keeps a call such as `string_split(text, ",")` and no longer writes the
+  provided function into the file, so a formatted file stays short (a program
+  of 461 bytes was 3,166 bytes with four of them). A function that the author
+  changed, moved or commented stays. `fmt --compact` and the editor use the same
+  text. See [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines) (#3019).
+- `string_pad_left` and `string_pad_right` name their copies, so the
+  `text-toolkit-v1` web profile runs them; it failed at run time before. That
+  profile has no vectors and refuses `string_split`, `string_lines` and
+  `string_join` with `SPX-W111`, and it takes text arguments by name only. The
+  default web package runs all of them.
+
 ## Decimals, one environment variable, foreign names (2026-12-23)
 
 - `string_format` takes `{:.2}` (0 to 9 decimals of an `f64`, rounded half up in
@@ -92,8 +135,17 @@
   `f64` on every engine. It is a provided function like `string_split`. See
   [more provided functions](docs/TEXT-TOOLKIT-V1.md#more-provided-functions)
   (#3019).
+- Everyday operations work without an import (#3019): `v.sort();` on scalars and
+  texts, `v.reverse()`, `v.contains(x)`, `v.index_of(x)`, `v.sum()`,
+  `text.chars()`, `text.trim_chars(set)`, `string_to_i64_radix(text, 16)`,
+  `f64_min`, `f64_max`, `i64_clamp`, `f64_clamp`, `i64_pow`, `f64_powi`, and the
+  methods of numbers such as `x.abs()` and `n.min(k)`. See
+  [methods](docs/METHOD-CALLS-V1.md) and
+  [provided numeric functions](docs/NUMERIC-FUNCTIONS-V1.md#provided-functions).
+- `vec_sort_owned` takes at most `n * ceil(log2(n))` comparisons on the
+  interpreter and native C11, where it took up to `n * n / 2`.
 - An unknown function with a name from another language, such as `fs_read_utf8`,
-  `getenv`, `to_fixed`, `parse_int` or `char_is_digit`, and a path such as
+  `getenv`, `to_fixed`, `parse_int` or `char_is_letter`, and a path such as
   `std::env::var(…)` name the form to write (#3019).
 
 ## Join, ends-with, repeat and pads as provided functions (2026-12-23)
@@ -102,8 +154,8 @@
   `string_repeat(text, count)`, `string_pad_left(text, width, fill)` and
   `string_pad_right(text, width, fill)` run in a single file on the
   interpreter, native C11 and Core Wasm (#3019). Like `string_split` they are
-  source that a file gets when it calls them, 300 to 480 bytes each once `fmt`
-  has written them. `parts.join(separator)` on a named `Vec<string>` and
+  source that a file gets when it calls them, 300 to 525 bytes each in the
+  text of the program. `parts.join(separator)` on a named `Vec<string>` and
   `text.ends_with(suffix)` are the same calls. See
   [more provided functions](docs/TEXT-TOOLKIT-V1.md#more-provided-functions).
 - The help for `text.parse()`, `parse_int(text)`, `text.repeat(n)`,
@@ -114,8 +166,8 @@
 - `string_split(text, separator)` and `string_lines(text)`, also written
   `text.split(separator)` and `text.lines()`, return a `Vec<string>` on the
   interpreter, native C11 and Core Wasm without a Project dependency (#3019).
-  The compiler provides them as source over `string_find` and `string_slice`,
-  so `fmt` writes the function into the file. See
+  The compiler provides them as source over `string_find` and `string_slice`.
+  See
   [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines) for the limit of
   8,192 fields and the failure statuses.
 - A false `ensures` of a `Result` or `Option` function shows its value in a
@@ -157,6 +209,20 @@
 - `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
   it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
 
+## Newcomer forms from the fourth probe (2026-12-23)
+
+- A `match` item in which every arm has a value may stand before the next
+  block item without its `;`, as in `match r { Ok(v) => println(…), Err(e) =>
+  println(…), }` followed by `0`. It is the discarded `match` that `fmt` prints
+  with the `;`; before, it was `SPX-P106`. A name, keyword or literal must
+  follow; an operator still continues the expression.
+- `SPX-O001` for a `Vec`, `Map`, record or variant parameter without a mode
+  names both forms, `xs: borrow Vec<i64>` to read and `xs: own Vec<i64>` to
+  take. A declared `resource` keeps its help.
+- `string_from_f64(pick(2.5, 1.5, true))` verifies for `fn pick<T>(…) -> T`:
+  without type arguments the parser reads the result of the call from the
+  first argument whose parameter is declared `T`.
+
 ## Help for operators and vectors of `T` in a generic function (2026-12-23)
 
 - `SPX-T208` for `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/` or `%` on a value of
@@ -167,6 +233,13 @@
   `SPX-O001` and `SPX-O118` rows that the same parameter caused in the checks
   of the body for each scalar type are no longer listed.
 - No admission changes: a generic body is still checked for every scalar type.
+- `string_from_f64(pick<f64>(…))` and `let b = pick<f64>(…); string_from_f64(b)`
+  verify for `fn pick<T>(…) -> T`: the parser reads the result of a generic
+  call from the type argument the call spells. A call without type arguments
+  still needs `let b: f64 = …;`.
+- The resolver types arithmetic and negation on a value of a type parameter
+  as that parameter instead of `i64`. No accepted program has such an
+  expression today, because the body check for `bool` refuses it.
 
 ## Refusals that depend on an inferred type (2026-12-23)
 
@@ -252,6 +325,7 @@
 - `counts[word] += 1` stays `SPX-P106`: its help line already gives the
   one-line form, and [the map syntax](docs/MAP-SYNTAX-V1.md) records why the
   missing key is not guessed.
+
 ## A nested `match` that yields a `string` runs natively (2026-12-23)
 
 - A `match` on an `Option`, `Result` or declared variant whose arm value is
@@ -286,16 +360,6 @@
   `file_read`, and a refused file operation counts as a call. A test that expects
   calls and makes more than the list keeps fails instead of being judged on a part
   (#3016).
-
-## Skill install; a line on each channel (2026-12-23)
-
-- `semaprax skills install [<dir>]` writes the language skill to
-  `.claude/skills/semaprax/SKILL.md` and a section to `AGENTS.md`, only between
-  its markers, and prints `created`, `updated` or `unchanged` for each file. An
-  unmanaged skill file is refused. See
-  [installed guidance](docs/INSTALLED-AGENT-GUIDANCE-V1.md) (#3018).
-- A `main` that calls both `eprintln` and `println` on one path is admitted;
-  it was `SPX-T269` while each alone worked (#3018).
 
 ## Unneeded effects in call chains and permits (2026-12-23)
 

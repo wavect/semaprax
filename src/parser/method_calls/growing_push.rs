@@ -50,7 +50,7 @@ impl Parser {
     /// The reserve of a vector of `element`, where it has one: of a Copy
     /// scalar, a `string`, or a record of this file whose every field is one
     /// of the two.
-    pub(super) fn reserve_of(&self, element: &Type) -> Option<&'static str> {
+    pub(in crate::parser) fn reserve_of(&self, element: &Type) -> Option<&'static str> {
         match element {
             Type::String => Some(RESERVE_OWNED_NAME),
             Type::Named { name, arguments } if arguments.is_empty() => self.record_reserve(name),
@@ -60,7 +60,7 @@ impl Parser {
 
     /// Whether the nearest `let` of `name` before the cursor is a `let mut`.
     /// A push onto any other name is refused once, as the plain assignment.
-    pub(super) fn is_mutable_local(&self, name: &str) -> bool {
+    pub(in crate::parser) fn is_mutable_local(&self, name: &str) -> bool {
         let word = |index: usize| word(&self.tokens, index);
         (2..self.cursor.min(self.tokens.len()))
             .rev()
@@ -106,7 +106,7 @@ impl Parser {
 
     /// The statement of the module comment around `push`, which is
     /// `target = vec_push<element>(target, x);`.
-    pub(super) fn growing_push(
+    pub(in crate::parser) fn growing_push(
         &mut self,
         target: &str,
         receiver: &Expr,

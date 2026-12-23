@@ -253,6 +253,25 @@ pub(crate) fn resolved_type_contains_owned_bytes(
     false
 }
 
+/// Whether a variant or outcome has a direct `string` payload.
+pub(crate) fn variant_owns_string(program: &ResolvedProgram, ty: &ResolvedType) -> bool {
+    let ResolvedType::Nominal {
+        declaration,
+        arguments,
+    } = ty
+    else {
+        return false;
+    };
+    program.type_declaration(declaration).is_some_and(|item| {
+        matches!(&item.kind, ResolvedTypeDeclarationKind::Variant { cases }
+            if arguments.contains(&ResolvedType::String)
+                || cases
+                    .iter()
+                    .flat_map(|case| &case.fields)
+                    .any(|field| field.ty == ResolvedType::String))
+    })
+}
+
 pub(super) fn validate_nested_update_base_shape(
     program: &ResolvedProgram,
     base: &ResolvedExpr,

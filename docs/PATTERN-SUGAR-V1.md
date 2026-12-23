@@ -29,6 +29,14 @@ admits. Canonical text prints the explicit form.
   canonical form is then the statement `match v { … };`, which admits the same
   exits, also written by hand. An initializer or argument admits none
   (`SPX-T312`).
+- A `match` whose arms all end with a value is a statement too when another
+  item of the block follows its `}`:
+  `match o { Some(n) => show(n), None => show(0), }` and then `total`. Its
+  values are discarded as after `;`. Before an operator or the end of the block
+  it stays a value.
+- An arm that is a block may leave out its `,`, also the last one:
+  `Some(n) => { total += n; }` and the next arm on the next line. The
+  canonical text has the `,`, and every other arm needs it (`SPX-P106`).
 - A `match` that begins a statement may have arms without a value: a block
   that ends in a statement or is empty, one assignment (`x = v`, `x += v`,
   `p.f = v`, `v[i] = n`), or `()`. Such an arm yields `0`. In the same `match`

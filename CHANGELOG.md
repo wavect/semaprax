@@ -13,6 +13,9 @@
   `as i64` may be left out where the types around it are declared, and a scalar
   parameter may be assigned (#2988). `fmt` prints the
   [explicit form](docs/SOURCE-SPELLINGS-V1.md).
+- `values[at] = values[at - 1]` is admitted for scalar elements: the index and
+  the element are named first, in that order. `.len()` follows a computed vector,
+  and a named `string` may be passed where `borrow str` is declared (#2999).
 - The SPX-B107 refusal of a selected Rust import now says that the Rust API
   index is missing.
 

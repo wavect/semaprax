@@ -109,10 +109,20 @@ fn mix(a: i64, b: borrow Vec<i64>, c: i64, d: borrow Vec<i64>) -> i64
     a * 1000 + b[0] * 100 + c * 10 + d[0]
 }
 
+@id("h.slot")
+fn slot(value: usize) -> usize
+    uses { process.stdout.write }
+{
+    println(string_from_i64(i64_from_usize(value)));
+    value
+}
+
 @id("app.main")
 fn main() -> i64
     uses { process.stdout.write }
 {
+    let mut v = [5, 6];
+    v[slot(0)] = v[slot(1)];
     let total = mix(noisy(1), make(2), noisy(3), make(4));
     stdout_write(str_as_bytes(string_as_str(name())));
     total
@@ -188,10 +198,14 @@ fn web(source: &str) -> String {
     const LOADER: &str = r#"import { readFileSync } from "node:fs";
 const module = await import("./semaprax.js");
 const bytes = new Uint8Array(readFileSync(new URL("./app.wasm", import.meta.url)));
-const value = module.instantiateBytes
-  ? (await module.instantiateBytes(bytes)).instance.exports.semaprax_main()
-  : (await module.instantiate(bytes)).call("app.main").value;
-console.log(String(value));
+try {
+  const value = module.instantiateBytes
+    ? (await module.instantiateBytes(bytes)).instance.exports.semaprax_main()
+    : (await module.instantiate(bytes)).call("app.main").value;
+  console.log(String(value));
+} catch (error) {
+  console.log(`${error.domainId}/${error.code}`);
+}
 "#;
     let dir = crate::temp_dir::TempDir::new("inferred-web");
     let file = dir.join("main.spx");
@@ -223,6 +237,99 @@ console.log(String(value));
     String::from_utf8_lossy(&run.stdout).trim().to_owned()
 }
 
+/// Elements move within one vector, a computed vector has a length and a named
+/// `string` is lent without being given away.
+const MOVES: &str = r#"module test.moves;
+
+@id("m.make")
+fn make(seed: i64) -> Vec<i64>
+{
+    [seed, seed + 1]
+}
+
+@id("m.width")
+fn width(text: borrow str) -> i64
+{
+    str_len_bytes(text)
+}
+
+@id("m.sort")
+fn sort(values: Vec<i64>) -> Vec<i64>
+{
+    let mut sorted = values;
+    for i in 1..sorted.len() {
+        let value = sorted[i];
+        let mut at = i;
+        while at > 0 && value < sorted[at - 1] {
+            sorted[at] = sorted[at - 1];
+            at = at - 1;
+        }
+        sorted[at] = value;
+    }
+    sorted
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut v = sort([3, 1, 2]);
+    v[v.len() - 1] = v[0] + 7;
+    v = vec_set<i64>(v, 0, vec_get<i64>(v, 1));
+    let name = "abcd";
+    let first = width(name);
+    let mut total = v[0] * 100 + v[1] * 10 + v[2];
+    total += make(1).len() * 1000;
+    total += if make(1).is_empty() { 0 } else { 10000 };
+    total += (first + width(name)) * 100000;
+    total
+}
+"#;
+
+#[test]
+fn elements_move_within_a_vector_and_computed_values_are_borrowed() {
+    let canonical = explicit(MOVES);
+    for part in [
+        "vec_set<i64>(sorted, at, _if",
+        "string_as_str(name)",
+        "vec_len<i64>(_if",
+    ] {
+        assert!(canonical.contains(part), "{part}\n{canonical}");
+    }
+    returns(MOVES, "812228");
+}
+
+/// An index out of range on either side fails like the written calls, on every
+/// engine; a failing element comes before the failing write.
+#[test]
+fn an_element_move_out_of_range_fails_alike_on_every_engine() {
+    let index = ("vector index out of bounds", "semaprax.vec.v1/2");
+    let division = ("division by zero", "semaprax.arithmetic.v1/4");
+    for (write, (reason, status)) in [
+        ("v[0] = v[3];", index),
+        ("v[3] = v[0];", index),
+        ("v[3] = v[0] / zero;", division),
+    ] {
+        let source = module("", &format!("let zero = 0; let mut v = [1, 2, 3]; {write} 0"));
+        let canonical = explicit(&source);
+        for source in [&source, &canonical] {
+            for native in [false, true] {
+                if native && !crate::backend_tools::command_available("clang") {
+                    continue;
+                }
+                let output = crate::probes::run_cli(source, "moves", native);
+                let error = String::from_utf8_lossy(&output.stderr);
+                assert!(
+                    !output.status.success() && error.contains(reason),
+                    "{write} native={native}: {error}"
+                );
+            }
+            if crate::backend_tools::command_available("node") {
+                assert_eq!(web(source), status, "{write}");
+            }
+        }
+    }
+}
+
 #[test]
 fn inferred_owners_keep_left_to_right_evaluation() {
     let canonical = explicit(ORDER);
@@ -240,7 +347,7 @@ fn inferred_owners_keep_left_to_right_evaluation() {
             let printed = String::from_utf8_lossy(&output.stdout);
             assert_eq!(
                 printed.trim(),
-                "1\n2\n3\n4\nname\nfour1234",
+                "0\n1\n1\n2\n3\n4\nname\nfour1234",
                 "native={native}"
             );
         }
@@ -265,10 +372,10 @@ fn inferred_spellings_change_no_check() {
         ("", "let j: usize = -1; 0", "SPX-T232"),
         // Only a computed value is given an owner.
         (owned, "f(if true { [1] } else { [2] })", "SPX-O118"),
-        // A name of an owned `string` is lent by the author.
+        // A lent name is still not given away in the same call.
         (
-            "@id(\"a.f\") fn f(s: borrow str) -> i64 { 0 }",
-            "let s = \"a\"; f(s)",
+            "@id(\"a.f\") fn f(s: borrow str, t: string) -> i64 { 0 }",
+            "let s = \"a\"; f(s, s)",
             "SPX-T205",
         ),
         // Only a scalar parameter is copied.

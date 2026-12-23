@@ -36,6 +36,7 @@ Names that start with `_` are generated.
 | `let r = match o { Some(y) => y, None => 0, };` | `let r = match o { Option::Some { value: y } => y, Option::None {} => 0, };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r: Option<i64> = Option::Some(n);` | `let r: Option<i64> = Option<i64>::Some { value: n };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `loop { break; }` | `while true { break; }` | 0.13.0 | [pattern](PATTERN-SUGAR-V1.md) |
+| `v[0] = v[1];` | `let _if6: i64 = vec_get<i64>(v, 1usize); v = vec_set<i64>(v, 0usize, _if6);` | 0.13.0 | [list](LIST-SYNTAX-V1.md) |
 | `if let Some(y) = o { x = y; }` | `let _if6 = match o { Option::Some { value: y } => { x = y; 0 }, _ => { 0 }, };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r = if let Some(y) = o { y } else { 0 };` | `let r = match o { Option::Some { value: y } => { y }, _ => { 0 }, };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r = match n { 1..=5 => 1, _ => 0, };` | `let r = match n { _if6 if _if6 >= 1 && _if6 <= 5 => 1, _ => 0, };` | 0.13.0 | [pattern](PATTERN-SUGAR-V1.md) |

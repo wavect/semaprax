@@ -7,6 +7,9 @@
 //! first([1, 2])            { let _o: Vec<i64> = vec_of<i64>(1, 2); first(_o) }
 //! i < 3          (usize i) i < 3usize
 //! low            (in i64)  i64_from_usize(low)
+//! make().len()             { let _o: Vec<i64> = make(); vec_len<i64>(_o) }
+//! width(s)       (a string) width(string_as_str(s))
+//! v[i] = v[j];             let _v = v[j]; v = vec_set<i64>(v, i, _v);
 //! fn f(n: i64) { n += 1; } let mut _n = n; _n = _n + 1;
 //! ```
 //!
@@ -20,7 +23,7 @@ use crate::ast::{
     Statement, Type, TypeDeclarationKind, UnaryOp,
 };
 
-use super::{casts::is_scalar, list_syntax::vec_element, Parser};
+use super::{casts::is_scalar, lazy_run, list_syntax::vec_element, Parser};
 
 /// Calls whose result borrows an argument, so an owner for that argument has to
 /// enclose the call around them.
@@ -246,6 +249,22 @@ fn viewed(value: &mut Expr) -> Option<&mut Expr> {
     }
 }
 
+/// Whether `value` reads the binding `name`.
+fn reads(value: &Expr, name: &str) -> bool {
+    let mut found = false;
+    value.visit_all_nodes(&mut |node| {
+        found |= matches!(&node.kind, ExprKind::Var(read) if read == name);
+    });
+    found
+}
+
+fn vector(element: Type) -> Type {
+    Type::Named {
+        name: "Vec".to_owned(),
+        arguments: vec![element],
+    }
+}
+
 /// How an argument gets the named owner its parameter needs.
 enum Owner {
     /// `let _o: T = value;` and `_o`.
@@ -338,6 +357,12 @@ impl Pass<'_> {
         if name == "vec_get" {
             return types.first().cloned();
         }
+        if matches!(
+            name,
+            "vec_of" | "vec_new" | "vec_with_capacity" | "vec_push" | "vec_set"
+        ) {
+            return types.first().cloned().map(vector);
+        }
         if let Some(op) = crate::string_ops::by_name(name) {
             return Some(op.ast_return_type());
         }
@@ -428,17 +453,24 @@ impl Pass<'_> {
                 if viewed(argument).is_some() {
                     return Some(Owner::Viewed);
                 }
-                // A name is not given a view: its refusal shows how to lend it.
+                // A name needs no owner of its own.
                 let text = matches!(params.get(index), Some((_, Type::Str)))
                     && !matches!(argument.kind, ExprKind::String(_) | ExprKind::Var(_))
                     && self.certain(argument) == Some(Type::String);
                 text.then_some(Owner::Text)
             })
             .collect();
-        // A literal is already a view.
+        // A literal is already a view, and a named `string` lends one.
         for (argument, (_, ty)) in args.iter_mut().zip(&params) {
-            if let (ExprKind::String(text), Type::Str) = (&mut argument.kind, ty) {
+            if *ty != Type::Str {
+                continue;
+            }
+            if let ExprKind::String(text) = &mut argument.kind {
                 argument.kind = ExprKind::BorrowedUtf8Literal(std::mem::take(text));
+            } else if matches!(argument.kind, ExprKind::Var(_))
+                && self.certain(argument) == Some(Type::String)
+            {
+                *argument = call("string_as_str", take(argument));
             }
         }
         let Some(last) = owners.iter().rposition(Option::is_some) else {
@@ -497,6 +529,117 @@ impl Pass<'_> {
         };
     }
 
+    /// `receiver.len()` and `.is_empty()` of a computed vector. A name whose
+    /// vector type is spelled is rewritten while parsing.
+    fn computed_length(&mut self, value: &mut Expr) {
+        let span = value.span;
+        let ExprKind::MethodCall {
+            receiver,
+            method,
+            args,
+            ..
+        } = &mut value.kind
+        else {
+            return;
+        };
+        let empty = match method.as_str() {
+            "len" => false,
+            "is_empty" => true,
+            _ => return,
+        };
+        if !args.is_empty() || matches!(receiver.kind, ExprKind::Var(_)) {
+            return;
+        }
+        let Some(ty) = self.certain(receiver) else {
+            return;
+        };
+        let Some(element) = vec_element(&ty).cloned() else {
+            return;
+        };
+        let mut statements = Vec::new();
+        let mut vector = take(receiver);
+        if fresh(&vector) {
+            let name = self.parser.discard_name();
+            let owned = std::mem::replace(&mut vector, variable(&name, span));
+            statements.push(binding(name, false, Some(ty), owned));
+        }
+        let mut length = call(crate::vec_ops::LEN_NAME, vector);
+        if let ExprKind::Call { type_arguments, .. } = &mut length.kind {
+            type_arguments.push(element);
+        }
+        length.span = span;
+        if empty {
+            let zero = Expr {
+                kind: ExprKind::Usize(0),
+                span,
+            };
+            length = lazy_run::pair(length, BinaryOp::Eq, zero);
+        }
+        *value = if statements.is_empty() {
+            length
+        } else {
+            Expr {
+                kind: ExprKind::Block {
+                    statements,
+                    tail: Box::new(length),
+                },
+                span,
+            }
+        };
+    }
+
+    /// The statements that `v = vec_set<T>(v, index, element)` needs first when
+    /// `index` or `element` reads `v`, which the call has already taken. They
+    /// keep the order of the call: the index, then the element, then the write.
+    fn element_write(&mut self, statement: &mut Statement) -> Vec<Statement> {
+        let mut first = Vec::new();
+        let Statement::Assign {
+            name,
+            field: None,
+            value,
+            ..
+        } = statement
+        else {
+            return first;
+        };
+        let ExprKind::Call {
+            name: callee,
+            type_arguments,
+            args,
+        } = &mut value.kind
+        else {
+            return first;
+        };
+        let ([element], [vector, index, written]) = (type_arguments.as_slice(), &mut args[..])
+        else {
+            return first;
+        };
+        if callee != "vec_set"
+            || !self.builtin("vec_set")
+            || !matches!(&vector.kind, ExprKind::Var(taken) if taken == name)
+            || !is_scalar(element)
+        {
+            return first;
+        }
+        let late = reads(written, name);
+        if !late && !reads(index, name) {
+            return first;
+        }
+        let mut bind = |parser: &mut Parser, value: &mut Expr, declared| {
+            let copy = parser.discard_name();
+            let value_span = value.span;
+            let value = std::mem::replace(value, variable(&copy, value_span));
+            first.push(binding(copy, false, declared, value));
+        };
+        if !settled(index) || assigns(written) {
+            bind(self.parser, index, None);
+        }
+        if late {
+            bind(self.parser, written, Some(element.clone()));
+        }
+        first
+    }
+
     /// The type `value` certainly has from the declarations in scope.
     fn certain(&self, value: &Expr) -> Option<Type> {
         Some(match &value.kind {
@@ -527,6 +670,7 @@ impl Pass<'_> {
                 _ => Type::Bool,
             },
             ExprKind::Block { tail, .. } => return self.certain(tail),
+            ExprKind::VecConstructor { element, .. } => vector(element.clone()),
             _ => return None,
         })
     }
@@ -534,6 +678,7 @@ impl Pass<'_> {
     /// Rewrite `value` where source declares it to be `expected`.
     fn value(&mut self, value: &mut Expr, expected: Option<&Type>) {
         self.children(value, expected);
+        self.computed_length(value);
         match expected {
             Some(Type::Usize) => count(value),
             Some(Type::I64) if self.certain(value) == Some(Type::Usize) => widen(value),
@@ -590,8 +735,13 @@ impl Pass<'_> {
             ExprKind::Binary { op, left, right } => self.operands(*op, left, right, expected),
             ExprKind::Block { statements, tail } => {
                 let outer = self.scope.names.len();
-                for statement in statements {
-                    self.statement(statement);
+                let mut next = 0;
+                while next < statements.len() {
+                    self.statement(&mut statements[next]);
+                    let first = self.element_write(&mut statements[next]);
+                    let added = first.len();
+                    statements.splice(next..next, first);
+                    next += added + 1;
                 }
                 self.value(tail, expected);
                 self.scope.names.truncate(outer);
@@ -661,16 +811,7 @@ impl Pass<'_> {
                 ..
             } => {
                 self.value(value, declared.as_ref());
-                let ty = declared
-                    .clone()
-                    .or_else(|| self.certain(value))
-                    .or_else(|| match &value.kind {
-                        ExprKind::VecConstructor { element, .. } => Some(Type::Named {
-                            name: "Vec".to_owned(),
-                            arguments: vec![element.clone()],
-                        }),
-                        _ => None,
-                    });
+                let ty = declared.clone().or_else(|| self.certain(value));
                 self.scope.names.push((name.clone(), ty));
             }
             Statement::Assign {

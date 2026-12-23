@@ -56,7 +56,9 @@ block around the call, so it lives until the call has returned:
 This applies to a `borrow` parameter of a function of the file (a vector, map,
 record or `Bytes`), to `vec_len`, `vec_get`, `map_len`, `map_get_or` and
 `map_has`, to a computed `string` passed as `borrow str`, and to `string_as_str`
-of a computed `string`. Arguments are evaluated left to right: every earlier one that
+of a computed `string`. A named `string` needs no block: `width(s)` is
+`width(string_as_str(s))`. `make().len()` and `.is_empty()` of a computed vector
+name it the same way. Arguments are evaluated left to right: every earlier one that
 could be observed is named too. `if`, `match` and block arguments, arguments
 that assign, and imported functions keep their refusal.
 

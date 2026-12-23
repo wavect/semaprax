@@ -99,7 +99,6 @@ fn main() -> i64
   function/loop/control-block tails, such as `if done { break; };`. An exit
   guard is a statement boundary: with a normal arm use exact `else { 0 }`
   (its `;` is optional before another statement or the tail). A final `;`
-  before `}` is `SPX-P106`; a next item starting with an operator or `(` is
   before `}` is `SPX-P106`; a next item starting with an operator is
   `SPX-T312` and one starting with `(` is `SPX-P202`, so bind it with `let`. Binding or extending a guard, a nonzero,
   bool, owning or borrowed normal arm, or an exit through initializers,

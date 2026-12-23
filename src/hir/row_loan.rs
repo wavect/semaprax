@@ -151,8 +151,8 @@ impl Resolver<'_, '_> {
                 return Err(refuse());
             }
             let target = self
-                .source_functions()
-                .find(|function| function.payload().stable_id == callee.as_str())
+                .source_functions_with_id(callee.as_str())
+                .next()
                 .ok_or_else(refuse)?;
             let parameter = target.payload().params.get(index).ok_or_else(refuse)?;
             if !target.payload().type_parameters.is_empty()
@@ -177,31 +177,33 @@ impl Resolver<'_, '_> {
 /// program that passed [`validate_program`].
 pub(crate) fn lent_parameters(
     program: &ResolvedProgram,
-) -> BTreeMap<DeclarationId, BTreeSet<usize>> {
-    let mut lent: BTreeMap<DeclarationId, BTreeSet<usize>> = BTreeMap::new();
-    for function in &program.functions {
-        let mut pending = std::iter::once(&function.body)
-            .chain(&function.requires)
-            .chain(&function.ensures)
-            .collect::<Vec<_>>();
-        while let Some(expression) = pending.pop() {
-            if let ResolvedExprKind::Call {
-                callee,
-                instance: None,
-                args,
-                ..
-            } = &expression.kind
-            {
-                for (index, argument) in args.iter().enumerate() {
-                    if matches!(argument.kind, ResolvedExprKind::RowLoan { .. }) {
-                        lent.entry(callee.clone()).or_default().insert(index);
+) -> std::rc::Rc<BTreeMap<DeclarationId, BTreeSet<usize>>> {
+    crate::program_scope::lent_parameters(program, || {
+        let mut lent: BTreeMap<DeclarationId, BTreeSet<usize>> = BTreeMap::new();
+        for function in &program.functions {
+            let mut pending = std::iter::once(&function.body)
+                .chain(&function.requires)
+                .chain(&function.ensures)
+                .collect::<Vec<_>>();
+            while let Some(expression) = pending.pop() {
+                if let ResolvedExprKind::Call {
+                    callee,
+                    instance: None,
+                    args,
+                    ..
+                } = &expression.kind
+                {
+                    for (index, argument) in args.iter().enumerate() {
+                        if matches!(argument.kind, ResolvedExprKind::RowLoan { .. }) {
+                            lent.entry(callee.clone()).or_default().insert(index);
+                        }
                     }
                 }
+                push_resolved_expression_children_in_authored_order(expression, &mut pending);
             }
-            push_resolved_expression_children_in_authored_order(expression, &mut pending);
         }
-    }
-    lent
+        lent
+    })
 }
 
 /// Whether any validated program function lends a row.

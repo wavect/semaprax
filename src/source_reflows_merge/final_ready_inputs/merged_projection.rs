@@ -3,10 +3,10 @@ use super::digest;
 use crate::source_reflows_merge::main_e177_final_inputs::{
     declared_history_inputs, ProjectionInvocation,
 };
-const CURRENT_LENGTH: usize = 2370187;
+const CURRENT_LENGTH: usize = 2369813;
 const SUPERSEDED_CURRENT_LENGTH: usize = 2336970;
 const PRIOR_CURRENT_LENGTH: usize = 2283501;
-const CURRENT_SHA: &str = "5618bbdd6b2e25ae4862da25a5bdb887df9891a704cfb648fae9aacce1b1746a";
+const CURRENT_SHA: &str = "4de8946b754c446b96381382d642480956f5f8246276fc7578693c17cb56020a";
 const SUPERSEDED_CURRENT_SHA: &str =
     "ad72070c326f26dbd7d3a77f6fafa3a2d3e7a7a2742da33ff9e5a34c21777013";
 const PRIOR_CURRENT_SHA: &str = "d93d71610738c60a5a728f8ffd5a5168f05e272ec048fc3a0b9b579c01c82d29";
@@ -66,7 +66,7 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
     ("src/workspace_graph/expected_projection/shared_local_callees/record_before.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/shared_local_callees/record_before.rs")), 12593, "f472fe9bc7bea0097f6ae0323fcf5fa593790ec229c8499f75fb2a14deff050a"),
     ("src/workspace_graph/expected_projection/shared_local_callees/record_signature_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/shared_local_callees/record_signature_tests.rs")), 12461, "e718c935351680f7d1c78458b5c7df1b503348ffc887115cda75197fbb749917"),
     ("src/workspace_graph/expected_projection/shared_local_callees/record_signatures.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/shared_local_callees/record_signatures.rs")), 11968, "d588429142af0102d9d3cde1f9c2ee50f76661efe22b19c2b44a7e6d1dc95f52"),
-    ("src/workspace_graph/expected_projection.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection.rs")), 67437, "bff1b49671d89d4d70e87ac43a1f4c10b37e7cd050a85f879caa6f435247ece2"),
+    ("src/workspace_graph/expected_projection.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection.rs")), 67075, "f0de4489ee72e9aad36a7d327e108584de2d8446840206fabdf320af894cc943"),
     ("src/workspace_graph/expected_projection/import_stub/core_proofs/tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/import_stub/core_proofs/tests.rs")), 30829, "68b4e8709438aed0c2602c64e950c1e8b3e1321d49c61346e162f189f3c75c8e"),
     ("src/workspace_graph/expected_projection/retained_scratch.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/retained_scratch.rs")), 1746, "26f398991a4d64fe85416c823e1080b6395170625c2822e2e67793357d200555"),
     ("src/workspace_graph/expected_projection/uncached_peak_before.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/uncached_peak_before.rs")), 14469, "bf7ec7139714b6613e5573af38af1202e38825161cded497022524cf85893d85"),
@@ -100,7 +100,7 @@ const CURRENT_PARTS: &[(&str, &str, usize, &str)] = &[
     ("src/workspace_graph/expected_projection/held_projection.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/held_projection.rs")), 23251, "768b1e9a56f574c07ced64477ef9bd92ab5eefe70d8b20111bcf3906383d86bb"),
     ("src/workspace_graph/expected_projection/call_carriers.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers.rs")), 24858, "8a015ce328f793cfe6c27eb4e726ad0fd02ba3069e0afb7f04c7dd294882c272"),
     ("src/workspace_graph/expected_projection/call_carriers_joint.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_joint.rs")), 57247, "18a1bc5732de95d7db69083a665f491fc0d4ee6da476c920b1a23dc194f85edd"),
-    ("src/workspace_graph/expected_projection/call_carriers_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_tests.rs")), 53705, "82ca5627ca53c1e185ac6fc68937139eab3b8d005b5de46cdf9f6de1ced030cc"),
+    ("src/workspace_graph/expected_projection/call_carriers_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_tests.rs")), 53693, "2836299b9f35665aac869a1a04cf706439322f7a197e37ba291b557fcd004371"),
     ("src/workspace_graph/expected_projection/call_carriers_inverse.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_inverse.rs")), 13783, "8e58f15499b882c8fc5f46bc5ae76b9a472994ce9133c226295d30b078e42de0"),
     ("src/workspace_graph/expected_projection/call_carriers_original.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_original.rs")), 23610, "b1ce4d28f8364aed9967eba52699cd95968799b29779cb68eee71a4b7ef8fde3"),
     ("src/workspace_graph/expected_projection/call_carriers_historical_tests.rs", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/workspace_graph/expected_projection/call_carriers_historical_tests.rs")), 30577, "30ee9b7d27da7985809d73823ad6b2297548873c76731723659b4464c9c49170"),

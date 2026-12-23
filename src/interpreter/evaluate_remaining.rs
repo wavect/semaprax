@@ -99,7 +99,6 @@ impl Evaluator<'_> {
                         Value::BorrowedSlice(BorrowedSliceValue::whole(place.root.clone(), bytes)),
                     ),
                     (crate::byte_ops::ByteOp::StrAsBytes, Value::BorrowedStr(value)) => {
-                        string_slot::validate_slice_extent(&value.bytes)?;
                         Ok(Value::BorrowedSlice(BorrowedSliceValue::from_view(
                             value.invocation_root,
                             value.bytes,
@@ -840,9 +839,12 @@ impl Evaluator<'_> {
             ResolvedExprKind::Project { .. } => {
                 self.evaluate_copy_projection(expression, environment, depth)
             }
-            ResolvedExprKind::Upcast { .. } | ResolvedExprKind::NativeRustImportCall(_) => Err(
-                Flow::Guard("aggregate/import/match shape reached evaluation"),
-            ),
+            ResolvedExprKind::Upcast { .. } => {
+                self.evaluate_copy_upcast(expression, environment, depth)
+            }
+            ResolvedExprKind::NativeRustImportCall(_) => Err(Flow::Guard(
+                "aggregate/import/match shape reached evaluation",
+            )),
             ResolvedExprKind::Binary { .. }
             | ResolvedExprKind::If { .. }
             | ResolvedExprKind::Call { .. }

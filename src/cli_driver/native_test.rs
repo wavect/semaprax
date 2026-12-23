@@ -78,8 +78,29 @@ fn host_error(message: impl Into<String>) -> Vec<Diagnostic> {
     vec![Diagnostic::io("SPX-I101", message)]
 }
 
-pub(super) fn execute(manifest: &Path, limits: NativeTestLimits, json: bool) -> Result<(), u8> {
+pub(super) fn execute(
+    manifest: &Path,
+    options: &cli::execution::ExecutionOptions,
+) -> Result<(), u8> {
+    let limits = options
+        .native_test
+        .expect("the caller selected native tests");
+    let json = options.json;
+    let mut declared = Vec::new();
     let cases = project::with_authenticated_project(manifest, |snapshot| {
+        if !limits.collection_record_pure {
+            if let Some(tests) = snapshot.declared_tests()? {
+                declared = declared_tests::run(
+                    snapshot.test_program(),
+                    tests,
+                    None,
+                    Some(limits),
+                    snapshot.root(),
+                    |_| String::new(),
+                )?;
+                return Ok(None);
+            }
+        }
         let profile = if limits.collection_record_pure {
             project::ProjectNativeTestProfile::CollectionRecordPureV1
         } else {
@@ -119,12 +140,15 @@ pub(super) fn execute(manifest: &Path, limits: NativeTestLimits, json: bool) -> 
             execution.result_is_exit_status = root.result_is_exit_status();
             cases.push(execution);
         }
-        Ok(cases)
+        Ok(Some(cases))
     })
     .map_err(|errors| {
         let errors = cli::manifest_hint::hint_missing_manifest(errors, manifest);
         report(&errors, json)
     })?;
+    let Some(cases) = cases else {
+        return declared_tests::publish(&declared, options);
+    };
     let failed = cases.iter().filter(|case| !case.passed()).count();
     if json {
         let results: Vec<_> = cases
@@ -208,6 +232,29 @@ fn read_bounded<R: Read>(
 fn stop(child: &mut Child) {
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// Run a program that prints a report. The text says how the process ended.
+pub(super) fn run_report(
+    executable: &Path,
+    directory: &Path,
+    limits: NativeTestLimits,
+) -> (Vec<u8>, String) {
+    let case = run_case(executable, directory, limits);
+    let stderr = String::from_utf8_lossy(&case.stderr);
+    let ending = match (&case.failure, &case.status) {
+        (Some(failure), _) => failure.clone(),
+        (None, _) if !stderr.trim().is_empty() => stderr.trim().to_owned(),
+        (None, Some(status)) => status.to_string(),
+        (None, None) => "no exit status".to_owned(),
+    };
+    // A refused or interrupted run has no complete report.
+    let report = if case.failure.is_some() {
+        Vec::new()
+    } else {
+        case.stdout
+    };
+    (report, ending)
 }
 
 fn run_case(executable: &Path, cwd: &Path, limits: NativeTestLimits) -> CaseResult {

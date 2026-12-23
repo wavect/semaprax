@@ -279,7 +279,7 @@ pub(in crate::workspace_graph) fn construct_transient<'p>(
                     + size_of::<&Vec<crate::ast::Param>>()
                     + 10 * size_of::<bool>()
                     + 2 * size_of::<&Option<crate::ast::YieldsClause>>()
-                    + 2 * size_of::<&Option<Box<crate::ast::SessionProtocolFollowsClause>>>()
+                    + 2 * size_of::<&Option<Box<crate::ast::FunctionAnnex>>>()
                     + original.params.len()
                         * (size_of::<Option<&crate::ast::Param>>()
                             + size_of::<&crate::ast::Param>()

@@ -65,6 +65,47 @@ pub(crate) fn evaluate_resolved_source_command(
             format!("command-line entry `{entry_id}` is not the program entry point"),
         )]);
     }
+    evaluate_admitted(program, entry_id, arguments, &[], None, files, max_steps)
+}
+
+/// Run one test function on the answers it declares for itself. Every channel
+/// is a value of the caller: there is no operating-system provider here.
+pub(crate) fn evaluate_declared_inputs(
+    program: &hir::ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    stdin: &[u8],
+    environment: Option<crate::environment_snapshot::EnvironmentSnapshot>,
+    files: &mut dyn FileProvider,
+    max_steps: usize,
+) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
+    hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
+    if !(1..=MAX_STEPS_LIMIT).contains(&max_steps) {
+        return Err(vec![option_error(format!(
+            "test max_steps must be between 1 and {MAX_STEPS_LIMIT}"
+        ))]);
+    }
+    evaluate_admitted(
+        program,
+        entry_id,
+        arguments,
+        stdin,
+        Some(environment::EnvironmentState::new(environment)),
+        Some(files),
+        max_steps,
+    )
+}
+
+/// Evaluate an entry whose authority and inputs the caller has checked.
+fn evaluate_admitted(
+    program: &hir::ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    stdin: &[u8],
+    environment: Option<environment::EnvironmentState>,
+    files: Option<&mut dyn FileProvider>,
+    max_steps: usize,
+) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     let admitted = program
         .functions
         .iter()
@@ -93,13 +134,13 @@ pub(crate) fn evaluate_resolved_source_command(
         // lifetime shortens to the evaluator's only at this call.
         #[allow(clippy::redundant_closure)]
         filesystem: files.map(|provider| filesystem::FileState::new(provider)),
-        environment: None,
+        environment,
         process: None,
         arguments: arguments
             .iter()
             .map(|value| Arc::<[u8]>::from(value.as_bytes()))
             .collect(),
-        stdin: Arc::from([]),
+        stdin: Arc::from(stdin),
         stdin_consumed: false,
         hosted_budget: None,
     };

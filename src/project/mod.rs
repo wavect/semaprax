@@ -73,6 +73,7 @@ mod image_targets;
 pub(crate) mod incremental;
 pub(crate) mod indexed_rust;
 pub use indexed_rust::{with_authenticated_indexed_rust_project, ProjectIndexedRustImport};
+mod declared_tests;
 mod interface_artifact_facts;
 mod manifest;
 mod native_publication;

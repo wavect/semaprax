@@ -104,6 +104,7 @@ pub(in crate::cleanup_plan) fn validate_program_context(
             "allocation replay requires the held complete program",
         )
     })?;
+    let _scope = crate::program_scope::enter(full);
     let mut budget = ReplayBudget::new();
     let helpers = ordinary_renewals::index(full, &mut budget)?;
     with_program_status_backing!(program, full, budget,

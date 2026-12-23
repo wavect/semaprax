@@ -135,12 +135,20 @@ impl<O: COutput> CEmitter<'_, O> {
         }
     }
 
+    /// An owned text may be longer than the bound of a view of owned `Bytes`.
+    fn reads_long_text(&self) -> bool {
+        let strings = self.output_profile.string_runtime();
+        self.owned_str_views && !strings.stream_epochs && !strings.reserved_bytes
+    }
+
     /// Reads retain the authenticated internal root's existing capacity. The
     /// function-entry guard separately admits and charges foreign roots once;
     /// using its smaller bound here reclassified forwarded owned Bytes views.
     pub(super) fn resource_text_read_validator(&self, expression: &ResolvedExpr) -> &'static str {
         if self.is_resource_text_slice(expression) {
             "spx_source_resource_slice_require_valid_v1"
+        } else if self.reads_long_text() {
+            "spx_slice_u8_require_shape"
         } else {
             "spx_slice_u8_require_owned_view_valid"
         }

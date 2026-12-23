@@ -175,6 +175,29 @@ pub(crate) fn authored_nominal_declarations(
     declarations
 }
 
+/// Every authored nominal type that the members of one declaration name.
+pub(crate) fn member_nominal_declarations(
+    declaration: &ResolvedTypeDeclaration,
+) -> BTreeSet<DeclarationId> {
+    let mut declarations = BTreeSet::new();
+    match &declaration.kind {
+        ResolvedTypeDeclarationKind::Record { fields }
+        | ResolvedTypeDeclarationKind::Class { fields, .. } => {
+            for field in fields {
+                collect_type(&field.ty, &mut declarations);
+            }
+        }
+        ResolvedTypeDeclarationKind::Variant { cases } => {
+            for field in cases.iter().flat_map(|case| &case.fields) {
+                collect_type(&field.ty, &mut declarations);
+            }
+        }
+        ResolvedTypeDeclarationKind::Resource { .. } => {}
+    }
+    declarations.retain(|id| !crate::prelude::is_compiler_owned_id(id.as_str()));
+    declarations
+}
+
 fn collect_function(function: &ResolvedFunction, declarations: &mut BTreeSet<DeclarationId>) {
     for parameter in &function.params {
         collect_type(&parameter.ty, declarations);

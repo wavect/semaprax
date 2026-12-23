@@ -37,7 +37,7 @@ here for a `string` named `text`:
 
 The argument is one `string` or `str` whose type the file spells: a literal, a
 call to a compiler-owned function or a function of the same file that returns
-`string`, `arg_utf8`, `vec_str_at`, `string_as_str`, or a name declared as one
+`string`, `arg_utf8`, `env_name_utf8`, `env_value_utf8`, `vec_str_at`, `string_as_str`, or a name declared as one
 of these. A name is copied, not consumed, so it stays usable. A computed
 `string` is consumed.
 
@@ -156,9 +156,11 @@ if (outcome.kind === 'success') {
 ```
 
 `outcome.value` is the value of the function; the caller decides whether to
-print it. Order, budget and the rule for failed runs are the same. One text
-over 65,536 bytes with its newline, the case without a checked failure, is the
-capacity outcome `value_bytes`.
+print it. Order, budget and the rule for failed runs are the same. One text over
+the budget, however long, ends with `semaprax.command-output.v1` code 1 on every
+engine. A module holds at most 16 MiB of text at a time and builds at most
+64 MiB; beyond that it ends with the capacity outcome `live_bytes` or
+`cumulative_bytes`. `println(text)` holds the text three times.
 
 Still refused on Core Wasm:
 

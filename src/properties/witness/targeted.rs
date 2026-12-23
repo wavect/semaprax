@@ -27,10 +27,10 @@ fn error(message: &str) -> Vec<Diagnostic> {
     vec![option_error(message.to_owned())]
 }
 
-fn in_bound(value: Value, bound: Option<(i64, i64)>) -> bool {
+fn in_bound(value: &Value, bound: Option<(i64, i64)>) -> bool {
     match bound {
         None => true,
-        Some((min, max)) => matches!(value, Value::Int(n) if n >= min && n <= max),
+        Some((min, max)) => matches!(value, Value::Int(n) if *n >= min && *n <= max),
     }
 }
 
@@ -50,18 +50,18 @@ fn reduce(
         let last = if coupled { n } else { first + 1 };
         for second in first..last {
             for bit in (0..64).rev() {
-                let current = failure.arguments[first].1;
+                let current = failure.arguments[first].1.clone();
                 if second != first {
-                    match (current, failure.arguments[second].1) {
+                    match (&current, &failure.arguments[second].1) {
                         (Value::Int(x), Value::Int(y)) if x == y => {}
                         _ => break,
                     }
                 }
-                let Some(next) = smaller(current, bit) else {
+                let Some(next) = smaller(&current, bit) else {
                     continue;
                 };
-                if !in_bound(next, bounds[first])
-                    || (second != first && !in_bound(next, bounds[second]))
+                if !in_bound(&next, bounds[first])
+                    || (second != first && !in_bound(&next, bounds[second]))
                 {
                     continue;
                 }
@@ -69,10 +69,10 @@ fn reduce(
                     return "probe_budget";
                 }
                 let mut candidate = failure.arguments.clone();
-                candidate[first].1 = next;
                 if second != first {
-                    candidate[second].1 = next;
+                    candidate[second].1 = next.clone();
                 }
+                candidate[first].1 = next;
                 failure.probes += 1;
                 match a.classify(f, candidate.clone()) {
                     Case::Failed(index, value) if index == failure.ordinal => {
@@ -189,7 +189,7 @@ pub fn reduce_targeted(
     let (mut passed, mut filtered, mut runtime) = (0usize, 0usize, 0usize);
     let mut first_nested = None;
     let mut observation = None;
-    if let Some(reason) = Analyzer::admission(f).or_else(|| a.scan_function_contracts_and_body(f)) {
+    if let Some(reason) = a.admit(f) {
         observation = Some(json!({"outcome":"deferred","reason":reason}));
     } else {
         let count = if mode == TargetedMode::Product {
@@ -225,17 +225,17 @@ pub fn reduce_targeted(
                 }
                 env.reverse();
             } else {
-                for (p, stream) in f.params.iter().zip(&mut streams) {
+                for (position, (p, stream)) in f.params.iter().zip(&mut streams).enumerate() {
                     let value = if let Some(r) = ranges.iter().find(|r| r.parameter == p.name) {
                         let width = (i128::from(r.max) - i128::from(r.min) + 1) as u128;
                         let offset = match i {
                             0 => 0,
                             1 => width - 1,
-                            _ => u128::from(next_sample(stream)) % width,
+                            _ => u128::from(splitmix64(stream)) % width,
                         };
                         Value::Int((i128::from(r.min) + offset as i128) as i64)
                     } else {
-                        scalar_value(ScalarKind::of(&p.ty), stream, i)
+                        data::input(f, position, stream, i).1
                     };
                     env.push((p.name.clone(), value));
                 }
@@ -244,25 +244,20 @@ pub fn reduce_targeted(
             a.nested_failure = None;
             let case = a.classify(f, env.clone());
             if first_nested.is_none() {
-                if let Some((id, clause)) = a.nested_failure {
+                if let Some((id, clause)) = a.nested_failure.take() {
                     first_nested =
                         Some(json!({"callee_id":id,"ensures_index":clause,"case_index":i}));
                 }
             }
             match case {
                 Case::Failed(ordinal, result) => {
-                    let mut failure = Failure {
-                        original: tuple(&env, result),
-                        arguments: env,
-                        result,
-                        ordinal,
-                        probes: 0,
-                        accepted: 0,
-                    };
-                    let stop = reduce(&mut failure, &mut a, f, max_probes, &bounds, coupled);
+                    let mut failure = Failure::new(env, result, ordinal);
+                    let stop = failure.settle(&mut a, f, max_probes, |failure, a, f, cap| {
+                        reduce(failure, a, f, cap, &bounds, coupled)
+                    });
                     observation = Some(
                         json!({"outcome":"counterexample","case_index":i,"ensures_index":ordinal,
-                        "original":failure.original,"reduced":tuple(&failure.arguments,failure.result),
+                        "original":failure.original,"reduced":tuple(&failure.arguments,&failure.result),
                         "probes":failure.probes,"accepted":failure.accepted,"stop":stop}),
                     );
                     break;

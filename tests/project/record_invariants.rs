@@ -7,8 +7,7 @@ use semaprax::{codegen, project, wasm};
 use std::fs;
 use std::process::Command;
 
-/// A public scalar export may not reach a record, with or without clauses, so the
-/// one export stands apart.
+/// `tests/project/scalar_web_records.rs` exports the functions over records.
 const MANIFEST: &str = "schema = \"semaprax.project.v1\"\nname = \"invariant\"\nentry = \"inv.main\"\nsources = [\"src/app.spx\", \"src/main.spx\", \"src/rules.spx\", \"src/tests.spx\"]\nweb_exports = [\"inv.zero\"]\ntests = [\"inv.tests\"]\n";
 
 const RULES: &str = r#"module inv.rules;

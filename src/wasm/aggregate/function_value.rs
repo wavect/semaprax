@@ -341,24 +341,26 @@ impl super::Emitter<'_> {
 }
 
 pub(super) fn program_uses_byte_range(program: &ResolvedProgram) -> bool {
-    program
-        .functions
-        .iter()
-        .chain(
-            program
-                .function_instances
-                .iter()
-                .map(|instance| &instance.function),
-        )
-        .any(|function| {
-            function.cleanup_plan.status_sources.iter().any(|source| {
-                matches!(
-                    &source.producer,
-                    crate::cleanup_plan::StatusProducer::PropagatedCall { callee }
-                        if callee.as_str() == crate::byte_ops::RANGE_ID
-                )
+    crate::program_scope::fact(program, crate::program_scope::Fact::ByteRange, || {
+        program
+            .functions
+            .iter()
+            .chain(
+                program
+                    .function_instances
+                    .iter()
+                    .map(|instance| &instance.function),
+            )
+            .any(|function| {
+                function.cleanup_plan.status_sources.iter().any(|source| {
+                    matches!(
+                        &source.producer,
+                        crate::cleanup_plan::StatusProducer::PropagatedCall { callee }
+                            if callee.as_str() == crate::byte_ops::RANGE_ID
+                    )
+                })
             })
-        })
+    })
 }
 
 pub(in crate::wasm) fn program_uses_owned_buffer(program: &ResolvedProgram) -> bool {

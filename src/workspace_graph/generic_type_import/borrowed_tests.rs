@@ -481,7 +481,8 @@ use function @id("identity") from fixture.provider as identity;
             vec![crate::diagnostic::Diagnostic::io(
                 "SPX-G172",
                 "workspace scalar linker does not admit `use type` imports",
-            )]
+            )
+            .with_help(crate::workspace_graph::SCALAR_TYPE_IMPORT_HELP)]
         );
         let program = build
             .linked_owned_data_program_for_test("fixture.caller")

@@ -229,6 +229,15 @@
       ]
     },
     {
+      "code": "SPX-P131",
+      "rows": [
+        {
+          "fix": "add the named `@given_…` below the test's `@id`, and its effect to `uses`",
+          "wrote": "test reads without a declared input"
+        }
+      ]
+    },
+    {
       "code": "SPX-P201",
       "rows": [
         {

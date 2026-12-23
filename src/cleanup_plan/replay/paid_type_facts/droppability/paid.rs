@@ -172,7 +172,7 @@ pub(in crate::cleanup_plan::replay::paid_type_facts) fn needs_drop<P: TypeFactsP
                     found
                 };
                 #[cfg(not(test))]
-                let item = program.types().iter().find(|item| &item.id == declaration);
+                let item = program.type_declaration(declaration);
                 let Some(item) = item else {
                     return Err(Failure::Semantic(
                         super::text::raw(

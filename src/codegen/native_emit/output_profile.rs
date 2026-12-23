@@ -58,6 +58,9 @@ pub(crate) enum NativeOutputProfile {
     FilesystemCommandIoV3,
     EnvironmentCommandIo,
     ProcessCommandIo,
+    /// One test on the inputs it declares: every source-command, environment
+    /// and file operation, answered from constants of the program.
+    DeclaredInputs,
 }
 
 /// Representation and provider carrier support are separate decisions:
@@ -136,16 +139,18 @@ impl NativeOutputProfile {
                 resource_strings: false,
                 selected_final_utf8: false,
             },
-            Self::SourceCommand | Self::SourceSelectedFileCommand => StringRuntimeSelection {
-                length_delimited: true,
-                provider_carriers: false,
-                include_instances: true,
-                reserved_bytes: false,
-                stream_epochs: false,
-                command_carriers: true,
-                resource_strings: false,
-                selected_final_utf8: false,
-            },
+            Self::SourceCommand | Self::SourceSelectedFileCommand | Self::DeclaredInputs => {
+                StringRuntimeSelection {
+                    length_delimited: true,
+                    provider_carriers: false,
+                    include_instances: true,
+                    reserved_bytes: false,
+                    stream_epochs: false,
+                    command_carriers: true,
+                    resource_strings: false,
+                    selected_final_utf8: false,
+                }
+            }
             Self::SourceResourceCommand | Self::SourceSelectedFileResourceCommand => {
                 StringRuntimeSelection {
                     length_delimited: true,
@@ -225,6 +230,7 @@ impl NativeOutputProfile {
                 | Self::SelectedFinalUtf8
                 | Self::StdoutTranscript
                 | Self::SourceCommand
+                | Self::DeclaredInputs
                 | Self::SourceSelectedFileCommand
                 | Self::SourceSelectedFileResourceCommand
                 | Self::SourceResourceCommand
@@ -244,6 +250,7 @@ impl NativeOutputProfile {
             self,
             Self::StdoutTranscript
                 | Self::SourceCommand
+                | Self::DeclaredInputs
                 | Self::SourceSelectedFileCommand
                 | Self::SourceSelectedFileResourceCommand
                 | Self::SourceResourceCommand
@@ -312,6 +319,7 @@ impl NativeOutputProfile {
                 | Self::EnvironmentCommandIo
                 | Self::ProcessCommandIo
                 | Self::SourceCommand
+                | Self::DeclaredInputs
                 | Self::SourceSelectedFileCommand
                 | Self::SourceSelectedFileResourceCommand
                 | Self::SourceResourceCommand

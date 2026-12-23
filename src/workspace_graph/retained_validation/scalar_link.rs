@@ -23,6 +23,7 @@ impl ScalarNativeImports {
     ) -> Result<hir::ResolvedProgram, Diagnostic> {
         let super::super::owned_generics::RetainedScalarParts {
             types,
+            class_parents,
             function_templates,
             function_instances,
         } = scalar;
@@ -66,7 +67,13 @@ impl ScalarNativeImports {
             match &declaration.kind {
                 hir::ResolvedTypeDeclarationKind::Record { fields }
                 | hir::ResolvedTypeDeclarationKind::Class { fields, .. } => {
-                    for field in fields {
+                    // Its parent retains every inherited member; the linker
+                    // requires that the parent is linked and its members agree.
+                    let inherited = class_parents
+                        .get(&declaration.id)
+                        .and_then(|parent| types.iter().find(|item| item.id == *parent))
+                        .map_or(0, hir::ResolvedTypeDeclaration::member_count);
+                    for field in fields.iter().skip(inherited) {
                         retain_linked_fact(
                             declarations,
                             &mut declaration_facts,
@@ -130,6 +137,7 @@ impl ScalarNativeImports {
         let parts = hir::LinkedScalarProjectParts {
             private_callable_functions,
             types,
+            class_parents,
             interfaces: self.interfaces,
             function_templates,
             function_instances,

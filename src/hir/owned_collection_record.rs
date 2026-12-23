@@ -179,9 +179,7 @@ pub(crate) fn function_requires_profile(
     program: &super::ResolvedProgram,
     function: &super::ResolvedFunction,
 ) -> bool {
-    function_requires_profile_by(function, |id| {
-        program.types.iter().find(|item| item.id == *id)
-    })
+    function_requires_profile_by(function, |id| program.type_declaration(id))
 }
 
 pub(crate) fn program_requires_profile(program: &super::ResolvedProgram) -> bool {

@@ -1914,6 +1914,24 @@ lack complete no-network isolation, including discovery, filesystem and broker
 paths; macOS/Windows isolation is unchanged. See the [doctor lifecycle
 contract](DOCTOR-PROBE-V1.md).
 
+### Related locations live outside the diagnostic
+
+`diagnostic/related.rs` keeps the [related locations](DIAGNOSTIC-WRITER-V1.md#related-locations)
+of a diagnostic in a process-wide table. `Diagnostic` holds only a four-byte key,
+in padding it already had. The workspace graph builder charges each fallible step
+for the inline size of its error and publishes the sum as `used_builder_bytes`.
+Each byte added to `Diagnostic` therefore changes the graph and the digest of
+every program, also of one without an error. An assertion beside the table keeps
+the size at 136 bytes on 64-bit targets. Do not add an inline field; keep rare
+data in a table like this one.
+
+One diagnostic owns one key. A clone gets its own key, and a drop removes the
+entry. Keys count up; after the last one they start again at 1 and pass over keys
+in use. Keys and table order never reach an output. Lists are cloned and dropped
+without the lock, and a poisoned lock is recovered. In a debug build the language
+server asserts after each publication that the table is empty, and the `mcp`
+command that a language tool call added no entry.
+
 ### Canonical source
 
 `src/parser/lazy_run.rs` collects a contiguous run in a single precedence
@@ -2721,6 +2739,34 @@ Target Evidence reports the pinned wasmparser 0.264.0 validator. Validator
 version facts participate in report hashes and Evidence v2 replay; dependency
 updates require capsule regeneration without granting target execution or
 publication authority. See [Target Evidence v1](SEMANTIC-TARGET-EVIDENCE-V1.md).
+
+### Lookups in large programs
+
+Most phases visit every function and ask the same questions for each one: which
+function or type has this identity, and does any function use this feature. A
+phase that borrows a `ResolvedProgram` calls `program_scope::enter`. Until the
+guard is dropped, lookups by identity on that thread use sorted ordinals, and
+each question about the whole program is answered once.
+
+The guard holds the borrow, so the program cannot change while its index exists.
+A lookup uses the index only when the queried slice has the address and length
+of the entered one; a clone, a rebuilt program or a selection is searched
+itself. Only the innermost phase counts: entering any program hides the outer
+index until the inner guard is dropped. The answer is always the first match in
+program order, as in a linear search.
+
+An index is access data, not proof. Each validator and replay enters the program
+that it reads, so it never uses an index of the phase that it checks. Layout
+validators run once for each layout; `program_scope::check` gives them a second
+index that emission does not read. Programs with fewer than 64 functions,
+instances and types, and code outside a scope, use the linear search. Source
+resolution keeps the same kind of order for its own functions
+(`hir::source_cells`).
+
+New code that runs once for each function must not scan the program. Use
+`resolve_call_target`, `type_declaration` or `program_scope::fact`. The test
+`phases_do_not_search_the_program_for_every_function` counts lookup steps and
+allocations.
 
 ## Compiler and execution lanes
 

@@ -166,3 +166,49 @@ fn an_imported_contract_call_of_a_method_fails_on_every_engine() {
         .unwrap();
     }
 }
+
+/// Imported types in a method's signature and body, in a profile with owned
+/// data. Such a profile links no class, so `check` is the whole pipeline.
+/// `type_imports` runs such methods in a scalar Project.
+#[test]
+fn imported_types_in_a_method_signature_and_body_check() {
+    let fixture = Fixture::new("method-imports-types");
+    fs::create_dir(fixture.root.join("src")).unwrap();
+    let manifest = "schema = \"semaprax.manifest.v1\"\n\n[package]\nname = \"purse\"\nversion = \"0.1.0\"\nprofile = \"owned-data-api.v1\"\n\n[modules]\nentry = \"purse.main\"\nsources = [\"src/coin.spx\", \"src/main.spx\", \"src/tests.spx\"]\ntests = [\"purse.tests\"]\n\n[exports]\nweb = []\n";
+    fs::write(fixture.root.join("semaprax.toml"), manifest).unwrap();
+    for (file, source) in [
+        (
+            "coin.spx",
+            r#"module purse.coin;
+@id("purse.coin") record Coin { @id("purse.coin.value") value: i64, }
+@id("purse.zero") fn zero() -> i64 { 0 }
+"#,
+        ),
+        (
+            "main.spx",
+            r#"module purse.main;
+use type @id("purse.coin") from purse.coin as Coin;
+@id("purse.purse") class Purse {
+    @id("purse.purse.last") last: Coin,
+    @id("purse.purse.sum") sum: i64,
+    @id("purse.purse.after") fn after(self: Purse, coin: Coin) -> i64
+        requires coin.value >= 0
+    { self.sum + coin.value }
+    @id("purse.purse.change") fn change(self: Purse, paid: i64) -> Coin
+    { let coin: Coin = Coin { value: paid - self.sum }; coin }
+}
+@id("purse.main") fn main() -> i64 { 0 }
+"#,
+        ),
+        (
+            "tests.spx",
+            "module purse.tests;\n@id(\"purse.tests.main\") fn main() -> i64 { 0 }\n",
+        ),
+    ] {
+        let path = fixture.root.join("src").join(file);
+        let program = semaprax::parse(source, &path).unwrap();
+        fs::write(path, semaprax::format::canonical(&program)).unwrap();
+    }
+    let output = crate::cli_fixture::cli(fixture.root.path(), &["check"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+}

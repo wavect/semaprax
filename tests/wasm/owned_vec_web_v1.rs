@@ -1,6 +1,6 @@
 //! Generated Web packages for programs that own `Vec<string>` or flat
-//! owned-leaf rows. The refused scalar-only family stays covered by
-//! `legacy_vec_admission_v1`.
+//! owned-leaf rows, for scalar and Copy-record vectors, and for nested ones.
+//! Refused shapes stay covered by `legacy_vec_admission_v1`.
 
 use std::fs;
 use std::path::Path;
@@ -63,6 +63,94 @@ fn main() -> i64
     let low = byte_range(bytes, 0usize, 4usize);
     let high = byte_range(bytes, 4usize, 8usize);
     swap(low, high, 2usize) * 10000 + i64_from_usize(walk(text, 0usize))
+}
+";
+
+/// Every operation of vectors that hold only scalars or Copy records.
+const SCALAR: &str = "module web.scalar;
+
+@id(\"web.scalar.row\")
+record Row { @id(\"web.scalar.rank\") rank: i64, @id(\"web.scalar.id\") id: i64, }
+
+@id(\"web.scalar.words\")
+fn words(n: i64) -> i64
+{
+    let text = \"é\" + string_from_i64(n);
+    string_len(text)
+}
+
+@id(\"web.scalar.main\")
+fn main() -> i64
+{
+    let mut values: Vec<i64> = [5, -3, 9];
+    values = vec_reserve_exact<i64>(values, 1usize);
+    values.push(words(40));
+    values = vec_sort<i64>(values);
+    let low = values[0];
+    values[0] = low * 2;
+    let mut total = 0;
+    for value in values {
+        total = total * 10 + value;
+    }
+    let mut parts: Vec<f64> = [2.5, -0.5];
+    parts = vec_sort<f64>(parts);
+    total += (parts[1] * 4.0) as i64;
+    parts = vec_clear<f64>(parts);
+    total += vec_len<f64>(parts) as i64 + vec_capacity<f64>(parts) as i64;
+    let mut rows = vec_of<Row>(Row { rank: 2, id: 7 }, Row { rank: 1, id: 8 }, Row { rank: 2, id: 9 });
+    let distinct = vec_unique_by<Row>(rows, \"id\") && !vec_unique_by<Row>(rows, \"rank\");
+    rows = vec_sort_by<Row>(rows, \"rank:asc,id:desc\");
+    for borrow row in rows {
+        total = total * 10 + row.id;
+    }
+    let mut grid = vec_with_capacity<Vec<i64>>(2usize);
+    grid = vec_push<Vec<i64>>(grid, vec_of<i64>(3, 4));
+    grid = vec_push<Vec<i64>>(grid, values);
+    let width = vec_row_len<Vec<i64>>(grid, 1usize) as i64;
+    total = total * 10 + width * vec_cell<Vec<i64>>(grid, 0usize, 1usize) % 10;
+    if distinct { total } else { 0 }
+}
+";
+const SCALAR_FULL: &str = "module web.over;
+
+@id(\"web.over.main\")
+fn main() -> i64
+{
+    let mut values = vec_with_capacity<i64>(1usize);
+    values = vec_push<i64>(values, 1);
+    values = vec_push<i64>(values, 2);
+    values[0usize]
+}
+";
+const SCALAR_OUTSIDE: &str = "module web.outside;
+
+@id(\"web.outside.main\")
+fn main() -> i64
+{
+    let values: Vec<i64> = [1, 2];
+    values[2usize]
+}
+";
+/// Owned rows with explicit keys, uniqueness and a scalar field update.
+const OWNED_KEYS: &str = "module web.keys;
+
+@id(\"web.keys.row\")
+record Row { @id(\"web.keys.name\") name: string, @id(\"web.keys.rank\") rank: i64, }
+
+@id(\"web.keys.main\")
+fn main() -> i64
+{
+    let mut rows = vec_with_capacity<Row>(3usize);
+    rows = vec_push<Row>(rows, Row { name: \"b\", rank: 1 });
+    rows = vec_push<Row>(rows, Row { name: \"a\", rank: 1 });
+    rows = vec_push<Row>(rows, Row { name: \"b\", rank: 5 });
+    let mut total = if vec_unique_by<Row>(rows, \"name\") { 100 } else { 0 };
+    rows = vec_update_field<Row>(rows, 1usize, 3, \"rank\");
+    rows = vec_sort_by<Row>(rows, \"name:desc,rank:desc\");
+    for borrow row in rows {
+        total = total * 10 + row.rank;
+    }
+    if vec_unique_by<Row>(rows, \"rank\") { total } else { 0 }
 }
 ";
 
@@ -139,6 +227,42 @@ fn a_full_owned_vector_selects_the_interpreter_status_in_the_web_package() {
     let (interpreted, web) = run_both(FULL);
     assert!(interpreted.contains("semaprax.vec.v1/1 "), "{interpreted}");
     assert_eq!(web, "semaprax.vec.v1/1\n");
+}
+
+#[test]
+fn scalar_and_copy_record_vectors_run_in_a_generated_web_package() {
+    // Sorted, with the first item doubled: -6, 4, 5, 9.
+    let (interpreted, web) = run_both(SCALAR);
+    assert_eq!(interpreted, "-55281024\n");
+    assert_eq!(web, interpreted);
+    let (interpreted, web) = run_both(OWNED_KEYS);
+    assert_eq!(interpreted, "513\n");
+    assert_eq!(web, interpreted);
+    for (name, source) in [
+        (
+            "iterator-operations.spx",
+            include_str!("../../examples/iterator-operations.spx"),
+        ),
+        (
+            "lazy-iterator-adapters.spx",
+            include_str!("../../examples/lazy-iterator-adapters.spx"),
+        ),
+    ] {
+        let (interpreted, web) = run_both(source);
+        assert_eq!(web, interpreted, "{name}");
+    }
+}
+
+#[test]
+fn scalar_vector_failures_keep_the_interpreter_status_in_the_web_package() {
+    for (source, code) in [(SCALAR_FULL, 1), (SCALAR_OUTSIDE, 2)] {
+        let (interpreted, web) = run_both(source);
+        assert!(
+            interpreted.contains(&format!("semaprax.vec.v1/{code} ")),
+            "{interpreted}"
+        );
+        assert_eq!(web, format!("semaprax.vec.v1/{code}\n"));
+    }
 }
 
 #[test]

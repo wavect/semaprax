@@ -9,6 +9,10 @@
 - `run` and `test` on the interpreter keep a `Map<string, i64>` that a function
   borrows. Using the map after the call failed with `SPX-F105`; native was right.
 - Importing a class without the class it extends now names the missing import.
+- A statement `if` may return from some arms while the others go on, as in
+  `if a { return 1; } else if b { t += 1; } else { return 3; }`. It was
+  `SPX-P210` unless the function also left a loop. See
+  [mixed arms](docs/ACYCLIC-GUARD-RETURNS-V1.md#mixed-arms-before-further-code).
 
 ## Printing programs with record invariants (2026-12-23)
 
@@ -28,6 +32,25 @@
   that read `s` [are bound first](docs/STRING-PLUS-V1.md#ownership). `s += s`
   stays `SPX-O101`. A variable named `loop` can be indexed where a statement or
   the value of a block starts (#2975).
+
+## Payloads of every Copy scalar and early returns in Projects (2026-12-23)
+
+- `Option` and `Result` take every Copy scalar, for example `Option<u8>` or
+  `Result<f64, char>`; before, only `i64` and `bool`, else `SPX-T223` (#2985).
+- A record may hold such a value on every engine, also when
+  [another module imports it](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#records-and-variants-of-another-module)
+  (#2985).
+- A `return` in an arm of the final `match` works in a Project
+  [beside calls, records and imports](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#return-beside-calls-records-and-imports);
+  before, `check` failed with `SPX-G410` (#2985).
+
+## `Option` and `Result` in scalar Projects (2026-12-23)
+
+- A scalar Project may use `Option` and `Result` of `i64` and `bool`, also as
+  [parameters and results across modules](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#option-and-result-between-functions);
+  before, `check` failed with `SPX-H006`. A web export may use them, and match on
+  a scalar, [in its body](docs/WASM-SCALAR-EXPORTS-V1.md#match-option-and-result-inside-a-body)
+  without a record in the program (#2982).
 
 ## Tests with declared inputs (2026-12-23)
 

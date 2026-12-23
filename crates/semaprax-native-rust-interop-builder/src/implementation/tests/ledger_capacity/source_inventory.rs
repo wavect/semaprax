@@ -796,7 +796,7 @@ macro_rules! hir_resolver_source_inventory {
             include_str!(
                 "../../../../../src/hir/workspace_link/compiler_prelude/identity_constants/old.rs"
             ),
-            include_str!("../../../../../src/hir/workspace_link/profile_diagnostics.rs"),
+            include_str!("../../../../../src/hir/workspace_link/profile_diagnostics.rs"), include_str!("../../../../../src/hir/workspace_link/retained_closure.rs"),
             include_str!("../../../../../src/hir/workspace_link/native_owner.rs"),
             include_str!("../../../../../src/hir/workspace_link/native_owner/url_view.rs"),
         )

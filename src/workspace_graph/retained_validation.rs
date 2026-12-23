@@ -17,6 +17,7 @@ mod method_call_tests;
 mod profile_names;
 mod resolved_calls;
 mod scalar_link;
+pub(super) use scalar_link::linked_parts;
 mod stream_admission;
 mod traversal_type_sites;
 mod type_projection;

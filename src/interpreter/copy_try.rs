@@ -1,6 +1,6 @@
 //! Closed interpreter lowering for Copy `Result`/`Option` postfix `?`.
 //!
-//! The verifier admits only direct `i64`/`bool` payloads here, so neither the
+//! The verifier admits only direct Copy scalar payloads here, so neither the
 //! carrier nor the residual owns a cleanup-plan leaf. The residual leaves
 //! through the same `Flow::Residual` edge as owned `?`: `call_frame_inner`
 //! stages it as the function result, then checks every `ensures` clause.
@@ -12,7 +12,7 @@ use crate::prelude::{
 };
 
 /// Type arguments of one compiler-owned carrier whose payloads are all direct
-/// `i64` or `bool`.
+/// Copy scalars.
 fn copy_carrier<'a>(ty: &'a ResolvedType, id: &str) -> Option<&'a [ResolvedType]> {
     let ResolvedType::Nominal {
         declaration,
@@ -24,7 +24,7 @@ fn copy_carrier<'a>(ty: &'a ResolvedType, id: &str) -> Option<&'a [ResolvedType]
     (declaration.as_str() == id
         && arguments
             .iter()
-            .all(|argument| matches!(argument, ResolvedType::I64 | ResolvedType::Bool)))
+            .all(|argument| hir::is_scalar_resolved_type(argument)))
     .then_some(arguments)
 }
 
@@ -183,8 +183,11 @@ impl Evaluator<'_> {
         };
         if carrier.case == *success.0 {
             return match (payload, &expression.ty) {
-                (Some((_, value @ Value::Int(_))), ResolvedType::I64)
-                | (Some((_, value @ Value::Bool(_))), ResolvedType::Bool) => Ok(value),
+                (Some((_, value)), ty)
+                    if hir::is_scalar_resolved_type(ty) && self.value_has_type(&value, ty) =>
+                {
+                    Ok(value)
+                }
                 _ => Err(Flow::Guard(
                     "Copy postfix `?` payload disagrees with its success type",
                 )),

@@ -41,11 +41,6 @@ fn retain_owned_workspace_module(
     } else {
         None
     };
-    let lexical_schema = if static_text.is_none() && scalar_lexical.is_none() {
-        lexical_authority::select(&resolved)?
-    } else {
-        None
-    };
     let retained_output_only = loan_scratch.is_some();
     hir::replay_agent_source_associations(program, &resolved.agents)
         .map_err(|error| vec![error])?;
@@ -104,28 +99,29 @@ fn retain_owned_workspace_module(
     )?;
     let signature_types = retained_signature_type_facts(&functions, &resolved.declarations)?;
     let agents = filter_owned_vec(resolved.agents, |_| true, retained_output_only)?;
-    let mut retained = WorkspaceResolvedModule {
-        path: crate::bounded_output::budgeted_clone(&program.path),
-        module,
-        permits: resolved.permits,
-        agents: agents.into(),
-        types: types.into(),
-        interfaces: resolved.interfaces,
-        functions: functions.into(),
-        link_facts,
-        function_templates: function_templates.into(),
-        function_instances,
-        signature_types,
-        session_protocol_facts,
-        native_law: false,
-        static_text,
-        scalar_helpers,
-        record_closure,
-        record_source_revision,
-        scalar_lexical,
-    };
-    lexical_authority::seal(&mut retained, lexical_schema)?;
-    Ok((retained, imported_instances))
+    Ok((
+        WorkspaceResolvedModule {
+            path: crate::bounded_output::budgeted_clone(&program.path),
+            module,
+            permits: resolved.permits,
+            agents: agents.into(),
+            types: types.into(),
+            interfaces: resolved.interfaces,
+            functions: functions.into(),
+            link_facts,
+            function_templates: function_templates.into(),
+            function_instances,
+            signature_types,
+            session_protocol_facts,
+            native_law: false,
+            static_text,
+            scalar_helpers,
+            record_closure,
+            record_source_revision,
+            scalar_lexical,
+        },
+        imported_instances,
+    ))
 }
 
 #[allow(

@@ -79,6 +79,10 @@ mod collection_law_pack;
 mod control_flow;
 #[path = "language/conversions.rs"]
 mod conversions;
+#[path = "support/copy_payloads.rs"]
+mod copy_payloads;
+#[path = "language/copy_scalar_payloads.rs"]
+mod copy_scalar_payloads;
 #[path = "language/copy_try_engines.rs"]
 mod copy_try_engines;
 #[path = "language/explicit_mutation.rs"]

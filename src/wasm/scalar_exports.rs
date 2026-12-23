@@ -443,17 +443,22 @@ fn validate_function_profile(
         )));
     }
     let integer_profile = super::numeric_conversions::used(program);
+    let collections = super::aggregate::map_collections::uses(program);
+    let admitted = |ty: &ResolvedType| {
+        internal_scalar_type(ty, integer_profile)
+            || (!has_internal_owned_records
+                && !collections
+                && hir::generic_result::copy_outcome(ty))
+    };
     for parameter in &function.params {
-        if parameter.ownership != OwnershipMode::Value
-            || !internal_scalar_type(&parameter.ty, integer_profile)
-        {
+        if parameter.ownership != OwnershipMode::Value || !admitted(&parameter.ty) {
             return Err(admission(format!(
                 "Public Scalar Export Profile v1 function `{}` has a non-value scalar parameter",
                 function.id
             )));
         }
     }
-    if !internal_scalar_type(&function.return_type, integer_profile) {
+    if !admitted(&function.return_type) {
         return Err(admission(format!(
             "Public Scalar Export Profile v1 function `{}` has a non-scalar result",
             function.id
@@ -467,7 +472,7 @@ fn validate_function_profile(
     {
         if has_internal_owned_records {
             internal_owned_record::validate_expression(program, expression, &function.id)?;
-        } else if super::aggregate::map_collections::uses(program) {
+        } else if collections {
             internal_collections::validate_expression(program, expression, &function.id)?;
         } else {
             validate_expression_profile(expression, &function.id, integer_profile)?;
@@ -484,14 +489,15 @@ fn validate_expression_profile(
     let mut pending = vec![expression];
     while let Some(expression) = pending.pop() {
         if expression.ownership != OwnershipMode::Value
-            || (!internal_scalar_type(&expression.ty, integer_profile)
+            || (!internal_value_type(&expression.ty, integer_profile)
                 // prepare() has independently validated the full HIR first.
                 // Completion is expression-only: never a scalar ABI/storage type.
                 && !(expression.ty == ResolvedType::Never
                     && matches!(expression.kind,
                         ResolvedExprKind::LexicalExit { .. }
                         | ResolvedExprKind::Block { .. }
-                        | ResolvedExprKind::If { .. }))
+                        | ResolvedExprKind::If { .. }
+                        | ResolvedExprKind::Match { .. }))
                 && !hir::function_value::is_signature(&expression.ty)
                 && !expression.ty.is_mut_function())
         {
@@ -577,7 +583,7 @@ fn validate_expression_profile(
                 for statement in statements {
                     if let ResolvedStatement::Let { binding, .. } = statement {
                         if binding.ownership != OwnershipMode::Value
-                            || !internal_scalar_type(&binding.ty, integer_profile)
+                            || !internal_value_type(&binding.ty, integer_profile)
                         {
                             return Err(admission(format!(
                                 "Public Scalar Export Profile v1 function `{function_id}` binds a non-value scalar"
@@ -603,14 +609,34 @@ fn validate_expression_profile(
                 pending.push(then_branch);
                 pending.push(else_branch);
             }
+            ResolvedExprKind::Match {
+                mode,
+                scrutinee,
+                arms,
+            } if internal_copy_record::selects_copy_value(
+                *mode,
+                scrutinee,
+                arms,
+                integer_profile,
+            ) =>
+            {
+                pending.push(scrutinee);
+                for arm in arms {
+                    pending.extend(arm.guard.as_deref());
+                    pending.push(&arm.value);
+                }
+            }
+            // The type check above admits only `Option` and `Result` here.
+            ResolvedExprKind::ConstructVariant { fields, .. } => {
+                pending.extend(fields.iter().map(|field| &field.value));
+            }
+            ResolvedExprKind::Try { operand, .. }
+            | ResolvedExprKind::TryOption { operand, .. } => pending.push(operand),
             ResolvedExprKind::ConstructRecord { .. }
             | ResolvedExprKind::LiteralFormat { .. }
             | ResolvedExprKind::VecFieldRead { .. }
             | ResolvedExprKind::RowLoan { .. }
-            | ResolvedExprKind::ConstructVariant { .. }
             | ResolvedExprKind::Match { .. }
-            | ResolvedExprKind::Try { .. }
-            | ResolvedExprKind::TryOption { .. }
             | ResolvedExprKind::UpdateRecord { .. }
             | ResolvedExprKind::Project { .. }
             | ResolvedExprKind::Upcast { .. }
@@ -628,6 +654,11 @@ fn validate_expression_profile(
 // wrappers still use the frozen scalar_type inventory below.
 fn internal_scalar_type(ty: &ResolvedType, integer_profile: bool) -> bool {
     scalar_type(ty).is_some() || (integer_profile && *ty == ResolvedType::Usize)
+}
+
+/// A value inside a body, which may also be a Copy `Option` or `Result`.
+fn internal_value_type(ty: &ResolvedType, integer_profile: bool) -> bool {
+    internal_scalar_type(ty, integer_profile) || hir::generic_result::copy_outcome(ty)
 }
 
 fn scalar_type(ty: &ResolvedType) -> Option<ScalarType> {

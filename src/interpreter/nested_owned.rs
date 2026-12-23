@@ -259,6 +259,27 @@ fn validate_runtime_value(
         {
             Ok(())
         }
+        (ResolvedType::Nominal { arguments, .. }, Value::Variant(carrier))
+            if hir::generic_result::copy_outcome(expected)
+                && &carrier.ty == expected
+                && expected.nominal_id() == Some(&carrier.variant) =>
+        {
+            let case = declarations
+                .variant_cases(&carrier.variant)
+                .and_then(|cases| cases.iter().find(|case| case.id == carrier.case))
+                .filter(|case| case.fields.len() == carrier.fields.len())
+                .ok_or(Flow::Guard("record member has an unknown variant case"))?;
+            for field in &case.fields {
+                let ty = hir::substitute_type(&field.ty, &carrier.variant, arguments)
+                    .map_err(|_| Flow::Guard("record member payload has no concrete type"))?;
+                let value = carrier
+                    .fields
+                    .get(&field.id)
+                    .ok_or(Flow::Guard("record member lacks its variant payload"))?;
+                validate_runtime_value(declarations, &ty, value, require_unique)?;
+            }
+            Ok(())
+        }
         (ResolvedType::Nominal { .. }, Value::Record(record)) => {
             validate_runtime_record(declarations, expected, record, require_unique)
         }
@@ -590,7 +611,10 @@ fn classify_record(
                 }
             }
             Frame::Enter(ty, _) if super::is_admitted_resolved_scalar(&ty) => {}
-            Frame::Enter(ty, _) if super::is_admitted_fieldless_variant(declarations, &ty) => {
+            Frame::Enter(ty, _)
+                if super::is_admitted_fieldless_variant(declarations, &ty)
+                    || hir::generic_result::copy_outcome(&ty) =>
+            {
                 profile.has_variant = true;
             }
             Frame::Enter(ty @ ResolvedType::Nominal { .. }, depth) => {
@@ -828,6 +852,21 @@ fn value_needs_drop(value: &Value) -> bool {
     false
 }
 
+/// Whether this is anything but one direct Copy scalar.
+fn holds_carrier(value: &Value) -> bool {
+    !matches!(
+        value,
+        Value::Int(_)
+            | Value::Int32(_)
+            | Value::Uint8(_)
+            | Value::Usize(_)
+            | Value::Char(_)
+            | Value::Float32(_)
+            | Value::Float64(_)
+            | Value::Bool(_)
+    )
+}
+
 fn borrow_alias(value: &Value) -> Result<Value, Flow> {
     Ok(match value {
         Value::Int(value) => Value::Int(*value),
@@ -844,7 +883,10 @@ fn borrow_alias(value: &Value) -> Result<Value, Flow> {
         Value::Collection(value) => Value::Collection(Arc::clone(value)),
         Value::Vec(value) => Value::Vec(Arc::clone(value)),
         Value::Record(value) => Value::Record(Arc::clone(value)),
-        Value::Variant(value) if value.fields.is_empty() => Value::Variant(Arc::clone(value)),
+        // A Copy payload is a scalar, so the shared carrier owns nothing.
+        Value::Variant(carrier) if !carrier.fields.values().any(holds_carrier) => {
+            Value::Variant(Arc::clone(carrier))
+        }
         _ => {
             return Err(Flow::Guard(
                 "borrowed nested record contains a closed value kind",

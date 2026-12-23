@@ -464,6 +464,52 @@ pub(super) fn retained_scalar_generics(
     })
 }
 
+/// The functions of these roots, and all that they call or name. Its size has no
+/// limit of its own, since every member is already retained.
+pub(super) fn retained_closure(
+    modules: &[WorkspaceResolvedModule],
+    declarations: &BTreeMap<String, WorkspaceDeclarationFact>,
+    roots: BTreeSet<hir::DeclarationId>,
+) -> Result<(Vec<hir::LinkedScalarFunction>, RetainedScalarParts), Vec<Diagnostic>> {
+    let mut available = BTreeMap::new();
+    for module in modules {
+        for function in module.linked_functions() {
+            let origin = declarations
+                .get(function.id.as_str())
+                .filter(|fact| fact.path.as_deref() == Some(module.path.as_str()))
+                .map(|fact| fact.origin);
+            let member = origin.map(|origin| BorrowedFunction { function, origin });
+            if member.is_none_or(|member| available.insert(function.id.clone(), member).is_some()) {
+                return Err(vec![graph_error(
+                    "SPX-G173",
+                    "retained function disagrees with its declaration fact",
+                )]);
+            }
+        }
+    }
+    let generics = OwnedGenericInventory::collect(modules, declarations)?;
+    let closure = close_within(&available, &generics, roots, usize::MAX)?;
+    let functions = available
+        .iter()
+        .filter(|(id, _)| closure.functions.contains(*id))
+        .map(|(_, member)| hir::LinkedScalarFunction {
+            function: member.function.clone(),
+            origin: member.origin,
+        })
+        .collect::<Vec<_>>();
+    let function_instances = generics.retained_instances(&functions, &closure)?;
+    let types = reachable_class_types(modules, &functions, &function_instances);
+    Ok((
+        functions,
+        RetainedScalarParts {
+            class_parents: class_parents(modules, &types),
+            types,
+            function_templates: generics.retained_templates(&closure.templates)?,
+            function_instances,
+        },
+    ))
+}
+
 pub(super) fn select_scalar_generic_closure(
     modules: &[WorkspaceResolvedModule],
     declarations: &BTreeMap<String, WorkspaceDeclarationFact>,
@@ -536,6 +582,16 @@ pub(super) fn close_owned_data_closure<F: available::FunctionView>(
     generics: &OwnedGenericInventory<'_>,
     roots: BTreeSet<hir::DeclarationId>,
 ) -> Result<OwnedGenericClosure, Vec<Diagnostic>> {
+    let limit = crate::project::MAX_PUBLIC_API_CLOSURE_FUNCTIONS;
+    close_within(available, generics, roots, limit)
+}
+
+fn close_within<F: available::FunctionView>(
+    available: &BTreeMap<hir::DeclarationId, F>,
+    generics: &OwnedGenericInventory<'_>,
+    roots: BTreeSet<hir::DeclarationId>,
+    limit: usize,
+) -> Result<OwnedGenericClosure, Vec<Diagnostic>> {
     let mut closure = OwnedGenericClosure {
         functions: BTreeSet::new(),
         templates: BTreeSet::new(),
@@ -556,13 +612,10 @@ pub(super) fn close_owned_data_closure<F: available::FunctionView>(
             if !closure.functions.insert(function_id) {
                 continue;
             }
-            if closure.functions.len() > crate::project::MAX_PUBLIC_API_CLOSURE_FUNCTIONS {
+            if closure.functions.len() > limit {
                 return Err(vec![graph_error(
                     "SPX-G172",
-                    format!(
-                        "workspace owned-data linked inventory exceeds {} functions",
-                        crate::project::MAX_PUBLIC_API_CLOSURE_FUNCTIONS
-                    ),
+                    format!("workspace owned-data linked inventory exceeds {limit} functions"),
                 )]);
             }
             linked.function()
@@ -686,6 +739,7 @@ pub(super) fn private_signature(
         || (function.name != "main"
             && hir::indexed_owner_helper_signature(&module.types, &module.interfaces, function))
         || hir::generic_result::concrete_signature(function)
+        || hir::generic_result::copy_signature(function)
         || hir::generic_collection::concrete_signature(function)
         || (hir::generic_variant::concrete_signature(&module.types, function)
             && function

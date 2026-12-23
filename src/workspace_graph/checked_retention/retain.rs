@@ -41,11 +41,6 @@ pub(in crate::workspace_graph) fn retain_checked_module(
     } else {
         None
     };
-    let lexical_schema = if static_text.is_none() && scalar_lexical.is_none() {
-        lexical_authority::select(&owner)?
-    } else {
-        None
-    };
     hir::replay_agent_source_associations(program, &owner.agents).map_err(|error| vec![error])?;
     let mut session_protocol_facts = session_protocol_decl::declaration_facts(program, &owner)?;
     session_protocol_facts.extend(session_protocol_decl::follows_facts(program)?);
@@ -127,26 +122,27 @@ pub(in crate::workspace_graph) fn retain_checked_module(
             |_| Ok(0),
         )?
     };
-    let mut retained = WorkspaceResolvedModule {
-        path: crate::bounded_output::budgeted_clone(&program.path),
-        module,
-        permits: owner.permits.clone(),
-        interfaces: owner.interfaces.clone(),
-        agents,
-        types,
-        functions,
-        link_facts,
-        function_templates,
-        function_instances,
-        signature_types,
-        session_protocol_facts,
-        native_law: false,
-        static_text,
-        scalar_helpers,
-        record_closure,
-        record_source_revision,
-        scalar_lexical,
-    };
-    lexical_authority::seal(&mut retained, lexical_schema)?;
-    Ok((retained, imported_instances))
+    Ok((
+        WorkspaceResolvedModule {
+            path: crate::bounded_output::budgeted_clone(&program.path),
+            module,
+            permits: owner.permits.clone(),
+            interfaces: owner.interfaces.clone(),
+            agents,
+            types,
+            functions,
+            link_facts,
+            function_templates,
+            function_instances,
+            signature_types,
+            session_protocol_facts,
+            native_law: false,
+            static_text,
+            scalar_helpers,
+            record_closure,
+            record_source_revision,
+            scalar_lexical,
+        },
+        imported_instances,
+    ))
 }

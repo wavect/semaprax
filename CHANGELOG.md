@@ -1,3 +1,12 @@
+## Ownership refusals name the form to write (2026-12-23)
+
+- `SPX-H006` for `name = f(name);` with a function that borrows its argument,
+  as an imported one does in a Project, prints the two statements to write.
+  In a single file the parser writes them itself.
+- `SPX-T265` for a view into a changed vector or text, and `SPX-T252` for a
+  text given away in a loop, gained help lines with the copy to write.
+  `SPX-O118` no longer follows an `SPX-O001` for the same vector parameter.
+
 ## Replace and character classes for single files (2026-12-23)
 
 - `string_replace(text, from, to)` and `char_is_digit`, `char_is_alpha`,

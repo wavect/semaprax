@@ -231,6 +231,11 @@ pub(in crate::source_verify) fn settle(
     diagnostics: &mut Vec<crate::diagnostic::Diagnostic>,
 ) {
     drop_cascades(program, diagnostics);
+    // A vector parameter without a mode is refused once, as `SPX-O001` with
+    // its form; the reads of that parameter are not refused again.
+    if diagnostics.iter().any(|row| row.code == "SPX-O001") {
+        diagnostics.retain(|row| row.code != "SPX-O118");
+    }
     let refused: Vec<(usize, usize)> = diagnostics
         .iter()
         .filter(|row| row.severity.is_error() && !is_unknown_println(row))
@@ -255,7 +260,40 @@ pub(in crate::source_verify) fn settle(
         if row.help.is_none() && row.message.starts_with(ROW_ESCAPES) {
             row.help = row_help(program, row);
         }
+        if row.help.is_none() {
+            row.help = ownership_help(&row.message);
+        }
     }
+}
+
+/// The form to write for three ownership refusals that ordinary programs
+/// reach and whose messages name the compiler's own terms. Each form was run
+/// on the interpreter and natively (2026-12-23).
+fn ownership_help(message: &str) -> Option<String> {
+    if message.contains("a lexical byte view") {
+        return Some(
+            "a `str` from `string_as_str(name)` or read from a `Vec<string>`, as in `let first \
+             = items[0];`, and a slice of bytes are views into their owner, and this statement \
+             changes the owner while the view is still used: copy a text where it is read, \
+             `let first = string_from_str(items[0]);`"
+                .to_owned(),
+        );
+    }
+    if message.starts_with("borrowed Vec requires a named carrier") {
+        return Some(
+            "a vector is lent from a name: bind it first, `let items: Vec<i64> = …;`, and \
+             pass or read `items`"
+                .to_owned(),
+        );
+    }
+    let name = message
+        .strip_prefix("ownership of `")?
+        .strip_suffix("` changes inside a while loop, which is not yet admitted")?;
+    Some(format!(
+        "the loop would give `{name}` away in its first pass: for a text declare the parameter \
+         `{name}: borrow str` and join a copy, `out = out + string_from_str({name});`, or copy an \
+         owned text with `string_from_str(string_as_str({name}))`"
+    ))
 }
 
 /// A `string_format` template with a field it does not take.

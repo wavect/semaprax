@@ -87,6 +87,21 @@
   when a computed local is never read, when an unread `Result` hides an error, or
   when a call without effects is dropped.
 
+## List literals in generic functions (2026-12-23)
+
+- `[x, y]` and [`vec_of<T>`](docs/TYPED-VEC-CONSTRUCTORS-V1.md) take the type
+  parameter of a generic function; they were refused with `SPX-T318`.
+- A vector, box or iterator in a function that passes an owned record, variant or
+  `Result` on is refused with a located `SPX-T226` instead of the internal
+  `SPX-H001: unresolved type`.
+
+## Generic functions beside texts in the interpreter (2026-12-23)
+
+- `run` takes generic functions that call a function returning a `string`, and
+  generic calls in programs that print, as native code and Core Wasm do. So do
+  hosted commands with arguments, files, network, environment or processes. They
+  were refused with [`SPX-F102`](docs/INTERPRETER-INTERNAL-STRINGS-V1.md).
+
 ## The reason when a generic function is refused (2026-12-23)
 
 - `SPX-T226` for a statement of a

@@ -113,5 +113,5 @@ fn resolve_element(
             return resolver.resolve_function_type(candidate, ty, span);
         }
     }
-    resolver.resolve_type(ty, span)
+    resolver.resolve_call_type_argument(function, ty, span)
 }

@@ -68,6 +68,16 @@ fn items<T>(xs: own Vec<T>, x: T, n: i64) -> i64
     vec_len<T>(all) as i64
 }
 
+@id("body.list")
+fn list<T>(x: T, y: T, fail: i64) -> i64
+{
+    let few: Vec<T> = [x, y, x];
+    let none: Vec<T> = [];
+    let one = vec_of<T>(vec_get<T>(few, 2usize));
+    let size = 6 / (fail - 2);
+    (vec_len<T>(few) * 100usize + vec_len<T>(one) * 10usize + vec_len<T>(none)) as i64 + size
+}
+
 @id("body.outer")
 fn outer<T>(x: T, n: i64) -> i64
     requires string_len(helper(n)) > 0
@@ -99,6 +109,8 @@ fn guards<T>(x: T, y: T, n: i64) -> T
 @id("run.nested") fn run_nested() -> i64 { outer<i64>(1, 3) + outer<bool>(true, 1) }
 @id("run.text") fn run_text() -> i64 { text<i64>(1, 4) }
 @id("run.text-failure") fn run_text_failure() -> i64 { text<bool>(true, 2) }
+@id("run.list") fn run_list() -> i64 { list<f64>(1.5, 2.5, 3) + list<bool>(true, false, 5) }
+@id("run.list-failure") fn run_list_failure() -> i64 { list<char>('a', 'b', 2) }
 @id("run.items") fn run_items() -> i64 { items<char>(vec_with_capacity<char>(3usize), 'a', 3) }
 @id("run.items-failure") fn run_items_failure() -> i64 { items<u8>(vec_with_capacity<u8>(1usize), 1u8, 3) }
 "#;
@@ -116,6 +128,8 @@ const CASES: &[(&str, &str, bool)] = &[
     ("run.text-failure", "semaprax.arithmetic.v1|4", true),
     ("run.guards", "ok|2121", true),
     ("run.nested", "ok|52", true),
+    ("run.list", "ok|628", false),
+    ("run.list-failure", "semaprax.arithmetic.v1|4", false),
     ("run.items", "ok|3", false),
     ("run.items-failure", "semaprax.vec.v1|1", false),
 ];
@@ -127,14 +141,47 @@ fn generic_bodies_roundtrip() {
 
 #[test]
 fn generic_bodies_interpreter() {
-    // The text profile of the interpreter takes no generic calls, and the other
-    // one no call that returns a text, so `run.nested` has two engines.
-    let cases: Vec<_> = CASES
-        .iter()
-        .copied()
-        .filter(|(id, ..)| *id != "run.nested")
-        .collect();
-    assert_interpreter(&source(), &cases);
+    assert_interpreter(&source(), CASES);
+}
+
+/// A program that prints calls generic functions too, and these a function that
+/// returns a text.
+#[test]
+fn a_program_that_prints_calls_generic_functions_on_both_lanes() {
+    let source = r#"module test.generic_print;
+permit { process.stdout.write }
+@id("sign") fn sign(n: i64) -> string { if n == 0 { "-" } else { "+" } }
+@id("width") fn width<T>(x: T, n: i64) -> i64 { let mut all = ""; for i in 0..n { all += sign(i); } string_len(all) }
+@id("same") fn same<T>(x: T) -> T { x }
+@id("main") fn main() -> i64 uses { process.stdout.write } { println(string_from_i64(width<bool>(true, 3) * 10 + same<i64>(4))); 0 }
+"#;
+    let root = crate::temp_dir::TempDir::new("generic-print");
+    let path = root.path().join("print.spx");
+    std::fs::write(&path, source).unwrap();
+    let native = std::process::Command::new("clang")
+        .arg("--version")
+        .output()
+        .is_ok();
+    for lane in [&[][..], &["--native"][..]] {
+        if !lane.is_empty() && !native {
+            continue;
+        }
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_semaprax"))
+            .arg("run")
+            .arg(&path)
+            .args(lane)
+            .output()
+            .unwrap();
+        assert_eq!(
+            (
+                output.status.code(),
+                String::from_utf8_lossy(&output.stdout).as_ref(),
+                String::from_utf8_lossy(&output.stderr).as_ref()
+            ),
+            (Some(0), "34\n0\n", ""),
+            "{lane:?}"
+        );
+    }
 }
 
 #[test]
@@ -317,6 +364,83 @@ fn other_statements_of_a_generic_body_are_refused_with_their_reason() {
     );
 }
 
+/// A relay of an owned value builds no collection, neither of a fixed element
+/// type nor of its type parameter, which once ended in "unresolved type `T`".
+/// Every built-in with a type argument has an ordinary, located refusal.
+#[test]
+fn collections_in_a_relay_are_refused_where_they_stand() {
+    let choice = "@id(\"c\") variant C<A, B> { @id(\"c.y\") Y { @id(\"c.y.v\") v: A, @id(\"c.y.s\") s: B }, @id(\"c.n\") N { @id(\"c.n.s\") s: B } }";
+    let relays = [
+        (RECORD, "(r: own R<Bytes, T>, x: T) -> R<Bytes, T>", true),
+        (choice, "(r: own C<Bytes, T>, n: i64) -> C<Bytes, T>", false),
+        (
+            "",
+            "(r: own Result<Bytes, T>, n: i64) -> Result<Bytes, T>",
+            false,
+        ),
+        (
+            "",
+            "(r: own Result<T, Bytes>, n: i64) -> Result<T, Bytes>",
+            false,
+        ),
+    ];
+    let new = "vec_with_capacity<T>(1usize)";
+    let vector = |name: &str| format!("vector operation `{name}` has an inadmissible element type");
+    let nested = format!("box_new<Vec<T>>({new})");
+    let iterator = format!("vec_into_iter<T>({new})");
+    // The first two take no value of type `T`, the others need the parameter.
+    let calls = [
+        (new, vector("vec_with_capacity"), false),
+        (
+            iterator.as_str(),
+            "iterator elements must be concrete Copy scalars".to_owned(),
+            false,
+        ),
+        ("vec_of<T>(x, x)", vector("vec_with_capacity"), true),
+        (
+            "box_new<T>(x)",
+            "box operation `box_new` has an inadmissible element type".to_owned(),
+            true,
+        ),
+    ];
+    for (declarations, signature, has_value) in relays {
+        for (call, reason, needs_value) in &calls {
+            if *needs_value && !has_value {
+                continue;
+            }
+            let (stage, found, message) =
+                refusal(declarations, signature, &format!("let v = {call}; r"));
+            assert_eq!(
+                (stage, found.as_str(), &message),
+                (Stage::Template, *call, reason),
+                "{signature}"
+            );
+        }
+        // The other built-ins and constructions keep their own refusals.
+        for (body, code) in [
+            (nested.as_str(), "SPX-T285"),
+            ("map_new<i64, T>(1usize)", "SPX-T274"),
+            ("map_new<T, i64>(1usize)", "SPX-T274"),
+            ("set_new<T>(1usize)", "SPX-T274"),
+            ("list_nil<T>()", "SPX-T291"),
+            ("Option<T>::None {}", "SPX-T226"),
+        ] {
+            let source = format!("module test.relay;\n{declarations}\n@id(\"f\") fn f<T>{signature} {{ let v = {body}; r }}\n@id(\"main\") fn main() -> i64 {{ 0 }}\n");
+            let refused = semaprax::check(&source, "relay.spx")
+                .and_then(|checked| hir::resolve(&checked))
+                .unwrap_err();
+            assert_eq!(refused[0].code, code, "{signature} {body}: {refused:?}");
+            assert!(refused[0].span.is_some(), "{refused:?}");
+        }
+    }
+    // A vector of vectors is refused in every generic function.
+    let (stage, _, message) = refusal("", SCALAR, "let v = vec_with_capacity<Vec<T>>(1usize); n");
+    assert_eq!(
+        (stage, message),
+        (Stage::Template, vector("vec_with_capacity"))
+    );
+}
+
 /// The refusal of the resolved template is part of `semaprax check`, not only
 /// of a build.
 #[test]
@@ -479,6 +603,93 @@ fn a_forged_generic_body_is_refused_with_its_reason() {
             "legacy while cannot contain lexical exit authority",
             "generic function instance is not the exact template substitution",
         ]
+    );
+}
+
+/// A list literal in an instance has the element type of the type argument, in
+/// the marker and in each generated step. A forged one is refused, also when
+/// all of its parts agree with each other.
+#[test]
+fn a_forged_element_type_of_a_generic_list_is_refused() {
+    let source = "module test.forged_list;\n@id(\"f\") fn f<T>(x: T) -> i64 { let v = vec_of<T>(); vec_len<T>(v) as i64 }\n@id(\"main\") fn main() -> i64 { f<i64>(1) }\n";
+    let resolved = hir::resolve(&program(source)).unwrap();
+    hir::validate(&resolved).unwrap();
+    assert_eq!(
+        resolved.function_instances[0].type_arguments,
+        [ResolvedType::I64]
+    );
+    // The type of the literal, whose only argument is the element type.
+    let retype = |ty: &mut ResolvedType, element: &ResolvedType| {
+        let ResolvedType::Nominal { arguments, .. } = ty else {
+            panic!("vector type");
+        };
+        *arguments = vec![element.clone()];
+    };
+    let forge_all = |body: &mut ResolvedExpr, forged: &ResolvedType| {
+        let ResolvedStatement::Let { binding, value, .. } = &mut statements(body)[0] else {
+            panic!("list");
+        };
+        retype(&mut binding.ty, forged);
+        retype(&mut value.ty, forged);
+        let ResolvedExprKind::VecConstructor {
+            element,
+            statements,
+            tail,
+            ..
+        } = &mut value.kind
+        else {
+            panic!("literal");
+        };
+        *element = forged.clone();
+        retype(&mut tail.ty, forged);
+        let ResolvedStatement::Let { binding, value, .. } = &mut statements[0] else {
+            panic!("capacity");
+        };
+        retype(&mut binding.ty, forged);
+        retype(&mut value.ty, forged);
+        let ResolvedExprKind::Call { type_arguments, .. } = &mut value.kind else {
+            panic!("capacity call");
+        };
+        *type_arguments = vec![forged.clone()];
+    };
+    let forge_marker = |body: &mut ResolvedExpr| {
+        let ResolvedStatement::Let { value, .. } = &mut statements(body)[0] else {
+            panic!("list");
+        };
+        let ResolvedExprKind::VecConstructor { element, .. } = &mut value.kind else {
+            panic!("literal");
+        };
+        *element = ResolvedType::Bool;
+    };
+    let refused = |hostile: &hir::ResolvedProgram| {
+        let error = hir::validate(hostile).unwrap_err();
+        assert_eq!(error.code, "SPX-H006", "{error:?}");
+        error.message.to_string()
+    };
+    let instance = "generic function instance is not the exact template substitution";
+    // Written back unchanged, the parts are the instance: the forgery below
+    // differs in the element type only.
+    let mut same = resolved.clone();
+    forge_all(
+        &mut same.function_instances[0].function.body,
+        &ResolvedType::I64,
+    );
+    hir::validate(&same).unwrap();
+    let mut hostile = resolved.clone();
+    forge_all(
+        &mut hostile.function_instances[0].function.body,
+        &ResolvedType::Bool,
+    );
+    assert_eq!(refused(&hostile), instance);
+    let mut hostile = resolved.clone();
+    forge_marker(&mut hostile.function_instances[0].function.body);
+    assert_eq!(refused(&hostile), instance);
+    // The marker of the template itself.
+    let mut hostile = resolved.clone();
+    forge_marker(&mut hostile.function_templates[0].body);
+    assert_eq!(
+        refused(&hostile),
+        "resolved Vec constructor expansion disagrees"
     );
 }
 

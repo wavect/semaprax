@@ -117,8 +117,33 @@ fn canonical_replay_rejects_domains_duplicates_reordering_and_resigned_contradic
     fixture.cleanup();
 }
 
+/// This profile refused every generic call until 2026-12-23 (`generic_call`),
+/// although native code and Core Wasm ran the same program. An instance is an
+/// ordinary function whose body meets the rules of the profile like any other.
 #[test]
-fn internal_strings_do_not_admit_effects_imports_generics_or_unsafe_boundaries() {
+fn internal_strings_admit_the_instances_of_generic_functions() {
+    let source = r#"module guard.generics;
+@id("helper.identity") fn identity<T>(value: T) -> T { value }
+@id("helper.sign") fn sign(value: i64) -> string { if value < 0 { "-" } else { "+" } }
+@id("helper.width") fn width<T>(value: T, count: i64) -> i64
+    requires string_len(sign(count)) == 1
+{
+    let mut line = "";
+    for i in 0..count { line += sign(i); }
+    string_len(line)
+}
+@id("app.main") fn main() -> i64 { identity<i64>(30) + width<bool>(true, 5) + width<i64>(1, 7) }
+"#;
+    let fixture = Fixture::new(source);
+    let options = InterpreterOptions::default();
+    let result = run(&fixture, "app.main", &[], &options);
+    assert!(result.returned);
+    assert_eq!(outcome(&result.envelope)["value"], "42");
+    fixture.cleanup();
+}
+
+#[test]
+fn internal_strings_do_not_admit_effects_imports_or_unsafe_boundaries() {
     for (source, reason) in [
         (
             r#"module guard.effects;
@@ -137,13 +162,6 @@ permit { process.stdout.write }
 @id("app.main") fn main() -> i64 { combine(1) }
 "#,
             "import_call",
-        ),
-        (
-            r#"module guard.generics;
-@id("helper.identity") fn identity<T>(value: T) -> T { value }
-@id("app.main") fn main() -> i64 { identity<i64>(42) }
-"#,
-            "generic_call",
         ),
         (
             r#"module guard.unsafe_boundary;

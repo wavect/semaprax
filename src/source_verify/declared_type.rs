@@ -808,8 +808,11 @@ fn substitute_forwarded_call_arguments(
                 substitute_forwarded_call_arguments(function, arguments, argument)?;
             }
         }
-        ExprKind::VecConstructor { value, .. }
-        | ExprKind::Unary { value, .. }
+        ExprKind::VecConstructor { element, value, .. } => {
+            *element = substitute_function_type(function, arguments, element)?;
+            substitute_forwarded_call_arguments(function, arguments, value)?;
+        }
+        ExprKind::Unary { value, .. }
         | ExprKind::Try { operand: value }
         | ExprKind::Yield { request: value }
         | ExprKind::Project { base: value, .. } => {

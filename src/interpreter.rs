@@ -3101,19 +3101,22 @@ fn admitted_resolved_functions_with_profile(
         .filter(|function| profile_signature_is_admitted(function, program, profile))
         .map(|function| (function.id.as_str(), function))
         .collect::<BTreeMap<_, _>>();
-    if matches!(profile, SourceProfile::Legacy) {
-        admitted.extend(
-            program
-                .function_instances
-                .iter()
-                .filter(|instance| {
-                    owned_vec::instance_is_admitted(program, instance)
-                        || owned_box::instance_is_admitted(program, instance)
-                })
-                .map(|instance| (instance.id.as_str(), &instance.function)),
-        );
-    }
+    admitted.extend(admitted_instances(program));
     admitted
+}
+
+/// The instances of generic functions. Each is an ordinary function of the
+/// closure in every source profile; the scan of its body applies the rules of
+/// the profile to what it calls.
+fn admitted_instances(
+    program: &hir::ResolvedProgram,
+) -> impl Iterator<Item = (&str, &ResolvedFunction)> {
+    let admitted = move |instance: &&hir::ResolvedFunctionInstance| {
+        owned_vec::instance_is_admitted(program, instance)
+            || owned_box::instance_is_admitted(program, instance)
+    };
+    let instances = program.function_instances.iter().filter(admitted);
+    instances.map(|instance| (instance.id.as_str(), &instance.function))
 }
 
 fn profile_signature_is_admitted(
@@ -3441,6 +3444,7 @@ fn prepare_hosted_command<'a>(
                     .all(|effect| program.permits.contains(effect))
         })
         .map(|function| (function.id.as_str(), function))
+        .chain(admitted_instances(program))
         .collect::<BTreeMap<_, _>>();
     let entry = admitted.get(entry_id).copied().ok_or_else(|| {
         vec![selection_error(
@@ -3456,11 +3460,15 @@ fn prepare_hosted_command<'a>(
     }
     hir::analyze_byte_data_capacity(program).map_err(|diagnostic| vec![diagnostic])?;
     scan_closure(entry_id, &admitted, program)?;
+    let is_instance = |id: &str| {
+        let mut instances = program.function_instances.iter();
+        instances.any(|instance| instance.id.as_str() == id)
+    };
     if budget.as_ref().is_some_and(|budget| {
         budget
             .functions
             .keys()
-            .any(|id| !admitted.contains_key(id.as_str()))
+            .any(|id| !admitted.contains_key(id.as_str()) || is_instance(id.as_str()))
     }) {
         return Err(vec![option_error(
             "budget function is not an admitted persistent function".to_owned(),

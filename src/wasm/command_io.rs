@@ -137,6 +137,8 @@ pub(crate) fn emit_declared_test(
             wasm_export: super::declared_io::TEST_EXPORT.to_owned(),
             operation_profile: crate::command_io_ops::CommandOperationProfile::EnvironmentV1,
             http_post: false,
+            // A test that reads the clock is refused before emission (SPX-P131).
+            clock: false,
         },
     )
 }

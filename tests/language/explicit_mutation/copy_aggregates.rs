@@ -326,6 +326,90 @@ fn aggregate_assignment_keeps_the_ordinary_projections() {
     }
 }
 
+/// Issue #3003: a class whose fields, inherited ones included, are all Copy
+/// scalars is replaced like a Copy record.
+const CLASSES: &str = r#"
+module reassign.classes;
+
+@id("c.counter")
+class Counter {
+    @id("c.counter.value")
+    value: i64,
+
+    @id("c.counter.bumped")
+    fn bumped(self, amount: i64) -> Counter
+    {
+        Counter { value: self.value + amount }
+    }
+}
+
+@id("c.base")
+class Base { @id("c.base.x") x: i64, }
+
+@id("c.derived")
+class Derived : Base { @id("c.derived.y") y: i64, }
+
+@id("c.only")
+class Only : Base { }
+
+@id("c.main")
+fn main() -> i64
+{
+    let mut counter = Counter { value: 1 };
+    let before = counter;
+    counter = counter.bumped(2);
+    let mut d = Derived { x: 1, y: 2 };
+    d = Derived { x: d.y, y: d.x };
+    let mut o = Only { x: 7 };
+    o = Only { x: o.x + 1 };
+    counter.value * 1000 + before.value * 100 + d.x * 10 + d.y + o.x
+}
+"#;
+
+#[test]
+fn a_copy_class_is_reassigned_on_every_backend() {
+    all_backends(CLASSES, "c.main", Expected::Value(3129));
+    let program = checked(CLASSES);
+    let canonical = format::canonical(&program);
+    assert!(
+        canonical.contains("counter = counter.bumped(2);"),
+        "{canonical}"
+    );
+    let reparsed = parse(&canonical, Path::new("canonical.spx")).unwrap();
+    assert_eq!(
+        graph::to_json(&program).unwrap(),
+        graph::to_json(&reparsed).unwrap()
+    );
+    let resolved = semaprax::hir::resolve(&program).unwrap();
+    for function in &resolved.functions {
+        assert!(function.cleanup_plan.slots.is_empty(), "{}", function.name);
+    }
+}
+
+/// `Option` and `Result` carry no record or class; the refusal names the
+/// declared variant that does.
+#[test]
+fn a_record_or_class_in_a_prelude_outcome_names_the_declared_variant() {
+    for (kind, result) in [
+        ("record", "Result<Thing, i64>"),
+        ("class", "Result<Thing, i64>"),
+        ("class", "Option<Thing>"),
+    ] {
+        let source = format!(
+            "module t; @id(\"t.thing\") {kind} Thing {{ @id(\"t.thing.x\") x: i64, }} @id(\"t.keep\") fn keep(v: {result}) -> i64 {{ 0 }} @id(\"t.main\") fn main() -> i64 {{ 0 }}"
+        );
+        let program = parse(&source, Path::new("payload.spx")).unwrap();
+        let report = verify::verify(&program);
+        let refusal = report
+            .iter()
+            .find(|item| item.code == "SPX-T223")
+            .unwrap_or_else(|| panic!("{kind} {result}: {report:?}"));
+        let help = refusal.help.as_deref().unwrap_or_default();
+        assert!(help.contains(&format!("the {kind} `Thing`")), "{help}");
+        assert!(help.contains("declare a variant"), "{help}");
+    }
+}
+
 #[test]
 fn owned_borrowed_class_nested_and_immutable_targets_stay_refused() {
     const EXTRA: &str = r#"
@@ -335,6 +419,8 @@ fn owned_borrowed_class_nested_and_immutable_targets_stay_refused() {
 @id("no.array") record Row { @id("no.array.b") b: [u8; 2], }
 @id("no.maybe") variant Maybe { @id("no.maybe.none") None, @id("no.maybe.some") Some { @id("no.maybe.some.p") p: P, }, }
 @id("no.class") class Counter { @id("no.class.n") n: i64, }
+@id("no.wide") class Wide : Counter { @id("no.wide.m") m: i64, }
+@id("no.holder") class Holder { @id("no.holder.p") p: P, }
 "#;
     for (name, body, code) in [
         (
@@ -363,9 +449,14 @@ fn owned_borrowed_class_nested_and_immutable_targets_stay_refused() {
             "SPX-U105",
         ),
         (
-            "class",
-            "let mut c = Counter { n: 1 }; c = Counter { n: 2 }; 0",
+            "class holding a record",
+            "let mut h = Holder { p: P { x: 1, y: 2 } }; h = Holder { p: P { x: 3, y: 4 } }; 0",
             "SPX-U105",
+        ),
+        (
+            "class of another type",
+            "let mut c = Counter { n: 1 }; c = Wide { n: 2, m: 3 }; 0",
+            "SPX-U102",
         ),
         (
             "owned generic payload",
@@ -412,7 +503,7 @@ fn owned_borrowed_class_nested_and_immutable_targets_stay_refused() {
             assert!(
                 refusal
                     .message
-                    .contains("records or variants whose every field is a Copy scalar"),
+                    .contains("records, classes or variants whose every field is a Copy scalar"),
                 "{name}: {}",
                 refusal.message
             );

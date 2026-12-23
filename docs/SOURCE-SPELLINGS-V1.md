@@ -38,6 +38,8 @@ Names that start with `_` are generated.
 | `loop { break; }` | `while true { break; }` | 0.13.0 | [pattern](PATTERN-SUGAR-V1.md) |
 | `if let Some(y) = o { x = y; }` | `let _if6 = match o { Option::Some { value: y } => { x = y; 0 }, _ => { 0 }, };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
 | `let r = if let Some(y) = o { y } else { 0 };` | `let r = match o { Option::Some { value: y } => { y }, _ => { 0 }, };` | 0.13.0 | [prelude](PRELUDE-SHORTHAND-V1.md) |
+| `match o { Some(y) => { x += y; }, None => {}, }` | `match o { Option::Some { value: y } => { x = x + y; 0 }, Option::None {} => { 0 }, };` | 0.13.0 | [pattern](PATTERN-SUGAR-V1.md) |
+| `match o { Some(y) => x += y, None => (), }` | `match o { Option::Some { value: y } => { x = x + y; 0 }, Option::None {} => 0, };` | 0.13.0 | [pattern](PATTERN-SUGAR-V1.md) |
 | `let r = match n { 1..=5 => 1, _ => 0, };` | `let r = match n { _if6 if _if6 >= 1 && _if6 <= 5 => 1, _ => 0, };` | 0.13.0 | [pattern](PATTERN-SUGAR-V1.md) |
 | `let r = 0xff + 0o17 + 0b1010 + 1_000;` | `let r = 255 + 15 + 10 + 1000;` | 0.13.0 | [pattern](PATTERN-SUGAR-V1.md) |
 | `let r = "a" + name;` | `let r = string_concat("a", name);` | 0.13.0 | [string plus](STRING-PLUS-V1.md) |

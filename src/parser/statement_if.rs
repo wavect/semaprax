@@ -490,7 +490,7 @@ impl Parser {
         self.discard(span, expression, None, syntax)
     }
 
-    fn discard(
+    pub(super) fn discard(
         &mut self,
         start: Span,
         value: Expr,

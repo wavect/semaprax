@@ -408,7 +408,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                             self.current.payload(),
                                             &actual.ty,
                                         ) || (!direct_yield
-                                            && crate::source_verify::declared_type::copy_record_collection::reassignable(
+                                            && crate::source_verify::declared_type::copy_record_collection::assignable(
                                                 self.types,
                                                 &actual.ty,
                                             ))))

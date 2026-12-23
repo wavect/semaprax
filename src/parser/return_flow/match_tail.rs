@@ -9,6 +9,8 @@ impl Parser {
     ) -> Result<(Expr, bool), Diagnostic> {
         let mut returning = 0usize;
         let mut ordinary = 0usize;
+        let mut arms = crate::parser::statement_match::Arms::default();
+        self.open_statement_match();
         let value = self.match_expression_with_arm(start, |parser| {
             if parser.return_in_block(parser.cursor) {
                 let start = parser
@@ -19,9 +21,10 @@ impl Parser {
                 Ok(value)
             } else {
                 ordinary += 1;
-                parser.expression(0)
+                parser.statement_arm(&mut arms)
             }
         })?;
+        self.close_statement_match(&arms);
         if returning != 0 && ordinary != 0 {
             return Err(self.required_guard_return());
         }

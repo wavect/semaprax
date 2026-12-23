@@ -46,6 +46,7 @@ pub(crate) mod session_protocol;
 mod short_closures;
 mod signed_minimum;
 mod statement_if;
+mod statement_match;
 mod static_text;
 mod string_plus;
 mod test_inputs;
@@ -70,6 +71,7 @@ pub struct Parser {
     path: String,
     /// Names already given to statement-`if` discards in this file.
     discards: statement_if::DiscardNames,
+    statement_match: statement_match::StatementMatch,
     explicit_lexical_exits: bool,
     /// Where the function being parsed omits its result type.
     no_result: Option<Span>,
@@ -1422,9 +1424,7 @@ impl Parser {
                 Compound::Bit(op) => self.bit_operation(target, op, value)?,
             };
         }
-        let end = self
-            .expect(&TokenKind::Semicolon, "`;` after assignment")?
-            .span;
+        let end = self.assignment_end()?;
         Ok(Statement::Assign {
             name,
             name_span,

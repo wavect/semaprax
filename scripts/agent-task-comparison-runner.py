@@ -529,12 +529,21 @@ def _signature(declaration):
             return line.strip()
     return None
 
+# The fields read here have the same place and meaning in all of these: a later
+# version only appends members and changes the nonclaims.
+PROJECT_GRAPH_SCHEMAS = tuple(f"semaprax.project-semantic-graph.v{n}" for n in range(1, 9))
+
+
 def _owned_graph(evidence):
+    """The candidate's Project graph and why it cannot be read, one of them None."""
     try:
         graph = json.loads(evidence["candidate"]["graph"]["stdout"])
     except (KeyError, TypeError, json.JSONDecodeError):
-        return None
-    return graph if graph.get("schema") == "semaprax.project-semantic-graph.v1" else None
+        return None, "the candidate has no Project graph"
+    schema = graph.get("schema") if isinstance(graph, dict) else None
+    if schema not in PROJECT_GRAPH_SCHEMAS:
+        return None, f"this checker does not read the Project graph schema {schema!r}"
+    return graph, None
 
 
 def _owned_review_package(task_binding, candidate_dir, before, after, evidence):
@@ -587,7 +596,7 @@ def check_owned_signature_migration(candidate_dir, task_binding, before, after, 
     evidence = _owned_compiler_evidence(candidate_dir, compiler_path, baseline_dir)
     candidate_post = snapshot_candidate(candidate_dir)
     original_after = snapshot_candidate(baseline_dir)
-    graph = _owned_graph(evidence)
+    graph, graph_refusal = _owned_graph(evidence)
     semantic_ok = bool(evidence.get("available")) and all(
         evidence.get(subject, {}).get(name, {}).get("returncode") == 0
         and evidence.get(subject, {}).get(name, {}).get("error") is None
@@ -620,6 +629,8 @@ def check_owned_signature_migration(candidate_dir, task_binding, before, after, 
         and candidate_post == after and set(after) == set(expected_before)
         and all(before[path] == after[path] for path in expected_before if path != "src/core.spx"))
     package = _owned_review_package(task_binding, candidate_dir, before, after, evidence)
+    if graph_refusal:
+        package["blind_spots"].append(graph_refusal)
     cleanup_ok = all(_cleanup_nodes(evidence.get(subject, {}).get("cleanup_projection", {})) is not None
         and evidence[subject]["cleanup_projection"].get("returncode") == 0
         and evidence[subject]["cleanup_projection"].get("error") is None for subject in ("baseline", "candidate"))

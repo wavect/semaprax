@@ -1,3 +1,58 @@
+## `fmt` of a Project prints the text a Project admits (2026-12-23)
+
+- `semaprax fmt <dir>` left the provided functions out of the sources of a
+  Project and kept `println`, and `check` refused that text with `SPX-G170`,
+  whose help says to run `fmt`. It writes both out again. A file outside a
+  Project keeps the short text. See
+  [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines).
+
+## SARIF output for check and lint (2026-12-23)
+
+- `check [<input>] [--lint] --sarif` writes SARIF 2.1.0 with one rule for each
+  diagnostic code, regions, and the checked fix of a single file. The same input
+  gives the same bytes. `examples/diagnostic_sarif.rs` uses the same renderer
+  (#3026).
+
+## Ownership nonclaims of graphs with imported generics (2026-12-23)
+
+- Workspace graph v7, Project graph v8, and Context, Impact and Review v2 said that
+  no owned or borrowed value passes between files. They now name what stays excluded.
+  What selects these schemas is unchanged, and so are the bytes of v1. See
+  [the schemas](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#imports-of-generic-declarations) (#3000).
+
+## The contract verdict counts clauses that hold for every value (2026-12-23)
+
+- `check --contract-verdict` reports a clause as `proved_statically`, with its
+  `reasoning`, when constants, its shape or the range of one value decide that it
+  holds and it cannot fail. Such a clause says nothing about the function. A
+  Project whose clauses are all of this kind gets the verdict `proved` (#3013).
+- `SPX-LINT012` no longer calls a clause with `-(-9223372036854775808)` true for
+  every value; evaluating it overflows.
+
+## Review tools read every Project graph version (2026-12-23)
+
+- The agent-task comparison runner, the linked data-flow review and the boundary
+  review read Project graphs v1 to v8; they knew only v1. They refuse another schema
+  and name it (#3000).
+
+
+## `v.push(x);` makes room (2026-12-23)
+
+- `let mut out: Vec<i64> = []; out.push(x);` verified and then failed when it
+  ran with "vec_push beyond capacity" (#3020). The statement `v.push(x);` now
+  reserves room when the vector is full: room for `2n + 1` after `n` elements,
+  up to the limit of 8192, with the same result on the interpreter, native C11
+  and the web package. It grows a vector of Copy scalars, of `string`, and of
+  a record of the file whose fields are scalars and texts; `fmt` prints the
+  explicit form. The push after the 8192nd element keeps `semaprax.vec.v1`
+  code 1, and the function `vec_push` still does not grow.
+- `check` refuses with `SPX-T281` a push that is certain to fail: `vec_push`
+  onto a name that is bound once, to a list literal, and never given room. The
+  help names `v.push(x);` or the `vec_with_capacity` declaration.
+- The help for `push` on a receiver that is no spelled name, such as a vector
+  field of a record, names the `let mut` vector to build first.
+- A `v.push(x);` that finds room costs twelve interpreter steps more than
+  before, for the test of the capacity.
 ## A cycle of calls must lower its measure (2026-12-23)
 
 - `SPX-LINT018` reports functions of one module that call each other, all with
@@ -12,6 +67,17 @@
   `string_from_str(view)` built and then failed every call with "internal
   String runtime is poisoned": the copy was made and never released. They now
   read the view in place, as `string_find` and `string_slice` did (#3019).
+
+## A change that leaves its scope fails (2026-12-23)
+
+- `semaprax test <before> --against <after> --only <stable-id>[,<stable-id>...]`
+  compares the declarations of two source files or two Projects and exits 1
+  when one outside the listed stable IDs changed, was added or was removed,
+  naming each with its ID and `file:line`. Comments and layout do not count,
+  nor does a rename that keeps the `@id`. `--only-file` reads the IDs from a
+  file; `--json` prints `semaprax.edit-scope.v1`. See
+  [Keep a change inside its scope](docs/PROJECT-TEST-CASES-V1.md#keep-a-change-inside-its-scope)
+  (#3024).
 
 ## Ownership refusals name the form to write (2026-12-23)
 

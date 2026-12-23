@@ -77,6 +77,22 @@ class Validation(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate"):
             cli.evaluate(self.doc, b'{"root":"a",' + self.raw[1:])
 
+    def test_project_graph_schemas(self):
+        def project(schema):
+            rows = [
+                dict(id=name, kind="function", identity_origin="explicit", module="m")
+                for name in ("a", "b")
+            ]
+            doc = self.doc[0] | dict(project=dict(schema=schema, declarations=rows))
+            return flow.Analysis(doc).modules
+
+        self.assertEqual(flow.PROJECT_GRAPHS[-1], "semaprax.project-semantic-graph.v8")
+        for schema in flow.PROJECT_GRAPHS:
+            self.assertEqual(project(schema), dict(a="m", b="m"))
+        for schema in ("semaprax.project-semantic-graph.v9", None):
+            with self.assertRaisesRegex(ValueError, f"project graph .*{schema}"):
+                project(schema)
+
     def test_batch_is_all_or_nothing(self):
         def packet(items):
             return review.encode(

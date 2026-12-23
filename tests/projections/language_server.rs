@@ -9,6 +9,8 @@ use std::time::Duration;
 
 #[path = "language_server/outline.rs"]
 mod outline;
+#[path = "language_server/hierarchy.rs"]
+mod hierarchy;
 
 const URI: &str = "untitled:sample";
 

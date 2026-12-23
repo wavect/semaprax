@@ -38,7 +38,8 @@ An unbound function or unused protocol returns its own node and an empty
 implementation list. An isolated class has a null parent and no children.
 For calls to a function use [checked call sites](EDITOR-CALL-SITES-V1.md).
 For ancestors or descendants past one edge repeat the query at the returned
-ID on the same bytes. This operation adds no language server methods.
+ID on the same bytes. [`semaprax lsp`](LANGUAGE-SERVER-V1.md#hierarchies)
+answers type hierarchy requests from this projection.
 
 ## Response
 

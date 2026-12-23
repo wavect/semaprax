@@ -67,12 +67,22 @@
   `[dependency-sources]` without a matching pin
   ([details](docs/DEPENDENCY-COOLDOWN-V1.md), #2987).
 
+## Owned values after `?` (2026-12-23)
+
+- `let first = parse(n)?; let text = "a";` is admitted on all engines. It ended in
+  the internal `SPX-H006`. An owned value that is live at the `?` keeps
+  `SPX-T218` (#2992).
+- `semaprax lsp` answers call and type hierarchy requests, and hover and
+  definition resolve a method by the declared class of its receiver
+  ([language server](docs/LANGUAGE-SERVER-V1.md#hierarchies), #2992).
+
 ## Postconditions on a returned parameter (2026-12-23)
 
 - `ensures result.len() == v.len()` on a function that returns its owned `v` is
   refused by `check` with `SPX-O101` and a rewrite. It passed `check` and then
   ended in `SPX-F105` or stopped the native program. A returned `string` stays
-  readable (#2989).
+  readable. A parameter that only one path returns is refused with `SPX-O107`,
+  and the help names that path as the reason (#2989).
 
 ## Mistakes in arms, conditions, contracts and loops (2026-12-23)
 

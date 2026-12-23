@@ -31,8 +31,9 @@ use super::{validate, Binding, Resolver};
 
 /// A placed internal refusal also names the file, like any source diagnostic.
 fn refused_in(program: &dyn super::ProgramSource, refusal: Diagnostic) -> Diagnostic {
-    // `SPX-T252` here is validation's refusal of one exact method call in a loop.
-    if matches!(refusal.code, "SPX-H006" | "SPX-T252")
+    // `SPX-T252` here is validation's refusal of one exact method call in a loop,
+    // `SPX-T218` the cleanup plan's refusal of a `?` beside a live owned value.
+    if matches!(refusal.code, "SPX-H006" | "SPX-T218" | "SPX-T252")
         && refusal.span.is_some()
         && refusal.path.is_none()
     {

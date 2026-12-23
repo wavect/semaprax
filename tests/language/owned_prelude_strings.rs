@@ -336,6 +336,53 @@ for(const id of {}){{
     fixture.cleanup();
 }
 
+/// Run `main` of the default web package 32 times. The host ledger must be
+/// empty after every run, and every run must agree.
+pub(super) fn settled_web_main(program: &semaprax::ast::Program) -> String {
+    let directory = crate::temp_dir::TempDir::new("owned-prelude-strings-web");
+    let root = directory.join("web");
+    wasm::build_web(program, &root).unwrap();
+    let runtime = std::fs::read_to_string(root.join("semaprax.js")).unwrap();
+    let mut observed = runtime.clone();
+    for (statement, count) in [
+        ("entries.set(token, owned);", "globalThis.live++;"),
+        ("entries.delete(decoded.token);", "globalThis.live--;"),
+    ] {
+        assert_eq!(runtime.matches(statement).count(), 1);
+        observed = observed.replace(statement, &format!("{statement} {count}"));
+    }
+    std::fs::write(root.join("observed.mjs"), observed).unwrap();
+    std::fs::write(
+        root.join("probe.mjs"),
+        r#"import {readFile} from 'node:fs/promises';
+import {instantiateBytes,semanticStatus} from './observed.mjs';
+globalThis.live=0;
+const {instance}=await instantiateBytes(await readFile('./app.wasm'),{maxOwnedByteEntries:16});
+let first;
+for(let repeat=0;repeat<32;repeat++){
+  let observed;
+  try{observed=`ok|${instance.exports.semaprax_main()}`}
+  catch(error){const status=semanticStatus(error);if(status===null)throw error;observed=`${status.domain_id}|${status.code}`}
+  if(globalThis.live!==0)throw Error(`live owners ${globalThis.live}`);
+  if(first===undefined)first=observed;else if(first!==observed)throw Error(observed);
+}
+process.stdout.write(first);
+"#,
+    )
+    .unwrap();
+    let output = Command::new("node")
+        .arg("probe.mjs")
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
 /// The default Web package takes the aggregate lowering. Its host ledger must
 /// be empty after every entry, including the failing ones.
 #[test]
@@ -351,48 +398,7 @@ fn default_web_package_settles_every_prelude_string() {
     ] {
         let (head, _) = SOURCE.split_once("@id(\"app.main\")").unwrap();
         let source = format!("{head}@id(\"app.main\")\nfn main() -> i64 {{ {main} }}\n");
-        let directory = crate::temp_dir::TempDir::new("owned-prelude-strings-web");
-        let root = directory.join("web");
-        wasm::build_web(&program(&source), &root).unwrap();
-        let runtime = std::fs::read_to_string(root.join("semaprax.js")).unwrap();
-        let mut observed = runtime.clone();
-        for (statement, count) in [
-            ("entries.set(token, owned);", "globalThis.live++;"),
-            ("entries.delete(decoded.token);", "globalThis.live--;"),
-        ] {
-            assert_eq!(runtime.matches(statement).count(), 1);
-            observed = observed.replace(statement, &format!("{statement} {count}"));
-        }
-        std::fs::write(root.join("observed.mjs"), observed).unwrap();
-        std::fs::write(
-            root.join("probe.mjs"),
-            r#"import {readFile} from 'node:fs/promises';
-import {instantiateBytes,semanticStatus} from './observed.mjs';
-globalThis.live=0;
-const {instance}=await instantiateBytes(await readFile('./app.wasm'),{maxOwnedByteEntries:16});
-let first;
-for(let repeat=0;repeat<32;repeat++){
-  let observed;
-  try{observed=`ok|${instance.exports.semaprax_main()}`}
-  catch(error){const status=semanticStatus(error);if(status===null)throw error;observed=`${status.domain_id}|${status.code}`}
-  if(globalThis.live!==0)throw Error(`live owners ${globalThis.live}`);
-  if(first===undefined)first=observed;else if(first!==observed)throw Error(observed);
-}
-process.stdout.write(first);
-"#,
-        )
-        .unwrap();
-        let output = Command::new("node")
-            .arg("probe.mjs")
-            .current_dir(&root)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{main}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(String::from_utf8_lossy(&output.stdout), expected, "{main}");
+        assert_eq!(settled_web_main(&program(&source)), expected, "{main}");
     }
 }
 

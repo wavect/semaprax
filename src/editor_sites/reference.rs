@@ -2,7 +2,7 @@
 //!
 //! The walk follows the lexical scopes of the syntax tree, so it also answers
 //! while the module has type errors. It names a referent and never guesses: a
-//! field or method whose receiver type only the checker knows is reported
+//! field, or a method whose receiver type only the checker knows, is reported
 //! without an owner, and the caller decides whether that name is unique.
 
 use crate::ast::{
@@ -32,8 +32,12 @@ pub enum Reference {
         owner: Option<(String, Option<String>)>,
         name: String,
     },
-    /// A method whose receiver type is not spelled at the call.
-    Method(String),
+    /// A method. `receiver` is the class whose declared name is the type of
+    /// the receiver, or `None` when only the checker knows that type.
+    Method {
+        receiver: Option<String>,
+        name: String,
+    },
 }
 
 /// A referent with the byte range of the token that selected it.
@@ -81,19 +85,25 @@ pub fn reference(program: &Program, tokens: &[Token], offset: usize) -> Option<S
         tokens,
         at: span.start,
         name,
+        functions: &program.functions,
+        parent: None,
         scope: Vec::new(),
         found: None,
     };
-    let methods = program.types.iter().flat_map(|ty| match &ty.kind {
-        TypeDeclarationKind::Class { methods, .. } => methods.as_slice(),
-        _ => &[],
+    let methods = program.types.iter().flat_map(|ty| {
+        let methods = match &ty.kind {
+            TypeDeclarationKind::Class { methods, .. } => methods.as_slice(),
+            _ => &[],
+        };
+        let parent = ty.extends.as_ref().and_then(named);
+        methods.iter().map(move |method| (parent, method))
     });
-    if let Some(function) = program
-        .functions
-        .iter()
+    let functions = program.functions.iter().map(|function| (None, function));
+    if let Some((parent, function)) = functions
         .chain(methods)
-        .find(|function| (function.span.start..function.span.end).contains(&span.start))
+        .find(|(_, function)| (function.span.start..function.span.end).contains(&span.start))
     {
+        walk.parent = parent;
         walk.function(function);
     }
     if let Some(found) = walk.found {
@@ -110,12 +120,24 @@ struct Local<'a> {
     name: &'a str,
     site: Option<Span>,
     text: String,
+    /// The type name that the source declares for it.
+    ty: Option<&'a str>,
+}
+
+fn named(ty: &Type) -> Option<&str> {
+    match ty {
+        Type::Named { name, .. } => Some(name),
+        _ => None,
+    }
 }
 
 struct Walk<'a> {
     tokens: &'a [Token],
     at: usize,
     name: &'a str,
+    functions: &'a [Function],
+    /// The parent of the class whose method is walked.
+    parent: Option<&'a str>,
     scope: Vec<Local<'a>>,
     found: Option<Reference>,
 }
@@ -125,7 +147,7 @@ impl<'a> Walk<'a> {
         span.start == self.at && name == self.name
     }
 
-    fn bind(&mut self, name: &'a str, span: Span, text: String) {
+    fn bind(&mut self, name: &'a str, span: Span, text: String, ty: Option<&'a str>) {
         let first = self
             .tokens
             .partition_point(|token| token.span.start < span.start);
@@ -134,10 +156,37 @@ impl<'a> Walk<'a> {
             .take_while(|token| token.span.end <= span.end)
             .find(|token| matches!(&token.kind, TokenKind::Ident(word) if word == name))
             .map(|token| token.span);
-        self.scope.push(Local { name, site, text });
+        self.scope.push(Local {
+            name,
+            site,
+            text,
+            ty,
+        });
         if self.found.is_none() && site.is_some_and(|site| site.start == self.at) {
             self.use_of(name);
         }
+    }
+
+    /// The type name of an expression that spells it: a construction, a name
+    /// with a declared type or a call of a function in this module.
+    fn declared(&self, expr: &'a Expr) -> Option<&'a str> {
+        let local = |name: &str| self.scope.iter().rev().find(|local| local.name == name);
+        match &expr.kind {
+            ExprKind::Var(name) => local(name)?.ty,
+            ExprKind::ConstructRecord { type_name, .. } => Some(type_name),
+            ExprKind::Call { name, .. } if local(name).is_none() => {
+                let mut functions = self.functions.iter();
+                named(&functions.find(|f| f.name == *name)?.return_type)
+            }
+            _ => None,
+        }
+    }
+
+    fn method(&mut self, receiver: Option<&str>, name: &str) {
+        self.found = Some(Reference::Method {
+            receiver: receiver.map(str::to_owned),
+            name: name.to_owned(),
+        });
     }
 
     fn use_of(&mut self, name: &str) {
@@ -157,7 +206,7 @@ impl<'a> Walk<'a> {
                 &format!("{}: {}", param.name, param.mode.source_prefix()),
                 &param.ty,
             );
-            self.bind(&param.name, param.span, text);
+            self.bind(&param.name, param.span, text, named(&param.ty));
         }
         for clause in function.requires.iter().chain(&function.ensures) {
             self.expr(clause);
@@ -221,7 +270,7 @@ impl<'a> Walk<'a> {
             } => {
                 self.expr(receiver);
                 if self.hit(*method_span, method) {
-                    self.found = Some(Reference::Method(method.clone()));
+                    self.method(self.declared(receiver), method);
                 }
                 args.iter().for_each(|arg| self.expr(arg));
             }
@@ -231,7 +280,7 @@ impl<'a> Walk<'a> {
                 args,
             } => {
                 if self.hit(*method_span, method) {
-                    self.found = Some(Reference::Method(method.clone()));
+                    self.method(self.parent, method);
                 }
                 args.iter().for_each(|arg| self.expr(arg));
             }
@@ -274,7 +323,7 @@ impl<'a> Walk<'a> {
                 let mark = self.scope.len();
                 for param in params {
                     let text = typed(&format!("{}: ", param.name), &param.ty);
-                    self.bind(&param.name, param.span, text);
+                    self.bind(&param.name, param.span, text, named(&param.ty));
                 }
                 self.expr(body);
                 self.scope.truncate(mark);
@@ -321,7 +370,11 @@ impl<'a> Walk<'a> {
                     Some(ty) => typed(&format!("{prefix}{name}: "), ty),
                     None => format!("{prefix}{name}"),
                 };
-                self.bind(name, *name_span, text);
+                let ty = match declared {
+                    Some(ty) => named(ty),
+                    None => self.declared(value),
+                };
+                self.bind(name, *name_span, text, ty);
             }
             Statement::Assign {
                 name,
@@ -387,9 +440,9 @@ impl<'a> Walk<'a> {
     ) {
         self.expr(values);
         let mark = self.scope.len();
-        self.bind(item, span, format!("for {item}"));
+        self.bind(item, span, format!("for {item}"), None);
         if let Some((name, span)) = index {
-            self.bind(name, span, format!("{name}: usize"));
+            self.bind(name, span, format!("{name}: usize"), None);
         }
         self.expr(body);
         self.scope.truncate(mark);
@@ -411,7 +464,12 @@ impl<'a> Walk<'a> {
                     if self.hit(field.name_span, &field.name) {
                         self.field(Some((type_name, Some(case_name))), &field.name);
                     }
-                    self.bind(&field.binding, field.binding_span, field.binding.clone());
+                    self.bind(
+                        &field.binding,
+                        field.binding_span,
+                        field.binding.clone(),
+                        None,
+                    );
                 }
             }
             MatchPattern::Record {
@@ -423,7 +481,7 @@ impl<'a> Walk<'a> {
             MatchPattern::Or { alternatives, .. } => {
                 alternatives.iter().for_each(|item| self.pattern(item));
             }
-            MatchPattern::Binding { name, span } => self.bind(name, *span, name.clone()),
+            MatchPattern::Binding { name, span } => self.bind(name, *span, name.clone(), None),
             MatchPattern::Wildcard { .. } | MatchPattern::Literal { .. } => {}
         }
     }
@@ -441,7 +499,7 @@ impl<'a> Walk<'a> {
             }
             match &field.pattern {
                 RecordMatchFieldPattern::Binding { name, span } => {
-                    self.bind(name, *span, name.clone());
+                    self.bind(name, *span, name.clone(), None);
                 }
                 RecordMatchFieldPattern::Record {
                     type_name,

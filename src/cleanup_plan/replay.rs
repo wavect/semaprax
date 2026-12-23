@@ -2934,12 +2934,6 @@ fn hir_skeleton_paths_with_index_storage<'hir>(
         work.budget,
     )?;
     if has_residual && !owned_result {
-        if !function.cleanup_plan.slots.is_empty() {
-            return Err(replay_error(
-                function,
-                "postfix `?` cleanup skeleton contains resource slots",
-            ));
-        }
         for path in &mut paths {
             if path.failed {
                 continue;

@@ -91,6 +91,8 @@ mod copy_payloads;
 mod copy_scalar_payloads;
 #[path = "language/copy_try_engines.rs"]
 mod copy_try_engines;
+#[path = "language/try_then_owned.rs"]
+mod try_then_owned;
 #[path = "language/explicit_mutation.rs"]
 mod explicit_mutation;
 #[path = "language/field_mutation.rs"]

@@ -2116,6 +2116,7 @@
         "src/hir/validation/lexical_exit/arm_context_tests.rs",
         "src/hir/validation/lexical_exit/lexical_join.rs",
         "src/hir/validation/literal_format_result_tests.rs",
+        "src/hir/validation/loop_state.rs",
         "src/hir/validation/native_borrow.rs",
         "src/hir/validation/nominal_facts.rs",
         "src/hir/validation/nominal_facts/tests.rs",
@@ -2202,6 +2203,7 @@
         "src/hir/vec_constructor/capture.rs",
         "src/hir/vec_constructor/tests.rs",
         "src/hir/vec_loop_renewal.rs",
+        "src/hir/vec_loop_renewal/branch.rs",
         "src/hir/vec_loop_renewal/consuming.rs",
         "src/hir/vec_loop_renewal/consuming/empty_clone.rs",
         "src/hir/vec_loop_renewal/consuming/funded.rs",
@@ -2844,6 +2846,7 @@
         "src/hir/validation/iterator_loops/field_scope.rs",
         "src/hir/validation/lexical_exit.rs",
         "src/hir/validation/lexical_exit/lexical_join.rs",
+        "src/hir/validation/loop_state.rs",
         "src/hir/validation/native_borrow.rs",
         "src/hir/validation/nominal_facts.rs",
         "src/hir/validation/owned_buffer.rs",
@@ -2887,6 +2890,7 @@
         "src/hir/vec_constructor.rs",
         "src/hir/vec_constructor/capture.rs",
         "src/hir/vec_loop_renewal.rs",
+        "src/hir/vec_loop_renewal/branch.rs",
         "src/hir/vec_loop_renewal/consuming.rs",
         "src/hir/vec_loop_renewal/consuming/empty_clone.rs",
         "src/hir/vec_loop_renewal/consuming/funded.rs",
@@ -3246,9 +3250,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "22866d5daf750fbaa0ccc6d7ba1df7ceaec6de6e08580255f9e2e88472ff8c56",
-      "full_raw_sha256": "a8f753092d2b83de6930edeeac8e8a766dbbe63aa03637642190be6b63c9e35f",
-      "full_authenticated_production_sha256": "296b4b9f622c03aab4197b4ec026be9b8fcbf4fae8314ec0f640a09ceab423e4"
+      "full_manifest_sha256": "c1ddfdc37054685eece06b5c82fb5932a93e95f5f7196c5004bcf220b03d7d63",
+      "full_raw_sha256": "8a75175c4a840e4eb501482446546a5b809f1725348ef2f5e4674d7381579ba0",
+      "full_authenticated_production_sha256": "18053f1e21728ace5370ed9ecbe2f272aa10f10283ce99027db7fc00c156c6e0"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -4412,6 +4416,7 @@
         "src/hir/validation/iterator_loops/field_scope.rs",
         "src/hir/validation/lexical_exit.rs",
         "src/hir/validation/lexical_exit/lexical_join.rs",
+        "src/hir/validation/loop_state.rs",
         "src/hir/validation/native_borrow.rs",
         "src/hir/validation/nominal_facts.rs",
         "src/hir/validation/owned_buffer.rs",
@@ -4458,6 +4463,7 @@
         "src/hir/vec_field.rs",
         "src/hir/vec_field_origin.rs",
         "src/hir/vec_loop_renewal.rs",
+        "src/hir/vec_loop_renewal/branch.rs",
         "src/hir/vec_loop_renewal/consuming.rs",
         "src/hir/vec_loop_renewal/consuming/empty_clone.rs",
         "src/hir/vec_loop_renewal/consuming/funded.rs",
@@ -4541,9 +4547,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "469b29b644a5e633e770b789965ad9a7ad26245e29bbabcd24d45ad47f2688e2",
-      "full_raw_sha256": "213621b7536d9db42cdbea03ded5f8b8e7a52d460c0d2255cd88246e5e0ef3d3",
-      "full_authenticated_production_sha256": "3f6c6694cb68d0ef462603be94b5f14ae4879d21702c9d414b5925c9f3b676e8"
+      "full_manifest_sha256": "67e5df1c85189032697ebd81b193f1c0d299d03eae49f5831ccadd17bd6ebbfd",
+      "full_raw_sha256": "3b3102f98e3e5cfb7b2690ed5d3afb1617588f458e33d6730df77463d5a29474",
+      "full_authenticated_production_sha256": "b5348227afd7fd5c07e0ab94ad3c22ddb05ff4207b1b1a87436eaf8161eb1d96"
     }
   }
 }

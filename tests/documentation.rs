@@ -762,3 +762,6 @@ mod agent_quick_reference {
         }
     }
 }
+
+#[path = "documentation/source_spellings.rs"]
+mod source_spellings;

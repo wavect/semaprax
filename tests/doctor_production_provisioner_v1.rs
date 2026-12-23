@@ -183,6 +183,7 @@ impl Sources {
                 read(repository, "src/cli_driver/lint/repair.rs"),
                 read(repository, "src/cli_driver/lint/review.rs"),
                 read(repository, "src/cli_driver/lint/usage.rs"),
+                read(repository, "src/cli_driver/lint/vacuous.rs"),
                 read(repository, "src/cli_driver/options.rs"),
                 read(repository, "src/cli_driver/options/tests.rs"),
                 read(repository, "src/cli_driver/report_options.rs"),
@@ -204,13 +205,29 @@ impl Sources {
                     ),
                     read(
                         repository,
+                        "src/cli_driver/source_execution/command_policy/recording.rs",
+                    ),
+                    read(
+                        repository,
+                        "src/cli_driver/source_execution/contract_detail.rs",
+                    ),
+                    read(
+                        repository,
                         "src/cli_driver/source_execution/diagnostic_pages.rs",
                     ),
                     read(
                         repository,
                         "src/cli_driver/source_execution/fused_profile.rs",
                     ),
+                    read(
+                        repository,
+                        "src/cli_driver/source_execution/contract_verdict.rs",
+                    ),
                     read(repository, "src/cli_driver/source_execution/matrix.rs"),
+                    read(
+                        repository,
+                        "src/cli_driver/source_execution/native_fault.rs",
+                    ),
                     read(
                         repository,
                         "src/cli_driver/source_execution/project_goals.rs",

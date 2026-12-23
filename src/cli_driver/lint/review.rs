@@ -119,6 +119,10 @@ fn inventory<'a>(
                 if matches!(clause.kind, ExprKind::Bool(true)) {
                     add("SPX-LINT009", phase.into(), clause.span)?;
                 }
+                let key = (location(clause.span), Rule::Vacuous);
+                if existing.remove(&key).is_some() {
+                    add("SPX-LINT012", phase.into(), clause.span)?;
+                }
             }
         }
     }
@@ -204,6 +208,7 @@ pub(super) fn render(
                         "SPX-LINT009" => format!("{} true", f.subject),
                         "SPX-LINT010" => format!("environment text {}", f.subject),
                         "SPX-LINT011" => format!("repeated copy {}", f.subject),
+                        "SPX-LINT012" => format!("{} holds always", f.subject),
                         _ => return Err("unknown_rule"),
                     };
                     text.push_str(&format!("{}@{} {label}\n", f.line, f.start));

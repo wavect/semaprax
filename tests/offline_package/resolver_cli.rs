@@ -236,7 +236,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "",
         ),
         (
-            "semaprax test <before.spx> --against <after.spx> [--allow <case-id>:<position>:<operation>:<changed|added|removed>]... [--max-steps N] [--json]\n",
+            "semaprax test <before.spx|project> --against <after.spx|project> [--allow <case-id>:<position>:<operation>:<changed|added|removed>]... [--max-steps N] [--json]\n",
             "",
         ),
     ] {

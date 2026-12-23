@@ -1,5 +1,5 @@
-//! `semaprax test <file> --against <file>`: every test case of the first file in
-//! both versions, on its declared inputs, comparing their ordered effect calls.
+//! `semaprax test <file|project> --against <file|project>`: every test case of the
+//! first version in both, on its declared inputs, comparing their effect calls.
 use super::*;
 use semaprax::declared_inputs::effects::{compare, Exception, Verdict};
 use semaprax::declared_inputs::{self, DeclaredTest};
@@ -8,7 +8,7 @@ use semaprax::hir::ResolvedProgram;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-const USAGE: &str = "usage: semaprax test <before.spx> --against <after.spx> [--allow <case-id>:<position>:<operation>:<changed|added|removed>]... [--max-steps N] [--json]";
+const USAGE: &str = "usage: semaprax test <before.spx|project> --against <after.spx|project> [--allow <case-id>:<position>:<operation>:<changed|added|removed>]... [--max-steps N] [--json]";
 /// The most `--allow` options of one run.
 const MAX_EXCEPTIONS: usize = 256;
 
@@ -83,10 +83,13 @@ fn parse(args: &[String]) -> Result<Options, u8> {
         return Err(refuse("too many `--allow` options"));
     }
     let (Some(before), Some(after)) = (before, after) else {
-        return Err(refuse("name two source files"));
+        return Err(refuse("name two source files or two Projects"));
     };
-    if !before.is_file() || !after.is_file() {
-        return Err(refuse("`--against` compares two source files"));
+    let (before, after) = (manifest_or_source(before), manifest_or_source(after));
+    if !before.is_file() || !after.is_file() || is_manifest(&before) != is_manifest(&after) {
+        return Err(refuse(
+            "`--against` compares two source files, or two Projects",
+        ));
     }
     Ok(Options {
         before,
@@ -97,7 +100,28 @@ fn parse(args: &[String]) -> Result<Options, u8> {
     })
 }
 
+fn manifest_or_source(path: PathBuf) -> PathBuf {
+    if path.is_dir() {
+        path.join("semaprax.toml")
+    } else {
+        path
+    }
+}
+
+fn is_manifest(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension == "toml")
+}
+
 fn load(path: &Path, json: bool) -> Result<(ResolvedProgram, Vec<DeclaredTest>), u8> {
+    if is_manifest(path) {
+        // The `main` of the test module is one of its tests.
+        return project::with_authenticated_project(path, |snapshot| {
+            let tests = snapshot.tests_on_declared_answers()?;
+            Ok((snapshot.test_program().clone(), tests))
+        })
+        .map_err(|errors| report(&errors, json));
+    }
     let (program, _) = source_execution::checked_with_text(path, json)?;
     let tests = declared_inputs::tests(&program, false).map_err(|errors| report(&errors, json))?;
     let resolved = hir::resolve(&program).map_err(|errors| report(&errors, json))?;
@@ -131,8 +155,16 @@ fn describe(verdict: Verdict) -> (&'static str, Value, String) {
                 terminal_field(&options.join(" "))
             );
             let witness = json!({
-                "before": { "position": found.before_position, "call": found.before },
-                "after": { "position": found.after_position, "call": found.after },
+                "before": {
+                    "position": found.before_position,
+                    "operation": found.before_operation,
+                    "call": found.before,
+                },
+                "after": {
+                    "position": found.after_position,
+                    "operation": found.after_operation,
+                    "call": found.after,
+                },
                 "allow": allow,
             });
             ("differs", witness, text)
@@ -149,7 +181,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let (before, cases) = load(&options.before, options.json)?;
     let (after, others) = load(&options.after, options.json)?;
     if cases.is_empty() {
-        eprintln!("the first file has no `fn test_<name>() -> i64` with an explicit `@id`");
+        eprintln!("the first version has no `fn test_<name>() -> i64` with an explicit `@id`");
         return Err(1);
     }
     let mut used = vec![false; options.exceptions.len()];
@@ -240,11 +272,18 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let total = rows.len();
     let passed = agreeing == total && unused.is_empty();
     if options.json {
+        let count = |status: &str| rows.iter().filter(|row| row["status"] == status).count();
+        let counts = json!({
+            "agrees": count("agrees"),
+            "differs": count("differs"),
+            "incomplete": count("incomplete"),
+        });
         println!(
             "{}",
             json!({
                 "schema": "semaprax.effect-comparison.v1",
                 "passed": passed,
+                "counts": counts,
                 "cases": rows,
                 "only_after": new,
                 "unused_exceptions": unused,

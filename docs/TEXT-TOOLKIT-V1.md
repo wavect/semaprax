@@ -68,6 +68,65 @@ Offsets and indexes are **byte** offsets into the UTF-8 encoding.
   [selected file](INVOCATION-SELECTED-FILE-INPUT-V1.md) keeps its bound of
   65,536 bytes.
 
+### Split and lines
+
+`string_split(text, separator) -> Vec<string>` and
+`string_lines(text) -> Vec<string>`, also written `text.split(separator)` and
+`text.lines()`, are functions the compiler provides as source. A file that
+calls one and does not declare or import that name is read as if the function
+stood at its end:
+
+```text
+let fields = string_split(line, ",");
+for field in fields { total = total + string_len(field); }
+let rows = text.lines();
+```
+
+- `string_split` gives every field in order. Two neighbouring separators hold
+  an empty field, and so do the ends: `",x,"` has three fields and `""` has
+  one. The separator is any text of one byte or more.
+- `string_lines` gives every line without its `\n` or `\r\n`. A final line
+  needs no terminator and a terminator at the end opens no further line:
+  `"a\nb\n"` has two lines and `""` has none.
+- Both take `borrow str` values. A `string` name or literal is lent, so the
+  call consumes nothing.
+
+The functions are ordinary source over `string_find`, `string_slice` and
+`vec_push<string>`, with the identities `<module>.string_split` and
+`<module>.string_lines`. Every engine therefore runs them as it runs the
+file's own functions, and their limits and failures are those of the
+operations they use:
+
+| Case | Outcome |
+| --- | --- |
+| empty separator | `semaprax.contract.v1` code 1, the `requires` of `string_split` |
+| more than 8,192 fields or lines | `semaprax.vec.v1` code 3, as `vec_with_capacity<string>` |
+| text over the [longest text](#longest-text) | the status of the copy the function makes |
+
+Each call copies the text once and reads it twice, so the work grows with the
+length of the text and the number of fields.
+
+`fmt` writes a provided function into the file, like every parse-level
+spelling; from then on it is the file's own and is read with the file. The
+canonical text of `string_split` is about 860 bytes and that of `string_lines`
+about 830, plus the module name in each identity (measured for module `app.t`;
+no tokenizer was at hand for a token count). A file that is never formatted
+holds only the call.
+
+The function spelling brings its function in wherever the file calls the name
+and neither declares nor imports it. The method spelling does so only where
+the source spells the receiver as text: a `string` or `str` name, a literal, or
+a call the parser already types, the rule of `v.len()` in
+[Method Calls v1](METHOD-CALLS-V1.md). A method `split` or `lines` of a class,
+or of a value whose type the parser does not read, is left alone, and the
+verifier names `string_split(text, sep)` where the receiver turns out to be
+text. A file that declares its own `string_split` or `string_lines` keeps its
+meaning, and `text.split(x)` then calls that function.
+
+Until `fmt` has written it, every part of a provided function has the place of
+the call that brought it in, the first one in the file. A failure inside it,
+such as the empty separator, is reported at that call.
+
 ### Longest text
 
 `string_concat`, `+` and `+=` build a text of at most 16 MiB (16,777,216 bytes)

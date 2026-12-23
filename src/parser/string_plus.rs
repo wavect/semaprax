@@ -65,6 +65,10 @@ pub(super) struct Strings {
     pub(super) declares_println: bool,
     /// The `println` calls this parse rewrote.
     pub(super) printed: super::repeated_writes::Printed,
+    /// The functions `text_spellings::split` gave this parse, and the method
+    /// calls on text that may bring one in.
+    pub(super) provided: super::text_spellings::split::Provided,
+    pub(super) text_methods: super::text_spellings::split::Methods,
 }
 
 fn word(tokens: &[Token], index: usize) -> Option<&str> {
@@ -133,6 +137,8 @@ impl Strings {
             names: BTreeMap::new(),
             declares_println,
             printed: Default::default(),
+            provided: Default::default(),
+            text_methods: Default::default(),
         }
     }
 

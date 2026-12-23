@@ -709,6 +709,7 @@ fn main() -> i64
 | `string_from_usize` | `(value: usize) -> string` canonical decimal |
 | `string_slice` | `(s: string, start: i64, end: i64) -> string` UTF-8 byte boundaries |
 | `string_find` | `(s: string, needle: string, from: i64) -> i64` first byte offset >= `from`, or `-1` |
+| `string_split`, `string_lines` | `(text, separator) -> Vec<string>`, `(text) -> Vec<string>`; also `text.split(x)`, `text.lines()` |
 | `string_to_i64` | `(s: string) -> Option<i64>` optional `-`, then digits only |
 | `string_trim` | `(s: string) -> string` trims ASCII whitespace |
 | `string_byte_at` | `(s: string, index: i64) -> i64` byte `0..=255` |

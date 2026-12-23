@@ -6,6 +6,19 @@
 - The `struct` help prints a record form with its own `@id`, which verifies
   without `SPX-S108`; the map loop help reads `for (k, v) in m { … }`, names
   that do not collide with the `key` and `value` of the neighbouring lines.
+## `string_split` and `string_lines` in a single file (2026-12-23)
+
+- `string_split(text, separator)` and `string_lines(text)`, also written
+  `text.split(separator)` and `text.lines()`, return a `Vec<string>` on the
+  interpreter, native C11 and Core Wasm without a Project dependency (#3019).
+  The compiler provides them as source over `string_find` and `string_slice`,
+  so `fmt` writes the function into the file. See
+  [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines) for the limit of
+  8,192 fields and the failure statuses.
+- A false `ensures` of a `Result` or `Option` function shows its value in a
+  `properties` counterexample, `Ok(1)` instead of `<data>`, and a file that
+  defines `semaprax_property_case` is told so (`property_helper_defined`).
+
 ## A measure for recursion and loops (2026-12-23)
 
 - `decreases n`, a clause of a function or behind a `while` condition, names an

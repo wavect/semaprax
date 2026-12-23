@@ -146,6 +146,13 @@ fn the_value_of_main_follows_one_rule_on_every_engine() {
                 )),
                 "native={native}: {stderr}"
             );
+            // Both name the position of `main` (#3018).
+            let place = if native {
+                "(`main` at line 6, column 1)\n"
+            } else {
+                " at source.spx:6:1\n"
+            };
+            assert!(stderr.contains(place), "native={native}: {stderr}");
         }
         assert_eq!(
             program.run(native, &["--", "a", "b"], b""),
@@ -217,6 +224,22 @@ fn a_single_file_reads_standard_input_on_every_engine() {
         assert_eq!(
             probe.run(native, &[], b"ab"),
             (0, "2\n".to_owned(), String::new()),
+            "native={native}"
+        );
+    }
+}
+
+/// A program that reads standard input prints as often as one that does not:
+/// its repeated `println` becomes the appends (#3018; it was `SPX-T269`).
+#[test]
+fn a_single_file_that_reads_standard_input_prints_repeatedly() {
+    let program = Program::new(
+        "module app.multi;\n\npermit { process.stdin.read, process.stdout.write }\n\n@id(\"app.main\")\nfn main() -> i64\n    uses { process.stdin.read, process.stdout.write }\n{\n    let input = stdin_read();\n    println(\"start\");\n    for i in 0..3 {\n        println(string_from_i64(i));\n    }\n    println(string_from_usize(byte_len(bytes_as_slice(input))));\n    0\n}\n",
+    );
+    for &native in engines() {
+        assert_eq!(
+            program.run(native, &[], b"abc"),
+            (0, "start\n0\n1\n2\n3\n".to_owned(), String::new()),
             "native={native}"
         );
     }

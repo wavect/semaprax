@@ -62,6 +62,21 @@ identity, name, position and type), the declared methods, and the method that ea
 method call and each `super` call reaches. The linker has no sources. It requires
 that a class starts with exactly the members of its linked parent.
 
+All three use one derivation. The declaration index also reads the declarations a
+second time with separate code. This reading shares nothing with the derivation:
+
+| Fact | Readings |
+| --- | --- |
+| parent, up to the furthest ancestor | 2 |
+| member count, order, identity and name | 2 |
+| target of each `super` call | 2 |
+| member type, position number and source span | 1 |
+| list of declared methods | 1 |
+| target of a method call that is not a `super` call | 1 |
+
+An error in the derivation of a fact with one reading would pass all three
+validators.
+
 A scalar Project may import a class with `use type`; it still refuses an imported
 record or variant. An importer must import every ancestor whose name it needs, so
 the class of a third module imports its parent and its grandparent. The importer

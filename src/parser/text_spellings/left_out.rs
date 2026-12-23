@@ -9,15 +9,16 @@
 //! A function is left out only when a parse of the shorter text prints the
 //! very text that holds it, so a function that the author changed, moved or
 //! commented stays, and so does one that the rest of the file does not call.
-//! `println` and `eprintln` are kept by the same check (`printed_lines`).
+//! `println` and `eprintln` are kept by the same check (`printed_lines`), and
+//! so are loop headers and map reads (`short_forms`).
 
 use crate::ast::Program;
 use crate::lexer::Comments;
 
 /// `full`, the text of `program` with every function and every write, as the
 /// shortest text that is read as the same program: without each provided
-/// function that the parser brings in again, and with `println` where a block
-/// spells one. `written` is the text with everything of a source, `None` when
+/// function that the parser brings in again, and with `println`, loop headers
+/// and map reads where the text spells one. `written` is the text with everything of a source, `None` when
 /// that source does not parse.
 pub(crate) fn left_out(
     program: &Program,
@@ -27,12 +28,27 @@ pub(crate) fn left_out(
 ) -> String {
     let explicit = full.clone();
     let short = without_provided(program, comments, full, &written);
-    // First with `println(name)` for a copied name, then with the copy spelled.
-    [true, false]
+    // The loops and map reads first, as a line may print one. Then the lines,
+    // with `println(name)` for a copied name before the copy spelled.
+    let forms = [true, false]
         .into_iter()
-        .filter_map(|named| super::printed_lines::spelled(&short, named))
-        .find(|lines| written(lines).as_deref() == Some(explicit.as_str()))
-        .unwrap_or(short)
+        .filter_map(|named| super::short_forms::spelled(&short, named));
+    let mut tried = Vec::new();
+    for base in forms.chain([short.clone()]) {
+        let lines = [true, false]
+            .into_iter()
+            .filter_map(|named| super::printed_lines::spelled(&base, named));
+        for candidate in lines.chain([base.clone()]) {
+            if candidate == short || tried.contains(&candidate) {
+                continue;
+            }
+            if written(&candidate).as_deref() == Some(explicit.as_str()) {
+                return candidate;
+            }
+            tried.push(candidate);
+        }
+    }
+    short
 }
 
 fn without_provided(

@@ -343,6 +343,12 @@ impl Parser {
         let names = index.map(|index| (index.0.as_str(), &Type::Usize));
         self.declare_parameters(names.into_iter().chain([(item.0.as_str(), &shown)]));
         let body = self.loop_body("`for` body")?;
+        // The rule of `for x in v`, which the verifier has for that form.
+        if let ExprKind::Var(name) = &list.kind {
+            if crate::loop_calls::body_replaces(&body, name) {
+                return Err(self.traversal_changed(name, "vector", list.span));
+            }
+        }
         let form = Form {
             span: start.merge(body.span),
             at: list.span,

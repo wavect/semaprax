@@ -6,7 +6,9 @@ Audience: language users, agent authors, and compiler contributors.
 
 These spellings normalize in the parser to the functions of
 [String Collections v2](STRING-COLLECTIONS-V2.md). They add no runtime
-operation. `fmt` prints the right column below. `Map<string, i64>` is the
+operation. The right column below is the canonical text. `fmt` prints
+`m[key]`, `m.get(key)` and the `for` headers as they are written, where a parse
+of the shorter text gives the canonical one byte for byte. `Map<string, i64>` is the
 default of the `map_*` functions, so a call written as a function keeps no type
 arguments for such a map and gets the declared `<K, V>` for every other one.
 `m[key]`, `m[key] = value;` and `for` print `<K, V>` for every map.

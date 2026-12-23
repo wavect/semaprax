@@ -2,7 +2,7 @@
 //! C11 and the default web package. The text toolkit package has no vectors.
 
 use super::{command_available, engines, main_calls, printing, run};
-use semaprax::{format, parse, verify};
+use semaprax::{format, formatted, parse, verify};
 use std::path::Path;
 
 fn everywhere(body: &str, stdout: &str) {
@@ -277,4 +277,106 @@ fn a_declared_range_is_not_a_header() {
     let source = "module app.own;\n@id(\"app.range\")\nfn range(n: i64) -> i64\n{\n    n\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut sum = 0;\n    for i in 0..range(3) { sum += i; }\n    sum\n}\n";
     let program = parse(source, Path::new("loops.spx")).unwrap();
     assert!(verify::verify(&program).is_empty());
+}
+
+/// A loop over positions refuses what `for x in v` refuses, with its words. An
+/// element may still be set: that keeps every position.
+#[test]
+fn a_rewritten_loop_keeps_the_rule_of_the_plain_one() {
+    let refusal = |header: &str, change: &str| {
+        let source = printing(&format!(
+            "    let mut v: Vec<i64> = [3, 1];\n    for {header} {{ {change} }}\n    0"
+        ));
+        match parse(&source, Path::new("loops.spx")) {
+            Err(error) => vec![error],
+            Ok(program) => verify::verify(&program),
+        }
+        .into_iter()
+        .filter(|item| item.severity.is_error())
+        .map(|item| (item.code, item.message, item.help))
+        .collect::<Vec<_>>()
+    };
+    let rewritten = [
+        "x in v.iter()",
+        "(i, x) in v.enumerate()",
+        "(i, x) in v.iter().enumerate()",
+        "i, x in enumerate(v)",
+        "x in v.rev()",
+        "x in reversed(v)",
+    ];
+    for change in [
+        "v.push(1);",
+        "v = vec_push<i64>(v, 1);",
+        "if x == 1 { v.push(1); }",
+        "for j in 0..2 { v = vec_clear<i64>(v); }",
+        "v.sort();",
+    ] {
+        let plain = refusal("x in v", change);
+        assert_eq!(plain[0].0, "SPX-T284", "{change}: {plain:?}");
+        assert!(plain[0]
+            .2
+            .as_deref()
+            .is_some_and(|help| help.contains("second vector")));
+        for header in rewritten {
+            assert_eq!(refusal(header, change)[0], plain[0], "{header}: {change}");
+        }
+    }
+    for header in ["(i, x) in v.enumerate()", "x in v.rev()"] {
+        assert!(refusal(header, "v[0] = x;").is_empty(), "{header}");
+        // Giving the vector away stays refused by the rule of every loop.
+        assert!(!refusal(header, "let w = v;").is_empty(), "{header}");
+    }
+}
+
+/// `fmt` keeps the headers and the map reads, and what it prints is the same
+/// program.
+#[test]
+fn fmt_keeps_loop_headers_and_map_reads() {
+    let path = Path::new("loops.spx");
+    let source = printing(
+        "    let mut v: Vec<i64> = [3, 1];\n    let names: Vec<string> = [\"b\", \"a\"];\n    \
+         let n = 5;\n    let mut m: Map<string, i64> = map_new(8usize);\n    m[\"b\"] = 2;\n    \
+         for (i, x) in v.enumerate() { v[i] = x + 1; }\n    \
+         for (_, x) in v.enumerate() { println(string_from_i64(x)); }\n    \
+         for (i, s) in names.enumerate() { println(s); }\n    \
+         for x in v.rev() { println(string_from_i64(x)); }\n    \
+         for s in names.rev() { println(s); }\n    \
+         for i in (0..n).rev() { println(string_from_i64(i)); }\n    \
+         for i in (0..n).step_by(2) { println(string_from_i64(i)); }\n    \
+         for i in (0usize..vec_len<i64>(v)).step_by(2) { println(string_format(\"{}\", i)); }\n    \
+         for i in range(n, 0, -2) { println(string_from_i64(i)); }\n    \
+         for (k, x) in m { println(string_format(\"{}={}\", k, x)); }\n    \
+         for k in m { println(k); }\n    \
+         for x in m.values() { println(string_from_i64(x)); }\n    \
+         for s in names { println(string_from_i64(m.get_or(s, 0))); }\n    \
+         let got: Option<i64> = m.get(\"b\");\n    \
+         let other: Option<i64> = m.get(\"b\" + \"c\");\n    \
+         println(string_from_i64(m[\"b\"] * 2));\n    0",
+    );
+    let full = format::canonical(&parse(&source, path).unwrap());
+    let short = formatted(&source, path).unwrap();
+    for form in [
+        "for (i, x) in v.enumerate() {",
+        "for (_, x) in v.enumerate() {",
+        "for (i, s) in names.enumerate() {",
+        "for x in v.rev() {",
+        "for s in names.rev() {",
+        "for i in (0..n).rev() {",
+        "for i in (0..n).step_by(2) {",
+        "for i in (0usize..vec_len<i64>(v)).step_by(2) {",
+        "for i in range(n, 0, -2) {",
+        "for (k, x) in m {",
+        "for k in m {",
+        "for x in m.values() {",
+        "= m.get(\"b\");",
+        "= m.get(string_concat(\"b\", \"c\"));",
+        "m[\"b\"] * 2",
+    ] {
+        assert!(short.contains(form), "{form}\n{short}");
+    }
+    assert!(!short.contains("while "), "{short}");
+    assert!(!short.contains("map_has"), "{short}");
+    assert_eq!(formatted(&short, path).unwrap(), short);
+    assert_eq!(formatted(&full, path).unwrap(), short);
+    assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
 }

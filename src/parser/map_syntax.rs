@@ -389,16 +389,22 @@ impl Parser {
         if !self.lists.traversed.iter().any(|one| one == name) {
             return Ok(());
         }
-        Err(Diagnostic::error(
+        Err(self.traversal_changed(name, "map", span))
+    }
+
+    /// The refusal of `source_verify::diagnostics::mutable_traversal_refusal`
+    /// for a loop that the parser rewrites.
+    pub(super) fn traversal_changed(&self, name: &str, kind: &str, span: Span) -> Diagnostic {
+        Diagnostic::error(
             "SPX-T284",
             format!("for traversal source `{name}` is assigned in the loop body"),
             span,
         )
         .at_path(&self.path)
         .with_help(format!(
-            "the loop reads `{name}` until it ends; collect the changes in a second map and use \
-             that one after the loop"
-        )))
+            "the loop reads `{name}` until it ends; collect the changes in a second {kind} and \
+             use that one after the loop"
+        ))
     }
 
     /// `(key, value)`, or `key, value`, after `for`.

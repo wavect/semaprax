@@ -70,9 +70,13 @@ that declares `range` or `reversed` keeps its own function.
 | `for x in v.rev()`, `v.iter().rev()`, `reversed(v)` | the elements, the last one first |
 
 `v` is a name whose type the source spells. Scalars are copied and texts are
-lent as `str`. The length is read once. Rows of a record vector are lent
-(`for borrow row at i in rows`) and have no reverse form. Canonical text prints
-the generated `while`, except where the plain loop has the same statements.
+lent as `str`. The length is read once. The body may set an element,
+`v[i] = x;`, but not assign `v` in any other way: `v.push(x);` and `v.sort();`
+are `SPX-T284`, as in `for x in v`. That form refuses `v[i] = x;` too. Rows of a record vector are lent
+(`for borrow row at i in rows`) and have no reverse form.
+
+The canonical text of these headers is the generated `while`. `fmt` prints the
+header again where a parse of it gives that text byte for byte.
 
 ## Loops of other languages that stay refused
 

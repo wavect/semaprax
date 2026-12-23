@@ -277,6 +277,9 @@
 - A statement `match` may put a value arm before a block arm that ends in a
   statement `if`, a loop or another statement `match`, and may match string
   literals; both were `SPX-P203`.
+- A loop body may build, read, pass and replace a class whose fields are all
+  Copy scalars, as in `while i < 3 { c = c.bumped(2); i += 1; }`; it was
+  `SPX-T252`.
 
 ## Statement `match` and Copy classes (2026-12-23)
 

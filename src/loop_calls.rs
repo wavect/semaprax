@@ -404,6 +404,17 @@ pub(crate) fn ast_copy_record(program: &dyn ProgramSource, ty: &Type) -> bool {
     let Some(declaration) = types.iter().find(|item| item.name == *name) else {
         return false;
     };
+    if matches!(declaration.kind, TypeDeclarationKind::Class { .. }) {
+        // A class of Copy scalars, inherited ones included, is such a value.
+        let mut chain = vec![declaration];
+        while let Some(Type::Named { name, .. }) = chain[chain.len() - 1].extends.as_ref() {
+            match types.iter().find(|item| item.name == *name) {
+                Some(parent) if chain.len() <= types.len() => chain.push(parent),
+                _ => return false,
+            }
+        }
+        return arguments.is_empty() && ast_copy_class(&chain);
+    }
     let TypeDeclarationKind::Record { fields } = &declaration.kind else {
         return false;
     };

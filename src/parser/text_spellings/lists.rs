@@ -1,0 +1,154 @@
+//! `vec_reverse`, `vec_index_of_*` and `vec_sum_*`, provided functions of
+//! `split` (`docs/TEXT-TOOLKIT-V1.md`, provided functions).
+//!
+//! A type parameter of a function stands for a value or an owned vector, never
+//! for the element of a borrowed one, so a function that only reads its vector
+//! has one name for each element type. `method_calls::values` picks it.
+
+use crate::ast::Type;
+
+use super::split::Function;
+
+pub(in crate::parser) const REVERSE: &str = "vec_reverse";
+pub(in crate::parser) const REVERSE_STRING: &str = "vec_reverse_string";
+
+/// The function that finds a value in a vector of `element`.
+pub(in crate::parser) fn index_of(element: &Type) -> Option<&'static str> {
+    Some(match element {
+        Type::I64 => "vec_index_of_i64",
+        Type::F64 => "vec_index_of_f64",
+        Type::Char => "vec_index_of_char",
+        Type::String => "vec_index_of_string",
+        _ => return None,
+    })
+}
+
+/// The function that adds up a vector of `element`.
+pub(in crate::parser) fn sum(element: &Type) -> Option<&'static str> {
+    Some(match element {
+        Type::I64 => "vec_sum_i64",
+        Type::F64 => "vec_sum_f64",
+        _ => return None,
+    })
+}
+
+/// The elements in the other order, in the same storage.
+const REVERSE_SOURCE: &str = r#"
+@id("MODULE.vec_reverse")
+fn vec_reverse<T>(values: own Vec<T>) -> Vec<T>
+{
+    let mut turned = values;
+    let mut low = 0usize;
+    let mut high = vec_len<T>(turned);
+    while low + 1usize < high {
+        high = high - 1usize;
+        let first = vec_get<T>(turned, low);
+        let last = vec_get<T>(turned, high);
+        turned = vec_set<T>(turned, low, last);
+        turned = vec_set<T>(turned, high, first);
+        low = low + 1usize;
+    }
+    turned
+}
+"#;
+
+/// A text cannot be read out of its vector, so this one copies each.
+const REVERSE_STRING_SOURCE: &str = r#"
+@id("MODULE.vec_reverse_string")
+fn vec_reverse_string(values: own Vec<string>) -> Vec<string>
+{
+    let mut at = vec_len<string>(values);
+    let mut turned = vec_with_capacity<string>(at);
+    while at > 0usize {
+        at = at - 1usize;
+        turned = vec_push<string>(turned, string_from_str(vec_str_at(values, at)));
+    }
+    turned
+}
+"#;
+
+/// The first index that holds `wanted`, or `-1` as `string_find` answers.
+macro_rules! index_of_source {
+    ($element:literal) => {
+        concat!(
+            r#"
+@id("MODULE.vec_index_of_"#,
+            $element,
+            r#"")
+fn vec_index_of_"#,
+            $element,
+            r#"(values: borrow Vec<"#,
+            $element,
+            r#">, wanted: "#,
+            $element,
+            r#") -> i64
+{
+    let size = vec_len<"#,
+            $element,
+            r#">(values);
+    let mut at = 0usize;
+    while at < size && vec_get<"#,
+            $element,
+            r#">(values, at) != wanted {
+        at = at + 1usize;
+    }
+    if at < size { i64_from_usize(at) } else { -1 }
+}
+"#,
+        )
+    };
+}
+
+/// The same over the views of the texts.
+const INDEX_OF_STRING_SOURCE: &str = r#"
+@id("MODULE.vec_index_of_string")
+fn vec_index_of_string(values: borrow Vec<string>, wanted: borrow str) -> i64
+{
+    let size = vec_len<string>(values);
+    let mut at = 0usize;
+    while at < size && vec_str_at(values, at) != wanted {
+        at = at + 1usize;
+    }
+    if at < size { i64_from_usize(at) } else { -1 }
+}
+"#;
+
+/// No elements add up to zero; an overflow fails as `+` does.
+const SUM_I64_SOURCE: &str = r#"
+@id("MODULE.vec_sum_i64")
+fn vec_sum_i64(values: borrow Vec<i64>) -> i64
+{
+    let mut total = 0;
+    for value in values {
+        total = total + value;
+    }
+    total
+}
+"#;
+
+/// Added from the first element on, so the rounding is the same everywhere.
+const SUM_F64_SOURCE: &str = r#"
+@id("MODULE.vec_sum_f64")
+fn vec_sum_f64(values: borrow Vec<f64>) -> f64
+{
+    let mut total = 0.0;
+    for value in values {
+        total = total + value;
+    }
+    total
+}
+"#;
+
+/// Name, the methods that `method_calls` reads for it, and source.
+pub(super) const FUNCTIONS: [Function; 8] = [
+    (REVERSE, "reverse", REVERSE_SOURCE),
+    (REVERSE_STRING, "reverse", REVERSE_STRING_SOURCE),
+    ("vec_index_of_i64", FIND, index_of_source!("i64")),
+    ("vec_index_of_f64", FIND, index_of_source!("f64")),
+    ("vec_index_of_char", FIND, index_of_source!("char")),
+    ("vec_index_of_string", FIND, INDEX_OF_STRING_SOURCE),
+    ("vec_sum_i64", "sum", SUM_I64_SOURCE),
+    ("vec_sum_f64", "sum", SUM_F64_SOURCE),
+];
+
+const FIND: &str = "index_of|contains";

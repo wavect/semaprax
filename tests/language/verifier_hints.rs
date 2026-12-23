@@ -719,14 +719,14 @@ fn borrowed_returns_and_scalar_methods_name_the_admitted_form() {
     );
 
     let method = only(
-        "module habit.m;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let x = 3;\n    x.abs()\n}\n",
+        "module habit.m;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let x = 3;\n    x.signum()\n}\n",
         "SPX-T203",
     );
     assert!(
         help(&method).contains("scalars have no methods"),
         "{method}"
     );
-    assert!(help(&method).contains("`abs(x)`"), "{method}");
+    assert!(help(&method).contains("`signum(x)`"), "{method}");
 }
 
 #[test]
@@ -1328,8 +1328,8 @@ fn foreign_methods_on_text_vectors_and_maps_name_the_form_to_write() {
         ),
         (
             "",
-            "    let values: Vec<i64> = [1, 2];\n    if values.contains(2) { 1 } else { 0 }",
-            "there is no vector search",
+            "    let values: Vec<u8> = [1u8, 2u8];\n    if values.contains(2u8) { 1 } else { 0 }",
+            "compare any other in a loop",
         ),
         (
             "",

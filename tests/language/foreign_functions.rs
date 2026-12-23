@@ -12,12 +12,12 @@ permit { clock.read, fs.read, process.args.read, process.environment.read, proce
 @id("habit.classes")
 fn classes(c: char) -> bool
 {
-    let digit = c >= '0' && c <= '9';
-    let letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
-    let either = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
-    let upper = c >= 'A' && c <= 'Z';
-    let lower = c >= 'a' && c <= 'z';
-    let space = c == ' ' || c == '\t' || c == '\n' || c == '\r';
+    let digit = char_is_digit(c);
+    let letter = char_is_alpha(c);
+    let either = char_is_alnum(c);
+    let upper = char_is_upper(c);
+    let lower = char_is_lower(c);
+    let space = char_is_whitespace(c);
     digit || letter || either || upper || lower || space
 }
 
@@ -30,6 +30,31 @@ fn numbers(x: f64, text: string, c: char) -> string
     let back = string_from_char(char_from_i64(i64_from_char(c)));
     let r = f64_sqrt(x) + f64_floor(x) + f64_ceil(x) + f64_trunc(x) + f64_abs(x) + read;
     back + string_format("{:.2} {:>8} {:<8} {:08}", r, n, n, n) + string_from_f64(x)
+}
+
+@id("habit.everyday")
+fn everyday(x: f64, y: f64, a: i64, b: i64) -> i64
+{
+    let low = 0;
+    let high = 9;
+    let floats = f64_min(x, y) + f64_max(x, y) + f64_abs(x) + f64_powi(x, b) + f64_floor(x + 0.5);
+    let numbers = i64_min(a, b) + i64_max(a, b) + i64_abs(a) + i64_pow(a, b) + i64_clamp(a, low, high);
+    let mut v: Vec<i64> = [3, 1];
+    v.sort();
+    v = vec_sort<i64>(v);
+    let mut names: Vec<string> = ["b", "a"];
+    names.sort();
+    names = vec_sort_owned<string>(names);
+    let found = if v.contains(a) && names.contains("a") { v.index_of(b) } else { v.sum() + vec_sum_i64(v) };
+    let turned = vec_reverse(v);
+    let back = vec_reverse_string(names);
+    let text = "ff-";
+    let needle = "f";
+    let set = "-";
+    let read: i64 = match string_to_i64_radix(text, 16) { Some(n) => n, None => string_find(text, needle, 0), };
+    let cut = string_trim(text) + string_trim_chars(text, set) + string_trim_start(text, set) + string_trim_end(text, set);
+    let all = string_chars(text);
+    numbers + found + read + i64_from_f64(floats) + string_len(cut) + i64_from_usize(vec_len<char>(all) + vec_len<i64>(turned) + vec_len<string>(back))
 }
 
 @id("habit.inputs")
@@ -87,9 +112,17 @@ fn a_foreign_function_name_gets_the_form_to_write() {
         ("parse_float(\"4.5\")", "string_to_f64(text)"),
         ("ord('a')", "i64_from_char(c)"),
         ("chr(97)", "char_from_i64(code)"),
-        ("char_is_digit('a')", "c >= '0' && c <= '9'"),
-        ("char_is_alphabetic('a')", "(c >= 'a' && c <= 'z')"),
+        ("char_is_numeric('a')", "char_is_digit(c)"),
+        ("char_is_letter('a')", "char_is_alpha(c)"),
         ("sqrt(4.0)", "f64_sqrt(x)"),
+        ("f64_pow(2.0, 3.0)", "f64_powi(x, exponent)"),
+        ("math_round(1.5)", "f64_floor(x + 0.5)"),
+        ("clamp(1, 2, 3)", "i64_clamp(x, low, high)"),
+        ("sorted(1)", "`v.sort();`"),
+        ("reversed(1)", "vec_reverse(v)"),
+        ("vec_index_of(1, 2)", "`v.index_of(x)`"),
+        ("parse_hex(\"ff\")", "string_to_i64_radix(text, 16)"),
+        ("lstrip(\"a\")", "string_trim_start(text, set)"),
     ] {
         let program = parse(&body(call), Path::new("name.spx")).unwrap();
         let found = verify::verify(&program);

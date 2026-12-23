@@ -4,6 +4,8 @@
   it holds and ends with `semaprax.allocation.v1` code 1. It had aborted. Maps,
   lists and `Bytes` still abort. See
   [A host without memory](docs/STRING-OPS-V1.md#a-host-without-memory) (#2993).
+- A native `bytes_copy` or single write that is refused also releases a call
+  argument or record field that waits for it; that owner had leaked (#2993).
 
 ## Unneeded effects in call chains and permits (2026-12-23)
 

@@ -43,6 +43,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             string_appends: string_append::sites(function, emission.output_profile),
             string_condition_reads: crate::string_ops::conditions::function_reads(function),
             text_memory_used: false,
+            unplanned_exit_used: false,
             next_local: 0,
             indent: 1,
         })

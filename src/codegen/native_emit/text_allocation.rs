@@ -78,22 +78,11 @@ impl<O: COutput> CEmitter<'_, O> {
         reports.then_some(EXIT)
     }
 
-    /// Emit the exit after the last statement, if the body uses it.
-    pub(super) fn emit_text_memory_exit(&mut self) {
-        if !self.text_memory_used {
-            return;
+    /// Record the status where those jumps arrive. The unplanned exit follows.
+    pub(super) fn emit_text_memory_status(&mut self) {
+        if self.text_memory_used {
+            self.label(EXIT);
+            self.line("spx_status = spx_string_memory_failure_v1(spx_ctx);");
         }
-        let exact = self.exact_terminal_routes();
-        self.line("goto spx_epilogue;");
-        self.label(EXIT);
-        self.line("spx_status = spx_string_memory_failure_v1(spx_ctx);");
-        let owners = (self.bytes_plan).map_or_else(String::new, |plan| plan.every_owner(!exact));
-        for line in owners.lines() {
-            self.line(line.trim_start());
-        }
-        if exact {
-            self.line("spx_canonical_cleanup_done = true;");
-        }
-        self.line("goto spx_epilogue;");
     }
 }

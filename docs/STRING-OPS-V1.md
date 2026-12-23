@@ -227,7 +227,8 @@ every live owner is released first.
   still abort. So do the library providers and the stdin-stream commands.
 
 The points of one function share one exit, `spx_text_memory`, which releases
-each owner whose live flag is set. No cleanup plan names it.
+each owner whose live flag is set. No cleanup plan names it. A refused
+`bytes_copy` or single write leaves through the same releases.
 `tests/useful_data/text_memory.rs` fails each allocation of a run once.
 
 ## Proposed checked allocation successor

@@ -2050,7 +2050,7 @@ fn emit_function_with_limits(
     if body.ty != ResolvedType::Never || has_try {
         emitter.emit_postconditions()?;
     }
-    emitter.emit_text_memory_exit();
+    emitter.emit_unplanned_exits();
     let string_cells = emitter.owned_strings.take();
     drop(emitter);
     if let owned_strings::FunctionOutput::Staged(body) = function_body {
@@ -2404,6 +2404,8 @@ struct CEmitter<'a, O: COutput> {
     string_condition_reads: BTreeSet<hir::ExpressionId>,
     /// The body has a jump to the exit for a string without memory.
     text_memory_used: bool,
+    /// The body has a jump to the exit for a refusal that the plan does not name.
+    unplanned_exit_used: bool,
     next_local: usize,
     indent: usize,
 }

@@ -387,6 +387,7 @@ fn nearest_function_name(
             crate::str_ops::BYTE_AT_NAME,
             crate::str_ops::CHAR_AT_NAME,
             crate::host_io_ops::STDOUT_WRITE_NAME,
+            crate::clock_ops::NAME,
             crate::command_io_ops::ARGS_LEN_NAME,
             crate::command_io_ops::ARG_UTF8_NAME,
             crate::command_io_ops::STDIN_READ_NAME,

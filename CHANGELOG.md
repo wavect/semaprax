@@ -1,3 +1,10 @@
+## Clock capability (2026-12-23)
+
+- `clock_read()` returns [the time of the run](docs/TEXT-TOOLKIT-V1.md#read-the-clock)
+  in a command-line program that permits `clock.read`. The host samples it once
+  or a policy [fixes it](docs/HOSTED-COMMAND-BUDGETS-V1.md#grant-a-clock), and
+  recordings replay it (#2946).
+
 ## Located run-time faults (2026-12-22)
 
 - `run` and Project `test` name [the expression, function, operands and

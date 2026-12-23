@@ -21,6 +21,10 @@ pub enum JournalCall {
         index: u64,
     },
     StdinRead,
+    /// The time that the host supplied, in milliseconds since 1970.
+    ClockRead {
+        ms: i64,
+    },
     StdoutWrite(Vec<u8>),
     StderrWrite(Vec<u8>),
     FileRead {
@@ -37,6 +41,7 @@ impl JournalCall {
             Self::ArgsLen => "args_len",
             Self::ArgUtf8 { .. } => "arg_utf8",
             Self::StdinRead => "stdin_read",
+            Self::ClockRead { .. } => "clock_read",
             Self::StdoutWrite(_) => "stdout_write",
             Self::StderrWrite(_) => "stderr_write",
             Self::FileRead { .. } => "file_read",

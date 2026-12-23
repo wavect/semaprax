@@ -9,5 +9,7 @@ pub(super) struct CommandInputState<'a> {
     pub(super) arguments: Vec<Arc<[u8]>>,
     pub(super) stdin: Arc<[u8]>,
     pub(super) stdin_consumed: bool,
+    /// The host's time for this invocation (`clock_ops`).
+    pub(super) clock_ms: Option<i64>,
     pub(super) hosted_budget: Option<super::hosted_budget::Meter>,
 }

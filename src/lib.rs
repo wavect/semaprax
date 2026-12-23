@@ -129,6 +129,7 @@ pub mod cleanup;
     reason = "REF-24 (#543) inventoried pre-existing findings in this module; fix forward, never extend"
 )]
 pub mod cleanup_plan;
+pub(crate) mod clock_ops;
 #[allow(
     dead_code,
     unused_variables,

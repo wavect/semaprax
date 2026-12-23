@@ -22,14 +22,16 @@ mod policy_wasm;
 mod recording;
 use recording::Recording;
 
-const EFFECTS: [&str; 5] = [
+const EFFECTS: [&str; 6] = [
     "process.args.read",
     "process.stdin.read",
     "process.stdout.write",
     "process.stderr.write",
     FILE_READ,
+    CLOCK_READ,
 ];
 const FILE_READ: &str = "fs.read";
+const CLOCK_READ: &str = "clock.read";
 const MAX_INPUT: usize = 65536;
 const MAX_POLICY: usize = 65536;
 
@@ -75,6 +77,13 @@ struct Files {
     max_bytes: usize,
 }
 
+/// The time that a granted clock shows. Without `fixed_ms` it is the host's.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Clock {
+    fixed_ms: Option<i64>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Policy {
@@ -87,12 +96,14 @@ struct Policy {
     #[serde(default)]
     publication: Release,
     files: Option<Files>,
+    clock: Option<Clock>,
 }
 
 struct Plan {
     policy_bytes: Vec<u8>,
-    granted: [bool; 5],
+    granted: [bool; 6],
     files: Option<Files>,
+    fixed_ms: Option<i64>,
     entry: String,
     budget: HostedCommandBudget,
     publication: HostedPublicationPolicy,
@@ -103,8 +114,8 @@ fn refuse(message: &str) -> u8 {
     2
 }
 
-fn grants(input: &str) -> Result<[bool; 5], u8> {
-    let mut granted = [false; 5];
+fn grants(input: &str) -> Result<[bool; 6], u8> {
+    let mut granted = [false; 6];
     if input != "none" {
         for name in input.split(',') {
             let i = EFFECTS
@@ -120,7 +131,7 @@ fn grants(input: &str) -> Result<[bool; 5], u8> {
 }
 
 impl Limits {
-    fn bind(self, caps: [bool; 5]) -> Result<CommandEffectLimits, u8> {
+    fn bind(self, caps: [bool; 6]) -> Result<CommandEffectLimits, u8> {
         let one = |limit: Limit, granted: bool| {
             if limit.max.is_some_and(|max| max < limit.min)
                 || (!granted && (limit.min != 0 || limit.max.unwrap_or(0) != 0))
@@ -192,6 +203,13 @@ fn plan(options: &CommandPolicy) -> Result<Plan, u8> {
     if caps[4] != policy.files.is_some() {
         return Err(refuse("fs.read and the files allowlist require each other"));
     }
+    if policy.clock.is_some() && !caps[5] {
+        return Err(refuse("the clock setting requires a clock.read grant"));
+    }
+    let fixed_ms = policy.clock.unwrap_or_default().fixed_ms;
+    if fixed_ms.is_some_and(|time| !(0..=host::MAX_CLOCK_MS).contains(&time)) {
+        return Err(refuse("fixed_ms is outside the years 1970 to 9999"));
+    }
     if policy.files.as_ref().is_some_and(|files| {
         FileReadAllowlist::validate(&files.directories, files.max_reads, files.max_bytes).is_err()
     }) {
@@ -222,6 +240,7 @@ fn plan(options: &CommandPolicy) -> Result<Plan, u8> {
         policy_bytes: bytes,
         granted: caps,
         files: policy.files,
+        fixed_ms,
         entry: policy.entry,
         budget,
         publication,
@@ -272,6 +291,11 @@ pub(crate) fn run_with_policy(
     }
     let (source, text) = checked_with_text(path, options.json)?;
     let program = hir::resolve(&source).map_err(|errors| report(&errors, options.json))?;
+    if !plan.granted[5] && program.permits.iter().any(|permit| permit == CLOCK_READ) {
+        return Err(refuse(
+            "the program permits clock.read, which is not granted",
+        ));
+    }
     let compiled = if options.native {
         Some(Artifact::Native(
             codegen::emit_hir_c_with_line_command_frames(
@@ -308,6 +332,7 @@ pub(crate) fn run_with_policy(
                     fuel.max_steps,
                     &plan.budget,
                     plan.files.is_some(),
+                    plan.granted[5].then_some(plan.fixed_ms.unwrap_or(0)),
                 )
                 .map_err(|errors| report(&errors, options.json))?;
                 "interpreter"
@@ -324,6 +349,18 @@ pub(crate) fn run_with_policy(
     }
     let source_digest = sha256_digest(text.as_bytes());
     drop(text);
+    // One sample per run, like the other inputs, so that a compiled run and its
+    // interpreter check see the same time.
+    let clock_ms = if !plan.granted[5] {
+        None
+    } else if let Some(fixed) = plan.fixed_ms {
+        Some(fixed)
+    } else if let Some(recording) = &replayed {
+        Some(recording.clock_ms())
+    } else {
+        let now = host::system_time_ms();
+        Some(now.ok_or_else(|| refuse("cannot read the host clock"))?)
+    };
     // Hold every allowed directory before the first input is acquired.
     let mut files = match &plan.files {
         None => None,
@@ -369,13 +406,17 @@ pub(crate) fn run_with_policy(
         let expected = if plan.budget.functions.is_empty() {
             None
         } else {
-            let checked = host::execute_language_command_with_publication_policy(
+            let checked = host::execute_language_command_with_access(
                 &program,
                 &plan.entry,
                 &input,
                 fuel.max_steps,
                 plan.budget,
                 &plan.publication,
+                HostedCommandAccess {
+                    clock_ms,
+                    ..HostedCommandAccess::default()
+                },
             )
             .map_err(|errors| report(&errors, false))?;
             if !checked.result.completed {
@@ -388,12 +429,12 @@ pub(crate) fn run_with_policy(
         cli::help::mark_program_exit_status();
         let actual = match artifact {
             Artifact::Native(c) => {
-                let scratch = compile_native(&c)?;
+                let scratch = compile_native(&with_time(c, clock_ms))?;
                 let result = run_native(scratch.path(), &input);
                 let _ = scratch.cleanup();
                 result
             }
-            Artifact::Wasm(bytes) => policy_wasm::execute(&bytes, &plan.entry, &input),
+            Artifact::Wasm(bytes) => policy_wasm::execute(&bytes, &plan.entry, &input, clock_ms),
         };
         let Ok(actual) = actual else {
             return denied();
@@ -424,6 +465,7 @@ pub(crate) fn run_with_policy(
         HostedCommandAccess {
             files: files.as_mut(),
             journal: journal.clone(),
+            clock_ms,
         },
     )
     .map_err(|errors| report(&errors, options.json))?;
@@ -564,6 +606,9 @@ fn preview(
             "max_bytes": files.max_bytes
         });
     }
+    if plan.granted[5] {
+        summary["clock"] = json!({"fixed_ms": plan.fixed_ms});
+    }
     writeln!(std::io::stdout().lock(), "{summary}").map_err(|_| 2u8)
 }
 
@@ -680,6 +725,15 @@ impl Transcript {
         } else {
             Err(1)
         }
+    }
+}
+
+/// The generated `main` samples the clock itself. This run already did, so it
+/// compiles that time in.
+fn with_time(source: String, clock_ms: Option<i64>) -> String {
+    match clock_ms {
+        Some(ms) => format!("#define SPX_HOST_CLOCK_MS_V1 INT64_C({ms})\n{source}"),
+        None => source,
     }
 }
 

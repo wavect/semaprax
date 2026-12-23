@@ -98,6 +98,7 @@ pub(crate) fn effects_admitted(effects: &[String]) -> bool {
             crate::command_io_ops::ARGS_READ_EFFECT
                 | crate::filesystem_ops::READ_EFFECT
                 | crate::environment_ops::EFFECT
+                | crate::clock_ops::EFFECT
         )
     })
 }

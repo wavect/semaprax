@@ -191,7 +191,7 @@ impl Parser {
         if !permits.iter().any(|name| output.contains(&name.as_str()))
             || !permits
                 .iter()
-                .all(|name| crate::source_command::EFFECTS.contains(&name.as_str()))
+                .all(|name| crate::source_command::admits(name))
         {
             return;
         }

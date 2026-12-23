@@ -55,6 +55,9 @@ enum Call {
         index: u64,
     },
     StdinRead {},
+    ClockRead {
+        ms: i64,
+    },
     StdoutWrite {
         bytes: Hex,
     },
@@ -91,7 +94,7 @@ pub(super) struct Recording {
     pub(super) result: Value,
 }
 
-fn granted_names(granted: [bool; 5]) -> Vec<String> {
+fn granted_names(granted: [bool; 6]) -> Vec<String> {
     EFFECTS
         .into_iter()
         .zip(granted)
@@ -114,7 +117,7 @@ impl Recording {
     pub(super) fn new(
         source_digest: String,
         policy_digest: String,
-        granted: [bool; 5],
+        granted: [bool; 6],
         max_steps: usize,
         arguments: Vec<String>,
         stdin: Vec<u8>,
@@ -127,6 +130,7 @@ impl Recording {
                 JournalCall::ArgsLen => Call::ArgsLen {},
                 JournalCall::ArgUtf8 { index } => Call::ArgUtf8 { index },
                 JournalCall::StdinRead => Call::StdinRead {},
+                JournalCall::ClockRead { ms } => Call::ClockRead { ms },
                 JournalCall::StdoutWrite(bytes) => Call::StdoutWrite { bytes: Hex(bytes) },
                 JournalCall::StderrWrite(bytes) => Call::StderrWrite { bytes: Hex(bytes) },
                 JournalCall::FileRead { path, max, result } => Call::FileRead {
@@ -154,7 +158,7 @@ impl Recording {
 
     /// Read a recording as untrusted input. The caller checks its arguments and
     /// stdin against the same bounds as live input.
-    pub(super) fn load(path: &Path, policy_digest: &str, granted: [bool; 5]) -> Result<Self, u8> {
+    pub(super) fn load(path: &Path, policy_digest: &str, granted: [bool; 6]) -> Result<Self, u8> {
         if !path.is_file() {
             return Err(refuse("expected a regular recording file"));
         }
@@ -180,6 +184,16 @@ impl Recording {
         std::mem::take(&mut self.stdin.0)
     }
 
+    /// The time the recorded run saw. A run that never read it keeps none, and a
+    /// changed program that does read it differs at that call.
+    pub(super) fn clock_ms(&self) -> i64 {
+        let read = self.calls.iter().find_map(|call| match call {
+            Call::ClockRead { ms } => Some(*ms),
+            _ => None,
+        });
+        read.unwrap_or(0)
+    }
+
     pub(super) fn take_calls(&mut self) -> Result<Vec<JournalCall>, u8> {
         let mut size = 0usize;
         let calls = std::mem::take(&mut self.calls)
@@ -189,6 +203,7 @@ impl Recording {
                     Call::ArgsLen {} => JournalCall::ArgsLen,
                     Call::ArgUtf8 { index } => JournalCall::ArgUtf8 { index },
                     Call::StdinRead {} => JournalCall::StdinRead,
+                    Call::ClockRead { ms } => JournalCall::ClockRead { ms },
                     Call::StdoutWrite { bytes: Hex(bytes) } => {
                         size += bytes.len();
                         JournalCall::StdoutWrite(bytes)

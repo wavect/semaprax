@@ -204,6 +204,22 @@ impl Evaluator<'_> {
                     ))?;
                     Ok(Value::Usize(input.arguments.len() as u64))
                 }
+                Operation::ClockRead => {
+                    if !call.args.is_empty() {
+                        return Err(Flow::Guard("invalid clock_read arity"));
+                    }
+                    let input = self.command_input.as_ref();
+                    let ms = input.and_then(|input| input.clock_ms).ok_or(Flow::Guard(
+                        "clock_read reached an evaluator without a host clock",
+                    ))?;
+                    let meter = input.and_then(|input| input.hosted_budget.as_ref());
+                    if let Some(journal) = meter.and_then(hosted_budget::Meter::journal) {
+                        journal
+                            .call(command_journal::JournalCall::ClockRead { ms })
+                            .map_err(|_| Flow::Guard("hosted command journal stopped the run"))?;
+                    }
+                    Ok(Value::Int(ms))
+                }
                 env if environment::handles(env) => {
                     self.evaluate_environment_operation(call, environment, depth)
                 }

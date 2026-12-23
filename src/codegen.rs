@@ -32,6 +32,7 @@ mod native_capability_authority;
 mod native_capability_token;
 mod native_cleanup;
 mod native_cleanup_emit;
+mod native_clock;
 mod native_command;
 mod native_command_io;
 pub use native_command_io::{
@@ -218,7 +219,9 @@ pub fn emit_c_with_source_command(program: &Program) -> Result<String, Diagnosti
     crate::source_command::validate_single_file_authority(&resolved)?;
     reject_native_rust_for_native(&resolved)?;
     let labels = contract_labels(program, &resolved);
-    emit_hir_c_with_labels(&resolved, &labels, NativeOutputProfile::SourceCommand, None)
+    let source =
+        emit_hir_c_with_labels(&resolved, &labels, NativeOutputProfile::SourceCommand, None)?;
+    native_clock::attach(&resolved, source)
 }
 
 /// Emit a linked SourceCommand closure using the checked native process adapter.
@@ -472,7 +475,8 @@ fn emit_line_profile(
     profile: NativeOutputProfile,
 ) -> Result<String, Diagnostic> {
     let command = validate_line_profile(program, command_id)?;
-    emit_hir_c_with_labels(program, &HashMap::new(), profile, Some(command))
+    let source = emit_hir_c_with_labels(program, &HashMap::new(), profile, Some(command))?;
+    native_clock::attach(program, source)
 }
 
 fn validate_line_profile<'a>(
@@ -487,7 +491,7 @@ fn validate_line_profile<'a>(
         crate::command_io_ops::STDIN_READ_EFFECT,
         crate::host_io_ops::STDOUT_WRITE_EFFECT,
     ];
-    if program.permits.as_slice() != required_permits {
+    if crate::clock_ops::without_clock(&program.permits) != required_permits {
         return Err(backend_error(
             "line command requires the exact canonical command-I/O permit inventory",
         ));

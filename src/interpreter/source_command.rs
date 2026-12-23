@@ -22,6 +22,7 @@ pub(crate) fn evaluate_resolved_source_command(
     entry_id: &str,
     arguments: &[String],
     files: Option<&mut dyn FileProvider>,
+    clock_ms: Option<i64>,
     max_steps: usize,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
     hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
@@ -53,6 +54,8 @@ pub(crate) fn evaluate_resolved_source_command(
     }
     crate::source_command::validate_single_file_authority(program)
         .map_err(|diagnostic| vec![diagnostic])?;
+    let clock_ms = crate::clock_ops::admit(&program.permits, clock_ms)
+        .map_err(|message| vec![option_error(message)])?;
     if program.entrypoint.as_str() != entry_id {
         return Err(vec![selection_error(
             REASON_UNSUPPORTED_CALLEE,
@@ -95,6 +98,7 @@ pub(crate) fn evaluate_resolved_source_command(
             .collect(),
         stdin: Arc::from([]),
         stdin_consumed: false,
+        clock_ms,
         hosted_budget: None,
     };
     let mut evaluator = Evaluator {

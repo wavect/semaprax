@@ -171,7 +171,7 @@ impl Emitter<'_> {
         self.output.push(0x10);
         write_u32(self.output, import);
         if flags & APPEND == 0 {
-            self.fail_unplanned_if(OVER_BUDGET_STATUS)?;
+            self.fail_unplanned_if(OVER_BUDGET_STATUS, &expression.id)?;
         } else {
             self.output.push(0x22); // local.tee
             write_u32(self.output, self.plan.status);
@@ -199,14 +199,14 @@ impl Emitter<'_> {
         })
     }
 
-    /// Fails an operation that has no exit in the cleanup plan. The frame's
-    /// capacity exit settles it, as for a refused String allocation.
-    pub(super) fn fail_unplanned_if(&mut self, status: i32) -> Result<(), Diagnostic> {
+    /// As `refuse_if`, for a module that otherwise has no capacity exit.
+    pub(super) fn fail_unplanned_if(
+        &mut self,
+        status: i32,
+        site: &ExpressionId,
+    ) -> Result<(), Diagnostic> {
         self.unplanned_failure = true;
-        let source = self.failure_expression.take();
-        let result = self.fail_if(status);
-        self.failure_expression = source;
-        result
+        self.refuse_if(status, site)
     }
 
     /// Whether texts of this module can be longer than a buffer.
@@ -222,7 +222,11 @@ impl Emitter<'_> {
     /// A text of the default package can be longer than a buffer. A copy of its
     /// bytes is refused as in the other engines. Programs without the text
     /// runtime have no such text.
-    pub(super) fn text_copy_bound(&mut self, view: &Value) -> Result<(), Diagnostic> {
+    pub(super) fn text_copy_bound(
+        &mut self,
+        view: &Value,
+        site: &ExpressionId,
+    ) -> Result<(), Diagnostic> {
         if !self.holds_long_texts() {
             return Ok(());
         }
@@ -233,7 +237,7 @@ impl Emitter<'_> {
             crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES as i64,
         );
         self.output.push(0x4b); // i32.gt_u
-        self.fail_unplanned_if(STATUS_BYTE_BUFFER_CAPACITY_EXCEEDED)
+        self.fail_unplanned_if(STATUS_BYTE_BUFFER_CAPACITY_EXCEEDED, site)
     }
 
     /// Extends the condition of the frame's capacity exit with the other

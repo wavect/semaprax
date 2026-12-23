@@ -53,7 +53,11 @@ fn main() -> i64
 "#;
 
 fn program() -> ResolvedProgram {
-    let checked = crate::check(SOURCE, "unplanned-release.spx").unwrap();
+    resolved(SOURCE)
+}
+
+fn resolved(source: &str) -> ResolvedProgram {
+    let checked = crate::check(source, "unplanned-release.spx").unwrap();
     let program = crate::hir::resolve(&checked).unwrap();
     crate::hir::validate(&program).unwrap();
     program
@@ -68,6 +72,10 @@ fn flags(actions: &[FinalizeAction]) -> Vec<LivenessFlagId> {
     actions.iter().map(|action| action.guard_flag).collect()
 }
 
+fn shared(plan: &CleanupPlan) -> Vec<FinalizeAction> {
+    plan.unplanned_release_order().expect("the vectors agree")
+}
+
 /// Whether `order` runs `vector` in the vector's own order.
 fn honors(order: &[LivenessFlagId], vector: &[LivenessFlagId]) -> bool {
     let mut order = order.iter();
@@ -80,7 +88,7 @@ fn the_order_honors_every_vector_of_the_plan_where_slot_numbers_do_not() {
     let mut slot_numbers_differ = false;
     for function in &program.functions {
         let plan = &function.cleanup_plan;
-        let order = flags(&plan.unplanned_release_order());
+        let order = flags(&shared(plan));
         let mut by_number = order.clone();
         by_number.sort_unstable();
         by_number.reverse();
@@ -132,13 +140,12 @@ fn a_forged_vector_moves_the_order_and_is_refused_by_replay() {
         .max_by_key(|exit| exit.finalize_in_order.len())
         .unwrap();
     let pair = flags(&exit.finalize_in_order[..2]);
-    assert!(honors(&flags(&plan.unplanned_release_order()), &pair));
-    let total = plan.unplanned_release_order().len();
+    assert!(honors(&flags(&shared(plan)), &pair));
 
-    // One forged vector contradicts the others: still every owner once.
+    // One forged vector contradicts the others: no order is chosen.
     let id = exit.id.0 as usize;
     plan.exits[id].finalize_in_order.swap(0, 1);
-    assert_eq!(plan.unplanned_release_order().len(), total);
+    assert_eq!(plan.unplanned_release_order(), None);
 
     // All vectors forged alike: the order follows them.
     plan.exits[id].finalize_in_order.swap(0, 1);
@@ -149,7 +156,73 @@ fn a_forged_vector_moves_the_order_and_is_refused_by_replay() {
             exit.finalize_in_order.swap(first, second);
         }
     }
-    let forged = flags(&plan.unplanned_release_order());
+    let forged = flags(&shared(plan));
     assert!(honors(&forged, &[pair[1], pair[0]]));
     assert!(crate::hir::validate(&program).is_err());
+}
+
+/// Two variants live at different depths. The join behind `side` sorts them, so
+/// the plan releases `inner` first before it and `outer` first behind it.
+const OPPOSING: &str = include_str!("opposing_variants.spx");
+
+/// Expressions of the plan that commit a call and can fail, in plan order.
+fn fallible_calls(plan: &CleanupPlan) -> Vec<&ExpressionId> {
+    (plan.blocks.iter().flat_map(|block| &block.transitions))
+        .filter_map(|transition| match transition {
+            CleanupTransition::CallCommit { call, .. } => Some(call),
+            _ => None,
+        })
+        .filter(|call| plan.operation_failure_exit(call, None).is_some())
+        .collect()
+}
+
+#[test]
+fn opposing_vectors_leave_each_refusal_the_order_of_its_nearest_exit() {
+    let program = resolved(OPPOSING);
+    let plan = &function(&program, "main").cleanup_plan;
+    assert_eq!(plan.unplanned_release_order(), None, "no order is guessed");
+
+    // A call that can fail knows its exact order, so it is the oracle here.
+    let mut orders = Vec::new();
+    for call in fallible_calls(plan) {
+        let vector = flags(
+            &plan
+                .operation_failure_exit(call, None)
+                .unwrap()
+                .finalize_in_order,
+        );
+        let order = flags(&plan.unplanned_release_order_at(call, None).unwrap());
+        assert!(honors(&order, &vector), "{call}: {order:?} {vector:?}");
+        orders.push(vector);
+    }
+    let opposed = orders.iter().any(|vector| {
+        let reversed = vector.iter().rev().copied().collect::<Vec<_>>();
+        (reversed.windows(2)).any(|pair| orders.iter().any(|other| honors(other, pair)))
+    });
+    assert!(opposed, "{orders:?}");
+
+    // The literal behind the join has no exit; the call that reads it has.
+    let late = (plan.blocks.iter().rev())
+        .flat_map(|block| block.transitions.iter().rev())
+        .find_map(|transition| match transition {
+            CleanupTransition::Initialize { at, .. } if at.as_str().contains("then.s2.value") => {
+                Some(at)
+            }
+            _ => None,
+        })
+        .expect("`late` is a literal of the branch");
+    assert!(plan.operation_failure_exit(late, None).is_none());
+    let order = flags(&plan.unplanned_release_order_at(late, None).unwrap());
+    let behind = (orders.iter())
+        .filter(|vector| vector.len() == orders.iter().map(Vec::len).max().unwrap())
+        .collect::<Vec<_>>();
+    assert!(behind.iter().all(|vector| honors(&order, vector)));
+}
+
+#[test]
+fn a_site_that_the_plan_does_not_name_gets_no_order() {
+    let program = resolved(OPPOSING);
+    let plan = &function(&program, "main").cleanup_plan;
+    let foreign = &function(&program, "app.fold").body.id;
+    assert_eq!(plan.unplanned_release_order_at(foreign, None), None);
 }

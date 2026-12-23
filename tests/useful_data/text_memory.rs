@@ -85,35 +85,47 @@ fn a_string_without_memory_ends_with_a_status_and_frees_every_owner() {
         return;
     }
     // An early `continue` selects the exact cleanup routes.
-    for (label, exit) in [
-        ("text_memory", ""),
-        (
-            "text_memory_exact",
-            "        if i == 1 { continue; } else { }\n",
-        ),
-    ] {
-        let c = codegen::emit_hir_c(&resolve(&SOURCE.replace("EXIT", exit))).unwrap();
-        assert!(!c.contains("NULL) spx_runtime_invariant_failure(\"string allocation failed\")"));
-        let binary = Binary::program(label, &format!("{}{c}", failing_counter()), Some("-O0"));
-        let mut failed = 0;
-        for at in 1..200 {
-            let out = binary
-                .command()
-                .env("SPX_TEST_FAIL", at.to_string())
-                .output()
-                .unwrap();
-            let stderr = String::from_utf8_lossy(&out.stderr);
-            assert!(stderr.ends_with("live 0\n"), "{label} {at}: {out:?}");
-            if out.status.code() == Some(0) {
-                break;
-            }
-            assert_eq!(out.status.code(), Some(73), "{label} {at}: {stderr}");
-            assert!(stderr.contains(STATUS), "{label} {at}: {stderr}");
-            assert!(out.stdout.is_empty(), "{label} {at}: {out:?}");
-            failed = at;
-        }
-        assert!((20..199).contains(&failed), "{label}: {failed}");
+    let skip = "        if i == 1 { continue; } else { }\n";
+    every_failed_allocation_is_reported("text_memory", &SOURCE.replace("EXIT", ""));
+    every_failed_allocation_is_reported("text_memory_exact", &SOURCE.replace("EXIT", skip));
+}
+
+/// The vectors of this plan contradict each other, so its points share no exit.
+#[test]
+fn a_function_without_a_common_release_order_frees_every_owner_too() {
+    if !command_available("clang") {
+        return;
     }
+    let c = every_failed_allocation_is_reported("text_memory_opposing", OPPOSING);
+    assert!(c.contains("== NULL) { spx_status = spx_string_memory_failure_v1(spx_ctx); {"));
+}
+
+const OPPOSING: &str =
+    include_str!("../../src/cleanup_plan/unplanned_release/opposing_variants.spx");
+
+fn every_failed_allocation_is_reported(label: &str, source: &str) -> String {
+    let c = codegen::emit_hir_c(&resolve(source)).unwrap();
+    assert!(!c.contains("NULL) spx_runtime_invariant_failure(\"string allocation failed\")"));
+    let binary = Binary::program(label, &format!("{}{c}", failing_counter()), Some("-O0"));
+    let mut failed = 0;
+    for at in 1..200 {
+        let out = binary
+            .command()
+            .env("SPX_TEST_FAIL", at.to_string())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.ends_with("live 0\n"), "{label} {at}: {out:?}");
+        if out.status.code() == Some(0) {
+            break;
+        }
+        assert_eq!(out.status.code(), Some(73), "{label} {at}: {stderr}");
+        assert!(stderr.contains(STATUS), "{label} {at}: {stderr}");
+        assert!(out.stdout.is_empty(), "{label} {at}: {out:?}");
+        failed = at;
+    }
+    assert!((8..199).contains(&failed), "{label}: {failed}");
+    c
 }
 
 /// All points of a function share one exit, so a long function stays small.

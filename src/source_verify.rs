@@ -62,6 +62,7 @@ pub(crate) use hints::has_unique_library_function;
 use hints::is_foreign_function;
 mod iterative;
 mod lexical_exit;
+pub(crate) use lexical_exit::guard_completion;
 mod loans;
 mod mutable_closure;
 mod owned_buffer;

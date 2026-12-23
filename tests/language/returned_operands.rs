@@ -242,7 +242,7 @@ fn a_mixed_choice_before_other_code_names_the_rewrite() {
     for body in [
         "if n == 1 { return 1; } else { 2 } 3",
         "match n { 1 => { return 1; }, _ => 2, } + 3",
-        "if n > 0 { if n == 1 { return 1; } } 3",
+        "if n == 1 { return 1; } else if n == 2 { 2 } else { return 3; } 4",
     ] {
         let source = format!("module test.mixed;\n@id(\"f\")\nfn f(n: i64) -> i64 {{ {body} }}\n");
         let found = parse(&source, Path::new("mixed.spx")).unwrap_err();
@@ -253,4 +253,126 @@ fn a_mixed_choice_before_other_code_names_the_rewrite() {
     let source = "module test.mixed;\n@id(\"f\")\nfn f(n: i64) -> i64 { let y = { return 1; }; if n == 1 { y } else { 2 } }\n";
     let found = parse(source, Path::new("mixed.spx")).unwrap_err();
     assert_eq!(found.code, "SPX-P106", "{found}");
+}
+
+const GOING_ON: &str = r#"module test.going_on;
+
+@id("g.chain")
+fn chain(n: i64) -> i64
+{
+    let mut t = n;
+    if n > 5 { return 1; } else if n > 3 { t += 1; } else { return 3; }
+    t * 10
+}
+
+@id("g.last")
+fn last(n: i64) -> i64
+{
+    let mut t = 0;
+    if n > 5 { t += 2; } else { return -n; }
+    return t;
+}
+
+@id("g.nested")
+fn nested(n: i64) -> i64
+{
+    let mut t = 0;
+    if n > 5 { if n > 7 { return 8; } t += 2; } else if n > 3 { t += 1; }
+    if t == 1 { return 7; }
+    t
+}
+
+@id("g.text")
+fn text(n: i64) -> string
+{
+    let mut s = "ab";
+    if n > 5 { return s; } else if n > 3 { s += "cde"; } else { return "x"; }
+    s
+}
+
+@id("g.optional")
+fn optional(value: Option<i64>, n: i64) -> i64
+{
+    let mut t = n;
+    if n > 5 { return 5; } else if let Some(v) = value { t += v; } else { return 6; }
+    t
+}
+
+@id("g.checked")
+fn checked(n: i64) -> i64
+    ensures result != 9
+{
+    let mut t = n;
+    if n == 9 { return n; } else if n > 3 { t += 1; } else { return 3; }
+    t
+}
+
+@id("g.chains")
+fn chains() -> i64
+{
+    chain(9) * 10000 + chain(4) * 100 + chain(1)
+}
+
+@id("g.lasts")
+fn lasts() -> i64
+{
+    last(9) * 100 + last(4)
+}
+
+@id("g.nests")
+fn nests() -> i64
+{
+    nested(9) * 1000 + nested(6) * 100 + nested(4) * 10 + nested(1)
+}
+
+@id("g.texts")
+fn texts() -> i64
+{
+    string_len(text(9)) * 100 + string_len(text(4)) * 10 + string_len(text(1))
+}
+
+@id("g.optionals")
+fn optionals() -> i64
+{
+    optional(Option<i64>::None {}, 9) * 100 + optional(Option<i64>::Some { value: 3 }, 1) * 10 + optional(Option<i64>::None {}, 1)
+}
+
+@id("g.passed")
+fn passed() -> i64
+{
+    checked(4) * 10 + checked(1)
+}
+
+@id("g.failed")
+fn failed() -> i64
+{
+    checked(9)
+}
+"#;
+
+/// An `if` before further code may return from some arms while others go on.
+#[test]
+fn a_statement_choice_may_return_from_some_arms_on_every_engine() {
+    let written = program(&format!(
+        "{GOING_ON}\n@id(\"g.main\")\nfn main() -> i64\n{{\n    chains()\n}}\n"
+    ));
+    let canonical = format::canonical(&written);
+    let explicit = program(&canonical);
+    assert_eq!(canonical, format::canonical(&explicit));
+    assert_eq!(
+        graph::to_json(&written).unwrap(),
+        graph::to_json(&explicit).unwrap()
+    );
+    super::text_contracts::assert_outcomes(
+        GOING_ON,
+        &[
+            ("g.chains", "chains", "15003"),
+            ("g.lasts", "lasts", "196"),
+            ("g.nests", "nests", "8270"),
+            ("g.texts", "texts", "251"),
+            ("g.optionals", "optionals", "546"),
+            ("g.passed", "passed", "53"),
+            ("g.failed", "failed", "semaprax.contract.v1 2"),
+        ],
+    );
 }

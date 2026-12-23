@@ -320,8 +320,8 @@ fn if_let_exits_nests_and_mixes_with_else_if_on_every_engine() {
     }
 }
 
-/// An exit never leaves an initializer, and an `if` before the `if let` keeps
-/// the rule that a returning branch returns on every path.
+/// An exit never leaves an initializer, and an `if` before the `if let` may
+/// return while the other arms go on.
 #[test]
 fn if_let_exits_keep_the_ordinary_exit_rules() {
     let option = "    let o: Option<i64> = Some(1);\n    let mut n = 1;\n";
@@ -330,10 +330,10 @@ fn if_let_exits_keep_the_ordinary_exit_rules() {
     ));
     let errors = verify::verify(&program(&crossing));
     assert!(errors.iter().any(|error| error.code == "SPX-T312"));
-    let mixed = refused(&format!(
+    let mixed = body(&format!(
         "{option}    if n == 2 {{ return 1; }} else if let Some(v) = o {{ n += v; }}\n    n"
     ));
-    assert_eq!(mixed.code, "SPX-P210");
+    assert!(verify::verify(&program(&mixed)).is_empty());
     let unreachable = refused(&format!(
         "{option}    if let Some(v) = o {{ return v; }} else {{ return 2; }}\n    n"
     ));

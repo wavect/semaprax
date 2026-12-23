@@ -69,6 +69,14 @@ fn fixed() -> i64
 {
     first(139, 50)
 }
+
+@id("shop.tier")
+fn tier(n: i64) -> i64
+{
+    let mut t = n;
+    if n > 5 { return first(n, 50); } else if n > 3 { t += 1; } else { return 3; }
+    t * 10
+}
 "#;
 
 const MAIN: &str = r#"module shop.main;
@@ -89,7 +97,7 @@ fn main() -> i64
 }
 "#;
 
-const EXPORTS: &str = "\"shop.first\", \"shop.fixed\", \"shop.grade\", \"shop.odd\"";
+const EXPORTS: &str = "\"shop.first\", \"shop.fixed\", \"shop.grade\", \"shop.odd\", \"shop.tier\"";
 const RETURNED: i64 = 64_100_164;
 
 #[test]
@@ -124,6 +132,7 @@ import { instantiateBytes } from "./semaprax.bindings.js";
 const runtime = await instantiateBytes(await readFile("./app.wasm"));
 const calls = [["shop.first", [10n, 50n], 4n], ["shop.first", [1000n, 5n], -1n],
   ["shop.odd", [20n], 16n], ["shop.odd", [4n], 4n], ["shop.fixed", [], 47n],
+  ["shop.tier", [9n], 4n], ["shop.tier", [4n], 50n], ["shop.tier", [1n], 3n],
   ["shop.grade", [0n], 100n], ["shop.grade", [2n], 20n], ["shop.grade", [10n], 4n]];
 for (const [name, values, value] of calls) {
   assert.deepEqual(runtime.call(name, ...values), {ok:true,value});

@@ -71,7 +71,7 @@ fn check_function(
 /// Independently of HIR replay, a statement guard completes normally only with
 /// the scalar discard zero. Any other normal value (owned, aggregate, borrowed,
 /// non-`i64` or nonzero) would be stored, so its exits cross a value boundary.
-fn guard_completion(expr: &Expr, depth: usize) -> bool {
+pub(crate) fn guard_completion(expr: &Expr, depth: usize) -> bool {
     if depth > crate::cache_codec::MAX_DEPTH {
         return false;
     }

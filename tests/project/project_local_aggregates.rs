@@ -63,6 +63,31 @@ fn module_local_copy_record_runs_and_builds() {
 }
 
 #[test]
+fn a_usize_project_signature_names_the_conversion() {
+    let source = |ty: &str, value: &str| {
+        format!("module local.record.app;\n\n@id(\"local.record.wide\")\nfn wide(n: {ty}) -> i64 {{ 1 }}\n\n@id(\"local.record.main\")\nfn main() -> i64 {{ wide({value}) }}\n")
+    };
+    let root = project(&source("usize", "3usize"));
+    let checked = cli(&root, &["check"]);
+    assert!(!checked.status.success());
+    let report = String::from_utf8(checked.stderr).unwrap();
+    assert!(report.contains("SPX-G174"), "{report}");
+    for part in ["except `usize`", "`i64_from_usize(n)`"] {
+        assert!(report.contains(part), "{report}");
+    }
+    root.close().unwrap();
+    let root = project(&source("i64", "i64_from_usize(3usize)"));
+    let run = cli(&root, &["run"]);
+    assert_eq!(
+        run.stdout,
+        b"1\n",
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    root.close().unwrap();
+}
+
+#[test]
 fn aggregate_project_signature_has_a_located_actionable_diagnostic() {
     let root = project(
         "module local.record.app;\n\n@id(\"local.record.point\")\nrecord Point {\n    @id(\"local.record.point.x\")\n    x: i64,\n}\n\n@id(\"local.record.read\")\nfn read(point: Point) -> i64 { point.x }\n\n@id(\"local.record.main\")\nfn main() -> i64 { 0 }\n",

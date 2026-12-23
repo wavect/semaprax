@@ -1230,7 +1230,7 @@ macro_rules! verifier_source_inventory {
             include_str!("../../../../../src/source_verify/fused_construction/shape.rs"),
             include_str!("../../../../../src/source_verify/fused_construction/suffix.rs"),
             include_str!("../../../../../src/source_verify/hints.rs"),
-            include_str!("../../../../../src/source_verify/plain_match.rs"), include_str!("../../../../../src/source_verify/hints/method_table.rs"), include_str!("../../../../../src/source_verify/hints/members.rs"), include_str!("../../../../../src/source_verify/hints/nested_vec.rs"), include_str!("../../../../../src/source_verify/hints/record_elements.rs"), include_str!("../../../../../src/source_verify/hints/text_methods.rs"),
+            include_str!("../../../../../src/source_verify/plain_match.rs"), include_str!("../../../../../src/source_verify/hints/foreign_functions.rs"), include_str!("../../../../../src/source_verify/hints/method_table.rs"), include_str!("../../../../../src/source_verify/hints/members.rs"), include_str!("../../../../../src/source_verify/hints/nested_vec.rs"), include_str!("../../../../../src/source_verify/hints/record_elements.rs"), include_str!("../../../../../src/source_verify/hints/text_methods.rs"),
             include_str!("../../../../../src/source_verify/stdin_stream.rs"),
             include_str!("../../../../../src/source_verify/owned_buffer.rs"),
             include_str!("../../../../../src/source_verify/variant_or.rs"),

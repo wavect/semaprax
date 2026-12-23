@@ -19,7 +19,8 @@ use semaprax::package_resolver_v2::{
     MAX_SUBJECT_BYTES,
 };
 use semaprax::project::{
-    ProjectManifest, MAX_MANIFEST_BYTES, PACKAGE_TARGET_NATIVE64, PACKAGE_TARGET_WASM32,
+    PackageDependency, ProjectManifest, MAX_MANIFEST_BYTES, PACKAGE_TARGET_NATIVE64,
+    PACKAGE_TARGET_WASM32,
 };
 
 pub(crate) enum ResolveCliError {
@@ -97,7 +98,7 @@ fn resolve(parsed: &Parsed) -> Result<Resolved, ResolveCliError> {
 
 /// The per-target resolution-lock file name beside the manifest.
 fn resolution_file(target: &str) -> String {
-    format!("semaprax.resolution-{target}.json")
+    semaprax::package_registry::cooldown::pin_file(target)
 }
 
 fn resolution_path(manifest_path: &Path, target: &str) -> PathBuf {
@@ -299,11 +300,20 @@ fn read_manifest(path: &Path) -> Result<ProjectManifest, ResolveCliError> {
 }
 
 fn requirements(manifest: &ProjectManifest) -> Result<Vec<Requirement>, ResolveCliError> {
-    let dependencies = manifest.dependencies();
+    // A policy judges publication dates, which bundled packages do not have.
+    let dependencies: Vec<&PackageDependency> = if manifest.dependency_policy().is_some() {
+        manifest.published_dependencies().collect()
+    } else {
+        manifest.dependencies().iter().collect()
+    };
     if dependencies.is_empty() {
         return Err(ResolveCliError::Domain(vec![Diagnostic::io(
             CODE_CACHE,
-            "resolve needs a `[dependencies]` table; this manifest declares none",
+            if manifest.dependencies().is_empty() {
+                "resolve needs a `[dependencies]` table; this manifest declares none"
+            } else {
+                "nothing to resolve: the compiler contains every declared dependency, and `[dependency-policy]` does not apply to those"
+            },
         )]));
     }
     if dependencies.len() > MAX_REQUIREMENTS {

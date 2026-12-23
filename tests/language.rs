@@ -40,6 +40,8 @@ mod prelude_shorthand;
 mod probes;
 #[path = "language/receiver_class_routes.rs"]
 mod receiver_class_routes;
+#[path = "language/returned_parameters.rs"]
+mod returned_parameters;
 #[path = "support/report.rs"]
 mod report_support;
 #[path = "language/resolved_expr_children.rs"]

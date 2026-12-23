@@ -7,6 +7,8 @@
 //! linker. No registry, ambient cache, acquisition, or process authority is
 //! available here.
 
+pub(super) mod pin;
+
 use crate::diagnostic::Diagnostic;
 use crate::package_lock_v3::{self, VerifiedDependencySubject};
 use crate::package_resolver_v2::{self, Requirement, ResolutionInput, ResolutionOptions};
@@ -88,16 +90,7 @@ pub(super) fn resolve(
         .iter()
         .map(|subject| subject.coordinate.clone())
         .collect::<Vec<_>>();
-    let targets = manifest.target_matrix().map_or_else(
-        || {
-            vec![
-                PACKAGE_TARGET_NATIVE64.to_owned(),
-                PACKAGE_TARGET_WASM32.to_owned(),
-            ]
-        },
-        <[String]>::to_vec,
-    );
-    for target in targets {
+    for target in targets(manifest) {
         let input = ResolutionInput {
             requirements: roots.clone(),
             subjects: subject_bytes.clone(),
@@ -125,6 +118,19 @@ pub(super) fn resolve(
 
     verified.sort_by(|left, right| left.coordinate.cmp(&right.coordinate));
     Ok(verified.into_iter().map(source).collect())
+}
+
+/// The declared targets, or both when the manifest has no `[targets]`.
+fn targets(manifest: &ProjectManifest) -> Vec<String> {
+    manifest.target_matrix().map_or_else(
+        || {
+            vec![
+                PACKAGE_TARGET_NATIVE64.to_owned(),
+                PACKAGE_TARGET_WASM32.to_owned(),
+            ]
+        },
+        <[String]>::to_vec,
+    )
 }
 
 fn source(subject: VerifiedDependencySubject) -> SemanticWorkspaceSource {

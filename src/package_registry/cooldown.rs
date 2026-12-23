@@ -131,13 +131,7 @@ fn accept(
     ))
 }
 
-fn render(
-    policy: &DependencyPolicy,
-    as_of: Date,
-    index: &PublicationIndex,
-    rows: &[String],
-    evidence: &str,
-) -> String {
+fn policy_json(policy: &DependencyPolicy) -> String {
     let exceptions = policy
         .allow_young()
         .iter()
@@ -151,10 +145,23 @@ fn render(
         })
         .collect::<Vec<_>>()
         .join(",");
+    format!(
+        "{{\"minimum_age_days\":{},\"allow_young\":[{exceptions}]}}",
+        policy.minimum_age_days()
+    )
+}
+
+fn render(
+    policy: &DependencyPolicy,
+    as_of: Date,
+    index: &PublicationIndex,
+    rows: &[String],
+    evidence: &str,
+) -> String {
     let payload = format!(
-        "{{\"schema\":{},\"policy\":{{\"minimum_age_days\":{},\"allow_young\":[{exceptions}]}},\"as_of\":\"{as_of}\",\"index_digest\":{},\"selected\":[{}],\"resolution\":{evidence}}}",
+        "{{\"schema\":{},\"policy\":{},\"as_of\":\"{as_of}\",\"index_digest\":{},\"selected\":[{}],\"resolution\":{evidence}}}",
         quote_json(SCHEMA),
-        policy.minimum_age_days(),
+        policy_json(policy),
         quote_json(index.digest()),
         rows.join(","),
     );
@@ -178,4 +185,108 @@ pub fn recorded_as_of(pin: &str) -> Option<Date> {
         return None;
     }
     Date::parse(pin["payload"]["as_of"].as_str()?)
+}
+
+/// The file name of the pinned resolution for one target.
+#[must_use]
+pub fn pin_file(target: &str) -> String {
+    format!("semaprax.resolution-{target}.json")
+}
+
+/// One package version that a Project builds with, by its exact bytes.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct LockedVersion {
+    package: String,
+    version: String,
+    content_digest: String,
+}
+
+impl LockedVersion {
+    /// The version in the Subject-v3 `bytes`, if they name one.
+    #[must_use]
+    pub fn of(package: &str, bytes: &str) -> Option<Self> {
+        let subject: Value = serde_json::from_str(bytes).ok()?;
+        Some(Self {
+            package: package.to_owned(),
+            version: subject["payload"]["version"].as_str()?.to_owned(),
+            content_digest: crate::audit_capsule::sha256_digest(bytes.as_bytes()),
+        })
+    }
+}
+
+/// What a pin was decided with. The pins of one Project must agree on it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Decision {
+    index_digest: String,
+    as_of: Date,
+}
+
+/// Check that `pin` is an intact decision for this policy, this target and
+/// exactly these versions. It judges no age again. The error says what differs.
+pub fn replay_pin(
+    pin: &str,
+    policy: &DependencyPolicy,
+    target: &str,
+    locked: &[LockedVersion],
+) -> Result<Decision, String> {
+    const PAYLOAD: &str = ",\"payload\":";
+    let malformed = || "it is not an intact resolution with a dependency policy".to_owned();
+    let envelope: Value = serde_json::from_str(pin).map_err(|_| malformed())?;
+    let payload = &envelope["payload"];
+    // Quotes inside a string are escaped, so this is the member itself.
+    let bytes = pin
+        .find(PAYLOAD)
+        .and_then(|at| pin[at + PAYLOAD.len()..].strip_suffix('}'))
+        .ok_or_else(malformed)?;
+    let digest = crate::digest_hex::budgeted_payload_digest(DIGEST_DOMAIN, bytes.as_bytes());
+    if envelope["schema"] != SCHEMA
+        || payload["schema"] != SCHEMA
+        || envelope["digest"] != digest
+        || envelope["bytes"] != bytes.len()
+    {
+        return Err(malformed());
+    }
+    let as_of = payload["as_of"].as_str().and_then(Date::parse);
+    let index_digest = payload["index_digest"]
+        .as_str()
+        .filter(|digest| super::validate_digest_shape(digest, "index_digest").is_ok());
+    let (Some(as_of), Some(index_digest)) = (as_of, index_digest) else {
+        return Err(malformed());
+    };
+    let expected: Value = serde_json::from_str(&policy_json(policy)).map_err(|_| malformed())?;
+    if payload["policy"] != expected {
+        return Err("it records another `[dependency-policy]`".to_owned());
+    }
+    if payload["resolution"]["payload"]["target"] != target {
+        return Err("it was resolved for another target".to_owned());
+    }
+    let recorded = payload["selected"]
+        .as_array()
+        .ok_or_else(malformed)?
+        .iter()
+        .map(|row| {
+            Some(LockedVersion {
+                package: row["package"].as_str()?.to_owned(),
+                version: row["version"].as_str()?.to_owned(),
+                content_digest: row["content_digest"].as_str()?.to_owned(),
+            })
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(malformed)?;
+    if let Some(extra) = locked.iter().find(|item| !recorded.contains(item)) {
+        return Err(format!(
+            "it does not record `{}@{}` with the bytes in `[dependency-sources]`",
+            extra.package, extra.version
+        ));
+    }
+    if let Some(absent) = recorded.iter().find(|item| !locked.contains(item)) {
+        return Err(format!(
+            "it records `{}@{}`, which `[dependency-sources]` does not have",
+            absent.package, absent.version
+        ));
+    }
+    Ok(Decision {
+        index_digest: index_digest.to_owned(),
+        as_of,
+    })
 }

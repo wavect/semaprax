@@ -1,6 +1,10 @@
 //! `[dependency-policy]`: how old a selected dependency version must be.
 
-use super::{grammar, valid_dependency_identity, TableReader, Value, LABEL};
+use super::{
+    grammar, valid_dependency_identity, PackageDependency, ProjectManifest, TableReader, Value,
+    LABEL,
+};
+use crate::ast::Span;
 use crate::diagnostic::Diagnostic;
 
 pub(super) const TABLE: &str = "dependency-policy";
@@ -142,6 +146,40 @@ impl DependencyPolicy {
             ));
         }
         block
+    }
+}
+
+impl ProjectManifest {
+    /// Point `refusals` at the `minimum-age-days` line of the manifest at `path`.
+    /// A parsed manifest is canonical, so its rendering has the bytes of the file.
+    pub fn locate_dependency_policy(&self, path: &str, refusals: &mut [Diagnostic]) {
+        let text = self.to_canonical_toml();
+        let mut start = 0;
+        for (index, line) in text.split('\n').enumerate() {
+            // A dependency row may have the same name, but its value is quoted.
+            if line.starts_with(MINIMUM) && !line.contains('"') {
+                let span = Span {
+                    start,
+                    end: start + line.len(),
+                    line: index + 1,
+                    column: 1,
+                };
+                for refusal in &mut *refusals {
+                    refusal.path = Some(path.to_owned());
+                    refusal.span = Some(span);
+                }
+                return;
+            }
+            start += line.len() + 1;
+        }
+    }
+
+    /// The dependencies that a cache must supply under a policy. Packages that
+    /// the compiler contains have no publication date.
+    pub fn published_dependencies(&self) -> impl Iterator<Item = &PackageDependency> {
+        self.dependencies()
+            .iter()
+            .filter(|row| !crate::project::standard_dependencies::is_bundled(row.name()))
     }
 }
 

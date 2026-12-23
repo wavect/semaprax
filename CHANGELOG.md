@@ -4,8 +4,16 @@
   selected version that was published less than seven days before `--as-of`.
   Dates come from a new publication index (`semaprax registry index`); a missing
   date is refused, `allow-young` accepts one version with a reason, and the pin
-  records the policy and the day. `check` and `build` do not apply it
+  records the policy and the day. `check`, `run`, `test` and `build` refuse
+  `[dependency-sources]` without a matching pin
   ([details](docs/DEPENDENCY-COOLDOWN-V1.md), #2987).
+
+## Postconditions on a returned parameter (2026-12-23)
+
+- `ensures result.len() == v.len()` on a function that returns its owned `v` is
+  refused by `check` with `SPX-O101` and a rewrite. It passed `check` and then
+  ended in `SPX-F105` or stopped the native program. A returned `string` stays
+  readable (#2989).
 
 ## Thousands of text comparisons in one program (2026-12-23)
 

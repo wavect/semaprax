@@ -48,8 +48,30 @@ is accepted on the day its age reaches the minimum.
 - a cached subject whose bytes are not those that the index dates
 - a missing `--index` or `--as-of`
 
+Bundled `std.*` packages are part of the compiler and have no publication date.
+Under a policy, `resolve` leaves them out.
+
 `--verify` takes the day from the pin when `--as-of` is absent, so a replay gives
 the same answer on any later day.
+
+## Project commands
+
+`check`, `run`, `test`, `build` and every other command that loads the Project
+read no clock and no index, so they do not judge ages. When the manifest has a
+policy and `[dependency-sources]`, they require the decision of `resolve`
+instead: a pin beside the manifest for each target in `[targets] matrix`, or for
+both targets without that table. They refuse with `SPX-J129` at the
+`minimum-age-days` line, and give the `resolve` command to run, when
+
+- a pin is absent, or its digest does not match its content
+- it records another `minimum-age-days` or other `allow-young` entries
+- it is for another target
+- its versions, or the bytes of one, are not exactly those in
+  `[dependency-sources]`
+- the pins of two targets have a different index digest or as-of date
+
+The pins are held and checked again after the operation, as the subjects are.
+A Project whose only dependencies are bundled needs no pin.
 
 ## Recorded resolution
 
@@ -93,19 +115,37 @@ and malformed dates are `SPX-PKR613`. The limits are 256 entries and 1 MiB.
 
 ## What this does not show
 
-- The index has a digest, not a signature. Someone who can replace the whole
-  file can give any date. Take it from the registry operator over a channel you
-  trust, and compare its digest.
+- The index and the pin have a digest, not a signature. Someone who can replace
+  the whole file can give any date. Take the index from the registry operator
+  over a channel you trust, compare its digest, and review changes to a pin.
 - A wrong `--as-of` cannot be detected, because no clock is read. Review the
   recorded day when you review a pin.
-- `check`, `build`, `run` and `test` do not apply the policy, also not to
-  `[dependency-sources]`. Run `resolve --verify` in continuous integration.
+- Project commands trust the dates in the pin. Run `resolve --verify` with the
+  index in continuous integration to check them again.
 - [Project Lock v1](PROJECT-LOCK-V1.md) covers the policy only through the digest
-  of the manifest. It records no as-of date.
+  of the manifest. It records no as-of date; the pin does.
 - `package resolve` and `registry lock` read no manifest, so no policy applies.
+
+## What signing the index would take
+
+Signing is not implemented. The Ed25519 roles, thresholds, expiry and rollback
+checks of [Registry Trust v1](PACKAGE-REGISTRY-TRUST-V1.md) already exist, but
+their signed documents cover registry snapshots and artifacts, not this index. A
+signed index needs:
+
+1. A new version of the trust snapshot document that names the digest and length
+   of the index beside the registry snapshot, so that the two cannot be mixed.
+2. A root key that the user installed separately, and the stored checkpoint, as
+   inputs of `resolve`. A key that comes with the index proves nothing.
+3. A rule that a published date never changes between two accepted indexes, so
+   that a later index cannot make a version look older.
+4. The digest of the accepted trust document in the pin.
+
+A signature would show who stated a date. It would not show that the date is
+right.
 
 ## Tests
 
 [`tests/project/dependency_cooldown_v1.rs`](../tests/project/dependency_cooldown_v1.rs)
-covers the boundary day, exceptions, missing and changed dates, replay and
-review.
+covers the boundary day, exceptions, missing and changed dates, replay, review
+and the pins that Project commands require.

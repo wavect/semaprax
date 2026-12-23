@@ -1,14 +1,17 @@
 //! The inputs a test function declares for itself, and the outputs it expects
 //! (`docs/PROJECT-TEST-CASES-V1.md`, "Declared inputs").
 
-use super::{Function, SessionProtocolFollowsClause, Span};
+use super::{Expr, ExprKind, Function, SessionProtocolFollowsClause, Span};
 
 /// A rare addition to a function's signature. The variants exclude each other:
-/// a `follows` clause needs an endpoint parameter, and a test has none.
+/// a `follows` clause needs an endpoint parameter, a test has none, and a law
+/// takes neither.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum FunctionAnnex {
     Follows(SessionProtocolFollowsClause),
     TestInputs(TestInputs),
+    /// A `law` declaration: `ensures` is `result`, the value of the body.
+    Law,
 }
 
 /// The `@given_…` and `@expect_…` attributes in source order.
@@ -123,5 +126,28 @@ impl Function {
             Some(FunctionAnnex::TestInputs(inputs)) => Some(inputs),
             _ => None,
         }
+    }
+
+    /// Whether this is a `law` (`docs/FILE-LAWS-V1.md`).
+    pub fn is_law(&self) -> bool {
+        matches!(self.follows.as_deref(), Some(FunctionAnnex::Law))
+    }
+
+    /// What a law states: its body, or the value of a body without statements.
+    pub fn proposition(&self) -> &Expr {
+        match &self.body.kind {
+            ExprKind::Block { statements, tail } if statements.is_empty() => tail,
+            _ => &self.body,
+        }
+    }
+
+    /// The text of one `ensures` clause. A law states its proposition.
+    pub(crate) fn ensures_text(&self, index: usize) -> String {
+        let clause = if self.is_law() {
+            self.proposition()
+        } else {
+            &self.ensures[index]
+        };
+        crate::format::expr(clause, 0)
     }
 }

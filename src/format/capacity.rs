@@ -208,7 +208,9 @@ pub(super) fn legacy_canonical_temporary_bytes(program: &Program) -> usize {
 
 fn contract_temporary_bytes(function: &crate::ast::Function) -> usize {
     let mut total = 0_usize;
-    for contract in function.requires.iter().chain(&function.ensures) {
+    let measure = crate::ast::measure::of(&function.body);
+    let contracts = function.requires.iter().chain(&function.ensures);
+    for contract in contracts.chain(measure) {
         total = total.saturating_add(legacy_expr_temporary_bytes(contract, 0));
         if contains_record_construction(contract) {
             total = total.saturating_add(rendered_expr_len(contract, 0).saturating_add(2));

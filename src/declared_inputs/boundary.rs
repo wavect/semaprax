@@ -6,7 +6,7 @@
 //! no pass or failure of the test: it has an [`Ending`].
 
 use super::{evaluate, Answers, DeclaredTest, TestOutcome};
-use crate::command_io_ops::{self, MAX_ARGUMENTS, MAX_INPUT_BYTES};
+use crate::command_io_ops::{MAX_ARGUMENTS, MAX_INPUT_BYTES};
 use crate::diagnostic::Diagnostic;
 use crate::filesystem_provider::{MAX_FILE_BYTES, MAX_TOTAL_BYTES};
 use crate::hir::ResolvedProgram;
@@ -78,30 +78,14 @@ impl Ending {
         }
     }
 
-    fn of(outcome: &TestOutcome, boundary: Boundary) -> Self {
-        let refusal = |domain: &str, code: u32| {
-            domain == crate::filesystem_ops::STATUS_DOMAIN
-                || (boundary == Boundary::InvalidUtf8
-                    && [
-                        (
-                            crate::string_ops::TEXT_STATUS_DOMAIN,
-                            crate::string_ops::TEXT_INVALID_UTF8_CODE,
-                        ),
-                        (
-                            command_io_ops::STATUS_DOMAIN,
-                            command_io_ops::ARG_INVALID_UTF8,
-                        ),
-                        // `string_from_utf8` on the bytes of stdin or a file.
-                        (
-                            crate::string_ops::CONVERT_STATUS_DOMAIN,
-                            crate::string_ops::CONVERT_OUT_OF_RANGE_CODE,
-                        ),
-                    ]
-                    .contains(&(domain, code)))
-        };
+    /// `not_utf8`: the run ended where it read bytes as text.
+    fn of(outcome: &TestOutcome, boundary: Boundary, not_utf8: bool) -> Self {
         match outcome {
             TestOutcome::Returned(_) => Self::Returned,
-            TestOutcome::LanguageFailure { domain, code } if refusal(domain, *code) => {
+            TestOutcome::LanguageFailure { domain, .. }
+                if domain == crate::filesystem_ops::STATUS_DOMAIN
+                    || (boundary == Boundary::InvalidUtf8 && not_utf8) =>
+            {
                 Self::Refused
             }
             _ => Self::Failed,
@@ -146,13 +130,13 @@ pub fn run(
                 let Some((answers, bytes)) = changed(&given, &input, boundary) else {
                     continue;
                 };
-                let (run, _) = evaluate(program, &test.stable_id, answers, max_steps, false)?;
+                let (run, trace) = evaluate(program, &test.stable_id, answers, max_steps, true)?;
                 runs.push(BoundaryRun {
                     stable_id: test.stable_id.clone(),
                     input: input.clone(),
                     boundary,
                     bytes,
-                    ending: Ending::of(&run.outcome, boundary),
+                    ending: Ending::of(&run.outcome, boundary, trace.not_utf8),
                     outcome: run.outcome,
                     detail: run.detail,
                 });

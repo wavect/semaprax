@@ -1,7 +1,9 @@
 //! Deterministic, read-only Property-Test Generation v1.
 mod carrier;
 mod data;
+mod laws;
 pub use carrier::strict_failures;
+pub use laws::{sample_laws, LawSample};
 mod sampler;
 mod scalar_types;
 mod witness;
@@ -12,7 +14,7 @@ pub use witness::{
 };
 
 use crate::ast::{
-    BinaryOp, Expr, ExprKind, Function, ParamMode, Program, Statement, Type, UnaryOp,
+    BinaryOp, Expr, ExprKind, Function, LetSyntax, ParamMode, Program, Statement, Type, UnaryOp,
 };
 use crate::bounded_output::{bformat, with_limit, BudgetedJoin as _};
 use crate::diagnostic::{quote_json, Diagnostic};
@@ -55,6 +57,7 @@ const REASON_UNSUPPORTED_CALLEE: &str = "unsupported_callee";
 const REASON_ILL_TYPED_EXPRESSION: &str = "ill_typed_expression";
 const REASON_METHOD_CALL: &str = "method_call";
 const REASON_BYTE_DATA_EXPRESSION: &str = "byte_data_expression";
+const REASON_DECREASES_CLAUSE: &str = "decreases_clause";
 
 const RUNTIME_ARITHMETIC_OVERFLOW: &str = "arithmetic_overflow";
 const RUNTIME_DIVISION_BY_ZERO: &str = "division_by_zero";
@@ -277,13 +280,14 @@ struct Summary {
     runtime_failure_cases: usize,
 }
 
-fn build_report(
-    source: &str,
+fn build_report<'a>(
+    source: &'a str,
     source_path: &Path,
-    program: &Program,
+    program: &'a Program,
     options: &PropertyTestOptions,
 ) -> String {
     let mut analyzer = Analyzer::new(program);
+    analyzer.source = Some(source);
     let mut entries: Vec<String> = Vec::new();
     let mut summary = Summary::default();
     let mut used_cases = 0usize;
@@ -514,6 +518,7 @@ enum RuntimeReason {
     CalleeRequiresViolated,
     CalleeEnsuresViolated,
     CaseLimit,
+    MeasureNotDecreasing,
     /// Any other checked failure, as `domain/code`.
     Status(std::sync::Arc<str>),
 }
@@ -529,6 +534,7 @@ impl RuntimeReason {
             RuntimeReason::CalleeRequiresViolated => RUNTIME_CALLEE_REQUIRES_VIOLATED,
             RuntimeReason::CalleeEnsuresViolated => "callee_ensures_violated",
             RuntimeReason::CaseLimit => "case_limit",
+            RuntimeReason::MeasureNotDecreasing => "measure_not_decreasing",
             RuntimeReason::Status(status) => status,
         }
     }
@@ -573,6 +579,10 @@ struct Analyzer<'a> {
     steps: usize,
     strict_nested: bool,
     nested_failure: Option<(String, usize)>,
+    /// The last `decreases` measure that did not decrease.
+    measure_failure: Option<crate::interpreter::measures::MeasureFailure>,
+    /// The text of the program, when a report shows places in it.
+    source: Option<&'a str>,
     route: data::Route,
     /// The program for [`data::Route::Interpreter`], resolved on first use.
     cases: Option<Option<crate::interpreter::property_case::Cases>>,
@@ -595,6 +605,8 @@ impl<'a> Analyzer<'a> {
             steps: 0,
             strict_nested: false,
             nested_failure: None,
+            measure_failure: None,
+            source: None,
             route: data::Route::Scalar,
             cases: None,
             calling: None,
@@ -673,6 +685,10 @@ impl<'a> Analyzer<'a> {
                     // Field Mutation v1 targets stay outside the scalar
                     // property slice.
                     Statement::Assign { field: Some(_), .. } => Some(REASON_RECORD_PROJECTION),
+                    Statement::Let {
+                        syntax: LetSyntax::Decreases,
+                        ..
+                    } => Some(REASON_DECREASES_CLAUSE),
                     _ => (0..statement.child_count()).find_map(|index| {
                         statement.child(index).and_then(|child| self.scan(child))
                     }),
@@ -845,6 +861,14 @@ impl<'a> Analyzer<'a> {
                 let mut interrupted = None;
                 for statement in statements {
                     match statement {
+                        // The reference interpreter compares the measures.
+                        Statement::Let {
+                            syntax: LetSyntax::Decreases,
+                            ..
+                        } => {
+                            interrupted = Some(Outcome::Unsupported(REASON_DECREASES_CLAUSE));
+                            break;
+                        }
                         Statement::Let { name, value, .. } => {
                             match self.evaluate(value, environment, depth) {
                                 Outcome::Value(value) => environment.push((name.clone(), value)),
@@ -993,11 +1017,11 @@ impl<'a> Analyzer<'a> {
             .ensures
             .iter()
             .enumerate()
-            .map(|(index, clause)| {
+            .map(|(index, _)| {
                 bformat!(
                     "{{\"index\":{},\"text\":{}}}",
                     index,
-                    quote_json(&format::expr(clause, 0))
+                    quote_json(&function.ensures_text(index))
                 )
             })
             .collect();
@@ -1008,6 +1032,7 @@ impl<'a> Analyzer<'a> {
         let mut discharged_cases = 0usize;
         let mut runtime_reasons: BTreeSet<String> = BTreeSet::new();
         let mut counterexample: Option<String> = None;
+        let mut measure_json = String::new();
 
         for case_index in 0..options.max_cases {
             if self.steps >= MAX_TOTAL_STEPS {
@@ -1026,21 +1051,11 @@ impl<'a> Analyzer<'a> {
                 Case::Failed(clause_index, result_value) => {
                     let (arguments, result_value) =
                         data::reported(self, function, environment, result_value, clause_index);
-                    let arguments_json = arguments
-                        .iter()
-                        .map(|(name, value)| {
-                            bformat!(
-                                "{{\"name\":{},\"value\":{}}}",
-                                quote_json(name),
-                                quote_json(&value.render())
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .budgeted_join(",");
+                    let arguments_json = arguments_json(&arguments);
                     counterexample = Some(bformat!(
                         "{{\"index\":{},\"text\":{},\"arguments\":[{}],\"result\":{}}}",
                         clause_index,
-                        quote_json(&format::expr(&function.ensures[clause_index], 0)),
+                        quote_json(&function.ensures_text(clause_index)),
                         arguments_json,
                         quote_json(&result_value.render())
                     ));
@@ -1049,6 +1064,10 @@ impl<'a> Analyzer<'a> {
                 Case::Runtime(reason) => {
                     runtime_failure_cases += 1;
                     runtime_reasons.insert(reason.text().to_owned());
+                    let failure = self.measure_failure.take();
+                    if let (true, Some(failure)) = (measure_json.is_empty(), failure) {
+                        measure_json = self.measure_failure_json(&failure, &environment);
+                    }
                 }
                 Case::Unsupported(reason) => return FunctionOutcome::Deferred(reason),
                 Case::Exhausted => return FunctionOutcome::Exhausted,
@@ -1066,7 +1085,7 @@ impl<'a> Analyzer<'a> {
 \"signature\":{{\"params\":[{}],\"result\":\"{}\"}},\
 \"requires\":[{}],\"ensures\":[{}],\
 \"cases_attempted\":{},\"filtered_cases\":{},\"runtime_failures\":{},\
-\"runtime_reasons\":[{}],\"discharged_cases\":{},\"counterexample\":{}}}",
+\"runtime_reasons\":[{}],\"discharged_cases\":{},\"counterexample\":{}{}}}",
             quote_json(&function.stable_id),
             quote_json(&function.name),
             function
@@ -1090,6 +1109,7 @@ impl<'a> Analyzer<'a> {
             runtime_reasons_json.budgeted_join(","),
             discharged_cases,
             counterexample_json,
+            measure_json,
         );
         FunctionOutcome::Analyzed(AnalyzedEntry {
             json,
@@ -1100,6 +1120,54 @@ impl<'a> Analyzer<'a> {
             counterexample: found_counterexample,
         })
     }
+
+    /// The additive `measure_failure` member: the clause, the call that repeated
+    /// the function unless a loop did, and the measure before and after.
+    fn measure_failure_json(
+        &self,
+        failure: &crate::interpreter::measures::MeasureFailure,
+        arguments: &Environment,
+    ) -> String {
+        let text = |span: crate::ast::Span| {
+            let source = self.source.unwrap_or_default();
+            quote_json(source.get(span.start..span.end).unwrap_or_default())
+        };
+        let call = failure.call.map_or_else(
+            || "null".to_owned(),
+            |call| {
+                bformat!(
+                    "{{\"line\":{},\"column\":{},\"text\":{}}}",
+                    call.line,
+                    call.column,
+                    text(call)
+                )
+            },
+        );
+        bformat!(
+            ",\"measure_failure\":{{\"decreases\":{},\"line\":{},\"call\":{},\
+\"before\":\"{}\",\"after\":\"{}\",\"arguments\":[{}]}}",
+            text(failure.measure),
+            failure.measure.line,
+            call,
+            failure.before,
+            failure.after,
+            arguments_json(arguments),
+        )
+    }
+}
+
+fn arguments_json(arguments: &Environment) -> String {
+    arguments
+        .iter()
+        .map(|(name, value)| {
+            bformat!(
+                "{{\"name\":{},\"value\":{}}}",
+                quote_json(name),
+                quote_json(&value.render())
+            )
+        })
+        .collect::<Vec<_>>()
+        .budgeted_join(",")
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

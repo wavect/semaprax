@@ -122,6 +122,7 @@ mod string_slot;
 mod vec_field;
 pub use public_api_argument::PublicApiArgument;
 mod map_collections;
+pub(crate) mod measures;
 mod resolved_case;
 pub mod resumable;
 mod resumable_entry;
@@ -4432,6 +4433,7 @@ impl Evaluator<'_> {
             .and_then(|state| state.hosted_budget.as_mut())
             .is_some_and(|meter| meter.enter(hosted_budget::scope_id(function)));
         self.frame_facts.extra += extra;
+        let measured = measures::mark();
         let result = self.observe_frame(function.id.as_str(), |evaluator| {
             if evaluator.trace_limit == 0 {
                 return evaluator.call_frame_inner(function, values, depth);
@@ -4444,6 +4446,7 @@ impl Evaluator<'_> {
             evaluator.trace_phase = previous_phase;
             result
         });
+        measures::restore(measured);
         self.frame_facts.extra -= extra;
         if matches!(result, Err(Flow::Failure(_))) {
             self.attribute_failure(function);

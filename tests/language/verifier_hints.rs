@@ -1303,3 +1303,138 @@ fn a_callee_without_an_identity_is_named_by_the_contract_trace() {
     run("app.main").expect("the suggested identity is admitted");
     std::fs::remove_file(&path).unwrap();
 }
+
+/// Issue 3019: the method spellings of other languages on text, vectors and
+/// maps name the form to write, from one table.
+#[test]
+fn foreign_methods_on_text_vectors_and_maps_name_the_form_to_write() {
+    const ITEM: &str =
+        "@id(\"habit.item\")\nrecord Item {\n    @id(\"habit.item.price\")\n    price: i64,\n}\n";
+    for (declarations, body, expected) in [
+        (
+            "",
+            "    let text = \"a b\";\n    let parts = text.split(\" \");\n    0",
+            "string_find(text, sep, start)",
+        ),
+        (
+            "",
+            "    let text = \"a\\nb\";\n    let rows = text.lines();\n    0",
+            "string_trim(string_slice(text, start, end))",
+        ),
+        (
+            ITEM,
+            "    let mut items: Vec<Item> = [Item { price: 2 }, Item { price: 1 }];\n    items.sort_by(fn(a: Item, b: Item) -> bool { a.price < b.price });\n    0",
+            "vec_sort_by<Item>(v, \"field:asc\")",
+        ),
+        (
+            "",
+            "    let values: Vec<i64> = [1, 2];\n    if values.contains(2) { 1 } else { 0 }",
+            "there is no vector search",
+        ),
+        (
+            "",
+            "    let counts: Map<string, i64> = map_new(4usize);\n    let keys = counts.keys();\n    0",
+            "for (key, value) in m { … }",
+        ),
+        (
+            "",
+            "    let counts: Map<string, i64> = map_new(4usize);\n    if counts.contains(\"a\") { 1 } else { 0 }",
+            "map_has(m, key)",
+        ),
+        (
+            "",
+            "    let mut counts: Map<string, i64> = map_new(4usize);\n    counts.insert(\"a\", 1);\n    0",
+            "m[key] = value;",
+        ),
+    ] {
+        let source = format!(
+            "module habit.methods;\n{declarations}@id(\"app.main\")\nfn main() -> i64\n{{\n{body}\n}}\n"
+        );
+        let refusal = only(&source, "SPX-T203");
+        assert!(help(&refusal).contains(expected), "{body}: {refusal}");
+        assert!(
+            !help(&refusal).ends_with("with the value as its argument"),
+            "{refusal}"
+        );
+    }
+}
+
+/// `string_lines` is two letters from `string_len`; the table entry wins.
+#[test]
+fn a_text_function_of_the_table_is_not_answered_with_a_near_name() {
+    let refusal = only(
+        "module habit.lines;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let text = \"a\\nb\";\n    let rows = string_lines(text);\n    0\n}\n",
+        "SPX-T203",
+    );
+    assert!(
+        help(&refusal).contains("string_find(text, \"\\n\", start)"),
+        "{refusal}"
+    );
+    assert!(!help(&refusal).contains("did you mean"), "{refusal}");
+}
+
+#[test]
+fn comparing_a_string_with_a_view_names_the_conversion() {
+    let refusal = only(
+        "module habit.equal;\n@id(\"habit.same\")\nfn same(view: borrow str) -> bool\n{\n    let owned = \"a\" + \"b\";\n    owned == view\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n",
+        "SPX-T207",
+    );
+    assert!(
+        help(&refusal).contains("`string_from_str(view)`"),
+        "{refusal}"
+    );
+    assert!(
+        help(&refusal).contains("`string_as_str(name)`"),
+        "{refusal}"
+    );
+}
+
+/// `m.len()` on a map whose type the source spells is `map_len`.
+#[test]
+fn len_on_a_spelled_map_is_map_len() {
+    let source = "module habit.maplen;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut counts: Map<string, i64> = map_new(4usize);\n    counts[\"a\"] = 1;\n    i64_from_usize(counts.len())\n}\n";
+    let found = diagnostics(source);
+    assert!(found.is_empty(), "{found:?}");
+    let program = parse(source, Path::new("habit.spx")).unwrap();
+    assert!(semaprax::format::canonical(&program).contains("map_len"));
+}
+
+/// The example of `SPX-T262` has the element type the list was written with.
+#[test]
+fn an_undeclared_list_of_text_shows_a_text_declaration() {
+    let refusal = parse(
+        "module habit.list;\n@id(\"app.main\")\nfn main() -> i64\n{\n    let words = [\"level\", \"noon\"];\n    0\n}\n",
+        Path::new("habit.spx"),
+    )
+    .unwrap_err();
+    assert_eq!(refusal.code, "SPX-T262");
+    assert!(
+        help(&refusal).contains("`let items: Vec<string> = [\"a\", \"b\"];`"),
+        "{refusal}"
+    );
+}
+
+/// Every form the method table prints, written as the help prints it, in three
+/// files that verify and run on the interpreter and natively (checked on the
+/// merged binary, 2026-12-23). A form that stops verifying fails here before
+/// a help line can recommend it.
+#[test]
+fn every_form_of_the_method_table_verifies_as_printed() {
+    const VECTORS: &str = "module audit.vec;\n@id(\"audit.item\")\nrecord Item {\n    @id(\"audit.item.price\")\n    price: i64,\n    @id(\"audit.item.qty\")\n    qty: i64,\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut items: Vec<Item> = [Item { price: 2, qty: 1 }, Item { price: 9, qty: 2 }];\n    items = vec_sort_by<Item>(items, \"price:desc,qty:asc\");\n    let mut first = 0;\n    for item in items {\n        if first == 0 { first = item.price; }\n    }\n    let mut v: Vec<i64> = vec_with_capacity<i64>(8usize);\n    v = vec_push<i64>(v, 3);\n    v = vec_push<i64>(v, 1);\n    v = vec_sort<i64>(v);\n    let wanted = 3;\n    let mut found = false;\n    for x in v { if x == wanted { found = true; } }\n    let mut total = 0;\n    for i in 0usize..vec_len<i64>(v) { total += v[i]; }\n    if found { first + total } else { 0 }\n}\n";
+    const MAPS: &str = "module audit.map;\n@id(\"audit.total\")\nfn total(m: borrow Map<string, i64>) -> i64\n{\n    let mut sum = 0;\n    for (key, value) in m { sum += value; }\n    sum\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let mut m: Map<string, i64> = map_new(8usize);\n    let key = \"a\";\n    let value = 4;\n    let fallback = 0;\n    let n = 2;\n    m[key] = value;\n    m = map_set(m, key, value);\n    m = map_add(m, key, n);\n    let has = map_has(m, key);\n    let got = m[key];\n    let other = map_get_or(m, \"zz\", fallback);\n    let mut i = 0usize;\n    let mut again = 0;\n    while i < map_len(m) {\n        let k = map_key_at(m, i);\n        again += map_value_at(m, i);\n        i += 1usize;\n    }\n    if has { got + other + again + total(m) + i64_from_usize(map_len(m)) } else { 0 }\n}\n";
+    const TEXT: &str = "module audit.text;\n@id(\"audit.same\")\nfn same(name: string, view: borrow str) -> bool\n{\n    string_as_str(name) == view\n}\n@id(\"audit.same_owned\")\nfn same_owned(name: string, view: borrow str) -> bool\n{\n    name == string_from_str(view)\n}\n@id(\"audit.early\")\nfn early(n: i64) -> i64\n{\n    if n > 0 {\n        return 42;\n    }\n    1\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let flags: Vec<bool> = [true, false];\n    let letters: Vec<char> = ['a', 'b'];\n    let items: Vec<string> = [\"a\", \"b\"];\n    let text = \"x,yy\\nzzz\";\n    let sep = \",\";\n    let mut start = 0;\n    let mut parts = 0;\n    while start < string_len(text) {\n        let found = string_find(text, sep, start);\n        let end = if found < 0 { string_len(text) } else { found };\n        parts += string_len(string_slice(text, start, end));\n        start = end + 1;\n    }\n    start = 0;\n    while start < string_len(text) {\n        let found = string_find(text, \"\\n\", start);\n        let end = if found < 0 { string_len(text) } else { found };\n        parts += string_len(string_trim(string_slice(text, start, end)));\n        start = end + 1;\n    }\n    if same(\"k\", \"k\") && !same_owned(\"k\", \"q\") && flags[0] && letters[1] == 'b' {\n        parts + early(1) + i64_from_usize(vec_len<string>(items))\n    } else {\n        0\n    }\n}\n";
+    for source in [VECTORS, MAPS, TEXT] {
+        let found = diagnostics(source);
+        assert!(found.is_empty(), "{found:?}\n{source}");
+    }
+}
+
+/// `return;` where a value is due reads as a value named `return`.
+#[test]
+fn a_return_without_its_value_names_the_form() {
+    let refusal = only(
+        "module habit.bare;\n@id(\"habit.f\")\nfn f(n: i64) -> i64\n{\n    if n > 0 {\n        return;\n    }\n    1\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    f(1)\n}\n",
+        "SPX-T202",
+    );
+    assert!(help(&refusal).contains("`return 42;`"), "{refusal}");
+}

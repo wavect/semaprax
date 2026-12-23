@@ -31,6 +31,7 @@ mod hints;
 mod inferred;
 mod int_alias;
 mod interface;
+mod law;
 mod lazy_run;
 mod let_exit;
 mod lexical_exit;
@@ -105,7 +106,7 @@ impl Parser {
         self.parse_with_tokens().map(|(program, _)| program)
     }
 
-    pub(crate) fn parse_with_tokens(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
+    pub(super) fn parse_once(mut self) -> Result<(Program, Vec<Token>), Diagnostic> {
         let (module, module_span) = self.module_header()?;
         let mut module_uses = Vec::new();
         while self.at_keyword("use") {
@@ -171,10 +172,7 @@ impl Parser {
                 }
                 implementations.push(self.protocol_implementation(stable_id)?);
             } else {
-                if let Some(diagnostic) = self.foreign_declaration() {
-                    return Err(diagnostic);
-                }
-                functions.push(self.function(&module, stable_id)?);
+                functions.push(self.function_or_law(&module, stable_id)?);
             }
         }
         self.reject_duplicate_protocols(&protocols)?;
@@ -862,6 +860,7 @@ impl Parser {
             .map(|clause| Box::new(FunctionAnnex::Follows(clause)));
         let mut requires = Vec::new();
         let mut ensures = Vec::new();
+        let mut measure = None;
         self.declare_contract_names(&params, &return_type);
         loop {
             if self.at_keyword("requires") {
@@ -870,6 +869,13 @@ impl Parser {
             } else if self.at_keyword("ensures") {
                 self.bump();
                 ensures.push(self.expression_with_record_literals(0, false)?);
+            } else if self.at_keyword("decreases") {
+                if measure.is_some() {
+                    return Err(self
+                        .error_here("SPX-P106", "a function has one `decreases` clause")
+                        .with_help("combine both measures in one `i64` expression"));
+                }
+                measure = Some(self.decreases_clause()?);
             } else {
                 break;
             }
@@ -883,6 +889,7 @@ impl Parser {
         self.return_type = None;
         self.expect_constructors(&mut body, &return_type)?;
         self.settle_lists()?;
+        Self::measure_body(&mut body, measure);
         self.in_function_body = false;
         let end = body.span;
         let function = Function {

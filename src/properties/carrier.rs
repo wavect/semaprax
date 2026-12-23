@@ -24,9 +24,13 @@ fn is_carrier(ty: &Type) -> bool {
 /// The checked program with the function that calls `function`, when the
 /// interpreter admits it. The error is the reason that replaces the ordinary
 /// deferral, if there is one.
+///
+/// A failed `decreases` measure is reported by its place in the source, so a
+/// program with one keeps its text in front of the generated function.
 pub(super) fn calling_program(
     program: &Program,
     function: &Function,
+    source: Option<&str>,
 ) -> Result<Cases, Option<&'static str>> {
     if !is_carrier(&function.return_type)
         || !function.type_parameters.is_empty()
@@ -41,45 +45,51 @@ pub(super) fn calling_program(
     {
         return Err(Some(REASON_HELPER_DEFINED));
     }
-    let admitted = || -> Option<Cases> {
-        let mut params = Vec::with_capacity(function.params.len());
-        for param in &function.params {
-            if param.mode == ParamMode::Own || !data::generates(param) {
-                return None;
-            }
-            params.push(format!(
-                "{}: {}",
-                param.name,
-                data::parameter_type_text(param)
-            ));
+    admitted(program, function, source).ok_or(None)
+}
+
+fn admitted(program: &Program, function: &Function, source: Option<&str>) -> Option<Cases> {
+    let mut params = Vec::with_capacity(function.params.len());
+    for param in &function.params {
+        if param.mode == ParamMode::Own || !data::generates(param) {
+            return None;
         }
-        let names: Vec<&str> = function
-            .params
-            .iter()
-            .map(|param| param.name.as_str())
-            .collect();
-        let requires: String = function
-            .requires
-            .iter()
-            .map(|clause| format!("    requires {}\n", format::expr(clause, 0)))
-            .collect();
-        let source = format!(
+        params.push(format!(
+            "{}: {}",
+            param.name,
+            data::parameter_type_text(param)
+        ));
+    }
+    let names: Vec<&str> = function
+        .params
+        .iter()
+        .map(|param| param.name.as_str())
+        .collect();
+    let requires: String = function
+        .requires
+        .iter()
+        .map(|clause| format!("    requires {}\n", format::expr(clause, 0)))
+        .collect();
+    let measured = !crate::interpreter::measures::sites(program).is_empty();
+    let written = match source.filter(|_| measured) {
+        Some(source) => source.to_owned(),
+        None => format::canonical(program),
+    };
+    let source = format!(
         "{}\n@id(\"{CASE_ID}\")\nfn {CASE_NAME}({}) -> i64\n{requires}{{\n    let {RESULT_NAME} = {}({});\n    0\n}}\n",
-        format::canonical(program),
+        written,
         params.join(", "),
         function.name,
         names.join(", "),
     );
-        let calling = parse(&source, Path::new("property-case.spx")).ok()?;
-        if verify::verify(&calling)
-            .iter()
-            .any(|item| item.severity.is_error())
-        {
-            return None;
-        }
-        Cases::new(&calling).filter(|cases| cases.admits(CASE_ID))
-    };
-    admitted().ok_or(None)
+    let calling = parse(&source, Path::new("property-case.spx")).ok()?;
+    if verify::verify(&calling)
+        .iter()
+        .any(|item| item.severity.is_error())
+    {
+        return None;
+    }
+    Cases::new(&calling).filter(|cases| cases.admits(CASE_ID))
 }
 
 fn literal(expression: &Expr) -> Option<i128> {
@@ -193,7 +203,8 @@ pub(super) fn place(value: Value, (low, high): (i128, i128), sampled: Option<usi
 }
 
 /// Why `--strict` fails a report: every deferred function and every function
-/// with a case that exceeded the call depth.
+/// with a case that exceeded the call depth or whose `decreases` measure did
+/// not decrease.
 pub fn strict_failures(report: &str) -> Vec<String> {
     let Ok(report) = serde_json::from_str::<serde_json::Value>(report) else {
         return vec!["the report is not JSON".to_owned()];
@@ -212,11 +223,11 @@ pub fn strict_failures(report: &str) -> Vec<String> {
             };
             failures.push(format!("`{name}` is deferred ({reason}){note}"));
         }
-        let deep = function["runtime_reasons"]
-            .as_array()
-            .is_some_and(|reasons| reasons.iter().any(|reason| reason == "call_depth_exceeded"));
-        if deep {
-            failures.push(format!("`{name}` has a case with call_depth_exceeded"));
+        for reason in ["call_depth_exceeded", "measure_not_decreasing"] {
+            let reasons = function["runtime_reasons"].as_array();
+            if reasons.is_some_and(|reasons| reasons.iter().any(|found| found == reason)) {
+                failures.push(format!("`{name}` has a case with {reason}"));
+            }
         }
     }
     let listed = report["functions"].as_array().map_or(0, Vec::len);

@@ -244,6 +244,9 @@ impl Parser {
             "const" | "static" | "let" | "var" => {
                 "a module-level value is `const NAME: i64 = value;`"
             }
+            "law" => {
+                "a law is `@id(\"…\") law name(input: i64) requires … { proposition }`; the guard is optional"
+            }
             "trait" => {
                 "`class Child : Parent` inherits methods and `protocol` declares method requirements"
             }

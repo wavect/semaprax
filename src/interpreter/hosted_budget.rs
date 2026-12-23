@@ -72,10 +72,17 @@ pub fn preview_command_budget(
 /// The ID by which a budget selects `function`. An instance keeps the
 /// declaration ID of its template, so its own ID is read from its body.
 pub(crate) fn scope_id(function: &crate::hir::ResolvedFunction) -> &str {
-    let body = function.body.id.as_str();
-    body.strip_suffix(":expression:4:body")
-        .filter(|id| id.starts_with("semaprax.function-instance.v1:"))
-        .unwrap_or(function.id.as_str())
+    // `function-execution:92:semaprax.function-execution.v1:generic:50:` comes
+    // before the ID; the two numbers are lengths.
+    let instance = || {
+        let body = function.body.id.as_str();
+        let execution = body
+            .strip_prefix("function-execution:")?
+            .strip_suffix(":expression:4:body")?;
+        let (_, instance) = execution.split_once(":semaprax.function-execution.v1:generic:")?;
+        Some(instance.split_once(':')?.1)
+    };
+    instance().unwrap_or(function.id.as_str())
 }
 
 /// Why `budget` names something that this command cannot call, if it does.
@@ -338,5 +345,21 @@ impl Meter {
             dropped_events: self.dropped,
             events_truncated: self.dropped != 0,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_generic_instance_is_named_by_its_own_id() {
+        let source = "module demo;\n@id(\"demo.pick\")\nfn pick<T>(first: T, second: T) -> T { first }\n@id(\"demo.main\")\nfn main() -> i64 { pick<i64>(1, 2) }\n";
+        let program = crate::parse(source, std::path::Path::new("demo.spx")).unwrap();
+        let resolved = crate::hir::resolve(&program).unwrap();
+        let [instance] = resolved.function_instances.as_slice() else {
+            panic!("one instance")
+        };
+        assert_eq!(super::scope_id(&instance.function), instance.id.as_str());
+        let main = &resolved.functions[0];
+        assert_eq!(super::scope_id(main), "demo.main");
     }
 }

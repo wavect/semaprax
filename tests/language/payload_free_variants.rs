@@ -432,7 +432,7 @@ fn rejected_or_patterns_keep_stable_diagnostics() {
             "Shape::Dot {} | Shape::Emty {} => 0, _ => 1,",
             vec![
                 "SPX-M103 pattern `Shape::Emty` is incompatible with the match scrutinee | \
-                  did you mean `Shape::Empty { ... }`?"
+                  did you mean `Shape::Empty { ... }`?\n    case Shape::Empty {}"
                     .to_owned(),
             ],
         ),

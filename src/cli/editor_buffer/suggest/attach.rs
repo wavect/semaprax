@@ -395,7 +395,7 @@ fn uses(source: &str, path: &Path, at: usize, effect: &str) -> Option<(usize, us
             && (t.span.start == function.body.span.start
                 || matches!(
                     ident(t),
-                    Some("yields" | "follows" | "requires" | "ensures")
+                    Some("yields" | "follows" | "requires" | "ensures" | "decreases")
                 ))
     })?;
     let start = tokens.get(next.checked_sub(1)?)?.span.end;

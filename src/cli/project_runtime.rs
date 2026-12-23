@@ -55,8 +55,10 @@ pub(crate) fn execute_held(
     }
     let mut needed_steps = None;
     let mut declared = Vec::new();
+    let mut laws = Vec::new();
     let completed = project::with_authenticated_project(manifest_path, |snapshot| {
         if command == "test" && !options.coverage {
+            laws = snapshot.sample_laws()?;
             if let Some(tests) = snapshot.declared_tests()? {
                 declared = declared_tests::run(
                     snapshot.test_program(),
@@ -139,7 +141,7 @@ pub(crate) fn execute_held(
         report(&errors, options.json)
     })?;
     let Some((execution, command_note, coverage)) = completed else {
-        return declared_tests::publish(&declared, options);
+        return declared_tests::publish(&declared, &laws, options);
     };
 
     if !options.json {
@@ -190,7 +192,7 @@ pub(crate) fn execute_held(
             if let Some(coverage) = coverage {
                 print!("{coverage}");
             }
-            result
+            declared_tests::publish_laws(&laws, options).and(result)
         }
         _ => unreachable!("validated project execution command"),
     }
@@ -537,6 +539,24 @@ fn decision_text(decision: Option<&project::ProjectTestDecision>) -> String {
         report.push('\n');
     }
     report
+}
+
+/// The tests of a Project on boundary answers; empty when none declares inputs.
+pub(crate) fn boundary_answers(
+    manifest_path: &Path,
+    options: &super::execution::ExecutionOptions,
+) -> Result<Vec<(semaprax::declared_inputs::boundary::BoundaryRun, String)>, u8> {
+    project::with_authenticated_project(manifest_path, |snapshot| {
+        let tests = snapshot.declared_tests()?.unwrap_or_default();
+        declared_tests::boundary::located(snapshot.test_program(), &tests, options, |detail| {
+            let (failure, fault) = snapshot.declared_test_detail(detail);
+            failure_text(failure.as_ref(), fault.as_ref())
+        })
+    })
+    .map_err(|errors| {
+        let errors = super::manifest_hint::hint_missing_manifest(errors, manifest_path);
+        report(&errors, options.json)
+    })
 }
 
 /// Indented lines naming the violated clause and the call's arguments, or the

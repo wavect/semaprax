@@ -157,6 +157,13 @@ class ContractTests(unittest.TestCase):
         report = inventory(source, first=b"x > requires")
         self.assertIn("calc.add", checked(report).contracts)
 
+    def test_a_decreases_clause_stands_between_the_clauses_and_the_body(self):
+        for source in (
+            PROVIDER.replace(b" ensures result", b" decreases x ensures result"),
+            PROVIDER.replace(b"(x < 100) {", b"(x < 100) decreases (x) {"),
+        ):
+            self.assertIn("calc.add", checked(inventory(source)).contracts)
+
     def test_invalid_claims_fail_the_entire_snapshot(self):
         report = inventory()
         rows = report["projection"]["contracts"]

@@ -55,6 +55,12 @@ impl Parser {
                 };
                 return Some(lazy_run::pair(length, BinaryOp::Eq, zero));
             }
+            // A map has the same `len`.
+            if method == "len" {
+                if let Some(length) = self.map_length(receiver, span) {
+                    return Some(length);
+                }
+            }
         }
         let owned = match self.certain_text(receiver) {
             Some(text) => text == Text::Owned,
@@ -70,18 +76,19 @@ impl Parser {
             ("to_string", []) if owned && !named(receiver) => Some(receiver.clone()),
             ("to_string", []) if owned => one("string_from_str", view(receiver)),
             ("to_string", []) => one("string_from_str", receiver.clone()),
-            // The file's own tokens name the method, so `text_spellings::split` has
-            // provided the function unless the file declares it itself.
+            // Only a text receiver reaches this match, so a class method of
+            // the same name never brings the function in.
             ("split", [separator]) => {
+                let name = super::text_spellings::split::SPLIT;
+                self.strings.text_methods.read(name, span);
                 let args = vec![receiver.clone(), separator.clone()];
-                Some(call(
-                    super::text_spellings::split::SPLIT,
-                    Vec::new(),
-                    args,
-                    span,
-                ))
+                Some(call(name, Vec::new(), args, span))
             }
-            ("lines", []) => one(super::text_spellings::split::LINES, receiver.clone()),
+            ("lines", []) => {
+                let name = super::text_spellings::split::LINES;
+                self.strings.text_methods.read(name, span);
+                one(name, receiver.clone())
+            }
             ("contains", [other]) => self.text_test("contains", receiver, owned, other, span),
             ("starts_with", [other]) => self.text_test("starts_with", receiver, owned, other, span),
             _ => None,

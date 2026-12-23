@@ -25,6 +25,8 @@ mod effects;
 mod endless;
 #[path = "lint/flow.rs"]
 mod flow;
+#[path = "lint/measure.rs"]
+mod measure;
 #[path = "lint/project.rs"]
 mod project;
 #[path = "lint/repair.rs"]

@@ -77,13 +77,15 @@
   instances are scalar; it was `SPX-W115`. See
   [scalar exports](docs/WASM-SCALAR-EXPORTS-V1.md) (#3000).
 
-## Matches as Rust writers spell them; `fmt` keeps `println` (2026-12-23)
+## `fmt` leaves out every unchanged provided function (2026-12-23)
 
-- A `match` whose arms are calls, such as
-  `match parsed { Some(n) => show(n), None => show(0), }`, is a statement when
-  another item of the block follows it; it was `SPX-P106` before. Its values
-  are discarded, as after `;`. See
-  [pattern sugar](docs/PATTERN-SUGAR-V1.md) (#3019).
+- A file that an earlier `fmt` left with one provided function written, such
+  as `string_repeat` beside `text.split(",")`, is formatted without it: the
+  place of an unchanged provided function no longer keeps it in the file. See
+  [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines) (#3019).
+
+## Block arms without a comma; `fmt` keeps `println` (2026-12-23)
+
 - A block arm may leave out its `,`: `Some(n) => { total += n; }` and the next
   arm on the next line. `fmt` prints the `,`. An arm that is no block keeps
   `SPX-P106`.

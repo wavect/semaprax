@@ -1,3 +1,12 @@
+## Typed holes (2026-12-23)
+
+- `?name` or a bare `?` may stand where an expression is expected. `check`
+  reports each hole as `SPX-T235` with the type its position expects, the
+  bindings in scope of that type with their ownership mode, and the functions
+  that return it; `check --json` adds the same as a `hole` member. `run`,
+  `test`, `build`, `graph` and the Project routes refuse a program with a hole,
+  and `fmt` keeps it. See [Typed Holes v1](docs/TYPED-HOLES-V1.md) (#3007).
+
 ## Records that hold variants with payloads (2026-12-23)
 
 ## Loop exits in Projects (2026-12-23)

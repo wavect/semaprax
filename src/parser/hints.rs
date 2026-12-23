@@ -454,7 +454,9 @@ impl Parser {
             .checked_sub(1)
             .and_then(|index| self.tokens.get(index))
             .map(|token| &token.kind);
-        if previous == Some(&TokenKind::Question) && !self.at(&TokenKind::RBrace) {
+        if (previous == Some(&TokenKind::Question) && !self.at(&TokenKind::RBrace))
+            || self.at_named_hole()
+        {
             return Some(TERNARY_HELP);
         }
         match &self.current().kind {

@@ -163,7 +163,9 @@ fn main() -> i64
 
 `n: usize` needs `n < 5usize` (`SPX-T208`). Join strings with `+`. Casts such as
 `x as i64` (truncates) are checked, never wrap and need a declared operand type
-([Casts](CASTS-V1.md)).
+([Casts](CASTS-V1.md)). `?name` in place of an expression is a hole: `check`
+reports its expected type and the bindings and functions that fit as `SPX-T235`,
+and nothing runs until it is filled ([Typed Holes](TYPED-HOLES-V1.md)).
 
 ## Control flow, mutation, contracts, effects
 

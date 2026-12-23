@@ -1,3 +1,30 @@
+## A measure for recursion and loops (2026-12-23)
+
+- `decreases n`, a clause of a function or behind a `while` condition, names an
+  `i64` that gets smaller with every repetition. `semaprax properties` compares it
+  on every sampled call and reports the call and both values in `measure_failure`.
+  See [`decreases` clauses](docs/PROPERTY-TESTS-V1.md#decreases-clauses) (#3013).
+- `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
+  it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
+
+## One row per mistake in help lines (2026-12-23)
+
+- `println` with a refused argument, as in `println("n=" + 5)`, reports the
+  refusal of the argument only, not also `SPX-T203 unknown function println`.
+- `SPX-T204` shows the signature the argument count was measured against.
+- The `struct` help prints a record form with its own `@id`, which verifies
+  without `SPX-S108`; the map loop help reads `for (k, v) in m { … }`, names
+  that do not collide with the `key` and `value` of the neighbouring lines.
+
+## Help lines checked as printed (2026-12-23)
+
+- Every replacement form of the foreign-method table was written into a file
+  exactly as the help prints it and run on the interpreter and natively; all
+  verify and run alike, and the three files are a test of the verifier.
+- `return;` where a value is due was refused as an unknown value named
+  `return` with no help line; it now names `return 42;` and the tail
+  expression.
+
 ## Laws as selectable test cases (2026-12-23)
 
 - `semaprax test --list`, `--case` and `--affected-by` know the laws of a
@@ -14,24 +41,6 @@
   stay refused. See [the rules](docs/PROJECT-MANIFEST-V4.md) (#3000).
 - A Project with generic calls in two modules was refused with `SPX-H006` when
   the paths of the modules and the identities of their functions sort differently.
-
-## A measure for recursion and loops (2026-12-23)
-
-- `decreases n`, a clause of a function or behind a `while` condition, names an
-  `i64` that gets smaller with every repetition. `semaprax properties` compares it
-  on every sampled call and reports the call and both values in `measure_failure`.
-  See [`decreases` clauses](docs/PROPERTY-TESTS-V1.md#decreases-clauses) (#3013).
-- `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
-  it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
-
-## Help lines checked as printed (2026-12-23)
-
-- Every replacement form of the foreign-method table was written into a file
-  exactly as the help prints it and run on the interpreter and natively; all
-  verify and run alike, and the three files are a test of the verifier.
-- `return;` where a value is due was refused as an unknown value named
-  `return` with no help line; it now names `return 42;` and the tail
-  expression.
 
 ## Laws over several calls in a source file (2026-12-23)
 

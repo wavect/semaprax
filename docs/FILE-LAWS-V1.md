@@ -81,9 +81,17 @@ counterexample. The line of the law counts these samples.
 | `test <project> --json` | lines on stderr; the envelope keeps its bytes |
 | `check <project> --contract-verdict` | the clause `ensures[0]` of the law |
 
-With declared test inputs a Project prints the same report as a file. These
-forms of `test` do not sample laws: `--case`, `--list`, `--affected-by`,
-`--coverage`, `--against`, and `--target native` or `wasm`.
+With declared test inputs a Project prints the same report as a file.
+
+In a Project a law is a [test case](PROJECT-TEST-SELECTION-V1.md) with its own
+stable ID. `--list` names it, `--case <law-id>` samples it alone, and
+`--affected-by <stable-id>` selects it when it calls or names the declaration,
+directly or through other functions. Its row has `"kind":"law"` and no `fuel`;
+`--max-steps` does not apply to it. Its outcome is `law_held` with the number of
+samples in `held`, or `law_failed` with a `reason`.
+
+`--coverage`, `--against`, and `--target native` or `wasm` do not sample laws.
+With `--target` a note on stderr says so.
 
 ## Calls into another module
 
@@ -108,4 +116,5 @@ as proved.
 ```sh
 cargo test --locked -p semaprax --test property_tests_v1 -- laws::
 cargo test --locked -p semaprax --test project_cli_v1 -- declared_inputs::a_project_samples_its_laws
+cargo test --locked -p semaprax --test project -- developer_loop::affected::laws_are_listed
 ```

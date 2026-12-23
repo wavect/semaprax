@@ -337,7 +337,8 @@ pub(crate) use validation::resolved_type_contains_owned_bytes;
 #[cfg(test)]
 use validation::HirValidator;
 pub(crate) use workspace_link::{
-    copy_scalar_type, link_https_command_io_workspace, link_https_entry_workspace,
+    command_generic_instance_admitted, command_generic_template_admitted, copy_scalar_type,
+    link_https_command_io_workspace, link_https_entry_workspace,
     link_language_command_io_workspace, link_line_command_io_workspace,
     link_network_command_io_workspace, link_network_entry_workspace, link_owned_data_api_workspace,
     link_package_scalar_workspace, link_retained_closure, link_scalar_project_exports,
@@ -354,8 +355,8 @@ pub(crate) use workspace_link::{
     useful_data_workspace_parameter_admitted, useful_data_workspace_return_admitted,
     validate_stream_collection_record_program, validate_stream_data_program,
     validate_stream_nested_outcome_program, validate_stream_owned_program,
-    validate_stream_record_program, validate_stream_text_program, LinkedScalarProjectParts,
-    COPY_SCALAR_NAMES, PACKAGE_SCALAR_NAME,
+    validate_stream_record_program, validate_stream_text_program, LinkedCommandGenerics,
+    LinkedScalarProjectParts, COPY_SCALAR_NAMES, PACKAGE_SCALAR_NAME,
 };
 
 #[allow(dead_code, reason = "private Workspace Semantic Graph Phase-A seam")]

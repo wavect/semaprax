@@ -4,7 +4,7 @@
 use crate::declared_inputs::{self, DeclaredTest};
 use crate::diagnostic::Diagnostic;
 use crate::interpreter::FailureDetail;
-use crate::properties::{sample_laws, LawSample};
+use crate::properties::{sample_selected_laws, LawSample};
 
 use super::execution::cases;
 use super::{ProjectContractFailure, ProjectProfile, ProjectRevision, ProjectRuntimeFault};
@@ -63,8 +63,30 @@ impl ProjectRevision {
     /// (`docs/FILE-LAWS-V1.md`). A law may call an imported function when the
     /// test or entry program of the Project profile retains the law.
     pub fn sample_laws(&self) -> Result<Vec<LawSample>, Vec<Diagnostic>> {
+        Ok(self.sample_laws_of(&self.law_sources()?, &|_| true))
+    }
+
+    /// Whether `sample_laws` has a law to sample.
+    pub fn declares_laws(&self) -> Result<bool, Vec<Diagnostic>> {
+        Ok(!self.law_sources()?.is_empty())
+    }
+
+    /// Sample the laws of these sources whose stable identity is `selected`.
+    pub(super) fn sample_laws_of(
+        &self,
+        sources: &[crate::ast::Program],
+        selected: &dyn Fn(&str) -> bool,
+    ) -> Vec<LawSample> {
         let linked = [&self.test_program, &self.entry_program];
-        let mut samples = Vec::new();
+        sources
+            .iter()
+            .flat_map(|program| sample_selected_laws(program, &linked, selected))
+            .collect()
+    }
+
+    /// The sources outside `dependencies/` that declare a law, in source order.
+    pub(super) fn law_sources(&self) -> Result<Vec<crate::ast::Program>, Vec<Diagnostic>> {
+        let mut programs = Vec::new();
         for source in &self.sources {
             // Only a source that spells a law is parsed again.
             if source.path().starts_with("dependencies/")
@@ -75,9 +97,11 @@ impl ProjectRevision {
             }
             let program =
                 crate::parse(source.source(), source.path()).map_err(|error| vec![error])?;
-            samples.extend(sample_laws(&program, &linked));
+            if program.functions.iter().any(|function| function.is_law()) {
+                programs.push(program);
+            }
         }
-        Ok(samples)
+        Ok(programs)
     }
 
     /// The pure runners have no declared answers to give.

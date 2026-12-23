@@ -53,23 +53,84 @@ replacement when the file already has a `permit` or `uses` set.
 
 ## The result
 
-`println(text)` has the value of `stdout_write`: the `usize` byte count,
-newline included. As a statement it discards that count. This hides no failed
-write, because [`stdout_write`](BOUNDED-STDOUT-TRANSCRIPT-V1.md) has no failing
-result: it adds the complete text to the staged output or the program is
-refused before it runs. Physical output happens after `main` settles, and a
-failure there fails the process with an error.
+`println(text)` has the value of the write: the `usize` byte count, newline
+included. As a statement it discards that count. This hides no failed write. A
+repeated write that exceeds the budget fails the run. A single write has no
+checked failure: one text over 65,536 bytes stops the run without output, with
+`SPX-F105` on the interpreter and a runtime invariant abort in native code.
+Physical output happens after `main` settles, and a failure there fails
+the process with an error.
 
-## Limits
+## Repeated writes
 
-The [transcript rules](BOUNDED-STDOUT-TRANSCRIPT-V1.md#static-admission-and-bounds)
-apply unchanged. One path writes once, outside loops, so a second `println`
-reports `SPX-T269`. Join the lines first: `println(first + "\n" + second)`.
+A program may print as often as it needs, also in the body of a loop:
 
-`run --native` accepts `println` where it accepts `stdout_write`: in
-[command-line programs](TEXT-TOOLKIT-V1.md#command-line-programs), whose
-permits include more than `process.stdout.write`. A file that permits only
-`process.stdout.write` runs on the interpreter and declares no records. Core Wasm packages refuse the
-owned text exactly as they refuse the explicit form.
+```semaprax
+module app.count;
 
-The owning gate is `language::println`.
+permit { process.stdout.write }
+
+@id("app.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    println("start");
+    for i in 0..3 {
+        println(string_from_i64(i));
+    }
+    println("done");
+    0
+}
+```
+
+When `main` prints and some path of the file writes twice to one channel, or a
+loop body writes, the writes of the file become `stdout_append` and
+`stderr_append`, and canonical text prints those names. A file with at most one
+write per path keeps `stdout_write` and its graph. The rule covers `println`,
+`stdout_write` and `stderr_write` in files whose permits are a subset of
+`fs.read`, `process.args.read`, `process.stderr.write` and
+`process.stdout.write`.
+
+| Question | Answer |
+| --- | --- |
+| Order | Program order within each channel. Stderr is written before stdout |
+| Budget | 65,536 bytes per run for stdout and stderr together |
+| Over budget | The run fails with `semaprax.command-output.v1` code 1 |
+| A later statement fails | Nothing is published, not even earlier lines |
+
+Nothing is published early because the
+[success-only rule](BOUNDED-STDOUT-TRANSCRIPT-V1.md#semantic-transcript) is
+unchanged: output is staged until `main`, its contracts and its cleanup
+succeed. A failed run prints one line about the failure to stderr and exits
+with 1.
+
+The specifications fix one write per path as a capacity rule, so that
+`stdout_write` needs no failure; it is not a publication or security rule. The appends are the
+existing operations with a failure, from the
+[line-command profile](PROJECT-MANIFEST-V1.md#additive-project-manifest-v7-line-command-profile);
+single files now admit them too.
+
+Still refused:
+
+- a loop body that calls a function that writes (`SPX-T252`): write in the loop
+  body itself;
+- a write in a loop condition or in a call cycle (`SPX-T269`);
+- `stdout_write` next to an authored `stdout_append` on one path (`SPX-T269`);
+- repeated writes in a file whose `main` does not print, and in a
+  `source-command.v1` Project. `source-command.resource-output.v1` admits them.
+
+## Engines
+
+A file that permits only `process.stdout.write` runs in the
+[command-line profile](TEXT-TOOLKIT-V1.md#command-line-programs) on the
+interpreter and with `run --native` or `build --target native`, so records
+and helpers with text parameters work. It takes no arguments. After
+its output it prints the value of `main` on its own line, like a program without
+permits, and exits with 0. With a further command permit, the value of `main`
+is the exit status instead.
+
+Core Wasm packages refuse programs that print, in either form. They would need
+an entry point that publishes the staged bytes to the page or to Node, and
+lowering of the owned text that `println` builds.
+
+The owning gates are `language::println` and `language::printing_programs`.

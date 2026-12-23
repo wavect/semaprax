@@ -7,6 +7,10 @@
 //! stderr until `main` settles, grant `file_read_text` read-only access below
 //! the invocation directory when it permits `fs.read`, and use `main`'s `i64`
 //! result as the process exit status. No other authority is reachable.
+//!
+//! A file whose only permit is `process.stdout.write` ([`prints_only`]) runs
+//! in the same profile and keeps the result behavior of a program without
+//! permits: the output, then `main`'s value on its own line, and status 0.
 
 use crate::diagnostic::Diagnostic;
 use crate::hir::{ResolvedExpr, ResolvedExprKind, ResolvedHostCommandOperation, ResolvedProgram};
@@ -25,10 +29,21 @@ pub const EXIT_STATUS_RANGE: std::ops::RangeInclusive<i64> = 0..=255;
 /// Whether module permits select the command-line profile.
 pub fn selects(permits: &[String]) -> bool {
     !permits.is_empty()
-        && permits != [crate::host_io_ops::STDOUT_WRITE_EFFECT]
+        && !prints_only(permits)
         && permits
             .iter()
             .all(|effect| EFFECTS.contains(&effect.as_str()))
+}
+
+/// Whether module permits are exactly `process.stdout.write`: a program that
+/// prints. It takes no arguments and prints `main`'s result after its output.
+pub fn prints_only(permits: &[String]) -> bool {
+    permits == [crate::host_io_ops::STDOUT_WRITE_EFFECT]
+}
+
+/// Whether a single file runs in the command-line profile on both engines.
+pub fn runs_as_command(permits: &[String]) -> bool {
+    selects(permits) || prints_only(permits)
 }
 
 /// Project v28 is explicitly selected by its table profile. It preserves
@@ -42,7 +57,14 @@ pub(crate) fn selects_resource_output(permits: &[String]) -> bool {
 /// hosted or native work: permits, per-function effects, and every reachable
 /// host operation.
 pub(crate) fn validate_authority(program: &ResolvedProgram) -> Result<(), Diagnostic> {
-    validate_authority_inner(program, false)
+    validate_authority_inner(program, selects(&program.permits), false)
+}
+
+/// Authenticate a single-file program. Beyond [`validate_authority`], which
+/// Project v26 keeps, it admits files that only print and the status-bearing
+/// output appends that repeated writes become.
+pub(crate) fn validate_single_file_authority(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    validate_authority_inner(program, runs_as_command(&program.permits), true)
 }
 
 /// Authenticate the additive Project-v28 source command. It retains v26's
@@ -52,18 +74,15 @@ pub(crate) fn validate_authority(program: &ResolvedProgram) -> Result<(), Diagno
 pub(crate) fn validate_resource_output_authority(
     program: &ResolvedProgram,
 ) -> Result<(), Diagnostic> {
-    validate_authority_inner(program, true)
+    validate_authority_inner(program, selects_resource_output(&program.permits), true)
 }
 
 fn validate_authority_inner(
     program: &ResolvedProgram,
-    resource_output: bool,
+    selected: bool,
+    appends: bool,
 ) -> Result<(), Diagnostic> {
-    if if resource_output {
-        !selects_resource_output(&program.permits)
-    } else {
-        !selects(&program.permits)
-    } {
+    if !selected {
         return Err(authority_error(
             "module permits must be a subset of `fs.read`, `process.args.read`, `process.stderr.write`, and `process.stdout.write`",
         ));
@@ -98,12 +117,17 @@ fn validate_authority_inner(
                         | ResolvedHostCommandOperation::ArgUtf8
                         | ResolvedHostCommandOperation::StderrWrite
                 );
-                let append = resource_output
-                    && matches!(
-                        call.operation,
-                        ResolvedHostCommandOperation::StdoutAppend
-                            | ResolvedHostCommandOperation::StderrAppend
-                    );
+                let append = matches!(
+                    call.operation,
+                    ResolvedHostCommandOperation::StdoutAppend
+                        | ResolvedHostCommandOperation::StderrAppend
+                );
+                if append && !appends {
+                    return Err(authority_error(format!(
+                        "`{}` is outside the source-command.v1 profile, which writes once per path; select source-command.resource-output.v1 for repeated writes",
+                        crate::command_io_ops::name(call.operation)
+                    )));
+                }
                 if !base && !append {
                     return Err(authority_error(format!(
                         "`{}` is outside the command-line profile; read files with `file_read_text`",

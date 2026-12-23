@@ -1392,8 +1392,8 @@ mod tests {
             t269,
             concat!(
                 "SPX-T269\n",
-                "wrote: direct output repeats per path / is loop-reachable\n",
-                "fix: Build bounded output; publish once outside loops/cycles; default stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB\n",
+                "wrote: writes in a loop condition, a call cycle or a file whose main does not print\n",
+                "fix: println may repeat when main prints, also in a loop body; otherwise write once per path; stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB\n",
             )
         );
         for (code, expected) in [

@@ -156,9 +156,10 @@ if (outcome.kind === 'success') {
 ```
 
 `outcome.value` is the value of the function; the caller decides whether to
-print it. Order, budget and the rule for failed runs are the same. One text
-over 65,536 bytes with its newline, the case without a checked failure, is the
-capacity outcome `value_bytes`.
+print it. Order, budget and the rule for failed runs are the same, also for one
+text that is longer than the budget. A run holds at most 1 MiB of text at a time
+and builds at most 16 MiB; beyond that it ends with the capacity outcome
+`live_bytes` or `cumulative_bytes`. `println(text)` holds the text three times.
 
 Still refused on Core Wasm:
 

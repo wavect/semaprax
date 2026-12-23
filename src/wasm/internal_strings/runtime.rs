@@ -66,7 +66,7 @@ fn add_text_output(arena: &mut String, facade: &mut String) {
     insert(
         arena,
         "  const imports=Object.create(null);",
-        "  function refuseOutput(reason){requireActive();if(cause!==null)fail();cause=reason;return 1}\n  const textOutput=createTextOutput({authenticate,checkedMemory,refuse:refuseOutput,fail});\n  Object.assign(operations,textOutput.operations);\n  const imports=Object.create(null);",
+        "  const textOutput=createTextOutput({authenticate,checkedMemory,fail});\n  Object.assign(operations,textOutput.operations);\n  const imports=Object.create(null);",
     );
     insert(
         arena,

@@ -511,7 +511,7 @@ impl FunctionPlan {
 
 impl Emitter<'_> {
     /// Host mint refusal can occur between any two source transitions. At
-    /// status 11, only the canonical flags still set in this frame own values.
+    /// status 11, and after a plain write over the output budget, only the canonical flags still set in this frame own values.
     /// This also covers a staged argument while evaluating its later sibling.
     pub(super) fn emit_string_capacity_cleanup(&mut self) -> Result<(), Diagnostic> {
         let count = self.plan.capacity_cleanup_count();
@@ -540,7 +540,9 @@ impl Emitter<'_> {
         actions.reverse();
         self.output.push(0x20);
         write_u32(self.output, self.plan.status);
-        self.output.extend([0x41, 11, 0x46, 0x04, 0x40]); // status == 11
+        self.output.extend([0x41, 11, 0x46]); // status == 11
+        self.or_status_over_output_budget();
+        self.output.extend([0x04, 0x40]);
         self.emit_cleanup_actions(&actions)?;
         self.output.push(0x0b);
         Ok(())

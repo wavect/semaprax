@@ -211,10 +211,10 @@ fn both_channels_leave_in_one_successful_call() {
     fails(&large, [OVER_BUDGET; 2], "semaprax.command-output.v1 1");
 }
 
-/// A single write has no checked failure. Where the other engines stop the
-/// run, the module reports capacity and stays usable.
+/// A single write has no failure exit in the cleanup plan, yet it fails like
+/// repeated ones, releases its owners and leaves the module usable.
 #[test]
-fn one_text_over_the_limit_is_a_capacity_outcome() {
+fn one_text_over_the_limit_fails_on_every_engine() {
     let long = |count: usize| {
         printing(&format!(
             "    let mut text = \"\";\n    for i in 0..{count} {{\n        text += \"{}\";\n    }}\n    text += \"{}\";\n    println(text);\n    0",
@@ -228,18 +228,31 @@ fn one_text_over_the_limit_is_a_capacity_outcome() {
         &format!("{}{}\n", "x".repeat(63 * 1024), "y".repeat(1023)),
     );
     let over = long(63).replace("println(text)", "text += \"z\";\n    println(text)");
-    for native in engines() {
-        let (code, stdout, _) = run(&over, native);
-        assert_ne!(code, Some(0), "native={native}");
-        assert_eq!(stdout, "", "native={native}");
+    let status = "semaprax.command-output.v1 1";
+    fails(&over, [OVER_BUDGET; 2], status);
+    fails(
+        &long(100).replace("    0\n", "    string_len(text)\n"),
+        [OVER_BUDGET; 2],
+        status,
+    );
+    // An explicit write, on either channel, beside another live owner.
+    for (permit, call) in [
+        ("process.stdout.write", "stdout_write"),
+        ("process.stderr.write, process.stdout.write", "stderr_write"),
+    ] {
+        let source = main_with(
+            permit,
+            "",
+            &format!("    let kept = \"kept\";\n    let mut text = \"\";\n    for i in 0..70 {{\n        text += \"{}\";\n    }}\n    let count = {call}(str_as_bytes(string_as_str(text)));\n    string_len(kept)", "x".repeat(1024)),
+        );
+        fails(&source, [OVER_BUDGET; 2], status);
     }
-    if command_available("node") {
-        for outcome in calls(&over, &["main"], &["main"; 2]) {
-            assert_eq!(outcome["kind"], "capacity", "{outcome}");
-            assert_eq!(outcome["failure"], "value_bytes");
-            assert_eq!(outcome["stdout"], Value::Null);
-        }
-    }
+    // A long text that is not written is an ordinary value.
+    let unwritten = long(100).replace(
+        "println(text);\n    0",
+        "println(\"ok\");\n    string_len(text)",
+    );
+    prints(&unwritten, 100 * 1024 + 1023, "ok\n");
 }
 
 /// One instance keeps no byte of an earlier call, whether it succeeded,

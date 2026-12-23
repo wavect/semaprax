@@ -4,6 +4,13 @@
   builds natively again. It failed with `SPX-B103` although `check` accepted the
   program (#2973).
 
+## Long texts printed in web packages (2026-12-23)
+
+- One text over 65,536 bytes that a `text-toolkit-v1` web package prints
+  [fails](docs/PRINTLN-V1.md#engines) with `semaprax.command-output.v1` code 1,
+  as on the other engines, instead of the capacity outcome `value_bytes`. The
+  capacity cause `output_bytes` is gone.
+
 ## Property test sampling (2026-12-23)
 
 - `semaprax properties` and the witness, targeted, guided and mutation searches

@@ -279,6 +279,19 @@
 - `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
   it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
 
+## A `for` body may not give a value of outside away (2026-12-23)
+
+- Issue #3027: `for x in xs` over a vector of Copy scalars, and the borrowed
+  row traversal, compared no ownership state after the body, so
+  `for x in xs { n += take(text); }` and `kept = vec_push<string>(kept, text)`
+  verified and ran with the same text in every pass. Both source verifiers now
+  compare the bindings of outside after every `for` body, as for `while` and
+  `for own`, and refuse the change with `SPX-T252`: "ownership of `text`
+  changes inside a for loop, which is not yet admitted", with the help of the
+  `while` form.
+- A program that relied on this is refused now. No committed `.spx` source has
+  the shape.
+
 ## Newcomer forms from the fourth probe (2026-12-23)
 
 - A `match` item in which every arm has a value may stand before the next

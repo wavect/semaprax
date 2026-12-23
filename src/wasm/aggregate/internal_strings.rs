@@ -538,7 +538,8 @@ impl Emitter<'_> {
             ty: ResolvedType::String,
         } = value
         {
-            owned_strings::emit_drop(self.output, *local);
+            let drop = self.text_drop_function();
+            owned_strings::emit_drop(self.output, drop, *local);
             Ok(())
         } else {
             Err(error("standalone String finalizer requires a local owner"))

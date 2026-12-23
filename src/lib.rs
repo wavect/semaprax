@@ -633,13 +633,21 @@ pub fn parse_canonical(
 }
 
 /// The text `semaprax fmt` prints: [`parse_canonical`] with the identity of a
-/// `main` that leaves it out.
+/// `main` that leaves it out, and without the functions that the parser
+/// provides again (`docs/TEXT-TOOLKIT-V1.md`).
 pub fn formatted(source: &str, path: impl AsRef<Path>) -> Result<String, Diagnostic> {
+    let path = path.as_ref();
+    let (program, comments, full) = written(source, path)?;
+    let again = |text: &str| written(text, path).ok().map(|(_, _, full)| full);
+    Ok(parser::file_defaults::left_out(&program, &comments, full, again))
+}
+
+/// [`formatted`] with every function of the program in the text.
+fn written(source: &str, path: &Path) -> Result<(Program, lexer::Comments, String), Diagnostic> {
     let (mut program, comments) = parse_with_comments(source, path)?;
     write_main_identity(&mut program);
-    Ok(format::comments::canonical_with_comments(
-        &program, &comments,
-    ))
+    let full = format::comments::canonical_with_comments(&program, &comments);
+    Ok((program, comments, full))
 }
 
 pub fn check(source: &str, path: impl AsRef<Path>) -> Result<Program, Vec<Diagnostic>> {

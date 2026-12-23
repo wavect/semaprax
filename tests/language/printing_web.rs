@@ -148,6 +148,17 @@ fn engines() -> Vec<bool> {
 
 /// `main` prints the same bytes on every engine, and again on each call.
 fn prints(source: &str, value: i64, stdout: &str) {
+    prints_in(source, value, stdout, true);
+}
+
+/// [`prints`] without the text profile of Core Wasm, which has no vectors and
+/// no `str` literal as an argument (`SPX-W111`): the interpreter, native C11
+/// and the default web package.
+fn default_prints(source: &str, value: i64, stdout: &str) {
+    prints_in(source, value, stdout, false);
+}
+
+fn prints_in(source: &str, value: i64, stdout: &str, text_profile: bool) {
     for native in engines() {
         // A program that may only print also prints the value of `main`.
         assert_eq!(
@@ -157,7 +168,11 @@ fn prints(source: &str, value: i64, stdout: &str) {
         );
     }
     if command_available("node") {
-        let toolkit = calls(source, &["main"], &["main"; 3]);
+        let toolkit = if text_profile {
+            calls(source, &["main"], &["main"; 3])
+        } else {
+            Vec::new()
+        };
         for outcome in toolkit.into_iter().chain(main_calls(source)) {
             assert_eq!(outcome["kind"], "success", "{outcome}\n{source}");
             assert_eq!(outcome["value"], value.to_string(), "{source}");
@@ -169,6 +184,15 @@ fn prints(source: &str, value: i64, stdout: &str) {
 
 /// `main` fails the same way on every engine and publishes nothing.
 fn fails(source: &str, texts: [&str; 2], failure: &str) {
+    fails_in(source, texts, failure, true);
+}
+
+/// [`fails`] on the engines of [`default_prints`].
+fn default_fails(source: &str, texts: [&str; 2], failure: &str) {
+    fails_in(source, texts, failure, false);
+}
+
+fn fails_in(source: &str, texts: [&str; 2], failure: &str, text_profile: bool) {
     for native in engines() {
         let (code, stdout, stderr) = run(source, native);
         assert_eq!((code, stdout.as_str()), (Some(1), ""), "native={native}");
@@ -176,7 +200,11 @@ fn fails(source: &str, texts: [&str; 2], failure: &str) {
         assert!(stderr.contains(text), "native={native}: {stderr}");
     }
     if command_available("node") {
-        let toolkit = calls(source, &["main"], &["main"; 3]);
+        let toolkit = if text_profile {
+            calls(source, &["main"], &["main"; 3])
+        } else {
+            Vec::new()
+        };
         for outcome in toolkit.into_iter().chain(main_calls(source)) {
             assert_eq!(outcome["failure"], failure, "{outcome}\n{source}");
             assert_eq!(outcome["stdout"], Value::Null, "{source}");
@@ -864,9 +892,13 @@ class Plain : Gauge {
     }
 }
 
+#[path = "printing_web/classes.rs"]
+mod classes;
 #[path = "printing_web/everyday.rs"]
 mod everyday;
 #[path = "printing_web/joined.rs"]
 mod joined;
+#[path = "printing_web/number.rs"]
+mod number;
 #[path = "printing_web/split.rs"]
 mod split;

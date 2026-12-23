@@ -65,6 +65,23 @@ pub(super) fn work_limit(mut diagnostic: Diagnostic, function: &ResolvedFunction
     diagnostic
 }
 
+/// The help of an overlap: where the loan begins and, when the loan begins
+/// later in the statement that replaces its owner, as in `text = f(text);`
+/// with a function that borrows its argument, the two statements to write.
+pub(super) fn overlap(operation: crate::ast::Span, loan: crate::ast::Span) -> String {
+    let mut help = format!(
+        "the active shared loan begins at {}:{}; end its uses before moving, mutating, or transferring the owner",
+        loan.line, loan.column
+    );
+    if operation.line == loan.line && operation.start < loan.start {
+        help.push_str(
+            ": a call that borrows a name cannot be assigned to that name in the same \
+             statement, so write `let next = f(name);` and then `name = next;`",
+        );
+    }
+    help
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -99,6 +116,22 @@ mod tests {
         assert!(help.contains("function @id(\"matcher.run\")"));
         assert!(help.contains("smaller helpers"));
         assert!(help.contains("work limit remains 1,000,000"));
+    }
+
+    #[test]
+    fn an_overlap_in_the_assigning_statement_names_the_two_statements() {
+        let at = |start: usize, column: usize| crate::ast::Span {
+            start,
+            end: start + 4,
+            line: 3,
+            column,
+        };
+        // `text = f(text);`: the assignment starts before the loan it ends.
+        let same = super::overlap(at(40, 5), at(49, 14));
+        assert!(same.starts_with("the active shared loan begins at 3:14;"));
+        assert!(same.contains("`let next = f(name);` and then `name = next;`"));
+        let earlier = super::overlap(at(49, 14), at(40, 5));
+        assert!(earlier.ends_with("transferring the owner"), "{earlier}");
     }
 
     #[test]

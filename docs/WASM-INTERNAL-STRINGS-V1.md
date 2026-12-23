@@ -169,8 +169,9 @@ JavaScript exceptions are never converted into a recoverable capacity result.
 
 ## Runtime bounds and publication
 
-Generation-time `InternalStringOptions` supplies integer byte limits with
-these defaults and hard maxima; JavaScript cannot override them:
+Generation-time `InternalStringOptions` supplies optional byte limits. `None`
+selects these defaults, `Some(limit)` is in force exactly as given up to the
+hard maximum, and JavaScript cannot override either:
 
 | Limit | Default | Maximum |
 | --- | ---: | ---: |
@@ -178,7 +179,8 @@ these defaults and hard maxima; JavaScript cannot override them:
 | Live UTF-8 bytes | 1048576 | 16777216 |
 | Cumulative allocated UTF-8 bytes per invocation | 16777216 | 67108864 |
 
-Byte limits may be zero (only zero-byte allocations fit). The conservative
+Modules of the text toolkit that write to stdout or stderr have
+[larger defaults](WASM-TEXT-TOOLKIT-V1.md#program-output). Byte limits may be zero (only zero-byte allocations fit). The conservative
 owner bound is derived from actual selected function owner cells along the
 maximum call path plus one transient mint, and must not exceed 65536. Optional
 `max_live_owners` may lower the effective capacity to any value in

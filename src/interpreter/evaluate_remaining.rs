@@ -333,9 +333,6 @@ impl Evaluator<'_> {
                         .and_then(|length| length.checked_add(bytes.len()))
                         .ok_or(Flow::Guard("command transcript length overflowed"))?;
                     if combined > crate::command_io_ops::MAX_OUTPUT_BYTES as usize {
-                        if matches!(call.operation, Operation::StderrWrite) {
-                            return Err(Flow::Guard(source_command::OUTPUT_OVER_BUDGET));
-                        }
                         return Err(Flow::Failure(normalize_command_output(
                             crate::command_io_ops::OUTPUT_CAPACITY_EXCEEDED,
                         )));

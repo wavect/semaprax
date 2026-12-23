@@ -263,7 +263,9 @@ impl Parser {
             let statement = if self.at_keyword("let") {
                 self.let_statement()?
             } else if self.at_assign_statement() {
-                self.assign_statement()?
+                let mut assign = self.assign_statement()?;
+                self.bind_own_reads(&mut assign, &mut block.statements);
+                assign
             } else if self.at_unsafe_statement() {
                 self.unsafe_statement()?
             } else if self.at_keyword("while") || self.at_loop() {

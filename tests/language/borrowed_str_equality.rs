@@ -84,7 +84,7 @@ fn borrowed_str_equality_source_graph_and_hostile_modes() {
             "mutation {mutation}"
         );
     }
-    for (body, code) in [("a<b", "SPX-T208"), ("a==\"owned\"", "SPX-T207")] {
+    for (body, code) in [("a<b", "SPX-T208"), ("a==string_from_i64(1)", "SPX-T207")] {
         let source=format!("module bad; @id(\"bad.same\") fn same(a:borrow str,b:borrow str)->bool {{{body}}} @id(\"app.main\") fn main()->i64 {{0}}");
         let ast = parse(&source, Path::new("invalid.spx")).unwrap();
         assert!(verify::verify(&ast).iter().any(|d| d.code == code));

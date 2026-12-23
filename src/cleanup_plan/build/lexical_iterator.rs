@@ -118,6 +118,50 @@ impl PlanBuilder<'_> {
         Ok(body_region.parent == Some(context.region))
     }
 
+    /// Retain the typed storage of a generated Next that no iteration reaches
+    /// because every path of the authored body left the loop. Nothing runs, so
+    /// no initialization, commit or finalizer is minted.
+    pub(super) fn declare_unreached_next(
+        &mut self,
+        tail: &ResolvedExpr,
+        region: CleanupRegionId,
+    ) -> Result<(), Diagnostic> {
+        let ResolvedExprKind::Call { args, .. } = &tail.kind else {
+            return Ok(());
+        };
+        let [argument] = args.as_slice() else {
+            return Ok(());
+        };
+        let assignment = match &self.lexical {
+            Some(control) => match control.owned_iterator_context(&tail.id)? {
+                Some(LoopContext {
+                    latch: crate::hir::LoopLatchKind::OwnedIteratorStep { assignment, .. },
+                    ..
+                }) => assignment.clone(),
+                _ => return Ok(()),
+            },
+            None => return Ok(()),
+        };
+        // The match that Next would have completed lives around both arms.
+        let step = expression_at(&self.function.body, &assignment)?;
+        let body_region = self.regions[region.0 as usize]
+            .parent
+            .and_then(|arm| self.regions[arm.0 as usize].parent)
+            .ok_or_else(|| plan_error("unreached owning Next has no loop body region"))?;
+        self.expression_slot(step, body_region)?;
+        self.expression_slot(tail, region)?;
+        // An authored `continue` already declared the shared argument.
+        let storage = StorageId::CallArgument {
+            call: tail.id.clone(),
+            parameter_index: 0,
+            value_expression: argument.id.clone(),
+        };
+        if !self.storage_to_slot.contains_key(&storage) {
+            self.call_argument_slot(tail, 0, argument, region)?;
+        }
+        Ok(())
+    }
+
     /// Keep the entered Yield scopes and remainder until the certified Next
     /// call commits. Authored locals and the unmoved item end before Next.
     pub(super) fn lower_owned_iterator_continue(
@@ -209,30 +253,14 @@ impl PlanBuilder<'_> {
         let leaves_regions = chain[..arm_index - 1].to_vec();
         let mut disposed: BTreeSet<_> = leaves_regions
             .iter()
-            .flat_map(|region| self.regions[region.0 as usize].slots.iter().cloned())
+            .flat_map(|region| &self.regions[region.0 as usize].slots)
             .collect();
+        let item = StorageId::Value(fields[0].binding.id.clone());
         if fields[0].binding.ownership == OwnershipMode::Own {
-            disposed.insert(StorageId::Value(fields[0].binding.id.clone()));
+            disposed.insert(&item);
         }
-        let finalizers = self.finalizers_for(state, |place| disposed.contains(&place.storage));
+        let finalizers = self.leave_storages(state, &disposed);
         self.require_completed_lexical_finalizers(&finalizers)?;
-
-        let flags: BTreeSet<_> = state
-            .live_order
-            .iter()
-            .chain(
-                state
-                    .conditional_variants
-                    .iter()
-                    .flat_map(|variant| variant.cases.iter().flat_map(|(_, flags)| flags)),
-            )
-            .filter(|flag| disposed.contains(&self.leaves[flag].place.storage))
-            .copied()
-            .collect();
-        state.remove(&flags);
-        state
-            .conditional_variants
-            .retain(|variant| !disposed.contains(&variant.root.storage));
 
         let entry = self.new_block(yield_region)?;
         let first_new = self.blocks.len();

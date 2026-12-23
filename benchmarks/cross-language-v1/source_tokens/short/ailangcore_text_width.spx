@@ -1,0 +1,6 @@
+module unicode.app;
+
+@id("unicode.app.main")
+fn main() -> i64 {
+    string_len("Aé🙂éé")
+}

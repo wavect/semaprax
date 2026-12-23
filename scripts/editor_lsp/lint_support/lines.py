@@ -16,6 +16,7 @@ _LABELS = {
     "SPX-LINT011": "repeated copy",
     "SPX-LINT012": "vacuous contract",
     "SPX-LINT013": "input destination",
+    "SPX-LINT014": "unread value",
 }
 
 

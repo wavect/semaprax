@@ -387,14 +387,27 @@ pub(in crate::source_verify) fn reject_with_scratch(
             }
             result
         }
-        ExprKind::MethodCall { .. } => {
-            diagnostics.push(error(
-                program,
-                "SPX-T252",
-                "method calls are not yet admitted in while bodies",
-                expression.span,
-            ));
-            Err(())
+        ExprKind::MethodCall {
+            receiver,
+            method,
+            args,
+            ..
+        } => {
+            if !crate::loop_calls::ast_method_call_admitted(program, method) {
+                diagnostics.push(error(
+                    program,
+                    "SPX-T252",
+                    crate::loop_calls::method_call_refusal(method),
+                    expression.span,
+                ));
+                return Err(());
+            }
+            let receiver =
+                reject_with_scratch(program, receiver, functions, types, diagnostics, scratch);
+            let arguments = args.iter().try_for_each(|argument| {
+                reject_with_scratch(program, argument, functions, types, diagnostics, scratch)
+            });
+            receiver.and(arguments)
         }
         ExprKind::Project { base, .. } => {
             reject_with_scratch(program, base, functions, types, diagnostics, scratch)

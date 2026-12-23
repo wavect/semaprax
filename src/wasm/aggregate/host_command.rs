@@ -9,7 +9,7 @@ impl Emitter<'_> {
     ) -> Result<Value, Diagnostic> {
         use crate::hir::ResolvedHostCommandOperation as Op;
 
-        if self.standalone_strings {
+        if self.standalone_strings || self.stages_output() {
             return self.emit_text_output(expr);
         }
         if call.args.len() != crate::command_io_ops::arity(call.operation) {

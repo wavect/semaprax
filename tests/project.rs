@@ -107,6 +107,8 @@ mod concrete_generic_project_prerequisites;
 mod contract_lock_v1;
 #[path = "project/cxx_owned_data_package.rs"]
 mod cxx_owned_data_package;
+#[path = "project/dependency_cooldown_v1.rs"]
+mod dependency_cooldown_v1;
 #[path = "project/dependency_fixture.rs"]
 mod dependency_fixture;
 #[path = "project/dependency_resolution_v1.rs"]
@@ -240,6 +242,8 @@ mod ri13_m3;
 mod scaffold;
 #[path = "project/scaffold_cli.rs"]
 mod scaffold_cli;
+#[path = "project/scalar_outcomes.rs"]
+mod scalar_outcomes;
 #[path = "project/scalar_web_records.rs"]
 mod scalar_web_records;
 #[path = "project/scalar_wit_interface.rs"]

@@ -1881,7 +1881,6 @@
         "src/hir/collection_outcome/nested/tests.rs",
         "src/hir/collection_outcome/owned.rs",
         "src/hir/collection_outcome/owned/tests.rs",
-        "src/hir/collection_outcome/prelude_string.rs",
         "src/hir/collection_outcome/stream_input.rs",
         "src/hir/collection_outcome/stream_input/flat_tests.rs",
         "src/hir/collection_outcome/stream_input/tests.rs",
@@ -2116,7 +2115,6 @@
         "src/hir/validation/lexical_exit/arm_context_tests.rs",
         "src/hir/validation/lexical_exit/lexical_join.rs",
         "src/hir/validation/literal_format_result_tests.rs",
-        "src/hir/validation/loop_state.rs",
         "src/hir/validation/native_borrow.rs",
         "src/hir/validation/nominal_facts.rs",
         "src/hir/validation/nominal_facts/tests.rs",
@@ -2203,7 +2201,6 @@
         "src/hir/vec_constructor/capture.rs",
         "src/hir/vec_constructor/tests.rs",
         "src/hir/vec_loop_renewal.rs",
-        "src/hir/vec_loop_renewal/branch.rs",
         "src/hir/vec_loop_renewal/consuming.rs",
         "src/hir/vec_loop_renewal/consuming/empty_clone.rs",
         "src/hir/vec_loop_renewal/consuming/funded.rs",
@@ -2736,7 +2733,6 @@
         "src/hir/collection_outcome/nested.rs",
         "src/hir/collection_outcome/nested/profile.rs",
         "src/hir/collection_outcome/owned.rs",
-        "src/hir/collection_outcome/prelude_string.rs",
         "src/hir/collection_outcome/stream_input.rs",
         "src/hir/copy_discard.rs",
         "src/hir/declaration_index/flags/paid.rs",
@@ -2846,7 +2842,6 @@
         "src/hir/validation/iterator_loops/field_scope.rs",
         "src/hir/validation/lexical_exit.rs",
         "src/hir/validation/lexical_exit/lexical_join.rs",
-        "src/hir/validation/loop_state.rs",
         "src/hir/validation/native_borrow.rs",
         "src/hir/validation/nominal_facts.rs",
         "src/hir/validation/owned_buffer.rs",
@@ -2890,7 +2885,6 @@
         "src/hir/vec_constructor.rs",
         "src/hir/vec_constructor/capture.rs",
         "src/hir/vec_loop_renewal.rs",
-        "src/hir/vec_loop_renewal/branch.rs",
         "src/hir/vec_loop_renewal/consuming.rs",
         "src/hir/vec_loop_renewal/consuming/empty_clone.rs",
         "src/hir/vec_loop_renewal/consuming/funded.rs",
@@ -3250,9 +3244,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "b64331fa03ec728d3d0930d42d0110d07ee6403b68b01049a6937f8036e90cbd",
-      "full_raw_sha256": "bc1c1029d8baeacdda0c6a256d0623b84a775c60a02d64fd09af6b3d533a3ab0",
-      "full_authenticated_production_sha256": "2f7f503d77cdc17d9af228d52e1e40b1339ab213666714d905bedea870a24abd"
+      "full_manifest_sha256": "5e88a4698f14202a8171bd5182ceb231fdc524d05480b3309570a4e746bff744",
+      "full_raw_sha256": "26f9b21ae5473ee757e691df429070f5b514fa9ef282c25ce0ae27fda63c5973",
+      "full_authenticated_production_sha256": "0acee37da977df0db96871eb2863162f11f28a8e7890073f3771f536f63e4cdc"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -4175,7 +4169,6 @@
         "src/hir/collection_outcome/nested.rs",
         "src/hir/collection_outcome/nested/profile.rs",
         "src/hir/collection_outcome/owned.rs",
-        "src/hir/collection_outcome/prelude_string.rs",
         "src/hir/collection_outcome/stream_input.rs",
         "src/hir/copy_discard.rs",
         "src/hir/copy_record_collection.rs",
@@ -4349,7 +4342,6 @@
         "src/hir/selected_function.rs",
         "src/hir/selected_fused_candidate.rs",
         "src/hir/selected_fused_candidate/resolution.rs",
-        "src/hir/self_tail.rs",
         "src/hir/static_text.rs",
         "src/hir/static_text/backing.rs",
         "src/hir/static_text/origin.rs",
@@ -4416,7 +4408,6 @@
         "src/hir/validation/iterator_loops/field_scope.rs",
         "src/hir/validation/lexical_exit.rs",
         "src/hir/validation/lexical_exit/lexical_join.rs",
-        "src/hir/validation/loop_state.rs",
         "src/hir/validation/native_borrow.rs",
         "src/hir/validation/nominal_facts.rs",
         "src/hir/validation/owned_buffer.rs",
@@ -4463,7 +4454,6 @@
         "src/hir/vec_field.rs",
         "src/hir/vec_field_origin.rs",
         "src/hir/vec_loop_renewal.rs",
-        "src/hir/vec_loop_renewal/branch.rs",
         "src/hir/vec_loop_renewal/consuming.rs",
         "src/hir/vec_loop_renewal/consuming/empty_clone.rs",
         "src/hir/vec_loop_renewal/consuming/funded.rs",
@@ -4547,9 +4537,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "be4d49d29717cf499ebb2c5e1e0cce2808d69fc6729cecd0ea07aee3d8173f1f",
-      "full_raw_sha256": "98e86f8b21a9863dd81e3b5d27b1d5f35e88069285110d6d5875ccfa5591b3da",
-      "full_authenticated_production_sha256": "5a11c944547dce5602ac2c3edb8141e6f4f2a8d6cf03b46dacdad404286e4dfb"
+      "full_manifest_sha256": "cbca1c972d60627c863400b40029ebe1f6a3c1c46e84acbdefdac2a791ab8da4",
+      "full_raw_sha256": "aeba27445ee9e75be94045fceefc2253e5cc6fd2bbcf1d6e125db178063d8fb9",
+      "full_authenticated_production_sha256": "004ef9837aeb887e8399e65b40d974f0494a88f2a323003e493174e54c79bccb"
     }
   }
 }

@@ -9,14 +9,14 @@ use super::Op;
 
 /// How checked code calls an operation.
 #[derive(Clone, Copy, Eq, PartialEq)]
-pub(in crate::cli_driver::lint) enum At<'a> {
+pub(in super::super) enum At<'a> {
     Host(Op),
     /// The identity of a compiler-owned or library function.
     Function(&'a str),
 }
 
 /// An operation whose result is text from outside the program.
-pub(in crate::cli_driver::lint) struct SourceKind {
+pub(in super::super) struct SourceKind {
     pub(super) at: At<'static>,
     pub(super) name: &'static str,
     /// What the text is, as the warning says it.
@@ -26,7 +26,7 @@ pub(in crate::cli_driver::lint) struct SourceKind {
 
 /// One argument through which text takes effect outside the program. An
 /// operation with two such arguments has two entries.
-pub(in crate::cli_driver::lint) struct SinkKind {
+pub(in super::super) struct SinkKind {
     pub(super) at: At<'static>,
     pub(super) argument: usize,
     pub(super) name: &'static str,
@@ -35,8 +35,8 @@ pub(in crate::cli_driver::lint) struct SinkKind {
 }
 
 /// Text from any of `sources` must not reach any of `sinks`.
-pub(in crate::cli_driver::lint) struct Rule {
-    pub(in crate::cli_driver::lint) code: &'static str,
+pub(in super::super) struct Rule {
+    pub(in super::super) code: &'static str,
     /// Most important first: a finding names its first kind.
     pub(super) sources: &'static [SourceKind],
     pub(super) sinks: &'static [SinkKind],
@@ -47,7 +47,7 @@ pub(in crate::cli_driver::lint) struct Rule {
 /// in the branch that a condition selects, and after a branch that leaves; a
 /// `bool` function whose true result implies such a condition for a parameter
 /// is a check of the same kind.
-pub(in crate::cli_driver::lint) struct Sanitizers {
+pub(in super::super) struct Sanitizers {
     /// `==` or `!=` against a literal.
     pub(super) comparison: bool,
     /// Lookups whose second argument is found among known values.
@@ -80,7 +80,7 @@ const fn sink(
 
 /// Environment text in an output. The number of entries is not such text. A
 /// path, host or URL is not output data and stays unreported.
-pub(in crate::cli_driver::lint) static ENVIRONMENT: Rule = Rule {
+pub(in super::super) static ENVIRONMENT: Rule = Rule {
     code: "SPX-LINT010",
     // Comparing a secret does not make it safe to show.
     sanitizers: NO_SANITIZERS,
@@ -122,7 +122,7 @@ const fn input(at: At<'static>, name: &'static str) -> SourceKind {
 
 /// Unchecked input text that names what is opened, contacted or run. A request
 /// body and the bytes sent to a peer are output, not a destination.
-pub(in crate::cli_driver::lint) static INPUT: Rule = Rule {
+pub(in super::super) static INPUT: Rule = Rule {
     code: "SPX-LINT013",
     sanitizers: Sanitizers {
         comparison: true,

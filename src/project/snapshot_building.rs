@@ -178,7 +178,13 @@ pub(super) fn load_snapshot_building_with_controls<T, E: SnapshotFailure>(
         held_dependency_sources.push(held);
         declared_inputs.push(selection);
     }
+    let pins = external_dependencies::pin::verify(&root, &manifest, &dependency_inputs);
     let dependency_sources = external_dependencies::resolve(&manifest, dependency_inputs)?;
+    // The pins of a dependency policy are held after the subjects.
+    for (selection, pin) in pins? {
+        declared_inputs.push(selection);
+        held_dependency_sources.push(pin);
+    }
     for source in &dependency_sources {
         total_source_bytes = total_source_bytes
             .checked_add(source.source.len())

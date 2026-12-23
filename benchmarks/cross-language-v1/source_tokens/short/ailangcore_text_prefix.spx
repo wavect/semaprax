@@ -1,0 +1,12 @@
+module unicode.app;
+
+@id("unicode.app.main")
+fn main() -> i64 {
+    let mut i = 0;
+    let mut n = 0;
+    for c in "Aé🙂éé" {
+        if i < 3 { n += string_len(string_from_char(c)); }
+        i += 1;
+    }
+    n
+}

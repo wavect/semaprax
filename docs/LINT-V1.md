@@ -34,6 +34,7 @@ underscore-prefixed local. Both are separate opt-in routes.
 | `SPX-LINT011` | A loop copies the whole of one text in every pass. | Copy it once before the loop. See [repeated copies](#a-text-copied-in-every-pass). |
 | `SPX-LINT012` | A contract clause holds for every value, so no result can falsify it. | State what the function requires or promises, or remove the clause. See [vacuous contracts](#contract-clauses-that-constrain-nothing). |
 | `SPX-LINT013` | Unchecked input text becomes a path, a host, a URL, a command argument or the input of a command. | Check the text first. See [input text](#input-text-that-names-a-destination). |
+| `SPX-LINT014` | A computed value is never read, or a call without effects is dropped. | Use the value, or start its name with an underscore. See [unread values](#a-value-that-nothing-reads). |
 
 The first rule checks parser-marked [scalar expression statements](SCALAR-EXPRESSION-STATEMENTS-V1.md)
 in function bodies. It recognizes scalar literals and plain scalar variable
@@ -236,10 +237,36 @@ a contract. Generic functions and class methods are not read. A literal `true`
 clause is the review rule `SPX-LINT009` instead. There is no edit and no way to
 accept one finding.
 
+### A value that nothing reads
+
+`SPX-LINT014` warns when a program computes a value and then ignores it. Often a
+check was called and its answer forgotten:
+
+```text
+warning[SPX-LINT014]: `valid` is never read, so the result of `in_stock` is ignored
+warning[SPX-LINT014]: `parsed` is never read, so an error from `parse_order` goes unnoticed
+warning[SPX-LINT014]: the result of `in_stock` is ignored and the call has no effect
+```
+
+| Reported | Condition |
+| --- | --- |
+| `let name = …;` that is never read or assigned | The initializer has no effect, or its type is `Result`. |
+| `in_stock(order);` | The called function declares no effect. |
+
+A name that starts with `_` states that only a failure matters, such as
+`let _checked = parse_order(text);`. An unread literal is `SPX-LINT003`.
+
+The rule stays silent when evaluation may matter in another way: a call with
+`uses`, such as a written byte count, a moved owner such as a `Vec` or `string`,
+an assignment, `?`, an exit, a method call or a call through a function value. It also stays silent
+for a dropped call to a function that ends in an integer literal, because a
+function without a result has that form. A name that occurs in two blocks counts
+as read when either is read. Class methods are not read. There is no edit.
+
 ## Projects and files with imports
 
 `semaprax check <project> --lint` accepts a directory or its `semaprax.toml`. The
-Project must pass its ordinary check first. The rules 001 to 003 and 010 to 013
+Project must pass its ordinary check first. The rules 001 to 003 and 010 to 014
 then read every source that the manifest lists, whether or not `main` reaches it.
 Sources of dependencies are followed but not reported. At most 64 warnings are
 shown for the whole Project, sorted by source path, each with the path of its
@@ -326,6 +353,7 @@ original bytes in array order. Manual rows carry a review `reason`.
 | `SPX-LINT002` | None. | `requires_rename` because the declaration and its reads need coordinated edits. |
 | `SPX-LINT010` | None. | `requires_decision` because only the author knows whether the value may be shown. |
 | `SPX-LINT012` | None. | `requires_decision` because only the author knows the intended promise. |
+| `SPX-LINT014` | None. | `requires_decision` because the value may be missing where it was meant to be used. |
 | `SPX-LINT003` | Insert one underscore before the name of the unused literal local. | `name_collision` if the new spelling occurs anywhere in the file, including comments. `reserved_name` protects generated discard names. |
 | `SPX-LINT011` | None. | `requires_move` because the copy belongs before the loop. |
 | `SPX-LINT013` | None. | `requires_decision` because only the author knows which texts are allowed. |
@@ -363,7 +391,7 @@ semaprax check example.spx --lint --review --json
 ```
 
 All four forms run the same checks over a stable standalone snapshot.
-Use the exact flag order shown. Review includes rules 001–003 and 010–013
+Use the exact flag order shown. Review includes rules 001–003 and 010–014
 above and adds these advisory distinctions.
 
 | Code | Finding |
@@ -402,8 +430,8 @@ destination operation, such as `arg_utf8 to file_remove`. The member `accepted`
 exists only when the file [accepts an output](#accept-an-intended-output); each
 row names the function, the reason and the call. To refuse new acceptances in a
 review, use [`--no-new-accepted`](../scripts/verification_audit/LINT_DELTA.md).
-For rule 011 the subject is the name of the copied text. Repeated occurrences
-remain separate.
+For rule 011 the subject is the name of the copied text. For rule 014 it is the
+unread name or the called function. Repeated occurrences remain separate.
 
 Brief `semaprax.lint-review-brief.v1` retains counts, coverage and source
 digest. Its `evidence` hashes the full JSON including its final newline.

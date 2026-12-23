@@ -187,6 +187,7 @@ impl Sources {
                 read(repository, "src/cli_driver/lint/project.rs"),
                 read(repository, "src/cli_driver/lint/repair.rs"),
                 read(repository, "src/cli_driver/lint/review.rs"),
+                read(repository, "src/cli_driver/lint/unread.rs"),
                 read(repository, "src/cli_driver/lint/usage.rs"),
                 read(repository, "src/cli_driver/lint/vacuous.rs"),
                 read(repository, "src/cli_driver/options.rs"),

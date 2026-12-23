@@ -9,20 +9,46 @@ use crate::hir::ExpressionId;
 /// helper lookup account. The directories traverse every member body, so a
 /// shared helper remainder refused the 72-member `std.pattern` linked test
 /// program, which needs 1,232,430 units; replay rebuilds the same directories
-/// under its own program-wide work ledger.
+/// under its own program-wide work ledger. The traversal is linear, so a
+/// longer program adds units for each byte of its bodies (#2981).
 const ORDINARY_DIRECTORY_WORK: usize = 4_000_000;
+pub(super) const WORK_PER_BYTE: usize = 64;
+/// Finalizers the exits of all constructed plans may list together. A function
+/// of n owned temporaries with an exit after each lists about n * n / 2, at
+/// some 150 bytes, before any later check could refuse it.
+const FINALIZERS: usize = 2_000_000;
+const FINALIZERS_PER_BYTE: usize = 16;
 impl<'a> ModuleIndex<'a> {
     pub(crate) fn new(program: &'a ResolvedProgram) -> Result<Self, Diagnostic> {
         let mut index = Self::new_helpers(program)?;
         // Ordinary collection and every later ordinary query debit their own
         // phase allowance, not the helper census remainder.
-        index.lookup_work.set(ORDINARY_DIRECTORY_WORK);
+        index
+            .lookup_work
+            .set(crate::cleanup_plan::work_limit::allowance(
+                program,
+                ORDINARY_DIRECTORY_WORK,
+                WORK_PER_BYTE,
+            ));
+        let finalizers =
+            crate::cleanup_plan::work_limit::allowance(program, FINALIZERS, FINALIZERS_PER_BYTE);
+        // Only function bodies of more than 250 MB together reach the ceiling.
+        index
+            .finalizers
+            .set(u32::try_from(finalizers).unwrap_or(u32::MAX));
         let remaining = &index.lookup_work;
         let failed = &index.ordinary_failed;
         let mut work = |units| Self::ordinary_units(remaining, failed, units);
         index.ordinary = index.collect_ordinary(program, None, &mut work)?;
         index.ordinary_positions = numeric::positions(&index.ordinary, &mut work)?;
         Ok(index)
+    }
+    pub(crate) fn pay_finalizers(&self, count: usize) -> bool {
+        let left = u32::try_from(count)
+            .ok()
+            .and_then(|count| self.finalizers.get().checked_sub(count));
+        self.finalizers.set(left.unwrap_or(0));
+        left.is_some()
     }
     /// Replay independently rebuilds demanded ordinary directories while its
     /// caller debits the existing replay ledger. Helper discovery is unchanged.

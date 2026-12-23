@@ -192,12 +192,12 @@ fn order(calls: &[BTreeSet<usize>]) -> Vec<usize> {
 }
 
 /// Every flow of one standalone file.
-pub(in crate::cli_driver::lint) fn alone(module: Module<'_>) -> Flows {
+pub(in super::super) fn alone(module: Module<'_>) -> Flows {
     collect_all(&[module]).pop().unwrap_or_default()
 }
 
 /// The flows of every rule in each module.
-pub(in crate::cli_driver::lint) fn collect_all(modules: &[Module<'_>]) -> Vec<Flows> {
+pub(in super::super) fn collect_all(modules: &[Module<'_>]) -> Vec<Flows> {
     let mut merged = vec![Flows::default(); modules.len()];
     let mut ends = vec![BTreeSet::new(); modules.len()];
     for rule in [&ENVIRONMENT, &INPUT] {

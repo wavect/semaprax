@@ -40,6 +40,7 @@ pub mod internal_strings;
 mod legacy_web_output;
 mod line_command_io;
 mod live_entries;
+pub(crate) use live_entries::live_vec_bound;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
 mod nested_record_component_v6;
 mod network_io;
@@ -1939,7 +1940,8 @@ fn emit_resolved_module_internal(
             write_u32(&mut body, 1);
             body.push(wasm_type(ty)?);
         }
-        scalar_call_admission::emit_admission(&mut body, depth_global_index);
+        let units = crate::hir::call_units::call_units(&program.declarations, function);
+        scalar_call_admission::emit_admission(&mut body, depth_global_index, units);
         let self_tail = hir::self_tail::sites(function);
         if !self_tail.is_empty() {
             body.extend_bytes(&[0x03, 0x40]); // loop: self tail calls restart here
@@ -1979,7 +1981,7 @@ fn emit_resolved_module_internal(
             emit_contract_guard(&mut body, Some(2));
         }
         // This function's one normal-return path; see `emit_decrement`.
-        scalar_call_admission::emit_decrement(&mut body, depth_global_index);
+        scalar_call_admission::emit_decrement(&mut body, depth_global_index, units);
         body.push(0x20);
         write_u32(&mut body, result_local);
         body.push(0x0b);

@@ -294,6 +294,7 @@ fn emit_native_prelude_inner(
             || strings.provider_carriers,
         vec_authority: native_vec::program_uses_vec(program)
             || native_iter::program_uses_iterator(program),
+        vec_capacity: crate::wasm::live_vec_bound(program),
         box_authority: native_box::program_uses_box(program),
         owned_iterator: native_iter::program_uses_owned_runtime(program),
         immutable_list: crate::list_ops::resolved_program_uses_list(program),
@@ -1899,7 +1900,13 @@ fn emit_function_with_limits(
     if exact_routes {
         emitter.line("bool spx_canonical_cleanup_done = false;");
     }
-    emitter.line("if (spx_ctx->call_depth >= SPX_MAX_CALL_DEPTH) {");
+    // One frame, except for a function whose own frame is very large.
+    let units = crate::hir::call_units::call_units(&program.declarations, function);
+    emitter.line(&if units == 1 {
+        "if (spx_ctx->call_depth >= SPX_MAX_CALL_DEPTH) {".to_owned()
+    } else {
+        format!("if (spx_ctx->call_depth > SPX_MAX_CALL_DEPTH - UINT32_C({units})) {{")
+    });
     emitter.indent += 1;
     emitter.line("spx_status = spx_rt_call_depth_failure(spx_ctx);");
     emitter.emit_execution_boundary_failure(
@@ -1908,7 +1915,11 @@ fn emit_function_with_limits(
     )?;
     emitter.indent -= 1;
     emitter.line("}");
-    emitter.line("++spx_ctx->call_depth;");
+    emitter.line(&if units == 1 {
+        "++spx_ctx->call_depth;".to_owned()
+    } else {
+        format!("spx_ctx->call_depth += UINT32_C({units});")
+    });
     emitter.line("spx_call_entered = true;");
     emitter.enter_self_tail();
     emitter.semantic_metered = semantic_ordinal.is_some();
@@ -2010,7 +2021,11 @@ fn emit_function_with_limits(
         // Common lexical terminal writes remain valid with or without byte-plan guards.
         output.push_str("    (void)spx_canonical_cleanup_done;\n");
     }
-    output.push_str("    if (spx_call_entered) {\n        if (spx_ctx->call_depth == UINT32_C(0)) spx_runtime_invariant_failure(\"call depth underflow\");\n        --spx_ctx->call_depth;\n    }\n");
+    output.push_str(&if units == 1 {
+        "    if (spx_call_entered) {\n        if (spx_ctx->call_depth == UINT32_C(0)) spx_runtime_invariant_failure(\"call depth underflow\");\n        --spx_ctx->call_depth;\n    }\n".to_owned()
+    } else {
+        format!("    if (spx_call_entered) {{\n        if (spx_ctx->call_depth < UINT32_C({units})) spx_runtime_invariant_failure(\"call depth underflow\");\n        spx_ctx->call_depth -= UINT32_C({units});\n    }}\n")
+    });
     if crate::list_ops::resolved_program_uses_list(program) {
         output.push_str("    if (spx_call_entered && spx_ctx->call_depth == UINT32_C(0)) spx_list_release(spx_ctx);\n");
     }

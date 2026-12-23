@@ -12,10 +12,10 @@ use super::{
     run_text_package_wasm_conformance, temporary, testing, wasm_host, PackageMetadata,
 };
 
-// The CLI compiles on one explicit 16 MiB worker (`cli_driver::CLI_STACK_BYTES`)
+// The CLI compiles on one worker with a large stack (`cli_driver::main_with_host`)
 // because the admitted compiler depth exceeds a default thread stack; the
 // library entry points leave that to their caller. These lanes call the same
-// entry points directly, so give them the CLI's stack instead of the 2 MiB
+// entry points directly, so give them 16 MiB instead of the 2 MiB
 // libtest default. Measured: unoptimized Core Wasm planning of the std.pattern
 // tests closure overflows 2 MiB and completes in 4 MiB.
 const COMPILER_STACK_BYTES: usize = 16 * 1024 * 1024;

@@ -103,6 +103,8 @@ mod network_io_wasm;
 mod process_io;
 #[path = "useful_data/project.rs"]
 mod project;
+#[path = "useful_data/call_limits.rs"]
+mod call_limits;
 #[path = "useful_data/runtime_limits.rs"]
 mod runtime_limits;
 #[path = "useful_data/task_service_logging_policy.rs"]

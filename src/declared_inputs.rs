@@ -17,7 +17,7 @@ use crate::hir::{
     DeclarationId, ResolvedExpr, ResolvedExprKind, ResolvedHostCommandOperation as Operation,
     ResolvedProgram,
 };
-use crate::interpreter::{FailureDetail, ResolvedEvaluationOutcome, EVALUATION_STACK_BYTES};
+use crate::interpreter::{evaluation_stack_bytes, FailureDetail, ResolvedEvaluationOutcome};
 
 /// The most files one test declares.
 pub(crate) const MAX_FILES: usize = 64;
@@ -512,7 +512,7 @@ pub fn interpret(
     let settled = std::thread::scope(|scope| {
         std::thread::Builder::new()
             .name("semaprax-declared-test".to_owned())
-            .stack_size(EVALUATION_STACK_BYTES)
+            .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, || {
                 crate::interpreter::source_command::evaluate_declared_inputs(
                     program,

@@ -33,6 +33,14 @@ const COLLECTION_INSERT: &str = "    else collectionInsert(map, position.index, 
 const COLLECTION_REMOVE: &str = "    if (op === 4) { if (position.found) collectionBytes -= ";
 const COLLECTION_DROP: &str = "    collections.delete(token);\n";
 
+/// Entries that hold every `Vec` a program can have live, for the native table:
+/// the call depth bounds them, so no engine has a limit of its own. Some
+/// operations keep an input until their result exists.
+pub(crate) fn live_vec_bound(program: &ResolvedProgram) -> u32 {
+    let live = super::aggregate::live_entry_bounds(program, MAX_ENTRIES).vectors;
+    (live + 8).next_multiple_of(64)
+}
+
 /// `uses_owned_vec` says whether `owned_vec_web` already extended `runtime`.
 pub(super) fn raise(runtime: String, program: &ResolvedProgram, uses_owned_vec: bool) -> String {
     let bounds = super::aggregate::live_entry_bounds(program, MAX_ENTRIES);

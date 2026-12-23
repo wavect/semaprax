@@ -174,6 +174,15 @@
       ]
     },
     {
+      "code": "SPX-O111",
+      "rows": [
+        {
+          "fix": "write match own load(n) { Ok(v) => v, Err(e) => 0, }; match borrow r for a borrowed name; one arm per case, no _ or guard",
+          "wrote": "plain match on an owned Option/Result that is borrowed or imported"
+        }
+      ]
+    },
+    {
       "code": "SPX-P003",
       "rows": [
         {

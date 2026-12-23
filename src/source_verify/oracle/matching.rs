@@ -570,14 +570,19 @@ pub(super) fn oracle_match(
     let variant_needs_drop = scrutinee_value
         .as_ref()
         .is_some_and(|value| types.needs_drop(&value.ty));
+    // `SPX-O111` refuses the whole match with its rewrite.
+    let plain_owned = *mode == MatchMode::Value && variant_needs_drop;
     if let Some(scrutinee_value) = &scrutinee_value {
         match mode {
-            MatchMode::Value if variant_needs_drop => diagnostics.push(error(
-                program,
-                "SPX-O111",
-                "plain variant match requires a Copy scrutinee",
-                scrutinee.span,
-            )),
+            MatchMode::Value if variant_needs_drop => {
+                diagnostics.push(crate::source_verify::plain_match::refusal(
+                    program,
+                    scrutinee,
+                    scrutinee_value.mode,
+                    declared_cases,
+                    arms,
+                ));
+            }
             MatchMode::Own
                 if !variant_needs_drop
                     || !(types.is_flat_owned_byte_variant(&scrutinee_value.ty)
@@ -885,19 +890,22 @@ pub(super) fn oracle_match(
         );
         if let Some(value) = &arm_value {
             reject_native_unit_value(program, &arm.value, value, diagnostics);
-            if !scrutinee_value.as_ref().is_some_and(|input| {
-                crate::source_verify::declared_type::collection_outcome::match_result(
-                    types, &input.ty, *mode, &value.ty, value.mode,
+            if !plain_owned
+                && !scrutinee_value.as_ref().is_some_and(|input| {
+                    crate::source_verify::declared_type::collection_outcome::match_result(
+                        types, &input.ty, *mode, &value.ty, value.mode,
+                    )
+                })
+                && !crate::source_verify::declared_type::generic_variant::match_result(
+                    functions
+                        .get(current.name.as_str())
+                        .map(|function| function.payload()),
+                    types,
+                    *mode,
+                    &value.ty,
+                    value.mode,
                 )
-            }) && !crate::source_verify::declared_type::generic_variant::match_result(
-                functions
-                    .get(current.name.as_str())
-                    .map(|function| function.payload()),
-                types,
-                *mode,
-                &value.ty,
-                value.mode,
-            ) {
+            {
                 reject_aggregate_match_result(program, &arm.value, value, diagnostics);
             }
         }
@@ -923,8 +931,8 @@ pub(super) fn oracle_match(
                     &arm_value.ty,
                     arm_value.mode,
                 )
-                && (*mode == MatchMode::Value
-                    || !matches!(arm_value.ty, Type::I64 | Type::Bool)
+                && !plain_owned
+                && (!matches!(arm_value.ty, Type::I64 | Type::Bool)
                     || arm_value.mode != ParamMode::Value)
             {
                 diagnostics.push(error(
@@ -936,6 +944,7 @@ pub(super) fn oracle_match(
             }
             if let Some(expected) = &result {
                 if expected.ty != Type::Never
+                    && !plain_owned
                     && arm_value.ty != Type::Never
                     && (expected.ty != arm_value.ty || expected.mode != arm_value.mode)
                 {

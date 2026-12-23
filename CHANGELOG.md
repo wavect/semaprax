@@ -235,6 +235,13 @@
   64 KiB, to 16 MiB each.
 
 
+## Plain `match` on an owned `Option` or `Result` (2026-12-23)
+
+- `match load(n) { Ok(v) => v, Err(e) => 0, }` and `if let Ok(v) = load(n)` are
+  `match own` when the file declares the value as owned. They gave three errors
+  without help. Where the file cannot decide, one `SPX-O111` writes the accepted
+  `match` ([rules](docs/PATTERN-SUGAR-V1.md#rules), #3015).
+
 ## Minimum age for dependencies (2026-12-23)
 
 - `[dependency-policy] minimum-age-days = 7` makes `semaprax resolve` refuse a

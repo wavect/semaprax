@@ -367,8 +367,8 @@ fn main() -> i64
   ([Prelude Shorthand](PRELUDE-SHORTHAND-V1.md)). Generic calls spell type
   arguments: `identity<i64>(4)`.
 - `Option<string>` and `Result<i64, string>` carry messages; any Copy scalar may
-  pair with `string`. Read with `match own` (or `match borrow` for a named
-  value); parameters need `own` or `borrow`; `?` propagates the same error
+  pair with `string`. `match` and `if let` consume them (`match borrow` reads a
+  named value); parameters need `own` or `borrow`; `?` propagates the same error
   type, also inside `return Ok(f(n)?);`. Not in loops, fields or Project
   signatures, nor while an owned `string` made earlier or passed in is live
   (`SPX-T218`): apply `?` first, or take `borrow str`
@@ -1213,6 +1213,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | assign immutable|SPX-U101|let mut|
 | bool main|SPX-T104|i64; CLI 0 succeeds|
 | reuse after own|SPX-O101|Callee borrow or fresh value|
+| plain match on an owned Option/Result that is borrowed or imported|SPX-O111|write match own load(n) { Ok(v) => v, Err(e) => 0, }; match borrow r for a borrowed name; one arm per case, no _ or guard|
 | struct/enum/static|SPX-P104|record/variant/const|
 | missing arm comma|SPX-P106|Arm commas; last field/case comma optional|
 | ternary expression|SPX-P106|if c { a } else { b }|

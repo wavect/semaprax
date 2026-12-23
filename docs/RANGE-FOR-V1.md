@@ -66,7 +66,7 @@ while _if1 < _if2 { let name = vec_str_at(names, _if1); _if1 = _if1 + 1usize; bo
 annotation, `vec_of<string>(…)`, or a function of the same file. A vector from an
 imported function needs `let names: Vec<string> = split(line, comma);`. Other
 sources, such as a direct call, keep `SPX-T284` with help that shows this form.
-Use `string_from_str(name)` for an owned copy. The length is read once. The owning
+Loops over the same vector may nest. Use `string_from_str(name)` for an owned copy. The length is read once. The owning
 gate is `owned_leaf_vec::loop_calls` in the `owned_data` harness.
 
 ## Compound assignment

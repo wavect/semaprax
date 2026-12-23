@@ -255,7 +255,17 @@ fn lends_rows(parser: &Parser, values: &Expr) -> bool {
 /// when the loop starts.
 fn after(limit: Expr, step: &ExprKind) -> Result<Expr, Span> {
     let span = limit.span;
+    // `MIN + 1` in the spelling its canonical text reads back.
+    let negative = |magnitude| ExprKind::Unary {
+        op: UnaryOp::Neg,
+        value: Box::new(Expr {
+            kind: magnitude,
+            span,
+        }),
+    };
     let kind = match &limit.kind {
+        ExprKind::Int(i64::MIN) => Some(negative(ExprKind::Int(i64::MAX))),
+        ExprKind::Int32(i32::MIN) => Some(negative(ExprKind::Int32(i32::MAX))),
         ExprKind::Int(value) => value.checked_add(1).map(ExprKind::Int),
         ExprKind::Int32(value) => value.checked_add(1).map(ExprKind::Int32),
         ExprKind::Usize(value) => value.checked_add(1).map(ExprKind::Usize),

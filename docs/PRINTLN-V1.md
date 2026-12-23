@@ -45,6 +45,14 @@ Any other argument keeps `SPX-T203`, and the help names `let text: string = …;
 and `string_from_i64(n)`. A file that declares its own `println` keeps its
 meaning.
 
+## Standard error
+
+`eprintln(text)` is the same line through `stderr_write`, under
+`process.stderr.write`. It takes the same arguments, has the same result, and
+repeats as `stderr_append` where `println` repeats as `stdout_append`. A file
+that introduces the name `eprintln` keeps its meaning, and an argument whose
+type the file does not spell keeps `SPX-T203` with help that names the form.
+
 ## Authority
 
 The rewrite grants nothing. Without the permit or the effect, the ordinary

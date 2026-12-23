@@ -252,7 +252,8 @@ fn call(
                 | S::F64Abs
                 | S::I64Min
                 | S::I64Max
-                | S::I64Abs => Ok(()),
+                | S::I64Abs
+                | S::I64FromChar => Ok(()),
             };
         }
         if let Some(operation) = crate::byte_ops::by_id(callee.as_str()) {

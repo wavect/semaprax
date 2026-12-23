@@ -291,6 +291,9 @@ pub(super) fn unknown_function(
     if name == "println" {
         return diagnostic.with_help(PRINTLN_HELP);
     }
+    if let Some(help) = text_methods::spelling_help(name) {
+        return diagnostic.with_help(help);
+    }
     if PRINT_FAMILY.contains(&name) {
         return diagnostic.with_help(PRINT_HELP);
     }
@@ -671,6 +674,7 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
     ) {
         let call = match method {
             "to_string" | "toString" if *receiver == Type::Usize => "string_from_usize(x)",
+            "to_string" | "toString" if *receiver == Type::F64 => "string_from_f64(x)",
             "to_string" | "toString" => "string_from_i64(x)",
             _ => return Some(format!(
                 "scalars have no methods; call a function with the value as its argument: `{method}(x)`, \

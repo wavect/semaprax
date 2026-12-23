@@ -163,7 +163,12 @@ fn main() -> i64
 
 `n: usize` needs `n < 5usize` (`SPX-T208`). Join strings with `+`. Casts such as
 `x as i64` (truncates) are checked, never wrap and need a declared operand type
-([Casts](CASTS-V1.md)).
+([Casts](CASTS-V1.md)). `c as i64` is `i64_from_char(c)`, the scalar value.
+`string_from_f64(x)` prints six decimals (`7.500000`); `string_format` takes an
+`f64` the same way. `string_to_upper(text)` and `string_to_lower(text)` change
+ASCII letters only ([case and float text](STRING-PLUS-V1.md#case-and-float-text)).
+`eprintln(text)` is `println` to standard error under `process.stderr.write`.
+`grid[r][c]` reads a cell of a declared `Vec<Vec<T>>`.
 
 ## Control flow, mutation, contracts, effects
 
@@ -719,6 +724,7 @@ fn main() -> i64
 | `i64_shl`, `i64_shr`, `i64_ushr` | `(value: i64, count: i64) -> i64` left / arithmetic right / logical right; a count outside `0..=63` fails with `semaprax.convert.v1` code 1 |
 | `i64_min`, `i64_max` | `(a: i64, b: i64) -> i64` |
 | `i64_abs` | `(value: i64) -> i64`; the minimum value fails with `semaprax.arithmetic.v1` code 8 |
+| `i64_from_char` | `(value: char) -> i64` scalar value; never fails |
 | `f64_sqrt`, `f64_floor`, `f64_ceil`, `f64_trunc`, `f64_abs` | `(value: f64) -> f64`; never fails; the root of a negative value is NaN |
 | `box_new<T>` | `(value: T) -> Box<T>` for an explicit admitted Copy scalar |
 | `box_get<T>` | `(value: borrow Box<T>) -> T` Copy read |

@@ -136,6 +136,7 @@ pub(super) fn numeric_opcode(output: &mut impl ByteOutput, op: StringOp) -> Resu
         StringOp::F64Floor => output.push(0x9c),
         StringOp::F64Trunc => output.push(0x9d),
         StringOp::F64Sqrt => output.push(0x9f),
+        StringOp::I64FromChar => output.push(0xad), // i64.extend_i32_u
         StringOp::I64Min => output.extend_bytes(&[0x53, 0x1b]), // i64.lt_s; select
         StringOp::I64Max => output.extend_bytes(&[0x55, 0x1b]), // i64.gt_s; select
         // value - 2 * (value & (value >> 63))

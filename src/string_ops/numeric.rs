@@ -1,5 +1,5 @@
-//! Compiler-owned `i64` bitwise, ordering and magnitude functions and exact
-//! `f64` functions
+//! Compiler-owned `i64` bitwise, ordering, magnitude and `char` scalar-value
+//! functions and exact `f64` functions
 //! (`docs/NUMERIC-FUNCTIONS-V1.md`).
 //!
 //! They share the String operation table only for dispatch, exactly like the
@@ -30,8 +30,9 @@ impl StringOp {
         Self::F64Abs,
     ];
 
-    /// `i64` ordering and checked magnitude.
-    pub(crate) const INTEGER_FUNCTIONS: [Self; 3] = [Self::I64Min, Self::I64Max, Self::I64Abs];
+    /// `i64` ordering, checked magnitude, and the scalar value of a `char`.
+    pub(crate) const INTEGER_FUNCTIONS: [Self; 4] =
+        [Self::I64Min, Self::I64Max, Self::I64Abs, Self::I64FromChar];
 
     pub(crate) fn is_numeric_function(self) -> bool {
         Self::BITWISE.contains(&self)
@@ -53,7 +54,7 @@ impl StringOp {
 
     /// Operations whose Core Wasm lowering reads an operand more than once.
     pub(crate) fn needs_wasm_scratch(self) -> bool {
-        self.selects_convert_status() || Self::INTEGER_FUNCTIONS.contains(&self)
+        self.selects_convert_status() || matches!(self, Self::I64Min | Self::I64Max | Self::I64Abs)
     }
 
     /// Operations that can select the additive Wasm conversion wire status.

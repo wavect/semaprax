@@ -1490,3 +1490,23 @@ fn the_aggregate_arm_help_example_verifies_as_printed() {
     );
     assert!(found.is_empty(), "{found:?}");
 }
+
+/// A vector or record parameter written without a mode names both modes; a
+/// declared `resource` keeps the one form.
+#[test]
+fn a_data_parameter_without_a_mode_names_both_modes() {
+    let vector = only(
+        "module habit.modes;\n@id(\"a.total\")\nfn total(xs: Vec<i64>) -> i64\n{\n    let mut t = 0;\n    for x in xs { t += x; }\n    t\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let xs: Vec<i64> = [1, 2, 3];\n    total(xs) + total(xs)\n}\n",
+        "SPX-O001",
+    );
+    assert_eq!(
+        vector.help.as_deref(),
+        Some(
+            "write `xs: borrow Vec<i64>` when `total` only reads it, so the caller keeps it and may pass it again, or `xs: own Vec<i64>` when `total` takes it or moves a part out of it; the call stays the same"
+        )
+    );
+    let written = diagnostics(
+        "module habit.modes;\n@id(\"a.total\")\nfn total(xs: borrow Vec<i64>) -> i64\n{\n    let mut t = 0;\n    for x in xs { t += x; }\n    t\n}\n@id(\"app.main\")\nfn main() -> i64\n{\n    let xs: Vec<i64> = [1, 2, 3];\n    total(xs) + total(xs)\n}\n",
+    );
+    assert!(written.is_empty(), "{written:?}");
+}

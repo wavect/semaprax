@@ -20,6 +20,17 @@
 - `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
   it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
 
+## Help for operators and vectors of `T` in a generic function (2026-12-23)
+
+- `SPX-T208` for `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/` or `%` on a value of
+  a type parameter gains a help line: the scalar types that lack the operator,
+  that `==` and `!=` work on `T`, and the function to write once per type.
+- `SPX-T224` for a parameter `Vec<T>` or `borrow Vec<T>` gains the admitted
+  form `own Vec<T>` and the form for one element type, `borrow Vec<i64>`. The
+  `SPX-O001` and `SPX-O118` rows that the same parameter caused in the checks
+  of the body for each scalar type are no longer listed.
+- No admission changes: a generic body is still checked for every scalar type.
+
 ## Refusals that depend on an inferred type (2026-12-23)
 
 - `println(account.describe())` verifies when every `fn describe` of the file

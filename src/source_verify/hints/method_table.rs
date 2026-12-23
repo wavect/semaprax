@@ -170,7 +170,133 @@ pub(in crate::source_verify) fn settle(
         if row.help.is_none() && row.message.starts_with(ROW_ESCAPES) {
             row.help = row_help(program, row);
         }
+        if row.help.is_none() && row.message.starts_with("operator `") {
+            row.help = generic_operator_help(program, row);
+        }
     }
+    generic_vector_help(program, diagnostics);
+}
+
+/// An operator on a value of the type parameter: which scalar types lack it,
+/// and what a generic body can do today.
+fn generic_operator_help(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    row: &crate::diagnostic::Diagnostic,
+) -> Option<String> {
+    use crate::ast::ExprKind;
+    let operator = row
+        .message
+        .strip_prefix("operator `")?
+        .strip_suffix("` expects i64 operands")?;
+    let lacking = match operator {
+        "<" | "<=" | ">" | ">=" => "`bool` has",
+        "+" | "-" | "*" | "/" => "`bool` and `char` have",
+        "%" => "`bool`, `char`, `f32` and `f64` have",
+        _ => return None,
+    };
+    let span = row.span?;
+    let (function, around) = crate::typed_holes::locate(program, span.start, span.end)?;
+    let mut read = Vec::new();
+    around.visit_all_nodes(&mut |node| {
+        if let ExprKind::Var(name) = &node.kind {
+            if span.start <= node.span.start && node.span.end <= span.end {
+                read.push(name.clone());
+            }
+        }
+    });
+    let bindings = crate::typed_holes::lexical_bindings(program, function, around);
+    let (name, parameter) = read.iter().find_map(|name| {
+        let (_, ty, _) = bindings.iter().find(|(bound, _, _)| bound == name)?;
+        let parameter = function
+            .type_parameters
+            .iter()
+            .find(|parameter| Some(parameter.name.as_str()) == ty.as_deref())?;
+        Some((name, &parameter.name))
+    })?;
+    let example = if lacking == "`bool` has" {
+        format!("fn larger(a: i64, b: i64) -> i64 {{ if a {operator} b {{ a }} else {{ b }} }}")
+    } else {
+        format!("fn combine(a: i64, b: i64) -> i64 {{ a {operator} b }}")
+    };
+    Some(format!(
+        "`{name}` has the generic type `{parameter}`, and this body is checked for every scalar \
+         type, of which {lacking} no `{operator}`: `==` and `!=` work on `{parameter}`; for \
+         `{operator}` write the function once per type, as in `{example}`"
+    ))
+}
+
+/// A vector of the type parameter that is not passed by ownership: the form
+/// that is admitted, without the rows that the same parameter caused in the
+/// checks of the body for each scalar type.
+fn generic_vector_help(
+    program: &dyn crate::ast::program_source::ProgramSource,
+    diagnostics: &mut Vec<crate::diagnostic::Diagnostic>,
+) {
+    use crate::ast::{ParamMode, Type};
+    let functions = program.functions();
+    let mut helped = Vec::new();
+    for row in diagnostics.iter_mut() {
+        let Some(span) = row.span.filter(|_| {
+            row.help.is_none()
+                && row.message.starts_with("generic function `")
+                && row.message.contains("` must use the direct-scalar profile")
+        }) else {
+            continue;
+        };
+        for function in functions.iter() {
+            let Some(param) = function.params.iter().find(|param| {
+                param.span.start == span.start
+                    && param.span.end == span.end
+                    && param.mode != ParamMode::Own
+            }) else {
+                continue;
+            };
+            let Type::Named { name, arguments } = &param.ty else {
+                continue;
+            };
+            let [Type::Named {
+                name: element,
+                arguments: none,
+            }] = arguments.as_slice()
+            else {
+                continue;
+            };
+            if name != "Vec"
+                || !none.is_empty()
+                || !function
+                    .type_parameters
+                    .iter()
+                    .any(|parameter| parameter.name == *element)
+            {
+                continue;
+            }
+            row.help = Some(format!(
+                "a vector of `{element}` is passed by ownership and holds Copy scalars: write \
+                 `{}: own Vec<{element}>`; to read the vector of the caller in place, write the \
+                 function for one element type, as in `{}: borrow Vec<i64>`",
+                param.name, param.name
+            ));
+            helped.push((
+                format!(
+                    "resource parameter `{}.{}` needs",
+                    function.name, param.name
+                ),
+                function.body.span.start,
+                function.body.span.end,
+            ));
+        }
+    }
+    diagnostics.retain(|row| {
+        !helped.iter().any(|(mode, start, end)| {
+            row.message.starts_with(mode.as_str())
+                || (row
+                    .message
+                    .starts_with("borrowed Vec requires a named carrier")
+                    && row
+                        .span
+                        .is_some_and(|span| *start <= span.start && span.end <= *end))
+        })
+    });
 }
 
 fn is_unknown_println(row: &crate::diagnostic::Diagnostic) -> bool {

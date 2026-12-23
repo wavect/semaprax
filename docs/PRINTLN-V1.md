@@ -1,6 +1,6 @@
 # Println v1
 
-Status: implemented parse-level normalization with focused local source, graph, interpreter and native C11 evidence.
+Status: implemented parse-level normalization with focused local source, graph, interpreter, native C11 and Core Wasm web package evidence.
 
 Audience: language users, agent authors, and compiler contributors.
 
@@ -129,8 +129,37 @@ its output it prints the value of `main` on its own line, like a program without
 permits, and exits with 0. With a further command permit, the value of `main`
 is the exit status instead.
 
-Core Wasm packages refuse programs that print, in either form. They would need
-an entry point that publishes the staged bytes to the page or to Node, and
-lowering of the owned text that `println` builds.
+On Core Wasm, the
+[`text-toolkit-v1` web package](WASM-TEXT-TOOLKIT-V1.md#program-output) runs
+programs that print:
 
-The owning gates are `language::println` and `language::printing_programs`.
+```sh
+semaprax build app.spx --target web --profile text-toolkit-v1 --export app.main -o web
+```
+
+The module has no console access. A successful `call` returns the bytes, and the
+page or the Node program publishes them, stderr first:
+
+```js
+const outcome = api.call('app.main');
+if (outcome.kind === 'success') {
+  process.stderr.write(outcome.stderr);
+  process.stdout.write(outcome.stdout);
+}
+```
+
+`outcome.value` is the value of the function; the caller decides whether to
+print it. Order, budget and the rule for failed runs are the same. One text
+over 65,536 bytes with its newline, the case without a checked failure, is the
+capacity outcome `value_bytes`.
+
+Still refused on Core Wasm:
+
+- every other package, with `SPX-W116` and help that names this profile;
+- functions with effects other than `fs.read`, `process.stderr.write` and
+  `process.stdout.write`, such as `args_len` (`SPX-W111`);
+- values outside the profile, such as `Vec` and a name bound to a static
+  `str"..."` (`SPX-W111`).
+
+The owning gates are `language::println`, `language::printing_programs` and
+`language::printing_web`.

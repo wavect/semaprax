@@ -47,7 +47,7 @@ mod children;
 #[cfg(test)]
 mod children_tests;
 mod compact_ids;
-use call_arguments::borrowed_call_arguments;
+use call_arguments::{borrowed_call_arguments, text_read};
 use children::evaluation_children;
 mod directory_access;
 mod funded_flat;
@@ -1113,12 +1113,10 @@ fn reject_cfg_overlaps(
         match &expression.kind {
             ResolvedExprKind::Match {
                 mode: crate::hir::ResolvedMatchMode::Borrow,
-                scrutinee,
+                scrutinee: source,
                 ..
-            } => {
-                nonconsuming.insert(scrutinee.id.clone());
             }
-            ResolvedExprKind::ByteRange { source, .. } => {
+            | ResolvedExprKind::ByteRange { source, .. } => {
                 nonconsuming.insert(source.id.clone());
             }
             _ => {}
@@ -1136,7 +1134,8 @@ fn reject_cfg_overlaps(
                     drafts,
                     live,
                     expression.span,
-                )?;
+                )
+                .or_else(|refused| text_read(program, &cfg.expressions, expression, refused))?;
             }
         }
         if let ResolvedExprKind::Block { statements, .. }

@@ -1,3 +1,25 @@
+
+## Printing in web packages (2026-12-23)
+
+- Programs that print run in the [`text-toolkit-v1` web
+  package](docs/PRINTLN-V1.md#engines). A successful call returns `stdout` and
+  `stderr` as bytes, with the order and budget of the other engines. Other web
+  packages refuse the program and name this profile (#2958).
+
+## Updates and reads on one path (2026-12-23)
+
+- `if hot { v.push(x); }` needs no `else` [outside a
+  loop](docs/VEC-LOOP-RENEWAL-V1.md#updates-on-one-path-outside-loops), whatever
+  owner was named after the vector. Text functions, `==` and `!=` may read a
+  `string` while [a view of it](docs/SHARED-LOAN-PLAN-V1.md) is in use. A move
+  or change on either path stays refused (#2951).
+
+## Text contracts on Core Wasm (2026-12-22)
+
+- `requires` and `ensures` that read a `string` release their copies on
+  [Core Wasm](docs/WASM-INTERNAL-STRINGS-V1.md) when they hold. The call no
+  longer fails with a poisoned String runtime (#2950).
+
 ## Bit operators (2026-12-22)
 
 - Admitted [`&`, `|`, `^`, `<<`, `>>`, `~`](docs/NUMERIC-FUNCTIONS-V1.md#bit-operators)

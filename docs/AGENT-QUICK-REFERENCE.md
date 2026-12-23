@@ -560,10 +560,9 @@ author:static-utf8` and the
 `help language author:literal-format`, pending gates there.
 
 `text: string` transfers ownership; `text: own string` is `SPX-O002`. Pass
-`string_as_str(text)` to `text: borrow str` before consuming `text`. Compute
-owning reads before borrowing: in
-`helper(string_as_str(text), string_len(text))` the read overlaps the view
-(`SPX-H006`); bind it first.
+`string_as_str(text)` to `text: borrow str` before consuming `text`. Reads such
+as `string_len(text)`, `string_contains(text, n)` and `text == n` may stand
+beside a live view; a move or change of `text` may not.
 
 ```semaprax
 module app.bytes;
@@ -655,7 +654,8 @@ fn main() -> i64
   `uses { process.stdout.write }` and returns the `usize` byte count.
 - `println(text)` ([Println](PRINTLN-V1.md)) writes text and a newline with
   the permit and effect of `stdout_write`. It may repeat, also in loops, up to
-  65,536 bytes a run; a failed run writes nothing.
+  65,536 bytes a run; a failed run writes nothing. Web:
+  `--profile text-toolkit-v1`.
 - `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
   `process.stdout.write` also prints `main` (above: `banana!0`). Args/file/stderr

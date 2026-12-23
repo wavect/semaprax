@@ -45,14 +45,14 @@ fn collect_funded<'a, E>(
         funded::push_children(expression, &mut pending, reserve)?;
     }
     let mut found = BTreeMap::new();
-    let mut pending = funded::singleton((&function.body, false), reserve)?;
-    while let Some((expression, in_loop)) = pending.pop() {
+    let mut pending = funded::singleton((&function.body, Scope::Straight), reserve)?;
+    while let Some((expression, scope)) = pending.pop() {
         if matches!(expression.kind, ResolvedExprKind::Closure { .. }) {
             continue;
         }
         if let ResolvedExprKind::Block { statements, tail } = &expression.kind {
             funded::grow(&mut pending, 1, reserve)?;
-            pending.push((tail, in_loop));
+            pending.push((tail, scope));
             for statement in statements {
                 match statement {
                     ResolvedStatement::Assign {
@@ -60,13 +60,19 @@ fn collect_funded<'a, E>(
                         field: None,
                         value,
                         ..
-                    } if in_loop
+                    } if scope != Scope::Straight
                         && mutable.contains(&binding.id)
                         && same_cell(binding, value, admission) =>
                     {
-                        funded::insert_cloned(&mut found, &value.id, binding, reserve)?;
+                        let renews = scope == Scope::Loop || {
+                            funded::charge(reserve, branch::SCRATCH_BYTES)?;
+                            branch::renews(function, binding, value, &mut |_| Ok(()))?
+                        };
+                        if renews {
+                            funded::insert_cloned(&mut found, &value.id, binding, reserve)?;
+                        }
                         funded::grow(&mut pending, 1, reserve)?;
-                        pending.push((value, in_loop));
+                        pending.push((value, scope));
                     }
                     ResolvedStatement::While {
                         condition, body, ..
@@ -77,20 +83,25 @@ fn collect_funded<'a, E>(
                         let ordinary =
                             crate::hir::iterator_loop::recognize(condition, body).is_none();
                         funded::grow(&mut pending, 2, reserve)?;
-                        pending.push((body, ordinary));
-                        pending.push((condition, false));
+                        pending.push((body, Scope::body(ordinary)));
+                        pending.push((condition, Scope::Straight));
                     }
                     ResolvedStatement::Let { value, .. }
                     | ResolvedStatement::Assign { value, .. }
                     | ResolvedStatement::CopyDiscard { value, .. } => {
                         funded::grow(&mut pending, 1, reserve)?;
-                        pending.push((value, in_loop))
+                        pending.push((value, scope))
                     }
                     _ => {}
                 }
             }
         } else {
-            funded::extend_children(expression, &mut pending, |child| (child, in_loop), reserve)?;
+            funded::extend_children(
+                expression,
+                &mut pending,
+                |child| (child, scope.enter(expression, child)),
+                reserve,
+            )?;
         }
     }
     Ok(found)

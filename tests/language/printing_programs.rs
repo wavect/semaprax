@@ -45,11 +45,11 @@ fn fails(source: &str, interpreter: &str, native_text: &str) {
     }
 }
 
-fn main_with(permits: &str, declarations: &str, body: &str) -> String {
+pub(super) fn main_with(permits: &str, declarations: &str, body: &str) -> String {
     format!("module test.p;\npermit {{ {permits} }}\n{declarations}@id(\"main\")\nfn main() -> i64\n    uses {{ {permits} }}\n{{\n{body}\n}}\n")
 }
 
-fn printing(body: &str) -> String {
+pub(super) fn printing(body: &str) -> String {
     main_with("process.stdout.write", "", body)
 }
 
@@ -73,7 +73,7 @@ fn round_trips(source: &str) -> String {
     canonical
 }
 
-const RECORDS: &str = r#"@id("p.point")
+pub(super) const RECORDS: &str = r#"@id("p.point")
 record Point {
     @id("p.point.x")
     x: i64,
@@ -128,7 +128,7 @@ fn a_program_that_only_prints_gains_no_authority() {
     }
 }
 
-const REPEATED: &str = r#"module test.p;
+pub(super) const REPEATED: &str = r#"module test.p;
 permit { process.stdout.write }
 
 @id("p.show")

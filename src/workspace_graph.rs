@@ -1065,6 +1065,18 @@ impl WorkspaceGraphBuild {
         let modules = self.hir.modules.iter();
         modules.flat_map(|module| module.functions.iter())
     }
+
+    pub(crate) fn checked_modules(
+        &self,
+    ) -> impl Iterator<Item = crate::project::CheckedModule<'_>> {
+        let modules = self.hir.modules.iter();
+        modules.map(|module| crate::project::CheckedModule {
+            path: &module.path,
+            functions: module.functions.iter().collect(),
+            instances: module.function_instances.iter().collect(),
+            types: module.types.iter().collect(),
+        })
+    }
     /// Consume one validated workspace build into the entry module's complete
     /// provider closure and link its real scalar function bodies. This is a
     /// private backend-preparation seam, not a new Workspace authority or a

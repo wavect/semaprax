@@ -21,6 +21,7 @@ pub use candidate::{
 mod application_starter;
 mod canonical_sources;
 mod canonical_workspace_revision;
+mod checked_modules;
 mod contract_lock;
 mod contracts_and_tests_facts;
 mod create;
@@ -149,6 +150,7 @@ pub use agent_lowering::{
     compile_source_program_agents, compile_source_project_agents, CompiledSourceAgents,
     ResolvedSourceAgent, MAX_SOURCE_AGENTS_PER_PROJECT, SOURCE_AGENT_LOWERING_SCHEMA,
 };
+pub use checked_modules::{CheckedModule, CheckedModules};
 pub(crate) use agent_lowering::{select_source_agent, AgentSelectionError};
 use authority::{authentication, DeclaredPathSelection, HeldDirectory, HeldFile};
 #[cfg(all(test, windows))]

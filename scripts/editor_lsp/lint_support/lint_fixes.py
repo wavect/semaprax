@@ -114,6 +114,7 @@ def _checked_edits(plan, mode, source, keys, available, index):
     fields = {"schema", "source", "revision", "edits", "candidate", "status"}
     if mode == "fix":
         fields.update(("total", "manual"))
+        fields.update({"accepted"} & plan.keys())
     require(type(plan) is dict and set(plan) == fields)
     require(plan["schema"] == f"semaprax.lint-{mode}.v1" and plan["status"] == "ready")
     require(

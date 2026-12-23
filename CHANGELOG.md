@@ -1,3 +1,21 @@
+## Environment text and appended text (2026-12-22)
+
+- `check --lint` warns when text from the environment reaches an output, also
+  through functions of the file
+  ([`SPX-LINT010`](docs/LINT-V1.md#environment-text-that-reaches-an-output),
+  #2923, #2962).
+- `@audit("reason")` before a call
+  [accepts an intended output](docs/LINT-V1.md#accept-an-intended-output) (#2962).
+- `check --lint` also reads
+  [Projects and files with imports](docs/LINT-V1.md#projects-and-files-with-imports)
+  and follows environment text across modules and through record fields (#2979).
+- `check --lint` no longer reports `SPX-LINT002` for the names that `println`,
+  tuples and other constructs generate (#2979).
+- `lint_delta.py --no-new-accepted` refuses a change that
+  [accepts another output](scripts/verification_audit/LINT_DELTA.md) (#2979).
+- Generated C [appends in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place)
+  for `text += more` instead of copying the whole text each time (#2931).
+
 ## Map updates as statements (2026-12-23)
 
 - `map_set(m, k, v);`, `map_insert(m, k, v);` and `map_remove(m, k);` assign a

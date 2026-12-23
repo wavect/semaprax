@@ -1,3 +1,11 @@
+## Very large printed texts (2026-12-23)
+
+- A native program that prints a text over 128 KiB
+  [ends](docs/PRINTLN-V1.md#engines) with `semaprax.command-output.v1` code 1
+  instead of aborting with exit status 134, and `byte_len` and reads of such a
+  text work. A `text-toolkit-v1` web package that prints may hold 16 MiB of text
+  and build 64 MiB, before 1 MiB and 16 MiB (#2977).
+
 ## Argument counts after an early loop exit (2026-12-23)
 
 - `args_len()` in a function whose loop uses `continue`, `break` or `return`

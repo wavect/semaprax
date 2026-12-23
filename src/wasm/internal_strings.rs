@@ -47,6 +47,32 @@ impl Default for InternalStringOptions {
     }
 }
 
+impl InternalStringOptions {
+    /// A text over the output budget must reach the write that refuses it, so
+    /// the default limits of a module that writes are the hard bounds. A
+    /// smaller limit stays in force.
+    fn for_writes(self) -> Self {
+        let default = Self::default();
+        let widen =
+            |value: u32, default: u32, bound: u32| if value == default { bound } else { value };
+        let max_live_bytes = widen(self.max_live_bytes, default.max_live_bytes, 16_777_216);
+        Self {
+            max_string_bytes: widen(
+                self.max_string_bytes,
+                default.max_string_bytes,
+                max_live_bytes.max(default.max_string_bytes),
+            ),
+            max_live_bytes,
+            max_cumulative_bytes: widen(
+                self.max_cumulative_bytes,
+                default.max_cumulative_bytes,
+                67_108_864,
+            ),
+            max_live_owners: self.max_live_owners,
+        }
+    }
+}
+
 /// Immutable compiler output, not an independently replayed authority receipt.
 #[derive(Debug)]
 pub struct InternalStringModule {
@@ -172,19 +198,14 @@ fn emit_selected(
     } else {
         admission::prepare(&resolved, export_ids)?
     };
-    let max_string_bytes = if toolkit && options.max_string_bytes == 65_536 {
-        // A text over the output budget must reach the write that refuses it.
-        let functions = resolved.functions.iter();
-        let writes = super::aggregate::text_output::selected(
-            functions.filter(|function| closure.contains(&function.id)),
+    let writes = toolkit
+        && super::aggregate::text_output::selected(
+            (resolved.functions.iter()).filter(|function| closure.contains(&function.id)),
         );
-        if writes {
-            options.max_live_bytes.max(65_536)
-        } else {
-            65_536
-        }
+    let options = if writes {
+        options.for_writes()
     } else {
-        options.max_string_bytes
+        options
     };
     let (wasm, stack_bytes, derived_owner_capacity) = super::aggregate::internal_strings::emit(
         &resolved,
@@ -204,7 +225,7 @@ fn emit_selected(
     let mut descriptor = format!(
         "{{\"schema\":{},\"runtime_schema\":{},\"wasm_sha256\":{},\"wasm_bytes\":{},\"memory_pages\":4,\"result_offset\":65536,\"literal_offset\":196608,\"stack_bytes\":{},\"derived_owner_capacity\":{},\"limits\":{{\"max_string_bytes\":{},\"max_live_bytes\":{},\"max_cumulative_bytes\":{},\"max_live_owners\":{}}},\"exports\":[",
         quote_json(if toolkit { TOOLKIT_SCHEMA } else if literal_format { LITERAL_FORMAT_SCHEMA } else { SCHEMA }), quote_json(if toolkit { TOOLKIT_RUNTIME_SCHEMA } else if literal_format { LITERAL_FORMAT_RUNTIME_SCHEMA } else { RUNTIME_SCHEMA }), quote_json(&wasm_sha256), wasm.len(),
-        stack_bytes, derived_owner_capacity, max_string_bytes, options.max_live_bytes,
+        stack_bytes, derived_owner_capacity, options.max_string_bytes, options.max_live_bytes,
         options.max_cumulative_bytes, owners
     );
     if literal_format {

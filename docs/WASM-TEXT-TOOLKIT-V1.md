@@ -117,10 +117,12 @@ share 65,536 bytes. A write over the budget gets wire status 72, which is
 takes its exit in the cleanup plan; a plain write has none and uses the exit of a
 refused allocation.
 
-One text may be longer than the budget, so that the write is what fails. With
-the default `max_string_bytes`, the limit of one text in these modules is
-`max_live_bytes`. Longer texts end with the capacity outcomes `value_bytes`,
-`live_bytes` or `cumulative_bytes`. A smaller `max_string_bytes` stays in force.
+One text may be longer than the budget, so that the write is what fails. In
+these modules each default limit is therefore replaced by the hard bound:
+16,777,216 for `max_live_bytes`, 67,108,864 for `max_cumulative_bytes`, and
+`max_live_bytes` for `max_string_bytes`. More text ends with the capacity
+outcomes `value_bytes`, `live_bytes` or `cumulative_bytes`. A limit that is not
+the default stays in force.
 
 A success outcome of such a module is `{kind, value, stdout, stderr}`, with two
 fresh `Uint8Array` values. The runtime adds them after the exported function,

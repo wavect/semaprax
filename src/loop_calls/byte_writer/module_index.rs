@@ -15,7 +15,8 @@ pub(crate) struct ModuleIndex<'a> {
     ordinary_positions: Vec<(usize, usize)>,
     lookup_work: std::cell::Cell<usize>,
     ordinary_failed: std::cell::Cell<bool>,
-    finalizers: std::cell::Cell<usize>,
+    // Four bytes, in the padding beside the flag: see the assertion below.
+    finalizers: std::cell::Cell<u32>,
     sites: Vec<Sites<'a>>,
     // Discovery directories never replace exact borrowed identity checks.
     functions: Vec<usize>,
@@ -27,6 +28,14 @@ pub(crate) struct ModuleIndex<'a> {
     #[cfg(test)]
     query_probes: std::cell::Cell<usize>,
 }
+/// Ordinary collection charges this size for every index it builds, and a
+/// workspace graph publishes the sum as `used_builder_bytes`. A larger index
+/// therefore changes the graph and the digest of every program.
+#[cfg(all(target_pointer_width = "64", not(test)))]
+const _: () = assert!(
+    std::mem::size_of::<ModuleIndex<'static>>() == 168,
+    "`ModuleIndex` must keep its size: it is part of the published builder bytes"
+);
 impl<'a> ModuleIndex<'a> {
     fn new_helpers(program: &'a ResolvedProgram) -> Result<Self, Diagnostic> {
         if !resolved::potential(program) {

@@ -30,13 +30,12 @@ impl<'a> ModuleIndex<'a> {
                 ORDINARY_DIRECTORY_WORK,
                 WORK_PER_BYTE,
             ));
+        let finalizers =
+            crate::cleanup_plan::work_limit::allowance(program, FINALIZERS, FINALIZERS_PER_BYTE);
+        // Only function bodies of more than 250 MB together reach the ceiling.
         index
             .finalizers
-            .set(crate::cleanup_plan::work_limit::allowance(
-                program,
-                FINALIZERS,
-                FINALIZERS_PER_BYTE,
-            ));
+            .set(u32::try_from(finalizers).unwrap_or(u32::MAX));
         let remaining = &index.lookup_work;
         let failed = &index.ordinary_failed;
         let mut work = |units| Self::ordinary_units(remaining, failed, units);
@@ -45,7 +44,9 @@ impl<'a> ModuleIndex<'a> {
         Ok(index)
     }
     pub(crate) fn pay_finalizers(&self, count: usize) -> bool {
-        let left = self.finalizers.get().checked_sub(count);
+        let left = u32::try_from(count)
+            .ok()
+            .and_then(|count| self.finalizers.get().checked_sub(count));
         self.finalizers.set(left.unwrap_or(0));
         left.is_some()
     }

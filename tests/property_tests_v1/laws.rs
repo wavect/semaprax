@@ -109,6 +109,10 @@ fn wrong_forms_are_refused_and_the_word_stays_a_name() {
             "@id(\"f\") law f(result: i64) { result == 0 }",
             "cannot be named `result`",
         ),
+        (
+            "@id(\"f\") law relational(a: i64) { a == a }",
+            "expected `fn`",
+        ),
         ("@id(\"f\") law f<T>(a: T) { true }", "expected `fn`"),
     ] {
         let error = semaprax::parse(&format!("{FUNCTIONS}{law}\n"), "laws.spx").unwrap_err();

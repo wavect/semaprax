@@ -9,8 +9,8 @@
 //! It parses as an effect-free `bool` function whose `ensures result` states
 //! the proposition, and carries [`FunctionAnnex::Law`]. The token pass writes
 //! the `fn` and the `-> bool` that the source leaves out, so every other pass
-//! sees a function. `law contract` and `law relational` of a native law file
-//! have no name before `(` and keep their own grammar.
+//! sees a function. `law contract` and `law relational` belong to native law
+//! files, which keep their own grammar.
 
 use super::declaration_sugar::{at, ident, kind, matching, word};
 use super::*;
@@ -41,7 +41,8 @@ fn laws(tokens: &[Token]) -> Vec<(usize, usize)> {
             });
         if opens
             && ident(tokens, index) == Some("law")
-            && ident(tokens, index + 1).is_some()
+            && ident(tokens, index + 1)
+                .is_some_and(|name| !matches!(name, "contract" | "relational"))
             && kind(tokens, index + 2) == Some(&TokenKind::LParen)
         {
             found.extend(matching(tokens, index + 2).map(|close| (index, close)));

@@ -42,7 +42,9 @@ fn main() -> i64
   `ensures result`. A build treats it as a function that nothing calls, so in a
   Project it uses the types that the Project profile admits. The semantic graph
   lists the identities of the laws of a file in the trailing member `laws`.
-- `law` is a word only before a name and `(`, at the start of a declaration.
+- `law` is a word only before a name and `(`, at the start of a declaration. The
+  names `contract` and `relational` belong to
+  [native law files](NATIVE-LAW-DECLARATIONS-V1.md).
 
 ## Sampling
 

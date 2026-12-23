@@ -6,6 +6,25 @@ use semaprax::declared_inputs::{self, DeclaredTest, TestOutcome, TestRun};
 use semaprax::hir::ResolvedProgram;
 use semaprax::properties::{sample_laws, LawSample};
 
+#[path = "declared_tests/boundary.rs"]
+mod boundary;
+
+type Mode = fn(&[String]) -> Result<(), u8>;
+
+/// The run that an option of `semaprax test` selects in place of the tests'
+/// own. Each one reads its other options itself.
+pub(super) fn mode(args: &[String]) -> Option<Mode> {
+    let modes: [(&str, Mode); 3] = [
+        ("--from-recording", print_case),
+        ("--against", effect_comparison::run),
+        ("--boundary-answers", boundary::run_boundary),
+    ];
+    modes
+        .into_iter()
+        .find(|(option, _)| args.iter().any(|argument| argument == option))
+        .map(|(_, mode)| mode)
+}
+
 /// Room for the report of a test: its output and files, two digits a byte.
 const REPORT_BYTES: usize = 4 * 1024 * 1024;
 
@@ -314,7 +333,9 @@ pub(crate) fn publish(
                 test.combinations()
             );
         }
-        eprintln!("tests failed: {failed} of {}", finished.len());
+        if failed > 0 {
+            eprintln!("tests failed: {failed} of {}", finished.len());
+        }
     }
     // The JSON report above holds the laws.
     let laws_passed = if options.json {

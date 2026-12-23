@@ -923,6 +923,8 @@ fn declared_answers_over_the_bound_are_incomplete_and_fail() {
         "{}",
         stderr(&output)
     );
+    // No run failed, so none is counted as failed.
+    assert!(!stderr(&output).contains("tests failed"), "{output:?}");
     let output = cli(&fixture, &["test", "case.spx", "--summary"]);
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(stdout(&output), "suite 64 passed 0 failed 1 skipped\n");
@@ -988,6 +990,17 @@ fn declared_call_expectations_check_the_ordered_calls() {
         let failure = report["tests"][0]["failure"].as_str().unwrap();
         assert!(failure.starts_with(message), "{failure}");
     }
+    // A test that made more calls than are kept is not judged on the first ones.
+    let many = "module app.main;\n\npermit { process.args.read }\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n\n@id(\"app.test_many\")\n@given_args()\n@expect_not_called(\"arg_utf8\")\nfn test_many() -> i64\n    uses { process.args.read }\n{\n    let mut count = 0usize;\n    while count < 4096usize {\n        count = count + 1usize + args_len();\n    }\n    0\n}\n";
+    let (code, _, shown) = run(&fixture, many, &[]);
+    assert_eq!(code, Some(0), "{shown}");
+    let (code, report, shown) = run(&fixture, &many.replace("4096usize", "4097usize"), &[]);
+    assert_eq!(code, Some(1), "{shown}");
+    let failure = report["tests"][0]["failure"].as_str().unwrap();
+    assert!(
+        failure.contains("more host calls than are kept"),
+        "{failure}"
+    );
     // The compiled tests list no calls, so they refuse instead of passing.
     for target in ["native", "wasm"] {
         let (code, _, shown) = run(&fixture, &keeps, &["--target", target]);

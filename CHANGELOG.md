@@ -24,6 +24,23 @@
 - A `main` that calls both `eprintln` and `println` on one path is admitted;
   it was `SPX-T269` while each alone worked (#3018).
 
+## Boundary answers for tests with declared inputs (2026-12-23)
+
+- `semaprax test <file.spx> --boundary-answers` runs each test with an empty, a
+  largest, a missing and a non-UTF-8 answer in place of each declared input, and
+  reports each run as `returned`, `refused` or `failed`. See
+  [boundary answers](docs/PROJECT-TEST-CASES-V1.md#boundary-answers) (#3014).
+- `semaprax test` no longer prints `tests failed: 0 of 64` for a test that is only
+  incomplete.
+
+## One list of host calls for tests (2026-12-23)
+
+- `semaprax test --against` and `@expect_called` with its relatives read the same
+  list of host calls. In `--against`, `file_read_text` is now named so instead of
+  `file_read`, and a refused file operation counts as a call. A test that expects
+  calls and makes more than the list keeps fails instead of being judged on a part
+  (#3016).
+
 ## Unneeded effects in call chains and permits (2026-12-23)
 
 - `SPX-LINT019` also reports `clock.read`, `main`, an effect that a whole call chain

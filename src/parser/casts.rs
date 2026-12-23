@@ -159,9 +159,6 @@ impl Parser {
                 type_arguments,
                 ..
             } => return self.scalar_result(name, type_arguments),
-            ExprKind::Block { tail, .. } if matches!(tail.kind, ExprKind::Call { .. }) => {
-                return self.scalar_type(tail);
-            }
             _ => return None,
         })
     }

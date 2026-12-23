@@ -29,6 +29,7 @@ underscore-prefixed local. Both are separate opt-in routes.
 | `SPX-LINT001` | An intermediate Copy scalar expression statement discards an inert value. | Use the result or remove that statement. |
 | `SPX-LINT002` | An authored local with a leading underscore has a direct read. | If the read is intentional, rename the binding and its uses. |
 | `SPX-LINT003` | An immutable local initialized with a scalar literal has no references. | Use the binding or add a leading underscore for an intentional unused value. |
+| `SPX-LINT011` | A loop copies the whole of one text in every pass. | Copy it once before the loop. See [repeated copies](#a-text-copied-in-every-pass). |
 
 The first rule checks parser-marked [scalar expression statements](SCALAR-EXPRESSION-STATEMENTS-V1.md)
 in function bodies. It recognizes scalar literals and plain scalar variable
@@ -55,13 +56,32 @@ operations, direct calls, ordinary blocks, assignments, `if` and `while`
 are in scope. An unsupported form such as a projection, pattern or
 closure suppresses this rule for the entire containing function.
 
-All three rules are conservative. They inspect bodies of top-level functions,
+The rules 001 to 003 are conservative. They inspect bodies of top-level functions,
 including nested blocks. The binding rule uses resolved ordinary functions
 and available concrete instances. Uninstantiated templates, hidden
 lowering operations, projections, implicit captures and separately scoped
 closure bodies can escape this analysis. No findings is a statement about
-these three checks alone. A flagged use may be intentional. The language
+these checks alone. A flagged use may be intentional. The language
 does not assign special runtime meaning to the underscore prefix.
+
+### A text copied in every pass
+
+A function such as `string_find` reads an owned `string`, so a `str` operand is
+[copied first](STRING-PLUS-V1.md#views-in-the-text-functions). `SPX-LINT011`
+warns when a loop repeats that copy for the same text. The program is correct,
+but its time grows with the length of the text times the number of passes:
+
+```text
+warning[SPX-LINT011]: `string_find` copies all of `view` in every pass of the loop
+```
+
+It covers the first operand of `string_compare`, `string_contains`,
+`string_find`, `string_len_chars`, `string_slice`, `string_starts_with`,
+`string_to_i64` and `string_trim`, written as a view or as
+`string_from_str(view)`, in a loop condition or body. A view that the loop
+declares or assigns is a new text. Search needles, joined pieces, computed views
+and `vec_str_at(names, i)` are not reported. For `string_as_str(owner)` the help
+says to pass the `string` itself.
 
 ## Limits and output
 
@@ -75,7 +95,7 @@ modes allow an optional final `--json` flag.
 
 The advisory and fatal modes emit ordinary compiler diagnostics first,
 then up to 64 lint warnings ordered by source byte range and code. The cap applies
-only to the three lint rules. Human diagnostics go to stderr with the
+only to the lint rules. Human diagnostics go to stderr with the
 verified summary and warning counts on stdout. In JSON mode stdout
 contains one JSON object per line. Each advisory uses the compiler's
 existing diagnostic fields, including `code`, `severity`, `message`,
@@ -131,6 +151,7 @@ original bytes in array order. Manual rows carry a review `reason`.
 | `SPX-LINT001` | Delete an isolated inert statement line including its semicolon, indentation and line ending. | `requires_isolated_line` for comments, shared lines or ambiguous delimiters. |
 | `SPX-LINT002` | None. | `requires_rename` because the declaration and its reads need coordinated edits. |
 | `SPX-LINT003` | Insert one underscore before the name of the unused literal local. | `name_collision` if the new spelling occurs anywhere in the file, including comments. `reserved_name` protects generated discard names. |
+| `SPX-LINT011` | None. | `requires_move` because the copy belongs before the loop. |
 
 Every proposed batch must parse, verify and resolve again. Compiler
 diagnostics must match by code, severity, path, text, help and shifted
@@ -165,8 +186,8 @@ semaprax check example.spx --lint --review --json
 ```
 
 All four forms run the same checks over a stable standalone snapshot.
-Use the exact flag order shown. Review includes rules 001–003 above
-and adds these advisory distinctions.
+Use the exact flag order shown. Review includes rules 001–003 and 011
+above and adds these advisory distinctions.
 
 | Code | Finding |
 | --- | --- |
@@ -198,7 +219,8 @@ ID or skipped usage analysis makes the function incomplete. Inspect
 reviewed function inventory. Each finding has a code, function ID,
 one-based line, half-open byte range and subject. The subject is the
 binding name, clause kind, missing contract category or a digest of a
-discarded expression's exact bytes. Repeated occurrences remain separate.
+discarded expression's exact bytes. For rule 011 it is the name of the copied
+text. Repeated occurrences remain separate.
 
 Brief `semaprax.lint-review-brief.v1` retains counts, coverage and source
 digest. Its `evidence` hashes the full JSON including its final newline.

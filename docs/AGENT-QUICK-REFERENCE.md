@@ -604,7 +604,7 @@ fn main() -> i64
   ([String Plus](STRING-PLUS-V1.md)), as `string_concat` does. A `str` is copied
   instead: with `t` from `for t in names`, `s += t;`, `string_slice(t, 0, 1)`,
   `string_trim(t)`, `string_len(t)` and `t == "a"` work. For a view from outside
-  a loop, copy it once before: `let text = string_from_str(t);` (`SPX-T205`).
+  a loop, copy it once before: `let text = string_from_str(t);` (`SPX-LINT011`).
 - `s.contains(x)`, `s.starts_with(x)`, `s.is_empty()`, `s.as_str()`,
   `s.to_string()`, `v.len()`, `v.is_empty()` and `v.push(x);` work where the
   source spells `string`, `str` or `Vec<T>` ([Method Calls](METHOD-CALLS-V1.md)).

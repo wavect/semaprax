@@ -1140,12 +1140,10 @@ impl Parser {
                     .expect(&TokenKind::RParen, "`)` after call arguments")?
                     .span;
                 let span = expression.span.merge(end);
-                let known = match self.map_call(&mut name, &mut type_arguments, &mut args, span)? {
-                    None => self.text_operands(&mut name, &mut args, span)?,
-                    known => known,
-                };
-                expression = if let Some(known) = known {
-                    known
+                self.map_call(&mut name, &mut type_arguments, &mut args, span)?;
+                let text = self.text_operands(&mut name, &mut args, span);
+                expression = if let Some(text) = text {
+                    text
                 } else if name == "vec_of" {
                     self.vec_constructor(type_arguments, args, span)?
                 } else if let Some(write) = (name == println::NAME)

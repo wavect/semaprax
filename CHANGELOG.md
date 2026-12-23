@@ -3,8 +3,12 @@
 - `+`, `+=`, `==` and `string_*` functions such as `string_slice`, `string_len`
   and `string_trim` now [take a
   `str`](docs/STRING-PLUS-V1.md#views-in-the-text-functions). The formatter
-  prints the copy, if one is needed. A loop that would copy one text in every
-  pass is refused (#2956).
+  prints the copy, if one is needed (#2956).
+- `check --lint` warns when a loop copies one whole text in every pass
+  ([`SPX-LINT011`](docs/LINT-V1.md#a-text-copied-in-every-pass), #2964).
+- A text result used without a name, such as `string_len(string_trim(t))`, may
+  now stand before `continue`, `break` or `return` in a loop. It failed with
+  `SPX-H006` (#2964).
 
 ## Bit operators (2026-12-22)
 

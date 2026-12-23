@@ -209,6 +209,8 @@ mod string_replacement;
 mod string_scalars;
 #[path = "language/structural_list_match.rs"]
 mod structural_list_match;
+#[path = "language/text_exits.rs"]
+mod text_exits;
 #[path = "language/text_for.rs"]
 mod text_for;
 #[path = "language/text_toolkit_v1.rs"]

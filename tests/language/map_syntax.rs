@@ -242,7 +242,7 @@ fn map_syntax_is_the_explicit_form() {
         "seen = map_set<i64, bool>(seen, 2, true);",
         "map_has<i64, bool>(seen, a)",
         "seen = map_remove<i64, bool>(seen, 2);",
-        "= string_from_str(word); map_has(counts, _if",
+        "map_has(counts, string_from_str(word))",
     ] {
         assert!(canonical.contains(form), "{form}\n{canonical}");
     }

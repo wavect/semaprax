@@ -8,6 +8,8 @@ use semaprax::hir::{ResolvedExprKind, ResolvedStatement};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+#[path = "lint/copies.rs"]
+mod copies;
 #[path = "lint/repair.rs"]
 mod repair;
 #[path = "lint/review.rs"]
@@ -91,10 +93,15 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     };
     let findings = collect(&program, &resolved);
     let total = findings.len();
+    let copies = copies::collect(&program);
     let warnings: Vec<_> = findings
         .into_values()
         .take(MAX_SHOWN)
-        .map(|(rule, span)| rule.warning(span).at_path(&program.path))
+        .map(|(rule, span)| {
+            let copy = copies.get(&location(span)).filter(|_| rule == Rule::Copy);
+            copy.map_or_else(|| rule.warning(span), copies::Copy::warning)
+                .at_path(&program.path)
+        })
         .collect();
     let shown = warnings.len();
     let omitted = total - shown;
@@ -125,6 +132,7 @@ enum Rule {
     Discard,
     Read,
     Unused,
+    Copy,
 }
 
 impl Rule {
@@ -142,6 +150,9 @@ impl Rule {
                 span,
             )
             .with_help("use the binding or prefix its name with an underscore if intentional"),
+            Self::Copy => {
+                Diagnostic::warning("SPX-LINT011", "a loop copies one text in every pass", span)
+            }
             Self::Read => {
                 Diagnostic::warning("SPX-LINT002", "an underscore-prefixed local is read", span)
                     .with_help("if the value is intentional, rename the binding and its uses")
@@ -332,6 +343,9 @@ fn collect(program: &Program, resolved: &hir::ResolvedProgram) -> Findings {
     }
     for span in first.into_values() {
         findings.insert((location(span), Rule::Read), (Rule::Read, span));
+    }
+    for (key, copy) in copies::collect(program) {
+        findings.insert((key, Rule::Copy), (Rule::Copy, copy.span));
     }
     findings
 }

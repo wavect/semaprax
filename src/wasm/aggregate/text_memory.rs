@@ -131,21 +131,11 @@ const VEC_DROP: (&str, &str) = (
     "\n    if (texts.release(decoded)) return;\n    liveBytes -= resolve(decoded).byteLength;\n    entries.delete(decoded.token);\n    texts.note(entries.size, liveBytes);\n",
 );
 
-/// The same for vectors, in the runtime that `owned_vec_web` adds.
-const VEC_EDITS: [(&str, &str); 3] = [
-    (
-        "createOwnedVecImports({ decode, resolve, allocate, release, output: toolkitOutput })",
-        "createOwnedVecImports({ decode, resolve, allocate, release, output: toolkitOutput, texts })",
-    ),
-    (
-        "function createOwnedVecImports({ decode, resolve, allocate, release, output }) {",
-        "function createOwnedVecImports({ decode, resolve, allocate, release, output, texts }) {",
-    ),
-    (
-        "  const held = handle => vectors.get(handle);\n",
-        "  // Moves a vector of the module here, under the same handle.\n  const adopt = handle => {\n    const taken = texts.takeVector(handle);\n    if (taken !== undefined) vectors.set(handle, taken);\n    return taken;\n  };\n  const held = handle => vectors.get(handle) ?? adopt(handle);\n",
-    ),
-];
+/// Gives the runtime that `owned_vec_web` adds access to the module vectors.
+const VEC_TEXTS: (&str, &str) = (
+    "release, output: toolkitOutput })",
+    "release, output: toolkitOutput, texts })",
+);
 
 /// Whether `program` has texts or maps, which bring the functions for texts.
 fn uses_texts(program: &ResolvedProgram) -> bool {
@@ -161,7 +151,7 @@ fn selected(program: &ResolvedProgram) -> bool {
 
 /// Where the memory of the texts starts: after the windows, if there are any.
 fn base(program: &ResolvedProgram) -> u32 {
-    if read_windows::reads_elements(program) {
+    if read_windows::reads_bytes(program) {
         read_windows::END.next_multiple_of(64)
     } else {
         read_windows::BASE
@@ -180,10 +170,8 @@ pub(super) fn splice(runtime: String, program: &ResolvedProgram) -> String {
     if text.contains(VEC_DROP.0) {
         replace(&mut text, VEC_DROP.0, VEC_DROP.1);
     }
-    if text.contains(VEC_EDITS[1].0) {
-        for (marker, replacement) in VEC_EDITS {
-            replace(&mut text, marker, replacement);
-        }
+    if text.contains(VEC_TEXTS.0) {
+        replace(&mut text, VEC_TEXTS.0, VEC_TEXTS.1);
     }
     if map_collections::uses(program) {
         for (marker, replacement) in MAP_EDITS.into_iter().chain([MAP_LIMITS]) {
@@ -367,13 +355,13 @@ impl TextMemory {
             ("next.view", BYTE_AS_SLICE_IMPORT),
             ("next.byte", BYTE_GET_IMPORT),
             ("host.vec_drop", self.vec_base + 5),
-            ("next.vec_len", self.vec_base + 2),
-            ("next.vec_get", self.vec_base + 4),
         ]);
         for (name, operation) in [
             ("host.vec_with_capacity", VecOp::WithCapacity),
             ("host.vec_push", VecOp::Push),
+            ("host.vec_len", VecOp::Len),
             ("host.vec_capacity", VecOp::Capacity),
+            ("host.vec_get", VecOp::Get),
             ("host.vec_reserve", VecOp::ReserveExact),
             ("host.vec_set", VecOp::Set),
             ("host.vec_clear", VecOp::Clear),
@@ -391,8 +379,6 @@ impl TextMemory {
             ("host.map_drop", "map_drop"),
             ("next.view", "view"),
             ("next.byte", "byte"),
-            ("next.vec_len", "vec_len"),
-            ("next.vec_get", "vec_get"),
         ] {
             if let Some(index) = replaces(function).and_then(|key| indexes.get(&key)) {
                 calls.insert(name, *index);

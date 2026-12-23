@@ -44,7 +44,7 @@ impl Emitter<'_> {
         self.cr_get(owner);
         self.cr_tag();
         self.cr_index(index, width, field);
-        self.cr_call(self.vec_get_function());
+        self.cr_call(self.vec_function(crate::vec_ops::VecOp::Get));
     }
     fn cr_host_result(
         &mut self,
@@ -349,7 +349,7 @@ impl Emitter<'_> {
             self.output.push(0x7e);
             self.cr_const(index as u64);
             self.output.push(0x7c);
-            self.cr_call(self.vec_get_function());
+            self.cr_call(self.vec_function(crate::vec_ops::VecOp::Get));
             self.cr_order_key(&field.ty, s[3]);
             self.cr_set(s[3]);
             self.cr_get(s[6 + index]);
@@ -383,7 +383,7 @@ impl Emitter<'_> {
             self.output.push(0x7e);
             self.cr_const(index as u64);
             self.output.push(0x7c);
-            self.cr_call(self.vec_get_function());
+            self.cr_call(self.vec_function(crate::vec_ops::VecOp::Get));
             self.cr_call(self.vec_function(crate::vec_ops::VecOp::Set));
             self.cr_host_result(expr, owner, s[5], None)?;
         }

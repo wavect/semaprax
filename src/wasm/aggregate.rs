@@ -2571,7 +2571,6 @@ fn emit_profile_with_scalar_exports(
     let windows = read_windows::Windows::select(
         program,
         byte_get.zip(byte_unary).map(|(get, view)| [get, view]),
-        owners.vectors(),
         host_output || uses_list,
     );
     let memory_types = windows
@@ -2666,7 +2665,7 @@ fn emit_profile_with_scalar_exports(
             write_u32(&mut memory, texts.pages);
             write_u32(&mut memory, text_memory::MAX_PAGES);
         } else {
-            memory.extend([0x00, windows.as_ref().map_or(1, |_| read_windows::PAGES)]);
+            memory.extend([0x00, 0x01]);
         }
     }
     section(&mut module, 5, memory);
@@ -2902,7 +2901,7 @@ fn emit_profile_with_scalar_exports(
     }
     closure::append_adapters(program, &mut code, &function_value_plan, &function_indexes)?;
     if let Some(windows) = &windows {
-        windows.append_bodies(vec_import_base(program), &mut code);
+        windows.append_bodies(&mut code);
     }
     for body in text_bodies {
         write_u32(&mut code, body.len() as u32);
@@ -6602,7 +6601,7 @@ impl Emitter<'_> {
                 self.output.push(0x41);
                 write_i64(self.output, i64::from(tag));
                 self.output.push(0x10);
-                let function = self.vec_len_function();
+                let function = self.vec_function(crate::vec_ops::VecOp::Len);
                 write_u32(self.output, function);
                 self.output.push(0x5a); // i64.ge_u
                 self.emit_vec_failure_if(expr, STATUS_VEC_GET_OUT_OF_BOUNDS)?;
@@ -6615,7 +6614,7 @@ impl Emitter<'_> {
                 write_i64(self.output, i64::from(tag));
                 self.get_scalar(&index);
                 self.output.push(0x10);
-                let function = self.vec_get_function();
+                let function = self.vec_function(op);
                 write_u32(self.output, function);
                 self.store_vec_element_bits(&result, element)?;
                 Ok(result)

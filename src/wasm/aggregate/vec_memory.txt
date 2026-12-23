@@ -6,12 +6,12 @@
 ;; that takes the vector ends its handle and gives the next one. The entry is
 ;;   the handle with the element tag in bits 56 to 59, the block, the length
 ;; and an unused one keeps the next handle, 0 and the next unused entry. The
-;; block holds its capacity where a text block counts its used bytes, then the
-;; elements, of which each takes one word.
+;; block holds its capacity where a text block counts its used bytes, a word that
+;; the host uses for vectors of records, then the elements, a word each.
 ;;
 ;; The host answers for vectors of its own, for every element that is not a
-;; scalar, and when there is no room. For an operation without a function here
-;; it takes the vector over under the same handle.
+;; scalar, and when there is no room. An operation without a function here is a
+;; host call that reads the vector, ends it and makes the next one.
 
 at VEC_TABLE 37088
 const VEC_BYTES 16384
@@ -55,6 +55,7 @@ fn vec_with_capacity tag:i32 capacity:i64 = i64 | slot:i32 place:i32 handle:i64
     end
     local.get place i32.const 1 i32.store 4
     local.get place local.get capacity i32.wrap_i64 i32.store 8
+    local.get place i32.const 0 i32.store 12
     local.get slot local.get handle local.get tag call vec_key i64.store 0
     local.get slot local.get place i32.store 8
     local.get slot i32.const 0 i32.store 12
@@ -80,7 +81,7 @@ fn vec_len handle:i64 tag:i32 = i64 | slot:i32
   local.get handle call vec_slot local.tee slot i64.load 0
   local.get handle local.get tag call vec_key i64.eq
   if i64 local.get slot i32.load 12 i64.extend_i32_u
-  else local.get handle local.get tag call next.vec_len end
+  else local.get handle local.get tag call host.vec_len end
 
 fn vec_capacity handle:i64 tag:i32 = i64 | slot:i32
   local.get handle call vec_slot local.tee slot i64.load 0
@@ -95,7 +96,7 @@ fn vec_get handle:i64 tag:i32 index:i64 = i64 | slot:i32
   local.get index local.get slot i32.load 12 i64.extend_i32_u i64.lt_u i32.and
   if i64
     local.get slot i32.load 8 local.get index i32.wrap_i64 i32.const 3 i32.shl i32.add i64.load 16
-  else local.get handle local.get tag local.get index call next.vec_get end
+  else local.get handle local.get tag local.get index call host.vec_get end
 
 fn vec_set handle:i64 tag:i32 index:i64 word:i64 = i64 | slot:i32
   local.get handle call vec_slot local.tee slot i64.load 0
@@ -124,6 +125,7 @@ fn vec_reserve handle:i64 tag:i32 more:i64 = i64 | slot:i32 place:i32 made:i32 l
       local.get most i32.const 3 i32.shl call block local.tee made i32.eqz br_if 1
       local.get made i32.const 1 i32.store 4
       local.get made local.get most i32.store 8
+      local.get made local.get place i32.load 12 i32.store 12
       local.get made i32.const 16 i32.add local.get place i32.const 16 i32.add
       local.get length i32.const 3 i32.shl memory.copy
       local.get place call release

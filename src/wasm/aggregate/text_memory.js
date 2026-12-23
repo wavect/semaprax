@@ -2,8 +2,8 @@
 // and drops them; this gives the host the bytes of one and lets it drop one it
 // was handed, such as an element of a vector. Both sides count towards the same
 // limits, and a module makes no text before `open` publishes them. The same holds
-// for the maps of `map_memory.txt` and the vectors of `vec_memory.txt`, of which
-// `takeMap` and `takeVector` move one to the host.
+// for the maps of `map_memory.txt`, of which `takeMap` moves one to the host, and
+// for the vectors of `vec_memory.txt`, which the host reads, ends and makes too.
 function createTextMemory() {
   const BASE = 262144;
   const TOKEN_BIT = 0x40000000, TABLE = BASE + 192, VEC_TABLE = TABLE + 2048 * 16 + 256 * 16 + 32,
@@ -13,7 +13,10 @@ function createTextMemory() {
   // The most and the host's number of maps, their text bytes and their entries,
   // then the module's.
   const MAP_LIMITS = BASE + 136, MAP_COUNTS = BASE + 160, MAP_TABLE = BASE + 32960;
-  const VEC_KNOWN = BASE + 176, VEC_FREE = BASE + 180;
+  const VEC_KNOWN = BASE + 176, VEC_FREE = BASE + 180, VEC_USED = BASE + 184;
+  // What `spx_vec_sort_by_v1` bound to vectors of records; a block names one by its
+  // number here, from 1 on.
+  const descriptors = [];
   let memory = null, view = null;
   // The module grows its memory, and that detaches every earlier view.
   const words = () => {
@@ -46,6 +49,32 @@ function createTextMemory() {
     const log = load(block);
     expect(log >= 5 && log <= 24 && size + 16 <= 2 ** log && block + 2 ** log <= memory.buffer.byteLength);
     expect(load(block + 4) !== 0);
+  };
+  // A block for `size` bytes, or 0, by the rule of `block` in the module.
+  const claim = size => {
+    const log = Math.max(5, 32 - Math.clz32(size + 15)), first = FREE + log * 4, known = load(first);
+    const block = known === 0 ? load(BUMP) : known, next = block + 2 ** log;
+    expect(block >= ARENA && block % 16 === 0);
+    const pages = memory.buffer.byteLength / 65536, more = Math.ceil(next / 65536) - pages;
+    if (known !== 0) {
+      expect(more <= 0);
+      store(first, load(block + 8));
+    } else {
+      if (more > 0) {
+        if (pages + more > 265) return 0;
+        try { memory.grow(Math.min(Math.max(more, pages >>> 2), 265 - pages)); } catch { return 0; }
+      }
+      store(BUMP, next);
+    }
+    store(block, log);
+    return block;
+  };
+  // Where a live module vector is.
+  const vector = handle => {
+    if (memory === null || typeof handle !== "bigint") return null;
+    const at = VEC_TABLE + Number(handle & 1023n) * 16, block = load(at + 8);
+    const other = BigInt.asUintN(64, words().getBigInt64(at, true) ^ handle), tag = Number(other >> 56n);
+    return block === 0 || BigInt.asUintN(56, other) !== 0n || tag < 1 || tag > 8 ? null : { at, block, tag };
   };
   return Object.freeze({
     open(instance, maxEntries, maxBytes) {
@@ -142,23 +171,52 @@ function createTextMemory() {
       [1, bytes, size].forEach((less, word) => store(MAP_COUNTS + word * 4, load(MAP_COUNTS + word * 4) - less));
       return { kind, capacity, edge, bytes, rows };
     },
-    // The same for a module vector, whatever its element tag is.
-    takeVector(handle) {
-      if (memory === null || typeof handle !== "bigint") return undefined;
-      const at = VEC_TABLE + Number(handle & 1023n) * 16, block = load(at + 8);
-      const other = BigInt.asUintN(64, words().getBigInt64(at, true) ^ handle), tag = Number(other >> 56n);
-      if (block === 0 || BigInt.asUintN(56, other) !== 0n || tag < 1 || tag > 8) return undefined;
+    // A copy of a module vector, whatever its element tag is.
+    readVector(handle) {
+      const found = vector(handle);
+      if (found === null) return undefined;
+      const { at, block, tag } = found;
       whole(block + 16, 0);
-      const capacity = load(block + 8), length = load(at + 12);
-      expect(length <= capacity && capacity <= 8192);
+      const capacity = load(block + 8), length = load(at + 12), bound = load(block + 12);
+      expect(length <= capacity && capacity <= 8192 && bound <= descriptors.length);
       whole(block + 16, capacity * 8);
-      const values = Array.from({ length }, (_, index) => words().getBigInt64(block + 16 + index * 8, true));
-      free(block);
-      words().setBigInt64(at, handle + 1024n, true);
-      store(at + 8, 0);
-      store(at + 12, load(VEC_FREE));
-      store(VEC_FREE, at);
-      return { tag, capacity: BigInt(capacity), values };
+      const elements = words(), values = new Array(length);
+      for (let index = 0; index < length; index++) values[index] = elements.getBigInt64(block + 16 + index * 8, true);
+      return { tag, capacity: BigInt(capacity), values, ...descriptors[bound - 1] };
+    },
+    // Ends one that `readVector` read, whose entry and block are whole then.
+    dropVector(handle) {
+      const found = vector(handle);
+      if (found === null) return;
+      free(found.block);
+      words().setBigInt64(found.at, handle + 1024n, true);
+      store(found.at + 8, 0);
+      store(found.at + 12, load(VEC_FREE));
+      store(VEC_FREE, found.at);
+    },
+    // Makes a module vector and gives its handle, or 0 if there is no room.
+    putVector({ tag, capacity, values, copyShape, copyIdentity }) {
+      if (memory === null || tag > 8) return 0n;
+      const known = load(VEC_FREE), used = load(VEC_USED), at = known === 0 ? VEC_TABLE + used : known;
+      if (known === 0 && used === 1024 * 16) return 0n;
+      expect(at >= VEC_TABLE && at < ARENA && at % 16 === 0);
+      const block = claim(Number(capacity) * 8);
+      if (block === 0) return 0n;
+      if (known === 0) store(VEC_USED, used + 16);
+      else store(VEC_FREE, load(at + 12));
+      let bound = 0;
+      if (copyShape !== undefined) {
+        const same = known => known.copyShape === copyShape && known.copyIdentity === copyIdentity;
+        bound = descriptors.findIndex(same) + 1 || descriptors.push({ copyShape, copyIdentity });
+      }
+      const memoryWords = words();
+      const handle = known === 0 ? (1n << 62n) | BigInt(used / 16) : memoryWords.getBigInt64(at, true);
+      [1, Number(capacity), bound].forEach((value, word) => store(block + 4 + word * 4, value));
+      values.forEach((value, index) => memoryWords.setBigInt64(block + 16 + index * 8, value, true));
+      memoryWords.setBigInt64(at, handle ^ (BigInt(tag) << 56n), true);
+      store(at + 8, block);
+      store(at + 12, values.length);
+      return handle;
     },
   });
 }

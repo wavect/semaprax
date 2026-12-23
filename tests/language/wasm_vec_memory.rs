@@ -124,7 +124,7 @@ fn records() -> i64
     check
 }
 
-// The host sorts, so it takes the vector over.
+// The host sorts and gives the vector back.
 @id("vec.sorted")
 fn sorted() -> i64
 {
@@ -203,10 +203,10 @@ const CASES: &[(&str, &str, u32)] = &[
     ("grown", "ok|73544040956", 0),
     ("flags", "ok|932646", 0),
     ("records", "ok|921093", 0),
-    // The host sorts, and reads come from a window then.
-    ("sorted", "ok|464747", 20),
-    // The host owns the table and the rows it gives back.
-    ("rows", "ok|-133781", 280),
+    // The host sorts and gives the vector back.
+    ("sorted", "ok|464747", 1),
+    // The host owns the table and its rows. A copy of a row belongs to the module.
+    ("rows", "ok|-133781", 110),
     // The memory has room for all but 23 vectors.
     ("many", "ok|208430", 200),
     ("full", "semaprax.vec.v1|1", 0),
@@ -225,7 +225,7 @@ fn web_modules_keep_vectors_in_their_memory() {
 }
 
 /// Whoever holds the exported memory can write it. The host follows no address
-/// of a vector or map that it takes over before the whole of it fits.
+/// of a vector or map that it reads before the whole of it fits.
 #[test]
 fn a_damaged_vector_or_map_is_refused_before_a_change() {
     if !command_available("node") {

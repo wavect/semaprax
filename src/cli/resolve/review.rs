@@ -1,7 +1,8 @@
 //! Read-only comparison of independently resolved Subject-v3 catalogs.
 //! A stored pin is used for byte equality only. All graph facts come from
 //! the resolver's fresh output, never from deserializing a supplied lock.
-use super::{domain, parse, read_pin, resolve, usage, Mode, Parsed, ResolveCliError};
+use super::{domain, parse, read_pin, resolve, usage, Mode, Parsed, ResolveCliError, Resolved};
+use semaprax::project::{DependencyPolicy, ProjectManifest};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -11,16 +12,22 @@ const MAX_REVIEW_BYTES: usize = 256 * 1024;
 
 pub(super) fn run(args: &[String]) -> Result<String, ResolveCliError> {
     let (baseline, candidate, strict) = inputs(args)?;
-    let before = {
-        let (_, evidence) = resolve(&baseline)?;
-        if read_pin(&baseline.manifest, &baseline.target)? != evidence {
+    let (before, old_policy) = {
+        let resolved = resolve(&baseline)?;
+        if read_pin(&baseline.manifest, &baseline.target)? != resolved.output {
             return Err(domain("baseline resolution is stale or malformed".into()));
         }
-        project(&evidence)?
+        sides(&resolved)?
     };
     // Finish the baseline before loading any candidate subjects.
-    let after = project(&resolve(&candidate)?.1)?;
-    let (report, changed) = compare(&candidate.target, &before, &after);
+    let (after, new_policy) = sides(&resolve(&candidate)?)?;
+    let (mut report, mut changed) = compare(&candidate.target, &before, &after);
+    // Only manifests with a policy get the key, so other reports keep their bytes.
+    if old_policy != new_policy {
+        report["dependency_policy"] = json!({"before": old_policy, "after": new_policy});
+        report["status"] = json!("changed");
+        changed = true;
+    }
     let output = report.to_string();
     if output.len() + 1 > candidate.max_bytes.min(MAX_REVIEW_BYTES) {
         return Err(domain("resolution review exceeds output bound".into()));
@@ -32,9 +39,27 @@ pub(super) fn run(args: &[String]) -> Result<String, ResolveCliError> {
     }
 }
 
+fn sides(resolved: &Resolved) -> Result<(Graph, Option<Value>), ResolveCliError> {
+    Ok((project(&resolved.evidence)?, policy(&resolved.manifest)))
+}
+
+fn policy(manifest: &ProjectManifest) -> Option<Value> {
+    manifest
+        .dependency_policy()
+        .map(|policy: &DependencyPolicy| {
+            json!({
+                "minimum_age_days": policy.minimum_age_days(),
+                "allow_young": policy.allow_young().iter().map(|item| json!({
+                    "package": item.package(), "version": item.version(), "reason": item.reason(),
+                })).collect::<Vec<_>>(),
+            })
+        })
+}
+
 fn inputs(args: &[String]) -> Result<(Parsed, Parsed, bool), ResolveCliError> {
     let mut baseline = None;
     let mut cache = None;
+    let mut index = None;
     let mut common = Vec::new();
     let mut seen = BTreeSet::new();
     let mut iter = args.iter();
@@ -52,7 +77,8 @@ fn inputs(args: &[String]) -> Result<(Parsed, Parsed, bool), ResolveCliError> {
             "--write" | "--verify" => {
                 return Err(usage("resolve review cannot use --write or --verify"))
             }
-            "--review" | "--baseline-cache" | "--cache" | "--target" | "--max-bytes" => {}
+            "--review" | "--baseline-cache" | "--baseline-index" | "--cache" | "--target"
+            | "--max-bytes" | "--index" | "--as-of" => {}
             _ => return Err(usage(format!("unknown resolve option `{option}`"))),
         }
         let value = iter
@@ -62,6 +88,7 @@ fn inputs(args: &[String]) -> Result<(Parsed, Parsed, bool), ResolveCliError> {
         match option {
             "--review" => baseline = Some(PathBuf::from(value)),
             "--baseline-cache" => cache = Some(PathBuf::from(value)),
+            "--baseline-index" => index = Some(PathBuf::from(value)),
             _ => {
                 common.push(arg.clone());
                 common.push(value.clone());
@@ -77,7 +104,10 @@ fn inputs(args: &[String]) -> Result<(Parsed, Parsed, bool), ResolveCliError> {
         target: candidate.target.clone(),
         cache,
         max_bytes: candidate.max_bytes,
-        mode: Mode::Print,
+        // Replay the pin: a policy takes the as-of day from it.
+        mode: Mode::Verify,
+        index,
+        as_of: None,
     };
     Ok((old, candidate, seen.contains("--strict")))
 }

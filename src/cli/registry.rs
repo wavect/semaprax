@@ -1,4 +1,4 @@
-//! `semaprax registry search|add|lock|fetch|verify|publish`: read-only
+//! `semaprax registry search|add|lock|fetch|verify|publish|index`: read-only
 //! fronts over `semaprax::package_registry`, issue #195's last in-scope
 //! item.
 //!
@@ -63,6 +63,7 @@ use std::path::{Path, PathBuf};
 use semaprax::diagnostic::Diagnostic;
 use semaprax::package_registry::{
     self, binding, catalog,
+    publication_index::{self, Date},
     wire::{self, TemplateDocument},
     PublishedEntry, RegistrySnapshot,
 };
@@ -72,8 +73,9 @@ const USAGE: &str = "registry accepts `search <registry.json> <query>`, \
                      `lock <registry.json> <template.json> [--raw]`, \
                      `fetch <registry.json> <package> <version> [--raw]`, \
                      `verify <registry.json> <snapshot-evidence.json>`, \
-                     `verify <registry.json> <template.json> <lock-evidence.json>`, or \
-                     `publish <registry.json> <entry.json>`; see `semaprax help registry`";
+                     `verify <registry.json> <template.json> <lock-evidence.json>`, \
+                     `publish <registry.json> <entry.json>`, or \
+                     `index <registry.json> --published <package>@<version>=<YYYY-MM-DD>...`; see `semaprax help registry`";
 
 /// Largest document this front reads for any one verb. The owning decoders
 /// (`wire::parse_registry_document`, `wire::parse_template_document`) enforce
@@ -107,6 +109,7 @@ pub(crate) enum RegistryCommand {
     VerifySnapshot(PathBuf, PathBuf),
     VerifyLock(PathBuf, PathBuf, PathBuf),
     Publish(PathBuf, PathBuf),
+    Index(PathBuf, Vec<(String, String, Date)>),
 }
 
 fn is_flag(argument: &str) -> bool {
@@ -202,10 +205,16 @@ pub(crate) fn parse(args: &[String]) -> Result<RegistryCommand, u8> {
                 PathBuf::from(entry),
             ));
         }
+        [verb, registry, rows @ ..] if verb == "index" && operand(registry) && !rows.is_empty() => {
+            match published(rows) {
+                Ok(dates) => return Ok(RegistryCommand::Index(PathBuf::from(registry), dates)),
+                Err(message) => message,
+            }
+        }
         [verb, ..]
             if !matches!(
                 verb.as_str(),
-                "search" | "add" | "lock" | "fetch" | "verify" | "publish"
+                "search" | "add" | "lock" | "fetch" | "verify" | "publish" | "index"
             ) =>
         {
             format!("unknown registry subcommand `{verb}`; {USAGE}")
@@ -214,6 +223,30 @@ pub(crate) fn parse(args: &[String]) -> Result<RegistryCommand, u8> {
     };
     eprintln!("{rejected}");
     Err(2)
+}
+
+/// `--published <package>@<version>=<YYYY-MM-DD>`, once for each dated version.
+fn published(rows: &[String]) -> Result<Vec<(String, String, Date)>, String> {
+    rows.chunks(2)
+        .map(|pair| {
+            let [option, row] = pair else {
+                return Err(USAGE.to_owned());
+            };
+            if option != "--published" {
+                return Err(USAGE.to_owned());
+            }
+            row.split_once('=')
+                .and_then(|(coordinate, date)| {
+                    let (package, version) = coordinate.split_once('@')?;
+                    Some((package.to_owned(), version.to_owned(), Date::parse(date)?))
+                })
+                .ok_or_else(|| {
+                    format!(
+                        "registry index expects `<package>@<version>=<YYYY-MM-DD>`; found `{row}`"
+                    )
+                })
+        })
+        .collect()
 }
 
 fn read_bounded(path: &Path, what: &str) -> Result<String, Diagnostic> {
@@ -525,6 +558,14 @@ pub(crate) fn run_publish(registry: &Path, entry: &Path) -> Result<String, Diagn
     ))
 }
 
+/// `registry index <registry.json> --published <package>@<version>=<date>...`:
+/// the exact Publication Index v1 document for redirection. The dates are the
+/// operator's claims; the digests come from the checked registry.
+fn run_index(path: &Path, dates: &[(String, String, Date)]) -> Result<String, Diagnostic> {
+    let index = publication_index::build_index(&read_entries(path)?, dates)?;
+    Ok(format!("{}\n", index.envelope()))
+}
+
 /// Runs one already-parsed [`RegistryCommand`], returning its deterministic
 /// report text.
 pub(crate) fn run(command: &RegistryCommand) -> Result<String, Diagnostic> {
@@ -552,6 +593,7 @@ pub(crate) fn run(command: &RegistryCommand) -> Result<String, Diagnostic> {
             run_verify_lock(registry, template, evidence)
         }
         RegistryCommand::Publish(registry, entry) => run_publish(registry, entry),
+        RegistryCommand::Index(registry, dates) => run_index(registry, dates),
     }
 }
 

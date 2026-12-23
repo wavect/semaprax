@@ -190,6 +190,7 @@ and a registry refusal keeps the owning module's own `SPX-PKR6xx` code.
 | `registry verify <registry.json> <evidence.json>` | `verify_snapshot`: independent rebuild plus byte comparison. | Read-only, fails closed with `SPX-PKR608`. |
 | `registry verify <registry.json> <template.json> <lock.json>` | `binding::verify_bound_resolution`, which additionally replays the embedded resolver-v2 evidence. | Read-only, fails closed with `SPX-PKR608`. |
 | `registry publish <registry.json> <entry.json>` | Rebuilds the snapshot the candidate entry would produce -- so `602`/`603`/`604`/`605`/`606` all run -- then prints the registry document that *would* hold it. | **Decide-and-record only.** Publishes nothing, writes nothing, signs nothing, contacts nothing. Making that document real is a separate human act. |
+| `registry index <registry.json> --published <package>@<version>=<YYYY-MM-DD>...` | Prints the [Publication Index v1](DEPENDENCY-COOLDOWN-V1.md#publication-index) of the dated versions. | Reads one file. Writes nothing. The dates are the operator's claims. |
 
 Two codes belong to the front itself and to nothing else: `SPX-Z926` for "the
 requested document could not be read at all" (missing, oversized, not UTF-8),

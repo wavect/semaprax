@@ -1,3 +1,12 @@
+## Minimum age for dependencies (2026-12-23)
+
+- `[dependency-policy] minimum-age-days = 7` makes `semaprax resolve` refuse a
+  selected version that was published less than seven days before `--as-of`.
+  Dates come from a new publication index (`semaprax registry index`); a missing
+  date is refused, `allow-young` accepts one version with a reason, and the pin
+  records the policy and the day. `check` and `build` do not apply it
+  ([details](docs/DEPENDENCY-COOLDOWN-V1.md), #2987).
+
 ## Thousands of text comparisons in one program (2026-12-23)
 
 - A program with 10,000 or more text `if`s is checked instead of failing with the
@@ -100,7 +109,8 @@
 - A Project may declare a class that [extends another
   class](docs/CLASS-INHERITANCE-V1.md#in-a-project), also across two modules with
   `use type`; `check` no longer fails with `SPX-G173`. The interpreter runs
-  upcasts, inherited methods and `super` calls (#2974).
+  upcasts, inherited methods and `super` calls (#2974), so `run --native` also
+  shows the position of a failed contract clause in such programs (#2976).
 
 ## Owned text in `interpret --arg` (2026-12-23)
 
@@ -121,6 +131,20 @@
   instead of aborting with exit status 134, and `byte_len` and reads of such a
   text work. A `text-toolkit-v1` web package that prints may hold 16 MiB of text
   and build 64 MiB, before 1 MiB and 16 MiB (#2977).
+
+## Methods in loops (2026-12-23)
+
+- A loop body may call a [class method](docs/WHILE-LOOPS-V1.md#class-methods),
+  also an inherited one or `super.method()`, when the class has only Copy scalar
+  fields and the method has a signature that a function called in a loop may
+  have. Other methods keep `SPX-T252`. `doc`, `properties`, reports and the
+  language server refuse such a call too, not only `check`.
+- The `text-toolkit-v1` web package runs classes with only Copy scalar fields,
+  their methods and inheritance.
+- Native C11 prints the clause of a failed method `requires` or `ensures`, no
+  longer an internal identity, and `run --native` adds its position (#2971).
+- `SPX-T205` for a view passed as a `string` names both repairs: `borrow str`
+  for the parameter, or `string_from_str(x)` at the call.
 
 ## Argument counts after an early loop exit (2026-12-23)
 
@@ -401,14 +425,6 @@
   with 65,536 bytes per run (#2930).
 - A loop body may call functions that print. One text over 65,536 bytes fails
   with `semaprax.command-output.v1` on both engines (#2957).
-
-## Environment text and appended text (2026-12-22)
-
-- `check --lint` warns when text from the environment reaches an output of the
-  same function ([`SPX-LINT010`](docs/LINT-V1.md#environment-text-that-reaches-an-output),
-  #2923).
-- Generated C [appends in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place)
-  for `text += more` instead of copying the whole text each time (#2931).
 
 ## Contract changes in assurance-diff (2026-12-22)
 

@@ -142,11 +142,10 @@ const TABLE: &[(&[&str], &str)] = &[
             "isdigit",
             "is_numeric",
             "is_ascii_digit",
-            "char_is_digit",
             "char_is_numeric",
             "char_is_ascii_digit",
         ],
-        "compare the `char`: `c >= '0' && c <= '9'`",
+        "write `char_is_digit(c)`, true for `'0'` to `'9'`",
     ),
     (
         &[
@@ -155,12 +154,10 @@ const TABLE: &[(&[&str], &str)] = &[
             "is_alphabetic",
             "is_letter",
             "char_is_alphabetic",
-            "char_is_alpha",
             "char_is_letter",
             "char_is_ascii_alphabetic",
         ],
-        "compare the `char`, for ASCII letters: `(c >= 'a' && c <= 'z') || (c >= 'A' && c <= \
-         'Z')`",
+        "write `char_is_alpha(c)`, true for an ASCII letter",
     ),
     (
         &[
@@ -169,30 +166,27 @@ const TABLE: &[(&[&str], &str)] = &[
             "char_is_alphanumeric",
             "char_is_ascii_alphanumeric",
         ],
-        "compare the `char`, for ASCII: `(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c \
-         >= '0' && c <= '9')`",
+        "write `char_is_alnum(c)`, true for an ASCII letter or digit",
     ),
     (
         &[
             "isupper",
             "is_upper",
             "is_uppercase",
-            "char_is_upper",
             "char_is_uppercase",
             "char_is_ascii_uppercase",
         ],
-        "compare the `char`, for ASCII letters: `c >= 'A' && c <= 'Z'`",
+        "write `char_is_upper(c)`, true for `'A'` to `'Z'`",
     ),
     (
         &[
             "islower",
             "is_lower",
             "is_lowercase",
-            "char_is_lower",
             "char_is_lowercase",
             "char_is_ascii_lowercase",
         ],
-        "compare the `char`, for ASCII letters: `c >= 'a' && c <= 'z'`",
+        "write `char_is_lower(c)`, true for `'a'` to `'z'`",
     ),
     (
         &[
@@ -200,10 +194,9 @@ const TABLE: &[(&[&str], &str)] = &[
             "is_space",
             "is_whitespace",
             "char_is_space",
-            "char_is_whitespace",
             "char_is_ascii_whitespace",
         ],
-        "compare the `char`: `c == ' ' || c == '\\t' || c == '\\n' || c == '\\r'`",
+        "write `char_is_whitespace(c)`, true for a space or tab to carriage return",
     ),
     (
         &["char_to_string", "string_of_char", "str_from_char"],

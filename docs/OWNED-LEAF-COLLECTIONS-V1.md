@@ -122,7 +122,8 @@ identity and current generation. No untyped scalar handle is an owning value.
 The interpreter and native C11 insert each row at the place a binary search
 finds, so `n` rows take at most `n * ceil(log2(n))` comparisons, 106,496 for the
 largest vector of 8,192, and move rows only inside the vector. The web host uses
-the stable sort of JavaScript.
+the stable sort of JavaScript. All three compare by the same total order, and an
+order has only one stable arrangement of a vector, so the result is the same.
 
 Sort is infallible after ordinary argument evaluation and authentication. It
 uses the existing row storage and authority entry; it does not allocate a

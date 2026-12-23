@@ -3,7 +3,7 @@
 //! methods of the compiler-owned ones.
 
 use super::{command_available, engines, main_calls, printing, run};
-use semaprax::{format, parse, verify};
+use semaprax::{format, formatted, parse, verify};
 use std::path::Path;
 
 /// `source` prints `stdout` on the interpreter, native C11 and the default web
@@ -196,5 +196,37 @@ fn a_refused_spelling_names_the_form() {
     ] {
         let help = help(line);
         assert!(help.contains(form), "{line}: {help}");
+    }
+}
+
+/// Every provided function named here is left out by `fmt`, also where a
+/// function that a method brings in stands before one that is called by name.
+#[test]
+fn fmt_leaves_every_provided_function_out() {
+    let path = Path::new("basics.spx");
+    for lines in [
+        "    let mut v: Vec<i64> = [3, 1];\n    v.sort();\n    let total = v.sum();\n    \
+         let has = v.contains(3);\n    let word = \"--a--\".trim_chars(\"-\");\n    \
+         if has { string_len(word) + total } else { 0 }",
+        "    let v: Vec<i64> = [3, 1];\n    let total = vec_sum_i64(v);\n    let text = \"a b\";\n    \
+         let parts = text.split(\" \");\n    let out = parts.join(\"+\");\n    \
+         string_len(out) + total + total.pow(2) + total.clamp(0, 9)",
+        "    let text = \"a1\";\n    let all = text.chars();\n    let turned = all.reverse();\n    \
+         let n: i64 = match string_to_i64_radix(\"ff\", 16) { Some(x) => x, None => 0, };\n    \
+         let x = 1.5;\n    let y = x.min(2.0) + x.max(2.0) + x.clamp(0.0, 1.0) + x.powi(2);\n    \
+         let ends = string_trim_start(text, \"a\") + string_trim_end(text, \"1\");\n    \
+         n + i64_from_usize(turned.len()) + i64_from_f64(y) + string_len(ends)",
+        "    let v: Vec<string> = [\"a\", \"b\"];\n    let f: Vec<f64> = [1.5];\n    \
+         let c: Vec<char> = ['a'];\n    let at = v.index_of(\"b\") + f.index_of(1.5) + c.index_of('a');\n    \
+         let sum = f.sum();\n    let back = v.reverse();\n    \
+         at + i64_from_f64(sum) + i64_from_usize(back.len())",
+    ] {
+        let source = format!("module test.p;\n\n@id(\"main\")\nfn main() -> i64\n{{\n{lines}\n}}\n");
+        let full = canonical(&source);
+        let short = formatted(&source, path).unwrap();
+        assert_eq!(short.matches("\nfn ").count(), 1, "{short}");
+        assert!(full.matches("\nfn ").count() > 2, "{full}");
+        assert_eq!(formatted(&full, path).unwrap(), short);
+        assert_eq!(format::canonical(&parse(&short, path).unwrap()), full);
     }
 }

@@ -93,7 +93,8 @@ impl Emitter<'_> {
                 self.output.push(0x21);
                 write_u32(self.output, carrier);
                 self.clear_scalar(&value)?;
-                owned_strings::emit_drop(self.output, carrier);
+                let drop = self.text_drop_function();
+                owned_strings::emit_drop(self.output, drop, carrier);
             } else {
                 if iter_leaf {
                     let Value::Aggregate { pointer, ty } = &value else {

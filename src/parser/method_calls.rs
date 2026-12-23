@@ -9,7 +9,7 @@
 //! verifier, which names the functions to choose from. `text.split(separator)`
 //! and `text.lines()` are the provided functions of `text_spellings::split`.
 
-use crate::ast::{BinaryOp, Expr, ExprKind, Span, Statement, Type};
+use crate::ast::{BinaryOp, Expr, ExprKind, Span, Type};
 use crate::vec_ops::LEN_NAME;
 
 use super::{lazy_run, string_plus::Text, Parser};
@@ -65,6 +65,12 @@ impl Parser {
                 }
             }
         }
+        if args.is_empty() && self.is_char(receiver) {
+            if let Some(name) = super::text_spellings::char_classes::function(method) {
+                self.strings.text_methods.read(name, span);
+                return Some(call(name, Vec::new(), vec![receiver.clone()], span));
+            }
+        }
         // `names.join(sep)` on a `Vec<string>` the source spells.
         if let (true, "join", [separator]) = (named(receiver), method, args) {
             if self.list_element(receiver) == Some(Type::String) {
@@ -108,6 +114,12 @@ impl Parser {
                 let args = vec![receiver.clone(), other.clone()];
                 Some(call(name, Vec::new(), args, span))
             }
+            (method, [from, to]) if super::text_spellings::replace::is_method(method) => {
+                let name = super::text_spellings::replace::REPLACE;
+                self.strings.text_methods.read(name, span);
+                let args = vec![receiver.clone(), from.clone(), to.clone()];
+                Some(call(name, Vec::new(), args, span))
+            }
             ("lines", []) => {
                 let name = super::text_spellings::split::LINES;
                 self.strings.text_methods.read(name, span);
@@ -123,6 +135,16 @@ impl Parser {
             ("contains", [other]) => self.text_test("contains", receiver, owned, other, span),
             ("starts_with", [other]) => self.text_test("starts_with", receiver, owned, other, span),
             _ => None,
+        }
+    }
+
+    /// Whether the source spells `value` as a `char`: a literal, or a name
+    /// declared with that type.
+    fn is_char(&self, value: &Expr) -> bool {
+        match &value.kind {
+            ExprKind::Char(_) => true,
+            ExprKind::Var(name) => self.strings.declared(name, self.cursor) == Some(&Type::Char),
+            _ => false,
         }
     }
 

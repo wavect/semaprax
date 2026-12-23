@@ -25,6 +25,8 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `v.sum()` for `i64` or `f64` | `vec_sum_i64(v)`, by element type, likewise |
 | `v.reverse()` as a value | `vec_reverse<T>(v)`, for texts `vec_reverse_string(v)`, likewise; it takes `v` |
 | `v.sort();` for Copy scalars and texts | `v = vec_sort<T>(v);`, for texts `v = vec_sort_owned<string>(v);` |
+| `s.replace(a, b)`, also `replace_all`, `replaceAll`, on a `string` or `str` | `string_replace(s, a, b)`, a [provided function](TEXT-TOOLKIT-V1.md#replace-and-character-classes) |
+| `c.is_digit()`, `c.is_alpha()`, `c.is_alnum()`, `c.is_whitespace()`, `c.is_upper()`, `c.is_lower()` on a `char` literal, a name declared `char` or the item of `for c in text` | `char_is_digit(c)` and its five siblings, likewise; `is_ascii_digit`, `isdigit`, `is_alphabetic`, `isalpha`, `isspace` and their kin mean the same |
 | `v.len()` | `vec_len<T>(v)`, a `usize` |
 | `v.is_empty()` | `vec_len<T>(v) == 0usize` |
 | `v.push(x);` | `v = vec_push<T>(v, x);` |

@@ -149,8 +149,8 @@ fails with its own checked status outside the `i64` range.
 ## Provided functions
 
 These are source that a file gets when it calls them, by the rule of
-[split and lines](TEXT-TOOLKIT-V1.md#split-and-lines), so `fmt` writes them into
-the file and every backend computes the same result.
+[split and lines](TEXT-TOOLKIT-V1.md#split-and-lines): `fmt` keeps the call and
+leaves the function out, and every backend computes the same result.
 
 | Function | Result |
 | --- | --- |

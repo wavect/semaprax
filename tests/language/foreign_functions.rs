@@ -12,12 +12,12 @@ permit { clock.read, fs.read, process.args.read, process.environment.read, proce
 @id("habit.classes")
 fn classes(c: char) -> bool
 {
-    let digit = c >= '0' && c <= '9';
-    let letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
-    let either = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
-    let upper = c >= 'A' && c <= 'Z';
-    let lower = c >= 'a' && c <= 'z';
-    let space = c == ' ' || c == '\t' || c == '\n' || c == '\r';
+    let digit = char_is_digit(c);
+    let letter = char_is_alpha(c);
+    let either = char_is_alnum(c);
+    let upper = char_is_upper(c);
+    let lower = char_is_lower(c);
+    let space = char_is_whitespace(c);
     digit || letter || either || upper || lower || space
 }
 
@@ -112,8 +112,8 @@ fn a_foreign_function_name_gets_the_form_to_write() {
         ("parse_float(\"4.5\")", "string_to_f64(text)"),
         ("ord('a')", "i64_from_char(c)"),
         ("chr(97)", "char_from_i64(code)"),
-        ("char_is_digit('a')", "c >= '0' && c <= '9'"),
-        ("char_is_alphabetic('a')", "(c >= 'a' && c <= 'z')"),
+        ("char_is_numeric('a')", "char_is_digit(c)"),
+        ("char_is_letter('a')", "char_is_alpha(c)"),
         ("sqrt(4.0)", "f64_sqrt(x)"),
         ("f64_pow(2.0, 3.0)", "f64_powi(x, exponent)"),
         ("math_round(1.5)", "f64_floor(x + 0.5)"),

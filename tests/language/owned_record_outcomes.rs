@@ -280,7 +280,7 @@ fn interpret(fixture: &Fixture, id: &str) -> Value {
 }
 
 /// The value, one failure while the record is built, and every owner released.
-fn agrees(source: &str, prefix: &str, expected: i64) {
+pub(super) fn agrees(source: &str, prefix: &str, expected: i64) {
     let parsed = program(source);
     let mut fixture = Fixture::new(source);
     let failing = format!("{prefix}.failure");

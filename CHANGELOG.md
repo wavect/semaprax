@@ -1,3 +1,14 @@
+## Leaving from an arm of a `let` (2026-12-23)
+
+- `let v = match find(c) { Some(n) => n, None => { return 5; }, };` works, as do
+  `if` and `if let` with an `else`, and `break` and `continue`, when exactly one arm
+  gives the value; before, `SPX-P106` or `SPX-T312`. The rest of the block moves
+  into that arm, and `semaprax fmt` writes it so
+  ([guard returns](docs/ACYCLIC-GUARD-RETURNS-V1.md#a-let-whose-other-arms-leave),
+  #2990).
+- A function that returns a `string` may end in a `match` on an `Option`, `Result`
+  or variant with a `return` in some arms; before, `check` failed with `SPX-H006`.
+
 ## Variants beside owned fields (2026-12-23)
 
 - A record that owns a `string`, `Bytes` or `Vec` also holds a declared variant

@@ -1,3 +1,17 @@
+## Help lines that name the function (2026-12-23)
+
+- `m.len()` on a `Map` whose type the source spells is `map_len` (#3019).
+- A method spelling of another language on text, a vector or a map (`split`,
+  `lines`, `sort_by`, `contains`, `get`, `insert`, `keys`) names the form to
+  write instead of "call a compiler-owned function". `string_lines(text)` no
+  longer suggests `string_len`.
+- `SPX-T207` for a `string` against a `str` names `string_from_str` and
+  `string_as_str`, and `SPX-T262` shows a declaration with the element type
+  the list was written with.
+- `counts[word] += 1` stays `SPX-P106`: its help line already gives the
+  one-line form, and [the map syntax](docs/MAP-SYNTAX-V1.md) records why the
+  missing key is not guessed.
+
 ## Skill install; a line on each channel (2026-12-23)
 
 - `semaprax skills install [<dir>]` writes the language skill to

@@ -194,7 +194,11 @@ pub(super) fn schema_with_proofs<'a>(
         .ok_or_else(fail)?;
         if lexical {
             if let Some(inventory) = module.static_text.as_deref() {
-                if inventory.lexical.is_none() {
+                if inventory.lexical.is_none()
+                    && !proofs
+                        .answered
+                        .is_some_and(|answered| std::ptr::eq(answered, module))
+                {
                     return Err(super::static_text::REPORT.legacy());
                 }
             }

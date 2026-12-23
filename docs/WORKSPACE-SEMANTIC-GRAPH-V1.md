@@ -136,6 +136,27 @@ as a whole, the graph links the module with only what it reaches. A module of sc
 functions without calls keeps its own, narrower check. The regressions are in
 `tests/project/match_arm_returns.rs`.
 
+A module that also has `str"…"` literals has a closed check of its own first. It
+compares every function with facts taken from the source, and covers scalars, text
+views, flat records and pure imported helpers. The linked program answers for such
+a module only when the retained declarations show that the closed check does not
+cover it:
+
+| Outside the closed check | Examples |
+| --- | --- |
+| own module, and the capture recorded that it declined | `Option` or `Result` in a signature, generic function, class, variant, record with an `Option` field or more than eight fields, function value as a parameter |
+| imported helper | `return` in its body, `string`, `str"…"` literal, recursion, generic call, `Option` inside the body |
+| imported type | record with an `Option` field, variant |
+
+The literals are compared with the source in either case. Everything else that has
+source facts is compared with them too, and every function of the program must
+equal the one its module retains. All of these keep the refusal `SPX-G410`: absent
+facts that the capture did not record as declined, a record that claims so for a
+covered module, a pure helper without facts, and a changed plan in any module.
+Bodies without source facts have, as in a module without literals, no comparison
+with the source text; the program validates them as they are. The regressions are
+in `tests/project/static_text_returns.rs`.
+
 ## Public API and command
 
 ```rust

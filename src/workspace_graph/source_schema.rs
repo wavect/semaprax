@@ -254,8 +254,16 @@ pub(super) fn schema_receiving_paid<'a>(
     }
     let mut lexical_static = false;
     if static_schema.is_some() {
-        lexical_static = static_text::replay_lexical_paid(module, modules, facts, form)
-            .map_err(ViewRefusal::Replay)?;
+        let replayed = static_text::replay_lexical_paid(module, modules, facts, form);
+        lexical_static = matches!(replayed, Ok(true));
+        if !lexical_static {
+            if lexical_closure::answers_beside_text(module, modules, facts, &mut proofs.linked)? {
+                proofs.answered = Some(module);
+                lexical_static = true;
+            } else {
+                replayed.map_err(ViewRefusal::Replay)?;
+            }
+        }
     }
     select(
         module,

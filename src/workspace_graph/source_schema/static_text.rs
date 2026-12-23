@@ -3,6 +3,7 @@
 use super::*;
 use std::fmt::Write;
 mod primitive;
+pub(super) use primitive::builtin as closed_operation;
 pub(super) use primitive::current_module;
 pub(super) use primitive::replay_paid as replay_lexical_paid;
 

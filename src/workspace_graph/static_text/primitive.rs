@@ -390,6 +390,12 @@ pub(in crate::workspace_graph) fn body_matches_metered(
     body_digest::typed_static_attempt_metered(function, &inventory.source_revision, Some(debit)).0
         == Some(source.body)
 }
+/// Whether the closed profile can state this body at all, for any source.
+pub(in crate::workspace_graph) fn body_is_closed(function: &hir::ResolvedFunction) -> bool {
+    body_digest::typed_static_attempt_metered(function, &[0; 32], None)
+        .0
+        .is_some()
+}
 pub(in crate::workspace_graph) fn digest_scratch_bytes() -> usize {
     body_digest::scratch_bytes()
 }

@@ -1,3 +1,12 @@
+## Early returns beside text literals (2026-12-23)
+
+- A `return` in a `match` arm of a Project module with `str"…"` literals works when
+  the module or an imported helper uses `Option`, generic functions, classes,
+  variants, `string` or its own early `return`; before, `check` failed with the
+  internal `SPX-G410`
+  ([graph contract](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#return-beside-calls-records-and-imports),
+  #2990).
+
 ## Records that hold variants with payloads (2026-12-23)
 
 - A record or class may hold a [declared variant](docs/RFC-0002-ALGEBRAIC-DATA.md)

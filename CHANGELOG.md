@@ -8,6 +8,13 @@
   `[dependency-sources]` without a matching pin
   ([details](docs/DEPENDENCY-COOLDOWN-V1.md), #2987).
 
+## Postconditions on a returned parameter (2026-12-23)
+
+- `ensures result.len() == v.len()` on a function that returns its owned `v` is
+  refused by `check` with `SPX-O101` and a rewrite. It passed `check` and then
+  ended in `SPX-F105` or stopped the native program. A returned `string` stays
+  readable (#2989).
+
 ## Thousands of text comparisons in one program (2026-12-23)
 
 - A program with 10,000 or more text `if`s is checked instead of failing with the

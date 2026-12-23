@@ -22,6 +22,7 @@ use crate::source_verify::diagnostics::{
     require_bool_with_signature_ref, source_identifier,
 };
 use crate::source_verify::iterative::check_expr_with_signature_cell;
+mod returned_owner;
 mod signature_refusal;
 use crate::source_verify::type_table::TypeTable;
 pub(in crate::source_verify) use signature_refusal::SignatureOrigin;
@@ -1321,6 +1322,8 @@ pub(super) fn check_function_bodies<'p>(
                 }
             }
 
+            let returned = returned_owner::mark(function.payload(), &mut variables, types);
+            let checked = diagnostics.len();
             for contract in function.ensures() {
                 contract.visit_calls(&mut |callee, span| {
                     if crate::host_io_ops::by_name(callee).is_some() {
@@ -1352,6 +1355,9 @@ pub(super) fn check_function_bodies<'p>(
                     "postcondition",
                     signature_refusal::origin_ref(program, template, function),
                 );
+            }
+            if returned {
+                returned_owner::explain(&mut diagnostics[checked..]);
             }
 
             let declared: HashSet<_> = function

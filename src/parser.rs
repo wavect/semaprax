@@ -1147,7 +1147,7 @@ impl Parser {
                     known => known,
                 };
                 expression = if let Some(known) = known {
-                    known
+                    self.name_views(known)
                 } else if name == "vec_of" {
                     self.vec_constructor(type_arguments, args, span)?
                 } else if let Some(write) = (name == println::NAME)
@@ -1156,14 +1156,14 @@ impl Parser {
                 {
                     write
                 } else {
-                    Expr {
+                    self.name_views(Expr {
                         kind: ExprKind::Call {
                             name,
                             type_arguments,
                             args,
                         },
                         span,
-                    }
+                    })
                 };
                 continue;
             }
@@ -1228,10 +1228,10 @@ impl Parser {
             let span = start.merge(end);
             if method_type_arguments.is_empty() {
                 if let Some(known) = self.known_method(&expression, &field, &args, span) {
-                    return Ok(known);
+                    return Ok(self.name_views(known));
                 }
             }
-            return Ok(Expr {
+            return Ok(self.name_views(Expr {
                 kind: ExprKind::MethodCall {
                     receiver: Box::new(expression),
                     method: field,
@@ -1240,7 +1240,7 @@ impl Parser {
                     args,
                 },
                 span,
-            });
+            }));
         }
         if !method_type_arguments.is_empty() {
             return Err(self.error_previous(

@@ -1,3 +1,10 @@
+## Host views as arguments (2026-12-23)
+
+- `string_from_str(env_value_utf8(0usize))` and other calls that receive
+  `arg_utf8`, `env_name_utf8` or `env_value_utf8` directly
+  [compile](docs/STRING-PLUS-V1.md#views-from-the-host); the formatter prints
+  the `let` (#2963).
+
 ## Printing in web packages (2026-12-23)
 
 - Programs that print run in the [`text-toolkit-v1` web

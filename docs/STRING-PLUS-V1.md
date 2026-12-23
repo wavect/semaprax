@@ -81,4 +81,27 @@ An owned result used without a name, as in `string_len(string_trim(t))` or
 [`std.text.ops`](STANDARD-LIBRARY-CATALOG.md), which takes two views. Contracts
 admit only the forms that copy nothing.
 
+## Views from the host
+
+`arg_utf8`, `env_name_utf8` and `env_value_utf8` return a view that no name
+owns, and a borrowed argument is read through a name. In a function body, a call
+that receives one directly gets the name from the parser:
+
+```text
+string_from_str(env_value_utf8(0usize))
+{
+    let view = env_value_utf8(0usize);
+    string_from_str(view)
+}
+```
+
+This applies to every function and method that takes a `str`, and to
+`str_as_bytes(view)` as the argument of another call. It needs the
+operands before the view to be names, literals or `string_as_str(name)`, because
+the lookup may fail and must not move in front of other work. Any other call
+stays as written. In a function that also holds a view of a `string` it is then
+refused with `SPX-H006` at the argument, and the help says to bind it with
+`let`. A view of an unnamed owner, such as `string_as_str(string_trim(t))`, is
+refused with `SPX-T266`, whose help also names the `let`.
+
 The owning gates are `language::string_plus` and `language::text_views`.

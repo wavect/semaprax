@@ -1184,6 +1184,8 @@ mod editor_session;
 mod lint_copies;
 #[path = "cli_check_routing_v1/lint_flow.rs"]
 mod lint_flow;
+#[path = "cli_check_routing_v1/lint_input.rs"]
+mod lint_input;
 #[path = "cli_check_routing_v1/lint_rename.rs"]
 mod lint_rename;
 #[path = "cli_check_routing_v1/lint_review.rs"]

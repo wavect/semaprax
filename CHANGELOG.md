@@ -1,3 +1,11 @@
+## Input text that names a destination (2026-12-23)
+
+- `check --lint` warns when unchecked argument, environment, stdin, file or
+  network text becomes a path, host, URL or command, also through functions of
+  the file ([`SPX-LINT013`](docs/LINT-V1.md#input-text-that-names-a-destination),
+  #2968). Comparisons with literals, set membership, a number parse and checking
+  predicates clear it.
+
 ## Map updates as statements (2026-12-23)
 
 - `map_set(m, k, v);`, `map_insert(m, k, v);` and `map_remove(m, k);` assign a
@@ -68,6 +76,17 @@
 - A text result used without a name, such as `string_len(string_trim(t))`, may
   now stand before `continue`, `break` or `return` in a loop. It failed with
   `SPX-H006` (#2964).
+
+## Environment text and appended text (2026-12-22)
+
+- `check --lint` warns when text from the environment reaches an output, also
+  through functions of the file
+  ([`SPX-LINT010`](docs/LINT-V1.md#environment-text-that-reaches-an-output),
+  #2923, #2962).
+- `@audit("reason")` before a call
+  [accepts an intended output](docs/LINT-V1.md#accept-an-intended-output) (#2962).
+- Generated C [appends in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place)
+  for `text += more` instead of copying the whole text each time (#2931).
 
 ## Bit operators (2026-12-22)
 
@@ -228,14 +247,6 @@
   with 65,536 bytes per run (#2930).
 - A loop body may call functions that print. One text over 65,536 bytes fails
   with `semaprax.command-output.v1` on both engines (#2957).
-
-## Environment text and appended text (2026-12-22)
-
-- `check --lint` warns when text from the environment reaches an output of the
-  same function ([`SPX-LINT010`](docs/LINT-V1.md#environment-text-that-reaches-an-output),
-  #2923).
-- Generated C [appends in place](docs/NATIVE-STRING-CONTENTS-V1.md#appending-in-place)
-  for `text += more` instead of copying the whole text each time (#2931).
 
 ## Contract changes in assurance-diff (2026-12-22)
 

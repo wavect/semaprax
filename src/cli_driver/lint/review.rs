@@ -83,8 +83,15 @@ fn inventory<'a>(
             let subject = if rule == Rule::Discard {
                 // Inert expressions can include long comments. Bound their keys.
                 sha256_digest(text.as_bytes())
-            } else if rule == Rule::Environment {
-                let flow = flows.get(&location(span)).ok_or("missing_finding")?;
+            } else if matches!(rule, Rule::Environment | Rule::Input) {
+                let class = if rule == Rule::Input {
+                    flow::Class::Destination
+                } else {
+                    flow::Class::Output
+                };
+                let flow = flows
+                    .get(&(location(span), class))
+                    .ok_or("missing_finding")?;
                 flow.subject()
             } else if rule == Rule::Copy {
                 let copy = copies.get(&location(span)).ok_or("missing_finding")?;
@@ -133,6 +140,28 @@ fn inventory<'a>(
     Ok((functions, findings, incomplete))
 }
 
+/// Every `@audit("reason")` in front of a call, in source order. `subject` is
+/// null where neither flow rule sees anything at that call.
+pub(super) fn accepted(program: &Program, resolved: &hir::ResolvedProgram) -> Vec<Value> {
+    let accepted = flow::accepted(program);
+    if accepted.is_empty() {
+        return Vec::new();
+    }
+    let flows = flow::collect(resolved);
+    accepted
+        .iter()
+        .map(|(key, call)| {
+            let subjects: Vec<_> = [flow::Class::Output, flow::Class::Destination]
+                .into_iter()
+                .filter_map(|class| flows.get(&(*key, class)).map(flow::Flow::subject))
+                .collect();
+            let subject = (!subjects.is_empty()).then(|| subjects.join("; "));
+            json!({"subject":subject,"reason":call.reason,
+                "line":call.span.line,"start":call.span.start,"end":call.span.end})
+        })
+        .collect()
+}
+
 pub(super) fn run(path: &Path, mode: Mode) -> Result<(), u8> {
     let source = repair::snapshot(path)?;
     let json = matches!(mode, Mode::Full | Mode::Brief);
@@ -167,6 +196,7 @@ pub(super) fn render(
     mode: Mode,
 ) -> Result<String, &'static str> {
     let (functions, findings, incomplete) = inventory(program, resolved, source)?;
+    let accepted = accepted(program, resolved);
     let mut counts = BTreeMap::new();
     let rows: Vec<_> = findings
         .iter()
@@ -178,10 +208,13 @@ pub(super) fn render(
             })
         })
         .collect();
-    let full = json!({"schema":"semaprax.lint-review.v1","authority":"none",
+    let mut full = json!({"schema":"semaprax.lint-review.v1","authority":"none",
         "source":sha256_digest(source.as_bytes()),"revision":graph::revision(program),
         "functions":functions,"complete":incomplete==0,"compiler_warnings":warnings,
         "total":rows.len(),"counts":counts,"findings":rows});
+    if !accepted.is_empty() {
+        full["accepted"] = json!(accepted);
+    }
     let raw = format!("{full}\n");
     if raw.len() > 1 << 20 {
         return Err("report_limit");
@@ -209,9 +242,18 @@ pub(super) fn render(
                         "SPX-LINT010" => format!("environment text {}", f.subject),
                         "SPX-LINT011" => format!("repeated copy {}", f.subject),
                         "SPX-LINT012" => format!("{} holds always", f.subject),
+                        "SPX-LINT013" => format!("input text {}", f.subject),
                         _ => return Err("unknown_rule"),
                     };
                     text.push_str(&format!("{}@{} {label}\n", f.line, f.start));
+                }
+                for row in &accepted {
+                    let subject = row["subject"].as_str().unwrap_or("nothing found");
+                    // The JSON form of a reason has no control characters.
+                    text.push_str(&format!(
+                        "{}@{} accepted {subject} {}\n",
+                        row["line"], row["start"], row["reason"]
+                    ));
                 }
             }
             text

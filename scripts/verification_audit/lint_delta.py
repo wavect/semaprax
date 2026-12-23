@@ -52,7 +52,7 @@ def compare(before, after):
             require(
                 key[0] in ids
                 and all(isinstance(x, str) and x for x in key)
-                and re.fullmatch(r"SPX-LINT0(?:0[1-9]|1[0-2])", key[1]),
+                and re.fullmatch(r"SPX-LINT0(?:0[1-9]|1[0-3])", key[1]),
                 "invalid finding",
             )
             start, end = finding["start"], finding["end"]
@@ -217,6 +217,11 @@ def main():
                     authority="none",
                     evidence=review.digest(raw),
                     counts=result["counts"],
+                    # An accepted output is no finding, so count it apart.
+                    accepted=[
+                        len(result[side].get("accepted", []))
+                        for side in ("before", "after")
+                    ],
                     added_functions=result["added_functions"],
                     compiler_warnings=[
                         result["before"]["compiler_warnings"],

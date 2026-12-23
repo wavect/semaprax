@@ -104,7 +104,12 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         .take(MAX_SHOWN)
         .map(|(rule, span)| {
             let warning = match rule {
-                Rule::Environment => flows.get(&location(span)).map(flow::Flow::warning),
+                Rule::Environment => flows
+                    .get(&(location(span), flow::Class::Output))
+                    .map(flow::Flow::warning),
+                Rule::Input => flows
+                    .get(&(location(span), flow::Class::Destination))
+                    .map(flow::Flow::warning),
                 Rule::Copy => copies.get(&location(span)).map(copies::Copy::warning),
                 _ => None,
             };
@@ -145,6 +150,7 @@ enum Rule {
     Environment,
     Copy,
     Vacuous,
+    Input,
 }
 
 impl Rule {
@@ -170,6 +176,9 @@ impl Rule {
             .with_help("state what the function requires or promises, or remove the clause"),
             Self::Environment => {
                 Diagnostic::warning("SPX-LINT010", "environment text reaches an output", span)
+            }
+            Self::Input => {
+                Diagnostic::warning("SPX-LINT013", "input text names a destination", span)
             }
             Self::Copy => {
                 Diagnostic::warning("SPX-LINT011", "a loop copies one text in every pass", span)
@@ -369,13 +378,21 @@ fn collect(program: &Program, resolved: &hir::ResolvedProgram) -> Findings {
         findings.insert((key, Rule::Vacuous), (Rule::Vacuous, span));
     }
     // Every review consumer binds a finding to its authored function.
-    for (key, flow) in flow::collect(resolved) {
+    let accepted = flow::accepted(program);
+    for ((key, class), flow) in flow::collect(resolved) {
+        if accepted.contains_key(&key) {
+            continue;
+        }
         if program
             .functions
             .iter()
             .any(|f| f.body.span.start <= key.0 && key.1 <= f.body.span.end)
         {
-            findings.insert((key, Rule::Environment), (Rule::Environment, flow.span));
+            let rule = match class {
+                flow::Class::Output => Rule::Environment,
+                flow::Class::Destination => Rule::Input,
+            };
+            findings.insert((key, rule), (rule, flow.span));
         }
     }
     for (key, copy) in copies::collect(program) {

@@ -29,9 +29,10 @@ underscore-prefixed local. Both are separate opt-in routes.
 | `SPX-LINT001` | An intermediate Copy scalar expression statement discards an inert value. | Use the result or remove that statement. |
 | `SPX-LINT002` | An authored local with a leading underscore has a direct read. | If the read is intentional, rename the binding and its uses. |
 | `SPX-LINT003` | An immutable local initialized with a scalar literal has no references. | Use the binding or add a leading underscore for an intentional unused value. |
-| `SPX-LINT010` | Text read from the environment reaches an output of the same function. | Check whether the value may be shown. See [environment text](#environment-text-that-reaches-an-output). |
+| `SPX-LINT010` | Text read from the environment reaches an output, directly or through functions of the module. | Check whether the value may be shown. See [environment text](#environment-text-that-reaches-an-output). |
 | `SPX-LINT011` | A loop copies the whole of one text in every pass. | Copy it once before the loop. See [repeated copies](#a-text-copied-in-every-pass). |
 | `SPX-LINT012` | A contract clause holds for every value, so no result can falsify it. | State what the function requires or promises, or remove the clause. See [vacuous contracts](#contract-clauses-that-constrain-nothing). |
+| `SPX-LINT013` | Unchecked input text becomes a path, a host, a URL, a command argument or the input of a command. | Check the text first. See [input text](#input-text-that-names-a-destination). |
 
 The first rule checks parser-marked [scalar expression statements](SCALAR-EXPRESSION-STATEMENTS-V1.md)
 in function bodies. It recognizes scalar literals and plain scalar variable
@@ -68,12 +69,14 @@ does not assign special runtime meaning to the underscore prefix.
 
 ### Environment text that reaches an output
 
-`SPX-LINT010` warns when text from `env_value_utf8` or `env_name_utf8` is written
-in the function that read it. The warning stands at the write and names the read
-with its line and column:
+`SPX-LINT010` warns when text from `env_value_utf8` or `env_name_utf8` is written.
+The warning says whether the text is a value or only a name, and names the read
+with its line and column. It stands at the write or, when another function writes
+an argument, at the call that passes the text:
 
 ```text
-warning[SPX-LINT010]: text from `env_value_utf8` at 7:17 reaches standard output through `stdout_write`
+warning[SPX-LINT010]: environment value from `env_value_utf8` at 7:17 reaches standard output through `stdout_write`
+warning[SPX-LINT010]: environment name from `env_name_utf8` at 9:16 reaches standard output through `log`, which leads to `stdout_write` at 20:5
 ```
 
 | Followed | Outputs |
@@ -84,18 +87,88 @@ An assignment replaces what a binding held. A length, a comparison, a search or
 a condition on the value is no flow, and neither is `env_len()`. A path, host or
 URL is a destination and stays unreported.
 
+Calls to functions of the same module are followed in both directions, also
+through several functions, recursion and concrete instances of generic functions.
+Each function has a summary: which parameters its result contains, the first
+value and the first name it returns from the environment, and which parameters
+it writes with which operation.
+
 **Silence is no proof.** The rule does not see:
 
-- calls to other functions, in either direction, including the `std.env`
-  wrappers and a helper that writes its argument;
-- records, variants you construct, vectors, maps, boxes and closures;
+- imported functions, `std.env` included, and Projects: this command reads one
+  standalone module, and a file with imports is refused (`SPX-G172`);
+- records, variants you construct except `Option`, vectors, maps, boxes, closures
+  and calls through a function value;
+- outputs in the bodies of class methods, native Rust imports;
 - arithmetic on the value's bytes or numbers;
 - what a condition reveals, such as writing `on` when the value equals `debug`;
-- a URL, path or host, and the input of a started process;
-- Projects, because this command reads one standalone module.
+- a URL, path or host, and the input of a started process: those are
+  [destinations](#input-text-that-names-a-destination).
 
-There is no way to accept a single finding yet. An intended output keeps its
-warning, and `--fatal-warnings` keeps failing on it.
+#### Accept an intended output
+
+Put `@audit("reason")` before the statement that writes, or before the call that
+passes the text to a function that writes:
+
+```text
+@audit("the prefix setting is public") println(prefix);
+@audit("shown on request") let written = stdout_write(bytes);
+```
+
+The statement must be that one call, ended with `;`. The reason must not be empty
+(`SPX-N103`). It covers only this call: other writes of the same text keep their
+finding, and a reason inside a helper does not accept what its callers pass.
+
+The finding then no longer counts, also for `--fatal-warnings`. `--review` and
+`--fix-plan` list the reason under `accepted`, with `subject` null where the rule
+sees no environment text at that call. A reason needs no permit and grants none:
+checking and generated code are the same without it. `semaprax graph` lists it
+under `audited_calls`. It is not an [`unsafe` boundary](UNSAFE-BOUNDARIES-V1.md),
+which uses the same attribute in front of `unsafe { ... }`.
+
+### Input text that names a destination
+
+`SPX-LINT013` warns when text that came from outside the program chooses what
+is opened, contacted or run, which is how injected text turns into an action:
+
+```text
+warning[SPX-LINT013]: text from `arg_utf8` at 7:17 reaches a file path through `file_remove`
+warning[SPX-LINT013]: text from `file_read` at 9:15 reaches a URL through `fetch`, which leads to `https_get` at 20:5
+```
+
+| Sources | Destinations |
+| --- | --- |
+| `arg_utf8`, `env_value_utf8`, `env_name_utf8`, `stdin_read`, `stdin_stream_chunk`, `file_read`, `file_list`, `net_recv`, `https_get`, `https_post`, `process_run` | the path of every file operation; the host of `net_connect`, `net_tls_connect` and `net_listen`; the URL of `https_get` and `https_post`; the argument wire and the input of `process_run` |
+
+The text is followed as for [environment text](#environment-text-that-reaches-an-output):
+through `let`, joins, `format`, views, slices, copies, single bytes, branches
+and functions of the module. A request body and the bytes sent to a peer are not
+destinations. An accepted use takes the same
+[`@audit("reason")`](#accept-an-intended-output).
+
+#### What counts as a check
+
+A check holds for the binding it names, where the condition proves it: in the
+branch it selects, or after a branch that leaves the function.
+
+- `==` or `!=` against a literal (`str"a"` for a `str`, `"a"` for a `string`),
+  also combined with `!`, `&&` and `||`, and a `match` over text literals on the
+  binding itself;
+- membership: `set_has` or `map_has` with the text as the key;
+- a parse: the `Some` arm of `match string_to_i64(text)`; the number itself is
+  never reported;
+- a predicate: a `bool` function of the module, without `return`, whose true
+  result implies one of the above for a parameter, as in `if allowed(name)`.
+  Nothing else makes a function a check, and no name or annotation does.
+
+A length, a prefix, a suffix, a search or a character test does not count,
+because the rest of the text stays free. The check does not extend to a view or
+copy made before it, so make those inside the checked branch. A literal in the
+comparison is taken as intended, whatever it contains.
+
+**Silence is no proof.** The gaps of the environment rule apply here too:
+imports and Projects, records, collections, closures and class methods end a
+flow. The parameters of an exported function are not sources.
 
 ### A text copied in every pass
 
@@ -202,6 +275,7 @@ original bytes in array order. Manual rows carry a review `reason`.
 | `SPX-LINT012` | None. | `requires_decision` because only the author knows the intended promise. |
 | `SPX-LINT003` | Insert one underscore before the name of the unused literal local. | `name_collision` if the new spelling occurs anywhere in the file, including comments. `reserved_name` protects generated discard names. |
 | `SPX-LINT011` | None. | `requires_move` because the copy belongs before the loop. |
+| `SPX-LINT013` | None. | `requires_decision` because only the author knows which texts are allowed. |
 
 Every proposed batch must parse, verify and resolve again. Compiler
 diagnostics must match by code, severity, path, text, help and shifted
@@ -236,7 +310,7 @@ semaprax check example.spx --lint --review --json
 ```
 
 All four forms run the same checks over a stable standalone snapshot.
-Use the exact flag order shown. Review includes rules 001–003 and 010–012
+Use the exact flag order shown. Review includes rules 001–003 and 010–013
 above and adds these advisory distinctions.
 
 | Code | Finding |
@@ -270,8 +344,11 @@ reviewed function inventory. Each finding has a code, function ID,
 one-based line, half-open byte range and subject. The subject is the
 binding name, clause kind, missing contract category or a digest of a
 discarded expression's exact bytes. For rule 010 it names the read and the
-write, such as `env_value_utf8 to stdout_write`. For rule 011 it is the name of
-the copied text. Repeated occurrences remain separate.
+write, such as `env_value_utf8 to stdout_write`; for rule 013 the source and the
+destination operation, such as `arg_utf8 to file_remove`. For rule 011 it is the name of
+the copied text. The member `accepted` exists only when the file
+[accepts an output](#accept-an-intended-output). Repeated occurrences remain
+separate.
 
 Brief `semaprax.lint-review-brief.v1` retains counts, coverage and source
 digest. Its `evidence` hashes the full JSON including its final newline.

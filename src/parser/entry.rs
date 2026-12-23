@@ -114,7 +114,10 @@ fn reject_token_nesting(
             TokenKind::Ident(_) | TokenKind::Dot => angle_chain,
             _ => 0,
         };
-        unary_chain = if matches!(token.kind, TokenKind::Minus | TokenKind::Bang) {
+        unary_chain = if matches!(
+            token.kind,
+            TokenKind::Minus | TokenKind::Bang | TokenKind::Tilde
+        ) {
             unary_chain + 1
         } else {
             0

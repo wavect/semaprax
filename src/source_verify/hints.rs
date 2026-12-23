@@ -22,6 +22,7 @@ use crate::diagnostic::Diagnostic;
 pub(super) mod members;
 mod nested_vec;
 pub(super) mod record_elements;
+mod text_methods;
 
 /// A single file of a multi-file project checked on its own. Both diagnostics
 /// are correct and both leave an agent editing one project module without a
@@ -258,11 +259,11 @@ fn foreign_function_help(name: &str) -> Option<&'static str> {
             "render an integer with the compiler-owned `string_from_i64(value)` or \
              `string_from_usize(value)`",
         ),
-        "map_insert" | "map_put" => Some(
+        "map_put" => Some(
             "use `map_set(map, key, value)`, which inserts or replaces and returns the map \
              (`map_add(map, key, delta)` adds to the value): declare the map with `let mut` and \
-             write `counts = map_set(counts, key, value);`; other key and value types spell \
-             both, as in `map_set<i64, string>(...)`",
+             write `counts = map_set(counts, key, value);`, \
+             or `counts[key] = value;`",
         ),
         "assert" | "assert_eq" | "assertEqual" | "expect" | "panic" => Some(
             "a test function may use the statements `assert(condition);` and \
@@ -459,7 +460,7 @@ pub(super) fn nearest_variant_case_name(
         .flatten()
 }
 
-/// Levenshtein distance over bytes, bounded to 64-byte operands by the caller.
+/// Levenshtein distance over bytes; `right` is at most 64 bytes.
 pub(crate) fn edit_distance(left: &[u8], right: &[u8]) -> usize {
     let mut previous = [0usize; 65];
     let mut current = [0usize; 65];
@@ -657,33 +658,9 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
         return Some(format!("scalars have no methods; write `{call}`"));
     }
     let (family, replacement) = match receiver {
-        Type::String => (
-            "strings",
-            match method {
-                "len" | "length" | "size" | "byte_len" => Some("string_len(s)"),
-                "chars" | "char_count" | "len_chars" | "count" => Some("string_len_chars(s)"),
-                "is_empty" | "empty" => Some("string_is_empty(s)"),
-                "contains" | "includes" | "find" | "index_of" => Some("string_contains(s, needle)"),
-                "starts_with" | "has_prefix" => Some("string_starts_with(s, prefix)"),
-                "concat" | "push_str" | "append" | "add" | "join" => Some("string_concat(a, b)"),
-                "as_str" | "borrow" | "view" => Some("string_as_str(binding)"),
-                "as_bytes" | "bytes" | "to_bytes" => {
-                    Some("let view = string_as_str(s); str_as_bytes(view)")
-                }
-                _ => None,
-            },
-        ),
-        Type::Str => (
-            "borrowed `str` views",
-            match method {
-                "len" | "length" | "size" | "len_bytes" => Some("str_len_bytes(s)"),
-                "is_empty" | "empty" => Some("str_is_empty(s)"),
-                "contains" | "includes" | "find" => Some("str_contains(s, needle)"),
-                "starts_with" | "has_prefix" => Some("str_starts_with(s, prefix)"),
-                "as_bytes" | "bytes" => Some("str_as_bytes(s)"),
-                _ => None,
-            },
-        ),
+        Type::String | Type::Str => {
+            return Some(text_methods::help(*receiver == Type::String, method));
+        }
         Type::SliceU8 | Type::Bytes | Type::ArrayU8(_) => (
             "byte values",
             match method {
@@ -695,6 +672,9 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
                 _ => None,
             },
         ),
+        Type::Named { name, arguments } if name == "Vec" && arguments.len() == 1 => {
+            return Some(text_methods::vector_help(&arguments[0].to_string(), method));
+        }
         Type::Named { .. } => {
             return Some(
                 "records and variants have no methods; call a function with the value as an \
@@ -1089,9 +1069,8 @@ pub(super) fn moved_resource_help(ty: &Type, name: &str) -> String {
     }
 }
 
-/// Presentation-only guidance for exact compiler-authored refusal families.
-/// These strings explain admitted syntax; they do not fabricate a fresh name,
-/// a flow witness, source-edit authority, or a larger execution profile.
+/// Presentation-only guidance for exact refusal families: no fabricated name,
+/// flow witness, source-edit authority, or larger execution profile.
 fn authoring_repair_help(code: &str, message: &str) -> Option<&'static str> {
     match code {
         "SPX-M104" if message.starts_with("invalid or duplicate pattern binding `") => Some(
@@ -1107,11 +1086,14 @@ fn authoring_repair_help(code: &str, message: &str) -> Option<&'static str> {
             || message.starts_with("stderr_write path reaches ") => Some(
             "construct bounded output first, then publish once per stream on each path with stdout_write or stderr_write; keep the selected profile's byte limits. `println` is one such write: join the lines first, as in `println(first + \"\\n\" + second)`",
         ),
+        "SPX-T269" if message.starts_with("legacy transcript writes and runtime-bounded appends ") => Some(
+            "use `stdout_append` and `stderr_append` for every write of this path, or `println(text);` for lines",
+        ),
         "SPX-T269" if message == "transcript output is reachable from a while condition" => Some(
             "keep transcript publication out of the while condition; compute the condition without output and publish bounded output once after the loop",
         ),
         "SPX-T269" if message == "a while body may contain only direct runtime-bounded append output" => Some(
-            "build output within the selected profile's bounds and publish once after the loop; direct runtime-bounded append is a separate admitted shape, and an indirect writer is not that shape",
+            "write in the loop body itself, as `println(text);` there does, or build the output within the selected profile's bounds and publish it once after the loop; a loop body cannot call a function that writes",
         ),
         "SPX-T269" if message == "transcript-write executable closure is cyclic" => Some(
             "keep transcript writers out of cyclic call closures; construct output within the selected profile's bounds and publish once from an acyclic caller",

@@ -25,7 +25,7 @@ use super::{BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement};
 
 const VIEW: &str = "string_as_str";
 
-pub(crate) struct TextFor {
+pub struct TextFor {
     pub item: String,
     pub item_span: Span,
     pub source: Expr,
@@ -43,7 +43,7 @@ pub(crate) struct TextFor {
 
 impl TextFor {
     /// The bindings before the `while`.
-    pub(crate) fn prologue(&self) -> Vec<Statement> {
+    pub fn prologue(&self) -> Vec<Statement> {
         let mut bindings = Vec::with_capacity(4);
         let mut source = self.source.clone();
         if let Some(owner) = &self.owner {
@@ -63,12 +63,12 @@ impl TextFor {
         bindings
     }
 
-    pub(crate) fn condition(&self) -> Expr {
+    pub fn condition(&self) -> Expr {
         self.binary(BinaryOp::Lt, self.var(&self.offset), self.var(&self.limit))
     }
 
     /// The item binding and the step that open the `while` body.
-    pub(crate) fn head(&self) -> [Statement; 2] {
+    pub fn head(&self) -> [Statement; 2] {
         let read = self.call("str_char_at", vec![self.text(), self.var(&self.offset)]);
         let mut item = self.bind(&self.item, false, read);
         if let Statement::Let { name_span, .. } = &mut item {
@@ -156,7 +156,7 @@ impl TextFor {
     /// Rebuild the loop that `bindings`, the `while` condition and the opening
     /// of its body spell. `None` unless every generated node is exactly the
     /// parser's, so a transformed program prints its ordinary statements.
-    pub(crate) fn authenticate<'a>(
+    pub fn authenticate<'a>(
         bindings: &'a [Statement],
         condition: &Expr,
         head: &[Statement],

@@ -50,7 +50,8 @@ For library functions you import, see [Standard library](stdlib.md).
 | `i64_abs` | `(value: i64) -> i64`; the minimum value fails at run time |
 
 `semaprax help language builtins` also lists the bitwise, shift and `f64`
-functions.
+functions. On `i64` you can write `a & b`, `a | b`, `a ^ b`, `~a`, `a << n` and
+`a >> n`; `fmt` prints the function.
 
 ## Vectors, iterators and boxes
 

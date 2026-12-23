@@ -5,6 +5,32 @@
   division by zero, an index, slice or conversion fault. `run --native` finds
   them by replaying programs without effects in the interpreter (#2943).
 
+## Bit operators (2026-12-22)
+
+- Admitted [`&`, `|`, `^`, `<<`, `>>`, `~`](docs/NUMERIC-FUNCTIONS-V1.md#bit-operators)
+  and their compound assignments on declared `i64` operands, in Rust's
+  precedence order. They mean the checked functions, which `fmt` prints (#2936).
+- `!`, `-` and `~` before a negated literal minimum are no longer dropped:
+  `- -9223372036854775808` now fails with the negation overflow status.
+
+## Short MCP tool list (2026-12-22)
+
+- `semaprax mcp` lists [nine tools](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md)
+  in about 3 KB instead of 28 in 11 KB; `--all-tools` lists all (#2942).
+
+## MCP server starts without a valid project (2026-12-22)
+
+- `semaprax mcp` starts when the project is missing or does not check. Workspace
+  tools [return the diagnostics](docs/PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md)
+  until it does (#2941).
+
+## Four gaps between the language rules and the compiler (2026-12-22)
+
+- `let x: Option<u8> = byte_get(…);` and `str_byte_at` compile; `x as T` accepts
+  compiler function results, traversal indices and scalar loop items.
+- Guarded or-patterns over payload-free cases are documented and checked on
+  every engine; the conversion spec matches Core Wasm (#2949).
+
 ## One-command install first (2026-12-22)
 
 - The README leads with the installers; the install pages pin v0.12.0, and a
@@ -21,6 +47,21 @@
 
 - Added generated `llms.txt` and a language `SKILL.md`, also printed by
   [`skills get language --text`](docs/INSTALLED-AGENT-GUIDANCE-V1.md) (#2922).
+
+## Method calls on text and vectors (2026-12-22)
+
+- Admitted [`text.contains(x)`, `is_empty`, `starts_with`, `as_str` and
+  `to_string`, `v.len()`, `v.is_empty()` and `v.push(x);`](docs/METHOD-CALLS-V1.md)
+  where the source spells the type. `len`, `find` and `trim` of a text and `get`
+  stay refused, because languages differ; the help names each choice (#2937).
+
+## Direct map syntax (2026-12-22)
+
+- Maps now accept [`m[key]`, `m[key] = value;` and `for (key, value) in
+  m`](docs/MAP-SYNTAX-V1.md) where the source spells the map's type, and
+  `map_*` calls take their type arguments from it. A missing key fails like an
+  index outside the map. `map_insert` and `map_contains` name `map_set` and
+  `map_has` (#2938).
 
 ## Record and replay of a command (2026-12-22)
 
@@ -64,6 +105,27 @@
   `language_help`, `library_help`, `check_source`, `run_source`,
   `check_project` and `test_project` (#2921).
 
+## Constants call no function (2026-12-22)
+
+- `const A: i64 = five();` is refused with `SPX-P106` and help, as
+  [Declaration Sugar](docs/DECLARATION-SUGAR-V1.md#constants) states. A constant and a
+  function that used each other passed `check` and never ended (#2932).
+
+## Related locations in type errors (2026-12-22)
+
+- `SPX-U102`, `SPX-T205` and `SPX-T232` name the declaration that set the expected
+  type, in the text output, as the optional member `related` of `check --json` and in
+  the [language server](docs/DIAGNOSTIC-WRITER-V1.md#related-locations) (#2925).
+
+## Programs that print (2026-12-22)
+
+- A file that permits only `process.stdout.write` runs with `run --native` and
+  `build --target native`, and may use records and helpers with text parameters
+  ([Println](docs/PRINTLN-V1.md#engines), #2929).
+- `println`, `stdout_write` and `stderr_write` may
+  [repeat](docs/PRINTLN-V1.md#repeated-writes) on one path and in loop bodies,
+  with 65,536 bytes per run (#2930).
+
 ## Contract changes in assurance-diff (2026-12-22)
 
 - `semaprax assurance-diff` lists every added, removed and changed `requires` and
@@ -79,11 +141,17 @@
 
 ## Guidance matches the short spellings (2026-12-22)
 
+- `semaprax add` refuses a dependency `check` could not resolve (unknown name or
+  unsatisfiable `std.*` range) and leaves the manifest untouched; `--external`
+  declares an ordinary package (#2920).
+- `semaprax doctor` without `--profile` reports readiness per capability and
+  exits 0 on a working core; missing tools are notes (#2926).
 - New projects get [scaffold capsule v9](docs/PROJECT-SCAFFOLD-V9.md), whose
   guide no longer denies range `for` or casts; v8 stays replayable. Corrected
   the language tour and handbook, and shortened the agent quick reference
   (#2870).
-
+- The generated calculator test calls the project's `add`, and new projects
+  carry a `.gitignore` for build output (#2918).
 
 ## Text vectors in loops (2026-12-22)
 
@@ -240,7 +308,6 @@
 ## Text helpers in loops (2026-12-22)
 
 ## Text helpers in loops and mixed text arguments (2026-12-22)
-
 
 - Loop bodies may call helpers that return
   [`Vec<string>`](docs/OWNED-STRING-LOOPS-V2.md#user-calls-in-loop-bodies);
@@ -1417,7 +1484,6 @@
 
 ## CI repair: preserve requested source views before older projections
 
-
 - Restore the complete flat cleanup-plan verifier as the ordinary default.
   Keep the unqualified immutable-history optimization behind explicit scoped
   unit-test selection; preserve its full producer, comparison and refusal
@@ -1565,7 +1631,6 @@
   Complete old controls and strict paid-reduction gate remain; NEXT qualification
   and actual application effects are pending.
 
-
 - Preserve Main043 as an independent complete 75-input live source-audit domain and 14-control historical helper, alongside the unchanged nine a82e tables and five-proof helper. Keep incoming CI diagnostics and all original snapshots; joined Rust qualification remains pending.
 - Add bounded exact-profile JSON task guidance from the paired ShiftSim specimen, including existing full-host assembly, native pure tests, complete input/dependency inventories and exact signatures. Existing task pages remain; ordinary admission and execution qualification are pending, with no measured agent-cost claim.
 - Track completeness for every formatted checked instance-key fragment, including zero-argument nominals and final rematerialization; calibrate floor refusals at the actual write frontier while retaining exact/short/zero, sticky retry, key-producer and Drop controls. Qualification remains pending.
@@ -1697,7 +1762,6 @@
 
 - Refresh browser graph pins from complete hosted 75b314f70 records after an observed 4,756-byte builder-bill decrease, preserving every prior whole-wire bridge and source control.
 
-
 - Compare every private expression-path field explicitly in vector-reuse controls, retaining the production carrier's existing traits and all parity assertions.
 
 - Clone ownership-classifier leaf types without acquiring a recursive census cursor, preserving sticky authentication and the full paid recursive fallback.
@@ -1705,7 +1769,6 @@
 - Restore artifact-free release-blocking test jobs by removing failed-unit executable uploads and their unused collector.
 
 - Reuse an already-owned same-capacity path vector for a single successor, funding the complete receiving frame and preserving original fallback, canonical fields, logical work, materializations and future growth under unchanged limits.
-
 
 - Preserve the first HIR diagnostic before selecting lexical Copy-discard graph profiles, retaining current native-import and finite-composition guards after HIR authentication.
 
@@ -2559,7 +2622,6 @@
   source-index/repair and scalar/view/alias/hostile allocation-budget regressions.
   Owning execution and application qualification remain pending; no efficiency claim.
 
-
 - Author bounded nested-request streaming derivation with a source-derived fully
   escaped spelling envelope, unchanged strict normalizer and one-call typed owning
   result; limits stay fixed and owning/application execution remains pending.
@@ -3292,7 +3354,6 @@ format: `Unreleased` then release buckets, grouped by impact.
 - Correct Catalog sorted-owner names, preserve canonical prefixed codec-plan digests, and reuse the canonical command manifest for the full 264-value UTF-8 oracle. Source-only Bytes writer imports independently authenticate their current nonallocating provider before forwarding an owner; public export profiles are unchanged.
 
 - Generated identifier-view JSON encoders renew one String prefix through ordinary consuming append, avoiding scope-long immutable prefix owners without changing wire bytes or limits. The codec-plan regression now authenticates unchanged dependency bytes and SHA-256 separately from canonical generated members, and checks canonical idempotence for every candidate.
-
 
 - Authored finite owned-iterator Bytes scratch capacity replay (OPT741): exact immutable Vec constructor provenance, cumulative allocation bounds and selective Graph v78; owning execution remains pending.
 
@@ -4981,7 +5042,6 @@ public support through a release tag.
   refresh the pinned agent skill bundle for the current diagnostic catalog.
   Resolve the compact CLI's plain-project test fixture from either package
   manifest so the root and full-toolchain binaries test the same project.
-
 
 - Add a closed acceptance-record format for #328's Kernel-0 rung-2 decision.
   It requires every local receipt to bind to one selected revision or an exact
@@ -8777,7 +8837,6 @@ public support through a release tag.
   `--compare` stays. `tests/project.rs::project_lock_v1` and the
   `scalar_wit_compare` unit tests pin it.
 
-
 - The `useful-data.v1` byte-data profile admits `requires` and `ensures`
   contracts throughout its function inventory. The Core-Wasm data emitter
   walks contracts with bodies and lets a false contract publish status 9 or
@@ -9218,7 +9277,6 @@ are authored. Qualification is pending; Catalog corpus and limits are unchanged.
   receiver, get/auth/work behavior and original callable/phase gates. Actual
   focused qualification and graph-pin phases remain pending; no admission or
   measured saving is claimed.
-
 
 - OPT798 next source transport keeps complete live Rust audit inputs compiled
   as separate pieces and joins only inside existing unmeasured integration

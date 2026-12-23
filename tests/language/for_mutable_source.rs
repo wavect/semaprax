@@ -3,6 +3,8 @@
 //! interpreter, native C11 and Core Wasm.
 
 use super::copy_try_engines::{engines_fail, engines_return};
+use super::probes::{interpret_main, native_cli};
+use crate::backend_tools::command_available;
 use semaprax::{format, hir, parse, verify};
 use std::path::Path;
 
@@ -128,18 +130,47 @@ fn a_body_that_assigns_or_moves_the_vector_keeps_its_refusal_with_help() {
     // `break` reaches the code after the loop, which may read the vector.
     let source = program("for p in found { if p == 2 { let stolen = found; break; } } seen");
     assert!(!refusals(&source).is_empty());
-    // `return` does not; HIR validation refuses the move as a loop operand.
-    let source = program("for p in found { if p == 2 { let stolen = found; return 7; } } seen");
-    let parsed = parse(&source, Path::new("for-mutable.spx")).unwrap();
-    assert!(!hir::resolve(&parsed).is_ok_and(|resolved| hir::validate(&resolved).is_ok()));
+    // `return` does not, so the vector may move into it. See
+    // `a_vector_may_move_into_a_return_from_the_loop`.
 }
 
 #[test]
-fn mutable_views_and_computed_sources_stay_refused() {
-    for body in [
-        "for p in vec_clear<i64>(found) { seen = seen + p; } seen",
-        "let mut text = \"ab\"; for p in text { seen = seen + 1; } seen",
+fn a_vector_may_move_into_a_return_from_the_loop() {
+    for (body, expected) in [
+        ("for p in found { if p == 2 { let stolen = found; return 7; } } seen", 7),
+        ("for p in found { if p == 9 { let stolen = found; return 7; } seen += p; } seen + vec_get<i64>(found, 0usize)", 7),
+        ("for p in found { if p == 2 { let more = vec_push<i64>(found, p); return vec_get<i64>(more, 3usize); } } seen", 2),
     ] {
-        assert!(!refusals(&program(body)).is_empty(), "{body}");
+        engines_return(&program(body), body, expected);
     }
+    // Nothing reads the vector after the move.
+    let source = program("for p in found { if p == 2 { let stolen = found; return vec_get<i64>(found, 0usize); } } seen");
+    let errors = verify::verify(&parse(&source, Path::new("for-mutable.spx")).unwrap());
+    assert!(
+        errors.iter().any(|item| item.code == "SPX-O101"),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn a_computed_source_stays_refused_and_a_mutable_text_is_only_read() {
+    let body = "for p in vec_clear<i64>(found) { seen = seen + p; } seen";
+    assert!(!refusals(&program(body)).is_empty(), "{body}");
+    let body = "let mut text = \"ab\"; for p in text { seen = seen + 1; } seen + string_len(text)";
+    // `text_for` runs mutable texts on Core Wasm; the host used here has no text.
+    let outcome = interpret_main(&program(body), body)["payload"]["outcome"].clone();
+    assert_eq!(outcome["value"], "4", "{outcome}");
+    if command_available("clang") {
+        let (success, stdout, stderr) = native_cli(&program(body), body);
+        assert!(success, "{stderr}");
+        assert_eq!(stdout, "4");
+    }
+    let body = "let mut text = \"ab\"; for p in text { text = text + \"x\"; } seen";
+    // The loan rule belongs to HIR, which `check` and `run` always analyze.
+    let changed = parse(&program(body), Path::new("for-mutable.spx")).unwrap();
+    let errors = hir::analyze(&changed).diagnostics;
+    assert!(
+        errors.iter().any(|item| item.code == "SPX-H006"),
+        "{errors:?}"
+    );
 }

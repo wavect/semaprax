@@ -3519,7 +3519,9 @@ suffix after the startup Project, or through the `mcp` alias. The service tools
 cannot select or reopen host paths and add no authority. An embedding host can
 add tools through `SemanticServiceMcpHost`; `src/cli/mcp_tools.rs` uses it for
 help, `check_source`, `run_source`, `check_project` and `test_project`. The
-last two read only the startup Project again, through the authenticated loader. Frozen Project Agent Transport v5 and its distinct
+last two read only the startup Project again, through the authenticated loader.
+The `mcp` session starts without a Project and opens the workspace through the
+same loader on the first service tool call that can load it. Frozen Project Agent Transport v5 and its distinct
 MCP adapter are neither imported nor changed. See [Persistent Semantic
 Workspace Service MCP v1](PERSISTENT-SEMANTIC-SERVICE-MCP-V1.md).
 

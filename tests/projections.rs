@@ -77,6 +77,8 @@ mod public_generic_ownership_milestone;
 mod query_projection;
 #[path = "projections/region_report.rs"]
 mod region_report;
+#[path = "projections/related_locations.rs"]
+mod related_locations;
 #[path = "support/report.rs"]
 mod report_support;
 #[path = "projections/shapes_catalog.rs"]

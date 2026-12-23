@@ -13,15 +13,28 @@ This protocol gives an MCP client access to one already authenticated
 Persistent Incremental Semantic Workspace Service v1. Run:
 
 ```text
-semaprax mcp [root]
+semaprax mcp [root] [--all-tools]
 semaprax service <project> --mcp
 ```
 
-Both start the same server. `<project>` is one explicit Project directory or
-`semaprax.toml`; `[root]` accepts the same and defaults to the current
-directory. Startup reads and authenticates that Project, so it must check
-when the server starts. The `service__` and `workspace__` tools work on this
-retained snapshot and never reopen a host path. Only
+Both serve one Project, named by its directory or its `semaprax.toml`. `[root]`
+defaults to the current directory.
+
+- `service <project> --mcp` reads and authenticates the Project at startup and
+  exits with the diagnostics if it does not check.
+- `mcp` starts in any directory, also when it holds no Project or a broken one.
+  The first `service__` or `workspace__` call that finds a Project that checks
+  opens the workspace. Until then these calls return the diagnostics as text
+  with `isError: true`, and the [language tools](#language-tools) work.
+
+- `mcp` lists nine tools: the six language tools, `workspace__status_brief`,
+  `workspace__refresh_edits_brief` and `workspace__refresh_receipt`. Its
+  `tools/list` reply takes about 3 KB in a session, instead of 11 KB for the
+  [complete inventory](#closed-tool-inventory). `--all-tools` serves all 28, as
+  `service --mcp` always does. A tool that is not listed cannot be called; its
+  name returns the unknown-tool error (`-32602`).
+
+An open workspace is a retained snapshot and never reopens a host path. Only
 [`check_project` and `test_project`](#language-tools) read the same Project
 from disk again. No method or tool can select another path.
 `semaprax service <project>` retains its exact JSON-RPC service transport.
@@ -101,8 +114,8 @@ budget bounds the work and `max_bytes` bounds the text; either refusal ends the
 run and keeps the session. `test_project` has only the step budget, as
 `semaprax test` does.
 
-`check_project` and `test_project` use the authenticated loader of `check` and
-`test`. It reads `semaprax.toml` and the inputs it lists. It refuses `..`,
+`check_project`, `test_project` and the opening of a workspace use the
+authenticated loader of `check` and `test`. It reads `semaprax.toml` and the inputs it lists. It refuses `..`,
 absolute source entries, and links in the root, its parents or its sources.
 None of the six tools writes a file, starts a process or opens a connection.
 
@@ -173,8 +186,8 @@ branch and separate from historical hosted results.
 
 ## Closed tool inventory
 
-By default `tools/list` has one page. After the six [language tools](#language-tools)
-it returns these tools in this order:
+`tools/list` has one page. With `service --mcp` or `mcp --all-tools` it returns
+the six [language tools](#language-tools) and then these tools in this order:
 
 | MCP tool | Existing service method | Exact arguments |
 | --- | --- | --- |
@@ -280,8 +293,7 @@ schemas, digests, revision checks, or refresh rollback behavior.
 
 ## Authority and compatibility
 
-Apart from the two Project reads named under [language tools](#language-tools),
-the facade creates no filesystem, process, network, home, secret, key, Git,
+Apart from the reads of its one Project described above, the facade creates no filesystem, process, network, home, secret, key, Git,
 commit, publication, deployment, socket, listener, watcher, scheduling,
 cancellation, multi-client, or durable-state authority. Caller-owned refresh
 bytes can replace only the in-memory retained generation after full core
@@ -298,7 +310,8 @@ Service Transport v1 method boundary.
 `tests/workspace/mcp_language_tools.rs` drives the language tools through
 `semaprax mcp` over real standard input and output: discovery, a success and a
 failure of each tool, equality with the command line, oversized and malformed
-input, and path escapes through arguments, the manifest and links.
+input, missing and broken Projects, and path escapes through arguments, the
+manifest and links.
 
 
 `tests/workspace/persistent_semantic_service_mcp.rs`, registered in the existing

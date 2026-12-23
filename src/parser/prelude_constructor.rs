@@ -142,6 +142,13 @@ impl Parser {
                 } if name == type_name && type_arguments.is_empty() => {
                     type_arguments.clone_from(arguments);
                 }
+                ExprKind::Call {
+                    name,
+                    type_arguments,
+                    ..
+                } if type_name == "Map" && name == "map_new" && type_arguments.is_empty() => {
+                    type_arguments.clone_from(arguments);
+                }
                 _ => {}
             }
         }

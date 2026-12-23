@@ -246,7 +246,7 @@ fn main() -> i64
   and literals `0xff`, `1_000` work. `if let` mixes with `else if` and admits
   exits; for `while let` write `loop { if let Some(v) = o { … } else { break; } }`
   ([Pattern Sugar](PATTERN-SUGAR-V1.md)). `const LIMIT: i64 = 10;` is a module
-  constant ([Declaration Sugar](DECLARATION-SUGAR-V1.md)). `match name
+  constant without calls ([Declaration Sugar](DECLARATION-SUGAR-V1.md)). `match name
   { "a" | "b" => 1, _ => 0, }` matches text, `apply(|x| x * 3, 5)` takes its
   types from `apply`, and a method may take a bare `self`
   ([Call Sugar](CALL-SUGAR-V1.md)).
@@ -341,8 +341,8 @@ fn main() -> i64
 }
 ```
 
-- Give every field and case its own `@id`. The last field or case may omit its
-  `,`. A case without payload is declared `Name,` and written `Type::Name {}`
+- Give every field and case its own `@id`; the last may omit its `,`. A case
+  without payload is declared `Name,` and written `Type::Name {}`
   or `Type::Name`.
 - Where the function result or `let x: T` declares the type, write `Some(v)`,
   `None`, `Ok(v)` or `Err(e)`; elsewhere `Option<i64>::Some { value: v }`.
@@ -413,8 +413,8 @@ fn main() -> i64
 - `==` and `!=` compare one non-generic variant whose cases all lack payloads:
   `status == Status::Done {}`; otherwise `SPX-T207`, so `match`. Parenthesize a
   condition or contract ending in `Type::Case {}`.
-- `A {} | B {} => …` joins payload-free cases in one plain `match` arm, without
-  guard or payload case (`SPX-T254`, `SPX-M105`).
+- `A {} | B {}` joins payload-free cases in one arm, guarded or not; a
+  payload case is `SPX-M105`.
 - `requires` after a record declares effect-free `bool` field invariants,
   re-checked by literals, `with` and assignments (`SPX-C101`/`C102`). Generic
   records refuse them (`SPX-C103`), as do executable owned records
@@ -602,6 +602,10 @@ fn main() -> i64
   such as `TupleI64I64` ([Tuples](TUPLES-V1.md)).
 - `a + b` and `text += more` join strings and consume both
   ([String Plus](STRING-PLUS-V1.md)), as `string_concat` does.
+- `s.contains(x)`, `s.starts_with(x)`, `s.is_empty()`, `s.as_str()`,
+  `s.to_string()`, `v.len()`, `v.is_empty()` and `v.push(x);` work where the
+  source spells `string`, `str` or `Vec<T>` ([Method Calls](METHOD-CALLS-V1.md)).
+  A text has no `len`: `string_len(s)` is bytes, `string_len_chars(s)` characters.
 - `string_as_str` borrows a named binding for `borrow str` or
   `str_as_bytes`; literals and calls are `SPX-T266`.
 - `string_take(name)` moves a live named String once its views end; computed
@@ -653,12 +657,12 @@ fn main() -> i64
 - `stdout_write(slice)` needs both `permit { process.stdout.write }` and
   `uses { process.stdout.write }` and returns the `usize` byte count.
 - `println(text)` writes a `string` or `str` and a newline
-  ([Println](PRINTLN-V1.md)). It needs the same permit and effect and counts as
-  the one write per path: `println(first + "\n" + second)`.
-- `run` interprets `main`; `--native` selects C11, but refuses a file that
-  permits only stdout (`SPX-B103`). `--json`,
+  ([Println](PRINTLN-V1.md)) and needs the permit and effect of `stdout_write`.
+  It may repeat, also directly in a loop body; `fmt` then prints
+  `stdout_append`. One run may write 65,536 bytes; a failed run writes nothing.
+- `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
-  `process.stdout.write` selects transcripts (above: `banana!0`). Args/file/stderr
+  `process.stdout.write` also prints `main` (above: `banana!0`). Args/file/stderr
   effects select the CLI route; `stdin_read` needs native `useful-data-command.v1`.
 - Network and filesystem calls need exact capabilities and an injected
   provider: `help language detail:io`.
@@ -711,7 +715,7 @@ fn main() -> i64
 | `file_write_new`, `file_write_atomic` | `(path: borrow Slice<u8>, length: usize, data: borrow Slice<u8>, data_length: usize) -> usize` |
 | `file_stat`, `file_create_dir`, `file_remove` | `(path: borrow Slice<u8>, length: usize) -> usize` |
 | `file_list` | `(path: borrow Slice<u8>, length: usize, max: usize) -> own Bytes` |
-| `i64_bit_and`, `i64_bit_or`, `i64_bit_xor` | `(a: i64, b: i64) -> i64`; there are no bit operators |
+| `i64_bit_and`, `i64_bit_or`, `i64_bit_xor` | `(a: i64, b: i64) -> i64`; the operators `&`, `\|`, `^`, `~`, `<<` and `>>` mean these functions on declared `i64` operands ([precedence](NUMERIC-FUNCTIONS-V1.md#bit-operators)) |
 | `i64_bit_not` | `(value: i64) -> i64` |
 | `i64_shl`, `i64_shr`, `i64_ushr` | `(value: i64, count: i64) -> i64` left / arithmetic right / logical right; a count outside `0..=63` fails with `semaprax.convert.v1` code 1 |
 | `i64_min`, `i64_max` | `(a: i64, b: i64) -> i64` |
@@ -743,7 +747,7 @@ Permits: `fs.read`, `process.args.read`, `process.stderr.write`; optional
 stays below cwd; failure: one stderr line, exit 1.
 [Text Toolkit][toolkit].
 
-`SPX-T269`: direct writes stay outside loops and within profile capacity:
+`SPX-T269`: a function called in a loop, a condition or a cycle cannot write.
 Default stdout/stderr: 65,536 combined bytes; v28: 1 MiB staged appends.
 [Transcript rules][transcript],
 [Project v7][v7].
@@ -847,10 +851,13 @@ no args: stderr usage, exit 2. Bind `arg_utf8(i)` before forwarding; copy with
 ## String-keyed maps
 
 `Map<string, i64>` counts or sums by text key. Create it with `let mut counts
-= map_new(capacity);` and update it with `counts
-= map_add(counts, key, delta);` (insert, or add to the value) and `counts =
-map_set(counts, key, value);`, in straight-line code, loop bodies, and `if`
-branches. Entries stay in ascending bytewise key order; visit them by index.
+= map_new<string, i64>(capacity);`. Then `counts[key] = value;` inserts or
+replaces, `counts = map_add(counts, key, delta);` inserts or adds, and
+`counts[key]` reads. A missing key stops the program; use
+`map_get_or(counts, key, 0)` where it is expected. `for (key, value) in counts
+{ … }` and `for key in counts { … }` visit copies in ascending key order; the
+body cannot assign `counts` (`SPX-T284`). There is no `counts[key] += n`
+([Map Syntax](MAP-SYNTAX-V1.md)).
 
 | Function | Signature |
 | --- | --- |
@@ -894,12 +901,11 @@ fn main() -> i64
   monomorphic record fields; `borrow` parameters permit reads. Collections
   are never Copy. Invariant-bearing or generic records stay outside this profile.
 - `Map<K,V>` keys are `string`, `i64`, `bool`; values are String or any Copy
-  scalar. Generic calls require `<K,V>`: `map_new<i64,string>(8usize)`,
-  `map_set<i64,string>(map,1,"one")`, `map_remove<i64,string>(map,1)`.
-  Generic `map_get_or`, `map_has`, `map_len`, `map_key_at`, `map_value_at`
-  take the same type arguments. `map_add<K,i64>` adds with checked overflow.
-  Calls without type arguments keep the `Map<string,i64>` API, including
-  `map_remove(map,key)`.
+  scalar. `map_new<i64,string>(8usize)` spells them, or the declaration does:
+  `let mut m: Map<i64,string> = map_new(8usize);`. Other calls take them from a
+  parameter or local declared as a map: `m = map_set(m,1,"one");`,
+  `m = map_remove(m,1);`, `map_has(m,1)`. `fmt` prints the explicit calls.
+  `map_add` needs `i64` values and checks overflow.
 - `Set<K>` uses `set_new<K>(capacity)`, `set_insert<K>(set,key)`,
   `set_remove<K>(set,key)`, `set_has<K>(set,key)`, `set_len<K>(set)`,
   `set_key_at<K>(set,index)`. Mutations consume and return the collection;
@@ -913,8 +919,8 @@ fn main() -> i64
 - A new key beyond the capacity, an index at or past `map_len`, a capacity
   above 65,536, and an overflowing `map_add` fail with `semaprax.map.v1`
   codes 1-4.
-- Maps iterate in key order. Rank by repeated scans, so
-  "ties by key" is "ties by index". String `<`, `<=`, `>`, `>=` compare unsigned UTF-8 bytes.
+- Rank entries by repeated scans; the first of equal values has the smallest
+  key. String `<`, `<=`, `>`, `>=` compare unsigned UTF-8 bytes.
   [String Collections v1](STRING-COLLECTIONS-V1.md) owns the rules.
 
 ## Lists and iterators
@@ -1196,10 +1202,10 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | fn f() { 1 }|`SPX-P106`, `SPX-P105`|fn f() -> i64 { 1 }; omit the type only without a value|
 | a[0] on bytes or an undeclared list|SPX-P106|byte_get(array_as_slice(a), 0usize) (Option<u8>); let v: Vec<T> = … then v[0]|
 | Some(1), None with undeclared type|`SPX-T203`, `SPX-T202`|let x: Option<i64> = Some(1); or Option<i64>::Some { value: 1 }|
-| s.len() on string|SPX-T203|string_len(s); only classes have methods|
+| s.len() on string|SPX-T203|string_len(s) counts bytes, string_len_chars(s) characters; see Method Calls|
 | str_as_bytes/nested string_as_str|`SPX-T263`, `SPX-T266`|Named String: str_as_bytes(string_as_str(text)); bind loop-carried slices beforehand|
 | Bytes allocation capacity: loop/cycle, per-value or full-path bound|SPX-T267|Follow the diagnostic's named limit; reduce complete allocation/input-read demand or per-value capacity. Keep Bytes allocation/copy and allocating calls out of ordinary while/cycles; nonallocating updates may fill a live owner where equivalent. Drops do not refund cumulative limits. Separate finite scratch/fused routes need their own proof/profile and qualification; help grants no admission. [Bytes](OWNED-BOUNDED-BYTE-BUFFER-V1.md)|
-| direct output repeats per path / is loop-reachable|SPX-T269|Build bounded output; publish once outside loops/cycles; default stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB|
+| writes in a loop condition, a call cycle or a file whose main does not print|SPX-T269|println may repeat when main prints, also in a loop body; otherwise write once per path; stdout+stderr ≤65536 bytes; v28 direct appends ≤1 MiB|
 | string_as_str("literal")|SPX-T266|let s = "literal"; string_as_str(s)|
 | variant List, record Option or another built-in type name|SPX-S113|Rename it, e.g. MyList; a type cannot contain itself, so a sequence is a Vec<T>|
 | println(4)|SPX-T203|println(string_from_i64(4)); give other values a type: let text: string = …|

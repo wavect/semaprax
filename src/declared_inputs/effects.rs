@@ -94,6 +94,9 @@ pub struct Difference {
     /// The position in the sequence of each version, from one.
     pub before_position: usize,
     pub after_position: usize,
+    /// The operation of each entry, or [`RESULT`].
+    pub before_operation: &'static str,
+    pub after_operation: &'static str,
     pub before: String,
     pub after: String,
     /// The exceptions that would accept this difference.
@@ -220,6 +223,8 @@ fn walk(
         return Verdict::Differs(Difference {
             before_position: old + 1,
             after_position: new + 1,
+            before_operation: was.operation,
+            after_operation: is.operation,
             before: before_text,
             after: after_text,
             exceptions: likely(&before.calls[old..], &after.calls[new..])

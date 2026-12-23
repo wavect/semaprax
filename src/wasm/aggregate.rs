@@ -2567,7 +2567,6 @@ fn emit_profile_with_scalar_exports(
     let windows = read_windows::Windows::select(
         program,
         byte_get.zip(byte_unary).map(|(get, view)| [get, view]),
-        owned_utf8,
         owners.vectors(),
         host_output || uses_list,
     );
@@ -2634,11 +2633,17 @@ fn emit_profile_with_scalar_exports(
                 },
             ]);
         } else {
-            let pages = if owned_utf8 { 4 } else { 2 };
+            let pages = if windows.is_some() {
+                read_windows::PAGES
+            } else if owned_utf8 {
+                4
+            } else {
+                2
+            };
             memory.extend([0x01, pages, pages]);
         }
     } else {
-        memory.extend([0x00, windows.as_ref().map_or(1, |windows| windows.pages())]);
+        memory.extend([0x00, windows.as_ref().map_or(1, |_| read_windows::PAGES)]);
     }
     section(&mut module, 5, memory);
 

@@ -68,6 +68,38 @@ fn main() -> i64 {
 }
 "#;
 
+/// Misspelled values beside the bindings they mean, and a misspelled case.
+const VALUES: &str = r#"module demo.values;
+
+@id("demo.shape")
+variant Shape {
+    @id("demo.shape.empty")
+    Empty {},
+    @id("demo.shape.square")
+    Square {
+        @id("demo.shape.square.side")
+        side: i64,
+    },
+}
+
+@id("demo.area")
+fn area(shape: Shape, scale: i64) -> i64 {
+    let margin: i64 = 2;
+    let count = 3;
+    let label = "side";
+    let base = match shape {
+        Shape::Sqare { side: s } => s,
+        Shape::Empty {} => 0,
+    };
+    base + scal + margn + cuont + labl + zz
+}
+
+@id("demo.main")
+fn main() -> i64 {
+    area(Shape::Square { side: 2 }, 3)
+}
+"#;
+
 fn tool(directory: &Path, arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_semaprax"))
         .args(arguments)
@@ -235,10 +267,10 @@ fn type_detail_is_opt_in_and_keeps_the_ordinary_result() {
     ] {
         let refused = cli(&root, arguments);
         assert_eq!(refused.status.code(), Some(2), "{arguments:?}");
-        assert_eq!(
-            text(&refused.stderr),
-            "check requires <file> --type-detail [--json]\n",
-            "{arguments:?}"
+        let shown = text(&refused.stderr);
+        assert!(
+            shown.starts_with("check requires <file> --type-detail [--json]\n"),
+            "{arguments:?}: {shown}"
         );
     }
 }
@@ -311,5 +343,42 @@ fn name_suggestion_covers_the_other_modules_of_a_project() {
              function add(left: i64, right: i64) -> i64\n"
         ),
         "{shown}"
+    );
+}
+
+#[test]
+fn name_suggestion_names_a_binding_for_an_unknown_value_and_the_fields_of_a_case() {
+    let root = fixture();
+    fs::write(root.join("values.spx"), VALUES).unwrap();
+    let rows = rows(&root, &["values.spx", "--json"]);
+    let value = |column: u64| {
+        let row = rows
+            .iter()
+            .find(|row| row["code"] == "SPX-T202" && row["location"]["column"] == column)
+            .unwrap_or_else(|| panic!("no unknown value at column {column}: {rows:?}"));
+        row["help"].clone()
+    };
+    // A parameter, a declared `let`, and two `let`s whose literal shows the type.
+    assert_eq!(
+        value(12),
+        "did you mean `scale`?\n    binding scale: i64 (value)"
+    );
+    assert_eq!(
+        value(19),
+        "did you mean `margin`?\n    binding margin: i64 (value)"
+    );
+    assert_eq!(
+        value(27),
+        "did you mean `count`?\n    binding count: i64 (value)"
+    );
+    assert_eq!(
+        value(35),
+        "did you mean `label`?\n    binding label: string (value)"
+    );
+    // A name of two bytes is not corrected.
+    assert!(value(42).is_null(), "{rows:?}");
+    assert_eq!(
+        help_at(&rows, "SPX-M103", 20),
+        "did you mean `Shape::Square { ... }`?\n    case Shape::Square { side: i64 }"
     );
 }

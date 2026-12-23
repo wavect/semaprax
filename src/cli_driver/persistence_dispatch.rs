@@ -1,9 +1,77 @@
-//! Dispatch for the retention-metadata and project draft/candidate
-//! persistence commands. These live outside the driver root so adding a
-//! persistence surface does not grow a budgeted module.
+//! Dispatch for the semantic-cache, retention-metadata and project
+//! draft/candidate persistence commands. These live outside the driver root so
+//! adding a persistence surface does not grow a budgeted module.
 use std::path::Path;
 
 use super::{cli, report};
+
+pub(super) fn semantic_cache_store(command: &str, args: &[String]) -> Result<(), u8> {
+    let arity = if command == "semantic-cache-init" {
+        2
+    } else {
+        3
+    };
+    if args.len() != arity
+        || args[1..]
+            .iter()
+            .any(|argument| argument.is_empty() || argument.starts_with('-'))
+    {
+        eprintln!("{command} requires its exact positional operands; see --help");
+        return Err(2);
+    }
+    let output = match command {
+        "semantic-cache-init" => cli::semantic_cache::initialize(Path::new(&args[1])),
+        "semantic-cache-persist" => {
+            cli::semantic_cache::persist(Path::new(&args[1]), Path::new(&args[2]))
+        }
+        "semantic-cache-load" => cli::semantic_cache::load(Path::new(&args[1]), &args[2]),
+        "semantic-cache-evict" => cli::semantic_cache::evict(Path::new(&args[1]), &args[2]),
+        _ => cli::semantic_cache::lifecycle(Path::new(&args[1]), Path::new(&args[2])),
+    }
+    .map_err(|errors| report(&errors, false))?;
+    print!("{output}");
+    Ok(())
+}
+
+pub(super) fn semantic_cache_open(command: &str, args: &[String]) -> Result<(), u8> {
+    let arity = if command == "semantic-cache-cold-open" {
+        2
+    } else {
+        4
+    };
+    if args.len() != arity
+        || args[1..]
+            .iter()
+            .any(|argument| argument.is_empty() || argument.starts_with('-'))
+    {
+        eprintln!("{command} requires its exact positional operands; see --help");
+        return Err(2);
+    }
+    let output = match command {
+        "semantic-cache-cold-open" => cli::semantic_cache::cold_open(Path::new(&args[1])),
+        "semantic-cache-warm-open" => {
+            cli::semantic_cache::warm_open(Path::new(&args[1]), Path::new(&args[2]), &args[3])
+        }
+        "semantic-cache-refresh" => {
+            cli::semantic_cache::refresh(Path::new(&args[1]), Path::new(&args[2]), &args[3])
+        }
+        _ => unreachable!("semantic-cache command selector disagrees with its command ID"),
+    }
+    .map_err(|errors| report(&errors, false))?;
+    print!("{output}");
+    Ok(())
+}
+
+pub(super) fn retention_metadata_inventory(command: &str, args: &[String]) -> Result<(), u8> {
+    if args.len() != 2 || args[1].is_empty() || args[1].starts_with('-') {
+        eprintln!("{command} requires exactly <declarations.json>");
+        return Err(2);
+    }
+    let output = cli::retention_metadata::inventory(Path::new(&args[1]))
+        .map_err(|errors| report(&errors, false))?;
+    print!("{output}");
+    Ok(())
+}
 
 pub(super) fn retention_metadata_plan(command: &str, args: &[String]) -> Result<(), u8> {
     if args.len() != 9

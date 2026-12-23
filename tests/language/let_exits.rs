@@ -238,11 +238,21 @@ fn other_forms_stay_refused() {
     assert!(verify::verify(&own).iter().all(|d| !d.severity.is_error()));
 }
 
-/// A long run of such statements ends in a diagnostic, not in a deep recursion.
+/// Beyond the bound the whole block keeps its form, which the parser refuses, so
+/// `fmt` never writes a nesting that it cannot read again.
 #[test]
 fn a_long_chain_is_bounded() {
-    let chain = "let v = match c { 0 => { return 5; }, n => n, };\n".repeat(5_000);
-    assert!(parse(function(&format!("{chain} c")), Path::new("chain.spx")).is_err());
+    let chain = |count: usize| {
+        let lets: String = (0..count)
+            .map(|at| format!("let v{at} = match c {{ 0 => {{ return 5; }}, n => n + {at}, }};\n"))
+            .collect();
+        let source = function(&format!("{lets} v{}", count - 1));
+        parse(&source, Path::new("chain.spx"))
+    };
+    assert!(verify::verify(&chain(40).unwrap()).is_empty());
+    for count in [61, 5_000] {
+        assert_eq!(chain(count).unwrap_err().code, "SPX-P106", "{count}");
+    }
 }
 
 #[test]

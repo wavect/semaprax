@@ -60,6 +60,10 @@ fn test_add() -> i64
 }
 ```
 
+`semaprax test` also samples every [`law`](FILE-LAWS-V1.md) of the Project or the
+file. `--list`, `--case` and `--affected-by` treat a law as a case; the counts of
+the ordinary report do not include it.
+
 ## Assertions
 
 In a function of the exact shape `fn test_<name>() -> i64`, two statements end
@@ -263,7 +267,8 @@ fn test_reads_before_writing() -> i64
     let second = "b.txt";
     let one: string = file_read_text(string_as_str(first));
     let two: string = file_read_text(string_as_str(second));
-    println(one + two);
+    let both = string_concat(one, two);
+    let count = stdout_write(str_as_bytes(string_as_str(both)));
     0
 }
 
@@ -280,6 +285,54 @@ call comes after its last one. A failure lists the calls:
 after the test returned `0`, like the other expectations. Only the interpreter
 keeps the calls, so `--target native` and `--target wasm` refuse such a test
 with `SPX-F118`. `--json` shows them as `calls` for a test that expects some.
+A test that expects calls fails when it makes more than 4,096 of them, or passes
+more than 2 MiB to them, because the rest is not kept.
+
+### Boundary answers
+
+```sh
+semaprax test app.spx --boundary-answers
+```
+
+This runs each test of the file, or of a Project, on answers its author may not have thought of
+(#3014). A run changes one declared input and keeps the first given answer of
+each other one:
+
+| Answer | File | Stdin | Arguments | Environment variable |
+| --- | --- | --- | --- | --- |
+| `empty` | No bytes | No bytes | No argument | An empty value |
+| `largest` | 65,536 bytes | What the others leave of their shared 65,536 bytes | 16 equal shares of that rest | That rest |
+| `missing` | No such file | | | No such variable |
+| `invalid_utf8` | The given text and the byte `0xff` | The same | The same, in the first argument | |
+
+The largest answer repeats the given text and fills the rest with `a`. Files hold
+at most 1 MiB together, so a file next to many others may be smaller.
+
+```text
+boundary returned app.test_size, file in.txt empty (0 bytes): returned 1
+boundary refused app.test_size, file in.txt missing (0 bytes): failed with `semaprax.filesystem.v1` status 2
+boundary failed app.test_size, stdin largest (65536 bytes): exceeded its step budget
+boundary answers: 1 returned, 1 refused, 1 failed
+```
+
+The expected output and the result `0` belong to the given answers, so these runs
+do not pass or fail the test. Each has its own ending:
+
+- `returned`: the test returned, with any value;
+- `refused`: a file operation ended the run by its status, or the
+  `invalid_utf8` answer was refused where it is read as text;
+- `failed`: anything else, such as a contract, an index out of range, arithmetic,
+  a read of an undeclared file, or `--max-steps`.
+
+The exit status is 1 when a run `failed`, or when no test declares an input, and
+2 for a wrong option. A run that returned may still have a wrong value: the
+report shows the value and does not judge it. `--json` prints
+`semaprax.boundary-answers.v1` with `passed`, the three counts and `runs`; each
+has `stable_id`, `input`, `answer`, `bytes`, `ending`, `outcome` and `detail`.
+
+The tests' own answers are not run; use `semaprax test` for them. These runs use
+the interpreter. `--target native`, `--case`, `--coverage` and `--summary` do not
+go with the option.
 
 ### A test from a recording
 
@@ -328,9 +381,10 @@ supplies one fixed time with `declared_inputs::tests_at`: every test that uses
 
 ```sh
 semaprax test before.spx --against after.spx
+semaprax test old-project --against .
 ```
 
-This runs each test of the first file in both files, on its declared inputs, and
+This runs each test of the first version in both versions, on its declared inputs, and
 compares the effect calls in the order they are made, then the test's result
 (#3016). Tests are paired by `@id`. A test can call the function of interest, or
 `main`, and needs no expected value: `@expect_…` attributes and the pass rule are
@@ -347,7 +401,8 @@ agrees app.test_empty: 3 calls
 
 A call is its operation, named as in a
 [recording](HOSTED-COMMAND-BUDGETS-V1.md), and its operands: the bytes written,
-the path and limit of a read, the index of an argument. The report shows the
+the path and the limit of a read, the index of an argument.
+`file_read_text` has its own name and no limit. The report shows the
 first call that differs in each test. Later calls of that test are not judged.
 
 `--allow <case-id>:<position>:<operation>:<change>` accepts one intended
@@ -373,15 +428,39 @@ when a run exceeds `--max-steps`, reads an undeclared file or makes more than
 exception was used; otherwise 1, and 2 for a wrong option. A test or an
 answer that is only in the second file is listed and does not fail the run.
 
-`--json` prints `semaprax.effect-comparison.v1` with `passed`, `cases`,
-`only_after` and `unused_exceptions`. Each case has `stable_id`, `status`
-(`agrees`, `differs` or `incomplete`) and `calls` and `allowed`, or `before`,
-`after` and `allow`, or `reason`. One of several runs adds `run` and `given`.
+`--json` prints one object on one line, with the same exit status:
 
-The comparison uses the interpreter and takes two single files, not Projects.
-Agreement covers the declared inputs only. A file operation refused before it
-reaches the declared files, such as one with an invalid path, shows only in the
-result.
+```text
+schema            "semaprax.effect-comparison.v1"
+passed            true exactly when the exit status is 0
+counts            { agrees, differs, incomplete }: numbers of cases
+cases             one entry for each run, in the order of the first version
+only_after        identities of tests with inputs only in the second version
+unused_exceptions the `--allow` texts that accepted nothing
+```
+
+Every case has `stable_id` and `status`; one of several runs adds its number `run`
+and its answers `given`. The other fields depend on `status`:
+
+| `status` | Fields |
+| --- | --- |
+| `agrees` | `calls`, the number in the first version, and `allowed`, the differences that exceptions accepted |
+| `differs` | `before` and `after`, each `{ position, operation, call }`, and `allow`, the exceptions to pass if the difference is intended |
+| `incomplete` | `reason`, a sentence for a person |
+
+`operation` is `result` when that version had no call left; `call` is a shortened
+text for a person. A source that does not check prints its diagnostics
+instead of this object, and a wrong option prints text on stderr.
+
+Two Projects are named by their directory or `semaprax.toml`. The `main` and the
+cases of the test module are compared, and the calls of the functions they reach
+in any module; `@given_…` attributes are not required. Compare two commits of
+one Project through a second checkout, such as `git worktree add ../base main`.
+A file and a Project cannot be compared.
+
+The comparison uses the interpreter.
+Agreement covers the declared inputs only. A file operation counts as a call also
+when it is refused, such as one with an invalid path.
 
 ## Human report
 

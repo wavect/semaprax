@@ -118,7 +118,7 @@ class Evidence(unittest.TestCase):
             (("functions", 0, "persistent"), False),
             (("findings",), valid["findings"][::-1]),
             (("findings",), valid["findings"][:1] * 2),
-            (("findings", 1, "code"), "SPX-LINT010"),
+            (("findings", 1, "code"), "SPX-LINT012"),
             (("findings", 1, "subject"), digest(b"43")),
             (("findings", 1, "function"), "not-present"),
             (("findings", 0, "line"), 1),
@@ -166,6 +166,23 @@ class Evidence(unittest.TestCase):
             self.unavailable(b"x" * (MAX_SOURCE + 1))
             self.unavailable(b"\xff")
             invoke.assert_not_called()
+
+    @unittest.skipUnless(os.environ.get("SPX"), "SPX compiler path not set")
+    def test_live_repeated_copy_names_the_text(self):
+        self.compiler = Path(os.environ["SPX"]).resolve()
+        source = b"""module lint;
+@id("find") fn find(view: borrow str) -> i64
+    ensures result >= 0
+{ let mut at = 0; while at < 3 { at = string_find(view, "a", at) + 1; } at }
+@id("app.main") fn main() -> i64 { 0 }
+"""
+        doc, rows = self.check(source)
+        self.assertIsNotNone(doc, rows)
+        # Usage analysis skips a function with a view parameter.
+        self.assertEqual(
+            [r["code"] for r in rows], ["SPX-LINT011", "SPX-LINT-INCOMPLETE"]
+        )
+        self.assertEqual(doc["findings"][0]["subject"], "view")
 
     @unittest.skipUnless(os.environ.get("SPX"), "SPX compiler path not set")
     def test_live_all_rules_and_incomplete_coverage(self):

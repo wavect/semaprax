@@ -174,14 +174,13 @@ impl Parser {
                 let declared = self.strings.declared(name, self.cursor)?;
                 return is_scalar(declared).then(|| declared.clone());
             }
+            // An element of a tuple whose type the source shows.
+            ExprKind::Project { .. } => return scalar_word(&self.certain_type(value)?),
             ExprKind::Call {
                 name,
                 type_arguments,
                 ..
             } => return self.scalar_result(name, type_arguments),
-            ExprKind::Block { tail, .. } if matches!(tail.kind, ExprKind::Call { .. }) => {
-                return self.scalar_type(tail);
-            }
             _ => return None,
         })
     }

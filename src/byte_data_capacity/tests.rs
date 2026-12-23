@@ -559,9 +559,9 @@ fn appends_are_runtime_bounded_and_never_share_a_path_with_a_legacy_write() {
 
 #[test]
 fn a_while_admits_only_append_output_in_its_body() {
-    // The retained earlier receiver admits only appends in the body itself.
+    // The retained earlier receiver admits only a direct append and says so.
     let earlier = std::any::type_name::<CapacityFlow>().contains("::before::");
-    let refusal = if earlier {
+    let only = if earlier {
         "a while body may contain only direct runtime-bounded append output"
     } else {
         "a while body may contain only runtime-bounded append output"
@@ -591,7 +591,7 @@ fn a_while_admits_only_append_output_in_its_body() {
             ),
         )],
         CapacityDiagnostic::Transcript,
-        refusal,
+        only,
     );
     rejects(
         &[
@@ -599,7 +599,7 @@ fn a_while_admits_only_append_output_in_its_body() {
             body("f", repeat(CapacityFlow::Empty, call("site", "writer"))),
         ],
         CapacityDiagnostic::Transcript,
-        refusal,
+        only,
     );
 
     // An append in the body is admitted, directly and through a call.
@@ -615,7 +615,7 @@ fn a_while_admits_only_append_output_in_its_body() {
         body("f", repeat(CapacityFlow::Empty, call("site", "appender"))),
     ];
     if earlier {
-        rejects(&through_call, CapacityDiagnostic::Transcript, refusal);
+        rejects(&through_call, CapacityDiagnostic::Transcript, only);
         return;
     }
     let summary = summarize(&through_call, "f");

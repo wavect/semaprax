@@ -186,6 +186,7 @@ impl WorkspaceValidationIndex {
             self.resolved_record_iterator = true;
         }
         let private = Current::derive(authority, source, programs, authored)?;
+        super::invariant_functions::verify(source, resolved)?;
         let expected_module_compiler = prelude_binding::expected_module_declaration_facts(
             source,
             programs,
@@ -202,7 +203,10 @@ impl WorkspaceValidationIndex {
             && !self.expected_compiler.contains_key(synthetic_main.as_str());
         let mut compiler = BTreeMap::new();
         for declaration in resolved.declarations.workspace_declarations() {
-            if declaration.identity_origin == hir::IdentityOrigin::CompilerOwned {
+            // An invariant function is compiler-owned, but its record declares it.
+            if declaration.identity_origin == hir::IdentityOrigin::CompilerOwned
+                && !self.expected.contains_key(declaration.id.as_str())
+            {
                 reserve_validation_entry::<WorkspaceDeclarationFact>()?;
                 let fact = WorkspaceDeclarationFact {
                     kind: declaration.kind,
@@ -906,6 +910,18 @@ pub(super) fn expected_declaration_facts(
                         }
                     }
                 }
+            }
+        }
+        for derived in super::invariant_functions::derive(program) {
+            for id in derived.function_ids() {
+                insert_expected_declaration(
+                    &mut facts,
+                    program,
+                    &id,
+                    hir::DeclarationKind::Function,
+                    hir::IdentityOrigin::CompilerOwned,
+                    None,
+                )?;
             }
         }
         for interface in &program.interfaces {

@@ -6,7 +6,7 @@ use crate::workspace_graph::{
 
 impl super::AuthenticatedCall<'_> {
     pub(super) fn expression(&self) -> String {
-        crate::workspace_graph::edge_expression_text(self.caller, self.path)
+        crate::workspace_graph::edge_expression_text(self.owner, self.path)
     }
 }
 

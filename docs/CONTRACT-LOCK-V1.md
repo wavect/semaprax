@@ -1,7 +1,6 @@
 # Contract Lock v1
 
-Status: implemented, opt-in, compiler-local; record invariants wait for Project
-support. Evidence: `tests/project/contract_lock_v1.rs`.
+Status: implemented, opt-in, compiler-local. Evidence: `tests/project/contract_lock_v1.rs`.
 
 Audience: Project authors, reviewers, and agents that must not change contracts
 unasked.
@@ -52,9 +51,6 @@ For every function, class method, and record with contracts and an explicit
   its module; a method name counts for every class its fields can reach).
 
 Law sources are not recorded; [LawSet v1](LAW-SET-V1.md) owns them.
-
-Projects currently refuse every record that declares invariants, with the
-internal `SPX-G173`, so no invariant can reach a lock yet.
 
 `predicates` holds a digest of every Project function those clauses call,
 directly or through another function, over its signature, contracts, effects, and

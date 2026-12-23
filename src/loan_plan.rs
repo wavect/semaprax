@@ -1107,9 +1107,7 @@ fn reject_cfg_overlaps(
 ) -> Result<(), Diagnostic> {
     let mut nonconsuming = BTreeSet::new();
     for expression in &cfg.expressions {
-        for (_, argument) in borrowed_call_arguments(program, expression) {
-            nonconsuming.insert(argument.id.clone());
-        }
+        call_arguments::insert_reads(program, expression, &mut nonconsuming);
         match &expression.kind {
             ResolvedExprKind::Match {
                 mode: crate::hir::ResolvedMatchMode::Borrow,

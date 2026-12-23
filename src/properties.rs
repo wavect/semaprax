@@ -1,5 +1,7 @@
 //! Deterministic, read-only Property-Test Generation v1.
+mod carrier;
 mod data;
+pub use carrier::strict_failures;
 mod sampler;
 mod scalar_types;
 mod witness;
@@ -574,6 +576,8 @@ struct Analyzer<'a> {
     route: data::Route,
     /// The program for [`data::Route::Interpreter`], resolved on first use.
     cases: Option<Option<crate::interpreter::property_case::Cases>>,
+    /// The program for [`data::Route::Calling`] of the selected function.
+    calling: Option<crate::interpreter::property_case::Cases>,
 }
 
 impl<'a> Analyzer<'a> {
@@ -593,6 +597,7 @@ impl<'a> Analyzer<'a> {
             nested_failure: None,
             route: data::Route::Scalar,
             cases: None,
+            calling: None,
         }
     }
 

@@ -13,7 +13,7 @@ target or generated backend and changes no source.
 ## Command
 
 ```sh
-semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N]
+semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N] [--strict]
 ```
 
 - `--max-cases` (default 64, maximum 4096): candidate input tuples generated
@@ -25,6 +25,9 @@ semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [
   reports `byte_budget`.
 - `--seed` (default 11400714819323198485 = `0x9e3779b97f4a7c15`): decimal seed
   for the deterministic per-parameter sampling streams.
+- `--strict`: after the report is printed, exit with status 1 when a function
+  is `deferred` or a case ended with `call_depth_exceeded`. Standard error
+  names each one. Without it the command exits 0 for any report.
 
 ## Admission and evaluation model
 
@@ -82,6 +85,34 @@ Each candidate tuple is classified exactly once:
 
 Evaluation shares one invocation-wide step budget; exhaustion stops the run
 and reports `step_budget` truncation for unprocessed functions.
+
+### `match`, `?`, variants, `Result` and `Option`
+
+A function whose body or contracts hold a `match`, a `?` or a variant
+construction is evaluated by the reference interpreter, as a function over
+[text and lists](#text-and-lists) is. It is deferred with `match_expression`,
+`try_expression` or `variant_construction` only when `interpret` refuses it
+too.
+
+A function that returns `Result<T, E>` or `Option<T>` is called from one
+generated function, `semaprax.property.case`, which has the same parameters
+and `requires` clauses and discards the result. The first false `ensures`
+clause of the function is its counterexample, with the rendered result. Its
+signature shows the result type as written, for example `Result<i64, i64>`.
+The function stays deferred with `unsupported_result_type` when a parameter
+is not a generated type or is `own`, or when `interpret` refuses the call.
+
+### Sample domain
+
+A function states its sample domain in its `requires` clauses. When they give
+both ends for an `i64` parameter, as `-1000 <= x && x <= 1000` or as two
+clauses, every candidate for that parameter lies inside: a fixed case outside
+moves to the nearer end, the first two sampled cases are the two ends, and
+the rest spread over the whole interval. The comparisons `<`, `<=`, `>`, `>=`
+and `==` with an integer literal count, on either side, alone or joined by
+`&&`. A one-sided guard such as `x > 0`, a guard under `||`, and a bound that
+is not a literal leave the full-range sample, and other clauses still filter.
+`--guided` reads domains by its own rules.
 
 ## Output
 

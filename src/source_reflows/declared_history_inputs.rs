@@ -417,8 +417,8 @@ const PARTS: [(&str, &str, usize, &str); 46] = [
             env!("CARGO_MANIFEST_DIR"),
             "/docs/evidence/declared-history-inputs-20261105/part-44.json"
         )),
-        397351,
-        "8ca58fb270a07234bc2f2889ae8ea1aca56bf67aa670a4959ac183ef2065ff8f",
+        411584,
+        "33f53d9f3921cd6285fface2c0a5179706daa0215136a86dc3d1a74a24111c06",
     ),
     (
         "docs/evidence/declared-history-inputs-20261105/part-45.json",
@@ -1382,8 +1382,6 @@ pub(crate) fn slot(source: &str, expected: &str) -> Option<(usize, usize)> {
 ("src/cleanup_plan/replay/structural_control/cfg/ordinary.rs", "38483a7b0739d6ac3070f55d62772528a500fa9161a401a9bb20cfb176ce4335") => Some((44,36)),
 ("src/cleanup_plan/replay/structural_control/cfg.rs", "5b0541198851af45d4794b235ee9a96dba9aab6b3b9cef380aaf9c2219b22c07") => Some((44,37)),
 ("src/cleanup_plan/replay/structural_control.rs", "458cc5f8bb0de25f197a6c1d4a1a0d240d6123da70107b4e2fc9d342320a4a66") => Some((44,38)),
-("src/source_verify/declaration/functions.rs", "418aa8225de804374e76094940255fdef652fbdfb767e31b09dc8bdb539d464e") => Some((44,48)),
-("src/cleanup_plan/replay/path_join/selected/tests/mod.rs", "d69f9caeaef96ef779239e3fffb07dd2939f7b2796d5ed249922a44250ebeba2") => Some((44,49)),
 _ => compiled::packet_slot(source, expected), }
 }
 pub(crate) fn restore(source: &str, row: &serde_json::Value) -> String {

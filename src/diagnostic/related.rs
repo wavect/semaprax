@@ -8,7 +8,10 @@
 
 use super::{terminal_field, writer::quoted, Diagnostic};
 use crate::ast::Span;
+use std::collections::BTreeMap;
 use std::fmt;
+use std::num::NonZeroU32;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// Shown locations per diagnostic, so that a report stays cheap to read.
 pub const MAX_RELATED: usize = 2;
@@ -21,6 +24,90 @@ pub struct RelatedLocation {
     /// Persistent identity of the function that owns the location, which a
     /// project may declare in another file. The verifier cannot name that file.
     pub(crate) owner: Option<String>,
+}
+
+/// The locations of one diagnostic, kept beside it under a four-byte key.
+///
+/// The graph builder charges every fallible step for the inline size of its
+/// error and publishes that sum in `used_builder_bytes`. A list or a pointer in
+/// [`Diagnostic`] would therefore cost every program, and change its graph, for
+/// locations that only a failed check has. The key fits into the padding after
+/// `severity`; a diagnostic without a location holds no key and never locks.
+pub struct RelatedLocations(NonZeroU32);
+
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(
+    std::mem::size_of::<Diagnostic>() == 136,
+    "a larger Diagnostic changes the published builder bytes of every program"
+);
+
+struct Kept {
+    last: NonZeroU32,
+    lists: BTreeMap<NonZeroU32, Vec<RelatedLocation>>,
+}
+
+static KEPT: Mutex<Kept> = Mutex::new(Kept {
+    last: NonZeroU32::MIN,
+    lists: BTreeMap::new(),
+});
+
+/// Every change of the table is one call, so a poisoned lock is still whole.
+fn kept() -> MutexGuard<'static, Kept> {
+    KEPT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl RelatedLocations {
+    fn new(locations: Vec<RelatedLocation>) -> Self {
+        let mut kept = kept();
+        let mut key = kept.last;
+        loop {
+            key = key.checked_add(1).unwrap_or(NonZeroU32::MIN);
+            if !kept.lists.contains_key(&key) {
+                break;
+            }
+        }
+        kept.last = key;
+        kept.lists.insert(key, locations);
+        Self(key)
+    }
+
+    pub(crate) fn to_vec(&self) -> Vec<RelatedLocation> {
+        kept().lists.get(&self.0).cloned().unwrap_or_default()
+    }
+
+    pub(crate) fn update(&mut self, change: impl FnOnce(&mut Vec<RelatedLocation>)) {
+        // The change runs without the lock, so it may use other diagnostics.
+        let mut locations = self.to_vec();
+        change(&mut locations);
+        kept().lists.insert(self.0, locations);
+    }
+}
+
+impl Clone for RelatedLocations {
+    fn clone(&self) -> Self {
+        Self::new(self.to_vec())
+    }
+}
+
+impl Drop for RelatedLocations {
+    fn drop(&mut self) {
+        let removed = kept().lists.remove(&self.0);
+        drop(removed);
+    }
+}
+
+impl PartialEq for RelatedLocations {
+    fn eq(&self, other: &Self) -> bool {
+        self.to_vec() == other.to_vec()
+    }
+}
+
+impl Eq for RelatedLocations {}
+
+impl fmt::Debug for RelatedLocations {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.to_vec().fmt(out)
+    }
 }
 
 impl RelatedLocation {
@@ -45,15 +132,19 @@ impl Diagnostic {
     pub(crate) fn with_related(mut self, mut location: RelatedLocation) -> Self {
         if location.span.line != 0 {
             location.path.clone_from(&self.path);
-            self.related.push(location);
+            match &mut self.related {
+                Some(related) => related.update(|locations| locations.push(location)),
+                None => self.related = Some(RelatedLocations::new(vec![location])),
+            }
         }
         self
     }
 
     /// The locations every output shows, in order.
-    pub fn shown_related(&self) -> impl Iterator<Item = &RelatedLocation> {
+    pub fn shown_related(&self) -> impl Iterator<Item = RelatedLocation> + '_ {
         self.related
             .iter()
+            .flat_map(RelatedLocations::to_vec)
             .filter(|location| {
                 location.path != self.path
                     || self.span.map(|span| span.line) != Some(location.span.line)
@@ -113,8 +204,9 @@ impl fmt::Debug for Diagnostic {
             .field("path", &self.path)
             .field("span", &self.span)
             .field("help", &self.help);
-        if !self.related.is_empty() {
-            fields.field("related", &self.related);
+        let related = self.related.as_ref().map(RelatedLocations::to_vec);
+        if let Some(related) = related.filter(|related| !related.is_empty()) {
+            fields.field("related", &related);
         }
         fields.finish()
     }

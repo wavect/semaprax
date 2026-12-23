@@ -261,7 +261,7 @@ impl Owner {
             path: None,
             span: None,
             help: Some(self.help),
-            related: Vec::new(),
+            related: None,
         });
         Ok(Published {
             report: self.report,

@@ -33,7 +33,6 @@ pub(super) const RECEIPT_SCHEMA: &str =
     "semaprax.workspace-semantic-change-evidence-verification.v1";
 const APPLICATION_RECEIPT_SCHEMA: &str =
     "semaprax.workspace-semantic-change-evidence-application.v1";
-const GRAPH_SCHEMA: &str = "semaprax.workspace-semantic-graph.v1";
 const MANIFEST_SCHEMA: &str = "semaprax.workspace-semantic-manifest.v1";
 
 const PROPOSAL_DIGEST_DOMAIN: &[u8] = b"semaprax.workspace-semantic-change.proposal-digest.v1\0";
@@ -745,10 +744,7 @@ fn render_preview(
         proposal_digest,
         prepared.proposal_source.len(),
     );
-    output.push_str(",\"base_workspace_graph\":");
-    push_graph_ref(output, prepared.base_workspace_graph_digest());
-    output.push_str(",\"candidate_workspace_graph\":");
-    push_graph_ref(output, prepared.candidate_workspace_graph_digest());
+    push_graph_refs(output, prepared);
     output.push_str(",\"candidate_manifest\":");
     push_ref(
         output,
@@ -1053,10 +1049,7 @@ fn render_evidence(
         children.proposal_digest,
         prepared.proposal_source.len(),
     );
-    output.push_str(",\"base_workspace_graph\":");
-    push_graph_ref(output, prepared.base_workspace_graph_digest());
-    output.push_str(",\"candidate_workspace_graph\":");
-    push_graph_ref(output, prepared.candidate_workspace_graph_digest());
+    push_graph_refs(output, prepared);
     output.push_str(",\"candidate_manifest\":");
     push_ref(
         output,
@@ -1110,10 +1103,7 @@ fn render_receipt(
         &artifacts.proposal_digest,
         prepared.proposal_source.len(),
     );
-    output.push_str(",\"base_workspace_graph\":");
-    push_graph_ref(output, prepared.base_workspace_graph_digest());
-    output.push_str(",\"candidate_workspace_graph\":");
-    push_graph_ref(output, prepared.candidate_workspace_graph_digest());
+    push_graph_refs(output, prepared);
     output.push_str(",\"candidate_manifest\":");
     push_ref(
         output,
@@ -1162,12 +1152,26 @@ fn push_ref(output: &mut CappedString, schema: &str, digest: &str, bytes: usize)
     write!(output, ",\"bytes\":{bytes}}}").expect("string writes cannot fail");
 }
 
-fn push_graph_ref(output: &mut CappedString, digest: &str) {
-    output.push_str("{\"schema\":");
-    push_json(output, GRAPH_SCHEMA);
-    output.push_str(",\"digest\":");
-    push_json(output, digest);
-    output.push('}');
+fn push_graph_refs(output: &mut CappedString, prepared: &SemanticWorkspacePreparedChange) {
+    for (name, graph, digest) in [
+        (
+            "base",
+            prepared.base_graph(),
+            prepared.base_workspace_graph_digest(),
+        ),
+        (
+            "candidate",
+            prepared.candidate_graph(),
+            prepared.candidate_workspace_graph_digest(),
+        ),
+    ] {
+        write!(output, ",\"{name}_workspace_graph\":{{\"schema\":")
+            .expect("string writes cannot fail");
+        push_json(output, graph.projection_schema(prepared.entry_module()));
+        output.push_str(",\"digest\":");
+        push_json(output, digest);
+        output.push('}');
+    }
 }
 
 fn push_artifact_ref(output: &mut CappedString, artifact: &Artifact) {

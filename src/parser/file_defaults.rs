@@ -37,7 +37,7 @@ const OPENERS: [&str; 14] = [
 /// The module name of a source file: its file name without `.spx`, with `_` for
 /// every character except ASCII letters, digits and `_`, and before a digit at
 /// the start.
-fn module_of(path: &str) -> Option<String> {
+pub(super) fn module_of(path: &str) -> Option<String> {
     let name = path.rsplit(['/', '\\']).next()?;
     let stem = name.strip_suffix(".spx").filter(|stem| !stem.is_empty())?;
     let mut module = String::with_capacity(stem.len() + 1);
@@ -82,6 +82,8 @@ pub fn missing_module_header(source: &str, path: &str) -> Option<Diagnostic> {
         .with_help(hints::MODULE_HELP)
     })
 }
+
+pub(crate) use super::text_spellings::left_out::left_out;
 
 /// Give a `main` without `@id` the identity `<module>.main`, for the text that
 /// a formatter prints. A program that already writes this identity somewhere

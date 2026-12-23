@@ -13,6 +13,9 @@ number of dynamic arguments. The permitted argument types are `i64`, `u8`,
 `usize`, `bool`, and owned `string`; the result is owned `string`. The name and
 stable identity `core.string.format.literal.v1` are reserved.
 
+A precision or a width, as in `{:.2}` and `{:>8}`, is a source spelling that the
+parser replaces with `{}`
+([case and float text](STRING-PLUS-V1.md#case-and-float-text)).
 For example, `string_format("{}: {{}}", 7)` produces `7: {}`. The source
 formatter preserves the ordinary call spelling. The graph projects the
 dedicated `literal_format` node with its decoded raw `template` and dynamic

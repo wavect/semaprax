@@ -32,48 +32,47 @@ use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement, Type};
 
 use super::{string_plus::Text, Parser};
 
+pub(super) mod char_classes;
+pub(super) mod joined;
+pub(super) mod replace;
+mod number;
+pub(super) mod left_out;
+pub(super) mod split;
+
 const EPRINTLN: &str = "eprintln";
 const UPPER: &str = "string_to_upper";
 const LOWER: &str = "string_to_lower";
 const FROM_F64: &str = "string_from_f64";
 const FORMAT: &str = crate::literal_format::NAME;
-/// The digits after the decimal point.
-const SCALE: f64 = 1_000_000.0;
-/// The point and the zeros before a fraction below each limit.
-const PADS: [(i64, &str); 5] = [
-    (10, ".00000"),
-    (100, ".0000"),
-    (1_000, ".000"),
-    (10_000, ".00"),
-    (100_000, ".0"),
-];
+/// The digits after the decimal point of `string_from_f64`.
+const DIGITS: u32 = 6;
 
 /// Builds the generated nodes of one call at its span.
 #[derive(Clone, Copy)]
-struct At(Span);
+pub(super) struct At(pub(super) Span);
 
 impl At {
-    fn at(self, kind: ExprKind) -> Expr {
+    pub(super) fn at(self, kind: ExprKind) -> Expr {
         Expr { kind, span: self.0 }
     }
 
-    fn var(self, name: &str) -> Expr {
+    pub(super) fn var(self, name: &str) -> Expr {
         self.at(ExprKind::Var(name.to_owned()))
     }
 
-    fn int(self, value: i64) -> Expr {
+    pub(super) fn int(self, value: i64) -> Expr {
         self.at(ExprKind::Int(value))
     }
 
-    fn float(self, value: f64) -> Expr {
+    pub(super) fn float(self, value: f64) -> Expr {
         self.at(ExprKind::Float64(value.to_bits()))
     }
 
-    fn text(self, value: &str) -> Expr {
+    pub(super) fn text(self, value: &str) -> Expr {
         self.at(ExprKind::String(value.to_owned()))
     }
 
-    fn call(self, name: &str, args: Vec<Expr>) -> Expr {
+    pub(super) fn call(self, name: &str, args: Vec<Expr>) -> Expr {
         self.at(ExprKind::Call {
             name: name.to_owned(),
             type_arguments: Vec::new(),
@@ -81,7 +80,7 @@ impl At {
         })
     }
 
-    fn binary(self, op: BinaryOp, left: Expr, right: Expr) -> Expr {
+    pub(super) fn binary(self, op: BinaryOp, left: Expr, right: Expr) -> Expr {
         self.at(ExprKind::Binary {
             op,
             left: Box::new(left),
@@ -89,7 +88,7 @@ impl At {
         })
     }
 
-    fn choose(self, condition: Expr, then: Expr, otherwise: Expr) -> Expr {
+    pub(super) fn choose(self, condition: Expr, then: Expr, otherwise: Expr) -> Expr {
         let block = |tail| {
             Box::new(self.at(ExprKind::Block {
                 statements: Vec::new(),
@@ -103,7 +102,7 @@ impl At {
         })
     }
 
-    fn bind(self, name: &str, mutable: bool, value: Expr) -> Statement {
+    pub(super) fn bind(self, name: &str, mutable: bool, value: Expr) -> Statement {
         Statement::Let {
             syntax: LetSyntax::Authored,
             name: name.to_owned(),
@@ -115,7 +114,7 @@ impl At {
         }
     }
 
-    fn block(self, statements: Vec<Statement>, tail: Expr) -> Expr {
+    pub(super) fn block(self, statements: Vec<Statement>, tail: Expr) -> Expr {
         self.at(ExprKind::Block {
             statements,
             tail: Box::new(tail),
@@ -133,6 +132,9 @@ impl Parser {
         if !self.in_function_body || self.introduces(name) {
             return None;
         }
+        if name == super::env_text::NAME {
+            return self.env_get_or(args, span);
+        }
         let [argument] = args else {
             return None;
         };
@@ -144,9 +146,14 @@ impl Parser {
         }
     }
 
-    /// An `f64` value of `string_format` as its `string_from_f64` text.
+    /// The operands of `string_format` with the `{:…}` fields of its template
+    /// (`format_fields`) and each `f64` value as text.
     pub(super) fn float_values(&mut self, name: &str, args: &mut [Expr]) {
-        if name != FORMAT || !self.in_function_body || self.introduces(FROM_F64) {
+        if name != FORMAT || !self.in_function_body {
+            return;
+        }
+        self.format_fields(args);
+        if self.introduces(FROM_F64) {
             return;
         }
         for argument in args.iter_mut().skip(1) {
@@ -226,17 +233,22 @@ impl Parser {
         Some(at.block(statements, whole))
     }
 
-    fn float_text(&mut self, argument: &Expr, span: Span) -> Option<Expr> {
-        if self.scalar_type(argument) != Some(Type::F64) {
-            return None;
-        }
+    pub(super) fn float_text(&mut self, argument: &Expr, span: Span) -> Option<Expr> {
+        (self.scalar_type(argument) == Some(Type::F64))
+            .then(|| self.decimal_text(argument, DIGITS, span))
+    }
+
+    /// An `f64` with `digits` decimals, at most nine, rounded half up in `f64`
+    /// arithmetic.
+    pub(super) fn decimal_text(&mut self, argument: &Expr, digits: u32, span: Span) -> Expr {
+        let scale = 10_i64.pow(digits) as f64;
         let at = At(span);
-        let [value, size, whole, scaled, carry, units, millionths] =
+        let [value, size, whole, scaled, carry, units, fraction_units] =
             std::array::from_fn(|_| self.discard_name());
         let fraction = at.binary(BinaryOp::Sub, at.var(&size), at.var(&whole));
         let rounded = at.binary(
             BinaryOp::Add,
-            at.binary(BinaryOp::Mul, fraction, at.float(SCALE)),
+            at.binary(BinaryOp::Mul, fraction, at.float(scale)),
             at.float(0.5),
         );
         let next = at.binary(BinaryOp::Add, at.var(&whole), at.float(1.0));
@@ -248,7 +260,7 @@ impl Parser {
             at.bind(
                 &carry,
                 false,
-                at.binary(BinaryOp::Ge, at.var(&scaled), at.float(SCALE)),
+                at.binary(BinaryOp::Ge, at.var(&scaled), at.float(scale)),
             ),
             at.bind(
                 &units,
@@ -259,7 +271,7 @@ impl Parser {
                 ),
             ),
             at.bind(
-                &millionths,
+                &fraction_units,
                 false,
                 at.call(
                     "i64_from_f64",
@@ -268,7 +280,7 @@ impl Parser {
             ),
         ];
         // A negative value that rounds to zero prints without a sign.
-        let printed = at.binary(BinaryOp::Add, at.var(&units), at.var(&millionths));
+        let printed = at.binary(BinaryOp::Add, at.var(&units), at.var(&fraction_units));
         let sign = at.choose(
             at.binary(BinaryOp::Lt, at.var(&value), at.float(0.0)),
             at.choose(
@@ -278,16 +290,19 @@ impl Parser {
             ),
             at.text(""),
         );
-        let pad = PADS.iter().rev().fold(at.text("."), |wider, (limit, pad)| {
-            let below = at.binary(BinaryOp::Lt, at.var(&millionths), at.int(*limit));
-            at.choose(below, at.text(pad), wider)
+        // The point and the zeros before a fraction below each power of ten.
+        let pad = (1..digits).rev().fold(at.text("."), |wider, power| {
+            let limit = at.int(10_i64.pow(power));
+            let below = at.binary(BinaryOp::Lt, at.var(&fraction_units), limit);
+            let zeros = "0".repeat((digits - power) as usize);
+            at.choose(below, at.text(&format!(".{zeros}")), wider)
         });
         let concat = |left, right| at.call(super::string_plus::CONCAT, vec![left, right]);
         let number = |name: &str| at.call("string_from_i64", vec![at.var(name)]);
-        let text = concat(
-            concat(concat(sign, number(&units)), pad),
-            number(&millionths),
-        );
-        Some(at.block(statements, text))
+        let mut text = concat(sign, number(&units));
+        if digits > 0 {
+            text = concat(concat(text, pad), number(&fraction_units));
+        }
+        at.block(statements, text)
     }
 }

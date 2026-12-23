@@ -66,6 +66,7 @@ fn match_and_carrier_results_are_analyzed() {
     assert_eq!(checked["signature"]["result"], "Result<i64, i64>");
     assert_eq!(checked["counterexample"]["index"], 0);
     assert_eq!(checked["counterexample"]["arguments"][0]["value"], "1");
+    assert_eq!(checked["counterexample"]["result"], "Ok(1)");
 
     // Both ends are stated, so no candidate is filtered.
     let half = function_entry(&report, "half");
@@ -155,4 +156,20 @@ fn guided_admits_match_and_carrier_results_over_typed_domains() {
     assert_eq!(r["domains"][0]["size"], "4");
     assert_eq!(r["passed"], 4);
     assert_eq!(r["complete"], true);
+}
+
+#[test]
+fn a_file_that_defines_the_helper_name_says_so() {
+    let path = temp_source::write_temp(
+        "module test.probe;\n\n@id(\"probe.maybe\")\nfn maybe(a: i64) -> Option<i64> { if a > 0 { Some(a) } else { None } }\n\n@id(\"probe.helper\")\nfn semaprax_property_case(a: i64) -> i64 { a }\n\n@id(\"app.main\")\nfn main() -> i64 { 0 }\n",
+    );
+    let report = properties::generate(&path, &PropertyTestOptions::default()).unwrap();
+    let value: Value = serde_json::from_str(&report).unwrap();
+    let maybe = function_entry(&value, "maybe");
+    assert_eq!(maybe["outcome"], "deferred");
+    assert_eq!(maybe["reason"], "property_helper_defined");
+    assert_eq!(
+        properties::strict_failures(&report),
+        ["`maybe` is deferred (property_helper_defined): rename `semaprax_property_case` or the identity `semaprax.property.case`, which the file defines"]
+    );
 }

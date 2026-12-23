@@ -1,8 +1,8 @@
 //! Admission and wrapper planning for Public Scalar Export Profile v1.
 //!
 //! The profile is intentionally stricter than the ordinary core-Wasm path:
-//! every executable function is direct, monomorphic, effect-free scalar HIR,
-//! while only explicitly selected stable identities receive public wrappers.
+//! every executable function, an instance of a generic function included, is
+//! direct, effect-free scalar HIR, while only explicitly selected stable identities receive public wrappers.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -399,7 +399,7 @@ fn validate_program_profile(program: &ResolvedProgram) -> Result<(), Diagnostic>
     }
     if has_authored_types {
         internal_owned_record::validate_program(program)?;
-    } else if has_generics {
+    } else if has_generics && !instances_are_scalar(program) {
         return Err(admission(
             "Public Scalar Export Profile v1 does not admit generic function templates or instances",
         ));
@@ -423,6 +423,28 @@ fn validate_program_profile(program: &ResolvedProgram) -> Result<(), Diagnostic>
         }
     }
     Ok(())
+}
+
+/// A generic function may stay inside the module: each instance has to be an
+/// ordinary scalar function of this profile. No template is ever an export.
+fn instances_are_scalar(program: &ResolvedProgram) -> bool {
+    !super::aggregate::map_collections::uses(program)
+        && program.function_instances.iter().all(|instance| {
+            let function = &instance.function;
+            function.params.len() <= MAX_PARAMETERS
+                && function.effects.is_empty()
+                && internal_scalar_type(&function.return_type)
+                && function.params.iter().all(|parameter| {
+                    parameter.ownership == OwnershipMode::Value
+                        && internal_scalar_type(&parameter.ty)
+                })
+                && function
+                    .requires
+                    .iter()
+                    .chain(std::iter::once(&function.body))
+                    .chain(&function.ensures)
+                    .all(|expression| validate_expression_profile(expression, &function.id).is_ok())
+        })
 }
 
 fn validate_function_profile(
@@ -555,7 +577,8 @@ fn validate_expression_profile(
                 args,
                 ..
             } => {
-                if !type_arguments.is_empty() || instance.is_some() {
+                // `instances_are_scalar` has proved each instance of the program.
+                if !type_arguments.is_empty() && instance.is_none() {
                     return Err(admission(format!(
                         "Public Scalar Export Profile v1 function `{function_id}` calls a generic function"
                     )));

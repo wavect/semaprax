@@ -61,7 +61,7 @@ The complete emitted program must satisfy all of these conditions:
 - 1–32 distinct selected functions, each with an explicit persistent ID;
 - export IDs contain 1–128 bytes from lowercase ASCII `a-z`, `0-9`, `.`, `_`,
   and `-`;
-- every function is monomorphic and effect-free;
+- every selected function is monomorphic, and every function is effect-free;
 - the program contains at most 256 monomorphic executable functions, and every
   function has an explicit persistent ID, apart from the two functions that
   [Record Invariants v1](RECORD-INVARIANTS-V1.md) derives for a record;
@@ -71,9 +71,11 @@ The complete emitted program must satisfy all of these conditions:
   projections admit. `usize` is deliberately excluded: its width is a host fact
   rather than a public fact of this profile;
 - no module permits, authored interfaces/imports, resources, authored variants,
-  borrowed/shared values, callbacks, or async; records and generic templates or
-  instances remain excluded except for internal Copy records and classes, and
-  the exact reachable internal flat generic-owned-record composition below;
+  borrowed/shared values, callbacks, or async; records remain excluded except
+  for internal Copy records and classes, and the exact reachable internal flat generic-owned-record composition below;
+- a generic function may be called inside the module, in a program without
+  authored types and maps, when each instance takes and returns Copy scalars and
+  its body fits this profile; an instance counts toward the 256 functions;
 - no implicit ABI fallback for an excluded declaration or expression.
 
 ### `match`, `Option` and `Result` inside a body

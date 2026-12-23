@@ -188,6 +188,41 @@ impl Evaluator<'_> {
         }
     }
 
+    /// Keep the result that the failed `ensures` clause just recorded saw.
+    /// `entry` marks the failure as the evaluated call's own.
+    pub(super) fn ensures_result(&mut self, result: &Value, entry: bool) {
+        let text = self.carrier_text(result);
+        if let Some(FailureDetail::Contract(detail)) = &mut self.failure_detail {
+            detail.entry = entry;
+            detail.result = Some(text);
+        }
+    }
+
+    /// A `Result`, `Option` or other variant as its case name and payload,
+    /// `Ok(3)` or `None`; every other value as [`result_text`] renders it.
+    fn carrier_text(&self, value: &Value) -> String {
+        let variant = match value {
+            Value::Variant(variant) => variant,
+            Value::OptionU8(Some(byte)) => return format!("Some({byte}u8)"),
+            Value::OptionI64(Some(number)) => return format!("Some({number})"),
+            Value::OptionU8(None) | Value::OptionI64(None) => return "None".to_owned(),
+            other => return result_text(other),
+        };
+        let name = self
+            .declarations
+            .declaration(&variant.case)
+            .map_or("<variant>", |case| case.name.as_str());
+        if variant.fields.is_empty() {
+            return name.to_owned();
+        }
+        let fields: Vec<_> = variant
+            .fields
+            .values()
+            .map(|field| self.carrier_text(field))
+            .collect();
+        format!("{name}({})", fields.join(", "))
+    }
+
     /// Keep the operands of an operation that is about to fail. A language
     /// failure is never caught, so an earlier record cannot be a live one.
     #[cold]

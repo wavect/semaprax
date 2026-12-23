@@ -1,6 +1,6 @@
 use super::{
     declaration_kind_text, identity_origin_text, push_json_string, push_optional_json_string,
-    WorkspaceGraphProjection, PROJECT_GRAPH_NONCLAIMS, PROJECT_GRAPH_SCHEMA,
+    WorkspaceGraphProjection, PROJECT_GRAPH_SCHEMA,
 };
 
 pub(super) fn render_project_graph_json(
@@ -34,12 +34,17 @@ pub(super) fn render_project_graph_json(
         &projection.modules,
         true,
     );
+    let schema = if law_modules.is_empty() || schema == "semaprax.project-semantic-graph.v7" {
+        schema
+    } else {
+        "semaprax.project-semantic-graph.v6"
+    };
     push_json_string(
         &mut output,
-        if law_modules.is_empty() || schema == "semaprax.project-semantic-graph.v7" {
+        if projection.generic_imports.is_empty() {
             schema
         } else {
-            "semaprax.project-semantic-graph.v6"
+            super::generic_imports::PROJECT_SCHEMA
         },
     );
     output.push_str(",\"project_schema\":");
@@ -148,7 +153,10 @@ pub(super) fn render_project_graph_json(
         );
     }
     output.push_str(",\"nonclaims\":[");
-    for (index, nonclaim) in PROJECT_GRAPH_NONCLAIMS.iter().enumerate() {
+    for (index, nonclaim) in super::generic_imports::project_nonclaims(projection)
+        .iter()
+        .enumerate()
+    {
         if index > 0 {
             output.push(',');
         }
@@ -176,6 +184,7 @@ pub(super) fn render_project_graph_json(
         &projection.modules,
     ));
     super::indexed_rust::append(&mut output, &projection.modules);
+    super::generic_imports::append(&mut output, projection, schema);
     if !law_modules.is_empty() {
         output.push_str(",\"law_modules\":");
         output.push_str(&serde_json::to_string(law_modules).expect("typed law modules serialize"));

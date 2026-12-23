@@ -62,6 +62,21 @@ fn a_copy_of_a_long_text_view_ends_with_the_buffer_capacity_status() {
     }
 }
 
+/// A refused copy also releases a call argument or a record field that waits
+/// for it. The plan names no exit there, because `bytes_copy` cannot fail.
+#[test]
+fn a_refused_copy_releases_the_operand_that_waits_for_it() {
+    for (label, body) in [
+        ("copy_argument", "    keep(\"name\", bytes_copy(raw))\n"),
+        ("copy_field", "    let held = Held { name: \"name\", data: bytes_copy(raw) };\n    string_len(held.name)\n"),
+    ] {
+        for exit in ["", "    for i in 0..3 { if i == 1 { continue; } else { } }\n"] {
+            let source = format!("module app.main;\n@id(\"app.held\")\nrecord Held {{\n    @id(\"app.held.name\") name: string,\n    @id(\"app.held.data\") data: Bytes,\n}}\n@id(\"app.keep\")\nfn keep(name: string, data: own Bytes) -> i64 {{\n    string_len(name) + i64_from_usize(byte_len(bytes_as_slice(data)))\n}}\n@id(\"main\")\nfn main() -> i64 {{\n{LONG_TEXT}{exit}{body}}}\n");
+            refuse(label, &source, "semaprax.byte-buffer.v1/2");
+        }
+    }
+}
+
 /// A view of a text up to 1 MiB passes through a `Slice` parameter in the
 /// resource profiles, and a copy of it is refused there too.
 #[cfg(unix)]

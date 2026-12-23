@@ -55,7 +55,7 @@ other than functions.
 A plain build computes `i64` arithmetic inside the module (#2996), which this
 proof does not cover. `--certify` therefore emits every operation as a call of
 its host import, as builds did before. Such a module is slower. The checks below
-build without `--certify` and refuse arithmetic from a current compiler.
+also build with `--certify`.
 
 `SPX`, `LEAN` and `SCRATCH` select the tools of the regression:
 

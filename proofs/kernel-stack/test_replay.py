@@ -217,7 +217,7 @@ class Live(unittest.TestCase):
         work = self.work / tag
         work.mkdir()
         (work / "case.spx").write_bytes(source)
-        r.run(work, self.compiler, "build", "case.spx", "--target", "wasm", "-o", "web")
+        r.run(work, self.compiler, "build", "case.spx", *r.TARGET, "-o", "web")
         return work / "web/app.wasm"
 
     def test_complete_decoder_refusals(self):

@@ -148,6 +148,9 @@ impl Parser {
 
     /// The scalar type `value` certainly has, from what the source spells.
     pub(super) fn scalar_type(&self, value: &Expr) -> Option<Type> {
+        if let Some(ty) = super::map_syntax::read_type(value) {
+            return Some(ty.clone()).filter(|ty| *ty != Type::String);
+        }
         Some(match &value.kind {
             ExprKind::Int(_) => Type::I64,
             ExprKind::Int32(_) => Type::I32,

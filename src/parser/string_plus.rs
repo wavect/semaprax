@@ -270,7 +270,8 @@ impl Parser {
                 name: "Vec".to_owned(),
                 arguments: vec![element],
             });
-            list.or_else(|| self.scalar_type(value)).or_else(|| {
+            let known = list.or_else(|| self.map_type(value));
+            known.or_else(|| self.scalar_type(value)).or_else(|| {
                 // `+` joins only names whose own initializer is a string.
                 let word = self.certain_type(value).filter(|word| word != "string");
                 word.as_deref().map(word_type)
@@ -368,7 +369,9 @@ impl Parser {
                     || self.strings.returns(&self.tokens, name, "string").is_some())
                 .then_some(Text::Owned)
             }
-            _ => None,
+            _ => super::map_syntax::read_type(value)
+                .is_some_and(|ty| *ty == Type::String)
+                .then_some(Text::Owned),
         }
     }
 }

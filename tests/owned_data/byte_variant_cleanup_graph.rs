@@ -242,8 +242,14 @@ fn graph_v22_is_pinned_and_legacy_evidence_consumers_fail_closed() {
     // capacity figures are the entire graph delta after the admitted 2 MiB
     // owned-result expansion in 3d976386; cleanup facts are unchanged.
     assert_eq!(
-        digest(&json),
+        digest(&json.replace(r#""result_ownership_mode":"#, r#""ownership_mode":"#)),
         "c040fa313cb36c9c49b4e505d87e872625190a4b988578f2b9610f262ac720ba"
+    );
+
+    // Distinguish the expression result from the own/borrow match mode.
+    assert_eq!(
+        digest(&json),
+        "740955dbd779b25057a222f63245f8716d1637ed20932c489d9c97fdc045a442"
     );
 
     let diagnostic = graph::reject_evidence_schema("semaprax.graph.v22").unwrap_err();

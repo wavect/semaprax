@@ -69,6 +69,14 @@
   where the source spells the type. `len`, `find` and `trim` of a text and `get`
   stay refused, because languages differ; the help names each choice (#2937).
 
+## Direct map syntax (2026-12-22)
+
+- Maps now accept [`m[key]`, `m[key] = value;` and `for (key, value) in
+  m`](docs/MAP-SYNTAX-V1.md) where the source spells the map's type, and
+  `map_*` calls take their type arguments from it. A missing key fails like an
+  index outside the map. `map_insert` and `map_contains` name `map_set` and
+  `map_has` (#2938).
+
 ## Record and replay of a command (2026-12-22)
 
 - `run --caps --policy` can now [record a run and replay

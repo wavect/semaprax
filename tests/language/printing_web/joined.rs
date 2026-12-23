@@ -2,7 +2,7 @@
 //! `string_pad_right` (#3019): provided functions like `string_split`. They
 //! print the same bytes on the interpreter, native C11 and the web package.
 
-use super::{fails, printing, prints};
+use super::{default_fails as fails, default_prints as prints, printing};
 use semaprax::{format, parse};
 use std::path::Path;
 
@@ -70,4 +70,62 @@ fn a_negative_count_and_an_empty_fill_are_contract_failures() {
             "semaprax.contract.v1 1",
         );
     }
+}
+
+/// The text profile of Core Wasm runs the provided functions that need no
+/// vector when each text argument has a name, and refuses the others.
+#[test]
+fn the_text_profile_takes_named_text_and_refuses_vectors() {
+    let named = printing(
+        "    let word = \"héllo.txt\";\n    let tail = \".txt\";\n    let seven = \"7\";\n    \
+         let zero = \"0\";\n    let mut out = string_repeat(word, 2) + \"|\" + \
+         string_pad_left(seven, 3, zero) + \"|\" + string_pad_right(seven, 3, zero);\n    \
+         if string_ends_with(word, tail) {\n        out = out + \"|ends\";\n    }\n    \
+         println(out);\n    0",
+    );
+    super::prints(&named, 0, "héllo.txthéllo.txt|007|700|ends\n");
+    for body in [
+        "    println(string_repeat(\"ab\", 3));\n    0",
+        "    let names: Vec<string> = [\"ada\"];\n    let dash = \"-\";\n    \
+         println(string_join(names, dash));\n    0",
+        "    let text = \"a,b\";\n    let comma = \",\";\n    let parts = string_split(text, comma);\n    \
+         i64_from_usize(parts.len())",
+    ] {
+        let source = printing(body);
+        let fixture = super::Fixture::new(&source);
+        let output = fixture.root.join("web");
+        let errors =
+            super::build_toolkit_web_from_source(&fixture.source, &output, &["main".to_owned()])
+                .expect_err(&source);
+        assert!(
+            errors.iter().any(|error| error.code == "SPX-W111"),
+            "{errors:?}\n{source}"
+        );
+        fixture.cleanup();
+    }
+}
+
+/// A provided function types the name whose method brings in the next one:
+/// no `let` needs a spelled type, and nothing is called that the file lacks.
+#[test]
+fn provided_functions_chain_through_method_spellings() {
+    let source = printing(
+        "    let text = \"a b c\";\n    let parts = text.split(\" \");\n    \
+         println(parts.join(\"+\"));\n    let rows = \"p\\nq\".lines();\n    \
+         let joined: string = rows.join(\"/\");\n    println(joined);\n    \
+         println(string_join(string_split(\"x,y\", \",\"), \"-\"));\n    \
+         let keys = \"k l\".split(\" \");\n    let mut n = 0;\n    for key in keys {\n        \
+         n = n + string_len(key);\n    }\n    n",
+    );
+    let program = parse(&source, Path::new("joined.spx")).unwrap();
+    let text = format::canonical(&program);
+    for name in ["string_split", "string_lines", "string_join"] {
+        assert_eq!(text.matches(&format!("fn {name}(")).count(), 1, "{text}");
+    }
+    let errors: Vec<_> = semaprax::verify::verify(&program)
+        .into_iter()
+        .filter(|item| item.severity.is_error())
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    prints(&source, 2, "a+b+c\np/q\nx-y\n");
 }

@@ -116,8 +116,9 @@ impl Emitter<'_> {
     pub(super) fn emit_string_view_carrier(&mut self, source: &Value) {
         self.get_scalar(source);
         if !self.standalone_strings {
+            let function = self.byte_view_function();
             self.output.push(0x10);
-            write_u32(self.output, BYTE_AS_SLICE_IMPORT);
+            write_u32(self.output, function);
         }
     }
 }

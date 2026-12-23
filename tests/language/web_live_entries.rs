@@ -95,12 +95,16 @@ import {{ readFile, writeFile }} from "node:fs/promises";
 const bytes = await readFile("./app.wasm");
 const text = await readFile("./semaprax.js", "utf8");
 let serial = 0;
-const edited = async (from, to) => {{
-  assert.equal(text.split(from).length, 2, from);
+const edited = async (from, to, source = text) => {{
+  assert.equal(source.split(from).length, 2, from);
   const name = `./edited-${{serial++}}.mjs`;
-  await writeFile(name, text.replace(from, () => to));
+  await writeFile(name, source.replace(from, () => to));
   return import(name);
 }};
+// Without this line the module makes no texts of its own, so the host sees every
+// value and can measure the peak. The limits below count for both sides.
+const hosted = text.replace("      texts.open(wasmInstance, maxLiveEntries, maxLiveBytes);\n", "");
+assert.equal(hosted === text, !text.includes("function createTextMemory("));
 const run = async (loader, options, rounds = 1) => {{
   const {{ instance }} = await loader.instantiateBytes(bytes, options);
   for (let round = 0; round < rounds; round++) assert.equal(instance.exports.semaprax_main(), {expected}n);
@@ -109,7 +113,7 @@ const loader = await import("./semaprax.js");
 await run(loader, {{}}, 3);
 const peakOf = async (marker, value) => {{
   globalThis.peak = 0;
-  await run(await edited(marker, `${{marker}}\nglobalThis.peak = Math.max(globalThis.peak, ${{value}});\n`), {{}});
+  await run(await edited(marker, `${{marker}}\nglobalThis.peak = Math.max(globalThis.peak, ${{value}});\n`, hosted), {{}});
   return globalThis.peak;
 }};
 const limits = [

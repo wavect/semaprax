@@ -147,7 +147,7 @@ attempted snapshots must fit the selected profile.
 | Response including LF | 1048576 | 8388608 |
 | Index | 1048576 across rows | 4194304 including array and object delimiters |
 
-The index admits up to 4096 explicit monomorphic functions, 4096 function
+The index admits up to 4096 functions with explicit identities, 4096 function
 imports and 32768 direct calls, subject to the Project compiler's own
 limits. Name tokens are limited to 128 bytes and IDs to 256 bytes. The
 serializer stops at the selected response cap before writing to stdout.

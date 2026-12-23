@@ -11,6 +11,7 @@ pub(super) enum Receiver {
     Text,
     Vector,
     Map,
+    Char,
 }
 
 /// The provided functions of `docs/TEXT-TOOLKIT-V1.md`, split and lines. The
@@ -29,7 +30,11 @@ const LINES: &str = "write `string_lines(text)`, a `Vec<string>` of every line w
                      `\\n` or `\\r\\n`; `text.lines()` is the same call on a named text";
 const PARSE: &str = "write `string_to_i64(text)`, an `Option<i64>` that is `None` unless the \
                      text is an optional `-` and digits only: `match string_to_i64(text) { \
-                     Some(n) => n, None => fallback, }`";
+                     Some(n) => n, None => fallback, }`; a decimal number is \
+                     `string_to_f64(text)`";
+const PARSE_F64: &str = "write `string_to_f64(text)`, an `Option<f64>` that is `None` unless the \
+                         text is an optional `-`, digits and optionally `.` with 1 to 54 digits: \
+                         `match string_to_f64(text) { Some(x) => x, None => fallback, }`";
 const MAP_KEYS: &str = "write `for (k, v) in m { … }`, or `map_key_at(m, i)` and \
                         `map_value_at(m, i)` for `i < map_len(m)`";
 
@@ -37,6 +42,42 @@ const MAP_KEYS: &str = "write `for (k, v) in m { … }`, or `map_key_at(m, i)` a
 /// of the vector.
 const TABLE: &[(Receiver, &[&str], &str)] = &[
     (Receiver::Text, &["split"], SPLIT),
+    (
+        Receiver::Text,
+        &["replace", "replace_all", "replaceAll"],
+        "write `string_replace(text, from, to)`, which replaces every occurrence and reads \
+         `text` without consuming it; `text.replace(from, to)` is the same call on a named text",
+    ),
+    (
+        Receiver::Char,
+        &["is_digit", "is_ascii_digit", "isdigit", "isDigit", "is_numeric"],
+        "write `char_is_digit(c)`, true for `'0'` to `'9'`; `c.is_digit()` is the same call on a name declared `char`",
+    ),
+    (
+        Receiver::Char,
+        &["is_alpha", "is_alphabetic", "is_ascii_alphabetic", "isalpha", "isLetter"],
+        "write `char_is_alpha(c)`, true for an ASCII letter; `c.is_alpha()` is the same call on a name declared `char`",
+    ),
+    (
+        Receiver::Char,
+        &["is_alnum", "is_alphanumeric", "is_ascii_alphanumeric", "isalnum", "isLetterOrDigit"],
+        "write `char_is_alnum(c)`, true for an ASCII letter or digit; `c.is_alnum()` is the same call on a name declared `char`",
+    ),
+    (
+        Receiver::Char,
+        &["is_whitespace", "is_ascii_whitespace", "isspace", "is_space", "isWhitespace"],
+        "write `char_is_whitespace(c)`, true for a space or tab to carriage return; `c.is_whitespace()` is the same call on a name declared `char`",
+    ),
+    (
+        Receiver::Char,
+        &["is_upper", "is_uppercase", "is_ascii_uppercase", "isupper", "isUpperCase"],
+        "write `char_is_upper(c)`, true for `'A'` to `'Z'`; `c.is_upper()` is the same call on a name declared `char`",
+    ),
+    (
+        Receiver::Char,
+        &["is_lower", "is_lowercase", "is_ascii_lowercase", "islower", "isLowerCase"],
+        "write `char_is_lower(c)`, true for `'a'` to `'z'`; `c.is_lower()` is the same call on a name declared `char`",
+    ),
     (Receiver::Text, &["split_whitespace", "words"], WORDS),
     (
         Receiver::Text,
@@ -69,6 +110,22 @@ const TABLE: &[(Receiver, &[&str], &str)] = &[
             "i64_from_string",
         ],
         PARSE,
+    ),
+    (
+        Receiver::Text,
+        &[
+            "parse_f64",
+            "parse_float",
+            "parseFloat",
+            "to_f64",
+            "to_float",
+            "atof",
+            "strtod",
+            "f64_parse",
+            "f64_from_string",
+            "f64_from_str",
+        ],
+        PARSE_F64,
     ),
     (
         Receiver::Vector,
@@ -162,13 +219,15 @@ pub(super) fn map_help(name: &str) -> String {
 /// guess would offer `string_len`. `string_split` and `string_lines`
 /// themselves never arrive here: the parser provides them.
 pub(super) fn function(name: &str) -> Option<&'static str> {
-    let bare = ["string_", "str_", "text_"]
+    let bare = ["string_", "str_", "text_", "char_"]
         .iter()
         .find_map(|prefix| name.strip_prefix(prefix))
         .unwrap_or(name);
     TABLE
         .iter()
-        .find(|(family, names, _)| *family == Receiver::Text && names.contains(&bare))
+        .find(|(family, names, _)| {
+            matches!(family, Receiver::Text | Receiver::Char) && names.contains(&bare)
+        })
         .map(|(_, _, form)| *form)
 }
 
@@ -192,6 +251,11 @@ pub(in crate::source_verify) fn settle(
     diagnostics: &mut Vec<crate::diagnostic::Diagnostic>,
 ) {
     drop_cascades(program, diagnostics);
+    // A vector parameter without a mode is refused once, as `SPX-O001` with
+    // its form; the reads of that parameter are not refused again.
+    if diagnostics.iter().any(|row| row.code == "SPX-O001") {
+        diagnostics.retain(|row| row.code != "SPX-O118");
+    }
     let refused: Vec<(usize, usize)> = diagnostics
         .iter()
         .filter(|row| row.severity.is_error() && !is_unknown_println(row))
@@ -218,6 +282,9 @@ pub(in crate::source_verify) fn settle(
         }
         if row.help.is_none() && row.message.starts_with("operator `") {
             row.help = generic_operator_help(program, row);
+        }
+        if row.help.is_none() {
+            row.help = ownership_help(&row.message);
         }
     }
     generic_vector_help(program, diagnostics);
@@ -343,6 +410,36 @@ fn generic_vector_help(
                         .is_some_and(|span| *start <= span.start && span.end <= *end))
         })
     });
+}
+
+/// The form to write for three ownership refusals that ordinary programs
+/// reach and whose messages name the compiler's own terms. Each form was run
+/// on the interpreter and natively (2026-12-23).
+fn ownership_help(message: &str) -> Option<String> {
+    if message.contains("a lexical byte view") {
+        return Some(
+            "a `str` from `string_as_str(name)` or read from a `Vec<string>`, as in `let first \
+             = items[0];`, and a slice of bytes are views into their owner, and this statement \
+             changes the owner while the view is still used: copy a text where it is read, \
+             `let first = string_from_str(items[0]);`"
+                .to_owned(),
+        );
+    }
+    if message.starts_with("borrowed Vec requires a named carrier") {
+        return Some(
+            "a vector is lent from a name: bind it first, `let items: Vec<i64> = …;`, and \
+             pass or read `items`"
+                .to_owned(),
+        );
+    }
+    let name = message
+        .strip_prefix("ownership of `")?
+        .strip_suffix("` changes inside a while loop, which is not yet admitted")?;
+    Some(format!(
+        "the loop would give `{name}` away in its first pass: for a text declare the parameter \
+         `{name}: borrow str` and join a copy, `out = out + string_from_str({name});`, or copy an \
+         owned text with `string_from_str(string_as_str({name}))`"
+    ))
 }
 
 /// A `string_format` template with a field it does not take.

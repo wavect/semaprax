@@ -32,7 +32,11 @@ use crate::ast::{BinaryOp, Expr, ExprKind, LetSyntax, Span, Statement, Type};
 
 use super::{string_plus::Text, Parser};
 
+pub(super) mod char_classes;
 pub(super) mod joined;
+pub(super) mod replace;
+mod number;
+pub(super) mod left_out;
 pub(super) mod split;
 
 const EPRINTLN: &str = "eprintln";

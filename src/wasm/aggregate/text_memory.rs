@@ -1,0 +1,420 @@
+//! Texts that live in module memory.
+//!
+//! Every owned text of a Web module lived with the host, so making, copying,
+//! joining and dropping one were host calls. [`SOURCE`] holds functions that do
+//! this inside the module and explains the memory they use; `text_memory.js` is
+//! the host side. Each function takes the place of one import and calls that
+//! import whenever it cannot do the work itself.
+//!
+//! No text program is in the Kernel-0 profile, so none of this changes what a
+//! `--certify` receipt claims.
+
+use super::*;
+use crate::byte_ops::ByteOp;
+use crate::string_ops::StringOp;
+
+const SOURCE: &str = include_str!("text_memory.txt");
+pub(super) const RUNTIME: &str = include_str!("text_memory.js");
+/// Fixed memory pages of a module with texts: up to the LIMIT of [`SOURCE`].
+pub(super) const PAGES: u32 = 265;
+
+/// `(marker, replacement)` pairs; each marker occurs once in the runtime after
+/// `live_entries` bounded the payload.
+const EDITS: [(&str, &str); 10] = [
+    (
+        "  const decode = carrier => {\n    if (typeof carrier !== \"bigint\") throw new TypeError(\"SEMAPRAX byte carrier is not i64\");\n",
+        "  const texts = createTextMemory();\n  const decode = carrier => {\n    if (typeof carrier !== \"bigint\") throw new TypeError(\"SEMAPRAX byte carrier is not i64\");\n",
+    ),
+    (
+        "    const entry = entries.get(decoded.token);\n",
+        "    const text = texts.resolve(decoded);\n    if (text !== null) return text;\n    const entry = entries.get(decoded.token);\n",
+    ),
+    (
+        "    if (validated.has(bytes)) return bytes;\n",
+        "    if (texts.owns(bytes) || validated.has(bytes)) return bytes;\n",
+    ),
+    (
+        "    if (entries.size >= maxLiveEntries) throw",
+        "    if (entries.size + texts.entries() >= maxLiveEntries) throw",
+    ),
+    (
+        "    if (bytes.byteLength > maxLiveBytes - liveBytes) throw",
+        "    if (bytes.byteLength > maxLiveBytes - liveBytes - texts.bytes()) throw",
+    ),
+    (
+        "|| entries.size >= maxLiveEntries || bytes.byteLength > maxLiveBytes - liveBytes ||",
+        "|| entries.size + texts.entries() >= maxLiveEntries || bytes.byteLength > maxLiveBytes - liveBytes - texts.bytes() ||",
+    ),
+    (
+        "    const token = nextToken++;\n",
+        "    nextToken = texts.unused(nextToken);\n    const token = nextToken++;\n",
+    ),
+    (
+        "    liveBytes += owned.byteLength;\n",
+        "    liveBytes += owned.byteLength;\n    texts.note(entries.size, liveBytes);\n",
+    ),
+    (
+        "      liveBytes -= resolve(decoded).byteLength;\n      entries.delete(decoded.token);\n",
+        "      if (texts.release(decoded)) return;\n      liveBytes -= resolve(decoded).byteLength;\n      entries.delete(decoded.token);\n      texts.note(entries.size, liveBytes);\n",
+    ),
+    (
+        "SEMAPRAX byte runtime already bound\");\n      instance = wasmInstance;\n",
+        "SEMAPRAX byte runtime already bound\");\n      instance = wasmInstance;\n      texts.open(wasmInstance, maxLiveEntries, maxLiveBytes);\n",
+    ),
+];
+/// The release function that `owned_vec_web` adds.
+const VEC_DROP: (&str, &str) = (
+    "\n    liveBytes -= resolve(decoded).byteLength;\n    entries.delete(decoded.token);\n",
+    "\n    if (texts.release(decoded)) return;\n    liveBytes -= resolve(decoded).byteLength;\n    entries.delete(decoded.token);\n    texts.note(entries.size, liveBytes);\n",
+);
+
+/// Whether the texts of `program` may live in module memory. Lists grow the
+/// memory that the arena would take, and build only without texts.
+fn selected(program: &ResolvedProgram) -> bool {
+    string_runtime::program_uses_runtime(program)
+        && !crate::list_ops::resolved_program_uses_list(program)
+}
+
+/// The host side, for the runtime text of a Web package.
+pub(super) fn splice(runtime: String, program: &ResolvedProgram) -> String {
+    if !selected(program) {
+        return runtime;
+    }
+    let mut text = runtime;
+    for (marker, replacement) in EDITS {
+        replace(&mut text, marker, replacement);
+    }
+    if text.contains(VEC_DROP.0) {
+        replace(&mut text, VEC_DROP.0, VEC_DROP.1);
+    }
+    text.push('\n');
+    text.push_str(RUNTIME);
+    text
+}
+
+pub(super) fn replace(text: &mut String, marker: &str, replacement: &str) {
+    assert_eq!(text.matches(marker).count(), 1, "Web runtime marker moved");
+    *text = text.replacen(marker, replacement, 1);
+}
+
+/// Where the emitter finds a function of [`SOURCE`], for those that take the
+/// place of an import.
+fn replaces(name: &str) -> Option<FunctionExecutionId> {
+    let operation = match name {
+        "drop" => return Some(compiler_function(CompilerDeclaration::StringDrop)),
+        "copy" => {
+            return Some(compiler_function(CompilerDeclaration::ByteOperation(
+                ByteOp::Copy,
+            )))
+        }
+        "view" => return Some(compiler_function(read_windows::BYTE_VIEW)),
+        "byte" => return Some(compiler_function(read_windows::BYTE_GET)),
+        _ => text_operation(name)?,
+    };
+    Some(FunctionExecutionId::Monomorphic(operation.resolved_id()))
+}
+
+fn text_operation(name: &str) -> Option<StringOp> {
+    Some(match name {
+        "from_i64" => StringOp::FromI64,
+        "from_usize" => StringOp::FromUsize,
+        "concat" => StringOp::Concat,
+        "slice" => StringOp::Slice,
+        "find" => StringOp::Find,
+        "to_i64" => StringOp::ToI64,
+        _ => return None,
+    })
+}
+
+struct Function {
+    name: &'static str,
+    signature: Signature,
+    /// Parameters, then the other locals.
+    locals: Vec<(&'static str, u8)>,
+    body: Vec<&'static str>,
+}
+
+/// The functions of one module, in index order.
+pub(super) struct TextMemory {
+    functions: Vec<Function>,
+    constants: HashMap<&'static str, i64>,
+    types: Vec<u32>,
+}
+
+impl TextMemory {
+    /// `taken` holds for an output transcript, whose host fixes the memory, and
+    /// without byte data, which has no carriers.
+    pub(super) fn select(
+        program: &ResolvedProgram,
+        taken: bool,
+        types: &mut Vec<Signature>,
+        indexes: &mut HashMap<Signature, u32>,
+    ) -> Option<Self> {
+        if taken || !selected(program) {
+            return None;
+        }
+        let toolkit = text_toolkit::selected(program);
+        let (mut functions, constants) = parse(SOURCE);
+        // The module imports a checked operation only if the program uses it.
+        functions.retain(|function| {
+            text_operation(function.name).is_none_or(|operation| {
+                !text_toolkit::admitted(operation) || toolkit.contains(&operation)
+            })
+        });
+        let types = functions
+            .iter()
+            .map(|function| intern_type(function.signature.clone(), types, indexes))
+            .collect();
+        Some(Self {
+            functions,
+            constants,
+            types,
+        })
+    }
+
+    pub(super) fn function_types(&self) -> &[u32] {
+        &self.types
+    }
+
+    /// The bodies, whose first function has index `first`. Emission of authored
+    /// bodies finds them under the names of what they replace.
+    pub(super) fn assemble(
+        &self,
+        indexes: &mut HashMap<FunctionExecutionId, u32>,
+        first: u32,
+    ) -> Vec<Vec<u8>> {
+        let mut calls = HashMap::from([
+            ("host.drop", BYTE_DROP_IMPORT),
+            ("host.copy", BYTE_COPY_IMPORT),
+            ("next.view", BYTE_AS_SLICE_IMPORT),
+            ("next.byte", BYTE_GET_IMPORT),
+        ]);
+        for (name, function) in [
+            ("host.concat", "concat"),
+            ("host.from_i64", "from_i64"),
+            ("host.from_usize", "from_usize"),
+            ("host.slice", "slice"),
+            ("host.find", "find"),
+            ("host.to_i64", "to_i64"),
+            ("next.view", "view"),
+            ("next.byte", "byte"),
+        ] {
+            if let Some(index) = replaces(function).and_then(|key| indexes.get(&key)) {
+                calls.insert(name, *index);
+            }
+        }
+        for (function, index) in self.functions.iter().zip(first..) {
+            calls.insert(function.name, index);
+            if let Some(key) = replaces(function.name) {
+                indexes.insert(key, index);
+            }
+        }
+        self.functions
+            .iter()
+            .map(|function| function.assemble(&self.constants, &calls))
+            .collect()
+    }
+}
+
+fn wasm_type(name: &str) -> u8 {
+    match name {
+        "i32" => I32,
+        "i64" => I64,
+        _ => unreachable!("text memory type `{name}`"),
+    }
+}
+
+fn parse(source: &'static str) -> (Vec<Function>, HashMap<&'static str, i64>) {
+    let mut functions = Vec::<Function>::new();
+    let mut constants = HashMap::new();
+    for line in source.lines() {
+        let line = line.split(";;").next().unwrap_or_default();
+        let mut words = line.split_whitespace();
+        match line.split_whitespace().next() {
+            Some("const") => {
+                let (name, value) = (words.nth(1), words.next());
+                let value = value.and_then(|value| value.parse().ok());
+                constants.insert(
+                    name.expect("text memory constant name"),
+                    value.expect("text memory constant value"),
+                );
+            }
+            Some("fn") => {
+                let name = words.nth(1).expect("text memory function name");
+                let typed = |word: &'static str| {
+                    let (name, ty) = word.split_once(':').expect("text memory local");
+                    (name, wasm_type(ty))
+                };
+                let mut locals = words
+                    .by_ref()
+                    .take_while(|word| *word != "=")
+                    .map(typed)
+                    .collect::<Vec<_>>();
+                let params = locals.iter().map(|local| local.1).collect();
+                let results = match words.next() {
+                    Some("-") => Vec::new(),
+                    result => vec![wasm_type(result.expect("text memory result"))],
+                };
+                locals.extend(words.skip(1).map(typed));
+                functions.push(Function {
+                    name,
+                    signature: Signature { params, results },
+                    locals,
+                    body: Vec::new(),
+                });
+            }
+            Some(_) => functions
+                .last_mut()
+                .expect("text memory code in a function")
+                .body
+                .extend(words),
+            None => {}
+        }
+    }
+    (functions, constants)
+}
+
+impl Function {
+    fn assemble(
+        &self,
+        constants: &HashMap<&'static str, i64>,
+        calls: &HashMap<&'static str, u32>,
+    ) -> Vec<u8> {
+        let mut code = Vec::new();
+        let locals = &self.locals[self.signature.params.len()..];
+        write_u32(&mut code, locals.len() as u32);
+        for (_, ty) in locals {
+            code.extend([1, *ty]);
+        }
+        let mut words = self.body.iter().copied();
+        while let Some(word) = words.next() {
+            let (opcode, immediate) = instruction(word);
+            code.extend_from_slice(opcode);
+            if matches!(immediate, Immediate::None) {
+                continue;
+            }
+            let operand = words.next().expect("text memory operand");
+            let number = || {
+                constants
+                    .get(operand)
+                    .copied()
+                    .or_else(|| operand.parse().ok())
+                    .unwrap_or_else(|| unreachable!("text memory number `{operand}`"))
+            };
+            match immediate {
+                Immediate::None => {}
+                Immediate::Number => write_i64(&mut code, number()),
+                Immediate::Label => write_u32(&mut code, number() as u32),
+                Immediate::Offset(align) => {
+                    code.push(align);
+                    write_u32(&mut code, number() as u32);
+                }
+                Immediate::Block => code.push(if operand == "-" {
+                    0x40
+                } else {
+                    wasm_type(operand)
+                }),
+                Immediate::Local => {
+                    let local = self.locals.iter().position(|local| local.0 == operand);
+                    write_u32(&mut code, local.expect("text memory local name") as u32);
+                }
+                Immediate::Call => write_u32(
+                    &mut code,
+                    *calls
+                        .get(operand)
+                        .unwrap_or_else(|| unreachable!("text memory call `{operand}`")),
+                ),
+            }
+        }
+        code.push(0x0b);
+        code
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Immediate {
+    None,
+    Number,
+    Label,
+    /// The offset of a load or store with this alignment.
+    Offset(u8),
+    Block,
+    Local,
+    Call,
+}
+
+fn instruction(name: &str) -> (&'static [u8], Immediate) {
+    use Immediate::{Block, Call, Label, Local, Number, Offset};
+    const NONE: Immediate = Immediate::None;
+    match name {
+        "block" => (&[0x02], Block),
+        "loop" => (&[0x03], Block),
+        "if" => (&[0x04], Block),
+        "else" => (&[0x05], NONE),
+        "end" => (&[0x0b], NONE),
+        "br" => (&[0x0c], Label),
+        "br_if" => (&[0x0d], Label),
+        "return" => (&[0x0f], NONE),
+        "call" => (&[0x10], Call),
+        "select" => (&[0x1b], NONE),
+        "local.get" => (&[0x20], Local),
+        "local.set" => (&[0x21], Local),
+        "local.tee" => (&[0x22], Local),
+        "i32.load" => (&[0x28], Offset(2)),
+        "i64.load" => (&[0x29], Offset(3)),
+        "i32.load8_u" => (&[0x2d], Offset(0)),
+        "i64.load8_u" => (&[0x31], Offset(0)),
+        "i32.store" => (&[0x36], Offset(2)),
+        "i64.store" => (&[0x37], Offset(3)),
+        "i32.store8" => (&[0x3a], Offset(0)),
+        "i32.const" => (&[0x41], Number),
+        "i64.const" => (&[0x42], Number),
+        "i32.eqz" => (&[0x45], NONE),
+        "i32.eq" => (&[0x46], NONE),
+        "i32.ne" => (&[0x47], NONE),
+        "i32.lt_u" => (&[0x49], NONE),
+        "i32.gt_s" => (&[0x4a], NONE),
+        "i32.gt_u" => (&[0x4b], NONE),
+        "i32.le_u" => (&[0x4d], NONE),
+        "i32.ge_u" => (&[0x4f], NONE),
+        "i64.eqz" => (&[0x50], NONE),
+        "i64.eq" => (&[0x51], NONE),
+        "i64.lt_s" => (&[0x53], NONE),
+        "i64.lt_u" => (&[0x54], NONE),
+        "i64.gt_u" => (&[0x56], NONE),
+        "i32.clz" => (&[0x67], NONE),
+        "i32.add" => (&[0x6a], NONE),
+        "i32.sub" => (&[0x6b], NONE),
+        "i32.and" => (&[0x71], NONE),
+        "i32.or" => (&[0x72], NONE),
+        "i32.shl" => (&[0x74], NONE),
+        "i64.add" => (&[0x7c], NONE),
+        "i64.sub" => (&[0x7d], NONE),
+        "i64.mul" => (&[0x7e], NONE),
+        "i64.div_u" => (&[0x80], NONE),
+        "i64.and" => (&[0x83], NONE),
+        "i64.or" => (&[0x84], NONE),
+        "i64.shl" => (&[0x86], NONE),
+        "i64.shr_u" => (&[0x88], NONE),
+        "i32.wrap_i64" => (&[0xa7], NONE),
+        "i64.extend_i32_u" => (&[0xad], NONE),
+        "memory.copy" => (&[0xfc, 0x0a, 0x00, 0x00], NONE),
+        _ => unreachable!("text memory instruction `{name}`"),
+    }
+}
+
+impl Emitter<'_> {
+    /// Drops an owned text.
+    pub(super) fn text_drop_function(&self) -> u32 {
+        self.replaced("drop").unwrap_or(BYTE_DROP_IMPORT)
+    }
+
+    /// Copies a text or a text literal into an owned text.
+    pub(super) fn text_copy_function(&self) -> u32 {
+        self.replaced("copy").unwrap_or(BYTE_COPY_IMPORT)
+    }
+
+    fn replaced(&self, name: &str) -> Option<u32> {
+        self.function_indexes.get(&replaces(name)?).copied()
+    }
+}

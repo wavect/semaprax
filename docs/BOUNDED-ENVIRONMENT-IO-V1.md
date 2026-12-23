@@ -52,7 +52,8 @@ fn main() -> i64
 [`@given_env`](PROJECT-TEST-CASES-V1.md#declared-inputs). Two places do not
 take it: `semaprax run <file>` admits no environment, and a Project of the
 `environment-io.v1` profile has no `string` construction in its Wasm module, so
-the call is refused there with `SPX-W110`. Such a Project finds the entry with
+the call is refused there with `SPX-W110`: that module imports no text
+operation, and the shipped `environment_provider.mjs` supplies none. Such a Project finds the entry with
 `index_of(key)` of `std.env` and reads the view `env_value_utf8(index)`.
 
 The opt-in [`SPX-LINT010`](LINT-V1.md#environment-text-that-reaches-an-output)

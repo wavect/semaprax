@@ -205,6 +205,13 @@ impl Parser {
                 return Some(ty);
             }
         }
+        // `pick<f64>(…)` of `fn pick<T>(…) -> T` is the argument the call spells.
+        if let Some(index) = self.strings.generic_result(&self.tokens, name) {
+            return type_arguments
+                .get(index)
+                .filter(|ty| is_scalar(ty))
+                .cloned();
+        }
         if let Some((_, ty)) = SCALARS
             .iter()
             .find(|(word, _)| self.strings.returns(&self.tokens, name, word).is_some())

@@ -82,6 +82,13 @@
   `SPX-O001` and `SPX-O118` rows that the same parameter caused in the checks
   of the body for each scalar type are no longer listed.
 - No admission changes: a generic body is still checked for every scalar type.
+- `string_from_f64(pick<f64>(…))` and `let b = pick<f64>(…); string_from_f64(b)`
+  verify for `fn pick<T>(…) -> T`: the parser reads the result of a generic
+  call from the type argument the call spells. A call without type arguments
+  still needs `let b: f64 = …;`.
+- The resolver types arithmetic and negation on a value of a type parameter
+  as that parameter instead of `i64`. No accepted program has such an
+  expression today, because the body check for `bool` refuses it.
 
 ## Refusals that depend on an inferred type (2026-12-23)
 

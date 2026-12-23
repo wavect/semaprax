@@ -404,3 +404,33 @@ fn generic_type_arguments_vector_help() {
         );
     }
 }
+
+/// The result of `pick<f64>(…)` is the `f64` the call spells, so
+/// `string_from_f64` takes it directly and through an inferred `let`.
+#[test]
+fn generic_type_arguments_spelled_result() {
+    let source = |main: &str| {
+        format!(
+            "module test.spelled;\n\
+             @id(\"pick\") fn pick<T>(a: T, b: T, first: bool) -> T {{ if first {{ a }} else {{ b }} }}\n\
+             @id(\"two\") fn two<T, U>(a: T, b: U) -> U {{ b }}\n\
+             @id(\"main\") fn main() -> i64 {{ {main} }}\n"
+        )
+    };
+    for main in [
+        "let text: string = string_from_f64(pick<f64>(2.5, 1.5, true)); string_len(text)",
+        "let b = pick<f64>(2.5, 1.5, true); let text: string = string_from_f64(b); string_len(text)",
+        "let b = two<i64, f64>(1, 1.5); let text: string = string_from_f64(b); string_len(text)",
+    ] {
+        semaprax::check(&source(main), "ok.spx").unwrap();
+    }
+    // Without the type argument the file does not spell the type.
+    let refused = semaprax::check(
+        &source(
+            "let b = pick(2.5, 1.5, true); let text: string = string_from_f64(b); string_len(text)",
+        ),
+        "refused.spx",
+    )
+    .unwrap_err();
+    assert_eq!(refused[0].code, "SPX-T203", "{refused:?}");
+}

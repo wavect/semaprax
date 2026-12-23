@@ -205,6 +205,31 @@ impl Strings {
         let at = (*self.results.get(name)?)?;
         (word(tokens, at) == Some(ty)).then_some(at)
     }
+
+    /// Which type parameter the only `fn name<…>(…) -> T` of the file returns,
+    /// counted from zero; a result such as `Vec<T>` is none.
+    pub(super) fn generic_result(&self, tokens: &[Token], name: &str) -> Option<usize> {
+        let open = self.declaration(name)?;
+        if tokens.get(open).map(|token| &token.kind) != Some(&TokenKind::Lt) {
+            return None;
+        }
+        let mut parameters = Vec::new();
+        let mut at = open + 1;
+        loop {
+            parameters.push(word(tokens, at)?);
+            match tokens.get(at + 1).map(|token| &token.kind) {
+                Some(TokenKind::Comma) => at += 2,
+                Some(TokenKind::Gt) => break,
+                _ => return None,
+            }
+        }
+        let result = result_type(tokens, at + 2)?;
+        if tokens.get(result + 1).map(|token| &token.kind) == Some(&TokenKind::Lt) {
+            return None;
+        }
+        let result = word(tokens, result)?;
+        parameters.iter().position(|parameter| *parameter == result)
+    }
 }
 
 /// The token after `(…) ->` in the signature after a function name.

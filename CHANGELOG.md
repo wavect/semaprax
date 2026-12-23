@@ -249,7 +249,9 @@
   For an unknown function a prefix match now ranks above a name found by edit
   distance, so `total` suggests `total_of` and not `totem`. In a Project,
   `check` also suggests a near name that only another module declares, with
-  its import. The first help line is unchanged.
+  its import. An unknown value is answered with the nearest binding and its
+  type, and a suggested variant case lists its fields. The first help line is
+  unchanged.
 - `semaprax check <file> --type-detail [--json]` writes under each type
   mismatch (`SPX-T103`, `SPX-T205`, `SPX-T210`, `SPX-T211`, `SPX-T232`) every
   step that set the expected type, then the bindings and functions of that

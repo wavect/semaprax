@@ -11,16 +11,17 @@ broader product completion remain separately gated.
 ## Objective
 
 Records and classes have value semantics. This profile allows replacing one
-direct, checked Copy scalar field of a `let mut` local whose type is a record
-or class:
+direct Copy scalar field, or one `Option` or `Result` field of Copy scalars, of a
+`let mut` local whose type is a record or class:
 
 ```text
 let mut point = Point { x: 1, y: 2, enabled: false };
 point.x = point.x + 41;
+row.found = Option<i64>::Some { value: 4 };
 ```
 
-The profile still excludes nested place chains (`a.b.c = ...`), aggregate or
-String/resource fields, mutation through parameters or immutable bindings
+The profile still excludes nested place chains (`a.b.c = ...`), other aggregate
+fields, String/resource fields, mutation through parameters or immutable bindings
 (including method receivers), arrays (none exist), and new expression forms.
 Simple `<binding> = <expr>;` assignment keeps its exact behavior, diagnostics
 and serialization.
@@ -35,7 +36,8 @@ and serialization.
    left-to-right evaluation.
 2. The target binding must be a `let mut` local whose type is a nominal record
    or class; the named field must exist and be a scalar Copy type (`i64`,
-   `i32`, `u8`, `char`, `f32`, `f64`, `bool`) after generic substitution.
+   `i32`, `u8`, `usize`, `char`, `f32`, `f64`, `bool`) after generic
+   substitution, or an `Option` or `Result` whose arguments are such types.
    Whole-field replacement only; no partial or nested stores.
 3. Types must match the field type exactly; there is no conversion. The store
    creates no new value identity: the statement reuses the original binding's
@@ -47,7 +49,7 @@ and serialization.
 | --- | --- |
 | `SPX-U107` | Field assignment targets an immutable binding (declare it `let mut`). |
 | `SPX-U108` | The target record/class has no field with the given name. |
-| `SPX-U109` | The targeted field is not a direct scalar Copy field. |
+| `SPX-U109` | The targeted field is neither a Copy scalar nor an `Option` or `Result` of Copy scalars. |
 | `SPX-U110` | Assigned value type does not exactly match the field type. |
 | `SPX-U111` | Nested place chains (`a.b.c = ...`) are outside this slice (parse-time). |
 | `SPX-U112` | Field mutation base is not a record/class value. |
@@ -84,7 +86,7 @@ Unknown assignment names keep the established unknown-value diagnostic
 - **Native C11**: plain struct-member store `local.field = value;` after full
   RHS evaluation; O0/O2 identical including failure statuses.
 - **Wasm**: aggregate lane computes the field pointer (binding frame slot +
-  layout offset) and copies the fully evaluated scalar into it; i32 overflow
+  layout offset) and copies the fully evaluated value into it; i32 overflow
   traps/fails identically to initializer positions.
 
 ## Evidence
@@ -94,11 +96,14 @@ U-family regressions, additive deterministic Graph JSON (schema stays v10),
 CleanupPlan structural equality, native O0/O2 probes over records and classes
 including branch-local mutation, Node/Wasm equivalence (134 corpus result,
 overflow trap), and native failure-status selection. 
+`tests/language/outcome_field_assignment.rs` replaces `Option` and `Result`
+fields in straight code, a branch and a loop on all three engines.
 `examples/field_mutation.spx` exercises the feature under the example
 check/format/run gates.
 
 ## Non-claims
 
-No nested-place stores, no aggregate/String/resource field stores, no method
+No nested-place stores, no record, declared variant, String or resource field
+stores, no method
 receiver mutation, no mutation through parameters, no arrays, no references,
 no concurrency claims, and no change to simple-assignment behavior.

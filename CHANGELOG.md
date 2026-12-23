@@ -1,3 +1,9 @@
+## Assignment to an `Option` or `Result` field (2026-12-23)
+
+- `row.found = Option<i64>::Some { value: 4 };` replaces an `Option` or `Result`
+  field of a `let mut` record or class; before, `SPX-U109`
+  ([field mutation](docs/FIELD-MUTATION-V1.md), #2990).
+
 ## Early returns beside text literals (2026-12-23)
 
 - A `return` in a `match` arm of a Project module with `str"…"` literals works when

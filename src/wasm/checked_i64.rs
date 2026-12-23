@@ -4,6 +4,11 @@
 //! host function that has always performed the operation, and it raises the
 //! failure. No failure code is chosen here, so the codes cannot differ from the
 //! host's.
+//!
+//! The Kernel-0 file proof covers modules that call the host for every
+//! operation. [`through_host`] emits that shape.
+
+use std::cell::Cell;
 
 use super::{write_i64, write_u32, ByteOutput};
 use crate::ast::{BinaryOp, UnaryOp};
@@ -35,7 +40,29 @@ const I64: u8 = 0x7e;
 /// Left operand, right operand and result.
 pub(super) type Scratch = [u32; 3];
 
+thread_local! {
+    static THROUGH_HOST: Cell<bool> = const { Cell::new(false) };
+}
+
+struct Restore(bool);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        THROUGH_HOST.set(self.0);
+    }
+}
+
+/// Run `emit` with every arithmetic operation as a call of its host import.
+pub(super) fn through_host<T>(emit: impl FnOnce() -> T) -> T {
+    let _restore = Restore(THROUGH_HOST.replace(true));
+    emit()
+}
+
+/// Whether `expression` needs the scratch locals of this module.
 pub(super) fn contains(expression: &ResolvedExpr) -> bool {
+    if THROUGH_HOST.get() {
+        return false;
+    }
     let mut pending = vec![expression];
     while let Some(expression) = pending.pop() {
         match &expression.kind {
@@ -97,6 +124,19 @@ pub(super) fn binary<O: ByteOutput>(
     op: BinaryOp,
     scratch: Option<Scratch>,
 ) -> Result<(), Diagnostic> {
+    if THROUGH_HOST.get() {
+        let import = match op {
+            BinaryOp::Add => 0,
+            BinaryOp::Sub => 1,
+            BinaryOp::Mul => 2,
+            BinaryOp::Div => 3,
+            BinaryOp::Rem => 4,
+            _ => return Err(missing_scratch()),
+        };
+        output.push(0x10);
+        write_u32(output, import);
+        return Ok(());
+    }
     let mut code = Code {
         output,
         scratch: scratch.ok_or_else(missing_scratch)?,
@@ -198,6 +238,11 @@ pub(super) fn negate<O: ByteOutput>(
     output: &mut O,
     scratch: Option<Scratch>,
 ) -> Result<(), Diagnostic> {
+    if THROUGH_HOST.get() {
+        output.push(0x10);
+        write_u32(output, 5);
+        return Ok(());
+    }
     let mut code = Code {
         output,
         scratch: scratch.ok_or_else(missing_scratch)?,

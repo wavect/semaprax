@@ -154,6 +154,8 @@ mod modular_law;
 #[path = "project/structured_law.rs"]
 mod structured_law;
 
+#[path = "project/lexical_exits.rs"]
+mod lexical_exits;
 #[path = "project/manifest_hints.rs"]
 mod manifest_hints;
 #[path = "project/manifest_v10.rs"]

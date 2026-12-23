@@ -260,3 +260,29 @@ fn gold_total(sum: i64) -> i64
         stderr(&checked)
     );
 }
+
+/// A module that imports a class also imports the classes it extends.
+#[test]
+fn importing_a_derived_class_alone_names_the_missing_base_import() {
+    let vip = "use type @id(\"till.vip\") from till.vip as Vip;\n";
+    let base = "use type @id(\"till.till\") from till.till as Till;\n";
+    let main = |uses: &str| {
+        format!("module till.main;\n{uses}\n@id(\"till.main\")\nfn main() -> i64\n{{\n    let vip = Vip {{ sum: 1, bonus: 2 }};\n    vip.again() * 10 + vip.after(3)\n}}\n")
+    };
+    let alone = project("class-import-alone", &two_modules(), &main(vip));
+    let refused = crate::cli_fixture::cli(alone.root.path(), &["check"]);
+    assert!(!refused.status.success());
+    let report = stderr(&refused);
+    assert!(
+        report.contains("SPX-G172") && report.contains(base.trim_end()),
+        "{report}"
+    );
+    let both = project(
+        "class-import-both",
+        &two_modules(),
+        &main(&format!("{base}{vip}")),
+    );
+    let run = crate::cli_fixture::cli(both.root.path(), &["run"]);
+    // The inherited `again` calls the base `after`: 1 + 2. Then 1 + 6 + 2.
+    assert_eq!(stdout(&run).trim(), "39", "{}", stderr(&run));
+}

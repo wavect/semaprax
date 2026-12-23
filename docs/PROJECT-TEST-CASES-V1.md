@@ -77,8 +77,8 @@ the test when they fail. A test without a declared result, `fn test_<name>()
 - The parser rewrites them, and `fmt` prints the explicit `if`. A Project runs
   only canonical source, so run `semaprax fmt <project>` before `semaprax test`,
   as for any other shorthand. `assert_eq` accepts what `!=` accepts.
-- Inside a loop an assertion is a `return` from that loop. Profiles that refuse
-  such a `return` in a Project (`SPX-G410`) refuse the assertion too.
+- Inside a loop an assertion is a `return` from that loop, and Projects admit it
+  as they admit [every other exit](LEXICAL-STRUCTURED-EXITS-V1.md#exits-in-a-project-module).
 - Elsewhere they are refused with `SPX-P106`. An ordinary function has no result
   that means failure to its caller. Use `requires` for what a caller owes and
   `ensures` for what the function promises. `main` and helpers with parameters

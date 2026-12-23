@@ -48,6 +48,20 @@ function does not take it (`SPX-T226`): give both arms a value there. The
 regressions are in `tests/language/returned_operands.rs`, and for a Project in
 `tests/project/match_arm_returns.rs`.
 
+### Mixed arms before further code
+
+A statement `if` may also return from some arms while the others go on:
+
+```text
+if level > 5 { return 1; } else if level > 3 { total += 1; } else { return 3; }
+total * 10
+```
+
+It takes the same lexical exits, with the same checks. An arm that goes on yields
+nothing. An arm with a value before further code, as in
+`if ready { return 1; } else { 2 } 3`, stays `SPX-P210`, because the value would be
+dropped.
+
 Canonical source otherwise projects this profile as existing value
 control flow:
 
@@ -82,8 +96,7 @@ keeps the ordinary selected-status path.
 
 Code after an unconditional return is rejected with `SPX-P209`, not erased.
 An explicit returning guard arm with a fallthrough value is `SPX-P210` when code
-follows, and so is a chain whose first arm does not return while a later one
-does. Test the returning case on its own first: `if a && b { return value; }`.
+follows. Test the returning case on its own first: `if a && b { return value; }`.
 Normalization checks the existing 128-level source nesting limit before
 recursively materializing a continuation; final AST depth uses the same
 independent source-depth gate and `SPX-P207`. No source, graph, cleanup or
@@ -91,7 +104,7 @@ materialization allowance is increased.
 
 Returns from loop bodies, closure bodies, arbitrary nested value blocks or
 initializers remain refused with the existing contextual `SPX-P106` hint.
-`break`, `continue`, mixed guard arms before further code, labelled exits and general
+`break`, `continue`, labelled exits and general
 control-flow proof schemas are not part of v1. This profile does not close
 #734 or claim its owned loop-exit obligations.
 

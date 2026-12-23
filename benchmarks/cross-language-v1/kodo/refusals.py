@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from verify import HERE, file_sha, require, sha, source_for  # noqa: E402
 
 STATUS = b"single-file execution failed with language status semaprax.status.v1/semaprax.contract.v1/1 (a `requires` precondition was false)\n"
+# Later interpreters name the clause, the arguments and the position as well.
+LOCATED = (
+    rb"  contract: requires [^\n]+ in [^\n]+\n  arguments: [^\n]+\n"
+    rb"  source: probe\.spx:[1-9][0-9]*:[1-9][0-9]*\n"
+)
 PROBES = (
     ("v001", "minimum_i64", "abs_val(-9223372036854775807 - 1)"),
     ("v002", "inverted_bounds", "clamp(3, 10, 1)"),
@@ -48,7 +54,10 @@ def probe_source(source, expr):
 
 def verify_refusal(status, stdout, stderr):
     require(
-        type(status) is int and status == 1 and stdout == b"" and stderr == STATUS,
+        type(status) is int
+        and status == 1
+        and stdout == b""
+        and re.fullmatch(re.escape(STATUS) + b"(?:" + LOCATED + b")?", stderr),
         "unexpected refusal",
     )
     return True

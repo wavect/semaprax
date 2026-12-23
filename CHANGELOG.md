@@ -1,10 +1,43 @@
 ## Records that hold variants with payloads (2026-12-23)
 
+## Loop exits in Projects (2026-12-23)
+
+- A module of a Project may use `break`, `continue`, a `return` inside a loop and
+  a returning final arm, also beside types, imports and calls. `check` refused
+  most of them with `SPX-G410`. See
+  [exits in a Project module](docs/LEXICAL-STRUCTURED-EXITS-V1.md#exits-in-a-project-module).
+- `total(counts, counts["a"])` works: a map or set that a call borrows
+  [may be read in another argument](docs/MAP-SYNTAX-V1.md#where-it-applies).
+- `run` and `test` on the interpreter keep a `Map<string, i64>` that a function
+  borrows. Using the map after the call failed with `SPX-F105`; native was right.
+- Importing a class without the class it extends now names the missing import.
+- A statement `if` may return from some arms while the others go on, as in
+  `if a { return 1; } else if b { t += 1; } else { return 3; }`. It was
+  `SPX-P210` unless the function also left a loop. See
+  [mixed arms](docs/ACYCLIC-GUARD-RETURNS-V1.md#mixed-arms-before-further-code).
+
+## Printing programs with record invariants (2026-12-23)
+
 - A record or class may hold a [declared variant](docs/RFC-0002-ALGEBRAIC-DATA.md)
   whose payloads are Copy scalars or Copy records, also a generic one; before,
   `check` passed and `run` failed with `SPX-F102` or `SPX-H007` (#2990).
 - `?` works on the `Option<u8>` of `byte_get` and `str_byte_at` in the
   interpreter as in native code and Wasm; before, it failed with `SPX-F105` (#2985).
+
+
+## Printing from the default web package (2026-12-23)
+
+- `build --target web` builds a file that permits only output. The page shows
+  what it printed, and [`output()`](docs/PRINTLN-V1.md#engines) returns the bytes
+  of the last call. Vectors, maps and static text work, and no profile is
+  needed.
+
+## A text joined with a reading of itself (2026-12-23)
+
+- `s += s.to_string();` and `s = s + string_slice(s, 0, 1);` work: the operands
+  that read `s` [are bound first](docs/STRING-PLUS-V1.md#ownership). `s += s`
+  stays `SPX-O101`. A variable named `loop` can be indexed where a statement or
+  the value of a block starts (#2975).
 
 ## Payloads of every Copy scalar and early returns in Projects (2026-12-23)
 
@@ -301,6 +334,51 @@
   that read `s` [are bound first](docs/STRING-PLUS-V1.md#ownership). `s += s`
   stays `SPX-O101`. A variable named `loop` can be indexed where a statement or
   the value of a block starts (#2975).
+
+- A native program that prints a text over 128 KiB
+  [ends](docs/PRINTLN-V1.md#engines) with `semaprax.command-output.v1` code 1
+  instead of aborting with exit status 134, and `byte_len` and reads of such a
+  text work. A `text-toolkit-v1` web package that prints may hold 16 MiB of text
+  and build 64 MiB, before 1 MiB and 16 MiB (#2977).
+
+## Argument counts after an early loop exit (2026-12-23)
+
+- `args_len()` in a function whose loop uses `continue`, `break` or `return`
+  builds natively again. It failed with `SPX-B103` although `check` accepted the
+  program (#2973).
+
+## Long texts printed in web packages (2026-12-23)
+
+- One text over 65,536 bytes that a `text-toolkit-v1` web package prints
+  [fails](docs/PRINTLN-V1.md#engines) with `semaprax.command-output.v1` code 1,
+  as on the other engines, instead of the capacity outcome `value_bytes`. The
+  capacity cause `output_bytes` is gone.
+
+## Property test sampling (2026-12-23)
+
+- `semaprax properties` and the witness, targeted, guided and mutation searches
+  repeated each scalar sample after 8 draws. They now use splitmix64, so more
+  cases mean more inputs, and `f64` samples cover -1 to 1. **Reports whose cases
+  go beyond the fixed values change for the same seed**; the schemas do not
+  (#2972).
+- `string` and `usize` parameters are
+  [generated](docs/PROPERTY-TESTS-V1.md#text-and-lists) instead of deferred, and
+  so are functions that use a `usize` inside.
+
+## Text and lists in property tests (2026-12-23)
+
+- `semaprax properties` [generates `borrow str` and `Vec<i64>`
+  inputs](docs/PROPERTY-TESTS-V1.md#text-and-lists), including empty, multi-byte
+  and overflowing ones, and reports a short counterexample. A scalar function
+  that uses text inside, such as a `main` returning `f(str"x")`, is no longer
+  deferred (#2945).
+
+## Host views as arguments (2026-12-23)
+
+- `string_from_str(env_value_utf8(0usize))` and other calls that receive
+  `arg_utf8`, `env_name_utf8` or `env_value_utf8` directly
+  [compile](docs/STRING-PLUS-V1.md#views-from-the-host); the formatter prints
+  the `let` (#2963).
 
 ## Map updates as statements (2026-12-23)
 

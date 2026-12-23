@@ -38,8 +38,10 @@ impl<'de> Deserialize<'de> for Hex {
             return Err(D::Error::custom("expected whole bytes"));
         }
         text.as_bytes()
-            .chunks_exact(2)
-            .map(|pair| Ok(digit(pair[0])? << 4 | digit(pair[1])?))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&[high, low]| Ok(digit(high)? << 4 | digit(low)?))
             .collect::<Result<_, _>>()
             .map(Hex)
     }
@@ -93,7 +95,8 @@ fn granted_names(granted: [bool; 5]) -> Vec<String> {
     EFFECTS
         .into_iter()
         .zip(granted)
-        .filter_map(|(effect, allowed)| allowed.then(|| effect.to_owned()))
+        .filter(|(_, allowed)| *allowed)
+        .map(|(effect, _)| effect.to_owned())
         .collect()
 }
 

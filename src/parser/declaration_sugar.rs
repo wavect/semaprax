@@ -338,8 +338,8 @@ fn valueless_functions(tokens: &[Token]) -> Vec<Body> {
 
 fn matching(tokens: &[Token], start: usize) -> Option<usize> {
     let mut depth = 0usize;
-    for index in start..tokens.len() {
-        match tokens[index].kind {
+    for (index, token) in tokens.iter().enumerate().skip(start) {
+        match token.kind {
             TokenKind::LParen | TokenKind::LBrace | TokenKind::LBracket => depth += 1,
             TokenKind::RParen | TokenKind::RBrace | TokenKind::RBracket => {
                 depth = depth.checked_sub(1)?;

@@ -115,7 +115,7 @@ fn native_float_helpers_match_ieee_754_bit_for_bit() {
     inputs.retain(|value| !value.is_nan());
     let mut table = String::new();
     for value in &inputs {
-        table.push_str("{");
+        table.push('{');
         let root = if *value < 0.0 {
             0
         } else {

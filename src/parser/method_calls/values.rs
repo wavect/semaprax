@@ -123,7 +123,8 @@ impl Parser {
             && matches!(self.before(6), Some(TokenKind::Ident(word)) if word == "in")
     }
 
-    /// The statements `name.push(value);` as `name = vec_push<T>(name, value);`
+    /// The statements `name.push(value);` as `name = vec_push<T>(name, value);`,
+    /// after a reserve when the vector is full (`growing_push`),
     /// and `name.sort();` as `name = vec_sort<T>(name);`, for texts
     /// `vec_sort_owned<string>`. Any other value, and any other receiver, is
     /// returned unchanged.
@@ -159,12 +160,20 @@ impl Parser {
         };
         let mut values = vec![(**receiver).clone()];
         values.extend_from_slice(args);
-        Ok(Statement::Assign {
+        let assign = Statement::Assign {
             name: name.clone(),
             name_span: receiver.span,
             field: None,
-            value: call(function, vec![element], values, value.span),
+            value: call(function, vec![element.clone()], values, value.span),
             span: value.span.merge(end),
+        };
+        // A push makes room first where the vector has a reserve (#3020).
+        let reserve = self
+            .reserve_of(&element)
+            .filter(|_| method == "push" && self.is_mutable_local(name));
+        Ok(match reserve {
+            Some(reserve) => self.growing_push(name, receiver, &element, reserve, assign),
+            None => assign,
         })
     }
 }

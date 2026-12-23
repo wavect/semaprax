@@ -13,6 +13,24 @@
   review read Project graphs v1 to v8; they knew only v1. They refuse another schema
   and name it (#3000).
 
+
+## `v.push(x);` makes room (2026-12-23)
+
+- `let mut out: Vec<i64> = []; out.push(x);` verified and then failed when it
+  ran with "vec_push beyond capacity" (#3020). The statement `v.push(x);` now
+  reserves room when the vector is full: room for `2n + 1` after `n` elements,
+  up to the limit of 8192, with the same result on the interpreter, native C11
+  and the web package. It grows a vector of Copy scalars, of `string`, and of
+  a record of the file whose fields are scalars and texts; `fmt` prints the
+  explicit form. The push after the 8192nd element keeps `semaprax.vec.v1`
+  code 1, and the function `vec_push` still does not grow.
+- `check` refuses with `SPX-T281` a push that is certain to fail: `vec_push`
+  onto a name that is bound once, to a list literal, and never given room. The
+  help names `v.push(x);` or the `vec_with_capacity` declaration.
+- The help for `push` on a receiver that is no spelled name, such as a vector
+  field of a record, names the `let mut` vector to build first.
+- A `v.push(x);` that finds room costs twelve interpreter steps more than
+  before, for the test of the capacity.
 ## A cycle of calls must lower its measure (2026-12-23)
 
 - `SPX-LINT018` reports functions of one module that call each other, all with

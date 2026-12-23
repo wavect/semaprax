@@ -76,6 +76,19 @@
 
 ## Environment text and appended text (2026-12-22)
 
+## Runtime limits end with a status (2026-12-23)
+
+- A String over 1 MiB in a [resource-output
+  command](docs/PROJECT-MANIFEST-V28.md#resource-output) ends with
+  `semaprax.command-output.v1` code 1 and releases every owner.
+- `bytes_copy` of a text view over 128 KiB ends with
+  [`semaprax.byte-buffer.v1` code 2](docs/OWNED-BOUNDED-BYTE-BUFFER-V1.md).
+- These programs aborted or refused with `SPX-F105` before and now end normally:
+  a long text view in a `borrow Slice<u8>` parameter of a resource command, a
+  view over 64 KiB in a native network, HTTPS or process call, a failed contract
+  with over 1,023 bytes of arguments, a `List<i64>` over 8,192 nodes in the
+  interpreter, and 256 interpreted calls in deep expressions.
+
 ## Over-long writes in command profiles (2026-12-23)
 
 - One `stdout_write` or `stderr_write` over 65,536 bytes ends a stdin-stream,

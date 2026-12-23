@@ -376,7 +376,9 @@ Outcomes:
   times the given one, up to 160,000,000) and names the steps it needs. Runs
   with effects are not repeated and name only the budget;
 - `{"kind":"call_depth_exceeded"}` at the fixed call-depth ceiling of 256
-  SPX frames. A [self tail call](SELF-TAIL-CALLS-V1.md) reuses its frame.
+  SPX frames. A [self tail call](SELF-TAIL-CALLS-V1.md) reuses its frame. A
+  call that could outgrow the evaluation stack, inside many deeply nested
+  expressions of an unoptimized build, ends the same way.
 
 Evaluation runs on a dedicated fixed-size-stack thread so the depth ceiling
 is reachable without native stack exhaustion; this changes nothing about the

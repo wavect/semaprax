@@ -112,6 +112,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     if self.string_appends.contains(expression) {
                         self.emit_string_append(&temporary, left, right);
                     } else {
+                        self.emit_resource_concat_check(left, right)?;
                         self.line(&format!(
                             "{temporary} = spx_string_concat({left}, {right});"
                         ));

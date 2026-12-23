@@ -6,6 +6,19 @@ use crate::hir::{self, ResolvedExpr, ResolvedExprKind, ResolvedType};
 use super::super::{CEmitter, COutput, CValue, NativeOutputProfile};
 
 impl<O: COutput> CEmitter<'_, O> {
+    /// A view of an owned String may be longer than an owned `Bytes`. A copy of
+    /// such a view is refused with the capacity status of
+    /// `bytes_zeroed_bounded`. No other view is that long.
+    pub(super) fn emit_text_copy_bound_check(&mut self, view: &str) -> Result<(), Diagnostic> {
+        if !self.owned_str_views && !self.output_profile.string_runtime().resource_strings {
+            return Ok(());
+        }
+        self.line(&format!(
+            "spx_status = spx_bytes_bounded_check_v1(spx_ctx, ({view}).len, SPX_OWNED_BYTES_MAX_BYTES);"
+        ));
+        self.emit_unplanned_failure_check()
+    }
+
     /// A view whose complete UTF-8 check already ran and cannot have changed.
     ///
     /// Two immutable direct bindings qualify. A local bound to `string_as_str`
@@ -144,7 +157,7 @@ impl<O: COutput> CEmitter<'_, O> {
             "spx_source_resource_slice_require_valid_v1"
         } else if strings.stream_epochs {
             "spx_slice_u8_require_text_view_valid"
-        } else if self.owned_str_views && !strings.reserved_bytes {
+        } else if (self.owned_str_views || strings.resource_strings) && !strings.reserved_bytes {
             // An owned text may be longer than any owned `Bytes`.
             "spx_slice_u8_require_shape"
         } else {

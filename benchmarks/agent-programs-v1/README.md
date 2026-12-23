@@ -104,6 +104,8 @@ Sources: [AILANG](../../docs/AILANG-SEVENTH-REVIEW.md),
   reads. In `nested_loops` those calls take about three quarters of the time. A
   hand-written Wasm loop with inline overflow checks gives the same answer in
   about 340 ms, process start excluded.
+  Fixed after this measurement for programs without vectors, bytes or records:
+  `nested_loops` takes 0.47 seconds and `recursion` 0.33.
 - **The interpreter copies text on append.** `string_concat` copies its input
   and then builds the joined text. Going from 300,000 to 600,000 appends raised
   the time from 5.5 to 26.6 seconds.

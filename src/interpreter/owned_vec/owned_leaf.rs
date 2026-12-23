@@ -99,7 +99,6 @@ impl Evaluator<'_> {
                 values,
                 capacity: row.capacity,
                 generation: 1,
-                place: Some(self.live_vectors.place()?),
             })));
         }
         if let Value::String(value) = value {

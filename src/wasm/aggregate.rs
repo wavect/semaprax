@@ -99,7 +99,7 @@ mod string_slot;
 mod variant_equality;
 mod vec_copy_record;
 mod vec_field;
-pub(crate) mod vec_imports;
+mod vec_imports;
 mod vec_owned_leaf;
 mod vec_owned_payload;
 mod vec_record_payload;
@@ -1448,9 +1448,9 @@ fn emit_byte_exports_profile(
     let map_types = map_collections::import_types(program, &mut types, &mut type_indexes);
     let byte_set_types =
         owned_buffer::import_types(uses_owned_buffer, &mut types, &mut type_indexes);
-    // Only a test runs a command module with vectors.
-    let vectors = declared
-        .map(|_| vec_imports::VecImports::select(program, &mut types, &mut type_indexes))
+    // Only a test runs a command module with these values.
+    let owners = declared
+        .map(|_| vec_imports::OwnerImports::select(program, &mut types, &mut type_indexes))
         .unwrap_or_default();
     let text_helper_type = uses_str_ops.then(|| {
         intern_type(
@@ -1632,7 +1632,8 @@ fn emit_byte_exports_profile(
         } else {
             0
         }
-        + vectors.count()
+        + owners.count()
+        + owners.leaf_count()
         + map_count;
     let mut function_indexes = executable_functions
         .iter()
@@ -1747,7 +1748,8 @@ fn emit_byte_exports_profile(
     if uses_owned_buffer {
         owned_buffer::emit_imports(&mut imports, byte_unary, &byte_set_types);
     }
-    vectors.emit(program, &mut imports);
+    owners.emit(program, &mut imports);
+    owners.emit_leaves(&mut imports);
     if let Some(ty) = owned_utf8_validate {
         function_import(&mut imports, "env", "spx_owned_utf8_validate_v1", ty);
     }
@@ -2199,10 +2201,6 @@ fn emit_profile_with_scalar_exports(
         || uses_maps
         || super::vec_ops::program_uses_owned_leaf_vec(program);
     let uses_owned_buffer = program_uses_owned_buffer(program);
-    let uses_owned_leaf_vec = super::vec_ops::program_uses_owned_leaf_vec(program)
-        || vec_owned_leaf::binds_record_keys(program);
-    let uses_owned_iterator = crate::iterator_ops::resolved_program_uses_owned_iterator(program);
-    let uses_box = super::program_uses_box(program);
     let uses_list = crate::list_ops::resolved_program_uses_list(program);
     target_gates::reject_unsupported_profiles(program)?;
     let variant_layouts = VariantLayoutCache::build(program, VariantTarget::Wasm32)?;
@@ -2313,45 +2311,7 @@ fn emit_profile_with_scalar_exports(
     });
     let byte_set_types =
         owned_buffer::import_types(uses_owned_buffer, &mut types, &mut type_indexes);
-    let vectors = vec_imports::VecImports::select(program, &mut types, &mut type_indexes);
-    let owned_leaf_types =
-        vec_owned_leaf::import_types(program, uses_owned_leaf_vec, &mut types, &mut type_indexes);
-    let (iter_into, iter_next, iter_drop, record_iter_next) = iterator_ops::intern_import_types(
-        uses_owned_iterator,
-        uses_record_iterator,
-        &mut types,
-        &mut type_indexes,
-    );
-    let box_new = uses_box.then(|| {
-        intern_type(
-            Signature {
-                params: vec![I32, I64],
-                results: vec![I64],
-            },
-            &mut types,
-            &mut type_indexes,
-        )
-    });
-    let box_read = uses_box.then(|| {
-        intern_type(
-            Signature {
-                params: vec![I64, I32],
-                results: vec![I64],
-            },
-            &mut types,
-            &mut type_indexes,
-        )
-    });
-    let box_drop = uses_box.then(|| {
-        intern_type(
-            Signature {
-                params: vec![I64],
-                results: Vec::new(),
-            },
-            &mut types,
-            &mut type_indexes,
-        )
-    });
+    let owners = vec_imports::OwnerImports::select(program, &mut types, &mut type_indexes);
 
     let function_value_plan = function_value::table_plan(program)?;
     let mut executable_functions = executable_functions(program);
@@ -2420,9 +2380,7 @@ fn emit_profile_with_scalar_exports(
     } else {
         0
     };
-    let owned_leaf_import_count = owned_leaf_types
-        .as_ref()
-        .map_or(0, vec_owned_leaf::Imports::count);
+    let owned_leaf_import_count = owners.leaf_count();
     let output_type = web_output.then(|| text_output::import_type(&mut types, &mut type_indexes));
     let map_count = if uses_maps {
         map_collections::IMPORT_COUNT
@@ -2455,14 +2413,7 @@ fn emit_profile_with_scalar_exports(
                     } else {
                         0
                     }
-                    + vectors.count()
-                    + if uses_owned_iterator {
-                        OWNED_ITER_IMPORT_COUNT
-                    } else {
-                        0
-                    }
-                    + iterator_ops::record_import_count(uses_record_iterator)
-                    + if uses_box { BOX_IMPORT_COUNT } else { 0 }
+                    + owners.count()
                     + string_import_count
                     + map_count
                     + owned_leaf_import_count
@@ -2510,14 +2461,7 @@ fn emit_profile_with_scalar_exports(
             } else {
                 0
             }
-            + vectors.count()
-            + if uses_owned_iterator {
-                OWNED_ITER_IMPORT_COUNT
-            } else {
-                0
-            }
-            + iterator_ops::record_import_count(uses_record_iterator)
-            + if uses_box { BOX_IMPORT_COUNT } else { 0 }
+            + owners.count()
             + string_import_count
             + map_count
             + u32::from(partition_type.is_some())
@@ -2543,26 +2487,7 @@ fn emit_profile_with_scalar_exports(
     if uses_owned_buffer {
         owned_buffer::emit_imports(&mut imports, byte_unary.unwrap(), &byte_set_types);
     }
-    vectors.emit(program, &mut imports);
-    if uses_owned_iterator {
-        let names = iterator_ops::owned_import_names();
-        function_import(&mut imports, "env", names[0], iter_into.unwrap());
-        function_import(&mut imports, "env", names[1], iter_next.unwrap());
-        function_import(&mut imports, "env", names[2], iter_drop.unwrap());
-    }
-    if uses_record_iterator {
-        let names = iterator_ops::record_import_names();
-        function_import(&mut imports, "env", names[0], iter_into.unwrap());
-        function_import(&mut imports, "env", names[1], record_iter_next.unwrap());
-        function_import(&mut imports, "env", names[2], iter_drop.unwrap());
-    }
-    if uses_box {
-        let names = box_ops::import_names(program);
-        function_import(&mut imports, "env", names[0], box_new.unwrap());
-        function_import(&mut imports, "env", names[1], box_read.unwrap());
-        function_import(&mut imports, "env", names[2], box_read.unwrap());
-        function_import(&mut imports, "env", names[3], box_drop.unwrap());
-    }
+    owners.emit(program, &mut imports);
     if uses_string_runtime {
         string_runtime::emit_imports(
             &mut imports,
@@ -2588,14 +2513,7 @@ fn emit_profile_with_scalar_exports(
             } else {
                 0
             }
-            + vectors.count()
-            + if uses_owned_iterator {
-                OWNED_ITER_IMPORT_COUNT
-            } else {
-                0
-            }
-            + iterator_ops::record_import_count(uses_record_iterator)
-            + if uses_box { BOX_IMPORT_COUNT } else { 0 };
+            + owners.count();
         string_runtime::insert_function_indexes(&mut function_indexes, base, uses_string_ordering);
         for (offset, (operation, _)) in toolkit_types.iter().enumerate() {
             function_indexes.insert(
@@ -2621,21 +2539,12 @@ fn emit_profile_with_scalar_exports(
             } else {
                 0
             }
-            + vectors.count()
-            + if uses_owned_iterator {
-                OWNED_ITER_IMPORT_COUNT
-            } else {
-                0
-            }
-            + iterator_ops::record_import_count(uses_record_iterator)
-            + if uses_box { BOX_IMPORT_COUNT } else { 0 }
+            + owners.count()
             + string_import_count;
         map_collections::emit_imports(&mut imports, types);
         map_collections::insert_indexes(&mut function_indexes, base);
     }
-    if let Some(types) = owned_leaf_types {
-        vec_owned_leaf::emit_imports(&mut imports, types);
-    }
+    owners.emit_leaves(&mut imports);
     if let Some(ty) = output_type {
         function_import(&mut imports, "env", text_output::WEB_IMPORT_NAME, ty);
     }
@@ -2786,18 +2695,7 @@ fn emit_profile_with_scalar_exports(
                 0
             })
         })
-        .and_then(|value| value.checked_add(vectors.count()))
-        .and_then(|value| {
-            value.checked_add(if uses_owned_iterator {
-                OWNED_ITER_IMPORT_COUNT
-            } else {
-                0
-            })
-        })
-        .and_then(|value| {
-            value.checked_add(iterator_ops::record_import_count(uses_record_iterator))
-        })
-        .and_then(|value| value.checked_add(if uses_box { BOX_IMPORT_COUNT } else { 0 }))
+        .and_then(|value| value.checked_add(owners.count()))
         .and_then(|value| value.checked_add(string_import_count))
         .and_then(|value| value.checked_add(map_count))
         .and_then(|value| value.checked_add(u32::from(partition_type.is_some())))
@@ -7355,7 +7253,10 @@ impl Emitter<'_> {
         // Every internal slice may view an owned 128 KiB Bytes result. Entry roots retain their independent 64 KiB limit in `emit_root_admission`.
         self.get_scalar(value);
         self.output.extend([0xa7, 0xad, 0x42]);
-        write_i64(self.output, crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES as i64);
+        write_i64(
+            self.output,
+            crate::byte_ops::MAX_OWNED_BYTE_VALUE_BYTES as i64,
+        );
         self.output.push(0x58); // i64.le_u
         if self.holds_long_texts() {
             // A text view carries a token, not a guest address; the host

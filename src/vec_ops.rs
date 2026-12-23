@@ -48,9 +48,6 @@ pub(crate) const REPLACE_ID: &str = "core.vec.replace";
 pub(crate) const RESERVE_OWNED_ID: &str = "core.vec.reserve-owned";
 pub(crate) const SORT_OWNED_ID: &str = "core.vec.sort-owned";
 pub(crate) const MAX_CAPACITY: u64 = 8_192;
-/// The most vectors a run holds at once, `SPX_VEC_AUTHORITY_CAPACITY` in
-/// native code. A row stored in another vector is not counted.
-pub(crate) const MAX_LIVE: usize = 64;
 pub(crate) const OWNED_PAYLOAD_BYTES_PER_ELEMENT: u64 = 16;
 pub(crate) const MAX_OWNED_PAYLOAD_BYTES: u64 = 131_072;
 pub(crate) const STATUS_DOMAIN: &str = "semaprax.vec.v1";

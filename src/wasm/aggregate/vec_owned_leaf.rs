@@ -228,7 +228,7 @@ pub(super) fn import_types(
     })
 }
 
-pub(super) fn emit_imports(output: &mut Vec<u8>, types: Imports) {
+pub(super) fn emit_imports(output: &mut Vec<u8>, types: &Imports) {
     if let Some(legacy) = types.legacy {
         for (name, ty) in [
             "spx_vec_leaf_new_v1",
@@ -274,13 +274,19 @@ fn row_import(program: &ResolvedProgram, offset: u32) -> u32 {
         + offset
 }
 
+/// These imports follow those of `Box`. In a Web module the texts and
+/// collections come between.
 pub(super) fn import_base(program: &ResolvedProgram) -> u32 {
-    box_import_base(program)
+    let after_box = box_import_base(program)
         + if super::super::program_uses_box(program) {
             BOX_IMPORT_COUNT
         } else {
             0
-        }
+        };
+    if super::super::declared_io::active() {
+        return after_box;
+    }
+    after_box
         + if string_runtime::program_uses_runtime(program) {
             string_runtime::import_count(program)
         } else {

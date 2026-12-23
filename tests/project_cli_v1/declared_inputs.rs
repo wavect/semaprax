@@ -792,22 +792,6 @@ fn declared_inputs_wasm_module_imports_no_file_environment_argument_or_stdin_fun
 #[test]
 fn declared_inputs_wasm_refuses_what_it_cannot_lower() {
     let fixture = temp_dir::TempDir::new_canonical("declared-inputs-wasm-refused");
-    for (body, kind) in [
-        (
-            "    let items = vec_with_capacity<Bytes>(1usize);\n    1",
-            "`Vec` of owned values",
-        ),
-        ("    let item = box_new<i64>(1);\n    1", "`Box`"),
-    ] {
-        let text =
-            source(PASSING) + &format!("\n@id(\"app.other\")\nfn other() -> i64\n{{\n{body}\n}}\n");
-        let (interpreted, _, shown) = run(&fixture, &text, &[]);
-        assert_eq!(interpreted, Some(0), "{shown}");
-        let (compiled, _, shown) = run(&fixture, &text, &["--target", "wasm"]);
-        assert_eq!(compiled, Some(1), "{shown}");
-        assert!(shown.contains("SPX-F118"), "{shown}");
-        assert!(shown.contains(kind), "{shown}");
-    }
     // The test reads no clock, but its module holds a `main` that does.
     let text = r#"module app.main;
 

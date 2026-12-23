@@ -234,7 +234,9 @@ impl Parser {
         };
         let help = match word.as_str() {
             "func" | "function" | "def" => "write a function as `fn name() -> i64 { value }`",
-            "struct" => "a product type is `record Name { @id(\"…\") field: Type, }`",
+            "struct" => {
+                "a product type is `@id(\"…\") record Name { @id(\"…\") field: Type, }`"
+            }
             "enum" => {
                 "a sum type is `variant Name { @id(\"…\") Case, @id(\"…\") Case { @id(\"…\") field: Type, }, }`"
             }

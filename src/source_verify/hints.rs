@@ -22,7 +22,7 @@ use crate::diagnostic::Diagnostic;
 pub(super) mod members;
 mod nested_vec;
 pub(super) mod record_elements;
-mod method_table;
+pub(super) mod method_table;
 mod text_methods;
 
 /// A single file of a multi-file project checked on its own. Both diagnostics

@@ -470,8 +470,31 @@ pub fn execute_source_command_at(
     clock_ms: Option<i64>,
     max_steps: usize,
 ) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
+    execute_source_command_with_stdin(
+        program,
+        entry_id,
+        arguments,
+        &[],
+        files,
+        clock_ms,
+        max_steps,
+    )
+}
+
+/// [`execute_source_command_at`] with the snapshot of standard input that a
+/// program permitting `process.stdin.read` reads once with `stdin_read`.
+/// Arguments and snapshot share one budget of 65,536 bytes.
+pub fn execute_source_command_with_stdin(
+    program: &ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    stdin: &[u8],
+    files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
+    clock_ms: Option<i64>,
+    max_steps: usize,
+) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
     let settled = crate::interpreter::source_command::evaluate_resolved_source_command(
-        program, entry_id, arguments, files, clock_ms, max_steps,
+        program, entry_id, arguments, stdin, files, clock_ms, max_steps,
     )?;
     Ok(HostedSourceCommand {
         evaluation: settled.evaluation,

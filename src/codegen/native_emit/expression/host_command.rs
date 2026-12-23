@@ -50,7 +50,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                 {
                     return Err(backend_error(
                         "command I/O operation requires the native language-command profile",
-                    ));
+                    )
+                    .with_help(crate::source_command::PROFILE_HELP));
                 }
                 if call.expression != expr.id {
                     return Err(backend_error(

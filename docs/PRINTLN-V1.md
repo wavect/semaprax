@@ -135,7 +135,8 @@ interpreter and with `run --native` or `build --target native`, so records
 and helpers with text parameters work. It takes no arguments. After
 its output it prints the value of `main` on its own line, like a program without
 permits, and exits with 0. With a further command permit, the value of `main`
-is the exit status instead.
+is the exit status instead. [One table](TEXT-TOOLKIT-V1.md#exit-status-and-the-value-of-main)
+states the rule for every single file.
 
 `build --target web` builds a file whose permits are only
 `process.stdout.write` and `process.stderr.write`:

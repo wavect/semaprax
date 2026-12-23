@@ -21,6 +21,7 @@ pub(crate) fn evaluate_resolved_source_command(
     program: &hir::ResolvedProgram,
     entry_id: &str,
     arguments: &[String],
+    stdin: &[u8],
     files: Option<&mut dyn FileProvider>,
     clock_ms: Option<i64>,
     max_steps: usize,
@@ -52,6 +53,19 @@ pub(crate) fn evaluate_resolved_source_command(
             crate::command_io_ops::MAX_INPUT_BYTES
         ))]);
     }
+    // The snapshot shares the argument budget, as in the native adapter.
+    if input_bytes.saturating_add(stdin.len()) > crate::command_io_ops::MAX_INPUT_BYTES as usize {
+        return Err(vec![argument_error(format!(
+            "command-line program arguments and stdin exceed {} bytes",
+            crate::command_io_ops::MAX_INPUT_BYTES
+        ))]);
+    }
+    if !stdin.is_empty() && !crate::source_command::reads_stdin(&program.permits) {
+        return Err(vec![argument_error(
+            "a command-line program receives stdin only with the `process.stdin.read` permit"
+                .to_owned(),
+        )]);
+    }
     crate::source_command::validate_single_file_authority(program)
         .map_err(|diagnostic| vec![diagnostic])?;
     let clock_ms = crate::clock_ops::admit(&program.permits, clock_ms)
@@ -63,14 +77,7 @@ pub(crate) fn evaluate_resolved_source_command(
         )]);
     }
     evaluate_admitted(
-        program,
-        entry_id,
-        arguments,
-        &[],
-        None,
-        files,
-        clock_ms,
-        max_steps,
+        program, entry_id, arguments, stdin, None, files, clock_ms, max_steps,
     )
 }
 

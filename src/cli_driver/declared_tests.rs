@@ -14,7 +14,9 @@ type Mode = fn(&[String]) -> Result<(), u8>;
 /// The run that an option of `semaprax test` selects in place of the tests'
 /// own. Each one reads its other options itself.
 pub(super) fn mode(args: &[String]) -> Option<Mode> {
-    let modes: [(&str, Mode); 3] = [
+    let modes: [(&str, Mode); 5] = [
+        ("--only", edit_scope::run),
+        ("--only-file", edit_scope::run),
         ("--from-recording", print_case),
         ("--against", effect_comparison::run),
         ("--boundary-answers", boundary::run_boundary),

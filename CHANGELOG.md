@@ -1,3 +1,100 @@
+## Replace and character classes for single files (2026-12-23)
+
+- `string_replace(text, from, to)` and `char_is_digit`, `char_is_alpha`,
+  `char_is_alnum`, `char_is_whitespace`, `char_is_upper`, `char_is_lower` are
+  provided as source to a file that calls them, by the rule of `string_split`
+  (#3019). The classes are ASCII.
+- `text.replace(a, b)` on a spelled text and `c.is_digit()` on a spelled
+  `char` are the same calls, with the spellings of other languages
+  (`replaceAll`, `is_ascii_digit`, `isdigit`, `isalpha`, `isspace`).
+- `text = string_replace(text, a, b);` and `text = text.replace(a, b);` work:
+  a call of a function of the file that takes the assigned `string` as
+  `borrow str` is bound before the name is replaced. The item of
+  `for c in text` takes the class methods. Replace is linear in its result.
+
+## One row per mistake in help lines (2026-12-23)
+
+- `println` with a refused argument, as in `println("n=" + 5)`, reports the
+  refusal of the argument only, not also `SPX-T203 unknown function println`.
+- `SPX-T204` shows the signature the argument count was measured against.
+- The `struct` help prints a record form with its own `@id`, which verifies
+  without `SPX-S108`; the map loop help reads `for (k, v) in m { … }`, names
+  that do not collide with the `key` and `value` of the neighbouring lines.
+
+## References in Projects with language operations (2026-12-23)
+
+- `query <project> references`, `check <manifest> --editor-project` and the call
+  hierarchy of a Project work when a function calls an operation of the language,
+  such as `len`; they gave no result. See
+  [references](docs/PROJECT-REFERENCES-V1.md) (#3000).
+
+## Graph nonclaims for imported generics (2026-12-23)
+
+- A graph with an import of a generic function or type said
+  `no_generic_cross_file_composition`. It now selects Workspace graph v7 or Project
+  graph v8, lists the imports and names what stays excluded; Context, Impact and
+  Review over it are v2. A graph without such an import keeps its bytes. See
+  [the schemas](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#imports-of-generic-declarations) (#3000).
+
+## References in Projects with generic functions (2026-12-23)
+
+- `query <project> references`, `check <manifest> --editor-project` and the call
+  hierarchy of a Project work when a module declares generic functions; they gave
+  no result. A generic function is one target for all of its instances. See
+  [references](docs/PROJECT-REFERENCES-V1.md) (#3000).
+
+## Generic functions called from another module (2026-12-23)
+
+- `use function` may import a generic function over scalars and its type
+  parameters whose body calls only operations of the language; it was `SPX-G172`.
+  See [the rules](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#generic-functions-of-another-module) (#3000).
+- A web export of a scalar Project or file may reach generic functions whose
+  instances are scalar; it was `SPX-W115`. See
+  [scalar exports](docs/WASM-SCALAR-EXPORTS-V1.md) (#3000).
+
+## Decimals, one environment variable, foreign names (2026-12-23)
+
+- `string_format` takes `{:.2}` (0 to 9 decimals of an `f64`, rounded half up in
+  `f64` arithmetic), `{:>8}`, `{:<8}` and `{:08}`, with the same bytes on every
+  engine. Another field is `SPX-T204` with the list of fields. See
+  [case and float text](docs/STRING-PLUS-V1.md#case-and-float-text) (#3019).
+- `env_get_or(name, fallback)` reads one environment variable by its name in a
+  test with `@given_env`. See
+  [the operations](docs/BOUNDED-ENVIRONMENT-IO-V1.md#operations) (#3019).
+- `string_to_f64(text)` reads a decimal number as an `Option<f64>`, the nearest
+  `f64` on every engine. It is a provided function like `string_split`. See
+  [more provided functions](docs/TEXT-TOOLKIT-V1.md#more-provided-functions)
+  (#3019).
+- An unknown function with a name from another language, such as `fs_read_utf8`,
+  `getenv`, `to_fixed`, `parse_int` or `char_is_digit`, and a path such as
+  `std::env::var(…)` name the form to write (#3019).
+
+## Join, ends-with, repeat and pads as provided functions (2026-12-23)
+
+- `string_join(parts, separator)`, `string_ends_with(text, suffix)`,
+  `string_repeat(text, count)`, `string_pad_left(text, width, fill)` and
+  `string_pad_right(text, width, fill)` run in a single file on the
+  interpreter, native C11 and Core Wasm (#3019). Like `string_split` they are
+  source that a file gets when it calls them, 300 to 480 bytes each once `fmt`
+  has written them. `parts.join(separator)` on a named `Vec<string>` and
+  `text.ends_with(suffix)` are the same calls. See
+  [more provided functions](docs/TEXT-TOOLKIT-V1.md#more-provided-functions).
+- The help for `text.parse()`, `parse_int(text)`, `text.repeat(n)`,
+  `text.pad_start(…)` and their kin names the function to write.
+
+## `string_split` and `string_lines` in a single file (2026-12-23)
+
+- `string_split(text, separator)` and `string_lines(text)`, also written
+  `text.split(separator)` and `text.lines()`, return a `Vec<string>` on the
+  interpreter, native C11 and Core Wasm without a Project dependency (#3019).
+  The compiler provides them as source over `string_find` and `string_slice`,
+  so `fmt` writes the function into the file. See
+  [split and lines](docs/TEXT-TOOLKIT-V1.md#split-and-lines) for the limit of
+  8,192 fields and the failure statuses.
+- A false `ensures` of a `Result` or `Option` function shows its value in a
+  `properties` counterexample, `Ok(1)` instead of `<data>`, and a file that
+  defines `semaprax_property_case` is told so (`property_helper_defined`).
+
 ## Missing memory for text is a status (2026-12-23)
 
 - A native program for which the host has no memory for a `string` releases what
@@ -10,6 +107,20 @@
   the plan implies, in native code and in Wasm alike. Both had used slot numbers.
   See [the order](docs/STRING-OPS-V1.md#a-host-without-memory) (#2993).
 
+## A first-hour list in the language skill (2026-12-23)
+
+- The generated skill opens with a "First hour" list written from the 18 probe
+  programs that were refused as first written: typed `let` for text and lists,
+  `run file.spx -- args`, `file_read_text`, the text helpers a single file lacks,
+  `vec_cell` for nested lists, generic bodies, `Map` values, record loops,
+  `own Result`, tests with `@given_env`, `decreases`, `eprintln`, `match own`
+  and `let` with an early exit. It replaces the Source, Project and Discovery
+  sections of `semaprax help language` in the skill, of which one line of
+  commands remains (#3019).
+- `semaprax help diagnostic` gains rows for `SPX-T203` (text helpers a single
+  file lacks), `SPX-T204` (`{:.2}`), `SPX-T208` and `SPX-T224` (generic bodies),
+  `SPX-T274` (a `Map` of records) and `SPX-T281` (`grid[r][c]`).
+
 ## A measure for recursion and loops (2026-12-23)
 
 - `decreases n`, a clause of a function or behind a `while` condition, names an
@@ -18,6 +129,32 @@
   See [`decreases` clauses](docs/PROPERTY-TESTS-V1.md#decreases-clauses) (#3013).
 - `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
   it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
+
+## Help for operators and vectors of `T` in a generic function (2026-12-23)
+
+- `SPX-T208` for `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/` or `%` on a value of
+  a type parameter gains a help line: the scalar types that lack the operator,
+  that `==` and `!=` work on `T`, and the function to write once per type.
+- `SPX-T224` for a parameter `Vec<T>` or `borrow Vec<T>` gains the admitted
+  form `own Vec<T>` and the form for one element type, `borrow Vec<i64>`. The
+  `SPX-O001` and `SPX-O118` rows that the same parameter caused in the checks
+  of the body for each scalar type are no longer listed.
+- No admission changes: a generic body is still checked for every scalar type.
+
+## Refusals that depend on an inferred type (2026-12-23)
+
+- `println(account.describe())` verifies when every `fn describe` of the file
+  declares the result `string` or `str`; a function that returns `str` is read
+  the same way. Where the file does not spell a text, the `SPX-T203` row now
+  reads "`println` takes one `string` or `str` whose type this file spells"
+  instead of calling `println` unknown.
+- After a `let` whose value was refused, the rows that only follow from the
+  untyped binding are dropped: a row at a read of it, a `println` or text
+  spelling that reads it, a `for` over it and the unknown loop item. The
+  refused value keeps its row.
+- The refusal of a whole `for` row (`SPX-T284`) carries a help line: the copy
+  to write for a record of Copy scalars, `Order { qty: order.qty, … }`, or the
+  fields to pass (#3019).
 
 ## One row per mistake in help lines (2026-12-23)
 
@@ -53,6 +190,14 @@
   stay refused. See [the rules](docs/PROJECT-MANIFEST-V4.md) (#3000).
 - A Project with generic calls in two modules was refused with `SPX-H006` when
   the paths of the modules and the identities of their functions sort differently.
+
+## Record updates that take or replace an owner (2026-12-23)
+
+- `row with { tags: tags }` with a `Bytes` or `Map` from a binding, a parameter
+  or a branch stopped the native program with an invariant failure. It now
+  moves the owner into the field, as the interpreter and Core Wasm did (#2990).
+- Updating a record whose only owners are `Bytes` leaked the replaced field on
+  native C11 and Core Wasm. Both now release it.
 
 ## Laws over several calls in a source file (2026-12-23)
 

@@ -13,7 +13,7 @@ import codec_replay as codec  # noqa: E402
 
 r = codec.r
 need = r.need
-CODEC = "f8f0ab92fbad997ab5c7f78a9fe6b1b00b7ad38e235342a0cd7e07f3cd1e4618"
+CODEC = "e19038cf04368c7625b0afd6a737d0b21c8d87a336aa26faa33fbde113d96a37"
 PARTS = [
     HERE / (name + ".lean")
     for name in (

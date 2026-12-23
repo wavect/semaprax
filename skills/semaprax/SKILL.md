@@ -11,43 +11,22 @@ Run `semaprax fmt <file> && semaprax run <file>`, fix the first diagnostic and f
 
 Never weaken or delete a contract, test or expected value to make a check pass; if the contract is wrong, say so and change it explicitly. After `check` passes, break the body once so it violates the contract, confirm a test or contract catches it, then restore it. See `semaprax doc <path> --contracts`.
 
-## Source
+## First hour
 
-Run `semaprax fmt <file>` before `semaprax check <file>`.
-Native: `semaprax build <file> --target native -o <path>`.
-The `fused-construction-v1` opt-in requires `--managed-bytes N`.
-Web source profiles: `internal-strings-v1` or `text-toolkit-v1`.
+- Spell the type of a `let` that holds text, a float or a list: `let text: string = …;`, `let words: Vec<string> = ["a"];`. Loops, methods and `println` need it.
+- `semaprax run file.spx -- in.txt` passes arguments: `arg_utf8(0usize)`, `file_read_text(path)`; stdin: `string_from_utf8(bytes_as_slice(input))` after `let input = stdin_read();`.
+- Text: `text.split(",")`, `string_lines(text)`, `rows.join("|")`, `string_pad_left("7", 3, "0")`. Not in a single file: `string_replace`, `char_is_digit`, `{:.2}`. Use `string_find(text, " ", start)` with `string_slice`, `i64_from_char(c)`, `i64_from_f64(x * 100.0 + 0.5)`.
+- `Vec<Vec<i64>>`: `vec_cell<Vec<i64>>(grid, r, c)`, `vec_row_len<Vec<i64>>(grid, r)`; a row is no value.
+- Generic bodies only pass `T` on: no operator on `T`, no `Vec<T>` parameter; write `max_i64` instead.
+- `Map` values are scalars or `string`, never records: `map_new<string, i64>(16usize)`, `m = map_add(m, key, 1);`, `m.len()`. Sort: `vec_sort_by<Row>(rows, "price:asc")`.
+- `for borrow row in rows` visits records; pass fields (`row.name` is a `str`), not the row.
+- A record or list parameter says `own` or `borrow`: `fn show(user: borrow User)`; copy its text with `string_from_str(string_as_str(user.name))`.
+- A call that takes `string` consumes it: declare `text: borrow str` and pass `string_as_str(text)` to keep it.
+- `Option` and `Result` hold scalars and `string`; such a parameter is `own Result<i64, string>`. Use `?` before the function owns a `string`.
+- A test is `fn test_<name>() -> i64` with `assert(c);`, ending in `0`: `semaprax test file.spx`. `@given_env("N", "v")` needs effect `process.environment.read`.
+- Also: `decreases n` after `requires`; `eprintln(text)` under `process.stderr.write`; `match own r { Ok(v) => …, Err(e) => e, }` for an owned `Result`; `let n = match o { Some(n) => n, None => { return -1; }, };` exits early.
 
-Count: `for i in 0..n { total += i; }`. Declared `Option`/`Result` types admit
-`Some(x)`, `None`, `Ok(v)`, `Err(e)`.
-
-## Project
-
-Starters: `semaprax help new`; create: `semaprax new <directory>
---template <template>`. `semaprax.toml` declares modules, tests, dependencies,
-capabilities, targets, Project profile. Then run
-`semaprax check <directory>` and the README test or run command. Project profiles are distinct from single-file web
-profiles.
-
-Native UTF-8 file command: `source-command-file-text` declares `source-command.v1`,
-`argv-utf8+file-text.v1`, and `native64`; it refuses Web, Wasm, and npm targets.
-
-## Discovery
-
-Find application routes with `semaprax help language author:routes`.
-Find checked tasks by Project profile and target with `semaprax help language author:tasks`.
-Language operations: `semaprax help language author:find:<word>:0`.
-Library declarations: `semaprax help language find:<word>:0`;
-Pages continue.
-
-Library signatures, profiles and dependencies: `semaprax help library <module|name|stable-id>`.
-Checked examples: `semaprax help shapes <kind|stable-id|path#stable-id>`.
-Syntax: `semaprax help language <topic>`; `topics` lists topics. Reference: `semaprax help language all`.
-
-Statement-tail exits:
-`semaprax help language author:lexical-exits`.
-
-Help grants no capability or profile.
+Native: `semaprax build <file> --target native -o <path>`. Project: `semaprax help new`. Unknown name: `semaprax help language find:<word>:0`. More: `semaprax help language topics`, `semaprax help library <name>`.
 
 ## A complete file
 
@@ -138,15 +117,14 @@ fn main() -> i64
   constant without calls. `match name
   { "a" | "b" => 1, _ => 0, }` matches text, `apply(|x| x * 3, 5)` takes its
   types from `apply`, and a method may take a bare `self`.
-- A `while` condition is a `bool`, checked before every iteration. Loop bodies
-  admit a bounded profile of operations, calls and aggregates: see
-  `help language detail:loops`. Moving an outer owner there is `SPX-T252`.
 - Bindings and parameters are immutable unless `let mut`. Assignment is a
   statement (`x += 1;`, `point.x = 5;`). Replacing a `let mut` string releases
   the old owner after the RHS succeeds; active views prevent it.
 - `requires`/`ensures` lines sit between signature and body; `result` names
   the return value. They are checked at run time. `ensures` cannot read an
   `own` parameter that the body returns (`SPX-O101`).
+- `@id("add.commutes") law commutes(a: i64, b: i64) requires a > 0 { add(a, b) == add(b, a) }`
+  states a fact over calls; `semaprax test` and `properties` sample it.
 - Effects: the module lists `permit { … }`, and every function that performs
   or calls into an effect declares `uses { … }`. Missing `permit` is
   `SPX-E101`; a missing `uses` is `SPX-E102`.
@@ -155,13 +133,6 @@ fn main() -> i64
   do nothing.
 - `match` on scalars needs a final catch-all arm (`_` or a binding) without a
   guard, else `SPX-T257`.
-- A by-value `match` on a scalar or Copy variant may yield a flat Copy record
-  (1-8 scalar fields) or a Copy variant, and arms that each end in `Ok`,
-  `Err`, `Some` or `None` may build a declared `Result<i64, string>`; for
-  other aggregates (`SPX-T258`) extract scalars, then construct with `if`. Arms and `if` branches may
-  yield `string`; only the selected one is built.
-- Generic templates reject lexical exits (`SPX-T226`): move `break`, `continue`
-  and early `return` into a monomorphic function.
 
 ## Records
 

@@ -2,7 +2,7 @@
 //! `crate::ast::text_for`.
 
 use crate::ast::text_for::TextFor;
-use crate::ast::{Expr, ExprKind, Span, Statement};
+use crate::ast::{Expr, ExprKind, Span, Statement, Type};
 use crate::diagnostic::Diagnostic;
 
 use super::string_plus::Text;
@@ -29,6 +29,9 @@ pub(super) fn parse(
         offset: parser.discard_name(),
         span: start,
     };
+    // The item is a `char` in the body, so `ch.is_digit()` is read as on any
+    // name the source declares with that type.
+    parser.declare_parameters(std::iter::once((form.item.as_str(), &Type::Char)));
     let mut body = parser.loop_body("`for` body")?;
     form.span = start.merge(body.span);
     let ExprKind::Block {

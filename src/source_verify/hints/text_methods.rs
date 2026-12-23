@@ -32,8 +32,8 @@ fn ambiguous(owned: bool, method: &str) -> Option<&'static str> {
              other Unicode spaces"
         }
         ("ends_with" | "endsWith" | "endswith" | "has_suffix", _) => {
-            "import `ends_with(value, suffix)`, which tests two `str` views, from \
-             `std.text.ops`; see `semaprax help library std.text.ops.ends_with`"
+            "write `string_ends_with(s, suffix)`; `s.ends_with(suffix)` is the same call on a \
+             text the source spells"
         }
         _ => return None,
     })
@@ -131,7 +131,8 @@ pub(super) fn spelling_help(name: &str) -> Option<&'static str> {
         }
         "string_from_f64" => {
             "`string_from_f64(x)` prints six decimals of an `f64` whose type this file spells: \
-             `let x: f64 = …;` then `string_from_f64(x)`; an integer is `string_from_i64(n)`"
+             `let x: f64 = …;` then `string_from_f64(x)`; two decimals are \
+             `string_format(\"{:.2}\", x)`; an integer is `string_from_i64(n)`"
         }
         _ => return None,
     })

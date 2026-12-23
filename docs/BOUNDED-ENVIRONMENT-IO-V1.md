@@ -22,6 +22,40 @@ The compiler-owned operations are:
 | `env_name_utf8(index)` | `core.host.env-name-utf8` | fallible borrowed `str` | `process.environment.read` |
 | `env_value_utf8(index)` | `core.host.env-value-utf8` | fallible borrowed `str` | `process.environment.read` |
 
+`env_get_or(name, fallback)` is a parse-level spelling that reads one variable
+by its name: a walk over `env_len`, `env_name_utf8` and `env_value_utf8` whose
+value is a new `string`, the variable's value or the fallback. Both arguments are
+texts the source shows as such (a literal, a compiler text call, a name declared
+as `string` or `str`); they are read, not consumed. It needs
+`process.environment.read` and adds no operation, so `fmt` prints the walk.
+
+```semaprax
+module app.greeter;
+
+permit { process.environment.read }
+
+@id("app.greeting")
+fn greeting() -> string
+    uses { process.environment.read }
+{
+    "hello, " + env_get_or("USER_NAME", "stranger")
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}
+```
+
+`semaprax test` runs it on all three engines with
+[`@given_env`](PROJECT-TEST-CASES-V1.md#declared-inputs). Two places do not
+take it: `semaprax run <file>` admits no environment, and a Project of the
+`environment-io.v1` profile has no `string` construction in its Wasm module, so
+the call is refused there with `SPX-W110`: that module imports no text
+operation, and the shipped `environment_provider.mjs` supplies none. Such a Project finds the entry with
+`index_of(key)` of `std.env` and reads the view `env_value_utf8(index)`.
+
 The opt-in [`SPX-LINT010`](LINT-V1.md#environment-text-that-reaches-an-output)
 warns when a name or value reaches an output, also through functions of the file.
 In a Project it follows the imported wrappers below as well.

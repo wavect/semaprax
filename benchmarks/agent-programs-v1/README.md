@@ -112,6 +112,31 @@ programs take more than three times as long as native code:
 `recursion` and `path_count` stay below three times. `sum64` and the Kōdo
 programs finish within the noise of Node start, so they show no ratio.
 
+#### Texts in module memory
+
+A module with text now holds its texts itself and calls the host only when a
+limit or its 16 MiB of room is reached. These figures come from built packages
+with the new module functions and host text put in by hand; no compiler had been
+built from the change yet. Both packages ran in turn in one Node process, without
+its start, at a load average between 32 and 34. Each figure is the least CPU time
+of four runs, so do not compare it with the table above. Every pair returned the
+same value.
+
+| Program | Before, CPU ms | Now, CPU ms | Host calls before | Now |
+| --- | ---: | ---: | ---: | ---: |
+| `string_building` | 6,192 | 122 | 16,016,000 | 0 |
+| `text_append` | 939 | 18 | 2,400,002 | 0 |
+| `line_parse` | 898 | 20 | 2,211,370 | 0 |
+| `word_counters` | 3,396 | 692 | 4,505,003 | 505,003 |
+| `map_counting` | 2,888 | 1,163 | 6,000,053 | 2,000,053 |
+| `map100000` | 315 | 172 | not counted | not counted |
+| `text_index` | 73 | 62 | 52 | 0 |
+| `byte_scan` | 1,717 | 1,754 | 14,020 | 0 |
+
+The other programs use no text, so their packages did not change. What remains in
+`word_counters`, `map_counting` and `map100000` is one host call for each map
+operation. A module with text has 17 MiB of fixed memory instead of 256 KiB.
+
 ## Recorded competitor times
 
 No competitor toolchain is installed on this machine. These are the times

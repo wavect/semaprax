@@ -85,8 +85,10 @@ A result or copy used without a name, as in `string_len(string_trim(t))`, lives
 until its pass or block ends. `continue`, `break` and `return` release it.
 
 `string_byte_at(t, i)` stays refused, because `str_byte_at(t, index)` returns an
-`Option<u8>`. There is no `string_split`; the help names `split` of
-[`std.text.ops`](STANDARD-LIBRARY-CATALOG.md), which takes two views. Contracts
+`Option<u8>`. `string_split` and `string_lines` are
+[provided functions](TEXT-TOOLKIT-V1.md#split-and-lines) that take views; for a name such as
+`string_join` the help names `join` of
+[`std.text.ops`](STANDARD-LIBRARY-CATALOG.md). Contracts
 admit only the forms that copy nothing.
 
 ## Views from the host
@@ -141,6 +143,26 @@ same bytes. Canonical text prints the block.
 - An `f64` value of `string_format` is printed the same way:
   `string_format("mean={}", mean)` is
   `string_format("mean={}", string_from_f64(mean))`.
+- A field of a `string_format` template in a function body may have a precision
+  and a width. The parser replaces the field with `{}` and the value with a
+  block over the same functions, so every engine prints the same bytes and
+  canonical text shows `{}`:
+
+  | Field | Meaning |
+  | --- | --- |
+  | `{:.2}` | an `f64` with 0 to 9 decimals; `{:.0}` has no point |
+  | `{:>8}`, `{:<8}` | spaces in front of the text or behind it, up to 1 to 64 characters |
+  | `{:08}` | zeros between the sign and the digits of a number whose type the source spells |
+  | `{:>8.2}`, `{:<8.2}`, `{:08.2}` | both |
+
+  A longer text stays whole. The last decimal is rounded half up on the
+  magnitude, in `f64` arithmetic, by the computation of `string_from_f64` with
+  10^N in place of 1000000.0. So `0.125` with `{:.2}` is `0.13`, where C and
+  Rust round the exact tie to the even `0.12`; `2.675`, whose nearest `f64` is
+  smaller, is `2.67`; and `0.615` is `0.62`, because the product `0.615 * 100.0`
+  is the tie `61.5`, while C prints `0.61`. A value that rounds to zero has no
+  sign. A precision on a value of another type is refused. Every other field,
+  such as `{:?}`, `{name}` or `{:8}`, is `SPX-T204`, whose help lists these.
 - A file that introduces one of the names keeps its meaning. A call whose
   argument type the source does not spell keeps `SPX-T203`, and the help names
   the typed binding.

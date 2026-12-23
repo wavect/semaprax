@@ -1277,3 +1277,5 @@ mod project_overlay_session;
 mod typed_holes;
 #[path = "cli_check_routing_v1/type_detail.rs"]
 mod type_detail;
+#[path = "cli_check_routing_v1/inferred_refusals.rs"]
+mod inferred_refusals;

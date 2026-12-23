@@ -34,16 +34,16 @@ const STRIDE: u32 = HEADER + PAYLOAD;
 pub(super) const PAGES: u8 = 9;
 const _: () = assert!(BASE + SLOTS * STRIDE <= PAGES as u32 * 65_536);
 const RUNTIME: &str = include_str!("read_windows.js");
-/// `(marker, replacement)` pairs; each marker occurs once in the runtime. The
-/// byte runtime keeps seeing the text layout, without the windows above it.
-const EDITS: [(&str, &str); 3] = [
-    (
-        "    imports: byteImports,",
-        "    imports: createReadWindows(byteImports, () => instance),",
-    ),
+const IMPORTS: (&str, &str) = (
+    "    imports: byteImports,",
+    "    imports: createReadWindows(byteImports, () => instance),",
+);
+/// `(marker, replacement)` pairs for a module that owns memory above the text
+/// literals. The byte runtime keeps seeing the layout below that.
+const LAYOUT: [(&str, &str); 2] = [
     (
         "            && candidate.buffer.byteLength !== OWNED_UTF8_MEMORY_BYTES)) {",
-        "            && candidate.buffer.byteLength !== OWNED_UTF8_MEMORY_BYTES\n            && candidate.buffer.byteLength !== 589824)) {",
+        "            && candidate.buffer.byteLength !== OWNED_UTF8_MEMORY_BYTES\n            && candidate.buffer.byteLength !== 589824\n            && candidate.buffer.byteLength !== 17367040)) {",
     ),
     (
         "    return new Uint8Array(candidate.buffer);",
@@ -53,8 +53,9 @@ const EDITS: [(&str, &str); 3] = [
 
 /// Imports that a window answers: the key under which the emitter finds the
 /// function that reads a window first.
-const BYTE_GET: CompilerDeclaration = CompilerDeclaration::ByteOperation(ByteOp::Get);
-const BYTE_VIEW: CompilerDeclaration = CompilerDeclaration::ByteOperation(ByteOp::BytesAsSlice);
+pub(super) const BYTE_GET: CompilerDeclaration = CompilerDeclaration::ByteOperation(ByteOp::Get);
+pub(super) const BYTE_VIEW: CompilerDeclaration =
+    CompilerDeclaration::ByteOperation(ByteOp::BytesAsSlice);
 const VEC_LEN: CompilerDeclaration = CompilerDeclaration::VecOperation(VecOp::Len);
 const VEC_GET: CompilerDeclaration = CompilerDeclaration::VecOperation(VecOp::Get);
 
@@ -92,24 +93,23 @@ fn reads_elements(program: &ResolvedProgram) -> bool {
     false
 }
 
-/// Adds the host side of the windows to the runtime text of a Web package. It
-/// does nothing for a module that does not export [`EXPORT`].
+/// Adds the host side of the windows and of the module texts to the runtime text
+/// of a Web package. A module without either gets the text unchanged.
 pub(in crate::wasm) fn splice(runtime: String, program: &ResolvedProgram) -> String {
-    if !reads_elements(program) {
-        return runtime;
+    let mut text = text_memory::splice(runtime, program);
+    let texts = text.ends_with(text_memory::RUNTIME);
+    let windows = reads_elements(program);
+    if texts || windows {
+        for (marker, replacement) in LAYOUT {
+            text_memory::replace(&mut text, marker, replacement);
+        }
     }
-    let mut runtime = runtime;
-    for (marker, replacement) in EDITS {
-        assert_eq!(
-            runtime.matches(marker).count(),
-            1,
-            "Web runtime marker moved"
-        );
-        runtime = runtime.replacen(marker, replacement, 1);
+    if windows {
+        text_memory::replace(&mut text, IMPORTS.0, IMPORTS.1);
+        text.push('\n');
+        text.push_str(RUNTIME);
     }
-    runtime.push('\n');
-    runtime.push_str(RUNTIME);
-    runtime
+    text
 }
 
 impl Windows {

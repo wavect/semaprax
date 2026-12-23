@@ -12,6 +12,8 @@ _LABELS = {
     "SPX-LINT006": "never reassigned",
     "SPX-LINT007": "no contracts",
     "SPX-LINT008": "no ensures",
+    "SPX-LINT010": "environment output",
+    "SPX-LINT011": "repeated copy",
 }
 
 

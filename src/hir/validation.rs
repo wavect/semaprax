@@ -42,6 +42,7 @@ mod generic_template;
 mod held_profiles;
 mod host_command;
 mod lexical_exit;
+mod loop_state;
 mod native_borrow;
 mod nominal_facts;
 mod owned_buffer;
@@ -3662,7 +3663,7 @@ impl<'a> HirValidator<'a> {
                     else {
                         unreachable!("while condition frame resumes at a while statement")
                     };
-                    if scope != entry {
+                    if !loop_state::preserved(&entry, &scope) {
                         return Err(hir_error("while condition changes ownership liveness"));
                     }
                     if condition.ty != ResolvedType::Bool {
@@ -3701,7 +3702,9 @@ impl<'a> HirValidator<'a> {
                     // continuation must preserve the loop-entry ownership state.
                     let after = scopes.pop().expect("while body scope retained");
                     let body = statements[index].child(1).expect("loop body");
-                    if !super::lexical_exit::returns_only(body) && after != entry {
+                    if !super::lexical_exit::returns_only(body)
+                        && !loop_state::preserved(&entry, &after)
+                    {
                         return Err(hir_error("while loop body changes ownership liveness"));
                     }
                     frames.push(Frame::BlockNext {
@@ -6920,7 +6923,7 @@ impl<'a> HirValidator<'a> {
                             if condition.ty != ResolvedType::Bool {
                                 return Err(hir_error("`while` condition must be bool"));
                             }
-                            if block_scope != entry_scope {
+                            if !loop_state::preserved(&entry_scope, &block_scope) {
                                 return Err(hir_error(
                                     "while condition changes ownership liveness",
                                 ));
@@ -6934,7 +6937,7 @@ impl<'a> HirValidator<'a> {
                                 allowed_effects,
                             )?;
                             if !super::lexical_exit::returns_only(body)
-                                && block_scope != entry_scope
+                                && !loop_state::preserved(&entry_scope, &block_scope)
                             {
                                 return Err(hir_error(
                                     "while loop body changes ownership liveness",

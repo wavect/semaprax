@@ -3,7 +3,7 @@ use super::*;
 
 pub const MAX_CAPTURES: usize = 8;
 
-const ID_PREFIX: &str = "semaprax.closure.v1:";
+pub(crate) const ID_PREFIX: &str = "semaprax.closure.v1:";
 
 pub(crate) fn identity_text(expression: &ExpressionId) -> String {
     format!("{ID_PREFIX}{}", expression.as_str())

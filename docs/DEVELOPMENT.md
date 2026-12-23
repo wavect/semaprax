@@ -95,6 +95,7 @@ Additional required references:
 | Project daemon rename/workflow | [Project Transport v2](PROJECT-AGENT-TRANSPORT-V2.md), [Rename Transaction v1](PROJECT-RENAME-TRANSACTION-V1.md), [Workflow v1](PROJECT-AGENT-WORKFLOW-V1.md) |
 | `semaprax.toml` layout, tables, or lowering | [Package Manifest v1](PACKAGE-MANIFEST-V1.md), [Package Manifest v2](PACKAGE-MANIFEST-V2.md), and the frozen [Project Manifest v1](PROJECT-MANIFEST-V1.md) profile they lower to |
 | `semaprax.lock` render or verification | [Project Lock v1](PROJECT-LOCK-V1.md) |
+| `semaprax.contracts.lock` render or verification | [Contract Lock v1](CONTRACT-LOCK-V1.md) |
 | Resolving manifest `[dependencies]` against a cache | [Project Dependency Resolution v1](PROJECT-DEPENDENCY-RESOLUTION-V1.md), [Offline Resolver v2](OFFLINE-PACKAGE-RESOLVER-V2.md) |
 | Linking exact SEMAPRAX subjects or exposing exact Rust crates | [Project Dependencies v1](PROJECT-DEPENDENCIES-V1.md), [Package Manifest v1](PACKAGE-MANIFEST-V1.md), [Native Rust Interoperability v1](NATIVE-RUST-INTEROP-V1.md), and [Native Rust Rich Interoperability v1](NATIVE-RUST-RICH-INTEROP-V1.md) for RI-01 bindings |
 | Native Rust SDK or host integration | [Native Rust Interoperability v1](NATIVE-RUST-INTEROP-V1.md), [Native Rust Rich Interoperability v1](NATIVE-RUST-RICH-INTEROP-V1.md), and [Project Manifest v1](PROJECT-MANIFEST-V1.md) |

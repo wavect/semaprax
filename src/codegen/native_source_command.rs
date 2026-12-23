@@ -14,7 +14,7 @@ use super::COutput;
 
 /// Emit the argument, two-channel output, and file-text runtime.
 pub(super) fn emit_runtime(output: &mut impl COutput, program: &crate::hir::ResolvedProgram) {
-    super::native_host_output::emit_language_command_runtime(output);
+    super::native_host_output::emit_source_command_runtime(output);
     if appends_output(program) {
         super::native_host_output::emit_command_append_runtime(output);
     }

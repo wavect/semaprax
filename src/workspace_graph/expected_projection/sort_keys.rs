@@ -186,6 +186,7 @@ pub(super) fn verify_descriptor(
             )?;
         }
     }
+    let sites = crate::workspace_graph::invariant_functions::Sites::of(program, resolved)?;
     let mut actual = Vec::new();
     hir::visit_workspace_call_sites(resolved, &mut |owner, expression, target| {
         if target.as_str().starts_with(descriptor.prefix) {
@@ -195,7 +196,11 @@ pub(super) fn verify_descriptor(
                     + expression.len()
                     + target.as_str().len(),
             )?;
-            actual.push((owner.projected_text(), expression, target.as_str()));
+            actual.push((
+                owner.projected_text(),
+                sites.source(expression),
+                target.as_str(),
+            ));
         }
         Ok::<(), Vec<Diagnostic>>(())
     })?;
@@ -206,7 +211,7 @@ pub(super) fn verify_descriptor(
         .map(|(owner, expr, target)| (*owner, expr.as_str(), target.as_str()));
     let resolved_rows = actual
         .iter()
-        .map(|(owner, expr, target)| (owner.as_ref(), *expr, *target));
+        .map(|(owner, expr, target)| (owner.as_ref(), expr.as_ref(), *target));
     if !source_rows.eq(resolved_rows) {
         return Err(fail());
     }

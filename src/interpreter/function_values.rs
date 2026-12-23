@@ -225,7 +225,7 @@ pub(super) struct EntryEvaluation {
     pub(super) steps: usize,
     pub(super) transcript: Vec<u8>,
     utf8_usage: (u64, u64),
-    pub(super) failure: Option<ContractFailureDetail>,
+    pub(super) failure: Option<FailureDetail>,
 }
 
 pub(super) fn evaluate_with_detail<'a>(

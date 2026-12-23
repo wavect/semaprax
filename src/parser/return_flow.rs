@@ -86,6 +86,9 @@ impl Parser {
                     };
                     return Ok(block(start.merge(end), statements, value));
                 }
+                if self.alternative_returns(self.cursor) {
+                    return Err(self.required_guard_return());
+                }
                 match self.statement_if_after_test(guard_start, test)? {
                     statement_if::IfItem::Statement(statement) => statements.push(statement),
                     statement_if::IfItem::Value(value) => {
@@ -287,7 +290,27 @@ impl Parser {
         self.error_here(
             "SPX-P210",
             "a returning guard arm must end in an explicit return on every path",
-        ).with_help("end this arm with `return value;`; mixed fallthrough arms and loop exits are outside acyclic guard returns v1")
+        ).with_help("end every arm of this `if` with `return value;`, or test the returning case on its own first, as in `if a && b { return value; }`; keep the `return`: without it the function goes on")
+    }
+
+    /// Whether an `else` part of the chain whose first branch opens at `open`
+    /// returns while that branch does not.
+    fn alternative_returns(&self, open: usize) -> bool {
+        let mut close = self.strings.closing(open);
+        while matches!(self.tokens.get(close + 1).map(|token| &token.kind),
+            Some(TokenKind::Ident(word)) if word == "else")
+        {
+            let Some(next) = (close + 2..self.tokens.len())
+                .find(|index| self.tokens[*index].kind == TokenKind::LBrace)
+            else {
+                return false;
+            };
+            if self.return_in_block(next) {
+                return true;
+            }
+            close = self.strings.closing(next);
+        }
+        false
     }
 
     fn return_in_block(&self, start: usize) -> bool {

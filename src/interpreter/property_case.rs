@@ -97,7 +97,7 @@ impl Cases {
     }
 }
 
-fn ended(flow: Flow, failure: Option<ContractFailureDetail>) -> CaseOutcome {
+fn ended(flow: Flow, failure: Option<FailureDetail>) -> CaseOutcome {
     let status = match flow {
         Flow::Failure(status) => status,
         Flow::Exhausted | Flow::Utf8MaterializationLimitExceeded { .. } => {
@@ -106,8 +106,10 @@ fn ended(flow: Flow, failure: Option<ContractFailureDetail>) -> CaseOutcome {
         Flow::DepthExceeded => return CaseOutcome::DepthExceeded,
         _ => return CaseOutcome::Refused,
     };
-    let Some(detail) =
-        failure.filter(|detail| crate::runtime_status::normalize_contract(detail.phase) == status)
+    let Some(detail) = failure
+        .as_ref()
+        .and_then(FailureDetail::contract)
+        .filter(|detail| crate::runtime_status::normalize_contract(detail.phase) == status)
     else {
         return CaseOutcome::Status(status);
     };
@@ -116,10 +118,10 @@ fn ended(flow: Flow, failure: Option<ContractFailureDetail>) -> CaseOutcome {
         (ContractPhase::Requires, false) => CaseOutcome::CalleeRequires,
         (ContractPhase::Ensures, true) => CaseOutcome::Failed {
             clause: detail.clause_index,
-            result: detail.result.unwrap_or_else(|| "<data>".to_owned()),
+            result: detail.result.clone().unwrap_or_else(|| "<data>".to_owned()),
         },
         (ContractPhase::Ensures, false) => CaseOutcome::CalleeEnsures {
-            function: detail.function_id,
+            function: detail.function_id.clone(),
             clause: detail.clause_index,
         },
     }

@@ -221,7 +221,7 @@ fn text_views_print_the_copy_or_the_view_function() {
     assert!(errors.is_empty(), "{errors:?}");
     let canonical = format::canonical(&written);
     for form in [
-        "= string_from_str(name); string_slice(_if",
+        "string_slice(string_from_str(name), 0, 1)",
         "out = string_concat(out, string_from_str(separator));",
         "out = string_concat(out, string_from_str(word));",
         "requires str_len_bytes(name) > 0 && name != str\"Bob\"",
@@ -229,15 +229,14 @@ fn text_views_print_the_copy_or_the_view_function() {
         "str_len_bytes(vec_str_at(words, 1usize))",
         "view == string_as_str(name)",
         "str\"Ada\" == view",
-        "= string_from_str(line); string_find(_if",
+        "string_find(string_from_str(line), \"=\", 0)",
         "str_is_empty(line)",
-        "= string_from_str(line); string_trim(_if",
+        "string_trim(string_from_str(line))",
         "path == str\"docs/b.md\"",
-        "= string_from_str(path); string_compare(_if",
-        "counts = map_add(counts, _if",
-        "string_slice(string_from_str(name), 0, 1)",
+        "string_compare(string_from_str(path), \"src/b\")",
+        "(counts, string_from_str(word), 1)",
         "string_concat(string_concat(string_from_str(path), \";\"), found)",
-        "= string_from_str(separator); string_find(text, _if",
+        "string_find(text, string_from_str(separator), start)",
     ] {
         assert!(canonical.contains(form), "{form}\n{canonical}");
     }
@@ -289,45 +288,41 @@ fn text_views_settle_on_core_wasm() {
         } else {
             format!("let failed=false;try{{instance.exports.semaprax_main();}}catch(error){{const status=semanticStatus(error);if(status===null||status.domain_id!=={domain:?}||status.code!=={value})throw error;failed=true;}}if(!failed)throw Error('{id} did not fail');")
         };
-        wasm::run_with(&starting_at(id), &probe, 3, 12);
+        // `repeats` holds at most 13 texts at once, however often it runs.
+        wasm::run_with(&starting_at(id), &probe, 3, 13);
     }
 }
 
-/// One text copied again in every pass would cost quadratic time.
+/// `check --lint` reports the repeated copy (`SPX-LINT011`); the program is only
+/// slow.
 #[test]
-fn a_copy_repeated_by_a_loop_is_refused() {
-    for statements in [
-        "let mut at = 0; while at < 3 { at = string_find(view, \"a\", at) + 1; } at",
-        "let mut at = 0; while string_find(view, \"a\", at) >= 0 { at += 1; } at",
-        "let mut n = 0; for i in 0..3 { n += string_len(string_slice(view, i, i + 1)); } n",
-        "loop { let t = string_trim(view); break; } 0",
-    ] {
-        let found = refusal(&body(statements));
-        assert_eq!(found.code, "SPX-T205", "{statements}: {found}");
-        assert!(found.message.contains("every pass"), "{found}");
-        let help = found.help.unwrap();
-        assert!(
-            help.contains("`let text = string_from_str(view);`"),
-            "{help}"
-        );
+fn a_copy_repeated_by_a_loop_runs() {
+    let source = r#"module test.views;
+@id("views.fields")
+fn fields(view: borrow str) -> i64
+{
+    let mut start = 0;
+    let mut parts = 0;
+    while true {
+        let end = string_find(view, ",", start);
+        parts += 1;
+        if end < 0 {
+            break;
+        }
+        start = end + 1;
     }
-    let nested = refusal(&body(
-        "let words: Vec<string> = [\"ab\"]; let mut n = 0; for word in words { for i in 0..2 { n += string_len(string_slice(word, i, i + 1)); } } n",
-    ));
-    assert!(nested.message.contains("copy all of `word`"), "{nested}");
-    let owner = refusal(&body(
-        "let s = \"ab\"; let mut n = 0; for i in 0..2 { n += string_len(string_slice(string_as_str(s), i, i + 1)); } n",
-    ));
-    assert!(owner.help.unwrap().contains("`string_slice(s, …)`"));
-    for accepted in [
-        "let mut n = 0; for i in 0..string_len(string_trim(view)) { n += i; } n",
-        "let mut n = 0; for i in 0..3 { n += string_len(view); if view == \"a\" { n += 1; } } n",
-        "let mut out = \"\"; for i in 0..3 { out += view; } string_len(out)",
-        "let mut n = 0; for i in 0..3 { n += i; } n + string_len(string_slice(view, 0, 1))",
-    ] {
-        let errors = verify::verify(&program(&body(accepted)));
-        assert!(errors.is_empty(), "{accepted}: {errors:?}");
-    }
+    parts
+}
+@id("app.main")
+fn main() -> i64
+{
+    let text = "red,green,blue";
+    fields(string_as_str(text))
+}
+"#;
+    let output = crate::probes::run_cli(source, "text-views", false);
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "3");
+    native_balances_owners(source, &[("app.main", "ok|3")]);
 }
 
 #[test]

@@ -24,7 +24,7 @@ impl Evaluator<'_> {
         let index = usize::try_from(index)
             .ok()
             .filter(|i| *i < vector.values.len())
-            .ok_or_else(|| Flow::Failure(normalize_vec(crate::vec_ops::GET_OUT_OF_BOUNDS_CODE)))?;
+            .ok_or_else(|| self.index_failure(index, vector.values.len()))?;
         if !element_value_matches_type(self.declarations, &vector.values[index], element) {
             return Err(Flow::Guard("forged scalar update row"));
         }

@@ -596,18 +596,14 @@ fn main() -> i64
 }
 ```
 
-- `fn pair() -> (i64, i64) { (1, 2) }`, `let (a, b) = pair();`, `t.0` and
-  `(a, b) = (b, a);` work for 2 to 4 scalars or strings. `fmt` prints a record
-  such as `TupleI64I64` ([Tuples](TUPLES-V1.md)).
-- `a + b` and `text += more` join strings and consume both
-  ([String Plus](STRING-PLUS-V1.md)), as `string_concat` does. A `str` is copied
-  instead: with `t` from `for t in names`, `s += t;`, `string_slice(t, 0, 1)`,
-  `string_trim(t)`, `string_len(t)` and `t == "a"` work. For a view from outside
-  a loop, copy it once before: `let text = string_from_str(t);` (`SPX-T205`).
-- `s.contains(x)`, `s.starts_with(x)`, `s.is_empty()`, `s.as_str()`,
-  `s.to_string()`, `v.len()`, `v.is_empty()` and `v.push(x);` work where the
-  source spells `string`, `str` or `Vec<T>` ([Method Calls](METHOD-CALLS-V1.md)).
-  A text has no `len`: `string_len(s)` is bytes, `string_len_chars(s)` characters.
+- [Tuples](TUPLES-V1.md) of 2 to 4 scalars or strings: `(1, 2)`,
+  `let (a, b) = pair();`, `t.0`, `(a, b) = (b, a);`.
+- `a + b` and `text += more` join and consume strings; a `str` is copied
+  ([String Plus](STRING-PLUS-V1.md)). Copy a view from outside a loop once
+  before it: `let text = string_from_str(t);` (`SPX-LINT011`).
+- [Method Calls](METHOD-CALLS-V1.md) on a spelled `string`, `str` or `Vec<T>`:
+  `s.contains(x)`, `s.starts_with(x)`, `s.is_empty()`, `v.len()`, `v.push(x);`.
+  No `s.len()`: `string_len(s)` is bytes, `string_len_chars(s)` characters.
 - `string_as_str` borrows a named binding for `borrow str` or
   `str_as_bytes`; literals and calls are `SPX-T266`.
 - `string_take(name)` moves a live named String once its views end; computed
@@ -618,8 +614,7 @@ fn main() -> i64
   `array_as_slice(array_binding)`, or `bytes_as_slice(bytes_binding)`.
 - `string_from_utf8(input: borrow Slice<u8>) -> string` (`core.string.from_utf8`)
   copies strict UTF-8 into a detached owner, keeping NUL/BOM/noncharacters.
-  Malformed input: `semaprax.convert.v1` code 1. Public ABI, capabilities and
-  closed adapter admission are unchanged.
+  Malformed input: `semaprax.convert.v1` code 1.
 - `bytes_zeroed_bounded(requested, 131072usize)` allocates `requested` bytes.
   Operand two is a literal <=131072 (`SPX-T271`), charged in full. A larger
   request fails before allocation: `semaprax.byte-buffer.v1` code 2
@@ -629,8 +624,8 @@ fn main() -> i64
   `bytes_set` takes the prior link, `usize` index, and byte. A bound chain
   freezes for borrowed reads. Re-opening a named binding is `SPX-T271`; a
   literal index >= capacity is `SPX-T272`; a computed one fails before writing
-  with `semaprax.byte-buffer.v1` code 1.
-  [Owned Bounded Byte Buffer v1](OWNED-BOUNDED-BYTE-BUFFER-V1.md) owns the rule.
+  with `semaprax.byte-buffer.v1` code 1
+  ([rule](OWNED-BOUNDED-BYTE-BUFFER-V1.md)).
 - `buffer = bytes_set(buffer, index, value)` is same-owner replacement, the
   only `bytes_set` in a bounded `while`. There `bytes_zeroed`, `bytes_copy` and
   `vec_clone_at` on Bytes-bearing records are `SPX-T267`; borrowed views cannot
@@ -658,20 +653,19 @@ fn main() -> i64
 
 - `stdout_write(slice)` needs both `permit { process.stdout.write }` and
   `uses { process.stdout.write }` and returns the `usize` byte count.
-- `println(text)` writes a `string` or `str` and a newline
-  ([Println](PRINTLN-V1.md)) and needs the permit and effect of `stdout_write`.
-  It may repeat, also directly in a loop body; `fmt` then prints
-  `stdout_append`. One run may write 65,536 bytes; a failed run writes nothing.
-  On the web, use `--profile text-toolkit-v1`; a call returns the output.
+- `println(text)` ([Println](PRINTLN-V1.md)) writes text and a newline with
+  the permit and effect of `stdout_write`. It may repeat, also in loops, up to
+  65,536 bytes a run; a failed run writes nothing. Web:
+  `--profile text-toolkit-v1`.
 - `run` interprets `main`; `--native` selects C11. `--json`,
   `--max-steps` and `--max-bytes` bound reports/execution. Exact
   `process.stdout.write` also prints `main` (above: `banana!0`). Args/file/stderr
   effects select the CLI route; `stdin_read` needs native `useful-data-command.v1`.
 - Network and filesystem calls need exact capabilities and an injected
   provider: `help language detail:io`.
-- Recursion stops at 256 frames on every engine with a capacity report, except
-  a direct self tail call in a scalar function without effects or `ensures`
-  ([Self Tail Calls](SELF-TAIL-CALLS-V1.md)); otherwise use `while`.
+- Recursion stops at 256 frames with a capacity report, except a direct
+  [self tail call](SELF-TAIL-CALLS-V1.md) in a scalar function without effects
+  or `ensures`; otherwise use `while`.
 
 ## Compiler-owned functions
 
@@ -750,7 +744,7 @@ Permits: `fs.read`, `process.args.read`, `process.stderr.write`; optional
 stays below cwd; failure: one stderr line, exit 1.
 [Text Toolkit][toolkit].
 
-`SPX-T269`: a function called in a loop, a condition or a cycle cannot write.
+`SPX-T269`: a loop condition or a call cycle cannot write.
 Default stdout/stderr: 65,536 combined bytes; v28: 1 MiB staged appends.
 [Transcript rules][transcript],
 [Project v7][v7].
@@ -1360,12 +1354,12 @@ H006, 4096 loan points: extract admitted helpers; other causes differ.
 Test `main`: 0 succeeds; each `@id` fn test_<name>() -> i64 runs separately.
 In those, `assert(cond);` and `assert_eq(a, b);` return their position when
 false; end with `0`, then `fmt`. Elsewhere use `requires`/`ensures`.
-Failures: ID/outcome, clause/arguments, both compared values. Projects interpret; v26/v28
+Failures: ID/outcome, clause, both values. Projects interpret; v26/v28
 need authenticated native roots: `semaprax test <project> --target native`.
 [Bounds](PROJECT-NATIVE-TEST-V1.md); [cases](PROJECT-TEST-CASES-V1.md).
 
 Start with `help library` for the module index; exact lookup:
-`help library <module|name|stable-id>` (no fuzzy/prefix match).
+`help library <module|name|stable-id>` (exact only).
 Search: `help language find:<word>:0`, then pages.
 Use `help library all` only for an explicit full offline
 [catalog](STANDARD-LIBRARY-CATALOG.md) export. Import IDs/dependencies.
@@ -1378,9 +1372,7 @@ programs ([V28 limits](PROJECT-MANIFEST-V28.md)).
 
 `new <dir> --template stdin-stream-data`/`project-scaffold`: v27,
 `language-command-io.stream-data.v1`; main/command fn() -> i64.
-V27 admits immutable `borrow Vec<T>` for
-all eight Copy scalars
-(`i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64`, `bool`);
+V27 admits immutable `borrow Vec<T>` for all eight Copy scalars;
 pure `main`/test closures may interpret without
 authority, stdin provider, or command adapter. Web/Wasm/npm refuse v27.
 `stdin-stream-text` stays v25
@@ -1422,6 +1414,9 @@ and temporaries refuse. [Uniqueness](BORROWED-RECORD-FIELD-UNIQUENESS-V1.md).
 --verify checks; --compare <base.lock>: breaking interfaces (CI nonzero).
 Ranges: ^/~/=. `resolve semaprax.toml --target native64 --cache <dir> --write`
 pins targets; --verify checks. Build links no dependencies.
+`lock --contracts --verify`: SPX-J132 when contracts differ from
+`semaprax.contracts.lock`; restore them, do not re-lock unasked
+([Contract Lock](CONTRACT-LOCK-V1.md)).
 [Lock](PROJECT-LOCK-V1.md); [resolution](PROJECT-DEPENDENCY-RESOLUTION-V1.md).
 
 ## JSON documents and cursors
@@ -1560,7 +1555,8 @@ Project profile controls runtime. Qualification pending.
 ### Loop body details
 
 Loop bodies admit Copy-scalar operations, string literals and `string_*` calls. User
-calls declare read-only input effects; take Copy scalars, flat Copy variants,
+calls declare read-only input or stdout/stderr write effects; take Copy scalars,
+flat Copy variants,
 borrowed byte slices, named `str`, compiler-owned `borrow Vec<T>` of Copy
 scalars, consumed strings and `Vec<string>`; and return scalars, flat Copy
 variants, strings or `Vec<string>`. Each iteration releases what it owns.

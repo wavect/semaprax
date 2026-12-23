@@ -19,7 +19,7 @@ impl Evaluator<'_> {
         let value = usize::try_from(*index)
             .ok()
             .and_then(|index| vector.values.get(index))
-            .ok_or_else(|| Flow::Failure(normalize_vec(crate::vec_ops::GET_OUT_OF_BOUNDS_CODE)))?;
+            .ok_or_else(|| self.index_failure(*index, vector.values.len()))?;
         if !element_value_matches_type(self.declarations, value, element) {
             return Err(Flow::Guard("forged owned Vec clone element"));
         }

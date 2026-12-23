@@ -9,11 +9,10 @@
 //! ```
 //!
 //! The view is copied only where the operation needs an owned value and no
-//! `str` function gives the same result. Copying one text again in every pass
-//! of a loop is refused, because its cost would not show in the source.
+//! `str` function gives the same result. `check --lint` reports a copy of one
+//! text that a loop repeats in every pass.
 
-use crate::ast::{BinaryOp, Expr, ExprKind, Span, Statement, Type};
-use crate::diagnostic::Diagnostic;
+use crate::ast::{BinaryOp, Expr, ExprKind, Span};
 
 use super::{string_plus::CONCAT, Parser};
 
@@ -52,29 +51,22 @@ fn call(name: &str, argument: Expr) -> Expr {
     }
 }
 
-/// The view that the parser copied: unlike a written call, the copy has the span
-/// of its operand.
-fn copied(value: &Expr) -> Option<&Expr> {
+/// Whether `value` is a view that a copy can read directly.
+fn named_view(value: &Expr) -> bool {
     match &value.kind {
-        ExprKind::Call { name, args, .. } if name == "string_from_str" => args
-            .first()
-            .filter(|view| view.span == value.span && args.len() == 1),
-        _ => None,
-    }
-}
-
-/// The name a view was written as, and whether that name owns its text.
-fn viewed(value: &Expr) -> Option<(&str, bool)> {
-    match &value.kind {
-        ExprKind::Var(name) => Some((name, false)),
-        ExprKind::Call { name, args, .. } if name == "string_as_str" => match args.as_slice() {
-            [Expr {
-                kind: ExprKind::Var(owner),
-                ..
-            }] => Some((owner, true)),
-            _ => None,
+        ExprKind::Var(_) => true,
+        ExprKind::Call { name, args, .. } => match name.as_str() {
+            "vec_str_at" => true,
+            "string_as_str" => matches!(
+                args.as_slice(),
+                [Expr {
+                    kind: ExprKind::Var(_),
+                    ..
+                }]
+            ),
+            _ => false,
         },
-        _ => None,
+        _ => false,
     }
 }
 
@@ -154,9 +146,7 @@ impl Parser {
                 span,
             };
         }
-        let direct = viewed(&value).is_some()
-            || matches!(&value.kind, ExprKind::Call { name, .. } if name == "vec_str_at");
-        if direct {
+        if named_view(&value) {
             return call("string_from_str", value);
         }
         // Any other computed view needs a name to be read through.
@@ -211,13 +201,13 @@ impl Parser {
         name: &mut String,
         args: &mut [Expr],
         span: Span,
-    ) -> Result<Option<Expr>, Diagnostic> {
+    ) -> Option<Expr> {
         if !name.starts_with("string_") || !args.iter().any(|value| self.is_str_text(value)) {
-            return Ok(None);
+            return None;
         }
         if let Some((_, same)) = SAME.iter().find(|(owned, _)| owned == name) {
             (*same).clone_into(name);
-            return Ok(None);
+            return None;
         }
         let test = match name.as_str() {
             "string_contains" => Some("contains"),
@@ -227,24 +217,16 @@ impl Parser {
         if let (Some(test), [text, other]) = (test, &*args) {
             let owned = !self.is_str_text(text);
             if let Some(tested) = self.text_test(test, text, owned, other, span) {
-                return Ok(Some(tested));
+                return Some(tested);
             }
         }
         if !self.in_function_body || test.is_none() && !COPYING.contains(&name.as_str()) {
-            return Ok(None);
-        }
-        // A joined piece is part of the result, and a needle is short. Every
-        // other first operand is read again in full.
-        if name != CONCAT {
-            self.refuse_repeated_copy(name, &args[0])?;
+            return None;
         }
         for value in args.iter_mut() {
             self.own_text(value);
         }
-        if name == CONCAT {
-            return Ok(None);
-        }
-        Ok(self.lend_copies(name, &[], args, span))
+        None
     }
 
     /// Replace a view by its copy; any other value stays.
@@ -254,77 +236,5 @@ impl Parser {
             kind,
             span: value.span,
         });
-    }
-
-    /// The call `name(args)` with its copies bound first, or `None` where none
-    /// needs a name.
-    pub(super) fn lend_copies(
-        &mut self,
-        name: &str,
-        type_arguments: &[Type],
-        args: &mut [Expr],
-        span: Span,
-    ) -> Option<Expr> {
-        let mut statements = Vec::new();
-        self.bind_copies(args, &mut statements);
-        (!statements.is_empty()).then(|| Expr {
-            kind: ExprKind::Block {
-                statements,
-                tail: Box::new(Expr {
-                    kind: ExprKind::Call {
-                        name: name.to_owned(),
-                        type_arguments: type_arguments.to_vec(),
-                        args: args.to_vec(),
-                    },
-                    span,
-                }),
-            },
-            span,
-        })
-    }
-
-    /// Name the copies among operands that a call only borrows. A loop pass
-    /// that ends early must release them, and `continue` and `break` release
-    /// names, not unnamed operands. A copy moves only before operands that
-    /// cannot fail or act, or when it cannot fail itself.
-    pub(super) fn bind_copies(&mut self, operands: &mut [Expr], statements: &mut Vec<Statement>) {
-        if self.strings.loop_start.is_none() {
-            return;
-        }
-        let mut inert = true;
-        for value in operands {
-            if copied(value).is_some_and(|view| inert || viewed(view).is_some()) {
-                *value = self.bind(value.clone(), statements);
-            } else {
-                inert &= matches!(
-                    value.kind,
-                    ExprKind::Var(_) | ExprKind::Int(_) | ExprKind::Bool(_) | ExprKind::String(_)
-                );
-            }
-        }
-    }
-
-    fn refuse_repeated_copy(&self, operation: &str, text: &Expr) -> Result<(), Diagnostic> {
-        let Some((name, owner)) = viewed(text).filter(|_| self.is_str_text(text)) else {
-            return Ok(());
-        };
-        if !self.strings.outlives_pass(name, self.cursor) {
-            return Ok(());
-        }
-        let fix = if owner {
-            format!("pass the `string` itself: `{operation}({name}, …)`")
-        } else {
-            format!(
-                "copy it once before the loop, `let text = string_from_str({name});`, and use \
-                 `text` in the loop"
-            )
-        };
-        Err(Diagnostic::error(
-            "SPX-T205",
-            format!("`{operation}` would copy all of `{name}` in every pass of the loop"),
-            text.span,
-        )
-        .at_path(&self.path)
-        .with_help(fix))
     }
 }

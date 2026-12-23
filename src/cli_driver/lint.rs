@@ -81,7 +81,9 @@ pub(super) fn file(
     (shown, total)
 }
 
-pub(super) use project::{fixes as project_fixes, proved_clauses, warnings as project_warnings};
+pub(super) use project::{
+    fixes as project_fixes, manifest_of, proved_clauses, warnings as project_warnings,
+};
 pub(super) use repair::{file_fixes, Fix};
 
 pub(super) fn selected(args: &[String]) -> bool {

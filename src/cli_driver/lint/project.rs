@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 /// The nearest manifest above `path`, which may list it as a source.
-pub(super) fn manifest_of(path: &Path) -> Option<PathBuf> {
+pub(in super::super) fn manifest_of(path: &Path) -> Option<PathBuf> {
     let path = path.canonicalize().ok()?;
     let mut directories = path.ancestors().skip(1);
     directories.find_map(|directory| {

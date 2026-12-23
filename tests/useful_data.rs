@@ -44,6 +44,8 @@ mod bounded_stdout_transcript;
 mod byte_outcome_helpers;
 #[path = "useful_data/byte_slice_for_runtime.rs"]
 mod byte_slice_for_runtime;
+#[path = "useful_data/call_limits.rs"]
+mod call_limits;
 #[path = "useful_data/catalog_normalizer_application.rs"]
 mod catalog_normalizer_application;
 #[path = "useful_data/catalog_normalizer_oracle.rs"]
@@ -109,14 +111,14 @@ mod network_io_wasm;
 mod process_io;
 #[path = "useful_data/project.rs"]
 mod project;
-#[path = "useful_data/call_limits.rs"]
-mod call_limits;
 #[path = "useful_data/runtime_limits.rs"]
 mod runtime_limits;
 #[path = "useful_data/task_service_logging_policy.rs"]
 mod task_service_logging_policy;
 #[path = "useful_data/task_service_project.rs"]
 mod task_service_project;
+#[path = "useful_data/text_memory.rs"]
+mod text_memory;
 #[path = "useful_data/vector_stats_project.rs"]
 mod vector_stats_project;
 #[path = "useful_data/wasm.rs"]

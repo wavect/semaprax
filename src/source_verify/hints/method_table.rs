@@ -27,6 +27,9 @@ const WORDS: &str = "there is no split at runs of whitespace: write `let fields 
                      string_len(field) > 0 { … } }`; a tab or a line end does not separate";
 const LINES: &str = "write `string_lines(text)`, a `Vec<string>` of every line without its \
                      `\\n` or `\\r\\n`; `text.lines()` is the same call on a named text";
+const PARSE: &str = "write `string_to_i64(text)`, an `Option<i64>` that is `None` unless the \
+                     text is an optional `-` and digits only: `match string_to_i64(text) { \
+                     Some(n) => n, None => fallback, }`";
 const MAP_KEYS: &str = "write `for (k, v) in m { … }`, or `map_key_at(m, i)` and \
                         `map_value_at(m, i)` for `i < map_len(m)`";
 
@@ -35,6 +38,44 @@ const MAP_KEYS: &str = "write `for (k, v) in m { … }`, or `map_key_at(m, i)` a
 const TABLE: &[(Receiver, &[&str], &str)] = &[
     (Receiver::Text, &["split"], SPLIT),
     (Receiver::Text, &["split_whitespace", "words"], WORDS),
+    (
+        Receiver::Text,
+        &["repeat", "repeated", "times"],
+        "write `string_repeat(text, count)`",
+    ),
+    (
+        Receiver::Text,
+        &["pad_left", "pad_start", "padStart", "rjust", "lpad"],
+        "write `string_pad_left(text, width, fill)`, which puts `fill` in front as often as it \
+         fits into `width` characters",
+    ),
+    (
+        Receiver::Text,
+        &["pad_right", "pad_end", "padEnd", "ljust", "rpad"],
+        "write `string_pad_right(text, width, fill)`, which puts `fill` behind as often as it \
+         fits into `width` characters",
+    ),
+    (
+        Receiver::Text,
+        &[
+            "parse",
+            "parse_int",
+            "parseInt",
+            "parse_i64",
+            "to_int",
+            "to_i64",
+            "atoi",
+            "i64_parse",
+            "i64_from_string",
+        ],
+        PARSE,
+    ),
+    (
+        Receiver::Vector,
+        &["join"],
+        "write `string_join(v, sep)` for a `Vec<string>`; `v.join(sep)` is the same call on a \
+         named vector",
+    ),
     (
         Receiver::Text,
         &["lines", "split_lines", "splitlines"],
@@ -142,7 +183,8 @@ pub(super) const TEXT_EQUALITY: &str = "comparing `string` with `str`: copy the 
                                         two `str` views";
 
 /// The rows the verifier leaves for the whole list: an arity refusal gains
-/// the signature it was measured against, and `println` is not reported as
+/// the signature it was measured against, a refused `string_format` field the
+/// fields there are, and `println` is not reported as
 /// unknown when its argument is itself refused, since the refusal of the
 /// argument is the one edit to make.
 pub(in crate::source_verify) fn settle(
@@ -165,7 +207,11 @@ pub(in crate::source_verify) fn settle(
     });
     for row in diagnostics.iter_mut() {
         if row.code == "SPX-T204" && row.help.is_none() {
-            row.help = arity_help(program, &row.message);
+            row.help = if row.message == FIELD_REFUSAL {
+                Some(super::foreign_functions::FORMAT_FIELDS.to_owned())
+            } else {
+                arity_help(program, &row.message)
+            };
         }
         if row.help.is_none() && row.message.starts_with(ROW_ESCAPES) {
             row.help = row_help(program, row);
@@ -298,6 +344,9 @@ fn generic_vector_help(
         })
     });
 }
+
+/// A `string_format` template with a field it does not take.
+const FIELD_REFUSAL: &str = crate::literal_format::ScanError::InvalidBrace.message();
 
 fn is_unknown_println(row: &crate::diagnostic::Diagnostic) -> bool {
     row.code == "SPX-T203" && row.message == super::PRINTLN_MESSAGE

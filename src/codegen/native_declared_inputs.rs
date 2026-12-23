@@ -206,7 +206,7 @@ const FILE_TEXT_C: &str = r#"static __attribute__((unused)) spx_status_token spx
     if (code != UINT32_C(0)) return spx_declared_status_v1(ctx, code);
     if (!spx_command_utf8_v1(file->bytes, file->length)) return spx_text_failure_v1(ctx, UINT32_C(3));
     *out = spx_string_from_literal(file->length == UINT64_C(0) ? "" : (const char *)file->bytes, file->length);
-    return SPX_STATUS_SUCCESS;
+    return *out == NULL ? spx_string_memory_failure_v1(ctx) : SPX_STATUS_SUCCESS;
 }
 
 "#;

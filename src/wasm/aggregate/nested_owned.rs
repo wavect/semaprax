@@ -149,14 +149,8 @@ pub(super) fn record_update_uses_owned_plan(
     program: &ResolvedProgram,
     root: &ResolvedType,
 ) -> Result<bool, Diagnostic> {
-    Ok(record_is_nested_owned(program, root)?
-        || is_concrete_generic_flat_owned_record(program, root)
+    Ok(record_contains_owned_bytes(program, root)?
         || crate::hir::owned_text_record::runtime_admitted(root, &program.declarations))
-}
-
-fn is_concrete_generic_flat_owned_record(program: &ResolvedProgram, root: &ResolvedType) -> bool {
-    matches!(root, ResolvedType::Nominal { arguments, .. } if !arguments.is_empty())
-        && crate::hir::is_flat_owned_byte_record(&program.declarations, root)
 }
 
 pub(super) fn emit_update_scope_cleanup(
@@ -171,7 +165,7 @@ pub(super) fn emit_update_scope_cleanup(
             &expression.ty,
             &emitter.program.declarations,
         );
-    if !nested && !is_concrete_generic_flat_owned_record(emitter.program, &expression.ty) {
+    if !nested && !record_contains_owned_bytes(emitter.program, &expression.ty)? {
         return Ok(());
     }
     if nested

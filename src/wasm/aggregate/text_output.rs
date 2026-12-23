@@ -241,9 +241,8 @@ impl Emitter<'_> {
     /// canonical flag is still set.
     pub(super) fn or_status_over_output_budget(&mut self) {
         let budget = self.stages_output().then_some(OVER_BUDGET_STATUS);
-        let texts = [STATUS_TEXT_LIMIT, STATUS_BYTE_BUFFER_CAPACITY_EXCEEDED];
-        let texts = (!self.standalone_strings).then_some(texts);
-        for status in budget.into_iter().chain(texts.into_iter().flatten()) {
+        let copy = (!self.standalone_strings).then_some(STATUS_BYTE_BUFFER_CAPACITY_EXCEEDED);
+        for status in budget.into_iter().chain(copy) {
             self.output.push(0x20);
             write_u32(self.output, self.plan.status);
             self.output.push(0x41);

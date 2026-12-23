@@ -1140,3 +1140,37 @@ fn a_project_samples_its_laws() {
             .contains("note: the laws of this Project are sampled only without --target\n"));
     }
 }
+
+/// `env_get_or` reads one variable by its name, or takes the fallback.
+#[test]
+fn a_test_reads_one_environment_variable_by_name() {
+    let fixture = temp_dir::TempDir::new_canonical("declared-env-name");
+    let text = r#"module app.main;
+
+permit { process.environment.read }
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}
+
+@id("app.test_name")
+@given_env("USER_NAME", "Ada")
+@given_env("EMPTY", "")
+@given_env("ZED", "é")
+fn test_name() -> i64
+    uses { process.environment.read }
+{
+    let key = "ZED";
+    let fallback = "none";
+    let name = env_get_or("USER_NAME", "stranger");
+    let last = env_get_or(key, fallback);
+    let missing = "<" + env_get_or("USER", fallback) + ">";
+    let empty = env_get_or(string_as_str(fallback), "x") + env_get_or("EMPTY", fallback);
+    if name == "Ada" && last == "é" && missing == "<none>" && empty == "x" && key == "ZED" { 0 } else { 1 }
+}
+"#;
+    let report = on_all(&fixture, text);
+    assert_eq!(report["tests"][0]["passed"], true, "{report}");
+}

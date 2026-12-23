@@ -217,8 +217,15 @@ fn length_aware_runtime_groups_do_not_grant_provider_carriers() {
     ] {
         let (text, overflowed, _) = render(profile.string_runtime());
         assert!(!overflowed);
-        assert!(text.contains(super::super::NATIVE_LENGTH_DELIMITED_STRING_RUNTIME_C));
-        assert!(text.contains(super::super::NATIVE_LENGTH_DELIMITED_STRING_OPS_RUNTIME_C));
+        for runtime in [
+            super::super::NATIVE_LENGTH_DELIMITED_STRING_RUNTIME_C,
+            super::super::NATIVE_LENGTH_DELIMITED_STRING_OPS_RUNTIME_C,
+        ] {
+            let strings = profile.string_runtime();
+            let runtime = super::super::text_allocation::constructors(strings, runtime);
+            assert!(text.contains(&*runtime));
+            assert_eq!(runtime.contains("return NULL;"), strings.allocation_status);
+        }
         assert!(text.contains(super::super::NATIVE_LENGTH_DELIMITED_STRING_OPS_V2_RUNTIME_C));
         assert!(!text.contains("borrowed_str_depth"));
         assert!(!text.contains("} spx_bytes_v1;"));
@@ -236,6 +243,7 @@ fn length_aware_runtime_groups_do_not_grant_provider_carriers() {
             command_carriers: false,
             resource_strings: false,
             selected_final_utf8: false,
+            allocation_status: false,
         })
     );
     assert!(v10.0.contains("borrowed_str_depth"));

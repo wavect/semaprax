@@ -765,7 +765,7 @@ source-command-file-text` pins `std.int.decimal = "=0.1.0"`; import
 `canonicalize`, `add`, `divide` by the IDs from `help library std.int.decimal`,
 build with `--manifest-path semaprax.toml --target native --output app`.
 
-Fake inputs for a test, between its `@id` and `fn`: `@given_file("p", "t")`,
+Fake test inputs, between `@id` and `fn`: `@given_file("p", "t")`,
 `@given_env("N", "v")`, `@given_stdin("t")`, `@given_args("a")`,
 `@expect_stdout("t")`, `@expect_stderr("t")`, `@expect_file("p", "t")`. Run
 `semaprax test <file.spx|project> [--target native|wasm]`

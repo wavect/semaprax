@@ -487,7 +487,8 @@ fn command_line_programs_receive_arguments_files_and_exit_status() {
             );
         }
         // A missing file, an escaping path, and invalid UTF-8 are checked
-        // failures: exit 1, one stderr line, no partial stdout.
+        // failures: exit 1, one status line, no partial stdout. The
+        // interpreter then locates the call.
         for (file, status) in [
             ("missing.txt", "semaprax.filesystem.v1"),
             ("../numbers.txt", "semaprax.filesystem.v1"),
@@ -496,7 +497,16 @@ fn command_line_programs_receive_arguments_files_and_exit_status() {
             let (code, stdout, stderr) = run(&fixture, native, &["--", file]);
             assert_eq!((code, stdout.as_str()), (1, ""), "native={native} {file}");
             assert!(stderr.contains(status), "native={native} {file}: {stderr}");
-            assert_eq!(stderr.lines().count(), 1, "{stderr}");
+            let (_, detail) = stderr.split_once('\n').unwrap();
+            if native {
+                assert_eq!(detail, "");
+            } else {
+                assert!(
+                    detail.starts_with("  fault: file_read_text(path) in app.report\n"),
+                    "{stderr}"
+                );
+                assert_eq!(detail.lines().count(), 3, "{stderr}");
+            }
         }
     }
     // `--json` on the interpreter route publishes one envelope.

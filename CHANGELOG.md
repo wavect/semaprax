@@ -50,6 +50,13 @@
   a declaration and says how many it left out (#2948).
 
 
+## Web packages hold as many maps and sets as the program needs (2026-12-23)
+
+- Web packages no longer stop at 16 live maps and sets. The build
+  [derives the limit](docs/WASM-SCALAR-EXPORTS-V1.md#live-owned-values);
+  1,048,576 entries together stay the bound. Packages with a `Vec<string>` now
+  hold at most 64 MiB of text (#2960).
+
 ## Web packages hold as many strings as the program needs (2026-12-23)
 
 - Web packages no longer stop at 16 live strings. The build

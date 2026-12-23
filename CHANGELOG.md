@@ -1,3 +1,11 @@
+## `usize` inside web exports (2026-12-23)
+
+- The body of a scalar web export, and any function it calls, uses `usize`
+  values, also in `Option`, `Result` and records. Before, `SPX-W115` unless the
+  program contained a numeric conversion. A `usize` in the signature of a
+  selected export stays refused
+  ([scalar exports](docs/WASM-SCALAR-EXPORTS-V1.md), #2990).
+
 ## One exit status for a failed run; single files read stdin (2026-12-23)
 
 - `semaprax run <file> --native` ends a run-time failure with status 1, as
@@ -76,7 +84,7 @@
 ## Early returns beside text literals (2026-12-23)
 
 - A `return` in a `match` arm of a Project module with `str"…"` literals works when
-  the module or an imported helper uses `Option`, generic functions, classes,
+  the module or an imported helper uses `Option`, generic functions,
   variants, `string` or its own early `return`; before, `check` failed with the
   internal `SPX-G410`
   ([graph contract](docs/WORKSPACE-SEMANTIC-GRAPH-V1.md#return-beside-calls-records-and-imports),

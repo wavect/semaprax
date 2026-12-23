@@ -92,9 +92,9 @@ fn part(value: i64) -> i64
 
 An internal function such as `half` may take and return such a value. The selected
 export itself may not. Neither appears in the manifest or the bindings. This holds
-with and without records in the program, but not beside a generic owned record. A `usize`
-argument follows the rule for a `usize` value: the program must use a
-[numeric conversion](INTEGER-NUMERIC-PROFILE-V2.md).
+with and without records in the program, but not beside a generic owned record. A
+body may also use `usize` values, alone or as such an argument; only the
+signature of a selected export excludes them.
 
 ### Records and classes inside a body
 

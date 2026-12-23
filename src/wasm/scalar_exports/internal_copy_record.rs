@@ -55,10 +55,9 @@ pub(super) fn selects_copy_value(
     mode: hir::ResolvedMatchMode,
     scrutinee: &ResolvedExpr,
     arms: &[hir::ResolvedMatchArm],
-    integer_profile: bool,
 ) -> bool {
     use hir::ResolvedMatchPattern as Pattern;
-    let scalar = internal_scalar_type(&scrutinee.ty, integer_profile);
+    let scalar = internal_scalar_type(&scrutinee.ty);
     let outcome = hir::generic_result::copy_outcome(&scrutinee.ty);
     mode == hir::ResolvedMatchMode::Value
         && arms.iter().all(|arm| match &arm.pattern {
@@ -72,7 +71,6 @@ pub(super) fn selects_copy_value(
 struct Body<'a> {
     program: &'a ResolvedProgram,
     function: &'a DeclarationId,
-    integer_profile: bool,
 }
 
 impl Body<'_> {
@@ -86,7 +84,7 @@ impl Body<'_> {
 
     fn value(&self, ty: &ResolvedType, ownership: OwnershipMode) -> Result<(), Diagnostic> {
         if ownership == OwnershipMode::Value
-            && (internal_value_type(ty, self.integer_profile) || admitted_type(self.program, ty))
+            && (internal_value_type(ty) || admitted_type(self.program, ty))
         {
             return Ok(());
         }
@@ -105,7 +103,7 @@ impl Body<'_> {
         scrutinee: &ResolvedExpr,
         arms: &[hir::ResolvedMatchArm],
     ) -> Result<(), Diagnostic> {
-        if selects_copy_value(mode, scrutinee, arms, self.integer_profile) {
+        if selects_copy_value(mode, scrutinee, arms) {
             return Ok(());
         }
         Err(self.refuse(
@@ -202,7 +200,6 @@ pub(super) fn validate_function(
     let body = Body {
         program,
         function: &function.id,
-        integer_profile: super::super::numeric_conversions::used(program),
     };
     if !is_invariant_function(program, function) {
         let origin = program.declarations.declaration(&function.id);

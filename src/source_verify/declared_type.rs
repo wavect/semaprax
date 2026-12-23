@@ -361,7 +361,10 @@ pub(super) fn check_declared_type(
                 (name == "Vec")
                     .then(|| super::hints::record_elements::help(program, arguments.first()))
                     .flatten()
-                    .or_else(|| super::hints::generic_scalar_argument_help(name, arguments)),
+                    .or_else(|| super::hints::generic_scalar_argument_help(name, arguments))
+                    .or_else(|| {
+                        copy_record_collection::outcome_payload_help(types, name, arguments)
+                    }),
             ));
         }
         pending.extend(arguments.iter().rev());

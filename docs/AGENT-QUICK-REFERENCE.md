@@ -263,11 +263,15 @@ fn main() -> i64
 - Effects: the module lists `permit { … }`, and every function that performs
   or calls into an effect declares `uses { … }`. Missing `permit` is
   `SPX-E101`; a missing `uses` is `SPX-E102`.
+- A statement `match` may have arms without a value:
+  `match o { Some(n) => { total += n; }, None => bad += 1, }`; `()` and `{}`
+  do nothing ([Pattern Sugar](PATTERN-SUGAR-V1.md)).
 - `match` on scalars needs a final catch-all arm (`_` or a binding) without a
   guard, else `SPX-T257`.
 - A by-value `match` on a scalar or Copy variant may yield a flat Copy record
-  (1-8 scalar fields) or a Copy variant; for other aggregates (`SPX-T258`)
-  construct with `if` or extract scalars first. Arms and `if` branches may
+  (1-8 scalar fields) or a Copy variant; for other aggregates, also
+  `Result<i64, string>` in `match` or `if let` arms (`SPX-T258`), extract
+  scalars first, then construct with a plain `if`. Arms and `if` branches may
   yield `string`; only the selected one is built.
 - Generic templates reject lexical exits (`SPX-T226`): move `break`, `continue`
   and early `return` into a monomorphic function.
@@ -370,7 +374,9 @@ fn main() -> i64
 
 - Classes hold fields and `fn name(self: Class, …)` methods, called as
   `value.method(args)`. `class Dog : Animal` inherits; `super.method()`
-  dispatches to the parent. Records have no methods.
+  dispatches to the parent. Records have no methods. A class of Copy scalars
+  is replaced whole like a Copy record: `c = c.bumped(1);`. `Option` and
+  `Result` carry no record or class (`SPX-T223`): declare a variant.
 
 ```semaprax
 module app.rules;

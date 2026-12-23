@@ -1,5 +1,19 @@
 ## Records that hold variants with payloads (2026-12-23)
 
+## Statement `match` and Copy classes (2026-12-23)
+
+- A `match` that begins a statement may have arms without a value:
+  `Some(n) => { total += n; },`, `Some(n) => total += n,` and `None => (),`.
+  They were `SPX-P203` and `SPX-P201`. `fmt` prints the value `match` whose
+  arms yield `0`. See [Pattern Sugar](docs/PATTERN-SUGAR-V1.md) (#3003).
+- A class whose fields are all Copy scalars is replaced whole like a Copy
+  record: `counter = counter.bumped(1);` was `SPX-U105`. See
+  [Explicit Mutation](docs/EXPLICIT-MUTATION-V1.md).
+- `SPX-T258` for `Result<i64, string>` built in `match` or `if let` arms names
+  the scalars to take out and the plain `if` that builds the value; its help
+  recommended `if` to programs that used `if let`. `SPX-T223` for a record or
+  class in `Option` or `Result` names the declared variant.
+
 ## Loop exits in Projects (2026-12-23)
 
 - A module of a Project may use `break`, `continue`, a `return` inside a loop and

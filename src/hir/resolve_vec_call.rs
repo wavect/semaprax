@@ -69,7 +69,8 @@ pub(super) fn validate_whole_assignment(
             // scalar for each admitted type argument, which validation proves.
             || matches!(&value.ty, ResolvedType::TypeParameter { owner, .. }
                 if execution.monomorphic_declaration() == Some(owner))
-            || crate::hir::copy_record_collection::reassignable(&resolver.declarations, &value.ty)))
+            || crate::hir::copy_record_collection::reassignable(&resolver.declarations, &value.ty)
+            || crate::loop_calls::resolved_copy_class(&resolver.declarations, &value.ty)))
         && !crate::string_ops::replacement::admitted(target, value)
         && !scoped_collection_assignment(resolver, execution, target, value)
         && !crate::vec_ops::is_same_owner_reassignment_hir_source(

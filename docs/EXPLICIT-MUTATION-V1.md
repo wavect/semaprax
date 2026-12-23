@@ -92,8 +92,12 @@ of its own target, and a failure in it leaves no partial store. The store
 copies the value: earlier copies, earlier operands, earlier call arguments and
 the payload bindings of a `match` on the target keep what they read.
 
-Classes, nested records, fixed-array fields, record payloads, owned, borrowed
-and resource values keep `SPX-U105`. Loop bodies may build and replace the same
+A class whose fields, inherited ones included, are all Copy scalars is replaced
+the same way in straight-line code: `counter = counter.bumped(1);`. The value
+must have exactly the class of the binding (`SPX-U102`).
+
+Classes that hold anything else, nested records, fixed-array fields, record
+payloads, owned, borrowed and resource values keep `SPX-U105`. Loop bodies may build and replace the same
 records, and `point = point with { x: 1 };` is ordinary there; see
 [Bounded While-Loops v1](WHILE-LOOPS-V1.md#copy-records-and-generic-calls).
 

@@ -78,7 +78,7 @@ pub(crate) fn admitted(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
     fields(index, ty).is_some()
 }
 
-pub(crate) const REASSIGNMENT_REFUSAL: &str = "whole-value assignment supports only Copy scalars, and Copy records or variants whose every field is a Copy scalar";
+pub(crate) const REASSIGNMENT_REFUSAL: &str = "whole-value assignment supports only Copy scalars, and Copy records, classes or variants whose every field is a Copy scalar";
 
 /// Copy Aggregate Reassignment (`docs/EXPLICIT-MUTATION-V1.md`): a record with
 /// at least one field, or a variant, whose every direct field is a Copy scalar

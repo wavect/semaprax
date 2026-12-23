@@ -561,9 +561,46 @@ impl HirValidator<'_> {
                                             if place.root == item.id && place.projections.is_empty())))
                         });
                     if !scalar_signature {
+                        if let Some(class) = self
+                            .program
+                            .declarations
+                            .declaration(callee)
+                            .and_then(|method| method.owner.as_ref())
+                            .filter(|owner| {
+                                self.program
+                                    .declarations
+                                    .declaration(owner)
+                                    .is_some_and(|owner| owner.kind == DeclarationKind::Class)
+                            })
+                        {
+                            return Err(crate::loop_calls::exact_method_call_refusal(
+                                &self.program.declarations,
+                                callee,
+                                class,
+                                expression.span,
+                            ));
+                        }
                         return Err(hir_error(format!(
                             "while loop call `{callee}` is not a scalar-value function"
                         )));
+                    }
+                    // An inherited method takes its receiver through an upcast.
+                    if let Some(ResolvedExprKind::Upcast { source }) =
+                        args.first().map(|receiver| &receiver.kind)
+                    {
+                        if let ResolvedType::Nominal { declaration, .. } = &source.ty {
+                            if !crate::loop_calls::resolved_copy_class(
+                                &self.program.declarations,
+                                &source.ty,
+                            ) {
+                                return Err(crate::loop_calls::exact_method_call_refusal(
+                                    &self.program.declarations,
+                                    callee,
+                                    declaration,
+                                    expression.span,
+                                ));
+                            }
+                        }
                     }
                     for (argument, parameter) in args.iter().zip(&target.params).rev() {
                         if byte_helper {

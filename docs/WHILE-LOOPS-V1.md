@@ -119,23 +119,25 @@ the narrower record shape of their own profile.
 `value.method(args)` is a call whose first argument is the receiver. A loop
 body or condition admits it, and `super.method(args)`, when
 
-- every class that has a method of that name, inherited or its own, has only
-  Copy scalar fields, inherited ones included, so that no pass moves or releases
-  the receiver, not even through the upcast to the parent; and
+- the class of the receiver has only Copy scalar fields, inherited ones
+  included, so that no pass moves or releases the receiver, not even through the
+  upcast to the parent; and
 - the method has the parameters, result and effects that a function called in a
   loop may have.
 
-The rule looks at every class with the name because loop admission runs before
-receivers have types; HIR validation checks the exact callee again. Another
-method keeps `SPX-T252`; a name that no class has gets its ordinary `SPX-T203`.
-Construction, field reads and results of a class type stay refused in loops:
-bind the value before the loop, and read a field through a method.
+HIR validation decides this for the class of the receiver, so another class with
+the same method name does not matter. The scans before type checking refuse a
+name only when no class with it qualifies. Both refuse with `SPX-T252`; a name
+that no class has gets its ordinary `SPX-T203`. Construction, field reads and
+results of a class type stay refused in loops: bind the value before the loop,
+and read a field through a method.
 
-The interpreter, C11 and Core Wasm agree on methods of the receiver's own class.
-Inherited methods and `super` run on C11 and Core Wasm; the interpreter refuses
-every upcast with `SPX-F102`, in and outside loops. Methods with text parameters
-or results have interpreter and C11 evidence. The owning gate is
-`language::loop_method_calls`.
+The interpreter, C11 and Core Wasm agree on methods of the receiver's own class,
+also when they print or take and return text; on Core Wasm the
+[`text-toolkit-v1` package](WASM-TEXT-TOOLKIT-V1.md) runs those. Inherited methods and
+`super` run on C11 and Core Wasm; the interpreter refuses every upcast with
+`SPX-F102`, in and outside loops. The owning gates are
+`language::loop_method_calls` and `language::printing_web`.
 
 [IO Lines v1](IO-LINES-V1.md#cursor-transitions) owns the additive same-owner
 renewal of an explicitly identified one-`Bytes`-plus-`usize` record. Its

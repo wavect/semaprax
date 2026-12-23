@@ -4,6 +4,10 @@
   also an inherited one or `super.method()`, when the class has only Copy scalar
   fields and the method has a signature that a function called in a loop may
   have. Other methods keep `SPX-T252`.
+- The `text-toolkit-v1` web package runs classes with only Copy scalar fields,
+  their methods and inheritance.
+- Native C11 prints the clause of a failed method `requires` or `ensures`, no
+  longer an internal identity, and `run --native` adds its position (#2971).
 - `SPX-T205` for a view passed as a `string` names both repairs: `borrow str`
   for the parameter, or `string_from_str(x)` at the call.
 

@@ -121,7 +121,7 @@ Still refused:
 
 - a write in a loop condition or in a call cycle, also through a call
   (`SPX-T269`);
-- a method in a loop body when a class with that method holds more than Copy
+- a method in a loop body when the receiver's class holds more than Copy
   scalars ([rule](WHILE-LOOPS-V1.md#class-methods), `SPX-T252`);
 - `stdout_write` next to an authored `stdout_append` on one path (`SPX-T269`);
 - repeated writes in a file whose `main` does not print, and in a

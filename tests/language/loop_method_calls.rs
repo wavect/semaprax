@@ -125,6 +125,70 @@ fn inherited_methods_agree_on_native_and_wasm() {
     }
 }
 
+/// A failed clause of a method has the same text and position on both engines,
+/// called once and called in a loop.
+#[test]
+fn a_failed_method_contract_names_its_clause_on_both_engines() {
+    let gauge = r#"
+@id("m.gauge")
+class Gauge {
+    @id("m.gauge.top")
+    top: i64,
+
+    @id("m.gauge.set")
+    fn set(self: Gauge, to: i64) -> i64
+        requires to < 5
+        ensures result <= self.top
+    {
+        to + 1
+    }
+}
+"#;
+    if !command_available("clang") {
+        return;
+    }
+    for (body, clause) in [
+        ("let g = Gauge { top: 9 }; g.set(7)", "requires to < 5"),
+        (
+            "let g = Gauge { top: 3 }; g.set(4)",
+            "ensures result <= self.top",
+        ),
+        (
+            "let g = Gauge { top: 9 }; let mut n = 0; for i in 0..9 { n = n + g.set(i); } n",
+            "requires to < 5",
+        ),
+        (
+            "let g = Gauge { top: 3 }; let mut n = 0; for i in 0..9 { n = n + g.set(i); } n",
+            "ensures result <= self.top",
+        ),
+    ] {
+        let source = program(gauge, body);
+        let line = 1 + source
+            .lines()
+            .position(|line| line.trim() == clause)
+            .unwrap();
+        let [interpreted, native] = [false, true].map(|native| {
+            let output = run_cli(&source, "method-contract", native);
+            assert!(!output.status.success(), "{body}");
+            let report = String::from_utf8(output.stderr).unwrap();
+            let shown = |start: &str| {
+                let found = report.lines().find(|line| line.trim().starts_with(start));
+                found
+                    .unwrap_or_else(|| panic!("{start} native={native}: {report}"))
+                    .to_owned()
+            };
+            let place = shown("source: ");
+            (
+                shown("contract: "),
+                place.rsplit('/').next().unwrap().to_owned(),
+            )
+        });
+        assert_eq!(interpreted, native, "{body}");
+        assert_eq!(native.0, format!("  contract: {clause} in m.gauge.set"));
+        assert!(native.1.contains(&format!(":{line}:")), "{native:?}");
+    }
+}
+
 /// A method may read, consume and return text like a function.
 #[test]
 fn methods_take_and_return_text_in_loops() {
@@ -186,6 +250,38 @@ fn other_receivers_and_signatures_stay_refused() {
                 && message.contains(&format!("method `{method}`"))),
             "{body}: {found:?}"
         );
+    }
+    // Another class with the name decides nothing: the receiver's class does,
+    // also in a condition, in a method body and through an upcast.
+    const OTHERS: &str = "\n@id(\"m.box\")\nclass Crate {\n    @id(\"m.box.n\")\n    n: i64,\n    @id(\"m.box.size\")\n    fn size(self: Crate) -> i64\n    {\n        self.n\n    }\n}\n\n@id(\"m.big\")\nclass Big : Crate {\n    @id(\"m.big.pair\")\n    pair: Pair,\n    @id(\"m.big.sum\")\n    fn sum(self: Big) -> i64\n    {\n        let mut n = 0;\n        LOOP\n        n\n    }\n}\n";
+    let with = |inner: &str| format!("{NEST}{}", OTHERS.replace("LOOP", inner));
+    engines_return(
+        &program(
+            &with("n = 1;"),
+            "let one = Crate { n: 3 }; let mut n = 0; while n < one.size() * 2 { n = n + one.size(); } n",
+        ),
+        "a method whose name another class has",
+        6,
+    );
+    for (inner, body, class) in [
+        ("n = 1;", "let nest = Nest { pair: Pair { a: 1 } }; let mut n = 0; for i in 0..2 { n = n + nest.size(); } n", "Nest"),
+        ("n = 1;", "let nest = Nest { pair: Pair { a: 1 } }; let mut n = 0; while n < nest.size() { n = n + 1; } n", "Nest"),
+        ("n = 1;", "let big = Big { n: 1, pair: Pair { a: 1 } }; let mut n = 0; for i in 0..2 { n = n + big.size(); } n", "Big"),
+        ("for i in 0..2 { n = n + self.size(); }", "let big = Big { n: 1, pair: Pair { a: 1 } }; big.sum()", "Big"),
+    ] {
+        let source = program(&with(inner), body);
+        let parsed = parse(&source, Path::new("loop-methods.spx")).unwrap();
+        assert!(verify::verify(&parsed).is_empty(), "{body}");
+        let refused = match hir::resolve(&parsed) {
+            Ok(resolved) => hir::validate(&resolved).unwrap_err(),
+            Err(mut found) => found.remove(0),
+        };
+        assert_eq!(refused.code, "SPX-T252", "{body}: {refused:?}");
+        assert!(refused.span.is_some(), "{refused:?}");
+        assert_eq!(refused.path.as_deref(), Some("loop-methods.spx"));
+        for part in ["method `size`", &format!("receiver class `{class}`")] {
+            assert!(refused.message.contains(part), "{refused:?}");
+        }
     }
     // An unknown name gets the diagnostic it has outside a loop, once.
     let found = refusals("", "let mut n = 0; for i in 0..2 { n = n + dog.fly(); } n");

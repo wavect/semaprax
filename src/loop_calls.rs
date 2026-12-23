@@ -145,16 +145,17 @@ fn ast_copy_class(chain: &[&crate::ast::TypeDeclaration]) -> bool {
 /// iteration neither moves nor releases it, also when an inherited method takes
 /// the receiver through a prefix upcast.
 ///
-/// These checks run before receivers have types, so every class that answers to
-/// `name`, by declaring or inheriting it, must qualify. A name that no class
-/// answers to is left to the ordinary unknown-method diagnostic. HIR validation
-/// repeats the check on the exact callee.
+/// These checks run before receivers have types, so they refuse a name only
+/// when no class that answers to it, by declaring or inheriting it, qualifies.
+/// HIR validation knows the receiver's class and decides on the exact callee,
+/// with the same diagnostic. A name that no class answers to is left to the
+/// ordinary unknown-method diagnostic.
 pub(crate) fn ast_method_call_admitted(program: &dyn ProgramSource, name: &str) -> bool {
     let types = program.types();
-    types
+    let mut answers = types
         .iter()
         .filter(|class| matches!(class.kind, TypeDeclarationKind::Class { .. }))
-        .all(|class| {
+        .filter_map(|class| {
             let mut chain = vec![class];
             while let Some(Type::Named { name, .. }) = chain[chain.len() - 1].extends.as_ref() {
                 match types.iter().find(|parent| parent.name == *name) {
@@ -163,24 +164,26 @@ pub(crate) fn ast_method_call_admitted(program: &dyn ProgramSource, name: &str) 
                     _ => break,
                 }
             }
-            let Some(method) = chain.iter().find_map(|holder| match &holder.kind {
+            let method = chain.iter().find_map(|holder| match &holder.kind {
                 TypeDeclarationKind::Class { methods, .. } => {
                     methods.iter().find(|method| method.name == name)
                 }
                 _ => None,
-            }) else {
-                return true;
-            };
-            ast_copy_class(&chain)
-                && method.type_parameters.is_empty()
-                && effects_admitted(&method.effects)
-                && ast_result_admitted(program, &method.return_type)
-                && method
-                    .params
-                    .iter()
-                    .skip(1)
-                    .all(|param| ast_param_admitted(program, param.mode, &param.ty))
+            })?;
+            Some(
+                ast_copy_class(&chain)
+                    && method.type_parameters.is_empty()
+                    && effects_admitted(&method.effects)
+                    && ast_result_admitted(program, &method.return_type)
+                    && method
+                        .params
+                        .iter()
+                        .skip(1)
+                        .all(|param| ast_param_admitted(program, param.mode, &param.ty)),
+            )
         })
+        .peekable();
+    answers.peek().is_none() || answers.any(|admitted| admitted)
 }
 
 /// The `SPX-T252` refusal for any other class method call in a loop body.
@@ -188,6 +191,30 @@ pub(crate) fn method_call_refusal(name: &str) -> String {
     format!(
         "method `{name}` is not admitted in loop bodies; use a class with only Copy scalar fields and scalar/text signatures whose effects only read arguments, files or the environment, or write stdout or stderr"
     )
+}
+
+/// [`method_call_refusal`] for a call whose receiver has the class `class`.
+pub(crate) fn exact_method_call_refusal(
+    declarations: &crate::hir::DeclarationIndex,
+    method: &crate::hir::DeclarationId,
+    class: &crate::hir::DeclarationId,
+    span: crate::ast::Span,
+) -> crate::diagnostic::Diagnostic {
+    let name = |id: &crate::hir::DeclarationId| {
+        declarations
+            .declaration(id)
+            .map_or_else(|| id.to_string(), |item| item.name.clone())
+    };
+    let mut refusal = crate::diagnostic::Diagnostic::io(
+        "SPX-T252",
+        format!(
+            "{} (receiver class `{}`)",
+            method_call_refusal(&name(method)),
+            name(class)
+        ),
+    );
+    refusal.span = Some(span);
+    refusal
 }
 
 /// The resolved twin of [`ast_copy_class`]: the members of a class include the

@@ -383,3 +383,80 @@ fn refused_packages_name_the_profile_that_prints() {
         }
     }
 }
+
+/// Methods that print, take text and return text, called from a loop.
+#[test]
+fn methods_in_loops_print_on_every_engine() {
+    let classes = r#"@id("p.pen")
+class Pen {
+    @id("p.pen.width")
+    width: i64,
+
+    @id("p.pen.wrap")
+    fn wrap(self: Pen, text: string) -> string
+    {
+        "<" + text + ">"
+    }
+
+    @id("p.pen.fits")
+    fn fits(self: Pen, text: borrow str) -> bool
+    {
+        string_len(string_from_str(text)) < self.width
+    }
+
+    @id("p.pen.put")
+    fn put(self: Pen, text: borrow str) -> i64
+        uses { process.stdout.write }
+    {
+        println(text);
+        self.width
+    }
+}
+
+@id("p.brush")
+class Brush : Pen {
+    @id("p.brush.coats")
+    coats: i64,
+
+    @id("p.brush.paint")
+    fn paint(self: Brush, text: borrow str) -> i64
+        uses { process.stdout.write }
+    {
+        let mut sum = 0;
+        for i in 0..self.coats {
+            sum += super.put(text);
+        }
+        sum
+    }
+}
+
+"#;
+    let source = |body: &str| main_with("process.stdout.write", classes, body);
+    prints(
+        &source("    let pen = Pen { width: 6 };\n    let mut text = \"a\";\n    let mut sum = 0;\n    while pen.fits(string_as_str(text)) {\n        sum += pen.put(string_as_str(text));\n        text = pen.wrap(text);\n    }\n    println(text);\n    sum"),
+        18,
+        "a\n<a>\n<<a>>\n<<<a>>>\n",
+    );
+    // The budget is the one of the call.
+    let line = "x".repeat(1023);
+    let lines = |count: usize| {
+        source(&format!("    let pen = Pen {{ width: 0 }};\n    let line = \"{line}\";\n    let mut sum = 0;\n    for i in 0..{count} {{\n        sum += pen.put(string_as_str(line));\n    }}\n    sum"))
+    };
+    prints(&lines(64), 0, &format!("{line}\n").repeat(64));
+    fails(&lines(65), [OVER_BUDGET; 2], "semaprax.command-output.v1 1");
+    // Inherited methods and `super`: the interpreter refuses every upcast.
+    let inherited = source("    let brush = Brush { width: 2, coats: 2 };\n    let text = \"b\";\n    let mut sum = 0;\n    for i in 0..2 {\n        sum += brush.put(string_as_str(text)) + brush.paint(string_as_str(text));\n    }\n    sum");
+    let written = "b\n".repeat(6);
+    if command_available("clang") {
+        assert_eq!(
+            run(&inherited, true),
+            (Some(0), format!("{written}12\n"), String::new())
+        );
+    }
+    if command_available("node") {
+        for outcome in calls(&inherited, &["main"], &["main"; 2]) {
+            assert_eq!(outcome["value"], "12", "{outcome}");
+            assert_eq!(outcome["stdout"], written);
+        }
+    }
+}

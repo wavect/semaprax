@@ -19,8 +19,13 @@ parser to compiler-owned functions. Canonical text prints the function.
 | `v.len()` | `vec_len<T>(v)`, a `usize` |
 | `v.is_empty()` | `vec_len<T>(v) == 0usize` |
 | `v.push(x);` | `v = vec_push<T>(v, x);` |
+| `m.len()` | `map_len<K, V>(m)`, a `usize` |
 
-Here `s` is a `string`, `t` a `str` and `v` a `Vec<T>`.
+Here `s` is a `string`, `t` a `str`, `v` a `Vec<T>` and `m` a `Map<K, V>`.
+
+A method that is not rewritten is `SPX-T203`. For the common spellings on
+text, vectors and maps (`split`, `lines`, `sort_by`, `contains`, `get`,
+`insert`, `keys` and their synonyms) the help line names the form to write.
 
 ```semaprax
 module app.methods;

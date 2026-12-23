@@ -22,6 +22,7 @@ use crate::diagnostic::Diagnostic;
 pub(super) mod members;
 mod nested_vec;
 pub(super) mod record_elements;
+mod method_table;
 mod text_methods;
 
 /// A single file of a multi-file project checked on its own. Both diagnostics
@@ -336,6 +337,9 @@ pub(super) fn unknown_function(
              `semaprax.toml`, select the required `[package] profile = \"{profile}\"`, and import it directly after the `module` line: `use function \
              @id(\"{id}\") from {provider} as {library};`"
         ));
+    }
+    if let Some(help) = method_table::function(name) {
+        return diagnostic.with_help(help);
     }
     match nearest_function_name(name, functions) {
         Nearest::Unique(candidate) => {
@@ -681,6 +685,8 @@ pub(super) fn method_receiver_help(receiver: &Type, method: &str) -> Option<Stri
         Type::Named { name, arguments } if name == "Vec" && arguments.len() == 1 => {
             return Some(text_methods::vector_help(&arguments[0].to_string(), method));
         }
+        Type::StringMap => return Some(method_table::map_help(method)),
+        Type::Named { name, .. } if name == "Map" => return Some(method_table::map_help(method)),
         Type::Named { .. } => {
             return Some(
                 "records and variants have no methods; call a function with the value as an \
@@ -1055,6 +1061,9 @@ pub(super) fn equality_types_help(
              `match` over text literals takes a `string` value, as in a parameter `s: string`"
                 .to_owned(),
         );
+    }
+    if matches!((left_type, right_type), (Type::String, Type::Str) | (Type::Str, Type::String)) {
+        return Some(method_table::TEXT_EQUALITY.to_owned());
     }
     Some(match literal_suffix_help(typed_side, left, right) {
         Some(suffix) => format!("comparing `{left_type}` with `{right_type}`: {suffix}"),

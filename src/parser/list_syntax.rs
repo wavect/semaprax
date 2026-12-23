@@ -21,6 +21,8 @@ struct Literal {
     span: Span,
     /// The element type is known, from the first element or from the place.
     typed: bool,
+    /// The declaration to write for the kind of literal the list starts with.
+    declare: Option<&'static str>,
     /// What an empty byte-array literal means where a `Vec<T>` is declared.
     /// Built while parsing, so generated names keep their source order.
     empty: Option<Expr>,
@@ -83,10 +85,17 @@ impl Parser {
             .span;
         let span = start.merge(end);
         let typed = is_integer_literal(&items[0]);
+        let declare = match &items[0].kind {
+            ExprKind::String(_) => Some("let items: Vec<string> = [\"a\", \"b\"];"),
+            ExprKind::Bool(_) => Some("let items: Vec<bool> = [true, false];"),
+            ExprKind::Char(_) => Some("let items: Vec<char> = ['a', 'b'];"),
+            _ => None,
+        };
         let literal = self.vec_constructor(vec![Type::I64], items, span)?;
         self.lists.literals.push(Literal {
             span,
             typed,
+            declare,
             empty: None,
         });
         Ok(literal)
@@ -111,6 +120,7 @@ impl Parser {
             self.lists.literals.push(Literal {
                 span: array.span,
                 typed: true,
+                declare: None,
                 empty: Some(empty),
             });
         }
@@ -196,7 +206,14 @@ impl Parser {
                 literal.span,
             )
             .at_path(&self.path)
-            .with_help(hints::ARRAY_LITERAL_HELP)),
+            .with_help(match literal.declare {
+                // The example has the element type the list was written with.
+                Some(declare) => format!(
+                    "a list is a `Vec` of a declared element type: `{declare}`; a parameter \
+                     or result type declares it as well"
+                ),
+                None => hints::ARRAY_LITERAL_HELP.to_owned(),
+            })),
             None => Ok(()),
         }
     }

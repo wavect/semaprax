@@ -639,6 +639,7 @@ pub(super) fn variant_shorthand_help(name: &str) -> Option<&'static str> {
             "there is no null; an absent value is `Option<T>::None {}` and a present one \
              `Option<T>::Some { value: … }`",
         ),
+        "return" => Some(method_table::BARE_RETURN),
         _ => None,
     }
 }

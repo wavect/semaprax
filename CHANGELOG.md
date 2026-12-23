@@ -7,6 +7,15 @@
 - `SPX-LINT018` uses the declared measure instead of the text of the arguments, so
   it finds `f(i + 0 * i + 1 - 1)` under `decreases i`.
 
+## Help lines checked as printed (2026-12-23)
+
+- Every replacement form of the foreign-method table was written into a file
+  exactly as the help prints it and run on the interpreter and natively; all
+  verify and run alike, and the three files are a test of the verifier.
+- `return;` where a value is due was refused as an unknown value named
+  `return` with no help line; it now names `return 42;` and the tail
+  expression.
+
 ## Laws over several calls in a source file (2026-12-23)
 
 - `@id("add.commutes") law commutes(a: i64, b: i64) { add(a, b) == add(b, a) }`

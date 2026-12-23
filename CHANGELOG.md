@@ -10,8 +10,10 @@
 - The refusal of `counts[word] += 1` prints `counts = map_add(counts, word, 1);`
   with the names of the statement. Loop labels, C-style `for` headers and
   `for x of v` stay refused, with help.
-- `for (i, x) in v.enumerate()` and `v.rev()` refuse a body that assigns `v`,
-  except by `v[i] = x;`, with the `SPX-T284` of `for x in v`.
+- `for (i, x) in v.enumerate()` and `v.rev()` refuse a body that assigns `v`
+  with the `SPX-T284` of `for x in v`. A loop over a vector of texts now does so
+  too: `names.push(x);` in `for s in names` could fail when it ran, and
+  `names.sort();` changed the vector under the loop.
 - `fmt` keeps these loop headers, the loops over a map, `m[key]` and
   `m.get(key)` instead of the statements they mean.
 - `vec_sort_by`, and `vec_sort` of a flat record, use a binary insertion on the

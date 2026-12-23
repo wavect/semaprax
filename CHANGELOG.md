@@ -15,6 +15,16 @@
   calls and makes more than the list keeps fails instead of being judged on a part
   (#3016).
 
+## Skill install; a line on each channel (2026-12-23)
+
+- `semaprax skills install [<dir>]` writes the language skill to
+  `.claude/skills/semaprax/SKILL.md` and a section to `AGENTS.md`, only between
+  its markers, and prints `created`, `updated` or `unchanged` for each file. An
+  unmanaged skill file is refused. See
+  [installed guidance](docs/INSTALLED-AGENT-GUIDANCE-V1.md) (#3018).
+- A `main` that calls both `eprintln` and `println` on one path is admitted;
+  it was `SPX-T269` while each alone worked (#3018).
+
 ## Unneeded effects in call chains and permits (2026-12-23)
 
 - `SPX-LINT019` also reports `clock.read`, `main`, an effect that a whole call chain
@@ -32,6 +42,15 @@
 - `semaprax test --against` sees standard streams and arguments again; since the
   addition of call expectations it recorded files and the environment only. It
   compares each of several declared answers as its own case.
+
+## A receipt for Wasm builds that a separate tool checks (2026-12-23)
+
+- `semaprax build <file> --target wasm --certify` writes
+  `app.wasm.receipt.json` beside the module and lists each export as `claimed`,
+  or as `uncertified` with a reason. `proofs/kernel-stack/codec/certificate.py`
+  then proves with Lean, from the module and the receipt alone, that the bytes
+  are the file of the source in the receipt. See
+  [Check a module without the compiler](proofs/kernel-stack/codec/README.md#check-a-module-without-the-compiler).
 
 ## Compare the effect calls of two versions (2026-12-23)
 
@@ -294,6 +313,9 @@
 - A statement `match` may put a value arm before a block arm that ends in a
   statement `if`, a loop or another statement `match`, and may match string
   literals; both were `SPX-P203`.
+- A loop body may build, read, pass and replace a class whose fields are all
+  Copy scalars, as in `while i < 3 { c = c.bumped(2); i += 1; }`; it was
+  `SPX-T252`.
 
 ## Statement `match` and Copy classes (2026-12-23)
 

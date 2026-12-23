@@ -166,6 +166,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax check --batch-json\n", ""),
         ("semaprax lsp\n", ""),
         ("semaprax skills get language --text\n", ""),
+        ("semaprax skills install [<dir>]\n", ""),
         ("semaprax mcp [root] [--all-tools]\n", ""),
         ("semaprax check <semaprax.toml> --overlay [--compare-cold] --json\n", ""),
         ("semaprax check <semaprax.toml> --overlay-session [--compare-cold] [--brief] --json\n", ""),

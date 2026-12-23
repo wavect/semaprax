@@ -442,7 +442,7 @@ fn program_uses_byte_data(program: &ResolvedProgram) -> bool {
             matches!(
                 param.ty,
                 ResolvedType::SliceU8 | ResolvedType::Bytes | ResolvedType::ArrayU8(_)
-            )
+            ) || crate::hir::resolved_type_contains_owned_bytes(program, &param.ty)
         }) {
             return true;
         }

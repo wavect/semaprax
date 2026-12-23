@@ -82,7 +82,8 @@ pub(crate) const REASSIGNMENT_REFUSAL: &str = "whole-value assignment supports o
 
 /// Copy Aggregate Reassignment (`docs/EXPLICIT-MUTATION-V1.md`): a record with
 /// at least one field, or a variant, whose every direct field is a Copy scalar
-/// after type substitution. Classes, nested aggregates and the field-less
+/// after type substitution, or a class whose every field, inherited ones
+/// included, is a Copy scalar. Nested aggregates and the field-less
 /// compiler-owned carriers (`Vec`, `Box`, `Iter`, `List`) are not admitted.
 pub(crate) fn reassignable(index: &DeclarationIndex, ty: &ResolvedType) -> bool {
     let ResolvedType::Nominal {
@@ -105,6 +106,13 @@ pub(crate) fn reassignable(index: &DeclarationIndex, ty: &ResolvedType) -> bool 
         Some(DeclarationKind::Variant) => index
             .variant_cases(declaration)
             .is_some_and(|cases| cases.iter().all(|case| case.fields.iter().all(scalar))),
+        // The members of a class include the inherited ones.
+        Some(DeclarationKind::Class) => {
+            arguments.is_empty()
+                && index
+                    .record_fields(declaration)
+                    .is_some_and(|fields| !fields.is_empty() && fields.iter().all(scalar))
+        }
         _ => false,
     }
 }

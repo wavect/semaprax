@@ -16,8 +16,8 @@
 //!
 //! The scrutinee is evaluated once, guards run once and in order, and only the
 //! selected arm's payload is evaluated: a payload `match` repeats the arm's
-//! pattern without its guard, beside a catch-all that yields the zero of the
-//! payload type and is never selected. Statements of a block arm move into
+//! pattern without its guard, beside the other arms' cases, which yield the
+//! zero of the payload type and are never selected. Statements of a block arm move into
 //! that payload arm. Every later stage sees matches that yield scalars or
 //! `string` and an `if` that builds the owned value, which they already admit;
 //! canonical text prints this form. Only a declared type supplies the payload
@@ -52,6 +52,62 @@ fn zero(ty: &Type, span: Span) -> Option<Expr> {
         _ => return None,
     };
     Some(Expr { kind, span })
+}
+
+/// Whether two patterns name the same case or the same literal.
+fn same_case(left: &MatchPattern, right: &MatchPattern) -> bool {
+    match (left, right) {
+        (
+            MatchPattern::Variant {
+                type_name,
+                case_name,
+                ..
+            },
+            MatchPattern::Variant {
+                type_name: other_type,
+                case_name: other_case,
+                ..
+            },
+        ) => type_name == other_type && case_name == other_case,
+        (MatchPattern::Literal { value, .. }, MatchPattern::Literal { value: other, .. }) => {
+            value == other
+        }
+        _ => false,
+    }
+}
+
+/// The patterns that complete a payload `match` after the pattern of arm
+/// `index`: the cases the other arms name, once each, up to the first
+/// catch-all. The arms were exhaustive, so these are too, and none repeats a
+/// case, so none is unreachable.
+fn remaining(patterns: &[MatchPattern], index: usize, span: Span) -> Vec<MatchPattern> {
+    let own = &patterns[index];
+    if matches!(
+        own,
+        MatchPattern::Binding { .. } | MatchPattern::Record { .. } | MatchPattern::Wildcard { .. }
+    ) {
+        return Vec::new();
+    }
+    let mut rest: Vec<MatchPattern> = Vec::new();
+    for (other_index, other) in patterns.iter().enumerate() {
+        if other_index == index {
+            continue;
+        }
+        if matches!(
+            other,
+            MatchPattern::Binding { .. }
+                | MatchPattern::Record { .. }
+                | MatchPattern::Wildcard { .. }
+        ) {
+            rest.push(MatchPattern::Wildcard { span });
+            break;
+        }
+        if same_case(own, other) || rest.iter().any(|seen| same_case(seen, other)) {
+            continue;
+        }
+        rest.push(other.clone());
+    }
+    rest
 }
 
 /// The constructor an arm value ends in, below its blocks.
@@ -215,6 +271,7 @@ impl Parser {
                 name
             }
         };
+        let patterns: Vec<MatchPattern> = arms.iter().map(|arm| arm.pattern.clone()).collect();
         let mut selectors = Vec::with_capacity(arms.len());
         let mut built = Vec::with_capacity(arms.len());
         for (index, arm) in arms.into_iter().enumerate() {
@@ -262,12 +319,9 @@ impl Parser {
                                 value: payload,
                                 span: arm_span,
                             }];
-                            if !matches!(
-                                pattern,
-                                MatchPattern::Binding { .. } | MatchPattern::Record { .. }
-                            ) {
+                            for rest in remaining(&patterns, index, payload_span) {
                                 payload_arms.push(MatchArm {
-                                    pattern: MatchPattern::Wildcard { span: payload_span },
+                                    pattern: rest,
                                     guard: None,
                                     value: zero(ty, payload_span).expect("checked payload type"),
                                     span: payload_span,

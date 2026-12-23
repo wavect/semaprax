@@ -133,12 +133,19 @@ same value.
 | `text_index` | 73 | 62 | 52 | 0 |
 | `byte_scan` | 1,717 | 1,754 | 14,020 | 0 |
 
-The other programs use no text, so their packages did not change. What remains in
-`word_counters`, `map_counting` and `map100000` is one host call for each map
-operation.
+The other programs use no text, so their packages did not change. What remained in
+`word_counters`, `map_counting` and `map100000` was one host call for each map
+operation. With maps in module memory too, they make none (same method, least of
+three runs, load average above 40):
 
-The memory of a module with text starts at 320 KiB, or 576 KiB if it also reads
-elements, and grows on demand up to 17 MiB. For a program that joins and prints
+| Program | Before both changes, CPU ms | Now, CPU ms |
+| --- | ---: | ---: |
+| `map_counting` | 2,867 | 133 |
+| `word_counters` | 3,193 | 108 |
+| `map100000` | 300 | 21 |
+
+The memory of a module with text or maps starts at 320 KiB, or 576 KiB if it also
+reads elements, and grows on demand up to 17 MiB. For a program that joins and prints
 "hello world" (medians of 300 starts, compile and run included, load above 40):
 
 | Hello-world package | Memory | Module | Start and run |
